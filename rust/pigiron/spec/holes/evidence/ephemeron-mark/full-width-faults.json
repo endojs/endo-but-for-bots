@@ -1,0 +1,296 @@
+[
+  {
+    "id": "O01",
+    "file": "src/lib.rs",
+    "find": "check_successor(after, root)?;",
+    "replace": "if after.is_some_and(|bound| root.0[..16] <= bound.0[..16]) { return Err(MarkError::InvalidSuccessor); }",
+    "note": "EPHMARK-RETRY-1: root validation compares only the high 128-bit word"
+  },
+  {
+    "id": "O02",
+    "file": "src/lib.rs",
+    "find": "check_successor(after, root)?;",
+    "replace": "if after.is_some_and(|bound| root.0[16..] <= bound.0[16..]) { return Err(MarkError::InvalidSuccessor); }",
+    "note": "EPHMARK-RETRY-1: root validation compares only the low 128-bit word"
+  },
+  {
+    "id": "O03",
+    "file": "src/lib.rs",
+    "find": "check_successor(after, root)?;",
+    "replace": "if after.is_some_and(|bound| root.0[..8] <= bound.0[..8]) { return Err(MarkError::InvalidSuccessor); }",
+    "note": "EPHMARK-RETRY-1: root validation compares only the leading machine word"
+  },
+  {
+    "id": "O04",
+    "file": "src/lib.rs",
+    "find": "check_successor(after, root)?;",
+    "replace": "if after.is_some_and(|bound| root.0[24..] <= bound.0[24..]) { return Err(MarkError::InvalidSuccessor); }",
+    "note": "EPHMARK-RETRY-1: root validation compares only the trailing machine word"
+  },
+  {
+    "id": "O05",
+    "file": "src/lib.rs",
+    "find": "check_successor(after, root)?;",
+    "replace": "if after.is_some_and(|bound| root.0[0] <= bound.0[0]) { return Err(MarkError::InvalidSuccessor); }",
+    "note": "EPHMARK-RETRY-1: root validation compares only the high octet"
+  },
+  {
+    "id": "O06",
+    "file": "src/lib.rs",
+    "find": "check_successor(after, root)?;",
+    "replace": "if after.is_some_and(|bound| root.0[31] <= bound.0[31]) { return Err(MarkError::InvalidSuccessor); }",
+    "note": "EPHMARK-RETRY-1: root validation compares only the low octet"
+  },
+  {
+    "id": "O07",
+    "file": "src/lib.rs",
+    "find": "check_successor(after, root)?;",
+    "replace": "if after.is_some_and(|bound| root.0.iter().copied().rev().cmp(bound.0.iter().copied().rev()).is_le()) { return Err(MarkError::InvalidSuccessor); }",
+    "note": "EPHMARK-RETRY-1: root validation compares the words little-endian"
+  },
+  {
+    "id": "O08",
+    "file": "src/lib.rs",
+    "find": "check_successor(after, root)?;",
+    "replace": "if after.is_some_and(|bound| root.0.iter().map(|&byte| byte as i8).cmp(bound.0.iter().map(|&byte| byte as i8)).is_le()) { return Err(MarkError::InvalidSuccessor); }",
+    "note": "EPHMARK-RETRY-1: root validation compares signed octets"
+  },
+  {
+    "id": "O09",
+    "file": "src/lib.rs",
+    "find": "check_successor(after, target)?;",
+    "replace": "if after.is_some_and(|bound| target.0[..16] <= bound.0[..16]) { return Err(MarkError::InvalidSuccessor); }",
+    "note": "EPHMARK-RETRY-1: edge validation compares only the high 128-bit word"
+  },
+  {
+    "id": "O10",
+    "file": "src/lib.rs",
+    "find": "check_successor(after, target)?;",
+    "replace": "if after.is_some_and(|bound| target.0[16..] <= bound.0[16..]) { return Err(MarkError::InvalidSuccessor); }",
+    "note": "EPHMARK-RETRY-1: edge validation compares only the low 128-bit word"
+  },
+  {
+    "id": "O11",
+    "file": "src/lib.rs",
+    "find": "check_successor(after, target)?;",
+    "replace": "if after.is_some_and(|bound| target.0[..8] <= bound.0[..8]) { return Err(MarkError::InvalidSuccessor); }",
+    "note": "EPHMARK-RETRY-1: edge validation compares only the leading machine word"
+  },
+  {
+    "id": "O12",
+    "file": "src/lib.rs",
+    "find": "check_successor(after, target)?;",
+    "replace": "if after.is_some_and(|bound| target.0[24..] <= bound.0[24..]) { return Err(MarkError::InvalidSuccessor); }",
+    "note": "EPHMARK-RETRY-1: edge validation compares only the trailing machine word"
+  },
+  {
+    "id": "O13",
+    "file": "src/lib.rs",
+    "find": "check_successor(after, target)?;",
+    "replace": "if after.is_some_and(|bound| target.0[0] <= bound.0[0]) { return Err(MarkError::InvalidSuccessor); }",
+    "note": "EPHMARK-RETRY-1: edge validation compares only the high octet"
+  },
+  {
+    "id": "O14",
+    "file": "src/lib.rs",
+    "find": "check_successor(after, target)?;",
+    "replace": "if after.is_some_and(|bound| target.0[31] <= bound.0[31]) { return Err(MarkError::InvalidSuccessor); }",
+    "note": "EPHMARK-RETRY-1: edge validation compares only the low octet"
+  },
+  {
+    "id": "O15",
+    "file": "src/lib.rs",
+    "find": "check_successor(after, target)?;",
+    "replace": "if after.is_some_and(|bound| target.0.iter().copied().rev().cmp(bound.0.iter().copied().rev()).is_le()) { return Err(MarkError::InvalidSuccessor); }",
+    "note": "EPHMARK-RETRY-1: edge validation compares the words little-endian"
+  },
+  {
+    "id": "O16",
+    "file": "src/lib.rs",
+    "find": "check_successor(after, target)?;",
+    "replace": "if after.is_some_and(|bound| target.0.iter().map(|&byte| byte as i8).cmp(bound.0.iter().map(|&byte| byte as i8)).is_le()) { return Err(MarkError::InvalidSuccessor); }",
+    "note": "EPHMARK-RETRY-1: edge validation compares signed octets"
+  },
+  {
+    "id": "O17",
+    "file": "src/lib.rs",
+    "find": "check_successor(after, row.id)?;",
+    "replace": "if after.is_some_and(|bound| row.id.0[..16] <= bound.0[..16]) { return Err(MarkError::InvalidSuccessor); }",
+    "note": "EPHMARK-RETRY-1: row validation compares only the high 128-bit word"
+  },
+  {
+    "id": "O18",
+    "file": "src/lib.rs",
+    "find": "check_successor(after, row.id)?;",
+    "replace": "if after.is_some_and(|bound| row.id.0[16..] <= bound.0[16..]) { return Err(MarkError::InvalidSuccessor); }",
+    "note": "EPHMARK-RETRY-1: row validation compares only the low 128-bit word"
+  },
+  {
+    "id": "O19",
+    "file": "src/lib.rs",
+    "find": "check_successor(after, row.id)?;",
+    "replace": "if after.is_some_and(|bound| row.id.0[..8] <= bound.0[..8]) { return Err(MarkError::InvalidSuccessor); }",
+    "note": "EPHMARK-RETRY-1: row validation compares only the leading machine word"
+  },
+  {
+    "id": "O20",
+    "file": "src/lib.rs",
+    "find": "check_successor(after, row.id)?;",
+    "replace": "if after.is_some_and(|bound| row.id.0[24..] <= bound.0[24..]) { return Err(MarkError::InvalidSuccessor); }",
+    "note": "EPHMARK-RETRY-1: row validation compares only the trailing machine word"
+  },
+  {
+    "id": "O21",
+    "file": "src/lib.rs",
+    "find": "check_successor(after, row.id)?;",
+    "replace": "if after.is_some_and(|bound| row.id.0[0] <= bound.0[0]) { return Err(MarkError::InvalidSuccessor); }",
+    "note": "EPHMARK-RETRY-1: row validation compares only the high octet"
+  },
+  {
+    "id": "O22",
+    "file": "src/lib.rs",
+    "find": "check_successor(after, row.id)?;",
+    "replace": "if after.is_some_and(|bound| row.id.0[31] <= bound.0[31]) { return Err(MarkError::InvalidSuccessor); }",
+    "note": "EPHMARK-RETRY-1: row validation compares only the low octet"
+  },
+  {
+    "id": "O23",
+    "file": "src/lib.rs",
+    "find": "check_successor(after, row.id)?;",
+    "replace": "if after.is_some_and(|bound| row.id.0.iter().copied().rev().cmp(bound.0.iter().copied().rev()).is_le()) { return Err(MarkError::InvalidSuccessor); }",
+    "note": "EPHMARK-RETRY-1: row validation compares the words little-endian"
+  },
+  {
+    "id": "O24",
+    "file": "src/lib.rs",
+    "find": "check_successor(after, row.id)?;",
+    "replace": "if after.is_some_and(|bound| row.id.0.iter().map(|&byte| byte as i8).cmp(bound.0.iter().map(|&byte| byte as i8)).is_le()) { return Err(MarkError::InvalidSuccessor); }",
+    "note": "EPHMARK-RETRY-1: row validation compares signed octets"
+  },
+  {
+    "id": "O25",
+    "file": "src/lib.rs",
+    "find": "#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]\npub struct EphemeronId(pub [u8; 32]);",
+    "replace": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct EphemeronId(pub [u8; 32]);\nimpl Ord for EphemeronId { fn cmp(&self, other: &Self) -> std::cmp::Ordering { self.0[0].cmp(&other.0[0]).then(self.0[31].cmp(&other.0[31])) } }\nimpl PartialOrd for EphemeronId { fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) } }",
+    "note": "Identity order: uses first octet and last-octet tiebreaker"
+  },
+  {
+    "id": "O26",
+    "file": "src/lib.rs",
+    "find": "#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]\npub struct EphemeronId(pub [u8; 32]);",
+    "replace": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct EphemeronId(pub [u8; 32]);\nimpl Ord for EphemeronId { fn cmp(&self, other: &Self) -> std::cmp::Ordering { self.0[..16].cmp(&other.0[..16]) } }\nimpl PartialOrd for EphemeronId { fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) } }",
+    "note": "Identity order: compares only high 128 bits"
+  },
+  {
+    "id": "O27",
+    "file": "src/lib.rs",
+    "find": "#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]\npub struct EphemeronId(pub [u8; 32]);",
+    "replace": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct EphemeronId(pub [u8; 32]);\nimpl Ord for EphemeronId { fn cmp(&self, other: &Self) -> std::cmp::Ordering { self.0[16..].cmp(&other.0[16..]) } }\nimpl PartialOrd for EphemeronId { fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) } }",
+    "note": "Identity order: compares only low 128 bits"
+  },
+  {
+    "id": "O28",
+    "file": "src/lib.rs",
+    "find": "#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]\npub struct EphemeronId(pub [u8; 32]);",
+    "replace": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct EphemeronId(pub [u8; 32]);\nimpl Ord for EphemeronId { fn cmp(&self, other: &Self) -> std::cmp::Ordering { self.0[..8].cmp(&other.0[..8]).then(self.0[24..].cmp(&other.0[24..])) } }\nimpl PartialOrd for EphemeronId { fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) } }",
+    "note": "Identity order: omits middle words from formatted identity"
+  },
+  {
+    "id": "O29",
+    "file": "src/lib.rs",
+    "find": "#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]\npub struct EphemeronId(pub [u8; 32]);",
+    "replace": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct EphemeronId(pub [u8; 32]);\nimpl Ord for EphemeronId { fn cmp(&self, other: &Self) -> std::cmp::Ordering { self.0[..24].cmp(&other.0[..24]) } }\nimpl PartialOrd for EphemeronId { fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) } }",
+    "note": "Identity order: omits trailing word"
+  },
+  {
+    "id": "O30",
+    "file": "src/lib.rs",
+    "find": "#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]\npub struct EphemeronId(pub [u8; 32]);",
+    "replace": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct EphemeronId(pub [u8; 32]);\nimpl Ord for EphemeronId { fn cmp(&self, other: &Self) -> std::cmp::Ordering { self.0[..16].cmp(&other.0[..16]).then(self.0[16..].iter().rev().cmp(other.0[16..].iter().rev())) } }\nimpl PartialOrd for EphemeronId { fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) } }",
+    "note": "Identity order: interprets trailing word little-endian"
+  },
+  {
+    "id": "O31",
+    "file": "src/lib.rs",
+    "find": "#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]\npub struct EphemeronId(pub [u8; 32]);",
+    "replace": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct EphemeronId(pub [u8; 32]);\nimpl Ord for EphemeronId { fn cmp(&self, other: &Self) -> std::cmp::Ordering { self.0.iter().map(|b| b & 127).cmp(other.0.iter().map(|b| b & 127)) } }\nimpl PartialOrd for EphemeronId { fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) } }",
+    "note": "Identity order: masks the high bit as metadata"
+  },
+  {
+    "id": "O32",
+    "file": "src/lib.rs",
+    "find": "#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]\npub struct EphemeronId(pub [u8; 32]);",
+    "replace": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct EphemeronId(pub [u8; 32]);\nimpl Ord for EphemeronId { fn cmp(&self, other: &Self) -> std::cmp::Ordering { self.0[..16].cmp(&other.0[..16]).then(self.0[16..].iter().map(|&b| b as i8).cmp(other.0[16..].iter().map(|&b| b as i8))) } }\nimpl PartialOrd for EphemeronId { fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) } }",
+    "note": "Identity order: interprets trailing word as signed bytes"
+  },
+  {
+    "id": "O33",
+    "file": "src/lib.rs",
+    "find": "budget.record_operations < ADVANCING_BUDGET.record_operations",
+    "replace": "(budget.record_operations as u32) < (ADVANCING_BUDGET.record_operations as u32)",
+    "note": "EPHMARK-BUDGET-1: converts grant dimension to u32 before comparing"
+  },
+  {
+    "id": "O34",
+    "file": "src/lib.rs",
+    "find": "budget.record_operations < ADVANCING_BUDGET.record_operations",
+    "replace": "(budget.record_operations as u16) < (ADVANCING_BUDGET.record_operations as u16)",
+    "note": "EPHMARK-BUDGET-1: converts grant dimension to u16 before comparing"
+  },
+  {
+    "id": "O35",
+    "file": "src/lib.rs",
+    "find": "budget.record_operations < ADVANCING_BUDGET.record_operations",
+    "replace": "(budget.record_operations as i64) < (ADVANCING_BUDGET.record_operations as i64)",
+    "note": "EPHMARK-BUDGET-1: converts grant dimension to i64 before comparing"
+  },
+  {
+    "id": "O36",
+    "file": "src/lib.rs",
+    "find": "budget.logical_bytes < ADVANCING_BUDGET.logical_bytes",
+    "replace": "(budget.logical_bytes as u32) < (ADVANCING_BUDGET.logical_bytes as u32)",
+    "note": "EPHMARK-BUDGET-1: converts grant dimension to u32 before comparing"
+  },
+  {
+    "id": "O37",
+    "file": "src/lib.rs",
+    "find": "budget.logical_bytes < ADVANCING_BUDGET.logical_bytes",
+    "replace": "(budget.logical_bytes as u16) < (ADVANCING_BUDGET.logical_bytes as u16)",
+    "note": "EPHMARK-BUDGET-1: converts grant dimension to u16 before comparing"
+  },
+  {
+    "id": "O38",
+    "file": "src/lib.rs",
+    "find": "budget.logical_bytes < ADVANCING_BUDGET.logical_bytes",
+    "replace": "(budget.logical_bytes as i64) < (ADVANCING_BUDGET.logical_bytes as i64)",
+    "note": "EPHMARK-BUDGET-1: converts grant dimension to i64 before comparing"
+  },
+  {
+    "id": "O39",
+    "file": "src/lib.rs",
+    "find": "binding.source != expected",
+    "replace": "binding.source.0[..16] != expected.0[..16]",
+    "note": "EPHMARK-EPOCH-1: source binding comparison uses half the identity"
+  },
+  {
+    "id": "O40",
+    "file": "src/lib.rs",
+    "find": "binding.source != expected",
+    "replace": "binding.source.0[16..] != expected.0[16..]",
+    "note": "EPHMARK-EPOCH-1: source binding comparison uses half the identity"
+  },
+  {
+    "id": "O41",
+    "file": "src/lib.rs",
+    "find": "binding.scratch != expected",
+    "replace": "binding.scratch.0[..16] != expected.0[..16]",
+    "note": "EPHMARK-EPOCH-1: scratch binding comparison uses half the identity"
+  },
+  {
+    "id": "O42",
+    "file": "src/lib.rs",
+    "find": "binding.scratch != expected",
+    "replace": "binding.scratch.0[16..] != expected.0[16..]",
+    "note": "EPHMARK-EPOCH-1: scratch binding comparison uses half the identity"
+  }
+]

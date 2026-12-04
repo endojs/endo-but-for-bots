@@ -1,7 +1,7 @@
 {
   "implHash": "65db0a1d6df63237ae39e830390c43fe675bb1dd6f58bfba4a5816d5ca1752d0",
-  "checkHash": "c5e985861554821912a5f379d7c1aae02dd82d81bae7eb604c941f5c03a659ac",
-  "baselineMs": 1840,
+  "checkHash": "966b1ee656eca59cecdeb39ed882984be434594a27a6163f6566522c6d0afbf2",
+  "baselineMs": 2136,
   "operators": {
     "comparison": 0,
     "assignment": 0,
@@ -46,6 +46,7 @@
       "replacement": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct EphemeronId(pub [u8; 32]);\n\nimpl Ord for EphemeronId {\n    fn cmp(&self, other: &Self) -> std::cmp::Ordering {\n        self.0.iter().map(|byte| *byte as i8).cmp(other.0.iter().map(|byte| *byte as i8))\n    }\n}\n\nimpl PartialOrd for EphemeronId {\n    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {\n        Some(self.cmp(other))\n    }\n}",
       "outcome": "killed",
       "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
         "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order"
       ],
       "class": null,
@@ -60,6 +61,7 @@
       "replacement": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct EphemeronId(pub [u8; 32]);\n\nimpl Ord for EphemeronId {\n    fn cmp(&self, other: &Self) -> std::cmp::Ordering {\n        self.0.iter().rev().cmp(other.0.iter().rev())\n    }\n}\n\nimpl PartialOrd for EphemeronId {\n    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {\n        Some(self.cmp(other))\n    }\n}",
       "outcome": "killed",
       "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
         "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order"
       ],
       "class": null,
@@ -74,12 +76,137 @@
       "replacement": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct EphemeronId(pub [u8; 32]);\n\nimpl Ord for EphemeronId {\n    fn cmp(&self, other: &Self) -> std::cmp::Ordering {\n        other.0.cmp(&self.0)\n    }\n}\n\nimpl PartialOrd for EphemeronId {\n    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {\n        Some(self.cmp(other))\n    }\n}",
       "outcome": "killed",
       "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "rejects_nonadvancing_and_nonincident_successors"
       ],
       "class": null,
       "note": "Uses descending order from a conventional priority-ordered index"
+    },
+    {
+      "id": "O25",
+      "file": "src/lib.rs",
+      "line": 11,
+      "op": "extra",
+      "original": "#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]\npub struct EphemeronId(pub [u8; 32]);",
+      "replacement": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct EphemeronId(pub [u8; 32]);\nimpl Ord for EphemeronId { fn cmp(&self, other: &Self) -> std::cmp::Ordering { self.0[0].cmp(&other.0[0]).then(self.0[31].cmp(&other.0[31])) } }\nimpl PartialOrd for EphemeronId { fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) } }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet"
+      ],
+      "class": null,
+      "note": "Identity order: uses first octet and last-octet tiebreaker"
+    },
+    {
+      "id": "O26",
+      "file": "src/lib.rs",
+      "line": 11,
+      "op": "extra",
+      "original": "#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]\npub struct EphemeronId(pub [u8; 32]);",
+      "replacement": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct EphemeronId(pub [u8; 32]);\nimpl Ord for EphemeronId { fn cmp(&self, other: &Self) -> std::cmp::Ordering { self.0[..16].cmp(&other.0[..16]) } }\nimpl PartialOrd for EphemeronId { fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) } }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "rejects_nonadvancing_and_nonincident_successors",
+        "remounts_and_interruptions_at_every_vector_transition",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids",
+        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+      ],
+      "class": null,
+      "note": "Identity order: compares only high 128 bits"
+    },
+    {
+      "id": "O27",
+      "file": "src/lib.rs",
+      "line": 11,
+      "op": "extra",
+      "original": "#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]\npub struct EphemeronId(pub [u8; 32]);",
+      "replacement": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct EphemeronId(pub [u8; 32]);\nimpl Ord for EphemeronId { fn cmp(&self, other: &Self) -> std::cmp::Ordering { self.0[16..].cmp(&other.0[16..]) } }\nimpl PartialOrd for EphemeronId { fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) } }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+      ],
+      "class": null,
+      "note": "Identity order: compares only low 128 bits"
+    },
+    {
+      "id": "O28",
+      "file": "src/lib.rs",
+      "line": 11,
+      "op": "extra",
+      "original": "#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]\npub struct EphemeronId(pub [u8; 32]);",
+      "replacement": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct EphemeronId(pub [u8; 32]);\nimpl Ord for EphemeronId { fn cmp(&self, other: &Self) -> std::cmp::Ordering { self.0[..8].cmp(&other.0[..8]).then(self.0[24..].cmp(&other.0[24..])) } }\nimpl PartialOrd for EphemeronId { fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) } }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet"
+      ],
+      "class": null,
+      "note": "Identity order: omits middle words from formatted identity"
+    },
+    {
+      "id": "O29",
+      "file": "src/lib.rs",
+      "line": 11,
+      "op": "extra",
+      "original": "#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]\npub struct EphemeronId(pub [u8; 32]);",
+      "replacement": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct EphemeronId(pub [u8; 32]);\nimpl Ord for EphemeronId { fn cmp(&self, other: &Self) -> std::cmp::Ordering { self.0[..24].cmp(&other.0[..24]) } }\nimpl PartialOrd for EphemeronId { fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) } }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "rejects_nonadvancing_and_nonincident_successors",
+        "remounts_and_interruptions_at_every_vector_transition",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids",
+        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+      ],
+      "class": null,
+      "note": "Identity order: omits trailing word"
+    },
+    {
+      "id": "O30",
+      "file": "src/lib.rs",
+      "line": 11,
+      "op": "extra",
+      "original": "#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]\npub struct EphemeronId(pub [u8; 32]);",
+      "replacement": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct EphemeronId(pub [u8; 32]);\nimpl Ord for EphemeronId { fn cmp(&self, other: &Self) -> std::cmp::Ordering { self.0[..16].cmp(&other.0[..16]).then(self.0[16..].iter().rev().cmp(other.0[16..].iter().rev())) } }\nimpl PartialOrd for EphemeronId { fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) } }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet"
+      ],
+      "class": null,
+      "note": "Identity order: interprets trailing word little-endian"
+    },
+    {
+      "id": "O31",
+      "file": "src/lib.rs",
+      "line": 11,
+      "op": "extra",
+      "original": "#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]\npub struct EphemeronId(pub [u8; 32]);",
+      "replacement": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct EphemeronId(pub [u8; 32]);\nimpl Ord for EphemeronId { fn cmp(&self, other: &Self) -> std::cmp::Ordering { self.0.iter().map(|b| b & 127).cmp(other.0.iter().map(|b| b & 127)) } }\nimpl PartialOrd for EphemeronId { fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) } }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+      ],
+      "class": null,
+      "note": "Identity order: masks the high bit as metadata"
+    },
+    {
+      "id": "O32",
+      "file": "src/lib.rs",
+      "line": 11,
+      "op": "extra",
+      "original": "#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]\npub struct EphemeronId(pub [u8; 32]);",
+      "replacement": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct EphemeronId(pub [u8; 32]);\nimpl Ord for EphemeronId { fn cmp(&self, other: &Self) -> std::cmp::Ordering { self.0[..16].cmp(&other.0[..16]).then(self.0[16..].iter().map(|&b| b as i8).cmp(other.0[16..].iter().map(|&b| b as i8))) } }\nimpl PartialOrd for EphemeronId { fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) } }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet"
+      ],
+      "class": null,
+      "note": "Identity order: interprets trailing word as signed bytes"
     },
     {
       "id": "F38",
@@ -96,6 +223,48 @@
       "note": "Surplus bytes override insufficient operations"
     },
     {
+      "id": "O33",
+      "file": "src/lib.rs",
+      "line": 87,
+      "op": "extra",
+      "original": "budget.record_operations < ADVANCING_BUDGET.record_operations",
+      "replacement": "(budget.record_operations as u32) < (ADVANCING_BUDGET.record_operations as u32)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::large_grants_are_compared_at_their_declared_width"
+      ],
+      "class": null,
+      "note": "EPHMARK-BUDGET-1: converts grant dimension to u32 before comparing"
+    },
+    {
+      "id": "O34",
+      "file": "src/lib.rs",
+      "line": 87,
+      "op": "extra",
+      "original": "budget.record_operations < ADVANCING_BUDGET.record_operations",
+      "replacement": "(budget.record_operations as u16) < (ADVANCING_BUDGET.record_operations as u16)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::large_grants_are_compared_at_their_declared_width"
+      ],
+      "class": null,
+      "note": "EPHMARK-BUDGET-1: converts grant dimension to u16 before comparing"
+    },
+    {
+      "id": "O35",
+      "file": "src/lib.rs",
+      "line": 87,
+      "op": "extra",
+      "original": "budget.record_operations < ADVANCING_BUDGET.record_operations",
+      "replacement": "(budget.record_operations as i64) < (ADVANCING_BUDGET.record_operations as i64)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::large_grants_are_compared_at_their_declared_width"
+      ],
+      "class": null,
+      "note": "EPHMARK-BUDGET-1: converts grant dimension to i64 before comparing"
+    },
+    {
       "id": "S40",
       "file": "src/lib.rs",
       "line": 87,
@@ -104,6 +273,7 @@
       "replacement": "budget.record_operations != ADVANCING_BUDGET.record_operations",
       "outcome": "killed",
       "killedBy": [
+        "adv-full-width-boundaries::large_grants_are_compared_at_their_declared_width",
         "adv-phase-boundaries::either_sufficient_grant_can_independently_exceed_its_minimum",
         "roots_start_seek_skip_and_exhaust"
       ],
@@ -125,6 +295,48 @@
       "note": "Surplus record operations override insufficient bytes"
     },
     {
+      "id": "O36",
+      "file": "src/lib.rs",
+      "line": 88,
+      "op": "extra",
+      "original": "budget.logical_bytes < ADVANCING_BUDGET.logical_bytes",
+      "replacement": "(budget.logical_bytes as u32) < (ADVANCING_BUDGET.logical_bytes as u32)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::large_grants_are_compared_at_their_declared_width"
+      ],
+      "class": null,
+      "note": "EPHMARK-BUDGET-1: converts grant dimension to u32 before comparing"
+    },
+    {
+      "id": "O37",
+      "file": "src/lib.rs",
+      "line": 88,
+      "op": "extra",
+      "original": "budget.logical_bytes < ADVANCING_BUDGET.logical_bytes",
+      "replacement": "(budget.logical_bytes as u16) < (ADVANCING_BUDGET.logical_bytes as u16)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::large_grants_are_compared_at_their_declared_width"
+      ],
+      "class": null,
+      "note": "EPHMARK-BUDGET-1: converts grant dimension to u16 before comparing"
+    },
+    {
+      "id": "O38",
+      "file": "src/lib.rs",
+      "line": 88,
+      "op": "extra",
+      "original": "budget.logical_bytes < ADVANCING_BUDGET.logical_bytes",
+      "replacement": "(budget.logical_bytes as i64) < (ADVANCING_BUDGET.logical_bytes as i64)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::large_grants_are_compared_at_their_declared_width"
+      ],
+      "class": null,
+      "note": "EPHMARK-BUDGET-1: converts grant dimension to i64 before comparing"
+    },
+    {
       "id": "S41",
       "file": "src/lib.rs",
       "line": 88,
@@ -133,6 +345,7 @@
       "replacement": "budget.logical_bytes != ADVANCING_BUDGET.logical_bytes",
       "outcome": "killed",
       "killedBy": [
+        "adv-full-width-boundaries::large_grants_are_compared_at_their_declared_width",
         "adv-phase-boundaries::either_sufficient_grant_can_independently_exceed_its_minimum",
         "roots_start_seek_skip_and_exhaust"
       ],
@@ -148,6 +361,7 @@
       "replacement": "} else if (budget.record_operations == 9) != (budget.logical_bytes == 581) {\n        Ok(Progress::Deferred)\n    } else {\n        advance(expected, store, &mut work)",
       "outcome": "killed",
       "killedBy": [
+        "adv-full-width-boundaries::large_grants_are_compared_at_their_declared_width",
         "adv-phase-boundaries::either_sufficient_grant_can_independently_exceed_its_minimum"
       ],
       "class": null,
@@ -162,11 +376,11 @@
       "replacement": "advance(expected, store, &mut work).inspect_err(|_| work = Work::default())",
       "outcome": "killed",
       "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-full-width-boundaries::each_binding_compares_all_snapshot_octets",
         "adv-phase-boundaries::matching_foreign_bindings_still_refuse_the_call",
         "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
-        "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
-        "grants_and_binding_precedence",
-        "rejects_nonadvancing_and_nonincident_successors"
+        "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard"
       ],
       "class": null,
       "note": "Refunds all work on error"
@@ -315,6 +529,62 @@
       "note": "Matching foreign bindings can reopen stale workspace"
     },
     {
+      "id": "O39",
+      "file": "src/lib.rs",
+      "line": 137,
+      "op": "extra",
+      "original": "binding.source != expected",
+      "replacement": "binding.source.0[..16] != expected.0[..16]",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::each_binding_compares_all_snapshot_octets"
+      ],
+      "class": null,
+      "note": "EPHMARK-EPOCH-1: source binding comparison uses half the identity"
+    },
+    {
+      "id": "O40",
+      "file": "src/lib.rs",
+      "line": 137,
+      "op": "extra",
+      "original": "binding.source != expected",
+      "replacement": "binding.source.0[16..] != expected.0[16..]",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::each_binding_compares_all_snapshot_octets"
+      ],
+      "class": null,
+      "note": "EPHMARK-EPOCH-1: source binding comparison uses half the identity"
+    },
+    {
+      "id": "O41",
+      "file": "src/lib.rs",
+      "line": 137,
+      "op": "extra",
+      "original": "binding.scratch != expected",
+      "replacement": "binding.scratch.0[..16] != expected.0[..16]",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::each_binding_compares_all_snapshot_octets"
+      ],
+      "class": null,
+      "note": "EPHMARK-EPOCH-1: scratch binding comparison uses half the identity"
+    },
+    {
+      "id": "O42",
+      "file": "src/lib.rs",
+      "line": 137,
+      "op": "extra",
+      "original": "binding.scratch != expected",
+      "replacement": "binding.scratch.0[16..] != expected.0[16..]",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::each_binding_compares_all_snapshot_octets"
+      ],
+      "class": null,
+      "note": "EPHMARK-EPOCH-1: scratch binding comparison uses half the identity"
+    },
+    {
       "id": "S18",
       "file": "src/lib.rs",
       "line": 137,
@@ -323,6 +593,7 @@
       "replacement": "if binding.source != expected",
       "outcome": "killed",
       "killedBy": [
+        "adv-full-width-boundaries::each_binding_compares_all_snapshot_octets",
         "grants_and_binding_precedence",
         "remounts_and_interruptions_at_every_vector_transition",
         "closed_cycles_duplicate_endpoints_and_full_width_ids",
@@ -340,6 +611,7 @@
       "replacement": "if binding.scratch != expected",
       "outcome": "killed",
       "killedBy": [
+        "adv-full-width-boundaries::each_binding_compares_all_snapshot_octets",
         "grants_and_binding_precedence"
       ],
       "class": null,
@@ -401,11 +673,11 @@
       "replacement": "store.next_root(None)",
       "outcome": "killed",
       "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
         "adv-phase-boundaries::root_successor_order_includes_bytes_before_the_low_byte",
         "roots_start_seek_skip_and_exhaust",
         "rejects_nonadvancing_and_nonincident_successors",
-        "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+        "remounts_and_interruptions_at_every_vector_transition"
       ],
       "class": null,
       "note": "Drops root continuation on remount"
@@ -419,10 +691,139 @@
       "replacement": "check_successor(after.map(|bound| NodeId({ let mut id = [0;32]; id[31] = bound.0[31]; id })), NodeId({ let mut id = [0;32]; id[31] = root.0[31]; id }))?;",
       "outcome": "killed",
       "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
         "adv-phase-boundaries::root_successor_order_includes_bytes_before_the_low_byte"
       ],
       "class": null,
       "note": "Root order validation compares only the low byte"
+    },
+    {
+      "id": "O01",
+      "file": "src/lib.rs",
+      "line": 147,
+      "op": "extra",
+      "original": "check_successor(after, root)?;",
+      "replacement": "if after.is_some_and(|bound| root.0[..16] <= bound.0[..16]) { return Err(MarkError::InvalidSuccessor); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "roots_start_seek_skip_and_exhaust",
+        "remounts_and_interruptions_at_every_vector_transition",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids",
+        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+      ],
+      "class": null,
+      "note": "EPHMARK-RETRY-1: root validation compares only the high 128-bit word"
+    },
+    {
+      "id": "O02",
+      "file": "src/lib.rs",
+      "line": 147,
+      "op": "extra",
+      "original": "check_successor(after, root)?;",
+      "replacement": "if after.is_some_and(|bound| root.0[16..] <= bound.0[16..]) { return Err(MarkError::InvalidSuccessor); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-phase-boundaries::root_successor_order_includes_bytes_before_the_low_byte"
+      ],
+      "class": null,
+      "note": "EPHMARK-RETRY-1: root validation compares only the low 128-bit word"
+    },
+    {
+      "id": "O03",
+      "file": "src/lib.rs",
+      "line": 147,
+      "op": "extra",
+      "original": "check_successor(after, root)?;",
+      "replacement": "if after.is_some_and(|bound| root.0[..8] <= bound.0[..8]) { return Err(MarkError::InvalidSuccessor); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "roots_start_seek_skip_and_exhaust",
+        "remounts_and_interruptions_at_every_vector_transition",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids",
+        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+      ],
+      "class": null,
+      "note": "EPHMARK-RETRY-1: root validation compares only the leading machine word"
+    },
+    {
+      "id": "O04",
+      "file": "src/lib.rs",
+      "line": 147,
+      "op": "extra",
+      "original": "check_successor(after, root)?;",
+      "replacement": "if after.is_some_and(|bound| root.0[24..] <= bound.0[24..]) { return Err(MarkError::InvalidSuccessor); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-phase-boundaries::root_successor_order_includes_bytes_before_the_low_byte"
+      ],
+      "class": null,
+      "note": "EPHMARK-RETRY-1: root validation compares only the trailing machine word"
+    },
+    {
+      "id": "O05",
+      "file": "src/lib.rs",
+      "line": 147,
+      "op": "extra",
+      "original": "check_successor(after, root)?;",
+      "replacement": "if after.is_some_and(|bound| root.0[0] <= bound.0[0]) { return Err(MarkError::InvalidSuccessor); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "roots_start_seek_skip_and_exhaust",
+        "remounts_and_interruptions_at_every_vector_transition",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids",
+        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+      ],
+      "class": null,
+      "note": "EPHMARK-RETRY-1: root validation compares only the high octet"
+    },
+    {
+      "id": "O06",
+      "file": "src/lib.rs",
+      "line": 147,
+      "op": "extra",
+      "original": "check_successor(after, root)?;",
+      "replacement": "if after.is_some_and(|bound| root.0[31] <= bound.0[31]) { return Err(MarkError::InvalidSuccessor); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-phase-boundaries::root_successor_order_includes_bytes_before_the_low_byte"
+      ],
+      "class": null,
+      "note": "EPHMARK-RETRY-1: root validation compares only the low octet"
+    },
+    {
+      "id": "O07",
+      "file": "src/lib.rs",
+      "line": 147,
+      "op": "extra",
+      "original": "check_successor(after, root)?;",
+      "replacement": "if after.is_some_and(|bound| root.0.iter().copied().rev().cmp(bound.0.iter().copied().rev()).is_le()) { return Err(MarkError::InvalidSuccessor); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet"
+      ],
+      "class": null,
+      "note": "EPHMARK-RETRY-1: root validation compares the words little-endian"
+    },
+    {
+      "id": "O08",
+      "file": "src/lib.rs",
+      "line": 147,
+      "op": "extra",
+      "original": "check_successor(after, root)?;",
+      "replacement": "if after.is_some_and(|bound| root.0.iter().map(|&byte| byte as i8).cmp(bound.0.iter().map(|&byte| byte as i8)).is_le()) { return Err(MarkError::InvalidSuccessor); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+      ],
+      "class": null,
+      "note": "EPHMARK-RETRY-1: root validation compares signed octets"
     },
     {
       "id": "F12",
@@ -574,6 +975,7 @@
       "replacement": "match attempt(work, 1, 97, || store.next_edge(after.unwrap_or(source), after))?",
       "outcome": "killed",
       "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
         "strong_selection_discovery_and_exhaustion",
         "rejects_nonadvancing_and_nonincident_successors",
         "closed_cycles_duplicate_endpoints_and_full_width_ids",
@@ -608,11 +1010,11 @@
       "replacement": "store.next_edge(source, None)",
       "outcome": "killed",
       "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
         "strong_selection_discovery_and_exhaustion",
         "rejects_nonadvancing_and_nonincident_successors",
         "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids",
-        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
       ],
       "class": null,
       "note": "Drops edge continuation on remount"
@@ -632,6 +1034,126 @@
       "note": "Strong self-edges bypass successor validation"
     },
     {
+      "id": "O09",
+      "file": "src/lib.rs",
+      "line": 170,
+      "op": "extra",
+      "original": "check_successor(after, target)?;",
+      "replacement": "if after.is_some_and(|bound| target.0[..16] <= bound.0[..16]) { return Err(MarkError::InvalidSuccessor); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+      ],
+      "class": null,
+      "note": "EPHMARK-RETRY-1: edge validation compares only the high 128-bit word"
+    },
+    {
+      "id": "O10",
+      "file": "src/lib.rs",
+      "line": 170,
+      "op": "extra",
+      "original": "check_successor(after, target)?;",
+      "replacement": "if after.is_some_and(|bound| target.0[16..] <= bound.0[16..]) { return Err(MarkError::InvalidSuccessor); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+      ],
+      "class": null,
+      "note": "EPHMARK-RETRY-1: edge validation compares only the low 128-bit word"
+    },
+    {
+      "id": "O11",
+      "file": "src/lib.rs",
+      "line": 170,
+      "op": "extra",
+      "original": "check_successor(after, target)?;",
+      "replacement": "if after.is_some_and(|bound| target.0[..8] <= bound.0[..8]) { return Err(MarkError::InvalidSuccessor); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+      ],
+      "class": null,
+      "note": "EPHMARK-RETRY-1: edge validation compares only the leading machine word"
+    },
+    {
+      "id": "O12",
+      "file": "src/lib.rs",
+      "line": 170,
+      "op": "extra",
+      "original": "check_successor(after, target)?;",
+      "replacement": "if after.is_some_and(|bound| target.0[24..] <= bound.0[24..]) { return Err(MarkError::InvalidSuccessor); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+      ],
+      "class": null,
+      "note": "EPHMARK-RETRY-1: edge validation compares only the trailing machine word"
+    },
+    {
+      "id": "O13",
+      "file": "src/lib.rs",
+      "line": 170,
+      "op": "extra",
+      "original": "check_successor(after, target)?;",
+      "replacement": "if after.is_some_and(|bound| target.0[0] <= bound.0[0]) { return Err(MarkError::InvalidSuccessor); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+      ],
+      "class": null,
+      "note": "EPHMARK-RETRY-1: edge validation compares only the high octet"
+    },
+    {
+      "id": "O14",
+      "file": "src/lib.rs",
+      "line": 170,
+      "op": "extra",
+      "original": "check_successor(after, target)?;",
+      "replacement": "if after.is_some_and(|bound| target.0[31] <= bound.0[31]) { return Err(MarkError::InvalidSuccessor); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+      ],
+      "class": null,
+      "note": "EPHMARK-RETRY-1: edge validation compares only the low octet"
+    },
+    {
+      "id": "O15",
+      "file": "src/lib.rs",
+      "line": 170,
+      "op": "extra",
+      "original": "check_successor(after, target)?;",
+      "replacement": "if after.is_some_and(|bound| target.0.iter().copied().rev().cmp(bound.0.iter().copied().rev()).is_le()) { return Err(MarkError::InvalidSuccessor); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+      ],
+      "class": null,
+      "note": "EPHMARK-RETRY-1: edge validation compares the words little-endian"
+    },
+    {
+      "id": "O16",
+      "file": "src/lib.rs",
+      "line": 170,
+      "op": "extra",
+      "original": "check_successor(after, target)?;",
+      "replacement": "if after.is_some_and(|bound| target.0.iter().map(|&byte| byte as i8).cmp(bound.0.iter().map(|&byte| byte as i8)).is_le()) { return Err(MarkError::InvalidSuccessor); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+      ],
+      "class": null,
+      "note": "EPHMARK-RETRY-1: edge validation compares signed octets"
+    },
+    {
       "id": "S29",
       "file": "src/lib.rs",
       "line": 174,
@@ -640,6 +1162,7 @@
       "replacement": "after: Some(source),",
       "outcome": "killed",
       "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
         "strong_selection_discovery_and_exhaustion",
         "remounts_and_interruptions_at_every_vector_transition",
         "closed_cycles_duplicate_endpoints_and_full_width_ids",
@@ -704,11 +1227,11 @@
       "replacement": "store.next_ephemeron(after.map_or(guard, |id| NodeId(id.0)), after)",
       "outcome": "killed",
       "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "ephemeron_activation_vectors",
-        "rejects_nonadvancing_and_nonincident_successors",
-        "remounts_and_interruptions_at_every_vector_transition"
+        "rejects_nonadvancing_and_nonincident_successors"
       ],
       "class": null,
       "note": "Resumed incidence seek confuses identity spaces"
@@ -740,11 +1263,11 @@
       "replacement": "store.next_ephemeron(guard, None)",
       "outcome": "killed",
       "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "ephemeron_activation_vectors",
-        "rejects_nonadvancing_and_nonincident_successors",
-        "remounts_and_interruptions_at_every_vector_transition"
+        "rejects_nonadvancing_and_nonincident_successors"
       ],
       "class": null,
       "note": "Restarts incident seek on resume"
@@ -758,11 +1281,11 @@
       "replacement": "attempt(work, 1, 161",
       "outcome": "killed",
       "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
-        "ephemeron_activation_vectors",
-        "rejects_nonadvancing_and_nonincident_successors"
+        "ephemeron_activation_vectors"
       ],
       "class": null,
       "note": "Does not reserve guard identifier in row seek"
@@ -791,11 +1314,146 @@
       "replacement": "if row.owner != row.key { check_successor(after, row.id)?; }",
       "outcome": "killed",
       "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
         "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "rejects_nonadvancing_and_nonincident_successors"
       ],
       "class": null,
       "note": "Identical-guard rows bypass successor validation"
+    },
+    {
+      "id": "O17",
+      "file": "src/lib.rs",
+      "line": 193,
+      "op": "extra",
+      "original": "check_successor(after, row.id)?;",
+      "replacement": "if after.is_some_and(|bound| row.id.0[..16] <= bound.0[..16]) { return Err(MarkError::InvalidSuccessor); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "rejects_nonadvancing_and_nonincident_successors",
+        "remounts_and_interruptions_at_every_vector_transition",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids",
+        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+      ],
+      "class": null,
+      "note": "EPHMARK-RETRY-1: row validation compares only the high 128-bit word"
+    },
+    {
+      "id": "O18",
+      "file": "src/lib.rs",
+      "line": 193,
+      "op": "extra",
+      "original": "check_successor(after, row.id)?;",
+      "replacement": "if after.is_some_and(|bound| row.id.0[16..] <= bound.0[16..]) { return Err(MarkError::InvalidSuccessor); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+      ],
+      "class": null,
+      "note": "EPHMARK-RETRY-1: row validation compares only the low 128-bit word"
+    },
+    {
+      "id": "O19",
+      "file": "src/lib.rs",
+      "line": 193,
+      "op": "extra",
+      "original": "check_successor(after, row.id)?;",
+      "replacement": "if after.is_some_and(|bound| row.id.0[..8] <= bound.0[..8]) { return Err(MarkError::InvalidSuccessor); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "rejects_nonadvancing_and_nonincident_successors",
+        "remounts_and_interruptions_at_every_vector_transition",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids",
+        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+      ],
+      "class": null,
+      "note": "EPHMARK-RETRY-1: row validation compares only the leading machine word"
+    },
+    {
+      "id": "O20",
+      "file": "src/lib.rs",
+      "line": 193,
+      "op": "extra",
+      "original": "check_successor(after, row.id)?;",
+      "replacement": "if after.is_some_and(|bound| row.id.0[24..] <= bound.0[24..]) { return Err(MarkError::InvalidSuccessor); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+      ],
+      "class": null,
+      "note": "EPHMARK-RETRY-1: row validation compares only the trailing machine word"
+    },
+    {
+      "id": "O21",
+      "file": "src/lib.rs",
+      "line": 193,
+      "op": "extra",
+      "original": "check_successor(after, row.id)?;",
+      "replacement": "if after.is_some_and(|bound| row.id.0[0] <= bound.0[0]) { return Err(MarkError::InvalidSuccessor); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "rejects_nonadvancing_and_nonincident_successors",
+        "remounts_and_interruptions_at_every_vector_transition",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids",
+        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+      ],
+      "class": null,
+      "note": "EPHMARK-RETRY-1: row validation compares only the high octet"
+    },
+    {
+      "id": "O22",
+      "file": "src/lib.rs",
+      "line": 193,
+      "op": "extra",
+      "original": "check_successor(after, row.id)?;",
+      "replacement": "if after.is_some_and(|bound| row.id.0[31] <= bound.0[31]) { return Err(MarkError::InvalidSuccessor); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+      ],
+      "class": null,
+      "note": "EPHMARK-RETRY-1: row validation compares only the low octet"
+    },
+    {
+      "id": "O23",
+      "file": "src/lib.rs",
+      "line": 193,
+      "op": "extra",
+      "original": "check_successor(after, row.id)?;",
+      "replacement": "if after.is_some_and(|bound| row.id.0.iter().copied().rev().cmp(bound.0.iter().copied().rev()).is_le()) { return Err(MarkError::InvalidSuccessor); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+      ],
+      "class": null,
+      "note": "EPHMARK-RETRY-1: row validation compares the words little-endian"
+    },
+    {
+      "id": "O24",
+      "file": "src/lib.rs",
+      "line": 193,
+      "op": "extra",
+      "original": "check_successor(after, row.id)?;",
+      "replacement": "if after.is_some_and(|bound| row.id.0.iter().map(|&byte| byte as i8).cmp(bound.0.iter().map(|&byte| byte as i8)).is_le()) { return Err(MarkError::InvalidSuccessor); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+      ],
+      "class": null,
+      "note": "EPHMARK-RETRY-1: row validation compares signed octets"
     },
     {
       "id": "S14",
@@ -806,6 +1464,7 @@
       "replacement": "check_successor(None, row.id)?;",
       "outcome": "killed",
       "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
         "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "rejects_nonadvancing_and_nonincident_successors"
       ],
@@ -821,6 +1480,7 @@
       "replacement": "if after == Some(row.id) { return Err(MarkError::InvalidSuccessor); }",
       "outcome": "killed",
       "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
         "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "rejects_nonadvancing_and_nonincident_successors"
       ],
@@ -836,6 +1496,7 @@
       "replacement": "",
       "outcome": "killed",
       "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
         "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "rejects_nonadvancing_and_nonincident_successors"
       ],
@@ -994,6 +1655,7 @@
       "replacement": "let edit = if other == guard && after.is_none() || attempt(work, 1, 32, || store.is_marked(other))?",
       "outcome": "killed",
       "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order"
       ],
@@ -1023,11 +1685,11 @@
       "replacement": "other == guard && attempt",
       "outcome": "killed",
       "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
-        "ephemeron_activation_vectors",
-        "value_probe_error_and_stale_discovery_retry"
+        "ephemeron_activation_vectors"
       ],
       "class": null,
       "note": "Rejects valid distinct-guard rows"
@@ -1041,6 +1703,7 @@
       "replacement": "attempt(work, 1, 32, || store.is_marked(other))? || attempt",
       "outcome": "killed",
       "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
@@ -1141,11 +1804,11 @@
       "replacement": "Edit::Discover(row.value)",
       "outcome": "killed",
       "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "ephemeron_activation_vectors",
-        "value_probe_error_and_stale_discovery_retry",
-        "remounts_and_interruptions_at_every_vector_transition"
+        "value_probe_error_and_stale_discovery_retry"
       ],
       "class": null,
       "note": "Rediscovers values on the opposite incident range"
@@ -1192,11 +1855,11 @@
       "replacement": "after: None,",
       "outcome": "killed",
       "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
-        "ephemeron_activation_vectors",
-        "value_probe_error_and_stale_discovery_retry"
+        "ephemeron_activation_vectors"
       ],
       "class": null,
       "note": "Discards row continuation"
@@ -1210,11 +1873,11 @@
       "replacement": "after,",
       "outcome": "killed",
       "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
-        "ephemeron_activation_vectors",
-        "value_probe_error_and_stale_discovery_retry"
+        "ephemeron_activation_vectors"
       ],
       "class": null,
       "note": "Replays the persisted bound instead of advancing it"
@@ -1259,6 +1922,7 @@
       "replacement": "Cursor::Complete => { attempt(work, 1, 32, || store.first_pending())?; return Ok(Progress::Complete); }",
       "outcome": "killed",
       "killedBy": [
+        "adv-full-width-boundaries::large_grants_are_compared_at_their_declared_width",
         "adv-phase-boundaries::either_sufficient_grant_can_independently_exceed_its_minimum",
         "remounts_and_interruptions_at_every_vector_transition",
         "closed_cycles_duplicate_endpoints_and_full_width_ids",
@@ -1276,6 +1940,7 @@
       "replacement": "Cursor::Complete => (Cursor::Complete, Edit::None),",
       "outcome": "killed",
       "killedBy": [
+        "adv-full-width-boundaries::large_grants_are_compared_at_their_declared_width",
         "adv-phase-boundaries::either_sufficient_grant_can_independently_exceed_its_minimum",
         "remounts_and_interruptions_at_every_vector_transition",
         "closed_cycles_duplicate_endpoints_and_full_width_ids",
@@ -1293,6 +1958,7 @@
       "replacement": "Cursor::Complete => { attempt(work, 1, 32, || store.first_pending())?; return Ok(Progress::Complete); },",
       "outcome": "killed",
       "killedBy": [
+        "adv-full-width-boundaries::large_grants_are_compared_at_their_declared_width",
         "adv-phase-boundaries::either_sufficient_grant_can_independently_exceed_its_minimum",
         "remounts_and_interruptions_at_every_vector_transition",
         "closed_cycles_duplicate_endpoints_and_full_width_ids",
@@ -1445,11 +2111,11 @@
       "replacement": "store.install(SnapshotId([0; 32]), Update { cursor, edit })",
       "outcome": "killed",
       "killedBy": [
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "adv-phase-boundaries::root_successor_order_includes_bytes_before_the_low_byte",
         "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
-        "adv-terminal-and-alias::empty_selection_installs_completion_without_index_edit",
-        "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard"
+        "adv-terminal-and-alias::empty_selection_installs_completion_without_index_edit"
       ],
       "class": null,
       "note": "Installs using constant snapshot"
