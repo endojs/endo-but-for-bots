@@ -921,5 +921,73 @@ fn run_rollback_workload(profile: ScriptProfile) {
         variant.name,
         profile.schedule()
     );
-    assert_eq!(cold_run(&path, profile, Sample::Rollback), baseline_work(profile));
+    assert_eq!(
+        cold_run(&path, profile, Sample::Rollback),
+        baseline_work(profile)
+    );
+}
+
+// check: PROXY-HARDEN-1, REALM-HARDEN-1, PERF-INPUT-1
+#[test]
+fn native_uint8_harden_profile_62_proxy_edges_on_100_mib_view() {
+    const PROBE: &str = r#"
+        (() => {
+            const child = view.child;
+            const previousPrototype = Reflect.getPrototypeOf(view);
+            let observations = 0;
+            const trap = () => { observations++; };
+            const traps = { get: trap, getOwnPropertyDescriptor: trap, ownKeys: trap,
+                getPrototypeOf: trap, preventExtensions: trap, apply: trap };
+            const pair = Proxy.revocable(function callable() {}, traps);
+            const p = pair.proxy;
+
+            function rejects(root) {
+                try { harden(root); }
+                catch (err) { return err instanceof TypeError; }
+                return false;
+            }
+
+            if (!rejects(p)) return false;
+            view.extra = p;
+            if (!rejects(view) || view.extra !== p || !delete view.extra) return false;
+            Object.defineProperty(view, 'getter', {get: p, configurable: true});
+            if (!rejects(view) || Object.getOwnPropertyDescriptor(view, 'getter').get !== p
+                || !delete view.getter) return false;
+            Object.defineProperty(view, 'setter', {set: p, configurable: true});
+            if (!rejects(view) || Object.getOwnPropertyDescriptor(view, 'setter').set !== p
+                || !delete view.setter) return false;
+            if (!Reflect.setPrototypeOf(view, p) || !rejects(view)
+                || Reflect.getPrototypeOf(view) !== p
+                || !Reflect.setPrototypeOf(view, previousPrototype)) return false;
+
+            harden(pair.revoke);
+            pair.revoke();
+            view.extra = p;
+            if (!rejects(view) || !rejects(p) || !delete view.extra) return false;
+            const descriptor = Object.getOwnPropertyDescriptor(view, 'child');
+            return observations === 0 && Object.isExtensible(view)
+                && Object.isExtensible(child) && Object.isExtensible(child.nested)
+                && descriptor.enumerable && descriptor.writable && descriptor.configurable
+                && descriptor.value === child && view === original
+                && view.length === 104857600 && alias.buffer === view.buffer;
+        })();
+    "#;
+    let fixture = Scratch::new(PROFILE_62, "proxy-edge", true);
+    let variant = Variant {
+        name: "proxy-edge",
+        view: LARGE_BYTES,
+        backing: LARGE_BYTES,
+        more_descriptors: false,
+        sparse: true,
+    };
+    {
+        let store = SqliteStore::open(fixture.db()).unwrap();
+        seed(&store, PROFILE_62, &variant, Some(PROBE));
+    }
+    let reopened = SqliteStore::open(fixture.db()).unwrap();
+    let mut group = MeasuredGroup::new(reopened.begin(Some("seed")).unwrap(), &reopened);
+    let (_, result) = run(&mut group, PROFILE_62, PROBE, SETUP_BUDGET);
+    assert_eq!(result, Value::Bool(true));
+    assert_eq!(group.payload, Payload::default());
+    group.discard().unwrap();
 }

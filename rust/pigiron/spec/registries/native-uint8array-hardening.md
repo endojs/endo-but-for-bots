@@ -384,3 +384,9 @@ Elapsed delivery times exclude seed creation and process startup.
 The regression assertions compare fuel and I/O.
 At 21 credits the VM rolled back, and replay at 22 credits preserved alias behavior.
 Run the profile 58 command above with `native_uint8_harden_profile_62`.
+
+A separate native test reopens a sparse 100 MiB view and attaches a callable Proxy through
+an ordinary data property, an accessor getter, an accessor setter and the view's prototype.
+Hardening rejects each case without invoking a trap or reading or writing a payload page.
+The view and previously visited child objects retain their original extensibility and descriptors.
+The test also hardens the revoker, invokes it, and repeats the rejection with the revoked Proxy.
