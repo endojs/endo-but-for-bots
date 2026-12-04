@@ -161,19 +161,23 @@ where
             .unwrap_or(0)
         };
         for (owner, registry) in changed_headers {
-            let previous_registry = if u64::from_be_bytes(owner.to_bytes()) <= old_object_frontier {
-                previous(
+            let existed = u64::from_be_bytes(owner.to_bytes()) <= old_object_frontier;
+            let previous_registry = if existed {
+                let previous = previous(
                     &object_key(owner, 1),
                     pigiron_proxy_record::MAX_RECORD_BYTES,
-                )?
-                .as_deref()
-                    == Some(&[FINALIZATION_REGISTRY_TAG])
+                )?;
+                match previous.as_deref() {
+                    Some([FINALIZATION_REGISTRY_TAG]) => true,
+                    Some([FINALIZATION_REGISTRY_TAG, ..]) => {
+                        return Err(corrupt("malformed previous finalization owner header"));
+                    }
+                    _ => false,
+                }
             } else {
                 false
             };
-            if u64::from_be_bytes(owner.to_bytes()) <= old_object_frontier
-                && previous_registry != registry
-            {
+            if existed && previous_registry != registry {
                 return Err(corrupt("cannot change finalization owner brand"));
             }
             if registry {

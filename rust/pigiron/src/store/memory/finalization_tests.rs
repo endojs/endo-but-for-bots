@@ -490,6 +490,12 @@ fn publication_accepts_ordinary_call_roles_for_native_heap_callbacks() {
         let resolver;
         new Promise(resolve => { resolver = resolve; });
         const promises = new FinalizationRegistry(resolver);
+        let finallyCallback;
+        const promise = Promise.resolve(0);
+        promise.then = function (fulfilled) { finallyCallback = fulfilled; };
+        promise.finally(() => {});
+        const wrap = new FinalizationRegistry(finallyCallback);
+        const proxied = new FinalizationRegistry(new Proxy(() => {}, {}));
     ",
     );
     let published = group.commit(next("callbacks"), &[]);
