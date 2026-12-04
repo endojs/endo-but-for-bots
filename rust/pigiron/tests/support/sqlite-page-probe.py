@@ -50,7 +50,7 @@ static struct {
   unsigned char owned;
 } probeOwnerCache[256];
 static int probeInGet;
-static int probeEvents, probeDynamicOwnership;
+static int probeEvents, probeDynamicOwnership, probeWeak;
 static unsigned probeRoot;
 static const char *const probeNames[] = {
   "other", "map-point", "map-metadata", "range", "record-other"
@@ -104,6 +104,8 @@ static void probeInit(void){
   probeEnabled = getenv("PIGIRON_SQLITE_PAGE_PROBE")!=0;
   if( !probeEnabled ) return;
   if( atexit(probeReport)!=0 ) abort();
+  probeWeak = getenv("PIGIRON_WEAK_NATIVE_PAGE_PROBE")!=0;
+  probeDatabase = getenv("PIGIRON_SQLITE_PROBE_DB");
   probeEvents = getenv("PIGIRON_SQLITE_PAGE_EVENTS")!=0;
   probeDynamicOwnership = getenv("PIGIRON_SQLITE_PROBE_DYNAMIC_OWNER")!=0;
   if( id ){
@@ -116,7 +118,6 @@ static void probeInit(void){
       probeMapId[i] = (unsigned char)strtoul(byte, 0, 16);
     }
     probeHasMapId = 1;
-    probeDatabase = getenv("PIGIRON_SQLITE_PROBE_DB");
     if( probeCollectionRoot ){
       long size;
       if( !probeDatabase || !ownerPath || !(probeOwners = fopen(ownerPath, "rb")) ) abort();
@@ -189,12 +190,24 @@ static void probeUnixIo(
   errno = savedErrno;
 }
 
+/* Emit page-number events for the external weak-collection census. */
+static void probeWeakPage(const char *kind, const char *path, unsigned page, unsigned bytes){
+  const char *role;
+  if( probeEnabled<0 ) probeInit();
+  if( !probeWeak || !probeEvents ) return;
+  role = probeFileRole(path);
+  if( strcmp(role, "other")==0 ) return;
+  printf("sqlite-weak-page %s %s %u %u\n", kind, role, page, bytes);
+  fflush(stdout);
+}
+
 /* Classify frames using the seed census. For mutating wakes also report any
 ** other frame by page number for the endpoint and allocation owner checks.
 ** Invalid recovery frames remain in unattributed WAL and Unix events. */
 static void probeWalPage(int recover, unsigned bytes, const char *path, unsigned page){
   int owned;
   if( probeEnabled<0 ) probeInit();
+  probeWeakPage(recover ? "recover" : "checkpoint", path, page, bytes);
   if( !probeOwners || strcmp(probeFileRole(path), "wal")!=0 ) return;
   owned = probeOwnsPage(page, 1);
   if( probeDynamicOwnership && !owned ){
@@ -214,6 +227,8 @@ static void probePage(int method, Pager *pager, Pgno page, PgHdr *header){
   int bytes = pager->pageSize;
   if( probeEnabled<0 ) probeInit();
   if( !probeEnabled ) return;
+  const char *methods[] = {"get", "cache-lookup", "direct-overflow"};
+  probeWeakPage(methods[method], sqlite3PagerFilename(pager, 0), page, bytes);
   int mainDb = probeOwners && strcmp(sqlite3PagerFilename(pager, 0), probeDatabase)==0;
   int owned = mainDb ? probeOwnsPage(page, 0) : 0;
   if( owned ) probeWork(PROBE_COLLECTION_PAGE, bytes, owned==2 ? probeMaskRoot : probeCollectionRoot, page);
@@ -226,7 +241,6 @@ static void probePage(int method, Pager *pager, Pgno page, PgHdr *header){
   probeCounts[probeBucket].visits[method]++;
   probeCounts[probeBucket].bytes += bytes;
   if( probeEvents ){
-    const char *methods[] = {"get", "cache-lookup", "direct-overflow"};
     printf("sqlite-page %s %s %p %u %d\n",
       probeNames[probeBucket], methods[method], (void*)pager, page, bytes);
     fflush(stdout);
@@ -237,6 +251,11 @@ static void probePage(int method, Pager *pager, Pgno page, PgHdr *header){
 BTREE_COUNTER = r"""
 static void probeCursor(int kind, BtCursor *cursor, unsigned bytes){
   probeWork(kind, bytes, cursor->pgnoRoot, cursor->pPage ? cursor->pPage->pgno : 0);
+}
+
+static unsigned probeVmRoot(VdbeCursor *cursor){
+  if( !probeWeak || cursor->eCurType!=CURTYPE_BTREE || !cursor->uc.pCursor ) return 0;
+  return cursor->uc.pCursor->pgnoRoot;
 }
 
 static int probeVarint(const u8 *record, unsigned limit, unsigned *pos, u32 *value){
@@ -388,6 +407,12 @@ def instrument(source):
         ("  return id->pMethods->xFetch(id, iOff, iAmt, pp);",
          "  int rc = id->pMethods->xFetch(id, iOff, iAmt, pp);\n"
          "  if( rc==SQLITE_OK && *pp ) probeWork(PROBE_FETCH, iAmt, 0, 0);\n  return rc;"),
+        ("  rc = walWriteToLog(p, pData, p->szPage, iOffset+sizeof(aFrame));",
+         "  rc = walWriteToLog(p, pData, p->szPage, iOffset+sizeof(aFrame));\n"
+         "  if( !rc ) probeWeakPage(\"frame\", p->pWal->zWalName, pPage->pgno, p->szPage+sizeof(aFrame));"),
+        ("        p->flags &= ~PGHDR_WAL_APPEND;",
+         "        probeWeakPage(\"overwrite\", pWal->zWalName, p->pgno, szPage);\n"
+         "        p->flags &= ~PGHDR_WAL_APPEND;"),
         ("    if( got==cnt ) break;",
          "    probeUnixIo(\"read\", id->zPath, offset, cnt, got);\n"
          "    if( got==cnt ) break;"),
@@ -442,16 +467,16 @@ def instrument(source):
          "  probeCursor(PROBE_ADVANCE, pCur, 0);"),
         ("    pC->cacheStatus = p->cacheCtr;\n    if( (aOffset[0] = pC->aRow[0])<0x80 ){",
          "    pC->cacheStatus = p->cacheCtr;\n"
-         "    probeWork(PROBE_VM_HEADER, 5, 0, 0);\n"
+         "    probeWork(PROBE_VM_HEADER, 5, probeVmRoot(pC), 0);\n"
          "    if( (aOffset[0] = pC->aRow[0])<0x80 ){"),
         ("      pC->nHdrParsed = i;\n      pC->iHdrOffset = (u32)(zHdr - zData);",
-         "      probeWork(PROBE_VM_HEADER, (u32)(zHdr-zData)-pC->iHdrOffset, 0, 0);\n"
+         "      probeWork(PROBE_VM_HEADER, (u32)(zHdr-zData)-pC->iHdrOffset, probeVmRoot(pC), 0);\n"
          "      pC->nHdrParsed = i;\n      pC->iHdrOffset = (u32)(zHdr - zData);"),
         ("    zData = pC->aRow + aOffset[p2];",
-         "    probeWork(PROBE_VM_COLUMN, aOffset[p2+1]-aOffset[p2], 0, 0);\n"
+         "    probeWork(PROBE_VM_COLUMN, aOffset[p2+1]-aOffset[p2], probeVmRoot(pC), 0);\n"
          "    zData = pC->aRow + aOffset[p2];"),
         ("      rc = vdbeColumnFromOverflow(pC, p2, t, aOffset[p2],",
-         "      probeWork(PROBE_VM_COLUMN, aOffset[p2+1]-aOffset[p2], 0, 0);\n"
+         "      probeWork(PROBE_VM_COLUMN, aOffset[p2+1]-aOffset[p2], probeVmRoot(pC), 0);\n"
          "      rc = vdbeColumnFromOverflow(pC, p2, t, aOffset[p2],"),
         ("  z = zHex = contextMalloc(context, ((i64)n)*2 + 1);",
          "  probeWork(PROBE_VM_HEX, 3*(unsigned long long)n+1, 0, 0);\n"
@@ -487,6 +512,9 @@ def instrument(source):
         ("    aTmp[iOut++] = logpage;",
          "    probeWork(PROBE_WAL_SORT, 4*sizeof(ht_slot)+4*sizeof(u32), 0, dbpage);\n"
          "    aTmp[iOut++] = logpage;"),
+        ("    ** the page. Return without further ado.  */",
+         "    ** the page. Return without further ado.  */\n"
+         "    probeWeakPage(\"cache-get\", sqlite3PagerFilename(pPager, 0), pgno, pPager->pageSize);"),
         (
             "  return pPager->xGet(pPager, pgno, ppPage, flags);",
             "  int rc;\n"
@@ -537,6 +565,8 @@ def compile_with_probe(args):
     with tempfile.TemporaryDirectory(prefix="pigiron-amalgamation-") as workspace:
         modified = Path(workspace) / "sqlite3.c"
         modified.write_text(instrument(source.read_bytes()))
+        if os.environ.get("PIGIRON_WEAK_NATIVE_PAGE_PROBE"):
+            args += ["-DSQLITE_ENABLE_OFFSET_SQL_FUNC"]
         args[index:index + 1] = ["-I", str(source.resolve().parent), str(modified)]
         subprocess.run([*compiler, *args], check=True)
 
@@ -552,7 +582,14 @@ def run_fixture(args):
         CC=str(Path(__file__).resolve()),
         PIGIRON_PROBE_REAL_CC=environment.get("CC", "cc"),
     )
-    if args and args[0] == "--inventory":
+    if args and args[0] == "--weak-collections":
+        test = "weak_collection_workload"
+        default = ["--exact", "selected_weak_work_is_size_independent_cold_and_warm"]
+        fixture_args = args[1:]
+        features = "native-sqlite,conformance-cli"
+        environment.pop("PIGIRON_SQLITE_PAGE_PROBE", None)
+        environment["PIGIRON_WEAK_NATIVE_PAGE_PROBE"] = "1"
+    elif args and args[0] == "--inventory":
         test = "sqlite_inventory_pages"
         default = ["--exact", "native_inventory_page_probe", "--ignored"]
         fixture_args = args[1:]
