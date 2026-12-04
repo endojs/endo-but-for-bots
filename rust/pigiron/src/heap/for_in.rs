@@ -67,6 +67,12 @@ pub(crate) enum ForInCandidate {
     Exhausted,
 }
 
+pub(crate) enum ForInProbe {
+    Unseen(Vec<u8>),
+    Skip,
+    Exhausted,
+}
+
 impl ForInCursor {
     pub(crate) fn name_bytes(&self) -> usize {
         self.snapshot_bytes as usize + self.visited_bytes as usize
@@ -241,7 +247,7 @@ pub(super) fn legal_name(record: &[u8]) -> Result<usize, StoreError> {
     }
 }
 
-fn name_units(record: &[u8]) -> impl Iterator<Item = u16> + '_ {
+pub(crate) fn name_units(record: &[u8]) -> impl Iterator<Item = u16> + '_ {
     record[1..]
         .chunks_exact(2)
         .map(|unit| u16::from_be_bytes([unit[0], unit[1]]))
@@ -367,13 +373,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         mut charge: impl FnMut(u64) -> Result<(), E>,
         integer_index: impl Fn(&[u16]) -> Option<Option<u32>>,
     ) -> Result<(), E> {
-        if cursor.has_snapshot() {
-            return Err(corrupt("for-in snapshot already exists").into());
-        }
-        if cursor.levels == MAX_LEVELS {
-            return Err(EnumerationLimit("prototype-depth").into());
-        }
-        charge(1)?;
+        self.for_in_start_snapshot(cursor, &mut charge)?;
         let mut indices = Vec::new();
         let mut strings = Vec::new();
         let mut bytes = 0;
@@ -467,32 +467,114 @@ impl<G: StoreGroup> Heap<'_, G> {
 
         indices.sort_unstable_by_key(|(index, _)| *index);
         strings.sort_unstable_by_key(|(ordinal, _)| *ordinal);
-        cursor.levels += 1;
-        cursor.snapshot_count = (indices.len() + strings.len()) as u32;
-        cursor.snapshot_bytes = bytes as u32;
+        let count = indices.len() + strings.len();
         let ordered = indices
             .into_iter()
             .map(|(_, name)| name)
             .chain(strings.into_iter().map(|(_, name)| name));
-        for (index, name) in ordered.enumerate() {
-            self.stage(&[Change::Put(
-                cursor.snapshot_key(index as u32),
-                encode_value(&Value::String(name)),
-            )])?;
+        self.for_in_write_snapshot(cursor, count, bytes, ordered)
+    }
+
+    pub(crate) fn for_in_start_snapshot<E: From<StoreError> + From<EnumerationLimit>>(
+        &self,
+        cursor: &ForInCursor,
+        mut charge: impl FnMut(u64) -> Result<(), E>,
+    ) -> Result<(), E> {
+        if cursor.has_snapshot() {
+            return Err(corrupt("for-in snapshot already exists").into());
+        }
+        if cursor.levels == MAX_LEVELS {
+            return Err(EnumerationLimit("prototype-depth").into());
+        }
+        charge(1)
+    }
+
+    pub(crate) fn for_in_guest_snapshot<E: From<StoreError> + From<EnumerationLimit>>(
+        &mut self,
+        cursor: &mut ForInCursor,
+        other_bytes: usize,
+        count: usize,
+        names: impl Iterator<Item = Vec<u16>>,
+        mut charge: impl FnMut(u64) -> Result<(), E>,
+    ) -> Result<(), E> {
+        if count > MAX_KEYS as usize {
+            return Err(EnumerationLimit("own-properties").into());
+        }
+        let base = other_bytes + cursor.name_bytes();
+        let mut bytes = 0;
+        cursor.levels += 1;
+        for (index, name) in names.enumerate() {
+            let units = name.len();
+            if units > MAX_STRING_UNITS {
+                return Err(corrupt("oversized own key name").into());
+            }
+            bytes += 1 + 2 * units;
+            check_growth::<E>(base + bytes)?;
+            charge(1)?;
+            charge_units(units, &mut charge)?;
+            self.for_in_write_snapshot_name(cursor, index, name)?;
+            cursor.snapshot_count += 1;
+        }
+        cursor.snapshot_bytes = bytes as u32;
+        self.stage(&[cursor.owner_change(ForInOwner::Active)])?;
+        Ok(())
+    }
+
+    fn for_in_write_snapshot<E: From<StoreError>>(
+        &mut self,
+        cursor: &mut ForInCursor,
+        count: usize,
+        bytes: usize,
+        names: impl Iterator<Item = Vec<u16>>,
+    ) -> Result<(), E> {
+        cursor.levels += 1;
+        cursor.snapshot_count = count as u32;
+        cursor.snapshot_bytes = bytes as u32;
+        for (index, name) in names.enumerate() {
+            self.for_in_write_snapshot_name(cursor, index, name)?;
         }
         self.stage(&[cursor.owner_change(ForInOwner::Active)])?;
         Ok(())
+    }
+
+    fn for_in_write_snapshot_name(
+        &mut self,
+        cursor: &ForInCursor,
+        index: usize,
+        name: Vec<u16>,
+    ) -> Result<(), StoreError> {
+        self.stage(&[Change::Put(
+            cursor.snapshot_key(index as u32),
+            encode_value(&Value::String(name)),
+        )])
     }
 
     pub(crate) fn for_in_candidate<E: From<StoreError> + From<EnumerationLimit>>(
         &mut self,
         cursor: &mut ForInCursor,
         other_bytes: usize,
-        mut charge: impl FnMut(u64) -> Result<(), E>,
+        charge: impl FnMut(u64) -> Result<(), E>,
         integer_index: impl Fn(&[u16]) -> Option<Option<u32>>,
     ) -> Result<ForInCandidate, E> {
+        match self.for_in_probe(cursor, charge)? {
+            ForInProbe::Unseen(name) => {
+                let units: Vec<_> = name_units(&name).collect();
+                let enumerable =
+                    self.own_string_enumerable(&cursor.object, &units, integer_index)?;
+                self.for_in_finish_candidate(cursor, other_bytes, name, units, enumerable)
+            }
+            ForInProbe::Skip => Ok(ForInCandidate::Skip),
+            ForInProbe::Exhausted => Ok(ForInCandidate::Exhausted),
+        }
+    }
+
+    pub(crate) fn for_in_probe<E: From<StoreError>>(
+        &mut self,
+        cursor: &mut ForInCursor,
+        mut charge: impl FnMut(u64) -> Result<(), E>,
+    ) -> Result<ForInProbe, E> {
         if cursor.next == cursor.snapshot_count {
-            return Ok(ForInCandidate::Exhausted);
+            return Ok(ForInProbe::Exhausted);
         }
         charge(1)?;
         let name = self.read_for_in_name(
@@ -501,10 +583,7 @@ impl<G: StoreGroup> Heap<'_, G> {
             cursor.snapshot_bytes,
         )?;
         charge_units(legal_name(&name)?, &mut charge)?;
-        let seen = cursor.seen_key(&name);
-        let membership = self.group.read_bounded(&seen, 4)?;
-        let mut changes = Vec::with_capacity(3);
-        let result = if let Some(index) = membership {
+        if let Some(index) = self.group.read_bounded(&cursor.seen_key(&name), 4)? {
             let index = u32_record(&index)?;
             if index >= cursor.visited_count
                 || self.read_for_in_name(
@@ -515,31 +594,45 @@ impl<G: StoreGroup> Heap<'_, G> {
             {
                 return Err(corrupt("inconsistent for-in membership").into());
             }
-            ForInCandidate::Skip
+            cursor.next += 1;
+            self.stage(&[cursor.owner_change(ForInOwner::Active)])?;
+            Ok(ForInProbe::Skip)
         } else {
             charge(1)?;
-            let units: Vec<_> = name_units(&name).collect();
-            if let Some(enumerable) =
-                self.own_string_enumerable(&cursor.object, &units, integer_index)?
-            {
-                if cursor.visited_count == MAX_KEYS {
-                    return Err(EnumerationLimit("for-in-visited-names").into());
-                }
-                check_growth::<E>(other_bytes + cursor.name_bytes() + name.len())?;
-                changes.extend([
-                    Change::Put(seen, cursor.visited_count.to_be_bytes().to_vec()),
-                    Change::Put(cursor.visit_key(cursor.visited_count), name),
-                ]);
-                cursor.visited_count += 1;
-                cursor.visited_bytes += 1 + 2 * units.len() as u32;
-                if enumerable {
-                    ForInCandidate::Yield(units)
-                } else {
-                    ForInCandidate::Skip
-                }
+            Ok(ForInProbe::Unseen(name))
+        }
+    }
+
+    pub(crate) fn for_in_finish_candidate<E: From<StoreError> + From<EnumerationLimit>>(
+        &mut self,
+        cursor: &mut ForInCursor,
+        other_bytes: usize,
+        name: Vec<u8>,
+        units: Vec<u16>,
+        enumerable: Option<bool>,
+    ) -> Result<ForInCandidate, E> {
+        let mut changes = Vec::with_capacity(3);
+        let result = if let Some(enumerable) = enumerable {
+            if cursor.visited_count == MAX_KEYS {
+                return Err(EnumerationLimit("for-in-visited-names").into());
+            }
+            check_growth::<E>(other_bytes + cursor.name_bytes() + name.len())?;
+            cursor.visited_bytes += name.len() as u32;
+            changes.extend([
+                Change::Put(
+                    cursor.seen_key(&name),
+                    cursor.visited_count.to_be_bytes().to_vec(),
+                ),
+                Change::Put(cursor.visit_key(cursor.visited_count), name),
+            ]);
+            cursor.visited_count += 1;
+            if enumerable {
+                ForInCandidate::Yield(units)
             } else {
                 ForInCandidate::Skip
             }
+        } else {
+            ForInCandidate::Skip
         };
         cursor.next += 1;
         changes.push(cursor.owner_change(ForInOwner::Active));

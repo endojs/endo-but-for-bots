@@ -3,7 +3,9 @@
 use crate::{
     compiler::{LoopKind, ScriptProgram},
     heap::{
-        for_in::{EnumerationLimit, ForInCandidate, ForInCursor, ForInError},
+        for_in::{
+            name_units, EnumerationLimit, ForInCandidate, ForInCursor, ForInError, ForInProbe,
+        },
         Value,
     },
     store::StoreGroup,
@@ -13,6 +15,7 @@ use super::{
     for_of::{LiveLoop, LoopRecord},
     invalid_code,
     native::index_key_for_profile,
+    realm::PropertyKey,
     Stop, Vm, VmResult,
 };
 
@@ -116,26 +119,29 @@ impl<G: StoreGroup> Vm<'_, G> {
         cursor: &mut ForInCursor,
         other_bytes: usize,
     ) -> VmResult<Option<Vec<u16>>> {
+        let mut proxy = self.is_guest_proxy(&cursor.object)?;
         if !cursor.has_snapshot() {
-            self.for_in_snapshot(cursor, other_bytes)?;
+            self.for_in_snapshot(cursor, other_bytes, proxy)?;
         }
-        // Prototype links can change during guest execution between steps.
+        // Raw prototype cycles indicate corruption. A Proxy may report the
+        // same object and later report a different one. Its virtual edges are
+        // bounded by the cursor's durable prototype-depth counter instead.
         let mut traversed = Vec::new();
         loop {
-            let fuel = &mut self.fuel;
-            match self.heap.for_in_candidate(
-                cursor,
-                other_bytes,
-                |work| Self::debit(fuel, work),
-                |name| index_key_for_profile(name, self.profile),
-            )? {
+            match self.for_in_candidate(cursor, other_bytes, proxy)? {
                 ForInCandidate::Yield(name) => return Ok(Some(name)),
                 ForInCandidate::Skip => {}
                 ForInCandidate::Exhausted => {
                     let fuel = &mut self.fuel;
                     self.heap
                         .for_in_leave_level(cursor, |work| Self::debit(fuel, work))?;
-                    let prototype = self.next_prototype(&cursor.object, &mut traversed, true)?;
+                    let prototype = if proxy {
+                        traversed.clear();
+                        self.charge(1)?;
+                        self.binding_prototype(&cursor.object)?
+                    } else {
+                        self.next_prototype(&cursor.object, &mut traversed, true)?
+                    };
                     if prototype == Value::Null {
                         return Ok(None);
                     }
@@ -143,20 +149,83 @@ impl<G: StoreGroup> Vm<'_, G> {
                         return Err(invalid_code("cyclic stored prototype chain"));
                     }
                     cursor.object = prototype;
-                    self.for_in_snapshot(cursor, other_bytes)?;
+                    proxy = self.is_guest_proxy(&cursor.object)?;
+                    self.for_in_snapshot(cursor, other_bytes, proxy)?;
                 }
             }
         }
     }
 
-    fn for_in_snapshot(&mut self, cursor: &mut ForInCursor, other_bytes: usize) -> VmResult<()> {
+    fn for_in_candidate(
+        &mut self,
+        cursor: &mut ForInCursor,
+        other_bytes: usize,
+        proxy: bool,
+    ) -> VmResult<ForInCandidate> {
         let fuel = &mut self.fuel;
-        self.heap.for_in_snapshot(
-            cursor,
-            other_bytes,
-            |work| Self::debit(fuel, work),
-            |name| index_key_for_profile(name, self.profile),
-        )
+        if !proxy {
+            return self.heap.for_in_candidate(
+                cursor,
+                other_bytes,
+                |work| Self::debit(fuel, work),
+                |name| index_key_for_profile(name, self.profile),
+            );
+        }
+        let name = match self
+            .heap
+            .for_in_probe(cursor, |work| Self::debit(fuel, work))?
+        {
+            ForInProbe::Unseen(name) => name,
+            ForInProbe::Skip => return Ok(ForInCandidate::Skip),
+            ForInProbe::Exhausted => return Ok(ForInCandidate::Exhausted),
+        };
+        let (units, enumerable) = self.with_proxy_scratch_scope(|vm| {
+            // The encoded name and decoded trap key both survive reentry.
+            vm.reserve_proxy_scratch(2 * name.len())?;
+            let key = PropertyKey::String(name_units(&name).collect());
+            let enumerable = vm
+                .proxy_observed_own_property(&cursor.object, &key, true)?
+                .map(|property| property.enumerable());
+            let PropertyKey::String(units) = key else {
+                unreachable!("for-in keys are strings");
+            };
+            Ok((units, enumerable))
+        })?;
+        self.heap
+            .for_in_finish_candidate(cursor, other_bytes, name, units, enumerable)
+    }
+
+    fn for_in_snapshot(
+        &mut self,
+        cursor: &mut ForInCursor,
+        other_bytes: usize,
+        proxy: bool,
+    ) -> VmResult<()> {
+        let fuel = &mut self.fuel;
+        if !proxy {
+            return self.heap.for_in_snapshot(
+                cursor,
+                other_bytes,
+                |work| Self::debit(fuel, work),
+                |name| index_key_for_profile(name, self.profile),
+            );
+        }
+        self.heap
+            .for_in_start_snapshot::<Stop>(cursor, |work| Self::debit(fuel, work))?;
+        let object = cursor.object.clone();
+        self.with_guest_own_keys(&object, |vm, keys| {
+            let count = keys.len();
+            vm.heap.for_in_guest_snapshot(
+                cursor,
+                other_bytes,
+                count,
+                keys.into_iter().filter_map(|key| match key {
+                    PropertyKey::String(name) => Some(name),
+                    _ => None,
+                }),
+                |work| Self::debit(&mut vm.fuel, work),
+            )
+        })
     }
 
     pub(super) fn for_in_retire(&mut self, cursor: &ForInCursor) -> VmResult<()> {
