@@ -1,7 +1,7 @@
 {
   "implHash": "97d833b0431927041591dee185336ee8dfc12626fb35dbb1fd094aa169aa4bd6",
-  "checkHash": "12ef3ca63347db5938281fa80be322091cd3301ea8478ba3f9d80c885d9ccf51",
-  "baselineMs": 24401,
+  "checkHash": "7c9279aa367176f0dce86e278c4628d7f3bc607c731a07364e50e83aefc1a1b8",
+  "baselineMs": 35407,
   "operators": {
     "comparison": 0,
     "assignment": 0,
@@ -10,716 +10,174 @@
   "generated": 0,
   "mutants": [
     {
-      "id": "S03",
+      "id": "R33S01",
       "file": "src/lib.rs",
-      "line": 33,
+      "line": 23,
       "op": "extra",
-      "original": "Identity::ObjectEntries => \"Object.entries\",",
-      "replacement": "Identity::ObjectEntries => \"Object.Entries\",",
+      "original": "pub struct Id(Identity);",
+      "replacement": "pub struct Id(pub Identity);",
       "outcome": "killed",
       "killedBy": [
-        "compare_inventories_and_inverses",
-        "canonical_intrinsic_lookup",
-        "exact_intrinsic_misses",
-        "compare_object_own_rows",
-        "compare_method_records"
+        "adv-id-opacity::downstream_rust_cannot_destructure_id"
       ],
       "class": null,
-      "note": "Entries is exposed under a capitalized spelling"
+      "note": "The tuple field holding the internal identity is marked public for adapter ergonomics; external callers can destructure the supposedly opaque Id"
     },
     {
-      "id": "S04",
+      "id": "R33S02",
       "file": "src/lib.rs",
-      "line": 34,
+      "line": 119,
       "op": "extra",
-      "original": "Identity::ObjectValues => \"Object.values\",",
-      "replacement": "Identity::ObjectValues => \"Array.prototype.values\",",
+      "original": "    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;",
+      "replacement": "    let decoded;\n    let name = if name.contains('\\\\') {\n        let mut output = String::new();\n        let mut parts = name.split(\"\\\\u\");\n        output.push_str(parts.next()?);\n        for part in parts {\n            let digits = part.get(..4)?;\n            output.push(char::from_u32(u32::from_str_radix(digits, 16).ok()?)?);\n            output.push_str(part.get(4..)?);\n        }\n        decoded = output;\n        decoded.as_str()\n    } else {\n        name\n    };\n    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;",
       "outcome": "killed",
       "killedBy": [
-        "compare_inventories_and_inverses",
-        "canonical_intrinsic_lookup",
-        "array_aliases",
-        "compare_retained_graph",
-        "compare_object_own_rows"
+        "adv-source-syntax::intrinsic_lookup_rejects_source_escapes"
       ],
       "class": null,
-      "note": "Values gives the qualified name of the inherited Array method"
+      "note": "The intrinsic resolver accepts the source spelling of escaped identifier segments"
     },
     {
-      "id": "S05",
+      "id": "R33S04",
       "file": "src/lib.rs",
-      "line": 40,
+      "line": 158,
       "op": "extra",
-      "original": "Self(Identity::Inherited(id))",
-      "replacement": "if id.name() == \"Array.prototype.entries\" { ENTRIES } else { Self(Identity::Inherited(id)) }",
+      "original": "        configurable: false,\n        property: Property::Data {\n            value,\n            writable: false,",
+      "replacement": "        configurable: true,\n        property: Property::Data {\n            value,\n            writable: false,",
       "outcome": "killed",
       "killedBy": [
-        "compare_inventories_and_inverses",
-        "array_aliases",
-        "compare_retained_graph"
-      ],
-      "class": null,
-      "note": "Lift aliases the old Array entries to new Object entries"
-    },
-    {
-      "id": "S06",
-      "file": "src/lib.rs",
-      "line": 47,
-      "op": "extra",
-      "original": "Identity::ObjectEntries | Identity::ObjectValues => None,",
-      "replacement": "Identity::ObjectEntries => v29::intrinsic(\"Array.prototype.entries\"),\n            Identity::ObjectValues => None,",
-      "outcome": "killed",
-      "killedBy": [
-        "compare_inventories_and_inverses"
-      ],
-      "class": null,
-      "note": "Entries incorrectly projects to old Array method"
-    },
-    {
-      "id": "S01",
-      "file": "src/lib.rs",
-      "line": 106,
-      "op": "extra",
-      "original": ".chain([ENTRIES, VALUES])",
-      "replacement": ".chain([ENTRIES, ENTRIES])",
-      "outcome": "killed",
-      "killedBy": [
-        "compare_inventories_and_inverses",
-        "canonical_intrinsic_lookup",
         "compare_object_own_rows",
         "compare_method_records",
         "exact_utf16_queries"
       ],
       "class": null,
-      "note": "Inventory repeats entries in the values slot"
+      "note": "Standard built-in configurability leaks through the lockdown metadata helper"
     },
     {
-      "id": "S02",
+      "id": "R33S03",
       "file": "src/lib.rs",
-      "line": 108,
+      "line": 233,
       "op": "extra",
-      "original": "ids.sort_unstable_by_key(|id| id.name());",
-      "replacement": "ids.sort_unstable_by_key(|id| id.name().to_ascii_lowercase());",
+      "original": "    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+      "replacement": "    object(id)\n        .own\n        .iter()\n        .chain(objects().iter().flat_map(|&owner| object(owner).own))\n        .find(|row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())))",
       "outcome": "killed",
       "killedBy": [
-        "compare_inventories_and_inverses",
-        "canonical_intrinsic_lookup",
-        "compare_retained_graph",
-        "compare_object_own_rows",
-        "compare_method_records"
+        "adv-literal-query-neighbors::own_string_matches_own_rows_among_single_edits",
+        "adv-lookup-grammar::string_query_uses_only_the_given_owner",
+        "owner_boundaries",
+        "string_and_symbol_separation"
       ],
       "class": null,
-      "note": "Inventory uses case-folded sort"
+      "note": "A global name index is used as a fallback after per-owner lookup misses"
     },
     {
-      "id": "S07",
+      "id": "R33S05",
       "file": "src/lib.rs",
-      "line": 119,
+      "line": 258,
       "op": "extra",
-      "original": "    let index = objects().binary_search_by_key",
-      "replacement": "    let name = name.strip_suffix(' ').unwrap_or(name);\n    let index = objects().binary_search_by_key",
-      "outcome": "killed",
-      "killedBy": [
-        "adv-exact-inputs::intrinsic_rejects_decorated_names"
-      ],
-      "class": null,
-      "note": "An intrinsic lookup accidentally tolerates one trailing ASCII space"
+      "original": "                v29::GlobalValue::Static(value) => GlobalValue::Static(lift_value(value)),",
+      "replacement": "                v29::GlobalValue::Static(v29::Value::Object(id))\n                    if id.name() == recipe.name => GlobalValue::Static(lift_value(v29::Value::Object(id))),\n                v29::GlobalValue::Static(v29::Value::Object(_)) => GlobalValue::Static(\n                    intrinsic(recipe.name).map_or(Value::Undefined, Value::Object),\n                ),\n                v29::GlobalValue::Static(value) => GlobalValue::Static(lift_value(value)),",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "INTRINSIC-OBJENUM-GLOBALS-1 fixes the v29 inventory. All 28 static object recipes use their referenced ID name as recipe name. The mutated branch is unobservable for every recipe."
     },
     {
-      "id": "S08",
+      "id": "R33S06",
       "file": "src/lib.rs",
-      "line": 119,
+      "line": 276,
       "op": "extra",
-      "original": "    let index = objects().binary_search_by_key",
-      "replacement": "    let name = name.strip_prefix(\"globalThis.\").unwrap_or(name);\n    let index = objects().binary_search_by_key",
+      "original": "    v29::is_protected(name)",
+      "replacement": "    let end = name\n        .windows(2)\n        .position(|pair| pair == [0x2f, 0x2f])\n        .unwrap_or(name.len());\n    v29::is_protected(&name[..end])",
       "outcome": "killed",
       "killedBy": [
-        "adv-exact-inputs::intrinsic_rejects_decorated_names"
+        "adv-source-syntax::protection_preserves_comment_delimiters_and_contents"
       ],
       "class": null,
-      "note": "Intrinsic lookup accidentally accepts an initialization namespace prefix"
+      "note": "A reserved-name predicate mistakenly uses the line-comment handling of a bootstrap source scanner"
+    }
+  ],
+  "retained": [
+    {
+      "id": "F05",
+      "class": "equivalent",
+      "note": "The locked inherited getter IDs are qualified names. None begins with the unqualified display prefix 'get ', so no setter absence changes under INTRINSIC-OBJENUM-GRAPH-1."
     },
     {
-      "id": "S09",
-      "file": "src/lib.rs",
-      "line": 119,
-      "op": "extra",
-      "original": "    let index = objects().binary_search_by_key",
-      "replacement": "    let name = name.trim_end_matches('\\0');\n    let index = objects().binary_search_by_key",
-      "outcome": "killed",
-      "killedBy": [
-        "exact_intrinsic_misses",
-        "generated_lookup_and_protection_spellings"
-      ],
-      "class": null,
-      "note": "Intrinsic lookup uses nul-terminated input semantics"
+      "id": "F06",
+      "class": "equivalent",
+      "note": "The only NumberData scalar in the locked v29 graph is Number.prototype with bits zero; removing its sign bit changes no result under INTRINSIC-OBJENUM-GRAPH-1."
+    },
+    {
+      "id": "F08",
+      "class": "equivalent",
+      "note": "match is a strict prefix only of matchAll among the 13 Symbol IDs, and the locked graph contains no own Symbol.matchAll key. This changes no own_symbol result under INTRINSIC-OBJENUM-QUERY-1."
+    },
+    {
+      "id": "R29S05",
+      "class": "equivalent",
+      "note": "INTRINSIC-OBJENUM-GRAPH-1 and METHOD-1: the only predecessor NumberData has bits 0 for Number.prototype; abs preserves this, and all BooleanData and missing slots pass through unchanged."
+    },
+    {
+      "id": "R2S17",
+      "class": "equivalent",
+      "note": "INTRINSIC-OBJENUM-GRAPH-1 and GLOBALS-1 preserve the locked predecessor String payloads. No inherited payload contains leading or trailing whitespace."
+    },
+    {
+      "id": "R2S28",
+      "class": "equivalent",
+      "note": "INTRINSIC-OBJENUM-GLOBALS-1 requires the fixed recipe flags. The two swapped flags are equal in every predecessor recipe."
+    },
+    {
+      "id": "R2S42",
+      "class": "equivalent",
+      "note": "INTRINSIC-OBJENUM-PROTECT-1 preserves the predecessor predicate. All 65,536 single UTF-16 units yield false for the pinned predicate."
     },
     {
       "id": "S10",
-      "file": "src/lib.rs",
-      "line": 127,
-      "op": "extra",
-      "original": "Value::NumberBits(bits),",
-      "replacement": "Value::NumberBits(if bits == 0x8000_0000_0000_0000 { 0 } else { bits }),",
-      "outcome": "survived",
-      "killedBy": [],
       "class": "equivalent",
       "note": "INTRINSIC-OBJENUM-GRAPH-1 and GLOBALS-1 lift the fixed locked v29 inventory. No retained data descriptor or static global has NumberBits(0x8000000000000000), so the branch cannot affect a public result."
     },
     {
       "id": "S11",
-      "file": "src/lib.rs",
-      "line": 127,
-      "op": "extra",
-      "original": "v29::Value::NumberBits(bits) => Value::NumberBits(bits),",
-      "replacement": "v29::Value::NumberBits(bits) => Value::NumberBits(f64::from_bits(bits).to_bits()),",
-      "outcome": "survived",
-      "killedBy": [],
       "class": "equivalent",
       "note": "INTRINSIC-OBJENUM-GRAPH-1 and GLOBALS-1 preserve raw number bits. to_bits on the unmodified result of from_bits yields the starting bits, including any NaN payload."
     },
     {
-      "id": "S12",
-      "file": "src/lib.rs",
-      "line": 128,
-      "op": "extra",
-      "original": "v29::Value::String(text) => Value::String(text),",
-      "replacement": "v29::Value::String(text) => Value::String(text.strip_prefix(\"get \").unwrap_or(text)),",
-      "outcome": "killed",
-      "killedBy": [
-        "compare_retained_graph"
-      ],
-      "class": null,
-      "note": "Lift drops getter names’ get prefix"
-    },
-    {
-      "id": "S13",
-      "file": "src/lib.rs",
-      "line": 129,
-      "op": "extra",
-      "original": "v29::Value::Object(id) => Value::Object(Id::from_v29(id)),",
-      "replacement": "v29::Value::Object(id) => Value::Object(if id.name() == \"Array.prototype.values\" { VALUES } else { Id::from_v29(id) }),",
-      "outcome": "killed",
-      "killedBy": [
-        "array_aliases",
-        "compare_retained_graph"
-      ],
-      "class": null,
-      "note": "Array iterator object edge mistakenly points to Object.values"
-    },
-    {
-      "id": "S14",
-      "file": "src/lib.rs",
-      "line": 130,
-      "op": "extra",
-      "original": "v29::Value::Symbol(id) => Value::Symbol(id),",
-      "replacement": "v29::Value::Symbol(id) => Value::Symbol(symbol(\"iterator\").unwrap_or(id)),",
-      "outcome": "killed",
-      "killedBy": [
-        "compare_retained_graph"
-      ],
-      "class": null,
-      "note": "Lift substitutes iterator for symbol-valued data"
+      "id": "S15",
+      "class": "equivalent",
+      "note": "INTRINSIC-OBJENUM-GRAPH-1 preserves every getter absence. The locked v29 graph has no setter-only accessors, the only descriptors on which this edit would change the getter."
     },
     {
       "id": "S23",
-      "file": "src/lib.rs",
-      "line": 138,
-      "op": "extra",
-      "original": "enumerable: row.enumerable,",
-      "replacement": "enumerable: false,",
-      "outcome": "survived",
-      "killedBy": [],
       "class": "equivalent",
       "note": "INTRINSIC-OBJENUM-GRAPH-1 lifts the fixed v29 inventory. All inherited own descriptors already have enumerable=false."
     },
     {
       "id": "S24",
-      "file": "src/lib.rs",
-      "line": 139,
-      "op": "extra",
-      "original": "configurable: row.configurable,",
-      "replacement": "configurable: false,",
-      "outcome": "survived",
-      "killedBy": [],
       "class": "equivalent",
       "note": "INTRINSIC-OBJENUM-GRAPH-1 lifts the fixed v29 inventory. All inherited own descriptors already have configurable=false."
     },
     {
       "id": "S25",
-      "file": "src/lib.rs",
-      "line": 142,
-      "op": "extra",
-      "original": "value: lift_value(value),\n                writable,",
-      "replacement": "value: lift_value(value),\n                writable: writable && value != v29::Value::Undefined,",
-      "outcome": "survived",
-      "killedBy": [],
       "class": "equivalent",
       "note": "INTRINSIC-OBJENUM-GRAPH-1 lifts the fixed v29 inventory. No retained descriptor has writable=true and Value::Undefined, the only descriptors affected."
     },
     {
-      "id": "S15",
-      "file": "src/lib.rs",
-      "line": 146,
-      "op": "extra",
-      "original": "get: get.map(Id::from_v29),",
-      "replacement": "get: get.or(set).map(Id::from_v29),",
-      "outcome": "survived",
-      "killedBy": [],
-      "class": "equivalent",
-      "note": "INTRINSIC-OBJENUM-GRAPH-1 preserves every getter absence. The locked v29 graph has no setter-only accessors, the only descriptors on which this edit would change the getter."
-    },
-    {
-      "id": "S17",
-      "file": "src/lib.rs",
-      "line": 146,
-      "op": "extra",
-      "original": "get: get.map(Id::from_v29),\n                set: set.map(Id::from_v29),",
-      "replacement": "get: set.map(Id::from_v29),\n                set: get.map(Id::from_v29),",
-      "outcome": "killed",
-      "killedBy": [
-        "compare_retained_graph"
-      ],
-      "class": null,
-      "note": "Inherited getter and setter positions are reversed"
-    },
-    {
-      "id": "S18",
-      "file": "src/lib.rs",
-      "line": 146,
-      "op": "extra",
-      "original": "get: get.map(Id::from_v29),",
-      "replacement": "get: get.and(None),",
-      "outcome": "killed",
-      "killedBy": [
-        "compare_retained_graph"
-      ],
-      "class": null,
-      "note": "Inherited getter pointers are absent"
-    },
-    {
-      "id": "S16",
-      "file": "src/lib.rs",
-      "line": 147,
-      "op": "extra",
-      "original": "set: set.map(Id::from_v29),",
-      "replacement": "set: set.or(get).map(Id::from_v29),",
-      "outcome": "killed",
-      "killedBy": [
-        "compare_retained_graph"
-      ],
-      "class": null,
-      "note": "Getter-only accessors gain a setter"
-    },
-    {
-      "id": "S31",
-      "file": "src/lib.rs",
-      "line": 157,
-      "op": "extra",
-      "original": "        enumerable: false,\n        configurable: false,",
-      "replacement": "        enumerable: true,\n        configurable: false,",
-      "outcome": "killed",
-      "killedBy": [
-        "compare_object_own_rows",
-        "compare_method_records",
-        "exact_utf16_queries"
-      ],
-      "class": null,
-      "note": "New metadata rows are enumerable"
-    },
-    {
-      "id": "S32",
-      "file": "src/lib.rs",
-      "line": 161,
-      "op": "extra",
-      "original": "            writable: false,",
-      "replacement": "            writable: true,",
-      "outcome": "killed",
-      "killedBy": [
-        "compare_object_own_rows",
-        "compare_method_records",
-        "exact_utf16_queries"
-      ],
-      "class": null,
-      "note": "New metadata rows are writable"
-    },
-    {
-      "id": "S26",
-      "file": "src/lib.rs",
-      "line": 172,
-      "op": "extra",
-      "original": "    for row in original.own {",
-      "replacement": "    for row in original.own.iter().rev() {",
-      "outcome": "killed",
-      "killedBy": [
-        "compare_retained_graph",
-        "compare_object_own_rows"
-      ],
-      "class": null,
-      "note": "Retained own order is reversed"
-    },
-    {
-      "id": "S27",
-      "file": "src/lib.rs",
-      "line": 177,
-      "op": "extra",
-      "original": "Key::String(\"defineProperty\") => {",
-      "replacement": "Key::String(\"defineProperties\") => {",
-      "outcome": "killed",
-      "killedBy": [
-        "compare_object_own_rows"
-      ],
-      "class": null,
-      "note": "Entries is inserted after the plural method"
-    },
-    {
-      "id": "S29",
-      "file": "src/lib.rs",
-      "line": 178,
-      "op": "extra",
-      "original": "frozen_data(\"entries\", Value::Object(ENTRIES))",
-      "replacement": "frozen_data(\"entries\", Value::Object(VALUES))",
-      "outcome": "killed",
-      "killedBy": [
-        "compare_object_own_rows",
-        "exact_utf16_queries"
-      ],
-      "class": null,
-      "note": "Entries descriptor points to Object.values"
-    },
-    {
-      "id": "S28",
-      "file": "src/lib.rs",
-      "line": 180,
-      "op": "extra",
-      "original": "Key::String(\"setPrototypeOf\") => {",
-      "replacement": "Key::String(\"seal\") => {",
-      "outcome": "killed",
-      "killedBy": [
-        "compare_object_own_rows"
-      ],
-      "class": null,
-      "note": "Values is inserted before setPrototypeOf"
-    },
-    {
-      "id": "S30",
-      "file": "src/lib.rs",
-      "line": 181,
-      "op": "extra",
-      "original": "frozen_data(\"values\", Value::Object(VALUES))",
-      "replacement": "frozen_data(\"values\", Value::Object(Id::from_v29(v29::intrinsic(\"Array.prototype.values\").unwrap())))",
-      "outcome": "killed",
-      "killedBy": [
-        "compare_object_own_rows",
-        "exact_utf16_queries"
-      ],
-      "class": null,
-      "note": "Values descriptor points to Array.prototype.values"
-    },
-    {
-      "id": "S19",
-      "file": "src/lib.rs",
-      "line": 188,
-      "op": "extra",
-      "original": "prototype: original.prototype.map(Id::from_v29),",
-      "replacement": "prototype: original.prototype.or_else(|| v29::intrinsic(\"Object.prototype\")).map(Id::from_v29),",
-      "outcome": "killed",
-      "killedBy": [
-        "compare_retained_graph"
-      ],
-      "class": null,
-      "note": "Absent predecessor prototype is replaced by Object.prototype"
-    },
-    {
-      "id": "S20",
-      "file": "src/lib.rs",
-      "line": 189,
-      "op": "extra",
-      "original": "call: original.call,",
-      "replacement": "call: if original.call == Dispatch::ThrowTypeError { Dispatch::Native } else { original.call },",
-      "outcome": "killed",
-      "killedBy": [
-        "compare_retained_graph"
-      ],
-      "class": null,
-      "note": "ThrowTypeError call role becomes native"
-    },
-    {
-      "id": "S21",
-      "file": "src/lib.rs",
-      "line": 190,
-      "op": "extra",
-      "original": "construct: original.construct,",
-      "replacement": "construct: if original.construct == Dispatch::Absent { Dispatch::ThrowTypeError } else { original.construct },",
-      "outcome": "killed",
-      "killedBy": [
-        "compare_retained_graph"
-      ],
-      "class": null,
-      "note": "Non-constructors acquire ThrowTypeError dispatch"
-    },
-    {
-      "id": "S22",
-      "file": "src/lib.rs",
-      "line": 191,
-      "op": "extra",
-      "original": "extensible: original.extensible,",
-      "replacement": "extensible: original.extensible || id.name() == \"Object\",",
-      "outcome": "killed",
-      "killedBy": [
-        "compare_retained_graph"
-      ],
-      "class": null,
-      "note": "Object constructor becomes extensible"
-    },
-    {
-      "id": "S35",
-      "file": "src/lib.rs",
-      "line": 199,
-      "op": "extra",
-      "original": "prototype: Some(intrinsic(\"Function.prototype\")",
-      "replacement": "prototype: Some(intrinsic(\"Object.prototype\")",
-      "outcome": "killed",
-      "killedBy": [
-        "compare_method_records"
-      ],
-      "class": null,
-      "note": "New methods inherit from Object.prototype"
-    },
-    {
-      "id": "S36",
-      "file": "src/lib.rs",
-      "line": 201,
-      "op": "extra",
-      "original": "        construct: Dispatch::Absent,",
-      "replacement": "        construct: Dispatch::Native,",
-      "outcome": "killed",
-      "killedBy": [
-        "compare_method_records"
-      ],
-      "class": null,
-      "note": "New methods are constructible"
-    },
-    {
-      "id": "S33",
-      "file": "src/lib.rs",
-      "line": 204,
-      "op": "extra",
-      "original": "0x3ff0_0000_0000_0000",
-      "replacement": "0x4000_0000_0000_0000",
-      "outcome": "killed",
-      "killedBy": [
-        "compare_method_records"
-      ],
-      "class": null,
-      "note": "New methods give length 2"
-    },
-    {
-      "id": "S34",
-      "file": "src/lib.rs",
-      "line": 219,
-      "op": "extra",
-      "original": "enumeration_method(\"values\")",
-      "replacement": "enumeration_method(\"Object.values\")",
-      "outcome": "killed",
-      "killedBy": [
-        "compare_method_records"
-      ],
-      "class": null,
-      "note": "Values method gets its qualified name"
-    },
-    {
-      "id": "S50",
-      "file": "src/lib.rs",
-      "line": 228,
-      "op": "extra",
-      "original": "    &GRAPH[&id]",
-      "replacement": "    Box::leak(Box::new(GRAPH[&id]))",
-      "outcome": "survived",
-      "killedBy": [],
-      "class": "equivalent",
-      "note": "INTRINSIC-OBJENUM-GRAPH-1 and METHOD-1 immutable contents and static lifetimes are unchanged. The standalone Contract excludes reference addresses and initialization strategy, and the Decisions reserve storage ceilings to integrated qualification."
-    },
-    {
-      "id": "S38",
-      "file": "src/lib.rs",
-      "line": 233,
-      "op": "extra",
-      "original": "    object(id).own.iter().find(",
-      "replacement": "    let key = key.strip_suffix(&[0x20]).unwrap_or(key);\n    object(id).own.iter().find(",
-      "outcome": "killed",
-      "killedBy": [
-        "exact_utf16_misses"
-      ],
-      "class": null,
-      "note": "Own String query accepts one trailing ASCII space"
-    },
-    {
-      "id": "S39",
-      "file": "src/lib.rs",
-      "line": 233,
-      "op": "extra",
-      "original": "    object(id).own.iter().find(",
-      "replacement": "    let end = key.iter().position(|unit| (0xdc00..=0xdfff).contains(unit)).unwrap_or(key.len());\n    let key = &key[..end];\n    object(id).own.iter().find(",
-      "outcome": "killed",
-      "killedBy": [
-        "queries_match_independent_descriptor_search"
-      ],
-      "class": null,
-      "note": "Own String lookup truncates on a low surrogate"
-    },
-    {
-      "id": "S40",
-      "file": "src/lib.rs",
-      "line": 233,
-      "op": "extra",
-      "original": "    object(id).own.iter().find(",
-      "replacement": "    let key = key.strip_prefix(&[0xfeff]).unwrap_or(key);\n    object(id).own.iter().find(",
-      "outcome": "killed",
-      "killedBy": [
-        "exact_utf16_misses"
-      ],
-      "class": null,
-      "note": "Own String query strips a BOM"
-    },
-    {
       "id": "S41",
-      "file": "src/lib.rs",
-      "line": 233,
-      "op": "extra",
-      "original": "    object(id).own.iter().find(",
-      "replacement": "    if id.name() == \"Object\" && key == [0x5f,0x5f,0x64,0x65,0x66,0x69,0x6e,0x65,0x47,0x65,0x74,0x74,0x65,0x72,0x5f,0x5f] { return own_string(object(id).prototype.unwrap(), key); }\n    object(id).own.iter().find(",
-      "outcome": "survived",
-      "killedBy": [],
       "class": "equivalent",
       "note": "INTRINSIC-OBJENUM-QUERY-1 selects an own descriptor by name. __defineGetter__ is absent from both Object and its immediate prototype Function.prototype in the fixed manifest. This fallback always returns None on its sole input."
     },
     {
-      "id": "S42",
-      "file": "src/lib.rs",
-      "line": 240,
-      "op": "extra",
-      "original": "    object(id)\n        .own",
-      "replacement": "    let mut id = id;\n    while let Some(parent) = object(id).prototype {\n        if object(id).own.iter().any(|row| row.key == Key::Symbol(key)) { break; }\n        id = parent;\n    }\n    object(id)\n        .own",
-      "outcome": "killed",
-      "killedBy": [
-        "symbol_boundary",
-        "queries_match_independent_descriptor_search"
-      ],
-      "class": null,
-      "note": "Symbol query accidentally walks prototypes"
-    },
-    {
-      "id": "S37",
-      "file": "src/lib.rs",
-      "line": 248,
-      "op": "extra",
-      "original": "    id.as_v29().and_then(v29::scalar_slot)",
-      "replacement": "    if id == VALUES { Some(ScalarSlot::NumberData(0)) } else { id.as_v29().and_then(v29::scalar_slot) }",
-      "outcome": "killed",
-      "killedBy": [
-        "compare_method_records"
-      ],
-      "class": null,
-      "note": "Object.values acquires a NumberData slot"
-    },
-    {
-      "id": "S46",
-      "file": "src/lib.rs",
-      "line": 255,
-      "op": "extra",
-      "original": "        .map(|recipe| Global {",
-      "replacement": "        .rev()\n        .map(|recipe| Global {",
-      "outcome": "killed",
-      "killedBy": [
-        "global_recipe_comparison"
-      ],
-      "class": null,
-      "note": "Global recipes are reversed"
-    },
-    {
-      "id": "S43",
-      "file": "src/lib.rs",
-      "line": 259,
-      "op": "extra",
-      "original": "                v29::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentGlobal,",
-      "replacement": "                v29::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentConstructor,",
-      "outcome": "killed",
-      "killedBy": [
-        "global_recipe_comparison"
-      ],
-      "class": null,
-      "note": "globalThis takes the constructor dynamic recipe"
-    },
-    {
-      "id": "S44",
-      "file": "src/lib.rs",
-      "line": 260,
-      "op": "extra",
-      "original": "                v29::GlobalValue::CompartmentConstructor => GlobalValue::CompartmentConstructor,",
-      "replacement": "                v29::GlobalValue::CompartmentConstructor => GlobalValue::Static(Value::Undefined),",
-      "outcome": "killed",
-      "killedBy": [
-        "global_recipe_comparison"
-      ],
-      "class": null,
-      "note": "Compartment constructor is stored as static undefined"
-    },
-    {
-      "id": "S45",
-      "file": "src/lib.rs",
-      "line": 263,
-      "op": "extra",
-      "original": "enumerable: recipe.enumerable,",
-      "replacement": "enumerable: true,",
-      "outcome": "killed",
-      "killedBy": [
-        "global_recipe_comparison"
-      ],
-      "class": null,
-      "note": "Global lift makes recipes enumerable"
-    },
-    {
-      "id": "S47",
-      "file": "src/lib.rs",
-      "line": 276,
-      "op": "extra",
-      "original": "    v29::is_protected(name)",
-      "replacement": "    let name = name.strip_prefix(&[0x20]).unwrap_or(name);\n    v29::is_protected(name)",
-      "outcome": "killed",
-      "killedBy": [
-        "adv-exact-inputs::protection_preserves_space_and_low_surrogate"
-      ],
-      "class": null,
-      "note": "Protection accepts a leading ASCII space before a locked name"
-    },
-    {
-      "id": "S48",
-      "file": "src/lib.rs",
-      "line": 276,
-      "op": "extra",
-      "original": "    v29::is_protected(name)",
-      "replacement": "    let name = name.strip_suffix(&[0xdc00]).unwrap_or(name);\n    v29::is_protected(name)",
-      "outcome": "killed",
-      "killedBy": [
-        "adv-exact-inputs::protection_preserves_space_and_low_surrogate"
-      ],
-      "class": null,
-      "note": "Protection drops trailing unpaired low surrogate DC00"
-    },
-    {
       "id": "S49",
-      "file": "src/lib.rs",
-      "line": 276,
-      "op": "extra",
-      "original": "    v29::is_protected(name)",
-      "replacement": "    static SPELLINGS: LazyLock<std::sync::Mutex<std::collections::HashSet<Vec<u16>>>> = LazyLock::new(|| std::sync::Mutex::new(std::collections::HashSet::new()));\n    SPELLINGS.lock().unwrap().insert(name.to_vec());\n    v29::is_protected(name)",
-      "outcome": "survived",
-      "killedBy": [],
       "class": "equivalent",
       "note": "INTRINSIC-OBJENUM-PROTECT-1 lookup results are unchanged. The standalone Contract and Decisions put storage ceilings outside this unit, while the integrated provider must reject this retention under INTRINSIC-PROVIDER-STORAGE-1."
+    },
+    {
+      "id": "S50",
+      "class": "equivalent",
+      "note": "INTRINSIC-OBJENUM-GRAPH-1 and METHOD-1 immutable contents and static lifetimes are unchanged. The standalone Contract excludes reference addresses and initialization strategy, and the Decisions reserve storage ceilings to integrated qualification."
     }
   ],
-  "retained": [],
   "changed": null
 }
