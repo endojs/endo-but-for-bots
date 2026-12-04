@@ -66,31 +66,12 @@ impl DerivedBinding {
     }
 
     pub(crate) fn decode(bytes: &[u8], profile: ScriptProfile) -> Result<Self, StoreError> {
-        if !profile.supports_derived_classes()
-            || !(11..=MAX_DERIVED_BINDING_BYTES).contains(&bytes.len())
-        {
+        if !profile.supports_derived_classes() {
             return Err(corrupt("invalid derived receiver binding width"));
         }
+        let (target, state, rest) = binding_value_fields(bytes)?;
         let constructor = ObjectId::read(&bytes[..8])?;
-        let value = &bytes[8..];
-        // Object IDs and compact native selectors have fixed widths. Named native
-        // references contain printable ASCII and terminate at the state byte.
-        let width = match value {
-            [6, ..] => 9,
-            [7, 15 | 16, ..] => 3,
-            [7, INTRINSIC_SELECTOR, rest @ ..] => {
-                2 + rest
-                    .iter()
-                    .position(|byte| *byte <= 1)
-                    .ok_or_else(|| corrupt("missing derived receiver state"))?
-            }
-            [7, ..] => 2,
-            _ => return Err(corrupt("invalid derived effective target")),
-        };
-        let [state, rest @ ..] = value.get(width..).unwrap_or_default() else {
-            return Err(corrupt("missing derived receiver state"));
-        };
-        let target = decode_arrow_new_target(&value[..width], profile)?;
+        let target = decode_arrow_new_target(target, profile)?;
         let receiver = match (state, rest) {
             (0, []) => None,
             (1, [6 | 7, ..]) if rest.len() <= MAX_REFERENCE_BYTES => {
@@ -108,6 +89,31 @@ impl DerivedBinding {
             receiver,
         })
     }
+}
+
+pub(super) fn binding_value_fields(bytes: &[u8]) -> Result<(&[u8], u8, &[u8]), StoreError> {
+    if !(11..=MAX_DERIVED_BINDING_BYTES).contains(&bytes.len()) {
+        return Err(corrupt("invalid derived receiver binding width"));
+    }
+    let value = &bytes[8..];
+    // Object IDs and compact native selectors have fixed widths. Named native
+    // references contain printable ASCII and terminate at the state byte.
+    let width = match value {
+        [6, ..] => 9,
+        [7, 15 | 16, ..] => 3,
+        [7, INTRINSIC_SELECTOR, rest @ ..] => {
+            2 + rest
+                .iter()
+                .position(|byte| *byte <= 1)
+                .ok_or_else(|| corrupt("missing derived receiver state"))?
+        }
+        [7, ..] => 2,
+        _ => return Err(corrupt("invalid derived effective target")),
+    };
+    let [state, receiver @ ..] = value.get(width..).unwrap_or_default() else {
+        return Err(corrupt("missing derived receiver state"));
+    };
+    Ok((&value[..width], *state, receiver))
 }
 
 #[derive(Clone, Copy)]

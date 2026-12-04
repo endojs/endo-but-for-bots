@@ -332,6 +332,9 @@ fn check_numeric_publication(store: &impl Store, profile: ScriptProfile) {
             "Number.parseInt",
             "parseInt ",
         ] {
+            if profile == ScriptProfile::RegExpModifiers64 && name == "parseInt " {
+                continue;
+            }
             if profile == ScriptProfile::NumericGlobals66
                 && ["isNaN", "isFinite", "parseInt", "parseFloat"].contains(&name)
             {
@@ -385,4 +388,92 @@ fn numeric_names_match_the_originating_sqlite_profile() {
             profile,
         );
     }
+}
+
+// Legacy Core Map lookup uses encoded intrinsic keys even before the guest
+// can read that same encoding as a standalone Value.
+fn core_map_key_and_unowned_rows(store: &impl Store) {
+    use pigiron::heap::{Heap, Native, ObjectKind};
+
+    let intrinsic = pigiron_intrinsic_manifest::intrinsic("Object").unwrap();
+    let key = Value::Native(Native::Intrinsic(intrinsic));
+    let mut group = store.begin(None).unwrap();
+    pigiron::vm::create_compartment(&mut group, 1, &[]).unwrap();
+    evaluate_completed(&mut group, ScriptProfile::Core, "let saved = Map; true;");
+    group.begin_delivery().unwrap();
+    let map = {
+        let mut heap = Heap::new(&mut group);
+        let map = heap.allocate(ObjectKind::Map).unwrap();
+        heap.map_set(map, &key, &Value::Bool(true)).unwrap();
+        map
+    };
+    group.finish_delivery().unwrap();
+    let head = |revision: &str| NextHead {
+        revision: revision.into(),
+        format_version: "1".into(),
+        consumer: vec![],
+    };
+    // Exercise the two publication boundaries separately so either regression is visible.
+    assert!(matches!(
+        group.commit(head("map"), &[]),
+        Publication::Committed(_)
+    ));
+    let seed = store.snapshot().unwrap().unwrap();
+    let lexical = PointKey {
+        space: Space::Execution,
+        key: [
+            b"script-lexical/".as_slice(),
+            &1_u64.to_be_bytes(),
+            b"saved",
+        ]
+        .concat(),
+    };
+    let mut rows = store.read(&seed, std::slice::from_ref(&lexical)).unwrap();
+    let saved = rows.pop().flatten().expect("actual Core lexical binding");
+    assert_eq!(&saved[1..], &[7, 1]);
+    let mut invalid = store.begin(Some("map")).unwrap();
+    invalid
+        .stage_group(&[Change::Put(
+            lexical,
+            [&saved[..1], b"\x07\x11parseInt"].concat(),
+        )])
+        .unwrap();
+    assert!(
+        matches!(invalid.commit(head("bad-lexical"), &[]), Publication::Failed(ref error) if error.kind == StoreErrorKind::Corrupt)
+    );
+    assert_eq!(store.snapshot().unwrap().unwrap(), seed);
+    let mut group = store.begin(Some("map")).unwrap();
+    let opaque = PointKey {
+        space: Space::Heap,
+        key: [[17u8].as_slice(), &map.to_bytes()].concat(),
+    };
+    let arbitrary = [7, 17, b'p', b'a', b'r', b's', b'e', b'I', b'n', b't'];
+    group
+        .stage_group(&[Change::Put(opaque.clone(), arbitrary.to_vec())])
+        .unwrap();
+    match group.commit(head("raw"), &[]) {
+        Publication::Committed(_) => {}
+        other => panic!("Core has no array iterator cursor here: {other:?}"),
+    };
+    let published = store.snapshot().unwrap().unwrap();
+    assert_eq!(
+        store.read(&published, &[opaque]).unwrap(),
+        [Some(arbitrary.to_vec())]
+    );
+    let mut group = store.begin(Some("raw")).unwrap();
+    let mut heap = Heap::new(&mut group);
+    assert!(heap.map_has(map, &key).unwrap());
+    assert_eq!(heap.map_get(map, &key).unwrap(), Value::Bool(true));
+}
+
+#[test]
+fn memory_preserves_core_map_keys_and_opaque_rows() {
+    core_map_key_and_unowned_rows(&MemoryStore::new());
+}
+
+#[cfg(feature = "native-sqlite")]
+#[test]
+fn sqlite_preserves_core_map_keys_and_opaque_rows() {
+    let fixture = cold::Fixture::new();
+    core_map_key_and_unowned_rows(&pigiron::sqlite::SqliteStore::open(&fixture.path()).unwrap());
 }

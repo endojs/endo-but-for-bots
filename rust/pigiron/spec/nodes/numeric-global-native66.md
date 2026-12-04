@@ -102,6 +102,11 @@ The profile retains the existing eval and dynamic Function exclusions.
   publication and reopen.
   Reject the four names under v31 and earlier, and reject qualified parser
   paths as encodings in every tuple.
+  Apply this rule only to native reference fields defined by the originating format.
+  Preserve historical point-key comparisons, including a Core Map keyed through the
+  host heap API by the canonical Object intrinsic.
+  A later format assigning meaning to a point family does not reinterpret opaque data
+  stored in that family under a historical format.
   Retain earlier canonical encodings, relative descriptor order and aliases.
   Persist fresh lookup, captured and bound references through established
   layouts, with no parser state persisted.

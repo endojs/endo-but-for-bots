@@ -149,10 +149,7 @@ pub(crate) fn private_element_key(
     ))
 }
 
-pub(crate) fn decode_private_element_key(
-    suffix: &[u8],
-    profile: ScriptProfile,
-) -> Result<(Value, ObjectId, u32), StoreError> {
+pub(super) fn private_element_key_fields(suffix: &[u8]) -> Result<(&[u8], &[u8]), StoreError> {
     let Some(length) = suffix.get(..2) else {
         return Err(corrupt("missing private receiver length"));
     };
@@ -160,8 +157,16 @@ pub(crate) fn decode_private_element_key(
     if width > MAX_PRIVATE_RECEIVER_BYTES || suffix.len() != 2 + width + 12 {
         return Err(corrupt("invalid private receiver key length"));
     }
-    let receiver = decode_value_for_profile(&suffix[2..2 + width], profile)?;
-    let (scope, ordinal) = decode_private_class_method_key(&suffix[2 + width..])?;
+    Ok(suffix[2..].split_at(width))
+}
+
+pub(crate) fn decode_private_element_key(
+    suffix: &[u8],
+    profile: ScriptProfile,
+) -> Result<(Value, ObjectId, u32), StoreError> {
+    let (receiver, method_key) = private_element_key_fields(suffix)?;
+    let receiver = decode_value_for_profile(receiver, profile)?;
+    let (scope, ordinal) = decode_private_class_method_key(method_key)?;
     let key = private_element_key(&receiver, scope, ordinal, profile)?;
     if &key.key[PRIVATE_ELEMENT_PREFIX.len()..] != suffix {
         return Err(corrupt("noncanonical private receiver key"));

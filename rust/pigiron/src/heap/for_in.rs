@@ -73,6 +73,49 @@ pub(crate) enum ForInProbe {
     Exhausted,
 }
 
+pub(super) fn for_in_cursor_fields(
+    record: &[u8],
+    profile: ScriptProfile,
+) -> Result<(u32, ForInOwner, &[u8], &[u8]), StoreError> {
+    let (offset, body) = record
+        .split_at_checked(5)
+        .ok_or_else(|| corrupt("short for-in cursor"))?;
+    let acquire_offset = u32_record(&offset[..4])?;
+    let (owner, body) = match offset[4] {
+        0 => (ForInOwner::Active, body),
+        tag if tag == 1
+            || tag == 2 && profile.supports_generators()
+            || tag == 3 && profile.supports_async_generators() =>
+        {
+            let (owner, body) = body
+                .split_at_checked(12)
+                .ok_or_else(|| corrupt("short for-in cursor owner"))?;
+            let id = u64_record(&owner[..8])?;
+            if id == 0 {
+                return Err(corrupt("zero for-in frame owner"));
+            }
+            (
+                if tag == 1 {
+                    ForInOwner::Suspended(ContinuationId(id), u32_record(&owner[8..])?)
+                } else if tag == 3 {
+                    ForInOwner::AsyncGenerator(ContinuationId(id), u32_record(&owner[8..])?)
+                } else {
+                    ForInOwner::Generator(
+                        ObjectId::from_bytes(id.to_be_bytes()),
+                        u32_record(&owner[8..])?,
+                    )
+                },
+                body,
+            )
+        }
+        _ => return Err(corrupt("invalid for-in cursor owner")),
+    };
+    let (counters, encoded_object) = body
+        .split_at_checked(24)
+        .ok_or_else(|| corrupt("short for-in cursor counters"))?;
+    Ok((acquire_offset, owner, counters, encoded_object))
+}
+
 impl ForInCursor {
     pub(crate) fn name_bytes(&self) -> usize {
         self.snapshot_bytes as usize + self.visited_bytes as usize
@@ -124,42 +167,8 @@ impl ForInCursor {
         if id == 0 || record.len() > MAX_CURSOR_BYTES {
             return Err(corrupt("invalid for-in cursor identity or size"));
         }
-        let (offset, body) = record
-            .split_at_checked(5)
-            .ok_or_else(|| corrupt("short for-in cursor"))?;
-        let acquire_offset = u32_record(&offset[..4])?;
-        let (owner, body) = match offset[4] {
-            0 => (ForInOwner::Active, body),
-            tag if tag == 1
-                || tag == 2 && profile.supports_generators()
-                || tag == 3 && profile.supports_async_generators() =>
-            {
-                let (owner, body) = body
-                    .split_at_checked(12)
-                    .ok_or_else(|| corrupt("short for-in cursor owner"))?;
-                let id = u64_record(&owner[..8])?;
-                if id == 0 {
-                    return Err(corrupt("zero for-in frame owner"));
-                }
-                (
-                    if tag == 1 {
-                        ForInOwner::Suspended(ContinuationId(id), u32_record(&owner[8..])?)
-                    } else if tag == 3 {
-                        ForInOwner::AsyncGenerator(ContinuationId(id), u32_record(&owner[8..])?)
-                    } else {
-                        ForInOwner::Generator(
-                            ObjectId::from_bytes(id.to_be_bytes()),
-                            u32_record(&owner[8..])?,
-                        )
-                    },
-                    body,
-                )
-            }
-            _ => return Err(corrupt("invalid for-in cursor owner")),
-        };
-        let (counters, encoded_object) = body
-            .split_at_checked(24)
-            .ok_or_else(|| corrupt("short for-in cursor counters"))?;
+        let (acquire_offset, owner, counters, encoded_object) =
+            for_in_cursor_fields(record, profile)?;
         if encoded_object.len() > super::value::MAX_REFERENCE_BYTES {
             return Err(corrupt("oversized for-in cursor object reference"));
         }

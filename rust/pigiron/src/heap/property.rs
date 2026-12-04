@@ -61,23 +61,27 @@ pub(super) const SYMBOL_PREFIX: u8 = 8;
 pub(super) const EXTENSIBILITY_PREFIX: u8 = 9;
 pub(super) const ARRAY_LENGTH_PREFIX: u8 = 13;
 
-/// Check the native Value fields of a changed descriptor without decoding scalar payloads.
+/// Visit the Value fields without decoding scalar payloads.
+pub(super) fn native_reference_fields(
+    record: &[u8],
+    profile: ScriptProfile,
+) -> Result<(&[u8], &[u8]), StoreError> {
+    match record {
+        [DATA_DESCRIPTOR_TAG, _, value @ ..] if profile.has_bindings() => Ok((value, &[])),
+        [FUNCTION_METADATA_TAG, value @ ..] => Ok((value, &[])),
+        [ACCESSOR_TAG, _, getter_length, accessors @ ..] => accessors
+            .split_at_checked(usize::from(*getter_length))
+            .ok_or_else(|| corrupt("invalid accessor getter width")),
+        _ => Ok((record, &[])),
+    }
+}
+
 pub(super) fn validate_native_reference(
     record: &[u8],
     profile: ScriptProfile,
 ) -> Result<(), StoreError> {
-    let native = |bytes: &[u8]| matches!(bytes, [7, ..]);
-    let contains_native = match record {
-        [DATA_DESCRIPTOR_TAG, _, value @ ..] | [FUNCTION_METADATA_TAG, value @ ..] => native(value),
-        [ACCESSOR_TAG, _, getter_length, accessors @ ..] => {
-            let (get, set) = accessors
-                .split_at_checked(usize::from(*getter_length))
-                .ok_or_else(|| corrupt("invalid accessor getter width"))?;
-            native(get) || native(set)
-        }
-        _ => native(record),
-    };
-    if contains_native {
+    let (first, second) = native_reference_fields(record, profile)?;
+    if matches!(first, [7, ..]) || matches!(second, [7, ..]) {
         OwnProperty::decode(record, profile)?;
     }
     Ok(())

@@ -14,7 +14,7 @@ use super::{
 
 pub(crate) const OBJECT_TAG: u8 = 0x1e;
 pub(super) const PREFIX: &[u8] = b"script-async-from-sync-handler/";
-const HEADER: usize = 34;
+pub(super) const HEADER: usize = 34;
 
 // The generated Then codec carries an opaque CallableId. Profile 40 gives
 // internal handlers their own selector, distinct from guest Promise Values.

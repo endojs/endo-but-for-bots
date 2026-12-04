@@ -25,6 +25,8 @@ use super::{
     proxy, set, spread, NAMED_ROOT_PREFIX,
 };
 
+mod legacy;
+
 const GRANT: &[u8] = b"admit:";
 const GUEST_GRANT: &[u8] = b"admit-guest:";
 const ASYNC_GENERATOR: &[u8] = b"script-async-generator-";
@@ -280,14 +282,17 @@ pub(crate) fn validate_local_point(
     key: &PointKey,
     record: &[u8],
 ) -> Result<(), StoreError> {
+    if !checks_code_and_grants(profile) {
+        return legacy::point(profile, key, record);
+    }
     match key.space {
-        Space::Code if checks_code_and_grants(profile) => {
+        Space::Code => {
             artifact(&key.key, record, profile)?;
             Ok(())
         }
         Space::Execution => {
             if let Some(address) = grant_source(key) {
-                if checks_code_and_grants(profile) && (address.len() != 40 || record.len() != 32) {
+                if address.len() != 40 || record.len() != 32 {
                     return Err(corrupt("invalid publication grant framing"));
                 }
                 return Ok(());
