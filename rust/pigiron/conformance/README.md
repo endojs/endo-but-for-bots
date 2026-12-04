@@ -1732,3 +1732,105 @@ The full report records 3,476 passes, 33,903 harness errors, 761 unimplemented c
 and zero failures among the 38,140 selected variants.
 The report SHA-256 is `1afd357154bdf4b8883cbf2feebeaaf59af58c28f023e6dce096a6ec3bfe8bcd`.
 The exclusion ledger review remains open.
+
+## Profile 63 exact applicability
+
+The initial full native comparison at profile 63 used the selector
+`afdad22707e33962a7fb06248eb7ae97d7f9f1ae09034f3fa1a697af6bd06fc1`.
+It recorded 3,535 passes, 33,903 harness errors, 702 unimplemented cases and
+23 failures among 38,163 selected variants.
+The original report SHA-256 is
+`a5edc686943b00296240b0e8a0f346e9e5e8dbcf968b6828549fb9c1c628ef29`.
+Compared with the corresponding profile 62 original run, the 23 failures were
+the exact variants already excluded by its strict RegExp and Unicode 16 rules.
+All other case records matched.
+The native adapter SHA-256 was
+`cfb1c9b033e214abcb26518400fad44c893c20714066f8f267f0bc62df93b690`.
+
+The same 23 strict originals are outside profile 63's language.
+Both profiles select the same [strict RegExp property frontend](../src/regexp.rs)
+and use the same [Unicode 16 identifier tables](../src/syntax/identifier_data.rs).
+The 23 rule digests matched the pinned source bytes, and each original source
+with the strict directive produced a parse-phase SyntaxError before harness
+evaluation in the native profile 63 adapter.
+The rules list both profile IDs explicitly and still require the exact path,
+strict variant and source digest.
+All 103,719 selection records matched their previous inventories for profile 62,
+profile 61 and the invocation without a profile.
+Only those 23 strict records changed for profile 63.
+Replacing one rule digest in an isolated selector restored only that strict
+original to selection.
+The updated selector SHA-256 is
+`d8c1d4d4f482f4a0202a53cec731f1f2d53d29e337d6b704ac7b1b8a031d2f9d`.
+
+Run the full original selection with the native development adapter and the pinned
+corpus root:
+
+```sh
+node rust/pigiron/conformance/test262.mjs --corpus "$corpus" \
+  --engine "$native" --script-profile 63 --report "$report"
+```
+
+The native replay attempted 38,140 originals and recorded 3,535 passes,
+33,903 harness errors and 702 unimplemented cases.
+All 103,696 unaffected case records matched both the initial profile 63 run
+and the profile 62 comparison.
+The remaining 23 records match the profile 62 exclusions with profile 63
+as the reported profile.
+The final report SHA-256 is
+`28e06c4cc8cd21d3e83230d0098796ec49e22cf7ae5c73507b1cc5833b60e040`.
+
+### Entries and values applicability review
+
+The following review applies to the strict variants under
+`test/built-ins/Object/entries/` and `test/built-ins/Object/values/` at the pinned
+corpus revision.
+It preserves their selection and the [original shard observations](../spec/registries/object-enumeration-qualification.md#development-shard-observations).
+
+| Original filename | SHA-256 under `entries/` | SHA-256 under `values/` |
+| --- | --- | --- |
+| `tamper-with-global-object.js` | `4f0a9bd02c8733a08a30d313aff90d98a20c78a52c19976b22b0b86892ffdd31` | `f6ba4fe0aa65d7e7eccd05aa36bbe029e85dc6331387d9dbcf1da425dd146d03` |
+| `tamper-with-object-keys.js` | `a4c468f52c462cd7fcbfb03858d3534ff45be295305c3741215173617b539dd2` | `1ebdff3185c63ad0f600d55112ecf80950362df21c51c6bcfe1d026a32787aac` |
+| `function-length.js` | `ac02075b1a22504ea658d0e336fe4794e3726cbe716ff5d4cc981fec47da10c2` | `5c930b6619f2bec404ccb537e82b43f899dac04fe29b311cef407c85885c173c` |
+| `function-name.js` | `e2316adaa33a949fcc49a4c4c899927219ab002be8ecabee121c396ab10659dc` | `5af980ebc12a0d3b1713680f9acee21c8316765d267dd993b37f0036151281a8` |
+| `function-property-descriptor.js` | `dd3403b9ea96e4f93967a3863e5c008fec20b9450ca8674d01c9009bf7c816da` | `85ff278f14030210bb901921a419ce97cd8c4d6394229a19d6544921a151d463` |
+
+- The two global-Object cases remain unclassified for runtime compilation.
+  The original source with an empty harness throws runtime ReferenceError at
+  `Function('return this;')()`, before the write and independence assertion.
+  A separate strict assignment to `globalThis.Object` throws TypeError.
+  The global's own data descriptor is nonwritable and nonconfigurable.
+- The two Object.keys cases fail during the original `sta.js` setup.
+  The own-method diagnostic reaches the body and throws runtime TypeError at
+  `Object.keys = fakeObjectKeys`.
+  The original source with an empty harness reproduces that TypeError.
+  The own `Object.keys` data descriptor is nonwritable and nonconfigurable.
+- The six metadata cases fail during the original `sta.js` setup.
+  The own-method diagnostic reaches `propertyHelper.js` and fails during its
+  initialization with ReferenceError.
+  The helper's first `Function.prototype.call.bind(...)` capture separately
+  produces the same ReferenceError.
+  Each method has the expected own name and length values, with both properties
+  nonwritable and nonenumerable.
+  The locked profile makes both properties nonconfigurable, where the originals
+  require configurability.
+  The corresponding own Object constructor rows are nonenumerable, and the locked
+  profile makes them nonwritable and nonconfigurable where the originals require
+  writability and configurability.
+  The exact descriptor-value checks remain applicable, so the six mixed cases
+  remain selected.
+
+The original `sta.js` and `propertyHelper.js` SHA-256 digests are
+`1930c54af79455c484799f43e9a28e2b2f15c40d0917c9941ca54e26db243f35` and
+`e2c648048dd2e51b393f1a65391d7348e148ac3646b38f34ae169790f513692e`.
+The original shard report SHA-256 is
+`1d44f45abac1c7dd545635b6e84b9b9352e2c43f095d435a10003bb2635cced3`.
+The separate own-method diagnostic report SHA-256 is
+`33c203e8f8370bf242b47fcc3a54f98ea45dca95394378cd8cf8894916967c92`.
+
+An empty-harness probe captured the two static methods and `Array.isArray`
+before introducing local bindings named `Object` and `Array` with throwing keys
+and constructor functions.
+Both captured methods still produced native Arrays with the expected contents,
+including the nested entry Array.
+The source-only and own-method diagnostics contribute zero original passes.
