@@ -73,6 +73,10 @@ pub use crate::heap::inventory::{
     AsyncFrameValueEncoding, PointEdge, PointOwner, PointRole, Reachability,
 };
 
+#[cfg(feature = "gc-queries")]
+pub mod ephemeron;
+#[cfg(feature = "gc-queries")]
+pub mod ephemeron_graph;
 mod finalization;
 #[cfg(feature = "gc-queries")]
 pub mod finalization_eligibility;

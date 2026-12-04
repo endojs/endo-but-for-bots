@@ -3,6 +3,8 @@
 #[cfg(feature = "browser-cli")]
 pub mod browser;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+pub mod ephemeron;
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 pub mod finalization_eligibility;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 pub mod finalization_inventory;
@@ -10,6 +12,11 @@ pub mod finalization_inventory;
 pub mod finalization_projection;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 pub mod gc_queries;
+#[cfg(all(
+    any(feature = "gc-queries", feature = "native-sqlite"),
+    not(target_arch = "wasm32")
+))]
+pub(crate) mod mark_source;
 pub mod memory;
 #[cfg(feature = "checkpoint-transfer")]
 pub mod transfer;

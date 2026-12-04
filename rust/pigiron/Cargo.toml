@@ -10,7 +10,7 @@ crate-type = ["rlib", "cdylib"]
 [features]
 default = []
 native-sqlite = ["dep:rusqlite", "dep:pigiron-strong-mark"]
-gc-queries = ["dep:pigiron-finalization-eligibility-order", "dep:pigiron-strong-mark"]
+gc-queries = ["dep:pigiron-ephemeron-mark", "dep:pigiron-finalization-eligibility-order", "dep:pigiron-strong-mark"]
 conformance-cli = ["dep:serde_json", "gc-queries"]
 checkpoint-transfer = []
 browser-cli = ["checkpoint-transfer", "dep:serde_json"]
@@ -77,12 +77,10 @@ pigiron-switch-plan = { path = "gen/switch-plan" }
 serde_json = { version = "1", optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+pigiron-ephemeron-mark = { path = "gen/ephemeron-mark", optional = true }
 pigiron-finalization-eligibility-order = { path = "gen/finalization-eligibility-order", optional = true }
 pigiron-strong-mark = { path = "gen/strong-mark", optional = true }
 rusqlite = { version = "=0.31.0", features = ["bundled", "backup"], optional = true }
-
-[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-pigiron-ephemeron-mark = { path = "gen/ephemeron-mark" }
 
 [[bin]]
 name = "pigiron-test262"

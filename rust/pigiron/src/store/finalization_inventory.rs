@@ -12,8 +12,7 @@ pub use directory::{
     directory_budget, DirectoryProgress, DirectoryStep, InventoryDirectory, LookupProgress,
 };
 
-#[cfg(test)]
-mod marker;
+pub mod marker;
 #[cfg(all(test, feature = "native-sqlite"))]
 pub(crate) mod trace;
 

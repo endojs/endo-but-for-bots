@@ -1,4 +1,4 @@
-//! In-memory ephemeron workspace over one supplied, frozen diagnostic graph.
+//! Typed projection with memory or SQLite indexes over supplied facts.
 //!
 //! A caller must verify the presence and meaning of every source fact before
 //! building a complete projection. This module computes only the closure of
@@ -10,9 +10,8 @@ use std::{
     ops::Bound::{Excluded, Included, Unbounded},
 };
 
-use pigiron_ephemeron_mark::{
-    mark_step, Binding, Cursor, Edit, Ephemeron, EphemeronId, EphemeronStore, Install, NodeId,
-    SnapshotId, Step, Update,
+use crate::store::ephemeron::{
+    Ephemeron, EphemeronId, EphemeronSource, MarkSource, NodeId, SnapshotId, Step, Workspace,
 };
 
 use super::{problem, Budget, LocalNode, StoreError, StoreErrorKind, Work};
@@ -23,75 +22,172 @@ const NODE_LAST: NodeId = NodeId([u8::MAX; 32]);
 const EPHEMERON_FIRST: EphemeronId = EphemeronId([0; 32]);
 const EPHEMERON_LAST: EphemeronId = EphemeronId([u8::MAX; 32]);
 
-// This value is private to one call of the generated kernel. It cannot
-// authenticate a graph or workspace. The immutable graph borrow and private
-// workspace state provide those bindings without a reusable token.
-const KERNEL_BINDING: SnapshotId = SnapshotId([0; 32]);
-
 #[derive(Default)]
-pub(crate) struct GraphBuilder {
-    graph: FrozenGraph,
+struct Names {
+    identifiers: BTreeMap<LocalNode, NodeId>,
+    nodes: BTreeMap<NodeId, LocalNode>,
 }
 
 #[derive(Default)]
-pub(crate) struct FrozenGraph {
-    identifiers: BTreeMap<LocalNode, NodeId>,
-    nodes: Vec<LocalNode>,
+struct Memory {
     roots: BTreeSet<NodeId>,
     strong: BTreeSet<(NodeId, NodeId)>,
     incidence: BTreeMap<(NodeId, EphemeronId), Ephemeron>,
 }
 
+enum Building {
+    Memory(Memory),
+    #[cfg(feature = "native-sqlite")]
+    Sqlite(Box<crate::sqlite::ephemeron_graph::GraphBuilder>),
+}
+
+enum Index {
+    Memory(Memory),
+    #[cfg(feature = "native-sqlite")]
+    Sqlite(Box<crate::sqlite::ephemeron_graph::FrozenGraph>),
+}
+
+/// Interns typed names in order of first appearance. Rebuilding a snapshot
+/// requires the same ordered input and classifier. A WeakMap has at most one
+/// active entry per owner/key pair. Any rejected fact invalidates this build.
+pub struct GraphBuilder {
+    snapshot: SnapshotId,
+    names: Names,
+    index: Building,
+    invalid: Option<StoreError>,
+}
+
+/// Immutable index over a supplied projection. Reuse a snapshot token only
+/// for an identical source with exactly the same assignment of identifiers.
+pub struct FrozenGraph {
+    snapshot: SnapshotId,
+    names: Names,
+    index: Index,
+}
+
+#[cfg(test)]
+impl Default for GraphBuilder {
+    fn default() -> Self {
+        // Each fixture owns its private workspace and never remounts it.
+        Self::new(SnapshotId([0; 32]))
+    }
+}
+
 impl GraphBuilder {
-    pub(crate) fn add_node(&mut self, node: LocalNode) -> Result<(), StoreError> {
-        self.intern(node)?;
-        Ok(())
+    pub fn new(snapshot: SnapshotId) -> Self {
+        Self {
+            snapshot,
+            names: Names::default(),
+            index: Building::Memory(Memory::default()),
+            invalid: None,
+        }
     }
 
-    pub(crate) fn add_root(&mut self, node: LocalNode) -> Result<(), StoreError> {
-        let id = self.intern(node)?;
-        self.graph.roots.insert(id);
-        Ok(())
+    /// Store roots, edges and conditional incidence in a private SQLite
+    /// database. The typed name maps stay in memory for this projection.
+    #[cfg(feature = "native-sqlite")]
+    pub fn sqlite(snapshot: SnapshotId) -> Result<Self, StoreError> {
+        Ok(Self {
+            index: Building::Sqlite(Box::new(crate::sqlite::ephemeron_graph::GraphBuilder::new(
+                snapshot,
+            )?)),
+            ..Self::new(snapshot)
+        })
     }
 
-    pub(crate) fn add_strong(&mut self, from: LocalNode, to: LocalNode) -> Result<(), StoreError> {
-        let source = self.intern(from)?;
-        let target = self.intern(to)?;
-        self.graph.strong.insert((source, target));
-        Ok(())
+    fn stage(
+        &mut self,
+        insert: impl FnOnce(&mut Names, &mut Building) -> Result<(), StoreError>,
+    ) -> Result<(), StoreError> {
+        if let Some(error) = &self.invalid {
+            return Err(error.clone());
+        }
+        insert(&mut self.names, &mut self.index)
+            .inspect_err(|error| self.invalid = Some(error.clone()))
     }
 
-    pub(crate) fn add_ephemeron(
+    pub fn add_node(&mut self, node: LocalNode) -> Result<(), StoreError> {
+        self.stage(|names, _| names.intern(node).map(|_| ()))
+    }
+
+    pub fn add_root(&mut self, node: LocalNode) -> Result<(), StoreError> {
+        self.stage(|names, index| {
+            let id = names.intern(node)?;
+            match index {
+                Building::Memory(memory) => {
+                    memory.roots.insert(id);
+                    Ok(())
+                }
+                #[cfg(feature = "native-sqlite")]
+                Building::Sqlite(sql) => sql.add_root(id),
+            }
+        })
+    }
+
+    pub fn add_strong(&mut self, from: LocalNode, to: LocalNode) -> Result<(), StoreError> {
+        self.stage(|names, index| {
+            let source = names.intern(from)?;
+            let target = names.intern(to)?;
+            match index {
+                Building::Memory(memory) => {
+                    memory.strong.insert((source, target));
+                    Ok(())
+                }
+                #[cfg(feature = "native-sqlite")]
+                Building::Sqlite(sql) => sql.add_strong(source, target),
+            }
+        })
+    }
+
+    pub fn add_ephemeron(
         &mut self,
         owner: LocalNode,
         key: LocalNode,
         value: LocalNode,
     ) -> Result<(), StoreError> {
-        let owner = self.intern(owner)?;
-        let key = self.intern(key)?;
-        let value = self.intern(value)?;
-        let id = incidence_id(owner, key, value);
-        let row = Ephemeron {
-            id,
-            owner,
-            key,
-            value,
-        };
-        self.graph.incidence.insert((owner, id), row);
-        if key != owner {
-            self.graph.incidence.insert((key, id), row);
-        }
-        Ok(())
+        self.stage(|names, index| {
+            let owner = names.intern(owner)?;
+            let key = names.intern(key)?;
+            let value = names.intern(value)?;
+            let id = incidence_id(owner, key);
+            let row = Ephemeron {
+                id,
+                owner,
+                key,
+                value,
+            };
+            match index {
+                Building::Memory(memory) => {
+                    if memory
+                        .incidence
+                        .get(&(owner, id))
+                        .is_some_and(|prior| *prior != row)
+                    {
+                        return Err(problem(
+                            StoreErrorKind::Corrupt,
+                            "conflicting WeakMap values",
+                        ));
+                    }
+                    memory.incidence.insert((owner, id), row);
+                    if key != owner {
+                        memory.incidence.insert((key, id), row);
+                    }
+                    Ok(())
+                }
+                #[cfg(feature = "native-sqlite")]
+                Building::Sqlite(sql) => sql.add_ephemeron(row),
+            }
+        })
     }
 
     /// Seek one mentioned guest object, including unmarked nodes.
-    pub(crate) fn next_object(&self, after: Option<ObjectId>) -> Option<ObjectId> {
+    pub fn next_object(&self, after: Option<ObjectId>) -> Option<ObjectId> {
         let start = after.map_or_else(
             || Included(LocalNode::Object(ObjectId::from_bytes([0; 8]))),
             |id| Excluded(LocalNode::Object(id)),
         );
         let end = Included(LocalNode::Object(ObjectId::from_bytes([u8::MAX; 8])));
-        self.graph
+        self.names
             .identifiers
             .range((start, end))
             .next()
@@ -103,7 +199,7 @@ impl GraphBuilder {
 
     /// Seek one mentioned dynamic Symbol, including nodes that remain
     /// unmarked. Other identity namespaces do not enter this range.
-    pub(crate) fn next_symbol(&self, after: Option<DynamicSymbolId>) -> Option<DynamicSymbolId> {
+    pub fn next_symbol(&self, after: Option<DynamicSymbolId>) -> Option<DynamicSymbolId> {
         let start = after.map_or_else(
             || Included(LocalNode::DynamicSymbol(DynamicSymbolId::new(1).unwrap())),
             |id| Excluded(LocalNode::DynamicSymbol(id)),
@@ -111,7 +207,7 @@ impl GraphBuilder {
         let end = Included(LocalNode::DynamicSymbol(
             DynamicSymbolId::new(u64::MAX).unwrap(),
         ));
-        self.graph
+        self.names
             .identifiers
             .range((start, end))
             .next()
@@ -121,26 +217,40 @@ impl GraphBuilder {
             })
     }
 
-    pub(crate) fn freeze(self) -> FrozenGraph {
-        self.graph
+    pub fn freeze(self) -> Result<FrozenGraph, StoreError> {
+        if let Some(error) = self.invalid {
+            return Err(error);
+        }
+        let index = match self.index {
+            Building::Memory(memory) => Index::Memory(memory),
+            #[cfg(feature = "native-sqlite")]
+            Building::Sqlite(sql) => Index::Sqlite(Box::new(sql.freeze()?)),
+        };
+        Ok(FrozenGraph {
+            snapshot: self.snapshot,
+            names: self.names,
+            index,
+        })
     }
+}
 
+impl Names {
     fn intern(&mut self, node: LocalNode) -> Result<NodeId, StoreError> {
         let incompatible = match node {
             LocalNode::Object(id) => Some(LocalNode::InternalHandler(id)),
             LocalNode::InternalHandler(id) => Some(LocalNode::Object(id)),
             _ => None,
         };
-        if incompatible.is_some_and(|id| self.graph.identifiers.contains_key(&id)) {
+        if incompatible.is_some_and(|id| self.identifiers.contains_key(&id)) {
             return Err(problem(
                 StoreErrorKind::Corrupt,
                 "guest reference to private handler",
             ));
         }
-        if let Some(id) = self.graph.identifiers.get(&node) {
+        if let Some(id) = self.identifiers.get(&node) {
             return Ok(*id);
         }
-        let ordinal = u64::try_from(self.graph.nodes.len())
+        let ordinal = u64::try_from(self.nodes.len())
             .ok()
             .and_then(|length| length.checked_add(1))
             .ok_or_else(|| {
@@ -151,53 +261,45 @@ impl GraphBuilder {
             })?;
         let mut id = NODE_FIRST;
         id.0[24..].copy_from_slice(&ordinal.to_be_bytes());
-        self.graph.nodes.push(node);
-        self.graph.identifiers.insert(node, id);
+        self.nodes.insert(id, node);
+        self.identifiers.insert(node, id);
         Ok(id)
     }
 }
 
-fn incidence_id(owner: NodeId, key: NodeId, value: NodeId) -> EphemeronId {
-    // Each interned ID is a unique 64-bit ordinal in its low eight bytes.
-    // The full ordered triple fits without hashing or loss of identity.
+fn incidence_id(owner: NodeId, key: NodeId) -> EphemeronId {
+    // A WeakMap row is identified by its two guards. Each interned ID
+    // contains exactly one unsigned 64-bit ordinal. Preserve both in full.
     let mut id = EPHEMERON_FIRST;
-    id.0[8..16].copy_from_slice(&owner.0[24..]);
-    id.0[16..24].copy_from_slice(&key.0[24..]);
-    id.0[24..].copy_from_slice(&value.0[24..]);
+    id.0[16..24].copy_from_slice(&owner.0[24..]);
+    id.0[24..].copy_from_slice(&key.0[24..]);
     id
 }
 
 impl FrozenGraph {
-    pub(crate) fn start(&self) -> MarkWorkspace<'_> {
+    pub fn start(&self) -> MarkWorkspace<'_> {
         MarkWorkspace {
             graph: self,
-            cursor: None,
-            marked: BTreeSet::new(),
-            pending: BTreeSet::new(),
+            state: Workspace::new(self.snapshot),
         }
     }
 
-    fn index_of_id(&self, id: NodeId) -> Option<usize> {
-        let mut ordinal = [0; 8];
-        ordinal.copy_from_slice(&id.0[24..]);
-        let index = u64::from_be_bytes(ordinal).checked_sub(1)?;
-        if id.0[..24] != [0; 24] {
-            return None;
-        }
-        let index = usize::try_from(index).ok()?;
-        (index < self.nodes.len()).then_some(index)
+    pub fn resolve(&self, node: LocalNode) -> Option<NodeId> {
+        self.names.identifiers.get(&node).copied()
+    }
+
+    pub fn identify(&self, id: NodeId) -> Option<LocalNode> {
+        self.names.nodes.get(&id).copied()
     }
 }
 
-pub(crate) struct MarkWorkspace<'graph> {
+pub struct MarkWorkspace<'graph> {
     graph: &'graph FrozenGraph,
-    cursor: Option<Cursor>,
-    marked: BTreeSet<NodeId>,
-    pending: BTreeSet<NodeId>,
+    state: Workspace,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Probe {
+pub enum Probe {
     Deferred,
     Incomplete,
     Unknown,
@@ -206,26 +308,20 @@ pub(crate) enum Probe {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct ProbeStep {
-    pub(crate) outcome: Probe,
-    pub(crate) work: Work,
+pub struct ProbeStep {
+    pub outcome: Probe,
+    pub work: Work,
 }
 
 impl MarkWorkspace<'_> {
-    pub(crate) fn step(&mut self, budget: Budget) -> Step<StoreError> {
-        mark_step(
-            KERNEL_BINDING,
-            &mut Adapter {
-                workspace: self,
-                observed_cursor: None,
-            },
-            budget,
-        )
+    pub fn step(&mut self, budget: Budget) -> Step<StoreError> {
+        self.state
+            .step(self.graph.snapshot, &mut self.graph, budget)
     }
 
     /// Only an interned node can receive a result, and only after closure.
     /// The result describes the frozen diagnostic graph used by this workspace.
-    pub(crate) fn probe(&self, node: LocalNode, budget: Budget) -> ProbeStep {
+    pub fn probe(&self, node: LocalNode, budget: Budget) -> ProbeStep {
         let work = Work {
             // Completion, typed name to ID, exact mark status.
             record_operations: 3,
@@ -239,10 +335,10 @@ impl MarkWorkspace<'_> {
                 work: Work::default(),
             };
         }
-        let outcome = if self.cursor != Some(Cursor::Complete) {
+        let outcome = if !self.state.complete() {
             Probe::Incomplete
-        } else if let Some(id) = self.graph.identifiers.get(&node) {
-            if self.marked.contains(id) {
+        } else if let Some(id) = self.graph.names.identifiers.get(&node) {
+            if self.state.contains(*id) {
                 Probe::Marked
             } else {
                 Probe::Unmarked
@@ -277,31 +373,18 @@ fn node_width(node: LocalNode) -> u64 {
     1 + payload
 }
 
-struct Adapter<'step, 'graph> {
-    workspace: &'step mut MarkWorkspace<'graph>,
-    observed_cursor: Option<Option<Cursor>>,
-}
-
-impl EphemeronStore for Adapter<'_, '_> {
-    type Error = StoreError;
-
-    fn binding(&mut self) -> Result<Binding, StoreError> {
-        Ok(Binding {
-            source: KERNEL_BINDING,
-            scratch: KERNEL_BINDING,
-        })
-    }
-
-    fn cursor(&mut self) -> Result<Option<Cursor>, StoreError> {
-        let cursor = self.workspace.cursor;
-        self.observed_cursor = Some(cursor);
-        Ok(cursor)
+impl MarkSource for &FrozenGraph {
+    fn snapshot(&self) -> SnapshotId {
+        self.snapshot
     }
 
     fn next_root(&mut self, after: Option<NodeId>) -> Result<Option<NodeId>, StoreError> {
-        Ok(self
-            .workspace
-            .graph
+        let memory = match &self.index {
+            Index::Memory(memory) => memory,
+            #[cfg(feature = "native-sqlite")]
+            Index::Sqlite(sql) => return sql.as_ref().next_root(after),
+        };
+        Ok(memory
             .roots
             .range((after.map_or(Unbounded, Excluded), Unbounded))
             .next()
@@ -314,15 +397,20 @@ impl EphemeronStore for Adapter<'_, '_> {
         after: Option<NodeId>,
     ) -> Result<Option<NodeId>, StoreError> {
         let start = after.map_or(Included((source, NODE_FIRST)), |id| Excluded((source, id)));
-        Ok(self
-            .workspace
-            .graph
+        let memory = match &self.index {
+            Index::Memory(memory) => memory,
+            #[cfg(feature = "native-sqlite")]
+            Index::Sqlite(sql) => return sql.as_ref().next_edge(source, after),
+        };
+        Ok(memory
             .strong
             .range((start, Included((source, NODE_LAST))))
             .next()
             .map(|(_, target)| *target))
     }
+}
 
+impl EphemeronSource for &FrozenGraph {
     fn next_ephemeron(
         &mut self,
         guard: NodeId,
@@ -331,51 +419,17 @@ impl EphemeronStore for Adapter<'_, '_> {
         let start = after.map_or(Included((guard, EPHEMERON_FIRST)), |id| {
             Excluded((guard, id))
         });
-        Ok(self
-            .workspace
-            .graph
+        let memory = match &self.index {
+            Index::Memory(memory) => memory,
+            #[cfg(feature = "native-sqlite")]
+            Index::Sqlite(sql) => return sql.as_ref().next_ephemeron(guard, after),
+        };
+        Ok(memory
             .incidence
             .range((start, Included((guard, EPHEMERON_LAST))))
             .next()
             .map(|(_, row)| *row))
     }
-
-    fn is_marked(&mut self, node: NodeId) -> Result<bool, StoreError> {
-        Ok(self.workspace.marked.contains(&node))
-    }
-
-    fn first_pending(&mut self) -> Result<Option<NodeId>, StoreError> {
-        Ok(self.workspace.pending.first().copied())
-    }
-
-    fn install(&mut self, expected: SnapshotId, update: Update) -> Result<Install, StoreError> {
-        let workspace = &mut self.workspace;
-        if expected != KERNEL_BINDING || Some(workspace.cursor) != self.observed_cursor {
-            return Ok(Install::Stale);
-        }
-        // Validate before any changes. The sets and cursor are exclusively
-        // borrowed and have no fallible storage operation after the checks.
-        match update.edit {
-            Edit::None => (),
-            Edit::Discover(node) => {
-                if workspace.graph.index_of_id(node).is_none() || !workspace.marked.insert(node) {
-                    return Err(corrupt("invalid diagnostic mark discovery"));
-                }
-                workspace.pending.insert(node);
-            }
-            Edit::RemovePending(node) => {
-                if !workspace.pending.remove(&node) {
-                    return Err(corrupt("missing diagnostic pending node"));
-                }
-            }
-        }
-        workspace.cursor = Some(update.cursor);
-        Ok(Install::Applied)
-    }
-}
-
-fn corrupt(message: &str) -> StoreError {
-    problem(StoreErrorKind::Corrupt, message)
 }
 
 #[cfg(test)]

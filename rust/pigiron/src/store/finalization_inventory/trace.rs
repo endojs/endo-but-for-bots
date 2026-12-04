@@ -924,8 +924,11 @@ pub(crate) fn witnesses(
     source: &impl InventoryReader,
     grant: Budget,
 ) -> Result<Vec<(bool, bool)>, StoreError> {
-    let mut fixture = Fixture::default();
     let mut directory = source.open_directory()?;
+    let mut fixture = Fixture {
+        graph: directory.fixture_builder()?,
+        ..Fixture::default()
+    };
     loop {
         let step = directory.advance(grant);
         assert!(step.work.record_operations <= grant.record_operations);
@@ -949,7 +952,7 @@ pub(crate) fn witnesses(
         assert_ne!(verification.phase, before);
     }
     let fixture = verification.image;
-    let graph = fixture.graph.freeze();
+    let graph = fixture.graph.freeze()?;
     let mut marker = graph.start();
     assert_eq!(
         marker.step(Budget::default()).progress.unwrap(),

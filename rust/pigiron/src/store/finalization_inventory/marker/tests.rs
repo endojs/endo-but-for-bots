@@ -65,7 +65,7 @@ fn build(
     for &(owner, key, value) in ephemerons {
         builder.add_ephemeron(owner, key, value).unwrap();
     }
-    builder.freeze()
+    builder.freeze().unwrap()
 }
 
 #[test]
@@ -171,12 +171,9 @@ fn matches_independent_fixed_point_with_inactive_cycles_and_typed_aliases() {
             },
             "{node:?}"
         );
-        assert_eq!(
-            graph.nodes[graph.index_of_id(graph.identifiers[&node]).unwrap()],
-            node
-        );
+        assert_eq!(graph.identify(graph.resolve(node).unwrap()).unwrap(), node);
     }
-    assert_eq!(graph.identifiers.len(), nodes.len());
+    assert_eq!(graph.names.identifiers.len(), nodes.len());
     assert_eq!(
         workspace.probe(object(20), ADVANCING_BUDGET).outcome,
         Probe::Unknown
@@ -202,14 +199,10 @@ fn reverse_incidence_seeks_each_guard_and_deduplicates_coincidence() {
             (guard, other, value),
         ],
     );
-    let owner = graph.identifiers[&guard];
-    let key = graph.identifiers[&other];
-    assert_eq!(graph.incidence.len(), 3);
-    let mut workspace = graph.start();
-    let mut view = Adapter {
-        observed_cursor: None,
-        workspace: &mut workspace,
-    };
+    let owner = graph.names.identifiers[&guard];
+    let key = graph.names.identifiers[&other];
+    assert!(matches!(&graph.index, Index::Memory(m) if m.incidence.len() == 3));
+    let mut view = &graph;
     let first = view.next_ephemeron(owner, None).unwrap().unwrap();
     assert_eq!((first.owner, first.key), (owner, owner));
     let second = view.next_ephemeron(owner, Some(first.id)).unwrap().unwrap();
@@ -224,10 +217,10 @@ fn reverse_incidence_seeks_each_guard_and_deduplicates_coincidence() {
 }
 
 #[test]
-fn short_grants_and_failed_installs_leave_workspace_unchanged() {
+fn short_grants_leave_workspace_unchanged() {
     let root = object(1);
     let graph = build(&[root], &[root], &[], &[]);
-    let id = graph.identifiers[&root];
+    assert_eq!(graph.identify(graph.resolve(root).unwrap()), Some(root));
     let mut workspace = graph.start();
     for budget in [
         Budget {
@@ -247,39 +240,8 @@ fn short_grants_and_failed_installs_leave_workspace_unchanged() {
     assert_eq!(probe.outcome, Probe::Deferred);
     assert_eq!(probe.work, Work::default());
 
-    let update = Update {
-        cursor: Cursor::Select,
-        edit: Edit::Discover(id),
-    };
-    let mut view = Adapter {
-        observed_cursor: None,
-        workspace: &mut workspace,
-    };
-    assert_eq!(view.cursor().unwrap(), None);
-    assert_eq!(
-        view.install(SnapshotId([1; 32]), update),
-        Ok(Install::Stale)
-    );
-    view.observed_cursor = Some(Some(Cursor::Complete));
-    assert_eq!(view.install(KERNEL_BINDING, update), Ok(Install::Stale));
-    assert_eq!(view.cursor().unwrap(), None);
-    let failed = Update {
-        cursor: Cursor::Complete,
-        edit: Edit::RemovePending(id),
-    };
-    assert_eq!(
-        view.install(KERNEL_BINDING, failed).unwrap_err().kind,
-        StoreErrorKind::Corrupt
-    );
-    assert_eq!(workspace.cursor, None);
-    assert!(workspace.marked.is_empty());
-    assert!(workspace.pending.is_empty());
-
     let attempt = workspace.step(ADVANCING_BUDGET);
     assert_eq!(attempt.progress, Ok(Progress::More));
-    assert_eq!(workspace.cursor, Some(Cursor::Roots { after: Some(id) }));
-    assert_eq!(workspace.marked, BTreeSet::from([id]));
-    assert_eq!(workspace.pending, BTreeSet::from([id]));
     assert_eq!(
         workspace.probe(root, ADVANCING_BUDGET).outcome,
         Probe::Incomplete
