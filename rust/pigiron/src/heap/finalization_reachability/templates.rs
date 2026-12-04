@@ -43,9 +43,7 @@ pub(super) fn decode_point(key: &PointKey, record: &[u8]) -> Result<Option<Role>
     }))
 }
 
-#[cfg(test)]
 mod joined;
-#[cfg(test)]
 pub(crate) use joined::{Image, Joined, Key};
 
 #[cfg(test)]

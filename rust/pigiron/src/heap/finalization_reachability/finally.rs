@@ -61,9 +61,7 @@ pub(super) fn decode_point(key: &PointKey, record: &[u8]) -> Result<Option<Captu
     }))
 }
 
-#[cfg(test)]
 mod joins;
-#[cfg(test)]
 pub(crate) use joins::{CaptureUse, Image};
 
 #[cfg(test)]

@@ -359,7 +359,7 @@ impl MarkWorkspace<'_> {
     }
 }
 
-fn node_width(node: LocalNode) -> u64 {
+pub(super) fn node_width(node: LocalNode) -> u64 {
     let payload = match node {
         LocalNode::Object(_)
         | LocalNode::DynamicSymbol(_)

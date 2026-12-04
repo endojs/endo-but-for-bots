@@ -1,16 +1,16 @@
-//! Differential test driver. This only computes membership in a fixture's
-//! projected graph. No frozen store proof or negative evidence escapes it.
+//! Bounded traversal of the native-68 relationships supported by this
+//! projection. Only a positive path report is exposed. This module cannot
+//! authenticate absence, edit the writer or dispatch a cleanup job.
+mod projection;
+use projection::Reads;
+pub use projection::{PathEvidence, Projection, ProjectionProgress};
 use std::{
     collections::{BTreeMap, BTreeSet},
     num::NonZeroU64,
 };
 
-use pigiron_ephemeron_mark::{Progress, ADVANCING_BUDGET};
-
 use super::{
-    local_references,
-    marker::{GraphBuilder, Probe},
-    problem, Budget, DirectoryProgress, InventoryDirectory, InventoryReader, LocalFact, LocalNode,
+    local_references, marker::GraphBuilder, problem, InventoryDirectory, LocalFact, LocalNode,
     LookupProgress, PointKey, StoreError, StoreErrorKind,
 };
 use crate::heap::finalization_reachability::{
@@ -37,29 +37,29 @@ use LocalNode::Object;
 
 fn reread(
     directory: &InventoryDirectory<'_>,
-    grant: Budget,
+    grant: &Reads,
     key: &PointKey,
     max: usize,
 ) -> Result<Option<Vec<u8>>, StoreError> {
     let max =
-        u64::try_from(max).map_err(|_| corrupt("fixture point width cannot be represented"))?;
-    let read = directory.lookup(key, max, grant);
-    assert!(read.work.record_operations <= grant.record_operations);
-    assert!(read.work.logical_bytes <= grant.logical_bytes);
+        u64::try_from(max).map_err(|_| corrupt("projection point width cannot be represented"))?;
+    let read = grant.lookup(directory, key, max)?;
     match read.outcome? {
         LookupProgress::Point(value) => Ok(Some(value)),
         LookupProgress::Absent => Ok(None),
-        LookupProgress::Incomplete => Err(corrupt("fixture directory lookup before exhaustion")),
-        LookupProgress::Deferred => Err(corrupt("fixture directory lookup exceeds read grant")),
+        LookupProgress::Incomplete => Err(corrupt("projection directory lookup before exhaustion")),
+        LookupProgress::Deferred => Err(corrupt(
+            "directory lookup exceeded reserved projection bound",
+        )),
         LookupProgress::TooWide { .. } => {
-            Err(corrupt("indexed fixture point exceeds its width bound"))
+            Err(corrupt("indexed projection point exceeds its width bound"))
         }
     }
 }
 
 fn read_code(
     directory: &InventoryDirectory<'_>,
-    grant: Budget,
+    grant: &Reads,
     artifact: [u8; 32],
 ) -> Result<ScriptProgram, StoreError> {
     let value = reread(directory, grant, &code_key(&artifact), MAX_BYTES)?
@@ -77,7 +77,7 @@ fn read_code(
 fn cached_code<'a>(
     cache: &'a mut Option<ScriptProgram>,
     directory: &InventoryDirectory<'_>,
-    grant: Budget,
+    grant: &Reads,
     artifact: [u8; 32],
 ) -> Result<&'a ScriptProgram, StoreError> {
     if cache.as_ref().and_then(ScriptProgram::identity) != Some(artifact) {
@@ -88,8 +88,7 @@ fn cached_code<'a>(
         .ok_or_else(|| corrupt("missing verified Code"))
 }
 
-#[derive(Default)]
-struct Fixture {
+struct ProjectionImage {
     weak: Image,
     authority: authority::Image,
     generators: generators::Image,
@@ -122,7 +121,38 @@ fn corrupt(reason: &'static str) -> StoreError {
     problem(StoreErrorKind::Corrupt, reason)
 }
 
-impl Fixture {
+impl ProjectionImage {
+    fn new(graph: GraphBuilder) -> Self {
+        Self {
+            weak: Default::default(),
+            authority: Default::default(),
+            generators: Default::default(),
+            binary: Default::default(),
+            templates: Default::default(),
+            proxies: Default::default(),
+            closures: Default::default(),
+            classes: Default::default(),
+            iterators: Default::default(),
+            scalars: Default::default(),
+            spreads: Default::default(),
+            enumerations: Default::default(),
+            properties: Default::default(),
+            prototypes: Default::default(),
+            frames: Default::default(),
+            slot_contexts: Default::default(),
+            sites: Default::default(),
+            scheduler: Default::default(),
+            external_ids: Default::default(),
+            bridge: Default::default(),
+            aggregate: Default::default(),
+            drains: Default::default(),
+            finally: Default::default(),
+            graph,
+            cells: Default::default(),
+            collections: Default::default(),
+        }
+    }
+
     fn claim_scheduler_id(&mut self, id: u64) -> Result<(), StoreError> {
         self.scheduler.require_external_identity(id)?;
         if !self.external_ids.insert(id) {
@@ -217,7 +247,7 @@ impl Fixture {
         let facts = local_references(key, value)?.ok_or_else(|| {
             problem(
                 StoreErrorKind::UnsupportedFormat,
-                format!("unclassified fixture key {key:?}"),
+                format!("unclassified projection key {key:?}"),
             )
         })?;
         for fact in facts {
@@ -318,7 +348,7 @@ impl Fixture {
 }
 
 // A phase cursor is exclusive to the owning verification. Later phases
-// consume obligations staged by earlier ones. Any error drops the fixture.
+// consume obligations staged by earlier ones. Any error invalidates the image.
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum Phase {
     Authority(Option<authority::Key>),
@@ -349,9 +379,9 @@ enum Phase {
 
 struct Verification<'a> {
     directory: InventoryDirectory<'a>,
-    grant: Budget,
+    grant: Reads,
     current_code: Option<ScriptProgram>,
-    image: Fixture,
+    image: ProjectionImage,
     phase: Phase,
 }
 
@@ -427,7 +457,7 @@ impl Verification<'_> {
                     let code = cached_code(
                         &mut self.current_code,
                         &self.directory,
-                        self.grant,
+                        &self.grant,
                         artifact,
                     )?;
                     let joined = self
@@ -448,7 +478,7 @@ impl Verification<'_> {
                 let code = cached_code(
                     &mut self.current_code,
                     &self.directory,
-                    self.grant,
+                    &self.grant,
                     plan.artifact,
                 )?;
                 match self.image.classes.verify_plan_step(plan, code)? {
@@ -463,7 +493,7 @@ impl Verification<'_> {
                         let program = cached_code(
                             &mut self.current_code,
                             &self.directory,
-                            self.grant,
+                            &self.grant,
                             site.artifact,
                         )?;
                         let pending = self.image.closures.verify_site(site, program)?;
@@ -489,7 +519,7 @@ impl Verification<'_> {
                         } => self.image.edge(Object(owner), receiver)?,
                         iterators::Joined::NeedsRegExpValidation { owner } => {
                             self.image.iterators.verify_regexp(owner, |key, max| {
-                                reread(&self.directory, self.grant, key, max)
+                                reread(&self.directory, &self.grant, key, max)
                             })?;
                         }
                     }
@@ -526,11 +556,11 @@ impl Verification<'_> {
                     let code = cached_code(
                         &mut self.current_code,
                         &self.directory,
-                        self.grant,
+                        &self.grant,
                         artifact,
                     )?;
                     let joined = self.image.templates.verify(index, code, |key, max| {
-                        reread(&self.directory, self.grant, key, max)
+                        reread(&self.directory, &self.grant, key, max)
                     })?;
                     if let templates::Joined::Site {
                         artifact,
@@ -556,7 +586,7 @@ impl Verification<'_> {
                             self.image
                                 .authority
                                 .require_grant(layout.home.0, layout.artifact)?;
-                            Some(read_code(&self.directory, self.grant, layout.artifact)?)
+                            Some(read_code(&self.directory, &self.grant, layout.artifact)?)
                         } else {
                             None
                         };
@@ -629,10 +659,10 @@ impl Verification<'_> {
                         } => {
                             let width = usize::try_from(text_bytes)
                                 .map_err(|_| corrupt("invalid Symbol text width"))?;
-                            let text = reread(&self.directory, self.grant, &text_key, width)?
+                            let text = reread(&self.directory, &self.grant, &text_key, width)?
                                 .ok_or_else(|| corrupt("missing registered Symbol text"))?;
                             let probe = self.image.scalars.registry_probe(id, &text)?;
-                            let body = reread(&self.directory, self.grant, probe.key(), 8)?
+                            let body = reread(&self.directory, &self.grant, probe.key(), 8)?
                                 .ok_or_else(|| corrupt("missing Symbol registry mapping"))?;
                             let root = self.image.scalars.verify_registry(probe, &body)?;
                             self.image.graph.add_root(root)?;
@@ -670,8 +700,8 @@ impl Verification<'_> {
     }
 
     fn check_authority(&mut self, index: authority::Key) -> Result<(), StoreError> {
-        let fixture = &mut self.image;
-        fixture.authority.verify(index)?;
+        let image = &mut self.image;
+        image.authority.verify(index)?;
         Ok(())
     }
 
@@ -679,24 +709,24 @@ impl Verification<'_> {
         &mut self,
         key: crate::heap::finalization_reachability::relationships::Key,
     ) -> Result<(), StoreError> {
-        let fixture = &mut self.image;
-        fixture.join(fixture.weak.verify(key)?)?;
+        let image = &mut self.image;
+        image.join(image.weak.verify(key)?)?;
         Ok(())
     }
 
     fn check_collections(&mut self, index: collections::Key) -> Result<(), StoreError> {
-        let fixture = &mut self.image;
-        match fixture.collections.verify(index)? {
+        let image = &mut self.image;
+        match image.collections.verify(index)? {
             collections::Joined::Entry { owner, key, value } => {
                 for target in key.into_iter().chain(value) {
-                    fixture.edge(Object(owner), target)?;
+                    image.edge(Object(owner), target)?;
                 }
             }
             collections::Joined::Iterator {
                 owner,
                 source: Some(source),
             } => {
-                fixture.edge(Object(owner), Object(source))?;
+                image.edge(Object(owner), Object(source))?;
             }
             collections::Joined::Iterator { source: None, .. } | collections::Joined::NoEdges => {}
         }
@@ -704,13 +734,13 @@ impl Verification<'_> {
     }
 
     fn check_scheduler(&mut self, index: promise_relationships::Key) -> Result<(), StoreError> {
-        let fixture = &mut self.image;
+        let image = &mut self.image;
         // The test observes these edges on known guest records. The cross-
         // family obligations remain open until their owning adapters join.
-        match fixture.scheduler.verify(index)? {
+        match image.scheduler.verify(index)? {
             promise_relationships::Joined::Complete => {}
             promise_relationships::Joined::NeedsScriptGrant { home, artifact } => {
-                fixture.authority.require_grant(home, artifact)?;
+                image.authority.require_grant(home, artifact)?;
             }
             promise_relationships::Joined::NeedsContinuation {
                 promise,
@@ -718,7 +748,7 @@ impl Verification<'_> {
                 home,
                 continuation,
             } => {
-                fixture
+                image
                     .frames
                     .accept_resume(promise, index, home, continuation)?;
             }
@@ -728,7 +758,7 @@ impl Verification<'_> {
                 fulfilled,
                 rejected,
             } => {
-                fixture
+                image
                     .bridge
                     .accept_internal_handlers(promise, index, fulfilled, rejected)?;
             }
@@ -737,8 +767,8 @@ impl Verification<'_> {
     }
 
     fn check_bridge(&mut self, index: bridge::Key) -> Result<(), StoreError> {
-        let fixture = &mut self.image;
-        match fixture.bridge.verify(index, &fixture.scheduler)? {
+        let image = &mut self.image;
+        match image.bridge.verify(index, &image.scheduler)? {
             bridge::Joined::NoEdges => {}
             bridge::Joined::NeedsAsyncSlot {
                 continuation,
@@ -747,15 +777,15 @@ impl Verification<'_> {
                 next,
                 ..
             } => {
-                fixture.frames.verify(async_relationships::Key::Slot(
+                image.frames.verify(async_relationships::Key::Slot(
                     continuation,
                     async_relationships::SlotFamily::ForOf,
                     index,
                 ))?;
                 let from = LocalNode::Continuation(continuation);
-                fixture.edge(from, iterator.into())?;
+                image.edge(from, iterator.into())?;
                 if let Some(next) = next {
-                    fixture.edge(from, next.into())?;
+                    image.edge(from, next.into())?;
                 }
             }
             bridge::Joined::Handler {
@@ -766,10 +796,10 @@ impl Verification<'_> {
                 ..
             } => {
                 let from = LocalNode::InternalHandler(owner);
-                fixture.edge(from, LocalNode::Compartment(home))?;
-                fixture.edge(from, LocalNode::PromiseCapability(result))?;
+                image.edge(from, LocalNode::Compartment(home))?;
+                image.edge(from, LocalNode::PromiseCapability(result))?;
                 if let Some(iterator) = close_iterator {
-                    fixture.edge(from, iterator.into())?;
+                    image.edge(from, iterator.into())?;
                 }
             }
             bridge::Joined::NeedsAsyncGeneratorDrain {
@@ -778,7 +808,7 @@ impl Verification<'_> {
                 fulfilled,
                 rejected,
             } => {
-                fixture
+                image
                     .drains
                     .accept_drain(promise, index, fulfilled, rejected)?;
             }
@@ -787,26 +817,26 @@ impl Verification<'_> {
     }
 
     fn check_aggregate(&mut self, index: aggregate::Key) -> Result<(), StoreError> {
-        let fixture = &mut self.image;
+        let image = &mut self.image;
         if let aggregate::Key::Aggregate(id) = index {
-            fixture.claim_scheduler_id(id)?;
+            image.claim_scheduler_id(id)?;
         }
-        let joined = fixture
+        let joined = image
             .aggregate
-            .verify(index, &fixture.authority, &fixture.scheduler)?;
+            .verify(index, &image.authority, &image.scheduler)?;
         for (from, to) in joined.edges() {
-            fixture.edge(from, to)?;
+            image.edge(from, to)?;
         }
         Ok(())
     }
 
     fn check_drains(&mut self, index: drain::Key) -> Result<(), StoreError> {
-        let fixture = &mut self.image;
-        match fixture.drains.verify(index, &fixture.scheduler)? {
+        let image = &mut self.image;
+        match image.drains.verify(index, &image.scheduler)? {
             drain::Joined::NoEdges => {}
             drain::Joined::Generator { generator, home } => {
-                fixture.authority.require_compartment(home)?;
-                fixture.edge(Object(generator), LocalNode::Compartment(home))?;
+                image.authority.require_compartment(home)?;
+                image.edge(Object(generator), LocalNode::Compartment(home))?;
             }
             drain::Joined::Drain {
                 token,
@@ -816,14 +846,14 @@ impl Verification<'_> {
                 rejected,
                 ..
             } => {
-                fixture.authority.require_compartment(home)?;
-                fixture.claim_scheduler_id(token)?;
+                image.authority.require_compartment(home)?;
+                image.claim_scheduler_id(token)?;
                 let owner = LocalNode::AsyncGeneratorDrain(token);
-                fixture.edge(Object(generator), owner)?;
-                fixture.edge(owner, Object(generator))?;
-                fixture.edge(owner, LocalNode::Compartment(home))?;
+                image.edge(Object(generator), owner)?;
+                image.edge(owner, Object(generator))?;
+                image.edge(owner, LocalNode::Compartment(home))?;
                 for handler in [fulfilled, rejected] {
-                    fixture.edge(LocalNode::InternalHandler(handler), owner)?;
+                    image.edge(LocalNode::InternalHandler(handler), owner)?;
                 }
             }
             drain::Joined::Request {
@@ -833,57 +863,51 @@ impl Verification<'_> {
                 ordinal,
                 kind,
             } => {
-                fixture
-                    .generators
-                    .accept_request(generator, ordinal, kind)?;
-                fixture.edge(Object(generator), LocalNode::PromiseCapability(capability))?;
+                image.generators.accept_request(generator, ordinal, kind)?;
+                image.edge(Object(generator), LocalNode::PromiseCapability(capability))?;
                 if let Some(value) = value {
-                    fixture.edge(Object(generator), value.into())?;
+                    image.edge(Object(generator), value.into())?;
                 }
             }
             drain::Joined::NeedsActivation {
                 generator,
                 activation,
             } => {
-                fixture.claim_scheduler_id(activation)?;
-                fixture
-                    .generators
-                    .accept_activation(generator, activation)?;
-                fixture.edge(Object(generator), LocalNode::Continuation(activation))?;
+                image.claim_scheduler_id(activation)?;
+                image.generators.accept_activation(generator, activation)?;
+                image.edge(Object(generator), LocalNode::Continuation(activation))?;
             }
         }
         Ok(())
     }
 
     fn check_finally(&mut self, owner: crate::heap::ObjectId) -> Result<(), StoreError> {
-        let fixture = &mut self.image;
-        let capture = fixture
-            .finally
-            .verify(owner, &fixture.authority, |id, usage| {
-                fixture
-                    .scheduler
-                    .require_capture_value(id, matches!(usage, finally::CaptureUse::Callable))
-            })?;
+        let image = &mut self.image;
+        let capture = image.finally.verify(owner, &image.authority, |id, usage| {
+            image
+                .scheduler
+                .require_capture_value(id, matches!(usage, finally::CaptureUse::Callable))
+        })?;
         for (from, to) in finally_edges(capture) {
-            fixture.edge(from, to)?;
+            image.edge(from, to)?;
         }
         Ok(())
     }
 
     fn check_frames(&mut self, index: async_relationships::Key) -> Result<(), StoreError> {
-        let fixture = &mut self.image;
+        let image = &mut self.image;
         if let async_relationships::Key::Slot(id, family, slot) = index {
-            let candidate = fixture
+            let candidate = image
                 .frames
                 .candidate(id, family, slot)
                 .ok_or_else(|| corrupt("missing ordinary async candidate"))?;
-            let context = fixture
+            let context = image
                 .slot_contexts
                 .get(&id)
                 .ok_or_else(|| corrupt("unverified ordinary async slot owner"))?;
             context.verify(slot, candidate)?;
             if let verified_slots::Candidate::Spread { offset, builder } = candidate {
-                fixture.spreads.accept(
+                image.spreads.accept(
                     spreads::Activation::Async(id),
                     slot,
                     builder,
@@ -892,37 +916,31 @@ impl Verification<'_> {
                 )?;
             }
         }
-        match fixture.frames.verify(index)? {
+        match image.frames.verify(index)? {
             async_relationships::Joined::NoEdges => {}
             async_relationships::Joined::NeedsSite {
                 header,
                 continuation,
             } => {
-                fixture.claim_scheduler_id(continuation)?;
+                image.claim_scheduler_id(continuation)?;
                 let home = header.home.0;
-                fixture
-                    .scheduler
-                    .require_open_result(header.result.0, home)?;
-                if fixture.authority.require_compartment(home)? != header.global {
+                image.scheduler.require_open_result(header.result.0, home)?;
+                if image.authority.require_compartment(home)? != header.global {
                     return Err(corrupt("wrong suspended function global"));
                 }
-                let code = fixture.authority.require_grant(home, header.artifact)?;
-                let program = read_code(&self.directory, self.grant, header.artifact)?;
+                let code = image.authority.require_grant(home, header.artifact)?;
+                let program = read_code(&self.directory, &self.grant, header.artifact)?;
                 if program.source_digest() != Some(code.source) {
                     return Err(corrupt("wrong suspension Code source"));
                 }
-                let verified = fixture.sites.verify(continuation, header, &program)?;
-                let context = fixture.frames.context(
+                let verified = image.sites.verify(continuation, header, &program)?;
+                let context = image.frames.context(
                     continuation,
                     &verified.site,
                     &program,
                     verified.captured_scopes,
                 )?;
-                if fixture
-                    .slot_contexts
-                    .insert(continuation, context)
-                    .is_some()
-                {
+                if image.slot_contexts.insert(continuation, context).is_some() {
                     return Err(corrupt("duplicate ordinary async slot context"));
                 }
             }
@@ -932,7 +950,7 @@ impl Verification<'_> {
                 home,
                 continuation,
             } => {
-                fixture
+                image
                     .generators
                     .accept_resume(continuation, promise, index, home)?;
             }
@@ -941,76 +959,8 @@ impl Verification<'_> {
     }
 }
 
-/// Read a known small guest fixture. Directory operations and marker steps
-/// have grants here. Graph construction is test setup and does not model a
-/// production work budget.
-pub(crate) fn witnesses(
-    source: &impl InventoryReader,
-    grant: Budget,
-) -> Result<Vec<(bool, bool)>, StoreError> {
-    let mut directory = source.open_directory()?;
-    let mut fixture = Fixture {
-        graph: directory.fixture_builder()?,
-        ..Fixture::default()
-    };
-    loop {
-        let step = directory.advance(grant);
-        assert!(step.work.record_operations <= grant.record_operations);
-        assert!(step.work.logical_bytes <= grant.logical_bytes);
-        match step.outcome? {
-            DirectoryProgress::Point { key, value } => fixture.observe(&key, &value)?,
-            DirectoryProgress::Exhausted => break,
-            DirectoryProgress::Deferred => panic!("fixture exceeds its directory grant"),
-        }
-    }
-    let mut verification = Verification {
-        directory,
-        grant,
-        current_code: None,
-        image: fixture,
-        phase: Phase::Authority(None),
-    };
-    while verification.phase != Phase::Complete {
-        let before = verification.phase.clone();
-        verification.advance()?;
-        assert_ne!(verification.phase, before);
-    }
-    let fixture = verification.image;
-    let graph = fixture.graph.freeze()?;
-    let mut marker = graph.start();
-    assert_eq!(
-        marker.step(Budget::default()).progress.unwrap(),
-        Progress::Deferred
-    );
-    for &(owner, target) in fixture.cells.values() {
-        for node in [owner, target] {
-            assert_eq!(
-                marker.probe(node, ADVANCING_BUDGET).outcome,
-                Probe::Incomplete
-            );
-        }
-    }
-    loop {
-        let step = marker.step(ADVANCING_BUDGET);
-        assert!(step.work.record_operations <= ADVANCING_BUDGET.record_operations);
-        assert!(step.work.logical_bytes <= ADVANCING_BUDGET.logical_bytes);
-        match step.progress.unwrap() {
-            Progress::Deferred => panic!("advancing grant deferred"),
-            Progress::More => (),
-            Progress::Complete => break,
-        }
-    }
-    let probe = |node| match marker.probe(node, ADVANCING_BUDGET).outcome {
-        Probe::Marked => true,
-        Probe::Unmarked => false,
-        other => panic!("no diagnostic membership for {node:?}: {other:?}"),
-    };
-    Ok(fixture
-        .cells
-        .values()
-        .map(|&(owner, target)| (probe(owner), probe(target)))
-        .collect())
-}
+#[cfg(all(test, feature = "native-sqlite"))]
+pub(crate) use projection::witnesses;
 
 #[test]
 fn an_unknown_address_never_becomes_an_empty_edge_list() {
@@ -1018,26 +968,26 @@ fn an_unknown_address_never_becomes_an_empty_edge_list() {
         space: crate::store::Space::Execution,
         key: b"unknown-saved-value/".to_vec(),
     };
-    let mut fixture = Fixture::default();
+    let mut image = ProjectionImage::new(GraphBuilder::default());
     assert_eq!(
-        fixture.observe(&key, &[0]).unwrap_err().kind,
+        image.observe(&key, &[0]).unwrap_err().kind,
         StoreErrorKind::UnsupportedFormat
     );
 }
 
 #[test]
 fn an_issued_scheduler_id_cannot_be_reused_for_another_record_family() {
-    let mut fixture = Fixture::default();
+    let mut image = ProjectionImage::new(GraphBuilder::default());
     let key = crate::heap::promise::allocation_key();
-    fixture.observe(&key, &2u64.to_be_bytes()).unwrap();
-    fixture.claim_scheduler_id(1).unwrap();
+    image.observe(&key, &2u64.to_be_bytes()).unwrap();
+    image.claim_scheduler_id(1).unwrap();
     assert_eq!(
-        fixture.claim_scheduler_id(1).unwrap_err().kind,
+        image.claim_scheduler_id(1).unwrap_err().kind,
         StoreErrorKind::Corrupt
     );
     assert_eq!(
-        fixture.claim_scheduler_id(3).unwrap_err().kind,
+        image.claim_scheduler_id(3).unwrap_err().kind,
         StoreErrorKind::Corrupt
     );
-    fixture.claim_scheduler_id(2).unwrap();
+    image.claim_scheduler_id(2).unwrap();
 }

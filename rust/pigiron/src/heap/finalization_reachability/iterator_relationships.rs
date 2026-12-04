@@ -11,14 +11,19 @@ use std::{
 use crate::{
     heap::{
         async_from_sync, async_generators, corrupt, decode_admitted_object,
-        property::{enumerable_key, STRING_PROPERTY_PREFIX},
-        property_index::{first_property_index_keys, SLOT},
-        property_key, regexp,
+        property::STRING_PROPERTY_PREFIX,
+        property_index::SLOT,
+        regexp,
         string_iterator::{is_leading, is_trailing},
         string_object::CHUNK_UNITS,
         u64_record, Object, ObjectId, OBJECT_ALLOCATION_KEY,
     },
     store::{PointKey, Space, StoreError},
+};
+
+#[cfg(test)]
+use crate::heap::{
+    property::enumerable_key, property_index::first_property_index_keys, property_key,
 };
 
 use super::{
@@ -499,6 +504,7 @@ fn expected_units(length: u32, index: u32) -> usize {
     (length - index * CHUNK_UNITS).min(CHUNK_UNITS) as usize
 }
 
+#[cfg(test)]
 fn regexp_probe_keys(owner: ObjectId) -> [PointKey; 7] {
     let point = |prefix: &[u8]| PointKey {
         space: Space::Heap,

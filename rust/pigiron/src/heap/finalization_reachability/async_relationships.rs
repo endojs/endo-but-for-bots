@@ -400,7 +400,6 @@ impl Image {
         Ok(())
     }
 
-    #[cfg(feature = "native-sqlite")]
     pub(crate) fn context(
         &self,
         continuation: u64,
@@ -414,7 +413,6 @@ impl Image {
         })
     }
 
-    #[cfg(feature = "native-sqlite")]
     pub(crate) fn candidate(
         &self,
         continuation: u64,

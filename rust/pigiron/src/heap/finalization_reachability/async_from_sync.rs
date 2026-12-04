@@ -82,7 +82,6 @@ pub(super) fn decode_point(key: &PointKey, record: &[u8]) -> Result<Option<Role>
     Ok(None)
 }
 
-#[cfg(test)]
 pub(crate) mod joined;
 
 #[cfg(test)]

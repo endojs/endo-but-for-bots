@@ -156,17 +156,18 @@ impl<'a> InventoryDirectory<'a> {
         })
     }
 
-    #[cfg(all(test, feature = "native-sqlite"))]
-    pub(super) fn fixture_builder(&self) -> Result<super::marker::GraphBuilder, StoreError> {
+    pub(super) fn projection_builder(
+        &self,
+        binding: pigiron_ephemeron_mark::SnapshotId,
+    ) -> Result<super::marker::GraphBuilder, StoreError> {
         match &self.index {
-            Index::Memory(_) => Ok(super::marker::GraphBuilder::default()),
-            Index::Sqlite(_) => {
-                super::marker::GraphBuilder::sqlite(pigiron_ephemeron_mark::SnapshotId([0; 32]))
-            }
+            Index::Memory(_) => Ok(super::marker::GraphBuilder::new(binding)),
+            #[cfg(feature = "native-sqlite")]
+            Index::Sqlite(_) => super::marker::GraphBuilder::sqlite(binding),
         }
     }
 
-    fn ready(&self) -> Result<(), StoreError> {
+    pub(super) fn ready(&self) -> Result<(), StoreError> {
         self.source.check_current()?;
         #[cfg(feature = "native-sqlite")]
         if let Index::Sqlite(scratch) = &self.index {

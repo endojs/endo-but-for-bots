@@ -86,3 +86,43 @@ They check logical work as well as membership.
 The [projection checks](../../src/sqlite/ephemeron_graph/tests.rs) inspect the
 SQLite query plans for bounded successors and exercise missing and mismatched
 conditional companions.
+
+## Execution over a borrowed native writer
+
+The format-68 projection acquires one quiescent inventory and keeps it borrowed
+during inventory, indexed checks, marking and path queries.
+The workspace and the identifier map are private to that borrow.
+They cannot be serialized, detached or assigned to another view.
+Use the source's backend for the directory and adjacency indexes.
+A private in-memory cursor and mark set can serve either backend.
+
+Accept at most one directory point, one verification obligation or one marker
+transition per advance.
+Before changing private state reserve the entire allowance needed for that step.
+A deferred step has no semantic edits.
+Once staging starts, an error invalidates the whole private attempt before another
+advance or query can see its partial state.
+The exclusive borrow serializes checking the prior phase, recording the facts and
+advancing its cursor.
+A scratch write made by a failed attempt carries no independent authority.
+
+Report attempted source and directory record operations and bytes, the phase
+transition and the marker's logical work.
+Reserve a single shared directory budget for all reads in an indivisible join.
+A cold template site checks Code, one raw descriptor, two four-point Array shapes
+and four descriptor/index points including a second raw descriptor read.
+The maximum is fourteen lookups.
+A segment checks eight points plus at most one Code read.
+RegExp validation probes seven points, a registered Symbol probes two and each
+other obligation needs at most one.
+Use the maximum observed point widths for a successful lookup and cover the
+longest synthesized lookup key even for a miss.
+The source recheck and phase control cost one operation and one byte per step.
+
+The path report can show a witnessed edge path in this projection.
+A missing witness, an unclassified layout or incomplete validation cannot establish
+an unreachable target or authorize finalization.
+Code decoding, RegExp validation, text comparisons, local relationship indexes,
+graph writes and their native storage costs require separate work accounting
+before this trial can drive guest-visible collection.
+Projection has no automatic role in wake, publication or ordinary delivery.

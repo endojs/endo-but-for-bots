@@ -13,8 +13,8 @@ pub use directory::{
 };
 
 pub mod marker;
-#[cfg(all(test, feature = "native-sqlite"))]
 pub(crate) mod trace;
+pub use trace::{PathEvidence, Projection, ProjectionProgress};
 
 pub use super::gc_queries::{Budget, Work};
 use super::{problem, PointKey, StoreError, StoreErrorKind};

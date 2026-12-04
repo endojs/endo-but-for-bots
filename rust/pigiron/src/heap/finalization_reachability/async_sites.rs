@@ -13,8 +13,8 @@ use crate::{
     compiler::{AwaitSite, ClassRole, LoopKind, Phase, ScriptProgram},
     heap::{
         continuation::{
-            async_frame_site, close_selector, AsyncResumeMode, FrameLayout, ResumeOwner,
-            SuspendedHeader, ASYNC_CLOSE_PREFIX, PENDING_PREFIX_BYTES,
+            async_frame_site, close_selector, FrameLayout, ResumeOwner, SuspendedHeader,
+            ASYNC_CLOSE_PREFIX, PENDING_PREFIX_BYTES,
         },
         corrupt, decode_admitted_object,
         promise::nonzero_word,
@@ -23,6 +23,9 @@ use crate::{
     store::{PointKey, Space, StoreError},
     vm::closures::CLOSURE_PREFIX,
 };
+
+#[cfg(test)]
+use crate::heap::continuation::AsyncResumeMode;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Brand {
@@ -53,6 +56,7 @@ pub(crate) struct Image {
 
 pub(crate) struct VerifiedSite<'a> {
     pub(crate) site: AwaitSite,
+    #[cfg(test)]
     pub(crate) mode: AsyncResumeMode,
     pub(crate) captured_scopes: &'a [ObjectId],
 }
@@ -149,7 +153,9 @@ impl Image {
             framed[..CLOSE_SELECTOR_BYTES].copy_from_slice(selector);
             framed
         });
-        let (site, mode) = async_frame_site(
+        // The runtime selector has already verified the mode and, for close,
+        // its completion coordinates. The graph join needs the selected site.
+        let (site, _mode) = async_frame_site(
             program,
             PROFILE,
             function_index,
@@ -159,7 +165,8 @@ impl Image {
         check_dimensions(header.into(), &site, closure.scopes.len())?;
         Ok(VerifiedSite {
             site,
-            mode,
+            #[cfg(test)]
+            mode: _mode,
             captured_scopes: &closure.scopes,
         })
     }

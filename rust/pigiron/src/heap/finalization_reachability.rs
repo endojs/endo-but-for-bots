@@ -231,46 +231,46 @@ pub(crate) fn decode_point(key: &PointKey, record: &[u8]) -> Result<Option<Point
     Ok(Some(role))
 }
 
-#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) mod aggregate_relationships;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 mod async_frames;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) mod async_from_sync;
-#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) mod async_relationships;
-#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) mod async_sites;
-#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) mod authority;
-#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) mod binary_relationships;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 mod classes;
-#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) mod closure_relationships;
-#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) mod verified_slots;
 
-#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) mod class_relationships;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 mod closures;
-#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) mod collections;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 mod combinators;
-#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) mod drain_relationships;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) mod enumerations;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) mod finally;
-#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) mod generator_relationships;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 mod generator_slots;
-#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) mod iterator_relationships;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 mod iterators;
@@ -278,19 +278,19 @@ mod iterators;
 mod maps;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 mod objects;
-#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) mod promise_relationships;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 mod promises;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 mod properties;
-#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) mod property_relationships;
-#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) mod proxy_relationships;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 mod roots;
-#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) mod scalar_relationships;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 mod sets;
@@ -301,7 +301,7 @@ pub(crate) mod templates;
 
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) mod references;
-#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) mod relationships;
 
 #[cfg(test)]

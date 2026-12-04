@@ -214,7 +214,6 @@ impl Image {
             .copied()
     }
 
-    #[cfg(feature = "native-sqlite")]
     pub(crate) fn join_spread(
         &self,
         key: Key,

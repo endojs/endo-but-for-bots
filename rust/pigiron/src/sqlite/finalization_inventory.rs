@@ -51,6 +51,14 @@ impl SqliteGroup<'_> {
 }
 
 impl SqliteFinalizationInventory<'_> {
+    /// Start a private format-68 projection on this exact immutable writer
+    /// view. A path report cannot authorize clearing or reclamation.
+    pub fn projection(
+        &self,
+    ) -> Result<crate::store::finalization_inventory::Projection<'_>, StoreError> {
+        crate::store::finalization_inventory::Projection::new(self)
+    }
+
     /// Create a fresh lookup directory bound to this exact writer view.
     /// The caller advances it explicitly, one logical address at a time.
     pub fn directory(&self) -> Result<InventoryDirectory<'_>, StoreError> {

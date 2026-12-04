@@ -106,5 +106,4 @@ fn list_index(raw: &[u8]) -> Result<u32, StoreError> {
     Ok(index)
 }
 
-#[cfg(test)]
 pub(crate) mod joined;
