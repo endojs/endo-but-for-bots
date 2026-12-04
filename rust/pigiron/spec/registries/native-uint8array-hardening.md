@@ -499,3 +499,24 @@ at 1,638,412 credits, including a 12-credit zero-length baseline, and rejected
 104,857,601 bytes with the `view-bytes` limit.
 Run `direct_allocations_use_the_installed_profiles_limit_and_byte_tariff` as above
 with `--release`.
+
+### Weak collections native profile 67
+
+The native Rust workload used layout-4 SQLite and `pigiron-script-work-67`.
+Hardening an eight-byte control, a 100 MiB view with three populated backing pages,
+and a 100 MiB view with all 25,600 backing pages populated each used 22 credits,
+67 metadata reads (1,402 bytes), nine metadata writes (180 bytes), and zero
+backing-page reads or writes.
+Overlapping views preserved indexed byte writes in both directions after a fresh-process
+reopen.
+At 21 credits the delivery rolled back, and replay at 22 credits succeeded.
+
+In one optimized Rust 1.91.1 run on Darwin arm64, the fully populated view took
+0.605 ms warm and 3.817 ms after reopening in a fresh process.
+These timings cover the hardening delivery with the OS file cache available.
+The direct-allocation test also checked `Uint8Array` and `ArrayBuffer` at both
+sides of the limit.
+Each accepted 104,857,600 bytes at 1,638,412 credits and rejected 104,857,601 bytes.
+
+Run the commands above with `--release` and `native_uint8_harden_profile_67_workload`
+for the hardening case.

@@ -35,6 +35,7 @@ use pigiron::store::{
     OBJECT_ENUMERATION_FORMAT, OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT,
     PRIVATE_CLASS_ELEMENTS_FORMAT, PROXY_FORMAT, PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECT_CALL_FORMAT,
     REGEXP_FORMAT, REGEXP_LOOKAHEAD_FORMAT, REGEXP_MODIFIERS_FORMAT, STRING_FROM_CODE_POINT_FORMAT,
+    WEAK_COLLECTIONS_FORMAT,
 };
 use pigiron::vm::{
     compartment_global, create_arguments_object_compartment,
@@ -238,7 +239,11 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             .execute_batch(include_str!("support/sqlite-shared.sql"))
             .unwrap();
     }
-    let store = SqliteStore::open(path.join("vat.sqlite")).unwrap();
+    let store = if format == WEAK_COLLECTIONS_FORMAT {
+        SqliteStore::open_weak_collections(path.join("vat.sqlite")).unwrap()
+    } else {
+        SqliteStore::open(path.join("vat.sqlite")).unwrap()
+    };
     let mut group = store.begin(None).unwrap();
     let endowments = [Endowment {
         name: "emitMarker".into(),
@@ -349,6 +354,11 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             create_regexp_modifiers_compartment(&mut group, COMPARTMENT, &endowments).unwrap();
             ScriptProfile::RegExpModifiers64
         }
+        WEAK_COLLECTIONS_FORMAT => {
+            pigiron::vm::create_weak_collections_compartment(&mut group, COMPARTMENT, &endowments)
+                .unwrap();
+            ScriptProfile::WeakCollections67
+        }
         NUMERIC_GLOBALS_FORMAT => {
             create_numeric_globals_compartment(&mut group, COMPARTMENT, &endowments).unwrap();
             ScriptProfile::NumericGlobals66
@@ -407,6 +417,7 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             | REGEXP_MODIFIERS_FORMAT
             | ARRAY_SEARCH_FORMAT
             | NUMERIC_GLOBALS_FORMAT
+            | WEAK_COLLECTIONS_FORMAT
     ) {
         for source in [SAVE_LOOKUP, BOUND_LOOKUP] {
             let artifact = compile_artifact_for_profile(source, profile).unwrap();
@@ -491,6 +502,7 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             | REGEXP_MODIFIERS_FORMAT
             | ARRAY_SEARCH_FORMAT
             | NUMERIC_GLOBALS_FORMAT
+            | WEAK_COLLECTIONS_FORMAT
     ) {
         if !object_keys {
             heap.set_property(global, &units("input"), &Value::Number(f64::from(count)))
@@ -1225,6 +1237,14 @@ fn cold_bound_object_map_profile66_at_two_scales() {
 }
 
 #[test]
+fn cold_bound_object_map_profile67_at_two_scales() {
+    cold_bound_object_map_at_two_scales(
+        WEAK_COLLECTIONS_FORMAT,
+        Some("reads=155 bytes=7352 fuel=68 sqlite_records=138 sqlite_bytes=7543"),
+    );
+}
+
+#[test]
 fn cold_bound_object_map_profile55_at_two_scales() {
     cold_bound_object_map_at_two_scales(STRING_FROM_CODE_POINT_FORMAT, None);
 }
@@ -1388,6 +1408,7 @@ fn cold_bound_object_map_at_two_scales(format: &str, expected_counts: Option<&st
                 | REGEXP_MODIFIERS_FORMAT
                 | ARRAY_SEARCH_FORMAT
                 | NUMERIC_GLOBALS_FORMAT
+                | WEAK_COLLECTIONS_FORMAT
         ) {
             let adapter = result
                 .lines()
@@ -1673,6 +1694,7 @@ impl Trace {
                 | REGEXP_MODIFIERS_FORMAT
                 | ARRAY_SEARCH_FORMAT
                 | NUMERIC_GLOBALS_FORMAT
+                | WEAK_COLLECTIONS_FORMAT
         ) && key.space == Space::Root
             && key.key.starts_with(b"script-global/")
         {
@@ -1725,6 +1747,7 @@ impl Trace {
                     | REGEXP_MODIFIERS_FORMAT
                     | ARRAY_SEARCH_FORMAT
                     | NUMERIC_GLOBALS_FORMAT
+                    | WEAK_COLLECTIONS_FORMAT
             ) {
                 17
             } else {
@@ -1893,6 +1916,7 @@ impl<G: StoreGroup> StoreGroup for Observed<'_, G> {
                         | REGEXP_MODIFIERS_FORMAT
                         | ARRAY_SEARCH_FORMAT
                         | NUMERIC_GLOBALS_FORMAT
+                        | WEAK_COLLECTIONS_FORMAT
                 )
                 && key.space == Space::Heap
                 && key.key.first() == Some(&1)
@@ -2211,6 +2235,7 @@ fn bound_object_child(store: &SqliteStore, before: Head, size: u32, revision: &s
         REGEXP_MODIFIERS_FORMAT => (REGEXP_MODIFIERS_FORMAT, ScriptProfile::RegExpModifiers64),
         ARRAY_SEARCH_FORMAT => (ARRAY_SEARCH_FORMAT, ScriptProfile::ArraySearch65),
         NUMERIC_GLOBALS_FORMAT => (NUMERIC_GLOBALS_FORMAT, ScriptProfile::NumericGlobals66),
+        WEAK_COLLECTIONS_FORMAT => (WEAK_COLLECTIONS_FORMAT, ScriptProfile::WeakCollections67),
         format => panic!("unrecognized bound object fixture format {format}"),
     };
     let mut trace = Trace {
@@ -2297,6 +2322,7 @@ fn bound_object_child(store: &SqliteStore, before: Head, size: u32, revision: &s
             | REGEXP_MODIFIERS_FORMAT
             | ARRAY_SEARCH_FORMAT
             | NUMERIC_GLOBALS_FORMAT
+            | WEAK_COLLECTIONS_FORMAT
     ) {
         println!(
             "adapter publish RegExp schema {:?}",
@@ -2407,6 +2433,7 @@ fn cold_guest_child() {
             | REGEXP_MODIFIERS_FORMAT
             | ARRAY_SEARCH_FORMAT
             | NUMERIC_GLOBALS_FORMAT
+            | WEAK_COLLECTIONS_FORMAT
     ) && mode == "bound-object-hit"
     {
         println!(

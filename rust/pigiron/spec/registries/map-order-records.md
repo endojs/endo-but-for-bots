@@ -424,3 +424,20 @@ cargo +1.91.1 test --release --locked -p pigiron \
   --features native-sqlite,conformance-cli,checkpoint-transfer --test vat_wake \
   cold_bound_object_map_profile66_at_two_scales -- --exact --nocapture
 ```
+
+### Native bound Map lookup on development profile 67
+
+A fresh Rust process reopened a layout-4 SQLite checkpoint and called a persisted
+bound `Map.prototype.get` with an object key.
+The lookup returned the selected object's original identity and marker at both sizes.
+
+| Object keys | Checkpoint bytes | Logical reads | Logical bytes | SQLite records read | SQLite bytes read | Guest credits |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,024 | 614,400 | 155 | 7,352 | 138 | 7,543 | 68 |
+| 1,000,000 | 521,940,992 | 155 | 7,352 | 138 | 7,543 | 68 |
+
+Both runs wrote 35 SQLite records (4,759 bytes) through publication and readback.
+Foreground SQLite work was 10,040 VM steps with zero full-scan steps.
+The separate fixed schema check used 24 statements, 1,500 VM steps and 204
+schema-catalog full-scan steps.
+Run the native command above with `cold_bound_object_map_profile67_at_two_scales`.

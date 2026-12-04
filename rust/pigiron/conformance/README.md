@@ -39,6 +39,11 @@ node rust/pigiron/conformance/test262.mjs --corpus "$corpus" \
   --report /tmp/pigiron-test262-native.json
 ```
 
+Use `--shard weak-collections-development --script-profile 67` for native WeakMap
+and WeakSet, with profile 66 as the predecessor control.
+The [case ledger and comparison](../spec/registries/weak-collections-qualification.md)
+record all 185 strict cases under the original and diagnostic harnesses.
+
 Omit `--shard` to attempt all selected variants for the target.
 Use `--case 'test/language/expressions/delete/identifier-strict.js#strict'` to reproduce
 one case.

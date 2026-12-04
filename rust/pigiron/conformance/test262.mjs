@@ -176,6 +176,15 @@ const developmentShard = (name, cases) => {
       )
       .map(entry => `${entry.path}#${entry.variant}`);
   }
+  if (name === 'weak-collections-development') {
+    return cases
+      .filter(
+        entry =>
+          entry.outcome === 'unexecuted' &&
+          /^test\/built-ins\/Weak(?:Map|Set)\//u.test(entry.path),
+      )
+      .map(entry => `${entry.path}#${entry.variant}`);
+  }
   if (name === 'numeric-globals-development') {
     const builtins =
       /^test\/built-ins\/(?:Number\/)?(?:isFinite|isNaN|parseInt|parseFloat)\//u;
@@ -1027,6 +1036,7 @@ const main = async () => {
     '64',
     '65',
     '66',
+    '67',
   ];
   const { values } = parseArgs({
     options: {
@@ -1062,7 +1072,7 @@ const main = async () => {
   if (scriptProfile !== undefined && !scriptProfiles.includes(scriptProfile))
     throw Error(`Script profile must be one of ${scriptProfiles.join(', ')}`);
   if (
-    ['44', '45', '46', '47', '48', '49', '51', '59', '60', '61', '63', '64', '65', '66'].includes(
+    ['44', '45', '46', '47', '48', '49', '51', '59', '60', '61', '63', '64', '65', '66', '67'].includes(
       scriptProfile ?? '',
     ) &&
     values.target !== 'native'

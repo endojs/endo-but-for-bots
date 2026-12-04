@@ -46,6 +46,7 @@ const PROFILE_63: ScriptProfile = ScriptProfile::ObjectEnumeration63;
 const PROFILE_64: ScriptProfile = ScriptProfile::RegExpModifiers64;
 const PROFILE_65: ScriptProfile = ScriptProfile::ArraySearch65;
 const PROFILE_66: ScriptProfile = ScriptProfile::NumericGlobals66;
+const PROFILE_67: ScriptProfile = ScriptProfile::WeakCollections67;
 const DESCRIBE_FULL: &str = "Object.getOwnPropertyDescriptors(view);";
 const DESCRIBE_TINY: &str =
     "const d = Object.getOwnPropertyDescriptors(tiny); d[0].value === 23 && d[7].writable;";
@@ -367,6 +368,7 @@ fn seed(
         PROFILE_63 => create_object_enumeration_compartment(&mut group, 1, &[]),
         PROFILE_64 => pigiron::vm::create_regexp_modifiers_compartment(&mut group, 1, &[]),
         PROFILE_65 => pigiron::vm::create_array_search_compartment(&mut group, 1, &[]),
+        PROFILE_67 => pigiron::vm::create_weak_collections_compartment(&mut group, 1, &[]),
         PROFILE_66 => pigiron::vm::create_numeric_globals_compartment(&mut group, 1, &[]),
         _ => panic!("unexpected harden profile {profile:?}"),
     }
@@ -382,6 +384,7 @@ fn seed(
             | PROFILE_64
             | PROFILE_65
             | PROFILE_66
+            | PROFILE_67
     ))
     .then(|| small_verification(VERIFY_REVERSE));
     for source in [setup.as_str(), HARDEN, VERIFY, HARDEN_SMALL, &verify_small]
@@ -543,6 +546,7 @@ fn measure(store: &SqliteStore, profile: ScriptProfile, sample: Sample) -> Work 
             | PROFILE_64
             | PROFILE_65
             | PROFILE_66
+            | PROFILE_67
     ) {
         let verify = if matches!(sample, Sample::RetainSmall) {
             small_verification(VERIFY_REVERSE)
@@ -588,7 +592,7 @@ fn reopen_uint8_harden_child() {
     let profile = [
         PROFILE_50, PROFILE_51, PROFILE_52, PROFILE_54, PROFILE_55, PROFILE_56, PROFILE_57,
         PROFILE_58, PROFILE_59, PROFILE_60, PROFILE_61, PROFILE_62, PROFILE_63, PROFILE_64,
-        PROFILE_65, PROFILE_66,
+        PROFILE_65, PROFILE_66, PROFILE_67,
     ]
     .into_iter()
     .find(|profile| profile.schedule() == schedule)
@@ -726,7 +730,7 @@ fn baseline_work(profile: ScriptProfile) -> Work {
     // The successor also checks object brands during dispatch and hardening.
     if matches!(
         profile,
-        PROFILE_62 | PROFILE_63 | PROFILE_64 | PROFILE_65 | PROFILE_66
+        PROFILE_62 | PROFILE_63 | PROFILE_64 | PROFILE_65 | PROFILE_66 | PROFILE_67
     ) {
         Work {
             read_records: 67,
@@ -735,6 +739,14 @@ fn baseline_work(profile: ScriptProfile) -> Work {
         }
     } else {
         BASELINE_WORK
+    }
+}
+
+fn open_fixture(path: &Path, profile: ScriptProfile) -> SqliteStore {
+    if profile == PROFILE_67 {
+        SqliteStore::open_weak_collections(path).unwrap()
+    } else {
+        SqliteStore::open(path).unwrap()
     }
 }
 
@@ -762,7 +774,7 @@ fn run_workload(profile: ScriptProfile) {
             };
             let scratch = Scratch::new(profile, name, cold);
             let path = scratch.db();
-            let store = SqliteStore::open(&path).unwrap();
+            let store = open_fixture(&path, profile);
             seed(&store, profile, &variant, None);
             println!("CASE {name} cold={cold} schedule={}", profile.schedule());
             let sample = if view == 0 {
@@ -880,6 +892,13 @@ fn native_uint8_harden_profile_66_workload() {
     run_dense_workload(PROFILE_66);
 }
 
+#[test]
+fn native_uint8_harden_profile_67_workload() {
+    run_workload(PROFILE_67);
+    run_rollback_workload(PROFILE_67);
+    run_dense_workload(PROFILE_67);
+}
+
 fn run_dense_workload(profile: ScriptProfile) {
     let variant = Variant {
         name: "100_mib_dense",
@@ -891,7 +910,7 @@ fn run_dense_workload(profile: ScriptProfile) {
     println!("DENSE schedule={}", profile.schedule());
     let scratch = Scratch::new(profile, variant.name, false);
     let path = scratch.db();
-    let store = SqliteStore::open(&path).unwrap();
+    let store = open_fixture(&path, profile);
     let rollback = matches!(
         profile,
         PROFILE_58
@@ -903,6 +922,7 @@ fn run_dense_workload(profile: ScriptProfile) {
             | PROFILE_64
             | PROFILE_65
             | PROFILE_66
+            | PROFILE_67
     );
     seed(
         &store,
@@ -985,7 +1005,7 @@ fn run_rollback_workload(profile: ScriptProfile) {
     let scratch = Scratch::new(profile, variant.name, true);
     let path = scratch.db();
     {
-        let store = SqliteStore::open(&path).unwrap();
+        let store = open_fixture(&path, profile);
         seed(&store, profile, &variant, Some(VERIFY_ROLLBACK));
     }
     println!(
