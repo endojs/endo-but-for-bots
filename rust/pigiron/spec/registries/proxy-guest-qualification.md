@@ -24,8 +24,13 @@ Of 43 targeted mutations, the checks killed 23, and the runner marked 20 invalid
 The [record codec](../nodes/proxy-record.md) passed ten checks, including strict frame
 bounds, borrowed intrinsic names and preservation of the output buffer on failure.
 The checks killed all 26 final record mutations.
-Both units have full graph locks. Guest dispatch, metering, and restart observations
-still require the end-to-end vectors below.
+The [v29 manifest qualification](../holes/evidence/intrinsic-manifest-v29-amended/report.md)
+covers 249 canonical identities and 33 global recipes.
+Eleven independent checks passed and killed all 109 mutations within the metadata contract.
+One further mutation exposed unbounded retained storage under repeated lookup.
+The integrated resource qualification below covers that behavior.
+All three units have full graph locks.
+Guest dispatch, metering and restart use the end-to-end vectors below.
 
 ## Warm intrinsic metadata lookups
 

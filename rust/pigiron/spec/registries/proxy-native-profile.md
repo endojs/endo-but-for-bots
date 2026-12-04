@@ -261,8 +261,11 @@ cross-target resource testing, before executable admission under these identifie
 - For each intended execution target and base or consumer tuple, exercise ordinary
   provision, source and artifact admission, delivery, checkpoint reopen, retained
   invocation and supported transfer entry points. Capture exact Heads and artifact
-  headers, predecessor behavior, and failures from swapping each tuple component or
-  injecting either new header tag or a new manifest name into profile 61.
+  headers, predecessor behavior, and failures from substituting each independently supplied
+  tuple component or injecting either new header tag or a new manifest name into profile 61.
+  When the format selects the manifest and fuel schedule together, observe the selected
+  names and deterministic fuel through the guest, and test a head and history relabeled
+  with the other profile's format against their original Code and source grants.
   Record unsupported host/tuple combinations explicitly in the registration.
 - Independently derive expected guest traces and fuel deltas for each dispatch family,
   including exact and one-short debit at each new boundary, resource-limit order,
