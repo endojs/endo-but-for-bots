@@ -23,3 +23,6 @@ The v30 Contract's Public declarations require `Global` to implement
 It checks the trait bounds of public types, the public function signatures and the
 Rust identities of shared reexports.
 The check passes on the original and reports an assertion failure on R29S08.
+
+The [opaque ID check](./intrinsic-manifest-v30-opaque-id.md) separately verifies
+the visibility of the revision-local `Id` with a downstream compilation probe.

@@ -1,0 +1,10 @@
+mutate intrinsic-manifest-v30: baseline run of the unmodified suite
+  [1/2] R33S02  src/lib.rs:119  extra: killed
+  [2/2] R33S06  src/lib.rs:276  extra: killed
+mutate intrinsic-manifest-v30: ran 2 mutants with 1 job (baseline 43.4 s; timeout 174 s)
+  discarded 6 stale outcomes (the implementation or the checks changed since they were recorded); classifications are kept for survivors that still survive
+  generated: 0 (comparison 0, assignment 0, boolean 0), 6 extras
+  run: 2 (invalid 0, killed 2, timeout 0, survived 0); not run: 4
+  mutation score: 2 of 2 = 100.0% (killed and timed out, of run minus invalid, equivalent and unpromised)
+wrote gen/intrinsic-manifest-v30/mutation.json
+verdict: no unclassified survivor and no gap (4 generated mutants not run)

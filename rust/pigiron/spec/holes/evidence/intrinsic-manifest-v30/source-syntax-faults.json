@@ -1,0 +1,44 @@
+[
+  {
+    "id": "R33S01",
+    "file": "src/lib.rs",
+    "find": "pub struct Id(Identity);",
+    "replace": "pub struct Id(pub Identity);",
+    "note": "The tuple field holding the internal identity is marked public for adapter ergonomics; external callers can destructure the supposedly opaque Id"
+  },
+  {
+    "id": "R33S02",
+    "file": "src/lib.rs",
+    "find": "    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;",
+    "replace": "    let decoded;\n    let name = if name.contains('\\\\') {\n        let mut output = String::new();\n        let mut parts = name.split(\"\\\\u\");\n        output.push_str(parts.next()?);\n        for part in parts {\n            let digits = part.get(..4)?;\n            output.push(char::from_u32(u32::from_str_radix(digits, 16).ok()?)?);\n            output.push_str(part.get(4..)?);\n        }\n        decoded = output;\n        decoded.as_str()\n    } else {\n        name\n    };\n    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;",
+    "note": "The intrinsic resolver accepts the source spelling of escaped identifier segments"
+  },
+  {
+    "id": "R33S03",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+    "replace": "    object(id)\n        .own\n        .iter()\n        .chain(objects().iter().flat_map(|&owner| object(owner).own))\n        .find(|row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())))",
+    "note": "A global name index is used as a fallback after per-owner lookup misses"
+  },
+  {
+    "id": "R33S04",
+    "file": "src/lib.rs",
+    "find": "        configurable: false,\n        property: Property::Data {\n            value,\n            writable: false,",
+    "replace": "        configurable: true,\n        property: Property::Data {\n            value,\n            writable: false,",
+    "note": "Standard built-in configurability leaks through the lockdown metadata helper"
+  },
+  {
+    "id": "R33S05",
+    "file": "src/lib.rs",
+    "find": "                v29::GlobalValue::Static(value) => GlobalValue::Static(lift_value(value)),",
+    "replace": "                v29::GlobalValue::Static(v29::Value::Object(id))\n                    if id.name() == recipe.name => GlobalValue::Static(lift_value(v29::Value::Object(id))),\n                v29::GlobalValue::Static(v29::Value::Object(_)) => GlobalValue::Static(\n                    intrinsic(recipe.name).map_or(Value::Undefined, Value::Object),\n                ),\n                v29::GlobalValue::Static(value) => GlobalValue::Static(lift_value(value)),",
+    "note": "The global loader tries to reconstruct aliased static object recipes by the recipe name instead of lifting the referenced ID"
+  },
+  {
+    "id": "R33S06",
+    "file": "src/lib.rs",
+    "find": "    v29::is_protected(name)",
+    "replace": "    let end = name\n        .windows(2)\n        .position(|pair| pair == [0x2f, 0x2f])\n        .unwrap_or(name.len());\n    v29::is_protected(&name[..end])",
+    "note": "A reserved-name predicate mistakenly uses the line-comment handling of a bootstrap source scanner"
+  }
+]

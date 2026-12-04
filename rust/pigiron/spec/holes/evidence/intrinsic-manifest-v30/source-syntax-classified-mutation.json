@@ -1,0 +1,96 @@
+{
+  "implHash": "97d833b0431927041591dee185336ee8dfc12626fb35dbb1fd094aa169aa4bd6",
+  "checkHash": "8ac76f4e57554a88d22fd10249bb3843b1a88371e1821af03d627c87e3cce62e",
+  "baselineMs": 34848,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "R33S01",
+      "file": "src/lib.rs",
+      "line": 23,
+      "op": "extra",
+      "original": "pub struct Id(Identity);",
+      "replacement": "pub struct Id(pub Identity);",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "The Public declarations require opaque revision-local Id (INTRINSIC-OBJENUM-LIFT-1). A downstream crate can use let Id(..) = id on the mutant; the original rejects the pattern with E0532."
+    },
+    {
+      "id": "R33S02",
+      "file": "src/lib.rs",
+      "line": 119,
+      "op": "extra",
+      "original": "    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;",
+      "replacement": "    let decoded;\n    let name = if name.contains('\\\\') {\n        let mut output = String::new();\n        let mut parts = name.split(\"\\\\u\");\n        output.push_str(parts.next()?);\n        for part in parts {\n            let digits = part.get(..4)?;\n            output.push(char::from_u32(u32::from_str_radix(digits, 16).ok()?)?);\n            output.push_str(part.get(4..)?);\n        }\n        decoded = output;\n        decoded.as_str()\n    } else {\n        name\n    };\n    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-OBJENUM-ID-1 requires exact UTF-8 inventory spellings. The mutant resolves Object.\\u0065ntries to Object.entries."
+    },
+    {
+      "id": "R33S04",
+      "file": "src/lib.rs",
+      "line": 158,
+      "op": "extra",
+      "original": "        configurable: false,\n        property: Property::Data {\n            value,\n            writable: false,",
+      "replacement": "        configurable: true,\n        property: Property::Data {\n            value,\n            writable: false,",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_object_own_rows",
+        "compare_method_records",
+        "exact_utf16_queries"
+      ],
+      "class": null,
+      "note": "Standard built-in configurability leaks through the lockdown metadata helper"
+    },
+    {
+      "id": "R33S03",
+      "file": "src/lib.rs",
+      "line": 233,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+      "replacement": "    object(id)\n        .own\n        .iter()\n        .chain(objects().iter().flat_map(|&owner| object(owner).own))\n        .find(|row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-literal-query-neighbors::own_string_matches_own_rows_among_single_edits",
+        "adv-lookup-grammar::string_query_uses_only_the_given_owner",
+        "owner_boundaries",
+        "string_and_symbol_separation"
+      ],
+      "class": null,
+      "note": "A global name index is used as a fallback after per-owner lookup misses"
+    },
+    {
+      "id": "R33S05",
+      "file": "src/lib.rs",
+      "line": 258,
+      "op": "extra",
+      "original": "                v29::GlobalValue::Static(value) => GlobalValue::Static(lift_value(value)),",
+      "replacement": "                v29::GlobalValue::Static(v29::Value::Object(id))\n                    if id.name() == recipe.name => GlobalValue::Static(lift_value(v29::Value::Object(id))),\n                v29::GlobalValue::Static(v29::Value::Object(_)) => GlobalValue::Static(\n                    intrinsic(recipe.name).map_or(Value::Undefined, Value::Object),\n                ),\n                v29::GlobalValue::Static(value) => GlobalValue::Static(lift_value(value)),",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "INTRINSIC-OBJENUM-GLOBALS-1 fixes the v29 inventory. All 28 static object recipes use their referenced ID name as recipe name. The mutated branch is unobservable for every recipe."
+    },
+    {
+      "id": "R33S06",
+      "file": "src/lib.rs",
+      "line": 276,
+      "op": "extra",
+      "original": "    v29::is_protected(name)",
+      "replacement": "    let end = name\n        .windows(2)\n        .position(|pair| pair == [0x2f, 0x2f])\n        .unwrap_or(name.len());\n    v29::is_protected(&name[..end])",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-OBJENUM-PROTECT-1 requires the predecessor result for every UTF-16 slice. The mutant treats Proxy// as protected even though v29 does not."
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

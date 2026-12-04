@@ -6,7 +6,7 @@ found-by: adversary-checks
 class: decision
 status: resolved
 applied: [intrinsic-metadata-provider]
-evidence: [spec/holes/evidence/intrinsic-manifest-v30/original-mutation.json, spec/holes/evidence/intrinsic-manifest-v30/semantic-faults.json, spec/holes/evidence/intrinsic-manifest-v30/second-original-mutation.json, spec/registries/object-enumeration-qualification.md, gen/intrinsic-manifest-v30/check/checks.rs, spec/holes/evidence/intrinsic-manifest-v30/third-ported-mutation.json, spec/holes/evidence/intrinsic-manifest-v30/public-api-classified-mutation.json, spec/holes/evidence/intrinsic-manifest-v30/fresh-classified-mutation.json]
+evidence: [spec/holes/evidence/intrinsic-manifest-v30/original-mutation.json, spec/holes/evidence/intrinsic-manifest-v30/semantic-faults.json, spec/holes/evidence/intrinsic-manifest-v30/second-original-mutation.json, spec/registries/object-enumeration-qualification.md, gen/intrinsic-manifest-v30/check/checks.rs, spec/holes/evidence/intrinsic-manifest-v30/third-ported-mutation.json, spec/holes/evidence/intrinsic-manifest-v30/public-api-classified-mutation.json, spec/holes/evidence/intrinsic-manifest-v30/fresh-classified-mutation.json, spec/holes/evidence/intrinsic-manifest-v30/neighbor-ported-mutation.json, spec/holes/evidence/intrinsic-manifest-v30/source-syntax-classified-mutation.json]
 ---
 
 # Retained v29 records and the native provider storage bound
@@ -53,3 +53,13 @@ No owner has an own Symbol.matchAll descriptor on which this comparison could se
 a different row.
 R29S07 repeats the R2S37 protected-name mutation byte for byte.
 The combined campaign counts this edit once.
+
+With the 33-check suite, 102 of 119 distinct runnable edits failed an assertion
+and 16 produced equivalent results.
+R2S05 exceeded the full-suite time bound in a three-worker run and a serial retry.
+The earlier 29-check run records the normal assertion in
+`adv-lookup-grammar::intrinsic_names_are_literals` for that same edit.
+
+R33S05 would change reconstruction of aliased static global recipes.
+The predecessor has 28 static object recipes with distinct object identities,
+so that branch leaves every recipe unchanged.
