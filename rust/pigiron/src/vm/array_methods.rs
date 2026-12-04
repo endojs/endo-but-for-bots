@@ -68,15 +68,21 @@ impl<G: StoreGroup> Vm<'_, G> {
         &mut self,
         object: &Value,
         index: u64,
-        key: &[u16],
+        key: &PropertyKey,
     ) -> VmResult<bool> {
+        if self.profile.has_proxy() {
+            return self.guest_has_property(object, key, true);
+        }
+        let PropertyKey::String(units) = key else {
+            unreachable!("array methods generate decimal String keys");
+        };
         let mut current = Cow::Borrowed(object);
         let mut seen = Vec::new();
         loop {
             // All generated keys are canonical decimal integers within the ToLength domain.
             let (own, terminal) = self
                 .heap
-                .probe_own_string(&current, key, |_| Some(u32::try_from(index).ok()))?;
+                .probe_own_string(&current, units, |_| Some(u32::try_from(index).ok()))?;
             if own.is_some() {
                 return Ok(true);
             }
@@ -114,11 +120,10 @@ impl<G: StoreGroup> Vm<'_, G> {
         let mut output_index = 0u64;
         for index in 0..length {
             self.charge(1)?;
-            let units = key_units(&index.to_string());
-            if !self.has_array_method_index(&object, index, &units)? {
+            let key = PropertyKey::String(key_units(&index.to_string()));
+            if !self.has_array_method_index(&object, index, &key)? {
                 continue;
             }
-            let key = PropertyKey::String(units);
             let value = self.iterator_get(&object, &key)?;
             let callback_args = [value, Value::Number(index as f64), object.clone()];
             let selected = self.call(this_arg, callback, &callback_args)?;
@@ -175,11 +180,11 @@ impl<G: StoreGroup> Vm<'_, G> {
                 offset
             };
             self.charge(1)?;
-            let units = key_units(&index.to_string());
-            if !self.has_array_method_index(&object, index, &units)? {
+            let key = PropertyKey::String(key_units(&index.to_string()));
+            if !self.has_array_method_index(&object, index, &key)? {
                 continue;
             }
-            let value = self.iterator_get(&object, &PropertyKey::String(units))?;
+            let value = self.iterator_get(&object, &key)?;
             accumulator = Some(match accumulator {
                 Some(previous) => self.call(
                     &Value::Undefined,
@@ -196,8 +201,11 @@ impl<G: StoreGroup> Vm<'_, G> {
         if self.is_array(object)? {
             let mut constructor = self.iterator_get(object, &PropertyKey::from("constructor"))?;
             self.charge(1)?;
-            // The isolate shares one intrinsic Array across all compartments.
-            self.is_constructor(&constructor)?;
+            if self.is_constructor(&constructor)? {
+                // GetFunctionRealm can encounter a revoked Proxy. The isolate shares
+                // the same intrinsic Array across all compartments.
+                self.check_constructor_fallback_realm(&constructor)?;
+            }
             if matches!(constructor, Value::Object(_) | Value::Native(_)) {
                 constructor = self.iterator_get(&constructor, &self.well_known_key("species")?)?;
                 if constructor == Value::Null {
