@@ -1,0 +1,58 @@
+[
+  {
+    "id": "X01",
+    "file": "src/lib.rs",
+    "find": "|| store.next_root(after))?",
+    "replace": "|| store.next_root(after))?.filter(|candidate| *candidate != NodeId([u8::MAX; 32]))",
+    "note": "Indexed range upper sentinel incorrectly excludes the largest store.next_root(after) identifier"
+  },
+  {
+    "id": "X02",
+    "file": "src/lib.rs",
+    "find": "|| store.next_edge(source, after))?",
+    "replace": "|| store.next_edge(source, after))?.filter(|candidate| *candidate != NodeId([u8::MAX; 32]))",
+    "note": "Indexed range upper sentinel incorrectly excludes the largest store.next_edge(source, after) identifier"
+  },
+  {
+    "id": "X03",
+    "file": "src/lib.rs",
+    "find": "|| store.next_ephemeron(guard, after))?",
+    "replace": "|| store.next_ephemeron(guard, after))?.filter(|candidate| candidate.id != EphemeronId([u8::MAX; 32]))",
+    "note": "Indexed range upper sentinel incorrectly excludes the largest store.next_ephemeron(guard, after) identifier"
+  },
+  {
+    "id": "X04",
+    "file": "src/lib.rs",
+    "find": "|| store.first_pending())?",
+    "replace": "|| store.first_pending())?.filter(|candidate| *candidate != NodeId([u8::MAX; 32]))",
+    "note": "Indexed range upper sentinel incorrectly excludes the largest store.first_pending() identifier"
+  },
+  {
+    "id": "X05",
+    "file": "src/lib.rs",
+    "find": "store.install(expected, Update { cursor, edit })",
+    "replace": "store.install(if expected == SnapshotId([u8::MAX; 32]) { SnapshotId([0; 32]) } else { expected }, Update { cursor, edit })",
+    "note": "Reserved all-one sentinel for a snapshot identifier"
+  },
+  {
+    "id": "X06",
+    "file": "src/lib.rs",
+    "find": "check_successor(after, root)?;",
+    "replace": "check_successor(after.filter(|bound| *bound != NodeId([u8::MAX; 32])), root)?;",
+    "note": "A maximum persisted bound overflows when constructing an exclusive root lower limit"
+  },
+  {
+    "id": "X07",
+    "file": "src/lib.rs",
+    "find": "check_successor(after, target)?;",
+    "replace": "check_successor(after.filter(|bound| *bound != NodeId([u8::MAX; 32])), target)?;",
+    "note": "A maximum persisted bound overflows when constructing an exclusive target lower limit"
+  },
+  {
+    "id": "X08",
+    "file": "src/lib.rs",
+    "find": "check_successor(after, row.id)?;",
+    "replace": "check_successor(after.filter(|bound| *bound != EphemeronId([u8::MAX; 32])), row.id)?;",
+    "note": "A maximum persisted bound overflows when constructing an exclusive row.id lower limit"
+  }
+]

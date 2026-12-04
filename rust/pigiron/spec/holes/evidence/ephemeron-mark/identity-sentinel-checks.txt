@@ -1,0 +1,9 @@
+Independent Rust check on the unchanged ephemeron marker.
+Previous canonical suite: 21 passing.
+Pre-port sentinel mutation: 1 killed (X04), 7 surviving gaps.
+
+X01 X02 X03 X05 X06 X07 X08  adv-identity-sentinels::boundary_identifiers_are_records_and_exclusive_bounds
+
+Canonical graph after port: 22/22 passed.
+Canonical combined mutation: 155/155 killed, 0 invalid, 0 timeout, 0 survivors.
+The canonical report confirms the check-to-fault mapping above.
