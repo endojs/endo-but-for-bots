@@ -20,6 +20,16 @@ Every number below was measured during the campaign; none is an estimate unless 
   Instruction counts with valgrind 3.22.0 (callgrind).
 - Raw data: paths such as `raw-final/cg-base/` name the campaign's scratch directory, not
   files in this repository; the tables below carry every number they support.
+- Rebased: the branch now sits on `llm` at `0e99e046`, which ships `ironhorse-meter-10`, and the
+  round-1 catch-up skip and borrowed-bytes name lookup are upstream there (`42457e76`, `cf587632`):
+  `42bf95dd` survives only as `1e6186cb`, `af8eab3b` is gone, and `9c66c56b` packs upstream's
+  catch-up cache into one word, which its stack gate needed.
+  Other commit ids here name the rebased commits, except where the text describes a state that
+  only the first-pushed history had: the fix-forward commits were folded into the commits they fix
+  (`069b449c` into `9039b94e`, now `593b2a97`; `a4d84247` into `16d2c31f`, now `b68c175d`;
+  `0d286eef` into `6ac8bbed`, now `14a6e1ab`), and `3c923cbf` is now `16adadc4`, so those
+  seven keep their first-pushed ids.
+  The measurements were taken on the first-pushed history, against `03687677`.
 
 ## Method
 
@@ -46,8 +56,8 @@ Every number below was measured during the campaign; none is an estimate unless 
   The roster prints computrons, dispatch count and raw meter index per workload; for every
   commit and every build variant these were diffed against the base build.
   They are identical for all 25 workloads everywhere, including the LTO and PGO builds.
-- The roster is `ironhorse-vm/tests/porffor_micro_bench.rs`: 21 workloads from `4e6f22b9` plus
-  four from `70e68b6b` (`proto_method_fn`, `array_fill_sum_fn`, `array_hole_fn`, `ctor_fn`).
+- The roster is `ironhorse-vm/tests/porffor_micro_bench.rs`: 21 workloads from `23fccb11` plus
+  four from `a6d701da` (`proto_method_fn`, `array_fill_sum_fn`, `array_hole_fn`, `ctor_fn`).
   The base did not have the file; its binary was built from `03687677` with the tip's roster
   file copied in.
 
@@ -55,35 +65,35 @@ Every number below was measured during the campaign; none is an estimate unless 
 
 The Ir column is the target workload's ratio against the commit's own predecessor, as measured
 when the commit was made (phases 1 and 2 on the main line; the four property-access commits on
-a parallel branch from `23550ede`, before they were cherry-picked onto `a4d84247`).
-Sites are cited at `0d286eef`.
+a parallel branch from `5694e6a1`, before they were cherry-picked onto `a4d84247`).
+Sites are cited at `14a6e1ab`.
 
 | Commit | Change | Technique | Target workload | Ir ratio | Changed site |
 |---|---|---|---|---|---|
-| `4e6f22b9` | micro roster, 21 workloads | infrastructure | - | - | `ironhorse-vm/tests/porffor_micro_bench.rs` |
-| `10c91db4` | findings and plan | documentation | - | - | `PORFFOR-FINDINGS.md`, `PORFFOR-PLAN.md` |
-| `b25b8971` | Number fast paths for arithmetic, bitwise, relational and `+` | T3, T4 | `int_loop_fn` | 0.569 (1.76x) | `ironhorse-vm/src/interp/coerce.rs:449` (`binary_arith`), `:499`, `:571`, `:1066` |
-| `4c876960` | test the receiver before the name in the `disposed` read arm | profile finding E1 | `prop_getset_fn` | 0.698 (1.43x) | `ironhorse-vm/src/interp/dispatch/property_read.rs:202` |
-| `42bf95dd` | skip the global catch-up roster while it is known empty | profile finding E2 (loosely T18) | `json` | 0.212 (4.72x) | `ironhorse-vm/src/interp/link.rs:1535` |
-| `23550ede` | join two String operands of `+` on their stored payloads | T11 (its concatenation path only) | `string_concat` | 0.222 (4.50x) | `ironhorse-vm/src/interp/strings.rs:159` |
-| `af8eab3b` | probe the symbol table with borrowed name bytes | profile finding (E12 family) | `json`; `array_rw_fn` | 0.902 (1.108x); 0.905 (1.104x) | `ironhorse-vm/src/symbols.rs:78`, `ironhorse-text/src/lib.rs:176` |
+| `23fccb11` | micro roster, 21 workloads | infrastructure | - | - | `ironhorse-vm/tests/porffor_micro_bench.rs` |
+| `972bb0a9` | findings and plan | documentation | - | - | `PORFFOR-FINDINGS.md`, `PORFFOR-PLAN.md` |
+| `9f1bdf05` | Number fast paths for arithmetic, bitwise, relational and `+` | T3, T4 | `int_loop_fn` | 0.569 (1.76x) | `ironhorse-vm/src/interp/coerce.rs:449` (`binary_arith`), `:499`, `:571`, `:1066` |
+| `e35466d3` | test the receiver before the name in the `disposed` read arm | profile finding E1 | `prop_getset_fn` | 0.698 (1.43x) | `ironhorse-vm/src/interp/dispatch/property_read.rs:202` |
+| `42bf95dd` | skip the global catch-up roster while it is known empty; superseded by upstream `42457e76`'s size-keyed cache, and kept as `1e6186cb` (clear that cache on a rebuilt binding history) | profile finding E2 (loosely T18) | `json` | 0.212 (4.72x) | `ironhorse-vm/src/interp/link.rs:1524`, `ironhorse-vm/src/interp/persist.rs:4504` |
+| `5694e6a1` | join two String operands of `+` on their stored payloads | T11 (its concatenation path only) | `string_concat` | 0.222 (4.50x) | `ironhorse-vm/src/interp/strings.rs:159` |
+| `af8eab3b` | probe the symbol table with borrowed name bytes; dropped at the rebase for upstream `cf587632`, which does the same | profile finding (E12 family) | `json`; `array_rw_fn` | 0.902 (1.108x); 0.905 (1.104x) | upstream's `ironhorse-vm/src/symbols.rs:53`, `ironhorse-text/src/lib.rs:111` |
 | `9039b94e` | seeded folded-multiply hasher for integer-keyed side tables | profile finding E3 | `method_calls_fn`; `map_set` | 0.759 (1.317x); 0.781 (1.280x), single-fold version | `ironhorse-vm/src/int_hash.rs:36`, `ironhorse-vm/src/interp/state.rs:91` and the other side tables |
 | `16d2c31f` | step an Integer INCREMENT/DECREMENT inline | T4 | `empty_loop_fn` | 0.923 (1.083x) | `ironhorse-vm/src/interp/dispatch.rs:963`, `:3895` |
 | `3c923cbf` | take a fixed-size opcode's length from its size | profile finding E7 | `empty_loop_fn`; `int_loop_fn` | 0.865 (1.156x); 0.880 (1.137x) | `ironhorse-vm/src/interp/dispatch.rs:322` |
 | `069b449c` | finish the integer hasher with a shift, not a second fold | fix (stack gate) | all | 0.989-1.000 against the single fold | `ironhorse-vm/src/int_hash.rs:125` |
 | `a4d84247` | keep `exec_increment` the only entry to its generic body | fix (control-transfer audit) | - | included above | `ironhorse-vm/src/interp/dispatch.rs:3937` |
-| `70e68b6b` | four property and array access workloads | infrastructure | - | - | `ironhorse-vm/tests/porffor_micro_bench.rs` |
-| `25086f23` | look up index-named keys without formatting the index | profile finding E4 (plan 2.2) | `array_fill_sum_fn`; `array_rw_fn` | 0.850 (1.18x); 0.856 (1.17x) | `ironhorse-vm/src/symbols.rs:147`, `ironhorse-vm/src/interp/property/keys.rs:563`, `ironhorse-vm/src/interp/property.rs:643` |
-| `8803168e` | one own lookup per level in reads, direct own-data overwrites | profile findings E5, E9 (plan 2.3; T7's own-hit idea without a cache) | `prop_getset_fn` | 0.712 (1.40x) | `ironhorse-vm/src/interp/property/ordinary.rs:691`, `:917` |
-| `6ac8bbed` | drop two redundant steps from property creation by `[[Set]]` | T10 (its exact part only) | `ctor_fn` | 0.815 (1.23x) | `ironhorse-vm/src/interp/property/ordinary.rs:232`, `:1131`, `ironhorse-vm/src/symbols.rs:159` |
+| `a6d701da` | four property and array access workloads | infrastructure | - | - | `ironhorse-vm/tests/porffor_micro_bench.rs` |
+| `70e0b646` | look up index-named keys without formatting the index | profile finding E4 (plan 2.2) | `array_fill_sum_fn`; `array_rw_fn` | 0.850 (1.18x); 0.856 (1.17x) | `ironhorse-vm/src/symbols.rs:94`, `ironhorse-vm/src/interp/property/keys.rs:563`, `ironhorse-vm/src/interp/property.rs:667` |
+| `481edd3e` | one own lookup per level in reads, direct own-data overwrites | profile findings E5, E9 (plan 2.3; T7's own-hit idea without a cache) | `prop_getset_fn` | 0.712 (1.40x) | `ironhorse-vm/src/interp/property/ordinary.rs:691`, `:917` |
+| `6ac8bbed` | drop two redundant steps from property creation by `[[Set]]` | T10 (its exact part only) | `ctor_fn` | 0.815 (1.23x) | `ironhorse-vm/src/interp/property/ordinary.rs:232`, `:1131`, `ironhorse-vm/src/symbols.rs:106` |
 | `0d286eef` | carry the receiver miss as a flag in `ordinary_set`'s walk | fix (stack gate after integration) | all | 0.999-1.000 against `6ac8bbed` | `ironhorse-vm/src/interp/property/ordinary.rs:963` |
 
 ### Integration of the two tracks
 
-The property-access commits were developed on a branch from `23550ede` while the main line
+The property-access commits were developed on a branch from `5694e6a1` while the main line
 gained `af8eab3b` and `9039b94e`, which also reworked `SymbolIds`.
-They were cherry-picked in order (`70e68b6b`, `25086f23`, `8803168e`, `6ac8bbed`); the roster and
-`8803168e` applied cleanly, and the two `symbols.rs` conflicts were resolved so that both
+They were cherry-picked in order (`a6d701da`, `70e0b646`, `481edd3e`, `6ac8bbed`); the roster and
+`481edd3e` applied cleanly, and the two `symbols.rs` conflicts were resolved so that both
 optimisations survive:
 
 - `get` and `contains_key` keep the borrowed-bytes `impl SymbolLookup` argument, and
@@ -99,7 +109,7 @@ optimisations survive:
 
 The source audits that scan `src/` (`gc_visitation_registry`, `throw_construction_sites`,
 `dispatch_loop_control_transfer`) pass on the integrated tree.
-The overwrite fast path of `8803168e` does not overlap anything on the main line, which never
+The overwrite fast path of `481edd3e` does not overlap anything on the main line, which never
 edited `property/ordinary.rs`; it sees only the hasher type of the side tables it touches.
 
 The integrated tree failed one gate that neither track failed alone: the native stack-height
@@ -186,7 +196,7 @@ Each item below was tried, or designed far enough to find what blocks it, and di
 
 ### T19: "no index keys on prototypes" flag (plan 3.1) - deferred
 
-- Where the time is: after `25086f23` and `8803168e`, `uninterned_index_get_levels` was 203M Ir
+- Where the time is: after `70e0b646` and `481edd3e`, `uninterned_index_get_levels` was 203M Ir
   inclusive for the 187,500 hole reads of `array_hole_fn`, about 1,080 Ir per read and 13% of
   the workload; a hole walks `[]`, `Array.prototype` and `Object.prototype` with five side-table
   probes per level.
@@ -249,14 +259,14 @@ After the hasher, a global read is cheap `id_map`/`global_lexicals`/`global_prop
 `mop_get` on the global object, whose cost is the ordinary get walk that the property-access
 commits then reworked.
 A direct read must also reproduce accessor, Proxy-global, compartment and TDZ behaviour.
-`8803168e` already serves global `var` assignment through the overwrite path (`int_loop`
+`481edd3e` already serves global `var` assignment through the overwrite path (`int_loop`
 0.797 and `float_arith` 0.742 in Ir from that commit alone).
 Next step: re-profile `int_loop` against `int_loop_fn` on the tip (7,074M against 2,233M Ir)
 before designing a read path.
 
 ### Per-call allocation pooling (E8, T17's "no per-call allocation") - deferred with a bound
 
-At `23550ede`, all malloc and free in `func_calls_fn` was 180M of 2,050M Ir (8.8%), four
+At `5694e6a1`, all malloc and free in `func_calls_fn` was 180M of 2,050M Ir (8.8%), four
 allocations per call: the arguments `Vec`, the locals `Vec`, the `id_map` `Rc` and its table.
 `id_map` is persisted as rows, so only the two `Vec`s are host-only, and pooling them could
 remove at most about 4.4%, less after the hasher and loop-header commits shrank the denominator.
@@ -268,7 +278,7 @@ That is below the plan's keep threshold.
 No roster workload has Number `==`/`===`, unary minus or `typeof` in its loop
 (`string_index` compares Strings), and no profile showed them, so a fast path could not meet
 the "target workload improves" rule.
-Next step: add a workload that exercises them, then apply the `b25b8971` pattern.
+Next step: add a workload that exercises them, then apply the `9f1bdf05` pattern.
 
 ### The first integer hasher: bucket spread, then the stack gate
 
@@ -314,14 +324,14 @@ stores XS-style UTF-8 strings.
 Ironhorse stores UTF-16BE (`ironhorse-vm/src/interp/strings.rs:9-17`), so indexing is already
 O(1) and the bit could only speed conversions.
 The same premise shaped the concatenation design: because storage is UTF-16BE, the decode and
-re-encode `23550ede` removed was a byte-exact round trip, which is what made joining payloads
+re-encode `5694e6a1` removed was a byte-exact round trip, which is what made joining payloads
 provably identical.
-Plan 3.5 requires a profile first; no profile after `23550ede` showed a conversion worth a
+Plan 3.5 requires a profile first; no profile after `5694e6a1` showed a conversion worth a
 derived bit, so it was not started.
 
 ### Smaller losses along the way
 
-- `23550ede`'s first version moved the general concatenation body into
+- `5694e6a1`'s first version moved the general concatenation body into
   `concat_add_generic`; it failed `tests/allocation_admission_audit.rs`, which exempts exactly
   that body's `Vec::with_capacity` inside `concat_add`, so the body stayed in place.
 - `16d2c31f` added a test-only wrapper that called the outlined increment arm a second time;
@@ -380,6 +390,10 @@ noise, stack heights within budget):
   old marks.
 
 ## Bisect hazard
+
+Resolved by the rebase onto `llm`: the fixes below are folded into the commits they fix, and each
+rebased commit was gated on its own.
+The rest of this section describes the history as first pushed.
 
 `9039b94e`, `16d2c31f` and `3c923cbf` were pushed before their gate failures surfaced and were
 fixed forward rather than rewritten:
@@ -471,9 +485,9 @@ None needed to: every round-2 commit is computron-identical to the round-1 tip o
 
 ## Provenance
 
-- Base `03687677`; round-1 tip `0d286eef`; round-2 code tip `d5871aac0` (branch
+- Base `03687677`; round-1 tip `0d286eef`; round-2 code tip `0ee88297b` (branch
   `ccr-e08fb75d-kdywjp`); this document is the commit after it and changes no code.
-- Three tracks were built in parallel from `1122b115` (code-identical to `0d286eef`): A, the
+- Three tracks were built in parallel from `5aa6c757` (code-identical to `0d286eef`): A, the
   dispatch census and superinstructions (on the main line); B, the exotic-membership bits; C, dense
   array storage.
   C and then B were cherry-picked onto A.
@@ -496,26 +510,26 @@ None needed to: every round-2 commit is computron-identical to the round-1 tip o
 The "Ir when made" column is the target workload's ratio against the commit's own predecessor in
 its track; "Ir integrated" is the same workload against the previous commit on the integrated line
 (`raw-r2final/cg-g-*`).
-Sites are cited at `d5871aac0`.
+Sites are cited at `0ee88297b`.
 
 | Commit | Change | Technique | Target workload | Ir when made | Ir integrated | Changed site |
 |---|---|---|---|---|---|---|
-| `2ef6265e2` | dispatch n-gram census, fusion switch, gate D skeleton | instruments (plan item 1) | - | - | - | `ironhorse-vm/src/cost.rs:123`, `:177`, `ironhorse-vm/src/interp/dispatch.rs:366`, `ironhorse-vm/src/interp/fuse.rs:147` |
-| `4e6a5278e` | layout-preserving superinstructions over a derived dispatch buffer | superinstructions (plan item 2, A.4, B.4) | `empty_loop_fn`; `int_loop_fn` | 0.487; 0.720 | same (track A is the main line) | `ironhorse-vm/src/interp/fuse.rs:706` (`derive`), `:210` (`run_fused`), `:239` (`fusion_admits`), `ironhorse-vm/src/interp/dispatch.rs:170` (`fused_head!`) |
-| `33ac5a288` | hold dense array items in a vector | dense element storage (plan item 4) | `array_fill_sum_fn`; `array_rw_fn` | 0.718; 0.767 | 0.671; 0.756 | `ironhorse-vm/src/bulk.rs:240` (`ArrayItems`), `:198-206` (transition rules) |
-| `643d2967b` | decide an array's exotic own keys from the name bytes | profile finding (two `String`s per `array_own_descriptor` call) | `array_rw_fn`; `json` | 0.897; 0.963 | 0.891; 0.962 | `ironhorse-vm/src/interp/property/indexed.rs:1084`, `:1097` |
-| `aa5eb8b8e` | bound array storage conversions per computron | test and diagnostics counter | - | - | 0.998-1.002 on all | `ironhorse-vm/tests/array_storage_work.rs:70`, `ironhorse-vm/src/bulk.rs:181` |
-| `5d71c8b91` | skip exotic side-table probes on ordinary objects | exotic-membership superset bits (plan item 3) | `proto_method_fn`; `prop_getset_fn`; `ctor_fn`; `method_calls_fn` | 0.849; 0.876; 0.892; 0.924 | 0.833; 0.864; 0.892; 0.920 | `ironhorse-vm/src/exotic_bits.rs:197` (`ExoticTable`), `ironhorse-vm/src/interp/property/ordinary.rs:15`, `ironhorse-vm/src/interp/dispatch/property_read.rs:21`, `ironhorse-vm/src/interp/gc.rs:12` |
-| `c3e9e775a` | compare every round-2 accelerator on against all off | differential gate | - | - | - | `ironhorse-snapshot/tests/optimised_differential.rs:192`, `ironhorse-snapshot/tests/exotic_bits_differential.rs:289`, `ironhorse-snapshot/tests/array_storage_differential.rs:451` |
-| `d5871aac0` | state what a guest can and cannot do to the integer hasher | documentation (comment only) | - | - | - | `ironhorse-vm/src/int_hash.rs:16` |
+| `711a258d6` | dispatch n-gram census, fusion switch, gate D skeleton | instruments (plan item 1) | - | - | - | `ironhorse-vm/src/cost.rs:123`, `:177`, `ironhorse-vm/src/interp/dispatch.rs:366`, `ironhorse-vm/src/interp/fuse.rs:147` |
+| `94c409a6a` | layout-preserving superinstructions over a derived dispatch buffer | superinstructions (plan item 2, A.4, B.4) | `empty_loop_fn`; `int_loop_fn` | 0.487; 0.720 | same (track A is the main line) | `ironhorse-vm/src/interp/fuse.rs:706` (`derive`), `:210` (`run_fused`), `:239` (`fusion_admits`), `ironhorse-vm/src/interp/dispatch.rs:170` (`fused_head!`) |
+| `9dd7f696a` | hold dense array items in a vector | dense element storage (plan item 4) | `array_fill_sum_fn`; `array_rw_fn` | 0.718; 0.767 | 0.671; 0.756 | `ironhorse-vm/src/bulk.rs:240` (`ArrayItems`), `:198-206` (transition rules) |
+| `386504528` | decide an array's exotic own keys from the name bytes | profile finding (two `String`s per `array_own_descriptor` call) | `array_rw_fn`; `json` | 0.897; 0.963 | 0.891; 0.962 | `ironhorse-vm/src/interp/property/indexed.rs:1084`, `:1097` |
+| `5f6563dcb` | bound array storage conversions per computron | test and diagnostics counter | - | - | 0.998-1.002 on all | `ironhorse-vm/tests/array_storage_work.rs:70`, `ironhorse-vm/src/bulk.rs:181` |
+| `8cc733d98` | skip exotic side-table probes on ordinary objects | exotic-membership superset bits (plan item 3) | `proto_method_fn`; `prop_getset_fn`; `ctor_fn`; `method_calls_fn` | 0.849; 0.876; 0.892; 0.924 | 0.833; 0.864; 0.892; 0.920 | `ironhorse-vm/src/exotic_bits.rs:197` (`ExoticTable`), `ironhorse-vm/src/interp/property/ordinary.rs:15`, `ironhorse-vm/src/interp/dispatch/property_read.rs:21`, `ironhorse-vm/src/interp/gc.rs:12` |
+| `60e740aeb` | compare every round-2 accelerator on against all off | differential gate | - | - | - | `ironhorse-snapshot/tests/optimised_differential.rs:192`, `ironhorse-snapshot/tests/exotic_bits_differential.rs:289`, `ironhorse-snapshot/tests/array_storage_differential.rs:451` |
+| `0ee88297b` | state what a guest can and cannot do to the integer hasher | documentation (comment only) | - | - | - | `ironhorse-vm/src/int_hash.rs:16` |
 
-Each track's write-up measured its commit against `1122b115` with the other tracks absent.
+Each track's write-up measured its commit against `5aa6c757` with the other tracks absent.
 The gains compose: on the integrated line every target improved at least as much as in its own
 track, because the earlier commits had already removed other work from the same workloads.
 
 ## Integration notes
 
-- Order: C (`5ef3c75c`, `17c1b1e0`, `d6d488db`) then B (`4466be2e`), onto A's `4e6a5278e`.
+- Order: C (`5ef3c75c`, `17c1b1e0`, `d6d488db`) then B (`4466be2e`), onto A's `94c409a6a`.
   All four are separate commits with their original messages and trailers.
 - C applied cleanly.
   Its first commit gained one sentence and one change: the store's unit test did not use
@@ -541,7 +555,7 @@ track, because the earlier commits had already removed other work from the same 
 
 ### Cross-track follow-ups done at integration
 
-- **All accelerators together (`c3e9e775a`).**
+- **All accelerators together (`60e740aeb`).**
   Gate D's plain side now switches all three accelerators off, and the other two differential
   tests each gained an all-off-versus-all-on case.
   Sensitivity, checked: an `ExoticTable::insert` that skips the `arrays` bit fails gate D's corpus
@@ -552,7 +566,7 @@ track, because the earlier commits had already removed other work from the same 
   round-1 tip, about 1.4% of the workload.
   An `#[inline]` hint on `free_chunk_for` changed nothing (609.0M against 608.7M); no fix was
   committed.
-  `json` is still 0.971 of the round-1 tip in Ir because `643d2967b` and the bits more than pay for
+  `json` is still 0.971 of the round-1 tip in Ir because `386504528` and the bits more than pay for
   it.
 - **T19 with the bits.**
   Probing on each level of the index-keyed walk (`uninterned_index_get_levels`,
@@ -764,7 +778,7 @@ Ranked by host work per computron, highest first:
 
 ## Gates
 
-Run on the integrated code tip `d5871aac0`, from `rust/engine` with `CARGO_INCREMENTAL=0` and
+Run on the integrated code tip `0ee88297b`, from `rust/engine` with `CARGO_INCREMENTAL=0` and
 `RUST_MIN_STACK=33554432` (debug builds with `CARGO_PROFILE_DEV_DEBUG=line-tables-only`; logs
 `raw-r2final/tip-*.txt`, `root-*.txt`):
 

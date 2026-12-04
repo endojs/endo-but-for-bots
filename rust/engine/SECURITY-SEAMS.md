@@ -1,8 +1,8 @@
 # Security seams: guest, operator and snapshot
 
 **Draft for owner review.**
-First written 2026-11-22 against `1581b8a51`; revised 2026-11-23 for the owner's final rules and
-the round-2 derived state, against `d5871aac0` (the last code commit of round 2), where every
+First written 2026-11-22 against `0115c8644`; revised 2026-11-23 for the owner's final rules and
+the round-2 derived state, against `0ee88297b` (the last code commit of round 2), where every
 `path:line` below was re-read.
 Sections 3-6 separate what was verified in the code (each claim cited) from what was not; section 9
 lists the open questions.
@@ -33,7 +33,7 @@ There are three parties:
 - **The guest**: JavaScript source and everything it can construct at run time (`eval`,
   `Function`, regular expressions, Compartments), running under SES. **Adversarial; in scope.**
 - **The operator or embedder**: the process that links the engine, chooses limits, supplies
-  bytecode to `Interp::run` (`rust/engine/ironhorse-vm/src/interp.rs:2842`), attaches the meter host
+  bytecode to `Interp::run` (`rust/engine/ironhorse-vm/src/interp.rs:2874`), attaches the meter host
   and decides when to snapshot, collect and restore. **Trusted; out of scope.**
 - **The snapshot or store**: container bytes and paged heap stores. **Trusted as the machine they
   hold; out of scope**, provided a trusted operator wrote them with a compatible engine build.
@@ -87,11 +87,11 @@ tests.
 Requirement: after `lockdown()`, the shared intrinsics are frozen and the realm behaves as SES
 specifies.
 
-Enforced by: the guest `lockdown()` (`rust/engine/ironhorse-vm/src/interp/realm.rs:283`, reached
+Enforced by: the guest `lockdown()` (`rust/engine/ironhorse-vm/src/interp/realm.rs:308`, reached
 from `NativeMethod::GlobalLockdown`,
-`rust/engine/ironhorse-vm/src/interp/natives/dispatch.rs:7390`),
+`rust/engine/ironhorse-vm/src/interp/natives/dispatch.rs:7397`),
 which refuses re-entry and a start from inside an unfinished `harden`
-(`rust/engine/ironhorse-vm/src/interp/realm.rs:291-308`).
+(`rust/engine/ironhorse-vm/src/interp/realm.rs:316-333`).
 On restore, the completion marker is read and must be a Boolean; a shared-compartment realm must be
 locked down (`rust/engine/ironhorse-vm/src/interp/restore.rs:101-123`).
 The marker is trusted as written: a forged image can claim "locked down" over unfrozen intrinsics
@@ -142,9 +142,9 @@ Enforced by:
   (`rust/engine/ironhorse-vm/src/interp/fuse.rs:239`, `fusion_admits`), and performs a closing
   branch's check after all `k` ticks, so check positions are identical.
 - **Fail-closed**: an armed meter with no host aborts at its first check
-  (`rust/engine/ironhorse-vm/src/interp/admission.rs:61-80`); built-ins charge their own work
+  (`rust/engine/ironhorse-vm/src/interp/admission.rs:62-81`); built-ins charge their own work
   through
-  `charge_and_check` (`:83-95`).
+  `charge_and_check` (`:83-98`).
 - **Heap and side storage**: slot and chunk ceilings, default one million slots and 256 MiB
   (`rust/engine/ironhorse-vm/src/value.rs:10-15`), capped in consensus builds (`:17-41`); side
   storage charged by declared widths (`rust/engine/ironhorse-vm/src/side_storage.rs:1-27`).
@@ -182,8 +182,8 @@ What this does not mean:
 - **Panics are not excluded.**
   Resource stops (`HeapExhausted`, `HostAllocationFailed`) are deliberate unwinds
   (`rust/engine/ironhorse-vm/src/value.rs:89-105`) caught at the run boundary and turned into halts
-  (`rust/engine/ironhorse-vm/src/interp.rs:2974-2997`); any other panic is re-raised to the embedder
-  (`:2990`).
+  (`rust/engine/ironhorse-vm/src/interp.rs:3006-3029`); any other panic is re-raised to the embedder
+  (`:3022`).
   A guest-reachable panic is a denial of service against the embedder's thread, not a
   memory-safety break.
 - **The unwind strategy is load-bearing.**
@@ -231,7 +231,7 @@ Outside every ceiling, bounded only indirectly:
 | Table family | Hasher | Keys | Can the guest steer the keys? | Worst case |
 |---|---|---|---|---|
 | Name and string-keyed tables (`SymbolName`, registry keys) | std `RandomState` (SipHash-1-3, OS-seeded per table) | Guest-spelled text | Fully | The standard keyed-SipHash position |
-| Integer side tables: `SlotIndex`, `u16` key ids and pairs (for example `func_segments`, `rust/engine/ironhorse-vm/src/interp/state.rs:565`) | `IntBuildHasher`: one folded 64x64-bit multiply per word, keyed by a per-process seed (`rust/engine/ironhorse-vm/src/int_hash.rs:65-68`), finish `state ^ (state >> 32)` (`:137-139`) | Arena handles and interned ids | It shapes the key set (below) | Quadratic probing in one table, unmetered |
+| Integer side tables: `SlotIndex`, `u16` key ids and pairs (for example `func_segments`, `rust/engine/ironhorse-vm/src/interp/state.rs:583`) | `IntBuildHasher`: one folded 64x64-bit multiply per word, keyed by a per-process seed (`rust/engine/ironhorse-vm/src/int_hash.rs:65-68`), finish `state ^ (state >> 32)` (`:137-139`) | Arena handles and interned ids | It shapes the key set (below) | Quadratic probing in one table, unmetered |
 | Decimal index-name index | `BTreeMap<u32, u16>` | Guest-spelled index names | Fully | O(log n); no hashing |
 
 **The position (rule 3): the integer hasher is a performance choice, not a security boundary.**
@@ -288,7 +288,7 @@ the plain engine (section 7).
 - **A hostile operator or embedder.** The embedder sets the ceilings
   (`rust/engine/ironhorse-vm/src/value.rs:10-13`), attaches or omits the meter host, chooses when to
   collect, and may hand the VM arbitrary bytecode through `Interp::run`
-  (`rust/engine/ironhorse-vm/src/interp.rs:2842`).
+  (`rust/engine/ironhorse-vm/src/interp.rs:2874`).
 - **A tampered store or a second writer** (`designs/ironhorse-snapshot-store-seam.md:61-80`).
 - **Cross-boundary exchange**: a consumer that accepts a heap across a trust boundary must
   authenticate it itself (`designs/ironhorse-snapshot-store-seam.md:27-31`).
@@ -408,7 +408,7 @@ check sequence.
    (`rust/engine/ironhorse-vm/src/lib.rs:106-112`), with `panic=unwind`, on a build whose
    stack-height gate passed.
 6. **Choose ceilings and meter limits**, and attach a meter host to every armed machine, including
-   after restore (`rust/engine/ironhorse-vm/src/interp/admission.rs:61-72`).
+   after restore (`rust/engine/ironhorse-vm/src/interp/admission.rs:62-73`).
 7. **Collect between cranks** on a schedule that bounds crank-local garbage and retained eval code
    with its dispatch buffers (section 4.3).
 8. **Treat `Interp::run`'s bytecode argument as trusted input**: only compiler output from the
