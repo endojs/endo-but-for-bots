@@ -1,0 +1,48 @@
+{
+  "id": "ephemeron-mark",
+  "nodeHash": "4751903d67a563a8062b43135cd0a80921effaa99f004933fd5ddc61b53b64b4",
+  "requirements": {
+    "EPHMARK-ACTIVATE-1": "9f5c66bf1e6279ab95339d69ac9fa8d28e642e5b912054346bdc00b3e3e3010e",
+    "EPHMARK-BUDGET-1": "7ba88fa63877c6502165bfa97bd48cc49754cd069ef2762d0260296f1f2d9ae9",
+    "EPHMARK-COMPLETE-1": "b839b9a35fddabd3fde0711eccda5693e85254bf9074be160e4f893d5cdd3ed0",
+    "EPHMARK-EPOCH-1": "a8c488a5cd7eeb83ffe0d75c9ac5d8822d285427f60142f45ab979664b8f3dac",
+    "EPHMARK-RETRY-1": "92c09e796c5694a897737ac3cc4e4acfaf10e865afe91d704b1157e6c5e5faa5",
+    "EPHMARK-ROOTS-1": "75c58926f298fbed0f1c879993c7f40b3d3ddcbb4a0ba80192a146df9539f5a7",
+    "EPHMARK-STRONG-1": "d8992f98334945ee8fe7d887c5b249639afb670dc6e4e4698033df248e4a7d5c"
+  },
+  "sections": {
+    "contract": "0440169206b79b97f7bb6b158b9479b05c2a0a3d8133548307e47b9cac729da6",
+    "vectors": "9b4f1b0f800701b165f9eeb8d0997ad25842909684e7806542072bb935b533b5",
+    "other": "6e3af7115dfd7eeb5488a3f8c65f57d2219808ea3056731285f75ae758465b81"
+  },
+  "deps": {
+    "strong-mark": {
+      "contract": "fc6c83327a3d66c79ca853360fc47da3881dce7a8abd510bb50022302b248910",
+      "node": "73d7a6a15d8fc68e037ac8faed120df3f4fd6f58017b7d1f96b192d308763b31"
+    }
+  },
+  "constraints": {
+    "rust-unit": "4e5abff77174f1b70be1db199264408bf2e6db7660b32f624eb2207c38f8db8b",
+    "safe-rust": "05f839c0a0c10bb2910b5c602ec78978246c290ceee237b8189a964d37d13c27",
+    "spec-first": "fc9e3a9e3e8ea8c1e4dba8d2858896f38e36ab838a6547c18a76748bcdb88f3a",
+    "traceability": "315e8c6dc902cf343da1284d7999abefc3e94ac966b147150d16ee2fd9191d07"
+  },
+  "files": {
+    "Cargo.lock": "e82fe2bc15c760fb6b0e9cedd10fec84878cf1d7b63ee6006824506dd318aad2",
+    "Cargo.toml": "d1427b58956cebf227f82cd6b56450008bb8f3ec6c5b88ada34da927cfe43c53",
+    "check/adv-error-contract.rs": "6704555d09429ede93d1655aaae47a31ca6b76bba49b914ca779c494dbc3235b",
+    "check/adv-full-width-boundaries.rs": "e25d33066465725d0be07f57e11eb0b2118185ac941d97864b91e392af2bc929",
+    "check/adv-identity-boundaries.rs": "52a5a9d1d4904925b3bf2c5ac955f441cde53a570b3f056287e2f990e0886846",
+    "check/adv-identity-sentinels.rs": "1cab04265588d4eea1968b38d4c2cbbd3d8aa7d3717f482723c94477826f8020",
+    "check/adv-phase-boundaries.rs": "5788648f6352df3f9620020a4a9437df73d729e1506dbc6783a982b74949a594",
+    "check/adv-terminal-and-alias.rs": "d2891dd2fe4c140006e284223688fa77b945631a35b8b8e4e83b0d4e952da84e",
+    "check/checks.rs": "220ff4da1893134900a28145f12e4110b61ea4865dd049952b0104c8285125cd",
+    "check/inputs.sha256": "12010a5601ac75729e72a915b2c0f786d91b24dd004432e886327e7df4e721d1",
+    "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "src/lib.rs": "a05e33023312e3dcb658d24ee7c8081ef34d1560680ed033388b1e82c6017f1d"
+  },
+  "generation": {
+    "patches": 0,
+    "changed": []
+  }
+}
