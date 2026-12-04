@@ -409,3 +409,21 @@ in the [intrinsic manifest](../nodes/intrinsic-manifest.md).
   "|7|". A strict receiver-returning function called via Function.prototype.call
   with argument 7 returns 7. The canonical hasInstance method returns false
   when called with a noncallable ordinary object as its receiver.
+
+## Native profile 62 declaration qualification
+
+The [changed case list](strict-declaration-profile62-test262.tsv) covers the 122 strict
+parse-negative originals whose disposition changed at revision `ad2920ce9`.
+Each previously received `{"status":"unimplemented"}`.
+Each now receives `{"harnessEvaluated":0,"phase":"parse","status":"throw","type":"SyntaxError"}`,
+matching its frontmatter.
+All other case records matched in full across the 103,719-variant inventory.
+
+The optimized native executable SHA-256 changed from
+`cb6d5b5ad9f7131fa29797ea6ca7a1efe37ff0b57e68a8d94ca491b7590ad812` to
+`9b1dbe62db95be7a98a5fcb9dceb5df975a11a6a73e2482410792d9805095c20`.
+Both used corpus `380d42b73e4b386bdd4364655ca130b03c3ba735` and selector SHA-256
+`85528f864bcbac9a8ae8f6807c3c2af202cd3ffff0987e5c36a0192882406b3b`.
+The new original run reported 3,437 passes, 800 unimplemented cases, 33,903 harness
+errors and 23 failures.
+The inventory retained 64,942 exclusions and 614 variants awaiting applicability review.
