@@ -258,3 +258,60 @@ fn root_successor_order_includes_bytes_before_the_low_byte() -> Result<(), &'sta
                 ],
     )
 }
+
+// check: EPHMARK-ACTIVATE-1, EPHMARK-RETRY-1, EPHMARK-BUDGET-1
+#[test]
+fn incident_successor_uses_unsigned_lexicographic_order() -> Result<(), &'static str> {
+    let mut lower = [0; 32];
+    lower[0] = 0x7f;
+    lower[31] = 0xff;
+    let mut higher = [0; 32];
+    higher[0] = 0x80;
+    let lower = EphemeronId(lower);
+    let higher = EphemeronId(higher);
+
+    for (bound, candidate, valid) in [(lower, higher, true), (higher, lower, false)] {
+        let mut store = Store::new(Cursor::Ephemerons {
+            guard: GUARD,
+            after: Some(bound),
+        });
+        store.row = Some(Ephemeron {
+            id: candidate,
+            owner: GUARD,
+            key: GUARD,
+            value: VALUE,
+        });
+        let step = mark_step(SNAPSHOT, &mut store, ADVANCING_BUDGET);
+        let mut calls = vec![Call::Binding, Call::Cursor, Call::Row(GUARD, Some(bound))];
+        let (progress, work) = if valid {
+            calls.push(Call::Mark(VALUE));
+            calls.push(Call::Install(
+                SNAPSHOT,
+                Update {
+                    cursor: Cursor::Ephemerons {
+                        guard: GUARD,
+                        after: Some(candidate),
+                    },
+                    edit: Edit::Discover(VALUE),
+                },
+            ));
+            (
+                Ok(Progress::More),
+                Work {
+                    record_operations: 8,
+                    logical_bytes: 549,
+                },
+            )
+        } else {
+            (
+                Err(MarkError::InvalidSuccessor),
+                Work {
+                    record_operations: 3,
+                    logical_bytes: 323,
+                },
+            )
+        };
+        verify(step.progress == progress && step.work == work && store.calls == calls)?;
+    }
+    verify(lower < higher && lower.cmp(&higher).is_lt())
+}

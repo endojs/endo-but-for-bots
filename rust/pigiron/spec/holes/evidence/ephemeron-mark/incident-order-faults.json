@@ -1,0 +1,23 @@
+[
+  {
+    "id": "B01",
+    "file": "src/lib.rs",
+    "find": "#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]\npub struct EphemeronId(pub [u8; 32]);",
+    "replace": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct EphemeronId(pub [u8; 32]);\n\nimpl Ord for EphemeronId {\n    fn cmp(&self, other: &Self) -> std::cmp::Ordering {\n        self.0.iter().map(|byte| *byte as i8).cmp(other.0.iter().map(|byte| *byte as i8))\n    }\n}\n\nimpl PartialOrd for EphemeronId {\n    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {\n        Some(self.cmp(other))\n    }\n}",
+    "note": "Imports signed-byte lexicographic comparison from a profile with signed octets"
+  },
+  {
+    "id": "B02",
+    "file": "src/lib.rs",
+    "find": "#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]\npub struct EphemeronId(pub [u8; 32]);",
+    "replace": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct EphemeronId(pub [u8; 32]);\n\nimpl Ord for EphemeronId {\n    fn cmp(&self, other: &Self) -> std::cmp::Ordering {\n        self.0.iter().rev().cmp(other.0.iter().rev())\n    }\n}\n\nimpl PartialOrd for EphemeronId {\n    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {\n        Some(self.cmp(other))\n    }\n}",
+    "note": "Treats the identifier as an unsigned little-endian integer"
+  },
+  {
+    "id": "B03",
+    "file": "src/lib.rs",
+    "find": "#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]\npub struct EphemeronId(pub [u8; 32]);",
+    "replace": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct EphemeronId(pub [u8; 32]);\n\nimpl Ord for EphemeronId {\n    fn cmp(&self, other: &Self) -> std::cmp::Ordering {\n        other.0.cmp(&self.0)\n    }\n}\n\nimpl PartialOrd for EphemeronId {\n    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {\n        Some(self.cmp(other))\n    }\n}",
+    "note": "Uses descending order from a conventional priority-ordered index"
+  }
+]
