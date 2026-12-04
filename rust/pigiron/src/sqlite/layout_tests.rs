@@ -5,10 +5,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
 
-struct Fixture(PathBuf);
+pub(super) struct Fixture(PathBuf);
 
 impl Fixture {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         static SERIAL: AtomicUsize = AtomicUsize::new(0);
         loop {
             let path = std::env::temp_dir().join(format!(
@@ -24,7 +24,7 @@ impl Fixture {
         }
     }
 
-    fn database(&self) -> PathBuf {
+    pub(super) fn database(&self) -> PathBuf {
         self.0.join("source.sqlite")
     }
 }

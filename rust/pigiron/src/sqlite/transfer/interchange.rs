@@ -35,7 +35,9 @@ fn read_points(
 ) -> Result<BTreeMap<PointKey, Vec<u8>>, StoreError> {
     let sql = match layout {
         Layout::Shared => "SELECT space, key, value FROM pigiron_record",
-        Layout::WeakCollections => return Err(crate::store::incompatible_format()),
+        Layout::WeakCollections | Layout::FinalizationCells => {
+            return Err(crate::store::incompatible_format())
+        }
         Layout::Map | Layout::MapAndSet | Layout::PackedSet => {
             "SELECT space, key, value FROM pigiron_record
                 UNION ALL SELECT space, key, value FROM pigiron_collection"
@@ -155,7 +157,7 @@ impl SqliteStore {
     /// Capture a coherent logical image for a trusted, quiescent handoff.
     /// The caller owns lineage enrollment, source freeze and dispatch authority.
     pub fn export_transfer(&self, enrolled_lineage: &str) -> Result<LogicalCheckpoint, StoreError> {
-        if matches!(self.layout, Layout::WeakCollections) {
+        if self.layout.has_weak_partitions() {
             return Err(crate::store::incompatible_format());
         }
         let image = self.read_transaction(|transaction| {
@@ -189,7 +191,7 @@ impl SqliteStore {
         checkpoint: &LogicalCheckpoint,
         enrolled_lineage: &str,
     ) -> Result<(), StoreError> {
-        if matches!(self.layout, Layout::WeakCollections) {
+        if self.layout.has_weak_partitions() {
             return Err(crate::store::incompatible_format());
         }
         require_format(&checkpoint.head)?;

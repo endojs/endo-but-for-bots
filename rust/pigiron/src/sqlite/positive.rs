@@ -163,7 +163,7 @@ fn corrupt(message: &str) -> StepError {
 }
 
 fn source_path(binding: &Binding, source: &SqliteStore, meter: &mut Meter) -> StepResult<()> {
-    if matches!(source.layout, super::Layout::WeakCollections) {
+    if source.layout.has_weak_partitions() {
         return Err(crate::store::incompatible_format().into());
     }
     let width = binding.path.as_os_str().as_encoded_bytes().len() as u64;

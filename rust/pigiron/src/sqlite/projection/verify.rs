@@ -171,7 +171,7 @@ pub fn verify_point(
     key: &PointKey,
     budget: InventoryBudget,
 ) -> ProjectionVerificationStep {
-    if matches!(source.layout, Layout::WeakCollections) {
+    if source.layout.has_weak_partitions() {
         return ProjectionVerificationStep {
             progress: Err(incompatible_format()),
             work: InventoryWork::default(),

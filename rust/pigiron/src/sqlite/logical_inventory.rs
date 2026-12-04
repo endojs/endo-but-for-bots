@@ -125,7 +125,7 @@ impl SqliteStore {
         budget: InventoryBudget,
         check_width: fn(&PointKey, u64) -> Result<(), StoreError>,
     ) -> LogicalInventoryStep {
-        if matches!(self.layout, Layout::WeakCollections) {
+        if self.layout.has_weak_partitions() {
             return LogicalInventoryStep {
                 progress: Err(incompatible_format()),
                 work: InventoryWork::default(),
@@ -304,7 +304,13 @@ fn successor_query(table: PointTable, after: bool) -> &'static str {
         (PointTable::Collection, true) => {
             successor!("pigiron_collection", "(space, key) > (?2, ?3)")
         }
-        (PointTable::WeakMembership | PointTable::WeakValue, _) => {
+        (
+            PointTable::WeakMembership
+            | PointTable::WeakValue
+            | PointTable::FinalizationCell
+            | PointTable::FinalizationHeld,
+            _,
+        ) => {
             unreachable!("layout-3 logical inventory cannot enumerate weak collection tables")
         }
     }
@@ -345,7 +351,10 @@ fn plain_next(
         return Ok(Progress::Advanced(match table {
             PointTable::Record => Position::Collection(None),
             PointTable::Collection => Position::Pack(pack::Position::Start),
-            PointTable::WeakMembership | PointTable::WeakValue => {
+            PointTable::WeakMembership
+            | PointTable::WeakValue
+            | PointTable::FinalizationCell
+            | PointTable::FinalizationHeld => {
                 unreachable!("layout-3 logical inventory cannot enumerate weak collection tables")
             }
         }));
@@ -394,7 +403,10 @@ fn plain_next(
             let position = match table {
                 PointTable::Record => Position::Record(Some(key.clone())),
                 PointTable::Collection => Position::Collection(Some(key.clone())),
-                PointTable::WeakMembership | PointTable::WeakValue => {
+                PointTable::WeakMembership
+                | PointTable::WeakValue
+                | PointTable::FinalizationCell
+                | PointTable::FinalizationHeld => {
                     unreachable!(
                         "layout-3 logical inventory cannot enumerate weak collection tables"
                     )

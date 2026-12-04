@@ -252,7 +252,13 @@ fn seek_query(table: PointTable, has_lower_bound: bool) -> &'static str {
         (PointTable::Collection, true) => {
             point_query!("pigiron_collection", " WHERE space = ?2 AND key > ?3")
         }
-        (PointTable::WeakMembership | PointTable::WeakValue, _) => {
+        (
+            PointTable::WeakMembership
+            | PointTable::WeakValue
+            | PointTable::FinalizationCell
+            | PointTable::FinalizationHeld,
+            _,
+        ) => {
             unreachable!("legacy inventory does not enumerate weak collection tables")
         }
     }
@@ -450,7 +456,7 @@ impl SqliteStore {
     }
 
     /// Read one exact point in the expected committed snapshot under a logical byte budget.
-    /// Layout 4 admits raw point diagnostics. Full inventory enumeration requires
+    /// Layouts 4 and 5 admit raw point diagnostics. Full inventory enumeration requires
     /// a separately qualified layout.
     ///
     /// Four operations and 42 fixed logical bytes plus the conservative head
@@ -476,7 +482,7 @@ impl SqliteStore {
         budget: InventoryBudget,
         format_cap: Option<usize>,
     ) -> InventoryPointStep {
-        if matches!(self.layout, Layout::WeakCollections) {
+        if self.layout.has_weak_partitions() {
             return self.read_committed_point_bounded(expected, point, budget, format_cap);
         }
         let mut meter = Meter {
@@ -524,7 +530,7 @@ impl SqliteStore {
         cursor: Option<&InventoryCursor>,
         budget: InventoryBudget,
     ) -> InventoryStep {
-        if matches!(self.layout, Layout::WeakCollections) {
+        if self.layout.has_weak_partitions() {
             return InventoryStep {
                 progress: Err(incompatible_format()),
                 work: InventoryWork::default(),

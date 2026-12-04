@@ -39,7 +39,7 @@ use crate::store::{
     COALESCING_FORMAT, CONSUMER_MESSAGE_DELIVERY_FORMAT,
     DERIVED_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT, DERIVED_CLASSES_FORMAT,
     DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT, DURABLE_SET_FORMAT, EXACT_MATH_FORMAT,
-    EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FORMAT, FOR_IN_FORMAT,
+    EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FINALIZATION_CELLS_FORMAT, FORMAT, FOR_IN_FORMAT,
     GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, GENERATORS_FORMAT, GUEST_SYMBOLS_FORMAT,
     ITERATORS_FORMAT, JSON_CONSUMER_MESSAGE_DELIVERY_FORMAT, JSON_FORMAT,
     LARGE_BYTE_VIEWS_CONSUMER_MESSAGE_DELIVERY_FORMAT, LARGE_BYTE_VIEWS_FORMAT,
@@ -73,6 +73,8 @@ pub use crate::heap::inventory::{
     AsyncFrameValueEncoding, PointEdge, PointOwner, PointRole, Reachability,
 };
 
+#[cfg(test)]
+mod finalization_layout_tests;
 mod inventory;
 #[cfg(test)]
 mod layout_tests;
@@ -112,6 +114,7 @@ const MAP_LAYOUT: i64 = 1;
 const MAP_AND_SET_LAYOUT: i64 = 2;
 const PACKED_SET_LAYOUT: i64 = 3;
 const WEAK_COLLECTIONS_LAYOUT: i64 = 4;
+const FINALIZATION_CELLS_LAYOUT: i64 = 5;
 
 const META: &str = "CREATE TABLE pigiron_meta (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -169,6 +172,24 @@ const WEAK_TABLES: (&str, &str) = split_tables!(
     "X'03', X'04', X'12', X'18', X'19', X'1A'",
     ", X'1C', X'1D', X'1E'"
 );
+const FINALIZATION_TABLES: (&str, &str) = split_tables!(
+    "X'03', X'04', X'12', X'18', X'19', X'1A'",
+    ", X'1C', X'1D', X'1E', X'1F', X'20', X'21', X'22'"
+);
+const FINALIZATION_CELL: &str = "CREATE TABLE pigiron_finalization_cell (
+    space INTEGER NOT NULL CHECK (space BETWEEN 0 AND 4),
+    key BLOB NOT NULL,
+    value BLOB NOT NULL,
+    CHECK (space = 1 AND substr(key, 1, 1) IN (X'1F', X'20', X'22')),
+    PRIMARY KEY (space, key)
+) STRICT, WITHOUT ROWID";
+const FINALIZATION_HELD: &str = "CREATE TABLE pigiron_finalization_held (
+    space INTEGER NOT NULL CHECK (space BETWEEN 0 AND 4),
+    key BLOB NOT NULL,
+    value BLOB NOT NULL,
+    CHECK (space = 1 AND substr(key, 1, 1) = X'21'),
+    PRIMARY KEY (space, key)
+) STRICT, WITHOUT ROWID";
 const WEAK_MEMBERSHIP: &str = "CREATE TABLE pigiron_weak_membership (
     space INTEGER NOT NULL CHECK (space BETWEEN 0 AND 4),
     key BLOB NOT NULL,
@@ -207,6 +228,7 @@ enum Layout {
     MapAndSet,
     PackedSet,
     WeakCollections,
+    FinalizationCells,
 }
 
 #[derive(Clone, Copy)]
@@ -215,6 +237,8 @@ enum PointTable {
     Collection,
     WeakMembership,
     WeakValue,
+    FinalizationCell,
+    FinalizationHeld,
 }
 
 macro_rules! point_sql {
@@ -224,6 +248,8 @@ macro_rules! point_sql {
             PointTable::Collection => concat!($before, "pigiron_collection", $after),
             PointTable::WeakMembership => concat!($before, "pigiron_weak_membership", $after),
             PointTable::WeakValue => concat!($before, "pigiron_weak_value", $after),
+            PointTable::FinalizationCell => concat!($before, "pigiron_finalization_cell", $after),
+            PointTable::FinalizationHeld => concat!($before, "pigiron_finalization_held", $after),
         }
     };
 }
@@ -273,14 +299,23 @@ impl Layout {
         }
         match (self, prefix) {
             (
-                Self::Map | Self::MapAndSet | Self::PackedSet | Self::WeakCollections,
+                Self::Map
+                | Self::MapAndSet
+                | Self::PackedSet
+                | Self::WeakCollections
+                | Self::FinalizationCells,
                 Some(3 | 4 | 0x12),
             )
-            | (Self::MapAndSet | Self::PackedSet | Self::WeakCollections, Some(0x18..=0x1a)) => {
-                PointTable::Collection
+            | (
+                Self::MapAndSet | Self::PackedSet | Self::WeakCollections | Self::FinalizationCells,
+                Some(0x18..=0x1a),
+            ) => PointTable::Collection,
+            (Self::WeakCollections | Self::FinalizationCells, Some(0x1c | 0x1e)) => {
+                PointTable::WeakMembership
             }
-            (Self::WeakCollections, Some(0x1c | 0x1e)) => PointTable::WeakMembership,
-            (Self::WeakCollections, Some(0x1d)) => PointTable::WeakValue,
+            (Self::WeakCollections | Self::FinalizationCells, Some(0x1d)) => PointTable::WeakValue,
+            (Self::FinalizationCells, Some(0x1f | 0x20 | 0x22)) => PointTable::FinalizationCell,
+            (Self::FinalizationCells, Some(0x21)) => PointTable::FinalizationHeld,
             _ => PointTable::Record,
         }
     }
@@ -322,6 +357,22 @@ impl Layout {
                 ));
             }
         }
+        if physical <= WEAK_COLLECTIONS_LAYOUT {
+            let mixed: bool = connection
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_schema
+                    WHERE name COLLATE NOCASE IN ('pigiron_finalization_cell', 'pigiron_finalization_held'))",
+                    [],
+                    |row| row.get(0),
+                )
+                .map_err(database_error)?;
+            if mixed {
+                return Err(problem(
+                    StoreErrorKind::Corrupt,
+                    "mixed SQLite point layouts",
+                ));
+            }
+        }
         match physical {
             SHARED_LAYOUT => {
                 let shared_records = if inventory_locator_fixture {
@@ -349,17 +400,23 @@ impl Layout {
             version @ (MAP_LAYOUT
             | MAP_AND_SET_LAYOUT
             | PACKED_SET_LAYOUT
-            | WEAK_COLLECTIONS_LAYOUT) => {
+            | WEAK_COLLECTIONS_LAYOUT
+            | FINALIZATION_CELLS_LAYOUT) => {
                 let (layout, (records, collection)) = match version {
                     MAP_LAYOUT => (Self::Map, MAP_TABLES),
                     MAP_AND_SET_LAYOUT => (Self::MapAndSet, MAP_AND_SET_TABLES),
                     PACKED_SET_LAYOUT => (Self::PackedSet, MAP_AND_SET_TABLES),
-                    _ => {
-                        check_schema(connection, "pigiron_weak_membership", WEAK_MEMBERSHIP)?;
-                        check_schema(connection, "pigiron_weak_value", WEAK_VALUE)?;
-                        (Self::WeakCollections, WEAK_TABLES)
-                    }
+                    WEAK_COLLECTIONS_LAYOUT => (Self::WeakCollections, WEAK_TABLES),
+                    _ => (Self::FinalizationCells, FINALIZATION_TABLES),
                 };
+                if layout.has_weak_partitions() {
+                    check_schema(connection, "pigiron_weak_membership", WEAK_MEMBERSHIP)?;
+                    check_schema(connection, "pigiron_weak_value", WEAK_VALUE)?;
+                }
+                if matches!(layout, Self::FinalizationCells) {
+                    check_schema(connection, "pigiron_finalization_cell", FINALIZATION_CELL)?;
+                    check_schema(connection, "pigiron_finalization_held", FINALIZATION_HELD)?;
+                }
                 if layout.has_packed_masks() {
                     check_schema(connection, "pigiron_set_mask_pack", mask_pack::SCHEMA)?;
                 }
@@ -375,11 +432,20 @@ impl Layout {
     }
 
     fn has_packed_masks(self) -> bool {
-        matches!(self, Self::PackedSet | Self::WeakCollections)
+        matches!(self, Self::PackedSet) || self.has_weak_partitions()
+    }
+
+    fn has_weak_partitions(self) -> bool {
+        matches!(self, Self::WeakCollections | Self::FinalizationCells)
     }
 
     fn check_profile(self, format: &str) -> Result<(), StoreError> {
-        if matches!(self, Self::WeakCollections) == (format == WEAK_COLLECTIONS_FORMAT) {
+        let compatible = match self {
+            Self::WeakCollections => format == WEAK_COLLECTIONS_FORMAT,
+            Self::FinalizationCells => format == FINALIZATION_CELLS_FORMAT,
+            _ => !matches!(format, WEAK_COLLECTIONS_FORMAT | FINALIZATION_CELLS_FORMAT),
+        };
+        if compatible {
             Ok(())
         } else {
             Err(incompatible_format())
@@ -411,6 +477,15 @@ impl Layout {
                 OR EXISTS(SELECT 1 FROM pigiron_set_mask_pack)
                 OR EXISTS(SELECT 1 FROM pigiron_weak_membership)
                 OR EXISTS(SELECT 1 FROM pigiron_weak_value)"
+            }
+            Self::FinalizationCells => {
+                "SELECT EXISTS(SELECT 1 FROM pigiron_record)
+                OR EXISTS(SELECT 1 FROM pigiron_collection)
+                OR EXISTS(SELECT 1 FROM pigiron_set_mask_pack)
+                OR EXISTS(SELECT 1 FROM pigiron_weak_membership)
+                OR EXISTS(SELECT 1 FROM pigiron_weak_value)
+                OR EXISTS(SELECT 1 FROM pigiron_finalization_cell)
+                OR EXISTS(SELECT 1 FROM pigiron_finalization_held)"
             }
             Self::Map | Self::MapAndSet => {
                 "SELECT EXISTS(SELECT 1 FROM pigiron_record)
@@ -656,6 +731,7 @@ fn validate_format(version: &str) -> Result<(), StoreError> {
         | crate::store::REGEXP_MODIFIERS_FORMAT
         | crate::store::ARRAY_SEARCH_FORMAT
         | crate::store::NUMERIC_GLOBALS_FORMAT
+        | FINALIZATION_CELLS_FORMAT
         | WEAK_COLLECTIONS_FORMAT
         | GUEST_SYMBOLS_FORMAT
         | REFLECTION_KEYS_FORMAT
@@ -740,6 +816,12 @@ impl SqliteStore {
         Self::open_layout(path.as_ref(), Some(WEAK_COLLECTIONS_LAYOUT))
     }
 
+    /// Provision SQLite storage for the explicit native finalization-cell trial.
+    /// This provisions the schema only. Public writer groups require interpreter admission.
+    pub fn open_finalization_cells(path: impl AsRef<Path>) -> Result<Self, StoreError> {
+        Self::open_layout(path.as_ref(), Some(FINALIZATION_CELLS_LAYOUT))
+    }
+
     fn open_layout(path: &Path, required_layout: Option<i64>) -> Result<Self, StoreError> {
         let path = std::path::absolute(path)
             .map_err(|error| problem(StoreErrorKind::Storage, error.to_string()))?;
@@ -775,16 +857,24 @@ impl SqliteStore {
                 connection
                     .pragma_update(None, "user_version", physical)
                     .map_err(database_error)?;
-                let (records, collection) = if physical == WEAK_COLLECTIONS_LAYOUT {
-                    WEAK_TABLES
-                } else {
-                    MAP_AND_SET_TABLES
+                let (records, collection) = match physical {
+                    WEAK_COLLECTIONS_LAYOUT => WEAK_TABLES,
+                    FINALIZATION_CELLS_LAYOUT => FINALIZATION_TABLES,
+                    _ => MAP_AND_SET_TABLES,
                 };
                 for ddl in [META, records, collection, OUTBOX, mask_pack::SCHEMA] {
                     connection.execute_batch(ddl).map_err(database_error)?;
                 }
-                if physical == WEAK_COLLECTIONS_LAYOUT {
+                if matches!(
+                    physical,
+                    WEAK_COLLECTIONS_LAYOUT | FINALIZATION_CELLS_LAYOUT
+                ) {
                     for ddl in [WEAK_MEMBERSHIP, WEAK_VALUE] {
+                        connection.execute_batch(ddl).map_err(database_error)?;
+                    }
+                }
+                if physical == FINALIZATION_CELLS_LAYOUT {
+                    for ddl in [FINALIZATION_CELL, FINALIZATION_HELD] {
                         connection.execute_batch(ddl).map_err(database_error)?;
                     }
                 }
@@ -846,7 +936,7 @@ impl SqliteStore {
             let head = store.read_head_unchecked(transaction)?;
             if let Some(head) = &head {
                 layout.check_profile(&head.format_version)?;
-            } else if matches!(layout, Layout::WeakCollections)
+            } else if layout.has_weak_partitions()
                 && (layout.occupied(transaction)?
                     || transaction
                         .query_row("SELECT EXISTS(SELECT 1 FROM pigiron_outbox)", [], |row| {
@@ -856,7 +946,12 @@ impl SqliteStore {
             {
                 return Err(problem(
                     StoreErrorKind::Corrupt,
-                    "unpublished weak collections store contains records",
+                    match layout {
+                        Layout::FinalizationCells => {
+                            "unpublished finalization cell store contains records"
+                        }
+                        _ => "unpublished weak collections store contains records",
+                    },
                 ));
             }
             store.check_regexp_proof(transaction, head.as_ref())?;
@@ -986,6 +1081,13 @@ impl SqliteStore {
     }
 
     pub fn begin(&self, expected: Option<&str>) -> Result<SqliteGroup<'_>, StoreError> {
+        if matches!(self.layout, Layout::FinalizationCells) {
+            return Err(incompatible_format());
+        }
+        self.begin_storage_group(expected)
+    }
+
+    fn begin_storage_group(&self, expected: Option<&str>) -> Result<SqliteGroup<'_>, StoreError> {
         let connection = connect(&self.path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         configure_writer(&connection, false)?;
         connection.execute_batch(PENDING).map_err(database_error)?;
@@ -1694,7 +1796,7 @@ impl StoreGroup for SqliteGroup<'_> {
         self.select_format(COALESCING_FORMAT)
     }
     fn supports_consumer_message_delivery(&self) -> bool {
-        !matches!(self.store.layout, Layout::WeakCollections)
+        !self.store.layout.has_weak_partitions()
     }
 
     fn fail_group(&mut self) {

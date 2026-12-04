@@ -92,7 +92,7 @@ impl SqliteStore {
         budget: InventoryBudget,
         process: impl FnOnce(&mut CommittedRead<'_>) -> Result<Option<T>, StoreError>,
     ) -> InventoryBookmarkStep<T> {
-        if matches!(self.layout, Layout::WeakCollections) {
+        if self.layout.has_weak_partitions() {
             return InventoryBookmarkStep {
                 progress: Err(incompatible_format()),
                 work: InventoryWork::default(),
