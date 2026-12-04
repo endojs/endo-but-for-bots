@@ -5,7 +5,7 @@ target: rust
 world: closed
 prefix: REMOD
 depends: []
-sources: [upstream:ecma262-regexp-pattern, upstream:ecma262-regexp-compile]
+sources: [upstream:ecma262-regexp-modifier-grammar, upstream:ecma262-regexp-modifier-early-errors, upstream:ecma262-regexp-compile]
 ---
 
 # Native RegExp scoped modifier prefix

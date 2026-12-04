@@ -4,7 +4,7 @@ kind: decision
 status: convention
 target: rust
 affects: [REMOD-DISPATCH-1, REMOD-CHARGE-1, REMOD-SCOPE-1, REMOD-WORK-1]
-sources: [upstream:ecma262-regexp-pattern, upstream:ecma262-regexp-compile]
+sources: [upstream:ecma262-regexp-modifier-grammar, upstream:ecma262-regexp-modifier-early-errors, upstream:ecma262-regexp-compile]
 ---
 
 # A modifier opener supplies an owned lexical flag update

@@ -12,8 +12,10 @@ The [modifier prefix leaf](../nodes/regexp-modifier-prefix.md) supplies the open
 grammar, local early errors and the typed lexical flag update.
 It can be built and checked independently of the complete pattern and execution
 paths.
-The [pinned pattern](../upstream/ecma262-regexp-pattern.md) covers the opener productions
-and their early errors at lines 36448–36456 and 36701–36720.
+The [pinned opener grammar](../upstream/ecma262-regexp-modifier-grammar.md)
+defines the modifier productions, and the
+[pinned early errors](../upstream/ecma262-regexp-modifier-early-errors.md)
+constrain their flag lists.
 The [pinned compile rules](../upstream/ecma262-regexp-compile.md) compile each child
 with the adjusted record at lines 37919–37932 and define the record update at
 lines 38085–38108.
