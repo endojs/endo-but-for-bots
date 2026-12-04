@@ -81,6 +81,9 @@ pigiron-finalization-eligibility-order = { path = "gen/finalization-eligibility-
 pigiron-strong-mark = { path = "gen/strong-mark", optional = true }
 rusqlite = { version = "=0.31.0", features = ["bundled", "backup"], optional = true }
 
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+pigiron-ephemeron-mark = { path = "gen/ephemeron-mark" }
+
 [[bin]]
 name = "pigiron-test262"
 path = "conformance/bin.rs"

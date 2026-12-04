@@ -3,8 +3,11 @@
 
 use core::num::NonZeroU64;
 
-pub use super::objects::Allocator;
-use super::{closures, maps, objects, properties, roots, sets, Identity, PointRole};
+use super::{
+    async_frames, closures, maps, objects, promises, properties, roots, sets, Identity, PointRole,
+};
+pub use super::{async_frames::ValueEncoding as AsyncValueEncoding, objects::Allocator};
+pub use crate::heap::continuation::PendingKind as AsyncCompletion;
 use crate::{
     heap::{DynamicSymbolId, Object, ObjectId},
     store::{PointKey, StoreError},
@@ -20,6 +23,13 @@ pub enum LocalNode {
     ByteOut { authority: ObjectId, operation: u32 },
     Compartment(u64),
     Artifact([u8; 32]),
+    PromiseValue(u64),
+    PromiseCapability(u64),
+    PromiseScript(u64),
+    ResolverGate(u64),
+    Continuation(u64),
+    ForInEnumeration(u64),
+    SpreadBuilder(u64),
 }
 
 impl From<Identity> for LocalNode {
@@ -40,11 +50,40 @@ impl From<Identity> for LocalNode {
     }
 }
 
+/// Coordinates of an ordinary async slot, including edge-free values.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AsyncSlotKind {
+    Scope,
+    Value(AsyncValueEncoding),
+    Pending,
+    ForOf,
+    ForIn,
+    Pattern,
+    Reference,
+    Spread,
+    Literal,
+}
+
 /// Potential relationships from one record. An entry or cell requires a
 /// successful join before its edges can participate in a graph.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LocalFact {
     Allocation(Allocator, u64),
+    AsyncSlot {
+        continuation: u64,
+        index: u32,
+        kind: AsyncSlotKind,
+    },
+    AsyncIteratorClose {
+        continuation: u64,
+        acquire_offset: u32,
+        kind: AsyncCompletion,
+    },
+    AsyncLiteralOwner {
+        target: ObjectId,
+        continuation: u64,
+        index: u32,
+    },
     BufferPage {
         buffer: ObjectId,
         number: u32,
@@ -343,6 +382,197 @@ fn object(facts: &mut Vec<LocalFact>, role: objects::Role) {
     }
 }
 
+// A PromiseId names the corresponding heap object. A stored CallableId
+// names a Promise Value slot. Other scheduler namespaces remain distinct.
+fn promise(facts: &mut Vec<LocalFact>, role: promises::Role) {
+    use pigiron_promise_jobs::{Completion, PromiseId, PromiseState};
+    use promises::{Handler, Links, PendingReaction, Role::*};
+    use LocalNode::{Continuation, PromiseCapability, PromiseScript, PromiseValue, ResolverGate};
+    let object = |id: PromiseId| Obj(ObjectId::from_bytes(id.0.to_be_bytes()));
+    match role {
+        Queue { .. }
+        | Gate { .. }
+        | State {
+            state: PromiseState::Pending { .. },
+            ..
+        } => {}
+        State {
+            promise,
+            state: PromiseState::Settled(Completion::Fulfill(value) | Completion::Reject(value)),
+        } => facts.push(Strong(object(promise), PromiseValue(value.0))),
+        Value { id, value, .. } => {
+            facts.extend(value.map(|v| Strong(PromiseValue(id.0), v.into())))
+        }
+        ScriptAssociation { id, association } => {
+            facts.push(Strong(PromiseScript(id.0), Artifact(association.code)));
+            facts.push(Strong(
+                PromiseScript(id.0),
+                Compartment(association.compartment.0),
+            ));
+        }
+        Resolver { owner, slots } => {
+            facts.push(Strong(Obj(owner), object(slots.promise)));
+            facts.push(Strong(Obj(owner), ResolverGate(slots.gate.0)));
+            facts.push(Strong(Obj(owner), Compartment(slots.home.0)));
+        }
+        Capability { id, links } => {
+            let owner = PromiseCapability(id.0);
+            let targets = match links {
+                Links::Intrinsic {
+                    promise,
+                    resolve,
+                    reject,
+                } => [object(promise), Obj(resolve), Obj(reject)],
+                Links::Generic {
+                    result,
+                    resolve,
+                    reject,
+                } => [
+                    PromiseValue(result.0),
+                    PromiseValue(resolve.0),
+                    PromiseValue(reject.0),
+                ],
+            };
+            facts.extend(targets.map(|target| Strong(owner, target)));
+        }
+        Reaction {
+            promise, reaction, ..
+        } => {
+            let source = object(promise);
+            match reaction {
+                PendingReaction::Resume { home, continuation } => {
+                    facts.push(Strong(source, Compartment(home.0)));
+                    facts.push(Strong(source, Continuation(continuation.0)));
+                }
+                PendingReaction::Then {
+                    fulfilled,
+                    rejected,
+                } => {
+                    for branch in [fulfilled, rejected] {
+                        facts.push(Strong(source, Compartment(branch.home.0)));
+                        if let Some(handler) = branch.handler {
+                            let target = match handler {
+                                Handler::Stored(id) => PromiseValue(id.0),
+                                Handler::Internal(id) => Obj(id),
+                            };
+                            facts.push(Strong(source, target));
+                        }
+                        if let Some(id) = branch.result {
+                            facts.push(Strong(source, PromiseCapability(id.0)));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A suspended ordinary async function is an execution obligation. Its
+// Promise need not be reachable from any other root. Generator-owned
+// records have distinct addresses and never acquire a root here.
+fn async_frame(facts: &mut Vec<LocalFact>, role: async_frames::Role) -> Result<(), StoreError> {
+    use super::super::continuation::{ReferenceBase, SuspendedPattern};
+    use async_frames::{Role, Slot};
+    use LocalNode::{Continuation, ForInEnumeration, PromiseCapability, SpreadBuilder};
+    let add_value = |facts: &mut Vec<LocalFact>, from, value| -> Result<(), StoreError> {
+        facts.extend(Identity::from_value(value)?.map(|v| Strong(from, v.into())));
+        Ok(())
+    };
+    match role {
+        Role::Root { continuation } => facts.push(Root(Continuation(continuation.0))),
+        Role::Frame {
+            continuation,
+            header,
+        } => {
+            let from = Continuation(continuation.0);
+            let awaited = ObjectId::from_bytes(header.awaited.0.to_be_bytes());
+            facts.extend(
+                [
+                    Artifact(header.artifact),
+                    Obj(header.callee),
+                    Compartment(header.home.0),
+                    Obj(header.global),
+                    PromiseCapability(header.result.0),
+                    Obj(awaited),
+                ]
+                .map(|target| Strong(from, target)),
+            );
+        }
+        Role::Slot {
+            continuation,
+            slot,
+            index,
+        } => {
+            let from = Continuation(continuation.0);
+            let kind = match &slot {
+                Slot::Scope(_) => AsyncSlotKind::Scope,
+                Slot::Value { encoding, .. } => AsyncSlotKind::Value(*encoding),
+                Slot::Pending(_) => AsyncSlotKind::Pending,
+                Slot::ForOf(_) => AsyncSlotKind::ForOf,
+                Slot::ForIn(_) => AsyncSlotKind::ForIn,
+                Slot::Pattern(_) => AsyncSlotKind::Pattern,
+                Slot::Reference(_) => AsyncSlotKind::Reference,
+                Slot::Spread(_) => AsyncSlotKind::Spread,
+                Slot::Literal(_) => AsyncSlotKind::Literal,
+            };
+            facts.push(LocalFact::AsyncSlot {
+                continuation: continuation.0,
+                index,
+                kind,
+            });
+            match slot {
+                Slot::Scope(scope) => facts.extend(scope.map(|id| Strong(from, Obj(id)))),
+                Slot::Value { value, .. } => add_value(facts, from, value)?,
+                Slot::Pending(record) => {
+                    if let Some(value) = record.value {
+                        add_value(facts, from, value)?;
+                    }
+                }
+                Slot::ForOf(record) | Slot::Pattern(SuspendedPattern::Open(record)) => {
+                    add_value(facts, from, record.iterator)?;
+                    add_value(facts, from, record.next)?;
+                }
+                Slot::Pattern(SuspendedPattern::Done { .. }) => {}
+                Slot::ForIn(record) => {
+                    facts.push(Strong(from, ForInEnumeration(record.enumeration)))
+                }
+                Slot::Reference(record) => {
+                    if let ReferenceBase::Scope(scope) = record.base {
+                        facts.push(Strong(from, Obj(scope)));
+                    }
+                }
+                Slot::Spread(record) => facts.push(Strong(from, SpreadBuilder(record.builder))),
+                Slot::Literal(record) => facts.push(Strong(from, Obj(record.target))),
+            }
+        }
+        Role::IteratorClose {
+            continuation,
+            value,
+            acquire_offset,
+            kind,
+        } => {
+            facts.push(LocalFact::AsyncIteratorClose {
+                continuation: continuation.0,
+                acquire_offset,
+                kind,
+            });
+            add_value(facts, Continuation(continuation.0), value)?;
+        }
+        Role::LiteralOwner {
+            target,
+            continuation,
+            index,
+        } => {
+            facts.push(LocalFact::AsyncLiteralOwner {
+                target,
+                continuation: continuation.0,
+                index,
+            });
+        }
+    }
+    Ok(())
+}
+
 /// Classify references in a supplied format-68 logical record. An unknown
 /// family returns None. Some(empty) denotes a known point without outgoing
 /// reference facts. The result establishes no liveness, source completeness,
@@ -352,14 +582,10 @@ pub fn local_references(
     record: &[u8],
 ) -> Result<Option<Vec<LocalFact>>, StoreError> {
     let mut facts = Vec::new();
-    if key.space == crate::store::Space::Execution
-        && key.key.starts_with(&pigiron_promise_codec::job_queue_key())
-    {
-        let queue = pigiron_promise_codec::decode_job_queue(record)
-            .map_err(|_| crate::heap::corrupt("invalid Promise queue"))?;
-        if key.key != pigiron_promise_codec::job_queue_key() || queue.count != 0 {
-            return Err(crate::heap::corrupt("invalid quiescent Promise queue"));
-        }
+    if let Some(role) = async_frames::decode_point(key, record)? {
+        async_frame(&mut facts, role)?;
+    } else if let Some(role) = promises::decode_point(key, record)? {
+        promise(&mut facts, role);
     } else if let Some(role) = super::decode_point(key, record)? {
         weak(&mut facts, role);
     } else if let Some(role) = objects::decode_point(key, record)? {

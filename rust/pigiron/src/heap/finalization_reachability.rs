@@ -232,11 +232,25 @@ pub(crate) fn decode_point(key: &PointKey, record: &[u8]) -> Result<Option<Point
 }
 
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+mod async_frames;
+#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+pub(crate) mod async_relationships;
+#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+pub(crate) mod async_sites;
+#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+pub(crate) mod authority;
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 mod closures;
+#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+pub(crate) mod collections;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 mod maps;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 mod objects;
+#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+pub(crate) mod promise_relationships;
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+mod promises;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 mod properties;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
@@ -246,6 +260,8 @@ mod sets;
 
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) mod references;
+#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+pub(crate) mod relationships;
 
 #[cfg(test)]
 mod tests;

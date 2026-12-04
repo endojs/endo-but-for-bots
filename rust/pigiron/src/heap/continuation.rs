@@ -329,7 +329,7 @@ impl From<SuspendedHeader> for FrameLayout {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum PendingKind {
+pub enum PendingKind {
     Normal,
     Return,
     Throw,

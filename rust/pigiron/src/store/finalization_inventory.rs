@@ -7,10 +7,16 @@
 
 use std::rc::Rc;
 
+#[cfg(test)]
+mod marker;
+#[cfg(all(test, feature = "native-sqlite"))]
+pub(crate) mod trace;
+
 pub use super::gc_queries::{Budget, Work};
 use super::{problem, PointKey, StoreError, StoreErrorKind};
 pub use crate::heap::finalization_reachability::references::{
-    local_references, Allocator, LocalFact, LocalNode,
+    local_references, Allocator, AsyncCompletion, AsyncSlotKind, AsyncValueEncoding, LocalFact,
+    LocalNode,
 };
 
 /// Conservative advancing grant for one inventory step in either native

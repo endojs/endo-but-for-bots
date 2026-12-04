@@ -976,3 +976,51 @@ marked guards, held values require their registration, and strong collection ent
 require active membership in the owner's current generation.
 Do not turn a point classification, a successfully decoded prefix or an isolated
 collection index into an absence claim.
+
+### Format-68 diagnostic closure
+
+For a known guest-written fixture, compare a repeated scan of the local relationships
+with the indexed ephemeron marker over the same borrowed writer view.
+Join weak owners, membership and payload records, registration frames, held values
+and token markers before admitting their relationships to the marker.
+Treat an encountered manifest intrinsic or well-known Symbol as independently live.
+A settled Promise retains its stored result, and a pending Promise retains its
+reactions, including any callable, result capability or suspended continuation.
+An empty queue, historical script association, resolver gate or stored value alone
+does not root a guest object.
+
+Exercise an initially rooted WeakMap chain, a self-retaining cycle, a closure capture,
+a registry-held path and cleared strong collections on both stores.
+Drop the roots in a sealed edit and repeat after rollback.
+Compare both registry and target membership after completion, including a deferred
+attempt before the first marker step.
+An unrecognized record or failed join must stop the diagnostic.
+This fixture checks the marker on supplied relationships only.
+It cannot justify clearing a target, publishing a callback or omitting a family from
+the completeness proof.
+
+For ordinary async suspensions, require agreement between the independent execution
+root, frame header, exact pending reaction and owned slot coordinates.
+Check every declared extent as well as the absence of surplus slots.
+The result capability must be intrinsic to the frame home, with an open resolver
+gate and a pending result Promise, even when the result has no other references.
+Resolve the callee against the admitted compartment, exact Code grant, one-based
+function handle and verified suspension site, including iterator-close selection.
+A diagnostic may retain the predecessor cursor of an artifact and seek it again in
+the same borrowed inventory.
+Recheck the exact address, profile and content identity on that read.
+This permits later verification without keeping every compiled program in memory.
+A generator-owned resume has a separate owner obligation and receives no ordinary
+async root merely because a reaction names it.
+
+Include a single-function artifact suspended in its only body, and a pending function
+whose awaited Promise and result would otherwise be unreachable.
+Pair these with an unrooted reaction, a live handler capture, and a settled result.
+Remove a held-value companion from each backend's private writer overlay, require
+failure before membership is reported, and verify the original checkpoint after discard.
+
+The local diagnostic preserves a suspended slot's family, continuation and zero-based
+index even when its value has no identity edge.
+Report required, present-optional and empty value encodings distinctly.
+Keep the iterator-close selector and the literal reverse owner as validation facts.
+Neither a selector nor a reverse owner creates another strong edge.

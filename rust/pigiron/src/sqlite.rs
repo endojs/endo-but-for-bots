@@ -80,6 +80,8 @@ pub mod finalization_eligibility;
 pub use finalization_inventory::SqliteFinalizationInventory;
 #[cfg(test)]
 mod finalization_layout_tests;
+#[cfg(all(test, feature = "gc-queries"))]
+mod finalization_trace_tests;
 mod inventory;
 #[cfg(test)]
 mod layout_tests;
