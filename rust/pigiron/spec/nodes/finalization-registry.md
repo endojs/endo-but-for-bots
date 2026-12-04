@@ -163,6 +163,15 @@ export interface CleanupDeliveryInput {
 - The [native reclamation boundary](../decisions/native-reclamation-boundary.md) governs
   bounded maintenance and expected-head authorization.
 
+## Native engineering reservation
+
+The [opt-in native cell candidate](finalization-native68-cells.md) reserves Script profile
+and checkpoint format 68, locked realm manifest v34, fuel schedule
+`pigiron-script-work-68` and SQLite layout 5.
+The candidate exposes synchronous guest operations through ordinary native Script once their
+durable paths work.
+Release admission requires the complete guest surface and cleanup path.
+
 ## Open questions
 
 - Which input encoding, embedding entry point and fuel schedule does the successor tuple use?

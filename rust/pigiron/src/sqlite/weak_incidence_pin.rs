@@ -3,18 +3,22 @@
 //! A trusted embedding owns the source path, passes a fresh binding for each
 //! new handle, and retains the handle for the lifetime of that binding.
 
-use rusqlite::{params, types::ValueRef, Connection, OpenFlags};
+use rusqlite::{params, types::ValueRef, Connection, OpenFlags, OptionalExtension};
 
 pub use pigiron_strong_mark::{Binding, Budget, SnapshotId, Work};
 
 use super::{
     connect, database_error,
     inventory::{CommittedRead, Meter},
-    mask_pack, Head, InventoryBudget, InventoryPointProgress, Layout, PointKey, SqliteStore,
-    StoreError, StoreErrorKind, APPLICATION, META, OUTBOX, WEAK_COLLECTIONS_FORMAT,
+    mask_pack, Head, InventoryBudget, InventoryPointProgress, InventoryWork, Layout, PointKey,
+    SqliteStore, StoreError, StoreErrorKind, APPLICATION, META, OUTBOX, WEAK_COLLECTIONS_FORMAT,
     WEAK_COLLECTIONS_LAYOUT, WEAK_MEMBERSHIP, WEAK_TABLES, WEAK_VALUE,
 };
-use crate::store::is_canonical_frontier;
+use crate::{
+    compiler::ScriptProfile,
+    heap::{promise::MAX_VALUE_BYTES, weak},
+    store::is_canonical_frontier,
+};
 
 const HEAD_LENGTHS: &str = "SELECT
     CASE WHEN typeof(version) = 'text' THEN octet_length(version) END,
@@ -44,6 +48,47 @@ pub const PIN_HEAD_LENGTH_PROBE: Budget = Budget {
 pub enum PinProgress {
     Deferred,
     Pinned,
+}
+
+/// Physical weak point range in the authenticated layout-4 partition.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WeakPrefix {
+    MapMembership,
+    MapValue,
+    SetMembership,
+}
+
+impl WeakPrefix {
+    fn byte(self) -> u8 {
+        match self {
+            Self::MapMembership => weak::MAP_MEMBERSHIP,
+            Self::MapValue => weak::MAP_VALUE,
+            Self::SetMembership => weak::SET_MEMBERSHIP,
+        }
+    }
+
+    fn body_bounds(self) -> (usize, usize) {
+        match self {
+            Self::MapMembership => (weak::MAP_FRAME_BYTES, weak::MAP_FRAME_BYTES),
+            Self::MapValue => (1, MAX_VALUE_BYTES),
+            Self::SetMembership => (1, 1),
+        }
+    }
+}
+
+/// A weak point with checked key syntax and frames. The forward Map pass
+/// carries the canonical Value bytes. The reverse pass reads only its width.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct WeakPoint {
+    pub key: Vec<u8>,
+    pub map_value: Option<Vec<u8>>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum WeakPointProgress {
+    Deferred,
+    End,
+    Point(WeakPoint),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -296,6 +341,51 @@ impl<'a> SourcePin<'a> {
         (result, work(&meter))
     }
 
+    /// Check the least weak point in this range strictly after a full key.
+    ///
+    /// The caller retains its position until the point and any subsequent
+    /// owner and identity probes succeed. This checks encodings and
+    /// reciprocal frames, without authenticating referents or their roles.
+    ///
+    /// A grant of two operations and 131,380 bytes covers the largest valid
+    /// point: two seek lengths, the candidate key and frame, a companion
+    /// length and address, and the maximum payload.
+    pub fn next_weak_point(
+        &self,
+        expected: Binding,
+        prefix: WeakPrefix,
+        after: Option<&[u8]>,
+        budget: Budget,
+    ) -> (Result<WeakPointProgress, PinError>, Work) {
+        let (result, measured) = self.next_weak_point_measured(expected, prefix, after, budget);
+        (
+            result,
+            Work {
+                record_operations: measured.record_operations,
+                logical_bytes: measured.logical_bytes,
+            },
+        )
+    }
+
+    /// The same bounded seek with SQLite statement counters from the pin's
+    /// connection. These observe VM work, not pager reads or page visits.
+    pub fn next_weak_point_measured(
+        &self,
+        expected: Binding,
+        prefix: WeakPrefix,
+        after: Option<&[u8]>,
+        budget: Budget,
+    ) -> (Result<WeakPointProgress, PinError>, InventoryWork) {
+        let mut meter = new_meter(budget);
+        let result = if zero(budget) {
+            Ok(WeakPointProgress::Deferred)
+        } else {
+            self.live_connection(expected)
+                .and_then(|connection| next_weak_point(connection, prefix, after, &mut meter))
+        };
+        (result, meter.work)
+    }
+
     fn live_connection(&self, expected: Binding) -> Result<&Connection, PinError> {
         match &self.state {
             State::Established(connection)
@@ -305,6 +395,181 @@ impl<'a> SourcePin<'a> {
             }
             _ => Err(PinError::Stale),
         }
+    }
+}
+
+const MIN_WEAK_KEY: usize = 12;
+const MAX_WEAK_KEY: usize = 139;
+const PROFILE: ScriptProfile = ScriptProfile::WeakCollections67;
+
+// The seek selects the least row even if its lengths are out of range.
+// Guarding the projected columns keeps unfunded or malformed fields out of
+// the application. On the reverse pass its payload column is always NULL.
+macro_rules! weak_seek {
+    ($table:literal, $lower_bound:literal) => {
+        concat!(
+            "SELECT octet_length(key), octet_length(value),
+                    CASE WHEN ",
+            weak_transfer_guard!(),
+            " THEN key END,
+                    CASE WHEN ?6 AND ",
+            weak_transfer_guard!(),
+            " THEN value END
+             FROM ",
+            $table,
+            " WHERE space = 1 AND key ",
+            $lower_bound,
+            " ?1 AND key < ?2 ORDER BY key LIMIT 1"
+        )
+    };
+}
+
+macro_rules! weak_transfer_guard {
+    () => {
+        "octet_length(key) BETWEEN ?7 AND ?8
+         AND octet_length(value) BETWEEN ?3 AND ?4
+         AND octet_length(key) + CASE WHEN ?6 THEN octet_length(value) ELSE 0 END <= ?5"
+    };
+}
+
+fn weak_seek_sql(prefix: WeakPrefix, resuming: bool) -> &'static str {
+    match (prefix, resuming) {
+        (WeakPrefix::MapValue, false) => weak_seek!("pigiron_weak_value", ">="),
+        (WeakPrefix::MapValue, true) => weak_seek!("pigiron_weak_value", ">"),
+        (_, false) => weak_seek!("pigiron_weak_membership", ">="),
+        (_, true) => weak_seek!("pigiron_weak_membership", ">"),
+    }
+}
+
+type Candidate = (usize, usize, Option<Vec<u8>>, Option<Vec<u8>>);
+
+fn next_weak_point(
+    connection: &Connection,
+    prefix: WeakPrefix,
+    after: Option<&[u8]>,
+    meter: &mut Meter,
+) -> Result<WeakPointProgress, PinError> {
+    let lower = [prefix.byte()];
+    let upper = [prefix.byte() + 1];
+    if after.is_some_and(|key| {
+        !(MIN_WEAK_KEY..=MAX_WEAK_KEY).contains(&key.len()) || !key.starts_with(&lower)
+    }) {
+        return Err(PinError::Corrupt);
+    }
+    if !meter.reserve_probe(16) {
+        return Ok(WeakPointProgress::Deferred);
+    }
+    // The validated cursor itself supplies the stricter lower bound when
+    // resuming. SQLite can seek directly past it using the primary key.
+    let (minimum, maximum) = prefix.body_bounds();
+    let transfer_body = prefix != WeakPrefix::MapValue;
+    let remaining = i64::try_from(meter.remaining_bytes()).unwrap_or(i64::MAX);
+    let selected: Option<Candidate> = meter.query(
+        connection,
+        weak_seek_sql(prefix, after.is_some()),
+        |statement| {
+            statement
+                .query_row(
+                    params![
+                        after.unwrap_or(&lower),
+                        upper.as_slice(),
+                        minimum,
+                        maximum,
+                        remaining,
+                        transfer_body,
+                        MIN_WEAK_KEY,
+                        MAX_WEAK_KEY,
+                    ],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                )
+                .optional()
+        },
+    )?;
+    let Some((key_width, body_width, key, body)) = selected else {
+        return Ok(WeakPointProgress::End);
+    };
+    if !(MIN_WEAK_KEY..=MAX_WEAK_KEY).contains(&key_width)
+        || !(minimum..=maximum).contains(&body_width)
+    {
+        return Err(PinError::Corrupt);
+    }
+    let Some(mut key) = key else {
+        return Ok(WeakPointProgress::Deferred);
+    };
+    meter.work.logical_bytes += key_width as u64 + body.as_ref().map_or(0, |v| v.len() as u64);
+    let (_, suffix) = weak::address(&key)?;
+    weak::decode_key(PROFILE, suffix)?;
+
+    let map_value = match prefix {
+        WeakPrefix::MapMembership => {
+            let width = weak::map_width(body.as_deref().ok_or(PinError::Corrupt)?)? as usize;
+            key[0] = weak::MAP_VALUE;
+            let Some(value) = exact_companion(connection, &key, width, meter)? else {
+                return Ok(WeakPointProgress::Deferred);
+            };
+            weak::canonical_payload(PROFILE, &value)?;
+            key[0] = weak::MAP_MEMBERSHIP;
+            Some(value)
+        }
+        WeakPrefix::MapValue => {
+            key[0] = weak::MAP_MEMBERSHIP;
+            let Some(frame) = exact_companion(connection, &key, weak::MAP_FRAME_BYTES, meter)?
+            else {
+                return Ok(WeakPointProgress::Deferred);
+            };
+            if weak::map_width(&frame)? as usize != body_width {
+                return Err(PinError::Corrupt);
+            }
+            key[0] = weak::MAP_VALUE;
+            None
+        }
+        WeakPrefix::SetMembership => {
+            weak::check_set_frame(body.as_deref().ok_or(PinError::Corrupt)?)?;
+            None
+        }
+    };
+
+    Ok(WeakPointProgress::Point(WeakPoint { key, map_value }))
+}
+
+fn exact_companion(
+    connection: &Connection,
+    key: &[u8],
+    width: usize,
+    meter: &mut Meter,
+) -> Result<Option<Vec<u8>>, PinError> {
+    if !meter.reserve_probe(9 + key.len() as u64) {
+        return Ok(None);
+    }
+    const COMPANION: (&str, &str) = (
+        "SELECT octet_length(value),
+                CASE WHEN octet_length(value) = ?2 AND ?3 THEN value END
+         FROM pigiron_weak_membership WHERE space = 1 AND key = ?1",
+        "SELECT octet_length(value),
+                CASE WHEN octet_length(value) = ?2 AND ?3 THEN value END
+         FROM pigiron_weak_value WHERE space = 1 AND key = ?1",
+    );
+    let sql = match key[0] {
+        weak::MAP_MEMBERSHIP => COMPANION.0,
+        weak::MAP_VALUE => COMPANION.1,
+        _ => unreachable!("only WeakMap entries have a companion"),
+    };
+    let funded = width as u64 <= meter.remaining_bytes();
+    let selected: Option<(usize, Option<Vec<u8>>)> = meter.query(connection, sql, |statement| {
+        statement
+            .query_row(params![key, width, funded], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .optional()
+    })?;
+    match selected {
+        Some((actual, body)) if actual == width => {
+            if let Some(body) = &body {
+                meter.work.logical_bytes += body.len() as u64;
+            }
+            Ok(body)
+        }
+        _ => Err(PinError::Corrupt),
     }
 }
 
@@ -387,4 +652,61 @@ fn check_table(
         return Err(PinError::Corrupt);
     }
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn weak_ranges_seek_both_primary_key_columns() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection.execute_batch(WEAK_MEMBERSHIP).unwrap();
+        connection.execute_batch(WEAK_VALUE).unwrap();
+        for prefix in [
+            WeakPrefix::MapMembership,
+            WeakPrefix::MapValue,
+            WeakPrefix::SetMembership,
+        ] {
+            for (resuming, seek) in [(false, "SeekGE"), (true, "SeekGT")] {
+                let sql = format!("EXPLAIN {}", weak_seek_sql(prefix, resuming));
+                let (minimum, maximum) = prefix.body_bounds();
+                let lower = [prefix.byte()];
+                let upper = [prefix.byte() + 1];
+                let mut statement = connection.prepare(&sql).unwrap();
+                let opcodes = statement
+                    .query_map(
+                        params![
+                            lower.as_slice(),
+                            upper.as_slice(),
+                            minimum,
+                            maximum,
+                            1024,
+                            prefix != WeakPrefix::MapValue,
+                            MIN_WEAK_KEY,
+                            MAX_WEAK_KEY,
+                        ],
+                        |row| Ok((row.get::<_, String>(1)?, row.get::<_, Option<String>>(5)?)),
+                    )
+                    .unwrap()
+                    .collect::<rusqlite::Result<Vec<_>>>()
+                    .unwrap();
+                for expected in [seek, "IdxGE"] {
+                    assert!(
+                        opcodes.iter().any(|(opcode, fields)| {
+                            opcode == expected && fields.as_deref() == Some("2")
+                        }),
+                        "{opcodes:?}"
+                    );
+                }
+                assert!(
+                    opcodes.iter().all(|(opcode, _)| !matches!(
+                        opcode.as_str(),
+                        "Rewind" | "Sort" | "OpenAutoindex" | "SorterOpen"
+                    )),
+                    "{opcodes:?}"
+                );
+            }
+        }
+    }
 }

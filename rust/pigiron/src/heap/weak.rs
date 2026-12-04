@@ -16,10 +16,10 @@ use super::{
 
 pub(super) const MAP_TAG: u8 = 0x25;
 pub(super) const SET_TAG: u8 = 0x26;
-pub(super) const MAP_MEMBERSHIP: u8 = 0x1c;
-pub(super) const MAP_VALUE: u8 = 0x1d;
-pub(super) const SET_MEMBERSHIP: u8 = 0x1e;
-pub(super) const MAP_FRAME_BYTES: usize = 4;
+pub(crate) const MAP_MEMBERSHIP: u8 = 0x1c;
+pub(crate) const MAP_VALUE: u8 = 0x1d;
+pub(crate) const SET_MEMBERSHIP: u8 = 0x1e;
+pub(crate) const MAP_FRAME_BYTES: usize = 4;
 const SET_FRAME: [u8; 1] = [1];
 
 pub(crate) struct WeakKey(Vec<u8>);
@@ -83,11 +83,11 @@ fn checked_width(width: usize) -> Result<u32, StoreError> {
     }
 }
 
-pub(super) fn map_width(record: &[u8]) -> Result<u32, StoreError> {
+pub(crate) fn map_width(record: &[u8]) -> Result<u32, StoreError> {
     checked_width(u32_record(record)? as usize)
 }
 
-fn check_set_frame(record: &[u8]) -> Result<(), StoreError> {
+pub(crate) fn check_set_frame(record: &[u8]) -> Result<(), StoreError> {
     if record == SET_FRAME {
         Ok(())
     } else {
@@ -111,7 +111,10 @@ fn payload_native(profile: ScriptProfile, value: Native) -> Result<Native, Store
     }
 }
 
-fn canonical_payload(profile: ScriptProfile, record: &[u8]) -> Result<Value, StoreError> {
+pub(crate) fn canonical_payload(
+    profile: ScriptProfile,
+    record: &[u8],
+) -> Result<Value, StoreError> {
     checked_width(record.len())?;
     let value = decode_value_for_profile(record, profile)?;
     if let Value::Native(native) = value {
@@ -253,7 +256,7 @@ impl<G: StoreGroup> Heap<'_, G> {
     }
 }
 
-pub(super) fn decode_key(profile: ScriptProfile, bytes: &[u8]) -> Result<Value, StoreError> {
+pub(crate) fn decode_key(profile: ScriptProfile, bytes: &[u8]) -> Result<Value, StoreError> {
     if bytes.len() > MAX_REFERENCE_BYTES
         || !matches!(bytes, [6 | 0x0b | 0x0c, ..] | [7, 0x08 | 0x11, ..])
     {
@@ -267,7 +270,7 @@ pub(super) fn decode_key(profile: ScriptProfile, bytes: &[u8]) -> Result<Value, 
     Ok(value)
 }
 
-pub(super) fn address(key: &[u8]) -> Result<(ObjectId, &[u8]), StoreError> {
+pub(crate) fn address(key: &[u8]) -> Result<(ObjectId, &[u8]), StoreError> {
     let (id, suffix) = key
         .get(1..)
         .and_then(|tail| tail.split_at_checked(8))
