@@ -3,6 +3,8 @@
 #[cfg(feature = "browser-cli")]
 pub mod browser;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+pub mod finalization_projection;
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 pub mod gc_queries;
 pub mod memory;
 #[cfg(feature = "checkpoint-transfer")]

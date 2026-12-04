@@ -29,9 +29,9 @@ pub(crate) const TOKEN_INDEX_MARKER: [u8; 1] = [1];
 const VERSION: u8 = 1;
 const OWNER_HEADER_BYTES: usize = 1 + 8 + 4;
 const TOKEN_HEADER_BYTES: usize = 1 + 8 + 1;
+pub(crate) const MAX_TARGET_BYTES: usize = MAX_REFERENCE_BYTES;
 pub(crate) const MAX_OWNER_STATE_BYTES: usize = OWNER_HEADER_BYTES + MAX_REFERENCE_BYTES;
-pub(crate) const MAX_ACTIVE_CELL_BYTES: usize =
-    1 + 1 + MAX_REFERENCE_BYTES + 1 + MAX_REFERENCE_BYTES + 4;
+pub(crate) const MAX_ACTIVE_CELL_BYTES: usize = 1 + 1 + MAX_TARGET_BYTES + 1 + MAX_TARGET_BYTES + 4;
 pub(crate) const MAX_TOKEN_INDEX_KEY_BYTES: usize = TOKEN_HEADER_BYTES + MAX_REFERENCE_BYTES + 8;
 
 pub(crate) fn allocation_key() -> PointKey {
@@ -116,7 +116,7 @@ pub(crate) fn decode_owner_state(record: &[u8]) -> Result<(u64, &[u8]), StoreErr
 }
 
 fn suffix_width(width: usize) -> Result<u8, StoreError> {
-    if !(3..=MAX_REFERENCE_BYTES).contains(&width) {
+    if !(3..=MAX_TARGET_BYTES).contains(&width) {
         return Err(corrupt("invalid finalization weak identity width"));
     }
     Ok(u8::try_from(width).expect("bounded weak identity width"))

@@ -65,7 +65,11 @@ use super::{
 };
 
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+mod finalization_projection;
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 mod gc_queries;
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+pub use finalization_projection::MemoryFinalizationSource;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 pub use gc_queries::MemorySourcePin;
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -148,27 +152,14 @@ impl MemoryStore {
     /// issuer probes. It does not open a guest writer or a transfer path.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn verify_finalization_registration_image(&self, head: &Head) -> Result<(), StoreError> {
-        use crate::heap::weak_publication::{is_image_point, ImageProof};
-
         if head.format_version != super::FINALIZATION_CELLS_FORMAT {
             return Err(incompatible_format());
         }
         self.in_snapshot(head, |image| {
-            let mut proof = ImageProof::default();
-            for (key, record) in &image.records {
-                if is_image_point(key, record) {
-                    proof.add(key.clone(), record)?;
-                }
-            }
-            proof.verify(
-                |key, bound| match image.records.get(key) {
-                    Some(record) if record.len() > bound => Err(problem(
-                        StoreErrorKind::Corrupt,
-                        "finalization image point exceeds its bound",
-                    )),
-                    record => Ok(record.cloned()),
-                },
-                |key| Ok(image.records.get(key).map(Vec::len)),
+            verify_finalization_records(
+                image.records.iter().map(|(key, record)| (key, record.as_slice())),
+                |key| image.records.get(key).map(Vec::as_slice),
+                |_| Ok(()),
             )
         })?
     }
@@ -221,6 +212,33 @@ impl MemoryStore {
         }
         Ok(read(&image))
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn verify_finalization_records<'a>(
+    records: impl Iterator<Item = (&'a PointKey, &'a [u8])>,
+    lookup: impl Fn(&PointKey) -> Option<&'a [u8]>,
+    mut enrolled: impl FnMut(&PointKey) -> Result<(), StoreError>,
+) -> Result<(), StoreError> {
+    use crate::heap::weak_publication::{is_image_point, ImageProof};
+
+    let mut proof = ImageProof::default();
+    for (key, record) in records {
+        if is_image_point(key, record) {
+            proof.add(key.clone(), record)?;
+            enrolled(key)?;
+        }
+    }
+    proof.verify(
+        |key, bound| match lookup(key) {
+            Some(record) if record.len() > bound => Err(problem(
+                StoreErrorKind::Corrupt,
+                "finalization image point exceeds its bound",
+            )),
+            record => Ok(record.map(<[u8]>::to_vec)),
+        },
+        |key| Ok(lookup(key).map(<[u8]>::len)),
+    )
 }
 
 impl Image {
@@ -369,6 +387,14 @@ impl Store for MemoryStore {
 }
 
 impl MemoryGroup<'_> {
+    #[cfg(not(target_arch = "wasm32"))]
+    fn sealed_record<'a>(&'a self, image: &'a Image, key: &PointKey) -> Option<&'a [u8]> {
+        match self.sealed.get(key) {
+            Some(value) => value.as_deref(),
+            None => image.records.get(key).map(Vec::as_slice),
+        }
+    }
+
     /// Select the private native format for an empty checkpoint lineage.
     /// Heap operations and Script admission require their own authenticated tuple.
     #[cfg(not(target_arch = "wasm32"))]
@@ -1508,10 +1534,7 @@ impl StoreGroup for MemoryGroup<'_> {
         // req: ARRSEARCH65-STATE-1, NUMGLOBAL66-STATE-1
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(profile) = crate::program_wire::profile_for_format(self.format) {
-            let overlay = |key: &PointKey| match self.sealed.get(key) {
-                Some(value) => value.as_deref(),
-                None => image.records.get(key).map(Vec::as_slice),
-            };
+            let overlay = |key: &PointKey| self.sealed_record(&image, key);
             let read = |key: &PointKey, limit: usize| {
                 let value = overlay(key);
                 if value.is_some_and(|bytes| bytes.len() > limit) {
