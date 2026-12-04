@@ -119,15 +119,13 @@ impl Interp {
         // in any case (see `CompartmentEnvironment::global_names`).
         // Allocation-driven metering, as `designs/ironhorse-guest-compartment.md`
         // requires: `create_environment` allocates a global object plus one
-        // property per bound intrinsic name, and the bound set is whatever the
-        // crank's source text has interned -- guest-controlled, and measured at
-        // 58 slots for a program naming the standard intrinsics against 6 for
-        // one naming none. A constant charge here would let a loop over
-        // `new Compartment()` buy that spread unmetered, so charge what was
-        // actually allocated. `create_environment` only allocates, so the
-        // live-count delta IS the allocation count; charging after the fact
-        // costs one environment's overshoot and keeps the charge honest
-        // without hand-counting a set that will change.
+        // property per standard global binding. The bound set is every
+        // standard global the environment admits, so the count no longer
+        // depends on what the crank's source text interned, but it still
+        // changes whenever a global is added, so charge what was actually
+        // allocated rather than a hand-counted constant. `create_environment`
+        // only allocates, so the live-count delta IS the allocation count;
+        // charging after the fact costs one environment's overshoot.
         // `create_environment` leaves the NEW environment active. Keep the
         // whole operation -- including that call and the final instance/table
         // commit -- inside one unwind boundary. A ceiling hit during the final
@@ -179,10 +177,10 @@ impl Interp {
         }
         match result {
             Ok(result) => result,
-            Err(payload) if payload.is::<crate::value::HeapExhausted>() => {
-                Err(Step::Host(Halt::HeapExhausted))
-            }
-            Err(payload) => std::panic::resume_unwind(payload),
+            Err(payload) => match crate::interp::resource_halt(&*payload) {
+                Some(halt) => Err(Step::Host(halt)),
+                None => std::panic::resume_unwind(payload),
+            },
         }
     }
 
@@ -407,17 +405,40 @@ impl Interp {
         this: Slot,
         source: Slot,
     ) -> Result<Slot, Step> {
+        let (units, previous) = self.enter_compartment_evaluate(code, this, source)?;
+        // Compartment source is always strict: `fxPrepareCompartmentFunction`
+        // compiles the compartment's evaluators in strict mode, and every
+        // corpus case that reaches `evaluate` is `onlyStrict`.
+        let result = self.eval_source(&units, true);
+        self.leave_compartment_evaluate(previous);
+        result
+    }
+
+    /// The set-up of [`Self::compartment_evaluate`]: find the compartment,
+    /// coerce the source and switch to the compartment's environment,
+    /// returning the source and the environment to restore. It and
+    /// [`Self::leave_compartment_evaluate`] run out of line: switching
+    /// environments moves a whole environment through the frame, and the
+    /// frame a nested evaluation holds should be only the call's.
+    #[inline(never)]
+    fn enter_compartment_evaluate(
+        &mut self,
+        code: &[u8],
+        this: Slot,
+        source: Slot,
+    ) -> Result<(Vec<u16>, crate::SlotIndex), Step> {
         let instance = self.compartment_of(this, "evaluate")?;
         let global = self.guest_compartments[&instance].global;
         let units = self.to_string_units(code, source)?;
         let previous = self.current_environment_id();
         self.activate_environment(global).map_err(Step::Host)?;
-        // Compartment source is always strict: `fxPrepareCompartmentFunction`
-        // compiles the compartment's evaluators in strict mode, and every
-        // corpus case that reaches `evaluate` is `onlyStrict`.
-        let result = self.eval_source(&units, true);
+        Ok((units, previous))
+    }
+
+    /// Restore the environment [`Self::enter_compartment_evaluate`] left.
+    #[inline(never)]
+    fn leave_compartment_evaluate(&mut self, previous: crate::SlotIndex) {
         self.switch_environment(previous);
-        result
     }
 }
 
@@ -452,7 +473,7 @@ mod tests {
             let previous = interp.current_environment_id();
             let installed_before = interp.installed_names_len;
             let ceiling = interp.slots.capacity() + allowance;
-            interp.set_slot_ceiling(ceiling);
+            interp.set_slot_ceiling(ceiling).unwrap();
 
             match interp.construct_compartment(&[], 0, Slot::undefined()) {
                 Ok(_) => {

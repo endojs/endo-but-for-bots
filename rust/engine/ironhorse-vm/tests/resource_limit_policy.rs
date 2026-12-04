@@ -177,7 +177,9 @@ fn an_arena_refusal_that_unwinds_stays_uncatchable_under_throw() {
         caught;
     ";
     for policy in [ResourceLimitPolicy::Panic, ResourceLimitPolicy::Throw] {
-        let outcome = run_configured(policy, FILL, |machine| machine.set_slot_ceiling(20_000));
+        let outcome = run_configured(policy, FILL, |machine| {
+            machine.set_slot_ceiling(20_000).expect("slot ceiling");
+        });
         assert_eq!(outcome.halt, Halt::HeapExhausted, "{policy:?}");
     }
 }

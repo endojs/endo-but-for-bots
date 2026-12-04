@@ -38,14 +38,17 @@ pub struct IteratorRow {
     pub owner: u32,
     pub kind: u8,
     /// The iterated slot (weak). `u32::MAX` — [`crate::value::SlotIndex::NULL`]
-    /// — for a string iterator, whose text lives in `str_bytes`.
+    /// — for a string iterator, whose text lives in `str_bytes`. For a for-in
+    /// enumerator (kind 3), the prototype level it is stepping.
     pub iterable: u32,
     pub index: u32,
     pub done: bool,
     /// The reused `{value, done}` result object's slot. For kind 8, an
     /// internal arena holder containing the cached `next` value.
     pub result: u32,
-    /// For-in keys as `(id, index)` pairs (`id == 0` ⇒ an array index).
+    /// A for-in enumerator's keys as `(id, index)` pairs (`id == 0` ⇒ an
+    /// array index): the own string keys of every level listed so far, in
+    /// order, where a key that was gone at its turn is `(0, u32::MAX)`.
     pub enum_keys: Vec<(u16, u32)>,
     /// A String or RegExp String Iterator's UTF-16BE input; kind 4 uses `index`
     /// as a byte offset.
@@ -196,6 +199,35 @@ pub struct DisposableStackRow {
     pub disposed: bool,
     pub asynchronous: bool,
     pub records: Vec<DisposalRecordRow>,
+}
+
+/// A `WeakRef` instance's internal slot (`WKRF`): the owner and its
+/// `[[WeakRefTarget]]`, `u32::MAX` once a collection cleared it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WeakRefRow {
+    pub owner: u32,
+    pub target: u32,
+}
+
+/// One `[[Cells]]` record of a `FinalizationRegistry`: the weakly held
+/// target (`u32::MAX` once dead and awaiting cleanup), the strongly held
+/// holdings, and the weakly held unregister token (`u32::MAX` when absent).
+#[derive(Clone, Debug, PartialEq)]
+pub struct FinalizationCellRow {
+    pub target: u32,
+    pub holdings: Slot,
+    pub token: u32,
+}
+
+/// A `FinalizationRegistry` instance's internal state (`FNRG`): the
+/// cleanup callback, whether a cell died since the last cleanup, and the
+/// cells in registration order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FinalizationRegistryRow {
+    pub owner: u32,
+    pub callback: Slot,
+    pub changed: bool,
+    pub cells: Vec<FinalizationCellRow>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
