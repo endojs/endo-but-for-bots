@@ -30,7 +30,8 @@ use pigiron::{
 use pigiron::{
     store::{MemoryStore, Store},
     vm::{
-        create_array_callback_methods_compartment, create_json_compartment, evaluate, Evaluation,
+        create_array_callback_methods_compartment, create_json_compartment,
+        create_proxy_compartment, evaluate, Evaluation,
     },
 };
 
@@ -126,6 +127,7 @@ fn direct_allocations_use_the_installed_profiles_limit_and_byte_tariff() {
         (PREDECESSOR, 49, 65_536),
         (PROFILE, 50, MAX_BYTES),
         (ScriptProfile::Json61, 61, MAX_BYTES),
+        (ScriptProfile::Proxy62, 62, MAX_BYTES),
     ] {
         let store = MemoryStore::new();
         let mut group = store.begin(None).unwrap();
@@ -133,6 +135,7 @@ fn direct_allocations_use_the_installed_profiles_limit_and_byte_tariff() {
             PREDECESSOR => create_array_callback_methods_compartment(&mut group, 1, &[]),
             PROFILE => create_large_byte_views_compartment(&mut group, 1, &[]),
             ScriptProfile::Json61 => create_json_compartment(&mut group, 1, &[]),
+            ScriptProfile::Proxy62 => create_proxy_compartment(&mut group, 1, &[]),
             _ => unreachable!(),
         }
         .unwrap();
