@@ -1,0 +1,34 @@
+{
+  "id": "finalization-eligibility-order",
+  "nodeHash": "81d15101a2e3cbf5e7aaa4700d5468148abad3abbfb9861c7e6b915279f878a4",
+  "requirements": {
+    "ELIGORDER-ADMIT-1": "ce46de90ea2bfa50290d662df001b1446b69878adbec7d40e51971a21d8ead16",
+    "ELIGORDER-KEY-1": "f084c5ca1ee82853f5c3f19b40cf735e3befa870eeec31288bc325d2c0db8b3e",
+    "ELIGORDER-NEXT-1": "96a302c65aac8e809527c7e194ef9b70302185970f24341600e4af7ff5fa53fa",
+    "ELIGORDER-RESUME-1": "1c18447de25f483fff14cfe393e7f43ae4c91f5005a43dcd4f46bdb4ea4ba2a9"
+  },
+  "sections": {
+    "contract": "581c36d3c1b80fa326843498640fd8d43b0e6186e1d19493766a923565dd29e7",
+    "vectors": "80e2536ffeb560c785dbb350c3c79d6c434db92be8723d4ac2b5fedcc74d3450",
+    "other": "b59c95c1c3f210c853f9ae38723835f73e9217095eaa6620ef5353d63d428184"
+  },
+  "deps": {},
+  "constraints": {
+    "rust-unit": "4e5abff77174f1b70be1db199264408bf2e6db7660b32f624eb2207c38f8db8b",
+    "safe-rust": "05f839c0a0c10bb2910b5c602ec78978246c290ceee237b8189a964d37d13c27",
+    "spec-first": "fc9e3a9e3e8ea8c1e4dba8d2858896f38e36ab838a6547c18a76748bcdb88f3a",
+    "traceability": "315e8c6dc902cf343da1284d7999abefc3e94ac966b147150d16ee2fd9191d07"
+  },
+  "files": {
+    "Cargo.lock": "a106862a864eeee7dc37238575ebdd14a111970d8723626ed4e2ed5d82549a91",
+    "Cargo.toml": "670184b93e2c05fa58c2d6d502c5910d097e127b9f51e8b1749f62586189cfac",
+    "check/checks.rs": "5f2544ef94579e6299371749ad0a1002ed355bc5e2504f359ee0e598ab646dcf",
+    "check/inputs.sha256": "e972e1e6071cae6306917af287c6177cc7f6ad3d5c8b4f1b3e10a06986e99ec2",
+    "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "src/lib.rs": "e61e12ca3268dd1a89dc81f633aabf6b0892bb255a9644a4044d5a538e0379eb"
+  },
+  "generation": {
+    "patches": 0,
+    "changed": []
+  }
+}

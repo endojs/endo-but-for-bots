@@ -21,74 +21,80 @@ impl SqliteStore {
             return Err(incompatible_format());
         }
         self.in_snapshot(head, |connection| {
-            let mut proof = ImageProof::default();
-            let allocation = allocation_key();
-            if let Some(record) =
-                self.read_plain_bounded_record(connection, &allocation, size_of::<u64>())?
-            {
-                proof.add(allocation, &record)?;
-            }
-            for (query, key_bound, value_bound) in [
-                (
-                    "SELECT CASE WHEN length(key) <= ?1 THEN key END,
-                            CASE WHEN length(value) <= ?2 THEN value END
-                     FROM pigiron_record WHERE space = ?3 AND key >= X'01' AND key < X'02'
-                         AND substr(value, 1, 1) = X'27' ORDER BY key",
-                    9,
-                    1,
-                ),
-                (
-                    "SELECT CASE WHEN length(key) <= ?1 THEN key END,
-                            CASE WHEN length(value) <= ?2 THEN value END
-                     FROM pigiron_finalization_cell WHERE space = ?3 ORDER BY key",
-                    MAX_TOKEN_INDEX_KEY_BYTES,
-                    MAX_ACTIVE_CELL_BYTES.max(MAX_OWNER_STATE_BYTES),
-                ),
-                (
-                    "SELECT CASE WHEN length(key) <= ?1 THEN key END,
-                            CASE WHEN length(value) <= ?2 THEN value END
-                     FROM pigiron_finalization_held WHERE space = ?3 ORDER BY key",
-                    17,
-                    MAX_VALUE_BYTES,
-                ),
-            ] {
-                let mut statement = connection.prepare(query).map_err(database_error)?;
-                let result = (|| {
-                    let mut rows = statement
-                        .query(params![key_bound, value_bound, Space::Heap as u8])
-                        .map_err(database_error)?;
-                    while let Some(row) = rows.next().map_err(database_error)? {
-                        let key: Option<Vec<u8>> = row.get(0).map_err(database_error)?;
-                        let record: Option<Vec<u8>> = row.get(1).map_err(database_error)?;
-                        self.note_read_access(
-                            1,
-                            1 + key.as_ref().map_or(0, Vec::len)
-                                + record.as_ref().map_or(0, Vec::len),
-                        );
-                        let (Some(key), Some(record)) = (key, record) else {
-                            return Err(problem(
-                                StoreErrorKind::Corrupt,
-                                "finalization image point exceeds its bound",
-                            ));
-                        };
-                        proof.add(
-                            PointKey {
-                                space: Space::Heap,
-                                key,
-                            },
-                            &record,
-                        )?;
-                    }
-                    Ok(())
-                })();
-                self.note_statement(&statement);
-                result?;
-            }
-            proof.verify(
-                |key, bound| self.read_plain_bounded_record(connection, key, bound),
-                |key| self.read_point_length(connection, key),
-            )
+            self.verify_finalization_image_in_view(connection)
         })
+    }
+
+    pub(super) fn verify_finalization_image_in_view(
+        &self,
+        connection: &Connection,
+    ) -> Result<(), StoreError> {
+        let mut proof = ImageProof::default();
+        let allocation = allocation_key();
+        if let Some(record) =
+            self.read_plain_bounded_record(connection, &allocation, size_of::<u64>())?
+        {
+            proof.add(allocation, &record)?;
+        }
+        for (query, key_bound, value_bound) in [
+            (
+                "SELECT CASE WHEN length(key) <= ?1 THEN key END,
+                        CASE WHEN length(value) <= ?2 THEN value END
+                 FROM pigiron_record WHERE space = ?3 AND key >= X'01' AND key < X'02'
+                     AND substr(value, 1, 1) = X'27' ORDER BY key",
+                9,
+                1,
+            ),
+            (
+                "SELECT CASE WHEN length(key) <= ?1 THEN key END,
+                        CASE WHEN length(value) <= ?2 THEN value END
+                 FROM pigiron_finalization_cell WHERE space = ?3 ORDER BY key",
+                MAX_TOKEN_INDEX_KEY_BYTES,
+                MAX_ACTIVE_CELL_BYTES.max(MAX_OWNER_STATE_BYTES),
+            ),
+            (
+                "SELECT CASE WHEN length(key) <= ?1 THEN key END,
+                        CASE WHEN length(value) <= ?2 THEN value END
+                 FROM pigiron_finalization_held WHERE space = ?3 ORDER BY key",
+                17,
+                MAX_VALUE_BYTES,
+            ),
+        ] {
+            let mut statement = connection.prepare(query).map_err(database_error)?;
+            let result = (|| {
+                let mut rows = statement
+                    .query(params![key_bound, value_bound, Space::Heap as u8])
+                    .map_err(database_error)?;
+                while let Some(row) = rows.next().map_err(database_error)? {
+                    let key: Option<Vec<u8>> = row.get(0).map_err(database_error)?;
+                    let record: Option<Vec<u8>> = row.get(1).map_err(database_error)?;
+                    self.note_read_access(
+                        1,
+                        1 + key.as_ref().map_or(0, Vec::len) + record.as_ref().map_or(0, Vec::len),
+                    );
+                    let (Some(key), Some(record)) = (key, record) else {
+                        return Err(problem(
+                            StoreErrorKind::Corrupt,
+                            "finalization image point exceeds its bound",
+                        ));
+                    };
+                    proof.add(
+                        PointKey {
+                            space: Space::Heap,
+                            key,
+                        },
+                        &record,
+                    )?;
+                }
+                Ok(())
+            })();
+            self.note_statement(&statement);
+            result?;
+        }
+        proof.verify(
+            |key, bound| self.read_plain_bounded_record(connection, key, bound),
+            |key| self.read_point_length(connection, key),
+        )
     }
 }
 
@@ -140,6 +146,16 @@ mod tests {
             .verify_finalization_registration_image(&head)
             .unwrap_err();
         assert_eq!(error.kind, StoreErrorKind::Corrupt);
+
+        #[cfg(feature = "gc-queries")]
+        assert_eq!(
+            store
+                .verify_finalization_projection_source(&head)
+                .err()
+                .expect("a corrupt partition cannot establish a projection source")
+                .kind,
+            StoreErrorKind::Corrupt
+        );
         assert!(
             error
                 .diagnostic

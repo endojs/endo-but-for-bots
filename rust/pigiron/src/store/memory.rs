@@ -157,7 +157,10 @@ impl MemoryStore {
         }
         self.in_snapshot(head, |image| {
             verify_finalization_records(
-                image.records.iter().map(|(key, record)| (key, record.as_slice())),
+                image
+                    .records
+                    .iter()
+                    .map(|(key, record)| (key, record.as_slice())),
                 |key| image.records.get(key).map(Vec::as_slice),
                 |_| Ok(()),
             )

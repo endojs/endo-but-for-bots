@@ -3778,6 +3778,7 @@ dependencies = [
  "pigiron-bigint-representation",
  "pigiron-closure-record",
  "pigiron-consumer-pin-codec",
+ "pigiron-finalization-eligibility-order",
  "pigiron-fuel-balance",
  "pigiron-intrinsic-manifest",
  "pigiron-intrinsic-manifest-v10",
@@ -3854,6 +3855,10 @@ version = "0.0.0"
 
 [[package]]
 name = "pigiron-consumer-pin-codec"
+version = "0.0.0"
+
+[[package]]
+name = "pigiron-finalization-eligibility-order"
 version = "0.0.0"
 
 [[package]]

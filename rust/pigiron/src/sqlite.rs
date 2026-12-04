@@ -74,6 +74,8 @@ pub use crate::heap::inventory::{
 };
 
 mod finalization;
+#[cfg(feature = "gc-queries")]
+pub mod finalization_eligibility;
 #[cfg(test)]
 mod finalization_layout_tests;
 mod inventory;
@@ -94,6 +96,8 @@ mod weak_incidence_index;
 #[cfg(feature = "gc-queries")]
 pub mod weak_incidence_pin;
 
+#[cfg(feature = "gc-queries")]
+pub use finalization::{SqliteFinalizationSource, SqliteStagedFinalizationSource};
 pub use inventory::{
     classify_async_frame_slot, AsyncFrameSlotProgress, AsyncFrameSlotStep,
     InventoryBookmarkProgress, InventoryBookmarkStep, InventoryBudget, InventoryCursor,
@@ -560,7 +564,7 @@ struct Delivery {
 
 // SQLITE-ERRORS-1: SQLite extended codes and the original error text survive
 // classification. Type failures at the record boundary are malformed storage.
-fn database_error(error: Error) -> StoreError {
+pub(crate) fn database_error(error: Error) -> StoreError {
     let (kind, extended) = match &error {
         Error::SqliteFailure(cause, _) | Error::SqlInputError { error: cause, .. } => {
             let kind = match cause.code {

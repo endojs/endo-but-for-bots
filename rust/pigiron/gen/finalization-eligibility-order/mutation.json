@@ -1,0 +1,101 @@
+{
+  "implHash": "06abed7fd534c44cda23613d2d62be721dbdcc560911a04460aafb9e0628b696",
+  "checkHash": "9d323c788458e99d0fa560c57fcfc85dfecf27694e88d76614df4777c0a1164d",
+  "baselineMs": 743,
+  "operators": {
+    "comparison": 1,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 1,
+  "mutants": [
+    {
+      "id": "wrong-vat-byte-order",
+      "file": "src/lib.rs",
+      "line": 26,
+      "op": "extra",
+      "original": "self.clearing_input.get().to_be_bytes()",
+      "replacement": "self.clearing_input.get().to_le_bytes()",
+      "outcome": "killed",
+      "killedBy": [
+        "keys_are_exact_unsigned_big_endian_tuples",
+        "older_clear_and_callback_edits_keep_selected_owner",
+        "continuation_wire_format_has_exact_fields_and_rejects_bad_states"
+      ],
+      "class": null,
+      "note": "The physical byte order must preserve unsigned clearing order."
+    },
+    {
+      "id": "drops-vat-ceiling",
+      "file": "src/lib.rs",
+      "line": 98,
+      "op": "extra",
+      "original": "if first.order > through {",
+      "replacement": "if first.order > Order::end_of(NonZeroU64::MAX) {",
+      "outcome": "killed",
+      "killedBy": [
+        "seek_failure_and_wrong_scope_cannot_yield_a_continuation"
+      ],
+      "class": null,
+      "note": "Validate admission against the actual supplied ceiling."
+    },
+    {
+      "id": "ignores-selected-owner",
+      "file": "src/lib.rs",
+      "line": 132,
+      "op": "extra",
+      "original": "cell.owner != self.range.owner",
+      "replacement": "false",
+      "outcome": "killed",
+      "killedBy": [
+        "seek_failure_and_wrong_scope_cannot_yield_a_continuation"
+      ],
+      "class": null,
+      "note": "A later query cannot switch owners."
+    },
+    {
+      "id": "forgets-admission-bound",
+      "file": "src/lib.rs",
+      "line": 133,
+      "op": "extra",
+      "original": "|| cell.order > self.range.through",
+      "replacement": "|| cell.order > Order::end_of(NonZeroU64::MAX)",
+      "outcome": "killed",
+      "killedBy": [
+        "seek_failure_and_wrong_scope_cannot_yield_a_continuation"
+      ],
+      "class": null,
+      "note": "The owner seek rejects newer eligibility."
+    },
+    {
+      "id": "repeats-cursor-key",
+      "file": "src/lib.rs",
+      "line": 134,
+      "op": "extra",
+      "original": "cell.order <= after",
+      "replacement": "cell.order < after",
+      "outcome": "killed",
+      "killedBy": [
+        "seek_failure_and_wrong_scope_cannot_yield_a_continuation"
+      ],
+      "class": null,
+      "note": "The successor must be strict even when the original row disappeared."
+    },
+    {
+      "id": "29e61214f67719d3",
+      "file": "src/lib.rs",
+      "line": 177,
+      "op": "comparison",
+      "original": ">",
+      "replacement": ">=",
+      "outcome": "killed",
+      "killedBy": [
+        "older_clear_and_callback_edits_keep_selected_owner"
+      ],
+      "class": null,
+      "note": ""
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

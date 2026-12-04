@@ -1,6 +1,15 @@
 //! Exact token access in the private format-68 writer view.
 
 mod image;
+#[cfg(feature = "gc-queries")]
+mod projection;
+#[cfg(feature = "gc-queries")]
+mod staged_projection;
+
+#[cfg(feature = "gc-queries")]
+pub use projection::SqliteFinalizationSource;
+#[cfg(feature = "gc-queries")]
+pub use staged_projection::SqliteStagedFinalizationSource;
 
 use core::num::NonZeroU64;
 

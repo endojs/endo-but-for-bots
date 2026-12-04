@@ -2,7 +2,7 @@
 id: finalization-delivery
 kind: decision
 status: decided
-affects: [FINALIZE-DISCOVERY-1, FINALIZE-DELIVER-1, FINALIZE-ORDER-1, FINALIZE-DURABLE-1]
+affects: [FINALIZE-DISCOVERY-1, FINALIZE-DELIVER-1, FINALIZE-ORDER-1, FINALIZE-DURABLE-1, ELIGORDER-KEY-1, ELIGORDER-ADMIT-1, ELIGORDER-NEXT-1, ELIGORDER-RESUME-1]
 ---
 
 # The consumer schedules registry cleanup

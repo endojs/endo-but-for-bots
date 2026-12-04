@@ -174,3 +174,31 @@ The pager acquisitions above measure physical access separately.
 cargo test --locked -p pigiron --features native-sqlite,conformance-cli \
   --test finalization_registry_workload -- --nocapture
 ```
+
+### Private finalization indexes
+
+The [target fixture](../../src/store/finalization_projection/sqlite.rs) bulk-loads unrelated
+locators into a file-backed temporary database and installs two matching addresses through
+the projection's normal cursor transaction.
+The [eligibility fixture](../../src/sqlite/finalization_eligibility/tests.rs) supplies ordered
+locators and removes 1,023 intervening cells of the selected owner before querying.
+The late owner and the resumed owner have different keys.
+Each indexed statement has zero SQLite full-scan steps and zero sorts at both sizes.
+
+| SQLite VM instructions per statement | 1,024 unrelated rows | 1,000,000 unrelated rows |
+| --- | ---: | ---: |
+| Target first, resumed, terminal | 11, 14, 12 | 11, 14, 12 |
+| Target comparison through a substring, control | 4,119 | 4,000,023 |
+| Eligible vat first, late owner first, resumed owner, terminal | 13, 15, 17, 15 | 13, 15, 17, 15 |
+| Late owner comparison through a substring, control | 5,149 | 5,000,029 |
+
+These measurements cover locator seeks only.
+Both tests compare the two sizes directly and require the scan controls to grow.
+The format-68 source diagnostic still performs separate whole-image verification, including
+held values, before building its by-target projection.
+The eligibility fixture receives supplied rows without proving liveness.
+Neither measurement includes preparation, pager acquisitions, or guest cleanup.
+
+```sh
+cargo test --locked -p pigiron --all-features --lib finalization -- --nocapture
+```
