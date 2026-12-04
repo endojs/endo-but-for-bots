@@ -2,16 +2,17 @@
 //! projection. Only a positive path report is exposed. This module cannot
 //! authenticate absence, edit the writer or dispatch a cleanup job.
 mod projection;
+mod weak_paths;
 use projection::Reads;
 pub use projection::{PathEvidence, Projection, ProjectionProgress};
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    num::NonZeroU64,
-};
+use std::collections::{BTreeMap, BTreeSet};
+pub use weak_paths::{PathCounts, WeakReferenceCounts};
 
 use super::{
-    local_references, marker::GraphBuilder, problem, InventoryDirectory, LocalFact, LocalNode,
-    LookupProgress, PointKey, StoreError, StoreErrorKind,
+    corrupt, local_references,
+    marker::{self, GraphBuilder, WeakLocator},
+    problem, InventoryDirectory, LocalFact, LocalNode, LookupProgress, PointKey, StoreError,
+    StoreErrorKind,
 };
 use crate::heap::finalization_reachability::{
     aggregate_relationships as aggregate,
@@ -114,12 +115,11 @@ struct ProjectionImage {
     drains: drain::Image,
     finally: finally::Image,
     graph: GraphBuilder,
-    cells: BTreeMap<NonZeroU64, (LocalNode, LocalNode)>,
+    locator_count: u64,
+    max_name_width: u64,
+    #[cfg(all(test, feature = "native-sqlite"))]
+    cells: BTreeMap<std::num::NonZeroU64, (LocalNode, LocalNode)>,
     collections: collections::Image,
-}
-
-fn corrupt(reason: &'static str) -> StoreError {
-    problem(StoreErrorKind::Corrupt, reason)
 }
 
 impl ProjectionImage {
@@ -150,6 +150,9 @@ impl ProjectionImage {
             drains: Default::default(),
             finally: Default::default(),
             graph,
+            locator_count: 0,
+            max_name_width: 0,
+            #[cfg(all(test, feature = "native-sqlite"))]
             cells: Default::default(),
             collections: Default::default(),
         }
@@ -308,6 +311,16 @@ impl ProjectionImage {
     }
 
     fn join(&mut self, joined: Joined) -> Result<(), StoreError> {
+        // Count the source obligations independently from the index writes.
+        let expected = match joined {
+            Joined::Cell { token, .. } => 1 + u64::from(token.is_some()),
+            Joined::WeakMap { .. } | Joined::WeakSet { .. } => 1,
+            _ => 0,
+        };
+        self.locator_count = self
+            .locator_count
+            .checked_add(expected)
+            .ok_or_else(|| corrupt("weak index extent overflow"))?;
         match joined {
             Joined::Registry {
                 owner,
@@ -326,22 +339,31 @@ impl ProjectionImage {
                 held,
             } => {
                 self.weak_endpoint(target)?;
+                self.graph
+                    .add_weak_locator(target, WeakLocator::Target(owner, cell))?;
                 if let Some(token) = token {
                     self.weak_endpoint(token)?;
+                    self.graph
+                        .add_weak_locator(token, WeakLocator::Token(owner, cell))?;
                 }
                 if let Some(held) = held {
                     self.edge(Object(owner), held)?;
                 }
+                #[cfg(all(test, feature = "native-sqlite"))]
                 self.cells.insert(cell, (Object(owner), target));
             }
             Joined::WeakMap { owner, key, value } => {
                 self.weak_endpoint(key)?;
+                self.graph.add_weak_locator(key, WeakLocator::Map(owner))?;
                 if let Some(value) = value {
                     self.node(value)?;
                     self.graph.add_ephemeron(Object(owner), key, value)?;
                 }
             }
-            Joined::WeakSet { key, .. } => self.weak_endpoint(key)?,
+            Joined::WeakSet { owner, key } => {
+                self.weak_endpoint(key)?;
+                self.graph.add_weak_locator(key, WeakLocator::Set(owner))?;
+            }
             Joined::Owner { owner, .. } => self.node(Object(owner))?,
             Joined::CellAllocationFloor(_) => {}
         }
@@ -716,6 +738,8 @@ impl Verification<'_> {
                         }
                         _ => {}
                     }
+                    self.image.max_name_width =
+                        self.image.max_name_width.max(marker::node_width(node));
                     Phase::Endpoints(Some(node))
                 }
                 None => Phase::Complete,

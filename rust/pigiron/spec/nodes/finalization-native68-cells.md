@@ -226,5 +226,7 @@ This engineering reservation establishes the candidate identities.
 
 ## Open questions
 
-Specify the clearing and eligibility representation, exact cleanup input and job encoding,
-and release qualification under FINALIZE-LIVE-1 through FINALIZE-BOUNDS-1.
+The [native successor](finalization-native69-cleanup.md) reserves clearing records and
+distinct collection and finalizer inputs.
+The [eligibility kernel](finalization-eligibility-order.md) defines the private job cursor.
+Release qualification under FINALIZE-LIVE-1 through FINALIZE-BOUNDS-1 remains open.

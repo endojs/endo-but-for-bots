@@ -7,6 +7,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    num::NonZeroU64,
     ops::Bound::{Excluded, Included, Unbounded},
 };
 
@@ -14,7 +15,7 @@ use crate::store::ephemeron::{
     Ephemeron, EphemeronId, EphemeronSource, MarkSource, NodeId, SnapshotId, Step, Workspace,
 };
 
-use super::{problem, Budget, LocalNode, StoreError, StoreErrorKind, Work};
+use super::{corrupt, problem, Budget, LocalNode, StoreError, StoreErrorKind, Work};
 use crate::heap::{DynamicSymbolId, ObjectId};
 
 const NODE_FIRST: NodeId = NodeId([0; 32]);
@@ -33,6 +34,64 @@ struct Memory {
     roots: BTreeSet<NodeId>,
     strong: BTreeSet<(NodeId, NodeId)>,
     incidence: BTreeMap<(NodeId, EphemeronId), Ephemeron>,
+    weak: BTreeSet<(NodeId, [u8; 17])>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(crate) enum WeakLocator {
+    Map(ObjectId),
+    Set(ObjectId),
+    Target(ObjectId, NonZeroU64),
+    Token(ObjectId, NonZeroU64),
+}
+
+impl WeakLocator {
+    fn parts(self) -> (u8, ObjectId, u64) {
+        match self {
+            Self::Map(owner) => (0, owner, 0),
+            Self::Set(owner) => (1, owner, 0),
+            Self::Target(owner, cell) => (2, owner, cell.get()),
+            Self::Token(owner, cell) => (3, owner, cell.get()),
+        }
+    }
+
+    fn owner(self) -> ObjectId {
+        self.parts().1
+    }
+
+    fn encode(self) -> [u8; 17] {
+        let (role, owner, cell) = self.parts();
+        let mut bytes = [role; 17];
+        bytes[1..9].copy_from_slice(&owner.to_bytes());
+        bytes[9..].copy_from_slice(&cell.to_be_bytes());
+        bytes
+    }
+
+    fn decode(bytes: [u8; 17]) -> Result<Self, StoreError> {
+        let owner = ObjectId::read(&bytes[1..9])?;
+        let cell = u64::from_be_bytes(
+            bytes[9..]
+                .try_into()
+                .map_err(|_| corrupt("invalid weak locator ordinal"))?,
+        );
+        match (bytes[0], NonZeroU64::new(cell)) {
+            (0, None) => Ok(Self::Map(owner)),
+            (1, None) => Ok(Self::Set(owner)),
+            (2, Some(cell)) => Ok(Self::Target(owner, cell)),
+            (3, Some(cell)) => Ok(Self::Token(owner, cell)),
+            _ => Err(corrupt("invalid weak locator role or ordinal")),
+        }
+    }
+}
+
+pub(crate) fn is_weak_endpoint(node: LocalNode) -> bool {
+    match node {
+        LocalNode::Object(id) | LocalNode::ByteOut { authority: id, .. } => id.nonzero().is_some(),
+        LocalNode::DynamicSymbol(_) | LocalNode::WellKnownSymbol(_) | LocalNode::Intrinsic(_) => {
+            true
+        }
+        _ => false,
+    }
 }
 
 enum Building {
@@ -180,6 +239,29 @@ impl GraphBuilder {
         })
     }
 
+    /// Index one verified weak role without creating a marking edge.
+    pub(crate) fn add_weak_locator(
+        &mut self,
+        target: LocalNode,
+        locator: WeakLocator,
+    ) -> Result<(), StoreError> {
+        self.stage(|names, index| {
+            let target = names.weak_target(target)?;
+            names.weak_owner(locator)?;
+            let locator = locator.encode();
+            match index {
+                Building::Memory(memory) => {
+                    if !memory.weak.insert((target, locator)) {
+                        return Err(corrupt("duplicate weak locator"));
+                    }
+                    Ok(())
+                }
+                #[cfg(feature = "native-sqlite")]
+                Building::Sqlite(sql) => sql.add_weak_locator(target, locator),
+            }
+        })
+    }
+
     /// Seek one mentioned guest object, including unmarked nodes.
     pub fn next_object(&self, after: Option<ObjectId>) -> Option<ObjectId> {
         let start = after.map_or_else(
@@ -219,11 +301,7 @@ impl GraphBuilder {
 
     /// Seek a single typed name, including weak or unmarked endpoints.
     pub fn next_node(&self, after: Option<LocalNode>) -> Option<LocalNode> {
-        self.names
-            .identifiers
-            .range((after.map_or(Unbounded, Excluded), Unbounded))
-            .next()
-            .map(|(node, _)| *node)
+        self.names.next(after)
     }
 
     pub fn freeze(self) -> Result<FrozenGraph, StoreError> {
@@ -244,6 +322,31 @@ impl GraphBuilder {
 }
 
 impl Names {
+    fn next(&self, after: Option<LocalNode>) -> Option<LocalNode> {
+        self.identifiers
+            .range((after.map_or(Unbounded, Excluded), Unbounded))
+            .next()
+            .map(|(node, _)| *node)
+    }
+
+    fn weak_target(&self, target: LocalNode) -> Result<NodeId, StoreError> {
+        if !is_weak_endpoint(target) {
+            return Err(corrupt("invalid weak target namespace or identity"));
+        }
+        self.identifiers
+            .get(&target)
+            .copied()
+            .ok_or_else(|| corrupt("weak locator target is absent from the graph"))
+    }
+
+    fn weak_owner(&self, locator: WeakLocator) -> Result<(), StoreError> {
+        let owner = locator.owner();
+        if owner.nonzero().is_none() || !self.identifiers.contains_key(&LocalNode::Object(owner)) {
+            return Err(corrupt("weak locator owner is absent from the graph"));
+        }
+        Ok(())
+    }
+
     fn intern(&mut self, node: LocalNode) -> Result<NodeId, StoreError> {
         let incompatible = match node {
             LocalNode::Object(id) => Some(LocalNode::InternalHandler(id)),
@@ -286,6 +389,45 @@ fn incidence_id(owner: NodeId, key: NodeId) -> EphemeronId {
 }
 
 impl FrozenGraph {
+    pub(crate) fn next_node(&self, after: Option<LocalNode>) -> Option<LocalNode> {
+        self.names.next(after)
+    }
+
+    pub(crate) fn next_weak_locator(
+        &self,
+        target: LocalNode,
+        after: Option<WeakLocator>,
+    ) -> Result<Option<WeakLocator>, StoreError> {
+        let target = self.names.weak_target(target)?;
+        if let Some(locator) = after {
+            self.names.weak_owner(locator)?;
+        }
+        let after = after.map(WeakLocator::encode);
+        let found = match &self.index {
+            Index::Memory(memory) => {
+                let start =
+                    after.map_or(Included((target, [0; 17])), |key| Excluded((target, key)));
+                memory
+                    .weak
+                    .range((start, Included((target, [u8::MAX; 17]))))
+                    .next()
+                    .map(|(_, locator)| *locator)
+            }
+            #[cfg(feature = "native-sqlite")]
+            Index::Sqlite(sql) => sql.next_weak_locator(target, after)?,
+        };
+        found
+            .map(|bytes| {
+                if after.is_some_and(|bound| bytes <= bound) {
+                    return Err(corrupt("weak locator did not advance"));
+                }
+                let locator = WeakLocator::decode(bytes)?;
+                self.names.weak_owner(locator)?;
+                Ok(locator)
+            })
+            .transpose()
+    }
+
     pub fn start(&self) -> MarkWorkspace<'_> {
         MarkWorkspace {
             graph: self,
@@ -443,3 +585,5 @@ impl EphemeronSource for &FrozenGraph {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod weak_tests;

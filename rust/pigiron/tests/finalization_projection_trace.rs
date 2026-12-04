@@ -177,7 +177,8 @@ fn paths(
             }
             ProjectionProgress::Inventory
             | ProjectionProgress::Checking
-            | ProjectionProgress::Marking => {
+            | ProjectionProgress::Marking
+            | ProjectionProgress::CheckingReferences => {
                 advanced = true;
                 assert!(matches!(
                     checked(scan.witness(targets[0], ADVANCE), ADVANCE),

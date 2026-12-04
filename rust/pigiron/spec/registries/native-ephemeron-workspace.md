@@ -3,7 +3,7 @@ id: native-ephemeron-workspace
 kind: registry
 target: rust
 depends: [ephemeron-mark, finalization-native-reachability, native-strong-mark-workspace]
-affects: [FINREACH-IDENTITY-1, FINREACH-BUILD-1, FINREACH-MARK-1]
+affects: [FINREACH-IDENTITY-1, FINREACH-BUILD-1, FINREACH-MARK-1, FINREACH-DISCOVERY-1]
 ---
 
 # Native indexed projections and scratch for ephemeron marking
@@ -126,3 +126,53 @@ Code decoding, RegExp validation, text comparisons, local relationship indexes,
 graph writes and their native storage costs require separate work accounting
 before this trial can drive guest-visible collection.
 Projection has no automatic role in wake, publication or ordinary delivery.
+
+## Checking the weak references to one target
+
+The borrowed native diagnostic builds a separate target index alongside the
+marking graph under the same exclusive owner.
+Use the [discovery scopes](../nodes/finalization-indexed-discovery.md) for
+all WeakMap keys, WeakSet members, registration targets and unregister tokens.
+Include a WeakMap key even when its value is primitive.
+A shared registration target and token contributes one locator in each role.
+These rows contribute no marking edges and carry no held values.
+For this private representation use the interned target ID and a 17-byte locator.
+The first byte identifies the role in the order above, starting at zero.
+The next eight bytes give the nonzero owner object number.
+The final eight bytes give zero for a weak collection and the nonzero cell
+ordinal for a registration target or token.
+Both numbers use unsigned big-endian encoding.
+Reject duplicate pairs, including duplicate insertions of an identical row.
+Reject malformed locators before using them.
+
+Freeze with the graph and use strict successors within one exact target.
+A seek returns at most one locator or exhaustion, independently of the number
+of other targets and the size of an earlier prefix.
+Enumerate the typed names of this graph and compare each locator against its
+joined source relationship, including owner, role and the exact typed endpoint.
+Check ordered progress and total coverage against the count independently
+derived from the source relationships.
+After marking, distinguish paths to owners from paths to the indexed endpoints.
+Exercise a shared key across all roles, a primitive WeakMap value, high fanout,
+missing and crossed rows, and roots changed by a sealed edit and rollback.
+An unproven path in this format-68 diagnostic cannot authorize a weak edit,
+finalizer, or deletion.
+
+Check one typed name or one strict successor at a time after the marker finishes.
+During endpoint validation record the maximum logical typed name width W, including
+its tag, for this image.
+Reserve three operations and 2W + 64 bytes for a name step.
+This covers a prior and next name, resolution to a 32-byte ID and a mark probe.
+Reserve four operations for a range step.
+Charge a 32-byte target ID and two 17-byte locator positions for the seek.
+Charge one joined relationship probe with its 17-byte locator and at most two
+typed endpoint names, then the nine-byte object name and two 32-byte IDs for the
+owner resolution and mark probe.
+Use the same logical charge for a miss or failure in a funded step.
+These charges exclude internal scratch work as in the writer diagnostic above.
+The phase and source check remains separate.
+For each role report four unsigned 64-bit counts of references in this image.
+Count all rows, those with a witnessed owner, those with a witnessed target and
+those with both paths.
+Reading these counters costs one operation and 128 bytes plus the source check.
+Return no counts until the complete check succeeds.

@@ -114,9 +114,12 @@ on a committed head. It checks the full registration partition and referenced id
 Ordinary wake, registration and unregistration use selected records.
 The [GC query measurements](spec/registries/gc-query-qualification.md) report the
 storage cost of a selected lookup among one million unrelated registrations.
-The [release contract](spec/nodes/finalization-registry.md) also requires deterministic
-target clearing and guest callbacks in a replayable, consumer-scheduled cleanup delivery.
-Those operations remain under development.
+The [release contract](spec/nodes/finalization-registry.md) separates two replayable inputs.
+Logical GC runs to completion and records eligibility without invoking guest code.
+The consumer may publish and reopen before making a separate call to run finalizers.
+The consumer owns the external queue and decides when to submit either input.
+Both operations remain under development for the
+[native successor](spec/nodes/finalization-native69-cleanup.md).
 
 The [project charter](spec/decisions/project-charter.md) records the owner's requirements.
 The graph defines the release requirements. The Rust crate currently realizes the first slices.
@@ -711,17 +714,28 @@ The memory backend indexes keys in memory and SQLite uses a private temporary da
 Neither directory retains the point bodies.
 The directory describes stored addresses only and confers no cleanup authority.
 
-The [paired native diagnostics](src/sqlite/finalization_trace_tests.rs) compare the
-indexed marker with an independent repeated scan on guest-written fixtures.
+For a read-only trace, call `projection()` on the borrowed inventory.
+Pass a logical work allowance to each `advance` until it returns
+`ProjectionProgress::Complete`.
+The [native projection](src/store/finalization_inventory/trace/projection.rs) checks
+the source relationships, runs the ephemeron marker and cross-checks the weak target index.
+A short grant defers a step. A failed check invalidates the trace.
+After completion, `witness` reports whether the projection found a path to a typed node.
+An unproven path gives no authority to clear that node.
+Use `weak_reference_counts` to compare witnessed paths to owners and targets separately
+for WeakMap keys, WeakSet members, registration targets and unregister tokens.
+The [paired index tests](tests/finalization_weak_paths.rs) cover all four roles on one
+identity, including a primitive WeakMap value and a target used as its own token.
+
+The [paired native diagnostics](src/sqlite/finalization_trace_tests.rs) exercise closures,
+weak cycles, registry holdings, Promise captures, suspended functions and generators,
+adapted iterators, queued async-generator returns, RegExp properties, Proxies, tagged
+templates, sparse 100 MiB buffers, rollback and reopen.
+They also cover completed derived classes, suspensions during heritage evaluation or
+member installation and private methods retained after a class definition throws.
 Run them with `cargo test -p pigiron --features native-sqlite,gc-queries --lib finalization_trace_tests`.
-They exercise closures, weak cycles, registry holdings, Promise captures, suspended
-functions and generators, adapted iterators, queued async-generator returns,
-RegExp properties, exhausted array iterators, complete base classes, Proxies,
-tagged templates, sparse 100 MiB buffers, rollback and reopen.
-A missing frame or a stale frame on a completed generator stops the diagnostic.
-Native builds expose the local record classifiers, inventory reader and directory.
-The joined fixture graph and marker are test-only.
-They do not establish completeness for arbitrary heaps, meter all scratch operations,
+The diagnostic walks the logical inventory and retains relationship summaries in memory.
+It does not establish completeness for arbitrary heaps, meter all scratch operations,
 or authorize clearing and delivery.
 The [reachability contract](spec/nodes/finalization-native-reachability.md) defines
 the remaining production checks.

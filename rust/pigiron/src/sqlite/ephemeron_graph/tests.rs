@@ -173,6 +173,12 @@ fn seek_plans_use_primary_key_ranges_and_exact_payload_lookup() {
             "incidence USING PRIMARY KEY (guard=? AND id>?)",
         ],
     );
+    searches(
+        connection,
+        NEXT_WEAK_LOCATOR,
+        params![HIGH.0, weak_locator(2, 1, 1)],
+        &["weak_locators USING PRIMARY KEY (target=? AND locator>?)"],
+    );
 }
 
 #[test]
@@ -254,4 +260,145 @@ fn malformed_incidence_reports_corruption_instead_of_exhaustion_or_payload() {
     let wrong = source.next_ephemeron(ZERO, None).unwrap_err();
     assert_eq!(wrong.kind, StoreErrorKind::Corrupt);
     assert!(wrong.diagnostic.contains("wrong guard"), "{wrong}");
+}
+
+fn weak_locator(role: u8, owner: u64, cell: u64) -> [u8; 17] {
+    let mut result = [0; 17];
+    result[0] = role;
+    result[1..9].copy_from_slice(&owner.to_be_bytes());
+    result[9..].copy_from_slice(&cell.to_be_bytes());
+    result
+}
+
+#[test]
+fn weak_locators_seek_in_unsigned_role_owner_and_cell_order_within_one_target() {
+    let expected = [
+        weak_locator(0, 1, 0),
+        weak_locator(0, 1 << 63, 0),
+        weak_locator(0, u64::MAX, 0),
+        weak_locator(1, 1, 0),
+        weak_locator(2, 1, 255),
+        weak_locator(2, 1, 256),
+        weak_locator(2, 1, u64::MAX),
+        weak_locator(3, 1, 1),
+    ];
+    let mut builder = GraphBuilder::new(SNAPSHOT).unwrap();
+    for locator in expected.into_iter().rev() {
+        builder.add_weak_locator(HIGH, locator).unwrap();
+    }
+    builder.add_weak_locator(ZERO, expected[0]).unwrap();
+    builder
+        .add_weak_locator(LAST, weak_locator(0, 2, 0))
+        .unwrap();
+    let source = builder.freeze().unwrap();
+
+    let mut after = None;
+    for locator in expected {
+        assert_eq!(
+            source.next_weak_locator(HIGH, after).unwrap(),
+            Some(locator)
+        );
+        after = Some(locator);
+    }
+    assert_eq!(source.next_weak_locator(HIGH, after).unwrap(), None);
+    assert_eq!(
+        source.next_weak_locator(ZERO, None).unwrap(),
+        Some(expected[0])
+    );
+    assert_eq!(
+        source
+            .next_weak_locator(HIGH, Some(weak_locator(2, 1, 1)))
+            .unwrap(),
+        Some(expected[4])
+    );
+    assert_eq!(
+        source
+            .next_weak_locator(HIGH, Some(weak_locator(2, 1, 0)))
+            .unwrap_err()
+            .kind,
+        StoreErrorKind::Corrupt
+    );
+}
+
+#[test]
+fn weak_locator_duplicate_and_malformed_rows_poison_the_builder() {
+    let well_formed = weak_locator(2, 1, 1);
+    for (bad, reason) in [
+        (well_formed, "duplicate weak target locator"),
+        (weak_locator(4, 1, 0), "malformed weak target locator"),
+        (weak_locator(0, 0, 0), "malformed weak target locator"),
+        (weak_locator(1, 1, 1), "malformed weak target locator"),
+        (weak_locator(2, 1, 0), "malformed weak target locator"),
+    ] {
+        let mut builder = GraphBuilder::new(SNAPSHOT).unwrap();
+        builder.add_weak_locator(ZERO, well_formed).unwrap();
+        let error = builder.add_weak_locator(ZERO, bad).unwrap_err();
+        assert_eq!(error.kind, StoreErrorKind::Corrupt);
+        assert!(error.diagnostic.contains(reason), "{error}");
+        assert!(matches!(builder.freeze(), Err(e) if e == error));
+    }
+
+    let builder = GraphBuilder::new(SNAPSHOT).unwrap();
+    for (target, locator) in [
+        (&HIGH.0[..31], well_formed.as_slice()),
+        (&HIGH.0[..], &well_formed[..16]),
+    ] {
+        assert!(builder
+            .connection
+            .execute(INSERT_WEAK_LOCATOR, params![target, locator])
+            .is_err());
+    }
+}
+
+#[test]
+fn malformed_stored_weak_locator_cannot_be_reported_as_a_valid_successor() {
+    let builder = GraphBuilder::new(SNAPSHOT).unwrap();
+    builder
+        .connection
+        .pragma_update(None, "ignore_check_constraints", true)
+        .unwrap();
+    builder
+        .connection
+        .execute(INSERT_WEAK_LOCATOR, params![ZERO.0, weak_locator(0, 0, 0)])
+        .unwrap();
+    let graph = builder.freeze().unwrap();
+    assert_eq!(
+        graph.next_weak_locator(ZERO, None).unwrap_err().kind,
+        StoreErrorKind::Corrupt
+    );
+}
+
+#[test]
+fn weak_locator_successor_work_does_not_scan_preceding_fanout() {
+    use rusqlite::StatementStatus;
+
+    let mut builder = GraphBuilder::new(SNAPSHOT).unwrap();
+    for cell in 1..=4096 {
+        for target in [ZERO, HIGH, LAST] {
+            builder
+                .add_weak_locator(target, weak_locator(2, 1, cell))
+                .unwrap();
+        }
+    }
+    let graph = builder.freeze().unwrap();
+    let mut query = graph.connection.prepare_cached(NEXT_WEAK_LOCATOR).unwrap();
+    let mut measured_seek = |cell| {
+        query.reset_status(StatementStatus::VmStep);
+        let found = query
+            .query_row(params![HIGH.0, weak_locator(2, 1, cell)], |row| {
+                row.get::<_, [u8; 17]>(0)
+            })
+            .optional()
+            .unwrap();
+        assert_eq!(query.get_status(StatementStatus::FullscanStep), 0);
+        (found, query.get_status(StatementStatus::VmStep))
+    };
+    let (near, near_work) = measured_seek(1);
+    let (far, far_work) = measured_seek(4095);
+    let (miss, miss_work) = measured_seek(4096);
+    assert_eq!(near, Some(weak_locator(2, 1, 2)));
+    assert_eq!(far, Some(weak_locator(2, 1, 4096)));
+    assert_eq!(miss, None);
+    assert_eq!(far_work, near_work);
+    assert!(miss_work <= far_work);
 }

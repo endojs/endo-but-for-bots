@@ -2,7 +2,9 @@
 //! entire private image, so partial facts and cursors cannot be reused.
 use std::cell::Cell;
 
-use super::{corrupt, Phase, ProjectionImage, Verification};
+use super::{
+    corrupt, weak_paths::Audit, Phase, ProjectionImage, Verification, WeakReferenceCounts,
+};
 use crate::store::{
     ephemeron::{MarkError, Progress, SnapshotId, Workspace, ADVANCING_BUDGET},
     finalization_inventory::{
@@ -88,6 +90,7 @@ pub enum ProjectionProgress {
     Inventory,
     Checking,
     Marking,
+    CheckingReferences,
     Complete,
 }
 
@@ -109,6 +112,7 @@ pub struct Projection<'a> {
     phase: ProjectionProgress,
     graph: Option<FrozenGraph>,
     marks: Workspace,
+    audit: Audit,
     failed: Option<StoreError>,
 }
 
@@ -149,6 +153,7 @@ impl<'a> Projection<'a> {
             phase: ProjectionProgress::Inventory,
             graph: None,
             marks: Workspace::new(PRIVATE),
+            audit: Audit::default(),
             failed: None,
         })
     }
@@ -259,13 +264,58 @@ impl<'a> Projection<'a> {
                 })? {
                     Progress::Deferred => return Ok(Deferred),
                     Progress::More => {}
-                    Progress::Complete => self.phase = Complete,
+                    Progress::Complete => self.phase = CheckingReferences,
+                }
+            }
+            CheckingReferences => {
+                let charge = self.audit.charge(current.image.max_name_width);
+                if !fits(charge, remaining) {
+                    return Ok(Deferred);
+                }
+                add(work, charge);
+                let graph = self
+                    .graph
+                    .as_ref()
+                    .ok_or_else(|| corrupt("missing weak index"))?;
+                if self.audit.step(
+                    graph,
+                    &self.marks,
+                    &current.image.weak,
+                    current.image.locator_count,
+                )? {
+                    self.phase = Complete;
                 }
             }
             Complete => {}
             Deferred => return Err(corrupt("invalid stored projection phase")),
         }
         Ok(self.phase)
+    }
+
+    /// Aggregate observations only, available after the complete reference
+    /// check on this writer view. Missing paths cannot establish death.
+    /// An incomplete projection or an insufficient grant returns None.
+    pub fn weak_reference_counts(
+        &self,
+        budget: Budget,
+    ) -> DirectoryStep<Option<WeakReferenceCounts>> {
+        let mut work = Work::default();
+        let outcome = (|| {
+            let Some(remaining) = control(budget, &mut work) else {
+                return Ok(None);
+            };
+            self.ready()?;
+            let charge = Work {
+                record_operations: 1,
+                logical_bytes: 4 * 4 * 8,
+            };
+            if self.phase != ProjectionProgress::Complete || !fits(charge, remaining) {
+                return Ok(None);
+            }
+            add(&mut work, charge);
+            Ok(Some(self.audit.counts))
+        })();
+        DirectoryStep { outcome, work }
     }
 
     /// Report a possible strong or conditional path only after all phases
@@ -327,6 +377,9 @@ pub(crate) fn witnesses(
                 Projection::advancing_budget(bounds.max_key, bounds.max_value).unwrap()
             }
             Marking => with_control(ADVANCING_BUDGET),
+            CheckingReferences => {
+                with_control(scan.audit.charge(scan.verification.image.max_name_width))
+            }
             _ => unreachable!(),
         };
         let previous = scan.phase;

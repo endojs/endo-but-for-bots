@@ -32,6 +32,19 @@ const SCHEMA: &str = "
         id BLOB NOT NULL REFERENCES conditionals(id),
         PRIMARY KEY (guard, id)
     ) WITHOUT ROWID, STRICT;
+    CREATE TABLE weak_locators (
+        target BLOB NOT NULL CHECK (length(target) = 32),
+        locator BLOB NOT NULL CHECK (
+            length(locator) = 17 AND substr(locator, 2, 8) <> zeroblob(8) AND (
+                (substr(locator, 1, 1) IN (x'00', x'01')
+                    AND substr(locator, 10, 8) = zeroblob(8))
+                OR
+                (substr(locator, 1, 1) IN (x'02', x'03')
+                    AND substr(locator, 10, 8) <> zeroblob(8))
+            )
+        ),
+        PRIMARY KEY (target, locator)
+    ) WITHOUT ROWID, STRICT;
 ";
 
 const NEXT_ROOT: &str = "SELECT node FROM roots WHERE node > ?1 ORDER BY node LIMIT 1";
@@ -43,6 +56,10 @@ const NEXT_EPHEMERON: &str = "
     WHERE incidence.guard = ?1 AND incidence.id > ?2
     ORDER BY incidence.id LIMIT 1
 ";
+
+const INSERT_WEAK_LOCATOR: &str = "INSERT INTO weak_locators (target, locator) VALUES (?1, ?2)";
+const NEXT_WEAK_LOCATOR: &str =
+    "SELECT locator FROM weak_locators WHERE target = ?1 AND locator > ?2 ORDER BY locator LIMIT 1";
 
 /// Mutable builder for an isolated, disposable graph projection.
 pub struct GraphBuilder {
@@ -113,6 +130,37 @@ impl GraphBuilder {
         }
     }
 
+    pub(crate) fn add_weak_locator(
+        &mut self,
+        target: NodeId,
+        locator: [u8; 17],
+    ) -> Result<(), StoreError> {
+        self.available()?;
+        let result = self
+            .connection
+            .prepare_cached(INSERT_WEAK_LOCATOR)
+            .and_then(|mut insert| insert.execute(params![target.0, locator]));
+        if let Err(error) = result {
+            use rusqlite::{ffi, Error};
+            let error = match &error {
+                Error::SqliteFailure(cause, _)
+                    if cause.extended_code == ffi::SQLITE_CONSTRAINT_PRIMARYKEY =>
+                {
+                    problem(StoreErrorKind::Corrupt, "duplicate weak target locator")
+                }
+                Error::SqliteFailure(cause, _)
+                    if cause.extended_code == ffi::SQLITE_CONSTRAINT_CHECK =>
+                {
+                    problem(StoreErrorKind::Corrupt, "malformed weak target locator")
+                }
+                _ => database_error(error),
+            };
+            self.invalid = Some(error.clone());
+            return Err(error);
+        }
+        Ok(())
+    }
+
     /// Consume the sole writer. The resulting view is immutable.
     pub fn freeze(self) -> Result<FrozenGraph, StoreError> {
         self.available()?;
@@ -171,8 +219,51 @@ pub struct FrozenGraph {
     snapshot: SnapshotId,
 }
 
+impl FrozenGraph {
+    pub(crate) fn next_weak_locator(
+        &self,
+        target: NodeId,
+        after: Option<[u8; 17]>,
+    ) -> Result<Option<[u8; 17]>, StoreError> {
+        if let Some(cursor) = &after {
+            validate_weak_locator(cursor)?;
+        }
+        let next = self
+            .connection
+            .prepare_cached(NEXT_WEAK_LOCATOR)
+            .and_then(|mut seek| {
+                seek.query_row(params![target.0, lower_bound(after.as_ref())], |row| {
+                    row.get(0)
+                })
+                .optional()
+            })
+            .map_err(database_error)?;
+        if let Some(locator) = &next {
+            validate_weak_locator(locator)?;
+        }
+        Ok(next)
+    }
+}
+
+fn validate_weak_locator(locator: &[u8; 17]) -> Result<(), StoreError> {
+    let no_owner = locator[1..9] == [0; 8];
+    let no_cell = locator[9..] == [0; 8];
+    let valid_role = match locator[0] {
+        0 | 1 => no_cell,
+        2 | 3 => !no_cell,
+        _ => false,
+    };
+    if no_owner || !valid_role {
+        return Err(problem(
+            StoreErrorKind::Corrupt,
+            "malformed weak target locator",
+        ));
+    }
+    Ok(())
+}
+
 // An empty BLOB is below every fixed-width BLOB, including the all-zero ID.
-fn lower_bound(after: Option<&[u8; 32]>) -> &[u8] {
+fn lower_bound<const N: usize>(after: Option<&[u8; N]>) -> &[u8] {
     after.map_or(&[], |id| id.as_slice())
 }
 

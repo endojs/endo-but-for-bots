@@ -14,7 +14,7 @@ pub use directory::{
 
 pub mod marker;
 pub(crate) mod trace;
-pub use trace::{PathEvidence, Projection, ProjectionProgress};
+pub use trace::{PathCounts, PathEvidence, Projection, ProjectionProgress, WeakReferenceCounts};
 
 pub use super::gc_queries::{Budget, Work};
 use super::{problem, PointKey, StoreError, StoreErrorKind};
@@ -22,6 +22,10 @@ pub use crate::heap::finalization_reachability::references::{
     local_references, Allocator, AsyncCompletion, AsyncSlotKind, AsyncValueEncoding,
     EnumerationName, LocalFact, LocalNode, SpreadPart,
 };
+
+fn corrupt(reason: &'static str) -> StoreError {
+    problem(StoreErrorKind::Corrupt, reason)
+}
 
 /// Conservative advancing grant for one inventory step in either native
 /// adapter. Supply bounds covering every key in the view (including the

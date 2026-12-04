@@ -4,8 +4,8 @@
 use std::collections::BTreeMap;
 
 use super::{
-    advancing_budget, problem, Budget, FinalizationInventorySource, InventoryCursor,
-    InventoryReader, InventoryResult, PointKey, StoreError, StoreErrorKind, Work,
+    advancing_budget, corrupt, Budget, FinalizationInventorySource, InventoryCursor,
+    InventoryReader, InventoryResult, PointKey, StoreError, Work,
 };
 
 #[cfg(feature = "native-sqlite")]
@@ -126,10 +126,6 @@ fn measured<T>(
         outcome,
         work: meter.work,
     }
-}
-
-fn corrupt(reason: &'static str) -> StoreError {
-    problem(StoreErrorKind::Corrupt, reason)
 }
 
 impl<'a> InventoryDirectory<'a> {
