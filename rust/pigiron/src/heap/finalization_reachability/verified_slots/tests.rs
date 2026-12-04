@@ -45,6 +45,12 @@ fn rows() -> Vec<(PointKey, Vec<u8>)> {
         sync().next();
         async function* asynchronous() { for (const item of [kept]) await waiting; }
         asynchronous().next();
+        async function heritage() { return class Heritage extends (await waiting) {}; }
+        heritage();
+        function* member() { return class Builder { [yield 1]() {} }; }
+        member().next();
+        async function* asyncMember() { return class AsyncBuilder { [await waiting]() {} }; }
+        asyncMember().next();
     "#;
     let artifact = compile_artifact_for_profile(script, PROFILE).unwrap();
     install_for_profile(&mut group, 0, &artifact, PROFILE).unwrap();
@@ -119,6 +125,7 @@ fn all_three_guest_frame_kinds_use_the_same_verified_slot_expectations() {
     let mut checked_patterns = 0;
     let mut checked_loops = 0;
     let mut checked_step = 0;
+    let mut park_kinds = BTreeSet::new();
     for (key, record) in &rows {
         let (owner, layout, site, captures) = if let Some(async_frames::Role::Frame {
             continuation,
@@ -189,6 +196,27 @@ fn all_three_guest_frame_kinds_use_the_same_verified_slot_expectations() {
         };
         let function = &program.functions()[layout.function as usize - 1];
         let context = Context::new(layout, &site, function, captures).unwrap();
+        assert_eq!(context.class_count() as usize, site.active_classes.len());
+        if context.class_count() != 0 {
+            let mut wrong_extent = layout;
+            wrong_extent.class_count = Some(0);
+            assert!(Context::new(wrong_extent, &site, function, captures).is_err());
+            let mut invalid_site = site.clone();
+            invalid_site.active_classes[0].scope_depth = 0;
+            assert!(Context::new(layout, &invalid_site, function, captures).is_err());
+            if !site.active_classes[0].preformation {
+                let mut invalid_stage = site.clone();
+                invalid_stage.active_classes[0].preformation = true;
+                assert!(Context::new(layout, &invalid_stage, function, captures).is_err());
+            }
+            check_parked_class(&rows, &slots, owner, &context, layout);
+            let kind = match owner {
+                SuspensionId::Async(_) => 0,
+                SuspensionId::Generator(_) => 1,
+                SuspensionId::AsyncGenerator(_) => 2,
+            };
+            assert!(park_kinds.insert(kind));
+        }
         let mut pending = BTreeMap::new();
         for &(_, index, candidate) in slots.iter().filter(|(id, _, _)| *id == owner) {
             context
@@ -277,9 +305,71 @@ fn all_three_guest_frame_kinds_use_the_same_verified_slot_expectations() {
             expect_corrupt(verify_pending(&site, &illegal));
         }
     }
-    assert_eq!((ordinary, generators, async_generators), (3, 1, 1));
+    assert_eq!((ordinary, generators, async_generators), (4, 2, 2));
+    assert_eq!(park_kinds, BTreeSet::from([0, 1, 2]));
     assert_eq!(pending_frames, 1);
     assert!(checked_patterns > 0);
     assert!(checked_loops >= 3);
     assert_eq!(checked_step, 1);
+}
+
+fn check_parked_class(
+    rows: &[(PointKey, Vec<u8>)],
+    slots: &[(SuspensionId, u32, Candidate)],
+    owner: SuspensionId,
+    context: &Context,
+    layout: FrameLayout,
+) {
+    use crate::heap::{
+        classes::{class_builder_key, ClassBuilder},
+        derived::{derived_heritage_key, SavedHeritage},
+    };
+
+    let lookup = |index| {
+        slots.iter().find_map(|&(id, slot, candidate)| {
+            (id == owner && slot == index && matches!(candidate, Candidate::Scope(_)))
+                .then_some(candidate)
+        })
+    };
+    let expected = context.expected_class(owner, 0, lookup).unwrap().unwrap();
+    assert_eq!(expected.artifact, layout.artifact);
+    assert_eq!(expected.function, layout.function);
+    assert_eq!(expected.home, layout.home.0);
+    assert_eq!(expected.global, layout.global);
+    assert_eq!(expected.suspension_offset, layout.offset);
+    assert_eq!(expected.owner.id, owner.word());
+    assert_eq!(expected.captures.last(), Some(&expected.scope));
+    assert!(expected.captures.len() >= 2);
+    assert!(context
+        .expected_class(owner, 1, |_| panic!("past extent"))
+        .unwrap()
+        .is_none());
+    assert_eq!(
+        context
+            .expected_class(owner, 0, |index| (index != 0)
+                .then(|| lookup(index))
+                .flatten())
+            .unwrap_err()
+            .kind,
+        StoreErrorKind::Corrupt
+    );
+    let key = if expected.layout.preformation {
+        derived_heritage_key(expected.owner)
+    } else {
+        class_builder_key(expected.owner.kind, expected.owner.id, expected.owner.slot)
+    };
+    let (_, bytes) = rows
+        .iter()
+        .find(|(candidate, _)| *candidate == key)
+        .unwrap();
+    if expected.layout.preformation {
+        let record = SavedHeritage::decode(bytes).unwrap();
+        assert_eq!(record.opener, expected.layout.byte_offset);
+        assert_eq!(record.scope, expected.scope);
+        assert_eq!(expected.binding.as_deref(), Some("Heritage"));
+    } else {
+        let record = ClassBuilder::decode(bytes).unwrap();
+        assert_eq!(record.opener, expected.layout.byte_offset);
+        assert_eq!(record.next_member as usize, expected.layout.next_member);
+    }
 }

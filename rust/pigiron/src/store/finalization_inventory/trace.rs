@@ -17,8 +17,8 @@ use crate::heap::finalization_reachability::{
     aggregate_relationships as aggregate,
     async_from_sync::joined as bridge,
     async_relationships, async_sites, authority, binary_relationships as binary,
-    class_relationships as classes, closure_relationships as closures, collections, decode_point,
-    drain_relationships as drain,
+    class_relationships::{self as classes, parked},
+    closure_relationships as closures, collections, decode_point, drain_relationships as drain,
     enumerations::joined as enumerations,
     finally, generator_relationships as generators, iterator_relationships as iterators,
     promise_relationships, property_relationships as properties, proxy_relationships as proxies,
@@ -97,6 +97,7 @@ struct ProjectionImage {
     proxies: proxies::Image,
     closures: closures::Image,
     classes: classes::Image,
+    parked: parked::Image,
     iterators: iterators::Image,
     scalars: scalars::Image,
     spreads: spreads::Image,
@@ -132,6 +133,7 @@ impl ProjectionImage {
             proxies: Default::default(),
             closures: Default::default(),
             classes: Default::default(),
+            parked: Default::default(),
             iterators: Default::default(),
             scalars: Default::default(),
             spreads: Default::default(),
@@ -208,7 +210,7 @@ impl ProjectionImage {
         let property_point = self.properties.observe(key, value)?;
         let scalar_point = self.scalars.observe(key, value)?;
         let closure_point = self.closures.observe(key, value)?;
-        let class_point = self.classes.observe(key, value)?;
+        let class_point = self.parked.observe(key, value)? || self.classes.observe(key, value)?;
         let iterator_point = self.iterators.observe(key, value)?;
         let binary_point = self.binary.observe(key, value)?;
         let proxy_point = self.proxies.observe(key, value)?;
@@ -360,6 +362,8 @@ enum Phase {
     Drains(Option<drain::Key>),
     Finally(Option<crate::heap::ObjectId>),
     Frames(Option<async_relationships::Key>),
+    Generators(Option<generators::Key>),
+    Parked(Option<parked::Key>),
     Classes(Option<classes::Key>),
     ClassPlan(classes::Key, classes::PlanCursor),
     Closures(Option<closures::Key>),
@@ -367,7 +371,6 @@ enum Phase {
     Binary(Option<binary::Key>),
     Proxies(Option<proxies::Key>),
     Templates(Option<templates::Key>),
-    Generators(Option<generators::Key>),
     Spreads(Option<u64>),
     Enumerations(Option<enumerations::Key>),
     Properties(Option<properties::Key>),
@@ -448,6 +451,50 @@ impl Verification<'_> {
                 Some(index) => {
                     self.check_frames(index)?;
                     Phase::Frames(Some(index))
+                }
+                None => Phase::Generators(None),
+            },
+            Phase::Generators(after) => match self.image.generators.next_key(after) {
+                Some(index) => {
+                    let program =
+                        if let Some(layout) = self.image.generators.required_code(index)? {
+                            let grant = self
+                                .image
+                                .authority
+                                .require_grant(layout.home.0, layout.artifact)?;
+                            let program = read_code(&self.directory, &self.grant, layout.artifact)?;
+                            if program.source_digest() != Some(grant.source)
+                                || self.image.authority.require_compartment(layout.home.0)?
+                                    != layout.global
+                            {
+                                return Err(corrupt(
+                                    "wrong generator suspension Code source or global",
+                                ));
+                            }
+                            Some(program)
+                        } else {
+                            None
+                        };
+                    self.image
+                        .generators
+                        .verify(index, program.as_ref(), &self.image.sites)?;
+                    if let (generators::Key::Frame(owner), Some(_)) = (index, &program) {
+                        self.image.parked.require_count(
+                            parked::Activation::generator(owner)?,
+                            self.image.generators.class_count(owner)?,
+                        )?;
+                    }
+                    self.image
+                        .generators
+                        .join_spread(index, &mut self.image.spreads)?;
+                    Phase::Generators(Some(index))
+                }
+                None => Phase::Parked(None),
+            },
+            Phase::Parked(after) => match self.image.parked.next_key(after) {
+                Some(key) => {
+                    self.check_parked(key)?;
+                    Phase::Parked(Some(key))
                 }
                 None => Phase::Classes(None),
             },
@@ -576,29 +623,8 @@ impl Verification<'_> {
                 }
                 None => {
                     self.current_code = None;
-                    Phase::Generators(None)
+                    Phase::Spreads(None)
                 }
-            },
-            Phase::Generators(after) => match self.image.generators.next_key(after) {
-                Some(index) => {
-                    let program =
-                        if let Some(layout) = self.image.generators.required_code(index)? {
-                            self.image
-                                .authority
-                                .require_grant(layout.home.0, layout.artifact)?;
-                            Some(read_code(&self.directory, &self.grant, layout.artifact)?)
-                        } else {
-                            None
-                        };
-                    self.image
-                        .generators
-                        .verify(index, program.as_ref(), &self.image.sites)?;
-                    self.image
-                        .generators
-                        .join_spread(index, &mut self.image.spreads)?;
-                    Phase::Generators(Some(index))
-                }
-                None => Phase::Spreads(None),
             },
             Phase::Spreads(after) => match self.image.spreads.next_key(after) {
                 Some(id) => {
@@ -894,6 +920,31 @@ impl Verification<'_> {
         Ok(())
     }
 
+    fn check_parked(&mut self, key: parked::Key) -> Result<(), StoreError> {
+        use parked::Activation::*;
+        let image = &mut self.image;
+        let (owner, slot) = key;
+        let expected = match owner {
+            Async(id) => {
+                let context = image
+                    .slot_contexts
+                    .get(&id)
+                    .ok_or_else(|| corrupt("missing async class slot owner"))?;
+                image.frames.expected_class(id, context, slot)?
+            }
+            Generator(id) => image.generators.expected_class(Object(id), slot)?,
+            AsyncGenerator(id) => image
+                .generators
+                .expected_class(LocalNode::Continuation(id), slot)?,
+        }
+        .ok_or_else(|| corrupt("class slot outside verified activation"))?;
+        let (from, to) =
+            image
+                .parked
+                .verify(key, expected, &mut image.classes, &image.authority)?;
+        image.edge(from, to)
+    }
+
     fn check_frames(&mut self, index: async_relationships::Key) -> Result<(), StoreError> {
         let image = &mut self.image;
         if let async_relationships::Key::Slot(id, family, slot) = index {
@@ -939,6 +990,10 @@ impl Verification<'_> {
                     &verified.site,
                     &program,
                     verified.captured_scopes,
+                )?;
+                image.parked.require_count(
+                    parked::Activation::Async(continuation),
+                    context.class_count(),
                 )?;
                 if image.slot_contexts.insert(continuation, context).is_some() {
                     return Err(corrupt("duplicate ordinary async slot context"));

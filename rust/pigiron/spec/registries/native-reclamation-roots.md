@@ -1121,6 +1121,28 @@ An ordinary bound function can still exist without qualifying as this operand.
 A suspended activation owns its class builder or heritage slot.
 Preserve the exact activation kind, slot and constructor or scope when checking
 the reverse owner, which adds no edge.
+Check the class count of every verified async function, generator and async
+generator frame, including frames with no observed class records.
+The count of distinct forward slots must equal that of the verified site.
+Require each slot to be within that extent, with one stage and the exact reverse
+owner for that stage.
+Check one slot at a time, matching the full typed activation and its saved scope
+at the verified depth.
+The native frame limits bound one comparison to 256 captures, a parameter scope
+and at most 256 local scope positions.
+Neither a reverse owner nor a suspended generator acts as an independent root.
+
+While evaluating a derived heritage expression, retain the ordinary lexical scope.
+Check its uninitialized immutable class name when present, the derived opener and
+zero discovery progress.
+That scope has no private authority and cannot be shared with another formation.
+After formation, retain the building constructor from the activation.
+Match its Code, function, compartment, global, opener, discovery ordinal and full
+capture prefix against the saved scopes, omitting absent scope slots.
+Verify the already visited method and computed-key prefix against the class plan.
+A completed or abandoned constructor cannot have a parked owner.
+Keep escaped abandoned scopes and their installed private method prefix, without
+assuming that subsequent class elements were evaluated.
 Until the Code plan, lifecycle, installation prefix and activation joins succeed,
 these remain local candidates and cannot establish membership.
 

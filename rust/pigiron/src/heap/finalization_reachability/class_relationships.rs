@@ -1,4 +1,4 @@
-//! Bounded joins for complete native-68 classes. Plans are
+//! Bounded lifecycle and plan joins for native-68 classes. Plans are
 //! checked in discovery and declaration quanta before their edges are used.
 
 use core::ops::Bound;
@@ -15,7 +15,7 @@ use super::{
 use crate::{
     compiler::{ClassElementPlan, ClassRole, Op, ScriptProgram},
     heap::{
-        classes::{ClassConstructor, ClassLifecycle, ClassMember},
+        classes::{ClassBuilder, ClassConstructor, ClassLifecycle, ClassMember},
         corrupt, decode_admitted_object,
         derived::DERIVED_BINDING_PREFIX,
         method_home,
@@ -27,6 +27,8 @@ use crate::{
     vm::closures::Closure,
 };
 use LocalNode::Object as Obj;
+
+pub(crate) mod parked;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) enum Key {
@@ -46,6 +48,7 @@ pub(crate) struct PlanCursor {
     owner: ObjectId,
     opener: usize,
     discovery: usize,
+    discovery_end: usize,
     declaration: usize,
     previous_fields: [Option<u32>; 2],
     previous_instance_method: Option<u32>,
@@ -90,6 +93,11 @@ struct DerivedScope {
     receiver: Option<Identity>,
 }
 
+struct Parked {
+    next_member: usize,
+    suspension_offset: u32,
+}
+
 #[derive(Default)]
 pub(crate) struct Image {
     keys: BTreeSet<Key>,
@@ -109,12 +117,13 @@ pub(crate) struct Image {
     private_scopes: BTreeMap<ObjectId, PrivateClassScope>,
     private_methods: BTreeMap<(ObjectId, u32), ObjectId>,
     elements: BTreeMap<(LocalNode, ObjectId, u32), Element>,
-    completed: BTreeSet<ObjectId>,
     plan_progress: BTreeMap<ObjectId, PlanCursor>,
     preceding_fields: BTreeMap<(ObjectId, u32), u32>,
     following_methods: BTreeMap<(ObjectId, u32), u32>,
     first_instance_method: BTreeMap<ObjectId, u32>,
     derived_scopes: BTreeMap<ObjectId, DerivedScope>,
+    parked: BTreeMap<ObjectId, Parked>,
+    verified_prefixes: BTreeMap<ObjectId, usize>,
 }
 
 fn unsupported(message: &'static str) -> StoreError {
@@ -150,11 +159,6 @@ impl Image {
         };
         let coordinate = match role {
             Role::Constructor { owner, class } => {
-                if class.lifecycle != ClassLifecycle::Complete {
-                    return Err(unsupported(
-                        "unfinished class lifecycle needs a dedicated proof",
-                    ));
-                }
                 if self.classes.contains_key(&owner)
                     || self.owned_objects.contains(&class.scope)
                     || self.owned_objects.contains(&class.prototype)
@@ -385,6 +389,59 @@ impl Image {
             .ok_or_else(|| corrupt("missing class constructor companion"))
     }
 
+    fn parked_companion(&self, builder: ClassBuilder) -> Result<ClassConstructor, StoreError> {
+        let class = self.companion(builder.constructor)?;
+        if class.lifecycle != ClassLifecycle::Building || class.opener != builder.opener {
+            return Err(corrupt(
+                "parked class builder disagrees with constructor lifecycle or opener",
+            ));
+        }
+        Ok(class)
+    }
+
+    pub(crate) fn parked_captures(
+        &self,
+        builder: ClassBuilder,
+        artifact: [u8; 32],
+        function: u32,
+        home: u64,
+        global: ObjectId,
+    ) -> Result<&[ObjectId], StoreError> {
+        let class = self.parked_companion(builder)?;
+        let closure = self.closure(builder.constructor)?;
+        if class.function != function
+            || closure.code != artifact
+            || closure.compartment != home
+            || closure.global != global
+            || closure.scopes.last() != Some(&class.scope)
+        {
+            return Err(corrupt(
+                "parked class constructor disagrees with frame Code or captures",
+            ));
+        }
+        Ok(&closure.scopes)
+    }
+
+    /// Install the discovery boundary proven by the parked activation join.
+    pub(crate) fn accept_parked(
+        &mut self,
+        builder: ClassBuilder,
+        suspension_offset: u32,
+    ) -> Result<(), StoreError> {
+        self.parked_companion(builder)?;
+        if builder.opener >= suspension_offset {
+            return Err(corrupt("parked class opener is outside its suspension"));
+        }
+        insert(
+            &mut self.parked,
+            builder.constructor,
+            Parked {
+                next_member: builder.next_member as usize,
+                suspension_offset,
+            },
+        )
+    }
+
     fn check_code(&self, constructor: ObjectId, program: &ScriptProgram) -> Result<(), StoreError> {
         if program.profile() != PROFILE
             || program.identity() != Some(self.closure(constructor)?.code)
@@ -458,10 +515,11 @@ impl Image {
             ));
         }
         if let Some(binding) = binding {
+            let initialized = class.lifecycle == ClassLifecycle::Complete;
             let wanted = NameCell {
                 mutable: false,
-                initialized: true,
-                value: Some(Identity::Object(owner)),
+                initialized,
+                value: initialized.then_some(Identity::Object(owner)),
             };
             if self.names.get(&(class.scope, binding.clone())) != Some(&wanted) {
                 return Err(corrupt("missing or invalid immutable class name cell"));
@@ -484,12 +542,53 @@ impl Image {
         if self.private_scopes.contains_key(&class.scope) == plan.private_declarations.is_empty() {
             return Err(corrupt("private scope presence disagrees with class plan"));
         }
+        if !plan.private_declarations.is_empty() {
+            self.check_private_scope(class.scope, owner, class, plan)?;
+        }
+        let discovery_end = match class.lifecycle {
+            ClassLifecycle::Complete => plan.discovery.len(),
+            ClassLifecycle::Building => {
+                self.parked
+                    .get(&owner)
+                    .ok_or_else(|| corrupt("Building class has no verified parked builder"))?
+                    .next_member
+            }
+            ClassLifecycle::Abandoned => {
+                if let Some(scope) = self.private_scopes.get(&class.scope) {
+                    scope.abandonment as usize
+                } else {
+                    // Public-only abandonment keeps no progress word.
+                    // Surviving members establish the minimum drawn prefix.
+                    match self
+                        .member_sites
+                        .range((owner, 0)..=(owner, u32::MAX))
+                        .next_back()
+                    {
+                        Some(((_, offset), _)) => {
+                            let (site, _) = program
+                                .class_site_at_offset(class.function, *offset)
+                                .ok_or_else(|| {
+                                corrupt("invalid abandoned class member site")
+                            })?;
+                            plan.discovery.binary_search(&site).map_err(|_| {
+                                corrupt("abandoned member has no class discovery site")
+                            })? + 1
+                        }
+                        None => 0,
+                    }
+                }
+            }
+        };
+        if discovery_end > plan.discovery.len() {
+            return Err(corrupt("class discovery boundary exceeds verified plan"));
+        }
         let mut joined = Joined::links(Obj(owner), Obj(class.prototype), Some(Obj(class.scope)));
         joined.plan = Some(PlanCursor {
             artifact: closure.code,
             owner,
             opener,
             discovery: 0,
+            discovery_end,
             declaration: 0,
             previous_fields: [None, None],
             previous_instance_method: None,
@@ -505,7 +604,7 @@ impl Image {
         mut cursor: PlanCursor,
         program: &ScriptProgram,
     ) -> Result<Option<PlanCursor>, StoreError> {
-        if self.completed.contains(&cursor.owner)
+        if self.verified_prefixes.contains_key(&cursor.owner)
             || self.plan_progress.get(&cursor.owner).map_or(
                 cursor.discovery != 0 || cursor.declaration != 0,
                 |expected| *expected != cursor,
@@ -519,13 +618,26 @@ impl Image {
         if opener != cursor.opener {
             return Err(corrupt("wrong class plan opener"));
         }
-        if let Some(&index) = plan.discovery.get(cursor.discovery) {
+        if cursor.discovery < cursor.discovery_end {
+            let index = *plan
+                .discovery
+                .get(cursor.discovery)
+                .ok_or_else(|| corrupt("class discovery exceeds verified plan"))?;
             let offset = program
                 .class_site_offset(class.function as usize, index)
                 .ok_or_else(|| corrupt("missing class discovery Code coordinate"))?;
             let (_, op) = program
                 .class_site_at_offset(class.function, offset)
                 .ok_or_else(|| corrupt("missing class discovery instruction"))?;
+            if self
+                .parked
+                .get(&cursor.owner)
+                .is_some_and(|parked| offset >= parked.suspension_offset)
+            {
+                return Err(corrupt(
+                    "class discovery advances past its parked suspension",
+                ));
+            }
             match op {
                 Op::ClassMethod { .. } | Op::ClassPrivateMethod { .. } => {
                     if !self.member_sites.contains_key(&(cursor.owner, offset)) {
@@ -538,18 +650,27 @@ impl Image {
                     }
                 }
                 Op::ClassField {
-                    is_static: false,
+                    is_static,
                     key: None,
                     ..
                 } => {
-                    if !self.fields.contains_key(&(cursor.owner, offset)) {
+                    let expected = match class.lifecycle {
+                        ClassLifecycle::Complete => !*is_static,
+                        ClassLifecycle::Building => true,
+                        ClassLifecycle::Abandoned => false,
+                    };
+                    if self.fields.contains_key(&(cursor.owner, offset)) != expected {
                         return Err(corrupt("missing instance computed field key"));
                     }
                 }
                 _ => {}
             }
             cursor.discovery += 1;
-        } else if let Some(declaration) = plan.private_declarations.get(cursor.declaration) {
+        } else if let Some(declaration) = plan
+            .private_declarations
+            .get(cursor.declaration)
+            .filter(|_| class.lifecycle == ClassLifecycle::Complete)
+        {
             let ordinal = u32::try_from(cursor.declaration)
                 .map_err(|_| corrupt("private declaration ordinal overflow"))?;
             match kind_of(declaration) {
@@ -583,7 +704,8 @@ impl Image {
             }
             cursor.declaration += 1;
         } else {
-            self.completed.insert(cursor.owner);
+            self.verified_prefixes
+                .insert(cursor.owner, cursor.discovery_end);
             self.plan_progress.remove(&cursor.owner);
             return Ok(None);
         }
@@ -602,9 +724,7 @@ impl Image {
         if key == Key::Constructor(constructor) {
             return self.verify_constructor(constructor, authority, program);
         }
-        if !self.completed.contains(&constructor) {
-            return Err(corrupt("class plan verification is unfinished"));
-        }
+        self.require_verified(constructor)?;
         let class = self.companion(constructor)?;
         let (opener, plan) = self.plan(class, program)?;
         match key {
@@ -629,19 +749,21 @@ impl Image {
                 let (index, op) = program
                     .class_site_at_offset(class.function, offset)
                     .ok_or_else(|| corrupt("wrong Code site for computed class field"))?;
-                if program.class_element_owner(class.function, index) != Some(opener)
-                    || !matches!(
-                        op,
+                self.require_discovered(constructor, plan, index)?;
+                let eligible = match (class.lifecycle, op) {
+                    (
+                        ClassLifecycle::Complete,
                         Op::ClassField {
                             is_static: false,
                             key: None,
                             ..
-                        }
+                        },
                     )
-                {
-                    return Err(corrupt(
-                        "field key is not a surviving instance computed field",
-                    ));
+                    | (ClassLifecycle::Building, Op::ClassField { key: None, .. }) => true,
+                    _ => false,
+                };
+                if program.class_element_owner(class.function, index) != Some(opener) || !eligible {
+                    return Err(corrupt("field key is not retained at this class lifecycle"));
                 }
                 match key {
                     FieldKey::String(_) => Ok(Joined::default()),
@@ -675,6 +797,11 @@ impl Image {
                 Ok(Joined::links(Obj(scope), Obj(callable), None))
             }
             Key::Element(receiver, scope, ordinal) => {
+                if class.lifecycle != ClassLifecycle::Complete {
+                    return Err(corrupt(
+                        "incomplete constructor installed a private element",
+                    ));
+                }
                 self.check_private_scope(scope, constructor, class, plan)?;
                 self.check_element(receiver, scope, ordinal, constructor, plan, authority)
             }
@@ -690,13 +817,15 @@ impl Image {
     ) -> Result<(), StoreError> {
         if plan.private_declarations.is_empty()
             || scope != class.scope
-            || self.private_scopes.get(&scope)
-                != Some(&PrivateClassScope {
-                    constructor: owner,
-                    abandonment: PrivateClassScope::ACTIVE,
-                })
+            || !self.private_scopes.get(&scope).is_some_and(|authority| {
+                authority.constructor == owner
+                    && (authority.abandonment == PrivateClassScope::ACTIVE)
+                        == (class.lifecycle != ClassLifecycle::Abandoned)
+            })
         {
-            return Err(corrupt("private scope does not match complete class plan"));
+            return Err(corrupt(
+                "private scope does not match class lifecycle or plan",
+            ));
         }
         Ok(())
     }
@@ -733,6 +862,8 @@ impl Image {
         let opener = program
             .class_method_owner(class.function as usize, index)
             .and_then(|index| program.class_site_offset(class.function as usize, index));
+        let (_, plan) = self.plan(class, program)?;
+        self.require_discovered(constructor, plan, index)?;
         let home = if *is_static {
             constructor
         } else {
@@ -772,6 +903,7 @@ impl Image {
         class: ClassConstructor,
         program: &ScriptProgram,
     ) -> Result<(), StoreError> {
+        self.require_completed(constructor)?;
         let closure = self.closure(owner)?;
         let defining = self.closure(constructor)?;
         let site = program
@@ -962,7 +1094,7 @@ impl Image {
         match pending.class_role {
             Some(ClassRole::Member) => {
                 let owner = self.constructor_for(Key::Member(site.owner))?;
-                self.require_completed(owner)?;
+                self.require_verified(owner)?;
                 self.check_member(site.owner, owner, self.companion(owner)?, program)?;
             }
             Some(
@@ -971,7 +1103,7 @@ impl Image {
                 | ClassRole::ExplicitDerivedConstructor
                 | ClassRole::DefaultDerivedConstructor,
             ) => {
-                self.require_completed(site.owner)?;
+                self.require_verified(site.owner)?;
             }
             Some(_) => return Err(unsupported("unverified internal class closure")),
             None => {}
@@ -993,7 +1125,7 @@ impl Image {
                     .get(capture.position)
                     .ok_or_else(|| corrupt("missing private closure capture"))?;
                 let constructor = self.constructor_for(Key::PrivateScope(scope))?;
-                self.require_completed(constructor)?;
+                self.require_verified(constructor)?;
                 let class = self.companion(constructor)?;
                 let defining = self.closure(constructor)?;
                 if !Self::same_realm(closure, defining)
@@ -1012,9 +1144,34 @@ impl Image {
         Ok(())
     }
 
+    fn require_verified(&self, owner: ObjectId) -> Result<usize, StoreError> {
+        self.verified_prefixes
+            .get(&owner)
+            .copied()
+            .ok_or_else(|| corrupt("class plan verification is unfinished"))
+    }
+
     fn require_completed(&self, owner: ObjectId) -> Result<(), StoreError> {
-        if !self.completed.contains(&owner) {
-            return Err(corrupt("class plan verification is unfinished"));
+        self.require_verified(owner)?;
+        if self.companion(owner)?.lifecycle != ClassLifecycle::Complete {
+            return Err(corrupt("class lifecycle requires a Complete constructor"));
+        }
+        Ok(())
+    }
+
+    fn require_discovered(
+        &self,
+        owner: ObjectId,
+        plan: &ClassElementPlan,
+        site: usize,
+    ) -> Result<(), StoreError> {
+        let verified = self.require_verified(owner)?;
+        if plan
+            .discovery
+            .get(..verified)
+            .is_none_or(|prefix| prefix.binary_search(&site).is_err())
+        {
+            return Err(corrupt("class point exceeds verified discovery prefix"));
         }
         Ok(())
     }

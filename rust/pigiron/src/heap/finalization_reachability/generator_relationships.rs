@@ -11,7 +11,7 @@ use super::{
     async_relationships::{slot_context, SlotDetail as Detail, SlotFamily as Family},
     async_sites, generator_slots,
     references::LocalNode,
-    verified_slots::{Candidate, Context},
+    verified_slots::{Candidate, Context, ExpectedClass},
     PROFILE,
 };
 use crate::{
@@ -259,6 +259,36 @@ impl Image {
             .layout
             .map(Some)
             .ok_or_else(|| corrupt("missing generator frame"))
+    }
+
+    fn checked(&self, owner: LocalNode) -> Result<&Context, StoreError> {
+        self.frames
+            .get(&owner)
+            .and_then(|frame| frame.checked.as_ref())
+            .ok_or_else(|| corrupt("unverified generator class frame"))
+    }
+
+    pub(crate) fn class_count(&self, owner: LocalNode) -> Result<u32, StoreError> {
+        Ok(self.checked(owner)?.class_count())
+    }
+
+    pub(crate) fn expected_class(
+        &self,
+        owner: LocalNode,
+        slot: u32,
+    ) -> Result<Option<ExpectedClass>, StoreError> {
+        let id = match owner {
+            LocalNode::Object(id) => SuspensionId::Generator(id),
+            LocalNode::Continuation(id) => {
+                SuspensionId::AsyncGenerator(pigiron_promise_jobs::ContinuationId(id))
+            }
+            _ => return Err(corrupt("invalid generator class frame owner")),
+        };
+        self.checked(owner)?.expected_class(id, slot, |index| {
+            self.slots
+                .get(&(owner, Family::Scope, index))
+                .map(|slot| slot.candidate)
+        })
     }
 
     pub(crate) fn verify(

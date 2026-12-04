@@ -9,11 +9,11 @@ use core::ops::Bound;
 use std::collections::{btree_map::Entry, BTreeMap};
 
 use super::async_frames::{self, Role, Slot, ValueEncoding};
-use super::verified_slots::{self, Candidate, Context};
+use super::verified_slots::{self, Candidate, Context, ExpectedClass};
 use crate::{
     compiler::{AwaitSite, ScriptProgram},
     heap::{
-        continuation::{FrameLayout, ResumeOwner, SuspendedHeader, ASYNC_CLOSE_BIT},
+        continuation::{FrameLayout, ResumeOwner, SuspendedHeader, SuspensionId, ASYNC_CLOSE_BIT},
         corrupt,
         promise::MAX_PROMISE_REACTIONS,
         ObjectId,
@@ -411,6 +411,22 @@ impl Image {
         slot_context(layout, site, program, captures, |index| {
             self.candidate(continuation, SlotFamily::Pending, index)
         })
+    }
+
+    pub(crate) fn expected_class(
+        &self,
+        continuation: u64,
+        checked: &Context,
+        slot: u32,
+    ) -> Result<Option<ExpectedClass>, StoreError> {
+        if !checked.same_anchor(self.header(continuation)?.into()) {
+            return Err(corrupt("wrong verified ordinary async class frame"));
+        }
+        checked.expected_class(
+            SuspensionId::Async(pigiron_promise_jobs::ContinuationId(continuation)),
+            slot,
+            |index| self.candidate(continuation, SlotFamily::Scope, index),
+        )
     }
 
     pub(crate) fn candidate(

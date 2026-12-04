@@ -107,13 +107,34 @@ fn verify(
     records: &[Record],
     program: &ScriptProgram,
 ) -> Result<Vec<(LocalNode, LocalNode)>, StoreError> {
+    verify_with_parked(records, program, None)
+}
+
+fn verify_with_parked(
+    records: &[Record],
+    program: &ScriptProgram,
+    parked: Option<(ClassBuilder, u32)>,
+) -> Result<Vec<(LocalNode, LocalNode)>, StoreError> {
     let mut classes = Image::default();
     let mut authority = authority::Image::default();
     let mut closures = closure_relationships::Image::default();
     for (key, record) in records {
-        classes.observe(key, record)?;
+        if !matches!(
+            classes::decode_point(key, record)?,
+            Some(
+                Role::Builder { .. }
+                    | Role::BuilderOwner { .. }
+                    | Role::Heritage { .. }
+                    | Role::HeritageOwner { .. }
+            )
+        ) {
+            classes.observe(key, record)?;
+        }
         authority.observe(key, record)?;
         closures.observe(key, record)?;
+    }
+    if let Some((builder, offset)) = parked {
+        classes.accept_parked(builder, offset)?;
     }
     let mut edges = Vec::new();
     let mut after = None;
@@ -218,7 +239,7 @@ fn absent_plan_rows_wrong_roles_and_partial_receivers_fail_closed() {
 }
 
 #[test]
-fn unfinished_classes_are_explicitly_deferred() {
+fn building_constructor_observation_defers_the_parked_owner_obligation() {
     let (key, record) = (
         class_constructor_key(ObjectId::from_bytes(3u64.to_be_bytes())),
         ClassConstructor {
@@ -230,9 +251,8 @@ fn unfinished_classes_are_explicitly_deferred() {
         }
         .encode(),
     );
-    let error = Image::default().observe(&key, &record).unwrap_err();
-    assert_eq!(error.kind, StoreErrorKind::UnsupportedFormat);
     let mut image = Image::default();
+    assert!(image.observe(&key, &record).unwrap());
     assert!(!image
         .observe(
             &object_key(ObjectId::from_bytes(1u64.to_be_bytes()), 1),
@@ -346,4 +366,168 @@ fn complete_explicit_derived_receiver_checks_initialized_and_escaped_uninitializ
         assert_eq!(error.kind, StoreErrorKind::Corrupt);
         assert!(error.diagnostic.contains(message), "{error}");
     }
+}
+
+const LIFECYCLE_ROOTS: &str =
+    "globalThis.ctor = globalThis.receiver = globalThis.arrow = globalThis.payload = {};";
+
+#[test]
+fn building_uses_parked_prefix_with_static_and_instance_computed_keys() {
+    let fixture = fixture_for(&format!(
+        r#"{LIFECYCLE_ROOTS}
+        async function park() {{
+            class C {{
+                #early() {{}}
+                first() {{}}
+                ['field'] = 1;
+                static ['staticField'] = 2;
+                [(await new Promise(() => {{}}))]() {{}}
+                #late() {{}}
+            }}
+        }}
+        park();"#
+    ));
+    let builder = fixture
+        .records
+        .iter()
+        .find_map(
+            |(key, record)| match classes::decode_point(key, record).unwrap() {
+                Some(Role::Builder { builder, .. }) => Some(builder),
+                _ => None,
+            },
+        )
+        .unwrap();
+    let offset = fixture
+        .records
+        .iter()
+        .find_map(|(key, record)| {
+            match super::super::async_frames::decode_point(key, record).unwrap() {
+                Some(super::super::async_frames::Role::Frame { header, .. }) => {
+                    Some(header.await_offset)
+                }
+                _ => None,
+            }
+        })
+        .unwrap();
+    assert_eq!(builder.next_member, 4);
+    assert_corrupt(
+        verify(&fixture.records, &fixture.program),
+        "no verified parked builder",
+    );
+    verify_with_parked(&fixture.records, &fixture.program, Some((builder, offset))).unwrap();
+    let earlier = ClassBuilder {
+        next_member: builder.next_member - 1,
+        ..builder
+    };
+    assert_corrupt(
+        verify_with_parked(&fixture.records, &fixture.program, Some((earlier, offset))),
+        "exceeds verified discovery prefix",
+    );
+    let later = ClassBuilder {
+        next_member: builder.next_member + 1,
+        ..builder
+    };
+    assert_corrupt(
+        verify_with_parked(&fixture.records, &fixture.program, Some((later, offset))),
+        "advances past its parked suspension",
+    );
+}
+
+#[test]
+fn abandoned_keeps_installed_method_prefix_but_no_computed_field_key() {
+    let fixture = fixture_for(&format!(
+        r#"{LIFECYCLE_ROOTS}
+        try {{
+            class C {{
+                #first() {{}}
+                early() {{}}
+                static #second() {{}}
+                static picked() {{}}
+                ['field'] = 1;
+                [(globalThis.arrow = receiver => receiver.#first(), (() => {{ throw 7; }})())]() {{}}
+                #late() {{}}
+            }}
+        }} catch (e) {{}}"#
+    ));
+    let edges = verify(&fixture.records, &fixture.program).unwrap();
+    let (scope_key, scope, private) = fixture
+        .records
+        .iter()
+        .find_map(
+            |(key, record)| match classes::decode_point(key, record).unwrap() {
+                Some(Role::PrivateScope { scope, authority }) => Some((key, scope, authority)),
+                _ => None,
+            },
+        )
+        .unwrap();
+    assert_eq!(private.abandonment, 5);
+    assert!(edges.contains(&(Obj(scope), Obj(private.constructor))));
+    let (_, class) = fixture
+        .records
+        .iter()
+        .find_map(
+            |(key, record)| match classes::decode_point(key, record).unwrap() {
+                Some(Role::Constructor { owner, class }) if owner == private.constructor => {
+                    Some((owner, class))
+                }
+                _ => None,
+            },
+        )
+        .unwrap();
+    let static_method = fixture
+        .records
+        .iter()
+        .find_map(|(key, record)| {
+            let Some(Role::Member { owner, member }) = classes::decode_point(key, record).unwrap()
+            else {
+                return None;
+            };
+            matches!(
+                fixture
+                    .program
+                    .class_site_at_offset(class.function, member.offset),
+                Some((
+                    _,
+                    Op::ClassMethod {
+                        is_static: true,
+                        ..
+                    }
+                ))
+            )
+            .then_some(owner)
+        })
+        .unwrap();
+    assert!(edges.contains(&(Obj(static_method), Obj(private.constructor))));
+    assert!(!fixture.records.iter().any(|(key, record)| {
+        matches!(
+            classes::decode_point(key, record).unwrap(),
+            Some(Role::FieldKey { .. })
+        )
+    }));
+    let mut crossed = fixture.records.clone();
+    crossed
+        .iter_mut()
+        .find(|(key, _)| key == scope_key)
+        .unwrap()
+        .1 = PrivateClassScope {
+        abandonment: 1,
+        ..private
+    }
+    .encode();
+    assert_corrupt(
+        verify(&crossed, &fixture.program),
+        "exceeds verified discovery prefix",
+    );
+
+    let mut incomplete = fixture.records.clone();
+    incomplete.retain(|(key, record)| {
+        !matches!(
+            classes::decode_point(key, record).unwrap(),
+            Some(Role::PrivateMethod { .. })
+        )
+    });
+    assert_corrupt(
+        verify(&incomplete, &fixture.program),
+        "missing private method",
+    );
 }

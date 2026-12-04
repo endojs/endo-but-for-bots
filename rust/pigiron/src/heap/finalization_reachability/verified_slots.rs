@@ -9,9 +9,14 @@ use std::collections::BTreeSet;
 
 use super::async_frames::{Slot, ValueEncoding};
 use crate::{
-    compiler::{AwaitSite, Function, LoopKind, Op, PendingSignature, Phase, SpreadKind},
+    compiler::{
+        ActiveClass, AwaitSite, Function, LoopKind, Op, PendingSignature, Phase, SpreadKind,
+    },
     heap::{
-        continuation::{FrameLayout, ReferenceBase, SuspendedPattern, ASYNC_CLOSE_BIT},
+        classes::ClassBuilderOwner,
+        continuation::{
+            FrameLayout, ReferenceBase, SuspendedPattern, SuspensionId, ASYNC_CLOSE_BIT,
+        },
         corrupt, ObjectId,
     },
     store::StoreError,
@@ -111,7 +116,36 @@ enum Completion {
     Either,
 }
 
+/// Expected companion selected by a verified suspension, before joining its
+/// persisted builder or heritage record.
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) struct ExpectedClass {
+    pub(crate) owner: ClassBuilderOwner,
+    pub(crate) artifact: [u8; 32],
+    pub(crate) function: u32,
+    pub(crate) home: u64,
+    pub(crate) global: ObjectId,
+    pub(crate) suspension_offset: u32,
+    pub(crate) layout: ActiveClass,
+    pub(crate) scope: ObjectId,
+    /// Frame scopes through the class scope, with absent slots skipped.
+    pub(crate) captures: Vec<ObjectId>,
+    pub(crate) binding: Option<String>,
+}
+
+struct ClassCoordinate {
+    layout: ActiveClass,
+    scope_end: u32,
+    binding: Option<String>,
+}
+
+struct ClassContext {
+    frame: FrameLayout,
+    coordinates: Vec<ClassCoordinate>,
+}
+
 pub(crate) struct Context {
+    classes: Option<Box<ClassContext>>,
     scopes: Vec<Scope>,
     first_saved: u32,
     saved_count: u32,
@@ -137,6 +171,38 @@ impl Context {
         scopes.push(Scope::Present);
         for &opener in &site.scope_entries {
             scopes.push(local_scope(function, opener)?);
+        }
+        let scope_prefix = captures.len() + 1;
+        let mut classes = Vec::new();
+        for &active in &site.active_classes {
+            let scope_end = scope_prefix
+                .checked_add(active.scope_depth)
+                .filter(|end| active.scope_depth != 0 && *end <= scopes.len())
+                .ok_or_else(|| corrupt("invalid suspended class scope extent"))?;
+            let binding = match function.ops.get(active.opener) {
+                Some(Op::ClassBegin { binding, .. }) if !active.preformation => binding,
+                Some(Op::DerivedClassBegin { binding, .. })
+                    if !active.preformation || active.next_member == 0 =>
+                {
+                    binding
+                }
+                _ => return Err(corrupt("wrong verified suspended class opener or stage")),
+            };
+            if site.scope_entries.get(active.scope_depth - 1) != Some(&active.opener) {
+                return Err(corrupt(
+                    "class scope does not correspond to its verified opener",
+                ));
+            }
+            classes.push(ClassCoordinate {
+                layout: active,
+                scope_end: u32::try_from(scope_end)
+                    .map_err(|_| corrupt("suspended class scope exceeds frame width"))?,
+                binding: if active.preformation {
+                    binding.clone()
+                } else {
+                    None
+                },
+            });
         }
         let close = layout.offset & ASYNC_CLOSE_BIT != 0;
         let step = !close && matches!(function.ops.get(site.op_index), Some(Op::ForAwaitStep));
@@ -186,12 +252,19 @@ impl Context {
             || site.binding_references.len() != layout.reference_count as usize
             || site.active_spreads.len() != layout.spread_count as usize
             || site.active_object_literals.len() != layout.literal_count as usize
+            || layout.class_count.map(|count| count as usize) != Some(classes.len())
         {
             return Err(corrupt(
                 "saved slot extents disagree with verified continuation site",
             ));
         }
         Ok(Self {
+            classes: (!classes.is_empty()).then(|| {
+                Box::new(ClassContext {
+                    frame: layout,
+                    coordinates: classes,
+                })
+            }),
             scopes,
             first_saved: 2 + layout.operand_count,
             saved_count: layout.saved_completion_count,
@@ -225,6 +298,79 @@ impl Context {
                 .map(|literal| (literal.byte_offset, literal.operand))
                 .collect(),
         })
+    }
+
+    pub(crate) fn class_count(&self) -> u32 {
+        self.classes.as_ref().map_or(0, |classes| {
+            classes.frame.class_count.expect("verified class count")
+        })
+    }
+
+    pub(super) fn same_anchor(&self, frame: FrameLayout) -> bool {
+        self.classes
+            .as_ref()
+            .map_or(frame.class_count == Some(0), |classes| {
+                let stored = classes.frame;
+                stored.artifact == frame.artifact
+                    && stored.function == frame.function
+                    && stored.offset == frame.offset
+                    && stored.callee == frame.callee
+                    && stored.home == frame.home
+                    && stored.global == frame.global
+                    && stored.scope_count == frame.scope_count
+                    && stored.class_count == frame.class_count
+            })
+    }
+
+    pub(super) fn expected_class(
+        &self,
+        id: SuspensionId,
+        slot: u32,
+        mut lookup: impl FnMut(u32) -> Option<Candidate>,
+    ) -> Result<Option<ExpectedClass>, StoreError> {
+        let Some(classes) = &self.classes else {
+            return Ok(None);
+        };
+        let Some(class) = classes.coordinates.get(slot as usize) else {
+            return Ok(None);
+        };
+        let mut scope = None;
+        let mut captures = Vec::new();
+        let mut seen = BTreeSet::new();
+        for index in 0..class.scope_end {
+            let Some(Candidate::Scope(value)) = lookup(index) else {
+                return Err(corrupt("missing suspended class frame scope"));
+            };
+            self.verify(index, Candidate::Scope(value))?;
+            scope = value;
+            if let Some(value) = value {
+                if !seen.insert(value) {
+                    return Err(corrupt("duplicate suspended class frame scope"));
+                }
+                captures.push(value);
+            }
+        }
+        let scope = scope.ok_or_else(|| corrupt("missing suspended class lexical scope"))?;
+        Ok(Some(ExpectedClass {
+            owner: ClassBuilderOwner {
+                kind: match id {
+                    SuspensionId::Async(_) => 0,
+                    SuspensionId::Generator(_) => 1,
+                    SuspensionId::AsyncGenerator(_) => 2,
+                },
+                id: id.word(),
+                slot,
+            },
+            artifact: classes.frame.artifact,
+            function: classes.frame.function,
+            home: classes.frame.home.0,
+            global: classes.frame.global,
+            suspension_offset: classes.frame.offset,
+            layout: class.layout,
+            scope,
+            captures,
+            binding: class.binding.clone(),
+        }))
     }
 
     pub(crate) fn verify(&self, index: u32, candidate: Candidate) -> Result<(), StoreError> {

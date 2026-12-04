@@ -866,6 +866,7 @@ mod authority;
 mod derived;
 mod enumerations;
 mod object_endpoints;
+mod parked_classes;
 mod symbols;
 
 #[test]
