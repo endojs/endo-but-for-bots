@@ -1,5 +1,25 @@
 # Ironhorse engine (rust/engine)
 
+## Metering objective
+
+**Iron Horse's metering objective is to approximate actual CPU time.** The
+meter is Iron Horse's own deterministic, release-versioned cost model
+(`ironhorse-meter-N`); to serve that objective it **MAY diverge from XS's
+computron counts. XS-computron parity is a non-goal — not a deferred goal.**
+Two things are required and gated, and neither is XS parity:
+
+- **Determinism:** identical computrons across repeated runs of the same
+  binary on the same platform (the Agoric-consensus requirement), locked by
+  `--repeat` runs and oracle-free golden own-cost vectors.
+- **Result parity with XS:** same values, same completions, same errors —
+  the differential oracle gates *observables* only.
+
+Do not add tests, defect items, or harness predicates that fail when Iron
+Horse's computron counts differ from XS's; computron comparison against the
+oracle is advisory calibration telemetry. Authoritative statement:
+[`designs/ironhorse-engine.md`](../../designs/ironhorse-engine.md)
+§ Metering.
+
 <!-- W4 metering policy -->
 Ironhorse metering uses its own frozen, XS-derived cost table.
 Oracle computron comparisons, including the legacy `--gate-meter-exact` flag,
@@ -200,6 +220,24 @@ documented size), `ironhorse-compile/tests/recursion_bounds.rs` (every parser
 and tree boundary pinned exactly), the `recursion_bounds` module in
 `ironhorse-regexp/src/compile.rs`, and the `guest_no_abort` fuzz target.
 
+## Where Ironhorse departs from XS
+
+Ironhorse answers as the pinned XS oracle unless XS contradicts the
+specification, with V8 as the second opinion.
+`ironhorse-262/tests/xs_departures.rs` records each deliberate departure, and
+each place where Ironhorse keeps XS's answer although V8 differs, with both
+engines' answers and the reason.
+It runs every row on both engines, so a pin bump or an engine change that moves
+an answer fails the row until the record is updated.
+Its `GAPS` table records the opposite: programs Ironhorse still answers wrongly
+where XS answers rightly, including guest-reachable `NotImplemented` halts.
+Fixing one fails its row, so the record shrinks as the gaps close.
+No such record is kept for computrons: XS-computron parity is a non-goal (see
+"Metering objective"), so the oracle gates results only.
+`ironhorse-262/tests/intrinsic_key_order.rs` compares the own keys of every
+intrinsic with XS's, in order, under prefixes that once reordered them, and
+records each key one engine has and the other lacks.
+
 ## Building the oracle: the `c/moddable` pin
 
 Compiler byte identity is defined against XS pin `23b4d6b0a65f` built on x86_64
@@ -393,6 +431,8 @@ receiving a skip; a new or misclassified label is a harness failure.
 not missing-feature acceptance.
 `HeapExhausted`, `MeterAbort`, `StackOverflow` and the harness-only `StepLimit`
 report resource/limit stops; guest handlers cannot catch them.
+`HostAllocationFailed` reports a host allocator that refused what the ceilings admitted; it is
+not the program's outcome and is never committed (`Halt::is_host_failure`, `WASM-MEMORY.md`).
 `Decode` names malformed bytecode, and `Throw` carries an escaping guest exception.
 See `Halt::is_panic`, `ExecutionOutcome::classify`, the runner verdict arms and
 `ironhorse-vm/tests/halt_label_registry.rs` for the actual classification rules.

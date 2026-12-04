@@ -266,6 +266,10 @@ impl Interp {
         validate_restore_chain(&slots, self.environment.global_obj, &mut Default::default())?;
         self.slots = slots;
         self.chunks = chunks;
+        // The restored arena carries no side-storage ledger; charge it for
+        // whatever tables exist now. The row restores re-derive it as they
+        // rebuild their tables.
+        self.rederive_side_reserved();
         self.stack = stack;
         self.meter.restore(meter);
         // SymbolTables ledger row: only `symbol_names` is serialized; the
@@ -408,10 +412,25 @@ impl Interp {
     /// serialization: `(owner slot, spec length, items ascending by
     /// index)`. Item values are ordinary [`Slot`]s — their slot/chunk
     /// references round-trip with the arenas.
+    ///
+    /// `%Array.prototype%`'s row is boot state: boot registers the empty
+    /// array, and a restore starts from a booted machine. It is stored only
+    /// once a program has given it a length, so a pristine image carries no
+    /// array rows.
     pub fn arrays_snapshot(&self) -> Vec<ArraySnapshot> {
+        // A snapshot point is where a restore re-derives the side-storage
+        // ledger from these rows, so the live ledger must already equal it.
+        debug_assert_eq!(
+            self.chunks.side_reserved(),
+            self.side_storage_charge(),
+            "side-storage ledger drifted from the tables"
+        );
         let mut out: Vec<ArraySnapshot> = self
             .arrays
             .iter()
+            .filter(|(owner, a)| {
+                **owner != self.array_proto || a.length != 0 || !a.items().is_empty()
+            })
             .map(|(owner, a)| {
                 (
                     owner.0,
@@ -449,6 +468,63 @@ impl Interp {
             })
             .collect();
         out.sort_unstable_by_key(|(owner, _, _, _)| *owner);
+        out
+    }
+
+    /// [`Self::arrays_snapshot`] read in place: the same rows in the same
+    /// owner-ascending order, with the same `%Array.prototype%` omission,
+    /// borrowed rather than copied (the streaming snapshot writer's view;
+    /// WASM-BLOCKERS.md B7). The vector holds one small view per array, not
+    /// the items.
+    pub fn arrays_rows(&self) -> Vec<ArrayRowView<'_>> {
+        let mut out: Vec<ArrayRowView<'_>> = self
+            .arrays
+            .iter()
+            .filter(|(owner, a)| {
+                **owner != self.array_proto || a.length != 0 || !a.items().is_empty()
+            })
+            .map(|(owner, a)| ArrayRowView {
+                owner: owner.0,
+                length: a.length,
+                items: a.items(),
+            })
+            .collect();
+        out.sort_unstable_by_key(|row| row.owner);
+        out
+    }
+
+    /// [`Self::index_props_snapshot`] read in place (see
+    /// [`Self::arrays_rows`]); the view's `length` is the row's high-water
+    /// mark.
+    pub fn index_props_rows(&self) -> Vec<ArrayRowView<'_>> {
+        let mut out: Vec<ArrayRowView<'_>> = self
+            .index_props
+            .iter()
+            .map(|(owner, props)| ArrayRowView {
+                owner: owner.0,
+                length: props.length,
+                items: props.items(),
+            })
+            .collect();
+        out.sort_unstable_by_key(|row| row.owner);
+        out
+    }
+
+    /// [`Self::collections_snapshot`] read in place (see
+    /// [`Self::arrays_rows`]): one small view per collection, the entries
+    /// borrowed from the live table.
+    pub fn collections_rows(&self) -> Vec<CollectionRowView<'_>> {
+        let mut out: Vec<CollectionRowView<'_>> = self
+            .collections
+            .iter()
+            .map(|(owner, c)| CollectionRowView {
+                owner: owner.0,
+                kind: c.kind.code(),
+                table_length: c.table_length,
+                data: c,
+            })
+            .collect();
+        out.sort_unstable_by_key(|row| row.owner);
         out
     }
 
@@ -896,35 +972,53 @@ impl Interp {
 
     /// Quiescent snapshot of the `array_buffers` side table (ledger
     /// `ArrayBuffers` row, the `ABUF` atom), ascending by owning slot:
-    /// `(owner slot, backing chunk offset, byte length, flags)`. The
-    /// backing BYTES travel with the chunk arena (`BLOC`); this row is
-    /// the geometry that makes them readable. Flags fold the two
-    /// satellite brand sets in: bit 0 = detached
+    /// `(owner slot, backing chunk offset, byte length, flags, maximum byte
+    /// length)`. The backing BYTES travel with the chunk arena (`BLOC`);
+    /// this row is the geometry that makes them readable. Flags fold the
+    /// two satellite brand sets and resizability in: bit 0 = detached
     /// ([`Self::detached_buffers`]), bit 1 = shared
-    /// ([`Self::shared_buffers`]).
-    pub fn array_buffers_snapshot(&self) -> Vec<(u32, u32, u32, u8)> {
-        let mut out: Vec<(u32, u32, u32, u8)> = self
+    /// ([`Self::shared_buffers`]), bit 2 = resizable (growable when
+    /// shared), whose maximum is the fifth field — 0 for a fixed-length
+    /// buffer.
+    pub fn array_buffers_snapshot(&self) -> Vec<(u32, u32, u32, u8, u32)> {
+        let mut out: Vec<(u32, u32, u32, u8, u32)> = self
             .array_buffers
             .iter()
             .map(|(owner, b)| {
                 let flags = u8::from(self.detached_buffers.contains(owner))
-                    | (u8::from(self.shared_buffers.contains(owner)) << 1);
-                (owner.0, b.data.0, b.length, flags)
+                    | (u8::from(self.shared_buffers.contains(owner)) << 1)
+                    | (u8::from(b.max_length.is_some()) << 2);
+                (
+                    owner.0,
+                    b.data.0,
+                    b.length,
+                    flags,
+                    b.max_length.unwrap_or(0),
+                )
             })
             .collect();
-        out.sort_unstable_by_key(|(owner, _, _, _)| *owner);
+        out.sort_unstable_by_key(|(owner, _, _, _, _)| *owner);
         out
     }
 
     /// Quiescent snapshot of the `typed_arrays` side table (ledger
     /// `TypedArrays` row, the `TARR` atom), ascending by owning slot:
     /// `(owner slot, element kind, buffer slot, byte offset, element
-    /// length)`. `kind` indexes [`TYPED_ARRAY_TYPES`].
+    /// length)`. `kind` indexes [`TYPED_ARRAY_TYPES`]; a length-tracking
+    /// view's length is [`VIEW_LENGTH_TRACKING`].
     pub fn typed_arrays_snapshot(&self) -> Vec<(u32, u8, u32, u32, u32)> {
         let mut out: Vec<(u32, u8, u32, u32, u32)> = self
             .typed_arrays
             .iter()
-            .map(|(owner, t)| (owner.0, t.kind, t.buffer.0, t.offset, t.length))
+            .map(|(owner, t)| {
+                (
+                    owner.0,
+                    t.kind,
+                    t.buffer.0,
+                    t.offset,
+                    t.array_length.unwrap_or(VIEW_LENGTH_TRACKING),
+                )
+            })
             .collect();
         out.sort_unstable_by_key(|(owner, _, _, _, _)| *owner);
         out
@@ -932,12 +1026,20 @@ impl Interp {
 
     /// Quiescent snapshot of the `data_views` side table (ledger
     /// `DataViews` row, the `DVIW` atom), ascending by owning slot:
-    /// `(owner slot, buffer slot, byte offset, byte length)`.
+    /// `(owner slot, buffer slot, byte offset, byte length)`, the length of
+    /// a length-tracking view being [`VIEW_LENGTH_TRACKING`].
     pub fn data_views_snapshot(&self) -> Vec<(u32, u32, u32, u32)> {
         let mut out: Vec<(u32, u32, u32, u32)> = self
             .data_views
             .iter()
-            .map(|(owner, d)| (owner.0, d.buffer.0, d.offset, d.size))
+            .map(|(owner, d)| {
+                (
+                    owner.0,
+                    d.buffer.0,
+                    d.offset,
+                    d.byte_length.unwrap_or(VIEW_LENGTH_TRACKING),
+                )
+            })
             .collect();
         out.sort_unstable_by_key(|(owner, _, _, _)| *owner);
         out
@@ -948,14 +1050,18 @@ impl Interp {
     /// freshly restored machine whose tables are empty, AFTER the
     /// arenas are in place (the buffer extents are validated against
     /// the restored chunk arena). Validates every row — an unknown
-    /// element kind, a flags byte outside the two brand bits, a NULL
-    /// or out-of-arena backing extent, a view naming a buffer with no
-    /// row, or live view geometry past its buffer's length — before any
-    /// family table changes. Detached buffers retain their views' former geometry
-    /// because the observable accessors project those views as zero-length.
+    /// element kind, a flags byte outside the three defined bits, a
+    /// maximum below its buffer's length or past the allocation ceiling,
+    /// a NULL or out-of-arena backing extent, a view naming a buffer with
+    /// no row, a length-tracking view on a fixed-length buffer, or view
+    /// geometry its buffer could never have covered — before any family
+    /// table changes. Detached buffers retain their views' former geometry
+    /// because the observable accessors project those views as zero-length;
+    /// a view on a resizable buffer may likewise be out of bounds, but never
+    /// past the buffer's maximum.
     pub(super) fn restore_typed_array_family(
         &mut self,
-        buffers: Vec<(u32, u32, u32, u8)>,
+        buffers: Vec<(u32, u32, u32, u8, u32)>,
         views: Vec<(u32, u8, u32, u32, u32)>,
         data_views: Vec<(u32, u32, u32, u32)>,
     ) -> Result<(), RestoreError> {
@@ -975,9 +1081,16 @@ impl Interp {
                 return Err(refuse("owner has multiple buffer-family brands"));
             }
         }
-        for &(_, data, length, flags) in &buffers {
-            if flags > 0b11 {
+        for &(_, data, length, flags, max_length) in &buffers {
+            if flags > 0b111 {
                 return Err(refuse("unknown buffer flags"));
+            }
+            if if flags & 0b100 != 0 {
+                max_length < length || max_length > 0x7FFF_FFFF
+            } else {
+                max_length != 0
+            } {
+                return Err(refuse("buffer maximum disagrees with its length"));
             }
             let stored_length = self
                 .chunks
@@ -991,39 +1104,53 @@ impl Interp {
                 return Err(refuse("buffer length disagrees with backing state"));
             }
         }
+        // `(byte length, flags, maximum)` of the buffer a view names.
         let buffer_state = |owner| {
             buffers
                 .binary_search_by_key(&owner, |row| row.0)
                 .ok()
-                .map(|index| (buffers[index].2, buffers[index].3))
+                .map(|index| (buffers[index].2, buffers[index].3, buffers[index].4))
                 .ok_or_else(|| refuse("view has no buffer row"))
         };
+        // Whether a view's byte range `[offset, end)` (`None` for a
+        // length-tracking view) is one its buffer could hold.
+        let covered =
+            |offset: u32, end: Option<u64>, (buffer_length, flags, max): (u32, u8, u32)| {
+                if flags & 0b100 != 0 {
+                    end.unwrap_or(u64::from(offset)) <= u64::from(max)
+                } else {
+                    end.is_some() && (flags & 1 != 0 || end <= Some(u64::from(buffer_length)))
+                }
+            };
         for &(_, kind, buffer, offset, length) in &views {
             let ty = TYPED_ARRAY_TYPES
                 .get(kind as usize)
                 .ok_or_else(|| refuse("unknown typed-array kind"))?;
-            let (buffer_length, flags) = buffer_state(buffer)?;
+            let state = buffer_state(buffer)?;
             if offset % (1u32 << ty.shift) != 0 {
                 return Err(refuse("typed-array offset is not aligned"));
             }
-            let end = u64::from(offset) + (u64::from(length) << ty.shift);
-            if flags & 1 == 0 && end > u64::from(buffer_length) {
+            let end = (length != VIEW_LENGTH_TRACKING)
+                .then(|| u64::from(offset) + (u64::from(length) << ty.shift));
+            if !covered(offset, end, state) {
                 return Err(refuse("typed-array range exceeds buffer"));
             }
         }
         for &(_, buffer, offset, size) in &data_views {
-            let (buffer_length, flags) = buffer_state(buffer)?;
-            if flags & 1 == 0 && u64::from(offset) + u64::from(size) > u64::from(buffer_length) {
+            let state = buffer_state(buffer)?;
+            let end = (size != VIEW_LENGTH_TRACKING).then(|| u64::from(offset) + u64::from(size));
+            if !covered(offset, end, state) {
                 return Err(refuse("data-view range exceeds buffer"));
             }
         }
-        for (owner, data, length, flags) in buffers {
+        for (owner, data, length, flags, max_length) in buffers {
             let owner = crate::value::SlotIndex(owner);
             self.array_buffers.insert(
                 owner,
                 ArrayBufferData {
                     data: crate::value::ChunkOffset(data),
                     length,
+                    max_length: (flags & 0b100 != 0).then_some(max_length),
                 },
             );
             if flags & 1 != 0 {
@@ -1034,13 +1161,17 @@ impl Interp {
             }
         }
         for (owner, kind, buffer, offset, length) in views {
+            let resizable_buffer = self.array_buffers[&crate::value::SlotIndex(buffer)]
+                .max_length
+                .is_some();
             self.typed_arrays.insert(
                 crate::value::SlotIndex(owner),
                 TypedArrayData {
                     kind,
                     buffer: crate::value::SlotIndex(buffer),
                     offset,
-                    length,
+                    array_length: (length != VIEW_LENGTH_TRACKING).then_some(length),
+                    resizable_buffer,
                 },
             );
         }
@@ -1050,7 +1181,7 @@ impl Interp {
                 DataViewData {
                     buffer: crate::value::SlotIndex(buffer),
                     offset,
-                    size,
+                    byte_length: (size != VIEW_LENGTH_TRACKING).then_some(size),
                 },
             );
         }
@@ -1062,10 +1193,16 @@ impl Interp {
     /// each primitive wrapper instance's boxed value. The value is an
     /// ordinary [`Slot`] — its chunk reference (a boxed String)
     /// round-trips with the arenas.
+    ///
+    /// The String, Number and Boolean prototypes' rows are boot state that
+    /// no program can change (`""`, `+0`, `false`), and a restore starts
+    /// from a booted machine, so they are never stored.
     pub fn wrappers_snapshot(&self) -> Vec<(u32, Slot)> {
+        let boot = [self.string_proto, self.number_proto, self.boolean_proto];
         let mut out: Vec<(u32, Slot)> = self
             .wrapper_data
             .iter()
+            .filter(|(owner, _)| !boot.contains(owner))
             .map(|(owner, v)| (owner.0, *v))
             .collect();
         out.sort_unstable_by_key(|(owner, _)| *owner);
@@ -1934,6 +2071,7 @@ impl Interp {
         const ROW: &str = "IntlBoundFunctions";
         let refuse = |reason| RestoreError { row: ROW, reason };
         self.validate_restore_owners(rows.iter().map(|row| row.function), ROW)?;
+        let mut owners = std::collections::BTreeSet::new();
         for row in &rows {
             self.validate_restore_owner(row.owner, ROW)?;
             if self
@@ -1941,6 +2079,11 @@ impl Interp {
                 .contains_key(&crate::value::SlotIndex(row.function))
             {
                 return Err(refuse("function owner already has metadata"));
+            }
+            // One bound function per Intl object: a second would make the
+            // `compare` getter's reverse lookup depend on hash order.
+            if !owners.insert(row.owner) {
+                return Err(refuse("Intl owner has more than one bound function"));
             }
             let owner = crate::value::SlotIndex(row.owner);
             match row.kind {
@@ -2178,6 +2321,128 @@ impl Interp {
         Ok(())
     }
 
+    /// The `WeakRef` rows (`WKRF`), owner-ascending: a cleared target
+    /// travels as `u32::MAX`, exactly as the live table holds it.
+    pub fn weak_refs_snapshot(&self) -> Vec<WeakRefRow> {
+        let mut rows: Vec<WeakRefRow> = self
+            .weak_refs
+            .iter()
+            .map(|(owner, data)| WeakRefRow {
+                owner: owner.0,
+                target: data.target.0,
+            })
+            .collect();
+        rows.sort_unstable_by_key(|row| row.owner);
+        rows
+    }
+
+    /// Validate and restore the `WeakRef` rows as one batch. A live target
+    /// must name a live instance: the dead-key prune nulls a target before
+    /// the sweep frees it, so an honest row never names a free slot.
+    pub(super) fn restore_weak_refs(&mut self, rows: Vec<WeakRefRow>) -> Result<(), RestoreError> {
+        self.validate_restore_owners(rows.iter().map(|row| row.owner), "WeakRefs")?;
+        for row in &rows {
+            if row.target != u32::MAX {
+                self.validate_restore_owner(row.target, "WeakRefs")?;
+            }
+        }
+        for row in rows {
+            self.weak_refs.insert(
+                crate::value::SlotIndex(row.owner),
+                WeakRefData {
+                    target: crate::value::SlotIndex(row.target),
+                },
+            );
+        }
+        Ok(())
+    }
+
+    /// The `FinalizationRegistry` rows (`FNRG`), owner-ascending, each with
+    /// its cells in registration order; a dead target or absent token
+    /// travels as `u32::MAX`.
+    pub fn finalization_registries_snapshot(&self) -> Vec<FinalizationRegistryRow> {
+        let mut rows: Vec<FinalizationRegistryRow> = self
+            .finalization_registries
+            .iter()
+            .map(|(owner, data)| FinalizationRegistryRow {
+                owner: owner.0,
+                callback: data.callback,
+                changed: data.changed,
+                cells: data
+                    .cells
+                    .iter()
+                    .map(|cell| FinalizationCellRow {
+                        target: cell.target.0,
+                        holdings: cell.holdings,
+                        token: cell.token.0,
+                    })
+                    .collect(),
+            })
+            .collect();
+        rows.sort_unstable_by_key(|row| row.owner);
+        rows
+    }
+
+    /// Validate and restore the `FinalizationRegistry` rows as one batch.
+    /// The callback must be a reference (construction checked callability;
+    /// its identity is the cross-table obligation restored functions and
+    /// proxies carry); live targets and tokens must name live instances;
+    /// a registry flagged CHANGED must hold at least one dead cell, since
+    /// the cleanup clears the flag once none remain.
+    pub(super) fn restore_finalization_registries(
+        &mut self,
+        rows: Vec<FinalizationRegistryRow>,
+    ) -> Result<(), RestoreError> {
+        self.validate_restore_owners(rows.iter().map(|row| row.owner), "FinalizationRegistries")?;
+        for row in &rows {
+            if row.callback.kind != Kind::Reference {
+                return Err(RestoreError {
+                    row: "FinalizationRegistries",
+                    reason: "cleanup callback is not a reference",
+                });
+            }
+            if row.changed && row.cells.iter().all(|cell| cell.target != u32::MAX) {
+                return Err(RestoreError {
+                    row: "FinalizationRegistries",
+                    reason: "registry flagged for cleanup holds no dead cell",
+                });
+            }
+            for cell in &row.cells {
+                if cell.target != u32::MAX {
+                    self.validate_restore_owner(cell.target, "FinalizationRegistries")?;
+                }
+                if cell.token != u32::MAX {
+                    self.validate_restore_owner(cell.token, "FinalizationRegistries")?;
+                }
+            }
+        }
+        self.validate_restore_values(
+            rows.iter().flat_map(|row| {
+                std::iter::once(row.callback).chain(row.cells.iter().map(|cell| cell.holdings))
+            }),
+            "FinalizationRegistries",
+        )?;
+        for row in rows {
+            self.finalization_registries.insert(
+                crate::value::SlotIndex(row.owner),
+                FinalizationRegistryData {
+                    callback: row.callback,
+                    changed: row.changed,
+                    cells: row
+                        .cells
+                        .into_iter()
+                        .map(|cell| FinalizationCell {
+                            target: crate::value::SlotIndex(cell.target),
+                            holdings: cell.holdings,
+                            token: crate::value::SlotIndex(cell.token),
+                        })
+                        .collect(),
+                },
+            );
+        }
+        Ok(())
+    }
+
     pub(super) fn saved_frame_snapshot(
         &self,
         frame: &SavedFrame,
@@ -2300,6 +2565,19 @@ impl Interp {
                     {
                         return Err(refuse("invalid suspended property key"));
                     }
+                }
+                (Kind::EnvReference, _)
+                    if value.flag & crate::value::SUPER_PRIMITIVE_RECEIVER != 0 =>
+                {
+                    // A computed super reference with a non-object receiver.
+                    let Some(receiver) = value.super_receiver() else {
+                        return Err(refuse("invalid suspended super reference"));
+                    };
+                    if value.id != 0 || value.next.is_null() {
+                        return Err(refuse("invalid suspended super reference"));
+                    }
+                    self.validate_restore_value_shape(receiver, ROW)?;
+                    self.validate_restore_owner(value.next.0, ROW)?;
                 }
                 (Kind::EnvReference, Payload::Reference(receiver)) => {
                     if value.id != 0 || value.flag != 0 {
@@ -3698,6 +3976,8 @@ impl Interp {
         install(&mut self.segments, t.segments);
         install(&mut self.segment_iterators, t.segment_iterators);
         install(&mut self.date_time_formats, t.date_time_formats);
+        // Restored `%Segments%` objects keep their inputs and segment lists.
+        self.rederive_side_reserved();
         Ok(())
     }
 
@@ -3706,7 +3986,7 @@ impl Interp {
     /// Free-listed owners are skipped (a swept cursor's row names
     /// nothing, and its collection may be gone). Two normalizations
     /// at the boundary (see [`IteratorRow`]): a collection cursor's
-    /// physical entry index becomes the live-entry ORDINAL — matching
+    /// position (an entry sequence number) becomes the live-entry ORDINAL — matching
     /// the `COLL` row's tombstone compaction — and a stale cursor
     /// (its collection's clear-generation moved) emits `done: true`,
     /// exactly the latch its next `next()` would have set.
@@ -3721,10 +4001,10 @@ impl Interp {
                     continue;
                 };
                 let stale = c.generation() != st.generation;
-                let ordinal = c.entries()[..(st.index as usize).min(c.entries().len())]
-                    .iter()
-                    .filter(|e| e.is_some())
-                    .count() as u32;
+                let ordinal = c.live_ordinal(&crate::bulk::CollCursor {
+                    seq: st.coll_seq,
+                    hint: st.index,
+                });
                 (ordinal, st.done || stale)
             } else {
                 (st.index, st.done)
@@ -3751,9 +4031,9 @@ impl Interp {
     /// string cursor past its text or splitting a UTF-16 unit, or a
     /// RegExp String Iterator with invalid mode bits or malformed UTF-16, a
     /// lazy Iterator helper missing its underlying iterator or its holder
-    /// array, or
-    /// a for-in cursor past its key list or holding a key id outside the
-    /// restored name table.
+    /// array, or a for-in cursor without the level it steps or its result,
+    /// past its key list, or holding a key id outside the restored name
+    /// table.
     pub(super) fn restore_iterators(&mut self, rows: Vec<IteratorRow>) -> Result<(), RestoreError> {
         const ROW: &str = "Iterators";
         self.validate_restore_owners(rows.iter().map(|row| row.owner), ROW)?;
@@ -3781,7 +4061,7 @@ impl Interp {
         }
 
         for r in &rows {
-            if r.kind > 14 {
+            if r.kind > 15 {
                 return Err(RestoreError {
                     row: ROW,
                     reason: "malformed iterator state",
@@ -3796,8 +4076,10 @@ impl Interp {
                 // The re-entrancy latch rides `generation`, which the row does
                 // not carry: a snapshot is only taken at a quiescent point,
                 // where no helper is mid-step, so restore's zero is always the
-                // live value.
-                10..=14 => {
+                // live value. `Iterator.concat` (kind 15) has no underlying
+                // iterator: its `iterable` is the internal Array of
+                // `(item, open method)` pairs, which must really be one.
+                10..=15 => {
                     // A spent helper has released its underlying iterator, so
                     // `iterable` is NULL on a DONE row and must not be on one
                     // that can still yield. The holder array survives either
@@ -3807,6 +4089,11 @@ impl Interp {
                         || !r.enum_keys.is_empty()
                         || !r.str_bytes.is_empty()
                         || !self.arrays.contains_key(&crate::value::SlotIndex(r.result))
+                        || (r.kind == 15
+                            && !r.done
+                            && !self
+                                .arrays
+                                .contains_key(&crate::value::SlotIndex(r.iterable)))
                     {
                         return Err(RestoreError {
                             row: ROW,
@@ -3821,7 +4108,7 @@ impl Interp {
                             reason: "malformed iterator state",
                         });
                     };
-                    if r.index as usize > c.entries().len() {
+                    if r.index as usize > c.physical_len() {
                         return Err(RestoreError {
                             row: ROW,
                             reason: "malformed iterator state",
@@ -3837,7 +4124,14 @@ impl Interp {
                     }
                 }
                 3 => {
-                    if r.index as usize > r.enum_keys.len() {
+                    // The level being stepped is always an object: even
+                    // `for (k in null)` names `%Object.prototype%`, and
+                    // `enumerator_next` reads its own properties and writes
+                    // its result.
+                    if r.iterable == crate::value::SlotIndex::NULL.0
+                        || r.result == crate::value::SlotIndex::NULL.0
+                        || r.index as usize > r.enum_keys.len()
+                    {
                         return Err(RestoreError {
                             row: ROW,
                             reason: "malformed iterator state",
@@ -3893,11 +4187,20 @@ impl Interp {
                     iterable: crate::value::SlotIndex(r.iterable),
                     index: r.index,
                     kind: r.kind,
+                    // A collection cursor's persisted index is a live-entry
+                    // ordinal, which is the sequence number the restored
+                    // list gives that entry (`CollectionData::restored_cursor`).
+                    coll_seq: if (5..=7).contains(&r.kind) {
+                        u64::from(r.index)
+                    } else {
+                        0
+                    },
                     generation: 0,
                     result: crate::value::SlotIndex(r.result),
                     done: r.done,
                     enum_keys: std::rc::Rc::new(r.enum_keys),
                     str_bytes: std::rc::Rc::new(r.str_bytes),
+                    enum_visited: None,
                 },
             );
         }
@@ -4133,9 +4436,9 @@ impl Interp {
             for (index, value) in items {
                 // Through the counted accessor, like every other restore
                 // insert, so the side-ref page counts the partial collector
-                // reads are rebuilt in lockstep — but UNMETERED: the guest
-                // paid for this store when it built it.
-                self.index_prop_store(owner, index, value);
+                // reads are rebuilt in lockstep — but UNMETERED and
+                // UNCHARGED: the guest paid for this store when it built it.
+                self.index_prop_restore(owner, index, value);
             }
             // Restore the mark itself, after the inserts (which only raise it
             // to the greatest index they carry). A row whose items are all
@@ -4148,7 +4451,7 @@ impl Interp {
             let mut a = crate::bulk::ArrayData::default();
             a.length = length;
             for (index, value) in items {
-                a.insert_item(index, value, &mut self.side_refs);
+                a.restore_item(index, value, &mut self.side_refs);
             }
             self.arrays.insert(crate::value::SlotIndex(owner), a);
         }
@@ -4157,7 +4460,7 @@ impl Interp {
                 .expect("collection kind was validated before restore");
             let mut c = crate::bulk::CollectionData::new(kind, table_length);
             for (key, value) in entries {
-                c.push_entry(key, value, &mut self.side_refs);
+                c.restore_entry(key, value, &mut self.side_refs);
             }
             self.collections.insert(crate::value::SlotIndex(owner), c);
         }
@@ -4166,6 +4469,7 @@ impl Interp {
             self.symbol_registry.insert(key.clone(), desc);
             self.symbol_registry_keys.insert(desc, key);
         }
+        self.rederive_side_reserved();
         Ok(())
     }
 
@@ -4273,6 +4577,30 @@ impl Interp {
         self.chunks.clear_dirty_after_commit(false);
     }
 
+    /// Acknowledge the slot arena's free list as the store now holds it,
+    /// after a successful commit. See
+    /// [`crate::SlotArena::acknowledge_free_list`].
+    pub fn acknowledge_free_list(&mut self) -> crate::FreeListAck {
+        self.slots.acknowledge_free_list()
+    }
+
+    /// The slot arena's free list as it was restored from the store,
+    /// keeping what restore itself popped for the next checkpoint. See
+    /// [`crate::SlotArena::free_list_baseline`].
+    pub fn free_list_baseline(&self) -> crate::FreeListAck {
+        self.slots.free_list_baseline()
+    }
+
+    /// Stop relying on a lazy backing that belongs to another store: fault
+    /// every page and extent in and mark them all unbacked, so nothing is
+    /// evicted and nothing faults from that store again. A store session
+    /// calls this when it binds a machine unbound from an earlier session.
+    /// No-op on a detached machine.
+    pub fn abandon_backing(&mut self) {
+        self.slots.abandon_backing();
+        self.chunks.abandon_backing();
+    }
+
     /// Check the store session's backing authority before committing bytes.
     /// This exposes no authority and does not read or mutate any heap page.
     pub fn check_backing_authority(
@@ -4285,9 +4613,9 @@ impl Interp {
         Ok(())
     }
 
-    /// Acknowledge a commit to the pinned backing and advance its geometry.
-    /// The store adapter must update its page source to the committed state
-    /// first. Only the authority minted with these arenas can authorize this.
+    /// Acknowledge a commit to the pinned backing and advance its geometry,
+    /// after the commit has landed in the store the page source reads. Only
+    /// the authority minted with these arenas can authorize this.
     /// A capability for any other pair is refused before changing metadata.
     pub fn acknowledge_backing_commit(
         &mut self,

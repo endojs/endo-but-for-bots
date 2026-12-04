@@ -48,7 +48,7 @@ jobs:
       - run: corepack enable
 
       - name: Setup Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
           cache: yarn
@@ -71,7 +71,7 @@ jobs:
           # and no longer reads the custom token from the `GITHUB_TOKEN` env var:
           # it must be passed via the `github-token` input, otherwise the action
           # pushes as the default `github.token` identity instead of RELEASE_TOKEN.
-          publish-script: yarn changeset tag
+          publish-script: yarn changeset git-tag
           create-github-releases: true
           github-token: ${{ secrets.RELEASE_TOKEN }}
           # v2's push default flipped from git-CLI to the GitHub API; keep the v1

@@ -408,6 +408,21 @@ struct Target {
     original: Option<usize>,
 }
 
+/// What `fxFunctionNodeCode` keeps across coding its parameters and body:
+/// the function's scope, the target after its code, and the coder's
+/// per-function state to restore.
+struct FunctionCode {
+    scope: usize,
+    target: usize,
+    saved_env: i32,
+    saved_eval: bool,
+    saved_program: bool,
+    saved_scope_level: i32,
+    saved_break: Option<usize>,
+    saved_continue: Option<usize>,
+    saved_return: Option<usize>,
+}
+
 /// The coder — XS's `txCoder`. Holds the record list, the target arena,
 /// the running stack/scope counters, and the program/eval flags the node
 /// emitters branch on.
@@ -432,6 +447,18 @@ pub struct Coder<'a, 'm> {
     /// the whole chain's value `undefined`; the `Chain` wrapper creates and
     /// places it. `None` outside a chain.
     chain_target: Option<usize>,
+    /// The stack level a short-circuit must land at on `chain_target`: one
+    /// above the chain's start for a value, two for a callee's
+    /// receiver/value pair (`fxChainNodeCodeThis`).
+    chain_level: i32,
+    /// The landing pads a short-circuit deeper than `chain_level` takes
+    /// instead: the swap path of each enclosing optional call whose callee
+    /// is being coded (`a?.b()?.()`), with the stack level it expects. XS
+    /// branches every link of a chain to `chain_target`, whatever the stack
+    /// holds; these keep each landing balanced. Those below
+    /// `chain_pads_floor` belong to an outer chain.
+    chain_pads: Vec<(usize, i32)>,
+    chain_pads_floor: usize,
     /// The atom table (`parser->symbolTable`), seeded with the built-ins.
     symbols: SymbolTable<'m>,
     tree: &'a ScopeTree,
@@ -450,13 +477,13 @@ pub struct Coder<'a, 'm> {
     /// its binding/assignment target (XS sets `node->symbol` before the
     /// value is coded, so the name lands in the `CONSTRUCTOR_FUNCTION` /
     /// `FUNCTION` operand). Set by the naming site, consumed by
-    /// `code_function`.
+    /// the function arm (`code_function_open`).
     pending_name: Option<SymbolName>,
     /// Staged for the next function value: it is an object/class accessor
     /// (getter/setter). XS marks the function node itself `mxGetterFlag`/
     /// `mxSetterFlag`, but the Rust parser stamps those on the *property*,
     /// so the naming site relays it here to pick the `FUNCTION`
-    /// creation-op. Captured (and cleared) at the top of `code_function`.
+    /// creation-op. Captured (and cleared) by `code_function_open`.
     pending_accessor: bool,
     /// XS's `mxExpressionNoValue`, staged for the *next* dispatched node: a
     /// statement or `for` iteration discards its expression's value, so a
@@ -499,8 +526,8 @@ pub struct Coder<'a, 'm> {
     /// binding (coded through the reference/assign path, never
     /// `code_declare`) is correctly exempt.
     error: Option<crate::parser::ParseError>,
-    /// Tree levels currently on the native stack (see
-    /// [`crate::ast::TREE_DEPTH_LIMIT`] and [`Self::code_node`]).
+    /// Tree levels currently entered, on the native stack or the walk's
+    /// (see [`crate::ast::TREE_DEPTH_LIMIT`] and [`Self::code_node`]).
     depth: u32,
 }
 
@@ -522,6 +549,9 @@ impl<'a, 'm> Coder<'a, 'm> {
             first_continue_target: None,
             return_target: None,
             chain_target: None,
+            chain_level: 0,
+            chain_pads: Vec::new(),
+            chain_pads_floor: 0,
             symbols: SymbolTable::seeded(meter),
             tree,
             declaration_flags: tree
@@ -658,23 +688,21 @@ impl<'a, 'm> Coder<'a, 'm> {
     /// parser interns in an order that diverges from AST pre-order (e.g.
     /// numeric/computed property keys, some declaration positions) are a
     /// named edge for the declaration/object slices.
-    fn intern_tree(&mut self, item: &Item) {
-        self.meter.work(1);
-        match item {
-            Item::Symbol(s) => {
-                self.symbols.intern(s);
-            }
-            Item::Node(n) => {
-                for c in &n.children {
-                    self.intern_tree(c);
+    fn intern_tree(&mut self, root: &Item) {
+        // A pre-order worklist (STACK-DEPTH-REFACTOR.md D1b): children are
+        // pushed in reverse, so the visits and their work charges come in the
+        // recursion's order.
+        let mut stack: Vec<&Item> = vec![root];
+        while let Some(item) = stack.pop() {
+            self.meter.work(1);
+            match item {
+                Item::Symbol(s) => {
+                    self.symbols.intern(s);
                 }
+                Item::Node(n) => stack.extend(n.children.iter().rev()),
+                Item::List(items) => stack.extend(items.iter().rev()),
+                Item::Null => {}
             }
-            Item::List(items) => {
-                for c in items {
-                    self.intern_tree(c);
-                }
-            }
-            Item::Null => {}
         }
     }
 
@@ -952,8 +980,9 @@ impl<'a, 'm> Coder<'a, 'm> {
     /// (a hoisted function declaration's binding) allocates its slot here
     /// like any non-`var` declare — a `NEW_LOCAL`/`NEW_CLOSURE` with no
     /// value init (`fxScopeCodeDefineNodes` assigns the function value
-    /// later). Class brands are `Const` declarations too; the scoper never
-    /// produces a `Private` declaration for the source compilation entry.
+    /// later). Class brands are `Const` declarations too. A `Private`
+    /// declaration appears only in a direct eval's scope, a closure the
+    /// eval prologue binds to its caller's brand (`EVAL_PRIVATE`).
     fn assert_declared_kind(&self, token: Token) {
         assert!(
             matches!(
@@ -965,6 +994,7 @@ impl<'a, 'm> Coder<'a, 'm> {
                     | Token::Arg
                     | Token::Define
                     | Token::NoToken
+                    | Token::Private
             ),
             "declaration kind {:?} reached (function/class slice)",
             token
@@ -995,6 +1025,7 @@ impl<'a, 'm> Coder<'a, 'm> {
     /// `const` slot, so the body can refer to itself. The slot was
     /// allocated in `scope_coding_params`; the reference is a no-op (the
     /// name resolves to its own slot).
+    #[inline(never)]
     fn code_function_name(&mut self, scope: usize) {
         use crate::scoper::dflags;
         // A captured self-name (`fxDeclareNodeCodeAssign`'s `CONST` branch)
@@ -1025,6 +1056,40 @@ impl<'a, 'm> Coder<'a, 'm> {
 /// `Module` and `Eval` are all distinguished there; the coder reads it to pick
 /// a program's header shape.
 pub use crate::scoper::Goal;
+
+thread_local! {
+    /// Whether the compiler emits XS's own bytes where Ironhorse departs
+    /// from XS's compiler (see [`with_xs_bytes`]).
+    static XS_BYTES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Run `f` with the compiler emitting XS's own bytecode at each place where
+/// Ironhorse's compiler deliberately departs from XS's, so that a
+/// byte-identity differential still compares everything else byte for
+/// byte. The departures, each pinned by `coder_byte_identity.rs` and
+/// recorded in `ironhorse-262/tests/xs_departures.rs`:
+///
+/// - `delete o?.b` deletes the chain's member (XS deletes nothing);
+/// - `(eval)(s)` is a direct eval (XS calls it indirectly);
+/// - an array literal's spread and a rest element fill their array with
+///   CreateDataProperty (XS uses [[Set]], so an inherited setter runs).
+///
+/// For differential harnesses only: the bytes it produces carry XS's bugs.
+pub fn with_xs_bytes<R>(f: impl FnOnce() -> R) -> R {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            XS_BYTES.with(|flag| flag.set(self.0));
+        }
+    }
+    let _restore = Restore(XS_BYTES.with(|flag| flag.replace(true)));
+    f()
+}
+
+/// Whether [`with_xs_bytes`] is in effect on this thread.
+pub(crate) fn xs_bytes() -> bool {
+    XS_BYTES.with(std::cell::Cell::get)
+}
 
 /// Whether `source` declares a top-level `var` or function — the programs
 /// whose observable behavior can differ between [`Goal::Script`] and
@@ -1155,24 +1220,53 @@ fn compile_goal_metered(
 }
 
 fn compile_parser(
-    mut parser: crate::parser::Parser<'_>,
+    parser: crate::parser::Parser<'_>,
     goal: Goal,
     strict: bool,
+    meter: crate::meter::ParseMeter<'_>,
+) -> Result<(Vec<u8>, Vec<u8>), crate::parser::ParseError> {
+    let context = EvalContext {
+        strict,
+        ..EvalContext::default()
+    };
+    compile_parser_with(parser, goal, &context, meter)
+}
+
+/// [`compile_parser`] in an [`EvalContext`]: a field initializer's eval
+/// rejects `arguments`, and the scoper may resolve private names at run time.
+fn compile_parser_with(
+    mut parser: crate::parser::Parser<'_>,
+    goal: Goal,
+    context: &EvalContext,
     meter: crate::meter::ParseMeter<'_>,
 ) -> Result<(Vec<u8>, Vec<u8>), crate::parser::ParseError> {
     let module = goal == Goal::Module;
     let mut root = if module {
         parser.parse_module()?
     } else {
-        parser.parse_program(strict)?
+        parser.parse_program(context.strict)?
     };
+    // ContainsArguments of a field initializer reaches into a direct eval
+    // there (PerformEval's `inClassFieldInitializer`), as XS's `mxFieldFlag`.
+    if context.field && parser.uses_arguments() {
+        return Err(crate::parser::ParseError {
+            line: 1,
+            kind: crate::parser::ParseErrorKind::Syntax,
+            message: "invalid arguments".into(),
+        });
+    }
     // Script and Eval share the XS eval frame shape; the goal controls hoists.
     if !module {
         if let Item::Node(n) = &mut root {
             n.flags |= crate::ast::flags::EVAL;
         }
     }
-    let tree = crate::scoper::run_goal_for_compile(&root, goal, meter.clone())?;
+    let tree = crate::scoper::run_goal_for_compile_with(
+        &root,
+        goal,
+        meter.clone(),
+        context.private_environment,
+    )?;
     let mut coder = Coder::new(&tree, meter);
     coder.intern_tree(&root);
     // `Coder::report_kind` unwinds with `Poisoned` rather than returning, so
@@ -1363,6 +1457,78 @@ pub fn compile_atoms_units_budgeted_with_limit(
     })
 }
 
+/// What a direct `eval` inherits from the code that calls it (XS's
+/// `fxRunEval` flags): its strictness; whether `new.target` is allowed (the
+/// caller is a constructor-capable function); whether `super` property
+/// access is (the caller has a home object); whether it runs in a class field
+/// initializer, where `arguments` is a SyntaxError; and whether the caller's
+/// environment can supply a class's private names. With that last flag a
+/// strict eval resolves an unresolved `#name` at run time (`EVAL_PRIVATE`),
+/// as XS does, instead of rejecting it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EvalContext {
+    pub strict: bool,
+    pub new_target: bool,
+    pub super_property: bool,
+    pub field: bool,
+    pub private_environment: bool,
+}
+
+/// [`compile_atoms_units_budgeted_firewalled`] for a direct eval, compiled
+/// in its caller's [`EvalContext`].
+pub fn compile_atoms_units_eval_firewalled(
+    source: &[u16],
+    context: &EvalContext,
+    raw_budget: u64,
+    charge: &mut dyn FnMut(u64) -> bool,
+) -> Result<CompiledAtoms, CompileError> {
+    let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let meter = crate::ParseMeter::with_charge_callback(raw_budget, charge);
+        let result = compile_atoms_units_eval_with_meter(source, context, meter.clone());
+        if meter.exhausted() {
+            return Err(CompileError::MeterAbort);
+        }
+        let (bytecode, symbols) = result.map_err(CompileError::Parse)?;
+        Ok(CompiledAtoms {
+            bytecode,
+            symbols,
+            parse_meter_raw: meter.raw(),
+            parse_computrons: meter.computrons(),
+        })
+    }));
+    match caught {
+        Ok(result) => result,
+        Err(payload) => Err(CompileError::Invariant(panic_text(payload.as_ref()))),
+    }
+}
+
+/// Compile a direct eval's source in its caller's [`EvalContext`]: the
+/// [`Goal::Eval`] program, with the parser seeded with the context's
+/// `super`, `new.target` and field flags.
+pub fn compile_atoms_units_eval_with_meter(
+    source: &[u16],
+    context: &EvalContext,
+    meter: crate::ParseMeter<'_>,
+) -> Result<(Vec<u8>, Vec<u8>), crate::parser::ParseError> {
+    let result = crate::meter::catch_refusal(|| {
+        let mut parser =
+            crate::parser::Parser::with_units(source, context.strict, false, meter.clone())?;
+        let mut flags = 0;
+        if context.new_target {
+            flags |= crate::ast::flags::TARGET;
+        }
+        if context.super_property {
+            flags |= crate::ast::flags::SUPER;
+        }
+        parser.add_flags(flags);
+        compile_parser_with(parser, Goal::Eval, context, meter.clone())
+    });
+    if meter.exhausted() {
+        return Err(crate::meter::limit_error());
+    }
+    result.map_err(|()| crate::meter::limit_error())?
+}
+
 /// UTF-16 source counterpart of `compile_atoms_goal_with_meter`.
 pub fn compile_atoms_units_with_meter(
     source: &[u16],
@@ -1411,7 +1577,9 @@ pub fn compile_module_atoms(source: &str) -> Result<(Vec<u8>, Vec<u8>), crate::p
 impl Coder<'_, '_> {
     /// `fxNodeDispatchCode` for one child slot. A real node dispatches by
     /// kind; the other `Item` shapes never appear where an expression/
-    /// statement is expected in the ported surface.
+    /// statement is expected in the ported surface. The chain-forming arms
+    /// run in the walk (`coder/walk.rs`), which enters the nodes it reaches
+    /// in place, as [`Coder::code_node`] does.
     fn code(&mut self, item: &Item) {
         match item {
             Item::Node(n) => self.code_node(n),
@@ -1424,35 +1592,33 @@ impl Coder<'_, '_> {
         self.meter.work(1);
         // The parser refuses to build a tree deeper than
         // [`crate::ast::TREE_DEPTH_LIMIT`] and the scoper re-checks it before
-        // coding starts; this backstop keeps the coder's own recursion bounded
-        // regardless of how it is driven. `report` records the first error
-        // and the node is skipped — the output is discarded once an error is
-        // recorded, as for every other code-time `fxReportParserError`.
+        // coding starts; this backstop keeps the coder's own depth bounded
+        // regardless of how it is driven. `report` records the error and
+        // unwinds out of the pass, as XS's `fxReportParserError` does.
         if self.depth >= crate::ast::TREE_DEPTH_LIMIT {
             self.report(node.line, "stack overflow");
         }
         self.depth += 1;
-        self.code_node_inner(node);
+        // XS's `mxExpressionNoValue` and `mxTailRecursionFlag` are staged
+        // for exactly this node; capture and clear them so they never leak
+        // into a nested expression.
+        let no_value = std::mem::take(&mut self.no_value);
+        let tail = std::mem::take(&mut self.tail);
+        if !self.walk(node, no_value, tail) {
+            self.code_arm(node, no_value, tail);
+        }
         self.depth -= 1;
     }
 
-    fn code_node_inner(&mut self, node: &Node) {
+    /// The arms the walk does not run, for an entered node. `no_value` and
+    /// `tail` are its staged flags, already cleared, so they reach only the
+    /// propagators and consumers below.
+    #[inline(never)]
+    fn code_arm(&mut self, node: &Node, no_value: bool, tail: bool) {
         use Token::*;
-        // XS's `mxExpressionNoValue` is staged for exactly this (the
-        // statement/for-iteration) expression; capture and clear it so it
-        // never leaks into nested expressions.
-        let no_value = std::mem::take(&mut self.no_value);
-        // XS's `mxTailRecursionFlag`, staged for exactly this node; capture
-        // and clear it so it reaches only the propagators/consumers below and
-        // never leaks into a nested expression.
-        let tail = std::mem::take(&mut self.tail);
         match node.token {
             Program => self.code_program(node),
             Module => self.code_module(node),
-            Statements => self.code_statements(node),
-            Statement => self.code_statement(node),
-            Block => self.code_block(node),
-            If => self.code_if(node),
             // value leaves (`fxValueNodeCode`: push the description code)
             True | False | Null | Undefined => {
                 self.add_byte(1, value_code(node.token));
@@ -1488,24 +1654,6 @@ impl Coder<'_, '_> {
                 let bytes = bigint_limbs_le(&lit.digits, lit.radix as u32, &self.meter);
                 self.add_bigint(1, XS_CODE_BIGINT_1, bytes);
             }
-            // unary (`fxUnaryExpressionNodeCode`): operand then op, delta 0
-            Void | Not | BitNot | Minus | Plus | Typeof => {
-                self.code(&node.children[0]);
-                self.add_byte(0, unary_code(node.token));
-            }
-            // binary (`fxBinaryExpressionNodeCode`): left, right, op, delta -1
-            Add | Subtract | Multiply | Divide | Modulo | Exponentiation | BitAnd | BitOr
-            | BitXor | LeftShift | SignedRightShift | UnsignedRightShift | Equal | NotEqual
-            | StrictEqual | StrictNotEqual | Less | LessEqual | More | MoreEqual | Instanceof
-            | In => {
-                self.code(&node.children[0]);
-                self.code(&node.children[1]);
-                self.add_byte(-1, binary_code(node.token));
-            }
-            And => self.code_and(node, tail),
-            Or => self.code_or(node, tail),
-            Coalesce => self.code_coalesce(node, tail),
-            QuestionMark => self.code_question_mark(node, tail),
             Expressions => self.code_expressions(node, tail),
             // control flow (symbol-free surface)
             Label => self.code_label(node),
@@ -1535,46 +1683,21 @@ impl Coder<'_, '_> {
             // was not entered as a construct). A single stack-pushing byte.
             Target => self.add_byte(1, XS_CODE_TARGET),
             Regexp => self.code_regexp(node),
-            Template => self.code_template(node, tail),
+            Template => self.code_template(node),
             Access => self.code_access(node),
-            Chain => self.code_chain(node),
-            Option => self.code_option(node, tail),
-            Member => self.code_member(node),
-            PrivateMember => self.code_private_member(node),
             PrivateIdentifier => self.code_private_identifier(node),
-            MemberAt => self.code_member_at(node),
-            Call => self.code_call(node, tail),
             New => self.code_new(node),
             Params => self.code_params(node, false, false),
-            Assign => self.code_assign_node(node),
-            AddAssign
-            | SubtractAssign
-            | MultiplyAssign
-            | DivideAssign
-            | ModuloAssign
-            | ExponentiationAssign
-            | BitAndAssign
-            | BitOrAssign
-            | BitXorAssign
-            | LeftShiftAssign
-            | SignedRightShiftAssign
-            | UnsignedRightShiftAssign
-            | AndAssign
-            | OrAssign
-            | CoalesceAssign => self.code_compound(node, no_value),
             Increment | Decrement => self.code_postfix(node, no_value),
             Delete => self.code_delete(&node.children[0]),
             Object => self.code_object(node),
             Array => self.code_array(node),
             Binding => self.code_binding(node),
             Var | Let | Const | Using => self.code_declare(node),
-            Function | Generator => self.code_function(node),
-            Define => self.code_define(node),
-            Body => self.code_body(node),
+            // The walk runs every define (`walk.rs`), coded or not.
+            Define => unreachable!("the walk runs the define arm"),
             Return => self.code_return(node),
             ParamsBinding => self.code_params_binding(node),
-            Yield => self.code_yield(node),
-            Await => self.code_await(node),
             Delegate => self.code_delegate(node),
             Class => self.code_class(node),
             Super => self.code_super(node),
@@ -1590,6 +1713,7 @@ impl Coder<'_, '_> {
     }
 
     /// `fxProgramNodeCode`.
+    #[inline(never)]
     fn code_program(&mut self, node: &Node) {
         self.program_flag = true;
         if node.flags & crate::ast::flags::STRICT != 0 {
@@ -1639,6 +1763,7 @@ impl Coder<'_, '_> {
     /// with nothing to hoist keeps XS's strict shape byte for byte, so the
     /// deviation from the oracle's eval-goal bytes is confined to the one
     /// case whose semantics differ.
+    #[inline(never)]
     fn code_scope_eval(&mut self, node: &Node) {
         let scope = self.scope_of(node);
         let strict = self.tree.scopes[scope].flags & crate::ast::flags::STRICT != 0;
@@ -1657,8 +1782,17 @@ impl Coder<'_, '_> {
             if scope_count != 0 {
                 self.add_index(0, XS_CODE_RESERVE_1, scope_count);
                 self.scope_coding_block(scope);
-                for (_, token, _, _) in &declares {
-                    assert_ne!(*token, Token::Private, "eval private closure (class slice)");
+                // A private name a direct eval borrows from its caller's
+                // class: look it up in the environment and bind it, so the
+                // body's private accesses use the class's own brand.
+                for (id, token, sym, _) in &declares {
+                    if *token == Token::Private {
+                        let index = self.declare_index(scope, *id);
+                        let name = Self::sym_name(sym).expect("a private name");
+                        self.add_symbol(1, XS_CODE_EVAL_PRIVATE, name);
+                        self.add_index(0, XS_CODE_CONST_CLOSURE_1, index);
+                        self.add_byte(-1, XS_CODE_POP);
+                    }
                 }
             }
         } else {
@@ -1731,6 +1865,7 @@ impl Coder<'_, '_> {
     /// the `MODULE` opcode that assembles the module record. No debug
     /// metering (`LINE`/`PROFILE`) — the oracle module entry compiles with
     /// no `mxDebugFlag`, exactly like the script entry.
+    #[inline(never)]
     fn code_module(&mut self, node: &Node) {
         use crate::ast::flags as f;
         let scope = self.scope_of(node);
@@ -1895,35 +2030,6 @@ impl Coder<'_, '_> {
         count
     }
 
-    /// `fxStatementsNodeCode`.
-    fn code_statements(&mut self, node: &Node) {
-        if let Some(Item::List(items)) = node.children.first() {
-            for item in items {
-                self.code(item);
-            }
-        }
-    }
-
-    /// `fxStatementNodeCode`. A program-level statement sets the program
-    /// result; a function-body statement discards its value with a `POP`,
-    /// except that a trailing `SET_LOCAL`/`SET_CLOSURE` is rewritten in
-    /// place to the fused `PULL_LOCAL`/`PULL_CLOSURE` (store-and-pop).
-    fn code_statement(&mut self, node: &Node) {
-        if self.program_flag {
-            self.code(&node.children[0]);
-            self.add_byte(-1, XS_CODE_SET_RESULT);
-        } else {
-            // `self->expression->flags |= mxExpressionNoValue`.
-            self.no_value = true;
-            self.code(&node.children[0]);
-            match self.codes.last().map(|c| c.id) {
-                Some(XS_CODE_SET_CLOSURE_1) => self.fuse_pull(XS_CODE_PULL_CLOSURE_1),
-                Some(XS_CODE_SET_LOCAL_1) => self.fuse_pull(XS_CODE_PULL_LOCAL_1),
-                _ => self.add_byte(-1, XS_CODE_POP),
-            }
-        }
-    }
-
     /// The `fxStatementNodeCode` store-and-pop fusion: retag the last
     /// record (`SET_LOCAL`→`PULL_LOCAL`, `SET_CLOSURE`→`PULL_CLOSURE`) and
     /// account for the popped value.
@@ -1938,30 +2044,12 @@ impl Coder<'_, '_> {
         last.stack_level = sl;
     }
 
-    /// `fxBlockNodeCode` — a lexical block: code its scope's
-    /// declarations, dispatch the body, then unwind the block's slots.
-    /// `fxScopeCodeDefineNodes` (function/host defines) is deferred, and
-    /// `fxScopeCodeUsingStatement` with no disposables is just the
-    /// statement dispatch.
-    fn code_block(&mut self, node: &Node) {
-        let scope = self.scope_of(node);
-        self.scope_coding_block(scope);
-        self.code_define_nodes(&node.children[0]);
-        if self.tree.scopes[scope].disposable_count > 0 {
-            let context = self.scope_code_using(scope);
-            self.code(&node.children[0]);
-            self.scope_code_used(scope, context);
-        } else {
-            self.code(&node.children[0]);
-        }
-        self.scope_coded(scope);
-    }
-
     /// `fxWithNodeCode` — `with (expression) statement`. Push the object
     /// as a `with` environment, run the body with the eval flag forced on
     /// (so its free accesses take the symbol path), then pop the
     /// environment. `with` is a syntax error in strict mode, so only the
     /// sloppy path is reached. Children `[expression, statement]`.
+    #[inline(never)]
     fn code_with(&mut self, node: &Node) {
         self.code(&node.children[0]);
         self.add_byte(0, XS_CODE_TO_INSTANCE);
@@ -1980,98 +2068,9 @@ impl Coder<'_, '_> {
         self.add_byte(0, XS_CODE_WITHOUT);
     }
 
-    /// `fxIfNodeCode` (program-flag branch: each arm sets the result to
-    /// `undefined` first, per XS).
-    fn code_if(&mut self, node: &Node) {
-        self.code(&node.children[0]);
-        if self.program_flag {
-            let else_target = self.create_target();
-            let end_target = self.create_target();
-            self.add_branch(-1, XS_CODE_BRANCH_ELSE_1, else_target);
-            self.add_byte(1, XS_CODE_UNDEFINED);
-            self.add_byte(-1, XS_CODE_SET_RESULT);
-            self.code(&node.children[1]);
-            self.add_branch(0, XS_CODE_BRANCH_1, end_target);
-            self.place_target(0, else_target);
-            self.add_byte(1, XS_CODE_UNDEFINED);
-            self.add_byte(-1, XS_CODE_SET_RESULT);
-            if !matches!(node.children[2], Item::Null) {
-                self.code(&node.children[2]);
-            }
-            self.place_target(0, end_target);
-        } else {
-            let has_else = !matches!(node.children[2], Item::Null);
-            if has_else {
-                let else_target = self.create_target();
-                let end_target = self.create_target();
-                self.add_branch(-1, XS_CODE_BRANCH_ELSE_1, else_target);
-                self.code(&node.children[1]);
-                self.add_branch(0, XS_CODE_BRANCH_1, end_target);
-                self.place_target(0, else_target);
-                self.code(&node.children[2]);
-                self.place_target(0, end_target);
-            } else {
-                let end_target = self.create_target();
-                self.add_branch(-1, XS_CODE_BRANCH_ELSE_1, end_target);
-                self.code(&node.children[1]);
-                self.place_target(0, end_target);
-            }
-        }
-    }
-
-    /// `fxAndExpressionNodeCode`.
-    fn code_and(&mut self, node: &Node, tail: bool) {
-        let end_target = self.create_target();
-        self.code(&node.children[0]);
-        self.add_byte(1, XS_CODE_DUB);
-        self.add_branch(-1, XS_CODE_BRANCH_ELSE_1, end_target);
-        self.add_byte(-1, XS_CODE_POP);
-        // `a && b()`: the right operand is the tail-position value.
-        self.tail = tail;
-        self.code(&node.children[1]);
-        self.place_target(0, end_target);
-    }
-
-    /// `fxOrExpressionNodeCode`.
-    fn code_or(&mut self, node: &Node, tail: bool) {
-        let end_target = self.create_target();
-        self.code(&node.children[0]);
-        self.add_byte(1, XS_CODE_DUB);
-        self.add_branch(-1, XS_CODE_BRANCH_IF_1, end_target);
-        self.add_byte(-1, XS_CODE_POP);
-        self.tail = tail;
-        self.code(&node.children[1]);
-        self.place_target(0, end_target);
-    }
-
-    /// `fxCoalesceExpressionNodeCode`.
-    fn code_coalesce(&mut self, node: &Node, tail: bool) {
-        let end_target = self.create_target();
-        self.code(&node.children[0]);
-        self.add_branch(-1, XS_CODE_BRANCH_COALESCE_1, end_target);
-        self.tail = tail;
-        self.code(&node.children[1]);
-        self.place_target(0, end_target);
-    }
-
-    /// `fxQuestionMarkNodeCode`.
-    fn code_question_mark(&mut self, node: &Node, tail: bool) {
-        let else_target = self.create_target();
-        let end_target = self.create_target();
-        self.code(&node.children[0]);
-        self.add_branch(-1, XS_CODE_BRANCH_ELSE_1, else_target);
-        // Both arms are tail-position values (`return c ? f() : g()`).
-        self.tail = tail;
-        self.code(&node.children[1]);
-        self.add_branch(0, XS_CODE_BRANCH_1, end_target);
-        self.place_target(-1, else_target);
-        self.tail = tail;
-        self.code(&node.children[2]);
-        self.place_target(0, end_target);
-    }
-
     /// `fxExpressionsNodeCode` (sequence): each item but the first is
     /// preceded by a `POP` of the previous value.
+    #[inline(never)]
     fn code_expressions(&mut self, node: &Node, tail: bool) {
         if let Some(Item::List(items)) = node.children.first() {
             let last = items.len().saturating_sub(1);
@@ -2095,6 +2094,7 @@ impl Coder<'_, '_> {
     /// anonymous label). Nested labels are collapsed into one break /
     /// continue target answering to the whole symbol chain, exactly as XS
     /// folds `former->nextLabel = self`.
+    #[inline(never)]
     fn code_label(&mut self, node: &Node) {
         // Descend the label chain to the wrapped statement, collecting the
         // label symbols. XS's collapsed `nextLabel` order is innermost
@@ -2167,6 +2167,7 @@ impl Coder<'_, '_> {
 
     /// `fxWhileNodeCode`. Children `[expression, statement]`; break /
     /// continue targets come from the enclosing `Label`.
+    #[inline(never)]
     fn code_while(&mut self, node: &Node) {
         let cont = self.first_continue_target.expect("while continue target");
         let brk = self.first_break_target.expect("while break target");
@@ -2182,6 +2183,7 @@ impl Coder<'_, '_> {
     }
 
     /// `fxDoNodeCode`. Children `[statement, expression]`.
+    #[inline(never)]
     fn code_do(&mut self, node: &Node) {
         let cont = self.first_continue_target.expect("do continue target");
         let loop_target = self.create_target();
@@ -2199,6 +2201,7 @@ impl Coder<'_, '_> {
     /// `fxForNodeCode` — the C-style loop. Children `[initialization,
     /// expression, iteration, statement]` (any of the first three may be
     /// `Null`).
+    #[inline(never)]
     fn code_for(&mut self, node: &Node) {
         let scope = self.scope_of(node);
         // Detach the loop's own continue target from the stack for the
@@ -2208,7 +2211,7 @@ impl Coder<'_, '_> {
         self.targets[continue_target].next_target = None;
 
         self.scope_coding_block(scope);
-        // The body's defines, as `code_block` does. A loop body is a
+        // The body's defines, as a block codes them. A loop body is a
         // Statement and the grammar forbids a bare FunctionDeclaration
         // there, so this finds none today — but "the grammar forbids it" is
         // the argument that failed for `code_catch`, whose identical call to
@@ -2268,6 +2271,7 @@ impl Coder<'_, '_> {
     /// on break/continue/return/throw, using the same selector/alias/
     /// finalize/jump machinery as `try`. Declaring heads (`for (let x …)`)
     /// and `using` are deferred (the scope is asserted non-declaring).
+    #[inline(never)]
     fn code_for_in_of(&mut self, node: &Node) {
         let is_async = node.token == Token::ForAwaitOf;
         let iter_op = match node.token {
@@ -2612,6 +2616,7 @@ impl Coder<'_, '_> {
     }
 
     /// `fxBreakContinueNodeCode`. Child `[symbol-or-null]`.
+    #[inline(never)]
     fn code_break_continue(&mut self, node: &Node) {
         let symbol = match node.children.first() {
             Some(Item::Symbol(s)) => Some(SymbolName::from_units(s)),
@@ -2648,6 +2653,7 @@ impl Coder<'_, '_> {
     }
 
     /// `fxThrowNodeCode`. Child `[expression]`.
+    #[inline(never)]
     fn code_throw(&mut self, node: &Node) {
         self.code(&node.children[0]);
         self.add_byte(-1, XS_CODE_THROW);
@@ -2658,18 +2664,27 @@ impl Coder<'_, '_> {
     /// generator is resumed with `.next()` (the `BRANCH_STATUS` fall-through
     /// to `target`) — threads a `.return()`/`.throw()` completion out to the
     /// function's return target. The async form (`await`/`THROW_STATUS`) and
-    /// `yield*` (`Delegate`) are deferred.
-    fn code_yield(&mut self, node: &Node) {
+    /// `yield*` (`Delegate`) are deferred. The walk runs it (`walk.rs`): this
+    /// is the part before the operand, returning the resume target, and
+    /// [`Coder::code_yield_close`] the rest.
+    #[inline(never)]
+    fn code_yield_open(&mut self, node: &Node) -> usize {
         let is_async = node.flags & crate::ast::flags::ASYNC != 0;
         let target = self.create_target();
-        if is_async {
-            // Async generators yield the raw value; the async runtime wraps
-            // and awaits it.
-            self.code(&node.children[0]);
-        } else {
+        // Async generators yield the raw value; the async runtime wraps and
+        // awaits it.
+        if !is_async {
             self.add_byte(1, XS_CODE_OBJECT);
             self.add_byte(1, XS_CODE_DUB);
-            self.code(&node.children[0]);
+        }
+        target
+    }
+
+    /// `fxYieldNodeCode` after its operand.
+    #[inline(never)]
+    fn code_yield_close(&mut self, node: &Node, target: usize) {
+        let is_async = node.flags & crate::ast::flags::ASYNC != 0;
+        if !is_async {
             self.add_symbol(-2, XS_CODE_NEW_PROPERTY, "value");
             self.add_integer(0, XS_CODE_INTEGER_1, 0);
             self.add_byte(1, XS_CODE_DUB);
@@ -2707,6 +2722,7 @@ impl Coder<'_, '_> {
     /// `YIELD_STAR` and re-entering on resume, with the `async` variant
     /// awaiting each step. A faithful transliteration of XS's four-section
     /// (loop / return / throw / normal) state machine.
+    #[inline(never)]
     fn code_delegate(&mut self, node: &Node) {
         let is_async = node.flags & crate::ast::flags::ASYNC != 0;
         let next_target = self.create_target();
@@ -2854,10 +2870,10 @@ impl Coder<'_, '_> {
     /// `fxAwaitNodeCode`. Child `[expression]`. Evaluate the awaited value,
     /// `AWAIT`, and (until the async job resumes — `BRANCH_STATUS`
     /// fall-through) thread the rejection/completion out to the return
-    /// target.
-    fn code_await(&mut self, node: &Node) {
-        let target = self.create_target();
-        self.code(&node.children[0]);
+    /// target. The walk runs it (`walk.rs`): it creates the resume target,
+    /// codes the operand, then this.
+    #[inline(never)]
+    fn code_await_close(&mut self, node: &Node, target: usize) {
         self.add_byte(0, XS_CODE_AWAIT);
         self.add_branch(1, XS_CODE_BRANCH_STATUS_1, target);
         self.add_byte(-1, XS_CODE_SET_RESULT);
@@ -2927,6 +2943,7 @@ impl Coder<'_, '_> {
     /// eval flag) then `GET_VARIABLE`. Resolved (local/closure) access
     /// needs the scoper's per-node declaration and arrives with the
     /// declaration slices.
+    #[inline(never)]
     fn code_access(&mut self, node: &Node) {
         // fxAccessNodeCode: a resolved access loads its frame slot; a free
         // reference falls back to the symbol path.
@@ -2957,6 +2974,7 @@ impl Coder<'_, '_> {
     /// refined to a destructuring pattern — a Syntax Error (`invalid
     /// initializer`). A pattern context codes the binding through the
     /// Assign/Reference path instead, which never lands here.
+    #[inline(never)]
     fn code_binding(&mut self, node: &Node) {
         if let Item::Node(t) = &node.children[0] {
             if t.token == Token::Access {
@@ -2981,6 +2999,7 @@ impl Coder<'_, '_> {
     /// `fxImportCallNodeCode` — a dynamic `import(specifier[, options])`.
     /// Code the specifier, then the options (or `UNDEFINED` when absent),
     /// mark the module header's `mxImportFlag`, and emit `IMPORT`.
+    #[inline(never)]
     fn code_import_call(&mut self, node: &Node) {
         self.code(&node.children[0]);
         match &node.children[1] {
@@ -2993,6 +3012,7 @@ impl Coder<'_, '_> {
 
     /// `fxImportMetaNodeCode` — `import.meta`: mark the header's
     /// `mxImportMetaFlag` and push the meta object.
+    #[inline(never)]
     fn code_import_meta(&mut self, _node: &Node) {
         self.import_meta_flag = true;
         self.add_byte(1, XS_CODE_IMPORT_META);
@@ -3010,7 +3030,7 @@ impl Coder<'_, '_> {
         // An anonymous function or class takes the target identifier as its
         // name: a function via its creation operand, an anonymous class via
         // its constructor's creation operand (`code_class` leaves
-        // `pending_name` for the constructor `code_function` to consume, and
+        // `pending_name` for the constructor's function arm to consume, and
         // emits no `NAME` op since the class itself is unnamed).
         // Only a simple identifier (a declaration or a bare `Access`) names
         // the value; a member / computed / pattern target leaves the value
@@ -3036,6 +3056,7 @@ impl Coder<'_, '_> {
     /// a `for (const x of y)` iteration binding (coded through the
     /// reference/assign path, never dispatched here) is exempt exactly as
     /// in XS.
+    #[inline(never)]
     fn code_declare(&mut self, node: &Node) {
         match node.token {
             Token::Const => self.report(node.line, "invalid const"),
@@ -3053,6 +3074,7 @@ impl Coder<'_, '_> {
     /// `fxDeclareNodeCodeReference` — a resolved declaration needs no
     /// reference; an unresolved one (a sloppy-eval `var`) takes the symbol
     /// path.
+    #[inline(never)]
     fn code_declare_reference(&mut self, node: &Node) {
         if self.resolution_of(node).is_some() {
             return;
@@ -3069,6 +3091,7 @@ impl Coder<'_, '_> {
     /// declaration's slot with the token's binding op (`VAR_LOCAL` /
     /// `LET_LOCAL` / `CONST_LOCAL`, or the `*_CLOSURE` variants), or
     /// `SET_VARIABLE` on the symbol path.
+    #[inline(never)]
     fn code_declare_assign(&mut self, node: &Node) {
         match self.resolution_of(node) {
             None => {
@@ -3127,9 +3150,22 @@ impl Coder<'_, '_> {
     /// function value), store, and pop. A define is coded once (XS's
     /// `mxDefineNodeCodedFlag`): it is hoisted to the top of its scope by
     /// [`Coder::code_define_nodes`], so the in-list statement is a no-op.
+    /// The walk runs the same steps (`walk.rs`).
+    #[inline(never)]
     fn code_define(&mut self, node: &Node) {
-        if !self.defined.insert(node_id(node)) {
+        if !self.code_define_open(node) {
             return;
+        }
+        self.code(&node.children[1]);
+        self.code_define_close(node);
+    }
+
+    /// [`Coder::code_define`] up to its initializer: `false` for a define
+    /// already coded, having done nothing.
+    #[inline(never)]
+    fn code_define_open(&mut self, node: &Node) -> bool {
+        if !self.defined.insert(node_id(node)) {
+            return false;
         }
         self.code_declare_reference(node);
         // Name inference for an anonymous initializer: `export default
@@ -3141,7 +3177,11 @@ impl Coder<'_, '_> {
         if Self::infers_name(&node.children[1]) {
             self.pending_name = Self::symbol_opt(&node.children[0]);
         }
-        self.code(&node.children[1]);
+        true
+    }
+
+    /// [`Coder::code_define`] after its initializer: store and pop.
+    fn code_define_close(&mut self, node: &Node) {
         self.code_declare_assign(node);
         self.add_byte(-1, XS_CODE_POP);
     }
@@ -3150,6 +3190,7 @@ impl Coder<'_, '_> {
     /// (`Define`) statements at the top of a scope's body, in source order,
     /// before the ordinary statements. Marks each coded so its in-list
     /// occurrence is skipped.
+    #[inline(never)]
     fn code_define_nodes(&mut self, body: &Item) {
         for item in Self::statement_items(body) {
             if let Item::Node(n) = item {
@@ -3162,15 +3203,15 @@ impl Coder<'_, '_> {
 
     /// The ordered statement items of a body: a `Statements` node's list,
     /// or the single statement itself.
-    fn statement_items(body: &Item) -> Vec<&Item> {
+    fn statement_items(body: &Item) -> &[Item] {
         if let Item::Node(n) = body {
             if n.token == Token::Statements {
                 if let Some(Item::List(items)) = n.children.first() {
-                    return items.iter().collect();
+                    return items;
                 }
             }
         }
-        vec![body]
+        std::slice::from_ref(body)
     }
 
     /// `fxCoderCountParameters` — the leading simple/pattern parameter
@@ -3215,6 +3256,7 @@ impl Coder<'_, '_> {
     /// install its result as `this` (`SET_THIS`). Child `[params]`. The
     /// instance-field-init call after `super(...)` is deferred with fields;
     /// a `@host` heritage is a deferred (native) form.
+    #[inline(never)]
     fn code_super(&mut self, node: &Node) {
         self.add_byte(3, XS_CODE_SUPER);
         self.code(&node.children[0]);
@@ -3232,6 +3274,7 @@ impl Coder<'_, '_> {
         }
     }
 
+    #[inline(never)]
     fn code_class(&mut self, node: &Node) {
         use crate::ast::flags as f;
         assert!(
@@ -3259,7 +3302,7 @@ impl Coder<'_, '_> {
         // Hold the inferred `pending_name` across the heritage evaluation
         // so a heritage `function(){}` (itself a `CONSTRUCTOR_FUNCTION`
         // that would consume the pending name) stays anonymous, then
-        // restore it for the constructor's `code_function`.
+        // restore it for the constructor's function arm.
         let inferred_name = self.pending_name.take();
 
         // A named class binds its name to a `const` closure slot visible in
@@ -3288,7 +3331,7 @@ impl Coder<'_, '_> {
         // The constructor function, then bind the prototype/constructor pair.
         // A base constructor of a field-bearing class captures the
         // `instanceInit` closure and calls it on entry; expose the target so
-        // `code_function` can find the constructor's capturing alias.
+        // the constructor's function arm can find its capturing alias.
         let saved_instance_init = self.class_instance_init;
         self.class_instance_init = instance_init;
         self.pending_name = inferred_name;
@@ -3467,13 +3510,14 @@ impl Coder<'_, '_> {
     /// `instanceInit` / `constructorInit`): a `CONSTRUCTOR_FUNCTION` whose
     /// `BEGIN_STRICT_FIELD` body runs `fxFieldNodeCode` for each field with
     /// `this` bound to the target (constructor for static, instance for
-    /// instance fields). Mirrors `code_function`'s wrapper (save/restore,
+    /// instance fields). Mirrors the function arm's wrapper (save/restore,
     /// `CODE`/`END`, environment store). Computed-key and private fields
     /// capture their class-scope closures (`atAccess` / `symbolAccess` /
     /// `valueAccess`) as use-closure aliases in this function's own frame:
     /// XS's field function is a real `mxFieldFlag` function with a scope, so
     /// it `RESERVE`s the alias slots, `RETRIEVE`s the closures at entry, and
     /// `STORE`s them from the enclosing class frame after creation.
+    #[inline(never)]
     fn code_field_init_function(&mut self, fields: &[&Node], fi: usize) {
         let saved_return = self.return_target;
         let saved_scope_level = self.scope_level;
@@ -3600,6 +3644,7 @@ impl Coder<'_, '_> {
     /// A `Property` is a plain data field; a `PropertyAt` reads its captured
     /// `atAccess` key (`NEW_PROPERTY_AT`); a `PrivateProperty` installs a
     /// private (`NEW_PRIVATE`) whose brand is the captured `symbolAccess`.
+    #[inline(never)]
     fn code_field(&mut self, p: &Node, plan: &FieldPlan) {
         use crate::ast::flags as f;
         // A `static { … }` block runs its statements directly (no
@@ -3665,7 +3710,11 @@ impl Coder<'_, '_> {
         }
     }
 
-    fn code_function(&mut self, node: &Node) {
+    /// `fxFunctionNodeCode` up to its parameters, which the walk codes
+    /// (`walk.rs`), then [`Coder::code_function_params_coded`], the body
+    /// and [`Coder::code_function_close`].
+    #[inline(never)]
+    fn code_function_open(&mut self, node: &Node) -> FunctionCode {
         use crate::ast::flags as f;
         let flags = node.flags;
         let scope = self.scope_of(node);
@@ -3687,19 +3736,17 @@ impl Coder<'_, '_> {
         // Control-flow and declaring function bodies now code correctly
         // (the ported branch-threading optimizer + the store-and-pop
         // fusion handle them), so no body-shape guard is needed.
-        let is_arrow = flags & f::ARROW != 0;
         let is_strict = flags & f::STRICT != 0;
         let scope_count = *self
             .tree
             .scope_counts
             .get(&scope)
             .expect("compiler invariant: missing scope count");
-        let scope_eval = self.tree.scopes[scope].flags & crate::scoper::SCOPE_EVAL != 0;
 
         // A direct `eval` inside a **parameter default** poisons the
         // parameter scope (`fxScopeCodingParams` publishes the parameters into
         // a `with` environment) but not the body scope; the enclosing `with`
-        // frames are unwound by `fxScopeCodedBody` (see [`Coder::code_body`],
+        // frames are unwound by `fxScopeCodedBody` (see [`Coder::code_body_close`],
         // keyed on the function node's eval flag).
 
         // Save the coder's per-function state.
@@ -3803,8 +3850,25 @@ impl Coder<'_, '_> {
             }
         }
         self.code_arguments_object(scope, node, is_strict);
-        self.code(&node.children[1]); // ParamsBinding
-        self.code_function_name(scope);
+        FunctionCode {
+            scope,
+            target,
+            saved_env,
+            saved_eval,
+            saved_program,
+            saved_scope_level,
+            saved_break,
+            saved_continue,
+            saved_return,
+        }
+    }
+
+    /// `fxFunctionNodeCode` between its parameters and its body.
+    #[inline(never)]
+    fn code_function_params_coded(&mut self, node: &Node, function: &FunctionCode) {
+        use crate::ast::flags as f;
+        let flags = node.flags;
+        self.code_function_name(function.scope);
 
         self.return_target = Some(self.create_target());
         // A generator body opens by suspending at its start
@@ -3818,7 +3882,26 @@ impl Coder<'_, '_> {
             };
             self.add_byte(0, op);
         }
-        self.code(&node.children[2]); // Body
+    }
+
+    /// `fxFunctionNodeCode` after its body.
+    #[inline(never)]
+    fn code_function_close(&mut self, node: &Node, function: FunctionCode) {
+        use crate::ast::flags as f;
+        let flags = node.flags;
+        let FunctionCode {
+            scope,
+            target,
+            saved_env,
+            saved_eval,
+            saved_program,
+            saved_scope_level,
+            saved_break,
+            saved_continue,
+            saved_return,
+        } = function;
+        let is_arrow = flags & f::ARROW != 0;
+        let scope_eval = self.tree.scopes[scope].flags & crate::scoper::SCOPE_EVAL != 0;
         let rt = self.return_target.expect("function return target");
         self.place_target(0, rt);
         let end = if is_arrow {
@@ -4097,6 +4180,7 @@ impl Coder<'_, '_> {
     /// into an array), and closes the iterator (`.return()`) on early exit,
     /// inside the selector/alias/finalize/jump `try`/`finally` machinery
     /// (only the return target crosses it — array patterns are not loops).
+    #[inline(never)]
     fn code_array_binding_assign(&mut self, node: &Node, _flag: i32) {
         let items: &[Item] = match node.children.first() {
             Some(Item::List(v)) => v,
@@ -4210,8 +4294,10 @@ impl Coder<'_, '_> {
                 self.add_byte(0, XS_CODE_AT);
                 self.add_index(1, XS_CODE_GET_LOCAL_1, result);
                 self.add_symbol(0, XS_CODE_GET_PROPERTY, "value");
-                self.add_byte(-2, XS_CODE_SET_PROPERTY_AT);
-                self.add_byte(-1, XS_CODE_POP);
+                // CreateDataProperty, not [[Set]] (ES2024 8.6.3,
+                // IteratorBindingInitialization): an inherited index
+                // setter must not run.
+                self.code_fill_element();
 
                 self.add_branch(0, XS_CODE_BRANCH_1, next_target);
                 self.place_target(1, done_target);
@@ -4283,6 +4369,7 @@ impl Coder<'_, '_> {
     /// (`PropertyBindingAt`), and `= default` inside a pattern element are
     /// handled by the target's own coder, but the spread / at branches
     /// assert.
+    #[inline(never)]
     fn code_object_binding_assign(&mut self, node: &Node, _flag: i32) {
         let items: &[Item] = match node.children.first() {
             Some(Item::List(v)) => v,
@@ -4374,6 +4461,7 @@ impl Coder<'_, '_> {
     /// sloppy simple-parameter function, else `ARGUMENTS_STRICT`, operand =
     /// the parameter count) and store it into that slot. Emitted between
     /// `fxScopeCodingParams` and the parameter binding loop.
+    #[inline(never)]
     fn code_arguments_object(&mut self, scope: usize, func: &Node, is_strict: bool) {
         // Emit the object only when the function references `arguments` —
         // i.e. `fxFunctionNodeHoist` injected the synthetic `arguments` `Var`
@@ -4452,6 +4540,7 @@ impl Coder<'_, '_> {
         }
     }
 
+    #[inline(never)]
     fn code_params_binding(&mut self, node: &Node) {
         let Some(Item::List(items)) = node.children.first() else {
             return;
@@ -4498,8 +4587,12 @@ impl Coder<'_, '_> {
     /// (`fxScopeCodingBody`): the `var`/function declarations publish into a
     /// `null` `with`, then the lexical declarations into an `undefined` one,
     /// so an eval-created name resolves to the right frame. Child
-    /// `[statement]`.
-    fn code_body(&mut self, node: &Node) {
+    /// `[statement]`. The walk runs it (`walk.rs`): this opens the body's
+    /// scope and returns it, then the walk codes the hoisted function
+    /// declarations, the statements (inside a disposal region if the scope
+    /// has disposables) and [`Coder::code_body_close`].
+    #[inline(never)]
+    fn code_body_open(&mut self, node: &Node) -> usize {
         let scope = self.scope_of(node);
         // `fxScopeCodingBody`/`fxScopeCodedBody` key on the body *node*'s
         // `mxEvalFlag`, which the parser/hoister sets only for a **direct
@@ -4516,14 +4609,14 @@ impl Coder<'_, '_> {
         } else {
             self.scope_coding_block(scope);
         }
-        self.code_define_nodes(&node.children[0]);
-        if self.tree.scopes[scope].disposable_count > 0 {
-            let context = self.scope_code_using(scope);
-            self.code(&node.children[0]);
-            self.scope_code_used(scope, context);
-        } else {
-            self.code(&node.children[0]);
-        }
+        scope
+    }
+
+    /// The close of [`Coder::code_body_open`]'s body, after its statements
+    /// and any disposal region.
+    #[inline(never)]
+    fn code_body_close(&mut self, scope: usize) {
+        let strict = self.tree.scopes[scope].flags & crate::ast::flags::STRICT != 0;
         // `fxScopeCodedBody` keys the two-`WITHOUT` teardown on the enclosing
         // FUNCTION node's eval flag, not the body's — so the `with` frames
         // `fxScopeCodingParams`' eval branch pushed unwind even though the body
@@ -4630,6 +4723,7 @@ impl Coder<'_, '_> {
     /// value (or `undefined`), set the result, unwind to the return
     /// target, and branch to it (the branch is elided when the target is
     /// the next instruction).
+    #[inline(never)]
     fn code_return(&mut self, node: &Node) {
         assert!(
             !self.program_flag,
@@ -4672,80 +4766,6 @@ impl Coder<'_, '_> {
         self.add_branch(0, XS_CODE_BRANCH_1, rt);
     }
 
-    /// `fxMemberNodeCode`. Children `[reference, symbol]` → the reference
-    /// then a `GET_PROPERTY` (or `GET_SUPER` for a `super.x` reference;
-    /// `super` is deferred with classes).
-    /// `fxChainNodeCode` — the wrapper of an optional chain (`a?.b?.c`).
-    /// Child `[expression]`. Install a fresh short-circuit target, code the
-    /// chain expression (its `Option` links branch here when a base is
-    /// nullish), then place the target so a taken branch lands with the
-    /// nullish base as the chain's `undefined`/`null` value. The saved outer
-    /// chain target is restored (chains can nest through call arguments).
-    fn code_chain(&mut self, node: &Node) {
-        let saved = self.chain_target;
-        let target = self.create_target();
-        self.chain_target = Some(target);
-        self.code(&node.children[0]);
-        self.place_target(0, target);
-        self.chain_target = saved;
-    }
-
-    /// `fxOptionNodeCode` — one `?.` link. Child `[base]`. Code the base,
-    /// then `BRANCH_CHAIN` to the enclosing chain's short-circuit target: the
-    /// branch is taken (leaving the nullish base as the result) exactly when
-    /// the base is `null`/`undefined`, otherwise the access continues.
-    fn code_option(&mut self, node: &Node, tail: bool) {
-        self.tail = tail;
-        self.code(&node.children[0]);
-        let target = self.chain_target.expect("optional `?.` outside a chain");
-        self.add_branch(0, XS_CODE_BRANCH_CHAIN_1, target);
-    }
-
-    /// `fxChainNodeCodeThis` — the call-reference variant of
-    /// [`Coder::code_chain`]: install a fresh short-circuit target, code the
-    /// chain's `this`/value pair, place the target, restore the outer target.
-    fn code_chain_this(&mut self, node: &Node, flag: i32) -> i32 {
-        let saved = self.chain_target;
-        let target = self.create_target();
-        self.chain_target = Some(target);
-        let flag = self.code_this(&node.children[0], flag);
-        self.place_target(0, target);
-        self.chain_target = saved;
-        flag
-    }
-
-    /// `fxOptionNodeCodeThis` — one `?.` link whose value is a call callee.
-    /// Unlike the plain [`Coder::code_option`], the callee left a
-    /// receiver/value pair on the stack, so a nullish base must drop the
-    /// receiver (`SWAP`/`POP`) before short-circuiting the whole chain to
-    /// `undefined`; a present base skips that dance and continues the call.
-    fn code_option_this(&mut self, node: &Node, flag: i32) -> i32 {
-        let swap_target = self.create_target();
-        let skip_target = self.create_target();
-        let flag = self.code_this(&node.children[0], flag);
-        let chain_target = self.chain_target.expect("optional `?.` outside a chain");
-        self.add_branch(0, XS_CODE_BRANCH_CHAIN_1, swap_target);
-        self.add_branch(1, XS_CODE_BRANCH_1, skip_target);
-        self.place_target(0, swap_target);
-        self.add_byte(0, XS_CODE_SWAP);
-        self.add_byte(-1, XS_CODE_POP);
-        self.add_branch(0, XS_CODE_BRANCH_1, chain_target);
-        self.place_target(0, skip_target);
-        flag
-    }
-
-    fn code_member(&mut self, node: &Node) {
-        self.code(&node.children[0]);
-        let is_super = self.node_is_super(&node.children[0]);
-        let name = Self::symbol_of(&node.children[1]);
-        let op = if is_super {
-            XS_CODE_GET_SUPER
-        } else {
-            XS_CODE_GET_PROPERTY
-        };
-        self.add_symbol(0, op, &name);
-    }
-
     /// The resolved private-declaration frame index for a `PrivateMember` /
     /// `PrivateIdentifier` node (XS's `self->declaration->index`): the
     /// scoper resolved the `#name` through the class-scope `symbolAccess`
@@ -4755,17 +4775,9 @@ impl Coder<'_, '_> {
         self.declare_index(scope, id)
     }
 
-    /// `fxPrivateMemberNodeCode` — `obj.#x` read: code the reference, then
-    /// `GET_PRIVATE` by the resolved brand index. Children `[symbol,
-    /// reference]`.
-    fn code_private_member(&mut self, node: &Node) {
-        self.code(&node.children[1]);
-        let index = self.private_index(node);
-        self.add_index(0, XS_CODE_GET_PRIVATE_1, index);
-    }
-
     /// `fxPrivateIdentifierNodeCode` — the `#x in obj` brand check: code the
     /// reference, then `HAS_PRIVATE` by the resolved brand index.
+    #[inline(never)]
     fn code_private_identifier(&mut self, node: &Node) {
         self.code(&node.children[1]);
         let index = self.private_index(node);
@@ -4777,50 +4789,16 @@ impl Coder<'_, '_> {
         matches!(item, Item::Node(n) if n.flags & crate::ast::flags::SUPER != 0)
     }
 
-    /// `fxMemberAtNodeCode` — computed access `ref[at]`. Children
-    /// `[reference, at]`. Symbol-free (`AT` + `GET_PROPERTY_AT`); the
-    /// subexpressions carry any symbols.
-    fn code_member_at(&mut self, node: &Node) {
-        let is_super = self.node_is_super(&node.children[0]);
-        self.code(&node.children[0]);
-        self.code(&node.children[1]);
-        self.add_byte(
-            0,
-            if is_super {
-                XS_CODE_SUPER_AT
-            } else {
-                XS_CODE_AT
-            },
-        );
-        self.add_byte(
-            -1,
-            if is_super {
-                XS_CODE_GET_SUPER_AT
-            } else {
-                XS_CODE_GET_PROPERTY_AT
-            },
-        );
-    }
-
-    /// `fxCallNodeCode`. Children `[reference, params]`: set up the callee
-    /// and its `this`, `CALL`, then the argument list + `RUN`.
-    fn code_call(&mut self, node: &Node, tail: bool) {
-        // A syntactic `eval(...)` call (the callee is the identifier
-        // `eval` — XS keys on the name, not resolution) closes with the
-        // `EVAL` intrinsic instead of `RUN`; the scoper has already
-        // poisoned the surrounding scopes.
-        let is_eval = Self::is_direct_eval(&node.children[0]);
-        self.code_this(&node.children[0], 0);
-        self.add_byte(1, XS_CODE_CALL);
-        // XS: `fxCallNodeCode` relays the tail-recursion flag to the params
-        // node, whose `RUN` / `EVAL` becomes the `RUN_TAIL` / `EVAL_TAIL`
-        // variant. The callee reference is coded above, out of tail position.
-        self.code_params(node_of(&node.children[1]), is_eval, tail);
-    }
-
     /// Whether a call's reference is the `eval` identifier
     /// (`fxCallNodeHoist`'s syntactic test).
     fn is_direct_eval(item: &Item) -> bool {
+        // `(eval)(s)` is direct too: the parentheses keep the Reference
+        // (ES2024 13.3.6.1). A departure from XS, which calls it indirectly.
+        let item = if xs_bytes() {
+            item
+        } else {
+            item.without_parentheses()
+        };
         matches!(item, Item::Node(n) if n.token == Token::Access
             && matches!(n.children.first(), Some(Item::Symbol(s)) if SymbolName::from_units(s) == "eval"))
     }
@@ -4861,6 +4839,7 @@ impl Coder<'_, '_> {
         }
     }
 
+    #[inline(never)]
     fn code_object(&mut self, node: &Node) {
         let object = self.use_temporary();
         let items: &[Item] = match node.children.first() {
@@ -4937,6 +4916,7 @@ impl Coder<'_, '_> {
     /// running `counter` slot indexes appends and each `...expr` is
     /// iterated with the `for-of` protocol (`FOR_OF` + a `next()`/`done`
     /// loop) into the array.
+    #[inline(never)]
     fn code_array(&mut self, node: &Node) {
         let array = self.use_temporary();
         self.add_byte(1, XS_CODE_ARRAY);
@@ -4974,8 +4954,9 @@ impl Coder<'_, '_> {
                     self.add_byte(0, XS_CODE_AT);
                     self.add_index(0, XS_CODE_GET_LOCAL_1, result);
                     self.add_symbol(0, XS_CODE_GET_PROPERTY, "value");
-                    self.add_byte(-2, XS_CODE_SET_PROPERTY_AT);
-                    self.add_byte(-1, XS_CODE_POP);
+                    // CreateDataPropertyOrThrow (ES2024 13.2.4.1
+                    // ArrayAccumulation), not [[Set]].
+                    self.code_fill_element();
                     self.add_index(1, XS_CODE_GET_LOCAL_1, counter);
                     self.add_byte(0, XS_CODE_INCREMENT);
                     self.add_index(-1, XS_CODE_PULL_LOCAL_1, counter);
@@ -4987,8 +4968,7 @@ impl Coder<'_, '_> {
                     self.add_index(1, XS_CODE_GET_LOCAL_1, counter);
                     self.add_byte(0, XS_CODE_AT);
                     self.code(item);
-                    self.add_byte(-2, XS_CODE_SET_PROPERTY_AT);
-                    self.add_byte(-1, XS_CODE_POP);
+                    self.code_fill_element();
                     self.add_index(1, XS_CODE_GET_LOCAL_1, counter);
                     self.add_byte(0, XS_CODE_INCREMENT);
                     self.add_index(-1, XS_CODE_PULL_LOCAL_1, counter);
@@ -5025,10 +5005,26 @@ impl Coder<'_, '_> {
         self.unuse_temporaries(1);
     }
 
+    /// Store the value on top of `[array, at, value]` as an element of a
+    /// spread array literal or a rest element's array, consuming all three:
+    /// a CreateDataProperty (`NEW_PROPERTY_AT`, attribute flag 0), so an
+    /// inherited index setter does not run. XS stores with [[Set]]
+    /// (`SET_PROPERTY_AT` then `POP`), which [`with_xs_bytes`] restores.
+    fn code_fill_element(&mut self) {
+        if xs_bytes() {
+            self.add_byte(-2, XS_CODE_SET_PROPERTY_AT);
+            self.add_byte(-1, XS_CODE_POP);
+        } else {
+            self.add_byte(-3, XS_CODE_NEW_PROPERTY_AT);
+            self.add_integer(0, XS_CODE_INTEGER_1, 0);
+        }
+    }
+
     /// `fxPostfixExpressionNodeCode` — codes both `x++`/`x--` and the
     /// prefix `++x`/`--x` (which the parser flags `EXPRESSION_NO_VALUE` to
     /// skip the old-value save/restore, yielding the new value). Child
     /// `[reference]`.
+    #[inline(never)]
     fn code_postfix(&mut self, node: &Node, stmt_no_value: bool) {
         let no_value = stmt_no_value || node.flags & crate::ast::flags::EXPRESSION_NO_VALUE != 0;
         self.code_this(&node.children[0], 1);
@@ -5055,6 +5051,7 @@ impl Coder<'_, '_> {
     }
 
     /// `fxDeleteNodeCode` → the `codeDelete` family.
+    #[inline(never)]
     fn code_delete(&mut self, item: &Item) {
         match item {
             Item::Node(n) => match n.token {
@@ -5116,6 +5113,23 @@ impl Coder<'_, '_> {
                     }
                     self.code_delete_value(item);
                 }
+                // `delete o?.b`: delete the Reference the chain produces, or
+                // answer `true` when a base short-circuits (ES2024 13.5.1.2).
+                // An Ironhorse departure in the bytes: XS's `fxNodeCodeDelete`
+                // codes the chain as a value and answers `true` without
+                // deleting anything.
+                Token::Chain if !xs_bytes() => {
+                    let end = self.create_target();
+                    let saved = self.enter_chain(self.stack_level + 1);
+                    self.code_delete(&n.children[0]);
+                    self.add_branch(0, XS_CODE_BRANCH_1, end);
+                    // A short-circuit lands here with the chain's
+                    // `undefined` in the result's place.
+                    self.leave_chain(saved);
+                    self.add_byte(-1, XS_CODE_POP);
+                    self.add_byte(1, XS_CODE_TRUE);
+                    self.place_target(0, end);
+                }
                 // fxNodeCodeDelete: evaluate, discard, push `true`.
                 _ => self.code_delete_value(item),
             },
@@ -5125,6 +5139,7 @@ impl Coder<'_, '_> {
 
     /// `fxNodeCodeDelete` — the non-reference `delete expr`: run it for
     /// effect then yield `true`.
+    #[inline(never)]
     fn code_delete_value(&mut self, item: &Item) {
         self.code(item);
         self.add_byte(-1, XS_CODE_POP);
@@ -5133,6 +5148,7 @@ impl Coder<'_, '_> {
 
     /// `fxNewNodeCode`. Children `[reference, params]`: the constructor,
     /// `NEW`, then the argument list + `RUN`.
+    #[inline(never)]
     fn code_new(&mut self, node: &Node) {
         self.code(&node.children[0]);
         self.add_byte(2, XS_CODE_NEW);
@@ -5145,6 +5161,7 @@ impl Coder<'_, '_> {
     /// `[List(items)]`; each arg is pushed then a single `RUN_1 count`
     /// pops callee+this+args and leaves the result. Spread arguments and
     /// direct-`eval` parameter passing (the `EVAL` opcode) are deferred.
+    #[inline(never)]
     fn code_params(&mut self, node: &Node, is_eval: bool, tail: bool) {
         let items: &[Item] = match node.children.first() {
             Some(Item::List(v)) => v,
@@ -5216,6 +5233,7 @@ impl Coder<'_, '_> {
 
     /// `fxSpreadNodeCode` — iterate `...expr` with the `for-of` protocol,
     /// pushing each `value` as a call argument and bumping `counter`.
+    #[inline(never)]
     fn code_spread(&mut self, expr: &Item, counter: i32) {
         let next_target = self.create_target();
         let done_target = self.create_target();
@@ -5247,40 +5265,16 @@ impl Coder<'_, '_> {
 
     // ---- the `codeThis` family (callee + receiver setup) ------------
 
-    /// `fxNodeDispatchCodeThis` — dispatch a callee reference in
-    /// receiver-setup mode, returning the residual `flag`.
+    /// `fxNodeDispatchCodeThis` — code a callee reference in receiver-setup
+    /// mode, returning the residual `flag`. The arms run in the walk.
     fn code_this(&mut self, item: &Item, flag: i32) -> i32 {
-        match item {
-            Item::Node(n) => match n.token {
-                Token::Access => self.code_access_this(n, flag),
-                Token::Member => self.code_member_this(n, flag),
-                Token::PrivateMember => self.code_private_member_this(n, flag),
-                Token::MemberAt => self.code_member_at_this(n, flag),
-                Token::Expressions => self.code_expressions_this(n, flag),
-                // An optional call (`fn?.(…)`, `a?.b()`): the callee is a
-                // `Chain`/`Option` in call-reference position, so it must code
-                // the `this`/value pair and short-circuit the whole chain when
-                // a base is nullish — not fall through to the plain-value
-                // fallback (which would drop the receiver dance).
-                Token::Chain => self.code_chain_this(n, flag),
-                Token::Option => self.code_option_this(n, flag),
-                _ => self.code_node_this(item, flag),
-            },
-            _ => self.code_node_this(item, flag),
-        }
-    }
-
-    /// `fxNodeCodeThis` — the fallback: push `undefined` as the receiver,
-    /// then the value.
-    fn code_node_this(&mut self, item: &Item, _flag: i32) -> i32 {
-        self.add_byte(1, XS_CODE_UNDEFINED);
-        self.code(item);
-        1
+        self.walk_this(item, flag)
     }
 
     /// `fxAccessNodeCodeThis`. A resolved local pushes its slot (with no
     /// separate receiver); a free reference pushes `undefined` as the
     /// receiver then loads the value by symbol.
+    #[inline(never)]
     fn code_access_this(&mut self, node: &Node, flag: i32) -> i32 {
         if flag == 0 {
             self.add_byte(1, XS_CODE_UNDEFINED);
@@ -5309,137 +5303,69 @@ impl Coder<'_, '_> {
         flag
     }
 
-    /// `fxMemberNodeCodeThis` — the object is the receiver (`DUB`'d).
-    fn code_member_this(&mut self, node: &Node, _flag: i32) -> i32 {
-        self.code(&node.children[0]);
-        let is_super = self.node_is_super(&node.children[0]);
-        let name = Self::symbol_of(&node.children[1]);
-        self.add_byte(1, XS_CODE_DUB);
-        self.add_symbol(
-            0,
-            if is_super {
-                XS_CODE_GET_SUPER
-            } else {
-                XS_CODE_GET_PROPERTY
-            },
-            &name,
-        );
-        1
-    }
-
-    /// `fxPrivateMemberNodeCodeThis` — `obj.#m(...)` callee: the object is
-    /// the receiver (`DUB`'d), then the private value is read by brand.
-    fn code_private_member_this(&mut self, node: &Node, _flag: i32) -> i32 {
-        self.code(&node.children[1]);
-        self.add_byte(1, XS_CODE_DUB);
-        let index = self.private_index(node);
-        self.add_index(0, XS_CODE_GET_PRIVATE_1, index);
-        1
-    }
-
-    /// `fxMemberAtNodeCodeThis`.
-    fn code_member_at_this(&mut self, node: &Node, flag: i32) -> i32 {
-        let is_super = self.node_is_super(&node.children[0]);
-        let mut flag = flag;
-        if flag != 0 {
-            // fxMemberAtNodeCodeReference(flag=0): reference, at, then AT.
-            self.code(&node.children[0]);
-            self.code(&node.children[1]);
-            self.add_byte(
-                0,
-                if is_super {
-                    XS_CODE_SUPER_AT
-                } else {
-                    XS_CODE_AT
-                },
-            );
-            self.add_byte(2, XS_CODE_DUB_AT);
-            flag = 2;
-        } else {
-            self.code(&node.children[0]);
-            self.add_byte(1, XS_CODE_DUB);
-            self.code(&node.children[1]);
-            self.add_byte(
-                0,
-                if is_super {
-                    XS_CODE_SUPER_AT
-                } else {
-                    XS_CODE_AT
-                },
-            );
-        }
-        self.add_byte(
-            -1,
-            if is_super {
-                XS_CODE_GET_SUPER_AT
-            } else {
-                XS_CODE_GET_PROPERTY_AT
-            },
-        );
-        flag
-    }
-
-    /// `fxExpressionsNodeCodeThis` — a single-item sequence forwards to its
-    /// item's `codeThis`; otherwise the fallback (`undefined` receiver +
-    /// the sequence's value), dispatched on the original node so scope
-    /// keying stays intact.
-    fn code_expressions_this(&mut self, node: &Node, flag: i32) -> i32 {
-        if let Some(Item::List(items)) = node.children.first() {
-            if items.len() == 1 {
-                return self.code_this(&items[0], flag);
-            }
-        }
-        let _ = flag;
-        self.add_byte(1, XS_CODE_UNDEFINED);
-        self.code_node(node);
-        1
-    }
-
     // ---- assignment: the codeReference / codeAssign families --------
 
-    /// `fxAssignNodeCode` — plain `=`. Children `[reference, value]`:
-    /// prepare the reference, evaluate the value, store.
-    fn code_assign_node(&mut self, node: &Node) {
-        // Name inference: `x = function(){}` names the anonymous value `x`.
-        self.set_pending_name(&node.children[0], &node.children[1]);
-        self.code_reference(&node.children[0], 1);
-        self.code(&node.children[1]);
-        self.code_assign(&node.children[0], 1);
+    /// `fxCompoundExpressionNodeCode` — `+=`, `-=`, … and the short-circuit
+    /// `&&=` / `||=` / `??=`. Children `[reference, value]`. The walk runs it
+    /// (`walk.rs`): this creates a short-circuit assignment's opcode and two
+    /// targets, then the walk codes the reference in receiver-setup mode,
+    /// [`Coder::code_compound_reference_coded`], the value and
+    /// [`Coder::code_compound_close`].
+    #[inline(never)]
+    fn code_compound_open(&mut self, node: &Node) -> Option<(usize, usize)> {
+        // Keep the two targets in one value. Arithmetic assignments have no
+        // targets; a short-circuit arm cannot observe a partially
+        // initialized pair (F063).
+        Self::compound_branch(node.token).map(|_| (self.create_target(), self.create_target()))
     }
 
-    /// `fxCompoundExpressionNodeCode` — `+=`, `-=`, … and the short-circuit
-    /// `&&=` / `||=` / `??=`. Children `[reference, value]`.
-    fn code_compound(&mut self, node: &Node, stmt_no_value: bool) {
+    /// The branch around a short-circuit assignment's value, or `None` for
+    /// an arithmetic one.
+    fn compound_branch(token: Token) -> Option<i32> {
         use Token::*;
-        let no_value = stmt_no_value || node.flags & crate::ast::flags::EXPRESSION_NO_VALUE != 0;
-        let token = node.token;
-        let branch = match token {
+        match token {
             AndAssign => Some(XS_CODE_BRANCH_ELSE_1),
             OrAssign => Some(XS_CODE_BRANCH_IF_1),
             CoalesceAssign => Some(XS_CODE_BRANCH_COALESCE_1),
             _ => None,
-        };
-        // Keep the opcode and its two targets in one value. Arithmetic
-        // assignments have no targets; a short-circuit arm cannot observe a
-        // partially initialized pair (F063).
-        let shortcut = branch.map(|op| (op, self.create_target(), self.create_target()));
-        let swap = self.code_this(&node.children[0], 1);
-        if let Some((branch, else_target, _)) = shortcut {
-            if token != CoalesceAssign {
+        }
+    }
+
+    /// `fxCompoundExpressionNodeCode` between its reference and its value:
+    /// a short-circuit assignment branches around the value.
+    fn code_compound_reference_coded(&mut self, node: &Node, shortcut: Option<(usize, usize)>) {
+        if let (Some(branch), Some((else_target, _))) =
+            (Self::compound_branch(node.token), shortcut)
+        {
+            if node.token != Token::CoalesceAssign {
                 self.add_byte(1, XS_CODE_DUB);
             }
             self.add_branch(-1, branch, else_target);
-            if token != CoalesceAssign {
+            if node.token != Token::CoalesceAssign {
                 self.add_byte(-1, XS_CODE_POP);
             }
-            self.code(&node.children[1]);
+        }
+    }
+
+    /// `fxCompoundExpressionNodeCode` after its value. `swap` is the
+    /// reference's residual flag, and `stmt_no_value` the staged no-value
+    /// flag.
+    #[inline(never)]
+    fn code_compound_close(
+        &mut self,
+        node: &Node,
+        stmt_no_value: bool,
+        shortcut: Option<(usize, usize)>,
+        swap: i32,
+    ) {
+        let no_value = stmt_no_value || node.flags & crate::ast::flags::EXPRESSION_NO_VALUE != 0;
+        if shortcut.is_some() {
             self.code_compound_name(node);
         } else {
-            self.code(&node.children[1]);
-            self.add_byte(-1, compound_op(token));
+            self.add_byte(-1, compound_op(node.token));
         }
         self.code_assign(&node.children[0], 0);
-        if let Some((_, else_target, end_target)) = shortcut {
+        if let Some((else_target, end_target)) = shortcut {
             self.add_branch(0, XS_CODE_BRANCH_1, end_target);
             self.place_target(0, else_target);
             let mut swap = swap;
@@ -5457,6 +5383,7 @@ impl Coder<'_, '_> {
     /// `fxCompoundExpressionNodeCodeName` — name an anonymous function /
     /// class assigned to a plain identifier. Property references do not infer
     /// names under logical assignment.
+    #[inline(never)]
     fn code_compound_name(&mut self, node: &Node) {
         if let Item::Node(r) = &node.children[0] {
             if r.token == Token::Access && Self::infers_name(&node.children[1]) {
@@ -5467,6 +5394,7 @@ impl Coder<'_, '_> {
     }
 
     /// `fxNodeDispatchCodeReference` — prepare a store target.
+    #[inline(never)]
     fn code_reference(&mut self, item: &Item, flag: i32) {
         match item {
             Item::Node(n) => match n.token {
@@ -5524,6 +5452,7 @@ impl Coder<'_, '_> {
     }
 
     /// `fxNodeDispatchCodeAssign` — store into the prepared reference.
+    #[inline(never)]
     fn code_assign(&mut self, item: &Item, flag: i32) {
         match item {
             Item::Node(n) => match n.token {
@@ -5625,20 +5554,19 @@ impl Coder<'_, '_> {
     /// `fxTemplateNodeCode`. Children `[reference, List(items)]`; the items
     /// alternate `TemplateMiddle` (a cooked + raw string pair) with
     /// substitution expressions. A `Null` reference is an untagged template
-    /// (string concatenation); a real reference is a tagged template — a
-    /// call `tag(strings, ...substitutions)` where `strings` is the frozen
-    /// template object (`strings.raw` the raw array), cached per call site.
-    fn code_template(&mut self, node: &Node, tail: bool) {
+    /// (string concatenation), coded here; a real reference is a tagged
+    /// template, which the walk codes (`walk.rs`, then
+    /// [`Coder::code_tagged_template`]).
+    #[inline(never)]
+    fn code_template(&mut self, node: &Node) {
         let items = match &node.children[1] {
             Item::List(v) => v,
             _ => panic!("template without items list"),
         };
-        if !matches!(node.children[0], Item::Null) {
-            self.code_tagged_template(node, items, tail);
-            return;
-        }
-        // Untagged: the first item is always a `TemplateMiddle`; emit its
-        // cooked string, then fold each following part in with `+`.
+        // The walk runs the tagged branch (`walk.rs`), so the arm reaches
+        // here only untagged. The first item is always a `TemplateMiddle`;
+        // emit its cooked string, then fold each following part in with `+`.
+        debug_assert!(matches!(node.children[0], Item::Null));
         self.code(&node_of(&items[0]).children[0]);
         for item in &items[1..] {
             let n = node_of(item);
@@ -5652,31 +5580,29 @@ impl Coder<'_, '_> {
         }
     }
 
-    /// `fxTemplateNodeCode`, tagged branch. Builds (once per call site,
-    /// guarded by a `TEMPLATE_CACHE.#<tag>` lookup) the frozen template
-    /// object: a `strings` array of the cooked values (`undefined` for an
-    /// illegal escape), a `raws` array of the raw values, `strings.raw =
-    /// raws`, then `TEMPLATE` to freeze. The cached object is argument 0 of
-    /// the tag call, followed by each substitution expression.
-    fn code_tagged_template(&mut self, node: &Node, items: &[Item], tail: bool) {
-        let cache_target = self.create_target();
-        // The cooked/raw arrays are sized by the number of `TemplateMiddle`
-        // items, which the loop below then fills one index at a time. Under
-        // the parser's alternation that is `(items.len() / 2) + 1`, but
-        // deriving it that way makes the size rest on a shape this function
-        // cannot see; counting the items it is about to write keeps the two
-        // in step by construction (F063).
-        let string_count = items
-            .iter()
-            .filter(|item| node_of(item).token == Token::TemplateMiddle)
-            .count() as i32;
-        let raws = self.use_temporary();
-        let strings = self.use_temporary();
+    /// `fxTemplateNodeCode`, tagged branch, after the walk has coded the tag
+    /// and its receiver (`walk.rs`). Builds (once per call site, guarded by a
+    /// `TEMPLATE_CACHE.#<tag>` lookup) the frozen template object: a
+    /// `strings` array of the cooked values (`undefined` for an illegal
+    /// escape), a `raws` array of the raw values, `strings.raw = raws`, then
+    /// `TEMPLATE` to freeze. The cached object is argument 0 of the tag
+    /// call, followed by each substitution expression. `string_count` is the
+    /// number of `TemplateMiddle` items, and `raws` and `strings` the two
+    /// temporaries the walk took before coding the tag.
+    #[inline(never)]
+    fn code_tagged_template(
+        &mut self,
+        items: &[Item],
+        tail: bool,
+        cache_target: usize,
+        string_count: i32,
+        raws: i32,
+        strings: i32,
+    ) {
         // XS_DONT_DELETE_FLAG (2) | XS_DONT_SET_FLAG (8): each cooked/raw
         // slot is a frozen own property.
         let prop_flag: i32 = 2 | 8;
 
-        self.code_this(&node.children[0], 0);
         self.add_byte(1, XS_CODE_CALL);
 
         let symbol = self.generate_tag();
@@ -5762,6 +5688,7 @@ impl Coder<'_, '_> {
     /// (the flags string); those land in child slots `[1, 0]` here (the
     /// slot order is the reverse of XS's field order, as the byte stream
     /// pins: pattern first, flags second).
+    #[inline(never)]
     fn code_regexp(&mut self, node: &Node) {
         self.add_byte(1, XS_CODE_REGEXP);
         self.add_byte(2, XS_CODE_NEW);
@@ -5772,6 +5699,7 @@ impl Coder<'_, '_> {
 
     /// `fxSwitchNodeCode`. Children `[expression, List(cases)]`; each
     /// `Case` is `[test-or-null, body-or-null]`.
+    #[inline(never)]
     fn code_switch(&mut self, node: &Node) {
         let scope = self.scope_of(node);
         self.code(&node.children[0]);
@@ -5829,12 +5757,13 @@ impl Coder<'_, '_> {
     /// `fxCatchNodeCode`. Children `[parameter-or-null, statements]`. The
     /// parameter-binding branch emits `NEW_LOCAL` (a symbol op) and is
     /// deferred to the atom-table child; the bare `catch {}` form is here.
+    #[inline(never)]
     fn code_catch(&mut self, node: &Node) {
         if matches!(node.children[0], Item::Null) {
             // No parameter: the primary scope is the body block.
             let statement_scope = self.scope_of(node);
             self.scope_coding_block(statement_scope);
-            // The BODY's defines, exactly as `code_block` codes a block's:
+            // The BODY's defines, exactly as a block codes its own:
             // a catch body is a block, and `function f(){}` directly inside
             // one is valid ES2022 (Annex B in sloppy mode, a lexical
             // declaration in strict). This used to call the asserting
@@ -5883,6 +5812,7 @@ impl Coder<'_, '_> {
     }
 
     /// `fxTryNodeCode`. Children `[tryBlock, catch-or-null, finally-or-null]`.
+    #[inline(never)]
     fn code_try(&mut self, node: &Node) {
         let exception = self.use_temporary();
         let selector = self.use_temporary();
@@ -6833,6 +6763,8 @@ fn binary_code(token: Token) -> i32 {
         _ => unreachable!("not a binary op: {:?}", token),
     }
 }
+
+mod walk;
 
 #[cfg(test)]
 mod target_invariants;
