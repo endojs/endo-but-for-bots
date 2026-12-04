@@ -465,3 +465,9 @@ each hardened in 22 credits with 67 metadata reads, nine metadata writes, and
 zero backing-page reads or writes. Fresh processes verified rollback at 21 credits,
 replay at 22, and bidirectional indexed aliasing after publication.
 Run `native_uint8_harden_profile_65_workload` and the direct-allocation test above.
+
+On an optimized Darwin arm64 build of the final native store at `e92961a90`,
+hardening a fully populated 100 MiB view took 0.597 ms warm and 3.505 ms after reopen.
+The sparse 100 MiB view took 0.561 ms warm and 3.110 ms after reopen.
+Each time is one observation of the delivery with the OS file cache available.
+Populating all 25,600 pages in the dense fixture took 4.716 s before its 96 ms commit.
