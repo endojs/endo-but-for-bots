@@ -308,3 +308,6 @@ fn stale() -> StoreError {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod record_tests;

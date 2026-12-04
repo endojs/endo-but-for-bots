@@ -89,7 +89,9 @@ export interface CleanupDeliveryInput {
   Compute the complete strong and ephemeron closure and clear the targets with no live
   witness for all still-registered cells of live registries in that state.
   Preserve earlier eligibility for cells still registered on live owners.
-  Eligibility does not root a registry. A dead registry and its cells yield no callbacks.
+  Eligibility does not root a registry. A registry found dead by this GC loses
+  its registrations. Loss of a guest reference between GC calls does not by itself
+  change the recorded eligibility.
   Validate weak tokens according to their role so an unreachable token can be reclaimed
   without a strong edge or future match.
   Honor ES2025 §9.9.3 atomic clearing, including corresponding WeakMap and WeakSet

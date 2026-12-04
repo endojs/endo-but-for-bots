@@ -77,6 +77,38 @@ Neither operation exposes a pause, resume or cancellation handle.
   on an empty result or a guest throw. The ordinary decimal frontier retains its full
   width. Group abort rewinds unpublished positions and ordinals.
 
+- **CLEANUP69-RECORDS-1** — Keep the active frame, owner, held companion, token
+  index and cell allocation addresses of FINALIZE68-POINTS-1.
+  Within format 69 only, replace an active frame in place on clearing.
+  Use canonical big-endian unsigned fields with exact lengths and no padding.
+  The following tags are hexadecimal Heap key prefixes or record bytes.
+
+  | Heap key | Value |
+  | --- | --- |
+  | `20 || owner:u64 || cell:u64` after clearing | `02 || collection:u64 || tokenWidth:u8 || token || heldWidth:u32` |
+  | `23 || collection:u64 || cell:u64` | `owner:u64` |
+  | `24 || owner:u64 || collection:u64 || cell:u64` | Exact byte `01` |
+
+  Collection, owner and cell are nonzero. Use ELIGORDER-KEY-1 for the suffixes
+  of both index keys. A cleared cell has no target bytes. Preserve the original
+  held width (1 through 131,073) and its separate held companion at the same address.
+  An absent or cleared token has zero width, no bytes and no token index row.
+  A retained token uses its exact v34 canonical weak suffix (3 through 130 bytes)
+  and its original token index row. Reject invalid typed weak suffixes.
+  Check issuer and live token role separately against the authenticated source.
+  A registered Symbol cannot qualify as a token through syntactic decoding alone.
+  A frame with a cleared target has exactly one matching row in each eligibility
+  scope. Active frames have neither. Verify both directions, allocation frontiers,
+  collection bound, owner brand, distinct registration ordinals and companions
+  before certifying the image. Each indexed lookup verifies its chosen locator
+  against the exact frame and opposite index. Never copy held bytes into an index.
+  Unregister and consumption remove the matching indexes, token row if present,
+  frame and held companion atomically. A later GC removing a dead owner's eligibility
+  retires the corresponding registration with its companions in that same logical edit.
+  Within layout 6 reserve the two index prefixes for these typed points.
+  No format-68 decoder or writer gains these meanings.
+  Local codecs may validate the shapes in isolation without admitting a new tuple.
+
 - **CLEANUP69-ATTEMPT-1** — Bind each call and its private work to the authenticated
   lineage, tuple, checkpoint instance, exclusive group, next ordered input position,
   payload, total fuel and immutable pre-call view including all earlier sealed inputs.
@@ -100,13 +132,31 @@ Neither operation exposes a pause, resume or cancellation handle.
   or promise job. Persist eligible cell identity, held aliases, callback state and
   ordering across publication and reopen. Preserve the records needed to run any
   pending finalizer until consumption, unregister or a later GC removes eligibility.
-  This storage obligation supplies no strong edge to the owner during a later GC. Prepare and
-  install these edits in bounded operations behind that overlay's visibility gate.
+  Preserve transitive callback, realm, held and token dependencies needed for later
+  operation. These storage obligations supply no semantic roots to a later GC.
+  Prepare and install edits in bounded operations behind the overlay's visibility gate.
+  Remove the active target incidence on clearing. For a live retained token, verify
+  issuance, role and any endowment authority at GC. On later inputs verify current
+  companion integrity without recomputing liveness. A later GC may clear a token on
+  an already eligible cell without changing its original ordinal or either order key.
   For a live owner with an unreachable token, clear the token and remove its
-  companion without removing the registration. Unreachable owners yield no callbacks.
+  companion without removing the registration. Retire all registrations of owners
+  unmarked at this GC and remove their active, eligibility and token incidences.
+  A pending registration whose owner loses its last guest reference after this GC
+  remains eligible until consumed, unregistered or retired by another successful GC.
   A cold, sliced or precertified proof uses the same logical input and clearing order.
   A proof sealed solely on a different source, including a format-68 diagnostic
   projection, conveys no selection authority.
+
+- **CLEANUP69-HISTORY-1** — Authenticate the complete eligibility set established by
+  the latest sealed GC against its source and the exact sequence of subsequent edits.
+  Maintain that invariant through every registration, unregister, consumption,
+  rollback and publication. Reopen with the same authenticated history under the
+  trusted store contract. An empty lineage starts with no eligibility.
+  A structurally matching triple of records cannot establish the clearing ordinal
+  or prove that another eligible cell was never omitted. Reject stale or incomplete
+  evidence before selection. Neither a consumer queue nor a checkpoint name
+  grants this authority. Only admitted roots retain guest identities through GC.
 
 - **CLEANUP69-CALL-1** — Only a separate cleanup call can execute finalizers.
   Use the current authoritative eligible indexes including later unregister and
@@ -209,6 +259,15 @@ Neither operation exposes a pause, resume or cancellation handle.
   maximum limit over an empty certified range is quiescent after the first
   vat miss. Reject a nonempty GC payload. Call cleanup before any GC and verify
   that even an unreachable target causes no discovery, clearing or callback.
+- **CLEANUP69-RECORDS-1.** Compare exact bytes for absent and retained tokens, aliases,
+  distinct registrations, ordinals across 255 and 256 and maximum fields.
+  Round-trip a cleared record with the same held location and token suffix.
+  Mutate each key width, tag, marker, nonzero field, length and weak identity
+  independently. Cross the two indexes, cell, collection bound and owner.
+  Reject a missing companion or extra byte before selection.
+  A format-68 active frame decoder rejects the cleared frame and vice versa.
+  After GC publish and reopen before cleanup. Unregister a pending cell, then
+  consume another. Both disappear from both scopes. Abort and check restoration.
 - **CLEANUP69-POSITION-1, CLEANUP69-ATTEMPT-1.** Stage ordinary inputs and an empty
   collection in one group. Run a second GC with one transition per internal slice
   and compare with a large grant. Its ordinal is two, independent of intervening
@@ -219,8 +278,13 @@ Neither operation exposes a pause, resume or cancellation handle.
   eligibility or weak invalidations and retry with sufficient fuel. Publish successful
   GC, reopen and compare with uninterrupted execution. No guest code ran and no output
   was staged. Unregister one eligible cell before calling cleanup. Only the remaining
-  registrations can run. In another branch drop an owner's last reference and run
-  GC again. Its pending cells disappear without callbacks.
+  registrations can run. Drop an owner's last reference after GC. Cleanup can
+  still call its finalizer. In another branch run GC again before cleanup.
+  Its pending cells disappear without callbacks.
+- **CLEANUP69-HISTORY-1, CLEANUP69-RECORDS-1.** Substitute a consistently reordered
+  eligible triple or omit it entirely while reusing the old evidence. Neither view
+  qualifies. Clear a token in a later GC while the registry remains live.
+  Both eligibility keys stay unchanged and the token row disappears.
 - **CLEANUP69-CLEAR-1, CLEANUP69-CALL-1, CLEANUP69-DRAIN-1.** Register a common
   unreachable target in A, B, A, A in that order. Complete GC, then call cleanup.
   The first A callback removes
@@ -254,8 +318,7 @@ records the provisional tuple, input representations, lifetimes, limits and tari
 ## Open questions
 
 The [indexed discovery contract](finalization-indexed-discovery.md) leaves the
-cleared-cell encoding, authoritative index layout and adapter-specific proof workspace
-open. Format 69 activation depends on those units and on a canonical primitive
+physical adapter layout and proof workspace open. Format 69 activation depends on those units and on a canonical primitive
 transcript for their preparation and installation, so both adapters debit the
 tariff at the same boundaries. Format 68 to 69 conversion requires a separate
 contract.

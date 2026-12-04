@@ -7,3 +7,12 @@
 //! transaction. A codec round trip supplies no authority to reopen a job.
 
 pub use pigiron_finalization_eligibility_order::{Cell, Job, Order, OwnerRange, QueryError};
+
+/// Local record codecs for the reserved native successor. These functions
+/// neither admit a checkpoint nor establish eligibility or execution authority.
+pub mod records;
+#[cfg(test)]
+mod records_tests;
+
+mod locator;
+pub use locator::{collection_key, inspect_locator, LocatorCompanions};
