@@ -862,6 +862,7 @@ fn a_live_private_scope_does_not_keep_every_receiver_or_field_alive() {
     );
 }
 
+mod authority;
 mod enumerations;
 mod object_endpoints;
 mod symbols;

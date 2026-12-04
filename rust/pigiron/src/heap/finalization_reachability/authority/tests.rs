@@ -374,3 +374,100 @@ fn object_endpoints_require_issued_public_headers() {
     assert_corrupt(image.require_object(id(3)), "object header");
     assert_corrupt(image.require_object(id(4)), "allocation frontier");
 }
+
+#[test]
+fn weak_objects_and_registry_callbacks_require_their_exact_runtime_roles() {
+    use pigiron_proxy_record::{encode, ProxyRecord, MAX_RECORD_BYTES};
+    use pigiron_proxy_slots::{ProxyKind, ProxyLinks, ProxySlots, RevokerSlot};
+
+    let record = |role| {
+        let mut bytes = [0; MAX_RECORD_BYTES];
+        let width = encode(&role, &mut bytes).unwrap();
+        bytes[..width].to_vec()
+    };
+    let revoked = |kind| {
+        record(ProxyRecord::Proxy(ProxySlots {
+            kind,
+            links: ProxyLinks::Revoked,
+        }))
+    };
+    let realm = 10;
+    let global = id(1);
+    let scope = id(2);
+    let callback = id(3);
+    let revoked_callable = id(4);
+    let revoked_noncallable = id(5);
+    let inactive_revoker = id(6);
+    let endowment = id(7);
+    let image = image(host(realm, global).into_iter().chain([
+        (
+            PointKey {
+                space: Space::Allocation,
+                key: OBJECT_ALLOCATION_KEY.to_vec(),
+            },
+            endowment.to_bytes().to_vec(),
+        ),
+        (object_key(scope, 1), Object::DerivedScope.encode()),
+        (object_key(callback, 1), Object::MethodFunction.encode()),
+        (
+            object_key(revoked_callable, 1),
+            revoked(ProxyKind::Callable),
+        ),
+        (
+            object_key(revoked_noncallable, 1),
+            revoked(ProxyKind::NonCallable),
+        ),
+        (
+            object_key(inactive_revoker, 1),
+            record(ProxyRecord::Revoker(RevokerSlot::Inactive)),
+        ),
+        (object_key(endowment, 1), Object::Function.encode()),
+        (
+            promise::endowment_home_key(endowment, 11),
+            realm.to_be_bytes().to_vec(),
+        ),
+    ]));
+
+    image.require_weak_object(revoked_noncallable).unwrap();
+    image.require_weak_object(inactive_revoker).unwrap();
+    image.require_object(scope).unwrap();
+    assert_corrupt(image.require_weak_object(scope), "derived scope");
+
+    for callback in [
+        LocalNode::Object(callback),
+        LocalNode::Object(revoked_callable),
+        LocalNode::Object(inactive_revoker),
+        LocalNode::Intrinsic("Map"),
+        LocalNode::ByteOut {
+            authority: endowment,
+            operation: 11,
+        },
+    ] {
+        image.require_registry_callback(realm, callback).unwrap();
+    }
+    for callback in [
+        LocalNode::Object(global),
+        LocalNode::Object(revoked_noncallable),
+        LocalNode::Object(scope),
+        LocalNode::WellKnownSymbol("iterator"),
+    ] {
+        assert_corrupt(
+            image.require_registry_callback(realm, callback),
+            "not callable",
+        );
+    }
+    assert_corrupt(
+        image.require_registry_callback(
+            realm,
+            LocalNode::ByteOut {
+                authority: endowment,
+                operation: 12,
+            },
+        ),
+        "missing exact endowment",
+    );
+    assert_corrupt(
+        image.require_registry_callback(realm + 1, LocalNode::Object(callback)),
+        "missing compartment global",
+    );
+}

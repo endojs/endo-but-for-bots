@@ -195,6 +195,14 @@ impl Image {
         Ok(())
     }
 
+    /// Verify a dynamic Symbol in a weak key, target or unregister-token role.
+    pub(crate) fn require_weak_symbol(&self, id: DynamicSymbolId) -> Result<(), StoreError> {
+        if self.symbol_kind(id)?.kind == symbol::SymbolKind::Registered {
+            return Err(corrupt("registered Symbol cannot be a weak endpoint"));
+        }
+        Ok(())
+    }
+
     fn symbol_kind(&self, id: DynamicSymbolId) -> Result<symbol::SymbolMeta, StoreError> {
         if self.symbol_frontier.is_none_or(|last| id.get() > last) {
             return Err(corrupt("Symbol metadata outside issued frontier"));

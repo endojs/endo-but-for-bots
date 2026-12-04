@@ -7,11 +7,11 @@
 use core::ops::Bound;
 use std::collections::{btree_map::Entry, BTreeMap};
 
-use super::{roots, PROFILE};
+use super::{references::LocalNode, roots, PROFILE};
 use crate::{
     heap::{
-        async_from_sync, async_generators, corrupt, decode_admitted_object, u64_record, Object,
-        ObjectId, OBJECT_ALLOCATION_KEY,
+        async_from_sync, async_generators, corrupt, decode_admitted_object, u64_record, Native,
+        Object, ObjectId, OBJECT_ALLOCATION_KEY,
     },
     store::{PointKey, Space, StoreError},
 };
@@ -80,6 +80,8 @@ enum Row {
 enum Brand {
     Ordinary,
     Function,
+    Callable,
+    DerivedScope,
     Other,
 }
 
@@ -132,7 +134,9 @@ impl Image {
             let brand = match decode_admitted_object(record, PROFILE)? {
                 Object::Ordinary => Brand::Ordinary,
                 Object::Function => Brand::Function,
+                Object::DerivedScope => Brand::DerivedScope,
                 Object::Map { .. } => return Err(corrupt("legacy Map in native inventory")),
+                object if object.is_callable() => Brand::Callable,
                 _ => Brand::Other,
             };
             install(
@@ -241,6 +245,52 @@ impl Image {
             .is_none_or(|last| u64::from_be_bytes(object.to_bytes()) > last)
         {
             return Err(corrupt("guest object outside allocation frontier"));
+        }
+        Ok(())
+    }
+
+    /// Weak targets and tokens may name guest objects, with no access to
+    /// activation-only derived scopes or private scheduler handlers.
+    pub(crate) fn require_weak_object(&self, object: ObjectId) -> Result<(), StoreError> {
+        self.require_object(object)?;
+        if self.brands.get(&object) == Some(&Brand::DerivedScope) {
+            return Err(corrupt("derived scope cannot be a weak object endpoint"));
+        }
+        Ok(())
+    }
+
+    /// Verify a registry's realm and the callback's runtime callable brand.
+    /// Its callable companions are checked separately by their owner joins.
+    pub(crate) fn require_registry_callback(
+        &self,
+        realm: u64,
+        callback: LocalNode,
+    ) -> Result<(), StoreError> {
+        self.require_object(self.require_compartment(realm)?)?;
+        let callable = match callback {
+            LocalNode::Object(id) => {
+                self.require_object(id)?;
+                matches!(
+                    self.brands.get(&id),
+                    Some(Brand::Function | Brand::Callable)
+                )
+            }
+            LocalNode::Intrinsic(name) => PROFILE
+                .manifest()
+                .intrinsic(name)
+                .is_some_and(|id| Native::from_manifest_id(id).is_callable(PROFILE)),
+            LocalNode::ByteOut {
+                authority,
+                operation,
+            } => {
+                self.require_object(authority)?;
+                self.require_endowment(authority, operation)?;
+                true
+            }
+            _ => false,
+        };
+        if !callable {
+            return Err(corrupt("finalization registry callback is not callable"));
         }
         Ok(())
     }

@@ -217,6 +217,15 @@ impl GraphBuilder {
             })
     }
 
+    /// Seek a single typed name, including weak or unmarked endpoints.
+    pub fn next_node(&self, after: Option<LocalNode>) -> Option<LocalNode> {
+        self.names
+            .identifiers
+            .range((after.map_or(Unbounded, Excluded), Unbounded))
+            .next()
+            .map(|(node, _)| *node)
+    }
+
     pub fn freeze(self) -> Result<FrozenGraph, StoreError> {
         if let Some(error) = self.invalid {
             return Err(error);

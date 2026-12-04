@@ -259,6 +259,22 @@ impl Fixture {
         Ok(())
     }
 
+    fn weak_endpoint(&mut self, node: LocalNode) -> Result<(), StoreError> {
+        match node {
+            Object(id) => self.authority.require_weak_object(id)?,
+            LocalNode::DynamicSymbol(id) => self.scalars.require_weak_symbol(id)?,
+            LocalNode::ByteOut {
+                authority,
+                operation,
+            } => {
+                self.authority.require_endowment(authority, operation)?;
+            }
+            LocalNode::Intrinsic(_) | LocalNode::WellKnownSymbol(_) => {}
+            _ => return Err(corrupt("private identity in weak endpoint")),
+        }
+        self.node(node)
+    }
+
     fn join(&mut self, joined: Joined) -> Result<(), StoreError> {
         match joined {
             Joined::Registry {
@@ -266,6 +282,7 @@ impl Fixture {
                 realm,
                 callback,
             } => {
+                self.authority.require_registry_callback(realm, callback)?;
                 self.edge(Object(owner), LocalNode::Compartment(realm))?;
                 self.edge(Object(owner), callback)?;
             }
@@ -276,9 +293,9 @@ impl Fixture {
                 token,
                 held,
             } => {
-                self.node(target)?;
+                self.weak_endpoint(target)?;
                 if let Some(token) = token {
-                    self.node(token)?;
+                    self.weak_endpoint(token)?;
                 }
                 if let Some(held) = held {
                     self.edge(Object(owner), held)?;
@@ -286,13 +303,13 @@ impl Fixture {
                 self.cells.insert(cell, (Object(owner), target));
             }
             Joined::WeakMap { owner, key, value } => {
-                self.node(key)?;
+                self.weak_endpoint(key)?;
                 if let Some(value) = value {
                     self.node(value)?;
                     self.graph.add_ephemeron(Object(owner), key, value)?;
                 }
             }
-            Joined::WeakSet { key, .. } => self.node(key)?,
+            Joined::WeakSet { key, .. } => self.weak_endpoint(key)?,
             Joined::Owner { owner, .. } => self.node(Object(owner))?,
             Joined::CellAllocationFloor(_) => {}
         }
@@ -326,8 +343,7 @@ enum Phase {
     Properties(Option<properties::Key>),
     Prototypes([Option<crate::heap::ObjectId>; 3]),
     Scalars(Option<scalars::Key>),
-    SymbolEndpoints(Option<crate::heap::DynamicSymbolId>),
-    ObjectEndpoints(Option<crate::heap::ObjectId>),
+    Endpoints(Option<LocalNode>),
     Complete,
 }
 
@@ -624,19 +640,27 @@ impl Verification<'_> {
                     }
                     Phase::Scalars(Some(index))
                 }
-                None => Phase::SymbolEndpoints(None),
+                None => Phase::Endpoints(None),
             },
-            Phase::SymbolEndpoints(after) => match self.image.graph.next_symbol(after) {
-                Some(id) => {
-                    self.image.scalars.require_symbol(id)?;
-                    Phase::SymbolEndpoints(Some(id))
-                }
-                None => Phase::ObjectEndpoints(None),
-            },
-            Phase::ObjectEndpoints(after) => match self.image.graph.next_object(after) {
-                Some(id) => {
-                    self.image.authority.require_object(id)?;
-                    Phase::ObjectEndpoints(Some(id))
+            Phase::Endpoints(after) => match self.image.graph.next_node(after) {
+                Some(node) => {
+                    match node {
+                        Object(id) => self.image.authority.require_object(id)?,
+                        LocalNode::DynamicSymbol(id) => self.image.scalars.require_symbol(id)?,
+                        LocalNode::Compartment(home) => {
+                            self.image.authority.require_compartment(home)?;
+                        }
+                        LocalNode::ByteOut {
+                            authority,
+                            operation,
+                        } => {
+                            self.image
+                                .authority
+                                .require_endowment(authority, operation)?;
+                        }
+                        _ => {}
+                    }
+                    Phase::Endpoints(Some(node))
                 }
                 None => Phase::Complete,
             },

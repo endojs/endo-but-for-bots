@@ -109,6 +109,10 @@ fn guest_symbol_and_scalar_wrappers_verify_with_exact_directory_rereads() {
         }
         after = Some(key);
     }
+    image.require_weak_symbol(fresh).unwrap();
+    image.require_symbol(shared).unwrap();
+    corrupt_result(image.require_weak_symbol(shared));
+    corrupt_result(image.require_weak_symbol(shared_empty));
     assert_eq!(
         roots,
         vec![
