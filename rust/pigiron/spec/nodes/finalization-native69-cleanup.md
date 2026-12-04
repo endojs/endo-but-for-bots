@@ -7,42 +7,30 @@ prefix: CLEANUP69
 depends: [finalization-native68-cells, finalization-indexed-discovery, finalization-eligibility-order, finalization-native-reachability, ephemeron-mark, promise-jobs]
 ---
 
-# Native development cleanup delivery
+# Native logical GC and finalizer delivery
 
 ## Contract
 
-The trusted consumer drives one exclusive group through the existing ordered input
-interface. A cleanup input is Script-free. It carries neither a supplied registry nor
-a callback, target, claimed eligibility, or bytecode artifact. The input envelope,
-pending attempt and fuel accounting are host-side data.
-This is the native boundary for [registry cleanup](finalization-registry.md) within
-the [turn](turn.md), [metering](meter.md) and [store](store.md) contracts.
+The consumer owns the external message queue and chooses when to make each call.
+Logical GC runs to completion and makes eligible registrations available for a later
+finalizer call. GC never executes guest code. The consumer may publish, reopen, make
+ordinary deliveries or run another GC before calling finalizers.
+Both operations follow the [registry](finalization-registry.md), [turn](turn.md),
+[metering](meter.md) and [store](store.md) contracts.
 
 ```rust
+pub struct CollectionInput;
 pub struct CleanupDeliveryInput {
     pub callback_limit: u64,
 }
-
-pub struct CleanupPreparationAllowance {
-    pub record_operations: u64,
-    pub logical_bytes: u64,
-}
-
-pub enum CleanupDeliveryProgress {
-    Paused { attempt: CleanupAttempt, fuel: FuelAccounting },
-    Complete(DeliveryProgress),
-}
 ```
 
-`run_cleanup_delivery` starts the ordered input in an exclusive group.
-It receives the typed input, total fuel as u64 and a bounded preparation allowance
-in record operations and logical bytes, both u64. `resume_cleanup_delivery` consumes
-the opaque live `CleanupAttempt` and takes only a new preparation allowance.
-Both operations return `Result<CleanupDeliveryProgress, StoreError>`.
-Existing native `FuelAccounting` and `DeliveryProgress` carry the terminal outcomes.
-The attempt is affine and bound to the originating group and its pending input slot.
-The consumer records the typed input in its replay log and supplies it again after
-loss of the live attempt.
+`run_collection` accepts a typed collection input and `run_cleanup_delivery` accepts a
+typed finalizer input. Each takes the exclusive group and its own total fuel as u64.
+Each returns `Result<DeliveryProgress, StoreError>` with ordinary fuel accounting.
+The consumer can record and replay these inputs in order. Neither carries a registry,
+target, callable, mark result or script. Internal work cursors stay private to the VM.
+Neither operation exposes a pause, resume or cancellation handle.
 
 ## Requirements
 
@@ -65,54 +53,41 @@ loss of the live attempt.
   in this contract. The layout and typed points for cleared state require their
   own qualification before activation.
 
-- **CLEANUP69-INPUT-1** — For a consumer log that serializes typed inputs, the
-  canonical cleanup payload is exactly eight unsigned big-endian bytes in the
-  cleanup variant of the envelope. Reject wrong lengths during log decoding.
-  The native entry accepts the typed input only. Check native tuple admission
-  first and report `UnsupportedFormat` for other tuples, including format 68.
-  An active delivery, another input already holding the group's next slot or
-  an unreconciled publication prevents starting cleanup and returns `Conflict`.
-  Then check that the callback limit is 1 through u64::MAX inclusive. Return
-  `Rejected` for a zero limit. These checks precede opening the attempt,
-  debiting fuel and changing the frontier.
-  Only an explicit input at the next ordered slot can start cleanup.
-  Neither a pending cell nor private maintenance wakes the vat.
+- **CLEANUP69-INPUT-1** — In a serialized consumer log use distinct envelope variants.
+  Collection has an empty payload. Cleanup has exactly eight unsigned big-endian bytes
+  encoding the positive callback limit. Reject incorrect lengths at decoding.
+  For either typed entry check the exact tuple first and return `UnsupportedFormat` for
+  other tuples, including format 68. Return `Conflict` for an active delivery, an
+  occupied next input slot or unreconciled publication. Reject a zero cleanup limit as
+  `Rejected`. Perform these checks before starting work, debiting fuel or advancing
+  the frontier. Neither pending eligibility nor private maintenance wakes the vat.
 
-- **CLEANUP69-POSITION-1** — Use a separate cleanup ordinal for eligibility ordering.
-  At Allocation key ASCII `finalization-cleanup` store the last sealed cleanup
-  ordinal as exactly eight big-endian bytes, with absence denoting no issued
-  ordinal. Zero and other widths are corrupt. Tentatively issue its checked successor
-  from the exact source, including earlier sealed deliveries. Overflow ends the input
-  as `ResourceExhausted` with resource `finalization-cleanup-ordinal` before discovery.
-  Install the ordinal only on sealing a quiescent cleanup delivery, even for a
-  certified empty result or a guest throw. Every such input consumes one ordinary
-  input frontier position. Other inputs issue no cleanup ordinal. Retry after discard
-  uses the same ordinal, and group abort rewinds all unpublished ordinals.
-  The ordinary decimal frontier retains its full width.
-  New clearings take the tentative cleanup ordinal. Previously eligible cells retain
-  theirs. The admission bound is the inclusive pair (tentative ordinal, u64::MAX),
-  in the ordering of ELIGORDER-KEY-1.
+- **CLEANUP69-POSITION-1** — Use a separate logical GC ordinal for clearing order.
+  At Allocation key ASCII `finalization-collection` store the last sealed GC ordinal as
+  exactly eight big-endian bytes. Absence means there has been no completed collection.
+  Zero and other widths are corrupt. Tentatively issue its checked successor at GC start
+  against the exact source, including earlier sealed inputs. Overflow ends collection
+  as `ResourceExhausted` with resource `finalization-collection-ordinal` before discovery.
+  Install the ordinal only upon successful completion, including an empty collection.
+  New clearings take this ordinal. Previously eligible cells on still-live registries
+  retain theirs. A cleanup call never issues a GC ordinal. Its inclusive admission bound
+  is the pair (last sealed GC ordinal, u64::MAX) in ELIGORDER-KEY-1. Before the first GC
+  the eligible indexes must be empty. An entry without a GC ordinal is corrupt.
+  Each successful GC or cleanup consumes one ordinary input frontier position, even
+  on an empty result or a guest throw. The ordinary decimal frontier retains its full
+  width. Group abort rewinds unpublished positions and ordinals.
 
-- **CLEANUP69-ATTEMPT-1** — Bind the live attempt and its proof to the authenticated
-  lineage, exact tuple, checkpoint instance, immutable pre-delivery overlay, exclusive
-  group, exact ordered next input slot and input payload, with the original total budget
-  and running fuel balance. The overlay includes every earlier sealed delivery.
-  Carry the tentative ordinal, phase, authenticated workspaces, charged preparation
-  progress and cursors in the pending attempt.
-  While preparation is incomplete, refuse other inputs and publication of that group.
-  With insufficient preparation allowance for the next bounded transition, return
-  `Paused` with the same next transition and fuel balance. A resume may replenish
-  preparation allowance only. A different group, replaced workspace, lost source
-  binding or stale handle fails as `Stale` without authenticating an empty result.
-  A stale handle from another attempt grants no access to that attempt. If the
-  attempt loses its authenticated source, discard its private state. Abort the
-  group when the earlier staged state no longer has an authenticated source.
-  During preparation expose only control progress, never guest values or effects.
-  The live attempt has no checkpoint codec and does not survive process loss.
-  Abandoning the attempt without resuming requires aborting the group to release
-  the input slot. A dropped handle alone grants no authority to reuse the slot.
-  Durable private proof fragments may accelerate a retried input if freshly verified
-  against its exact source, with identical logical fuel.
+- **CLEANUP69-ATTEMPT-1** — Bind each call and its private work to the authenticated
+  lineage, tuple, checkpoint instance, exclusive group, next ordered input position,
+  payload, total fuel and immutable pre-call view including all earlier sealed inputs.
+  Drive GC internally through bounded steps until it completes or fails. While running
+  either call refuse competing inputs and publication. Revalidate the exact source and
+  workspace at internal continuations. A stale proof conveys no absence or selection
+  authority. Discard the failed call's private state. Invalidate the group if its
+  earlier staged state can no longer be authenticated.
+  No in-flight continuation is guest-visible or checkpointed. After process loss replay
+  unpublished inputs from the committed frontier. Reuse private evidence only after
+  exact verification with identical logical fuel.
 
 - **CLEANUP69-CLEAR-1** — Require the complete source-bound root, edge, incidence,
   registry and closure proofs in FINDISC-SOURCE-1, FINDISC-INDEX-1,
@@ -120,17 +95,23 @@ loss of the live attempt.
   Use the completed closure under FINREACH-MARK-1 and consume only private
   exact-view negative claims from FINREACH-DISCOVERY-1 to prepare clearing.
   The consumer supplies no candidate identities or mark results.
-  Coordinated weak invalidations and eligibility edits take
-  effect in the private delivery overlay before the first selection. Prepare and
+  Coordinate weak invalidations and eligibility edits in the private GC overlay.
+  Seal all changes together with the collection ordinal. Stage no syscall, callback
+  or promise job. Persist eligible cell identity, held aliases, callback state and
+  ordering across publication and reopen. Preserve the records needed to run any
+  pending finalizer until consumption, unregister or a later GC removes eligibility.
+  This storage obligation supplies no strong edge to the owner during a later GC. Prepare and
   install these edits in bounded operations behind that overlay's visibility gate.
   For a live owner with an unreachable token, clear the token and remove its
   companion without removing the registration. Unreachable owners yield no callbacks.
-  A cold, resumed or precertified proof uses the same logical input and clearing order.
+  A cold, sliced or precertified proof uses the same logical input and clearing order.
   A proof sealed solely on a different source, including a format-68 diagnostic
   projection, conveys no selection authority.
 
-- **CLEANUP69-CALL-1** — Seek the first eligible entry across the vat, including
-  earlier eligibility, subject to the admission bound. A certified miss skips
+- **CLEANUP69-CALL-1** — Only a separate cleanup call can execute finalizers.
+  Use the current authoritative eligible indexes including later unregister and
+  consumption edits. Never run discovery or issue another GC as part of this call.
+  Seek the first eligible entry across the vat subject to the admission bound. A certified miss skips
   guest execution. A hit chooses its owner for the whole delivery and starts one
   cleanup job at an empty stack. Load and save that owner's exact callable and
   realm once. The first vat-wide hit supplies only admission metadata. Use an
@@ -155,19 +136,20 @@ loss of the live attempt.
   by an earlier callback run after synchronous selections finish or the job
   throws. Apply the inherited promise-job drain and ordinary guest completion
   handling. Unresolved awaits and promises may remain pending. Seal only when
-  execution and runnable work are empty, with no preparation or cleanup
+  execution and runnable work are empty, with no cleanup
   continuation left. Shared native limits include 1,024 queued promise jobs,
   1,024 output records and 65,536 output payload bytes in one delivery.
   Stage outputs in ordinary execution order and release them through publication.
 
-- **CLEANUP69-FUEL-1** — Share one unsigned u64 budget across cleanup and promise
-  work. Charge all inherited guest work at the profile-68 rates, including
-  ordinary Call, bytecode, syscalls and FIFO jobs. The cleanup-specific initial
+- **CLEANUP69-FUEL-1** — Charge a separate u64 budget for each call.
+  GC pays for inventory, closure, discovery, clearing and index installation.
+  Cleanup pays for selection, callback execution and its promise drain. Charge all inherited guest work at the profile-68 rates, including
+  ordinary Call, bytecode, syscalls and FIFO jobs. The initial
   tariff for schedule `pigiron-script-work-69` is as follows.
 
   | Logical event | Fuel before event |
   | --- | --- |
-  | Admitted input start, including ordinal probe and eventual ordinal edit | 1 |
+  | Admitted input start, including the ordinal probe and any GC ordinal edit | 1 |
   | Root, strong edge, pending mark, weak incidence, inventory, registry, or prior eligibility successor in canonical proof and discovery traversal | 1 per attempted successor, including a miss |
   | Logical membership, validation or companion metadata point probe in that traversal | 1 per attempted probe, including a miss |
   | Logical clearing, projection, mark or admitted eligibility row installation in that traversal | 1 per row change |
@@ -183,7 +165,7 @@ loss of the live attempt.
   Any further canonically traversed payload used by preparation is charged one
   fuel per framed byte before reading it. Metadata-only seeks and absence proof
   read no unrelated held bytes.
-  Meter the canonical logical preparation operations, including those discharged
+  During GC meter the canonical logical preparation operations, including those discharged
   from verified cached evidence, in the same order with the same debit boundaries
   in either backend. First inventory and verify the graph and companion relations,
   then compute strong and ephemeron closure in the marker's canonical successor
@@ -196,17 +178,16 @@ loss of the live attempt.
   Stop before a debit that exceeds the remaining balance, with that balance and
   consumed fuel unchanged by the failed debit. Zero total fuel therefore fails
   at input start for any valid admitted input.
-  Use independently bounded preparation allowances before backend work, applicable
-  also when fuel is available. A paused quantum performs no logical debit twice.
-  Guest execution and the subsequent FIFO drain run to a terminal delivery
-  result under the total fuel limit. The live preparation pause interface does
-  not yield on wall-clock time or between guest instructions.
+  Drive internal work with bounded record and byte grants sufficient for progress.
+  A deferred internal step never duplicates a logical debit. Fuel exhaustion is a
+  terminal rollback for this call. Recovery with a larger budget begins a fresh call.
 
 - **CLEANUP69-ROLLBACK-1** — Fuel or logical resource exhaustion, including
   during clearing, between calls or in the FIFO drain, discards the current
-  delivery's clearing, consumption, registrations, guest heap and allocator
+  call's clearing, consumption, registrations, guest heap and allocator
   edits, continuation, jobs and staged outputs. Preserve earlier sealed
-  deliveries in the group and leave the failed input at the pending frontier.
+  inputs in the group and leave the failed input at the pending frontier.
+  In particular, cleanup failure preserves the eligibility installed by a preceding GC.
   A retry uses fresh fuel and starts from the same pre-delivery view. Report
   storage or engine failure through existing control and store behavior and
   invalidate a group whose state can no longer be trusted. Abort of an
@@ -226,18 +207,23 @@ loss of the live attempt.
   In a correctly provisioned lineage try zero, u64::MAX, a seven-byte payload
   and a nine-byte payload. Zero and wrong widths do not start work. A valid
   maximum limit over an empty certified range is quiescent after the first
-  vat miss.
-- **CLEANUP69-POSITION-1, CLEANUP69-ATTEMPT-1.** Stage ordinary inputs and a sealed
-  empty cleanup in the same group. Start another cleanup and pause before the
-  first preparation debit using no allowance for that transition.
-  Resume with one transition per slice and compare with a full allowance. The
-  second cleanup ordinal is two. Its ordinary frontier position includes the
-  intervening ordinary inputs. Reject a crossed group or source, even with
-  equal revision names. Construct an authenticated source with last cleanup
-  ordinal u64::MAX and observe resource exhaustion while its full-width
-  decimal frontier and ordinal remain unchanged.
+  vat miss. Reject a nonempty GC payload. Call cleanup before any GC and verify
+  that even an unreachable target causes no discovery, clearing or callback.
+- **CLEANUP69-POSITION-1, CLEANUP69-ATTEMPT-1.** Stage ordinary inputs and an empty
+  collection in one group. Run a second GC with one transition per internal slice
+  and compare with a large grant. Its ordinal is two, independent of intervening
+  ordinary or cleanup inputs. Reject a crossed source even with equal revision names.
+  At ordinal u64::MAX, another GC exhausts without changing either position.
+  A cleanup call may still select previously eligible registrations.
+- **CLEANUP69-CLEAR-1, CLEANUP69-ROLLBACK-1.** Exhaust during clearing. Verify no partial
+  eligibility or weak invalidations and retry with sufficient fuel. Publish successful
+  GC, reopen and compare with uninterrupted execution. No guest code ran and no output
+  was staged. Unregister one eligible cell before calling cleanup. Only the remaining
+  registrations can run. In another branch drop an owner's last reference and run
+  GC again. Its pending cells disappear without callbacks.
 - **CLEANUP69-CLEAR-1, CLEANUP69-CALL-1, CLEANUP69-DRAIN-1.** Register a common
-  unreachable target in A, B, A, A in that order. The first A callback removes
+  unreachable target in A, B, A, A in that order. Complete GC, then call cleanup.
+  The first A callback removes
   the second A registration, creates an active registration and queues a
   reaction. Its next surviving A callback throws after staging an output.
   A limit of three results in two A callback invocations, then the reaction.
@@ -246,9 +232,9 @@ loss of the live attempt.
   No extra owner seek occurs.
 - **CLEANUP69-FUEL-1, CLEANUP69-ROLLBACK-1.** Starting from a committed base,
   stage an ordinary delivery that removes the last strong target reference.
-  Schedule cleanup. Its callback emits bytes `01` and enqueues a reaction
-  that emits `02`. Exhaust at the debit for that reaction. The first delivery
-  stays sealed and neither cleanup output escapes. With the same input and
+  Complete GC. Separately call cleanup. Its callback emits bytes `01` and enqueues a reaction
+  that emits `02`. Exhaust at the debit for that reaction. The earlier delivery
+  and GC stay sealed and neither cleanup output escapes. With the same input and
   larger budget, verify identical successful fuel and ordered outputs on
   native memory and SQLite across warm, cold and sliced preparation.
   Kill the process before publication and replay the ordered suffix from the
@@ -263,7 +249,7 @@ loss of the live attempt.
 
 The [consumer delivery decision](../decisions/finalization-delivery.md) governs
 waking the vat. The [native development cleanup boundary](../decisions/finalization-native-cleanup-boundary.md)
-records the provisional tuple, input representation, attempt lifetime, limits and tariff.
+records the provisional tuple, input representations, lifetimes, limits and tariff.
 
 ## Open questions
 

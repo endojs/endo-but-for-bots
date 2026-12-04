@@ -47,7 +47,7 @@ callback or exercises `cleanupSome`.
 The pin's `host-gc-required` staging cases and nonstandard cleanup entry points
 remain outside the deterministic release surface.
 A host-GC callback test would require a separate review of its scheduling assumptions.
-Keep eligibility and explicit consumer cleanup delivery covered by native tests.
+Cover logical GC clearing and eligibility and separate consumer cleanup delivery in native tests.
 Review any incompatible mutable-primordial assumptions by exact case, variant,
 profile and source digest.
 A blocked harness or an excluded case supplies zero passes.
@@ -176,10 +176,14 @@ release implementation.
 
 Run the [native FinalizationRegistry vectors](../nodes/finalization-registry.md#vectors)
 through the normal native delivery and persistent-store paths.
-Use explicit cleanup inputs to check eligibility, selected-owner order, callback limits,
-unregister during cleanup, callback throws, and ordering relative to promise jobs.
-Check that discovery alone invokes no callback and leaves the input frontier unchanged.
-Repeat the same committed inputs across reopen, interrupted maintenance and publication
-retry, and compare eligibility, callback effects, fuel and outputs.
-Check interaction with live and dead WeakMap ephemerons and WeakSet membership against
-the exact pre-delivery state, including earlier staged deliveries in the same group.
+Use the empty logical GC input to check clearing and eligibility, including interactions with
+live and dead WeakMap ephemerons and WeakSet membership against the exact pre-delivery state.
+Include earlier staged deliveries in the same group.
+Check that successful logical GC consumes one frontier position, stages clearing and eligibility
+atomically, and dispatches no guest code.
+Separate a successful GC from cleanup with sealing and with publication, including reopen before
+cleanup, and exercise cleanup against the current eligible index without fresh discovery.
+Use explicit cleanup inputs to check dispatch order, callback limits, unregister during cleanup,
+callback throws, and ordering relative to promise jobs.
+Repeat the same ordered inputs across reopen, interrupted physical maintenance and publication
+retry, and compare clearing, eligibility, callback effects, fuel, frontier and outputs.

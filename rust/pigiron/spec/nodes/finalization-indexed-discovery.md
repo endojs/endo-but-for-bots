@@ -7,7 +7,7 @@ prefix: FINDISC
 depends: [finalization-native68-cells, ephemeron-mark, weak-incidence-projection]
 ---
 
-# Indexed discovery for explicit finalization cleanup
+# Indexed discovery at collection and selection at cleanup
 
 ## Contract
 
@@ -25,7 +25,7 @@ The successor inherits the ordering and guest effects in
 
 - **FINDISC-SOURCE-1** — Bind each proof and every cursor to the authenticated lineage,
   admitted tuple, exact authoritative checkpoint instance, and immutable logical view
-  immediately before the proposed cleanup input.
+  immediately before the corresponding GC or cleanup input.
   The view includes all earlier sealed deliveries in the current group, including their
   writes, deletes, root changes, frontier and index edits.
   Bind also the proposed input identity and position, index encoding and ordering, and
@@ -33,12 +33,14 @@ The successor inherits the ordering and guest effects in
   Equal caller-supplied revision names, head bytes, or delivery counts cannot establish
   equality of source instances.
   A committed-only proof may be used only if it also certifies the exact pre-delivery view.
-  Admission requires compatible completeness proofs for the root inventory, strong edges,
+  Logical GC requires compatible completeness proofs for the root inventory, strong edges,
   WeakMap and WeakSet relationships, and registry cells and their indexes, as well as the
   completed strong and ephemeron closure answering marked membership on that same view.
   A sealed registry index alone certifies its own facts and ordering.
-  Incomplete or insufficiently funded work defers or suspends without advancing the input
-  frontier or selecting a callback.
+  A separate cleanup call requires complete current eligibility indexes and their
+  authoritative companion records. It performs no new closure or discovery.
+  Deferral of a private work step confers no authority. Drive the GC call through
+  all steps or fail it without advancing the input frontier.
   Loss or mismatch of the authenticated view invalidates continuation and absence claims.
 
 - **FINDISC-INDEX-1** — Provide the following logical ranges with deterministic unsigned
@@ -52,8 +54,11 @@ The successor inherits the ordering and guest effects in
   | Eligible cells across the vat | Clearing-input order, registration ordinal | One locator per admissible eligible registration, carrying its owner |
   | Eligible cells for one owner | Owner, clearing-input order, registration ordinal | The same admissible eligible registrations for the selected owner |
 
-  The eligibility views include only still-registered cells on owners marked live for the
-  admitted input, within its inclusive order boundary.
+  The eligibility views include only still-registered cells on owners marked live by the
+  most recent successful logical GC, within its inclusive order boundary.
+  Later unregistration and consumption remove entries immediately.
+  A later GC drops eligibility for newly dead owners. Until then, preserve the
+  records required to honor outstanding eligibility, including across physical sweep.
   Establish that membership during bounded discovery or preparation so selection never walks
   past an unrelated dead-owner range.
   Previously eligible cells preserve their original clearing-input order.
@@ -100,7 +105,8 @@ The successor inherits the ordering and guest effects in
   Coordinate all weak invalidations required for the same target with the WeakMap and WeakSet
   paths under FINALIZE-DISCOVERY-1. The by-target proof does not confer physical deletion
   authority. If the inherited token state changes, update that role's companion separately.
-  In the delivery, install all prepared logical changes before the first selection.
+  Install the prepared logical changes atomically on successful GC completion.
+  A later cleanup delivery may use them before or after group publication.
   Recheck the binding before making the prepared changes visible.
   Record each new eligible cell's clearing order by the logical input sequence, independent
   of the order in which candidate identities were found.
@@ -133,7 +139,8 @@ The successor inherits the ordering and guest effects in
   isolation. Corruption prevents sealing. Interrupt between entry and cursor writes, then
   reopen and verify that each installed incidence appears exactly once.
 - **Ordered edits.** Clear cells in discovery order different from their registration order,
-  across two owners with one earlier eligible cell. After choosing the first registry,
+  across two owners with one earlier eligible cell. Seal GC without choosing a registry.
+  In a separate cleanup call, after choosing the first registry,
   remove its second eligible cell and register a new cell during the first callback.
   The next seek reflects the removal, respects the original admission boundary and stays
   within the chosen owner. Exhaust fuel or interrupt publication at the relevant boundaries.

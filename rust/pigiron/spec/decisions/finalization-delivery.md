@@ -9,7 +9,11 @@ affects: [FINALIZE-DISCOVERY-1, FINALIZE-DELIVER-1, FINALIZE-ORDER-1, FINALIZE-D
 
 ## Decision
 
-The consumer submits a replayable cleanup delivery for a vat.
+Logical garbage collection runs to completion without calling guest finalizers.
+It records which registrations are eligible.
+The consumer makes a separate replayable cleanup call to run guest finalizers.
+The consumer owns external queues and decides when to submit inputs and publish effects.
+Neither operation requires the consumer to manage an internal cursor or cancel a job.
 Until the consumer schedules a delivery, a quiet vat remains asleep.
 The VM derives callback eligibility from the authoritative logical history.
 Private storage maintenance may prepare evidence for that determination.
@@ -20,3 +24,5 @@ Callback execution, job draining, fuel exhaustion and output publication follow 
 
 The owner considered automatic scheduling from deterministic guest activity and
 selected explicit cleanup deliveries to give the consumer control over waking a vat.
+Combining discovery and callbacks in one call would prevent a consumer from completing
+collection and publishing its results before any guest finalizer runs.

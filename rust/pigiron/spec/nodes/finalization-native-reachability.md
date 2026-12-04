@@ -16,7 +16,8 @@ quiescent native writer view.
 Freeze the graph, compute its least strong and ephemeron closure, and expose private,
 bounded marked-membership and target discovery against that same view.
 A development diagnostic may exercise the entire proof on format 68.
-Cleanup authority belongs to a separately admitted successor and its bound input.
+Clearing belongs to the logical GC input of a separately admitted successor.
+Running finalizers requires a later cleanup call and uses the current eligible indexes.
 This unit makes no authoritative edits or guest calls.
 
 ## Requirements
@@ -142,7 +143,7 @@ This unit makes no authoritative edits or guest calls.
   marked. Keep WeakMap keys, WeakSet members, registry targets and tokens as distinct
   incidence roles, even when one typed identity serves multiple roles.
   Send checked proposals to the [indexed discovery boundary](finalization-indexed-discovery.md)
-  for atomic weak invalidation and clearing under the cleanup input.
+  for atomic weak invalidation and clearing under the logical GC input.
   A valid absence result needs compatible completeness for strong, weak and
   registration indexes. Host-supplied dead IDs, index hints or work cursors cannot confer
   absence, clearing, guest execution or physical deletion authority.

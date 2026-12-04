@@ -104,15 +104,17 @@ this inventory, point validation, and scoped removal paths.
   of private maintenance progress, which does not transfer as guest state.
 - **RECLAIM-INVISIBLE-1** — Maintenance executes no guest instructions, syscalls, hooks,
   Promise reactions or cleanup callbacks.
-  The trusted consumer submits [FinalizationRegistry cleanup](finalization-registry.md)
-  as a separate replayable delivery in a profile that admits it.
-  That profile must account for any authoritative changes to cleanup eligibility under
-  its finalization contract.
+  In an admitting [FinalizationRegistry profile](finalization-registry.md), the trusted consumer
+  submits logical GC and cleanup as separate ordered, replayable deliveries.
+  Logical GC runs to completion and atomically changes guest-visible clearing and eligibility.
+  Cleanup runs guest finalizers from the current eligible index.
+  Private physical reclamation has no authority to perform either operation, change their outcome,
+  or append to the consumer's external input queues.
   Maintenance imposes no replay credits and leaves all deterministic delivery resource,
   rollback and credit outcomes unchanged for the same logical inputs, budgets and
   admitted checkpoint.
   After reopening, guest delivery observes the same authorized state, identities, order and
-  pending execution as before maintenance under the same authorized cleanup history.
+  pending execution as before maintenance under the same logical GC and cleanup input history.
   A consumer can distinguish store revisions and
   absent dead points through its trusted store operations.
   Copying or holding host bytes grants no authority. Reclamation cannot reactivate a retired

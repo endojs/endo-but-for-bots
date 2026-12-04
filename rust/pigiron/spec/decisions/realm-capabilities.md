@@ -125,8 +125,9 @@ installed descriptors and links. The API shapes and manifest assignments are eng
   Include WeakMap and WeakSet with standard weak collection semantics.
   The [heap contract](../nodes/heap.md) governs their persistence.
   The release also requires [FinalizationRegistry](../nodes/finalization-registry.md)
-  with replayable cleanup deliveries submitted by the trusted consumer.
-  Cleanup leaves a quiet vat asleep until the consumer schedules a delivery.
+  with distinct replayable logical GC and cleanup inputs from the trusted consumer.
+  Collection runs to completion without guest calls.
+  Eligible finalizers leave a quiet vat asleep until the consumer calls cleanup.
   Admission remains pending.
   Omit `Math.random` and `Date.now` from the installed surface.
   A Date call without `new`, or a Date construction with no argument, throws

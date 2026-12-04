@@ -19,7 +19,8 @@ interface with the qualifying adapter and its admitted layout.
 Historical tuples keep their existing capabilities and interpretation.
 
 A graph identity includes the lineage, tuple, and authoritative checkpoint.
-For explicit cleanup input it also identifies the exact private pre-delivery overlay.
+For an explicit logical GC or cleanup input it also identifies the exact private pre-delivery
+overlay.
 A maintenance workspace has its own identity and source binding.
 The [root and edge inventory](../registries/native-reclamation-roots.md) and
 [FinalizationRegistry reference roles](finalization-registry.md) define the facts in the view.
@@ -141,10 +142,11 @@ An exact probe uses this model with at most one row and a null continuation.
   that identifies the graph, its encoding/order version, the query and scope, and any
   workspace on which it depends.
   Committed maintenance uses the exclusive workspace and coherent source boundary.
-  Cleanup discovery and selection read the logical overlay, including earlier staged
+  Logical GC discovers from the exact coherent pre-delivery view, including earlier sealed
   deliveries and their index edits and tombstones.
-  A fixed pre-delivery view may support admission and discovery. Before the first
-  selection, install the discovery edits into the current staged state.
+  It completes discovery and atomically stages clearing and eligibility in its own delivery.
+  Cleanup starts separately and selects from the eligible index in its current staged view.
+  It performs no fresh discovery.
   After each callback, select the next still-registered eligible cell from the current
   staged state, including any unregister edits, within the job's admission eligibility
   boundary. Resume after the prior selection's order key by a fresh seek in that view
@@ -171,7 +173,8 @@ An exact probe uses this model with at most one row and a null continuation.
   Reopening may resume compatible work, discard private scratch, or report stale,
   preserving the same authority rules.
   After an uncertain commit, reconcile through the store's authoritative head and
-  publication identity before retrying the cleanup input or releasing its staged output.
+  publication identity before replaying any logical GC or cleanup input in that publication
+  or releasing its staged output.
   The ordinary wake and unrelated point-operation paths do not start a collection,
   project a graph, rebuild indexes, validate the inventory, or deliver cleanup.
 
@@ -239,12 +242,14 @@ An exact probe uses this model with at most one row and a null continuation.
 - **GCQUERY-CONTINUE-1 / GCQUERY-AUTHORITY-1** — Pin, page, interrupt, reopen, and
   resume. Change the head, query scope, and overlay independently and test stale
   cursors. Seal an earlier delivery that drops the last strong reference to one registry
-  and changes the held-value reachability path for another registration. Discover from
-  the staged overlay and check that the dead owner produces no callback and the updated
-  held edge determines its target's liveness. Start with two eligible cells of one live
-  owner and unregister the second in the first callback. Observe the deletion in the next
-  seek while retaining the admission boundary. Roll back the delivery and verify both the
-  restored private contents and the unchanged authoritative head through a committed reader.
+  and changes the held-value reachability path for another registration.
+  Submit logical GC, then check that the dead owner contributes no eligible cell and the updated
+  held edge determines its target's liveness.
+  Seal logical GC before submitting cleanup as its own input.
+  Start with two eligible cells of one live owner and unregister the second in the first callback.
+  Observe the deletion in the next seek while retaining the admission boundary.
+  Roll back cleanup and verify that the earlier sealed clearing and eligibility survive while the
+  authoritative head remains unchanged through a committed reader.
   Interrupt index maintenance and publication, including loss
   of acknowledgement. Require a complete old or new view and stable output identities.
   Leave scratch pending during an ordinary cold point wake and verify wake's usual

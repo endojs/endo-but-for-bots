@@ -18,13 +18,18 @@ order and decides when to publish a checkpoint.
   async continuation.
 - A **JS turn** runs one job from an empty execution stack through its return or abrupt
   completion. Synchronous nested calls remain part of that job.
-- A **delivery**, or **crank**, is one consumer scheduler step that starts with a message and
+- A **delivery**, or **crank**, is one consumer scheduler step that starts with an input and
   drains all runnable jobs, including jobs enqueued during the drain, in the specified order.
   The consumer may stage it alongside earlier quiescent deliveries awaiting publication.
-- A **cleanup delivery** is an ordered, replayable input that the trusted consumer submits
-  to run [FinalizationRegistry](finalization-registry.md) cleanup in an admitting profile.
+- A **logical GC delivery** is an ordered, replayable input with an empty payload in an admitting
+  [FinalizationRegistry profile](finalization-registry.md).
+  It runs to completion without guest dispatch and atomically installs clearing and cleanup
+  eligibility from the coherent input view.
+- A **cleanup delivery** is a separate ordered, replayable input that runs guest finalizers
+  selected from the current eligible index without fresh discovery.
+  The trusted consumer owns the external input queues and schedules each delivery explicitly.
   A quiet vat stays asleep until the consumer schedules a delivery.
-  [Private reclamation work](heap-reclamation.md) executes no cleanup callbacks.
+  [Physical reclamation](heap-reclamation.md) runs privately and creates no inputs.
 - **Quiescence** means the current delivery has ended and the VM has no executing or runnable
   job. Unresolved promises awaiting future inputs and staged outbound work are compatible with
   quiescence.
@@ -89,12 +94,16 @@ This primitive defines no application protocol.
 - **TURN-PUBLISH-1** — Publish only when requested by the consumer at a supported safe point.
   A normal return or a thrown exception leaves publication under consumer control.
   The consumer may stage several complete quiescent deliveries before one publication.
-  Publish their state, input frontier, ordered syscall series and consumer transaction data together.
+  It may seal or publish logical GC and cleanup deliveries separately.
+  Publish the staged state, input frontier, ordered syscall series and consumer transaction data
+  together.
   Abort or known publication failure discards the unpublished group, including all its
   provisional effects. Recovery uses the last durable checkpoint.
   Cancellation or timeout that obscures a submitted publication requires reconciliation.
 - **TURN-DELIVERY-1** — Use the consumer's ordered inputs and authority. A checkpoint advances
   its input frontier by the complete consumed prefix of the staged inputs.
+  A successful logical GC delivery consumes one position, including a pass with no clearing.
+  A successful cleanup delivery consumes its own position.
   The consumer makes unpublished inputs available after recovery and resumes from the
   committed frontier. Unpublished inputs can execute again. The consumer skips inputs covered
   by the durable frontier.
@@ -117,6 +126,7 @@ This primitive defines no application protocol.
 | TURN-ORDER-1 | A calls B, which calls back into A and schedules two reactions. | The callback sees A's provisional writes. Reactions run in queue order before the consumer starts the next message. |
 | TURN-QUIESCENCE-1 | A handler schedules one runnable reaction and awaits an unresolved external dependency. A runnable job throws while another remains queued. | The later job still runs. The pending await permits quiescence, and a future input can resume it. |
 | TURN-PUBLISH-1 | Stage two quiescent messages. The first writes a counter and the second writes again before throwing. Abort, then repeat and publish. | The aborted group leaves the prior counter, frontier and outputs intact. Publication of the retried group installs both writes. The throw adds no outbound record. |
+| TURN-DELIVERY-1 / TURN-PUBLISH-1 | Submit logical GC for an unreachable registered target and publish it before supplying cleanup. Reopen and supply cleanup as a separate input. | The first input consumes one frontier position and publishes clearing and eligibility without callback effects. The cleanup input consumes its own position and publishes its callback effects under the ordinary output contract. |
 | TURN-DELIVERY-1 | Lose the response after publishing a group. Reopen and supply its suffix of pending inputs from the durable frontier. | None of the published inputs executes again. The recoverable batch has its original IDs and ordering. |
 | TURN-EFFECT-1 | Stage two distinct syscalls during a delivery, abort, then repeat and publish. Advance the head without recording a disposition for the batch and reopen. Offer an arbitrary synchronous host callback. | The aborted syscalls cannot escape. The older retained batch recovers both published records in their original order with stable IDs and payloads. The callback is rejected before guest execution. |
 | TURN-QUIESCENCE-1 | Stage a quiescent delivery, then exhaust fuel in a promise reaction of the next delivery after it writes state and stages a syscall. Retry that input with a larger budget. | Earlier staged effects remain. The failed delivery's state, jobs and syscall are discarded. The retry starts at that delivery's original state. |

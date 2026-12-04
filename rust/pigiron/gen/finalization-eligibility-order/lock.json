@@ -23,12 +23,13 @@
     "Cargo.lock": "a106862a864eeee7dc37238575ebdd14a111970d8723626ed4e2ed5d82549a91",
     "Cargo.toml": "670184b93e2c05fa58c2d6d502c5910d097e127b9f51e8b1749f62586189cfac",
     "check/checks.rs": "5f2544ef94579e6299371749ad0a1002ed355bc5e2504f359ee0e598ab646dcf",
-    "check/inputs.sha256": "e972e1e6071cae6306917af287c6177cc7f6ad3d5c8b4f1b3e10a06986e99ec2",
+    "check/inputs.sha256": "afb3c1250444202393724da7f03b40419e1ff8d59bc9cfa346ca5e5e7095cc3c",
     "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
     "src/lib.rs": "e61e12ca3268dd1a89dc81f633aabf6b0892bb255a9644a4044d5a538e0379eb"
   },
   "generation": {
     "patches": 0,
     "changed": []
-  }
+  },
+  "regenerated": "Refreshed scoped Rust provenance for separate logical GC and cleanup inputs. The eligibility kernel contract and source are unchanged. Six independent tests and all six recorded mutants were rerun."
 }
