@@ -549,6 +549,236 @@
     }
   },
   "runtimeCompilationReviews": {
+    "test/built-ins/AggregateError/newtarget-proto-fallback.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Unconditional new Function() creates the constructible target of the Proxy used as newTarget in every prototype fallback assertion."
+    },
+    "test/built-ins/Reflect/apply/arguments-list-is-not-array-like-but-still-valid.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Unconditional new Function() creates the first list fixture before any assertion. The test installs a length getter on it, tests three other object lists, and requires four calls."
+    },
+    "test/language/arguments-object/10.5-1-s.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval within a called function must throw SyntaxError for the string assigning to arguments."
+    },
+    "test/language/arguments-object/10.5-7-b-1-s.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval must throw SyntaxError while parsing the string containing a function that assigns to arguments."
+    },
+    "test/language/comments/S7.4_A5.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "A loop invokes eval on a generated line comment for each BMP code unit and checks whether the following assignment executes."
+    },
+    "test/language/comments/S7.4_A6.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "A loop invokes eval on a generated block comment for each BMP code unit and checks that its assignment remains commented out."
+    },
+    "test/language/comments/hashbang/eval.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Every assertion observes direct eval completion for generated hashbang source, with and without a following value."
+    },
+    "test/language/comments/hashbang/no-line-separator.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "The sole oracle is direct eval completion of the source string #! with no line separator."
+    },
+    "test/language/comments/mongolian-vowel-separator-single-eval.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval of a line comment containing U+180E must return the preceding expression value 0."
+    },
+    "test/language/expressions/async-function/named-strict-error-reassign-fn-name-in-body-in-eval.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "The named async function expression executes eval(\"BindingIdentifier = 1\") in the called body. The required TypeError comes from assignment to the caller lexical name."
+    },
+    "test/language/expressions/async-generator/named-strict-error-reassign-fn-name-in-body-in-eval.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "The named async generator expression executes eval(\"BindingIdentifier = 1\") in the called body. The required TypeError comes from assignment to the caller lexical name."
+    },
+    "test/language/expressions/class/elements/static-field-init-with-this.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Static h initializer of a class expression executes direct eval of this.g before any assertion. Its result is required alongside the ordinary f and g initializer results."
+    },
+    "test/language/expressions/class/private-getter-brand-check-multiple-evaluations-of-class-function-ctor.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Calls new Function(classStringExpression) twice to obtain the two independent class evaluations. All getter identity assertions depend on the generated classes."
+    },
+    "test/language/expressions/class/private-method-brand-check-multiple-evaluations-of-class-function-ctor.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Calls new Function(classStringExpression) twice to obtain the two independent class evaluations. All method identity assertions depend on the generated classes."
+    },
+    "test/language/expressions/class/private-setter-brand-check-multiple-evaluations-of-class-function-ctor.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Calls new Function(classStringExpression) twice to obtain the two independent class evaluations. All setter identity assertions depend on the generated classes."
+    },
+    "test/language/expressions/class/private-static-field-multiple-evaluations-of-class-function-ctor.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Calls new Function(classStringExpression) twice to obtain the two independent class evaluations. All static field identity assertions depend on the generated classes."
+    },
+    "test/language/expressions/class/private-static-getter-multiple-evaluations-of-class-function-ctor.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Calls new Function(classStringExpression) twice to obtain the two independent class evaluations. All static getter identity assertions depend on the generated classes."
+    },
+    "test/language/expressions/class/private-static-method-brand-check-multiple-evaluations-of-class-function-ctor.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Calls new Function(classStringExpression) twice to obtain the two independent class evaluations. All static method identity assertions depend on the generated classes."
+    },
+    "test/language/expressions/class/private-static-setter-multiple-evaluations-of-class-function-ctor.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Calls new Function(classStringExpression) twice to obtain the two independent class evaluations. All static setter identity assertions depend on the generated classes."
+    },
+    "test/language/expressions/function/named-strict-error-reassign-fn-name-in-body-in-eval.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "The named function expression executes eval(\"BindingIdentifier = 1\") in the called body. The required TypeError comes from assignment to the caller lexical name."
+    },
+    "test/language/line-terminators/S7.3_A5.4.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Two direct eval calls compile block comments containing U+2029. The explicit value assertion checks that the assignment inside the second comment stays inert."
+    },
+    "test/language/literals/string/line-separator-eval.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval of a source literal containing U+2028 supplies the compared result."
+    },
+    "test/language/literals/string/mongolian-vowel-separator-eval.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval of a source literal containing U+180E supplies the compared result."
+    },
+    "test/language/literals/string/paragraph-separator-eval.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval of a source literal containing U+2029 supplies the compared result."
+    },
+    "test/language/statements/class/cptn-decl.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Both direct eval calls observe completion of a class declaration, with or without a preceding expression."
+    },
+    "test/language/statements/class/elements/static-field-init-with-this.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Static h initializer of a class declaration executes direct eval of this.g before any assertion. Its result is required alongside the ordinary f and g initializer results."
+    },
+    "test/language/white-space/comment-multi-form-feed.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval parses a multiline comment containing form-feed; the assignment inside the supplied source must remain commented out."
+    },
+    "test/language/white-space/comment-multi-horizontal-tab.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval parses a multiline comment containing horizontal-tab; the assignment inside the supplied source must remain commented out."
+    },
+    "test/language/white-space/comment-multi-nbsp.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval parses a multiline comment containing nbsp; the assignment inside the supplied source must remain commented out."
+    },
+    "test/language/white-space/comment-multi-space.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval parses a multiline comment containing space; the assignment inside the supplied source must remain commented out."
+    },
+    "test/language/white-space/comment-multi-vertical-tab.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval parses a multiline comment containing vertical-tab; the assignment inside the supplied source must remain commented out."
+    },
+    "test/language/white-space/comment-single-form-feed.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval parses a single-line comment containing form-feed; the assignment inside the supplied source must remain commented out."
+    },
+    "test/language/white-space/comment-single-horizontal-tab.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval parses a single-line comment containing horizontal-tab; the assignment inside the supplied source must remain commented out."
+    },
+    "test/language/white-space/comment-single-nbsp.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval parses a single-line comment containing nbsp; the assignment inside the supplied source must remain commented out."
+    },
+    "test/language/white-space/comment-single-space.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval parses a single-line comment containing space; the assignment inside the supplied source must remain commented out."
+    },
+    "test/language/white-space/comment-single-vertical-tab.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval parses a single-line comment containing vertical-tab; the assignment inside the supplied source must remain commented out."
+    },
+    "test/language/white-space/mongolian-vowel-separator-eval.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "The expected SyntaxError must be thrown when direct eval parses var followed by U+180E and foo inside the runtime assertion."
+    },
+    "test/language/white-space/string-form-feed.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles the supplied string literal containing form-feed; its return supplies the actual value in each comparison."
+    },
+    "test/language/white-space/string-horizontal-tab.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles the supplied string literal containing horizontal-tab; its return supplies the actual value in each comparison."
+    },
+    "test/language/white-space/string-nbsp.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles the supplied string literal containing nbsp; its return supplies the actual value in each comparison."
+    },
+    "test/language/white-space/string-space.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles the supplied string literal containing space; its return supplies the actual value in each comparison."
+    },
+    "test/language/white-space/string-vertical-tab.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Direct eval compiles the supplied string literal containing vertical-tab; its return supplies the actual value in each comparison."
+    },
+    "test/staging/sm/eval/exhaustive-global-strictcaller-indirect-normalcode.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "The strict caller aliases eval as ev and compiles sloppy xcode and ycode to exercise global get, set and delete behavior. The literal eval marker occurs inside the generated text."
+    },
+    "test/staging/sm/eval/exhaustive-global-strictcaller-indirect-strictcode.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "The strict caller aliases eval as ev and compiles explicitly strict xcode and ycode to exercise closure get, set and delete behavior. The literal eval marker occurs inside the generated text."
+    },
+    "test/staging/sm/strict/13.1.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "The pinned sm/non262-strict-shell.js parses via Function(code) and evaluates through eval for completesNormally and raisesException. Additional source strings directly test Function construction."
+    },
+    "test/staging/sm/strict/eval-variable-environment.js#strict": {
+      "outcome": "excluded",
+      "reason": "runtime-string-compilation",
+      "detail": "Every oracle sends source to testLenientAndStrict and returns, which invokes eval via the pinned sm/non262-strict-shell.js helper. The supplied source also runs nested direct eval to test variable scope."
+    },
     "test/annexB/built-ins/Function/createdynfn-html-close-comment-body.js#strict": {
       "outcome": "excluded",
       "reason": "runtime-string-compilation",
