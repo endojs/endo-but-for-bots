@@ -364,3 +364,16 @@ The 21-credit rollback and the mutations through overlapping views also passed.
 
 Timings exclude filling the buffers. Reproduce with the profile 58 command above
 using `native_uint8_harden_profile_61`.
+
+## Native development profile 62
+
+In the Proxy integration build, an eight-byte view and a 100 MiB view with the
+same ordinary descriptor graph each consumed 22 credits, independent of whether three
+or all 25,600 backing pages were present.
+In both cases hardening read 67 metadata records (1,402 bytes) and wrote nine (180 bytes).
+It read and wrote zero backing pages.
+The optimized native run measured 0.58 ms for the dense full view and 2.77 ms for
+the same operation in a fresh process, excluding seed creation and process startup.
+These are individual measurements. The regression assertions compare fuel and I/O.
+At 21 credits the VM rolled back, and replay at 22 credits preserved alias behavior.
+Run the profile 58 command above with `native_uint8_harden_profile_62`.
