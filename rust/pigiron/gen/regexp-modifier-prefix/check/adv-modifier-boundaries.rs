@@ -43,7 +43,7 @@ fn update(text: &str) -> Result<Modifiers, &'static str> {
     let input: Vec<_> = text.bytes().map(u32::from).collect();
     match parse_prefix(&input, || Ok::<(), ()>(())) {
         Ok(Some(prefix)) => Ok(prefix.modifiers),
-        _ => Err("expected a valid modifier prefix"),
+        _ => Err("specgraph assertion"),
     }
 }
 

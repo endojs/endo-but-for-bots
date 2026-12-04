@@ -1,0 +1,86 @@
+[
+  {
+    "id": "S49",
+    "file": "src/lib.rs",
+    "find": "    let mut flags = 0;\n    while let Some(bit) = remaining.first().copied().and_then(flag_bit) {\n        charge_consume().map_err(PrefixError::Charge)?;\n        *remaining = &remaining[1..];\n        // req: REMOD-EARLY-1\n        *repeated |= flags & bit != 0;\n        flags |= bit;\n    }\n    Ok(flags)",
+    "replace": "    thread_local! {\n        static SEEN: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };\n    }\n    SEEN.set(0);\n    while let Some(bit) = remaining.first().copied().and_then(flag_bit) {\n        charge_consume().map_err(PrefixError::Charge)?;\n        *remaining = &remaining[1..];\n        // req: REMOD-EARLY-1\n        let flags = SEEN.get();\n        *repeated |= flags & bit != 0;\n        SEEN.set(flags | bit);\n    }\n    Ok(SEEN.get())",
+    "note": "A scanner reuses thread-local scratch for its list mask and fails to preserve it across callbacks"
+  },
+  {
+    "id": "S50",
+    "file": "src/lib.rs",
+    "find": "        *repeated |= flags & bit != 0;\n        flags |= bit;",
+    "replace": "        *repeated |= flags & bit != 0;\n        if flags == (I | M | S) {\n            return Ok(flags);\n        }\n        flags |= bit;",
+    "note": "A bounded-set optimization stops after recycling a saturated mask instead of consuming the full malformed run"
+  },
+  {
+    "id": "S51",
+    "file": "src/lib.rs",
+    "find": "    let removals = if has_minus {",
+    "replace": "    let removals = if has_minus || remaining.first() == Some(&COLON) && additions == (I | M | S) {",
+    "note": "An optional separator fast path mistakenly triggers after the full set of three additions"
+  },
+  {
+    "id": "S52",
+    "file": "src/lib.rs",
+    "find": "    let removals = if has_minus {\n        charge_consume().map_err(PrefixError::Charge)?;\n        remaining = &remaining[1..];\n        consume_list(&mut remaining, &mut repeated, &mut charge_consume)?\n    } else {\n        0\n    };",
+    "replace": "    let removals = if has_minus {\n        charge_consume().map_err(PrefixError::Charge)?;\n        remaining = &remaining[1..];\n        let mut removal_repeated = false;\n        consume_list(&mut remaining, &mut removal_repeated, &mut charge_consume)?\n    } else {\n        0\n    };",
+    "note": "Separate errors for the two list parses are introduced, with the removal duplicate error lost"
+  },
+  {
+    "id": "S53",
+    "file": "src/lib.rs",
+    "find": "        return Ok(None);\n    }\n\n    let mut remaining",
+    "replace": "        let _assertion_terminator = std::hint::black_box(\n            after_question.iter().position(|&terminal| terminal == u32::from(b')'))\n        );\n        return Ok(None);\n    }\n\n    let mut remaining",
+    "note": "The fallback scans for an assertion closer before handing off to ordinary opener dispatch"
+  },
+  {
+    "id": "S54",
+    "file": "src/lib.rs",
+    "find": "    if repeated || additions & removals != 0 || (has_minus && additions | removals == 0) {\n        return Err(PrefixError::Pattern);\n    }",
+    "replace": "    if repeated || additions & removals != 0 || (has_minus && additions | removals == 0) {\n        let _recovery_terminator = std::hint::black_box(\n            remaining.iter().position(|&terminal| terminal == u32::from(b')'))\n        );\n        return Err(PrefixError::Pattern);\n    }",
+    "note": "A recovery span is computed for the pattern error after a consumed colon"
+  },
+  {
+    "id": "S55",
+    "file": "src/lib.rs",
+    "find": "        charge_consume().map_err(PrefixError::Charge)?;\n        remaining = &remaining[1..];\n        consume_list",
+    "replace": "        if let Err(error) = charge_consume() {\n            let _removal_end = std::hint::black_box(\n                remaining[1..].iter().position(|&element| flag_bit(element).is_none())\n            );\n            return Err(PrefixError::Charge(error));\n        }\n        remaining = &remaining[1..];\n        consume_list",
+    "note": "The separator failure path computes the span through the end of the removal list before returning its charge error"
+  },
+  {
+    "id": "S56",
+    "file": "src/lib.rs",
+    "find": "    charge_consume().map_err(PrefixError::Charge)?;\n    remaining = &remaining[1..];",
+    "replace": "    if let Err(error) = charge_consume() {\n        let _closer = std::hint::black_box(\n            remaining[1..].iter().position(|&element| element == u32::from(b')'))\n        );\n        return Err(PrefixError::Charge(error));\n    }\n    remaining = &remaining[1..];",
+    "note": "The delimiter failure path computes a recovery span inside the body after the callback declines the colon"
+  },
+  {
+    "id": "S57",
+    "file": "src/lib.rs",
+    "find": "        charge_consume().map_err(PrefixError::Charge)?;\n        *remaining = &remaining[1..];",
+    "replace": "        let charge = charge_consume();\n        *remaining = &remaining[1..];\n        charge.map_err(PrefixError::Charge)?;",
+    "note": "Local cursor advance is moved before checking the charge result"
+  },
+  {
+    "id": "S58",
+    "file": "src/lib.rs",
+    "find": "            m: apply_flag(M, inherited.m),",
+    "replace": "            m: apply_flag(M, inherited.m && self.removals == 0),",
+    "note": "An inherited flag is inadvertently disabled whenever another flag is removed"
+  },
+  {
+    "id": "S59",
+    "file": "src/lib.rs",
+    "find": "    let has_minus = remaining.first() == Some(&MINUS);",
+    "replace": "    let has_minus = remaining.first() == Some(&MINUS) ||\n        remaining.first().is_some_and(|unit| (*unit as u8) == b'-');",
+    "note": "A scanner truncates the separator code unit to a byte only after consuming additions"
+  },
+  {
+    "id": "S60",
+    "file": "src/lib.rs",
+    "find": "    if remaining.first() != Some(&COLON) {",
+    "replace": "    if remaining.first() != Some(&COLON) &&\n        !remaining.first().is_some_and(|unit| (unit & 0xff_ffff) == COLON) {",
+    "note": "A packed element representation drops a high byte during delimiter comparison"
+  }
+]

@@ -10,7 +10,7 @@ fn parsed_prefix(input: &str, body_start: usize) -> Result<Prefix, &'static str>
     let units: Vec<_> = input.bytes().map(u32::from).collect();
     let prefix = match parse_prefix(&units, || Ok::<(), ()>(())) {
         Ok(Some(prefix)) => prefix,
-        _ => return Err("expected a valid modifier prefix"),
+        _ => return Err("specgraph assertion"),
     };
     check(prefix.body_start == body_start)?;
     Ok(prefix)

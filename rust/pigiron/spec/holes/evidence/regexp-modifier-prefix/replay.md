@@ -121,3 +121,11 @@ also exercise refusal inside the removal list and an invalid delimiter with unre
 The clean suite passed 22/22. Both faulted implementations failed their respective
 assertions. The [48-input cumulative replay](work-states-cumulative-extra.json)
 killed all 47 non-equivalent mutations with zero invalid verdicts and zero timeouts.
+
+The eighth review added checks for nested callback scope and work after a terminal
+decision, bringing the suite to 26 passing checks.
+The [60-input replay](reentrant-terminal-cumulative-extra.json) killed all 58 observable
+mutations with zero timeouts and zero invalid results.
+S34 retains its earlier classification.
+S57 advances a private cursor before propagating a refused charge.
+The error returns before the cursor can affect a read, callback, or result.

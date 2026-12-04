@@ -1,7 +1,7 @@
 {
   "implHash": "5252a5adc2261a45b0420327b5949aae760cc1cfe965cd16676bae2204e78bfe",
-  "checkHash": "970f5200181d197fc18ac63bb76e6c269b6bb3b5dfaa987a6eaac3add3ee584d",
-  "baselineMs": 3979,
+  "checkHash": "9bdb6dbd64d01803a826c7dc6c048fe6686e6bad262007a93c8a9305e7f21e10",
+  "baselineMs": 4710,
   "operators": {
     "comparison": 0,
     "assignment": 0,
@@ -37,6 +37,23 @@
       ],
       "class": null,
       "note": "Read the multiline flag together with inherited ignoreCase after an adjacent packed-flag extraction error."
+    },
+    {
+      "id": "S58",
+      "file": "src/lib.rs",
+      "line": 34,
+      "op": "extra",
+      "original": "            m: apply_flag(M, inherited.m),",
+      "replacement": "            m: apply_flag(M, inherited.m && self.removals == 0),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-contract::logical_updates_and_prefix_offsets_determine_equality",
+        "lexical_scope_vectors",
+        "short_grammar_and_flag_truth_tables",
+        "sampled_prefixes_with_arbitrary_elements"
+      ],
+      "class": null,
+      "note": "An inherited flag is inadvertently disabled whenever another flag is removed"
     },
     {
       "id": "S09",
@@ -103,6 +120,20 @@
       "note": "Streaming duplicate detection catches adjacent runs but misses repeats separated by another letter."
     },
     {
+      "id": "S49",
+      "file": "src/lib.rs",
+      "line": 67,
+      "op": "extra",
+      "original": "    let mut flags = 0;\n    while let Some(bit) = remaining.first().copied().and_then(flag_bit) {\n        charge_consume().map_err(PrefixError::Charge)?;\n        *remaining = &remaining[1..];\n        // req: REMOD-EARLY-1\n        *repeated |= flags & bit != 0;\n        flags |= bit;\n    }\n    Ok(flags)",
+      "replacement": "    thread_local! {\n        static SEEN: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };\n    }\n    SEEN.set(0);\n    while let Some(bit) = remaining.first().copied().and_then(flag_bit) {\n        charge_consume().map_err(PrefixError::Charge)?;\n        *remaining = &remaining[1..];\n        // req: REMOD-EARLY-1\n        let flags = SEEN.get();\n        *repeated |= flags & bit != 0;\n        SEEN.set(flags | bit);\n    }\n    Ok(SEEN.get())",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-reentrant-scope::nesting_a_parse_does_not_change_either_flag_update"
+      ],
+      "class": null,
+      "note": "A scanner reuses thread-local scratch for its list mask and fails to preserve it across callbacks"
+    },
+    {
       "id": "S21",
       "file": "src/lib.rs",
       "line": 68,
@@ -134,6 +165,18 @@
       "note": "An optimized set scanner terminates at a full mask instead of consuming subsequent repetitions."
     },
     {
+      "id": "S57",
+      "file": "src/lib.rs",
+      "line": 69,
+      "op": "extra",
+      "original": "        charge_consume().map_err(PrefixError::Charge)?;\n        *remaining = &remaining[1..];",
+      "replacement": "        let charge = charge_consume();\n        *remaining = &remaining[1..];\n        charge.map_err(PrefixError::Charge)?;",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "Moving the private cursor before checking the charge changes no observable read, callback payload, or returned value on error."
+    },
+    {
       "id": "S15",
       "file": "src/lib.rs",
       "line": 72,
@@ -148,6 +191,21 @@
       ],
       "class": null,
       "note": "Track only whether the most recently consumed letter was repeated, forgetting previous repeats."
+    },
+    {
+      "id": "S50",
+      "file": "src/lib.rs",
+      "line": 72,
+      "op": "extra",
+      "original": "        *repeated |= flags & bit != 0;\n        flags |= bit;",
+      "replacement": "        *repeated |= flags & bit != 0;\n        if flags == (I | M | S) {\n            return Ok(flags);\n        }\n        flags |= bit;",
+      "outcome": "killed",
+      "killedBy": [
+        "short_grammar_and_flag_truth_tables",
+        "sampled_prefixes_with_arbitrary_elements"
+      ],
+      "class": null,
+      "note": "A bounded-set optimization stops after recycling a saturated mask instead of consuming the full malformed run"
     },
     {
       "id": "S34",
@@ -170,6 +228,7 @@
       "replacement": "thread_local! {\n    static SCAN_SCRATCH: std::cell::RefCell<()> = const { std::cell::RefCell::new(()) };\n}\n\npub fn parse_prefix<E>(\n    after_question: &[u32],\n    charge_consume: impl FnMut() -> Result<(), E>,\n) -> Result<Option<Prefix>, PrefixError<E>> {\n    SCAN_SCRATCH.with(|scratch| {\n        let Ok(_access) = scratch.try_borrow_mut() else {\n            return Err(PrefixError::Pattern);\n        };\n        parse_prefix_inner(after_question, charge_consume)\n    })\n}\n\nfn parse_prefix_inner<E>(\n    after_question: &[u32],\n    mut charge_consume: impl FnMut() -> Result<(), E>,\n) -> Result<Option<Prefix>, PrefixError<E>> {",
       "outcome": "killed",
       "killedBy": [
+        "adv-modifier-reentrant-scope::nesting_a_parse_does_not_change_either_flag_update",
         "adv-modifier-state-and-callback::callback_can_parse_an_independent_prefix_before_returning"
       ],
       "class": null,
@@ -240,6 +299,20 @@
       "note": "Narrow the leading ASCII delimiter comparison to a UTF-16 code unit."
     },
     {
+      "id": "S53",
+      "file": "src/lib.rs",
+      "line": 87,
+      "op": "extra",
+      "original": "        return Ok(None);\n    }\n\n    let mut remaining",
+      "replacement": "        let _assertion_terminator = std::hint::black_box(\n            after_question.iter().position(|&terminal| terminal == u32::from(b')'))\n        );\n        return Ok(None);\n    }\n\n    let mut remaining",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-terminal-work::declining_dispatch_leaves_the_rest_of_the_slice_unread"
+      ],
+      "class": null,
+      "note": "The fallback scans for an assertion closer before handing off to ordinary opener dispatch"
+    },
+    {
       "id": "S14",
       "file": "src/lib.rs",
       "line": 90,
@@ -264,6 +337,7 @@
       "replacement": "let mut remaining = after_question;\n    let _opener_end = std::hint::black_box(after_question.iter().position(|&element| element == COLON));",
       "outcome": "killed",
       "killedBy": [
+        "adv-modifier-terminal-work::refusing_minus_or_colon_leaves_the_rest_of_the_slice_unread",
         "adv-modifier-work-states::refusal_stops_recognition_in_either_list",
         "adv-modifier-work-states::mismatching_delimiter_ends_recognition_in_either_list",
         "adv-modifier-work::a_refused_first_consume_does_not_scan_later_constituents"
@@ -280,10 +354,11 @@
       "replacement": "let mut remaining = after_question;\n    let _opener_has_closer = std::hint::black_box(after_question.contains(&(b')' as u32)));",
       "outcome": "killed",
       "killedBy": [
+        "adv-modifier-terminal-work::refusing_minus_or_colon_leaves_the_rest_of_the_slice_unread",
+        "adv-modifier-terminal-work::producing_a_list_early_error_leaves_the_body_unread",
         "adv-modifier-work-states::refusal_stops_recognition_in_either_list",
         "adv-modifier-work-states::mismatching_delimiter_ends_recognition_in_either_list",
-        "adv-modifier-work::a_refused_first_consume_does_not_scan_later_constituents",
-        "adv-modifier-work::child_suffix_length_does_not_affect_prefix_work"
+        "adv-modifier-work::a_refused_first_consume_does_not_scan_later_constituents"
       ],
       "class": null,
       "note": "A preliminary group-delimiter index scans the child suffix even though only opener recognition belongs here."
@@ -297,10 +372,11 @@
       "replacement": "let owned_suffix = after_question.to_vec();\n    let mut remaining = std::hint::black_box(owned_suffix.as_slice());",
       "outcome": "killed",
       "killedBy": [
+        "adv-modifier-terminal-work::refusing_minus_or_colon_leaves_the_rest_of_the_slice_unread",
+        "adv-modifier-terminal-work::producing_a_list_early_error_leaves_the_body_unread",
         "adv-modifier-work-states::refusal_stops_recognition_in_either_list",
         "adv-modifier-work-states::mismatching_delimiter_ends_recognition_in_either_list",
-        "adv-modifier-work::a_refused_first_consume_does_not_scan_later_constituents",
-        "adv-modifier-work::child_suffix_length_does_not_affect_prefix_work"
+        "adv-modifier-work::a_refused_first_consume_does_not_scan_later_constituents"
       ],
       "class": null,
       "note": "A scratch normalization buffer copies the whole suffix before parsing, including text after the colon."
@@ -417,6 +493,21 @@
       "note": "Classify an ambiguous two-minus opener before charging its first minus."
     },
     {
+      "id": "S59",
+      "file": "src/lib.rs",
+      "line": 94,
+      "op": "extra",
+      "original": "    let has_minus = remaining.first() == Some(&MINUS);",
+      "replacement": "    let has_minus = remaining.first() == Some(&MINUS) ||\n        remaining.first().is_some_and(|unit| (*unit as u8) == b'-');",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state",
+        "sampled_prefixes_with_arbitrary_elements"
+      ],
+      "class": null,
+      "note": "A scanner truncates the separator code unit to a byte only after consuming additions"
+    },
+    {
       "id": "S02",
       "file": "src/lib.rs",
       "line": 95,
@@ -428,11 +519,60 @@
         "adv-modifier-domain-and-list-limits::long_lists_charge_all_constituents_before_pattern_error",
         "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state",
         "adv-modifier-state-and-callback::offset_is_relative_to_the_opener_across_compact_word_boundaries",
-        "short_prefix_vectors_at_every_budget",
-        "short_grammar_and_flag_truth_tables"
+        "adv-modifier-terminal-work::refusing_minus_or_colon_leaves_the_rest_of_the_slice_unread",
+        "short_prefix_vectors_at_every_budget"
       ],
       "class": null,
       "note": "Translate the consume refusal at minus to a pattern syntax error."
+    },
+    {
+      "id": "S51",
+      "file": "src/lib.rs",
+      "line": 95,
+      "op": "extra",
+      "original": "    let removals = if has_minus {",
+      "replacement": "    let removals = if has_minus || remaining.first() == Some(&COLON) && additions == (I | M | S) {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-contract::logical_updates_and_prefix_offsets_determine_equality",
+        "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state",
+        "lexical_scope_vectors",
+        "short_grammar_and_flag_truth_tables",
+        "sampled_prefixes_with_arbitrary_elements"
+      ],
+      "class": null,
+      "note": "An optional separator fast path mistakenly triggers after the full set of three additions"
+    },
+    {
+      "id": "S52",
+      "file": "src/lib.rs",
+      "line": 95,
+      "op": "extra",
+      "original": "    let removals = if has_minus {\n        charge_consume().map_err(PrefixError::Charge)?;\n        remaining = &remaining[1..];\n        consume_list(&mut remaining, &mut repeated, &mut charge_consume)?\n    } else {\n        0\n    };",
+      "replacement": "    let removals = if has_minus {\n        charge_consume().map_err(PrefixError::Charge)?;\n        remaining = &remaining[1..];\n        let mut removal_repeated = false;\n        consume_list(&mut remaining, &mut removal_repeated, &mut charge_consume)?\n    } else {\n        0\n    };",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-domain-and-list-limits::long_lists_charge_all_constituents_before_pattern_error",
+        "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state",
+        "short_grammar_and_flag_truth_tables",
+        "sampled_prefixes_with_arbitrary_elements"
+      ],
+      "class": null,
+      "note": "Separate errors for the two list parses are introduced, with the removal duplicate error lost"
+    },
+    {
+      "id": "S55",
+      "file": "src/lib.rs",
+      "line": 96,
+      "op": "extra",
+      "original": "        charge_consume().map_err(PrefixError::Charge)?;\n        remaining = &remaining[1..];\n        consume_list",
+      "replacement": "        if let Err(error) = charge_consume() {\n            let _removal_end = std::hint::black_box(\n                remaining[1..].iter().position(|&element| flag_bit(element).is_none())\n            );\n            return Err(PrefixError::Charge(error));\n        }\n        remaining = &remaining[1..];\n        consume_list",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-terminal-work::refusing_minus_or_colon_leaves_the_rest_of_the_slice_unread"
+      ],
+      "class": null,
+      "note": "The separator failure path computes the span through the end of the removal list before returning its charge error"
     },
     {
       "id": "S22",
@@ -543,6 +683,21 @@
       "note": "A one-element grammar recovery loop skips and charges a mismatching terminal immediately followed by a colon."
     },
     {
+      "id": "S60",
+      "file": "src/lib.rs",
+      "line": 104,
+      "op": "extra",
+      "original": "    if remaining.first() != Some(&COLON) {",
+      "replacement": "    if remaining.first() != Some(&COLON) &&\n        !remaining.first().is_some_and(|unit| (unit & 0xff_ffff) == COLON) {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state",
+        "sampled_prefixes_with_arbitrary_elements"
+      ],
+      "class": null,
+      "note": "A packed element representation drops a high byte during delimiter comparison"
+    },
+    {
       "id": "S48",
       "file": "src/lib.rs",
       "line": 105,
@@ -568,8 +723,8 @@
         "adv-modifier-domain-and-list-limits::long_lists_charge_all_constituents_before_pattern_error",
         "adv-modifier-extended-boundaries::long_additions_still_charge_the_colon_before_rejecting_repeats",
         "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state",
-        "short_prefix_vectors_at_every_budget",
-        "long_repeated_list_and_unread_body"
+        "adv-modifier-terminal-work::producing_a_list_early_error_leaves_the_body_unread",
+        "short_prefix_vectors_at_every_budget"
       ],
       "class": null,
       "note": "Run list early errors before charging the colon."
@@ -587,10 +742,24 @@
         "adv-modifier-extended-boundaries::long_additions_still_charge_the_colon_before_rejecting_repeats",
         "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state",
         "adv-modifier-state-and-callback::offset_is_relative_to_the_opener_across_compact_word_boundaries",
-        "short_prefix_vectors_at_every_budget"
+        "adv-modifier-terminal-work::refusing_minus_or_colon_leaves_the_rest_of_the_slice_unread"
       ],
       "class": null,
       "note": "The delimiter consumer retries a refused budget charge once."
+    },
+    {
+      "id": "S56",
+      "file": "src/lib.rs",
+      "line": 107,
+      "op": "extra",
+      "original": "    charge_consume().map_err(PrefixError::Charge)?;\n    remaining = &remaining[1..];",
+      "replacement": "    if let Err(error) = charge_consume() {\n        let _closer = std::hint::black_box(\n            remaining[1..].iter().position(|&element| element == u32::from(b')'))\n        );\n        return Err(PrefixError::Charge(error));\n    }\n    remaining = &remaining[1..];",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-terminal-work::refusing_minus_or_colon_leaves_the_rest_of_the_slice_unread"
+      ],
+      "class": null,
+      "note": "The delimiter failure path computes a recovery span inside the body after the callback declines the colon"
     },
     {
       "id": "S16",
@@ -648,12 +817,27 @@
       "outcome": "killed",
       "killedBy": [
         "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state",
+        "adv-modifier-terminal-work::producing_a_list_early_error_leaves_the_body_unread",
         "short_prefix_vectors_at_every_budget",
         "short_grammar_and_flag_truth_tables",
         "sampled_prefixes_with_arbitrary_elements"
       ],
       "class": null,
       "note": "Use a generic two-list validator that allows two empty lists when a minus is present."
+    },
+    {
+      "id": "S54",
+      "file": "src/lib.rs",
+      "line": 111,
+      "op": "extra",
+      "original": "    if repeated || additions & removals != 0 || (has_minus && additions | removals == 0) {\n        return Err(PrefixError::Pattern);\n    }",
+      "replacement": "    if repeated || additions & removals != 0 || (has_minus && additions | removals == 0) {\n        let _recovery_terminator = std::hint::black_box(\n            remaining.iter().position(|&terminal| terminal == u32::from(b')'))\n        );\n        return Err(PrefixError::Pattern);\n    }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-terminal-work::producing_a_list_early_error_leaves_the_body_unread"
+      ],
+      "class": null,
+      "note": "A recovery span is computed for the pattern error after a consumed colon"
     },
     {
       "id": "S08",
@@ -695,10 +879,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-modifier-contract::logical_updates_and_prefix_offsets_determine_equality",
+        "adv-modifier-reentrant-scope::nesting_a_parse_does_not_change_either_flag_update",
         "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state",
         "adv-modifier-state-and-callback::callback_can_parse_an_independent_prefix_before_returning",
-        "adv-modifier-state-and-callback::offset_is_relative_to_the_opener_across_compact_word_boundaries",
-        "short_prefix_vectors_at_every_budget"
+        "adv-modifier-state-and-callback::offset_is_relative_to_the_opener_across_compact_word_boundaries"
       ],
       "class": null,
       "note": "A position calculation counts letters and colon but treats the list separator as zero-width."

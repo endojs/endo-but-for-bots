@@ -15,6 +15,7 @@ S37 looked for the colon before charging the first constituent.
 The 18-check suite missed the scan when the callback refused immediately.
 S47 (audit F01) scanned the removal run before charging it.
 It passed the 20-check suite, which tested work on refusal at the first constituent.
+S55 and S56 scanned the tail after the callback refused the minus or colon charge.
 The [mutation replay](evidence/regexp-modifier-prefix/replay.md) records the results.
 
 ## Resolution
@@ -30,3 +31,8 @@ runs `adv-modifier-work-states::refusal_stops_recognition_in_either_list`.
 It compares short and long tails at the start and within additions and removals,
 including refusal after a cross-list overlap.
 Each call must return the refusal with exactly one failed charge.
+
+[check/adv-modifier-terminal-work.rs](../../gen/regexp-modifier-prefix/check/adv-modifier-terminal-work.rs)
+runs `adv-modifier-terminal-work::refusing_minus_or_colon_leaves_the_rest_of_the_slice_unread`.
+The check compares short and long tails after a refused minus or colon charge and
+requires the same charge error and count.
