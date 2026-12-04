@@ -39,7 +39,7 @@ Every round-2 commit turned out computron-identical anyway.
 
 ## Provenance
 
-- **Ironhorse:** this repository at `1581b8a51a5ed87ec9c13bdf6715ddf925c25026` (branch
+- **Ironhorse:** this repository at `0115c86446a25021e30777b50b8de48d115239f4` (branch
   `ccr-e08fb75d-kdywjp`, the round-1 tip plus its results document).
   Every `path:line` below was re-read at that commit.
 - **Porffor:** `c9af40c8c6913e04d491412ae9fe0f34b97b51df`, read only, never built or run, as in
@@ -48,7 +48,7 @@ Every round-2 commit turned out computron-identical anyway.
   quickening, a derived dispatch buffer) have no Porffor counterpart; they are standard interpreter
   techniques that rule 1 makes admissible.
 - **Measurements:** none new.
-  Ir figures are round 1's callgrind counts at the tip `0d286eef` (code-identical to `1581b8a5`),
+  Ir figures are round 1's callgrind counts at the tip `0d286eef` (code-identical to `0115c864`),
   from the campaign's untracked scratch directory (`raw-final/cg-tipfix/`).
   Per-op figures divide a workload's Ir by its dispatch count from `PORFFOR-FINDINGS.md:111-133`.
 
@@ -58,13 +58,13 @@ Every round-2 commit turned out computron-identical anyway.
 
 | # | Site | What it enforces | Runs in CI | Recommendation |
 |---|---|---|---|---|
-| 1 | `rust/engine/ironhorse-compile/tests/coder_byte_identity.rs:1-21` | `compile_with(src, false)` equals `xs_oracle::run(src).bytecode` byte for byte on a corpus; at `:262-277` it compares under `with_xs_bytes` and pins that each deliberate departure still departs | Yes, oracle lane only: `required-features = ["parity"]` (`ironhorse-compile/Cargo.toml:37-39`), run by `test-ironhorse-oracle` (`.github/workflows/ci.yml:1170`) | **Keep, re-scope the claim**: the coder's output stays XS-identical modulo the pinned departures, and is the guide; any optimisation happens in a separate VM-side pass (A.4) that this test never sees |
+| 1 | `rust/engine/ironhorse-compile/tests/coder_byte_identity.rs:1-21` | `compile_with(src, false)` equals `xs_oracle::run(src).bytecode` byte for byte on a corpus; at `:262-277` it compares under `with_xs_bytes` and pins that each deliberate departure still departs | Yes, oracle lane only: `required-features = ["parity"]` (`ironhorse-compile/Cargo.toml:37-39`), run by `test-ironhorse-oracle` (`.github/workflows/ci.yml:1194`) | **Keep, re-scope the claim**: the coder's output stays XS-identical modulo the pinned departures, and is the guide; any optimisation happens in a separate VM-side pass (A.4) that this test never sees |
 | 2 | `rust/engine/ironhorse-compile/src/coder.rs:1060-1092` (`with_xs_bytes`) | The compiler already departs from XS's bytes in three places (`delete o?.b`, `(eval)(s)`, CreateDataProperty for spread fill) and can emit XS's bytes for differential harnesses | Through item 1 | **Keep**; it is the existing mechanism for "XS is a guide": a spec-driven coder change becomes one more departure row |
 | 3 | `rust/engine/ironhorse-262/src/compile_diff.rs:1-33` (`compile-diff` binary, "the STAGE BAR") | Full-corpus byte identity under `with_xs_bytes`; "a byte divergence ... is the KILL CRITERION signal" | Only its unit tests (`ironhorse-262/tests/compile_diff_panic_hook.rs`); the binary itself is run by hand (`CHANGELOG.md:1813`) | **Keep as a guide, retire the kill-criterion wording**: a divergence is a finding to classify (bug, or a new departure), not a kill signal |
-| 4 | `rust/engine/ironhorse-fuzz/fuzz/fuzz_targets/differential_compile.rs:1-25`, `rust/engine/ironhorse-fuzz/src/lib.rs:2301-2326` | Fuzzed byte identity against the oracle compiler; panics on `ByteDivergence` | `fuzz-ironhorse` tripwire (`.github/workflows/ci.yml:1202`) and the deep-fuzz schedule | **Keep**; note that it calls `compile_with` without `with_xs_bytes`, so a generated program that reaches a departure would report a false divergence (none has, as far as the record shows); wrap it like item 3 |
-| 5 | `rust/engine/ironhorse-vm/src/opcode.rs:1-3` ("GENERATED from c/moddable ... Do not edit by hand"), `:253-256` (`XS_CODE_COUNT = 246`), `rust/engine/scripts/generate-compiler-opcodes.py:13-18` (dense enum check), CI at `.github/workflows/ci.yml:776-777`, spot check `rust/engine/ironhorse-vm/src/lib.rs:242-251` | The VM's opcode numbering is XS's, dense, and is the source of the compiler's constants | Yes (`format-ironhorse`, `test-ironhorse`) | **Keep**; do not add superinstructions to this enum; they live in a separate derived tag space (A.4, C item 2) |
+| 4 | `rust/engine/ironhorse-fuzz/fuzz/fuzz_targets/differential_compile.rs:1-25`, `rust/engine/ironhorse-fuzz/src/lib.rs:2301-2326` | Fuzzed byte identity against the oracle compiler; panics on `ByteDivergence` | `fuzz-ironhorse` tripwire (`.github/workflows/ci.yml:1228`) and the deep-fuzz schedule | **Keep**; note that it calls `compile_with` without `with_xs_bytes`, so a generated program that reaches a departure would report a false divergence (none has, as far as the record shows); wrap it like item 3 |
+| 5 | `rust/engine/ironhorse-vm/src/opcode.rs:1-3` ("GENERATED from c/moddable ... Do not edit by hand"), `:253-256` (`XS_CODE_COUNT = 246`), `rust/engine/scripts/generate-compiler-opcodes.py:13-18` (dense enum check), CI at `.github/workflows/ci.yml:800-801`, spot check `rust/engine/ironhorse-vm/src/lib.rs:242-251` | The VM's opcode numbering is XS's, dense, and is the source of the compiler's constants | Yes (`format-ironhorse`, `test-ironhorse`) | **Keep**; do not add superinstructions to this enum; they live in a separate derived tag space (A.4, C item 2) |
 | 6 | `rust/engine/ironhorse-262/tests/xs_departures.rs:1-20`, `rust/engine/README.md:223-236` | Results ratchet against XS: every deliberate departure, kept XS answer, shared bug and gap is a row run on both engines | Oracle lane | **Keep**; it already encodes rule 1 ("matches XS unless XS contradicts the specification", `:5-6`); reword the README's first sentence from "answers as the pinned XS oracle unless" to "answers as ECMAScript and SES specify; XS is the reference implementation consulted" |
-| 7 | `endot-ih` with `--oracle` on by default (`rust/engine/ironhorse-262/src/bin/endot_ih.rs:6-7`, `:534`), gated in CI at `.github/workflows/ci.yml:1182-1199` | test262 slices and the Ironhorse corpus must agree with XS's verdict and observables | Yes, PR gate (oracle lane) | **Keep**; results parity is unaffected by any item in this plan, because every item preserves observables; disagreements that the spec resolves for Ironhorse go to item 6's table |
+| 7 | `endot-ih` with `--oracle` on by default (`rust/engine/ironhorse-262/src/bin/endot_ih.rs:6-7`, `:534`), gated in CI at `.github/workflows/ci.yml:1208-1225` | test262 slices and the Ironhorse corpus must agree with XS's verdict and observables | Yes, PR gate (oracle lane) | **Keep**; results parity is unaffected by any item in this plan, because every item preserves observables; disagreements that the spec resolves for Ironhorse go to item 6's table |
 | 8 | `rust/engine/ironhorse-262/tests/intrinsic_key_order.rs:1-4` | Own-key order of every intrinsic equals XS's | Oracle lane | **Keep as-is** (key order is observable; matching XS is a reasonable reference where the spec leaves order to the implementation) |
 | 9 | `rust/engine/ironhorse-regexp/tests/parity.rs`, `rust/engine/ironhorse-fuzz/src/regexp.rs:232`, `rust/engine/ironhorse-fuzz/src/snapshot.rs:905`, `:964` | Regexp results and snapshot round-trip programs compared with XS | Oracle lane, fuzz lanes | **Keep**; results only |
 | 10 | `designs/ironhorse-engine.md:90-91` (kill criterion: "Stage 5 cannot reach byte-identical bytecode output") and `:1029` (roadmap row 5 bar) | Historical stage bar | Not a test | **Retire** the kill criterion; annotate as met historically and superseded by rule 1 |
@@ -88,7 +88,7 @@ What remains:
 
 | # | Site | What it does | Cost and when | Recommendation |
 |---|---|---|---|---|
-| 1 | `rust/engine/ironhorse-vm/src/interp/dispatch.rs:291-344` | Per-opcode decode checks: `pc >= len`, `Opcode::from_u8`, resolved length, truncation; `designs/ironhorse-engine.md:894-897` says the loader "must not panic on corrupt input from a bad snapshot or a buggy compiler" | Every dispatch | **Re-scope** (C item 5): verify each buffer once when it is installed (the relink walk at `rust/engine/ironhorse-vm/src/interp/link.rs:1227-1245` and `:1380-1400` already decodes every instruction), then dispatch over verified buffers without per-op decode refusals; a corrupt buffer is still refused, at install rather than mid-run |
+| 1 | `rust/engine/ironhorse-vm/src/interp/dispatch.rs:291-344` | Per-opcode decode checks: `pc >= len`, `Opcode::from_u8`, resolved length, truncation; `designs/ironhorse-engine.md:894-897` says the loader "must not panic on corrupt input from a bad snapshot or a buggy compiler" | Every dispatch | **Re-scope** (C item 5): verify each buffer once when it is installed (the relink walk at `rust/engine/ironhorse-vm/src/interp/link.rs:1229-1247` and `:1382-1402` already decodes every instruction), then dispatch over verified buffers without per-op decode refusals; a corrupt buffer is still refused, at install rather than mid-run |
 | 2 | `rust/engine/ironhorse-snapshot/src/image.rs:5438` | Container admission re-encodes the whole image and compares bytes (`encode_machine(&image)? != buf`) | One extra full encode per container read | **Measure, then consider** moving it to the explicit validator, as phase 13 did for stores; it guards canonical form (one machine, one encoding), which is a content-addressing property, not a guest defence |
 | 3 | `rust/engine/ironhorse-snapshot/src/image.rs:5450-5460` | Scans for stored property ids outside the name tables | Linear in the heap at container read | **Keep**: a bad id would otherwise surface as a panic or a wrong key, so this is robustness |
 | 4 | `rust/engine/ironhorse-vm/src/interp/persist.rs:23-160`, `rust/engine/ironhorse-vm/src/interp/restore.rs:68-130` | Liveness, kind and acyclicity checks on every restored row reference; quiescence and lockdown-marker checks | Linear in restored rows | **Keep**: these turn an inconsistent image into a `RestoreError` instead of a panic; their cost is restore-only |
@@ -106,23 +106,23 @@ These facts decide what an optimiser may do.
 
 - **Buffers.** Bytecode lives in immutable `Rc<[u8]>` buffers: one per eval/`Function` unit
   (`rust/engine/ironhorse-vm/src/interp/eval.rs:152-154`), plus the crank's top-level program,
-  shared with the caller (`rust/engine/ironhorse-vm/src/interp.rs:2881-2883`, `:3099`) and
+  shared with the caller (`rust/engine/ironhorse-vm/src/interp.rs:2913-2915`, `:3131`) and
   promoted into `code_segments` at its first function definition
   (`rust/engine/ironhorse-vm/src/interp/code.rs:21-33`).
-  The table is declared at `rust/engine/ironhorse-vm/src/interp/state.rs:475-536`.
+  The table is declared at `rust/engine/ironhorse-vm/src/interp/state.rs:493-554`.
 - **Linking.** Before a crank runs, `relink_crank`
-  (`rust/engine/ironhorse-vm/src/interp/link.rs:1380`)
-  and, for eval units, `relink_program_symbols` (`:1227`) copy the bytes and rewrite every 2-byte
+  (`rust/engine/ironhorse-vm/src/interp/link.rs:1382`)
+  and, for eval units, `relink_program_symbols` (`:1229`) copy the bytes and rewrite every 2-byte
   symbol-id operand through the realm's name table.
   So the bytes that execute and persist are already a VM-side transform of the coder's output, not
   the coder's bytes; a post-coder pass has precedent.
 - **Addressing.** Everything that points into code is a byte offset into a specific buffer:
   function bodies (`FunctionRow.body_start`/`body_len`,
   `rust/engine/ironhorse-vm/src/interp/persist.rs:1578-1590`), return addresses (`ret_pc`,
-  `rust/engine/ironhorse-vm/src/interp.rs:2157`), catch targets (`CatchJump.target_pc`,
-  `:2259-2261`),
-  suspended frames' `resume_pc` and saved handlers (`:2312-2350`), and branch operands relative to
-  the branch (`branch_target`, `:3646`).
+  `rust/engine/ironhorse-vm/src/interp.rs:2185`), catch targets (`CatchJump.target_pc`,
+  `:2287-2289`),
+  suspended frames' `resume_pc` and saved handlers (`:2340-2378`), and branch operands relative to
+  the branch (`branch_target`, `:3681`).
   The landing check for a catch compares buffer identity by pointer
   (`rust/engine/ironhorse-vm/src/interp/code.rs:36-44`).
 - **Persistence.** A snapshot writes each referenced segment's bytes verbatim
@@ -134,7 +134,7 @@ These facts decide what an optimiser may do.
   suspended generators' and async functions' `resume_pc` and their saved handler targets.
 - **Readers other than dispatch.** Several paths re-read opcode bytes outside the dispatch loop:
   parameter mapping (`rust/engine/ironhorse-vm/src/interp/environment.rs:460-480`), local counting
-  (`rust/engine/ironhorse-vm/src/interp.rs:3595-3610`), the derived-class test
+  (`rust/engine/ironhorse-vm/src/interp.rs:3627-3642`), the derived-class test
   (`rust/engine/ironhorse-vm/src/interp/dispatch.rs:2311-2317`), one-instruction lookahead in
   variable access (`:1523`, `:1634`), the disassembler
   (`rust/engine/ironhorse-vm/src/lib.rs:178-193`)
@@ -143,8 +143,8 @@ These facts decide what an optimiser may do.
   (`rust/engine/ironhorse-vm/src/interp/dispatch.rs:998-1009`); there is no pc-keyed source map or
   breakpoint table to keep in step.
 - **`id_map`.** It is a per-activation `IntMap<u16, usize>` from key id to local index, shared by
-  `Rc` with catch and suspend checkpoints (`rust/engine/ironhorse-vm/src/interp.rs:2265`,
-  `:2318`) and persisted as rows (`rust/engine/ironhorse-vm/src/interp/persist.rs:2459`); it
+  `Rc` with catch and suspend checkpoints (`rust/engine/ironhorse-vm/src/interp.rs:2293`,
+  `:2346`) and persisted as rows (`rust/engine/ironhorse-vm/src/interp/persist.rs:2459`); it
   does not address code.
 
 ### A.4 Consequence: where an optimiser should live
@@ -225,7 +225,7 @@ Effects: **R** results, **C** computrons, **S** snapshot bytes.
 | Dense array storage (#12) | "Medium risk; `side_charge` must charge the same, and the row stream must stay ascending" (`PORFFOR-PLAN.md:467`) | Rule 1 frees row layout from XS, but the row stream is still canonical (`state_golden`) and the side charge is consensus state (`rust/engine/ironhorse-vm/src/side_storage.rs:11-27`) | `BTreeMap::get` 7.65% of `array_rw_fn` (181.9M Ir) | C item 4, keeping both the declared widths and the row stream |
 | Loop-header remainder | Folding `step_limit`, the bounded-run ceiling and the id-space latch needs every writer to maintain the flag (`PORFFOR-RESULTS.md:330-332`) | **Rule 2 removes the decode half**: the per-op decode refusals guard against corrupt bytecode, which is now out of the threat model | `dispatch_at_inner` self time is 85 Ir per op on `empty_loop_fn` and 83 on `int_loop_fn` | C item 5 (verified install) and C item 2 (fewer headers) |
 | Per-slot exotic-class tag | The "next step" for T7, T19 and T10, never designed in detail | None (it was scope, not a rule) | Up to 16 hash probes per `o.x` before the ordinary path (`rust/engine/ironhorse-vm/src/interp/dispatch/property_read.rs:15-347`) | C item 3, as superset bits |
-| Number `==` and unary fast paths | No roster workload | None | - | Add a workload, then the `b25b8971` pattern; small |
+| Number `==` and unary fast paths | No roster workload | None | - | Add a workload, then the `9f1bdf05` pattern; small |
 
 ### B.3 Ideas the relaxation enables
 
@@ -260,7 +260,7 @@ A superinstruction covering `k` canonical instructions is exact if:
    effect; a failed guard falls back as in rule 1.
 3. It charges `k` code units (`tick_code_n(k)`, `rust/engine/ironhorse-vm/src/meter.rs:206-208`),
    adds `k` to `n_dispatched`, records each constituent with `cost.on_dispatch` (the calibration
-   golden runs in CI with that feature, `.github/workflows/ci.yml:985`), and performs a backward
+   golden runs in CI with that feature, `.github/workflows/ci.yml:1009`), and performs a backward
    branch's `check_meter` after all `k` ticks, which is where the unfused sequence performs it,
    since each tick precedes its opcode's body.
 4. Under `cfg(test)`, the `GC_AT_STEP`/`PANIC_AT_STEP` hooks
@@ -281,7 +281,7 @@ Every item adds to the round-1 gates (`PORFFOR-PLAN.md:47-60`) the new different
 
 ### The new differential gate (D)
 
-**Status:** built (`2ef6265e2`, `4e6a5278e`); since `c3e9e775a` it runs every accelerator on
+**Status:** built (`711a258d6`, `94c409a6a`); since `60e740aeb` it runs every accelerator on
 against all off; see [PORFFOR-RESULTS.md](PORFFOR-RESULTS.md), "Round 2".
 
 A switch on `Interp` (test-visible, default on once item 2 lands) turns all derived accelerators
@@ -304,7 +304,7 @@ Any difference fails, regardless of timing.
 
 ### 1. Instruments: pair census, line profile, the switch (small; prerequisite)
 
-**Status:** shipped as `2ef6265e2`; see [PORFFOR-RESULTS.md](PORFFOR-RESULTS.md), "Round 2".
+**Status:** shipped as `711a258d6`; see [PORFFOR-RESULTS.md](PORFFOR-RESULTS.md), "Round 2".
 
 - Extend the `cost-calibration` histogram (`rust/engine/ironhorse-vm/src/cost.rs:101-108`) with
   dynamic opcode pair and triple counts keyed by the previous opcode, compiled away without the
@@ -321,13 +321,13 @@ Any difference fails, regardless of timing.
 
 ### 2. Layout-preserving superinstructions (medium; the breakthrough candidate)
 
-**Status:** shipped as `4e6a5278e` (`empty_loop_fn` 0.487, `int_loop_fn` 0.720 in Ir); see
+**Status:** shipped as `94c409a6a` (`empty_loop_fn` 0.487, `int_loop_fn` 0.720 in Ir); see
 [PORFFOR-RESULTS.md](PORFFOR-RESULTS.md), "Round 2".
 
 - **Design:** A.4 and B.4.
   A pure builder (`ironhorse-vm/src/interp/fuse.rs`, new) walks a verified buffer and returns the
   derived dispatch buffer; it runs where segments are installed
-  (`rust/engine/ironhorse-vm/src/interp.rs:3099` for the crank,
+  (`rust/engine/ironhorse-vm/src/interp.rs:3131` for the crank,
   `rust/engine/ironhorse-vm/src/interp/eval.rs:152-154`,
   `rust/engine/ironhorse-vm/src/interp/code.rs:21-33` for promotion,
   `rust/engine/ironhorse-vm/src/interp/persist.rs:1834` on
@@ -370,7 +370,7 @@ Any difference fails, regardless of timing.
 
 ### 3. Exotic-membership superset bits (medium)
 
-**Status:** shipped as `5d71c8b91` (`proto_method_fn` 1.18x, `prop_getset_fn` 1.14x in Ir); see
+**Status:** shipped as `8cc733d98` (`proto_method_fn` 1.18x, `prop_getset_fn` 1.14x in Ir); see
 [PORFFOR-RESULTS.md](PORFFOR-RESULTS.md), "Round 2".
 
 - **Problem:** every `o.x` on an ordinary object probes up to 16 side tables (`arrays`,
@@ -411,8 +411,8 @@ Any difference fails, regardless of timing.
 
 ### 4. Dense array element storage (medium)
 
-**Status:** shipped as `33ac5a288` and `643d2967b` (`array_rw_fn` 1.45x in Ir), with the
-conversion-work test `aa5eb8b8e`; see [PORFFOR-RESULTS.md](PORFFOR-RESULTS.md), "Round 2".
+**Status:** shipped as `9dd7f696a` and `386504528` (`array_rw_fn` 1.45x in Ir), with the
+conversion-work test `5f6563dcb`; see [PORFFOR-RESULTS.md](PORFFOR-RESULTS.md), "Round 2".
 
 - **Design:** replace the `BTreeMap<u32, Slot>` item store
   (`rust/engine/ironhorse-vm/src/bulk.rs:173-185`)
@@ -511,8 +511,9 @@ None of these is in the implement-now set.
 
 - **Charge a superinstruction as fewer units.** After item 2, a fused `i++` costs much less CPU than
   four dispatches; charging it less would serve the "approximate CPU time" objective
-  (`rust/engine/README.md:5`), but changes every computron total and needs `ironhorse-meter-10`
-  with regenerated goldens (`rust/engine/ARCHITECTURE.md:384`).
+  (`rust/engine/README.md:5`), but changes every computron total and needs a new meter release
+  (`ironhorse-meter-11`, now that the base ships `ironhorse-meter-10`) with regenerated goldens
+  (`rust/engine/ARCHITECTURE.md:384`).
 - **Coder changes that remove dispatches** (`PULL_LOCAL` for `SET_LOCAL; POP`, constant folding).
 - **String builders or ropes** (T12), which would also address the under-metered quadratic
   concatenation (`PORFFOR-RESULTS.md:440-442`) and the heap churn of `s += x`
@@ -540,7 +541,7 @@ All four are meter-neutral and snapshot-neutral by construction.
 | C | 4 | `ironhorse-vm/src/bulk.rs`, `ironhorse-vm/src/interp/property.rs`, `ironhorse-vm/src/interp/property/indexed.rs`, `ironhorse-vm/src/interp/natives/array.rs`, `ironhorse-vm/src/interp/snapshot_views.rs` | none expected |
 
 `state.rs` is the only file all of A and B edit; its fields are declared one attribute block each
-(`rust/engine/ironhorse-vm/src/interp/state.rs:475-536` shows the form), so the edits are separate
+(`rust/engine/ironhorse-vm/src/interp/state.rs:493-554` shows the form), so the edits are separate
 hunks.
 Integrate C, then B, then A, because A's fused arms are the most sensitive to frame size and should
 be gated last on the full tree.
