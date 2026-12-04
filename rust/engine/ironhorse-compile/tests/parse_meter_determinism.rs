@@ -33,7 +33,7 @@ fn frozen_lexical_and_compilation_computrons() {
         }
         count += 1;
     }
-    assert_eq!(count, 16);
+    assert_eq!(count, 15);
 }
 
 #[test]

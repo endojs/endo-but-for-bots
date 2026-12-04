@@ -207,16 +207,6 @@ fn migrate_refuses_incompatible_signature_without_touching_bytes() {
 /// write, so the lock proves the refusal lands BEFORE any mutation.
 struct ForeignCostTableStore(FileStore);
 
-/// The current cost-table version with its last digit changed, whichever
-/// it is, so it names some other release.
-fn foreign_cost_table_version() -> String {
-    let mut name = ironhorse_vm::COST_TABLE_VERSION.to_owned();
-    let last = if name.ends_with('0') { '1' } else { '0' };
-    name.pop();
-    name.push(last);
-    name
-}
-
 impl HeapStore for ForeignCostTableStore {
     fn manifest(&self) -> Result<ironhorse_snapshot::store::StoreManifest, StoreError> {
         self.0.manifest()
@@ -228,7 +218,7 @@ impl HeapStore for ForeignCostTableStore {
             .windows(needle.len())
             .position(|w| w == needle)
             .expect("the fixture's meter section carries the current cost-table version");
-        bytes[at..at + needle.len()].copy_from_slice(foreign_cost_table_version().as_bytes());
+        bytes[at + needle.len() - 1] = b'X';
         Ok(bytes)
     }
     fn read_slot_page(&self, page: u32) -> Result<Vec<u8>, StoreError> {
@@ -272,7 +262,12 @@ fn migrate_refuses_a_foreign_cost_table_before_any_restamp() {
     match migrate_store(&mut store, &sig()) {
         Err(StoreError::Snapshot(SnapshotError::CostTableMismatch { expected, found })) => {
             assert_eq!(expected, ironhorse_vm::COST_TABLE_VERSION);
-            assert_eq!(found, foreign_cost_table_version());
+            // The current name with its last character replaced: a digit
+            // would be the current name again whenever the release ends in it.
+            let mut foreign = expected.clone();
+            foreign.pop();
+            foreign.push('X');
+            assert_eq!(found, foreign);
         }
         other => panic!("expected CostTableMismatch, got {other:?}"),
     }

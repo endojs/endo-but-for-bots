@@ -156,9 +156,9 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
     // move, so all five markers, both blob arms and the epoch-3 geometry
     // (992 -> 1100 slots) move together, each arm measured under its own
     // provider. Format unchanged.
-    // The `ironhorse-meter-10` release name moved the three format markers
-    // and both blob arms; the meter-4 and meter-5 markers, which name their
-    // own release, held, so the heap itself did not move.
+    // Images record `ironhorse-meter-10`, a byte longer than the name
+    // before it: the three format markers and both blob arms move, each arm
+    // measured under its own provider. The heap and the geometry do not.
     let mut previous = session.machine().snapshot_image(&sig).unwrap().into_image();
     // Historical hashes describe the platform profile. Normalize only SIGN.
     let mut platform_signature = sig.encode();
