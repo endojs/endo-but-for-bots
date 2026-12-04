@@ -1,0 +1,58 @@
+[
+  {
+    "id": "Z01",
+    "file": "src/lib.rs",
+    "find": "if binding.source != expected || binding.scratch != expected {",
+    "replace": "if binding.source != expected && binding.source != SnapshotId([0; 32]) || binding.scratch != expected {",
+    "note": "Legacy zero source treated as an unspecified binding"
+  },
+  {
+    "id": "Z02",
+    "file": "src/lib.rs",
+    "find": "if binding.source != expected || binding.scratch != expected {",
+    "replace": "if binding.source != expected || binding.scratch != expected && binding.scratch != SnapshotId([0; 32]) {",
+    "note": "Legacy zero scratch treated as an uninitialized workspace that can adopt the expected snapshot"
+  },
+  {
+    "id": "Z03",
+    "file": "src/lib.rs",
+    "find": "if binding.source != expected || binding.scratch != expected {",
+    "replace": "if expected != SnapshotId([0; 32]) && (binding.source != expected || binding.scratch != expected) {",
+    "note": "Legacy zero expected snapshot takes the unbound marker path"
+  },
+  {
+    "id": "Z04",
+    "file": "src/lib.rs",
+    "find": "pub fn mark_step<S: EphemeronStore>(\n    expected: SnapshotId,\n    store: &mut S,\n    budget: Budget,\n) -> Step<S::Error> {",
+    "replace": "pub fn mark_step<S: EphemeronStore>(\n    expected: SnapshotId,\n    store: &mut S,\n    budget: Budget,\n) -> Step<S::Error> where S::Error: std::fmt::Debug {",
+    "note": "Debug formatting leaks its trait bound to public callers"
+  },
+  {
+    "id": "Z05",
+    "file": "src/lib.rs",
+    "find": "type Error;",
+    "replace": "type Error: 'static;",
+    "note": "Owned error storage leaks its static lifetime requirement to the marker adapter"
+  },
+  {
+    "id": "Z11",
+    "file": "src/lib.rs",
+    "find": "if binding.source != expected || binding.scratch != expected {",
+    "replace": "if binding.source != expected && binding.source != SnapshotId([u8::MAX; 32]) || binding.scratch != expected {",
+    "note": "Legacy all-ones source treated as an unspecified binding"
+  },
+  {
+    "id": "Z12",
+    "file": "src/lib.rs",
+    "find": "if binding.source != expected || binding.scratch != expected {",
+    "replace": "if binding.source != expected || binding.scratch != expected && binding.scratch != SnapshotId([u8::MAX; 32]) {",
+    "note": "Legacy all-ones scratch treated as an uninitialized workspace that can adopt the expected snapshot"
+  },
+  {
+    "id": "Z13",
+    "file": "src/lib.rs",
+    "find": "if binding.source != expected || binding.scratch != expected {",
+    "replace": "if expected != SnapshotId([u8::MAX; 32]) && (binding.source != expected || binding.scratch != expected) {",
+    "note": "Legacy all-ones expected snapshot takes the unbound marker path"
+  }
+]

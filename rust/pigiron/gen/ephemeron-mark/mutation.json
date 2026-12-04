@@ -1,7 +1,7 @@
 {
   "implHash": "65db0a1d6df63237ae39e830390c43fe675bb1dd6f58bfba4a5816d5ca1752d0",
-  "checkHash": "a3f917a4df3be3b0b5ae3ed4c416a3a2b885a370ec6a81669a54bb13292d8556",
-  "baselineMs": 2777,
+  "checkHash": "cbc207bc7c004c8abd9223647f058e98e2b37efb9446db4f9f0c20c093913c2f",
+  "baselineMs": 3118,
   "operators": {
     "comparison": 0,
     "assignment": 0,
@@ -216,6 +216,34 @@
       "note": "Identity order: interprets trailing word as signed bytes"
     },
     {
+      "id": "Z05",
+      "file": "src/lib.rs",
+      "line": 46,
+      "op": "extra",
+      "original": "type Error;",
+      "replacement": "type Error: 'static;",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Owned error storage leaks its static lifetime requirement to the marker adapter"
+    },
+    {
+      "id": "Z04",
+      "file": "src/lib.rs",
+      "line": 80,
+      "op": "extra",
+      "original": "pub fn mark_step<S: EphemeronStore>(\n    expected: SnapshotId,\n    store: &mut S,\n    budget: Budget,\n) -> Step<S::Error> {",
+      "replacement": "pub fn mark_step<S: EphemeronStore>(\n    expected: SnapshotId,\n    store: &mut S,\n    budget: Budget,\n) -> Step<S::Error> where S::Error: std::fmt::Debug {",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Debug formatting leaks its trait bound to public callers"
+    },
+    {
       "id": "F38",
       "file": "src/lib.rs",
       "line": 87,
@@ -383,11 +411,11 @@
       "replacement": "advance(expected, store, &mut work).inspect_err(|_| work = Work::default())",
       "outcome": "killed",
       "killedBy": [
+        "adv-error-contract::source_error_can_borrow_and_need_not_implement_debug",
+        "adv-error-contract::source_error_preserves_the_original_non_clone_value",
         "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
         "adv-full-width-boundaries::each_binding_compares_all_snapshot_octets",
-        "adv-identity-boundaries::incidence_and_guard_deduplication_compare_all_node_octets",
-        "adv-identity-sentinels::boundary_identifiers_are_records_and_exclusive_bounds",
-        "adv-phase-boundaries::matching_foreign_bindings_still_refuse_the_call"
+        "adv-full-width-boundaries::boundary_bindings_are_never_wildcards"
       ],
       "class": null,
       "note": "Refunds all work on error"
@@ -401,10 +429,11 @@
       "replacement": "work.logical_bytes += bytes;\n    let result = action().map_err(MarkError::Source);\n    if result.is_ok() { work.record_operations += operations; }\n    result",
       "outcome": "killed",
       "killedBy": [
+        "adv-error-contract::source_error_can_borrow_and_need_not_implement_debug",
+        "adv-error-contract::source_error_preserves_the_original_non_clone_value",
         "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
         "value_probe_error_and_stale_discovery_retry",
-        "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+        "remounts_and_interruptions_at_every_vector_transition"
       ],
       "class": null,
       "note": "Adapter faults refund record operations only"
@@ -418,10 +447,11 @@
       "replacement": "let result = action().map_err(MarkError::Source)?;\n    work.record_operations += operations;\n    work.logical_bytes += bytes;\n    Ok(result)",
       "outcome": "killed",
       "killedBy": [
+        "adv-error-contract::source_error_can_borrow_and_need_not_implement_debug",
+        "adv-error-contract::source_error_preserves_the_original_non_clone_value",
         "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
         "value_probe_error_and_stale_discovery_retry",
-        "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+        "remounts_and_interruptions_at_every_vector_transition"
       ],
       "class": null,
       "note": "Refunds failed attempted operations"
@@ -435,10 +465,11 @@
       "replacement": "let result = action().map_err(MarkError::Source);\n    if result.is_ok() { work.logical_bytes += bytes; }\n    result",
       "outcome": "killed",
       "killedBy": [
+        "adv-error-contract::source_error_can_borrow_and_need_not_implement_debug",
+        "adv-error-contract::source_error_preserves_the_original_non_clone_value",
         "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
         "value_probe_error_and_stale_discovery_retry",
-        "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+        "remounts_and_interruptions_at_every_vector_transition"
       ],
       "class": null,
       "note": "Adapter faults refund bytes only"
@@ -452,10 +483,11 @@
       "replacement": "action().map_err(|_| MarkError::Stale)",
       "outcome": "killed",
       "killedBy": [
+        "adv-error-contract::source_error_can_borrow_and_need_not_implement_debug",
+        "adv-error-contract::source_error_preserves_the_original_non_clone_value",
         "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
         "value_probe_error_and_stale_discovery_retry",
-        "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+        "remounts_and_interruptions_at_every_vector_transition"
       ],
       "class": null,
       "note": "Loses definitive adapter fault"
@@ -517,6 +549,8 @@
       "replacement": "attempt(work, 1, 64, || store.binding()).map_err(|_| MarkError::Stale)?",
       "outcome": "killed",
       "killedBy": [
+        "adv-error-contract::source_error_can_borrow_and_need_not_implement_debug",
+        "adv-error-contract::source_error_preserves_the_original_non_clone_value",
         "remounts_and_interruptions_at_every_vector_transition",
         "closed_cycles_duplicate_endpoints_and_full_width_ids"
       ],
@@ -532,6 +566,7 @@
       "replacement": "if (binding.source != expected) != (binding.scratch != expected) {",
       "outcome": "killed",
       "killedBy": [
+        "adv-full-width-boundaries::boundary_bindings_are_never_wildcards",
         "adv-phase-boundaries::matching_foreign_bindings_still_refuse_the_call"
       ],
       "class": null,
@@ -546,6 +581,7 @@
       "replacement": "binding.source != binding.scratch",
       "outcome": "killed",
       "killedBy": [
+        "adv-full-width-boundaries::boundary_bindings_are_never_wildcards",
         "adv-phase-boundaries::matching_foreign_bindings_still_refuse_the_call"
       ],
       "class": null,
@@ -617,10 +653,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-full-width-boundaries::each_binding_compares_all_snapshot_octets",
+        "adv-full-width-boundaries::boundary_bindings_are_never_wildcards",
         "grants_and_binding_precedence",
         "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids",
-        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
       ],
       "class": null,
       "note": "Checks only source binding"
@@ -635,10 +671,95 @@
       "outcome": "killed",
       "killedBy": [
         "adv-full-width-boundaries::each_binding_compares_all_snapshot_octets",
+        "adv-full-width-boundaries::boundary_bindings_are_never_wildcards",
         "grants_and_binding_precedence"
       ],
       "class": null,
       "note": "Checks only scratch binding"
+    },
+    {
+      "id": "Z01",
+      "file": "src/lib.rs",
+      "line": 137,
+      "op": "extra",
+      "original": "if binding.source != expected || binding.scratch != expected {",
+      "replacement": "if binding.source != expected && binding.source != SnapshotId([0; 32]) || binding.scratch != expected {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::boundary_bindings_are_never_wildcards"
+      ],
+      "class": null,
+      "note": "Legacy zero source treated as an unspecified binding"
+    },
+    {
+      "id": "Z02",
+      "file": "src/lib.rs",
+      "line": 137,
+      "op": "extra",
+      "original": "if binding.source != expected || binding.scratch != expected {",
+      "replacement": "if binding.source != expected || binding.scratch != expected && binding.scratch != SnapshotId([0; 32]) {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::boundary_bindings_are_never_wildcards"
+      ],
+      "class": null,
+      "note": "Legacy zero scratch treated as an uninitialized workspace that can adopt the expected snapshot"
+    },
+    {
+      "id": "Z03",
+      "file": "src/lib.rs",
+      "line": 137,
+      "op": "extra",
+      "original": "if binding.source != expected || binding.scratch != expected {",
+      "replacement": "if expected != SnapshotId([0; 32]) && (binding.source != expected || binding.scratch != expected) {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::boundary_bindings_are_never_wildcards"
+      ],
+      "class": null,
+      "note": "Legacy zero expected snapshot takes the unbound marker path"
+    },
+    {
+      "id": "Z11",
+      "file": "src/lib.rs",
+      "line": 137,
+      "op": "extra",
+      "original": "if binding.source != expected || binding.scratch != expected {",
+      "replacement": "if binding.source != expected && binding.source != SnapshotId([u8::MAX; 32]) || binding.scratch != expected {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::boundary_bindings_are_never_wildcards"
+      ],
+      "class": null,
+      "note": "Legacy all-ones source treated as an unspecified binding"
+    },
+    {
+      "id": "Z12",
+      "file": "src/lib.rs",
+      "line": 137,
+      "op": "extra",
+      "original": "if binding.source != expected || binding.scratch != expected {",
+      "replacement": "if binding.source != expected || binding.scratch != expected && binding.scratch != SnapshotId([u8::MAX; 32]) {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::boundary_bindings_are_never_wildcards"
+      ],
+      "class": null,
+      "note": "Legacy all-ones scratch treated as an uninitialized workspace that can adopt the expected snapshot"
+    },
+    {
+      "id": "Z13",
+      "file": "src/lib.rs",
+      "line": 137,
+      "op": "extra",
+      "original": "if binding.source != expected || binding.scratch != expected {",
+      "replacement": "if expected != SnapshotId([u8::MAX; 32]) && (binding.source != expected || binding.scratch != expected) {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-full-width-boundaries::boundary_bindings_are_never_wildcards"
+      ],
+      "class": null,
+      "note": "Legacy all-ones expected snapshot takes the unbound marker path"
     },
     {
       "id": "F16",
@@ -2221,10 +2342,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-full-width-boundaries::large_grants_are_compared_at_their_declared_width",
+        "adv-full-width-boundaries::boundary_bindings_are_never_wildcards",
         "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-phase-boundaries::either_sufficient_grant_can_independently_exceed_its_minimum",
-        "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+        "remounts_and_interruptions_at_every_vector_transition"
       ],
       "class": null,
       "note": "Completed workspace redundantly reads pending index"
@@ -2239,10 +2360,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-full-width-boundaries::large_grants_are_compared_at_their_declared_width",
+        "adv-full-width-boundaries::boundary_bindings_are_never_wildcards",
         "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-phase-boundaries::either_sufficient_grant_can_independently_exceed_its_minimum",
-        "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+        "remounts_and_interruptions_at_every_vector_transition"
       ],
       "class": null,
       "note": "Reinstalls a persisted Complete"
@@ -2257,10 +2378,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-full-width-boundaries::large_grants_are_compared_at_their_declared_width",
+        "adv-full-width-boundaries::boundary_bindings_are_never_wildcards",
         "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-phase-boundaries::either_sufficient_grant_can_independently_exceed_its_minimum",
-        "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+        "remounts_and_interruptions_at_every_vector_transition"
       ],
       "class": null,
       "note": "Reopens pending probe at persisted completion"

@@ -1,0 +1,13 @@
+Independent Rust checks on the unchanged ephemeron marker.
+
+Z01 Z02 Z03 Z11 Z12 Z13  adv-full-width-boundaries::boundary_bindings_are_never_wildcards
+  Each direct mutant run compiled and failed the behavioral assertion.
+Z04 Z05  adv-error-contract::source_error_can_borrow_and_need_not_implement_debug
+  The check compiled on the reference marker. The Z04 check compile failed with E0277
+  (added Debug bound). The Z05 check compile failed with E0310 (added static lifetime).
+  The Z04 compile also rejected the owned non-Clone witness.
+
+Canonical graph after port: 25/25 passed.
+Canonical combined mutation: 163 candidates, 161 killed, 2 invalid, 0 timeout, 0 survivors.
+The canonical report confirms the six behavioral results above. The Rust target reports
+Z04 and Z05 as invalid because the check target produces no runtime verdict.

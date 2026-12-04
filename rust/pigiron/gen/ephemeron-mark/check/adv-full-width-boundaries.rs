@@ -261,3 +261,40 @@ fn each_binding_compares_all_snapshot_octets() -> Result<(), &'static str> {
     }
     Ok(())
 }
+
+// check: EPHMARK-EPOCH-1, EPHMARK-BUDGET-1
+#[test]
+fn boundary_bindings_are_never_wildcards() -> Result<(), &'static str> {
+    let identities = [SnapshotId([0; 32]), SNAPSHOT, SnapshotId([u8::MAX; 32])];
+    for expected in identities {
+        for source in identities {
+            for scratch in identities {
+                let mut store = Store::new(Cursor::Complete, [0; 32]);
+                store.binding = Binding { source, scratch };
+                let step = mark_step(expected, &mut store, ADVANCING_BUDGET);
+                if source == expected && scratch == expected {
+                    verify(
+                        step.progress == Ok(Progress::Complete)
+                            && step.work
+                                == Work {
+                                    record_operations: 2,
+                                    logical_bytes: 130,
+                                }
+                            && store.calls == [Call::Binding, Call::Cursor],
+                    )?;
+                } else {
+                    verify(
+                        step.progress == Err(MarkError::Stale)
+                            && step.work
+                                == Work {
+                                    record_operations: 1,
+                                    logical_bytes: 64,
+                                }
+                            && store.calls == [Call::Binding],
+                    )?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
