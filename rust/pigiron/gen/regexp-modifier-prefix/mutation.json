@@ -1,7 +1,7 @@
 {
   "implHash": "5252a5adc2261a45b0420327b5949aae760cc1cfe965cd16676bae2204e78bfe",
-  "checkHash": "2bb0d7744e4e89619ef0bac1b59ee5bdabdc1b33a5678832ac27dc8fa9c0d5a2",
-  "baselineMs": 1315,
+  "checkHash": "e7bcb329268796d396dab2d1f4407ecf31c39dc11d8c64d6c5800997345b9243",
+  "baselineMs": 2994,
   "operators": {
     "comparison": 0,
     "assignment": 0,
@@ -54,6 +54,36 @@
       "note": "Copy the inherited flag from the neighboring field when applying an update."
     },
     {
+      "id": "S24",
+      "file": "src/lib.rs",
+      "line": 35,
+      "op": "extra",
+      "original": "            s: apply_flag(S, inherited.s),",
+      "replacement": "            s: if self.removals & S != 0 { false } else { apply_flag(S, inherited.s) || self.additions == I },",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-contract::logical_updates_and_prefix_offsets_determine_equality",
+        "short_grammar_and_flag_truth_tables",
+        "sampled_prefixes_with_arbitrary_elements"
+      ],
+      "class": null,
+      "note": "An ignoreCase-only rewrite mistakenly sets the adjacent dotAll flag."
+    },
+    {
+      "id": "S21",
+      "file": "src/lib.rs",
+      "line": 68,
+      "op": "extra",
+      "original": "    while let Some(bit) = remaining.first().copied().and_then(flag_bit) {",
+      "replacement": "    while let Some(bit) = remaining.first().copied().and_then(|unit| {\n        if (0x41..=0x5a).contains(&unit) { flag_bit(unit + 0x20) } else { flag_bit(unit) }\n    }) {",
+      "outcome": "killed",
+      "killedBy": [
+        "short_prefix_vectors_at_every_budget"
+      ],
+      "class": null,
+      "note": "The list scanner reuses ASCII case-insensitive terminal matching from the RegExp body parser."
+    },
+    {
       "id": "S15",
       "file": "src/lib.rs",
       "line": 72,
@@ -62,11 +92,26 @@
       "replacement": "        *repeated = flags & bit != 0;\n        flags |= bit;",
       "outcome": "killed",
       "killedBy": [
+        "adv-modifier-domain-and-list-limits::long_lists_charge_all_constituents_before_pattern_error",
         "short_grammar_and_flag_truth_tables",
         "sampled_prefixes_with_arbitrary_elements"
       ],
       "class": null,
       "note": "Track only whether the most recently consumed letter was repeated, forgetting previous repeats."
+    },
+    {
+      "id": "S19",
+      "file": "src/lib.rs",
+      "line": 83,
+      "op": "extra",
+      "original": "    if !after_question\n",
+      "replacement": "    let after_question = after_question.strip_prefix(&[0xfeff]).unwrap_or(after_question);\n    if !after_question\n",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-domain-and-list-limits::only_modifier_starters_dispatch_across_the_decoded_domain"
+      ],
+      "class": null,
+      "note": "A decoded-input adapter strips a leading BOM from the group suffix."
     },
     {
       "id": "S03",
@@ -78,7 +123,8 @@
       "outcome": "killed",
       "killedBy": [
         "adv-modifier-boundaries::global_only_flags_decline_without_charging",
-        "adv-modifier-contract::only_exact_ascii_modifier_starters_dispatch"
+        "adv-modifier-contract::only_exact_ascii_modifier_starters_dispatch",
+        "adv-modifier-domain-and-list-limits::only_modifier_starters_dispatch_across_the_decoded_domain"
       ],
       "class": null,
       "note": "The group dispatcher accepts the global flag alphabet as candidate scoped modifiers."
@@ -92,7 +138,8 @@
       "replacement": "first == MINUS || first == u32::from(b'!') || flag_bit(first).is_some()",
       "outcome": "killed",
       "killedBy": [
-        "adv-modifier-contract::only_exact_ascii_modifier_starters_dispatch"
+        "adv-modifier-contract::only_exact_ascii_modifier_starters_dispatch",
+        "adv-modifier-domain-and-list-limits::only_modifier_starters_dispatch_across_the_decoded_domain"
       ],
       "class": null,
       "note": "A group dispatcher includes the negative-lookahead marker in the modifier candidate set."
@@ -107,6 +154,7 @@
       "outcome": "killed",
       "killedBy": [
         "adv-modifier-contract::only_exact_ascii_modifier_starters_dispatch",
+        "adv-modifier-domain-and-list-limits::only_modifier_starters_dispatch_across_the_decoded_domain",
         "sampled_prefixes_with_arbitrary_elements"
       ],
       "class": null,
@@ -142,6 +190,22 @@
       "note": "A decoded terminal adapter treats the Unicode mathematical minus as ASCII minus between flag lists."
     },
     {
+      "id": "S20",
+      "file": "src/lib.rs",
+      "line": 94,
+      "op": "extra",
+      "original": "    let has_minus = remaining.first() == Some(&MINUS);",
+      "replacement": "    let has_minus = remaining.first() == Some(&MINUS);\n    if remaining.is_empty() {\n        return Ok(None);\n    }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-domain-and-list-limits::long_lists_charge_all_constituents_before_pattern_error",
+        "short_grammar_and_flag_truth_tables",
+        "sampled_prefixes_with_arbitrary_elements"
+      ],
+      "class": null,
+      "note": "A plus-only scanner treats EOF after a recognized addition list as failed dispatch."
+    },
+    {
       "id": "S02",
       "file": "src/lib.rs",
       "line": 95,
@@ -150,12 +214,27 @@
       "replacement": "    let removals = if has_minus {\n        charge_consume().map_err(|_| PrefixError::Pattern)?;",
       "outcome": "killed",
       "killedBy": [
+        "adv-modifier-domain-and-list-limits::long_lists_charge_all_constituents_before_pattern_error",
         "short_prefix_vectors_at_every_budget",
         "short_grammar_and_flag_truth_tables",
         "sampled_prefixes_with_arbitrary_elements"
       ],
       "class": null,
       "note": "Translate the consume refusal at minus to a pattern syntax error."
+    },
+    {
+      "id": "S22",
+      "file": "src/lib.rs",
+      "line": 98,
+      "op": "extra",
+      "original": "        consume_list(&mut remaining, &mut repeated, &mut charge_consume)?\n",
+      "replacement": "        let removal_start = remaining.len();\n        let removals = consume_list(&mut remaining, &mut repeated, &mut charge_consume)?;\n        if u8::try_from(removal_start - remaining.len()).is_err() {\n            return Err(PrefixError::Pattern);\n        }\n        removals\n",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-domain-and-list-limits::long_lists_charge_all_constituents_before_pattern_error"
+      ],
+      "class": null,
+      "note": "The removal list length is validated as an eight-bit counter before consuming the colon."
     },
     {
       "id": "S05",
@@ -180,6 +259,7 @@
       "replacement": "    if remaining.first() != Some(&COLON) {\n        if remaining.is_empty() {\n            charge_consume().map_err(PrefixError::Charge)?;\n        }\n        return Err(PrefixError::Pattern);\n    }\n    charge_consume().map_err(PrefixError::Charge)?;",
       "outcome": "killed",
       "killedBy": [
+        "adv-modifier-domain-and-list-limits::long_lists_charge_all_constituents_before_pattern_error",
         "short_prefix_vectors_at_every_budget",
         "short_grammar_and_flag_truth_tables",
         "sampled_prefixes_with_arbitrary_elements"
@@ -196,6 +276,7 @@
       "replacement": "    // req: REMOD-EARLY-1\n    if repeated || additions & removals != 0 || (has_minus && additions | removals == 0) {\n        return Err(PrefixError::Pattern);\n    }\n    charge_consume().map_err(PrefixError::Charge)?;\n    remaining = &remaining[1..];",
       "outcome": "killed",
       "killedBy": [
+        "adv-modifier-domain-and-list-limits::long_lists_charge_all_constituents_before_pattern_error",
         "short_prefix_vectors_at_every_budget",
         "long_repeated_list_and_unread_body",
         "short_grammar_and_flag_truth_tables",
@@ -203,6 +284,24 @@
       ],
       "class": null,
       "note": "Run list early errors before charging the colon."
+    },
+    {
+      "id": "S23",
+      "file": "src/lib.rs",
+      "line": 107,
+      "op": "extra",
+      "original": "    charge_consume().map_err(PrefixError::Charge)?;\n    remaining = &remaining[1..];\n\n    // req: REMOD-EARLY-1",
+      "replacement": "    charge_consume().or_else(|_| charge_consume()).map_err(PrefixError::Charge)?;\n    remaining = &remaining[1..];\n\n    // req: REMOD-EARLY-1",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-domain-and-list-limits::long_lists_charge_all_constituents_before_pattern_error",
+        "short_prefix_vectors_at_every_budget",
+        "long_repeated_list_and_unread_body",
+        "short_grammar_and_flag_truth_tables",
+        "sampled_prefixes_with_arbitrary_elements"
+      ],
+      "class": null,
+      "note": "The delimiter consumer retries a refused budget charge once."
     },
     {
       "id": "S16",

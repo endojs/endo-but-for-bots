@@ -1,0 +1,170 @@
+[
+  {
+    "id": "S01",
+    "file": "src/lib.rs",
+    "find": "    charge_consume().map_err(PrefixError::Charge)?;\n    remaining = &remaining[1..];\n\n    // req: REMOD-EARLY-1\n    if repeated || additions & removals != 0 || (has_minus && additions | removals == 0) {\n        return Err(PrefixError::Pattern);\n    }",
+    "replace": "    // req: REMOD-EARLY-1\n    if repeated || additions & removals != 0 || (has_minus && additions | removals == 0) {\n        return Err(PrefixError::Pattern);\n    }\n    charge_consume().map_err(PrefixError::Charge)?;\n    remaining = &remaining[1..];",
+    "note": "Run list early errors before charging the colon."
+  },
+  {
+    "id": "S02",
+    "file": "src/lib.rs",
+    "find": "    let removals = if has_minus {\n        charge_consume().map_err(PrefixError::Charge)?;",
+    "replace": "    let removals = if has_minus {\n        charge_consume().map_err(|_| PrefixError::Pattern)?;",
+    "note": "Translate the consume refusal at minus to a pattern syntax error."
+  },
+  {
+    "id": "S03",
+    "file": "src/lib.rs",
+    "find": "first == MINUS || flag_bit(first).is_some()",
+    "replace": "first == MINUS || flag_bit(first).is_some() || matches!(first, 0x64 | 0x67 | 0x75 | 0x76 | 0x79)",
+    "note": "The group dispatcher accepts the global flag alphabet as candidate scoped modifiers."
+  },
+  {
+    "id": "S04",
+    "file": "src/lib.rs",
+    "find": "    let has_minus = remaining.first() == Some(&MINUS);",
+    "replace": "    let has_minus = matches!(remaining.first(), Some(&MINUS | &0x2212));",
+    "note": "A decoded terminal adapter treats the Unicode mathematical minus as ASCII minus between flag lists."
+  },
+  {
+    "id": "S05",
+    "file": "src/lib.rs",
+    "find": "    if remaining.first() != Some(&COLON) {",
+    "replace": "    if !matches!(remaining.first(), Some(&COLON | &0xff1a)) {",
+    "note": "A decoded terminal adapter treats the fullwidth colon as ASCII colon."
+  },
+  {
+    "id": "S06",
+    "file": "src/lib.rs",
+    "find": "        modifiers: Modifiers {\n            additions,\n            removals,",
+    "replace": "        modifiers: Modifiers {\n            additions,\n            removals: removals | if has_minus { flag_bit(after_question.get(additions.count_ones() as usize + 1).copied().unwrap_or(COLON)).unwrap_or(0) << 3 } else { 0 },",
+    "note": "Retain the first removed letter for diagnostics in the owned value, causing derived equality to depend on removal ordering."
+  },
+  {
+    "id": "S07",
+    "file": "src/lib.rs",
+    "find": "        modifiers: Modifiers {\n            additions,\n            removals,",
+    "replace": "        modifiers: Modifiers {\n            additions,\n            removals: removals | if additions != 0 && removals != 0 { flag_bit(after_question[0]).unwrap_or(0) << 3 } else { 0 },",
+    "note": "A mixed-update encoding retains the first addition for diagnostic ordering, affecting derived equality."
+  },
+  {
+    "id": "S08",
+    "file": "src/lib.rs",
+    "find": "    Ok(Some(Prefix {",
+    "replace": "    if remaining.contains(&0) {\n        return Err(PrefixError::Pattern);\n    }\n    Ok(Some(Prefix {",
+    "note": "A whole-pattern NUL sentinel check rejects valid opener parsing when a later body element is NUL."
+  },
+  {
+    "id": "S09",
+    "file": "src/lib.rs",
+    "find": "            s: apply_flag(S, inherited.s),",
+    "replace": "            s: apply_flag(S, inherited.m),",
+    "note": "Copy the inherited flag from the neighboring field when applying an update."
+  },
+  {
+    "id": "S10",
+    "file": "src/lib.rs",
+    "find": "    if remaining.first() != Some(&COLON) {\n        return Err(PrefixError::Pattern);\n    }\n    charge_consume().map_err(PrefixError::Charge)?;",
+    "replace": "    if remaining.first() != Some(&COLON) {\n        if remaining.is_empty() {\n            charge_consume().map_err(PrefixError::Charge)?;\n        }\n        return Err(PrefixError::Pattern);\n    }\n    charge_consume().map_err(PrefixError::Charge)?;",
+    "note": "An EOF sentinel from the parser adapter is charged as though it were a constituent."
+  },
+  {
+    "id": "S11",
+    "file": "src/lib.rs",
+    "find": "#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub struct Modifiers {\n    additions: u8,\n    removals: u8,\n}",
+    "replace": "#[derive(Clone, Copy, Debug)]\npub struct Modifiers {\n    additions: u8,\n    removals: u8,\n}\n\nimpl PartialEq for Modifiers {\n    fn eq(&self, other: &Self) -> bool {\n        self.additions | self.removals == other.additions | other.removals\n    }\n}\n\nimpl Eq for Modifiers {}",
+    "note": "Compare only the set of affected flags and ignore the direction of their updates."
+  },
+  {
+    "id": "S12",
+    "file": "src/lib.rs",
+    "find": "        modifiers: Modifiers {\n            additions,\n            removals,",
+    "replace": "        modifiers: Modifiers {\n            additions,\n            removals: removals | if additions == 0 {\n                flag_bit(after_question[1]).unwrap_or(0) << 3\n            } else {\n                0\n            },",
+    "note": "Keep the first letter of a removal-only update in a tag when using its leading-minus fast path."
+  },
+  {
+    "id": "S13",
+    "file": "src/lib.rs",
+    "find": "first == MINUS || flag_bit(first).is_some()",
+    "replace": "first == MINUS || first == u32::from(b'!') || flag_bit(first).is_some()",
+    "note": "A group dispatcher includes the negative-lookahead marker in the modifier candidate set."
+  },
+  {
+    "id": "S14",
+    "file": "src/lib.rs",
+    "find": "    let mut remaining = after_question;",
+    "replace": "    if after_question == [MINUS] {\n        return Ok(None);\n    }\n    let mut remaining = after_question;",
+    "note": "Take an incomplete leading-minus opener as an unrecognized group kind."
+  },
+  {
+    "id": "S15",
+    "file": "src/lib.rs",
+    "find": "        *repeated |= flags & bit != 0;\n        flags |= bit;",
+    "replace": "        *repeated = flags & bit != 0;\n        flags |= bit;",
+    "note": "Track only whether the most recently consumed letter was repeated, forgetting previous repeats."
+  },
+  {
+    "id": "S16",
+    "file": "src/lib.rs",
+    "find": "    remaining = &remaining[1..];\n\n    // req: REMOD-EARLY-1",
+    "replace": "    remaining = &remaining[1..];\n    if remaining.first() == Some(&COLON) {\n        charge_consume().map_err(PrefixError::Charge)?;\n        remaining = &remaining[1..];\n    }\n\n    // req: REMOD-EARLY-1",
+    "note": "Treat a second colon as part of the opener while skipping adjacent separators."
+  },
+  {
+    "id": "S17",
+    "file": "src/lib.rs",
+    "find": "i: apply_flag(I, inherited.i),",
+    "replace": "i: apply_flag(I, inherited.i || inherited.m),",
+    "note": "Read the multiline flag together with inherited ignoreCase after an adjacent packed-flag extraction error."
+  },
+  {
+    "id": "S18",
+    "file": "src/lib.rs",
+    "find": "        .is_some_and(|&first| first == MINUS || flag_bit(first).is_some())",
+    "replace": "        .is_some_and(|&first| (first as u16) == MINUS as u16 || flag_bit(first).is_some())",
+    "note": "Narrow the leading ASCII delimiter comparison to a UTF-16 code unit."
+  },
+  {
+    "id": "S19",
+    "file": "src/lib.rs",
+    "find": "    if !after_question\n",
+    "replace": "    let after_question = after_question.strip_prefix(&[0xfeff]).unwrap_or(after_question);\n    if !after_question\n",
+    "note": "A decoded-input adapter strips a leading BOM from the group suffix."
+  },
+  {
+    "id": "S20",
+    "file": "src/lib.rs",
+    "find": "    let has_minus = remaining.first() == Some(&MINUS);",
+    "replace": "    let has_minus = remaining.first() == Some(&MINUS);\n    if remaining.is_empty() {\n        return Ok(None);\n    }",
+    "note": "A plus-only scanner treats EOF after a recognized addition list as failed dispatch."
+  },
+  {
+    "id": "S21",
+    "file": "src/lib.rs",
+    "find": "    while let Some(bit) = remaining.first().copied().and_then(flag_bit) {",
+    "replace": "    while let Some(bit) = remaining.first().copied().and_then(|unit| {\n        if (0x41..=0x5a).contains(&unit) { flag_bit(unit + 0x20) } else { flag_bit(unit) }\n    }) {",
+    "note": "The list scanner reuses ASCII case-insensitive terminal matching from the RegExp body parser."
+  },
+  {
+    "id": "S22",
+    "file": "src/lib.rs",
+    "find": "        consume_list(&mut remaining, &mut repeated, &mut charge_consume)?\n",
+    "replace": "        let removal_start = remaining.len();\n        let removals = consume_list(&mut remaining, &mut repeated, &mut charge_consume)?;\n        if u8::try_from(removal_start - remaining.len()).is_err() {\n            return Err(PrefixError::Pattern);\n        }\n        removals\n",
+    "note": "The removal list length is validated as an eight-bit counter before consuming the colon."
+  },
+  {
+    "id": "S23",
+    "file": "src/lib.rs",
+    "find": "    charge_consume().map_err(PrefixError::Charge)?;\n    remaining = &remaining[1..];\n\n    // req: REMOD-EARLY-1",
+    "replace": "    charge_consume().or_else(|_| charge_consume()).map_err(PrefixError::Charge)?;\n    remaining = &remaining[1..];\n\n    // req: REMOD-EARLY-1",
+    "note": "The delimiter consumer retries a refused budget charge once."
+  },
+  {
+    "id": "S24",
+    "file": "src/lib.rs",
+    "find": "            s: apply_flag(S, inherited.s),",
+    "replace": "            s: if self.removals & S != 0 { false } else { apply_flag(S, inherited.s) || self.additions == I },",
+    "note": "An ignoreCase-only rewrite mistakenly sets the adjacent dotAll flag."
+  }
+]
