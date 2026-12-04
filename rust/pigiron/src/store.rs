@@ -7,6 +7,8 @@ pub mod gc_queries;
 pub mod memory;
 #[cfg(feature = "checkpoint-transfer")]
 pub mod transfer;
+#[doc(hidden)]
+pub use crate::heap::finalization_cells::TokenRange as FinalizationTokenRange;
 pub use memory::MemoryStore;
 
 /// A checkpoint's committed identity and metadata.
@@ -46,6 +48,41 @@ pub enum Space {
 pub struct PointKey {
     pub space: Space,
     pub key: Vec<u8>,
+}
+
+/// A bounded token index row awaiting its matched-cell validation.
+#[doc(hidden)]
+pub struct FinalizationTokenIndexHit {
+    pub(crate) key: PointKey,
+    pub(crate) marker: Vec<u8>,
+}
+
+impl FinalizationTokenIndexHit {
+    /// The exact byte width of a token index marker.
+    pub const MARKER_WIDTH: usize = crate::heap::finalization_cells::TOKEN_INDEX_MARKER.len();
+
+    /// Validate the physical row returned from a bounded seek.
+    ///
+    /// The adapter checks both lengths before copying any payload. The typed
+    /// consumer validates the marker byte and issued cell identity after
+    /// charging the matched-cell work.
+    pub fn from_bounded_row(
+        range: &FinalizationTokenRange,
+        key: PointKey,
+        marker: Vec<u8>,
+    ) -> Result<Self, StoreError> {
+        if key.space != Space::Heap
+            || key.key.len() != range.index_key_width()
+            || !key.key.starts_with(&range.start().key)
+            || marker.len() != Self::MARKER_WIDTH
+        {
+            return Err(problem(
+                StoreErrorKind::Corrupt,
+                "invalid finalization token index row",
+            ));
+        }
+        Ok(Self { key, marker })
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1103,6 +1140,11 @@ pub trait StoreGroup {
         Err(incompatible_format())
     }
 
+    /// Select synchronous registry operations on an empty native development store.
+    fn enable_finalization_cells_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+
     /// Select Number exponentiation at a fresh administrative safe point.
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
@@ -1390,6 +1432,25 @@ pub trait StoreGroup {
         key: &PointKey,
         max_bytes: usize,
     ) -> Result<Option<Vec<u8>>, StoreError>;
+
+    /// Seek one visible index row within an exact format-68 owner/token range.
+    /// Resuming after a cell excludes its key, even if it has been deleted.
+    /// Both key and marker widths are checked before copying the selected row.
+    #[doc(hidden)]
+    fn seek_finalization_token(
+        &mut self,
+        _range: &FinalizationTokenRange,
+        _after: Option<core::num::NonZeroU64>,
+    ) -> Result<Option<FinalizationTokenIndexHit>, StoreError> {
+        Err(incompatible_format())
+    }
+
+    /// Read only the width of an exact format-68 held companion.
+    #[doc(hidden)]
+    fn read_finalization_held_len(&mut self, _key: &PointKey) -> Result<Option<usize>, StoreError> {
+        Err(incompatible_format())
+    }
+
     /// Inspect the selected ordinary point as borrowed storage before copying it.
     /// The adapter validates the bound and selects the current overlay/revision
     /// before invoking `approve`. A refusal leaves the group usable for rollback.

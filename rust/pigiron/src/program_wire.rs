@@ -577,8 +577,9 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
         crate::store::NUMERIC_GLOBALS_FORMAT => ScriptProfile::NumericGlobals66,
         #[cfg(not(target_arch = "wasm32"))]
         crate::store::WEAK_COLLECTIONS_FORMAT => ScriptProfile::WeakCollections67,
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::store::FINALIZATION_CELLS_FORMAT => ScriptProfile::FinalizationRegistry68,
         BINDING_PATTERNS_FORMAT => ScriptProfile::BindingPatterns,
-        // Format 68 remains unadmitted until native operations and persistence work together.
         _ => return None,
     })
 }
@@ -700,6 +701,10 @@ pub(crate) fn initialize_profile(
         #[cfg(not(target_arch = "wasm32"))]
         (ScriptProfile::Core, ScriptProfile::WeakCollections67) => {
             group.enable_weak_collections_format()
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        (ScriptProfile::Core, ScriptProfile::FinalizationRegistry68) => {
+            group.enable_finalization_cells_format()
         }
         (ScriptProfile::Core, ScriptProfile::ArrayMethods) => group.enable_array_methods_format(),
         (ScriptProfile::Core, ScriptProfile::Coalescing) => group.enable_coalescing_format(),
@@ -2657,7 +2662,7 @@ mod tests {
     // check: FINALIZE68-TUPLE-1
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
-    fn finalization_registry_reserves_aot_identity_without_store_admission() {
+    fn finalization_registry_artifact_requires_explicit_store_admission() {
         let source = "'😀';";
         let profile = ScriptProfile::FinalizationRegistry68;
         let predecessor = ScriptProfile::WeakCollections67;
@@ -2703,16 +2708,18 @@ mod tests {
 
         assert_eq!(
             profile_for_format(crate::store::FINALIZATION_CELLS_FORMAT),
-            None
+            Some(profile)
         );
         let store = MemoryStore::new();
         let mut group = store.begin(None).unwrap();
-        assert!(initialize_profile(&mut group, profile).is_err());
         assert!(matches!(
             install_for_profile(&mut group, 1, &candidate, profile),
             Err(ProgramError::Wire(WireError::Incompatible))
         ));
         assert_eq!(execution_profile(&mut group).unwrap(), ScriptProfile::Core);
+        initialize_profile(&mut group, profile).unwrap();
+        install_for_profile(&mut group, 1, &candidate, profile).unwrap();
+        assert_eq!(execution_profile(&mut group).unwrap(), profile);
     }
 
     #[test]

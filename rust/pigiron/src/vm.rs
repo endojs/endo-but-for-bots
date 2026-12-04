@@ -904,6 +904,21 @@ pub fn create_weak_collections_compartment(
     )
 }
 
+/// Provision native synchronous FinalizationRegistry operations on a development store.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn create_finalization_cells_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(
+        group,
+        compartment,
+        endowments,
+        ScriptProfile::FinalizationRegistry68,
+    )
+}
+
 /// Provision a compartment with durable guest Symbols.
 pub fn create_guest_symbols_compartment(
     group: &mut impl StoreGroup,

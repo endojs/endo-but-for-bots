@@ -1,4 +1,4 @@
-//! The layout trial uses a private format selection until heap admission lands.
+//! Native development layout routing, snapshot and reopening checks.
 
 use super::*;
 
@@ -15,6 +15,39 @@ fn next(format: &str) -> NextHead {
         format_version: format.into(),
         consumer: vec![],
     }
+}
+
+#[test]
+fn crossed_guest_provisioning_leaves_an_empty_lineage_usable() {
+    use crate::vm::{create_compartment, create_finalization_cells_compartment};
+
+    let fixture = layout_tests::Fixture::new();
+    let candidate = SqliteStore::open_finalization_cells(fixture.database()).unwrap();
+    let mut group = candidate.begin(None).unwrap();
+    assert_eq!(
+        create_compartment(&mut group, 1, &[]).unwrap_err().kind,
+        StoreErrorKind::UnsupportedFormat
+    );
+    assert_eq!(
+        group.begin_delivery().unwrap_err().kind,
+        StoreErrorKind::UnsupportedFormat
+    );
+    create_finalization_cells_compartment(&mut group, 1, &[]).unwrap();
+    group.discard().unwrap();
+    assert!(candidate.snapshot().unwrap().is_none());
+
+    let fixture = layout_tests::Fixture::new();
+    let historical = SqliteStore::open(fixture.database()).unwrap();
+    let mut group = historical.begin(None).unwrap();
+    assert_eq!(
+        create_finalization_cells_compartment(&mut group, 1, &[])
+            .unwrap_err()
+            .kind,
+        StoreErrorKind::UnsupportedFormat
+    );
+    create_compartment(&mut group, 1, &[]).unwrap();
+    group.discard().unwrap();
+    assert!(historical.snapshot().unwrap().is_none());
 }
 
 #[test]
@@ -56,11 +89,7 @@ fn finalization_layout_routes_records_and_preserves_rollback_and_backup() {
         .map(|(key, value)| Change::Put(key, value))
         .collect();
 
-    assert_eq!(
-        store.begin(None).err().unwrap().kind,
-        StoreErrorKind::UnsupportedFormat
-    );
-    let mut group = store.begin_storage_group(None).unwrap();
+    let mut group = store.begin(None).unwrap();
     assert_eq!(
         group.stage_group(&edits).unwrap_err().kind,
         StoreErrorKind::UnsupportedFormat
@@ -92,11 +121,34 @@ fn finalization_layout_routes_records_and_preserves_rollback_and_backup() {
     );
     assert!(matches!(
         group.commit(next(FINALIZATION_CELLS_FORMAT), &[]),
+        Publication::Failed(_)
+    ));
+    let mut group = store.begin(None).unwrap();
+    group.enable_finalization_cells_format().unwrap();
+    assert!(matches!(
+        group.commit(next(FINALIZATION_CELLS_FORMAT), &[]),
         Publication::Committed(_)
     ));
+    // Inject deliberately malformed suffixes at the storage boundary to check
+    // partition routing and backup without admitting them through publication.
+    let prior_records = store
+        .reader
+        .query_row("SELECT count(*) FROM pigiron_record", [], |row| {
+            row.get::<_, i64>(0)
+        })
+        .unwrap();
+    for (key, value) in keys.iter().zip(&values) {
+        store
+            .reader
+            .execute(
+                store.layout.table(key).put(),
+                params![key.space as u8, key.key, value],
+            )
+            .unwrap();
+    }
 
     for (table, count) in [
-        ("pigiron_record", 2),
+        ("pigiron_record", prior_records + 2),
         ("pigiron_weak_membership", 1),
         ("pigiron_finalization_cell", 3),
         ("pigiron_finalization_held", 1),
@@ -153,11 +205,7 @@ fn finalization_layout_routes_records_and_preserves_rollback_and_backup() {
         );
         assert_eq!(projected.work, InventoryWork::default());
 
-        assert_eq!(
-            store.begin(Some("first")).err().unwrap().kind,
-            StoreErrorKind::UnsupportedFormat
-        );
-        let mut group = store.begin_storage_group(Some("first")).unwrap();
+        let mut group = store.begin(Some("first")).unwrap();
         assert_eq!(group.checkpoint_format(), FINALIZATION_CELLS_FORMAT);
         assert_eq!(
             group
@@ -226,30 +274,69 @@ fn finalization_layout_rejects_crossed_heads_and_unpublished_records() {
 }
 
 #[test]
-fn finalization_layout_requires_exact_table_schema() {
+fn finalization_layout_caps_indexed_key_widths() {
     let fixture = layout_tests::Fixture::new();
-    let path = fixture.database();
-    let store = SqliteStore::open_finalization_cells(&path).unwrap();
-    store
-        .reader
-        .execute_batch(
-            "DROP TABLE pigiron_finalization_held;
-             CREATE TABLE pigiron_finalization_held (
-                space INTEGER NOT NULL,
-                key BLOB NOT NULL,
-                value BLOB NOT NULL,
-                PRIMARY KEY (space, key)
-             ) STRICT, WITHOUT ROWID;",
-        )
-        .unwrap();
-    drop(store);
-    assert_eq!(
-        SqliteStore::open_finalization_cells(path)
-            .err()
-            .unwrap()
-            .kind,
-        StoreErrorKind::Corrupt
-    );
+    let store = SqliteStore::open_finalization_cells(fixture.database()).unwrap();
+    let max_token_key = crate::heap::finalization_cells::MAX_TOKEN_INDEX_KEY_BYTES;
+    for (table, prefix, width) in [
+        ("pigiron_finalization_cell", 0x22, max_token_key),
+        ("pigiron_finalization_held", 0x21, 17),
+    ] {
+        let mut key = vec![0_u8; width];
+        key[0] = prefix;
+        store
+            .reader
+            .execute(
+                &format!("INSERT INTO {table} VALUES (1, ?1, X'00')"),
+                [&key],
+            )
+            .unwrap();
+        let mut oversized = key.clone();
+        oversized.push(0);
+        for result in [
+            store.reader.execute(
+                &format!("INSERT INTO {table} VALUES (1, ?1, X'00')"),
+                [&oversized],
+            ),
+            store.reader.execute(
+                &format!("UPDATE {table} SET key = ?1 WHERE space = 1 AND key = ?2"),
+                params![&oversized, &key],
+            ),
+        ] {
+            assert!(matches!(
+                result,
+                Err(Error::SqliteFailure(error, _))
+                    if error.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_CHECK
+            ));
+        }
+    }
+}
+
+#[test]
+fn finalization_layout_requires_exact_table_schema() {
+    for (table, schema, limit) in [
+        ("pigiron_finalization_cell", FINALIZATION_CELL, 148),
+        ("pigiron_finalization_held", FINALIZATION_HELD, 17),
+    ] {
+        let unbounded = schema.replace(&format!(" CHECK (length(key) <= {limit})"), "");
+        for suffix in ["", ", WITHOUT ROWID"] {
+            let fixture = layout_tests::Fixture::new();
+            let path = fixture.database();
+            let store = SqliteStore::open_finalization_cells(&path).unwrap();
+            store
+                .reader
+                .execute_batch(&format!("DROP TABLE {table}; {unbounded}{suffix};"))
+                .unwrap();
+            drop(store);
+            assert_eq!(
+                SqliteStore::open_finalization_cells(path)
+                    .err()
+                    .unwrap()
+                    .kind,
+                StoreErrorKind::Corrupt,
+            );
+        }
+    }
 }
 
 #[test]

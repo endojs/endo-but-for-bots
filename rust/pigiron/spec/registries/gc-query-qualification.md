@@ -72,3 +72,105 @@ Complete backend qualification still requires the root inventory, strong edges,
 finalization and safe-removal queries, and production certification of reverse indexes.
 It also requires the cold page or key visit and maintenance cost evidence specified by
 GCQUERY-SQLITE-1.
+
+## Layout 5 registration token trial
+
+The [SQLite fixture](../../src/sqlite/finalization/tests.rs) exercises the exact
+owner/token range with 1,024 and 1,000,000 unrelated cell and index pairs.
+Half share the selected owner and half share the selected token.
+The first and resumed seeks both use the layout-5 cell table's composite primary key.
+Each seek returns at most one bounded key and marker.
+The delivery savepoint places staged inserts and deletes in the same seek tree.
+Rolling it back restores the deleted rows and the selected held value's overflow chain.
+
+| Measured operation | VM steps at 1,024 | VM steps at 1,000,000 |
+| --- | ---: | ---: |
+| Stage two registration triples and allocator edit | 341 | 341 |
+| Empty token range | 19 | 19 |
+| Two matches, companion validation, deletes, terminal seek and masked-range recheck | 444 | 444 |
+| Same owner/token filter using only the indexed space, control | 12,327 | 12,000,039 |
+
+The two-delete run visits 16 returned records and accounts for 336 bytes at the
+store boundary, including point keys and selected identity checks.
+The empty range returns no record bytes.
+SQL checks the exact key and marker lengths before returning either BLOB and bounds
+the cell frame before returning it.
+The held companion query returns its length only.
+The maximal selected held value occupies 32 overflow pages, all reclaimable during
+the two-delete run.
+
+The [page probe](../../src/sqlite/finalization/tests/pages.rs) measures each phase on a
+fresh process and database connection against a separate, out-of-band page census.
+It uses two maximal unrelated held values and one maximal selected held value.
+The following counts are pager acquisitions, including repeated acquisitions of a
+single page, cache hits and SQLite's direct overflow reads.
+
+| Cold phase | Cell index / table at 1,024 | Cell index / table at 1,000,000 | Held index / table at 1,024 | Held index / table at 1,000,000 | Overflow acquisitions at both sizes |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Two hits and terminal token seek | 6 / 4 | 12 / 6 | 0 / 0 | 0 / 0 | 0 |
+| Empty token range | 2 / 0 | 4 / 0 | 0 / 0 | 0 / 0 | 0 |
+| Exact held-length probe | 0 / 0 | 0 / 0 | 2 / 2 | 3 / 3 | 0 |
+| Delete one cell and both companions | 4 / 7 | 8 / 9 | 2 / 2 | 3 / 3 | 62 selected held |
+| Seek with oversized selected marker | 2 / 2 | 4 / 3 | 0 / 0 | 0 / 0 | 0 |
+| Seek with injected oversized key | 2 / 2 | 4 / 3 | 0 / 0 | 0 / 0 | 128 malformed cell index and table |
+
+The held-length and deletion statements materialize zero VDBE column bytes.
+The separate composite indexes keep held BLOBs out of key comparisons.
+The earlier WITHOUT ROWID experiment measured 32 selected and 32 unrelated held
+overflow acquisitions for the length probe, and 95 selected and 32 unrelated held
+overflow acquisitions for deletion at both sizes.
+It used the same three large held values with a smaller held table.
+That layout also acquired malformed marker overflow pages 64 times during the seek.
+The checked rowid layout eliminates those marker acquisitions and unrelated held
+payload acquisitions.
+The table CHECKs reject keys over 148 bytes in the cell table and over 17 bytes in the
+held table during normal writes.
+The corruption fixture temporarily ignores CHECK constraints on a separate connection
+to inject the oversized key, then re-enables constraints before opening the reader.
+An oversized stored key can still overflow the primary-key index and require SQLite
+overflow work to encounter it.
+The seek transfers no bytes of the oversized key or marker to the runtime and returns
+corruption.
+The phase counts begin after opening the writer and end before rollback or close.
+These fixtures qualify development storage access for the measured records and phases.
+
+```sh
+cargo test --locked -p pigiron --features native-sqlite --lib sqlite::finalization
+python3 rust/pigiron/tests/support/sqlite-page-probe.py --finalization-token
+```
+
+### Layout 5 guest delivery and publication
+
+The [native Script workload](../../tests/finalization_registry_workload.rs) provisions two
+registries and their weak endpoints through ordinary guest Script.
+Script creates the first selected cell with a 131,073-byte encoded held string.
+Bulk SQL adds unrelated canonical cell, held and index triples under those owners and
+advances the issued ordinal.
+Half the unrelated cells share the selected owner and have a different token.
+The other half share the selected token and have a different owner.
+Each row has a unique vat-wide ordinal and an issued target and token.
+
+Each operation starts in a reopened store and publishes a fresh checkpoint.
+The delivery sample begins after the writer opens and includes Code and grant reads;
+the commit sample includes dirty-record revalidation and head publication.
+Seeding, reopening and opening the writer are outside the samples.
+The counts below are identical for the fixtures with 1,024 and 1,000,000 unrelated cells.
+Both phases report zero SQLite full-scan steps at both sizes.
+Fuel is charged during Script delivery.
+
+| Operation | Fuel | Phase | Records read | Bytes read | Records written | Bytes written | SQLite VM steps |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| Register another matching cell | 23 | Delivery | 27 | 897 | 4 | 113 | 770 |
+| Register another matching cell | | Commit | 10 | 215 | 2 | 23 | 286 |
+| Unregister absent token | 16 | Delivery | 17 | 636 | 0 | 0 | 344 |
+| Unregister absent token | | Commit | 1 | 11 | 2 | 15 | 118 |
+| Unregister two matching cells | 28 | Delivery | 33 | 969 | 6 | 122 | 750 |
+| Unregister two matching cells | | Commit | 7 | 299 | 2 | 24 | 298 |
+
+These are store-boundary record and byte observations and SQLite statement steps.
+The pager acquisitions above measure physical access separately.
+
+```sh
+cargo test --locked -p pigiron --features native-sqlite,conformance-cli \
+  --test finalization_registry_workload -- --nocapture
+```

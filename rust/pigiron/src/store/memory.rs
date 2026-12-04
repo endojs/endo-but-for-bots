@@ -6,7 +6,10 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Bound::{Excluded, Included};
 use std::rc::Rc;
+
+use crate::heap::finalization_cells::{decode_cell_key, HELD, TOKEN_INDEX, TOKEN_INDEX_MARKER};
 
 use super::{
     add_frontier, bounded_artifact_len, consumer_format, incompatible_format, problem,
@@ -65,8 +68,14 @@ use super::{
 mod gc_queries;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 pub use gc_queries::MemorySourcePin;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod finalization_tests;
 
 type Delta = BTreeMap<PointKey, Option<Vec<u8>>>;
+
+fn is_finalization_token(key: &PointKey) -> bool {
+    key.space == super::Space::Heap && key.key.first() == Some(&TOKEN_INDEX)
+}
 
 /// The next operation at the selected fault boundary consumes this fault.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -92,6 +101,10 @@ struct Image {
     #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
     publication: Rc<()>,
     records: BTreeMap<PointKey, Vec<u8>>,
+    // Only the private format-68 writer reads this index. Committed snapshot
+    // reads continue to see records. Each edit keeps the writer index current
+    // so a successor never has to traverse masked keys.
+    finalization_tokens: Option<BTreeSet<PointKey>>,
     batches: BTreeMap<String, Vec<OutboundRecord>>,
     revisions: BTreeSet<String>,
     #[cfg(feature = "checkpoint-transfer")]
@@ -130,6 +143,36 @@ impl MemoryStore {
         Self::default()
     }
 
+    /// Verify the entire registration partition of the selected committed image.
+    /// This host diagnostic reads held Values and uses exact companion and
+    /// issuer probes. It does not open a guest writer or a transfer path.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn verify_finalization_registration_image(&self, head: &Head) -> Result<(), StoreError> {
+        use crate::heap::weak_publication::{is_image_point, ImageProof};
+
+        if head.format_version != super::FINALIZATION_CELLS_FORMAT {
+            return Err(incompatible_format());
+        }
+        self.in_snapshot(head, |image| {
+            let mut proof = ImageProof::default();
+            for (key, record) in &image.records {
+                if is_image_point(key, record) {
+                    proof.add(key.clone(), record)?;
+                }
+            }
+            proof.verify(
+                |key, bound| match image.records.get(key) {
+                    Some(record) if record.len() > bound => Err(problem(
+                        StoreErrorKind::Corrupt,
+                        "finalization image point exceeds its bound",
+                    )),
+                    record => Ok(record.cloned()),
+                },
+                |key| Ok(image.records.get(key).map(Vec::len)),
+            )
+        })?
+    }
+
     pub fn inject_fault(&self, fault: MemoryFault) {
         self.image.borrow_mut().fault = Some(fault);
     }
@@ -143,6 +186,10 @@ impl MemoryStore {
         };
         if publish {
             image.publish(prepared);
+        } else if prepared.head.format_version == super::FINALIZATION_CELLS_FORMAT {
+            for key in prepared.records.keys() {
+                image.restore_finalization_token(key);
+            }
         }
         image.writer = false;
         true
@@ -167,11 +214,34 @@ impl MemoryStore {
                 "snapshot revision is no longer current",
             ));
         }
+        if snapshot.format_version == super::FINALIZATION_CELLS_FORMAT
+            && image.finalization_tokens.is_none()
+        {
+            return Err(incompatible_format());
+        }
         Ok(read(&image))
     }
 }
 
 impl Image {
+    fn set_finalization_token(&mut self, key: &PointKey, present: bool) {
+        let index = self
+            .finalization_tokens
+            .as_mut()
+            .expect("selected finalization token index");
+        if present {
+            index.insert(key.clone());
+        } else {
+            index.remove(key);
+        }
+    }
+
+    fn restore_finalization_token(&mut self, key: &PointKey) {
+        if is_finalization_token(key) {
+            self.set_finalization_token(key, self.records.contains_key(key));
+        }
+    }
+
     fn take_fault(&mut self, fault: MemoryFault) -> bool {
         if self.fault == Some(fault) {
             self.fault = None;
@@ -270,11 +340,17 @@ impl Store for MemoryStore {
                 "begin expected a different checkpoint",
             ));
         }
+        let format = selected_format(image.head.as_ref());
+        if format == super::FINALIZATION_CELLS_FORMAT
+            && (cfg!(target_arch = "wasm32") || image.finalization_tokens.is_none())
+        {
+            return Err(incompatible_format());
+        }
         image.writer = true;
         Ok(MemoryGroup {
             store: self,
             expected: image.head.clone(),
-            format: selected_format(image.head.as_ref()),
+            format,
             consumer_lineage: None,
             sealed: Delta::new(),
             delivery: None,
@@ -293,6 +369,19 @@ impl Store for MemoryStore {
 }
 
 impl MemoryGroup<'_> {
+    /// Select the private native format for an empty checkpoint lineage.
+    /// Heap operations and Script admission require their own authenticated tuple.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn select_finalization_cells_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(super::FINALIZATION_CELLS_FORMAT)?;
+        self.store
+            .image
+            .borrow_mut()
+            .finalization_tokens
+            .get_or_insert_with(BTreeSet::new);
+        Ok(())
+    }
+
     fn select_format(&mut self, format: &'static str) -> Result<(), StoreError> {
         self.assert_open();
         assert!(self.delivery.is_none(), "delivery is active");
@@ -316,13 +405,25 @@ impl MemoryGroup<'_> {
 
     fn abort(&mut self) {
         if self.live {
-            self.store.image.borrow_mut().writer = false;
+            let mut image = self.store.image.borrow_mut();
+            if self.format == super::FINALIZATION_CELLS_FORMAT {
+                for key in self.sealed.keys() {
+                    image.restore_finalization_token(key);
+                }
+                if let Some(delivery) = &self.delivery {
+                    for key in delivery.records.keys() {
+                        image.restore_finalization_token(key);
+                    }
+                }
+            }
+            image.writer = false;
             self.live = false;
         }
     }
 
     fn stage_records(
         store: &MemoryStore,
+        format: &str,
         delta: &mut Delta,
         changes: &[Change],
     ) -> Result<(), StoreError> {
@@ -331,7 +432,14 @@ impl MemoryGroup<'_> {
                 Change::Put(key, value) => (key, Some(value.clone())),
                 Change::Delete(key) => (key, None),
             };
+            let present = value.is_some();
             delta.insert(key.clone(), value);
+            if format == super::FINALIZATION_CELLS_FORMAT && is_finalization_token(key) {
+                store
+                    .image
+                    .borrow_mut()
+                    .set_finalization_token(key, present);
+            }
             store.fail_stage_write()?;
         }
         Ok(())
@@ -393,7 +501,7 @@ impl StoreGroup for MemoryGroup<'_> {
         self.select_format(COALESCING_FORMAT)
     }
     fn supports_consumer_message_delivery(&self) -> bool {
-        true
+        self.format != super::FINALIZATION_CELLS_FORMAT
     }
 
     fn fail_group(&mut self) {
@@ -1064,6 +1172,11 @@ impl StoreGroup for MemoryGroup<'_> {
         self.select_format(super::WEAK_COLLECTIONS_FORMAT)
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    fn enable_finalization_cells_format(&mut self) -> Result<(), StoreError> {
+        self.select_finalization_cells_format()
+    }
+
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {
         self.select_format(GUEST_SYMBOLS_FORMAT)
     }
@@ -1099,7 +1212,7 @@ impl StoreGroup for MemoryGroup<'_> {
     fn stage_group(&mut self, changes: &[Change]) -> Result<(), StoreError> {
         self.assert_open();
         assert!(self.delivery.is_none(), "delivery is active");
-        let result = Self::stage_records(self.store, &mut self.sealed, changes);
+        let result = Self::stage_records(self.store, self.format, &mut self.sealed, changes);
         if result.is_err() {
             self.abort();
         }
@@ -1119,7 +1232,7 @@ impl StoreGroup for MemoryGroup<'_> {
     fn stage(&mut self, changes: &[Change], outputs: &[Output]) -> Result<(), StoreError> {
         self.assert_open();
         let delivery = self.delivery.as_mut().expect("no active delivery");
-        let result = Self::stage_records(self.store, &mut delivery.records, changes);
+        let result = Self::stage_records(self.store, self.format, &mut delivery.records, changes);
         if result.is_err() {
             self.abort();
             return result;
@@ -1182,6 +1295,85 @@ impl StoreGroup for MemoryGroup<'_> {
             self.abort();
         }
         result
+    }
+
+    fn seek_finalization_token(
+        &mut self,
+        range: &super::FinalizationTokenRange,
+        after: Option<core::num::NonZeroU64>,
+    ) -> Result<Option<super::FinalizationTokenIndexHit>, StoreError> {
+        self.assert_open();
+        if self.format != super::FINALIZATION_CELLS_FORMAT || cfg!(target_arch = "wasm32") {
+            return Err(incompatible_format());
+        }
+        let after = after.map(|cell| range.index_key(cell));
+        let result = (|| {
+            let image = self.store.image.borrow();
+            let bounds = (
+                after.as_ref().map_or(Included(range.start()), Excluded),
+                Excluded(range.end()),
+            );
+            let index = image
+                .finalization_tokens
+                .as_ref()
+                .expect("selected finalization token index");
+            let Some(key) = index.range(bounds).next() else {
+                return Ok(None);
+            };
+            let marker = match self
+                .delivery
+                .as_ref()
+                .and_then(|delivery| delivery.records.get(key))
+                .or_else(|| self.sealed.get(key))
+            {
+                Some(value) => value.as_ref(),
+                None => image.records.get(key),
+            };
+            let marker = marker.filter(|marker| marker.len() == TOKEN_INDEX_MARKER.len());
+            match marker {
+                Some(marker) if key.key.len() == range.index_key_width() => {
+                    super::FinalizationTokenIndexHit::from_bounded_row(
+                        range,
+                        key.clone(),
+                        marker.clone(),
+                    )
+                    .map(Some)
+                }
+                _ => Err(problem(
+                    StoreErrorKind::Corrupt,
+                    "invalid finalization token index width",
+                )),
+            }
+        })();
+        if result.is_err() {
+            self.abort();
+        }
+        result
+    }
+
+    fn read_finalization_held_len(&mut self, key: &PointKey) -> Result<Option<usize>, StoreError> {
+        self.assert_open();
+        if self.format != super::FINALIZATION_CELLS_FORMAT || cfg!(target_arch = "wasm32") {
+            return Err(incompatible_format());
+        }
+        if key.space != super::Space::Heap || decode_cell_key(&key.key, HELD).is_err() {
+            self.abort();
+            return Err(problem(
+                StoreErrorKind::Corrupt,
+                "invalid finalization held key",
+            ));
+        }
+        let image = self.store.image.borrow();
+        let width = match self
+            .delivery
+            .as_ref()
+            .and_then(|delivery| delivery.records.get(key))
+            .or_else(|| self.sealed.get(key))
+        {
+            Some(value) => value.as_ref().map(Vec::len),
+            None => image.records.get(key).map(Vec::len),
+        };
+        Ok(width)
     }
 
     fn read_bounded_with(
@@ -1247,7 +1439,6 @@ impl StoreGroup for MemoryGroup<'_> {
 
     fn finish_delivery(&mut self) -> Result<(), StoreError> {
         self.assert_open();
-        let delivery = self.delivery.take().expect("no active delivery");
         let Some(completed) = self.completed.checked_add(1) else {
             self.abort();
             return Err(problem(
@@ -1255,6 +1446,7 @@ impl StoreGroup for MemoryGroup<'_> {
                 "group has too many deliveries",
             ));
         };
+        let delivery = self.delivery.take().expect("no active delivery");
         self.completed = completed;
         self.sealed.extend(delivery.records);
         Ok(())
@@ -1263,6 +1455,19 @@ impl StoreGroup for MemoryGroup<'_> {
     fn discard_delivery(&mut self) -> Result<(), StoreError> {
         self.assert_open();
         let delivery = self.delivery.take().expect("no active delivery");
+        if self.format == super::FINALIZATION_CELLS_FORMAT {
+            let mut image = self.store.image.borrow_mut();
+            for key in delivery
+                .records
+                .keys()
+                .filter(|key| is_finalization_token(key))
+            {
+                match self.sealed.get(key) {
+                    Some(value) => image.set_finalization_token(key, value.is_some()),
+                    None => image.restore_finalization_token(key),
+                }
+            }
+        }
         self.outputs.truncate(delivery.first_output);
         Ok(())
     }
@@ -1436,6 +1641,9 @@ impl MemoryStore {
                 "source has no committed checkpoint",
             )
         })?;
+        if head.format_version == super::FINALIZATION_CELLS_FORMAT {
+            return Err(incompatible_format());
+        }
         if matches!(
             head.format_version.as_str(),
             super::OBJECT_ENUMERATION_FORMAT

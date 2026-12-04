@@ -104,11 +104,19 @@ with resuming a saved Promise resolver, generator or async generator through a W
 in a fresh process.
 Weak entry reclamation and checkpoint exchange for this development profile are still
 under qualification.
-The release also requires [FinalizationRegistry](spec/nodes/finalization-registry.md).
-The consumer schedules callbacks with a replayable cleanup delivery.
-A quiet vat stays asleep until scheduled.
-The successor intrinsic manifest describes the constructor, prototype, `register` and
-`unregister`. Guest registration and cleanup execution are still pending.
+Native development profile 68 adds the FinalizationRegistry constructor, `register` and
+`unregister`. Use `ScriptProfile::FinalizationRegistry68`,
+`SqliteStore::open_finalization_cells` and `create_finalization_cells_compartment`.
+Registration cells and their token index survive publication and reopening.
+The [native Script tests](tests/finalization_registry.rs) exercise rollback and replay.
+For an explicit audit, both native stores provide `verify_finalization_registration_image`
+on a committed head. It checks the full registration partition and referenced identities.
+Ordinary wake, registration and unregistration use selected records.
+The [GC query measurements](spec/registries/gc-query-qualification.md) report the
+storage cost of a selected lookup among one million unrelated registrations.
+The [release contract](spec/nodes/finalization-registry.md) also requires deterministic
+target clearing and guest callbacks in a replayable, consumer-scheduled cleanup delivery.
+Those operations remain under development.
 
 The [project charter](spec/decisions/project-charter.md) records the owner's requirements.
 The graph defines the release requirements. The Rust crate currently realizes the first slices.

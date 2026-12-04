@@ -7,7 +7,7 @@ use crate::store::{Change, PointKey, Space, StoreError, StoreGroup};
 
 pub(super) const OBJECT_TAG: u8 = 0x0d;
 pub(super) const KEY_PREFIX: &[u8] = b"script-promise-finally/";
-const MAX_RECORD_BYTES: usize = 25;
+pub(super) const MAX_RECORD_BYTES: usize = 25;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum FinallyCapture {

@@ -61,11 +61,11 @@ pub(super) fn element_key(id: ObjectId) -> PointKey {
     )
 }
 
-fn aggregate_key(id: u64) -> PointKey {
+pub(super) fn aggregate_key(id: u64) -> PointKey {
     point(b"script-promise-all/", id, &[])
 }
 
-fn slot_key(id: u64, index: u32) -> PointKey {
+pub(super) fn slot_key(id: u64, index: u32) -> PointKey {
     point(b"script-promise-all-value/", id, &index.to_be_bytes())
 }
 
@@ -105,6 +105,66 @@ fn optional_value(record: &[u8]) -> Result<Option<ValueId>, StoreError> {
     })
 }
 
+pub(super) fn decode_callback(
+    executor: Option<&[u8]>,
+    element: Option<&[u8]>,
+) -> Result<Option<PromiseCallback>, StoreError> {
+    Ok(match (executor, element) {
+        (None, None) => return Ok(None),
+        (Some(record), None) if record.len() == 24 => Some(PromiseCallback::Executor {
+            home: CompartmentId(u64_record(&record[..8])?),
+            resolve: optional_value(&record[8..16])?,
+            reject: optional_value(&record[16..])?,
+        }),
+        (None, Some(record)) if record.len() == 20 => {
+            let aggregate = u64_record(&record[8..16])?;
+            let index = word32(&record[16..]);
+            if aggregate == 0 || index >= MAX_AGGREGATE_ELEMENTS {
+                return Err(corrupt("invalid Promise resolve-element reference"));
+            }
+            Some(PromiseCallback::Element {
+                home: CompartmentId(u64_record(&record[..8])?),
+                aggregate,
+                index,
+            })
+        }
+        _ => return Err(corrupt("invalid Promise callback record")),
+    })
+}
+
+pub(super) fn decode_aggregate(record: &[u8]) -> Result<Aggregate, StoreError> {
+    if record.len() != 25 {
+        return Err(corrupt("invalid Promise aggregate record"));
+    }
+    let aggregate = Aggregate {
+        home: CompartmentId(u64_record(&record[..8])?),
+        resolve: ValueId(u64_record(&record[8..16])?),
+        count: word32(&record[16..20]),
+        remaining: word32(&record[20..24]),
+        open: match record[24] {
+            0 => false,
+            1 => true,
+            _ => return Err(corrupt("invalid Promise aggregate flag")),
+        },
+    };
+    let sentinel = u32::from(aggregate.open);
+    if aggregate.resolve.0 == 0
+        || aggregate.count > MAX_AGGREGATE_ELEMENTS
+        || aggregate.remaining < sentinel
+        || aggregate.remaining > aggregate.count + sentinel
+    {
+        return Err(corrupt("invalid Promise aggregate count or resolver"));
+    }
+    Ok(aggregate)
+}
+
+pub(super) fn decode_slot(record: &[u8]) -> Result<(ObjectId, Option<ValueId>), StoreError> {
+    if record.len() != 16 {
+        return Err(corrupt("invalid Promise aggregate slot record"));
+    }
+    Ok((ObjectId::read(&record[..8])?, optional_value(&record[8..])?))
+}
+
 impl<G: StoreGroup> Heap<'_, G> {
     pub(crate) fn promise_callback(
         &mut self,
@@ -115,26 +175,8 @@ impl<G: StoreGroup> Heap<'_, G> {
         }
         let executor = self.group.read_bounded(&executor_key(id), 24)?;
         let element = self.group.read_bounded(&element_key(id), 20)?;
-        let callback = match (executor, element) {
-            (None, None) => return Ok(None),
-            (Some(record), None) if record.len() == 24 => PromiseCallback::Executor {
-                home: CompartmentId(u64_record(&record[..8])?),
-                resolve: optional_value(&record[8..16])?,
-                reject: optional_value(&record[16..])?,
-            },
-            (None, Some(record)) if record.len() == 20 => {
-                let aggregate = u64_record(&record[8..16])?;
-                let index = word32(&record[16..]);
-                if aggregate == 0 || index >= MAX_AGGREGATE_ELEMENTS {
-                    return Err(corrupt("invalid Promise resolve-element reference"));
-                }
-                PromiseCallback::Element {
-                    home: CompartmentId(u64_record(&record[..8])?),
-                    aggregate,
-                    index,
-                }
-            }
-            _ => return Err(corrupt("invalid Promise callback record")),
+        let Some(callback) = decode_callback(executor.as_deref(), element.as_deref())? else {
+            return Ok(None);
         };
         if self.kind(id)? != ObjectKind::Function || self.resolver_slots(id)?.is_some() {
             return Err(corrupt("invalid Promise callback function kind"));
@@ -166,26 +208,7 @@ impl<G: StoreGroup> Heap<'_, G> {
             .read_bounded(&aggregate_key(id), 25)?
             .filter(|record| record.len() == 25)
             .ok_or_else(|| corrupt("invalid Promise aggregate record"))?;
-        let aggregate = Aggregate {
-            home: CompartmentId(u64_record(&record[..8])?),
-            resolve: ValueId(u64_record(&record[8..16])?),
-            count: word32(&record[16..20]),
-            remaining: word32(&record[20..24]),
-            open: match record[24] {
-                0 => false,
-                1 => true,
-                _ => return Err(corrupt("invalid Promise aggregate flag")),
-            },
-        };
-        let sentinel = u32::from(aggregate.open);
-        if aggregate.resolve.0 == 0
-            || aggregate.count > MAX_AGGREGATE_ELEMENTS
-            || aggregate.remaining < sentinel
-            || aggregate.remaining > aggregate.count + sentinel
-        {
-            return Err(corrupt("invalid Promise aggregate count or resolver"));
-        }
-        Ok(aggregate)
+        decode_aggregate(&record)
     }
 
     pub(crate) fn write_promise_aggregate(
@@ -228,7 +251,7 @@ impl<G: StoreGroup> Heap<'_, G> {
             .read_bounded(&slot_key(id, index), 16)?
             .filter(|record| record.len() == 16)
             .ok_or_else(|| corrupt("invalid Promise aggregate slot record"))?;
-        Ok((ObjectId::read(&record[..8])?, optional_value(&record[8..])?))
+        decode_slot(&record)
     }
 
     pub(crate) fn fill_promise_aggregate_slot(

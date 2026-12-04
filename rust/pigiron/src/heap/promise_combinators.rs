@@ -45,7 +45,7 @@ pub(crate) struct Aggregate {
 }
 
 impl Aggregate {
-    const WIDTH: usize = 46;
+    pub(super) const WIDTH: usize = 46;
 
     fn encode(self) -> Vec<u8> {
         [
@@ -62,7 +62,7 @@ impl Aggregate {
         .concat()
     }
 
-    fn decode(record: &[u8]) -> Result<Self, StoreError> {
+    pub(super) fn decode(record: &[u8]) -> Result<Self, StoreError> {
         if record.len() != Self::WIDTH {
             return Err(corrupt("invalid Promise combinator aggregate width"));
         }
@@ -120,7 +120,7 @@ pub(crate) struct Element {
 }
 
 impl Element {
-    const WIDTH: usize = 21;
+    pub(super) const WIDTH: usize = 21;
 
     fn encode(self) -> Vec<u8> {
         [
@@ -132,7 +132,7 @@ impl Element {
         .concat()
     }
 
-    fn decode(record: &[u8]) -> Result<Self, StoreError> {
+    pub(super) fn decode(record: &[u8]) -> Result<Self, StoreError> {
         if record.len() != Self::WIDTH {
             return Err(corrupt("invalid Promise combinator element width"));
         }
@@ -163,7 +163,7 @@ pub(crate) struct Slot {
 }
 
 impl Slot {
-    const WIDTH: usize = 24;
+    pub(super) const WIDTH: usize = 24;
 
     pub(crate) fn owner(self, kind: Kind, role: Role) -> Option<ObjectId> {
         match (kind, role) {
@@ -182,7 +182,7 @@ impl Slot {
         .concat()
     }
 
-    fn decode(record: &[u8]) -> Result<Self, StoreError> {
+    pub(super) fn decode(record: &[u8]) -> Result<Self, StoreError> {
         if record.len() != Self::WIDTH {
             return Err(corrupt("invalid Promise combinator slot width"));
         }
@@ -217,15 +217,15 @@ fn point(prefix: &[u8], id: &[u8; 8], tail: &[u8]) -> PointKey {
     }
 }
 
-fn aggregate_key(id: u64) -> PointKey {
+pub(super) fn aggregate_key(id: u64) -> PointKey {
     point(AGGREGATE_PREFIX, &id.to_be_bytes(), &[])
 }
 
-fn element_key(id: ObjectId) -> PointKey {
+pub(super) fn element_key(id: ObjectId) -> PointKey {
     point(ELEMENT_PREFIX, &id.to_bytes(), &[])
 }
 
-fn slot_key(id: u64, index: u32) -> PointKey {
+pub(super) fn slot_key(id: u64, index: u32) -> PointKey {
     point(SLOT_PREFIX, &id.to_be_bytes(), &index.to_be_bytes())
 }
 

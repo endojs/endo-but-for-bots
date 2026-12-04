@@ -4,6 +4,7 @@ mod async_generator_slots;
 mod callable;
 #[cfg(test)]
 mod callable_tests;
+mod finalization;
 mod frame_slots;
 mod function_slots;
 mod generator_slots;
@@ -40,6 +41,7 @@ pub(crate) enum DirtyPoint {
     Deleted,
     Object {
         weak: bool,
+        registry: bool,
     },
     Symbol(DynamicSymbolId),
     CollectionCursor,
@@ -47,6 +49,7 @@ pub(crate) enum DirtyPoint {
     ExecutionCompanion(staged_execution::Companion),
     ScalarCompanion(ObjectId, ScalarCompanion),
     Edges(Vec<Reference>),
+    Finalization(finalization::Point),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -96,6 +99,9 @@ pub(crate) fn summarize(
 ) -> Option<DirtyPoint> {
     if !profile.has_weak_collections() {
         return None;
+    }
+    if let Some(point) = finalization::summarize(profile, key, record) {
+        return Some(DirtyPoint::Finalization(point));
     }
     if key.space == Space::Execution {
         if let Some(point) = staged_execution::summarize(key, record) {
@@ -164,6 +170,8 @@ pub(crate) fn summarize(
     if *prefix == 1 && rest.len() == 8 {
         return Some(DirtyPoint::Object {
             weak: matches!(record.first(), Some(&weak::MAP_TAG | &weak::SET_TAG)),
+            registry: profile == ScriptProfile::FinalizationRegistry68
+                && record.first() == Some(&super::FINALIZATION_REGISTRY_TAG),
         });
     }
     let mut edges = Vec::new();
@@ -596,6 +604,11 @@ where
             }
             match reference {
                 Reference::Object(id) => {
+                    if self.profile == ScriptProfile::FinalizationRegistry68
+                        && matches!(self.header(id)?, Object::DerivedScope)
+                    {
+                        return Err(corrupt("private scope in finalization reference"));
+                    }
                     if self.dirty_objects.contains(&id) {
                         let object = self.header(id)?;
                         self.callable_companions(id, object)?;
@@ -671,7 +684,9 @@ where
                     }
                 }
                 Reference::ByteOut(id, tag) => {
-                    if self.dirty_objects.contains(&id) {
+                    if self.dirty_objects.contains(&id)
+                        || self.profile == ScriptProfile::FinalizationRegistry68
+                    {
                         if !matches!(self.header(id)?, Object::Function) {
                             return Err(corrupt("invalid weak ByteOut identity"));
                         }
@@ -701,6 +716,17 @@ pub(crate) fn validate<'a>(
     length: impl FnMut(&PointKey) -> Result<Option<usize>, StoreError>,
     read_previous: impl FnMut(&PointKey, usize) -> Result<Option<Vec<u8>>, StoreError>,
 ) -> Result<(), StoreError> {
+    validate_with_mode(profile, delta, read, length, read_previous, false)
+}
+
+fn validate_with_mode<'a>(
+    profile: ScriptProfile,
+    delta: impl IntoIterator<Item = (&'a PointKey, &'a DirtyPoint)>,
+    read: impl FnMut(&PointKey, usize) -> Result<Option<Vec<u8>>, StoreError>,
+    length: impl FnMut(&PointKey) -> Result<Option<usize>, StoreError>,
+    mut read_previous: impl FnMut(&PointKey, usize) -> Result<Option<Vec<u8>>, StoreError>,
+    complete: bool,
+) -> Result<(), StoreError> {
     let mut proof = Proof {
         profile,
         read,
@@ -724,7 +750,13 @@ pub(crate) fn validate<'a>(
         symbol_frontier: None,
     };
     let mut entries = BTreeMap::new();
+    let mut finalization = Vec::new();
+    let mut changed_headers = Vec::new();
     for (key, point) in delta {
+        if let DirtyPoint::Finalization(point) = point {
+            finalization.push((key, point));
+            continue;
+        }
         if let DirtyPoint::Symbol(id) = point {
             proof.dirty_symbols.insert(*id);
             continue;
@@ -764,8 +796,11 @@ pub(crate) fn validate<'a>(
             entries.insert(key.clone(), point);
         } else {
             let (owner, _) = weak::address(&key.key)?;
-            if let DirtyPoint::Object { weak } = point {
+            if let DirtyPoint::Object { weak, registry } = point {
                 proof.dirty_objects.insert(owner);
+                if profile == ScriptProfile::FinalizationRegistry68 {
+                    changed_headers.push((owner, *registry));
+                }
                 if *weak {
                     proof.pending.push(Reference::Object(owner));
                 }
@@ -838,8 +873,11 @@ pub(crate) fn validate<'a>(
         }
     }
 
+    proof.finalization(finalization, changed_headers, &mut read_previous, complete)?;
     proof.close(read_previous)
 }
+
+pub(crate) use finalization::{is_image_point, ImageProof};
 
 #[cfg(test)]
 mod tests {

@@ -24,6 +24,12 @@ const SET_FRAME: [u8; 1] = [1];
 
 pub(crate) struct WeakKey(Vec<u8>);
 
+impl WeakKey {
+    pub(super) fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
+}
+
 pub(super) fn check_profile(profile: ScriptProfile) -> Result<(), StoreError> {
     if profile.has_weak_collections() {
         Ok(())
@@ -126,6 +132,27 @@ pub(crate) fn canonical_payload(
     Ok(value)
 }
 
+// Collection and registration payloads use the ordinary Value encoding with
+// native identities normalized under the selected immutable manifest.
+pub(super) fn encode_payload(profile: ScriptProfile, value: &Value) -> Result<Vec<u8>, StoreError> {
+    let canonical;
+    let value = match *value {
+        Value::Native(native) => {
+            canonical = Value::Native(payload_native(profile, native)?);
+            &canonical
+        }
+        Value::Symbol(id) if profile.manifest().symbol(id.name()) != Some(id) => {
+            return Err(corrupt("unadmitted collection Symbol Value"));
+        }
+        Value::Object(id) if id.nonzero().is_none() => {
+            return Err(corrupt("zero collection Object Value"));
+        }
+        _ => value,
+    };
+    checked_width(encoded_value_width(value))?;
+    Ok(encode_value(value))
+}
+
 impl<G: StoreGroup> Heap<'_, G> {
     pub(crate) fn weak_key(&mut self, value: &Value) -> Result<Option<WeakKey>, StoreError> {
         let profile = self.script_profile();
@@ -205,27 +232,14 @@ impl<G: StoreGroup> Heap<'_, G> {
     ) -> Result<(), StoreError> {
         let profile = self.script_profile();
         check_profile(profile)?;
-        let canonical;
-        let value = match *value {
-            Value::Native(native) => {
-                canonical = Value::Native(payload_native(profile, native)?);
-                &canonical
-            }
-            Value::Symbol(id) if profile.manifest().symbol(id.name()) != Some(id) => {
-                return Err(corrupt("unadmitted WeakMap Symbol Value"));
-            }
-            Value::Object(id) if id.nonzero().is_none() => {
-                return Err(corrupt("zero WeakMap Object Value"));
-            }
-            _ => value,
-        };
-        let width = checked_width(encoded_value_width(value))?;
+        let encoded = encode_payload(profile, value)?;
+        let width = checked_width(encoded.len())?;
         self.stage(&[
             Change::Put(
                 point(MAP_MEMBERSHIP, owner, key),
                 width.to_be_bytes().to_vec(),
             ),
-            Change::Put(point(MAP_VALUE, owner, key), encode_value(value)),
+            Change::Put(point(MAP_VALUE, owner, key), encoded),
         ])
     }
 

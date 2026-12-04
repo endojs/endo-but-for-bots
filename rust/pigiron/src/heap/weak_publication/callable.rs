@@ -82,6 +82,148 @@ where
         }
     }
 
+    fn finalization_finally_callback(&mut self, id: ObjectId) -> Result<(), StoreError> {
+        use heap::promise_finally::{finally_key, FinallyCapture, FinallySlots, MAX_RECORD_BYTES};
+        let record = self.require(&finally_key(id), MAX_RECORD_BYTES)?;
+        let slots = FinallySlots::decode(&record)?;
+        self.compartment(slots.home.0)?;
+        match slots.capture {
+            FinallyCapture::Wrapper {
+                callback,
+                constructor,
+                ..
+            } => {
+                for reference in [callback, constructor] {
+                    let callable = self.promise_value(reference)?;
+                    self.enroll_callable(callable)?;
+                }
+            }
+            FinallyCapture::Continuation { original, .. } => {
+                let capture = self.promise_value(original)?;
+                self.pending.extend(Reference::from_value(capture));
+            }
+        }
+        Ok(())
+    }
+
+    fn finalization_combinator_callback(&mut self, id: ObjectId) -> Result<(), StoreError> {
+        use heap::promise_combinators::{
+            aggregate_key, element_key, slot_key, Aggregate, Element, Slot,
+        };
+        let element = Element::decode(&self.require(&element_key(id), Element::WIDTH)?)?;
+        self.check_promise_identity(element.aggregate)?;
+        let aggregate =
+            Aggregate::decode(&self.require(&aggregate_key(element.aggregate), Aggregate::WIDTH)?)?;
+        let slot =
+            Slot::decode(&self.require(&slot_key(element.aggregate, element.index), Slot::WIDTH)?)?;
+        if aggregate.home != element.home
+            || element.index >= aggregate.admitted
+            || slot.owner(aggregate.kind, element.role) != Some(id)
+        {
+            return Err(corrupt("invalid finalization Promise combinator callback"));
+        }
+        self.compartment(element.home.0)?;
+        for reference in [aggregate.resolve, aggregate.reject] {
+            let value = self.promise_value(reference)?;
+            self.enroll_callable(value)?;
+        }
+        for reference in [Some(aggregate.result), slot.filled].into_iter().flatten() {
+            let value = self.promise_value(reference)?;
+            self.pending.extend(Reference::from_value(value));
+        }
+        Ok(())
+    }
+
+    pub(super) fn finalization_callback_companions(
+        &mut self,
+        id: ObjectId,
+        object: Object,
+    ) -> Result<(), StoreError> {
+        match object {
+            Object::Function => self.finalization_plain_callable(id),
+            Object::ConstructibleClosure | Object::MethodFunction => {
+                self.closure_companion(id, object)
+            }
+            Object::BoundFunction { .. } => self.bound_companion(id),
+            Object::PromiseFinallyFunction => self.finalization_finally_callback(id),
+            Object::PromiseCombinatorElement => self.finalization_combinator_callback(id),
+            Object::Proxy(_) | Object::ProxyRevoker => {
+                if !self.dirty_objects.contains(&id) {
+                    let header = self.require(
+                        &heap::object_key(id, 1),
+                        pigiron_proxy_record::MAX_RECORD_BYTES,
+                    )?;
+                    self.proxy_edges(&header)?;
+                }
+                Ok(())
+            }
+            _ => Err(corrupt("invalid finalization callback brand")),
+        }
+    }
+
+    fn finalization_plain_callable(&mut self, id: ObjectId) -> Result<(), StoreError> {
+        let marker = (self.read)(&heap::object_key(id, heap::compartment::CONSTRUCTOR), 1)?;
+        if heap::compartment::check_constructor_marker(marker.as_deref(), || Ok(true))? {
+            return Ok(());
+        }
+        if (self.length)(&promise::resolver_key(id))?.is_some() {
+            let slots = self.promise_resolver(id)?;
+            let promise = ObjectId::from_bytes(slots.promise.0.to_be_bytes());
+            if !matches!(self.header(promise)?, Object::Promise) {
+                return Err(corrupt("invalid finalization callback resolver Promise"));
+            }
+            self.pending.push(Reference::Object(promise));
+            return Ok(());
+        }
+        let executor = (self.read)(&heap::promise_aggregate::executor_key(id), 24)?;
+        let element = (self.read)(&heap::promise_aggregate::element_key(id), 20)?;
+        match heap::promise_aggregate::decode_callback(executor.as_deref(), element.as_deref())? {
+            None => self.closure_companion(id, Object::Function),
+            Some(callback) => {
+                use heap::promise_aggregate::PromiseCallback;
+                self.compartment(callback.home().0)?;
+                match callback {
+                    PromiseCallback::Executor {
+                        resolve, reject, ..
+                    } => {
+                        for reference in [resolve, reject].into_iter().flatten() {
+                            let callable = self.promise_value(reference)?;
+                            self.enroll_callable(callable)?;
+                        }
+                    }
+                    PromiseCallback::Element {
+                        aggregate,
+                        index,
+                        home,
+                    } => {
+                        self.check_promise_identity(aggregate)?;
+                        let record =
+                            self.require(&heap::promise_aggregate::aggregate_key(aggregate), 25)?;
+                        let aggregate_record = heap::promise_aggregate::decode_aggregate(&record)?;
+                        if aggregate_record.home != home || index >= aggregate_record.count {
+                            return Err(corrupt("invalid finalization callback Promise aggregate"));
+                        }
+                        let slot =
+                            self.require(&heap::promise_aggregate::slot_key(aggregate, index), 16)?;
+                        let (callback, value) = heap::promise_aggregate::decode_slot(&slot)?;
+                        if callback != id {
+                            return Err(corrupt(
+                                "invalid finalization callback Promise aggregate slot",
+                            ));
+                        }
+                        let resolve = self.promise_value(aggregate_record.resolve)?;
+                        self.enroll_callable(resolve)?;
+                        if let Some(value) = value {
+                            let value = self.promise_value(value)?;
+                            self.pending.extend(Reference::from_value(value));
+                        }
+                    }
+                }
+                Ok(())
+            }
+        }
+    }
+
     pub(super) fn closure_companion(
         &mut self,
         id: ObjectId,
@@ -107,7 +249,9 @@ where
     }
 
     pub(super) fn closure_scope(&mut self, id: ObjectId) -> Result<(), StoreError> {
-        if !self.dirty_objects.contains(&id) {
+        if !self.dirty_objects.contains(&id)
+            && self.profile != ScriptProfile::FinalizationRegistry68
+        {
             return self.object_exists(id);
         }
         match self.header(id)? {
@@ -179,7 +323,9 @@ where
     fn enroll_callable(&mut self, value: Value) -> Result<(), StoreError> {
         let valid = match value {
             Value::Object(id) => {
-                !self.dirty_objects.contains(&id) || self.header(id)?.is_callable()
+                (!self.dirty_objects.contains(&id)
+                    && self.profile != ScriptProfile::FinalizationRegistry68)
+                    || self.header(id)?.is_callable()
             }
             Value::Native(native) => native.is_callable(self.profile),
             _ => false,

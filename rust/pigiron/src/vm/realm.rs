@@ -3,6 +3,7 @@
 mod array_iterators;
 mod compartments;
 pub(super) use compartments::valid_compartment_binding_name;
+mod finalization_registry;
 mod indexed;
 mod integrity;
 mod json_parse;
@@ -284,6 +285,9 @@ impl<G: StoreGroup> Vm<'_, G> {
             ObjectKind::Map => self.realm_intrinsic("Map.prototype"),
             ObjectKind::WeakMap => self.realm_intrinsic("WeakMap.prototype"),
             ObjectKind::WeakSet => self.realm_intrinsic("WeakSet.prototype"),
+            ObjectKind::FinalizationRegistry => {
+                self.realm_intrinsic("FinalizationRegistry.prototype")
+            }
             ObjectKind::Set => self.realm_intrinsic("Set.prototype"),
             ObjectKind::ArrayBuffer => self.realm_intrinsic("ArrayBuffer.prototype"),
             ObjectKind::Uint8Array => self.realm_intrinsic("Uint8Array.prototype"),

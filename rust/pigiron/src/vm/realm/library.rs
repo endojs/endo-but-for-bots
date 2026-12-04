@@ -116,6 +116,11 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             "Object" | "Array" => self.construct_manifest(id, &manifest_object(id), args),
             "Boolean" | "Number" => self.scalar_constructor_value(id, args),
+            "FinalizationRegistry" => self.construct_finalization_registry(None, input),
+            "FinalizationRegistry.prototype.register" => self.finalization_register(receiver, args),
+            "FinalizationRegistry.prototype.unregister" => {
+                self.finalization_unregister(receiver, input)
+            }
             "WeakMap" => self.construct_weak(WeakBrand::Map, None, input),
             "WeakSet" => self.construct_weak(WeakBrand::Set, None, input),
             "WeakMap.prototype.get" => {
@@ -684,6 +689,9 @@ impl<G: StoreGroup> Vm<'_, G> {
             "Proxy" if self.profile.has_proxy() => self.create_guest_proxy(args).map(Value::Object),
             "RegExp" => self.construct_regexp(&manifest_object(id), Some(new_target), args),
             "Boolean" | "Number" => self.construct_scalar(id, new_target, args),
+            "FinalizationRegistry" => {
+                self.construct_finalization_registry(Some(new_target), argument(args, 0))
+            }
             "WeakMap" => self.construct_weak(WeakBrand::Map, Some(new_target), argument(args, 0)),
             "WeakSet" => self.construct_weak(WeakBrand::Set, Some(new_target), argument(args, 0)),
             "Set" => self.construct_set(Some(new_target), argument(args, 0)),

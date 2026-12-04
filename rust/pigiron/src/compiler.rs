@@ -387,7 +387,7 @@ impl ScriptProfile {
     }
 
     pub(crate) const fn has_weak_collections(self) -> bool {
-        matches!(self, Self::WeakCollections67)
+        matches!(self, Self::WeakCollections67 | Self::FinalizationRegistry68)
     }
 
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {

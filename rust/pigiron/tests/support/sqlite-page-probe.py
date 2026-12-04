@@ -582,7 +582,17 @@ def run_fixture(args):
         CC=str(Path(__file__).resolve()),
         PIGIRON_PROBE_REAL_CC=environment.get("CC", "cc"),
     )
-    if args and args[0] == "--gc-weak-seek":
+    if args and args[0] == "--finalization-token":
+        test = None
+        default = [
+            "--exact",
+            "sqlite::finalization::tests::token_seek_is_selective_and_reclaims_held_overflow_without_reading_body",
+        ]
+        fixture_args = args[1:]
+        features = "native-sqlite"
+        environment.pop("PIGIRON_SQLITE_PAGE_PROBE", None)
+        environment["PIGIRON_FINALIZATION_PAGE_PROBE"] = "1"
+    elif args and args[0] == "--gc-weak-seek":
         test = "weak_incidence_sqlite_seek_workload"
         default = ["--exact", "bounded_weak_seek_with_a_million_unrelated_pairs"]
         fixture_args = args[1:]
@@ -621,7 +631,8 @@ def run_fixture(args):
         environment["CARGO_TARGET_DIR"] = target
         subprocess.run(
             ["cargo", "test", "--locked", "-p", "pigiron", "--features", features,
-             "--test", test, "--", "--nocapture", *(fixture_args or default)],
+             *(["--test", test] if test else ["--lib"]), "--", "--nocapture",
+             *(fixture_args or default)],
             cwd=ROOT, env=environment, check=True,
         )
 

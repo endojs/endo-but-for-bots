@@ -78,6 +78,7 @@ fn transfer_profile(format: &str) -> Result<ScriptProfile, StoreError> {
                     | ScriptProfile::Promise
                     | ScriptProfile::NumericGlobals66
                     | ScriptProfile::WeakCollections67
+                    | ScriptProfile::FinalizationRegistry68
             )
         })
         .ok_or_else(|| {

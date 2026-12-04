@@ -319,6 +319,7 @@ pub(crate) fn validate_local_point(
     if !checks_code_and_grants(profile) {
         return legacy::point(profile, key, record);
     }
+    super::finalization_cells::validate_point(profile, key, record)?;
     match key.space {
         Space::Code => {
             artifact(&key.key, record, profile)?;

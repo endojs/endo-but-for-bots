@@ -17,6 +17,7 @@ pub(crate) mod continuation;
 pub(crate) mod derived;
 #[cfg(feature = "checkpoint-transfer")]
 mod expression_transfer;
+pub(crate) mod finalization_cells;
 pub(crate) mod for_in;
 #[cfg(feature = "checkpoint-transfer")]
 pub(crate) mod generator_transfer;
@@ -105,6 +106,7 @@ pub enum ObjectKind {
     Set,
     WeakMap,
     WeakSet,
+    FinalizationRegistry,
     Array,
     Function,
     Uint8Array,
@@ -131,6 +133,7 @@ pub(crate) enum GeneratorStatus {
 
 pub(crate) const CONSTRUCTIBLE_CLOSURE_TAG: u8 = 0x0e;
 const ARGUMENTS_OBJECT_TAG: u8 = 0x1d;
+pub(crate) const FINALIZATION_REGISTRY_TAG: u8 = 0x27;
 
 #[derive(Clone, Copy)]
 enum Object {
@@ -145,6 +148,7 @@ enum Object {
     Set(set::SetMetadata),
     WeakMap,
     WeakSet,
+    FinalizationRegistry,
     Array(u32),
     Function,
     PromiseFinallyFunction,
@@ -185,6 +189,7 @@ impl Object {
             Self::Set(_) => ObjectKind::Set,
             Self::WeakMap => ObjectKind::WeakMap,
             Self::WeakSet => ObjectKind::WeakSet,
+            Self::FinalizationRegistry => ObjectKind::FinalizationRegistry,
             Self::Array(_) => ObjectKind::Array,
             Self::Function
             | Self::PromiseFinallyFunction
@@ -236,6 +241,7 @@ impl Object {
             Self::Set(metadata) => metadata.encode(),
             Self::WeakMap => vec![weak::MAP_TAG],
             Self::WeakSet => vec![weak::SET_TAG],
+            Self::FinalizationRegistry => vec![FINALIZATION_REGISTRY_TAG],
             Self::Array(length) => tagged(3, length.to_be_bytes()),
             Self::Function => vec![4],
             Self::ConstructibleClosure => vec![CONSTRUCTIBLE_CLOSURE_TAG],
@@ -274,6 +280,11 @@ impl Object {
             [1] => Ok(Self::Ordinary),
             [weak::MAP_TAG] if profile.has_weak_collections() => Ok(Self::WeakMap),
             [weak::SET_TAG] if profile.has_weak_collections() => Ok(Self::WeakSet),
+            [FINALIZATION_REGISTRY_TAG]
+                if profile == crate::compiler::ScriptProfile::FinalizationRegistry68 =>
+            {
+                Ok(Self::FinalizationRegistry)
+            }
             [pigiron_proxy_record::PROXY_TAG | pigiron_proxy_record::REVOKER_TAG, ..]
                 if profile.has_proxy() =>
             {
@@ -401,6 +412,22 @@ fn decode_admitted_object(
         set::check_profile(profile)?;
     }
     Ok(object)
+}
+
+// check: FINALIZE68-OWNER-1
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+fn finalization_registry_brand_is_exact_and_profile_bound() {
+    use crate::compiler::ScriptProfile;
+
+    let profile = ScriptProfile::FinalizationRegistry68;
+    assert_eq!(Object::FinalizationRegistry.encode(), [0x27]);
+    assert_eq!(
+        decode_admitted_object(&[0x27], profile).unwrap().kind(),
+        ObjectKind::FinalizationRegistry
+    );
+    assert!(decode_admitted_object(&[0x27, 0], profile).is_err());
+    assert!(decode_admitted_object(&[0x27], ScriptProfile::WeakCollections67).is_err());
 }
 
 #[cfg(all(
@@ -664,6 +691,9 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
                     Object::WeakSet
                 }
             }
+            ObjectKind::FinalizationRegistry => {
+                return Err(corrupt("missing FinalizationRegistry owner state"));
+            }
             ObjectKind::Array => Object::Array(0),
             ObjectKind::Function => Object::Function,
             ObjectKind::Uint8Array => return self.allocate_uint8_array(0),
@@ -689,6 +719,34 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
             ObjectKind::StringIterator => return Err(corrupt("missing String Iterator slots")),
         };
         self.allocate_object(object)
+    }
+
+    pub(crate) fn allocate_finalization_registry(
+        &mut self,
+        realm: u64,
+        callback: &Value,
+        prototype: Option<&Value>,
+    ) -> Result<ObjectId, StoreError> {
+        let profile = self.script_profile();
+        if profile != crate::compiler::ScriptProfile::FinalizationRegistry68 {
+            return Err(crate::store::incompatible_format());
+        }
+        let callback = weak::encode_payload(profile, callback)?;
+        let state = finalization_cells::encode_owner_state(realm, &callback)?;
+        let (next, allocation) = self.next_object_allocation()?;
+        let id = ObjectId::from_bytes(next.to_be_bytes());
+        let mut changes = vec![
+            allocation,
+            object_change(id, Object::FinalizationRegistry),
+            Change::Put(finalization_cells::owner_state_key(id), state),
+        ];
+        if let Some(prototype) = prototype {
+            self.check_prototype(id, prototype)?;
+            changes.push(property::prototype_override_change(id, prototype));
+        }
+        self.stage(&changes)?;
+        self.last_allocated = Some(next);
+        Ok(id)
     }
 
     pub(crate) fn allocate_guest_function(

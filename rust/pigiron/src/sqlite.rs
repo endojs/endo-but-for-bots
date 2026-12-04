@@ -73,6 +73,7 @@ pub use crate::heap::inventory::{
     AsyncFrameValueEncoding, PointEdge, PointOwner, PointRole, Reachability,
 };
 
+mod finalization;
 #[cfg(test)]
 mod finalization_layout_tests;
 mod inventory;
@@ -176,20 +177,25 @@ const FINALIZATION_TABLES: (&str, &str) = split_tables!(
     "X'03', X'04', X'12', X'18', X'19', X'1A'",
     ", X'1C', X'1D', X'1E', X'1F', X'20', X'21', X'22'"
 );
+// Keep payload BLOBs out of the composite indexes. SQLite can seek either
+// index without comparing overflow records from neighboring payload rows.
+// The longest cell-table key is the token index: prefix (1), owner (8),
+// token width (1), token suffix (up to 130) and cell ordinal (8).
+// The held key has only the prefix, owner and cell ordinal.
 const FINALIZATION_CELL: &str = "CREATE TABLE pigiron_finalization_cell (
     space INTEGER NOT NULL CHECK (space BETWEEN 0 AND 4),
-    key BLOB NOT NULL,
+    key BLOB NOT NULL CHECK (length(key) <= 148),
     value BLOB NOT NULL,
     CHECK (space = 1 AND substr(key, 1, 1) IN (X'1F', X'20', X'22')),
     PRIMARY KEY (space, key)
-) STRICT, WITHOUT ROWID";
+) STRICT";
 const FINALIZATION_HELD: &str = "CREATE TABLE pigiron_finalization_held (
     space INTEGER NOT NULL CHECK (space BETWEEN 0 AND 4),
-    key BLOB NOT NULL,
+    key BLOB NOT NULL CHECK (length(key) <= 17),
     value BLOB NOT NULL,
     CHECK (space = 1 AND substr(key, 1, 1) = X'21'),
     PRIMARY KEY (space, key)
-) STRICT, WITHOUT ROWID";
+) STRICT";
 const WEAK_MEMBERSHIP: &str = "CREATE TABLE pigiron_weak_membership (
     space INTEGER NOT NULL CHECK (space BETWEEN 0 AND 4),
     key BLOB NOT NULL,
@@ -817,7 +823,7 @@ impl SqliteStore {
     }
 
     /// Provision SQLite storage for the explicit native finalization-cell trial.
-    /// This provisions the schema only. Public writer groups require interpreter admission.
+    /// Guest execution requires explicit provisioning of the matching native profile.
     pub fn open_finalization_cells(path: impl AsRef<Path>) -> Result<Self, StoreError> {
         Self::open_layout(path.as_ref(), Some(FINALIZATION_CELLS_LAYOUT))
     }
@@ -1081,13 +1087,6 @@ impl SqliteStore {
     }
 
     pub fn begin(&self, expected: Option<&str>) -> Result<SqliteGroup<'_>, StoreError> {
-        if matches!(self.layout, Layout::FinalizationCells) {
-            return Err(incompatible_format());
-        }
-        self.begin_storage_group(expected)
-    }
-
-    fn begin_storage_group(&self, expected: Option<&str>) -> Result<SqliteGroup<'_>, StoreError> {
         let connection = connect(&self.path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         configure_writer(&connection, false)?;
         connection.execute_batch(PENDING).map_err(database_error)?;
@@ -1297,7 +1296,7 @@ impl SqliteStore {
         self.note_read_access(u64::from(hit.is_some()), 1 + key.key.len());
         hit.map(usize::try_from)
             .transpose()
-            .map_err(|_| problem(StoreErrorKind::Corrupt, "invalid weak point length"))
+            .map_err(|_| problem(StoreErrorKind::Corrupt, "invalid point length"))
     }
 
     fn read_artifact_length(
@@ -2343,6 +2342,10 @@ impl StoreGroup for SqliteGroup<'_> {
         self.select_format(WEAK_COLLECTIONS_FORMAT)
     }
 
+    fn enable_finalization_cells_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(FINALIZATION_CELLS_FORMAT)
+    }
+
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {
         self.select_format(GUEST_SYMBOLS_FORMAT)
     }
@@ -2389,6 +2392,18 @@ impl StoreGroup for SqliteGroup<'_> {
 
     fn read(&mut self, keys: &[PointKey]) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
         Self::read(self, keys)
+    }
+
+    fn seek_finalization_token(
+        &mut self,
+        range: &crate::store::FinalizationTokenRange,
+        after: Option<core::num::NonZeroU64>,
+    ) -> Result<Option<crate::store::FinalizationTokenIndexHit>, StoreError> {
+        Self::seek_finalization_token(self, range, after)
+    }
+
+    fn read_finalization_held_len(&mut self, key: &PointKey) -> Result<Option<usize>, StoreError> {
+        Self::read_finalization_held_len(self, key)
     }
 
     fn read_bounded(
