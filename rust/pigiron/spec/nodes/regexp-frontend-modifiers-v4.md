@@ -4,7 +4,7 @@ kind: behaviour
 target: rust
 world: closed
 prefix: REFSCOPE
-depends: [regexp-frontend-properties-v3, regexp-matcher-modifiers-v4, regexp-modifier-prefix, regexp-property-data]
+depends: [regexp-frontend-properties-v3, regexp-matcher-properties-v3, regexp-matcher-modifiers-v4, regexp-modifier-prefix, regexp-property-data]
 sources: [upstream:ecma262-regexp-literal-lex, upstream:ecma262-regexp-literal, upstream:ecma262-regexp-pattern, upstream:ecma262-regexp-construction, upstream:ecma262-regexp-modifier-grammar, upstream:ecma262-regexp-modifier-early-errors]
 ---
 
@@ -18,6 +18,8 @@ Use the canonical featureless manifest from
 `rust-manifest regexp-frontend-modifiers-v4` and forbid unsafe code at the
 library and check crate roots.
 The property frontend dependency supplies the differential checks.
+The direct v3 property matcher dependency lets those checks name the terms returned
+by the v3 frontend and compare their variants, operands, and class members with v4.
 
 ~~~rust
 use pigiron_regexp_matcher_modifiers_v4 as matcher;
