@@ -1,0 +1,24 @@
+[package]
+name = "pigiron-regexp-frontend-modifiers-v4"
+version = "0.0.0"
+edition = "2024"
+publish = false
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+
+[lib]
+test = false
+doctest = false
+
+[[test]]
+name = "checks"
+path = "check/checks.rs"
+
+[dependencies]
+pigiron-regexp-frontend-properties-v3 = { path = "../regexp-frontend-properties-v3" }
+pigiron-regexp-matcher-modifiers-v4 = { path = "../regexp-matcher-modifiers-v4" }
+pigiron-regexp-matcher-properties-v3 = { path = "../regexp-matcher-properties-v3" }
+pigiron-regexp-modifier-prefix = { path = "../regexp-modifier-prefix" }
+pigiron-regexp-property-data = { path = "../regexp-property-data" }
