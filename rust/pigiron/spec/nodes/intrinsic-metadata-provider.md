@@ -45,6 +45,8 @@ retained native allocations across repeated calls.
 
 The [intrinsic manifest interface](../decisions/intrinsic-manifest-interface.md) defines
 the division of responsibilities between immutable metadata and the engine.
+The [retention decision](../decisions/intrinsic-metadata-retention.md) establishes the bound
+for successive queries.
 
 ## Open questions
 
