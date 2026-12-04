@@ -7,7 +7,7 @@ use crate::{heap::encode_value, vm::native::integer_or_infinity};
 const MAX_KEYS: usize = 65_537;
 const MAX_UNITS: usize = 1_048_576;
 const MAX_LENGTH: f64 = 9_007_199_254_740_991.0;
-const ENTRY_BYTES: usize = 32;
+pub(super) const ENTRY_BYTES: usize = 32;
 const PREFIX_BYTES: usize = 32;
 const STRING_ROOT: usize = 0;
 const SYMBOL_ROOT: usize = 1;
@@ -192,7 +192,11 @@ impl<G: StoreGroup> Vm<'_, G> {
             if !is_object(target) {
                 return Err(Stop::TYPE_ERROR);
             }
-            vm.with_guest_own_keys(target, |vm, keys| vm.key_array(keys, true))
+            if vm.is_guest_proxy(target)? {
+                vm.with_guest_own_keys(target, |vm, keys| vm.key_array(keys, true))
+            } else {
+                vm.binding_keys(target, false)
+            }
         })
     }
 
@@ -241,7 +245,13 @@ impl<G: StoreGroup> Vm<'_, G> {
                 let mut returned = KeyList::default();
                 for index in 0..count {
                     vm.charge(1)?;
-                    let key = vm.get_reflect_list_property(&list, key_units(&index.to_string()))?;
+                    let key = vm.get_from_property_chain(
+                        &list,
+                        &list,
+                        &PropertyKey::from(index.to_string().as_str()),
+                        false,
+                        GetRead::OwnKeyElement(MAX_UNITS - returned.units),
+                    )?;
                     let key = match key {
                         Value::String(units) => PropertyKey::String(units),
                         Value::Symbol(symbol) => PropertyKey::Symbol(symbol),
@@ -289,5 +299,67 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             Ok(returned)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::vm::reflect_call::tests::scratch_with_profile;
+
+    #[test]
+    fn own_key_units_win_when_a_stored_element_also_exceeds_scratch() {
+        scratch_with_profile(
+            ScriptProfile::Proxy62,
+            r#"
+            function observe() {
+                let key = 'x';
+                for (let i = 0; i < 16; i++) key += key;
+                return Reflect.ownKeys(new Proxy({}, {ownKeys() {
+                    return [key,key,key,key,key,key,key,key,key,key,key,key,key,key,key,key,key];
+                }}));
+            }
+            "#,
+            |vm| {
+                let observe = vm
+                    .get_binding_property(
+                        &Value::Object(vm.frame.global),
+                        &PropertyKey::from("observe"),
+                        true,
+                    )
+                    .unwrap();
+                // Enough to retain the first 16 full keys and enter the
+                // final read, but insufficient for its String data.
+                let remaining = 2_100_000;
+                vm.reserve_proxy_scratch(vm.remaining_proxy_scratch() - remaining)
+                    .unwrap();
+                assert!(matches!(
+                    vm.call(&Value::Undefined, &observe, &[]),
+                    Err(Stop::Resource("proxy-own-keys-units"))
+                ));
+                assert_eq!(vm.remaining_proxy_scratch(), remaining);
+            },
+        );
+    }
+
+    #[test]
+    fn a_stored_key_needs_room_for_its_entry_before_copy_debit() {
+        scratch_with_profile(ScriptProfile::Proxy62, "", |vm| {
+            let id = vm.heap.allocate(ObjectKind::Ordinary).unwrap();
+            let list = Value::Object(id);
+            let index = PropertyKey::from("0");
+            vm.heap
+                .set_property(id, &key_units("0"), &Value::from("a"))
+                .unwrap();
+            // The String value fits by itself, but its key-list entry does not.
+            vm.reserve_proxy_scratch(vm.remaining_proxy_scratch() - 3)
+                .unwrap();
+            let before = vm.fuel.consumed;
+            assert!(matches!(
+                vm.get_from_property_chain(&list, &list, &index, false, GetRead::OwnKeyElement(1)),
+                Err(Stop::Resource("proxy-scratch-bytes"))
+            ));
+            assert_eq!(vm.fuel.consumed, before);
+        });
     }
 }

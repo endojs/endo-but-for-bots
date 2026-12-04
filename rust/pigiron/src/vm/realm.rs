@@ -36,8 +36,8 @@ use crate::realm_manifest::{self as manifest, Id, SymbolId};
 use crate::{
     compiler::ScriptProfile,
     heap::{
-        encoded_value_width, DescriptorValueRead, Native, ObjectId, ObjectKind, OwnProperty,
-        PropertyReadWork, Value,
+        encoded_value_width, DescriptorValueRead, Native, ObjectId, ObjectKind, OwnKeyData,
+        OwnProperty, PropertyReadWork, Value,
     },
     store::StoreGroup,
 };
@@ -56,6 +56,7 @@ enum GetRead {
     Binding,
     ReflectList,
     BoundedReflectList(Option<usize>),
+    OwnKeyElement(usize),
     BulkDescriptor(Option<usize>),
     Json,
     ProxyMethod,
@@ -462,7 +463,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         read: DescriptorValueRead,
     ) -> VmResult<Option<OwnProperty>> {
         let limit = read.limit();
-        self.read_bounded_property(receiver, key, read, true, |width| {
+        self.read_bounded_property(receiver, key, read, true, |width, _| {
             Self::descriptor_width_fits(width, limit)
         })
     }
@@ -473,7 +474,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         key: &PropertyKey,
         read: DescriptorValueRead,
         meter_strings: bool,
-        fits: impl Fn(usize) -> VmResult<()>,
+        fits: impl Fn(usize, Option<OwnKeyData>) -> VmResult<()>,
     ) -> VmResult<Option<OwnProperty>> {
         self.require_non_proxy(receiver)?;
         match receiver {
@@ -496,7 +497,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                         if index >= view.length {
                             return Ok(None);
                         }
-                        fits(9)?;
+                        fits(9, None)?;
                         let byte = self.heap.uint8_view_byte(view, index)?;
                         return Ok(Some(descriptor(
                             Value::Number(f64::from(byte)),
@@ -521,7 +522,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                         ..
                     } => {
                         let units = text.encode_utf16().count();
-                        fits(1 + 2 * units)?;
+                        fits(1 + 2 * units, Some(OwnKeyData::String(units)))?;
                         if meter_strings {
                             self.charge_units(units)?;
                         }
@@ -538,7 +539,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                             }
                             manifest::Value::String(_) => unreachable!("metered above"),
                         };
-                        fits(width)?;
+                        let key_kind = matches!(value, manifest::Value::Symbol(_))
+                            .then_some(OwnKeyData::Symbol);
+                        fits(width, key_kind)?;
                     }
                     manifest::Property::Accessor { get, set }
                         if matches!(read, DescriptorValueRead::Complete(_)) =>
@@ -549,7 +552,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                                 encoded_value_width(&side.map_or(Value::Undefined, manifest_object))
                             })
                             .sum();
-                        fits(width)?;
+                        fits(width, None)?;
                     }
                     _ => {}
                 }
@@ -558,9 +561,9 @@ impl<G: StoreGroup> Vm<'_, G> {
             Value::String(units) => {
                 if let PropertyKey::String(name) = key {
                     if is_key(name, "length") {
-                        fits(9)?;
+                        fits(9, None)?;
                     } else if crate::heap::string_index(name, units.len() as u32).is_some() {
-                        fits(3)?;
+                        fits(3, Some(OwnKeyData::String(1)))?;
                         if meter_strings {
                             self.charge_units(1)?;
                         }
@@ -574,12 +577,12 @@ impl<G: StoreGroup> Vm<'_, G> {
 
     fn descriptor_read_work(
         fuel: &mut super::FuelAccounting,
-        fits: &impl Fn(usize) -> VmResult<()>,
+        fits: &impl Fn(usize, Option<OwnKeyData>) -> VmResult<()>,
         meter_strings: bool,
         work: PropertyReadWork,
     ) -> VmResult<()> {
         match work {
-            PropertyReadWork::RetainedBytes(width) => fits(width),
+            PropertyReadWork::RetainedBytes(width, key) => fits(width, key),
             PropertyReadWork::StringUnits(units) if meter_strings => {
                 Self::debit(fuel, (units as u64).div_ceil(64))
             }
@@ -983,6 +986,11 @@ impl<G: StoreGroup> Vm<'_, G> {
             GetRead::ProxyMethod => {
                 self.read_proxy_property(target, key, proxy::ProxyOwnRead::Method)?
             }
+            GetRead::OwnKeyElement(remaining_units) => self.read_proxy_property(
+                target,
+                key,
+                proxy::ProxyOwnRead::OwnKeyElement(remaining_units),
+            )?,
             GetRead::BoundedReflectList(list_limit) => {
                 self.read_proxy_property(target, key, proxy::ProxyOwnRead::ReflectList(list_limit))?
             }

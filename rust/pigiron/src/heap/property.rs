@@ -88,10 +88,12 @@ pub(super) fn validate_descriptor_references(
                 for value in [get, set].into_iter().flatten() {
                     super::symbol::validate_passive_reference(points, profile, &value)?;
                     if let Value::Object(id) = value {
-                        let header = points
-                            .get(&object_key(id, 1))
-                            .ok_or_else(|| corrupt("missing property accessor object in transfer"))?;
-                        if !Object::decode(header, profile.has_indexed_maps(), profile)?.is_callable() {
+                        let header = points.get(&object_key(id, 1)).ok_or_else(|| {
+                            corrupt("missing property accessor object in transfer")
+                        })?;
+                        if !Object::decode(header, profile.has_indexed_maps(), profile)?
+                            .is_callable()
+                        {
                             return Err(corrupt("property accessor is not callable in transfer"));
                         }
                     }
@@ -107,10 +109,15 @@ pub(super) fn validate_descriptor_references(
     Ok(())
 }
 
+pub(crate) enum OwnKeyData {
+    String(usize),
+    Symbol,
+}
+
 pub(crate) enum PropertyReadWork {
     StringUnits(usize),
     BigIntBytes(usize),
-    RetainedBytes(usize),
+    RetainedBytes(usize, Option<OwnKeyData>),
     PackedBytes(usize),
 }
 
@@ -124,6 +131,7 @@ pub(crate) enum WritebackWork<'a> {
 pub(crate) enum DescriptorValueRead {
     Complete(usize),
     Get(Option<usize>),
+    OwnKeyGet,
     JsonGet,
 }
 
@@ -132,7 +140,7 @@ impl DescriptorValueRead {
         match self {
             Self::Complete(limit) => Some(limit),
             Self::Get(limit) => limit,
-            Self::JsonGet => Some(usize::MAX),
+            Self::OwnKeyGet | Self::JsonGet => Some(usize::MAX),
         }
     }
 }
@@ -187,7 +195,7 @@ fn precopy_descriptor_width(
     }
     if matches!(
         read,
-        DescriptorValueRead::Get(_) | DescriptorValueRead::JsonGet
+        DescriptorValueRead::Get(_) | DescriptorValueRead::OwnKeyGet | DescriptorValueRead::JsonGet
     ) {
         // The caller checks the getter result, not the getter's identity.
         return Ok(0);
@@ -947,7 +955,28 @@ impl<G: StoreGroup> Heap<'_, G> {
                     let offset = data_offset(point)?;
                     if read.limit().is_some() {
                         let width = precopy_descriptor_width(point, offset, profile, read)?;
-                        if let Err(error) = meter(PropertyReadWork::RetainedBytes(width)) {
+                        let key =
+                            if let (DescriptorValueRead::OwnKeyGet, Some(start)) = (read, offset) {
+                                match point.byte(start)? {
+                                    Some(5) => {
+                                        if !(1..=MAX_VALUE_BYTES).contains(&width)
+                                            || (width - 1) % 2 != 0
+                                        {
+                                            return Err(corrupt(
+                                                "invalid String width in property descriptor",
+                                            ));
+                                        }
+                                        Some(OwnKeyData::String((width - 1) / 2))
+                                    }
+                                    Some(
+                                        super::value::SYMBOL_TAG | super::value::DYNAMIC_SYMBOL_TAG,
+                                    ) => Some(OwnKeyData::Symbol),
+                                    _ => None,
+                                }
+                            } else {
+                                None
+                            };
+                        if let Err(error) = meter(PropertyReadWork::RetainedBytes(width, key)) {
                             failure = Some(error);
                             return Ok(false);
                         }
@@ -1022,7 +1051,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         self.own_property_metered(id, name, false, |work| match work {
             PropertyReadWork::StringUnits(units) => meter(units),
             PropertyReadWork::BigIntBytes(_) => unreachable!("BigInt meter disabled"),
-            PropertyReadWork::RetainedBytes(_) | PropertyReadWork::PackedBytes(_) => {
+            PropertyReadWork::RetainedBytes(..) | PropertyReadWork::PackedBytes(_) => {
                 unreachable!("descriptor retention disabled")
             }
         })
@@ -1075,7 +1104,7 @@ impl<G: StoreGroup> Heap<'_, G> {
     ) -> Result<Option<OwnProperty>, E> {
         match self.object(id)? {
             Object::Array(length) if is_length(name) => {
-                meter(PropertyReadWork::RetainedBytes(9))?;
+                meter(PropertyReadWork::RetainedBytes(9, None))?;
                 return Ok(Some(OwnProperty::DataDescriptor {
                     value: Value::Number(f64::from(length)),
                     writable: self.array_length_writable(id)?,
@@ -1085,9 +1114,12 @@ impl<G: StoreGroup> Heap<'_, G> {
             }
             Object::String(length) if is_length(name) || string_index(name, length).is_some() => {
                 if is_length(name) {
-                    meter(PropertyReadWork::RetainedBytes(9))?;
+                    meter(PropertyReadWork::RetainedBytes(9, None))?;
                 } else {
-                    meter(PropertyReadWork::RetainedBytes(3))?;
+                    meter(PropertyReadWork::RetainedBytes(
+                        3,
+                        Some(OwnKeyData::String(1)),
+                    ))?;
                     meter(PropertyReadWork::StringUnits(1))?;
                 }
                 return Ok(self.string_exotic_property(id, length, name)?);
@@ -1913,7 +1945,7 @@ mod tests {
                     let mut heap = Heap::new(observed);
                     let read = DescriptorValueRead::Complete(limit);
                     let meter = |work| match work {
-                        PropertyReadWork::RetainedBytes(width) if width > limit => {
+                        PropertyReadWork::RetainedBytes(width, _) if width > limit => {
                             Err(corrupt("fixture exceeded its retention limit"))
                         }
                         _ => Ok(()),

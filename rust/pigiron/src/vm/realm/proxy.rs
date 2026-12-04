@@ -9,6 +9,7 @@ pub(super) enum ProxyOwnRead {
     Invariant,
     BulkDescriptor(usize),
     ReflectList(Option<usize>),
+    OwnKeyElement(usize),
 }
 
 impl<G: StoreGroup> Vm<'_, G> {
@@ -284,11 +285,26 @@ impl<G: StoreGroup> Vm<'_, G> {
                 (DescriptorValueRead::Complete(limit.min(bytes)), true, None)
             }
             ProxyOwnRead::Method => (DescriptorValueRead::Get(Some(limit)), false, None),
+            ProxyOwnRead::OwnKeyElement(_) => (DescriptorValueRead::OwnKeyGet, true, None),
             ProxyOwnRead::ReflectList(list_limit) => {
                 (DescriptorValueRead::Get(Some(limit)), true, list_limit)
             }
         };
-        self.read_bounded_property(object, key, read, meter_strings, |width| {
+        self.read_bounded_property(object, key, read, meter_strings, |width, key_kind| {
+            let width = if let ProxyOwnRead::OwnKeyElement(units_left) = mode {
+                match key_kind {
+                    Some(OwnKeyData::String(units)) => {
+                        if units > units_left {
+                            return Err(Stop::Resource("proxy-own-keys-units"));
+                        }
+                        super::proxy_keys::ENTRY_BYTES + 2 * units
+                    }
+                    Some(OwnKeyData::Symbol) => super::proxy_keys::ENTRY_BYTES + width,
+                    None => width,
+                }
+            } else {
+                width
+            };
             if let ProxyOwnRead::BulkDescriptor(bytes) = mode {
                 Self::descriptor_width_fits(width, Some(bytes))?;
             }

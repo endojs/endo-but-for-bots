@@ -378,15 +378,50 @@ impl<G: StoreGroup> Vm<'_, G> {
         max_units: usize,
         entry_bytes: usize,
     ) -> VmResult<Vec<PropertyKey>> {
-        let Value::Object(id) = source else {
-            return self.binding_key_snapshot(source, false);
-        };
-        let shape = self.heap.reflection_key_shape(*id)?;
         let mut bytes_left = self.remaining_proxy_scratch();
         let mut snapshot = KeySnapshot::new(max_keys, max_units);
-
+        let Value::Object(id) = source else {
+            if let Value::Native(native) = source {
+                if let Some(id) = manifest_identity(*native) {
+                    for (ordinal, (key, _)) in self.manifest_descriptor(id)?.own_keys().enumerate()
+                    {
+                        self.charge(1)?;
+                        snapshot.check_additional_keys(1)?;
+                        match key {
+                            manifest::Key::String(name) => {
+                                let units = name.encode_utf16().count();
+                                if units > max_units - snapshot.units {
+                                    return Err(Stop::Resource("proxy-own-keys-units"));
+                                }
+                                bytes_left = bytes_left
+                                    .checked_sub(entry_bytes + 2 * units)
+                                    .ok_or(Stop::Resource("proxy-scratch-bytes"))?;
+                                snapshot.retain_name(
+                                    KeyOrder::Ordinal(ordinal as u64),
+                                    units,
+                                    false,
+                                    |_| Ok(()),
+                                    || key_units(name),
+                                )?;
+                            }
+                            manifest::Key::Symbol(symbol) => {
+                                let key = PropertyKey::Symbol(symbol);
+                                bytes_left = bytes_left
+                                    .checked_sub(entry_bytes + key.encoded_width())
+                                    .ok_or(Stop::Resource("proxy-scratch-bytes"))?;
+                                snapshot.retain_symbol(ordinal as u64, key)?;
+                            }
+                        }
+                    }
+                }
+            }
+            return Ok(snapshot.entries.into_iter().map(|(_, key)| key).collect());
+        };
+        let shape = self.heap.reflection_key_shape(*id)?;
         let virtual_count = usize::try_from(u64::from(shape.indices) + u64::from(shape.length))
             .map_err(|_| Stop::Resource("proxy-own-keys-entries"))?;
+        let array_length = usize::from(self.checked_kind(*id)? == ObjectKind::Array);
+        self.charge((virtual_count - array_length) as u64)?;
         let stored_limit = max_keys
             .checked_sub(virtual_count)
             .ok_or(Stop::Resource("proxy-own-keys-entries"))?;
@@ -396,8 +431,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             .ok_or(Stop::Resource("proxy-own-keys-entries"))?;
 
         // Apply the inherited ordinary key debits before copying key data.
-        self.charge(virtual_count as u64)?;
-        self.charge(scan.count as u64)?;
+        self.charge((scan.count + array_length) as u64)?;
         // Check each packed slot before copying its decoded key into the list.
         let mut ordinals = std::collections::BTreeSet::new();
         for position in 0..scan.count {

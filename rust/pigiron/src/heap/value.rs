@@ -338,7 +338,7 @@ pub(super) fn encode_intrinsic_reference(id: ManifestId) -> Vec<u8> {
 pub(super) fn is_manifest_native_reference(record: &[u8]) -> bool {
     matches!(record, [7, INTRINSIC_SELECTOR, ..])
 }
-const SYMBOL_TAG: u8 = 11;
+pub(super) const SYMBOL_TAG: u8 = 11;
 pub(super) const DYNAMIC_SYMBOL_TAG: u8 = 12;
 pub(crate) const BIGINT_TAG: u8 = 13;
 

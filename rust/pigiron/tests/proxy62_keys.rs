@@ -174,3 +174,58 @@ fn bounds_array_like_length_code_units_and_trie_memory() {
         "proxy-scratch-bytes",
     );
 }
+
+#[test]
+fn ordinary_reflect_own_keys_keeps_predecessor_limits_and_fuel_precedence() {
+    use pigiron::vm::create_json_compartment;
+
+    fn observe(profile: ScriptProfile, length: u32, budget: u64) -> DeliveryProgress {
+        let store = MemoryStore::new();
+        let mut group = store.begin(None).unwrap();
+        if profile == ScriptProfile::Json61 {
+            create_json_compartment(&mut group, 1, &[]).unwrap();
+        } else {
+            create_proxy_compartment(&mut group, 1, &[]).unwrap();
+        }
+        let seed = format!("var view = new Uint8Array({length});");
+        let source = "Reflect.ownKeys(view);";
+        for script in [&seed, source] {
+            let artifact = compile_artifact_for_profile(script, profile).unwrap();
+            install_for_profile(&mut group, 1, &artifact, profile).unwrap();
+        }
+        assert!(matches!(
+            evaluate(&mut group, 1, &seed, 5_000_000).unwrap().0,
+            DeliveryProgress::Quiescent { .. }
+        ));
+        evaluate(&mut group, 1, source, budget).unwrap().0
+    }
+
+    let older = ScriptProfile::Json61;
+    let newer = ScriptProfile::Proxy62;
+    for (length, budget) in [(3, 1_000), (65_537, 40_000), (65_537, 100_000)] {
+        match (
+            observe(older, length, budget),
+            observe(newer, length, budget),
+        ) {
+            (
+                DeliveryProgress::Quiescent { fuel: old },
+                DeliveryProgress::Quiescent { fuel: new },
+            ) if length == 3 => assert_eq!(old.consumed, new.consumed),
+            (
+                DeliveryProgress::FuelExhausted { fuel: old },
+                DeliveryProgress::FuelExhausted { fuel: new },
+            ) if budget == 40_000 => assert_eq!(old.consumed, new.consumed),
+            (
+                DeliveryProgress::ResourceExhausted {
+                    resource: "own-properties",
+                    fuel: old,
+                },
+                DeliveryProgress::ResourceExhausted {
+                    resource: "own-properties",
+                    fuel: new,
+                },
+            ) if budget == 100_000 => assert_eq!(old.consumed, new.consumed),
+            (old, new) => panic!("unexpected outcomes {old:?} and {new:?}"),
+        }
+    }
+}

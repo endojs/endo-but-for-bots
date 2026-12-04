@@ -757,7 +757,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         let usage = &mut self.json_usage;
         let fuel = &mut self.fuel;
         let mut meter = |work| match work {
-            PropertyReadWork::RetainedBytes(width) => usage.reserve_bytes(width),
+            PropertyReadWork::RetainedBytes(width, _) => usage.reserve_bytes(width),
             PropertyReadWork::PackedBytes(width) => {
                 usage.reserve_bytes(width)?;
                 packed = width;

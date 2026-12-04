@@ -58,9 +58,15 @@ pub(crate) use compartment::{compartment_key, GuestCompartment};
 pub(crate) use indexed_map::{MapOp, MapWorkError};
 pub(crate) use map_iterator::{MapIterationKind, MapIteratorCursor};
 pub(crate) use property::WritebackWork;
-pub(crate) use property::{DescriptorValueRead, OwnProperty, PropertyReadWork, SymbolKey};
+pub(crate) use property::{
+    DescriptorValueRead, OwnKeyData, OwnProperty, PropertyReadWork, SymbolKey,
+};
 pub(crate) use property_index::{KeyScanWork, OwnKey};
-#[cfg(all(feature = "checkpoint-transfer", feature = "native-sqlite", not(target_arch = "wasm32")))]
+#[cfg(all(
+    feature = "checkpoint-transfer",
+    feature = "native-sqlite",
+    not(target_arch = "wasm32")
+))]
 pub(crate) use proxy::transfer::reject_proxy_headers as reject_proxy_transfer_headers;
 #[cfg(feature = "checkpoint-transfer")]
 pub(crate) use proxy::transfer::validate_transfer as validate_proxy_transfer;
