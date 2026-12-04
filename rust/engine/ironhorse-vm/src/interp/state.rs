@@ -265,6 +265,23 @@ pub struct Interp {
     /// for the exception/`this` semantics that observe it; the covered
     /// subset does not yet branch on it.
     strict: bool,
+    #[boot_new(false)]
+    #[gc_root(none)]
+    #[quiescent(false)]
+    #[persist_refs(none)]
+    #[runtime_keys(none)]
+    #[gc_hook(unborrowed, direct)]
+    #[gc_chunk(none)]
+    #[gc_slots(none, none)]
+    #[gc_weak(none)]
+    #[snapshot_table(none)]
+    /// Set by `CURRENT` in a sloppy frame and taken by the `CONST_LOCAL` or
+    /// `CONST_CLOSURE` that binds a function expression's own name, which
+    /// then ignores a sloppy write: the binding is immutable, but only a
+    /// strict write to it throws (CreateImmutableBinding(name, false),
+    /// ES2024 15.2.5; XS's `ignore` in `fxRunID`). The compiler always emits
+    /// the two together, so it is never set at a crank boundary.
+    callee_binding_pending: bool,
     #[boot_new(Meter::new())]
     #[gc_root(none)]
     #[quiescent(retained)]
@@ -419,11 +436,29 @@ pub struct Interp {
     /// overflowing the real thread stack. (A recursion with its own small node
     /// budget — the compact `flat` path's 1,024-node pre-check — and a
     /// redispatch that loops instead, such as the bound-function fold and the
-    /// `call`/`apply` trampolines in [`Self::invoke_value`], need no charge.)
+    /// `call`/`apply` trampolines in [`Self::invoke_value`] and the bound
+    /// `instanceof` walk in [`Self::instanceof_operator`], need no charge.)
     /// Always `0` at a crank boundary. A leaked charge indicates an unwound
     /// native entry; accepting it would make a restored twin halt at a different
     /// recursion depth, so the boundary policy refuses it.
     native_depth: usize,
+    #[boot_new(0)]
+    #[gc_root(none)]
+    #[quiescent(zero)]
+    #[persist_refs(none)]
+    #[runtime_keys(none)]
+    #[gc_hook(unborrowed, direct)]
+    #[gc_chunk(none)]
+    #[gc_slots(none, none)]
+    #[gc_weak(none)]
+    #[snapshot_table(none)]
+    /// The part of [`Self::native_depth`] that frames on [`Self::call_stack`]
+    /// hold (the sum of their `CallerState::held`; STACK-DEPTH-REFACTOR.md
+    /// §4.5), so that a path restoring the depth it saved can tell the units
+    /// those frames released in between, which the recursive shape released
+    /// later, from its own. An `eval` that parks the call stack parks this
+    /// with it. Always `0` at a crank boundary.
+    held_total: usize,
     #[boot_new(Tracked::new(
         Vec::new(),
         snapshot_dirt.clone(),
@@ -1855,6 +1890,77 @@ pub struct Interp {
     #[gc_weak(none)]
     #[snapshot_table(none)]
     weakset_proto: crate::value::SlotIndex,
+    #[boot_new(crate::value::SlotIndex::NULL)]
+    #[gc_root(index)]
+    #[quiescent(retained)]
+    #[persist_refs(none)]
+    #[runtime_keys(none)]
+    #[gc_hook(unborrowed, direct)]
+    #[gc_chunk(none)]
+    #[gc_slots(none, none)]
+    #[gc_weak(none)]
+    #[snapshot_table(none)]
+    /// The realm's `%WeakRef.prototype%` (a boot object), so a
+    /// `new WeakRef(o)` instance chains to it and `deref` resolves.
+    weak_ref_proto: crate::value::SlotIndex,
+    #[boot_new(crate::value::SlotIndex::NULL)]
+    #[gc_root(index)]
+    #[quiescent(retained)]
+    #[persist_refs(none)]
+    #[runtime_keys(none)]
+    #[gc_hook(unborrowed, direct)]
+    #[gc_chunk(none)]
+    #[gc_slots(none, none)]
+    #[gc_weak(none)]
+    #[snapshot_table(none)]
+    /// The realm's `%FinalizationRegistry.prototype%` (a boot object), so a
+    /// `new FinalizationRegistry(f)` instance chains to it and
+    /// `register`/`unregister` resolve.
+    finalization_registry_proto: crate::value::SlotIndex,
+    #[boot_new(Tracked::new(std::collections::HashMap::new(), snapshot_dirt.clone(), SnapshotSection::WeakRefs.mask()))]
+    #[gc_root(none)]
+    #[quiescent(retained)]
+    #[persist_refs(weak_ref)]
+    #[runtime_keys(none)]
+    #[gc_hook(late, map)]
+    #[gc_chunk(none)]
+    #[gc_slots(map, weak_ref)]
+    #[gc_weak(weak_ref)]
+    #[snapshot_table(WeakRefs, 43, 43, Serialized, "weak_refs")]
+    /// Per-instance `WeakRef` internal slots (XS's `XS_WEAK_REF_KIND`
+    /// property, `xsMapSet.c`), keyed by the instance slot like
+    /// [`Self::proxies`]. Membership is the brand `deref` checks. The target
+    /// is a WEAK edge: full marking never follows it, and the dead-key prune
+    /// (`fxMarkWeakStuff`) nulls a target the fixpoint left unmarked; the
+    /// conservative partial collector pins it instead. See [`WeakRefData`].
+    /// Travels as the `WKRF` atom (schema 37 / format 25): the owner and its
+    /// target, nulled or live.
+    weak_refs: Tracked<std::collections::HashMap<crate::value::SlotIndex, WeakRefData>>,
+    #[boot_new(Tracked::new(std::collections::HashMap::new(), snapshot_dirt.clone(), SnapshotSection::FinalizationRegistries.mask()))]
+    #[gc_root(registries_with_cells)]
+    #[quiescent(retained)]
+    #[persist_refs(finalization)]
+    #[runtime_keys(none)]
+    #[gc_hook(early, map)]
+    #[gc_chunk(finalization)]
+    #[gc_slots(map, finalization_registry)]
+    #[gc_weak(finalization_registry)]
+    #[snapshot_table(FinalizationRegistries, 44, 44, Serialized, "finalization_registries")]
+    /// Per-instance `FinalizationRegistry` internal slots (XS's
+    /// `XS_FINALIZATION_REGISTRY_KIND` closure and its `[[Cells]]`,
+    /// `xsMapSet.c`), keyed by the instance slot. Membership is the brand
+    /// `register`/`unregister` check. The callback and every cell's holdings
+    /// are STRONG edges from the registry; cell targets and tokens are weak,
+    /// nulled by the dead-key prune (`fxMarkFinalizationRegistry`), which also
+    /// flags the registry for the next job boundary's cleanup. A registry
+    /// with cells is a ROOT, as XS's `mxFinalizationRegistries` list makes
+    /// it: its callback still runs for a target that dies after the guest
+    /// drops the registry. Holdings may be chunk-bearing (a string), so the
+    /// table is an EARLY row with a chunk-remap policy. See
+    /// [`FinalizationRegistryData`]. Travels as the `FNRG` atom (schema 37 /
+    /// format 25): the callback, the CHANGED flag and every cell.
+    finalization_registries:
+        Tracked<std::collections::HashMap<crate::value::SlotIndex, FinalizationRegistryData>>,
     #[boot_new(Tracked::new(std::collections::HashMap::new(), snapshot_dirt.clone(), SnapshotSection::Buffers.mask()))]
     #[gc_root(none)]
     #[quiescent(retained)]
@@ -2064,6 +2170,21 @@ pub struct Interp {
     /// `arr[Symbol.iterator]()` produce. Carries `next` and a
     /// `Symbol.iterator` returning the iterator itself.
     array_iterator_proto: crate::value::SlotIndex,
+    #[boot_new(crate::value::SlotIndex::NULL)]
+    #[gc_root(index)]
+    #[quiescent(retained)]
+    #[persist_refs(none)]
+    #[runtime_keys(none)]
+    #[gc_hook(unborrowed, direct)]
+    #[gc_chunk(none)]
+    #[gc_slots(none, none)]
+    #[gc_weak(none)]
+    #[snapshot_table(none)]
+    /// The private prototype of every for-in enumerator (XS's
+    /// `mxEnumeratorFunction.prototype`, a boot object): it inherits
+    /// `%IteratorPrototype%` and owns the enumerator's `next`, which no
+    /// global names.
+    enumerator_proto: crate::value::SlotIndex,
     #[boot_new(crate::value::SlotIndex::NULL)]
     #[gc_root(index)]
     #[quiescent(retained)]
@@ -2516,9 +2637,13 @@ pub struct Interp {
     #[gc_slots(none, none)]
     #[gc_weak(none)]
     #[snapshot_table(GenRunStack, 22, 22, EmptyAtBoundary, "gen_run_stack")]
-    /// The stack of generators currently executing on a nested
-    /// [`Self::resume_generator`] dispatch (its top is the innermost). The
-    /// `YIELD` arm reads the top to snapshot the right instance.
+    /// The stack of generators currently executing, on a nested
+    /// [`Self::resume_generator`] dispatch or resumed in their callers' loop
+    /// (STACK-DEPTH-REFACTOR.md C4). The `YIELD` arm reads the top, the
+    /// innermost, to snapshot the right instance. A throw can leave a body
+    /// resumed in place while the entries of nested dispatches above it
+    /// still wait for their drivers to pop them, so that body's frame drops
+    /// its own entry, by its `call_depth_base`.
     gen_run_stack: Vec<GenRunFrame>,
     #[boot_new(Tracked::new(
         std::collections::HashMap::new(),
@@ -2737,6 +2862,43 @@ pub struct Interp {
     /// what a guest can observe: they are unreferenced until step 2 wires them,
     /// and being boot instances they are already in step 5's derived root set.
     locked_down_constructors: Vec<crate::value::SlotIndex>,
+    #[boot_new(std::collections::HashSet::new())]
+    #[gc_root(indices)]
+    #[quiescent(retained)]
+    #[persist_refs(none)]
+    #[runtime_keys(none)]
+    #[gc_hook(unborrowed, direct)]
+    #[gc_chunk(none)]
+    #[gc_slots(none, none)]
+    #[gc_weak(none)]
+    #[snapshot_table(none)]
+    /// The intrinsic objects whose boot surface may still be partly
+    /// uninstalled: every holder in the boot rosters but the global object,
+    /// until [`Self::materialize_intrinsic_own_surface`] completes it. A
+    /// guest's first new key on one installs the rest first, so every boot
+    /// key precedes it. Derived at boot and never persisted: a restored
+    /// machine starts with every holder pending, and completing a complete
+    /// surface again changes nothing.
+    pending_surfaces: std::collections::HashSet<crate::value::SlotIndex>,
+    #[boot_new(std::collections::HashMap::new())]
+    #[gc_root(keys)]
+    #[quiescent(retained)]
+    #[persist_refs(none)]
+    #[runtime_keys(none)]
+    #[gc_hook(unborrowed, direct)]
+    #[gc_chunk(none)]
+    #[gc_slots(none, none)]
+    #[gc_weak(none)]
+    #[snapshot_table(none)]
+    /// Each intrinsic object's keys by their place in its creation order
+    /// ([`intrinsic_order::INTRINSIC_KEY_ORDER`]), so a member installed
+    /// lazily takes its place among the others
+    /// ([`Self::place_intrinsic_key`]). Derived at boot and never persisted:
+    /// the boot fingerprint covers the tables it comes from.
+    intrinsic_key_ranks: std::collections::HashMap<
+        crate::value::SlotIndex,
+        &'static crate::interp::intrinsic_order::IntrinsicKeyRanks,
+    >,
     #[boot_new(crate::value::SlotIndex::NULL)]
     #[gc_root(index)]
     #[quiescent(retained)]

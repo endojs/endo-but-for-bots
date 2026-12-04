@@ -81,7 +81,8 @@ switch (result.type) {
   case 'ok': /* result.text, result.usage */ break;
   case 'pool-exhausted': /* transient — retry after result.retryAfterMs */ break;
   case 'limit-exceeded': /* result.which: wall-clock | output-bytes | max-turns */ break;
-  // ...rate-limited, bridge-down, facet-threw, nonzero-exit, parse-error, cancelled
+  // ...rate-limited, bridge-down, facet-threw, nonzero-exit, parse-error,
+  // auth-failed, cancelled
 }
 ```
 
@@ -92,6 +93,39 @@ grant/spawn-refusal errors (a bad formula id, an empty catalog, a version
 mismatch, an out-of-set model); every per-call outcome — including admission
 failure and cancellation — resolves to a hardened, passable tagged record and
 never rejects.
+
+## One confined turn
+
+```js
+import { runConfinedTurn } from '@endo/claude';
+
+const result = await runConfinedTurn({
+  formulaId,            // the guest's 64-hex formula number
+  credential,           // presented through the apiKeyHelper only
+  prompt,               // delivered on stdin
+  model: 'claude-sonnet-4-5',
+  claudePath: '/usr/local/bin/claude', // the pinned binary, or a sandbox wrapper
+});
+```
+
+The `endo-claude-turn` bin does the same thing. It takes `--formula-id`,
+`--model`, `--claude`, and `--credential-file`, reads the prompt from stdin,
+and writes the tagged result as JSON.
+
+`runConfinedTurn` opens the ordinary daemon client in the harness process and
+starts `@endo/agent-mcp-stdio`'s `startGuestBroker` for the one guest. It then
+runs `make(...)` with concrete seams: `makeSpawnFilesPreparer` writes the `0600`
+`--mcp-config` / `--settings` / credential files, whose `apiKeyHelper` is
+`/bin/cat` of the credential file, and `makeLaunch` spawns `claude` directly
+with the constructed environment, the three bounds, and the process group. The
+launch seam parses `--output-format stream-json --verbose` with
+`parseClaudeStreamJson`. A turn succeeds only on exactly one terminal
+`result`. A `result` from a background task does not count. A truncated or
+malformed stream is a `parse-error`, or a `nonzero-exit` if the process failed.
+`error_max_turns` maps to `limit-exceeded: max-turns`, and a rate-limit result
+maps to `rate-limited`, with `retryAfterMs` taken from the last
+`rate_limit_event`. Every exit path closes the broker, the daemon session, and
+the files.
 
 ## Two transports
 
@@ -118,15 +152,85 @@ externally authored bytes, since that result re-enters the model's context. The
 child is spawned with a constructed env allowlist (not inherited-minus-one), so
 an inherited `ANTHROPIC_API_KEY` cannot silently bypass the pool.
 
+## Inference backends over `@endo/inference`
+
+[`designs/endo-claude-inference-backends.md`](../../designs/endo-claude-inference-backends.md)
+(phase 2) adds two `InferenceBackend` plugins over the provider-neutral
+[`@endo/inference`](../inference/README.md) seam. Each is made over **one**
+`CredentialSource`; choosing a credential is choosing which backend instance to
+hold. Neither depends on `@endo/claude-sandbox`; OS containment composes on top
+of them. They sit beside the phase-1 `make()` provider in [Usage](#usage),
+which this change leaves unchanged: its result tags (`pool-exhausted`,
+`bridge-down`, `facet-threw`, `nonzero-exit`, `parse-error`) are the
+phase-1 vocabulary.
+
+The backends are reached only through these subpaths; the root entry's
+`index.js` does not re-export them, so a consumer of `make()` loads none of
+their code. Every export a subpath module has is listed here.
+
+- `@endo/claude/cli-backend.js`: `makeClaudeCliBackend`, one confined
+  `claude -p` process per turn.
+- `@endo/claude/sdk-backend.js`: `makeClaudeSdkBackend`, one injected Agent
+  SDK `query` per turn; this package does not depend on the SDK.
+- `@endo/claude/confinement-options.js`: the Decision 3 confinement recipe
+  (`buildCliArguments`, `buildSdkOptions`, `confinedAllowList`) and
+  `checkPinnedVersion`.
+- `@endo/claude/constructed-environment.js`: `buildConstructedEnvironment`
+  and `CREDENTIAL_ENVIRONMENT_KEYS`, the variables a grant may deliver.
+- `@endo/claude/stream-reducer.js`: `makeClaudeStreamReducer` and
+  `usageFromResult`.
+- `@endo/claude/response-shapes.js`: the pinned failure-shape table
+  `CLAUDE_CODE_RESPONSE_SHAPES` (empty until verification gate 3), with
+  `makeClaudeCodeClassifier`, `turnOutcome`, `resultResponse`,
+  `exitResponse`, and `unavailable`.
+- `@endo/claude/scratch-directory.js`: `makeNodeScratchDirectoryMaker`, the
+  per-turn private `HOME` and working directory.
+
+A subpath's types are its modules' JSDoc, emitted as declarations beside each
+module when the package is packed. The named option and spec types
+(`ClaudeCliBackendOptions`, `ClaudeSdkBackendOptions`, `Spawn`, and the rest)
+are exported from the root entry's types.
+
+Each turn first compares `getVersion()` with the pinned `version` and runs
+nothing, not even `acquire()`, on a mismatch. Both backends acquire the
+credential before any other work, map a refusal to the
+matching tag, enforce the wall-clock, output-byte, and turn limits through the
+`@endo/inference` limit enforcer (the CLI backend kills the process group), and
+release the grant on every path. An optional `maxBudgetUsd` is a separate
+ceiling that the Claude Code binary enforces, not the limit enforcer. The
+projection's `formulaIdentifier` is never forwarded to the provider.
+The wall clock and cancellation bound every wait in the turn, the version check
+and the credential wait included, so a party that never answers cannot hold a
+turn open.
+A failure detail names an error by its code or class, never by its message,
+which may quote the credential.
+
+These backends put the credential in the process environment on purpose, which
+the `make()` provider's `FORBIDDEN_ENV_KEYS` tripwire forbids for its own child.
+That tripwire guards a pooled child against bypassing the pool with an inherited
+key; a backend here is made over one `CredentialSource`, so the grant *is* the
+admission and no pool exists to bypass. The cost is the interim-delivery
+residual of the design's Decision 5: the binary holds the credential, and so
+does the guest's stdio MCP server, which inherits the binary's environment
+([#1369](https://github.com/endojs/endo-but-for-bots/pull/1369) Gap 2). Use
+this delivery only for a single-principal deployment.
+Wrap an unsliced backend in the `@endo/inference` prompt-origin gate, and record
+usage with its usage recorder.
+
 ## Known gaps (prerequisites)
 
-This increment is honest about what it does **not** yet do:
-
-- **The confined `@endo/agent-mcp-stdio` hosting seam** — the MCP projection and
-  single-tenant stdio server have landed, including `makeGuestMcpServer`, but the
-  harness-owned broker or scoped bootstrap outside the sandbox slice and its
-  private relay into the confined process tree remain to be built. The package's
-  injected `connectBroker` / `transport` boundary is the seam for that work.
+- **Kernel-level confinement of the `claude` tree.** `runConfinedTurn` (below)
+  builds the harness side of the confined shape: the daemon connection, its
+  socket path, and the formula id stay in the harness, and the confined tree
+  gets only a guest-pinned broker socket and an empty-environment relay. Making
+  the daemon socket *structurally* unreachable is still the job of the
+  `@endo/claude-sandbox` / `@endo/sandbox` slice that wraps `claudePath`. That
+  slice must bind the broker and per-spawn directories and supply a scratch
+  home, because the constructed environment carries no `HOME`.
+- **Config through `/dev/fd`.** The design prefers a pipe- or `memfd`-backed
+  `--mcp-config` path. The spawn files are `0600` files in a `0700` directory,
+  removed on every exit path, until a live check shows that the pinned CLI reads
+  `--settings` only once.
 - **A live negative-and-positive confinement test** against a real `claude -p`:
   no built-in runs, no `/skill-name` resolves, no other MCP server is reachable,
   an unanchored `mcp__*` grants nothing — *and* the guest's tools do invoke, an
@@ -134,11 +238,15 @@ This increment is honest about what it does **not** yet do:
   effect, and the pooled `apiKeyHelper` is the consumed credential. The DI unit
   tests cannot catch a wrong-flag gap; this is version-specific and re-run on any
   CLI bump.
-- **The credential path under `--bare`**: whether a Max/Pro *subscription* can be
-  presented through an `apiKeyHelper` at all (the load-bearing DD5 residual). The
-  `@endo/claude-sandbox` `subscription` credential kind this build adds is the
-  minting side; whether the value materialises as an `apiKeyHelper`-consumable
-  secret is unverified.
+- **The credential path under `--bare`** (the DD5 residual), answered by a
+  live turn on Claude Code 2.1.280: a subscription OAuth access token
+  (`sk-ant-oat…`) is **not** accepted through an `apiKeyHelper` (`claude`
+  presents it as an API key and gets `401`). The spawn files therefore present
+  such a token as `ANTHROPIC_AUTH_TOKEN` in the `--settings` file's `env` key,
+  never in the spawn environment. `claude` still holds it in memory, the same
+  DD7 residual as the helper path. A rejected credential stops the child after
+  two `401`/`403` API retries with `auth-failed`, rather than retrying until
+  the wall clock (endojs/endo-but-for-bots#1369 gap 11).
 - **The DD7 credential-attenuation residual**: the pooled credential lives
   *inside* the confinement boundary, and `0600` is the wrong adversary's defense.
   A harness-side egress proxy or per-guest credentials is the named resolution.

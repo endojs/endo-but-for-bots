@@ -44,6 +44,8 @@ pub enum MathId {
     Tan,
     Tanh,
     Trunc,
+    /// `Math.f16round` (`fx_Math_f16round`): the nearest binary16 value.
+    F16round,
 }
 
 /// A native prototype method ironhorse models (dispatched with the receiver as
@@ -288,6 +290,13 @@ pub enum NativeMethod {
     /// objects and consulted by the `instanceof` operator.
     FunctionHasInstance,
     ErrorToString,
+    /// `Error.isError(value)` (`fx_Error_isError`): whether `value` is an
+    /// object with an `[[ErrorData]]` internal slot.
+    ErrorIsError,
+    /// `Math.sumPrecise(items)` (`fx_Math_sumPrecise`): the exact sum of an
+    /// iterable of Numbers, rounded once. Unlike the [`MathId`] functions it
+    /// iterates, and charges per item.
+    MathSumPrecise,
     DisposableStackUse,
     DisposableStackAdopt,
     DisposableStackDefer,
@@ -298,10 +307,16 @@ pub enum NativeMethod {
     AsyncDisposableStackDefer,
     AsyncDisposableStackMove,
     AsyncDisposableStackDisposeAsync,
-    /// A primitive wrapper's `valueOf` (returns the wrapped primitive).
-    WrapperValueOf,
-    /// A primitive wrapper's `toString` (stringifies the wrapped primitive).
-    WrapperToString,
+    /// `Boolean.prototype.valueOf`/`toString`, `Number.prototype.valueOf`
+    /// and `String.prototype.valueOf`/`toString`: the receiver's primitive,
+    /// which a primitive of the type is itself and a wrapper of the type
+    /// holds, or XS's TypeError (`this: not a boolean`, `… number`,
+    /// `… string`).
+    BooleanValueOf,
+    BooleanToString,
+    NumberValueOf,
+    StringValueOf,
+    StringToString,
     /// `Symbol.prototype.toString()` (`fx_Symbol_prototype_toString` →
     /// `fxSymbolToString`): the descriptive string `Symbol(<description>)`.
     SymbolToString,
@@ -518,6 +533,9 @@ pub enum NativeMethod {
     /// yield the next `{value, done}` (mutating and returning the iterator's
     /// reused result object).
     ArrayIteratorNext,
+    /// The for-in enumerator's `next` (`fx_Enumerator_prototype_next`), owned
+    /// by its private prototype.
+    EnumeratorNext,
     /// A `Math.*` static (`xsMath.c`), dispatched ignoring the receiver.
     Math(MathId),
     /// `String.prototype.charCodeAt(pos)` (`fx_String_prototype_charCodeAt`):
@@ -541,6 +559,10 @@ pub enum NativeMethod {
     /// (`fx_String_prototype_substring`): the substring between the clamped,
     /// swapped-if-needed offsets.
     StringSubstring,
+    /// Annex B `String.prototype.substr(start[, length])`
+    /// (`fx_String_prototype_substr`): `length` units from the relative
+    /// `start`, clamped to the string.
+    StringSubstr,
     /// `String.prototype.indexOf(search[,from])`
     /// (`fx_String_prototype_indexOf`): the first index of `search` at or after
     /// `from`, or `-1`. Meters one `mxMeterSome` per non-continuation scanned
@@ -616,6 +638,15 @@ pub enum NativeMethod {
     NumberToString,
     /// `Number.prototype.toLocaleString([locales[, options]])`.
     NumberToLocaleString,
+    /// `Number.prototype.toFixed(fractionDigits)`: the exact value rounded
+    /// to a fixed number of places, a tie to the larger digits.
+    NumberToFixed,
+    /// `Number.prototype.toExponential(fractionDigits)`: one digit before the
+    /// point, the given places after it (or the shortest round-tripping digits).
+    NumberToExponential,
+    /// `Number.prototype.toPrecision(precision)`: `precision` significant
+    /// digits, in fixed or exponential notation by magnitude.
+    NumberToPrecision,
     /// The global `parseInt(string[,radix])` (`fx_parseInt`): the integer
     /// prefix parse. No `mxMeterSome`, no chunk.
     GlobalParseInt,
@@ -699,6 +730,12 @@ pub enum NativeMethod {
     JsonStringify,
     /// `JSON.parse(text)` (`fx_JSON_parse`): parse `text` to a value.
     JsonParse,
+    /// `JSON.rawJSON(text)` (`fx_JSON_rawJSON`): a frozen, null-prototype
+    /// raw JSON object whose `rawJSON` property `JSON.stringify` emits as is.
+    JsonRawJson,
+    /// `JSON.isRawJSON(value)` (`fx_JSON_isRawJSON`): whether `value` is an
+    /// object `JSON.rawJSON` made.
+    JsonIsRawJson,
     /// `Map.prototype.set(k, v)` / `WeakMap.prototype.set(k, v)`
     /// (`fx_Map_prototype_set` / `fx_WeakMap_prototype_set`): insert or update
     /// the entry, returning the receiver. A new key allocates the entry slots
@@ -805,13 +842,33 @@ pub enum NativeMethod {
     /// `get ArrayBuffer[Symbol.species]`: the standard accessor returns its
     /// receiver.
     ArrayBufferSpeciesGetter,
-    /// The fixed-buffer-compatible `ArrayBuffer.prototype` accessors.
+    /// `get [Symbol.species]` of `Array`, `Map`, `Set`, `SharedArrayBuffer`
+    /// and `%TypedArray%`: one function per constructor, as XS's
+    /// `fxNextHostAccessorProperty` mints them, each returning its receiver.
+    /// Recorded in `proto_accessors`, so the species readers can tell the
+    /// untouched intrinsic from a guest getter.
+    SpeciesGetter,
+    /// The `ArrayBuffer.prototype` accessors (`fx_ArrayBuffer_prototype_get_*`).
+    ArrayBufferByteLengthGetter,
     ArrayBufferDetachedGetter,
     ArrayBufferMaxByteLengthGetter,
     ArrayBufferResizableGetter,
-    /// `ArrayBuffer.prototype.resize` is recognized but returns
-    /// `Halt::NotImplemented`; only fixed-size buffers are modeled.
+    /// `ArrayBuffer.prototype.resize(newLength)`
+    /// (`fx_ArrayBuffer_prototype_resize`): a resizable buffer's new byte
+    /// length, zero-filling any growth.
     ArrayBufferResize,
+    /// The `SharedArrayBuffer.prototype` accessors
+    /// (`fx_SharedArrayBuffer_prototype_get_*`).
+    SharedArrayBufferByteLengthGetter,
+    SharedArrayBufferGrowableGetter,
+    SharedArrayBufferMaxByteLengthGetter,
+    /// `SharedArrayBuffer.prototype.grow(newLength)`: a growable buffer's new,
+    /// never smaller, byte length.
+    SharedArrayBufferGrow,
+    /// `SharedArrayBuffer.prototype.slice(start, end)`
+    /// (`fx_SharedArrayBuffer_prototype_slice`): a species-constructed
+    /// SharedArrayBuffer holding the byte range.
+    SharedArrayBufferSlice,
     /// `ArrayBuffer.prototype.transfer` / `transferToFixedLength`.
     ArrayBufferTransfer,
     ArrayBufferTransferToFixedLength,
@@ -893,11 +950,18 @@ pub enum NativeMethod {
     /// `Promise.any(iterable)` (`fx_Promise_any`): live iterator consumption,
     /// first fulfillment, or an ordered `AggregateError`.
     PromiseAny,
+    /// `Promise.withResolvers()` (`fx_Promise_withResolvers`): a new
+    /// capability of the receiver, as a `{ promise, resolve, reject }` object.
+    PromiseWithResolvers,
+    /// `Promise.try(callback, ...args)` (`fx_Promise_try`): a new capability
+    /// of the receiver, resolved with the callback's result or rejected with
+    /// what it threw.
+    PromiseTry,
     /// A promise's resolve/reject function (XS's `fxResolvePromise`/
     /// `fxRejectPromise` host functions handed to the executor). Recognized
     /// in the `RUN` dispatch by a `promise_functions` side-table lookup, not
     /// bound as a prototype method; this variant is the marker the
-    /// `alloc_method` name/length machinery uses.
+    /// `alloc_named_method` name/length machinery uses.
     PromiseResolveFunction,
     PromiseRejectFunction,
     /// The anonymous length-2 closure `NewPromiseCapability` passes to a
@@ -920,6 +984,9 @@ pub enum NativeMethod {
     /// annexB stub is literally `*mxResult = *mxThis` — no instance check, no
     /// recompilation, arguments ignored — so the mirror returns `this` as-is.
     RegExpCompile,
+    /// `RegExp.escape(string)` (`fx_RegExp_escape`, `xsre.c`): the string
+    /// with every character that could change a pattern's meaning escaped.
+    RegExpEscape,
     /// `%RegExp.prototype%[Symbol.replace](string, replaceValue)`: coerce the
     /// subject and drive the shared RegExp replacement worker.
     RegExpReplace,
@@ -951,6 +1018,11 @@ pub enum NativeMethod {
     /// TypeError for a non-object `this`, a missing argument, or a refused
     /// define (a frozen receiver, a rejecting proxy trap).
     ErrorStackSetter,
+    /// `%ThrowTypeError%` (ES2024 10.2.4.1; XS's `fxThrowTypeError`): the
+    /// frozen poison behind a strict `arguments.callee` and
+    /// `%Function.prototype%`'s `caller`/`arguments` accessors. Every call
+    /// throws XS's "strict mode" TypeError.
+    ThrowTypeError,
     /// `String.prototype.match(regexp)` (`fx_String_prototype_match`): coerce
     /// the receiver to string, the argument to a RegExp, and dispatch to the
     /// matcher — the non-global path returns `exec`'s result; the global path
@@ -979,6 +1051,18 @@ pub enum NativeMethod {
     MapIteratorNext,
     SetIteratorNext,
     IteratorFrom,
+    /// `Iterator.concat(...items)` (`fx_Iterator_concat`): an Iterator
+    /// Helper yielding each item's iteration in turn.
+    IteratorConcat,
+    /// The Uint8Array base64 and hex members (`fx_Uint8Array_fromBase64`
+    /// &co., `xsDataView.c`): the two statics on `%Uint8Array%` and the four
+    /// methods on `%Uint8Array.prototype%`.
+    Uint8ArrayFromBase64,
+    Uint8ArrayFromHex,
+    Uint8ArraySetFromBase64,
+    Uint8ArraySetFromHex,
+    Uint8ArrayToBase64,
+    Uint8ArrayToHex,
     /// `%WrapForValidIteratorPrototype%.next()`: call the `next` method
     /// captured by `Iterator.from` with the wrapped iterator as receiver.
     IteratorWrapperNext,
@@ -1008,6 +1092,41 @@ pub enum NativeMethod {
     /// One of the Iterator Helper prototype methods, indexed in the order
     /// installed by `create_intrinsics`.
     IteratorHelper(u8),
+    /// `WeakRef.prototype.deref()` (`fx_WeakRef_prototype_deref`,
+    /// `xsMapSet.c`): the `[[WeakRefTarget]]` while it is alive, else
+    /// `undefined`. A live target is kept for the rest of the job
+    /// (`fxKeepDuringJobs`), which the quiescent-only collector satisfies by
+    /// construction: no collection runs before the crank ends.
+    WeakRefDeref,
+    /// `FinalizationRegistry.prototype.register(target, holdings[, token])`
+    /// (`fx_FinalizationRegistry_prototype_register`): append a cell to the
+    /// receiver's `[[Cells]]`. The target and token are held weakly, the
+    /// holdings strongly. Returns `undefined`.
+    FinalizationRegistryRegister,
+    /// `FinalizationRegistry.prototype.unregister(token)`
+    /// (`fx_FinalizationRegistry_prototype_unregister`): drop every cell
+    /// whose token is `token`; `true` when any was.
+    FinalizationRegistryUnregister,
+    /// ECMAScript URI percent encoding and decoding globals.
+    UriEncode,
+    UriEncodeComponent,
+    UriDecode,
+    UriDecodeComponent,
+    /// The Annex B `%Object.prototype%.__proto__` accessor (B.2.2.1,
+    /// `fx_Object_prototype___proto__get` / `…set`): the receiver's
+    /// `[[GetPrototypeOf]]` and `[[SetPrototypeOf]]`.
+    ObjectProtoGetter,
+    ObjectProtoSetter,
+    /// The Annex B legacy accessor helpers of `%Object.prototype%`
+    /// (B.2.2.2-B.2.2.5, `fx_Object_prototype___defineGetter__` &co.).
+    ObjectDefineGetter,
+    ObjectDefineSetter,
+    ObjectLookupGetter,
+    ObjectLookupSetter,
+    /// The Annex B `escape` and `unescape` globals (B.2.1, `fx_escape` /
+    /// `fx_unescape`, `xsGlobal.c`).
+    GlobalEscape,
+    GlobalUnescape,
 }
 
 /// One intrinsic (native) function ironhorse models. The variant is the
@@ -1064,6 +1183,19 @@ pub enum Native {
     Set,
     WeakMap,
     WeakSet,
+    /// `WeakRef` — the weak-reference constructor (`xsMapSet.c` `fx_WeakRef`).
+    /// Constructor-only; the target must be an object (the pinned XS rejects
+    /// symbols, as its `WeakMap` does). The per-instance `[[WeakRefTarget]]`
+    /// lives in the [`Interp::weak_refs`] side table, which the full collector
+    /// clears when the target dies (`fxMarkWeakStuff`).
+    WeakRef,
+    /// `FinalizationRegistry` — the cleanup-callback registry constructor
+    /// (`xsMapSet.c` `fx_FinalizationRegistry`). Constructor-only; the
+    /// callback must be callable. Its `[[Cells]]` live in the
+    /// [`Interp::finalization_registries`] side table; a cell whose target
+    /// dies in a collection is cleaned up at the next job boundary
+    /// (`fxCleanupFinalizationRegistries`).
+    FinalizationRegistry,
     /// The abstract `Iterator` constructor and its helper-method prototype.
     Iterator,
     /// `ArrayBuffer` — the raw byte-buffer constructor (`xsDataView.c`
@@ -1191,6 +1323,8 @@ impl Native {
             Native::Set => "Set",
             Native::WeakMap => "WeakMap",
             Native::WeakSet => "WeakSet",
+            Native::WeakRef => "WeakRef",
+            Native::FinalizationRegistry => "FinalizationRegistry",
             Native::Iterator => "Iterator",
             Native::ArrayBuffer => "ArrayBuffer",
             Native::SharedArrayBuffer => "SharedArrayBuffer",
@@ -1248,6 +1382,9 @@ impl Native {
             Native::Compartment => 1,
             Native::DataView => 1,
             Native::Date => 7,
+            // `fxBuildHostConstructor(the, mxCallback(fx_WeakRef), 1, …)` and
+            // its FinalizationRegistry twin: one required argument each.
+            Native::WeakRef | Native::FinalizationRegistry => 1,
             Native::Symbol
             | Native::Map
             | Native::Set
@@ -1318,6 +1455,10 @@ impl Native {
         v.push(("DataView", Native::DataView));
         v.push(("Promise", Native::Promise));
         v.push(("RegExp", Native::RegExp));
+        // Appended after the long-standing roster so the boot slot indices of
+        // every earlier intrinsic are unchanged; only the fingerprint moves.
+        v.push(("WeakRef", Native::WeakRef));
+        v.push(("FinalizationRegistry", Native::FinalizationRegistry));
         v
     }
 }

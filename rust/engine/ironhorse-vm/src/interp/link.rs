@@ -84,10 +84,24 @@ impl Interp {
     /// — so this cannot perturb top-level behavior. Called after the eval
     /// bridge relinks a unit's symbols.
     pub(super) fn refresh_special_ids_from_symbols(&mut self) {
+        self.refresh_special_ids_matching(None);
+    }
+
+    /// [`Self::refresh_special_ids_from_symbols`] for one name only, when
+    /// `only` is given. Appending a name to the table can fill no cache but
+    /// that name's: every other special name is either in the table already,
+    /// with its cache filled when it entered, or still absent from it.
+    pub(super) fn refresh_special_ids_matching(&mut self, only: Option<&SymbolName>) {
+        let only = match only.map(SymbolName::as_str) {
+            // No special name has a lone surrogate.
+            Some(None) => return,
+            Some(Some(name)) => Some(name),
+            None => None,
+        };
         let id_of = |ids: &SymbolIds, want: &str| ids.get(want).copied();
         macro_rules! fill {
             ($field:expr, $name:literal) => {
-                if $field.is_none() {
+                if $field.is_none() && only.is_none_or(|name| name == $name) {
                     $field = id_of(&self.symbol_ids, $name);
                 }
             };
@@ -155,8 +169,19 @@ impl Interp {
         // cannot be pre-interned or spoofed by guest JavaScript; no property
         // uses the minted id. Reusing the table avoids a schema-only atom.
         self.intern_symbol_key_reserved(self.template_cache);
+        // Every standard global, in its order, before the bindings the
+        // program's names select: a global object's own keys do not depend on
+        // which of them the program text spells.
+        let program_names = self.symbol_names.len();
+        self.install_standard_globals();
         let names = self.symbol_names.clone();
-        self.install_intrinsic_bindings(&names, 0, true, |_| true);
+        self.install_named_intrinsic_bindings(
+            &names,
+            0,
+            true,
+            |_| true,
+            |id| usize::from(id) <= program_names,
+        );
     }
 
     /// Reify boot-default properties used implicitly by newly linked natives.
@@ -207,7 +232,7 @@ impl Interp {
 
     /// Install one standard global binding if the current environment admits
     /// it and has not already created or deleted it.
-    fn install_global_intrinsic_binding(&mut self, name: &SymbolName, id: u16) {
+    pub(super) fn install_global_intrinsic_binding(&mut self, name: &SymbolName, id: u16) {
         if self.environment.binding_names.contains(&id) {
             return;
         }
@@ -279,21 +304,6 @@ impl Interp {
         }
     }
 
-    /// Populate only the current environment's standard globals. Creating a
-    /// sibling must not rerun the shared prototype-surface installer with an
-    /// all-names predicate, because that would resurrect shared guest edits.
-    pub(super) fn install_environment_global_bindings(&mut self, names: &[SymbolName]) {
-        let was_installing = self.installing_intrinsics;
-        self.installing_intrinsics = true;
-        for name in names {
-            let Some(&id) = self.symbol_ids.get(name) else {
-                continue;
-            };
-            self.install_global_intrinsic_binding(name, id);
-        }
-        self.installing_intrinsics = was_installing;
-    }
-
     /// Standard globals currently present in the machine name table but not in
     /// this environment's binding history, ordered by stable symbol id.
     ///
@@ -362,6 +372,24 @@ impl Interp {
         full: bool,
         keep: impl Fn(u16) -> bool,
     ) {
+        self.install_named_intrinsic_bindings(names, names_start, full, &keep, &keep);
+    }
+
+    /// [`Self::install_intrinsic_bindings`], where `named` admits the ids a
+    /// program named rather than those `keep` admits. Naming `Date`, a typed
+    /// array, `Intl`, an accessor's owning constructor or an Error installs
+    /// that whole surface at once, a convenience for programs that reflect on
+    /// it by runtime strings; the link pass interns every standard global's
+    /// name for its binding, and that alone must not count as naming them.
+    pub(super) fn install_named_intrinsic_bindings(
+        &mut self,
+        names: &[SymbolName],
+        names_start: usize,
+        full: bool,
+        keep: impl Fn(u16) -> bool,
+        named: impl Fn(u16) -> bool,
+    ) {
+        let is_named = |vm: &Self, name: &str| vm.symbol_ids.get(name).is_some_and(|&id| named(id));
         let was_installing = self.installing_intrinsics;
         self.installing_intrinsics = true;
         // Include dependencies in this same installation pass. A later crank
@@ -455,15 +483,19 @@ impl Interp {
                 self.done_id = Some(self.intern_static_key("done"));
             }
         }
-        // `Array.from`, `Object.fromEntries`, and `AggregateError` perform the
-        // full iterator protocol even when the guest source never spells
-        // `next`, `value`, or `done`. Reify those boot-default names before
-        // prototype-method linking so the mandatory observable
-        // `Get(iterator, "next")` sees `%ArrayIteratorPrototype%.next` (and can
-        // also observe an own override/getter on the returned iterator).
+        // `Array.from`, `Object.fromEntries`, `AggregateError`,
+        // `Math.sumPrecise` and `Iterator.concat` perform the full iterator
+        // protocol even when the guest source never spells `next`, `value`,
+        // or `done`. Reify those
+        // boot-default names before prototype-method linking so the mandatory
+        // observable `Get(iterator, "next")` sees
+        // `%ArrayIteratorPrototype%.next` (and can also observe an own
+        // override/getter on the returned iterator).
         if self.symbol_ids.contains_key("from")
             || self.symbol_ids.contains_key("fromEntries")
             || self.symbol_ids.contains_key("AggregateError")
+            || self.symbol_ids.contains_key("sumPrecise")
+            || self.symbol_ids.contains_key("concat")
         {
             for name in ["next", "done", "value", "return"] {
                 self.intern_static_key(name);
@@ -536,11 +568,9 @@ impl Interp {
         });
         let typed_array_proto =
             typed_array_ctor.and_then(|constructor| self.ctor_prototype.get(&constructor).copied());
-        let names_typed_array = TYPED_ARRAY_TYPES
-            .iter()
-            .any(|ty| self.symbol_ids.contains_key(ty.name));
+        let names_typed_array = TYPED_ARRAY_TYPES.iter().any(|ty| is_named(self, ty.name));
         let date_ctor = self.intrinsics.get("Date").copied();
-        let names_date = self.symbol_ids.contains_key("Date");
+        let names_date = is_named(self, "Date");
         // Keep the canonical rosters resident while allocations below can
         // unwind. A retry must see the same installer inputs.
         let methods = self.proto_methods.clone();
@@ -559,7 +589,7 @@ impl Interp {
                 Some(pid)
             } else if let Some(&id) = self.symbol_ids.get(mname) {
                 Some(id)
-            } else if proto == self.intl_object && self.symbol_ids.contains_key("Intl") {
+            } else if proto == self.intl_object && is_named(self, "Intl") {
                 // The `Intl.*` constructor and namespace-method properties are
                 // reachable reflectively through a string key (e.g.
                 // `verifyProperty(Intl, 'NumberFormat', {...})`) with no static
@@ -620,28 +650,30 @@ impl Interp {
                 );
             }
         }
-        // `%AsyncGeneratorPrototype%.constructor` points to `%AsyncGenerator%`
-        // (the common function prototype object), not to the dynamic
-        // `%AsyncGeneratorFunction%` constructor.  Its descriptor is
+        // `%GeneratorPrototype%.constructor` and
+        // `%AsyncGeneratorPrototype%.constructor` point to `%GeneratorFunction.prototype%`
+        // and `%AsyncGeneratorFunction.prototype%` (ES2024 27.5.1.1,
+        // 27.6.1.1), not to the dynamic constructors. Each descriptor is
         // non-writable, non-enumerable, and configurable.
         if let Some(cid) = self.constructor_id.filter(|&id| keep(id)) {
-            if full
-                || (self
-                    .find_property(self.async_generator_proto, cid)
-                    .is_none()
-                    && !self
-                        .accessors
-                        .contains_key(&(self.async_generator_proto, cid)))
-            {
-                self.set_own_unmetered_with_flag(
+            for (proto, function_proto) in [
+                (
                     self.async_generator_proto,
-                    cid,
-                    Slot::of(
-                        Kind::Reference,
-                        Payload::Reference(self.async_generator_function_proto),
-                    ),
-                    XS_DONT_SET_FLAG | XS_DONT_ENUM_FLAG,
-                );
+                    self.async_generator_function_proto,
+                ),
+                (self.generator_proto, self.generator_function_proto),
+            ] {
+                if full
+                    || (self.find_property(proto, cid).is_none()
+                        && !self.accessors.contains_key(&(proto, cid)))
+                {
+                    self.set_own_unmetered_with_flag(
+                        proto,
+                        cid,
+                        Slot::of(Kind::Reference, Payload::Reference(function_proto)),
+                        XS_DONT_SET_FLAG | XS_DONT_ENUM_FLAG,
+                    );
+                }
             }
         }
         // Inherited prototype data (Error `name`/`message`).
@@ -693,11 +725,9 @@ impl Interp {
             // earlier link already installed it does not re-install — a guest
             // redefinition of `format` survives.
             let guard_is_kept = if guard == "TypedArray" {
-                TYPED_ARRAY_TYPES
-                    .iter()
-                    .any(|ty| self.symbol_ids.get(ty.name).copied().is_some_and(&keep))
+                TYPED_ARRAY_TYPES.iter().any(|ty| is_named(self, ty.name))
             } else {
-                self.symbol_ids.get(guard).copied().is_some_and(&keep)
+                is_named(self, guard)
             };
             let property_is_kept = self.symbol_ids.get(pname).copied().is_some_and(&keep);
             if guard_is_kept || property_is_kept {
@@ -759,7 +789,7 @@ impl Interp {
                 "stack",
             ]
             .iter()
-            .any(|n| self.symbol_ids.contains_key(*n));
+            .any(|n| is_named(self, n));
             // The property id, not a later Error-family constructor name,
             // owns installation. Otherwise introducing RangeError resurrects
             // a stack property the guest deleted in an earlier crank.
@@ -781,11 +811,20 @@ impl Interp {
         }
         // Native numeric data properties (`Math.PI` &co.): bound as own
         // properties of their owner under the program-local id, unmetered.
+        // Each is a constant: `Math`'s and `Number`'s value properties and
+        // every `BYTES_PER_ELEMENT` are { writable: false, enumerable:
+        // false, configurable: false } (ECMA-262 21.1.2, 21.3.1, 23.2.6,
+        // 23.2.7), as XS builds them.
         let vdata = self.proto_value_data.clone();
         for (owner, pname, value) in &vdata {
             if let Some(&pid) = self.symbol_ids.get(*pname) {
                 if keep(pid) && (full || self.find_property(*owner, pid).is_none()) {
-                    self.set_own_unmetered(*owner, pid, *value);
+                    self.set_own_unmetered_with_flag(
+                        *owner,
+                        pid,
+                        *value,
+                        XS_DONT_DELETE_FLAG | XS_DONT_SET_FLAG | XS_DONT_ENUM_FLAG,
+                    );
                 }
             }
         }
@@ -865,6 +904,10 @@ impl Interp {
                 (self.map_iterator_proto, "Map Iterator"),
                 (self.set_iterator_proto, "Set Iterator"),
                 (self.regexp_string_iterator_proto, "RegExp String Iterator"),
+                // %IteratorHelperPrototype% (ES2025 27.1.2.1.2), the
+                // prototype of what `map`, `filter`, `take` and their siblings
+                // return.
+                (self.iterator_helper_proto, "Iterator Helper"),
                 (self.async_generator_proto, "AsyncGenerator"),
                 // The generator-family constructor prototypes each carry a
                 // `Symbol.toStringTag` string (ES2024 25.2.3.1 / 25.3.3.1 /
@@ -885,6 +928,47 @@ impl Interp {
                     self.async_generator_function_proto,
                     "AsyncGeneratorFunction",
                 ),
+                // The other tags XS installs (and the ECMA-402 and Temporal
+                // ones it lacks the objects for), so `Object.prototype.toString`
+                // names a Map, a Symbol wrapper or `JSON` as V8 and XS do
+                // rather than `[object Object]`. `%ArrayIteratorPrototype%`
+                // still has none: String iterators share it here, where XS
+                // tags the two `Array Iterator` and `String Iterator`.
+                (self.map_proto, "Map"),
+                (self.set_proto, "Set"),
+                (self.weakmap_proto, "WeakMap"),
+                (self.weakset_proto, "WeakSet"),
+                (self.weak_ref_proto, "WeakRef"),
+                (self.finalization_registry_proto, "FinalizationRegistry"),
+                (
+                    self.intrinsic_prototype("SharedArrayBuffer"),
+                    "SharedArrayBuffer",
+                ),
+                (
+                    self.intrinsic_prototype("DisposableStack"),
+                    "DisposableStack",
+                ),
+                (
+                    self.intrinsic_prototype("AsyncDisposableStack"),
+                    "AsyncDisposableStack",
+                ),
+                (self.async_function_proto, "AsyncFunction"),
+                (self.symbol_proto, "Symbol"),
+                (self.bigint_proto, "BigInt"),
+                (self.intrinsic_object("JSON"), "JSON"),
+                (self.intrinsic_object("Reflect"), "Reflect"),
+                (self.intrinsic_object("Atomics"), "Atomics"),
+                (self.intl_object, "Intl"),
+                (self.collator_proto, "Intl.Collator"),
+                (self.locale_proto, "Intl.Locale"),
+                (self.temporal_object, "Temporal"),
+                (self.temporal_instant_proto, "Temporal.Instant"),
+                (self.temporal_duration_proto, "Temporal.Duration"),
+                (self.temporal_plain_protos[0], "Temporal.PlainDate"),
+                (self.temporal_plain_protos[1], "Temporal.PlainTime"),
+                (self.temporal_plain_protos[2], "Temporal.PlainDateTime"),
+                (self.temporal_plain_protos[3], "Temporal.PlainYearMonth"),
+                (self.temporal_plain_protos[4], "Temporal.PlainMonthDay"),
             ] {
                 if proto.is_null() {
                     continue;
@@ -896,6 +980,27 @@ impl Interp {
                     Slot::of(Kind::String, Payload::String(off)),
                     XS_DONT_SET_FLAG | XS_DONT_ENUM_FLAG,
                 );
+            }
+        }
+        // `%ThrowTypeError%` is frozen (ES2024 10.2.4.1): `length` and `name`
+        // become fixed own data properties, and the function is not
+        // extensible. Once per machine: a later full link finds it sealed.
+        if let Some(thrower) = self.throw_type_error_function() {
+            if self.slots.get(thrower).flag & XS_DONT_PATCH_FLAG == 0 {
+                let name = self.functions[&thrower].name_chunk;
+                for (key, value) in [
+                    ("length", Slot::integer(0)),
+                    ("name", Slot::of(Kind::String, Payload::String(name))),
+                ] {
+                    let id = self.intern_static_key_unmetered(key);
+                    self.set_own_unmetered_with_flag(
+                        thrower,
+                        id,
+                        value,
+                        XS_DONT_ENUM_FLAG | XS_DONT_SET_FLAG | XS_DONT_DELETE_FLAG,
+                    );
+                }
+                self.slots.get_mut(thrower).flag |= XS_DONT_PATCH_FLAG;
             }
         }
         // `Promise[@@species]` is a configurable, non-enumerable accessor
@@ -1054,6 +1159,10 @@ impl Interp {
                 );
             }
         }
+        // `DisposableStack.prototype[@@dispose]` is the same function as its
+        // `dispose`, and likewise `disposeAsync` and `@@asyncDispose`. Take it
+        // from the roster rather than the prototype, where `dispose` is
+        // installed only once something names it.
         for (native, string_name, symbol_name) in [
             (Native::DisposableStack, "dispose", "dispose"),
             (Native::AsyncDisposableStack, "disposeAsync", "asyncDispose"),
@@ -1065,16 +1174,23 @@ impl Interp {
             else {
                 continue;
             };
-            let Some(&string_id) = self.symbol_ids.get(string_name) else {
+            let Some(function) = self
+                .proto_methods
+                .iter()
+                .find(|(holder, name, _)| *holder == proto && *name == string_name)
+                .map(|(_, _, function)| *function)
+            else {
                 continue;
             };
             let Some(symbol_id) = self.well_known_symbol_property_id(symbol_name) else {
                 continue;
             };
-            let function = self.boot_chain_get(proto, string_id);
-            if self.is_callable_value(function) {
-                self.set_own_unmetered_with_flag(proto, symbol_id, function, XS_DONT_ENUM_FLAG);
-            }
+            self.set_own_unmetered_with_flag(
+                proto,
+                symbol_id,
+                Slot::of(Kind::Reference, Payload::Reference(function)),
+                XS_DONT_ENUM_FLAG,
+            );
         }
         self.installing_intrinsics = was_installing;
     }
@@ -1346,6 +1462,36 @@ impl Interp {
         Ok(remapped)
     }
 
+    /// `%ThrowTypeError%`: the getter boot recorded for
+    /// `%Function.prototype%.caller`.
+    pub(super) fn throw_type_error_function(&self) -> Option<crate::value::SlotIndex> {
+        self.proto_accessors
+            .iter()
+            .find(|(holder, key, ..)| {
+                *holder == self.function_proto && *key == ProtoAccessorKey::String("caller")
+            })
+            .map(|&(_, _, getter, ..)| getter)
+    }
+
+    /// The boot intrinsic named `name` (a namespace object such as `JSON`),
+    /// or [`crate::value::SlotIndex::NULL`] in a profile without it.
+    fn intrinsic_object(&self, name: &str) -> crate::value::SlotIndex {
+        self.intrinsics
+            .get(name)
+            .copied()
+            .unwrap_or(crate::value::SlotIndex::NULL)
+    }
+
+    /// The `prototype` of the boot constructor named `name`, or
+    /// [`crate::value::SlotIndex::NULL`] in a profile without it.
+    pub(super) fn intrinsic_prototype(&self, name: &str) -> crate::value::SlotIndex {
+        self.intrinsics
+            .get(name)
+            .and_then(|ctor| self.ctor_prototype.get(ctor))
+            .copied()
+            .unwrap_or(crate::value::SlotIndex::NULL)
+    }
+
     /// Install the machine-wide intrinsic-surface suffix and then catch the
     /// current environment up on standard globals. Prototype surfaces are
     /// shared across compartments, so `installed_names_len` remains their
@@ -1390,6 +1536,31 @@ impl Interp {
         }
     }
 
+    /// Every object the boot rosters give lazily installed members, but the
+    /// global object, whose standard bindings link installs all at once
+    /// ([`Self::install_standard_globals`]): the initial
+    /// [`Self::pending_surfaces`].
+    pub(super) fn intrinsic_surface_holders(
+        &self,
+    ) -> std::collections::HashSet<crate::value::SlotIndex> {
+        let mut holders: std::collections::HashSet<_> = self
+            .proto_methods
+            .iter()
+            .map(|(owner, _, _)| *owner)
+            .chain(self.proto_data.iter().map(|(owner, _, _)| *owner))
+            .chain(self.proto_value_data.iter().map(|(owner, _, _)| *owner))
+            .chain(
+                self.proto_accessors
+                    .iter()
+                    .map(|(owner, _, _, _, _)| *owner),
+            )
+            .chain(self.intrinsics.get("Symbol").copied())
+            .chain(self.error_stack_accessor.map(|(owner, _, _)| owner))
+            .collect();
+        holders.remove(&self.environment.global_obj);
+        holders
+    }
+
     /// Ensure `inst` exposes every modeled string-named own intrinsic before
     /// `[[OwnPropertyKeys]]` observes it. A constructor reached through a
     /// runtime-computed global name can exist before any of its member names
@@ -1401,7 +1572,14 @@ impl Interp {
     /// leave guest deletions and replacements alone. Newly interned names
     /// describe boot properties that have never been observable in this
     /// machine, so their create-only installation is sound and unmetered.
+    /// Each lands at its place in the object's key order
+    /// ([`Self::place_intrinsic_key`]), so what was reflected on first, or
+    /// interned when, does not show.
     pub(super) fn materialize_intrinsic_own_surface(&mut self, inst: crate::value::SlotIndex) {
+        // Whether `inst` is still in `pending_surfaces` must not decide what
+        // this does: the set is derived at boot and not persisted, so a
+        // resumed machine would install, and charge, where its live twin did
+        // not.
         // Materialization is boot work, never authority to extend a sealed object.
         if self.slots.get(inst).flag & XS_DONT_PATCH_FLAG != 0 {
             return;
@@ -1438,11 +1616,15 @@ impl Interp {
         {
             member_names.push("stack");
         }
-        if inst == self.environment.global_obj {
-            member_names.extend(self.intrinsics.keys().copied());
-            member_names.extend(["undefined", "NaN", "Infinity", "globalThis"]);
+        // Installed beside the roster, once `constructor` is a name
+        // ([`Self::install_intrinsic_bindings`]).
+        if inst == self.async_generator_proto {
+            member_names.push("constructor");
         }
-        if member_names.is_empty() {
+        // The global object's standard bindings are all installed at link
+        // ([`Self::install_standard_globals`]), but reflecting on it still
+        // completes the pending suffix, as it does for an intrinsic.
+        if member_names.is_empty() && inst != self.environment.global_obj {
             return;
         }
         // Complete symbol-keyed boot surfaces before own-key reflection or
@@ -1467,72 +1649,7 @@ impl Interp {
             self.intern_static_key_unmetered(name);
         }
         self.install_pending_intrinsics();
-    }
-
-    /// String-key creation order for a standard intrinsic object's modeled
-    /// boot properties. XS creates callable members in case-insensitive name
-    /// order, followed by data constants in their declaration order. The VM's
-    /// native-function allocation order is an implementation detail and must
-    /// not leak through `[[OwnPropertyKeys]]`.
-    pub(super) fn intrinsic_own_string_order(
-        &self,
-        inst: crate::value::SlotIndex,
-    ) -> Option<Vec<u16>> {
-        if !self.intrinsics.values().any(|owner| *owner == inst) {
-            return None;
-        }
-        let mut callable_names: Vec<&'static str> = self
-            .proto_methods
-            .iter()
-            .filter_map(|(owner, name, _)| {
-                (*owner == inst && !matches!(*name, "length" | "name" | "prototype"))
-                    .then_some(*name)
-            })
-            .chain(
-                self.proto_accessors
-                    .iter()
-                    .filter_map(|(owner, key, _, _, _)| match key {
-                        ProtoAccessorKey::String(name)
-                            if *owner == inst
-                                && !matches!(*name, "length" | "name" | "prototype") =>
-                        {
-                            Some(*name)
-                        }
-                        _ => None,
-                    }),
-            )
-            .collect();
-        // `sort_by_cached_key`, not `sort_unstable_by_key`: the key allocates a
-        // String and the unstable form re-evaluates it on every comparison.
-        // The stable sort also pins the order of two names that differ only in
-        // case to their source order, rather than leaving it to the sort.
-        callable_names.sort_by_cached_key(|name| name.to_ascii_lowercase());
-        callable_names.dedup();
-
-        let mut names = callable_names;
-        for (owner, name, _) in &self.proto_data {
-            if *owner == inst && !names.contains(name) {
-                names.push(*name);
-            }
-        }
-        for (owner, name, _) in &self.proto_value_data {
-            if *owner == inst && !names.contains(name) {
-                names.push(*name);
-            }
-        }
-        if self.intrinsics.get("Symbol").copied() == Some(inst) {
-            for (name, _) in &self.well_known_symbols {
-                if !names.contains(name) {
-                    names.push(*name);
-                }
-            }
-        }
-        Some(
-            names
-                .into_iter()
-                .filter_map(|name| self.symbol_ids.get(name).copied())
-                .collect(),
-        )
+        self.pending_surfaces.remove(&inst);
     }
 
     /// Materialize a standard global when its name first enters the runtime

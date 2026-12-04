@@ -548,6 +548,20 @@ mod tests {
             Coverage::Serialized,
             Some("from_async"),
         ),
+        (
+            43,
+            "WeakRefs",
+            "weak_refs",
+            Coverage::Serialized,
+            Some("weak_refs"),
+        ),
+        (
+            44,
+            "FinalizationRegistries",
+            "finalization_registries",
+            Coverage::Serialized,
+            Some("finalization_registries"),
+        ),
     ];
 
     #[test]
@@ -657,6 +671,8 @@ mod tests {
             "private_values",
             "private_accessors",
             "disposable_stacks",
+            "weak_refs",
+            "finalization_registries",
             "regexps",
             "temporal_instants",
             "temporal_durations",
@@ -713,6 +729,14 @@ mod tests {
             // derived object-classification index is retained.
             "snapshot_dirt",
             "snapshot_baseline_identity",
+            // Boot holders whose intrinsic surface is not yet complete: a
+            // cache rebuilt at boot from the rosters and never stored. A
+            // restored machine starts with every holder pending, which only
+            // completes a complete surface again.
+            "pending_surfaces",
+            // Each intrinsic object's key ranks: derived at boot from the
+            // order tables, which the boot fingerprint covers, never stored.
+            "intrinsic_key_ranks",
         ];
         const TRANSIENTS: &[&str] = &[
             // Intrinsic linking is synchronous and restores this guard before
@@ -733,6 +757,7 @@ mod tests {
             "env",
             "direct_eval_hoist",
             "eval_direct",
+            "callee_binding_pending",
             "active_segment",
             "top_level_code",
             "result",
@@ -741,6 +766,11 @@ mod tests {
             // flight; every guarded entry releases its charge on return,
             // so it is `0` before control can reach a persistence boundary.
             "native_depth",
+            // The part of `native_depth` that frames run in place hold
+            // (STACK-DEPTH-REFACTOR.md §4.5): released as those frames are
+            // left, or by the loop that exits with them, so it too is `0` at a
+            // persistence boundary.
+            "held_total",
             // Array Iterator Proxy-Get context is installed only around one
             // synchronous trap call and restored on both success and throw.
             // `is_quiescent` additionally refuses a leaked context.
@@ -828,9 +858,12 @@ mod tests {
             "set_proto",
             "weakmap_proto",
             "weakset_proto",
+            "weak_ref_proto",
+            "finalization_registry_proto",
             "arraybuffer_proto",
             "dataview_proto",
             "array_iterator_proto",
+            "enumerator_proto",
             "string_proto",
             "number_proto",
             "boolean_proto",
@@ -1243,11 +1276,14 @@ mod tests {
             "resume_status",
             "eval_direct",
             "direct_eval_hoist",
+            "callee_binding_pending",
             // The in-flight thrown value.
             "exception",
             // The native-recursion budget in flight: every guarded entry
             // releases its charge on return, so it is `0` at a boundary.
             "native_depth",
+            // The part of it that frames run in place hold, likewise `0`.
+            "held_total",
             // The property-key id-space poison latch.
             "id_space_exhausted",
         ];

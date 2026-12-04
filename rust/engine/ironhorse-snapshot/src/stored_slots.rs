@@ -6,10 +6,10 @@ use crate::store::SmallState;
 use ironhorse_vm::snapshot_api::{
     AccessorRow, AsyncGeneratorRequestRow, AsyncGeneratorRow, AsyncRow, BoundFunctionRow,
     CombinatorRow, DisposableStackRow, DisposalRecordRow, EnvironmentRow, EvaluatorRow,
-    FromAsyncRow, FunctionStateSnapshot, GeneratorRow, HostFunctionRow, ModuleGraphSnapshot,
-    ModuleRecordRow, PrivateAccessorRow, PrivateElementSnapshot, PrivateValueRow,
-    PromiseClusterSnapshot, PromiseJobRow, PromiseReactionRow, PromiseRow, SavedFrameRow,
-    SavedJumpRow, SharedMachineSnapshot,
+    FinalizationCellRow, FinalizationRegistryRow, FromAsyncRow, FunctionStateSnapshot,
+    GeneratorRow, HostFunctionRow, ModuleGraphSnapshot, ModuleRecordRow, PrivateAccessorRow,
+    PrivateElementSnapshot, PrivateValueRow, PromiseClusterSnapshot, PromiseJobRow,
+    PromiseReactionRow, PromiseRow, SavedFrameRow, SavedJumpRow, SharedMachineSnapshot, WeakRefRow,
 };
 use ironhorse_vm::Slot;
 
@@ -63,7 +63,11 @@ macro_rules! metadata_row {
         };
     };
 }
-metadata_row!(crate::image::BufferImage, [owner, data, length, flags]);
+metadata_row!(WeakRefRow, [owner, target]);
+metadata_row!(
+    crate::image::BufferImage,
+    [owner, data, length, flags, max_length]
+);
 metadata_row!(
     ironhorse_vm::snapshot_api::CollatorData,
     [
@@ -365,6 +369,14 @@ row!(DisposalRecordRow {
     slots: [resource, method],
     metadata: [pass_resource]
 });
+row!(FinalizationRegistryRow {
+    slots: [callback, cells],
+    metadata: [owner, changed]
+});
+row!(FinalizationCellRow {
+    slots: [holdings],
+    metadata: [target, token]
+});
 row!(GeneratorRow {
     slots: [frame],
     metadata: [state, owner]
@@ -469,7 +481,7 @@ macro_rules! define_payload_visitors {
         decode_container: [$($container:tt)*],
         atom: $atom:expr,
         present($image:ident): $present:expr,
-        encode($state:ident): $encode:block,
+        encode($state:ident, $out:ident): $encode:block,
         canonicalize($bytes:ident): $canonicalize:block,
         slot_visit: $visit:ident,
     })*) => {
