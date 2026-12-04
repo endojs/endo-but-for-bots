@@ -225,7 +225,7 @@ The predecessor rejects a candidate artifact and retains its v29 Object surface.
 The [SQLite point-read fixture](../../tests/object_enumeration63_points.rs) sees
 the enumerability metadata of a skipped String and no access to its payload point.
 A direct Get reads that same payload as a positive control. Increasing an Array's
-length from 4 to `2^32 - 1` while retaining its three entries preserved the read
+length from 4 to `2^32 - 1` while retaining index 3 and the named property `z` preserved the read
 trace. A byte subview crossing a page boundary read those two backing pages and
 observed writes through a second view. The fixture checks warm and reopened stores.
 A [reentrant guest workload](../../tests/object_enumeration63_resources.rs) measured
