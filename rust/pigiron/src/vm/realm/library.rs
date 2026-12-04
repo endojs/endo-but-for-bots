@@ -391,7 +391,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             "Reflect.getOwnPropertyDescriptor" if self.profile.has_proxy() => self
                 .with_proxy_reflect_scratch(|vm| {
                     vm.check_reflect_object(input)?;
-                    let key = vm.proxy_descriptor_key(argument(args, 1))?;
+                    let key = vm.proxy_property_key(argument(args, 1))?;
                     match vm.proxy_observed_own_property(input, &key, true)? {
                         Some(property) => {
                             vm.retain_own_property(&property)?;
@@ -469,14 +469,12 @@ impl<G: StoreGroup> Vm<'_, G> {
             "Reflect.deleteProperty" if self.profile.has_proxy() => self
                 .with_proxy_reflect_scratch(|vm| {
                     vm.check_reflect_object(input)?;
-                    let key = vm.binding_property_key(argument(args, 1))?;
-                    vm.reserve_proxy_scratch(key.encoded_width())?;
+                    let key = vm.proxy_property_key(argument(args, 1))?;
                     vm.guest_delete(input, &key).map(Value::Bool)
                 }),
             "Reflect.has" if self.profile.has_proxy() => self.with_proxy_reflect_scratch(|vm| {
                 vm.check_reflect_object(input)?;
-                let key = vm.binding_property_key(argument(args, 1))?;
-                vm.reserve_proxy_scratch(key.encoded_width())?;
+                let key = vm.proxy_property_key(argument(args, 1))?;
                 vm.validate_dynamic_key(&key)?;
                 vm.guest_has_property(input, &key, true).map(Value::Bool)
             }),

@@ -75,7 +75,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         } else if !is_object(target) {
             return Err(Stop::TYPE_ERROR);
         }
-        let key = self.proxy_descriptor_key(argument(args, 1))?;
+        let key = self.proxy_property_key(argument(args, 1))?;
         let descriptor = argument(args, 2);
         if reflect {
             self.check_reflect_object(descriptor)?;
@@ -91,7 +91,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
     }
 
-    pub(super) fn proxy_descriptor_key(&mut self, argument: &Value) -> VmResult<PropertyKey> {
+    pub(super) fn proxy_property_key(&mut self, argument: &Value) -> VmResult<PropertyKey> {
         let primitive = self.primitive(argument, true)?;
         let key = match primitive.as_ref() {
             Value::Symbol(symbol) => PropertyKey::Symbol(*symbol),

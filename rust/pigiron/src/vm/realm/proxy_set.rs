@@ -185,8 +185,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         self.with_proxy_reflect_scratch(|vm| {
             let target = argument(args, 0);
             vm.check_reflect_object(target)?;
-            let key = vm.binding_property_key(argument(args, 1))?;
-            vm.reserve_proxy_scratch(key.encoded_width())?;
+            let key = vm.proxy_property_key(argument(args, 1))?;
             let value = argument(args, 2);
             let receiver = args.get(3).unwrap_or(target);
             vm.guest_set(target, receiver, &key, value, true)

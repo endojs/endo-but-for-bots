@@ -179,3 +179,38 @@ fn trapless_proxy_set_only_adds_the_three_exotic_debits() {
         );
     });
 }
+
+#[test]
+fn reflect_string_key_and_activation_share_the_outer_scratch_budget() {
+    scratch_with_profile(ScriptProfile::Proxy62, "", |vm| {
+        let target = Value::Object(vm.heap.allocate(ObjectKind::Ordinary).unwrap());
+        let args = [target, Value::String(vec![0xdc00, 0x61])];
+        // A native Reflect activation reserves 128 bytes. This two-unit key needs five.
+        for method in [
+            "Reflect.get",
+            "Reflect.set",
+            "Reflect.has",
+            "Reflect.deleteProperty",
+        ] {
+            let id = vm.profile.manifest().intrinsic(method).unwrap();
+            let remaining = vm.remaining_proxy_scratch();
+            let result = vm.with_proxy_scratch_scope(|vm| {
+                vm.reserve_proxy_scratch(remaining - 132)?;
+                vm.call_manifest(id, &Value::Undefined, &args)
+            });
+            assert!(
+                matches!(result, Err(Stop::Resource("proxy-scratch-bytes"))),
+                "{method}"
+            );
+            assert_eq!(vm.remaining_proxy_scratch(), remaining);
+        }
+        let get = vm.profile.manifest().intrinsic("Reflect.get").unwrap();
+        let remaining = vm.remaining_proxy_scratch();
+        let result = vm.with_proxy_scratch_scope(|vm| {
+            vm.reserve_proxy_scratch(remaining - 133)?;
+            vm.call_manifest(get, &Value::Undefined, &args)
+        });
+        assert_eq!(result.unwrap(), Value::Undefined);
+        assert_eq!(vm.remaining_proxy_scratch(), remaining);
+    });
+}
