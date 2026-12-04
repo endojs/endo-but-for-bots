@@ -113,7 +113,19 @@ pub use ironhorse_vm::{CHUNK_EXTENT_BYTES, SLOTS_PER_PAGE};
 /// commit seal are gone, and the manifest carries a random [`CommitToken`]
 /// in their place. Migration seeds the token from the stored seal and
 /// drops the leaf storage; rows and small-state payloads are unchanged.
-pub const STORE_SCHEMA_VERSION: u32 = 36;
+/// v37: the small state grows two sections — `WeakRef` targets and
+/// `FinalizationRegistry` callbacks, flags and cells (row schema 6, container
+/// format 25). Migration appends both as their CANONICAL empty payloads (a
+/// zero row count each, 16 bytes in all) rather than the ladder's zero-length
+/// frames, since no later step re-canonicalizes the small state as 26 → 27
+/// did for the frames appended before it. A v36-era machine was refused at
+/// the persist gate while it held either table, so it has nothing persisted
+/// in them by definition.
+/// v38: the buffers section may carry a resizable buffer's maximum byte
+/// length, and the typed-arrays and data-views sections length-tracking
+/// views (container format 26). Migration is an identity restamp: an older
+/// store has no resizable buffer.
+pub const STORE_SCHEMA_VERSION: u32 = 38;
 /// The oldest schema [`migrate_store`] can upgrade in place. Decode
 /// accepts the whole supported range; validation refuses an
 /// un-migrated older store with [`StoreError::NeedsMigration`], and
@@ -160,6 +172,13 @@ pub enum StoreError {
     /// which is why it is not [`StoreError::Io`]: a retry loop over a
     /// capability refusal never terminates.
     Unsupported(&'static str),
+    /// A [`CommitTokenSource`] cannot mint a commit's token: [`RandomTokens`]
+    /// on a target with neither a clock nor random hash keys
+    /// (`wasm32-unknown-unknown`), where the embedder supplies a source of
+    /// its own, or a source that keeps returning zero or the predecessor.
+    /// Nothing is committed, and a session refused this way still pairs with
+    /// its store.
+    TokenSource(&'static str),
     /// The CALLER's [`CheckpointBatch`] failed validation. The store is not
     /// implicated: this is a malformed request, and the inner error names
     /// which check it failed.
@@ -278,6 +297,7 @@ impl StoreError {
             | StoreError::PendingStateUnsupported { .. }
             | StoreError::Empty
             | StoreError::Unsupported(_)
+            | StoreError::TokenSource(_)
             | StoreError::EpochMismatch { .. }
             | StoreError::BaselineMismatch { .. }
             | StoreError::NotEmpty { .. }
@@ -335,6 +355,7 @@ impl std::fmt::Display for StoreError {
             StoreError::Empty => write!(f, "store has no committed epoch"),
             StoreError::Io(what) => write!(f, "store io error: {what}"),
             StoreError::Unsupported(what) => write!(f, "backend cannot {what}"),
+            StoreError::TokenSource(what) => write!(f, "cannot mint a commit token: {what}"),
             StoreError::BatchRejected(inner) => write!(f, "commit batch rejected: {inner}"),
             StoreError::EngineInvariant(what) => {
                 write!(f, "engine invariant violated: {what}")
@@ -547,16 +568,23 @@ impl std::fmt::Display for CommitToken {
 }
 
 /// Where commit tokens come from. The default, [`RandomTokens`], draws them
-/// from randomly keyed hasher state; tests inject their own.
+/// from randomly keyed hasher state. An embedder supplies its own through
+/// [`crate::machine::begin_store_session_with_tokens`] and
+/// [`crate::machine::StoreSession::set_token_source`], from its host's
+/// randomness where [`RandomTokens`] refuses; tests inject reproducible ones.
 ///
 /// The pairing of a session with its store is token equality, so tokens
 /// must be distinct across every store state a session could be pointed
 /// at, not just from their predecessor: a source that repeats itself on two
 /// copies of a store lets a session commit to the copy it did not read.
+/// That includes the copies a restart leaves behind, so a source must not
+/// repeat its sequence from one run to the next. Tokens need to be distinct,
+/// not secret.
 pub trait CommitTokenSource {
-    /// The next token. [`mint_token`] refuses zero and the predecessor, and
-    /// draws again.
-    fn next_token(&mut self) -> CommitToken;
+    /// The next token, or the reason this source cannot draw one, which
+    /// the commit that asked for it returns. [`mint_token`] refuses zero
+    /// and the predecessor, and draws again.
+    fn next_token(&mut self) -> Result<CommitToken, StoreError>;
 }
 
 /// The default [`CommitTokenSource`]: 128 bits from two SipHash states
@@ -564,11 +592,41 @@ pub trait CommitTokenSource {
 /// `RandomState`, whose keys are drawn per thread and advanced at every
 /// use), over a process-wide counter, the process id and the clock. Tokens
 /// need to be distinct, not secret.
+///
+/// WASI has no process id (`std::process::id` panics there, WASM-BLOCKERS.md
+/// B7), so on that target the id term is a constant and the counter, the
+/// clock and the per-thread hash keys keep tokens distinct.
+///
+/// On `wasm32-unknown-unknown` it refuses with [`StoreError::TokenSource`].
+/// The standard library has no clock there (`SystemTime::now` panics), and
+/// it keys `RandomState` from memory addresses, so the keys repeat from one
+/// run of a build to the next. With the counter starting at zero in every
+/// run, each run would mint the previous run's tokens. An embedder on that
+/// target supplies a source of its own.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RandomTokens;
 
+#[cfg(not(any(target_os = "wasi", all(target_family = "wasm", target_os = "unknown"))))]
+fn process_id() -> u32 {
+    std::process::id()
+}
+
+#[cfg(target_os = "wasi")]
+fn process_id() -> u32 {
+    0
+}
+
 impl CommitTokenSource for RandomTokens {
-    fn next_token(&mut self) -> CommitToken {
+    #[cfg(all(target_family = "wasm", target_os = "unknown"))]
+    fn next_token(&mut self) -> Result<CommitToken, StoreError> {
+        Err(StoreError::TokenSource(
+            "this target has no clock or random hash keys for RandomTokens; \
+             supply a CommitTokenSource",
+        ))
+    }
+
+    #[cfg(not(all(target_family = "wasm", target_os = "unknown")))]
+    fn next_token(&mut self) -> Result<CommitToken, StoreError> {
         use std::hash::{BuildHasher, Hasher};
         static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let count = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -581,35 +639,56 @@ impl CommitTokenSource for RandomTokens {
             let mut h = state.build_hasher();
             h.write_u64(count);
             h.write_u128(nanos);
-            h.write_u32(std::process::id());
+            h.write_u32(process_id());
             h.write_usize(lane);
             *half = h.finish();
         }
         let mut token = [0u8; 16];
         token[..8].copy_from_slice(&halves[0].to_be_bytes());
         token[8..].copy_from_slice(&halves[1].to_be_bytes());
-        CommitToken(token)
+        Ok(CommitToken(token))
     }
 }
 
 /// Mint the token of a commit whose predecessor is `prev`: nonzero and
-/// distinct from `prev`. A source that keeps returning either is broken,
-/// and this panics rather than spin on it: [`RandomTokens`] cannot, and
-/// an injected source is test tooling.
-pub fn mint_token(source: &mut dyn CommitTokenSource, prev: CommitToken) -> CommitToken {
+/// distinct from `prev`. A source's own refusal passes through. A source
+/// that keeps returning zero or the predecessor is broken, and this refuses
+/// it with [`StoreError::TokenSource`] rather than spin on it, or panic on
+/// what may be an embedder's source.
+pub fn mint_token(
+    source: &mut dyn CommitTokenSource,
+    prev: CommitToken,
+) -> Result<CommitToken, StoreError> {
     for _ in 0..64 {
-        let token = source.next_token();
+        let token = source.next_token()?;
         if !token.is_zero() && token != prev {
-            return token;
+            return Ok(token);
         }
     }
-    panic!("commit token source keeps returning zero or the predecessor");
+    Err(StoreError::TokenSource(
+        "the source keeps returning zero or the predecessor",
+    ))
 }
 
 /// Slot pages a `slot_count`-record arena occupies (the last page may
 /// be partial).
 pub fn slot_page_count(slot_count: u32) -> u32 {
     slot_count.div_ceil(SLOTS_PER_PAGE)
+}
+
+/// A chunk offset is a u32, so no arena this format describes is longer
+/// than `u32::MAX` bytes. Every reader that narrows a manifest's
+/// `chunk_len` to `usize` runs behind this check, so the narrowing is
+/// lossless on a 32-bit host too: a longer length would otherwise truncate
+/// there, and a wasm32 machine would resume a different arena from the same
+/// store than a 64-bit one.
+fn check_chunk_len(chunk_len: u64) -> Result<(), StoreError> {
+    if chunk_len > u64::from(u32::MAX) {
+        return Err(StoreError::Snapshot(SnapshotError::Corrupt(
+            "store manifest chunk length exceeds the chunk offset space",
+        )));
+    }
+    Ok(())
 }
 
 /// Chunk extents a `chunk_len`-byte arena occupies (the last extent
@@ -744,15 +823,9 @@ impl StoreManifest {
         let slot_count = u32::from_be_bytes(take4(&mut i)?);
         let slot_live = u32::from_be_bytes(take4(&mut i)?);
         let chunk_len = u64::from_be_bytes(take8(&mut i)?);
-        // A chunk offset is a u32, so no arena this format describes is
-        // longer. This is only the coarse bound; open's tail-row check
-        // ties the length to the stored rows before a lazy arena is sized
-        // from it.
-        if chunk_len > u64::from(u32::MAX) {
-            return Err(StoreError::Snapshot(SnapshotError::Corrupt(
-                "store manifest chunk length exceeds the chunk offset space",
-            )));
-        }
+        // This is only the coarse bound; open's tail-row check ties the
+        // length to the stored rows before a lazy arena is sized from it.
+        check_chunk_len(chunk_len)?;
         let free_len = u32::from_be_bytes(take4(&mut i)?);
         let epoch = u64::from_be_bytes(take8(&mut i)?);
         if store_schema >= 36 {
@@ -815,13 +888,16 @@ impl StoreManifest {
         let (collect_every, collections) = if store_schema >= 27 {
             let every = u32::from_be_bytes(take4(&mut i)?);
             let collections = u64::from_be_bytes(take8(&mut i)?);
-            let len = u32::from_be_bytes(take4(&mut i)?) as usize;
-            let end = i
-                .checked_add(len)
-                .ok_or(SnapshotError::Corrupt("manifest parent seal length"))?;
-            let bytes = p
-                .get(i..end)
-                .ok_or(SnapshotError::Corrupt("manifest parent seal truncated"))?;
+            let len = u32::from_be_bytes(take4(&mut i)?);
+            // Compared in u64, where the end cannot overflow, so every
+            // target refuses an oversized length as truncation.
+            if u64::from(len) > (p.len() - i) as u64 {
+                return Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                    "manifest parent seal truncated",
+                )));
+            }
+            let end = i + len as usize;
+            let bytes = &p[i..end];
             std::str::from_utf8(bytes)
                 .map_err(|_| SnapshotError::Corrupt("manifest parent seal not utf8"))?;
             i = end;
@@ -995,11 +1071,7 @@ pub fn check_batch(
     prior: Option<&StoreManifest>,
     batch: &CheckpointBatch,
 ) -> Result<(), StoreError> {
-    if batch.manifest.chunk_len > u64::from(u32::MAX) {
-        return Err(StoreError::Snapshot(SnapshotError::Corrupt(
-            "store manifest chunk length exceeds the chunk offset space",
-        )));
-    }
+    check_chunk_len(batch.manifest.chunk_len)?;
     let n_pages = slot_page_count(batch.manifest.slot_count) as usize;
     let n_exts = chunk_extent_count(batch.manifest.chunk_len) as usize;
     let n_frees = free_seg_count(batch.manifest.free_len) as usize;
@@ -1250,7 +1322,7 @@ impl SmallState {
     /// dirty-diffed segment rows — but the section slot
     /// stays so the layout is stable; the atom container path still
     /// carries the list via the image, not this encoding.
-    pub fn encode_sections(&self) -> [Vec<u8>; 32] {
+    pub fn encode_sections(&self) -> [Vec<u8>; crate::store_sections::SMALL_SECTION_COUNT] {
         crate::store_sections::SmallSection::ALL.map(|section| self.encode_section(section))
     }
 
@@ -1682,14 +1754,44 @@ fn migrate_step(manifest: &mut StoreManifest, small: &mut Vec<u8>) -> Result<(),
         7 => manifest.cranks = 0,
         // 25 → 26: NAME entries become canonical XS CESU-8.
         25 => *small = names_to_cesu8(small)?,
-        // 26 → 27: one canonical encoding of the small state.
-        26 => *small = SmallState::decode_legacy(small)?.encode(),
+        // 26 → 27: one canonical encoding of the small state, framed as
+        // schema 27 frames it. The legacy decoder reads this build's whole
+        // roster, so the sections schema 37 appends are read here as the
+        // empty legacy frames the ladder would have appended, and dropped
+        // again from the canonical encoding for the 36 → 37 step to append
+        // in canonical form.
+        26 => {
+            let mut whole = std::mem::take(small);
+            for _ in crate::store_sections::section_count_at(schema + 1)
+                ..crate::store_sections::SMALL_SECTION_COUNT
+            {
+                whole.extend_from_slice(&0u32.to_be_bytes());
+            }
+            *small = crate::store_sections::small_state_at_schema(
+                &SmallState::decode_legacy(&whole)?.encode(),
+                schema + 1,
+            )?;
+        }
         // 27 → 28 split the retired small-state leaf into sections over the
         // same payloads, and 28 through 35 are identity restamps (payloads
         // that an older schema could not carry are simply absent). 35 → 36
         // drops the root, the seal and the leaves, which the manifest
         // decode and `replace_for_migration` take care of.
         27..=35 => {}
+        // 36 → 37: the two weak-reference sections, appended as the canonical
+        // encoding of an empty table (a zero u32 row count framed by its
+        // length), which is what every later reader expects of a stored
+        // section; the zero-length frames the LADDER appends were only ever
+        // canonicalized by the 26 → 27 step, which this step comes after.
+        36 => {
+            for payload in crate::store_sections::weak_sections_empty() {
+                small.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+                small.extend_from_slice(&payload);
+            }
+        }
+        // 37 → 38 is an identity restamp: a resizable buffer's maximum and a
+        // length-tracking view are encodings an older store never holds.
+        37 => {}
         _ => match LADDER.iter().find(|&&(target, _)| target - 1 == schema) {
             Some(&(_, extra_len)) => small.resize(small.len() + extra_len, 0),
             None => {
@@ -1909,6 +2011,13 @@ pub fn encode_chunk_extent(chunks: &[u8], ext: u32) -> Vec<u8> {
 /// predecessor ([`CommitToken::ZERO`] for an empty store) and carries a
 /// fresh token from [`RandomTokens`].
 ///
+/// # Panics
+///
+/// Where [`RandomTokens`] refuses (`wasm32-unknown-unknown`).
+/// [`import_from_container`] returns that refusal instead, and a session
+/// takes the embedder's source
+/// ([`crate::machine::begin_store_session_with_tokens`]).
+///
 /// ```compile_fail
 /// use ironhorse_snapshot::{CommitToken, MachineImage, image_to_batch};
 /// fn unchecked_batch(image: &MachineImage) { image_to_batch(image, 1, CommitToken::ZERO); }
@@ -1918,7 +2027,7 @@ pub fn image_to_batch(
     epoch: u64,
     prev_token: CommitToken,
 ) -> CheckpointBatch {
-    image_to_batch_with_cadence(image, epoch, prev_token, 0, &mut RandomTokens)
+    image_to_batch_with_cadence(image, epoch, prev_token, 0, random_token(prev_token))
 }
 
 /// Build an arbitrary full batch for adversarial tooling, without a live gate.
@@ -1929,17 +2038,25 @@ pub fn image_to_batch_unchecked(
     epoch: u64,
     prev_token: CommitToken,
 ) -> CheckpointBatch {
-    encode_image_batch(image, epoch, prev_token, 0, &mut RandomTokens)
+    encode_image_batch(image, epoch, prev_token, 0, random_token(prev_token))
 }
 
+/// A token from [`RandomTokens`] for the batch builders that cannot return
+/// its refusal.
+fn random_token(prev_token: CommitToken) -> CommitToken {
+    mint_token(&mut RandomTokens, prev_token).unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// The full-write batch of `image`, carrying `token`, already minted
+/// against `prev_token`.
 pub(crate) fn image_to_batch_with_cadence(
     image: &crate::image::GatedImage,
     epoch: u64,
     prev_token: CommitToken,
     collect_every: u32,
-    tokens: &mut dyn CommitTokenSource,
+    token: CommitToken,
 ) -> CheckpointBatch {
-    encode_image_batch(image.image(), epoch, prev_token, collect_every, tokens)
+    encode_image_batch(image.image(), epoch, prev_token, collect_every, token)
 }
 
 fn encode_image_batch(
@@ -1947,7 +2064,7 @@ fn encode_image_batch(
     epoch: u64,
     prev_token: CommitToken,
     collect_every: u32,
-    tokens: &mut dyn CommitTokenSource,
+    token: CommitToken,
 ) -> CheckpointBatch {
     let manifest = StoreManifest {
         version: image.version.clone(),
@@ -1964,7 +2081,7 @@ fn encode_image_batch(
         cranks: 0,
         collect_every,
         collections: 0,
-        token: mint_token(tokens, prev_token),
+        token,
     };
     let small = crate::snapshot_roster::small_from_image(image);
     let small_bytes = small.encode();
@@ -2034,6 +2151,10 @@ pub fn check_open_gates(
             found: manifest.signature.clone(),
         }));
     }
+    // The manifest decoder refuses this, but a store may hand back a
+    // manifest it never encoded; every open path passes here before it
+    // narrows the length.
+    check_chunk_len(manifest.chunk_len)?;
     Ok(())
 }
 
@@ -2488,6 +2609,12 @@ pub fn export_to_container(store: &dyn HeapStore) -> Result<Vec<u8>, StoreError>
 /// The container gates are the check: the store this writes is then trusted
 /// like any other (the store-seam design's trust model).
 /// Untouched legacy pages need not be rewritten until checkpoint dirties them.
+///
+/// The commit's token comes from [`RandomTokens`], so on
+/// `wasm32-unknown-unknown` this refuses with [`StoreError::TokenSource`].
+/// There, restore the container with [`crate::machine::from_snapshot_bytes`]
+/// and begin a session over the machine with the embedder's source
+/// ([`crate::machine::begin_store_session_with_tokens`]).
 pub fn import_from_container(
     bytes: &[u8],
     expected_sig: &Signature,
@@ -2504,10 +2631,14 @@ pub fn import_from_container(
             "stored property id outside the name and symbol-key tables",
         )));
     }
-    store.commit(&image_to_batch(
-        &crate::image::GatedImage::new(image)?,
+    let image = crate::image::GatedImage::new(image)?;
+    let token = mint_token(&mut RandomTokens, CommitToken::ZERO)?;
+    store.commit(&image_to_batch_with_cadence(
+        &image,
         1,
         CommitToken::ZERO,
+        0,
+        token,
     ))
 }
 
@@ -2568,8 +2699,10 @@ pub fn check_migration_baseline(
 #[derive(Default)]
 pub struct MemoryStore {
     manifest: Option<StoreManifest>,
-    /// The whole framed small state of a store stamped before schema 28,
-    /// which kept it as one leaf; empty once `sections` holds it.
+    /// The framed small state of a store stamped before schema 37: whole,
+    /// as the schemas before 28 kept it, or the 32 sections of 28 through
+    /// 36, which only the migration ladder reads and which this build
+    /// does not keep apart. Empty once `sections` holds the state.
     small: Vec<u8>,
     sections: Option<[Vec<u8>; crate::store_sections::SMALL_SECTION_COUNT]>,
     section_leaves: Option<crate::store_sections::SectionLeaves>,
@@ -2603,10 +2736,15 @@ impl HeapStore for MemoryStore {
         small: &[u8],
     ) -> Result<(), StoreError> {
         check_migration_baseline(&self.manifest()?, from)?;
-        let sections = if to.store_schema >= 28 {
+        let sections = if to.store_schema >= crate::store_sections::WEAK_SECTIONS_SCHEMA {
             let refs = crate::store_sections::split_small_state(small)?;
             Some(std::array::from_fn(|id| refs[id].to_vec()))
         } else {
+            if to.store_schema >= crate::store_sections::SECTIONED_SCHEMA {
+                // Framed at its schema's own count, which this build keeps
+                // whole: only the ladder reads it, at that count.
+                crate::store_sections::split_small_state_at(small, to.store_schema)?;
+            }
             None
         };
         self.section_leaves = sections.as_ref().map(|rows| {
@@ -2994,6 +3132,18 @@ mod tests {
                             "small state index-props section"
                         ))
                     ),
+                    32 => assert_eq!(
+                        error,
+                        StoreError::Snapshot(SnapshotError::Corrupt(
+                            "small state weak-ref section"
+                        ))
+                    ),
+                    33 => assert_eq!(
+                        error,
+                        StoreError::Snapshot(SnapshotError::Corrupt(
+                            "small state finalization-registry section"
+                        ))
+                    ),
                     _ => unreachable!(),
                 }
             }
@@ -3166,12 +3316,28 @@ mod tests {
                 }
             );
         }
-        // Every other step leaves the small state alone, except the two
-        // that rewrite it (25 and 26), and 7 resets the crank counter.
+        // 36 → 37 appends the two weak-reference sections as CANONICAL
+        // empty payloads (a zero row count each), not zero-length frames:
+        // nothing after it re-canonicalizes the small state.
+        {
+            let mut manifest = StoreManifest {
+                store_schema: 36,
+                ..base.clone()
+            };
+            let mut small = vec![0x71, 0x00, 0xff];
+            migrate_step(&mut manifest, &mut small).unwrap();
+            let mut expected_small = vec![0x71, 0x00, 0xff];
+            expected_small.extend_from_slice(&[0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0]);
+            assert_eq!(small, expected_small);
+            assert_eq!(manifest.store_schema, 37);
+        }
+        // Every other step leaves the small state alone, except the three
+        // that rewrite it (25, 26 and 36), and 7 resets the crank counter.
         for schema in STORE_SCHEMA_MIN_SUPPORTED..STORE_SCHEMA_VERSION {
             if LADDER.iter().any(|&(target, _)| target == schema + 1)
                 || schema == 25
                 || schema == 26
+                || schema == 36
             {
                 continue;
             }
@@ -3508,6 +3674,8 @@ mod tests {
             intl_bound_functions: Vec::new(),
             private_elements: ironhorse_vm::snapshot_api::PrivateElementSnapshot::default(),
             disposable_stacks: Vec::new(),
+            weak_refs: Vec::new(),
+            finalization_registries: Vec::new(),
             generators: Vec::new(),
             promise_cluster: ironhorse_vm::snapshot_api::PromiseClusterSnapshot::default(),
             arguments_brands: Vec::new(),
@@ -3549,6 +3717,8 @@ mod tests {
             intl_bound_functions: Vec::new(),
             private_elements: ironhorse_vm::snapshot_api::PrivateElementSnapshot::default(),
             disposable_stacks: Vec::new(),
+            weak_refs: Vec::new(),
+            finalization_registries: Vec::new(),
             generators: Vec::new(),
             promise_cluster: ironhorse_vm::snapshot_api::PromiseClusterSnapshot::default(),
             arguments_brands: Vec::new(),
@@ -3984,22 +4154,24 @@ mod tests {
     fn mint_token_redraws_zero_and_the_predecessor() {
         struct Script(Vec<CommitToken>);
         impl CommitTokenSource for Script {
-            fn next_token(&mut self) -> CommitToken {
-                self.0.remove(0)
+            fn next_token(&mut self) -> Result<CommitToken, StoreError> {
+                Ok(self.0.remove(0))
             }
         }
         let prev = CommitToken([1; 16]);
         let fresh = CommitToken([2; 16]);
         let mut source = Script(vec![CommitToken::ZERO, prev, fresh]);
-        assert_eq!(mint_token(&mut source, prev), fresh);
+        assert_eq!(mint_token(&mut source, prev), Ok(fresh));
         let mut stuck = Script(vec![prev; 64]);
-        assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            mint_token(&mut stuck, prev)
-        }))
-        .is_err());
+        assert_eq!(
+            mint_token(&mut stuck, prev),
+            Err(StoreError::TokenSource(
+                "the source keeps returning zero or the predecessor"
+            ))
+        );
         let mut random = RandomTokens;
         let drawn: std::collections::HashSet<CommitToken> = (0..64)
-            .map(|_| mint_token(&mut random, CommitToken::ZERO))
+            .map(|_| mint_token(&mut random, CommitToken::ZERO).unwrap())
             .collect();
         assert_eq!(drawn.len(), 64);
         assert!(!drawn.contains(&CommitToken::ZERO));
@@ -4220,6 +4392,8 @@ mod tests {
             "small state promise section",
             "small state async section",
             "small state index-props section",
+            "small state weak-ref section",
+            "small state finalization-registry section",
         ];
         let sections = crate::store_sections::split_small_state(&canonical).unwrap();
         let mut offset = 0;
@@ -4364,6 +4538,10 @@ mod tests {
             store_schema: 26,
             ..current.clone()
         };
+        // A schema-26 state carries the 32 sections of its day; the two
+        // weak-reference sections schema 37 appends are not part of it, and
+        // the ladder puts them back.
+        let legacy = crate::store_sections::small_state_at_schema(&legacy, 26).unwrap();
         store
             .replace_for_migration(&current, &old, &legacy)
             .unwrap();
@@ -4424,7 +4602,13 @@ mod tests {
             store_schema: STORE_SCHEMA_VERSION - 1,
             ..current.clone()
         };
-        let small = store.read_small_state().unwrap();
+        // Schema 36 had no weak-reference sections: the restamped state is
+        // framed as that schema framed it.
+        let small = crate::store_sections::small_state_at_schema(
+            &store.read_small_state().unwrap(),
+            old.store_schema,
+        )
+        .unwrap();
         store.replace_for_migration(&current, &old, &small).unwrap();
         assert_eq!(
             migrate_store(&mut store, &sig()).unwrap_err(),
@@ -4504,11 +4688,15 @@ mod tests {
             ))
             .unwrap();
         let current = inner.manifest().unwrap();
-        let small = inner.read_small_state().unwrap();
+        // The last schema before the weak-reference sections, whose framing
+        // this build's roster is not.
         let stale = StoreManifest {
-            store_schema: STORE_SCHEMA_VERSION - 1,
+            store_schema: crate::store_sections::WEAK_SECTIONS_SCHEMA - 1,
             ..current.clone()
         };
+        let small = inner.read_small_state().unwrap();
+        let stale_small =
+            crate::store_sections::small_state_at_schema(&small, stale.store_schema).unwrap();
         // An unreadable small state: the refusal comes before the read.
         let mut store = ProbeStore {
             inner,
@@ -4542,14 +4730,24 @@ mod tests {
         );
         assert_eq!(store.inner.manifest().unwrap(), current);
         assert_eq!(
-            MemoryStore::new().replace_for_migration(&current, &stale, &small),
+            MemoryStore::new().replace_for_migration(&current, &stale, &stale_small),
             Err(StoreError::Empty)
         );
+        // A write to an older schema's layout takes that schema's framing,
+        // and only that: this build's roster is not what schema 36 framed.
+        assert_eq!(
+            store.inner.replace_for_migration(&current, &stale, &small),
+            Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                "extra small sections"
+            )))
+        );
+        assert_eq!(store.inner.manifest().unwrap(), current);
         store
             .inner
-            .replace_for_migration(&current, &stale, &small)
+            .replace_for_migration(&current, &stale, &stale_small)
             .unwrap();
         assert_eq!(store.inner.manifest().unwrap(), stale);
+        assert_eq!(store.inner.read_small_state().unwrap(), stale_small);
     }
 
     /// Open and the metadata-scale validator answer the compatibility gates
@@ -4570,7 +4768,11 @@ mod tests {
             store_schema: STORE_SCHEMA_VERSION - 1,
             ..current.clone()
         };
-        let small = inner.read_small_state().unwrap();
+        let small = crate::store_sections::small_state_at_schema(
+            &inner.read_small_state().unwrap(),
+            older.store_schema,
+        )
+        .unwrap();
         inner
             .replace_for_migration(&current, &older, &small)
             .unwrap();

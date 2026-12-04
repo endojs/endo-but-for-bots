@@ -305,6 +305,17 @@ impl Interp {
     /// `function_environment` opcodes. Meters the measured allocation
     /// cluster [`FUNCTION_DEFINE_METERING`].
     pub(super) fn new_function(&mut self, name: u16) -> crate::value::SlotIndex {
+        self.new_function_with_prototype(name, true)
+    }
+
+    /// [`Self::new_function`], with the default `.prototype` object's
+    /// `constructor` back-reference only when `constructor_link`: a generator
+    /// function's prototype object has none (ES2024 15.5.4, 27.3.4).
+    fn new_function_with_prototype(
+        &mut self,
+        name: u16,
+        constructor_link: bool,
+    ) -> crate::value::SlotIndex {
         self.meter.tick_raw(FUNCTION_DEFINE_METERING);
         // `fxNewFunctionInstance` runs `fxRenameFunction`; naming the
         // instance with a real id (an inferred `var f = function(){}` or a
@@ -356,7 +367,7 @@ impl Interp {
         // [`FUNCTION_DEFINE_METERING`] cluster, so it is written unmetered —
         // and only when the program names `constructor` (otherwise the property
         // is unobservable and non-`constructor` programs stay byte-identical).
-        if let Some(cid) = self.constructor_id {
+        if let Some(cid) = self.constructor_id.filter(|_| constructor_link) {
             self.set_own_unmetered_with_flag(
                 proto,
                 cid,
@@ -395,7 +406,7 @@ impl Interp {
     /// function instance; that extra allocation cluster over the plain
     /// `function` define is the calibrated [`GENERATOR_FUNCTION_EXTRA_METERING`].
     pub(super) fn new_generator_function(&mut self, name: u16) -> crate::value::SlotIndex {
-        let f = self.new_function(name);
+        let f = self.new_function_with_prototype(name, false);
         // Re-chain the function instance's own `[[Prototype]]` to
         // `%GeneratorFunction.prototype%` (XS's `mxGeneratorFunctionPrototype`)
         // rather than `%Function.prototype%`, so `(function*(){}).constructor`
@@ -664,6 +675,25 @@ impl Interp {
         }
     }
 
+    /// [[Get]] of a property whose own descriptor is `own`: its value, or
+    /// its getter called on `receiver` (undefined without one).
+    fn own_descriptor_value(
+        &mut self,
+        code: &[u8],
+        own: OrdinaryDescriptor,
+        receiver: Slot,
+    ) -> Result<Slot, Step> {
+        if let Some(value) = own.value {
+            return Ok(value);
+        }
+        match own.get {
+            Some(getter) if getter.kind != Kind::Undefined => {
+                self.run_callback(code, getter, receiver, &[])
+            }
+            _ => Ok(Slot::undefined()),
+        }
+    }
+
     /// `Function.prototype.bind(thisArg, ...boundArgs)`
     /// (`fx_Function_prototype_bind`): create a bound function. The receiver
     /// (`this`, at `base`) must be a modeled function; `thisArg` is arg 0 and the
@@ -672,7 +702,12 @@ impl Interp {
     /// its `.name` is `"bound "` + the target's name; calling it invokes the
     /// target with the bound `this` + bound args prepended through
     /// [`Self::invoke_value`].
-    pub(super) fn make_bound_function(&mut self, base: usize, argc: usize) -> Result<Slot, Step> {
+    pub(super) fn make_bound_function(
+        &mut self,
+        code: &[u8],
+        base: usize,
+        argc: usize,
+    ) -> Result<Slot, Step> {
         let this = self
             .stack
             .get(base)
@@ -683,18 +718,29 @@ impl Interp {
         // shape is handled directly by the call opcode. A **native** receiver
         // (native constructor/method) is equally in `functions`, so it binds
         // through the same record — its bound call re-dispatches the native.
-        // `Function.prototype.bind` step 2 (ECMA-262 20.2.3.2): if the target
-        // is **not callable**, throw a TypeError (catchable). A callable proxy
-        // is bindable per spec, but a bound-of-proxy call is not yet modeled,
-        // so keep the honest skip rather than throw wrongly.
+        // A callable Proxy binds too: its bound call and construct go through
+        // the general Call and Construct. `Function.prototype.bind` step 2
+        // (ECMA-262 20.2.3.2): if the target is **not callable**, throw a
+        // TypeError (catchable).
         let target = match this.value {
-            Payload::Reference(r) if self.functions.contains_key(&r) => r,
-            Payload::Reference(r) if self.slot_is_callable(r) => {
-                return Err(Step::Host(Halt::NotImplemented(
-                    "bind:non-user-function-receiver",
-                )));
+            Payload::Reference(r)
+                if self.functions.contains_key(&r) || self.slot_is_callable(r) =>
+            {
+                r
             }
             _ => return Err(self.catchable_type_error_msg("this: not a Function instance".into())),
+        };
+        let proxy_target = self.proxies.contains_key(&target);
+        // BoundFunctionCreate takes its [[Prototype]] from the target's
+        // [[GetPrototypeOf]] (ECMA-262 10.4.1.3 step 1), a Proxy's trap
+        // included, before `length` and `name` are read.
+        let proto = if proxy_target {
+            match self.mop_get_prototype(code, target)?.value {
+                Payload::Reference(proto) => proto,
+                _ => crate::value::SlotIndex::NULL,
+            }
+        } else {
+            self.instance_prototype(target)
         };
         let this_arg = self
             .stack
@@ -727,22 +773,65 @@ impl Interp {
         } else {
             Vec::new()
         };
-        // Bound `.length` = max(0, target.length - boundArgs) and bound `.name`
-        // = "bound " + target.name (XS reads the target's own `length`/`name`).
-        let target_arity = self.functions.get(&target).map(|fi| fi.arity).unwrap_or(0);
-        let bound_len = target_arity.saturating_sub(nbound);
-        let name_length = self
-            .functions
-            .get(&target)
-            .map(|info| self.str_content(info.name_chunk).len() / 2)
-            .unwrap_or(0);
+        // `Function.prototype.bind` steps 4-10 (ECMA-262 20.2.3.2): the bound
+        // `length` is max(0, target.length - boundArgs) when the target has an
+        // own `length` holding a Number, else 0, and the bound `name` is
+        // "bound " + target.name when that is a String. Both go through the
+        // target's [[GetOwnProperty]] and [[Get]], so a deleted, redefined or
+        // inherited `length`/`name` is the one bound, as in
+        // `fx_Function_prototype_bind`.
+        //
+        // A function's own descriptors are read without a native frame; only
+        // a getter, or a `name` inherited after a delete, runs the general
+        // [[Get]]. A frame here would lower every bound-call nesting ceiling
+        // by one. A Proxy target answers through its traps: HasOwnProperty
+        // (`getOwnPropertyDescriptor`), then Get (`get`).
+        let target_slot = Slot::of(Kind::Reference, Payload::Reference(target));
+        let length_id = self.intern_static_key("length");
+        let name_id = self.intern_static_key("name");
+        let mut bound_len = 0.0f64;
+        let own_length = if proxy_target {
+            self.mop_get_own_property(code, target, length_id)?
+        } else {
+            self.mop_get_own_property_inner(code, target, length_id)?
+        };
+        if let Some(own) = own_length {
+            let target_length = if proxy_target {
+                self.mop_get(code, target, length_id, target_slot)?
+            } else {
+                self.own_descriptor_value(code, own, target_slot)?
+            };
+            let target_length = match numeric_of(&target_length) {
+                Some(n) if n.is_nan() => 0.0,
+                Some(n) => n.trunc(),
+                None => 0.0,
+            };
+            bound_len = (target_length - f64::from(nbound)).max(0.0);
+        }
+        let target_name = if proxy_target {
+            self.mop_get(code, target, name_id, target_slot)?
+        } else {
+            match self.mop_get_own_property_inner(code, target, name_id)? {
+                Some(own) => self.own_descriptor_value(code, own, target_slot)?,
+                None => self.mop_get(code, target, name_id, target_slot)?,
+            }
+        };
+        let name_chunk = match target_name.value {
+            Payload::String(off) if target_name.kind == Kind::String => Some(off),
+            _ => None,
+        };
+        let name_length = name_chunk.map_or(0, |off| self.str_content(off).len() / 2);
         let mut bound_units = self.reserve_work_scratch(name_length + 6)?;
         bound_units.extend("bound ".encode_utf16());
-        if let Some(info) = self.functions.get(&target) {
-            bound_units.extend(self.str_units(info.name_chunk));
+        if let Some(off) = name_chunk {
+            bound_units.extend(self.str_units(off));
         }
         let bound_name = SymbolName::from_units(&bound_units).to_string();
-        let inst = self.slots.alloc(Slot::instance(self.function_proto));
+        // A length that `FuncInfo.arity` cannot hold (Infinity, or past
+        // i32::MAX, which the synthesized property reads as an integer) is an
+        // ordinary own data property with the same attributes instead.
+        let synthesized_len = (bound_len <= f64::from(i32::MAX)).then_some(bound_len as u32);
+        let inst = self.slots.alloc(Slot::instance(proto));
         let name_chunk = self.chunks.alloc(&units_to_be16(&bound_units));
         // Register in `functions` (native/method None) so `.length`/`.name`
         // read back the bound values through the ordinary GET_PROPERTY arm.
@@ -751,7 +840,7 @@ impl Interp {
             FuncInfo {
                 name: bound_name,
                 name_chunk,
-                arity: bound_len,
+                arity: synthesized_len.unwrap_or(0),
                 ..FuncInfo::default()
             },
         );
@@ -763,6 +852,21 @@ impl Interp {
                 args: bound_args,
             },
         );
+        if synthesized_len.is_none() {
+            let defined = self.mop_define_own_property(
+                code,
+                inst,
+                length_id,
+                OrdinaryDescriptor {
+                    value: Some(Slot::number(bound_len)),
+                    writable: Some(false),
+                    enumerable: Some(false),
+                    configurable: Some(true),
+                    ..OrdinaryDescriptor::default()
+                },
+            )?;
+            debug_assert!(defined, "a fresh bound function accepts its length");
+        }
         Ok(Slot::of(Kind::Reference, Payload::Reference(inst)))
     }
 
@@ -807,5 +911,66 @@ impl Interp {
                 self.mop_define_own_property(code, robj, id, desc)
             }
         }
+    }
+
+    /// SetFunctionName for a definition the compiler flagged `XS_NAME_FLAG`
+    /// (XS's `fxRenameFunction` from `fxOrdinaryDefineOwnProperty` and
+    /// `fxDefinePrivateProperty`): an anonymous function or class value takes
+    /// its key's name, `prefix`ed for an accessor; a symbol key gives its
+    /// description in brackets, or the empty string without one. Only a
+    /// function whose own `name` is still the synthesized empty string is
+    /// renamed: a class that defined its own `name`, or deleted it in a static
+    /// block, keeps that, as the specification names a class before its
+    /// static elements run.
+    pub(in crate::interp) fn name_defined_function(
+        &mut self,
+        value: Slot,
+        key: DefinedKey,
+        prefix: &str,
+    ) {
+        let Payload::Reference(f) = value.value else {
+            return;
+        };
+        let Some(name_id) = self.name_id else {
+            return;
+        };
+        let anonymous = value.kind == Kind::Reference
+            && self
+                .functions
+                .get(&f)
+                .is_some_and(|info| info.name.is_empty())
+            && !self.deleted_fn_meta.contains(&(f, name_id))
+            && self.find_property(f, name_id).is_none();
+        if !anonymous {
+            return;
+        }
+        let mut units: Vec<u16> = prefix.encode_utf16().collect();
+        match key {
+            DefinedKey::Index(index) => units.extend(index.to_string().encode_utf16()),
+            DefinedKey::Id(id) => match self.symbol_key_ids.descriptor(id) {
+                Some(descriptor) => {
+                    if let Payload::String(off) = self.slots.get(descriptor).value {
+                        units.push(u16::from(b'['));
+                        units.extend(self.str_units(off));
+                        units.push(u16::from(b']'));
+                    }
+                }
+                None => {
+                    if let Some(name) = (id as usize)
+                        .checked_sub(1)
+                        .and_then(|i| self.symbol_names.get(i))
+                    {
+                        units.extend(name.to_units());
+                    }
+                }
+            },
+        }
+        let name_chunk = self.chunks.alloc(&units_to_be16(&units));
+        let name = SymbolName::from_units(&units).to_string();
+        self.functions.update(&f, |info| {
+            info.name = name;
+            info.name_chunk = name_chunk;
+        });
+        self.meter.tick_builtin_some(2);
     }
 }

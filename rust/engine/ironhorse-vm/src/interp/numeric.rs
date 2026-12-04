@@ -11,9 +11,48 @@ pub(super) enum ArithOp {
     Mod,
 }
 
-/// Whether `b` is an ASCII byte XS's `fxSkipSpaces` treats as whitespace.
-fn is_ecma_ws(b: u8) -> bool {
-    matches!(b, 0x09 | 0x0A | 0x0B | 0x0C | 0x0D | 0x20)
+/// The byte length of the WhiteSpace or LineTerminator code point that
+/// starts `bytes` (CESU-8), or 0: StrWhiteSpaceChar (ES2024 7.1.4.1.1), which
+/// XS's `fxSkipSpaces` also recognizes. Every such code point is in the BMP,
+/// so it is one, two or three bytes; U+180E is not one of them.
+fn leading_ws_len(bytes: &[u8]) -> usize {
+    let (code_point, len) = match *bytes {
+        [b, ..] if b < 0x80 => (u32::from(b), 1),
+        [b0 @ 0xC0..=0xDF, b1, ..] => ((u32::from(b0 & 0x1F) << 6) | u32::from(b1 & 0x3F), 2),
+        [b0 @ 0xE0..=0xEF, b1, b2, ..] => (
+            (u32::from(b0 & 0x0F) << 12) | (u32::from(b1 & 0x3F) << 6) | u32::from(b2 & 0x3F),
+            3,
+        ),
+        _ => return 0,
+    };
+    if super::text::is_ecma_whitespace(code_point) {
+        len
+    } else {
+        0
+    }
+}
+
+/// The byte length of the WhiteSpace or LineTerminator code point that ends
+/// `bytes`, or 0 (see [`leading_ws_len`]).
+fn trailing_ws_len(bytes: &[u8]) -> usize {
+    (1..=3.min(bytes.len()))
+        .find(|&len| {
+            let start = bytes.len() - len;
+            // A code point starts at a byte that is not a continuation.
+            bytes[start] & 0xC0 != 0x80 && leading_ws_len(&bytes[start..]) == len
+        })
+        .unwrap_or(0)
+}
+
+/// The offset of the first byte past the leading whitespace of `bytes`.
+fn skip_leading_ws(bytes: &[u8]) -> usize {
+    let mut i = 0;
+    loop {
+        match leading_ws_len(&bytes[i..]) {
+            0 => return i,
+            len => i += len,
+        }
+    }
 }
 
 /// `fx_parseInt` (`xsNumber.c`): the integer prefix parse over the CESU-8
@@ -23,10 +62,7 @@ fn is_ecma_ws(b: u8) -> bool {
 /// empty digit run is `NaN`. No `mxMeterSome`, no chunk.
 pub(super) fn parse_int(bytes: &[u8], mut radix: i32) -> Slot {
     let n = bytes.len();
-    let mut i = 0;
-    while i < n && is_ecma_ws(bytes[i]) {
-        i += 1;
-    }
+    let mut i = skip_leading_ws(bytes);
     let mut sign = 1.0f64;
     match bytes.get(i) {
         Some(b'+') => i += 1,
@@ -76,43 +112,88 @@ pub(super) fn parse_int(bytes: &[u8], mut radix: i32) -> Slot {
     }
 }
 
-/// The non-decimal integral arm of `Number.prototype.toString(radix)`.
-/// ECMAScript permits an implementation-defined digit algorithm for this
-/// radix-generalized spelling. Integers up to the exact-number boundary need
-/// no rounding choice, so repeated division produces the canonical digits.
-pub(super) fn number_to_radix_string(number: f64, radix: u32) -> Option<Vec<u8>> {
+/// The non-decimal arm of `Number.prototype.toString(radix)`. ECMAScript
+/// leaves the digits of a radix other than 10 implementation-defined, so this
+/// is XS's algorithm (`fx_Number_prototype_toString`, after V8's): the
+/// fraction emits digits until they distinguish the value from its neighbors
+/// (at most 2047), rounding the last one half to even, and an integer part
+/// past `2**53 * radix` is divided down, its low digits written as zeros.
+pub(super) fn number_to_radix_string(number: f64, radix: u32) -> Vec<u8> {
+    const DIGITS: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    const FRACTION_PART_LENGTH: usize = 2048;
     if number.is_nan() {
-        return Some(b"NaN".to_vec());
+        return b"NaN".to_vec();
     }
-    if number == f64::INFINITY {
-        return Some(b"Infinity".to_vec());
-    }
-    if number == f64::NEG_INFINITY {
-        return Some(b"-Infinity".to_vec());
+    if number.is_infinite() {
+        return if number < 0.0 {
+            b"-Infinity".to_vec()
+        } else {
+            b"Infinity".to_vec()
+        };
     }
     if number == 0.0 {
-        return Some(b"0".to_vec());
+        return b"0".to_vec();
     }
-    if number.fract() != 0.0 || number.abs() > 9007199254740992.0 {
-        return None;
+    let radix_f = f64::from(radix);
+    let value = number.abs();
+    let mut integer = value.floor();
+    let mut fraction = value - integer;
+    // Half the gap to the next Number up, and never below the least
+    // subnormal.
+    let next = f64::from_bits(value.to_bits() + 1);
+    let mut delta = (0.5 * (next - value)).max(f64::from_bits(1));
+    let mut fraction_digits = Vec::new();
+    if fraction >= delta {
+        loop {
+            fraction *= radix_f;
+            delta *= radix_f;
+            let digit = fraction as usize;
+            fraction_digits.push(DIGITS[digit]);
+            fraction -= digit as f64;
+            if (fraction > 0.5 || (fraction == 0.5 && digit & 1 == 1)) && fraction + delta > 1.0 {
+                // Round up, carrying into the integer part when every
+                // fraction digit was the radix's last.
+                loop {
+                    let Some(last) = fraction_digits.pop() else {
+                        integer += 1.0;
+                        break;
+                    };
+                    let last = DIGITS.iter().position(|&d| d == last).unwrap_or(0);
+                    if last + 1 < radix as usize {
+                        fraction_digits.push(DIGITS[last + 1]);
+                        break;
+                    }
+                }
+                break;
+            }
+            if fraction < delta || fraction_digits.len() + 1 >= FRACTION_PART_LENGTH {
+                break;
+            }
+        }
     }
-    let negative = number.is_sign_negative();
-    let mut magnitude = number.abs() as u64;
     let mut reversed = Vec::new();
-    while magnitude != 0 {
-        let digit = (magnitude % radix as u64) as u8;
-        reversed.push(if digit < 10 {
-            b'0' + digit
-        } else {
-            b'a' + digit - 10
-        });
-        magnitude /= radix as u64;
+    let exact_limit = 9_007_199_254_740_991.0 * radix_f;
+    while integer > exact_limit {
+        reversed.push(b'0');
+        integer /= radix_f;
     }
-    if negative {
+    loop {
+        let modulo = integer % radix_f;
+        reversed.push(DIGITS[modulo as usize]);
+        integer = (integer - modulo) / radix_f;
+        if integer < 1.0 {
+            break;
+        }
+    }
+    if number < 0.0 {
         reversed.push(b'-');
     }
     reversed.reverse();
-    Some(reversed)
+    if !fraction_digits.is_empty() {
+        reversed.push(b'.');
+        reversed.extend_from_slice(&fraction_digits);
+    }
+    reversed
 }
 
 /// `fxStringToNumber` (`xsdtoa.c`): coerce a CESU-8 string to a number.
@@ -124,15 +205,15 @@ pub(super) fn number_to_radix_string(number: f64, radix: u32) -> Option<Vec<u8>>
 /// `strtod2` equivalent).
 pub(super) fn string_to_number(bytes: &[u8], whole: bool) -> f64 {
     let n = bytes.len();
-    let mut i = 0;
-    while i < n && is_ecma_ws(bytes[i]) {
-        i += 1;
-    }
+    let i = skip_leading_ws(bytes);
     if whole {
         // Trim trailing whitespace; the body must consume the rest exactly.
         let mut end = n;
-        while end > i && is_ecma_ws(bytes[end - 1]) {
-            end -= 1;
+        loop {
+            match trailing_ws_len(&bytes[i..end]) {
+                0 => break,
+                len => end -= len,
+            }
         }
         let body = &bytes[i..end];
         if body.is_empty() {
@@ -424,15 +505,21 @@ pub(super) fn loose_equals(a: &Slot, b: &Slot) -> bool {
     }
 }
 
-/// The i64 value of a decoded integer TypedArray element (an `Integer` or, for
-/// a large `Uint32`, a `Number` slot). Used as the arithmetic operand of an
-/// `Atomics` read-modify-write; the write re-wraps to the element width.
-pub(super) fn element_slot_to_i64(s: Slot) -> i64 {
-    match s.value {
-        Payload::Integer(i) => i as i64,
-        Payload::Number(n) => n as i64,
-        _ => 0,
+/// A Number's integer part modulo 2^64 (NaN and the infinities are 0): the
+/// bits every integer element conversion (`ToInt8` ... `ToUint32`) keeps the
+/// low bytes of, since each element width divides 64. A Rust `f64 as u64`
+/// cast saturates instead.
+pub(super) fn number_to_u64_wrapping(n: f64) -> u64 {
+    if !n.is_finite() {
+        return 0;
     }
+    let n = n.trunc();
+    if n.abs() < 9_223_372_036_854_775_808.0 {
+        return n as i64 as u64;
+    }
+    // At or above 2^63 a Number is a multiple of 2^11, so the remainder and
+    // its complement are exact.
+    n.rem_euclid(18_446_744_073_709_551_616.0) as u64
 }
 
 /// Render a value without access to its arenas.

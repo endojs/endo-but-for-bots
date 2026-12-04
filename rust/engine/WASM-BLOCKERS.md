@@ -40,11 +40,13 @@ A `wasm32-unknown-unknown` build needs **no imports at all**.
 
 It is **not** yet deterministic across targets, even with `consensus` on.
 An audit confirmed 27 sites where native x86_64 and wasm32 behave differently (B7).
-Most give the same guest program a different answer or a different computron count.
-The rest are host-side: a checkpoint that aborts on wasm32, a crafted store, error values, a
-WASI panic, and a restore that follows hash order.
-Examples are allocating near a heap ceiling, growing arrays or side tables past wasm32's
-allocation limits, and one three-line program that crashes the wasm32 engine outright.
+The sites in heap admission, in `usize` arithmetic and in unadmitted host allocations are fixed,
+among them a three-line program that crashed the wasm32 engine outright, and the arrays and side
+tables that grew past wasm32's allocation limits.
+The others are host-side, and all are fixed: a checkpoint that aborted on wasm32 (the whole-heap
+writer streams), a crafted store, error values, a WASI panic, and a restore that follows hash order.
+What remains are B7's latent issues, among them ceilings raised to exactly the consensus caps,
+which still diverge.
 The probes that stay clear of those sites and of the host limits in B3 and B8 matched native
 exactly.
 
@@ -52,14 +54,14 @@ What stands in the way, in order of severity:
 
 | # | Blocker | Layer | Kind |
 |---|---------|-------|------|
-| B1 | Stable Rust cannot link a wasm artifact with `panic=unwind`; the engine requires unwinding, including for guest-catchable errors | toolchain / engine | **hard** |
-| B7 | Heap admission, unadmitted host allocations, `usize` arithmetic and snapshot decoding depend on the target, so native and wasm32 diverge in results and metering; one tiny program crashes wasm32 | engine | **hard (consensus)** |
+| B1 | Stable Rust cannot link a wasm artifact with `panic=unwind`; the engine requires unwinding, including for guest-catchable errors; option 1 adopted, std is rebuilt with unwinding on the pinned toolchain (`scripts/build-wasm.py`) | toolchain / engine | **hard**, worked around |
+| B7 | Ceilings raised to the consensus caps still depend on the target, so native and wasm32 can diverge in results and metering; heap admission, `usize` arithmetic, snapshot decoding and unadmitted host allocations are fixed | engine | **hard (consensus)** |
 | B3 | The native-recursion budget assumes an 8 MiB stack; smaller wasm stacks overflow **before** the budget halts, sometimes on programs the engine accepts natively | engine / host | configuration for Wasmtime and Node, **hard in browsers and workerd** |
-| B8 | The ceilings do not bound memory: up to 4–5× the chunk ceiling for a running string heap and about 6× while a snapshot of it is written, unbounded for arrays and side tables; a cap that fails `memory.grow` makes programs trap or halt early with `HeapExhausted` where native completes or halts later, and Cloudflare documents replacing the whole isolate, but whether production fails `memory.grow` first is not known | engine / host | **hard under a 128 MB cap** |
+| B8 | The ceilings do not bound memory: up to 4–5× the chunk ceiling for a running string heap, plus one container while a snapshot of it is written (the writer streams now; it used to be about 6×), and up to 6.6× at a checkpoint of an array heap now that array items and side tables are charged against it; a cap that fails `memory.grow` makes programs trap or halt early with `HeapExhausted` where native completes or halts later, and Cloudflare documents replacing the whole isolate, but whether production fails `memory.grow` first is not known | engine / host | **hard under a 128 MB cap** |
 | B2 | Wasm exception-handling encoding: LLVM emits the legacy form by default, and Wasmtime accepts only the standard `exnref` form | toolchain / host | configuration |
 | B4 | Default-feature builds diverge between native and wasm in `Math` results and therefore in metering | engine features | configuration (use `consensus`) |
 | B5 | The worker binary depends on threads, `flock`, bundled C SQLite and POSIX files; `FileStore` does not work on WASI | worker / store | port work |
-| B6 | No CI builds or runs the engine on wasm; the one WASI test script is not wired in | CI | process |
+| B6 | CI builds the engine for both wasm targets and runs the one WASI test script (`build-ironhorse-wasm`), and runs the native-against-wasm32 differential's fast shard (`cross-target-ironhorse`); the slow shard and engine test suites on wasm are not run | CI | process |
 
 [Browser-specific considerations](#browser-specific-considerations) follow the blockers.
 
@@ -82,16 +84,31 @@ The interpreter, compiler, RegExp and snapshot codec use no `std::thread`, `std:
 `std::env` or networking.
 Three public modules do touch the OS:
 
-- `ironhorse-snapshot`'s documented `FileStore` (`store_file.rs`) uses `std::fs` and
-  `std::process::id()`.
-  On `wasm32-wasip1`, `begin_store_session` into a `FileStore` panics with "unsupported",
-  because `getpid` is unavailable.
+- `ironhorse-snapshot`'s documented `FileStore` (`store_file.rs`) uses `std::fs`.
 - `ironhorse-snapshot`'s `machine` module: `MachineSnapshot::suspend_to_cas` and
-  `resume_from_cas` use `std::fs`, and the CAS temporary name uses `std::process::id()`
-  (`machine.rs:114`), so `suspend_to_cas` also panics on `wasm32-wasip1`.
+  `resume_from_cas` use `std::fs`.
 - `ironhorse-vm`'s hidden `source_scan` module (`source_scan.rs:11`) uses `std::fs`.
 
-All three build, but only `MemoryStore` or a host-imported store is usable on wasm.
+All three build.
+None asks for a process id on WASI any longer (B7), so on `wasm32-wasip1` a `FileStore` session
+and a CAS suspend and resume work in a preopened directory, as `scripts/test-snapshot-wasi.py`
+checks.
+On `wasm32-unknown-unknown`, which has no filesystem, a store session runs over `MemoryStore`
+or a host-imported store on commit tokens the embedder supplies.
+The default source, `RandomTokens`, would read `SystemTime::now()`, which panics there, and std
+keys its hashers there from addresses that repeat from one run of a build to the next.
+Without the clock each run would mint the previous run's tokens, so on that target it refuses
+with `StoreError::TokenSource`, and a session's first commit refuses with it.
+The embedder passes its host's randomness as a `CommitTokenSource` to
+`begin_store_session_with_tokens` or `begin_shared_store_session_with_tokens`, and gives a
+resumed session one with `set_token_source` before it checkpoints.
+In Node, a `wasm32-unknown-unknown` build whose source imports `crypto.getRandomValues` begins,
+checkpoints, and resumes both eagerly and lazily; begun with the default source, it refuses and
+hands the machine back.
+`scripts/test-snapshot-wasi.py` runs the same API on `wasm32-wasip1`
+(`ironhorse-snapshot/tests/commit_token_source.rs`).
+`import_from_container` still draws from `RandomTokens` and refuses there too; restoring the
+container with `from_snapshot_bytes` and beginning a session over the machine serves instead.
 
 `Date.now` does not read a host clock.
 `HashMap` seeding works on both targets.
@@ -240,12 +257,28 @@ Option 1 is the only route that works without engine changes.
 Option 3 needs the `Poisoned` refactor first.
 Option 2 lifts the constraint for good.
 
+**Status (2026-10-14): option 1 adopted, accepting the unstable feature for now.**
+The official wasm build is `scripts/build-wasm.py`, the one place the recipe lives.
+It keeps the pinned 1.91.1 compiler and that toolchain's pinned `rust-src`, and stands in for a
+nightly channel with `RUSTC_BOOTSTRAP=1`: a pinned compiler with its pinned `rust-src` is
+reproducible, a nightly channel is not, so `rust-toolchain.toml` does not change.
+The script rebuilds `std` and `panic_unwind` with `-C panic=unwind` and wasm exception handling
+(`-Zbuild-std=std,panic_unwind`) and builds every workspace member that can target wasm for
+`wasm32-wasip1` and `wasm32-unknown-unknown`, with overflow checks on from the workspace
+`release` profile.
+`stack-lanes/build_probe.py` imports its flags and environment, and CI's `build-ironhorse-wasm`
+job runs it on every change to the engine (B6).
+Options 2 and 3 remain the routes that would retire the toolchain cost.
+
 ## B7: native and wasm32 diverge wherever accounting or allocation depends on the host
 
 A consensus build must give the same result and the same computrons on every target.
 An audit of the engine for native-versus-wasm32 divergence confirmed 27 distinct sites.
 Each guest-visible site was reproduced by running the same program on the native probe and on
 the wasm32 probe under Wasmtime, both with `consensus`, and comparing the full output line.
+Those repros are kept in `stack-lanes/differential/cross-target.js` and `cross-target.slow.js`,
+and CI compares them on both targets (B6); `stack-lanes/expected-divergence/wasmtime.json`
+lists the ones that still diverge.
 The snapshot and store findings used crafted inputs or host calls.
 It found them through five lenses: host-layout charges, casts, overflow points, floating point,
 and snapshots.
@@ -256,12 +289,13 @@ are latent issues listed below.
 
 ### Admission charged by Rust memory layout
 
-Deterministic heap admission sometimes measures Rust memory rather than guest data.
+Deterministic heap admission measured Rust memory rather than guest data.
 `admit_scratch` and its siblings (`ironhorse-vm/src/interp/admission.rs:106`, `:208-216`,
-`:223`) charge `capacity * size_of::<T>()` against the chunk ceiling.
-The RegExp compiler and matcher do the same against their own byte budgets.
-For any `T` that contains `usize`, a `Vec` header or a pointer, native and wasm32 charge
-different amounts, so a program near a ceiling halts on one target and completes on the other.
+`:223`) charged `capacity * size_of::<T>()` against the chunk ceiling.
+The RegExp compiler and matcher did the same against their own byte budgets.
+For any `T` that contains `usize`, a `Vec` header or a pointer, native and wasm32 charged
+different amounts, so a program near a ceiling halted on one target and completed on the other.
+Every site below is fixed (see [Status](#status)); the wasm32 column is from before the fix.
 
 | Site | Element type (native / wasm32 bytes) | Program | Native | wasm32 |
 |---|---|---|---|---|
@@ -274,21 +308,22 @@ different amounts, so a program near a ceiling halts on one target and completes
 | `ironhorse-regexp/src/compile.rs:953`, `:955-962`, `:1366-1375`, `:1717` | `Node` (64 / 40), `Vec<u32>` headers (24 / 12) | `new RegExp('a'.repeat(420000)).test('a')` | `HeapExhausted`, 288,772 | `Return false`, 321,730 |
 | `ironhorse-regexp/src/matcher.rs:129`, `:190-193` | `State` (40 / 24), `AssertionData` (16 / 8) | `new RegExp('()'.repeat(129)+'a*$').test('a'.repeat(62500))` | `HeapExhausted`, 202,597 | `Return true`, 203,696 |
 
-For `new RegExp` and RegExp literals, guest `try`/`catch` cannot hide the difference.
-The regexp compiler's limit becomes an uncatchable `HeapExhausted` natively.
-Top-level literals become a compile-time `RegExpResourceLimit` natively but compile on wasm32.
-A wasm32 snapshot that holds such a `RegExp` is refused when restored natively, with
+For `new RegExp` and RegExp literals, guest `try`/`catch` could not hide the difference.
+The regexp compiler's limit became an uncatchable `HeapExhausted` natively.
+Top-level literals became a compile-time `RegExpResourceLimit` natively but compiled on wasm32.
+A wasm32 snapshot that held such a `RegExp` was refused when restored natively, with
 `Corrupt("regexp side table: persisted source does not compile")`
 (`ironhorse-snapshot/src/snapshot_roster.rs:950`).
-`json.rs:1199` (`(ReadKey, usize)`, 16 / 12) is masked today by a stricter check before it.
+`json.rs:1199` (`(ReadKey, usize)`, 16 / 12) was masked by a stricter check before it.
 
-The fix is to charge a fixed, declared width per element type instead of `size_of::<T>()`.
-Use the audited 64-bit widths, with a compile-time assertion on 64-bit targets, so native
-thresholds do not move.
+Each site now charges a fixed, declared width per element type instead of `size_of::<T>()`.
+The widths are the audited 64-bit layouts, with a compile-time assertion on 64-bit targets, so
+native thresholds do not move.
 
 ### Unadmitted host allocations
 
-Some guest-driven storage is never admitted against a ceiling at all.
+Some guest-driven storage was never admitted against a ceiling at all.
+Every site below is fixed (see [Status](#status)); the wasm32 column is from before the fix.
 Its only bound is host memory, and wasm32 has less of it.
 Rust's `Vec` also refuses any single allocation larger than `isize::MAX` bytes, which is
 2 GiB on wasm32.
@@ -305,20 +340,25 @@ At the same point native completes, or halts deterministically.
 | Typed-array `join`, typed-array and array `toLocaleString` (`natives/buffer.rs:558`, `:287`, `natives/array.rs:4482`) | a long separator or long elements | `HeapExhausted` | capacity-overflow panic, trap |
 | `Function` constructor (`interp/eval.rs:226`, then `ironhorse-compile/src/lexer.rs:167`) | `Function(s,s,…,'')` with a 268.8M-code-point assembled source | `Return function12` | `EngineInvariant("eval:compiler-invariant")` |
 
-The same sites break native resource accounting too.
+After B8's `Halt::HostAllocationFailed`, and before the fix, the Map and Set and the array rows
+ended in that halt on wasm32 instead of trapping, as do the latent repros below whose wasm32 side
+trapped or halted `HeapExhausted` on a host refusal.
+The same sites broke native resource accounting too.
 Under the default ceilings the native process reached about 4–6.6 GiB of RSS in these repros.
 With a slot ceiling of 50,000, one million Map entries, Set entries, array items or indexed
-properties still succeed.
-The fix is to admit side-table and array-item storage, and guest-amplified host copies, against
-the ceilings before allocating.
+properties still succeeded.
+The fix admits side-table and array-item storage, and guest-amplified host copies, against the
+chunk ceiling before allocating.
 
 ### Arithmetic on the host's `usize`
 
-- **`advance_string_index` (`natives/regexp.rs:301`)** computes `i + 1` in `usize`.
-  With `lastIndex = 2**32 - 1` that overflows on wasm32 only.
+Both sites are fixed (see [Status](#status)).
+
+- **`advance_string_index` (`natives/regexp.rs:301`)** computed `i + 1` in `usize`.
+  With `lastIndex = 2**32 - 1` that overflowed on wasm32 only.
   With overflow checks on, as the workspace `release` profile and the default `dev` profile both
-  have them, it panics; with them off, `subject[i]` panics out of bounds instead, so a
-  three-line guest program crashes the wasm engine either way:
+  have them, it panicked; with them off, `subject[i]` panicked out of bounds instead, so a
+  three-line guest program crashed the wasm engine either way:
 
   ```js
   var re = /(?:)/gu; var n = 0;
@@ -327,22 +367,37 @@ the ceilings before allocating.
   ```
 
   Native returns `"Qx"`.
-  `@@match`, `String.prototype.replace` and `matchAll` reach the same line.
-- **`JSON.stringify` output sizing (`natives/json.rs:163`)** converts a `u64` to `usize` before
+  `@@match`, `String.prototype.replace` and `matchAll` reached the same line.
+- **`JSON.stringify` output sizing (`natives/json.rs:163`)** converted a `u64` to `usize` before
   checking the result limit.
-  A nested array whose computed output crosses 2^32 units throws a catchable
-  `RangeError: result too large` natively, but halts with `HeapExhausted` on wasm32.
+  A nested array whose computed output crosses 2^32 units threw a catchable
+  `RangeError: result too large` natively, but halted with `HeapExhausted` on wasm32.
 
 ### Snapshots and stores
 
-- **Checkpointing needs several copies of the heap** (`ironhorse-snapshot/src/machine.rs:163`).
+- **Checkpointing needed several copies of the heap** (fixed: the whole-heap writer streams,
+  `ironhorse-snapshot/src/stream.rs`).
   A machine with 16 million Map entries runs identically on both targets.
   Natively it then checkpoints into a 640 MB snapshot.
-  On wasm32 the encoder's doubling buffer fails to allocate 1 GiB and aborts.
-  `snapshot_image` first copies the arenas into a `MachineImage`, and `encode_heap` then builds
+  On wasm32 the encoder's doubling buffer failed to allocate 1 GiB and aborted.
+  `snapshot_image` first copied the arenas into a `MachineImage`, and `encode_heap` then built
   the HEAP payload in two more buffers before copying it into the output.
-  Encoding each atom straight from the live arenas into the sink, whether a file, a hasher or
-  one exact pre-sized buffer, removes the copies; pre-sizing the output buffer alone does not.
+  The container write verbs (`write_snapshot`, `write_snapshot_to`, `write_snapshot_to_file`,
+  `suspend_to_cas`) now encode each atom straight from the live arenas and side tables into
+  the sink, whether a file, a hasher or one exactly pre-sized buffer: a sizing pass runs every
+  encoder into a byte counter, because an atom's header carries its length, and the write pass
+  runs the same encoders into the sink.
+  The bytes are those of the image writer by construction (one encoder per payload, the
+  roster's atom order and omission rule; `tests/streaming_identity.rs` locks it on a machine
+  carrying every atom, on the golden corpus, and through a restore of a container the image
+  writer wrote), so no seal or hash moves.
+  The same 16-million-entry Map now snapshots on wasm32 in 4.5 s, taking linear memory from
+  2.05 GB to 2.69 GB, exactly the container's 640 MB in one buffer; natively the snapshot's peak
+  resident set fell from 4.56 GB to 3.14 GB (the run's 2.50 GB plus the buffer) and the write
+  from 15.7 s to 3.9 s.
+  What still copies: `begin_store_session`'s first full commit builds an image and a whole batch,
+  and a checkpoint re-encodes each dirty section whole (B8), both O(side tables), and the vm's
+  owned snapshots of the per-instance tables (functions, promises, iterators, …), O(exotic rows).
 - **`manifest.chunk_len` is truncated** (`ironhorse-snapshot/src/store.rs:605`, narrowed with
   `as usize` at `machine.rs:1379`, `store.rs:2931`, `store.rs:3262`).
   A crafted store with `chunk_len = 2^32 + 65536` makes every chunk allocation halt natively.
@@ -359,9 +414,33 @@ the ceilings before allocating.
   Decoding should refuse duplicate owners.
 - **The CAS and file-store temporary names use `std::process::id()`**
   (`ironhorse-snapshot/src/machine.rs:114`, `store_file.rs:135`, `:730`), which panics on WASI.
+  The default commit-token source (`store.rs`, `RandomTokens`) did too, so no store session
+  could begin under WASI; it now hashes a constant in place of the process id there, the counter,
+  the clock and the per-thread hash keys keeping tokens distinct.
 - **Error values differ by width.**
   An overflowing HEAP, STAC or manifest count is refused on both targets, with different
   `Corrupt` messages (`ironhorse-snapshot/src/image.rs:957`, `:4630`, `store.rs:639`).
+
+**Status.**
+Every item above is closed: the first by the streaming writer, and the other four each with a
+test that `scripts/test-snapshot-wasi.py` also runs on `wasm32-wasip1`.
+- The store open gates refuse a `chunk_len` past the u32 chunk offset space, as the manifest
+  decoder and the commit check already did, so a host-imported store's manifest is refused
+  too before any reader narrows it (`ironhorse-snapshot/tests/chunk_length_refusal.rs`).
+  No other decoded `u64` in `ironhorse-snapshot` is narrowed to `usize` unbounded: function
+  body offsets are bounded by their segment first, and the VM narrows saved frame offsets with
+  `try_from`.
+- Decoding refuses a second Intl bound-function row for one owner, and the VM's restore
+  refuses it too (`ironhorse-snapshot/tests/intl_bound_owner_refusal.rs`).
+  Every other side-table decoder already requires strictly ascending keys, and the `compare`
+  getter is the only VM lookup that searches a restored `HashMap` by value.
+- The file store's and the CAS's temporary names no longer use `std::process::id()`.
+  They use 64 random bits drawn once per process from the standard library's `RandomState`
+  and a sequence number, and both writers create the file exclusively and draw again on a
+  collision (`ironhorse-snapshot/tests/temporary_names.rs`).
+- The HEAP and STAC record sizes and the manifest's parent-seal end are computed in `u64`, so
+  an oversized count is refused as truncation, with the same message, on every target
+  (`ironhorse-snapshot/tests/record_count_overflow.rs`, which no longer needs a 32-bit host).
 
 ### Latent: host limits the ceilings can outrun
 
@@ -383,10 +462,13 @@ the ceilings before allocating.
   `units_to_be16` cannot allocate 1 GiB.
   At 2^29 both targets halt identically, but with the slot ceiling at 44,739,242, 44,000,000
   kept objects take 3.23 GB of wasm32 linear memory, and the same doubling after them traps on
-  wasm32 again.
+  wasm32 again (it halts `HostAllocationFailed` now).
+  Kept in an array, the objects now halt both targets at the chunk ceiling first, because their
+  array items are charged against it; the repro keeps them as a prototype chain, one slot each.
   The two caps must be chosen together, so that both arenas' worst-case footprint (B8) fits in
-  4 GiB with room left for a checkpoint, which holds several more copies of the heap until the
-  encoder streams (see "Checkpointing needs several copies of the heap" above).
+  4 GiB with room left for a checkpoint: one container's worth when it is written to memory,
+  and 64 KiB when it is written to a file, now that the encoder streams (see "Checkpointing
+  needed several copies of the heap" above).
   The 44,000,000 kept objects above run identically on both targets, but checkpointing them
   aborts on wasm32 at 4.11 GB of linear memory, when the encoder cannot allocate 880 MB, while
   native writes the 880 MB snapshot.
@@ -408,20 +490,111 @@ the ceilings before allocating.
   A crafted database could alias rows differently by width; the crate does not build for wasm
   today.
 
-### Fix prototypes
+**Status.**
+Two of these are closed.
+- Under `consensus`, `set_slot_ceiling` and `set_chunk_ceiling`, and the arenas' own
+  `set_ceiling`, refuse a ceiling above `CONSENSUS_MAX_SLOT_CEILING` (44,739,242 slots, the
+  `isize::MAX` wall for doubling 24-byte records) or `CONSENSUS_MAX_CHUNK_CEILING` (2^29
+  bytes, where the 1M-unit doubling program above halts identically on both targets), and
+  keep the current ceiling (`ironhorse-vm/src/value.rs`,
+  `ironhorse-vm/tests/consensus_ceiling_caps.rs`).
+  The defaults sit under both caps, so no program run under the default ceilings changes.
+  The stack-lanes probe builds with `consensus` and prints the refusal, so the three
+  `cross-target.slow.js` repros that raise the chunk ceiling past the cap now print the same line
+  on both targets.
+  The caps are not yet chosen together against a 4 GiB footprint with room for a checkpoint:
+  the repro at exactly both caps still diverges, and the B8 memory work may lower them.
+- `ironhorse-store-sqlite` range-checks every stored slot-page, chunk-extent and page-edge key
+  into u32, refusing one outside it as a corrupt row, and its page-summary count no longer
+  accepts a negative key in place of page 0
+  (`rust/endo/ironhorse-store-sqlite/tests/row_corruption.rs`).
 
-Three of the audit's fixes, which cover 11 of the 27 sites, are kept as two patches in
-[`determinism-prototypes/`](determinism-prototypes/):
-- fixed per-element admission widths, with the matcher's charges pinned the same way;
-- the `advance_string_index` overflow;
-- the `JSON.stringify` output sizing.
+### Status
 
-With both patches applied, eight of the repros above print exactly the native line on wasm32.
-Patched native output is byte-identical to unpatched native output, so native thresholds do
-not move.
-A control repro in the RegExp compiler, which neither patch touches, still diverges.
-The `ironhorse-vm` and `ironhorse-regexp` test suites pass, except for one source-mutation test
-whose anchor line the JSON patch rewrites.
+All four families are closed.
+Every finding in "Snapshots and stores" is closed, as its status above records.
+Every site in "Admission charged by Rust memory layout", in "Arithmetic on the host's `usize`" and
+in "Unadmitted host allocations" now behaves the same on native and wasm32:
+
+- Scratch admission (`ironhorse-vm/src/interp/admission.rs`) charges a width each element type
+  declares through a `ScratchElement` trait, instead of `size_of::<T>()`.
+  This closes `natives/regexp.rs:1012`, `:1393` and `:1490`, and `natives/json.rs:591`, `:708`,
+  `:1095`, `:1204` and the masked `:1199`.
+- The RegExp matcher charges declared constants for `State`, `AssertionData` and
+  `QuantifierData`, which closes `ironhorse-regexp/src/matcher.rs:129` and `:190-193`.
+- The RegExp compiler charges declared constants for a `Node` and for a `Vec<u32>` string
+  header, which closes `ironhorse-regexp/src/compile.rs:953`, `:955-962`, `:1366-1375` and
+  `:1717`.
+- `advance_string_index` reads a surrogate pair through a checked range and never adds to the
+  guest index in `usize`, which closes `natives/regexp.rs:301`.
+- `JSON.stringify` admits a container's size in `u64` before narrowing it, which closes
+  `natives/json.rs:163`.
+- Array items, index properties, Map, Set, WeakMap and WeakSet entries and `Intl.Segmenter`
+  results are charged against the chunk ceiling (`ironhorse-vm/src/side_storage.rs`), at widths
+  declared through the same `ScratchElement` table: 32 bytes per item, 96 per entry (the entry and
+  its lookup index), and 2 per retained input unit and 24 per segment.
+  A growable table is charged by the capacity class of its count (0, 4, then powers of two), a
+  function of the count alone, so neither host layout nor the order of operations moves a halt,
+  and the ledger is derived from the tables on restore rather than persisted.
+  Guest-amplified host copies (typed-array `join` and `toLocaleString`, `Array` `toLocaleString`,
+  the `ListFormat` result and the `Function` source) are bounded by the ceiling before they grow,
+  and `ListFormat` collects its list by reference.
+  This closes `bulk.rs:479` and `:242`, `interp/locale.rs:308`, `natives/dispatch.rs:1967` and
+  `intl.rs:757`, `natives/buffer.rs:558` and `:287`, `natives/array.rs:4482`, and
+  `interp/eval.rs:226`.
+  Unlike the others it changes which programs complete, so it is a release change (engine 0.0.2,
+  `CHANGELOG.md`).
+
+The line numbers are the audit's.
+Each declared width is the audited 64-bit layout, and a 64-bit build asserts at compile time
+that it equals `size_of`, so native thresholds cannot move and a layout change fails the build.
+`ironhorse-vm/tests/declared_width_audit.rs` fails when any of these paths returns to `size_of`
+or to `usize` arithmetic.
+Rerun on this tree, every repro in the two tables above now prints the native line on wasm32
+under Wasmtime, and the native line is the same as before the fix.
+The cross-target gate (B6) checks those repros on every engine change and finds them the same
+on both targets, so the expected-divergence list no longer names them.
+The `json.rs:1204` repro was rerun with a 134,136,000-unit filler and its object text built with
+`join`, since the audit did not record how it built that text.
+The release-neutral gate (`stack-lanes/differential.py`) found native output byte-identical to
+the tree before the fix on all 1,763 of its programs.
+
+The side-storage fix was checked the same way.
+Both cross-target shards find every repro of "Unadmitted host allocations" the same on both
+targets, so the expected-divergence list holds only the repro at both consensus caps:
+
+| Repro (`stack-lanes/differential/`) | Native and wasm32 | Computrons |
+|---|---|---:|
+| Map entries, 2^25 + 1 (`cross-target.slow.js#map-entries`) | `HeapExhausted` | 50,880,814 |
+| 80 kept arrays of 1,000,000 items (`#array-items`) | `HeapExhausted` | 7,229,417 |
+| 11 kept segmentations of 32M units (`#intl-segmenter-segments`) | `HeapExhausted` | 8,389,201 |
+| `ListFormat` of 2,000 references, then a number (`#intl-list-format-copy`) | `Return "TypeError"` | 324,102 |
+| `Function` with a 268.8M-code-point source (`#function-constructor-source`) | `HeapExhausted` | 5,600,396 |
+| Typed-array `join` (`cross-target.js#typed-array-join`) | `HeapExhausted` | 16,922 |
+| Typed-array `toLocaleString` (`#typed-array-to-locale-string`) | `HeapExhausted` | 27,706 |
+| `Array` `toLocaleString` (`#array-to-locale-string`) | `HeapExhausted` | 239,703 |
+
+`ironhorse-vm/tests/side_storage_admission.rs` pins where unbounded loops over each charged table
+halt under a 50,000-slot, 1 MiB-chunk ceiling, and `allocation_admission_audit.rs` fails when any
+growth or release site loses its charge.
+`differential.py --slow` against `863a9957` reports 14 of its 1,790 programs changed natively,
+every one a heap-ceiling stress program that now halts at the ceiling (`CHANGELOG.md` lists each).
+
+Guest-sized storage outside those tables is still unadmitted, found by the same audit of
+`ironhorse-vm/src` and left for later work:
+
+- Retained per-object copies: the frame names and message an `Error` captures; `Symbol.for`
+  registry keys; the string a string iterator, `matchAll` iterator or for-in cursor copies; a
+  compiled `RegExp` program and its source; a bound function's arguments; a suspended generator's
+  or async function's frame; `DisposableStack` records; option strings kept by `Intl` objects;
+  and the bytecode `eval` and `Function` keep.
+  Each grows with one object's input, and the slot ceiling bounds only the number of objects.
+- Transient copies built before their check: the operands of string `+` and of BigInt
+  multiplication before the chunk allocation, a `JSON.stringify` replacer's property list,
+  `Intl.Collator` comparison buffers, locale-tag parsing, and argument lists that `apply` spreads
+  past the value-stack budget.
+
+The latent issues not marked closed remain open.
 
 ## B3: the native-recursion budget outruns wasm stacks
 
@@ -594,26 +767,103 @@ Measured:
   Doubling from `'a'` halts at 9,908 pages (649 MB).
 - The same doubling stopped at 64 million code units completes normally with 945 MB of linear
   memory; `'a'.repeat(64*1024*1024)` needs 414 MB.
-- Array items and the Map, Set and Intl side tables are not admitted at all (B7).
+- Array items and the Map, Set and Intl side tables were not admitted at all (B7).
   Ten million `a.push(0)` calls grew linear memory to 583 MB while the chunk arena held 12 KB.
   Native repros reached about 4–6.6 GiB of RSS under the default ceilings (B7).
+  They are charged against the chunk ceiling now: the same push loop halts `HeapExhausted` when
+  its count reaches 4,194,304, whose next capacity class would pass 256 MiB, at 235.8 MiB of
+  linear memory and 240.5 MiB of native peak RSS (the memory lane's array shape at the ceiling).
 
 So for heaps dominated by strings the running footprint is up to 4–5× the chunk ceiling
 (doubling a large string is the worst case measured while running; push loops of strings halted
-at 2.1–2.2×), and for heaps dominated by arrays or side tables no ceiling bounds it.
-A whole-heap snapshot adds several copies (B7), and the worst-case footprint must count them:
-under the default ceilings, writing a 252 MB snapshot of strings took wasm32 from 557 MB to
-1.56 GB of linear memory, 5.8× the chunk ceiling, and at 2^29 the same pattern reached 3.11 GB.
+at 2.1–2.2×), and heaps dominated by arrays or side tables, which no ceiling bounded, now take at
+most 2.1 bytes of linear memory per byte they are charged while running and 6.6 at a checkpoint
+([WASM-MEMORY.md](WASM-MEMORY.md)).
+A whole-heap snapshot used to add several copies (B7), and the worst-case footprint had to
+count them: under the default ceilings, writing a 252 MB snapshot of strings took wasm32 from
+557 MB to 1.56 GB of linear memory, 5.8× the chunk ceiling, and at 2^29 the same pattern reached
+3.11 GB.
+The whole-heap writer now streams from the live arenas (`ironhorse-snapshot/src/stream.rs`), and
+the snapshot adds at most the container itself, in one buffer, when written to memory, or a 64 KiB
+write buffer when written to a file.
+Measured with `scripts/snapshot-footprint.py` (natively, resident set size and its high-water mark;
+on wasm32, `memory.size` under Wasmtime 49, which never shrinks), before and after:
+
+| Case | Container | wasm32 before | wasm32 after | native peak before | native peak after |
+|---|---|---|---|---|---|
+| 16,000,000 Map entries | 640 MB | 2.05 GB, then aborts allocating 1 GiB | 2.05 GB → 2.69 GB, 4.5 s | 2.62 GB → 4.56 GB, 15.7 s | 2.62 GB → 3.14 GB, 3.9 s |
+| 125,000 strings of 1,000 units | 254 MB | 746 MB → 1.75 GB, 0.60 s | 746 MB → 746 MB, 0.04 s | 266 MB → 1.03 GB, 0.88 s | 266 MB → 521 MB, 0.21 s |
+| 1,000,000 Map entries | 40 MB | 124 MB → 400 MB, 0.26 s | 124 MB → 164 MB, 0.05 s | 171 MB → 308 MB, 0.18 s | 171 MB → 204 MB, 0.05 s |
+
+The string snapshot grew wasm32 linear memory by nothing at all, because the buffer fit in memory
+the run had already freed; the 16-million-entry Map, whose entries are the live heap, grew it by
+exactly the container.
+Natively the snapshot's own share of the peak fell from 1.94 GB over the run's high-water mark to
+514 MB, the buffer, and every case writes three to five times faster, because the four copies and
+the doubling reallocations were the cost.
+So for a whole-heap snapshot the worst case is the running footprint plus one container, and a
+container is bounded by the ceilings: the chunk arena verbatim, 20 bytes per slot record, and
+the side tables' rows, which the chunk ceiling now bounds as well.
+
 The Thixotrope worker's per-crank `checkpoint_to_store` copies only the dirty chunk extents and
 slot pages, but it re-encodes each changed section, such as all arrays' items or all Maps'
-entries, whole (`ironhorse-snapshot/src/machine.rs:1029-1034`).
+entries, whole (`ironhorse-snapshot/src/machine.rs`, the `small_updates` of
+`checkpoint_to_store_core`).
 On the string heap above, its batch fit in memory the crank had already freed, and linear memory
 grew to 787 MB only because the in-memory store kept its own copy.
 For arrays and Maps it costs as much as a whole-heap snapshot or more, on every crank that
 changes them: before the store copied anything, checkpointing 500,000 kept array items took
 wasm32 from 40 MB to 122 MB, where writing their snapshot reached 92 MB, and 500,000 Map entries
 from 78 MB to 224 MB, where their snapshot reached 208 MB.
-Ceilings that admit array items and side tables must leave room for that re-encoding.
+The streaming writer does not change this path, and the same harness measured it afterwards
+(`--case array-ckpt --case map-ckpt`: a session begun on the kept state, one crank that changes
+one element, then a checkpoint into a store that samples memory when the batch reaches it).
+Natively, 500,000 array items took the resident set from 77 MB before the checkpoint to 94 MB
+at the commit, 17 MB for the owned item rows the vm hands out (500,000 × 32 B) and the 12 MB
+`ARRY` payload; 500,000 Map entries took it from 106 MB to 167 MB, 61 MB for the owned entry
+rows (500,000 × 48 B), the 20 MB `COLL` payload and the doubling slack of both.
+On wasm32 the session's first full commit, which still builds an image and a whole batch, had
+already grown linear memory to 129 MB and 268 MB, and neither checkpoint grew it further: the
+re-encoding fits in what that first commit freed, so on this path the first commit, not the
+checkpoint, sets the mark.
+Now that the chunk ceiling admits array items and side tables, its checkpoint coefficient leaves
+room for that re-encoding: 6.6 bytes of wasm32 linear memory per byte charged for array items and
+4.2 for Map and Set entries ([WASM-MEMORY.md](WASM-MEMORY.md)), until the sections are encoded
+incrementally.
+
+**Incremental section encoding, a proposal.**
+The dirty tracking is a 32-bit mask with one bit per section (`ironhorse-vm/src/snapshot_dirty.rs`);
+once a bit is set the checkpoint extracts and encodes the whole section, so its cost is the
+section's size, not the change's.
+The bulk sections, arrays, index properties and collections, carry the slot payloads, and one
+collection can hold the whole heap (the 16-million-entry Map is one 640 MB row), so the unit of
+change must be smaller than a row.
+What the tracking would have to record, per bulk section:
+
+- per owner, whether the row was created, removed (the sweep drops it) or had its header
+  changed (an array's `length`, an index store's high-water mark, a collection's `kind` or
+  `table_length`);
+- per owner, which fixed-size spans of its payload changed: for arrays and index properties the
+  item map by index range, for collections the physical entry list by entry range, with a
+  tombstone compaction or `clear()` marking every span, since both renumber what follows.
+
+A span of 4,096 entries is 160 KB of `COLL` payload or 96 KB of `ARRY` payload, the size of a
+slot page's worth of records, so the same ceilings can count section spans and slot pages in one
+unit.
+The dirty state is one bit per span and one per owner: the 16-million-entry Map needs 3,907 span
+bits, under 500 bytes, beside its one owner bit.
+The store would hold each bulk section as span rows keyed by owner and span index, like slot
+pages and chunk extents, with the container export concatenating the rows in owner order, which
+is the section's encoding already (a count, then rows), so the container bytes and every seal
+over them stay as they are; the section digests the checkpoint compares would become one digest
+per span row, and `small_section_hashes` the digest of those.
+A crank that sets one entry would then ship one 160 KB span instead of 640 MB, and the
+checkpoint's transient memory would be the touched spans' bytes.
+The cost is a store schema bump with a migration that splits the three sections into span rows,
+the per-span dirty bits in `ArrayData` and `CollectionData` with the sweep and compaction hooks
+that set them, and the checkpoint and resume paths that read them: about three thousand lines
+across the vm, the snapshot crate and the SQLite backend, by the size of the slot-page machinery
+it would mirror.
 
 Wasm linear memory never shrinks.
 On a host that enforces its memory cap by failing `memory.grow`, as Wasmtime's store limits do,
@@ -639,6 +889,23 @@ memory-pressure GC reached from `uvwasi_fd_write` crashes in
 Wasmtime ran the same modules correctly.
 `scripts/test-snapshot-wasi.py` uses the same runner, which is fine for its small tests.
 
+**Status (2026-10-14): measured and decided in [WASM-MEMORY.md](WASM-MEMORY.md), with the
+streaming writer and the declared admission widths.**
+The footprint is linear in the ceilings: on wasm32 the worst running heap takes 4.5 bytes per
+byte of chunk ceiling and 50 per slot over a 7.25 MiB empty instance, a checkpoint or a
+whole-heap snapshot at most one container more (5.5 and 70), and an eager restore, now the
+costliest phase, 6.0 and 114, with a 15% allowance for the allocator's layout.
+That report gives the formula, ceilings for a 128 MB Cloudflare isolate (4 MiB of chunks and
+262,144 slots), a 512 MB container (32 MiB and 2^20) and a native host, the consensus caps (2^28
+bytes and 2^23 slots, not 2^29 and 44,739,242), and the linear-memory threshold at which to
+recycle an instance.
+A host allocator's refusal now halts with its own `Halt::HostAllocationFailed`, which the embedder
+never commits: under a 128 MiB Wasmtime cap the forty-string loop above ends in it instead of in
+`HeapExhausted`.
+Array items and side tables are now charged against the chunk ceiling (B7 "Status"), which
+raises the checkpoint's per-chunk-byte constant from 5.5 to 6.6 (WASM-MEMORY.md); the allocations
+that remain infallible still trap under a cap.
+
 ## B2: which exception-handling encoding the host supports
 
 LLVM 21 emits the **legacy** wasm EH instructions (`try`/`catch`) by default.
@@ -662,6 +929,12 @@ Legacy EH matters only for older browser engines, which were not tested here.
 Whichever is chosen, the flag must be in `RUSTFLAGS` so that `-Zbuild-std` compiles std with
 the same encoding.
 
+**Status (2026-10-14): `exnref` chosen.**
+`scripts/build-wasm.py` puts `-C llvm-args=-wasm-use-legacy-eh=false` in `RUSTFLAGS`, so the
+rebuilt std and the engine share the encoding, and every host the build is meant for runs it:
+Wasmtime 49, Node 22, Chromium 141 and workerd.
+Legacy EH is not built; a host that needs it is a reason to revisit, not a second artifact.
+
 ## B4: default features diverge from native in results and metering
 
 Without `consensus`, `ironhorse-vm` computes `Math.*` with the platform libm: glibc natively,
@@ -681,6 +954,11 @@ With `consensus` (pure-Rust `libm`, `force-soft-floats`) the two targets agree o
 The worker already enables `consensus`, and the build already rejects `cost-calibration`
 alongside it (`ironhorse-vm/src/lib.rs:25`).
 Floating-point operations outside the `Math` provider are part of the B7 audit.
+
+**Status (2026-10-14): `consensus` is on in the official build.**
+`scripts/build-wasm.py` builds `ironhorse-vm` with `features = ["consensus"]`, as the worker
+and the stack-lanes probe do, so the wasm artifacts CI builds use the pure-Rust `libm` and
+never wasi-libc.
 
 ## B5: the worker binary is not wasm-ready
 
@@ -716,22 +994,107 @@ The daemon has no wasm host yet: `engine_for_spawn_request("wasm", …)` is reje
 (`rust/endo/src/engine.rs`), and `endor.rs`'s module docs list `-e wasm` only as a future
 engine.
 
-## B6: no wasm coverage in CI
+## B6: little wasm coverage in CI
 
-The only wasm job, `build-wasm`, builds `rust/ocapn_noise`.
-`rust/engine/scripts/test-snapshot-wasi.py` runs the snapshot's 32-bit overflow refusals on
-`wasm32-wasip1`, and it passes locally (2/2).
-No workflow invokes it, even though
-`architecture-review/2026-09-06/ARCHITECTURE-REVIEW.md` states that those refusals "run on
-32-bit WASI in CI".
-Nothing stops the currently clean crates from gaining a wasm-incompatible dependency, and
-nothing catches B7-style divergence.
+The differential job exists: `cross-target-ironhorse` in `.github/workflows/ci.yml` runs on every
+change under `rust/engine` except documentation.
+It builds the stack-lanes probe natively and for `wasm32-wasip1` with the B1 workaround, and
+`stack-lanes/cross_target.py` hands both the same guest programs.
+The wasm32 side runs under the Wasmtime 49 CLI at lane A's fixed `max_wasm_stack` of 409,600 B.
+Halt, result, computrons, the meter's checks, bytecode, symbols and parse-meter charges must
+agree byte for byte.
+The programs are the stack-lanes corpus, every recursion family and chain kind around its
+ceiling, the per-change snippets of `stack-lanes/differential/`, and the B7 repros in
+`stack-lanes/differential/cross-target.js`.
+A divergence passes only when `stack-lanes/expected-divergence/wasmtime.json` lists it, with
+both lines and its B7 site.
+A listed divergence that no longer appears fails, so the list holds exactly the open B7 sites
+the probe reaches, and each B7 fix removes its entries.
+The repros of the fixed B7 sites stay in `cross-target.js` and must agree on both targets, so
+the gate confirms on every engine change that "Admission charged by Rust memory layout",
+"Arithmetic on the host's `usize`" and "Unadmitted host allocations" stay closed; the list holds
+the repro at both consensus caps.
+The B7 repros that need gigabytes natively or minutes on wasm32, in `cross-target.slow.js`, are
+a separate shard (`--shard slow`) that no workflow runs yet.
+The snapshot and store sites need crafted stores or snapshots, which the probe does not take.
 
-A cheap first gate is `cargo build --target wasm32-unknown-unknown` for the six crates that
-build today, plus the existing WASI script.
-The next step is a differential job that runs the same guest programs natively and on wasm32
-(under Wasmtime) and compares results and computrons.
-It should also run the recursion families under a fixed small `max_wasm_stack`.
+The differential builds only the crates the probe links, and only for `wasm32-wasip1`.
+The engine's own wasm build, below, covers the rest; `build-wasm` builds `rust/ocapn_noise`.
+
+**Status (2026-10-14): the build gate is in CI.**
+CI's `build-ironhorse-wasm` job runs on every change to a crate the script builds (and to the
+recipe, the probe build, the WASI script and the toolchain pin).
+It builds all eight runtime library crates with `scripts/build-wasm.py` for both targets, with
+unwinding (B1), `exnref` (B2) and `consensus` (B4), so it also covers `ironhorse-compile` and
+`ironhorse-runtime`, which the stable build cannot link.
+It then runs `scripts/test-snapshot-wasi.py` on `wasm32-wasip1`: the snapshot's B7 refusals and
+portability checks that need no compiler, and the consensus ceiling caps, so the claim in
+`architecture-review/2026-09-06/ARCHITECTURE-REVIEW.md` that the overflow refusals run on 32-bit
+WASI in CI now holds.
+The script had been failing since 2026-09-24 (`50f547f71`), when `RandomTokens`, the default
+commit-token source of store sessions, began hashing `std::process::id()`, which panics on
+WASI; checkpointing into a `MemoryStore` panicked on `wasm32-wasip1`.
+That source now leaves the process id out on WASI (`34464d6c6`), and the script passes, now
+with thirteen tests (13/13), the embedder-chosen commit-token sources among them.
+On `ubuntu-latest` a cold run of the job, with no cache, took 2 min 18 s.
+The two builds took 97 s, of which rebuilding std took about 10 s per target, and the WASI
+script 13 s; the rest is the engine crates themselves, `ironhorse-vm` above all.
+
+What the job does not cover:
+
+- **No comparison with native.**
+  It compares no results or computrons; `cross-target-ironhorse`, above, does that for the
+  programs the probe runs.
+- **Libraries only.**
+  It links no wasm executable from the engine; the stack-lanes probe, which does, is built by
+  `cross-target-ironhorse` and the nightly lanes.
+- **No engine test suites on wasm.**
+  Only the WASI script's tests run there.
+- **The legacy EH encoding and the default features are not built.**
+
+**Engine test suites on `wasm32-wasip1` (2026-10-14, report only).**
+The tests of four crates were built with the recipe (release, with `ironhorse-vm`'s `consensus`
+and `store-integrity`, the worker's features) and run one binary at a time under the Wasmtime 49
+CLI: `wasmtime run -W exceptions=y -W max-wasm-stack=8388608`, `--test-threads=1`, and no
+preopened directories.
+Building the 275 test binaries took 355 s on 4 cores.
+No binary trapped or timed out, so every test has a verdict, and nothing was gated or changed:
+
+| Crate | Test binaries (with a failure) | Pass | Fail | Ignored |
+|---|---|---:|---:|---:|
+| `ironhorse-compile` | 27 (2) | 216 | 9 | 5 |
+| `ironhorse-regexp` | 13 (2) | 69 | 3 | 0 |
+| `ironhorse-snapshot` | 71 (30) | 528 | 147 | 25 |
+| `ironhorse-vm` | 164 (27) | 1,023 | 210 | 18 |
+
+Every failure falls in one of four classes, by its last panic:
+
+| Class | compile | regexp | snapshot | vm |
+|---|---:|---:|---:|---:|
+| Threads: the test runs its body on a spawned thread with a native-size stack, and wasip1 has none | 8 | 3 | 3 | 173 |
+| Process id: a scratch directory, `FileStore` or CAS temporary is named with `std::process::id()` | 0 | 0 | 140 | 0 |
+| A file without a preopen: source scans, fixtures and corpus directories read by host path | 1 | 0 | 2 | 37 |
+| Error values differ by width (B7): `image.rs`'s two over-allocation tests expect the native message | 0 | 0 | 2 | 0 |
+
+The thread class includes all of `native_recursion_budget` and the suites that wrap their body
+in `NATIVE_STACK_BYTES`.
+The file class includes 14 `gc_visitation_registry` tests that fail on a `LazyLock` poisoned by
+the first failed source read.
+Apart from the width row, no failure is a wrong result or computron count.
+`golden_computrons`, `math_determinism`, `math_provider_comparison`,
+`parse_meter_determinism` and the RegExp `compile_golden` pass, and so do the tests that catch
+panics, which rely on the rebuilt std's unwinding.
+
+For a follow-up deciding what to gate: the 185 binaries without a failure (21, 11, 30 and 123)
+pass as they are.
+The thread class needs those tests to run inline on targets without threads, taking their stack
+from `max-wasm-stack`.
+The process-id class needs scratch names that do not read the process id; the store's and the
+CAS's temporaries no longer read it (B7), but the tests' own scratch directories still do.
+The width row's cause is fixed: both targets now refuse those counts with the native message
+(B7).
+The file class needs preopened directories, which were not tried, or is native-only by nature,
+like the source scans.
 
 ## Browser-specific considerations
 
@@ -975,9 +1338,10 @@ Cloudflare, whose 128 MB isolate limit counts it) only once the painted shadow m
 B, `--paint`) for the U2-U4 compositions support it.
 The figures above were measured with 8 MiB; link with `-zstack-size=8388608` to reproduce
 them.
-`stack-lanes/build_probe.py` builds the probe with this recipe in its exnref form and also
-exports `__stack_pointer`, and lane B's hosts, run with `--paint`, paint the shadow stack
-and fail when a mark comes within 64 KiB of it.
+`scripts/build-wasm.py` is the recipe's home, in its exnref form (B2), with `consensus` on
+(B4); `stack-lanes/build_probe.py` imports its flags and environment and also exports
+`__stack_pointer`, and lane B's hosts, run with `--paint`, paint the shadow stack and fail when
+a mark comes within 64 KiB of it.
 
 Running each host:
 

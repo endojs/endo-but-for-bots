@@ -253,7 +253,7 @@ fn incremental_batch(
         cranks: 0,
         collect_every: 0,
         collections: 0,
-        token: mint_token(&mut RandomTokens, prev_token),
+        token: mint_token(&mut RandomTokens, prev_token).unwrap(),
     };
     let small = SmallState {
         index_props: Vec::new(),
@@ -286,6 +286,8 @@ fn incremental_batch(
         intl: ironhorse_vm::snapshot_api::IntlTables::default(),
         name_floor: None,
         iterators: Vec::new(),
+        weak_refs: Vec::new(),
+        finalization_registries: Vec::new(),
     };
     let mut page_edges: Vec<(u32, Vec<u32>)> = Vec::new();
     let slot_pages: Vec<(u32, Vec<u8>)> = slots

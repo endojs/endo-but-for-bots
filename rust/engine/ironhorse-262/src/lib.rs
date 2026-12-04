@@ -125,8 +125,8 @@ pub fn compile_failure_name(error: &ironhorse_compile::ParseError) -> &'static s
         // negative parse-phase case PASS, so a `_` arm defaulting to it would
         // credit the ratchet for whatever lex kind someone adds next --
         // reintroducing, silently, the bug this function exists to fix.
-        // `LexErrorKind` carries no `#[non_exhaustive]`, so naming all sixteen
-        // makes a seventeenth a compile error HERE and forces whoever adds it
+        // `LexErrorKind` carries no `#[non_exhaustive]`, so naming all seventeen
+        // makes an eighteenth a compile error HERE and forces whoever adds it
         // to classify it. Same discipline as `Refusal`'s `Display`.
         ParseErrorKind::Lex(lex) => match lex.kind {
             // Resource ceilings, not grammar. `RegExpBudgetExceeded`'s own doc
@@ -134,6 +134,7 @@ pub fn compile_failure_name(error: &ironhorse_compile::ParseError) -> &'static s
             LexErrorKind::MeterLimit
             | LexErrorKind::RegExpBudgetExceeded
             | LexErrorKind::RegExpResourceLimit
+            | LexErrorKind::RegExpHostAllocationFailed
             | LexErrorKind::Overflow => "InternalError",
             // The grammar rejecting the source: an unterminated string, a bad
             // escape, a strict-mode octal, and the rest.
@@ -147,6 +148,7 @@ pub fn compile_failure_name(error: &ironhorse_compile::ParseError) -> &'static s
             | LexErrorKind::UnterminatedRegExp
             | LexErrorKind::LineTerminatorInRegExp
             | LexErrorKind::InvalidRegExp
+            | LexErrorKind::InvalidRegExpPattern
             | LexErrorKind::InvalidAtSign
             | LexErrorKind::UnexpectedCharacter(_) => "SyntaxError",
         },
@@ -212,6 +214,27 @@ pub enum IronhorseCompile {
     /// from [`Self::Rejected`] (a clean SyntaxError) so a crash is never
     /// miscounted as a correct rejection.
     Panicked(String),
+}
+
+impl IronhorseCompile {
+    /// The uncaught SyntaxError a [`Self::Rejected`] program throws: the
+    /// parser's message, as XS reports its early errors (`SyntaxError:
+    /// missing ;`), not the `line N: ` display the report string carries.
+    /// Under `eval` the VM already throws that message.
+    fn rejection_throw(&self) -> Halt {
+        let message = match self {
+            Self::Rejected(rendered) => rendered
+                .strip_prefix("line ")
+                .and_then(|rest| rest.split_once(": "))
+                .map_or(rendered.as_str(), |(_, message)| message),
+            _ => "",
+        };
+        if message.is_empty() {
+            Halt::synthetic_throw("SyntaxError")
+        } else {
+            Halt::synthetic_throw(format!("SyntaxError: {message}"))
+        }
+    }
 }
 
 /// One program's dual-run record.
@@ -375,7 +398,8 @@ fn compile_for(
                         ironhorse_compile::ParseErrorKind::Lex(ironhorse_compile::LexError {
                             kind:
                                 ironhorse_compile::LexErrorKind::RegExpBudgetExceeded
-                                | ironhorse_compile::LexErrorKind::RegExpResourceLimit,
+                                | ironhorse_compile::LexErrorKind::RegExpResourceLimit
+                                | ironhorse_compile::LexErrorKind::RegExpHostAllocationFailed,
                             ..
                         }) => IronhorseCompile::Unsupported(rendered),
                         ironhorse_compile::parser::ParseErrorKind::Unsupported => {
@@ -450,9 +474,9 @@ pub fn dual_run_with(source: &str, compiler: Compiler) -> Option<DualRun> {
     // past the end and surface a spurious `Halt::Decode` ("parse-or-decode"),
     // masking a correct, oracle-agreeing rejection (e.g. a RegExp literal whose
     // backreference is out of range). Present the rejection as the SyntaxError
-    // throw it is — the same bare `SyntaxError` the runtime `new RegExp(bad)`
-    // path already throws (`catchable_syntax_error`) — so the differential
-    // compares two rejections rather than a crash.
+    // throw it is, with the parser's message as XS reports it, so the
+    // differential compares two rejections and their messages rather than a
+    // crash.
     let ironhorse: RunOutcome = match &compile {
         IronhorseCompile::Rejected(_) => RunOutcome {
             meter_raw_this_run: 0,
@@ -466,7 +490,7 @@ pub fn dual_run_with(source: &str, compiler: Compiler) -> Option<DualRun> {
             computrons: 0,
             dispatched: 0,
             meter_raw: 0,
-            halt: ironhorse_vm::Halt::synthetic_throw("SyntaxError"),
+            halt: compile.rejection_throw(),
         },
         _ => run_program_with_symbols(&bytecode, &symbols),
     };
@@ -600,9 +624,11 @@ pub(crate) fn dual_run_scripts_checkpoint(
         run.meter_raw = run.meter_raw_this_run;
         run.dispatched = run.dispatched_this_run;
         let stop = !oracle.completed || !run.completed;
+        let oracle_signal = signal_name.and(oracle.async_signal.clone());
         result.push(AsyncDualRun {
             ironhorse_signal: signal_name.and_then(|name| interp.global_string(name)),
             ironhorse_unhandled_rejection: interp.has_unhandled_rejection(),
+            oracle_signal,
             run: build_dual_run(source, oracle, run, compile, bytecode, symbols),
         });
         if stop {
@@ -622,7 +648,7 @@ fn run_compiled_script(
     pump_jobs: bool,
 ) -> RunOutcome {
     let halt = if matches!(compile, IronhorseCompile::Rejected(_)) {
-        Halt::synthetic_throw("SyntaxError")
+        compile.rejection_throw()
     } else {
         let names = ironhorse_vm::parse_symbols(symbols);
         match interp.relink_crank(bytecode, &names) {
@@ -792,6 +818,10 @@ pub struct AsyncDualRun {
     /// ironhorse saw a promise settle rejected that nothing ever observed
     /// (`the->rejection`-equivalent).
     pub ironhorse_unhandled_rejection: bool,
+    /// The oracle's own completion sentinel, read after its final microtask
+    /// checkpoint ([`xs_oracle::OracleOutcome::async_signal`]); `None` when
+    /// it never signaled or the run took a path that does not read it.
+    pub oracle_signal: Option<String>,
 }
 
 /// Run one async-harness `source` on both engines and, keeping ironhorse's
@@ -816,6 +846,8 @@ pub fn dual_run_async(source: &str, signal_name: &str) -> Option<AsyncDualRun> {
         run: build_dual_run(source, oracle, ironhorse, compile, bytecode, symbols),
         ironhorse_signal,
         ironhorse_unhandled_rejection,
+        // The single-source oracle run does not read the latch.
+        oracle_signal: None,
     })
 }
 
@@ -1211,10 +1243,10 @@ mod tests {
 
     #[test]
     fn compiler_seam_constructs_unsupported_for_valid_unported_syntax() {
-        let source = "import.source('module');";
+        let source = "class A { static { let y = 1; } }";
         let run = dual_run_with(source, Compiler::Ironhorse).expect("oracle reference runs");
         assert!(
-            matches!(run.ironhorse_compile, IronhorseCompile::Unsupported(ref message) if message.contains("source-phase import")),
+            matches!(run.ironhorse_compile, IronhorseCompile::Unsupported(ref message) if message.contains("static block with lexical declarations")),
             "the production compiler seam must distinguish valid unported syntax: {:?}",
             run.ironhorse_compile
         );

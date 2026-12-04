@@ -232,8 +232,11 @@ an answer fails the row until the record is updated.
 Its `GAPS` table records the opposite: programs Ironhorse still answers wrongly
 where XS answers rightly, including guest-reachable `NotImplemented` halts.
 Fixing one fails its row, so the record shrinks as the gaps close.
-`ironhorse-262/tests/for_in_nullish_metering.rs` keeps the same kind of record
-for the for-in shapes still metered a computron off XS.
+No such record is kept for computrons: XS-computron parity is a non-goal (see
+"Metering objective"), so the oracle gates results only.
+`ironhorse-262/tests/intrinsic_key_order.rs` compares the own keys of every
+intrinsic with XS's, in order, under prefixes that once reordered them, and
+records each key one engine has and the other lacks.
 
 ## Building the oracle: the `c/moddable` pin
 
@@ -428,6 +431,8 @@ receiving a skip; a new or misclassified label is a harness failure.
 not missing-feature acceptance.
 `HeapExhausted`, `MeterAbort`, `StackOverflow` and the harness-only `StepLimit`
 report resource/limit stops; guest handlers cannot catch them.
+`HostAllocationFailed` reports a host allocator that refused what the ceilings admitted; it is
+not the program's outcome and is never committed (`Halt::is_host_failure`, `WASM-MEMORY.md`).
 `Decode` names malformed bytecode, and `Throw` carries an escaping guest exception.
 See `Halt::is_panic`, `ExecutionOutcome::classify`, the runner verdict arms and
 `ironhorse-vm/tests/halt_label_registry.rs` for the actual classification rules.

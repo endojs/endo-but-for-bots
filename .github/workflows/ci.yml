@@ -63,7 +63,7 @@ jobs:
       - run: corepack enable
 
       - name: Use Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
           cache: yarn
@@ -152,7 +152,7 @@ jobs:
       - run: corepack enable
 
       - name: Use Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22.x
           cache: yarn
@@ -196,7 +196,7 @@ jobs:
       - run: corepack enable
 
       - name: Use Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ matrix.node-version }}
           cache: yarn
@@ -210,14 +210,36 @@ jobs:
           echo "ORIGINAL_WORKDIR=$ORIGINAL_WORKDIR" >> $GITHUB_ENV
           cd "$RUNNER_TEMP"
           WORKDIR="$(mktemp --tmpdir="$(pwd)" --dry-run checkout-XXXXXX)"
-          mv -fv "$ORIGINAL_WORKDIR" "$WORKDIR"
-          echo "WORKDIR=$WORKDIR" >> $GITHUB_ENV
+          if mv -v "$ORIGINAL_WORKDIR" "$WORKDIR"; then
+            echo "WORKDIR_MOVED=1" >> $GITHUB_ENV
+            echo "WORKDIR=$WORKDIR" >> $GITHUB_ENV
+          else
+            echo "WORKDIR_MOVED=0" >> $GITHUB_ENV
+            echo "WORKDIR=$ORIGINAL_WORKDIR" >> $GITHUB_ENV
+          fi
 
       - name: Install dependencies
         working-directory: ${{ env.WORKDIR }}
         run: yarn install --immutable
 
       # end macro
+
+      # @endo/preact-container and @endo/preact-social both begin their
+      # `test` script with `playwright install chromium`, and Turbo runs the
+      # two in parallel. Playwright serializes installs on a lock in its
+      # browser cache and gives up after about eight minutes, so one slow
+      # Chromium download fails the other package before its tests start.
+      # Install here first, through both workspaces in case their Playwright
+      # versions ever differ, so both scripts find Chromium present. Turbo's
+      # strict env mode withholds PLAYWRIGHT_BROWSERS_PATH and XDG_CACHE_HOME
+      # from its tasks; unset them so this install lands where the tasks look.
+      - name: Install Playwright Chromium
+        if: contains(env.CI_PACKAGES, '@endo/preact-')
+        working-directory: ${{ env.WORKDIR }}
+        run: |
+          unset PLAYWRIGHT_BROWSERS_PATH XDG_CACHE_HOME
+          yarn workspace @endo/preact-container playwright install chromium
+          yarn workspace @endo/preact-social playwright install chromium
 
       # The detector selects changed workspaces and recursive dependents.
       # Turbo builds their prerequisites and runs only these exact names.
@@ -228,7 +250,10 @@ jobs:
       - name: Restore working directory
         if: ${{ always() && steps.move-wd.outcome == 'success' }}
         working-directory: ${{ runner.temp }}
-        run: mv -fv "$WORKDIR" "$ORIGINAL_WORKDIR"
+        run: |
+          if test "$WORKDIR_MOVED" -ne 0; then
+            mv -v "$WORKDIR" "$ORIGINAL_WORKDIR"
+          fi
 
   sandbox-drivers:
     needs: changes
@@ -253,7 +278,7 @@ jobs:
       - run: corepack enable
 
       - name: Use Node.js 22.x
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22.x
           cache: yarn
@@ -324,7 +349,7 @@ jobs:
       - run: corepack enable
 
       - name: Use Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ matrix.node-version }}
           cache: yarn
@@ -371,7 +396,7 @@ jobs:
       - run: corepack enable
 
       - name: Use Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ matrix.node-version }}
           cache: yarn
@@ -407,7 +432,7 @@ jobs:
       - run: corepack enable
 
       - name: Use Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
           cache: yarn
@@ -444,7 +469,7 @@ jobs:
       - run: corepack enable
 
       - name: Use Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
           cache: yarn
@@ -483,7 +508,7 @@ jobs:
       - run: corepack enable
 
       - name: Use Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ matrix.node-version }}
           cache: yarn
@@ -545,7 +570,7 @@ jobs:
 
       # The tests run on the XS engine; Node is just driving the harness.
       - name: Use Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: endo/.node-version
           cache: yarn
@@ -614,6 +639,22 @@ jobs:
           PATH=$PATH:$GITHUB_WORKSPACE/bin
           python3 scripts/run-ci-task.py test:xs
 
+      # `.node-version` pins the default toolchain to Node 24, but the
+      # packages declare support for every Node >=22.9.0, including Node 26.
+      # The sesNode agent runs SES on the host Node, so rerun it on Node 26
+      # against the same baseline plus `baseline-overlays/node26`, which
+      # records the tuples whose outcome is specific to that major.
+      - name: Use Node.js 26
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.x
+
+      - name: Run hardened262 sesNode on Node.js 26
+        working-directory: endo/packages/hardened262
+        run: |
+          node --version
+          node scripts/test.js --agent sesNode --baseline baseline
+
   build-xsnap:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['build-xsnap']) }}
@@ -635,7 +676,7 @@ jobs:
       - run: corepack enable
 
       - name: Use Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
           cache: yarn
@@ -761,10 +802,12 @@ jobs:
 
       - name: Check ironhorse engine formatting
         run: cargo +1.88.0 fmt --manifest-path rust/engine/Cargo.toml --all -- --check
-      # The stack-lanes probe is a standalone cargo root outside the workspace
-      # (rust/engine/stack-lanes/probe/Cargo.toml), so `fmt --all` never sees it.
-      - name: Check stack-lanes formatting
-        run: rustfmt +1.88.0 --edition 2021 --check rust/engine/stack-lanes/probe/src/main.rs rust/engine/stack-lanes/cases.rs
+      # The stack-lanes probes and the snapshot footprint harness are standalone
+      # cargo roots outside the workspace (rust/engine/stack-lanes/probe/Cargo.toml,
+      # rust/engine/stack-lanes/memory/probe/Cargo.toml,
+      # rust/engine/ironhorse-snapshot/footprint/Cargo.toml), so `fmt --all` never sees them.
+      - name: Check standalone-root formatting
+        run: rustfmt +1.88.0 --edition 2021 --check rust/engine/stack-lanes/probe/src/main.rs rust/engine/stack-lanes/cases.rs rust/engine/ironhorse-snapshot/footprint/src/main.rs rust/engine/stack-lanes/memory/probe/src/main.rs
 
       - name: Check SQLite heap-store formatting
         run: cargo +1.88.0 fmt --manifest-path Cargo.toml --package ironhorse-store-sqlite -- --check
@@ -774,7 +817,11 @@ jobs:
     if: ${{ !cancelled() && (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['test-thixotrope-ironhorse']) }}
     name: test-thixotrope-ironhorse
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Serial native recovery tests plus worker compilation exceed 30 minutes,
+    # each supervisor test starting the clock's and the control socket's
+    # adapter processes. AVA retains its three-minute inactivity guard and
+    # per-test deadlines.
+    timeout-minutes: 45
     steps:
       - name: Require successful change detection
         if: needs.changes.result != 'success'
@@ -786,7 +833,7 @@ jobs:
           persist-credentials: false
       - run: corepack enable
       - name: Use Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
           cache: yarn
@@ -821,18 +868,27 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # The debug lanes run the whole engine suite twice (platform and
+          # deterministic Math) and already took 27 (macOS) and 29 (Linux)
+          # minutes; a slow cache restore alone tipped macOS past 30 with
+          # every step green. Their bound is for a hang, not for that drift.
           - profile: debug
             check: test-ironhorse
             os: ubuntu-latest
+            timeout: 45
           - profile: release
             check: test-ironhorse-release
             os: ubuntu-latest
+            timeout: 30
           # Run the same golden snapshots on a second host platform.
+          # The macOS runners take 23 to 28 minutes for these steps from a
+          # cold build, which left no room for the cache save under 30.
           - profile: debug
             check: test-ironhorse-macos
             os: macos-latest
+            timeout: 45
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: ${{ matrix.timeout }}
 
     steps:
       - name: Require successful change detection
@@ -912,7 +968,7 @@ jobs:
 
       - name: Retain platform Math bits
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: math-${{ matrix.check }}
           path: |
@@ -951,7 +1007,7 @@ jobs:
         run: |
           cargo test --locked -p ironhorse-vm --features cost-calibration --lib
           cargo test --locked -p ironhorse-vm --features cost-calibration --test golden_computrons
-          cargo test --locked -p ironhorse-vm --features consensus --test golden_computrons
+          cargo test --locked -p ironhorse-vm --features consensus --test golden_computrons --test consensus_ceiling_caps
       - name: Reject calibration in consensus builds
         working-directory: rust/engine
         run: |
@@ -974,7 +1030,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: math-test-ironhorse*
           path: math-vectors
@@ -988,7 +1044,7 @@ jobs:
           exit "$status"
       - name: Retain comparison evidence even on divergence
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: math-differences
           path: math-*-differences.tsv
@@ -1027,7 +1083,7 @@ jobs:
       - run: corepack enable
 
       - name: Use Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
           cache: yarn
@@ -1312,10 +1368,103 @@ jobs:
 
       - name: Upload crash artifacts
         if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ironhorse-fuzz-tripwire-artifacts
           path: rust/engine/ironhorse-fuzz/fuzz/artifacts/
+          if-no-files-found: ignore
+
+  # WASM-BLOCKERS.md B7: the native and wasm32 probes of this tree, handed the
+  # same programs (the stack-lanes corpus, every family around its ceiling,
+  # and the snippets in rust/engine/stack-lanes/differential/, including the
+  # B7 repros), must agree on halt, result, computrons, meter checks and
+  # bytecode. A divergence passes only when
+  # rust/engine/stack-lanes/expected-divergence/wasmtime.json lists it, and a
+  # listed one that no longer diverges fails, so each B7 fix removes its
+  # entries. This job runs the fast shard; `cross_target.py --shard slow` has
+  # the repros that need gigabytes natively or minutes on wasm32.
+  cross-target-ironhorse:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['cross-target-ironhorse']) }}
+    name: cross-target-ironhorse
+
+    runs-on: ubuntu-latest
+    # Two engine builds (native, and wasm32 with -Zbuild-std) and the fast
+    # shard on both targets.
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: '0'
+      # The Wasmtime CLI lane A runs under (ironhorse-full-test262.yml); bump
+      # both together.
+      WASMTIME_VERSION: v49.0.0
+      WASMTIME_SHA256: a956c279ac6e80109369a285db30fc46f68239fa1bbeb03ccfa8e913bbca85fc
+
+    steps:
+      - name: Require successful change detection
+        if: needs.changes.result != 'success'
+        run: exit 1
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Cache Cargo + probe targets
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          # The probe is a standalone cargo root with its own target
+          # directory; it holds both builds and the wasm32 standard library.
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/engine/stack-lanes/probe/target
+          key: ${{ runner.os }}-cross-target-${{ hashFiles('rust/engine/Cargo.lock', 'rust/engine/rust-toolchain.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cross-target-
+
+      - name: Install the pinned toolchain's wasm target and rust-src
+        # The wasm probe is built with -Zbuild-std (WASM-BLOCKERS.md B1),
+        # which needs rust-src. rustup picks the channel from
+        # rust/engine/rust-toolchain.toml.
+        working-directory: rust/engine
+        run: |
+          set -euo pipefail
+          rustup target add wasm32-wasip1
+          rustup component add rust-src
+
+      - name: Install Wasmtime
+        run: |
+          set -euo pipefail
+          archive="wasmtime-${WASMTIME_VERSION}-x86_64-linux"
+          curl -fsSL -o wasmtime.tar.xz \
+            "https://github.com/bytecodealliance/wasmtime/releases/download/${WASMTIME_VERSION}/${archive}.tar.xz"
+          echo "${WASMTIME_SHA256}  wasmtime.tar.xz" | sha256sum --check
+          tar -xJf wasmtime.tar.xz
+          echo "WASMTIME=${GITHUB_WORKSPACE}/${archive}/wasmtime" >> "$GITHUB_ENV"
+
+      - name: Set up Node
+        # The lane scripts' tests run node/run.cjs when Node is present.
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.x
+
+      - name: Test the lane scripts
+        run: python3 -m unittest discover -s rust/engine/stack-lanes -p 'test_*.py'
+
+      - name: Build the probe, native and wasm32
+        working-directory: rust/engine/stack-lanes
+        run: python3 build_probe.py
+
+      - name: Compare native and wasm32 (fast shard)
+        working-directory: rust/engine/stack-lanes
+        run: python3 cross_target.py --no-build --output cross-target.json
+
+      - name: Upload the comparison
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cross-target
+          path: rust/engine/stack-lanes/cross-target.json
           if-no-files-found: ignore
 
   test-ocapn-python:
@@ -1349,7 +1498,7 @@ jobs:
         working-directory: endo
 
       - name: Use Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: endo/.node-version
           cache: yarn
@@ -1451,3 +1600,70 @@ jobs:
           # is identical.  Drift indicates somebody changed Rust source
           # without re-running build.sh.
           git diff --exit-code packages/ocapn-noise/gen/ocapn-noise.wasm
+
+  # The engine's official wasm build (rust/engine/WASM-BLOCKERS.md B1, option
+  # 1): std rebuilt with unwinding on the pinned toolchain for both wasm
+  # targets, through the one script that holds the recipe, then the snapshot's
+  # 32-bit overflow refusals on WASI. The -Zbuild-std artifacts live in the
+  # cached target directory; a cold run rebuilds std twice.
+  build-ironhorse-wasm:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['build-ironhorse-wasm']) }}
+    name: build-ironhorse-wasm
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: '0'
+
+    steps:
+      - name: Require successful change detection
+        if: needs.changes.result != 'success'
+        run: exit 1
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Cache Cargo + the engine's wasm targets
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/engine/target
+          # The rebuilt std is keyed by what it is built from and with: the
+          # lockfile, the toolchain pin (its rust-src) and the recipe's flags.
+          key: ${{ runner.os }}-ironhorse-wasm-${{ hashFiles('rust/engine/Cargo.lock', 'rust/engine/rust-toolchain.toml', 'rust/engine/scripts/build-wasm.py') }}
+          restore-keys: |
+            ${{ runner.os }}-ironhorse-wasm-
+
+      - name: Set up Node
+        # test-snapshot-wasi.py runs its test binary through node:wasi.
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.x
+
+      - name: Install rust-src and the wasm targets on the pinned toolchain
+        # rustup picks the channel from rust/engine/rust-toolchain.toml.
+        # rustup stamps rust-src with its install time, so on a fresh runner
+        # Cargo would find std's sources newer than the cached -Zbuild-std
+        # artifacts and rebuild std and everything above it. The sources are
+        # fixed by the toolchain pin, which is in the cache key, so their
+        # mtimes are pinned to the toolchain's release date instead.
+        working-directory: rust/engine
+        run: |
+          set -euo pipefail
+          rustup component add rust-src
+          rustup target add wasm32-wasip1 wasm32-unknown-unknown
+          find "$(rustc --print sysroot)/lib/rustlib/src" -exec touch -h -d '2025-11-07T00:00:00Z' {} +
+
+      - name: Test the build script
+        run: python3 rust/engine/scripts/test-build-wasm.py
+
+      - name: Build the engine for wasm32-wasip1 and wasm32-unknown-unknown
+        run: python3 rust/engine/scripts/build-wasm.py
+
+      - name: Run the snapshot's 32-bit overflow refusals on WASI
+        run: python3 rust/engine/scripts/test-snapshot-wasi.py

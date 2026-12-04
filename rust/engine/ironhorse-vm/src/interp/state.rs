@@ -265,6 +265,23 @@ pub struct Interp {
     /// for the exception/`this` semantics that observe it; the covered
     /// subset does not yet branch on it.
     strict: bool,
+    #[boot_new(false)]
+    #[gc_root(none)]
+    #[quiescent(false)]
+    #[persist_refs(none)]
+    #[runtime_keys(none)]
+    #[gc_hook(unborrowed, direct)]
+    #[gc_chunk(none)]
+    #[gc_slots(none, none)]
+    #[gc_weak(none)]
+    #[snapshot_table(none)]
+    /// Set by `CURRENT` in a sloppy frame and taken by the `CONST_LOCAL` or
+    /// `CONST_CLOSURE` that binds a function expression's own name, which
+    /// then ignores a sloppy write: the binding is immutable, but only a
+    /// strict write to it throws (CreateImmutableBinding(name, false),
+    /// ES2024 15.2.5; XS's `ignore` in `fxRunID`). The compiler always emits
+    /// the two together, so it is never set at a crank boundary.
+    callee_binding_pending: bool,
     #[boot_new(Meter::new())]
     #[gc_root(none)]
     #[quiescent(retained)]
@@ -1873,6 +1890,77 @@ pub struct Interp {
     #[gc_weak(none)]
     #[snapshot_table(none)]
     weakset_proto: crate::value::SlotIndex,
+    #[boot_new(crate::value::SlotIndex::NULL)]
+    #[gc_root(index)]
+    #[quiescent(retained)]
+    #[persist_refs(none)]
+    #[runtime_keys(none)]
+    #[gc_hook(unborrowed, direct)]
+    #[gc_chunk(none)]
+    #[gc_slots(none, none)]
+    #[gc_weak(none)]
+    #[snapshot_table(none)]
+    /// The realm's `%WeakRef.prototype%` (a boot object), so a
+    /// `new WeakRef(o)` instance chains to it and `deref` resolves.
+    weak_ref_proto: crate::value::SlotIndex,
+    #[boot_new(crate::value::SlotIndex::NULL)]
+    #[gc_root(index)]
+    #[quiescent(retained)]
+    #[persist_refs(none)]
+    #[runtime_keys(none)]
+    #[gc_hook(unborrowed, direct)]
+    #[gc_chunk(none)]
+    #[gc_slots(none, none)]
+    #[gc_weak(none)]
+    #[snapshot_table(none)]
+    /// The realm's `%FinalizationRegistry.prototype%` (a boot object), so a
+    /// `new FinalizationRegistry(f)` instance chains to it and
+    /// `register`/`unregister` resolve.
+    finalization_registry_proto: crate::value::SlotIndex,
+    #[boot_new(Tracked::new(std::collections::HashMap::new(), snapshot_dirt.clone(), SnapshotSection::WeakRefs.mask()))]
+    #[gc_root(none)]
+    #[quiescent(retained)]
+    #[persist_refs(weak_ref)]
+    #[runtime_keys(none)]
+    #[gc_hook(late, map)]
+    #[gc_chunk(none)]
+    #[gc_slots(map, weak_ref)]
+    #[gc_weak(weak_ref)]
+    #[snapshot_table(WeakRefs, 43, 43, Serialized, "weak_refs")]
+    /// Per-instance `WeakRef` internal slots (XS's `XS_WEAK_REF_KIND`
+    /// property, `xsMapSet.c`), keyed by the instance slot like
+    /// [`Self::proxies`]. Membership is the brand `deref` checks. The target
+    /// is a WEAK edge: full marking never follows it, and the dead-key prune
+    /// (`fxMarkWeakStuff`) nulls a target the fixpoint left unmarked; the
+    /// conservative partial collector pins it instead. See [`WeakRefData`].
+    /// Travels as the `WKRF` atom (schema 37 / format 25): the owner and its
+    /// target, nulled or live.
+    weak_refs: Tracked<std::collections::HashMap<crate::value::SlotIndex, WeakRefData>>,
+    #[boot_new(Tracked::new(std::collections::HashMap::new(), snapshot_dirt.clone(), SnapshotSection::FinalizationRegistries.mask()))]
+    #[gc_root(registries_with_cells)]
+    #[quiescent(retained)]
+    #[persist_refs(finalization)]
+    #[runtime_keys(none)]
+    #[gc_hook(early, map)]
+    #[gc_chunk(finalization)]
+    #[gc_slots(map, finalization_registry)]
+    #[gc_weak(finalization_registry)]
+    #[snapshot_table(FinalizationRegistries, 44, 44, Serialized, "finalization_registries")]
+    /// Per-instance `FinalizationRegistry` internal slots (XS's
+    /// `XS_FINALIZATION_REGISTRY_KIND` closure and its `[[Cells]]`,
+    /// `xsMapSet.c`), keyed by the instance slot. Membership is the brand
+    /// `register`/`unregister` check. The callback and every cell's holdings
+    /// are STRONG edges from the registry; cell targets and tokens are weak,
+    /// nulled by the dead-key prune (`fxMarkFinalizationRegistry`), which also
+    /// flags the registry for the next job boundary's cleanup. A registry
+    /// with cells is a ROOT, as XS's `mxFinalizationRegistries` list makes
+    /// it: its callback still runs for a target that dies after the guest
+    /// drops the registry. Holdings may be chunk-bearing (a string), so the
+    /// table is an EARLY row with a chunk-remap policy. See
+    /// [`FinalizationRegistryData`]. Travels as the `FNRG` atom (schema 37 /
+    /// format 25): the callback, the CHANGED flag and every cell.
+    finalization_registries:
+        Tracked<std::collections::HashMap<crate::value::SlotIndex, FinalizationRegistryData>>,
     #[boot_new(Tracked::new(std::collections::HashMap::new(), snapshot_dirt.clone(), SnapshotSection::Buffers.mask()))]
     #[gc_root(none)]
     #[quiescent(retained)]
@@ -2792,6 +2880,25 @@ pub struct Interp {
     /// machine starts with every holder pending, and completing a complete
     /// surface again changes nothing.
     pending_surfaces: std::collections::HashSet<crate::value::SlotIndex>,
+    #[boot_new(std::collections::HashMap::new())]
+    #[gc_root(keys)]
+    #[quiescent(retained)]
+    #[persist_refs(none)]
+    #[runtime_keys(none)]
+    #[gc_hook(unborrowed, direct)]
+    #[gc_chunk(none)]
+    #[gc_slots(none, none)]
+    #[gc_weak(none)]
+    #[snapshot_table(none)]
+    /// Each intrinsic object's keys by their place in its creation order
+    /// ([`intrinsic_order::INTRINSIC_KEY_ORDER`]), so a member installed
+    /// lazily takes its place among the others
+    /// ([`Self::place_intrinsic_key`]). Derived at boot and never persisted:
+    /// the boot fingerprint covers the tables it comes from.
+    intrinsic_key_ranks: std::collections::HashMap<
+        crate::value::SlotIndex,
+        &'static crate::interp::intrinsic_order::IntrinsicKeyRanks,
+    >,
     #[boot_new(crate::value::SlotIndex::NULL)]
     #[gc_root(index)]
     #[quiescent(retained)]

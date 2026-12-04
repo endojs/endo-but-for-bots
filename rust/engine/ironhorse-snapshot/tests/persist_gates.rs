@@ -184,6 +184,10 @@ fn a_live_eval_function_round_trips_the_blob_verbs() {
                         ..
                     }) => Err(ironhorse_vm::SourceCompileError::HeapExhausted),
                     ironhorse_compile::ParseErrorKind::Lex(ironhorse_compile::LexError {
+                        kind: ironhorse_compile::LexErrorKind::RegExpHostAllocationFailed,
+                        ..
+                    }) => Err(ironhorse_vm::SourceCompileError::HostAllocationFailed),
+                    ironhorse_compile::ParseErrorKind::Lex(ironhorse_compile::LexError {
                         kind: ironhorse_compile::LexErrorKind::RegExpBudgetExceeded,
                         ..
                     }) => Err(ironhorse_vm::SourceCompileError::MeterAbort),
@@ -353,7 +357,7 @@ fn a_resumed_machine_reattaches_without_moving_the_meter_deadline() {
 // guest-storable runtime mint -- the promise resolver, whose
 // `FuncInfo` restore now rebuilds -- every reachable machine's doomed
 // set is EMPTY and the traversal is a future-proofing net: a NEW
-// runtime `alloc_method` mint that escapes to the guest re-arms it,
+// runtime native-method mint that escapes to the guest re-arms it,
 // and the fixtures below (which mint resolvers into every holder
 // shape the traversal walks) become its regression bed.
 //

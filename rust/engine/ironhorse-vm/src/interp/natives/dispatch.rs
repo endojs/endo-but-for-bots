@@ -90,6 +90,7 @@ impl Interp {
                 new_target,
                 derived_native_construct,
             )?,
+            Native::Eval => self.native_eval(base, has_target)?,
             _ => self.native_ctor_core(
                 native,
                 base,
@@ -650,59 +651,56 @@ impl Interp {
             derived_native_construct,
         );
         let result: Slot = match native {
-            // `new ArrayBuffer(byteLength)` (`fx_ArrayBuffer` +
-            // `fxNewArrayBufferInstance`): a fresh zero-filled buffer. The
-            // instance is `fxNewObjectInstance` + two internal `fxNewSlot`s
-            // (the `XS_ARRAY_BUFFER_KIND` address slot and the
-            // `XS_BUFFER_INFO_KIND` length slot), folded with the native host
-            // frame into [`ARRAY_BUFFER_CTOR_FRAME_METERING`]; the backing
-            // store is a single `fxNewChunk(byteLength)`. A resizable buffer
-            // (a reference second argument carrying `maxByteLength`), a
-            // negative/oversized/non-integer byteLength (each a RangeError),
-            // and the `ArrayBuffer(n)` call without `new` (a TypeError) are
-            // honest named skips — their abort metering is a later increment.
-            Native::ArrayBuffer if has_target => {
-                if argc >= 2 && arg(1).kind == Kind::Reference {
-                    return Err(Step::Host(Halt::NotImplemented(
-                        "native-call:ArrayBuffer:resizable",
-                    )));
-                }
+            // `new ArrayBuffer(byteLength[, options])` and `new
+            // SharedArrayBuffer(byteLength[, options])` (`fx_ArrayBuffer` +
+            // `fxNewArrayBufferInstance`, `xsAtomics.c` `fx_SharedArrayBuffer`):
+            // a fresh zero-filled buffer. The instance is
+            // `fxNewObjectInstance` + two internal `fxNewSlot`s (the
+            // `XS_ARRAY_BUFFER_KIND` address slot and the `XS_BUFFER_INFO_KIND`
+            // length slot), folded with the native host frame into
+            // [`ARRAY_BUFFER_CTOR_FRAME_METERING`]; the backing store is a
+            // single `fxNewChunk(byteLength)`, never the maximum. An object
+            // second argument's `maxByteLength`, when not undefined, makes the
+            // buffer resizable (growable for a SharedArrayBuffer). Single-agent,
+            // a SharedArrayBuffer is a plain byte buffer marked shared.
+            Native::ArrayBuffer | Native::SharedArrayBuffer if has_target => {
+                let shared = matches!(native, Native::SharedArrayBuffer);
                 let a = arg(0);
-                // ToIndex before a subclass's prototype, as XS's
-                // `fxArgToSafeByteLength` runs before
-                // `fxGetPrototypeFromConstructor`; a length too large to
+                let options = if argc >= 2 { arg(1) } else { Slot::undefined() };
+                // XS's order: ToIndex(length), then `options.maxByteLength`
+                // and its ToIndex, then `byteLength > maxByteLength`, all
+                // before a subclass's prototype; a length too large to
                 // allocate fails after the read.
                 let length = self.safe_byte_length(code, a)?;
-                let proto =
-                    self.derived_construct_prototype(code, new_target, derived_native_construct)?;
-                let byte_length = self.index_from_number(length)?;
-                self.meter.tick_raw(ARRAY_BUFFER_CTOR_FRAME_METERING);
-                let inst = self.alloc_array_buffer(byte_length)?;
-                self.adopt_prototype(Slot::of(Kind::Reference, Payload::Reference(inst)), proto)
-            }
-            // `new SharedArrayBuffer(byteLength)` (`xsAtomics.c`
-            // `fx_SharedArrayBuffer`). Single-agent: a plain byte buffer marked
-            // shared. Only the integer/number fixed-length form is covered; a
-            // growable buffer (2nd option-bag arg) or a byteLength needing
-            // general ToNumber self-names an honest skip.
-            Native::SharedArrayBuffer if has_target => {
-                if argc >= 2 && arg(1).kind == Kind::Reference {
-                    return Err(Step::Host(Halt::NotImplemented(
-                        "native-call:SharedArrayBuffer:growable",
-                    )));
+                let max_length = self.array_buffer_max_byte_length_option(code, options)?;
+                if max_length.is_some_and(|max| length > max) {
+                    return Err(self.catchable_range_error_msg("byteLength > maxByteLength".into()));
                 }
-                let a = arg(0);
-                // ToIndex before a subclass's prototype, as XS's
-                // `fxArgToSafeByteLength` runs before
-                // `fxGetPrototypeFromConstructor`; a length too large to
-                // allocate fails after the read.
-                let length = self.safe_byte_length(code, a)?;
-                let proto =
-                    self.derived_construct_prototype(code, new_target, derived_native_construct)?;
+                let proto = match self.derived_construct_prototype(
+                    code,
+                    new_target,
+                    derived_native_construct,
+                )? {
+                    Some(proto) => Some(proto),
+                    None if shared => Some(self.intrinsic_prototype("SharedArrayBuffer")),
+                    None => None,
+                };
                 let byte_length = self.index_from_number(length)?;
+                let max_length = match max_length {
+                    Some(max) if max > 0x7FFF_FFFFu32 as f64 => {
+                        return Err(self.catchable_range_error_msg("maxByteLength too big".into()));
+                    }
+                    max => max.map(|max| max as u32),
+                };
                 self.meter.tick_raw(ARRAY_BUFFER_CTOR_FRAME_METERING);
                 let inst = self.alloc_array_buffer(byte_length)?;
-                self.shared_buffers.insert(inst);
+                self.array_buffers
+                    .get_mut(&inst)
+                    .expect("a fresh ArrayBuffer is branded")
+                    .max_length = max_length;
+                if shared {
+                    self.shared_buffers.insert(inst);
+                }
                 self.adopt_prototype(Slot::of(Kind::Reference, Payload::Reference(inst)), proto)
             }
             // `new <TypedArray>(...)` (`fx_TypedArray` + `fxConstructTypedArray`
@@ -735,9 +733,9 @@ impl Interp {
                     self.object_proto
                 };
                 match a.value {
-                    // View over an existing ArrayBuffer.
+                    // View over an existing ArrayBuffer
+                    // (InitializeTypedArrayFromArrayBuffer).
                     Payload::Reference(r) if self.array_buffers.contains_key(&r) => {
-                        let buf_len = self.array_buffers[&r].length;
                         // byteOffset (arg1): `ToIndex` — a non-negative integer.
                         // The integer/number fast paths stay inline (their exact
                         // metering is pinned by the meter-exact corpus); a
@@ -756,74 +754,81 @@ impl Interp {
                                 "invalid byteOffset {offset}"
                             )));
                         }
-                        // length (arg2): explicit element count, or the
-                        // remaining buffer (which must divide evenly).
-                        let byte_size: u32;
-                        if argc >= 3 && a2.kind != Kind::Undefined {
-                            // length (arg2): `ToIndex` — explicit element count.
-                            // Integer/number inline (metering pinned); otherwise
-                            // the general coercion / catchable throw.
-                            let len = match self.arg_to_byte_length(base, 2, 0) {
+                        // length (arg2): `ToIndex` — explicit element count.
+                        // Integer/number inline (metering pinned); otherwise
+                        // the general coercion / catchable throw.
+                        let explicit_length = if argc >= 3 && a2.kind != Kind::Undefined {
+                            Some(match self.arg_to_byte_length(base, 2, 0) {
                                 Some(l) => l,
                                 None => self.to_index_arg(code, a2)?,
-                            };
-                            // A length whose byte span overflows u32, runs past
-                            // the buffer, or (implicitly) exceeds the allocation
-                            // ceiling is a RangeError (`fxCheckTypedArrayLength`).
-                            if self.detached_buffers.contains(&r) {
-                                return Err(self.catchable_type_error_msg("detached buffer".into()));
-                            }
-                            let delta = match len.checked_mul(1 << shift) {
-                                Some(d) => d,
-                                None => {
-                                    return Err(self.catchable_range_error_msg(format!(
-                                        "invalid length {len}"
-                                    )))
-                                }
-                            };
-                            let end = match offset.checked_add(delta) {
-                                Some(e) => e,
-                                None => {
-                                    return Err(self.catchable_range_error_msg(format!(
-                                        "invalid length {len}"
-                                    )))
-                                }
-                            };
-                            if buf_len < end {
-                                return Err(
-                                    self.catchable_range_error_msg(format!("invalid length {len}"))
-                                );
-                            }
-                            byte_size = delta;
+                            })
                         } else {
-                            // Implicit length: the buffer must divide evenly by
-                            // the element size and contain the offset — else a
-                            // RangeError (`fxCheckTypedArrayLength`).
-                            if self.detached_buffers.contains(&r) {
-                                return Err(self.catchable_type_error_msg("detached buffer".into()));
-                            }
-                            if (buf_len & ((1 << shift) - 1)) != 0 {
-                                return Err(self.catchable_range_error_msg(format!(
-                                    "invalid byteLength {buf_len}"
-                                )));
-                            }
-                            if offset > buf_len {
-                                return Err(self.catchable_range_error_msg(format!(
-                                    "invalid byteLength {}",
-                                    buf_len.wrapping_sub(offset)
-                                )));
-                            }
-                            byte_size = buf_len - offset;
+                            None
+                        };
+                        // Both coercions are guest code that can detach or
+                        // resize the buffer, so its length is read after them
+                        // (XS's `fxGetBufferInfo`).
+                        if self.detached_buffers.contains(&r) {
+                            return Err(self.catchable_type_error_msg("detached buffer".into()));
                         }
+                        let buf_len = self.array_buffers[&r].length;
+                        let array_length = match explicit_length {
+                            Some(len) => {
+                                // A length whose byte span overflows u32, runs
+                                // past the buffer, or (implicitly) exceeds the
+                                // allocation ceiling is a RangeError
+                                // (`fxCheckTypedArrayLength`).
+                                let end = len
+                                    .checked_mul(1 << shift)
+                                    .and_then(|delta| offset.checked_add(delta));
+                                if end.is_none_or(|end| buf_len < end) {
+                                    return Err(self.catchable_range_error_msg(format!(
+                                        "invalid length {len}"
+                                    )));
+                                }
+                                Some(len)
+                            }
+                            // Implicit length over a resizable buffer (or a
+                            // growable SharedArrayBuffer): a length-tracking
+                            // view, which must start inside the buffer.
+                            None if !self.is_fixed_length_buffer(r) => {
+                                if offset > buf_len {
+                                    return Err(self.catchable_range_error_msg(format!(
+                                        "invalid offset {offset}"
+                                    )));
+                                }
+                                None
+                            }
+                            // Implicit length over a fixed-length buffer: the
+                            // buffer must divide evenly by the element size and
+                            // contain the offset — else a RangeError
+                            // (`fxCheckTypedArrayLength`).
+                            None => {
+                                if (buf_len & ((1 << shift) - 1)) != 0 {
+                                    return Err(self.catchable_range_error_msg(format!(
+                                        "invalid byteLength {buf_len}"
+                                    )));
+                                }
+                                if offset > buf_len {
+                                    return Err(self.catchable_range_error_msg(format!(
+                                        "invalid byteLength {}",
+                                        buf_len.wrapping_sub(offset)
+                                    )));
+                                }
+                                Some((buf_len - offset) >> shift)
+                            }
+                        };
                         self.meter.tick_raw(TYPED_ARRAY_BUFFER_CTOR_FRAME_METERING);
                         let inst = self.slots.alloc(Slot::instance(proto));
+                        let resizable_buffer = !self.is_fixed_length_buffer(r);
                         self.typed_arrays.insert(
                             inst,
                             TypedArrayData {
                                 kind: idx,
                                 buffer: r,
                                 offset,
-                                length: byte_size >> shift,
+                                array_length,
+                                resizable_buffer,
                             },
                         );
                         Slot::of(Kind::Reference, Payload::Reference(inst))
@@ -841,204 +846,23 @@ impl Interp {
                     // materialize real BigInt values so same-domain copies work
                     // and cross-domain copies throw the required TypeError.
                     Payload::Reference(r)
-                        if self.arrays.contains_key(&r) || self.typed_arrays.contains_key(&r) =>
+                        if self.typed_arrays.contains_key(&r)
+                            || (self.arrays.contains_key(&r)
+                                && self.array_iterates_intrinsically(r)) =>
                     {
-                        // The source LENGTH decides the allocation, so read it,
-                        // bound it, and charge for it BEFORE materializing
-                        // anything. This used to collect `0..len` into a
-                        // `Vec<Slot>` and sanity-check afterwards, which made
-                        // the source length an *unmetered allocation
-                        // instruction*: a sparse `a.length = 200_000_000` —
-                        // ordinary JS state, and ordinary snapshot bytes no
-                        // decoder can refuse, since a sparse array is legitimate
-                        // — reserved 32 bytes per declared element before any
-                        // bound and before any charge. What that costs depends
-                        // on the host and both outcomes are bad: where the
-                        // reservation fails, `handle_alloc_error` ABORTS THE
-                        // PROCESS, which no `catch_unwind` can contain; where
-                        // overcommit lets it succeed, the worker stalls filling
-                        // slots the meter never sees (measured: 132 seconds and
-                        // 8.6 GB for a two-call program).
-                        //
-                        // Ordered this way the from-source path is exposed
-                        // exactly as much as the length form `new TA(n)` it is
-                        // equivalent to, and no more: the bound rejects first,
-                        // and `alloc_array_buffer` charges
-                        // `tick_chunk_new(byte_length)` before it allocates.
-                        // `tests/typed_array_source_length.rs` holds the
-                        // deadline that keeps the order this way round.
-                        let (length, source_ta) = if let Some(src) = self.arrays.get(&r) {
-                            (src.length, None)
-                        } else {
-                            let src = self.typed_arrays[&r];
-                            // The prototype read above is guest code that can
-                            // detach the source (InitializeTypedArrayFromTypedArray;
-                            // XS's `fxGetBufferInfo`): copying it then read
-                            // stale bytes out of a detached buffer.
-                            if self.detached_buffers.contains(&src.buffer) {
-                                return Err(self.catchable_type_error_msg("detached buffer".into()));
-                            }
-                            (src.length, Some(src))
-                        };
-                        // A sparse snapshot is valid only with the intrinsic
-                        // array iterator and its intrinsic next method. Check
-                        // the resolved methods across the chain: an inherited
-                        // override is just as observable as an own property.
-                        if source_ta.is_none() {
-                            // Runtime keys (for example from JSON.parse) can
-                            // precede their lazy intrinsic bindings. Complete
-                            // that installation before inspecting next.
-                            self.install_pending_intrinsics();
-                            let iterator_id = self
-                                .well_known_symbol_property_id("iterator")
-                                .expect("well-known iterator symbol");
-                            // Unreferenced intrinsic names are linked lazily.
-                            // If no next key exists, guest code cannot yet have
-                            // replaced or deleted the intrinsic next method.
-                            let intrinsic_next = self.symbol_ids.get("next").is_none_or(|&id| {
-                                self.chain_resolves_native_data_method(
-                                    self.array_iterator_proto,
-                                    id,
-                                    NativeMethod::ArrayIteratorNext,
-                                )
-                            });
-                            if !self.chain_resolves_native_data_method(
-                                r,
-                                iterator_id,
-                                NativeMethod::ArrayValues,
-                            ) || !intrinsic_next
-                            {
-                                return Err(Step::Host(Halt::NotImplemented(
-                                    "native-call:TypedArray:from-array-like",
-                                )));
-                            }
-                        }
-                        // XS's `fx_TypedArray` caps the byte length at
-                        // `0x7FFFFFFF`, after the prototype read.
-                        if length > (0x7FFF_FFFFu32 >> shift) {
-                            return Err(self.catchable_range_error_msg("byteLength too big".into()));
-                        }
-                        let byte_length = length << shift;
-                        self.meter.tick_raw(TYPED_ARRAY_LENGTH_CTOR_FRAME_METERING);
-                        let buffer = self.alloc_array_buffer(byte_length)?;
-                        let inst = self.slots.alloc(Slot::instance(proto));
-                        let ta = TypedArrayData {
-                            kind: idx,
-                            buffer,
-                            offset: 0,
-                            length,
-                        };
-                        self.typed_arrays.insert(inst, ta);
-                        // An ARRAY source is snapshotted up front — the spec's
-                        // `IteratorToList` materializes every value BEFORE any
-                        // element coercion runs, so a `valueOf` that mutates the
-                        // source mid-copy (`iterated-array-changed-by-tonumber`)
-                        // must not change later reads. The snapshot CLONES the
-                        // source's sparse `items()` map (present entries only),
-                        // NOT a dense `0..length` `Vec<Slot>`: the declared
-                        // length is guest-controlled and unbounded up to the
-                        // arm's own cap, so a dense snapshot would re-arm the
-                        // dense-allocation hazard: reserving
-                        // `length * size_of::<Slot>()` outside the meter,
-                        // while `alloc_array_buffer` charged only the packed
-                        // `byte_length`. Cloning `items()` keeps the allocation
-                        // proportional to the storage the meter already charged
-                        // (present entries), and an absent index reads
-                        // `undefined` from the clone exactly as a hole would.
-                        // The snapshot comes AFTER the length bound and the
-                        // metered `alloc_array_buffer` charge above, so the
-                        // admission ordering (reject first, charge second, only
-                        // then any length-proportional allocation;
-                        // `tests/typed_array_source_length.rs`) still holds and
-                        // the length-proportional allocation the ordering exists
-                        // to bound — the backing store — remains the only one. A
-                        // TypedArray source needs no snapshot: its element reads
-                        // are pure numeric loads and its element coercions run no
-                        // guest code, so nothing can mutate it between reads. A
-                        // hole reads `undefined` (-> NaN -> 0 for an integer
-                        // view), matching the default-iterator result.
-                        let snapshot: Option<std::collections::BTreeMap<u32, Slot>> = source_ta
-                            .map_or_else(
-                                || self.arrays.get(&r).map(|src| src.items().clone()),
-                                |_| None,
-                            );
-                        for i in 0..length {
-                            let v = match source_ta {
-                                Some(src) if src.kind <= 1 => {
-                                    self.typed_array_element_get_bigint(src, i)
-                                }
-                                Some(src) => self
-                                    .typed_array_element_get(src, i)
-                                    .expect("numeric TypedArray element decodes"),
-                                None => snapshot
-                                    .as_ref()
-                                    .and_then(|items| items.get(&i).copied())
-                                    .unwrap_or_else(Slot::undefined),
-                            };
-                            self.typed_array_element_set(code, ta, i, v)?;
-                            self.meter
-                                .tick_raw(TYPED_ARRAY_FROM_SOURCE_ELEMENT_METERING);
-                        }
-                        Slot::of(Kind::Reference, Payload::Reference(inst))
+                        self.typed_array_from_source(code, idx, proto, r)?
                     }
                     // Any other **object** source (an array-like, custom
-                    // iterable, Map/Set, or proxy) first traverses the same
-                    // iterator/array-like protocol as `Array.from`. Re-enter
-                    // this constructor with the resulting dense Array so the
-                    // bounded allocation and element-coercion path above stays
-                    // single-sourced. A Symbol/BigInt first argument is a
+                    // iterable, an Array whose iteration was replaced, Map/Set,
+                    // or proxy) takes the iterator or array-like protocol
+                    // (`fx_TypedArray_from_object`). A Symbol/BigInt first
+                    // argument is a
                     // primitive, not an Object (its `Payload` is a Reference to
                     // the interned symbol/bigint), so it falls through to the
                     // length path below, where `ToNumber` throws a catchable
                     // TypeError exactly as the spec's `ToIndex` does.
-                    Payload::Reference(_) if a.kind == Kind::Reference => {
-                        let array_ctor = self
-                            .intrinsics
-                            .get("Array")
-                            .copied()
-                            .expect("Array intrinsic");
-                        let array_ctor = Slot::of(Kind::Reference, Payload::Reference(array_ctor));
-                        let collect_base = self.stack.len();
-                        self.push(array_ctor);
-                        self.push(Slot::undefined());
-                        self.push(Slot::undefined());
-                        self.push(Slot::of(Kind::Uninitialized, Payload::None));
-                        self.push(a);
-                        let collected = self.array_from(code, collect_base, 1);
-                        self.stack.truncate(collect_base);
-                        let collected = collected?;
-
-                        let typed_array_ctor = self
-                            .stack
-                            .get(base + 1)
-                            .copied()
-                            .unwrap_or_else(Slot::undefined);
-                        let construct_base = self.stack.len();
-                        self.push(Slot::of(Kind::Uninitialized, Payload::None));
-                        self.push(typed_array_ctor);
-                        self.push(Slot::undefined());
-                        self.push(Slot::of(Kind::Uninitialized, Payload::None));
-                        self.push(collected);
-                        let constructed = self.call_native(
-                            Native::TypedArray(idx),
-                            construct_base,
-                            1,
-                            true,
-                            code,
-                        );
-                        match constructed {
-                            // The re-entry constructs with no `new.target` of
-                            // its own; the prototype this construct already
-                            // read is the one the result takes.
-                            Ok(()) => {
-                                let constructed = self.pop_checked()?;
-                                self.adopt_prototype(constructed, Some(proto))
-                            }
-                            Err(halt) => {
-                                self.stack.truncate(construct_base);
-                                return Err(halt);
-                            }
-                        }
+                    Payload::Reference(source) if a.kind == Kind::Reference => {
+                        self.typed_array_from_object(code, idx, proto, source, a)?
                     }
                     // Length form: `new TA(n)`. `n` is `ToIndex`-coerced.
                     _ => {
@@ -1066,7 +890,8 @@ impl Interp {
                                 kind: idx,
                                 buffer,
                                 offset: 0,
-                                length,
+                                array_length: Some(length),
+                                resizable_buffer: false,
                             },
                         );
                         Slot::of(Kind::Reference, Payload::Reference(inst))
@@ -1094,7 +919,6 @@ impl Interp {
                 };
                 let offset_arg = arg(1);
                 let length_arg = arg(2);
-                let buf_len = self.array_buffers[&buf].length;
                 let offset = self.to_index_arg(code, offset_arg)?;
                 // A buffer detached by the `ToIndex(byteOffset)` coercion (a
                 // user `valueOf`) is a TypeError — after the coercion ran, so
@@ -1103,39 +927,50 @@ impl Interp {
                 if self.detached_buffers.contains(&buf) {
                     return Err(self.catchable_type_error_msg("detached buffer".into()));
                 }
+                let buf_len = self.array_buffers[&buf].length;
                 if offset > buf_len {
                     return Err(
                         self.catchable_range_error_msg(format!("invalid byteOffset {offset}"))
                     );
                 }
-                let size: u32;
-                if argc >= 3 && length_arg.kind != Kind::Undefined {
+                let byte_length: Option<u32> = if argc >= 3 && length_arg.kind != Kind::Undefined {
                     let s = self.to_index_arg(code, length_arg)?;
-                    let end = match offset.checked_add(s) {
-                        Some(e) => e,
-                        None => {
-                            return Err(
-                                self.catchable_range_error_msg(format!("invalid byteLength {s}"))
-                            )
-                        }
-                    };
-                    if buf_len < end {
+                    if offset.checked_add(s).is_none_or(|end| buf_len < end) {
                         return Err(
                             self.catchable_range_error_msg(format!("invalid byteLength {s}"))
                         );
                     }
-                    size = s;
+                    Some(s)
+                } else if self.is_fixed_length_buffer(buf) {
+                    Some(buf_len - offset)
                 } else {
-                    size = buf_len - offset;
-                }
+                    // Over a resizable buffer an omitted byteLength tracks the
+                    // buffer's length (XS's `size = -1`).
+                    None
+                };
                 let proto = self
                     .derived_construct_prototype(code, new_target, derived_native_construct)?
                     .unwrap_or(self.dataview_proto);
                 // A subclass's prototype read is guest code that can detach
                 // the buffer (ECMA-262 DataView step 11; XS's `fxGetBufferInfo`
-                // throws the same way).
+                // throws the same way) or resize it (steps 12-14).
                 if self.detached_buffers.contains(&buf) {
                     return Err(self.catchable_type_error_msg("detached buffer".into()));
+                }
+                if !self.is_fixed_length_buffer(buf) {
+                    let buf_len = self.array_buffers[&buf].length;
+                    if offset > buf_len {
+                        return Err(
+                            self.catchable_range_error_msg(format!("invalid byteOffset {offset}"))
+                        );
+                    }
+                    if let Some(s) = byte_length {
+                        if offset.checked_add(s).is_none_or(|end| buf_len < end) {
+                            return Err(
+                                self.catchable_range_error_msg(format!("invalid byteLength {s}"))
+                            );
+                        }
+                    }
                 }
                 self.meter.tick_raw(DATA_VIEW_CTOR_FRAME_METERING);
                 let inst = self.slots.alloc(Slot::instance(proto));
@@ -1144,7 +979,7 @@ impl Interp {
                     DataViewData {
                         buffer: buf,
                         offset,
-                        size,
+                        byte_length,
                     },
                 );
                 Slot::of(Kind::Reference, Payload::Reference(inst))
@@ -1179,6 +1014,188 @@ impl Interp {
             _ => unreachable!("not one of the ArrayBuffer, TypedArray and DataView constructors"),
         };
         Ok(result)
+    }
+
+    /// `new TA(source)` from a dense Array (taken as the list its intrinsic
+    /// iteration yields, or the list an iterable's iteration collected) or a source
+    /// TypedArray: allocate a fresh backing store of `length << shift` and
+    /// copy each element, coercing per the destination element type.
+    fn typed_array_from_source(
+        &mut self,
+        code: &[u8],
+        idx: u8,
+        proto: crate::value::SlotIndex,
+        r: crate::value::SlotIndex,
+    ) -> Result<Slot, Step> {
+        let shift = TYPED_ARRAY_TYPES[idx as usize].shift as u32;
+        // The source LENGTH decides the allocation, so read it,
+        // bound it, and charge for it BEFORE materializing
+        // anything. This used to collect `0..len` into a
+        // `Vec<Slot>` and sanity-check afterwards, which made
+        // the source length an *unmetered allocation
+        // instruction*: a sparse `a.length = 200_000_000` —
+        // ordinary JS state, and ordinary snapshot bytes no
+        // decoder can refuse, since a sparse array is legitimate
+        // — reserved 32 bytes per declared element before any
+        // bound and before any charge. What that costs depends
+        // on the host and both outcomes are bad: where the
+        // reservation fails, `handle_alloc_error` ABORTS THE
+        // PROCESS, which no `catch_unwind` can contain; where
+        // overcommit lets it succeed, the worker stalls filling
+        // slots the meter never sees (measured: 132 seconds and
+        // 8.6 GB for a two-call program).
+        //
+        // Ordered this way the from-source path is exposed
+        // exactly as much as the length form `new TA(n)` it is
+        // equivalent to, and no more: the bound rejects first,
+        // and `alloc_array_buffer` charges
+        // `tick_chunk_new(byte_length)` before it allocates.
+        // `tests/typed_array_source_length.rs` holds the
+        // deadline that keeps the order this way round.
+        let (length, source_ta) = if let Some(src) = self.arrays.get(&r) {
+            (src.length, None)
+        } else {
+            let src = self.typed_arrays[&r];
+            // The prototype read above is guest code that can
+            // detach or shrink the source
+            // (InitializeTypedArrayFromTypedArray; XS's
+            // `fxCheckDataViewSize`): copying it then read stale
+            // bytes out of a detached or shorter buffer.
+            (self.checked_ta_length(src)?, Some(src))
+        };
+        // XS's `fx_TypedArray` caps the byte length at
+        // `0x7FFFFFFF`, after the prototype read.
+        if length > (0x7FFF_FFFFu32 >> shift) {
+            return Err(self.catchable_range_error_msg("byteLength too big".into()));
+        }
+        let byte_length = length << shift;
+        self.meter.tick_raw(TYPED_ARRAY_LENGTH_CTOR_FRAME_METERING);
+        let buffer = self.alloc_array_buffer(byte_length)?;
+        let inst = self.slots.alloc(Slot::instance(proto));
+        let ta = TypedArrayData {
+            kind: idx,
+            buffer,
+            offset: 0,
+            array_length: Some(length),
+            resizable_buffer: false,
+        };
+        self.typed_arrays.insert(inst, ta);
+        // An ARRAY source is snapshotted up front — the spec's
+        // `IteratorToList` materializes every value BEFORE any
+        // element coercion runs, so a `valueOf` that mutates the
+        // source mid-copy (`iterated-array-changed-by-tonumber`)
+        // must not change later reads. The snapshot CLONES the
+        // source's sparse `items()` map (present entries only),
+        // NOT a dense `0..length` `Vec<Slot>`: the declared
+        // length is guest-controlled and unbounded up to the
+        // arm's own cap, so a dense snapshot would re-arm the
+        // dense-allocation hazard: reserving
+        // `length * size_of::<Slot>()` outside the meter,
+        // while `alloc_array_buffer` charged only the packed
+        // `byte_length`. Cloning `items()` keeps the allocation
+        // proportional to the storage the meter already charged
+        // (present entries), and an absent index reads
+        // `undefined` from the clone exactly as a hole would.
+        // The snapshot comes AFTER the length bound and the
+        // metered `alloc_array_buffer` charge above, so the
+        // admission ordering (reject first, charge second, only
+        // then any length-proportional allocation;
+        // `tests/typed_array_source_length.rs`) still holds and
+        // the length-proportional allocation the ordering exists
+        // to bound — the backing store — remains the only one. A
+        // TypedArray source needs no snapshot: its element reads
+        // are pure numeric loads and its element coercions run no
+        // guest code, so nothing can mutate it between reads. A
+        // hole reads `undefined` (-> NaN -> 0 for an integer
+        // view), matching the default-iterator result.
+        let snapshot: Option<std::collections::BTreeMap<u32, Slot>> = source_ta.map_or_else(
+            || self.arrays.get(&r).map(|src| src.items().clone()),
+            |_| None,
+        );
+        for i in 0..length {
+            let v = match source_ta {
+                Some(src) if src.kind <= 1 => self.typed_array_element_get_bigint(src, i),
+                Some(src) => self
+                    .typed_array_element_get(src, i)
+                    .expect("numeric TypedArray element decodes"),
+                None => snapshot
+                    .as_ref()
+                    .and_then(|items| items.get(&i).copied())
+                    .unwrap_or_else(Slot::undefined),
+            };
+            self.typed_array_element_set(code, ta, i, v)?;
+            self.meter
+                .tick_raw(TYPED_ARRAY_FROM_SOURCE_ELEMENT_METERING);
+        }
+        Ok(Slot::of(Kind::Reference, Payload::Reference(inst)))
+    }
+
+    /// `new TA(object)` for an object that is neither a TypedArray nor an
+    /// Array iterating intrinsically (ECMA-262 23.2.5.1 steps 6.c.iii-vi, as
+    /// XS's `fx_TypedArray_from_object`): `@@iterator` is read once; an
+    /// iterable is collected into a list first, while an array-like is read
+    /// element by element, each `Get` followed by its element's conversion
+    /// and store.
+    fn typed_array_from_object(
+        &mut self,
+        code: &[u8],
+        idx: u8,
+        proto: crate::value::SlotIndex,
+        source: crate::value::SlotIndex,
+        source_slot: Slot,
+    ) -> Result<Slot, Step> {
+        let iterator_id = self
+            .well_known_symbol_property_id("iterator")
+            .expect("well-known iterator symbol");
+        let using_iterator = self.mop_get(code, source, iterator_id, source_slot)?;
+        if !matches!(using_iterator.kind, Kind::Undefined | Kind::Null) {
+            let values = self.iterable_method_to_list(code, source_slot, using_iterator)?;
+            let list = self.array_from_slots(&values);
+            let Payload::Reference(list_ref) = list.value else {
+                unreachable!("array_from_slots returns an Array")
+            };
+            // The list stays rooted while element conversions run guest
+            // code. It is copied as a list, never iterated again.
+            let root = self.stack.len();
+            self.push(list);
+            let constructed = self.typed_array_from_source(code, idx, proto, list_ref);
+            self.stack.truncate(root);
+            return constructed;
+        }
+        let shift = TYPED_ARRAY_TYPES[idx as usize].shift as u32;
+        let length_id = self.intern_static_key("length");
+        let length = self.mop_get(code, source, length_id, source_slot)?;
+        let length = self.to_length_value(code, length)?;
+        // XS's `fx_TypedArray` caps the byte length at `0x7FFFFFFF`.
+        if length > u64::from(0x7FFF_FFFFu32 >> shift) {
+            return Err(self.catchable_range_error_msg("byteLength too big".into()));
+        }
+        let length = length as u32;
+        self.meter.tick_raw(TYPED_ARRAY_LENGTH_CTOR_FRAME_METERING);
+        let buffer = self.alloc_array_buffer(length << shift)?;
+        let inst = self.slots.alloc(Slot::instance(proto));
+        let ta = TypedArrayData {
+            kind: idx,
+            buffer,
+            offset: 0,
+            array_length: Some(length),
+            resizable_buffer: false,
+        };
+        self.typed_arrays.insert(inst, ta);
+        let result = Slot::of(Kind::Reference, Payload::Reference(inst));
+        let root = self.stack.len();
+        self.push(result);
+        let filled: Result<(), Step> = (|| {
+            for k in 0..length {
+                let value = self.array_generic_get(code, source, u64::from(k))?;
+                self.typed_array_element_set(code, ta, k, value)?;
+                self.meter
+                    .tick_raw(TYPED_ARRAY_FROM_SOURCE_ELEMENT_METERING);
+            }
+            Ok(())
+        })();
+        self.stack.truncate(root);
+        filled.map(|()| result)
     }
 
     /// A TypedArray construct's prototype: a subclass's (or a
@@ -1289,6 +1306,46 @@ impl Interp {
         Ok(result)
     }
 
+    /// `eval`, out of line on its own rather than an arm of
+    /// [`Self::native_ctor_core`]: a nest of `eval`s, direct or indirect,
+    /// re-enters through it once per level, so each level carries this frame
+    /// and the thin dispatcher's, not the union of every remaining native's.
+    ///
+    /// A non-string input is returned unchanged (the spec's "not a String"
+    /// fast return); a string is compiled and executed in this realm through
+    /// the source-execution bridge ([`Self::eval_source`]) — the principled
+    /// compiler/VM seam that replaced the former `eval:string-source` text
+    /// boundary. The completion value becomes the call's result. `eval` is
+    /// never constructable.
+    #[inline(never)]
+    fn native_eval(&mut self, base: usize, has_target: bool) -> Result<Slot, Step> {
+        if has_target {
+            return Err(self.catchable_type_error_msg("new: not a constructor".into()));
+        }
+        // Argument 0 is at `base + 4`; a missing argument reads `undefined`.
+        let source = self
+            .stack
+            .get(base + 4)
+            .copied()
+            .unwrap_or_else(Slot::undefined);
+        if source.kind != Kind::String {
+            return Ok(source);
+        }
+        let text = match source.value {
+            Payload::String(off) => self.str_units(off),
+            _ => Vec::new(),
+        };
+        // A direct eval inherits the caller's strictness; an indirect eval of
+        // ordinary source is sloppy (a `"use strict"` prologue still promotes
+        // it, in the compiler). `self.strict` is the calling script or
+        // function frame's strictness at this direct-eval site.
+        let strict = self.eval_direct && self.strict;
+        // XS's `XS_FIELD_FLAG`: the calling frame is a class field
+        // initializer, which opens with `BEGIN_STRICT_FIELD`.
+        let field = self.eval_direct && self.running_field_initializer();
+        self.eval_source_in(&text, strict, field)
+    }
+
     /// The remaining natives of [`Self::call_native_inner`], out of line
     /// (STACK-DEPTH-REFACTOR.md A1): a re-entrant call through one of them
     /// carries this family's frame and the thin dispatcher's, not the union of
@@ -1327,38 +1384,6 @@ impl Interp {
                     return Err(self.catchable_type_error_msg("new: not a constructor".into()));
                 }
                 self.call_host(base, argc, code)?
-            }
-            // `eval`: a non-string input is returned unchanged (the spec's
-            // "not a String" fast return); a string is compiled and executed
-            // in this realm through the source-execution bridge
-            // ([`Self::eval_source`]) — the principled compiler/VM seam that
-            // replaced the former `eval:string-source` text boundary. The
-            // completion value becomes the call's result. `eval` is never
-            // constructable.
-            Native::Eval => {
-                if has_target {
-                    return Err(self.catchable_type_error_msg("new: not a constructor".into()));
-                }
-                let source = arg(0);
-                if source.kind == Kind::String {
-                    let text = match source.value {
-                        Payload::String(off) => self.str_units(off),
-                        _ => Vec::new(),
-                    };
-                    // A direct eval inherits the caller's strictness; an
-                    // indirect eval of ordinary source is sloppy (a
-                    // `"use strict"` prologue still promotes it, in the
-                    // compiler). `self.strict` is the calling script or
-                    // function frame's strictness at this direct-eval site.
-                    let strict = self.eval_direct && self.strict;
-                    // XS's `XS_FIELD_FLAG`: the calling frame is a class
-                    // field initializer, which opens with
-                    // `BEGIN_STRICT_FIELD`.
-                    let field = self.eval_direct && self.running_field_initializer();
-                    self.eval_source_in(&text, strict, field)?
-                } else {
-                    source
-                }
             }
             // The dynamic-function constructor family (`Function`,
             // `%GeneratorFunction%`, `%AsyncFunction%`,
@@ -1486,7 +1511,9 @@ impl Interp {
                         Kind::Reference => {
                             let primitive = self.to_primitive(code, a, true)?;
                             if primitive.kind == Kind::Symbol {
-                                return Err(Step::Host(Halt::NotImplemented("to_string:symbol")));
+                                return Err(self.catchable_type_error_msg(
+                                    "cannot coerce symbol to string".into(),
+                                ));
                             }
                             self.to_string_slot_metered(primitive)
                         }
@@ -1836,7 +1863,7 @@ impl Interp {
                             let mut v = a;
                             v.id = 0;
                             v.next = crate::value::SlotIndex::NULL;
-                            data.insert_item(0, v, &mut self.side_refs);
+                            data.insert_item(0, v, &mut self.side_refs, &mut self.chunks);
                             data.length = 1;
                         }
                     }
@@ -1850,7 +1877,7 @@ impl Interp {
                             .unwrap_or_else(Slot::undefined);
                         v.id = 0;
                         v.next = crate::value::SlotIndex::NULL;
-                        data.insert_item(i as u32, v, &mut self.side_refs);
+                        data.insert_item(i as u32, v, &mut self.side_refs, &mut self.chunks);
                     }
                     data.length = argc as u32;
                 }
@@ -1936,6 +1963,21 @@ impl Interp {
                 };
                 return Err(self.catchable_type_error_msg(format!("call: {name}")));
             }
+            // `new WeakRef(target)` / `new FinalizationRegistry(callback)`
+            // (`fx_WeakRef` / `fx_FinalizationRegistry`, `xsMapSet.c`): the
+            // argument is validated BEFORE `fxGetPrototypeFromConstructor`
+            // reads `new.target.prototype`, as the specification orders it.
+            // Constructor-only, like `Map`/`Set`/`Proxy` above. See
+            // `interp/natives/weak.rs`.
+            Native::WeakRef | Native::FinalizationRegistry => self.construct_weak_native(
+                native,
+                base,
+                argc,
+                has_target,
+                code,
+                new_target,
+                derived_native_construct,
+            )?,
             // `new Compartment(options)` (`fx_Compartment`, `xsModule.c:2864`):
             // a fresh global object holding references to the one shared
             // intrinsic graph, plus a fresh `eval`/`Function` bound to it.
@@ -2251,16 +2293,28 @@ impl Interp {
             | NativeMethod::ArrayBufferSlice
             | NativeMethod::ArrayBufferTransfer
             | NativeMethod::ArrayBufferTransferToFixedLength
+            | NativeMethod::ArrayBufferByteLengthGetter
             | NativeMethod::ArrayBufferDetachedGetter
             | NativeMethod::ArrayBufferMaxByteLengthGetter
             | NativeMethod::ArrayBufferResizableGetter
             | NativeMethod::ArrayBufferResize
+            | NativeMethod::SharedArrayBufferByteLengthGetter
+            | NativeMethod::SharedArrayBufferGrowableGetter
+            | NativeMethod::SharedArrayBufferMaxByteLengthGetter
+            | NativeMethod::SharedArrayBufferGrow
+            | NativeMethod::SharedArrayBufferSlice
             | NativeMethod::ArrayBufferConcat
             | NativeMethod::ArrayBufferIsView
             | NativeMethod::Atomic(..)
             | NativeMethod::DataViewAccessor(..)
             | NativeMethod::DataViewGet(..)
-            | NativeMethod::DataViewSet(..) => {
+            | NativeMethod::DataViewSet(..)
+            | NativeMethod::Uint8ArrayFromBase64
+            | NativeMethod::Uint8ArrayFromHex
+            | NativeMethod::Uint8ArraySetFromBase64
+            | NativeMethod::Uint8ArraySetFromHex
+            | NativeMethod::Uint8ArrayToBase64
+            | NativeMethod::Uint8ArrayToHex => {
                 self.native_method_buffer(m, base, argc, code, this, arg0)?
             }
             NativeMethod::ArrayPush
@@ -2296,12 +2350,24 @@ impl Interp {
             | NativeMethod::ArrayEntries => {
                 self.native_method_array(m, base, argc, code, this, arg0)?
             }
+            // The iterator methods a nest re-enters once per level (a chain of
+            // `take` or `map` helpers, a nest of async generators), each out of
+            // line on its own rather than in `native_method_iterator`.
+            NativeMethod::IteratorHelperNext => {
+                NativeResult::Value(self.iterator_helper_next(code, this)?)
+            }
+            NativeMethod::AsyncGeneratorNext
+            | NativeMethod::AsyncGeneratorReturn
+            | NativeMethod::AsyncGeneratorThrow => {
+                self.native_async_generator_method(m, code, this, arg0)?
+            }
             NativeMethod::ArrayIteratorNext
             | NativeMethod::EnumeratorNext
             | NativeMethod::MapIteratorNext
             | NativeMethod::SetIteratorNext
             | NativeMethod::RegExpStringIteratorNext
             | NativeMethod::IteratorFrom
+            | NativeMethod::IteratorConcat
             | NativeMethod::IteratorWrapperNext
             | NativeMethod::IteratorWrapperReturn
             | NativeMethod::IteratorConstructorGetter
@@ -2309,14 +2375,10 @@ impl Interp {
             | NativeMethod::IteratorConstructorSetter
             | NativeMethod::IteratorToStringTagSetter
             | NativeMethod::IteratorHelper(..)
-            | NativeMethod::IteratorHelperNext
             | NativeMethod::IteratorHelperReturn
             | NativeMethod::GeneratorNext
             | NativeMethod::GeneratorReturn
             | NativeMethod::GeneratorThrow
-            | NativeMethod::AsyncGeneratorNext
-            | NativeMethod::AsyncGeneratorReturn
-            | NativeMethod::AsyncGeneratorThrow
             | NativeMethod::AsyncIteratorIdentity => {
                 self.native_method_iterator(m, base, argc, code, this, arg0)?
             }
@@ -2356,6 +2418,11 @@ impl Interp {
             | NativeMethod::CollClear => {
                 self.native_method_collection(m, base, argc, code, this, arg0)?
             }
+            NativeMethod::WeakRefDeref
+            | NativeMethod::FinalizationRegistryRegister
+            | NativeMethod::FinalizationRegistryUnregister => {
+                NativeResult::Value(self.call_weak_method(m, this, base, argc)?)
+            }
             NativeMethod::PromiseThen
             | NativeMethod::PromiseResolveStatic
             | NativeMethod::PromiseRejectStatic
@@ -2369,6 +2436,8 @@ impl Interp {
             | NativeMethod::PromiseAllSettled
             | NativeMethod::PromiseRace
             | NativeMethod::PromiseAny
+            | NativeMethod::PromiseWithResolvers
+            | NativeMethod::PromiseTry
             | NativeMethod::PromiseResolveFunction
             | NativeMethod::PromiseRejectFunction
             | NativeMethod::PromiseCapabilityExecutor
@@ -2379,6 +2448,7 @@ impl Interp {
             NativeMethod::RegExpExec
             | NativeMethod::RegExpTest
             | NativeMethod::RegExpCompile
+            | NativeMethod::RegExpEscape
             | NativeMethod::RegExpMatch
             | NativeMethod::RegExpMatchAll
             | NativeMethod::RegExpSearch
@@ -2393,6 +2463,7 @@ impl Interp {
             | NativeMethod::StringAt
             | NativeMethod::StringSlice
             | NativeMethod::StringSubstring
+            | NativeMethod::StringSubstr
             | NativeMethod::StringIndexOf
             | NativeMethod::StringLastIndexOf
             | NativeMethod::StringIncludes
@@ -2471,6 +2542,12 @@ impl Interp {
             | NativeMethod::ObjectIsExtensible
             | NativeMethod::ObjectIsSealed
             | NativeMethod::ObjectIsFrozen
+            | NativeMethod::ObjectProtoGetter
+            | NativeMethod::ObjectProtoSetter
+            | NativeMethod::ObjectDefineGetter
+            | NativeMethod::ObjectDefineSetter
+            | NativeMethod::ObjectLookupGetter
+            | NativeMethod::ObjectLookupSetter
             | NativeMethod::GlobalHarden
             | NativeMethod::GlobalPetrify
             | NativeMethod::GlobalLockdown
@@ -2484,6 +2561,7 @@ impl Interp {
             | NativeMethod::FunctionPrototype
             | NativeMethod::FunctionToString
             | NativeMethod::ErrorToString
+            | NativeMethod::ErrorIsError
             | NativeMethod::FunctionBind
             | NativeMethod::FunctionHasInstance
             | NativeMethod::SymbolToString
@@ -2498,6 +2576,7 @@ impl Interp {
             | NativeMethod::SymbolFor
             | NativeMethod::SymbolKeyFor
             | NativeMethod::Math(..)
+            | NativeMethod::MathSumPrecise
             | NativeMethod::ReflectGetPrototypeOf
             | NativeMethod::ReflectSetPrototypeOf
             | NativeMethod::ReflectIsExtensible
@@ -2524,8 +2603,16 @@ impl Interp {
             | NativeMethod::GlobalParseFloat
             | NativeMethod::GlobalIsNaN
             | NativeMethod::GlobalIsFinite
+            | NativeMethod::UriEncode
+            | NativeMethod::UriEncodeComponent
+            | NativeMethod::UriDecode
+            | NativeMethod::UriDecodeComponent
+            | NativeMethod::GlobalEscape
+            | NativeMethod::GlobalUnescape
             | NativeMethod::JsonStringify
             | NativeMethod::JsonParse
+            | NativeMethod::JsonRawJson
+            | NativeMethod::JsonIsRawJson
             | NativeMethod::ErrorStackGetter
             | NativeMethod::ErrorStackSetter
             | NativeMethod::ThrowTypeError => {
@@ -2767,32 +2854,45 @@ impl Interp {
                 };
                 let data = self.list_formats[&inst].clone();
                 let list = self.string_list_from_iterable(code, arg0)?;
-                let parts = list_format_parts(&data, &list);
+                let elements = Self::string_list_len(&list);
+                let mut at = 0usize;
                 if m == NativeMethod::ListFormatFormat {
-                    let mut s = Vec::new();
-                    for (_, value) in &parts {
-                        s.extend_from_slice(value);
+                    // Bound the joined result by the chunk ceiling before
+                    // assembling it: its elements are already in the heap, but
+                    // the result repeats them.
+                    let literals: u64 = (1..elements)
+                        .map(|index| {
+                            list_separator(&data, elements, index)
+                                .encode_utf16()
+                                .count() as u64
+                        })
+                        .sum();
+                    let total = self.string_list_units(&list) + literals;
+                    self.admit_copy_units(total)?;
+                    let mut s = Self::reserved_vec(total as usize)?;
+                    for index in 0..elements {
+                        if index > 0 {
+                            s.extend(list_separator(&data, elements, index).encode_utf16());
+                        }
+                        s.extend_from_slice(&self.string_list_next(&list, &mut at));
                     }
                     self.new_string_units(&s)
                 } else {
                     let arr = self.new_array();
-                    for (i, (ty, value)) in parts.iter().enumerate() {
-                        let obj = self.slots.alloc(Slot::instance(self.object_proto));
-                        let value_slot = self.new_string_units(value);
-                        let type_slot = self.intl_string(ty);
-                        // Insert in `type`, `value` enumeration order.
-                        self.define_descriptor_field(obj, "type", type_slot);
-                        self.define_descriptor_field(obj, "value", value_slot);
-                        let mut item = Slot::of(Kind::Reference, Payload::Reference(obj));
-                        item.id = 0;
-                        item.next = crate::value::SlotIndex::NULL;
-                        self.arrays.get_mut(&arr).unwrap().insert_item(
-                            i as u32,
-                            item,
-                            &mut self.side_refs,
-                        );
+                    let mut part = 0u32;
+                    for index in 0..elements {
+                        if index > 0 {
+                            let literal: Vec<u16> = list_separator(&data, elements, index)
+                                .encode_utf16()
+                                .collect();
+                            self.list_format_push_part(arr, part, "literal", &literal);
+                            part += 1;
+                        }
+                        let element = self.string_list_next(&list, &mut at);
+                        self.list_format_push_part(arr, part, "element", &element);
+                        part += 1;
                     }
-                    self.arrays.get_mut(&arr).unwrap().length = parts.len() as u32;
+                    self.arrays.get_mut(&arr).unwrap().length = part;
                     Slot::of(Kind::Reference, Payload::Reference(arr))
                 }
             }
@@ -2931,6 +3031,7 @@ impl Interp {
                         i as u32,
                         item,
                         &mut self.side_refs,
+                        &mut self.chunks,
                     );
                 }
                 self.arrays.get_mut(&arr).unwrap().length = categories.len() as u32;
@@ -3161,10 +3262,10 @@ impl Interp {
                 };
                 let granularity = self.segmenters[&inst].granularity.clone();
                 let units = self.to_string_units(code, arg0)?;
-                let segments = segment_units(&granularity, &units);
+                let segments = self.admitted_segments(&granularity, units)?;
                 let sdata = SegmentsData {
-                    units,
-                    segments,
+                    units: segments.0,
+                    segments: segments.1,
                     granularity,
                 };
                 let sinst = self.slots.alloc(Slot::instance(self.segments_proto));
@@ -3426,7 +3527,7 @@ impl Interp {
                 let length = self.arrays[&inst].length;
                 self.meter.tick_raw(ARRAY_FOREACH_FRAME_METERING);
                 for i in 0..length {
-                    let item = self.arrays[&inst].items().get(&i).copied();
+                    let item = self.dense_item_or_inherited(code, inst, i)?;
                     if let Some(item) = item {
                         self.meter.tick_raw(ARRAY_FOREACH_PER_ELEM_METERING);
                         let cb_args = [item, Slot::integer(i as i32), this];
@@ -3465,7 +3566,7 @@ impl Interp {
                     .push(Slot::of(Kind::Reference, Payload::Reference(result)));
                 let mapped: Result<(), Step> = (|| {
                     for i in 0..length {
-                        let item = self.arrays[&inst].items().get(&i).copied();
+                        let item = self.dense_item_or_inherited(code, inst, i)?;
                         if let Some(item) = item {
                             self.meter.tick_raw(ARRAY_FOREACH_PER_ELEM_METERING);
                             let cb_args = [item, Slot::integer(i as i32), this];
@@ -3484,6 +3585,7 @@ impl Interp {
                                 i,
                                 v,
                                 &mut self.side_refs,
+                                &mut self.chunks,
                             );
                         }
                     }
@@ -3521,7 +3623,7 @@ impl Interp {
                 self.meter.tick_raw(ARRAY_SOMEEVERY_FRAME_METERING);
                 let mut answer = is_every;
                 for i in 0..length {
-                    let item = self.arrays[&inst].items().get(&i).copied();
+                    let item = self.dense_item_or_inherited(code, inst, i)?;
                     if let Some(item) = item {
                         self.meter.tick_raw(ARRAY_FOREACH_PER_ELEM_METERING);
                         let cb_args = [item, Slot::integer(i as i32), this];
@@ -3574,11 +3676,7 @@ impl Interp {
                 }
                 let mut found: Option<(u32, Slot)> = None;
                 for i in 0..length {
-                    let item = self.arrays[&inst]
-                        .items()
-                        .get(&i)
-                        .copied()
-                        .unwrap_or_else(Slot::undefined);
+                    let item = self.dense_item_or_get(code, inst, i)?;
                     self.meter.tick_raw(ARRAY_FIND_PER_ELEM_METERING);
                     let cb_args = [item, Slot::integer(i as i32), this];
                     let r = self.run_callback(code, callback, this_arg, &cb_args)?;
@@ -3632,7 +3730,7 @@ impl Interp {
                 self.meter.tick_raw(ARRAY_FILTER_FRAME_METERING);
                 let mut kept: Vec<Slot> = Vec::new();
                 for i in 0..length {
-                    let item = self.arrays[&inst].items().get(&i).copied();
+                    let item = self.dense_item_or_inherited(code, inst, i)?;
                     if let Some(item) = item {
                         self.meter.tick_raw(ARRAY_FOREACH_PER_ELEM_METERING);
                         let cb_args = [item, Slot::integer(i as i32), this];
@@ -3654,7 +3752,7 @@ impl Interp {
                     for (i, mut v) in kept.into_iter().enumerate() {
                         v.id = 0;
                         v.next = crate::value::SlotIndex::NULL;
-                        a.insert_item(i as u32, v, &mut self.side_refs);
+                        a.insert_item(i as u32, v, &mut self.side_refs, &mut self.chunks);
                     }
                     a.length = total;
                 }
@@ -3682,50 +3780,32 @@ impl Interp {
                     return Err(self.catchable_type_error_msg("callback: not a function".into()));
                 }
                 self.meter.tick_raw(ARRAY_REDUCE_FRAME_METERING);
-                // The present indices in fold order.
-                let buffer = self.reserve_work_scratch(self.arrays[&inst].items().len())?;
-                let order = if right {
-                    Self::fill_scratch(buffer, self.arrays[&inst].items().keys().rev().copied())
-                } else {
-                    Self::fill_scratch(buffer, self.arrays[&inst].items().keys().copied())
-                };
-                let mut it = order.into_iter();
+                // Every index of the length read up front, in fold order. A
+                // dense array has them all when the fold starts; a callback
+                // can delete one or expose an inherited one later.
+                let length = self.arrays[&inst].length;
+                let mut order = (0..length).map(|k| if right { length - 1 - k } else { k });
                 let mut acc = if argc >= 2 {
                     self.stack
                         .get(base + 4 + 1)
                         .copied()
                         .unwrap_or_else(Slot::undefined)
                 } else {
-                    match it.next() {
+                    match order.next() {
                         Some(i) => {
                             // The seed-finding scan (one iteration for a dense
                             // array — the first/last present element).
                             self.meter.tick_raw(ARRAY_REDUCE_INIT_SCAN_METERING);
-                            match self.arrays[&inst].items().get(&i) {
-                                Some(s) => *s,
-                                None => {
-                                    return Err(Step::Host(Halt::NotImplemented(
-                                        "reduce:concurrent-mutation",
-                                    )))
-                                }
-                            }
+                            self.arrays[&inst].items()[&i]
                         }
                         None => {
                             return Err(self.catchable_type_error_msg("no initial value".into()))
                         }
                     }
                 };
-                for i in it {
-                    // A prior callback may have mutated the receiver (e.g. the
-                    // test262 `delete arr[i]` pattern); a vanished snapshotted
-                    // index self-names rather than panicking on a missing key.
-                    let item = match self.arrays[&inst].items().get(&i) {
-                        Some(s) => *s,
-                        None => {
-                            return Err(Step::Host(Halt::NotImplemented(
-                                "reduce:concurrent-mutation",
-                            )))
-                        }
+                for i in order {
+                    let Some(item) = self.dense_item_or_inherited(code, inst, i)? else {
+                        continue;
                     };
                     self.meter.tick_raw(ARRAY_REDUCE_PER_ELEM_METERING);
                     let cb_args = [acc, item, Slot::integer(i as i32), this];
@@ -3766,11 +3846,7 @@ impl Interp {
                 }
                 let mut found: Option<(u32, Slot)> = None;
                 for i in (0..length).rev() {
-                    let item = self.arrays[&inst]
-                        .items()
-                        .get(&i)
-                        .copied()
-                        .unwrap_or_else(Slot::undefined);
+                    let item = self.dense_item_or_get(code, inst, i)?;
                     self.meter.tick_raw(ARRAY_FIND_PER_ELEM_METERING);
                     let cb_args = [item, Slot::integer(i as i32), this];
                     let r = self.run_callback(code, callback, this_arg, &cb_args)?;
@@ -3818,6 +3894,14 @@ impl Interp {
     ) -> Result<NativeResult, Step> {
         let _ = (base, argc, code, this, arg0);
         let result: Slot = match m {
+            NativeMethod::Uint8ArrayFromBase64
+            | NativeMethod::Uint8ArrayFromHex
+            | NativeMethod::Uint8ArraySetFromBase64
+            | NativeMethod::Uint8ArraySetFromHex
+            | NativeMethod::Uint8ArrayToBase64
+            | NativeMethod::Uint8ArrayToHex => {
+                self.call_uint8_array_base64(m, this, base, argc, code)?
+            }
             NativeMethod::TypedArrayCopyWithin
             | NativeMethod::TypedArrayFill
             | NativeMethod::TypedArraySet
@@ -3873,9 +3957,15 @@ impl Interp {
             }
             NativeMethod::ArrayBufferSlice => self.array_buffer_slice(code, this, base, argc)?,
             NativeMethod::ArrayBufferTransfer | NativeMethod::ArrayBufferTransferToFixedLength => {
-                self.array_buffer_transfer(code, this, arg0)?
+                self.array_buffer_transfer(
+                    code,
+                    this,
+                    arg0,
+                    m == NativeMethod::ArrayBufferTransfer,
+                )?
             }
-            NativeMethod::ArrayBufferDetachedGetter
+            NativeMethod::ArrayBufferByteLengthGetter
+            | NativeMethod::ArrayBufferDetachedGetter
             | NativeMethod::ArrayBufferMaxByteLengthGetter
             | NativeMethod::ArrayBufferResizableGetter => {
                 let buffer = self.array_buffer_ref(this).ok_or_else(|| {
@@ -3886,34 +3976,53 @@ impl Interp {
                         self.catchable_type_error_msg("this: not an ArrayBuffer instance".into())
                     );
                 }
+                let data = self.array_buffers[&buffer];
+                let detached = self.detached_buffers.contains(&buffer);
                 match m {
-                    NativeMethod::ArrayBufferDetachedGetter => {
-                        Slot::boolean(self.detached_buffers.contains(&buffer))
+                    NativeMethod::ArrayBufferDetachedGetter => Slot::boolean(detached),
+                    // A detached buffer's lengths read 0; the maximum of a
+                    // fixed-length buffer is its length.
+                    NativeMethod::ArrayBufferByteLengthGetter => {
+                        Slot::number(if detached { 0 } else { data.length } as f64)
                     }
-                    NativeMethod::ArrayBufferMaxByteLengthGetter => {
-                        let length = if self.detached_buffers.contains(&buffer) {
-                            0
-                        } else {
-                            self.array_buffers[&buffer].length
-                        };
-                        Slot::number(length as f64)
+                    NativeMethod::ArrayBufferMaxByteLengthGetter => Slot::number(if detached {
+                        0
+                    } else {
+                        data.max_length.unwrap_or(data.length)
                     }
-                    NativeMethod::ArrayBufferResizableGetter => Slot::boolean(false),
+                        as f64),
+                    NativeMethod::ArrayBufferResizableGetter => {
+                        Slot::boolean(data.max_length.is_some())
+                    }
                     _ => unreachable!(),
                 }
             }
-            // `ArrayBuffer.prototype.resize`/`concat`: resizable buffers and
-            // the XS concat extension remain honest named skips.
-            NativeMethod::ArrayBufferResize => {
-                return Err(Step::Host(Halt::NotImplemented(
-                    "array-buffer-resize:unsupported",
-                )))
+            NativeMethod::ArrayBufferResize => self.array_buffer_resize(code, this, arg0)?,
+            NativeMethod::SharedArrayBufferByteLengthGetter
+            | NativeMethod::SharedArrayBufferGrowableGetter
+            | NativeMethod::SharedArrayBufferMaxByteLengthGetter => {
+                let buffer = self.shared_array_buffer_ref(this, "this")?;
+                let data = self.array_buffers[&buffer];
+                match m {
+                    NativeMethod::SharedArrayBufferByteLengthGetter => {
+                        Slot::number(data.length as f64)
+                    }
+                    NativeMethod::SharedArrayBufferGrowableGetter => {
+                        Slot::boolean(data.max_length.is_some())
+                    }
+                    NativeMethod::SharedArrayBufferMaxByteLengthGetter => {
+                        Slot::number(data.max_length.unwrap_or(data.length) as f64)
+                    }
+                    _ => unreachable!(),
+                }
             }
-            NativeMethod::ArrayBufferConcat => {
-                return Err(Step::Host(Halt::NotImplemented(
-                    "array-buffer-concat:unsupported",
-                )))
+            NativeMethod::SharedArrayBufferGrow => {
+                self.shared_array_buffer_grow(code, this, arg0)?
             }
+            NativeMethod::SharedArrayBufferSlice => {
+                self.shared_array_buffer_slice(code, this, base, argc)?
+            }
+            NativeMethod::ArrayBufferConcat => self.array_buffer_concat(code, this, base, argc)?,
             // `ArrayBuffer.isView(arg)` (`fx_ArrayBuffer_isView`): `true` iff
             // the argument is a TypedArray or DataView view, else `false`. The
             // host-frame residual is calibrated raw against the pin.
@@ -3929,9 +4038,8 @@ impl Interp {
             }
             // `Atomics.*` — single-agent read-modify-write over an integer
             // TypedArray. All logic (validation, ToIndex, coercion, the RMW)
-            // lives in the helper; a non-integer view / OOB index / non-clean
-            // operand / the blocking-agent surface self-names an honest skip.
-            NativeMethod::Atomic(op) => self.atomics_dispatch(op, base)?,
+            // lives in the helper; the blocking-agent surface is refused.
+            NativeMethod::Atomic(op) => self.atomics_dispatch(code, op, base)?,
             NativeMethod::DataViewAccessor(index) => {
                 let inst = match this.value {
                     Payload::Reference(r) if self.data_views.contains_key(&r) => r,
@@ -3942,13 +4050,18 @@ impl Interp {
                     }
                 };
                 let view = self.data_views[&inst];
-                if index != 0 && self.detached_buffers.contains(&view.buffer) {
-                    return Err(self.catchable_type_error_msg("detached buffer".into()));
-                }
+                // `byteLength` and `byteOffset` throw for a view its buffer no
+                // longer covers (`IsViewOutOfBounds`, XS's
+                // `fxCheckDataViewSize`); `buffer` never does.
+                let size = if index != 0 {
+                    self.checked_dv_byte_length(view)?
+                } else {
+                    0
+                };
                 self.meter.tick_raw(TYPED_ARRAY_LENGTH_GET_METERING);
                 match index {
                     0 => Slot::of(Kind::Reference, Payload::Reference(view.buffer)),
-                    1 => Slot::number(view.size as f64),
+                    1 => Slot::number(size as f64),
                     _ => Slot::number(view.offset as f64),
                 }
             }
@@ -3967,15 +4080,14 @@ impl Interp {
                 let dv = self.data_views[&inst];
                 let delta = TYPED_ARRAY_TYPES[kind as usize].size as u32;
                 let offset = self.to_index_arg(code, arg0)?;
-                // `GetViewValue`: after ToIndex, a detached backing buffer is a
-                // TypeError — and it precedes the out-of-range RangeError, so a
-                // detached view with an out-of-range offset still throws
-                // TypeError (`detached-buffer-before-outofrange-byteoffset`).
-                if self.detached_buffers.contains(&dv.buffer) {
-                    return Err(self.catchable_type_error_msg("detached buffer".into()));
-                }
+                // `GetViewValue`: after ToIndex, a detached or out-of-bounds
+                // view is a TypeError — and it precedes the out-of-range
+                // RangeError, so a detached view with an out-of-range offset
+                // still throws TypeError
+                // (`detached-buffer-before-outofrange-byteoffset`).
+                let size = self.checked_dv_byte_length(dv)?;
                 // `(size < delta) || ((size - delta) < offset)` → RangeError.
-                if dv.size < delta || (dv.size - delta) < offset {
+                if size < delta || (size - delta) < offset {
                     return Err(self.catchable_range_error_msg("invalid byteOffset".into()));
                 }
                 let little = self.arg_is_truthy(base, 1);
@@ -4022,12 +4134,11 @@ impl Interp {
                 } else {
                     self.data_view_encode(code, kind, value, little)?
                 };
-                // A detached backing buffer is a TypeError, ahead of the
-                // out-of-range RangeError (`detached-buffer-*` ordering cases).
-                if self.detached_buffers.contains(&dv.buffer) {
-                    return Err(self.catchable_type_error_msg("detached buffer".into()));
-                }
-                if dv.size < delta || (dv.size - delta) < offset {
+                // A detached or out-of-bounds view is a TypeError, ahead of
+                // the out-of-range RangeError (`detached-buffer-*` ordering
+                // cases).
+                let size = self.checked_dv_byte_length(dv)?;
+                if size < delta || (size - delta) < offset {
                     return Err(self.catchable_range_error_msg("invalid byteOffset".into()));
                 }
                 let abs = dv.offset + offset;
@@ -4100,10 +4211,12 @@ impl Interp {
                     let mut v = a;
                     v.id = 0;
                     v.next = crate::value::SlotIndex::NULL;
-                    self.arrays
-                        .get_mut(&inst)
-                        .unwrap()
-                        .insert_item(idx, v, &mut self.side_refs);
+                    self.arrays.get_mut(&inst).unwrap().insert_item(
+                        idx,
+                        v,
+                        &mut self.side_refs,
+                        &mut self.chunks,
+                    );
                     self.charge_builtin_work(5)?;
                 }
                 let a = self.arrays.get_mut(&inst).unwrap();
@@ -4137,7 +4250,7 @@ impl Interp {
                         .arrays
                         .get_mut(&inst)
                         .unwrap()
-                        .remove_item(&new_len, &mut self.side_refs)
+                        .remove_item(&new_len, &mut self.side_refs, &mut self.chunks)
                         .unwrap_or_else(Slot::undefined);
                     // `fxSetIndexSize(length-1, XS_CHUNK)` reallocs the item
                     // chunk down; `mxMeterSome(8)`.
@@ -4153,8 +4266,8 @@ impl Interp {
             // `Array.prototype.indexOf(value[, from])` — dense fast path.
             NativeMethod::ArrayIndexOf => {
                 let inst = match self.dense_array_this(this) {
-                    Some(i) => i,
-                    None => {
+                    Some(i) if self.search_from_index_is_plain(base, argc, true) => i,
+                    _ => {
                         let result = self.array_generic_readonly(code, m, this, base, argc)?;
                         self.stack.truncate(base);
                         self.push(result);
@@ -4164,8 +4277,9 @@ impl Interp {
                 let target = arg0;
                 self.charge_and_check(ARRAY_METHOD_INDEXOF_FRAME_METERING)?;
                 let length = self.arrays[&inst].length;
+                let from = self.arg_to_index(base, 1, 0, length);
                 let mut found = -1i32;
-                for i in 0..length {
+                for i in from..length {
                     self.charge_and_check(ARRAY_INDEXOF_PER_STEP)?;
                     if let Some(item) = self.arrays[&inst].items().get(&i) {
                         if self.strict_equal(item, &target) {
@@ -4182,8 +4296,8 @@ impl Interp {
             // per-element scan step), calibrated against the pin.
             NativeMethod::ArrayIncludes => {
                 let inst = match self.dense_array_this(this) {
-                    Some(i) => i,
-                    None => {
+                    Some(i) if self.search_from_index_is_plain(base, argc, true) => i,
+                    _ => {
                         let result = self.array_generic_readonly(code, m, this, base, argc)?;
                         self.stack.truncate(base);
                         self.push(result);
@@ -4210,12 +4324,13 @@ impl Interp {
                 Slot::boolean(found)
             }
             // `Array.prototype.lastIndexOf(value[, from])` — dense fast path.
-            // Scan backward from the end by strict equality; the last matching
-            // index, or `-1`.
+            // Scan backward from `from` (default the last index) by strict
+            // equality; the last matching index, or `-1`. An explicit
+            // `undefined` is 0, not the default, so it takes the generic path.
             NativeMethod::ArrayLastIndexOf => {
                 let inst = match self.dense_array_this(this) {
-                    Some(i) => i,
-                    None => {
+                    Some(i) if self.search_from_index_is_plain(base, argc, false) => i,
+                    _ => {
                         let result = self.array_generic_readonly(code, m, this, base, argc)?;
                         self.stack.truncate(base);
                         self.push(result);
@@ -4225,8 +4340,11 @@ impl Interp {
                 let target = arg0;
                 self.charge_and_check(ARRAY_LASTINDEXOF_FRAME_METERING)?;
                 let length = self.arrays[&inst].length;
+                let scanned = self
+                    .arg_to_last_index(base, argc, length)
+                    .map_or(0, |last| last + 1);
                 let mut found = -1i32;
-                for i in (0..length).rev() {
+                for i in (0..scanned).rev() {
                     self.charge_and_check(ARRAY_LASTINDEXOF_PER_STEP)?;
                     if let Some(item) = self.arrays[&inst].items().get(&i) {
                         if self.strict_equal(item, &target) {
@@ -4273,10 +4391,12 @@ impl Interp {
                 v.id = 0;
                 v.next = crate::value::SlotIndex::NULL;
                 for i in start..end {
-                    self.arrays
-                        .get_mut(&inst)
-                        .unwrap()
-                        .insert_item(i, v, &mut self.side_refs);
+                    self.arrays.get_mut(&inst).unwrap().insert_item(
+                        i,
+                        v,
+                        &mut self.side_refs,
+                        &mut self.chunks,
+                    );
                     self.charge_builtin_work(5)?;
                 }
                 this
@@ -4303,13 +4423,13 @@ impl Interp {
                 let mut lo = 0u32;
                 let mut hi = length.saturating_sub(1);
                 while lo < hi {
-                    let l = a.remove_item(&lo, &mut self.side_refs);
-                    let h = a.remove_item(&hi, &mut self.side_refs);
+                    let l = a.remove_item(&lo, &mut self.side_refs, &mut self.chunks);
+                    let h = a.remove_item(&hi, &mut self.side_refs, &mut self.chunks);
                     if let Some(h) = h {
-                        a.insert_item(lo, h, &mut self.side_refs);
+                        a.insert_item(lo, h, &mut self.side_refs, &mut self.chunks);
                     }
                     if let Some(l) = l {
-                        a.insert_item(hi, l, &mut self.side_refs);
+                        a.insert_item(hi, l, &mut self.side_refs, &mut self.chunks);
                     }
                     lo += 1;
                     hi -= 1;
@@ -4368,7 +4488,12 @@ impl Interp {
                     );
                     let a = self.arrays.get_mut(&result).unwrap();
                     for (i, s) in items {
-                        a.insert_item(i, Slot::of(s.kind, s.value), &mut self.side_refs);
+                        a.insert_item(
+                            i,
+                            Slot::of(s.kind, s.value),
+                            &mut self.side_refs,
+                            &mut self.chunks,
+                        );
                     }
                     a.length = count;
                 }
@@ -4483,7 +4608,7 @@ impl Interp {
                 {
                     let a = self.arrays.get_mut(&result).unwrap();
                     for (i, s) in out.into_iter().enumerate() {
-                        a.insert_item(i as u32, s, &mut self.side_refs);
+                        a.insert_item(i as u32, s, &mut self.side_refs, &mut self.chunks);
                     }
                     a.length = total;
                 }
@@ -4559,13 +4684,13 @@ impl Interp {
                     let removed = {
                         let a = self.arrays.get_mut(&inst).unwrap();
                         let first = a
-                            .remove_item(&0, &mut self.side_refs)
+                            .remove_item(&0, &mut self.side_refs, &mut self.chunks)
                             .unwrap_or_else(Slot::undefined);
                         let mut shifted = std::collections::BTreeMap::new();
                         for (&k, &v) in a.items().iter() {
                             shifted.insert(k - 1, v);
                         }
-                        a.replace_items(shifted, &mut self.side_refs);
+                        a.replace_items(shifted, &mut self.side_refs, &mut self.chunks);
                         a.length = new_len;
                         first
                     };
@@ -4622,7 +4747,7 @@ impl Interp {
                         v.next = crate::value::SlotIndex::NULL;
                         shifted.insert(i as u32, v);
                     }
-                    a.replace_items(shifted, &mut self.side_refs);
+                    a.replace_items(shifted, &mut self.side_refs, &mut self.chunks);
                     a.length = length + c;
                 }
                 self.charge_builtin_work(2)?;
@@ -4673,10 +4798,10 @@ impl Interp {
                         let dst = to + i as u32;
                         match s {
                             Some(v) => {
-                                a.insert_item(dst, v, &mut self.side_refs);
+                                a.insert_item(dst, v, &mut self.side_refs, &mut self.chunks);
                             }
                             None => {
-                                a.remove_item(&dst, &mut self.side_refs);
+                                a.remove_item(&dst, &mut self.side_refs, &mut self.chunks);
                             }
                         }
                     }
@@ -4738,7 +4863,12 @@ impl Interp {
                     );
                     let a = self.arrays.get_mut(&result).unwrap();
                     for (i, s) in items.into_iter().enumerate() {
-                        a.insert_item(i as u32, Slot::of(s.kind, s.value), &mut self.side_refs);
+                        a.insert_item(
+                            i as u32,
+                            Slot::of(s.kind, s.value),
+                            &mut self.side_refs,
+                            &mut self.chunks,
+                        );
                     }
                     a.length = length;
                 }
@@ -4778,7 +4908,12 @@ impl Interp {
                     );
                     let a = self.arrays.get_mut(&result).unwrap();
                     for (to, s) in items.into_iter().enumerate() {
-                        a.insert_item(to as u32, Slot::of(s.kind, s.value), &mut self.side_refs);
+                        a.insert_item(
+                            to as u32,
+                            Slot::of(s.kind, s.value),
+                            &mut self.side_refs,
+                            &mut self.chunks,
+                        );
                     }
                     a.length = length;
                 }
@@ -4898,16 +5033,26 @@ impl Interp {
                 rebuilt.extend_from_slice(&cur[(start + deletions) as usize..]);
                 {
                     let a = self.arrays.get_mut(&inst).unwrap();
-                    a.clear_items(&mut self.side_refs);
+                    a.clear_items(&mut self.side_refs, &mut self.chunks);
                     for (i, s) in rebuilt.into_iter().enumerate() {
-                        a.insert_item(i as u32, Slot::of(s.kind, s.value), &mut self.side_refs);
+                        a.insert_item(
+                            i as u32,
+                            Slot::of(s.kind, s.value),
+                            &mut self.side_refs,
+                            &mut self.chunks,
+                        );
                     }
                     a.length = length - deletions + insertions;
                 }
                 {
                     let a = self.arrays.get_mut(&result).unwrap();
                     for (i, s) in removed.into_iter().enumerate() {
-                        a.insert_item(i as u32, Slot::of(s.kind, s.value), &mut self.side_refs);
+                        a.insert_item(
+                            i as u32,
+                            Slot::of(s.kind, s.value),
+                            &mut self.side_refs,
+                            &mut self.chunks,
+                        );
                     }
                     a.length = deletions;
                 }
@@ -5008,7 +5153,12 @@ impl Interp {
                 {
                     let a = self.arrays.get_mut(&result).unwrap();
                     for (i, s) in rebuilt.into_iter().enumerate() {
-                        a.insert_item(i as u32, Slot::of(s.kind, s.value), &mut self.side_refs);
+                        a.insert_item(
+                            i as u32,
+                            Slot::of(s.kind, s.value),
+                            &mut self.side_refs,
+                            &mut self.chunks,
+                        );
                     }
                     a.length = result_len;
                 }
@@ -5071,7 +5221,12 @@ impl Interp {
                 {
                     let a = self.arrays.get_mut(&result).unwrap();
                     for (i, s) in out.into_iter().enumerate() {
-                        a.insert_item(i as u32, Slot::of(s.kind, s.value), &mut self.side_refs);
+                        a.insert_item(
+                            i as u32,
+                            Slot::of(s.kind, s.value),
+                            &mut self.side_refs,
+                            &mut self.chunks,
+                        );
                     }
                     a.length = total;
                 }
@@ -5374,6 +5529,7 @@ impl Interp {
                 self.regexp_string_iterator_next(code, this)?
             }
             NativeMethod::IteratorFrom => self.iterator_from(code, arg0)?,
+            NativeMethod::IteratorConcat => self.iterator_concat(code, base, argc)?,
             NativeMethod::IteratorWrapperNext => self.iterator_wrapper_next(code, this)?,
             NativeMethod::IteratorWrapperReturn => self.iterator_wrapper_return(code, this)?,
             NativeMethod::IteratorConstructorGetter => {
@@ -5398,7 +5554,6 @@ impl Interp {
                 // identity, not from guest code.
                 return Err(Step::Host(Halt::EngineInvariant("Iterator:helper-id")));
             }
-            NativeMethod::IteratorHelperNext => self.iterator_helper_next(code, this)?,
             NativeMethod::IteratorHelperReturn => self.iterator_helper_return(code, this)?,
             // `%GeneratorPrototype%.next/return/throw` (`fx_Generator_prototype_
             // aux`): resume the suspended body and return `{value, done}`. A
@@ -5436,26 +5591,36 @@ impl Interp {
                 };
                 self.resume_generator(code, gen, arg0, GenStatus::Throw)?
             }
-            NativeMethod::AsyncGeneratorNext => match this.value {
-                Payload::Reference(r) if self.async_generators.contains_key(&r) => {
-                    self.enqueue_async_generator(code, r, arg0, GenStatus::Next)?
-                }
-                _ => self.reject_async_generator_brand()?,
-            },
-            NativeMethod::AsyncGeneratorReturn => match this.value {
-                Payload::Reference(r) if self.async_generators.contains_key(&r) => {
-                    self.enqueue_async_generator(code, r, arg0, GenStatus::Return)?
-                }
-                _ => self.reject_async_generator_brand()?,
-            },
-            NativeMethod::AsyncGeneratorThrow => match this.value {
-                Payload::Reference(r) if self.async_generators.contains_key(&r) => {
-                    self.enqueue_async_generator(code, r, arg0, GenStatus::Throw)?
-                }
-                _ => self.reject_async_generator_brand()?,
-            },
             NativeMethod::AsyncIteratorIdentity => this,
             _ => unreachable!("not one of the iterator and generator methods"),
+        };
+        Ok(NativeResult::Value(result))
+    }
+
+    /// `%AsyncGeneratorPrototype%.next/return/throw`, out of line on their own
+    /// rather than arms of [`Self::native_method_iterator`]: each level of a
+    /// nest of async generators re-enters through one of them, so a level
+    /// carries this frame and the thin dispatcher's, not the union of every
+    /// iterator method's.
+    #[inline(never)]
+    fn native_async_generator_method(
+        &mut self,
+        m: NativeMethod,
+        code: &[u8],
+        this: Slot,
+        arg0: Slot,
+    ) -> Result<NativeResult, Step> {
+        let status = match m {
+            NativeMethod::AsyncGeneratorNext => GenStatus::Next,
+            NativeMethod::AsyncGeneratorReturn => GenStatus::Return,
+            NativeMethod::AsyncGeneratorThrow => GenStatus::Throw,
+            _ => unreachable!("not one of the async generator methods"),
+        };
+        let result = match this.value {
+            Payload::Reference(r) if self.async_generators.contains_key(&r) => {
+                self.enqueue_async_generator(code, r, arg0, status)?
+            }
+            _ => self.reject_async_generator_brand()?,
         };
         Ok(NativeResult::Value(result))
     }
@@ -5589,7 +5754,7 @@ impl Interp {
                     self.collections
                         .get_mut(&inst)
                         .unwrap()
-                        .clear_entries(&mut self.side_refs);
+                        .clear_entries(&mut self.side_refs, &mut self.chunks);
                     // `fxResizeEntries` with size 0 shrinks the address chunk back
                     // toward `mxTableMinLength`, charging the rehash chunk if the
                     // length changes (modeled by [`Self::collection_table_resize`]).
@@ -5748,6 +5913,8 @@ impl Interp {
             NativeMethod::PromiseAny => {
                 self.promise_combinator(code, CombinatorKind::Any, arg0, this)?
             }
+            NativeMethod::PromiseWithResolvers => self.promise_with_resolvers(code, this)?,
+            NativeMethod::PromiseTry => self.promise_try(code, this, base, argc)?,
             // The resolve/reject functions settle in the `RUN` dispatch
             // (`call_promise_function`) and never reach here.
             NativeMethod::PromiseResolveFunction
@@ -5816,6 +5983,7 @@ impl Interp {
                 self.regexp_test(code, inst, this, arg0)?
             }
             NativeMethod::RegExpCompile => this,
+            NativeMethod::RegExpEscape => self.regexp_escape(argc, arg0)?,
             NativeMethod::RegExpMatch
             | NativeMethod::RegExpMatchAll
             | NativeMethod::RegExpSearch
@@ -5939,6 +6107,7 @@ impl Interp {
             | NativeMethod::StringAt
             | NativeMethod::StringSlice
             | NativeMethod::StringSubstring
+            | NativeMethod::StringSubstr
             | NativeMethod::StringIndexOf
             | NativeMethod::StringLastIndexOf
             | NativeMethod::StringIncludes
@@ -6204,7 +6373,7 @@ impl Interp {
                         ))
                     }
                 };
-                let revoke = self.alloc_method(NativeMethod::ProxyRevoke);
+                let revoke = self.alloc_named_method(NativeMethod::ProxyRevoke, "", 0);
                 self.proxy_revokers.insert(revoke, proxy_inst);
                 let result_obj = self.slots.alloc(Slot::instance(self.object_proto));
                 self.define_descriptor_field(result_obj, "proxy", proxy);
@@ -6938,7 +7107,7 @@ impl Interp {
                 let result = self.new_array_unmetered();
                 let mut data = ArrayData::default();
                 for (index, key) in keys.into_iter().enumerate() {
-                    data.insert_item(index as u32, key, &mut self.side_refs);
+                    data.insert_item(index as u32, key, &mut self.side_refs, &mut self.chunks);
                 }
                 data.length = data.items().len() as u32;
                 self.arrays.insert(result, data);
@@ -6953,15 +7122,7 @@ impl Interp {
                     Payload::Reference(object) if arg0.kind == Kind::Reference => object,
                     _ => return Err(self.catchable_type_error_msg("invalid object".into())),
                 };
-                if self.is_ordinary_object(target)
-                    || self.arrays.contains_key(&target)
-                    || self.collections.contains_key(&target)
-                    || self.array_buffers.contains_key(&target)
-                    || self.data_views.contains_key(&target)
-                    || self.wrapper_data.contains_key(&target)
-                    || self.regexps.contains_key(&target)
-                    || self.proxies.contains_key(&target)
-                {
+                if !self.typed_arrays.contains_key(&target) {
                     let key = self
                         .stack
                         .get(base + 5)
@@ -6988,7 +7149,7 @@ impl Interp {
                         return Err(self.catchable_type_error_msg("invalid descriptor".into()));
                     }
                     arg0
-                } else if self.typed_arrays.contains_key(&target) {
+                } else {
                     // The integer-indexed exotic `[[DefineOwnProperty]]`
                     // (10.4.5.3) under `DefinePropertyOrThrow`: a canonical
                     // numeric index accepts only a valid-index, value-carrying
@@ -7029,169 +7190,6 @@ impl Interp {
                         // observes), not an uncatchable host escape.
                         return Err(self.catchable_type_error_msg("invalid descriptor".into()));
                     }
-                    arg0
-                } else {
-                    let arg1 = self
-                        .stack
-                        .get(base + 5)
-                        .copied()
-                        .unwrap_or_else(Slot::undefined);
-                    let arg2 = self
-                        .stack
-                        .get(base + 6)
-                        .copied()
-                        .unwrap_or_else(Slot::undefined);
-                    let inst = match arg0.value {
-                        Payload::Reference(o) => o,
-                        _ => {
-                            return Err(Step::Host(Halt::NotImplemented(
-                                "defineProperty:non-object",
-                            )))
-                        }
-                    };
-                    if self.arrays.contains_key(&inst)
-                        || self.collections.contains_key(&inst)
-                        || self.typed_arrays.contains_key(&inst)
-                        || self.array_buffers.contains_key(&inst)
-                        || self.data_views.contains_key(&inst)
-                        || self.wrapper_data.contains_key(&inst)
-                    {
-                        return Err(Step::Host(Halt::NotImplemented(
-                            "defineProperty:exotic-object",
-                        )));
-                    }
-                    let descref = match arg2.value {
-                        Payload::Reference(d) => d,
-                        _ => {
-                            return Err(Step::Host(Halt::NotImplemented(
-                                "defineProperty:non-object-descriptor",
-                            )))
-                        }
-                    };
-                    // A symbol key resolves to its interned key id (`mxID(symbol)`);
-                    // a string key interns as a name, rejecting an index-valued
-                    // string (the exotic-index corner) and a boot default-key name
-                    // the program never symbol-referenced (the intern-table gate —
-                    // it cannot be keyed soundly).
-                    let key_id = match arg1.kind {
-                        Kind::Symbol => match arg1.value {
-                            Payload::Reference(desc) => self.intern_symbol_key(desc)?,
-                            _ => {
-                                return Err(Step::Host(Halt::NotImplemented(
-                                    "defineProperty:bad-symbol-key",
-                                )))
-                            }
-                        },
-                        Kind::String => {
-                            let key = match arg1.value {
-                                Payload::String(off) => {
-                                    SymbolName::from_units(&self.str_units(off))
-                                }
-                                _ => {
-                                    return Err(Step::Host(Halt::NotImplemented(
-                                        "defineProperty:non-string-key",
-                                    )))
-                                }
-                            };
-                            if key.as_str().and_then(string_to_index).is_some() {
-                                return Err(Step::Host(Halt::NotImplemented(
-                                    "defineProperty:index-key",
-                                )));
-                            }
-                            if !self.symbol_ids.contains_key(&key)
-                                && key.as_str().is_some_and(|s| self.default_keys.contains(s))
-                            {
-                                return Err(Step::Host(Halt::NotImplemented(
-                                    "defineProperty:ambiguous-default-key",
-                                )));
-                            }
-                            self.intern_key(&key)?
-                        }
-                        _ => {
-                            return Err(Step::Host(Halt::NotImplemented(
-                                "defineProperty:non-string-key",
-                            )))
-                        }
-                    };
-                    // Read the descriptor's four data fields (their keys are the
-                    // descriptor literal's program symbols). Any get/set present,
-                    // or any of the four absent, is outside the covered shape.
-                    let field = |slf: &Self, name: &str| -> Option<Slot> {
-                        slf.symbol_ids
-                            .get(name)
-                            .and_then(|&fid| slf.find_property(descref, fid))
-                            .map(|p| {
-                                let s = slf.slots.get(p);
-                                Slot::of(s.kind, s.value)
-                            })
-                    };
-                    if field(self, "get").is_some() || field(self, "set").is_some() {
-                        return Err(Step::Host(Halt::NotImplemented(
-                            "defineProperty:accessor-descriptor",
-                        )));
-                    }
-                    let (value, writable, enumerable, configurable) = match (
-                        field(self, "value"),
-                        field(self, "writable"),
-                        field(self, "enumerable"),
-                        field(self, "configurable"),
-                    ) {
-                        (Some(v), Some(w), Some(e), Some(c)) => (v, w, e, c),
-                        _ => {
-                            return Err(Step::Host(Halt::NotImplemented(
-                                "defineProperty:partial-descriptor",
-                            )))
-                        }
-                    };
-                    // The three attribute flags coerce the field values to boolean
-                    // (XS's `fxToBoolean`); a non-boolean attribute is outside the
-                    // covered shape (its coercion metering is unmodeled here).
-                    let as_bool = |s: Slot| -> Option<bool> {
-                        match s.kind {
-                            Kind::Boolean => Some(matches!(s.value, Payload::Boolean(true))),
-                            _ => None,
-                        }
-                    };
-                    let (w, e, c) = match (
-                        as_bool(writable),
-                        as_bool(enumerable),
-                        as_bool(configurable),
-                    ) {
-                        (Some(w), Some(e), Some(c)) => (w, e, c),
-                        _ => {
-                            return Err(Step::Host(Halt::NotImplemented(
-                                "defineProperty:non-boolean-attribute",
-                            )))
-                        }
-                    };
-                    let id = key_id;
-                    // Only a genuinely-new own property is covered; a redefine runs
-                    // the configurable-compatibility checks (different metering).
-                    if self.find_property(inst, id).is_some() {
-                        return Err(Step::Host(Halt::NotImplemented("defineProperty:redefine")));
-                    }
-                    let mut flag = 0u8;
-                    if !w {
-                        flag |= XS_DONT_SET_FLAG;
-                    }
-                    if !e {
-                        flag |= XS_DONT_ENUM_FLAG;
-                    }
-                    if !c {
-                        flag |= XS_DONT_DELETE_FLAG;
-                    }
-                    // The whole `fxDescriptorToSlot` field read +
-                    // `fxOrdinaryDefineOwnProperty` create, folded into one measured
-                    // residual (the property slot built with per-allocation metering
-                    // suppressed); a novel key's intern slot is metered above.
-                    self.meter.tick_raw(DEFINE_PROPERTY_NEW_RESIDUAL_METERING);
-                    let mut prop = value;
-                    prop.id = id;
-                    prop.flag = flag;
-                    let head = self.slots.get(inst).next;
-                    prop.next = head;
-                    let idx = self.slots.alloc(prop);
-                    self.slots.get_mut(inst).next = idx;
                     arg0
                 }
             }
@@ -7273,18 +7271,19 @@ impl Interp {
                         let pair = self.slots.alloc(Slot::instance(self.array_proto));
                         let mut pd = ArrayData::default();
                         pd.length = 2;
-                        pd.insert_item(0, *key, &mut self.side_refs);
-                        pd.insert_item(1, *val, &mut self.side_refs);
+                        pd.insert_item(0, *key, &mut self.side_refs, &mut self.chunks);
+                        pd.insert_item(1, *val, &mut self.side_refs, &mut self.chunks);
                         self.arrays.insert(pair, pd);
                         data.insert_item(
                             i as u32,
                             Slot::of(Kind::Reference, Payload::Reference(pair)),
                             &mut self.side_refs,
+                            &mut self.chunks,
                         );
                     } else {
                         self.meter.tick_raw(OBJECT_VALUES_PER_KEY_METERING);
                         self.meter.tick_slot_alloc();
-                        data.insert_item(i as u32, *val, &mut self.side_refs);
+                        data.insert_item(i as u32, *val, &mut self.side_refs, &mut self.chunks);
                     }
                 }
                 self.arrays.insert(result, data);
@@ -7389,6 +7388,14 @@ impl Interp {
             // `designs/ironhorse-native-lockdown.md` for why matching XS and
             // matching SES are different projects).
             NativeMethod::GlobalLockdown => self.do_lockdown(code)?,
+            NativeMethod::ObjectProtoGetter
+            | NativeMethod::ObjectProtoSetter
+            | NativeMethod::ObjectDefineGetter
+            | NativeMethod::ObjectDefineSetter
+            | NativeMethod::ObjectLookupGetter
+            | NativeMethod::ObjectLookupSetter => {
+                self.call_legacy_object(m, base, argc, code, this, arg0)?
+            }
             NativeMethod::CompartmentEvaluate => self.compartment_evaluate(code, this, arg0)?,
             NativeMethod::CompartmentGlobalThisGetter => self.compartment_global_this(this)?,
             NativeMethod::Test262DetachArrayBuffer => {
@@ -7466,6 +7473,15 @@ impl Interp {
                 Slot::of(Kind::String, Payload::String(off))
             }
             // `Error.prototype.toString`: `name` / `name: message`.
+            // `Error.isError(value)` (`fx_Error_isError`): only an object
+            // with `[[ErrorData]]` answers true, so neither a Proxy for an
+            // error nor an object inheriting from `Error.prototype` does.
+            NativeMethod::ErrorIsError => Slot::boolean(
+                argc > 0
+                    && matches!(arg0.value,
+                        Payload::Reference(r)
+                            if arg0.kind == Kind::Reference && self.error_data.contains_key(&r)),
+            ),
             NativeMethod::ErrorToString => {
                 let units = self.error_to_string(code, this)?;
                 self.meter.tick_raw(METHOD_ERROR_TOSTRING_METERING);
@@ -7475,7 +7491,7 @@ impl Interp {
             }
             // `Function.prototype.bind(thisArg, ...boundArgs)`: create a bound
             // function (its creation; the bound call is a `run` trampoline).
-            NativeMethod::FunctionBind => self.make_bound_function(base, argc)?,
+            NativeMethod::FunctionBind => self.make_bound_function(code, base, argc)?,
             NativeMethod::FunctionHasInstance => {
                 Slot::boolean(self.ordinary_has_instance(code, this, arg0)?)
             }
@@ -7619,6 +7635,7 @@ impl Interp {
                 }
             }
             NativeMethod::Math(id) => self.call_math(id, base, argc, code)?,
+            NativeMethod::MathSumPrecise => self.math_sum_precise(code, base, argc)?,
             NativeMethod::ReflectGetPrototypeOf
             | NativeMethod::ReflectSetPrototypeOf
             | NativeMethod::ReflectIsExtensible
@@ -7645,9 +7662,17 @@ impl Interp {
             | NativeMethod::GlobalParseFloat
             | NativeMethod::GlobalIsNaN
             | NativeMethod::GlobalIsFinite => self.call_number(m, this, base, argc, code)?,
-            NativeMethod::JsonStringify | NativeMethod::JsonParse => {
-                self.call_json(m, base, argc, code)?
+            NativeMethod::UriEncode
+            | NativeMethod::UriEncodeComponent
+            | NativeMethod::UriDecode
+            | NativeMethod::UriDecodeComponent => self.call_uri(m, base, argc, code)?,
+            NativeMethod::GlobalEscape | NativeMethod::GlobalUnescape => {
+                self.call_legacy_escape(m, base, argc, code)?
             }
+            NativeMethod::JsonStringify
+            | NativeMethod::JsonParse
+            | NativeMethod::JsonRawJson
+            | NativeMethod::JsonIsRawJson => self.call_json(m, base, argc, code)?,
             NativeMethod::ErrorStackGetter => {
                 let inst = match this.value {
                     Payload::Reference(r) if this.kind == Kind::Reference => r,

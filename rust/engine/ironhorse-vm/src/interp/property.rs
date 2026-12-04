@@ -373,10 +373,21 @@ impl Interp {
             }
             current = self.instance_prototype(current);
         }
+        // A strict method's primitive receiver refuses a new or inherited
+        // data property (OrdinarySetWithOwnDescriptor step 2.c); XS, which
+        // converts it to an object first, words the error as for a
+        // non-extensible object, or fails the conversion itself.
+        if matches!(receiver.kind, Kind::Undefined | Kind::Null) {
+            return self.catchable_type_error_msg(cannot_coerce_to_object(receiver.kind));
+        }
+        if receiver.kind != Kind::Reference {
+            let name = self.property_debug_name(id);
+            return self.catchable_type_error_msg(format!("set {name}: not extensible"));
+        }
         let Payload::Reference(object) = receiver.value else {
             return self.catchable_type_error_msg("set: receiver is not an object".into());
         };
-        if receiver.kind != Kind::Reference || self.proxies.contains_key(&object) {
+        if self.proxies.contains_key(&object) {
             return self.catchable_type_error_msg("set: receiver rejected assignment".into());
         }
         let descriptor = self
@@ -402,6 +413,130 @@ impl Interp {
         self.catchable_type_error_msg(format!("set {name}: {reason}"))
     }
 
+    /// Whether a NEW_PROPERTY is the compiler's `caller` define on a sloppy
+    /// async function, which this departure drops: an async function has
+    /// no own `caller` (ECMA-262 17.1, Forbidden Extensions). XS's compiler
+    /// defines `caller` (undefined, non-enumerable) on every sloppy plain
+    /// function, async ones included, and Ironhorse's compiler keeps XS's
+    /// bytes. Only that define matches: its value and attributes, onto a
+    /// function whose [[Prototype]] is still %AsyncFunction.prototype%, as
+    /// it is between ASYNC_FUNCTION and the define.
+    pub(in crate::interp) fn is_async_function_caller_define(
+        &mut self,
+        inst: crate::value::SlotIndex,
+        id: u16,
+        value: Slot,
+        property_flag: u8,
+    ) -> bool {
+        property_flag == XS_DONT_ENUM_FLAG
+            && value.kind == Kind::Undefined
+            && self.instance_prototype(inst) == self.async_function_proto
+            && self.functions.contains_key(&inst)
+            && id == self.intern_static_key("caller")
+    }
+
+    /// The wrapper prototype of a primitive base (ToObject's), or `None`
+    /// for an object, `null` or `undefined`.
+    pub(in crate::interp) fn primitive_wrapper_proto(
+        &self,
+        base: Slot,
+    ) -> Option<crate::value::SlotIndex> {
+        match base.kind {
+            Kind::String => Some(self.string_proto),
+            Kind::Integer | Kind::Number => Some(self.number_proto),
+            Kind::Boolean => Some(self.boolean_proto),
+            Kind::Symbol => Some(self.symbol_proto),
+            Kind::BigInt => Some(self.bigint_proto),
+            _ => None,
+        }
+    }
+
+    /// Whether `id` names one of a primitive string's own properties, its
+    /// `length` or an index below it: read-only, so a write refuses.
+    pub(in crate::interp) fn string_owns_key(&self, base: Slot, id: u16) -> bool {
+        match (base.value, self.scalar_key_text(id)) {
+            (Payload::String(off), Some(name)) => {
+                let length = self.str_content(off).len() / 2;
+                name == "length"
+                    || string_to_index(&name).is_some_and(|index| (index as usize) < length)
+            }
+            _ => false,
+        }
+    }
+
+    /// PutValue on a primitive base (ES2024 6.2.5.6): `ToObject(base).[[Set]]`
+    /// with the primitive itself as the receiver. A string's own indices and
+    /// `length` are read-only, so the write is refused; otherwise the
+    /// wrapper prototype's chain answers, so an inherited setter or a Proxy
+    /// `set` trap runs, and a new property is refused because the receiver
+    /// is not an object (OrdinarySetWithOwnDescriptor step 2.c). A setter
+    /// runs in place, as on an object.
+    pub(in crate::interp) fn primitive_set_in_place(
+        &mut self,
+        code: &[u8],
+        base: Slot,
+        proto: crate::value::SlotIndex,
+        id: u16,
+        value: Slot,
+    ) -> Result<SetInPlace, Step> {
+        if self.string_owns_key(base, id) {
+            return Ok(SetInPlace::Done(false));
+        }
+        self.set_property_in_place(code, proto, id, value, base)
+    }
+
+    /// The strict TypeError for a refused primitive write, in XS's words: a
+    /// string's own key and a new property are `not extensible`, an
+    /// inherited read-only property `not writable`, a getter-only accessor
+    /// `no setter`.
+    pub(in crate::interp) fn failed_primitive_set_error(
+        &mut self,
+        base: Slot,
+        proto: crate::value::SlotIndex,
+        id: u16,
+    ) -> Step {
+        if self.string_owns_key(base, id) {
+            let error = self.internal_error(
+                "TypeError",
+                format!("set {}: not extensible", self.property_debug_name(id)),
+            );
+            self.raise_js(error)
+        } else {
+            self.failed_set_error(proto, id, "set")
+        }
+    }
+
+    /// [`Self::property_at_set`] on a primitive base: the wrapper
+    /// prototype's [[Set]] with the primitive as the receiver. Out of line, so
+    /// the object path, which a Proxy `set` trap or an inherited setter
+    /// re-enters level after level, does not carry this path's frame.
+    #[inline(never)]
+    fn primitive_base_set_at(
+        &mut self,
+        code: &[u8],
+        obj: Slot,
+        proto: crate::value::SlotIndex,
+        key: Slot,
+        value: Slot,
+    ) -> Result<(), Step> {
+        let id = match key.value {
+            Payload::At(id, index) if id == crate::value::XS_NO_ID => {
+                self.intern_key(index.to_string())?
+            }
+            Payload::At(id, _) => id,
+            _ => return Err(Step::Host(Halt::EngineInvariant("set_property_at:key"))),
+        };
+        let accepted = if self.string_owns_key(obj, id) {
+            false
+        } else {
+            self.mop_set(code, proto, id, value, obj)?
+        };
+        if !accepted && self.strict {
+            return Err(self.failed_primitive_set_error(obj, proto, id));
+        }
+        Ok(())
+    }
+
     /// Write a computed (`AT`-key) property. `define` distinguishes
     /// `NEW_PROPERTY_AT` (a literal/`Object.defineProperty`-style define,
     /// which meters one extra built-in step) from `SET_PROPERTY_AT` (a plain
@@ -419,17 +554,12 @@ impl Interp {
         if matches!(obj.kind, Kind::Null | Kind::Undefined) {
             return Err(self.catchable_type_error_msg(cannot_coerce_to_object(obj.kind)));
         }
-        // A primitive symbol carries `Payload::Reference(desc)` — its
-        // description slot, NOT an instance. Without this guard `sym[k] = v`
-        // reached THROUGH the symbol into the description: it ran that
-        // object's setters and stored on it, which let an object handed to
-        // `Symbol()` be written through a value that is routinely treated as
-        // opaque. A symbol joins the other primitive receivers here: the write
-        // stores nothing. (XS additionally throws for the strict form, as it
-        // does for every primitive receiver; that gap is the standing
-        // `property_at_set`-on-primitives divergence, not this one.)
-        if obj.kind == Kind::Symbol {
-            return Ok(());
+        // A primitive base, matched on its KIND: a primitive symbol carries
+        // `Payload::Reference(desc)`, its description slot, NOT an instance,
+        // and must never be written through. PutValue runs the wrapper's
+        // [[Set]] with the primitive as the receiver.
+        if let Some(proto) = self.primitive_wrapper_proto(obj) {
+            return self.primitive_base_set_at(code, obj, proto, key, value);
         }
         let inst = match obj.value {
             Payload::Reference(i) => i,
@@ -455,7 +585,9 @@ impl Interp {
                     configurable: Some(true),
                     ..OrdinaryDescriptor::default()
                 };
-                self.proxy_define_own_property(code, inst, key_id, desc)?;
+                if !self.proxy_define_own_property(code, inst, key_id, desc)? {
+                    return Err(self.define_rejected_error(Some(key_id)));
+                }
             } else {
                 let accepted = self.proxy_set(code, inst, key_id, value, obj)?;
                 // The spec rejects a false strict Proxy Set; pinned XS ignores
@@ -492,7 +624,9 @@ impl Interp {
                     configurable: Some(true),
                     ..OrdinaryDescriptor::default()
                 };
-                self.ordinary_define_own_property(inst, id, descriptor);
+                if !self.ordinary_define_own_property(inst, id, descriptor) {
+                    return Err(self.define_rejected_error(Some(id)));
+                }
                 self.meter.tick_builtin();
             } else {
                 let _ = self.ordinary_set(code, inst, id, value, obj)?;
@@ -516,7 +650,9 @@ impl Interp {
                             configurable: Some(true),
                             ..OrdinaryDescriptor::default()
                         };
-                        let _ = self.array_define_index(inst, Some(key_id), index, descriptor)?;
+                        if !self.array_define_index(inst, Some(key_id), index, descriptor)? {
+                            return Err(self.define_rejected_error(None));
+                        }
                         self.meter.tick_builtin();
                     } else {
                         let accepted = self.ordinary_set(code, inst, key_id, value, obj)?;
@@ -526,7 +662,26 @@ impl Interp {
                     }
                     Ok(())
                 } else if define {
-                    self.array_item_set(inst, index, value, define);
+                    // CreateDataPropertyOrThrow. A literal's fresh array takes
+                    // the item store directly; a class field defined on an
+                    // object a base constructor returned may meet a frozen,
+                    // non-extensible or fixed-length array, which must refuse
+                    // rather than be written through.
+                    if self.array_item_define_is_plain(inst, index) {
+                        self.array_item_set(inst, index, value, define);
+                    } else {
+                        let descriptor = OrdinaryDescriptor {
+                            value: Some(value),
+                            writable: Some(true),
+                            enumerable: Some(true),
+                            configurable: Some(true),
+                            ..OrdinaryDescriptor::default()
+                        };
+                        if !self.array_define_index(inst, None, index, descriptor)? {
+                            return Err(self.define_rejected_error(None));
+                        }
+                        self.meter.tick_builtin();
+                    }
                     Ok(())
                 } else {
                     self.array_index_set(code, inst, index, key_id, value, obj)
@@ -546,9 +701,13 @@ impl Interp {
                             configurable: Some(true),
                             ..OrdinaryDescriptor::default()
                         };
-                        if self.index_prop_define(inst, index, descriptor).is_some() {
-                            self.meter.tick_builtin();
-                            return Ok(());
+                        match self.index_prop_define(inst, index, descriptor) {
+                            Some(true) => {
+                                self.meter.tick_builtin();
+                                return Ok(());
+                            }
+                            Some(false) => return Err(self.define_rejected_error(None)),
+                            None => {}
                         }
                     } else if let Some(accepted) =
                         self.ordinary_index_set(code, inst, index, value, obj)?
@@ -572,7 +731,9 @@ impl Interp {
                         configurable: Some(true),
                         ..OrdinaryDescriptor::default()
                     };
-                    self.ordinary_define_own_property(inst, id, descriptor);
+                    if !self.ordinary_define_own_property(inst, id, descriptor) {
+                        return Err(self.define_rejected_error(None));
+                    }
                     self.meter.tick_builtin();
                 } else {
                     let accepted = self.ordinary_set(code, inst, id, value, obj)?;
@@ -596,14 +757,26 @@ impl Interp {
                 }
                 return Ok(());
             }
-            let accepted = self.array_define_length(
-                code,
-                inst,
+            // A definition is CreateDataProperty's complete descriptor, which
+            // an array's non-configurable `length` refuses.
+            let descriptor = if define {
+                OrdinaryDescriptor {
+                    value: Some(value),
+                    writable: Some(true),
+                    enumerable: Some(true),
+                    configurable: Some(true),
+                    ..OrdinaryDescriptor::default()
+                }
+            } else {
                 OrdinaryDescriptor {
                     value: Some(value),
                     ..OrdinaryDescriptor::default()
-                },
-            )?;
+                }
+            };
+            let accepted = self.array_define_length(code, inst, descriptor)?;
+            if !accepted && define {
+                return Err(self.define_rejected_error(Some(id)));
+            }
             if !accepted && self.strict {
                 // Preserve the spec's failed length-shrink error. XS's array
                 // length setter ignores fxSetArrayLength's false return.
@@ -620,13 +793,23 @@ impl Interp {
                     configurable: Some(true),
                     ..OrdinaryDescriptor::default()
                 };
-                self.ordinary_define_own_property(inst, id, descriptor);
+                if !self.ordinary_define_own_property(inst, id, descriptor) {
+                    return Err(self.define_rejected_error(Some(id)));
+                }
                 self.meter.tick_builtin();
             } else {
                 let _ = self.ordinary_set(code, inst, id, value, obj)?;
             }
             Ok(())
         }
+    }
+
+    /// The TypeError a failed CreateDataPropertyOrThrow throws from a
+    /// definition opcode: XS's `set %s: const` (`XS_CODE_NEW_PROPERTY`), whose
+    /// name is `?` for an index key.
+    pub(super) fn define_rejected_error(&mut self, id: Option<u16>) -> Step {
+        let name = id.map_or_else(|| "?".to_string(), |id| self.property_debug_name(id));
+        self.catchable_type_error_msg(format!("set {name}: const"))
     }
 
     /// `OrdinarySet` of an index on an Array receiver that stores it as an
@@ -855,6 +1038,14 @@ impl Interp {
     ) -> Result<bool, Step> {
         if self.proxies.contains_key(&inst) {
             return self.proxy_prevent_extensions(code, inst);
+        }
+        // A TypedArray whose length a resize can change refuses
+        // (ECMA-262 10.4.5.2 step 1, `IsTypedArrayFixedLength`; XS's
+        // `fxTypedArrayPreventExtensions`).
+        if let Some(&ta) = self.typed_arrays.get(&inst) {
+            if !self.ta_is_fixed_length(ta) {
+                return Ok(false);
+            }
         }
         self.materialize_intrinsic_own_surface(inst);
         self.slots.get_mut(inst).flag |= XS_DONT_PATCH_FLAG;
@@ -1117,6 +1308,17 @@ impl Interp {
         loop {
             if self.proxies.contains_key(&current) {
                 return Ok(HasLevels::Proxy(current, frames));
+            }
+            // A TypedArray answers a canonical numeric key itself and never
+            // consults its prototype (ES2024 10.4.5.2), wherever it sits in
+            // the chain being walked.
+            if let Some(&ta) = self.typed_arrays.get(&current) {
+                if let Some(n) = self.ta_canonical_numeric_id(id) {
+                    return Ok(HasLevels::Answered(
+                        self.ta_valid_index(ta, n).is_some(),
+                        frames,
+                    ));
+                }
             }
             if self.object_own_property_present(code, current, id)? {
                 // Found own: `fxOrdinaryHasProperty` returns before its push.
@@ -1540,7 +1742,10 @@ impl Interp {
             }
         }
         let fi = self.functions.get(&inst)?;
-        if self.scalar_key_text(id).as_deref() == Some("length") {
+        // A deleted `length` or `name` stays deleted (ledger F082): `delete`
+        // records a tombstone rather than unlinking a slot.
+        let deleted = self.deleted_fn_meta.contains(&(inst, id));
+        if !deleted && self.scalar_key_text(id).as_deref() == Some("length") {
             return Some(OrdinaryDescriptor {
                 value: Some(Slot::integer(fi.arity as i32)),
                 writable: Some(false),
@@ -1549,7 +1754,7 @@ impl Interp {
                 ..OrdinaryDescriptor::default()
             });
         }
-        if Some(id) == self.name_id {
+        if !deleted && Some(id) == self.name_id {
             return Some(OrdinaryDescriptor {
                 value: Some(Slot::of(Kind::String, Payload::String(fi.name_chunk))),
                 writable: Some(false),
@@ -1709,6 +1914,10 @@ impl Interp {
         })
     }
 
+    /// Out of line, as `llm` built it: folded into the `with_native_frame`
+    /// closure of [`Self::mop_set`], it made that closure a 384-byte frame of
+    /// its own on every level an inherited Proxy `set` trap re-enters.
+    #[inline(never)]
     pub(super) fn mop_set_inner(
         &mut self,
         code: &[u8],
@@ -1896,10 +2105,11 @@ impl Interp {
                     if item.flag & XS_DONT_DELETE_FLAG != 0 {
                         return Ok(false);
                     }
-                    self.arrays
-                        .get_mut(&inst)
-                        .unwrap()
-                        .remove_item(&index, &mut self.side_refs);
+                    self.arrays.get_mut(&inst).unwrap().remove_item(
+                        &index,
+                        &mut self.side_refs,
+                        &mut self.chunks,
+                    );
                     return Ok(true);
                 }
             }
@@ -1966,7 +2176,7 @@ impl Interp {
             let ordinary_ids = self.ordered_own_key_ids(inst);
             self.admit_scratch::<u32>(idxs.len() + ordinary_ids.len())?;
             idxs.try_reserve(ordinary_ids.len())
-                .map_err(|_| Step::Host(Halt::HeapExhausted))?;
+                .map_err(|_| Step::Host(Halt::HostAllocationFailed))?;
             self.charge_builtin_work((ordinary_ids.len() + idxs.len()) as u64)?;
             idxs.extend(ordinary_ids.iter().filter_map(|&id| self.key_id_index(id)));
             idxs.sort_unstable();
@@ -1999,13 +2209,9 @@ impl Interp {
         }
         // Integer-indexed TypedArray own keys: each live element index in
         // ascending order, then ordinary string and symbol expandos. A
-        // detached view has zero observable indexed keys.
+        // detached or out-of-bounds view has zero observable indexed keys.
         if let Some(&ta) = self.typed_arrays.get(&inst) {
-            let length = if self.detached_buffers.contains(&ta.buffer) {
-                0
-            } else {
-                ta.length
-            };
+            let length = self.ta_length_or_zero(ta);
             let mut out = Vec::new();
             for index in 0..length {
                 self.charge_builtin_work(1)?;
@@ -2100,30 +2306,26 @@ impl Interp {
                 let key = self.read_key_slot(ReadKey::Index(index))?;
                 self.push_prepaid_scratch(&mut out, key)?;
             }
-            self.charge_builtin_work(1)?;
-            let key = self.property_key_slot(length_id)?;
-            self.push_prepaid_scratch(&mut out, key)?;
-            self.charge_builtin_work(1)?;
-            let key = self.property_key_slot(name_id)?;
-            self.push_prepaid_scratch(&mut out, key)?;
-            if has_proto {
-                self.charge_builtin_work(1)?;
-                let key = self.property_key_slot(prototype_id)?;
-                self.push_prepaid_scratch(&mut out, key)?;
-            }
-            let intrinsic_ids = self.intrinsic_own_string_order(inst).unwrap_or_default();
-            for &id in &intrinsic_ids {
-                if ordinary_ids.contains(&id) {
+            // A deleted `length` or `name` is gone from the head of the list;
+            // a later definition appends it, as XS appends a new slot.
+            let length_live = !self.deleted_fn_meta.contains(&(inst, length_id));
+            let name_live = !self.deleted_fn_meta.contains(&(inst, name_id));
+            for (id, live) in [(length_id, length_live), (name_id, name_live)] {
+                if live {
                     self.charge_builtin_work(1)?;
                     let key = self.property_key_slot(id)?;
                     self.push_prepaid_scratch(&mut out, key)?;
                 }
             }
+            if has_proto {
+                self.charge_builtin_work(1)?;
+                let key = self.property_key_slot(prototype_id)?;
+                self.push_prepaid_scratch(&mut out, key)?;
+            }
             for id in ordinary_ids {
-                if id == length_id
-                    || id == name_id
+                if (id == length_id && length_live)
+                    || (id == name_id && name_live)
                     || (has_proto && id == prototype_id)
-                    || intrinsic_ids.contains(&id)
                     || self.key_id_index(id).is_some()
                 {
                     continue;

@@ -888,15 +888,16 @@ fn side_ref_undercount_blocks_quiescence_and_page_freeing() {
         0,
         Slot::of(Kind::Reference, Payload::Reference(value)),
         &mut interp.side_refs,
+        &mut interp.chunks,
     );
     // Simulate a missed counted mutation. Removing the remaining
     // entry detects the missing count without a debug-only panic.
     interp.side_refs = SideRefCounts::new();
-    interp
-        .arrays
-        .get_mut(&array)
-        .unwrap()
-        .remove_item(&0, &mut interp.side_refs);
+    interp.arrays.get_mut(&array).unwrap().remove_item(
+        &0,
+        &mut interp.side_refs,
+        &mut interp.chunks,
+    );
     assert!(!interp.is_quiescent());
     assert_eq!(
         interp.free_pages(&[value.0 / crate::value::SLOTS_PER_PAGE]),
@@ -929,6 +930,7 @@ fn side_ref_parity_mismatch_refuses_reclamation_including_release() {
         0,
         Slot::of(Kind::Reference, Payload::Reference(value)),
         &mut interp.side_refs,
+        &mut interp.chunks,
     );
     assert!(interp.is_quiescent());
     assert!(interp.side_table_ref_page_bits()[next_page as usize]);
@@ -939,11 +941,11 @@ fn side_ref_parity_mismatch_refuses_reclamation_including_release() {
     assert_eq!(interp.free_pages(&[next_page]), Err(NotQuiescent));
     assert!(!interp.slots.is_free_index(value));
     // Repairing the bitmap does not permit this machine to persist.
-    interp
-        .arrays
-        .get_mut(&array)
-        .unwrap()
-        .remove_item(&0, &mut SideRefCounts::new());
+    interp.arrays.get_mut(&array).unwrap().remove_item(
+        &0,
+        &mut SideRefCounts::new(),
+        &mut interp.chunks,
+    );
     interp.side_table_ref_page_bits();
     assert!(!interp.is_quiescent());
 }
@@ -965,6 +967,7 @@ fn tail_masked_bulk_reference(interp: &mut Interp) -> (crate::value::SlotIndex, 
         0,
         Slot::of(Kind::Reference, Payload::Reference(interp.object_proto)),
         &mut interp.side_refs,
+        &mut interp.chunks,
     );
     (array, next_page)
 }
@@ -1020,20 +1023,22 @@ fn side_ref_parity_sees_an_off_by_one_beside_a_surviving_reference() {
     let value = interp.new_object();
     let page = value.0 / crate::value::SLOTS_PER_PAGE;
     let reference = Slot::of(Kind::Reference, Payload::Reference(value));
-    interp
-        .arrays
-        .get_mut(&array)
-        .unwrap()
-        .insert_item(0, reference, &mut interp.side_refs);
+    interp.arrays.get_mut(&array).unwrap().insert_item(
+        0,
+        reference,
+        &mut interp.side_refs,
+        &mut interp.chunks,
+    );
     assert_eq!(interp.side_ref_parity(), Ok(()));
     let before = interp.side_table_ref_page_bits();
     // A mutation that forgot its increment: the same page, one more item.
     let mut bypassed = SideRefCounts::new();
-    interp
-        .arrays
-        .get_mut(&array)
-        .unwrap()
-        .insert_item(1, reference, &mut bypassed);
+    interp.arrays.get_mut(&array).unwrap().insert_item(
+        1,
+        reference,
+        &mut bypassed,
+        &mut interp.chunks,
+    );
     let mismatch = interp.side_ref_parity().unwrap_err();
     assert_eq!(
         (mismatch.page, mismatch.counted, mismatch.walked),
@@ -1484,7 +1489,7 @@ fn a_failed_pending_global_install_remains_retryable() {
     interp.shared_compartments = true;
     assert!(!interp.environment.binding_names.contains(&map_id));
 
-    interp.set_slot_ceiling(interp.slots.capacity());
+    interp.set_slot_ceiling(interp.slots.capacity()).unwrap();
     let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         interp.intern_key_reserved(map_name.clone());
     }))
@@ -1494,7 +1499,7 @@ fn a_failed_pending_global_install_remains_retryable() {
     assert!(!interp.environment.binding_names.contains(&map_id));
     assert!(!interp.environment.global_props.contains_key(&map_id));
 
-    interp.set_slot_ceiling(u32::MAX);
+    interp.set_slot_ceiling(u32::MAX).unwrap();
     interp.install_pending_intrinsics();
     assert!(interp.environment.binding_names.contains(&map_id));
     assert!(interp.environment.global_props.contains_key(&map_id));
@@ -1509,7 +1514,7 @@ fn a_failed_pending_surface_install_retains_its_roster_for_retry() {
     let map_id = interp.append_name_key(&map_name);
     interp.shared_compartments = true;
 
-    interp.set_slot_ceiling(interp.slots.capacity());
+    interp.set_slot_ceiling(interp.slots.capacity()).unwrap();
     let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         interp.install_pending_intrinsics();
     }))
@@ -1520,7 +1525,7 @@ fn a_failed_pending_surface_install_retains_its_roster_for_retry() {
         .ordinary_get_own_descriptor(interp.array_proto, map_id)
         .is_none());
 
-    interp.set_slot_ceiling(u32::MAX);
+    interp.set_slot_ceiling(u32::MAX).unwrap();
     interp.install_pending_intrinsics();
     let map = interp
         .ordinary_get_own_descriptor(interp.array_proto, map_id)
@@ -2130,6 +2135,7 @@ fn every_opcode_decodes_and_dispatches_without_panic_or_decode_error() {
             | Halt::Throw { .. }
             | Halt::MeterAbort
             | Halt::HeapExhausted
+            | Halt::HostAllocationFailed
             | Halt::StepLimit(_)
             | Halt::NotImplemented(_)
             | Halt::Refused(_)
@@ -3045,14 +3051,14 @@ fn runtime_key_scan_keeps_arena_precedence_and_tail_minimum() {
     let second = vm.slots.alloc(key(8));
     vm.stack.push(key(6));
     let mut array = ArrayData::default();
-    array.insert_item(0, key(7), &mut vm.side_refs);
-    array.insert_item(1, key(5), &mut vm.side_refs);
+    array.insert_item(0, key(7), &mut vm.side_refs, &mut vm.chunks);
+    array.insert_item(1, key(5), &mut vm.side_refs, &mut vm.chunks);
     vm.arrays.insert(owner, array);
     let mut indexed = ArrayData::default();
-    indexed.insert_item(0, key(4), &mut vm.side_refs);
+    indexed.insert_item(0, key(4), &mut vm.side_refs, &mut vm.chunks);
     vm.index_props.insert(owner, indexed);
     let mut collection = CollectionData::new(CollKind::Map, 4);
-    collection.push_entry(key(2), key(1), &mut vm.side_refs);
+    collection.push_entry(key(2), key(1), &mut vm.side_refs, &mut vm.chunks);
     vm.collections.insert(owner, collection);
     // The key diagnostic has never walked every native-reference holder.
     // Reusing persist_refs would incorrectly include this lower witness.
@@ -4101,9 +4107,9 @@ fn in_place_frames_release_their_charge_after_a_panic_or_heap_exhaustion() {
             nest.1,
             "f(60, function () { var a = []; for (;;) a.push({}); })",
         );
-        m.set_slot_ceiling(m.slots.capacity() + 2_000);
+        m.set_slot_ceiling(m.slots.capacity() + 2_000).unwrap();
         let out = m.run(&code);
-        m.set_slot_ceiling(u32::MAX);
+        m.set_slot_ceiling(u32::MAX).unwrap();
         assert!(
             matches!(out.halt, Halt::HeapExhausted),
             "{}: {:?}",
@@ -4503,5 +4509,29 @@ fn a_walk_that_throws_past_in_place_frames_restores_only_its_own_charge() {
             assert_eq!(m.native_depth, 0, "{name} {walk}");
             assert_eq!(m.held_total, 0, "{name} {walk}");
         }
+    }
+}
+
+/// Every binary16 value converts to its double and back to its own bits, and
+/// a double exactly between two neighbors rounds to the one with an even
+/// last bit, so `Float16Array`, `DataView` and `Math.f16round` round once,
+/// ties to even.
+#[test]
+fn binary16_conversions_round_trip_and_round_ties_to_even() {
+    use crate::interp::{f16_bits_to_f64, f64_to_f16_bits};
+    for bits in 0..=u16::MAX {
+        let value = f16_bits_to_f64(bits);
+        if value.is_nan() {
+            assert_eq!(f64_to_f16_bits(value), 0x7E00, "{bits:#06x}");
+            continue;
+        }
+        assert_eq!(f64_to_f16_bits(value), bits, "{bits:#06x}");
+    }
+    for bits in 0..0x7C00u16 {
+        let (low, high) = (f16_bits_to_f64(bits), f16_bits_to_f64(bits + 1));
+        let middle = (low + high) / 2.0;
+        let even = if bits & 1 == 0 { bits } else { bits + 1 };
+        assert_eq!(f64_to_f16_bits(middle), even, "{bits:#06x}");
+        assert_eq!(f64_to_f16_bits(-middle), even | 0x8000, "-{bits:#06x}");
     }
 }

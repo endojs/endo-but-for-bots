@@ -328,9 +328,12 @@ The schema perspectives describe those duties by task:
 ## Halts, resource admission and determinism
 
 `Halt` distinguishes guest/control-flow outcomes from host stops.
-It includes **`HeapExhausted`** and **`Panic(PanicKind)`** as well as
+It includes **`HeapExhausted`**, **`HostAllocationFailed`** and **`Panic(PanicKind)`** as well as
 `MeterAbort`, `StackOverflow`, `ReentryLimit`, `StepLimit`, `Decode`, `NotImplemented`, `Refused`,
 `EngineInvariant`, `Throw` and `Return`.
+`HeapExhausted` is a ceiling's deterministic refusal; `HostAllocationFailed` is the host
+allocator refusing what the ceilings admitted, which `Halt::is_host_failure` marks as never the
+crank's outcome ([WASM-MEMORY.md](WASM-MEMORY.md#host-allocation-failure)).
 Yield/await are internal `DispatchOutcome` control outcomes, not `Halt` variants.
 A guest exception handler must not catch resource exhaustion or an engine panic.
 `Halt::is_panic` defines the panic set; `ExecutionOutcome::classify` also rejects
@@ -359,9 +362,9 @@ Provider identity participates in the boot fingerprint, independently of the wei
 See [the implementation record](DETERMINISM-METERING.md) for coverage and scope.
 Canonical NaNs are enforced on slot construction and independently by the snapshot codec.
 
-The current meter release is `ironhorse-meter-6`.
+The current meter release is `ironhorse-meter-9`.
 The release name and table digest are both needed: releases 3, 4 and 5 share weights
-but differ in charging/admission policy.
+but differ in charging/admission policy, and so do releases 6, 7, 8 and 9.
 The VM, compiler and regexp engine use the shared cost definitions.
 Golden runtime, compilation and carried-state vectors pin results and costs.
 XS computron differences are advisory telemetry, not the IronHorse release contract.
@@ -378,7 +381,7 @@ The table covers the review identifiers and the capture/restore row contract.
 
 | Identifier | Owner and current value | Bump rule and compatibility cost |
 |---|---|---|
-| `COST_TABLE_VERSION` | `ironhorse-meter/src/lib.rs`: `ironhorse-meter-6` | Change weights, charging points or admission policy by appending to `releases::PINNED`, changing the release literal and deliberately updating golden vectors together. `METR` requires both matching name and digest; old-meter persisted heaps cannot resume on the new engine. |
+| `COST_TABLE_VERSION` | `ironhorse-meter/src/lib.rs`: `ironhorse-meter-9` | Change weights, charging points or admission policy by appending to `releases::PINNED`, changing the release literal and deliberately updating golden vectors together. `METR` requires both matching name and digest; old-meter persisted heaps cannot resume on the new engine. |
 | `PARSE_METER_RELEASE` | `ironhorse-compile/src/meter.rs`: alias of `COST_TABLE_VERSION` | No independent bump. Compiler charge/admission changes follow the shared meter release procedure; do not recreate a second version namespace. |
 | `IRONHORSE_FORMAT_VERSION` | Snapshot `format.rs`: 24 | Change the container encoding/interpretation with a format bump and explicit decoder support/refusal. `MIN_READ` is 1, but decoding an old container is not permission to execute it: boot and meter identity gates still apply. |
 | `STORE_SCHEMA_VERSION` | Snapshot `store.rs`: 36 | Change paged-store/manifest/small-state representation with a schema bump and a migration step or explicit refusal. `migrate_store` advances monotonically through an in-memory ladder over the manifest and small state, checks the result against the stored rows with the metadata-scale `validate_store` checks, and writes it once with `HeapStore::replace_for_migration`, which refuses a store that moved since the migration read it; it does not translate old meter semantics. |

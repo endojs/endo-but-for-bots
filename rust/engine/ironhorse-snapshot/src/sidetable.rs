@@ -548,6 +548,20 @@ mod tests {
             Coverage::Serialized,
             Some("from_async"),
         ),
+        (
+            43,
+            "WeakRefs",
+            "weak_refs",
+            Coverage::Serialized,
+            Some("weak_refs"),
+        ),
+        (
+            44,
+            "FinalizationRegistries",
+            "finalization_registries",
+            Coverage::Serialized,
+            Some("finalization_registries"),
+        ),
     ];
 
     #[test]
@@ -657,6 +671,8 @@ mod tests {
             "private_values",
             "private_accessors",
             "disposable_stacks",
+            "weak_refs",
+            "finalization_registries",
             "regexps",
             "temporal_instants",
             "temporal_durations",
@@ -718,6 +734,9 @@ mod tests {
             // restored machine starts with every holder pending, which only
             // completes a complete surface again.
             "pending_surfaces",
+            // Each intrinsic object's key ranks: derived at boot from the
+            // order tables, which the boot fingerprint covers, never stored.
+            "intrinsic_key_ranks",
         ];
         const TRANSIENTS: &[&str] = &[
             // Intrinsic linking is synchronous and restores this guard before
@@ -738,6 +757,7 @@ mod tests {
             "env",
             "direct_eval_hoist",
             "eval_direct",
+            "callee_binding_pending",
             "active_segment",
             "top_level_code",
             "result",
@@ -838,6 +858,8 @@ mod tests {
             "set_proto",
             "weakmap_proto",
             "weakset_proto",
+            "weak_ref_proto",
+            "finalization_registry_proto",
             "arraybuffer_proto",
             "dataview_proto",
             "array_iterator_proto",
@@ -1254,6 +1276,7 @@ mod tests {
             "resume_status",
             "eval_direct",
             "direct_eval_hoist",
+            "callee_binding_pending",
             // The in-flight thrown value.
             "exception",
             // The native-recursion budget in flight: every guarded entry

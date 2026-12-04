@@ -17,6 +17,11 @@ enum JsonSource {
     Object(Vec<(ReadKey, JsonSource)>),
 }
 
+crate::interp::admission::scratch_element! {
+    JsonSource => 40,
+    (ReadKey, JsonSource) => 48,
+}
+
 /// The key an object node is given for a worklist link while its tree is
 /// freed ([`JsonSource`]'s `Drop`); nothing reads it.
 const FREED_SOURCE_KEY: ReadKey = ReadKey::Index(0);
@@ -333,7 +338,7 @@ impl Interp {
                 .ok_or(Step::Host(Halt::HeapExhausted))?;
             i += 1;
         }
-        self.json_reserve_output(state, size)?;
+        self.json_reserve_output(state, size as u64)?;
         let mut out = Self::reserved_vec(size)?;
         out.push(b'"' as u16);
         let mut index = 0;
@@ -370,11 +375,11 @@ impl Interp {
     fn json_reserve_output(
         &mut self,
         state: &mut JsonStringifyState,
-        additional: usize,
+        additional: u64,
     ) -> Result<(), Step> {
         let total = state
             .output_units
-            .checked_add(additional as u64)
+            .checked_add(additional)
             .ok_or(Step::Host(Halt::HeapExhausted))?;
         self.reserve_units_growth(state.output_units, total)?;
         state.output_units = total;
@@ -387,7 +392,7 @@ impl Interp {
         text: &str,
     ) -> Result<Vec<u16>, Step> {
         let size = text.encode_utf16().count();
-        self.json_reserve_output(state, size)?;
+        self.json_reserve_output(state, size as u64)?;
         let mut out = Self::reserved_vec(size)?;
         out.extend(text.encode_utf16());
         Ok(out)
@@ -410,8 +415,13 @@ impl Interp {
         } else {
             2 + 2 * count + count * indent.len() as u64 + stepback.len() as u64
         };
-        let extra = usize::try_from(extra).map_err(|_| Step::Host(Halt::HeapExhausted))?;
+        // Admit against the result limit while still in u64: an oversized
+        // container is the same catchable RangeError on every target, not a
+        // `HeapExhausted` halt wherever `usize` is narrower than the count.
         self.json_reserve_output(state, extra)?;
+        // `reserve_units_growth` bounded the whole result by 0x7fff_ffff units,
+        // so the narrowing cannot fail on any supported target.
+        let extra = usize::try_from(extra).map_err(|_| Step::Host(Halt::HeapExhausted))?;
         let length = partial
             .iter()
             .try_fold(extra, |length, part| length.checked_add(part.len()))
@@ -510,14 +520,10 @@ impl Interp {
                         .checked_mul(3)
                         .ok_or(Step::Host(Halt::HeapExhausted))?,
                 )?;
-                // The tokenizer below operates on scalar UTF-8 text. Preserve
-                // correctness at its remaining representation boundary: a
-                // valid surrogate pair round-trips through that text, while a
-                // genuinely unpaired code unit cannot and must stay an honest
-                // named skip instead of being silently changed to U+FFFD.
-                let input = String::from_utf16(&units)
-                    .map_err(|_| Step::Host(Halt::NotImplemented("JSON.parse:lone-surrogate")))?
-                    .into_bytes();
+                // The tokenizer below reads bytes: UTF-8, generalized to WTF-8
+                // so that an unpaired surrogate keeps its own three-byte
+                // sequence and decodes back to the same code unit.
+                let input = units_to_wtf8(&units);
                 self.charge_and_check(JSON_PARSE_SETUP_METERING)?;
                 let mut pos = 0usize;
                 self.json_parse_whitespace(&input, &mut pos);
@@ -547,8 +553,91 @@ impl Interp {
                     reviver,
                 )
             }
+            // `JSON.rawJSON(text)`: the text of one JSON primitive, with no
+            // whitespace at either end, kept as the `rawJSON` property of a
+            // frozen null-prototype object branded `[[IsRawJSON]]`.
+            NativeMethod::JsonRawJson => self.json_raw_json(code, arg0),
+            // `JSON.isRawJSON(value)`: only an object `JSON.rawJSON` made.
+            NativeMethod::JsonIsRawJson => Ok(Slot::boolean(matches!(arg0.value,
+                Payload::Reference(inst) if arg0.kind == Kind::Reference && self.is_raw_json(inst)))),
             _ => Err(Step::Host(Halt::NotImplemented("json:unmodeled"))),
         }
+    }
+
+    /// `JSON.rawJSON(text)`, out of line from [`Self::call_json`], whose
+    /// frame every `JSON.stringify` call carries, so that the text copies
+    /// below do not grow the frame of each replacer and `toJSON` re-entry
+    /// (`benches/stack_height.py`).
+    #[inline(never)]
+    fn json_raw_json(&mut self, code: &[u8], arg0: Slot) -> Result<Slot, Step> {
+        let string = self.to_string_slot(code, arg0)?;
+        let Payload::String(offset) = string.value else {
+            unreachable!("ToString returned a non-string slot")
+        };
+        let units = self.str_units(offset);
+        let blank =
+            |unit: Option<&u16>| unit.is_none_or(|&unit| matches!(unit, 0x09 | 0x0a | 0x0d | 0x20));
+        if blank(units.first()) || blank(units.last()) {
+            return Err(self.catchable_syntax_error());
+        }
+        // An object or array is refused before it is built.
+        if matches!(units[0], 0x5b | 0x7b) {
+            return Err(self.catchable_syntax_error());
+        }
+        self.charge_builtin_work(units.len() as u64)?;
+        self.admit_scratch::<u8>(
+            units
+                .len()
+                .checked_mul(3)
+                .ok_or(Step::Host(Halt::HeapExhausted))?,
+        )?;
+        let input = units_to_wtf8(&units);
+        self.charge_and_check(JSON_PARSE_SETUP_METERING)?;
+        let mut pos = 0usize;
+        self.json_parse_value(&input, &mut pos, false)?;
+        if pos != input.len() {
+            return Err(self.catchable_syntax_error());
+        }
+        Ok(self.new_raw_json(string))
+    }
+
+    /// A `JSON.rawJSON` result: a null-prototype object whose one own
+    /// property, `rawJSON`, is an enumerable, non-writable, non-configurable
+    /// `text`, and which is not extensible. Its `[[IsRawJSON]]` brand is
+    /// XS's internal-slot shape, an unnamed internal Boolean at the head of
+    /// the property chain: own-key enumeration skips internal slots, the
+    /// arenas persist it without a side table, and a frozen object never
+    /// grows a newer head.
+    fn new_raw_json(&mut self, text: Slot) -> Slot {
+        for _ in 0..3 {
+            self.meter.tick_slot_alloc();
+        }
+        let inst = self
+            .slots
+            .alloc(Slot::instance(crate::value::SlotIndex::NULL));
+        let id = self.intern_static_key("rawJSON");
+        self.set_own_unmetered_with_flag(inst, id, text, XS_DONT_SET_FLAG | XS_DONT_DELETE_FLAG);
+        let mut brand = Slot::boolean(true);
+        brand.id = crate::value::XS_NO_ID;
+        brand.flag = XS_INTERNAL_FLAG;
+        brand.next = self.slots.get(inst).next;
+        let brand = self.slots.alloc(brand);
+        self.slots.get_mut(inst).next = brand;
+        self.slots.get_mut(inst).flag |= XS_DONT_PATCH_FLAG;
+        Slot::of(Kind::Reference, Payload::Reference(inst))
+    }
+
+    /// Whether `inst` carries the `[[IsRawJSON]]` brand [`Self::new_raw_json`]
+    /// puts at the head of its property chain.
+    pub(in crate::interp) fn is_raw_json(&self, inst: crate::value::SlotIndex) -> bool {
+        let head = self.slots.get(inst).next;
+        if head.is_null() {
+            return false;
+        }
+        let slot = self.slots.get(head);
+        slot.id == crate::value::XS_NO_ID
+            && slot.flag & XS_INTERNAL_FLAG != 0
+            && slot.kind == Kind::Boolean
     }
 
     /// Resolve JSON.stringify's replacer argument into either a callback or
@@ -761,7 +850,7 @@ impl Interp {
                     // host allocator does.
                     frames
                         .try_reserve(1)
-                        .map_err(|_| Step::Host(Halt::HeapExhausted))?;
+                        .map_err(|_| Step::Host(Halt::HostAllocationFailed))?;
                     frames.push(frame);
                     None
                 }
@@ -794,6 +883,32 @@ impl Interp {
         }
     }
 
+    /// A `JSON.rawJSON` object's serialization: its `rawJSON` text, which is
+    /// already JSON and is emitted as is. `Get(value, "rawJSON")` reads a
+    /// non-writable, non-configurable own data property, so its slot holds
+    /// the answer and the read is unobservable. Out of line, so that the
+    /// frame every `toJSON` and replacer re-entry carries through
+    /// [`Self::json_stringify_open`] does not grow with it
+    /// (`benches/stack_height.py`).
+    #[inline(never)]
+    fn json_stringify_raw(
+        &mut self,
+        object: crate::value::SlotIndex,
+        state: &mut JsonStringifyState,
+    ) -> Result<JsonStrOpened, Step> {
+        let id = self.intern_static_key("rawJSON");
+        let text = self
+            .find_property(object, id)
+            .map(|property| self.slots.get(property).value);
+        let Some(Payload::String(offset)) = text else {
+            return Err(Step::Host(Halt::EngineInvariant("JSON.rawJSON:text")));
+        };
+        self.charge_and_check(JSON_STRINGIFY_SCALAR_METERING)?;
+        let units = self.str_units(offset);
+        self.json_reserve_output(state, units.len() as u64)?;
+        Ok(JsonStrOpened::Value(Some(units)))
+    }
+
     /// The value phase of one `SerializeJSONProperty`, with its light unit
     /// held: `toJSON`, the replacer, unwrapping, then a scalar's text or an
     /// opened container.
@@ -807,7 +922,7 @@ impl Interp {
         cost: &mut u64,
     ) -> Result<JsonStrOpened, Step> {
         if value.kind == Kind::Reference || value.kind == Kind::BigInt {
-            let to_json_id = self.intern_static_key("toJSON");
+            let to_json_id = self.intern_implicit_key("toJSON");
             let to_json = self.json_stringify_get_v(code, value, to_json_id)?;
             if self.is_callable_value(to_json) {
                 value = self.run_callback(code, to_json, value, &[key])?;
@@ -819,6 +934,9 @@ impl Interp {
         }
 
         if let Payload::Reference(object) = value.value {
+            if value.kind == Kind::Reference && self.is_raw_json(object) {
+                return self.json_stringify_raw(object, state);
+            }
             if value.kind == Kind::Reference {
                 if let Some(wrapped) = self.wrapper_data.get(&object).copied() {
                     value = match wrapped.kind {
@@ -905,6 +1023,11 @@ impl Interp {
 
     /// Open `SerializeJSONArray`: the cycle check, the `length` snapshot,
     /// the container's metering and indentation, and the parts' scratch.
+    /// Out of line, as are [`Self::json_stringify_open_object`] and
+    /// [`Self::json_stringify_raw`], so that `json_stringify_value`'s frame,
+    /// which every `toJSON` and replacer re-entry carries, holds none of
+    /// their locals (`benches/stack_height.py`).
+    #[inline(never)]
     fn json_stringify_open_array(
         &mut self,
         code: &[u8],
@@ -943,6 +1066,7 @@ impl Interp {
     /// Open `SerializeJSONObject`: the cycle check, the replacer
     /// PropertyList or one enumeration of own string keys, the container's
     /// metering and indentation, and the parts' scratch.
+    #[inline(never)]
     fn json_stringify_open_object(
         &mut self,
         code: &[u8],
@@ -1002,12 +1126,12 @@ impl Interp {
                     let name = &names[*next - 1];
                     let mut member = self.json_escape_string(&name.units, state)?;
                     let punctuation = if state.gap.is_empty() { 1 } else { 2 };
-                    self.json_reserve_output(state, punctuation)?;
+                    self.json_reserve_output(state, punctuation as u64)?;
                     let additional = punctuation + value.len();
                     self.admit_scratch::<u16>(member.len() + additional)?;
                     member
                         .try_reserve(additional)
-                        .map_err(|_| Step::Host(Halt::HeapExhausted))?;
+                        .map_err(|_| Step::Host(Halt::HostAllocationFailed))?;
                     member.push(b':' as u16);
                     if !state.gap.is_empty() {
                         member.push(b' ' as u16);
@@ -1224,7 +1348,7 @@ impl Interp {
                     // host allocator does.
                     stack
                         .try_reserve(1)
-                        .map_err(|_| Step::Host(Halt::HeapExhausted))?;
+                        .map_err(|_| Step::Host(Halt::HostAllocationFailed))?;
                     stack.push(frame);
                     continue 'value;
                 }
@@ -1482,31 +1606,19 @@ impl Interp {
                 self.push_prepaid_scratch(&mut out, c as u16)?;
                 i += 1;
             } else {
-                // A raw multi-byte scalar is already valid UTF-8 (the parse
-                // entry gate rejected unpaired UTF-16). Decode its complete
-                // sequence into the exact one- or two-code-unit UTF-16
-                // representation.
-                let width = if c < 0xe0 {
-                    2
-                } else if c < 0xf0 {
-                    3
-                } else {
-                    4
-                };
-                let rest = input
-                    .get(i..i + width)
-                    .ok_or_else(|| self.catchable_syntax_error())?;
-                match std::str::from_utf8(rest)
-                    .ok()
-                    .and_then(|s| s.chars().next())
-                {
-                    Some(ch) => {
-                        let l = ch.len_utf8();
+                // A raw multi-byte sequence of the WTF-8 input: a scalar
+                // decodes to its one or two UTF-16 code units, an unpaired
+                // surrogate to itself. A sequence is at most four bytes.
+                match wtf8_code_point(&input[i..n.min(i + 4)]) {
+                    Some((point, width)) => {
                         let mut encoded = [0u16; 2];
-                        self.extend_prepaid_scratch(&mut out, ch.encode_utf16(&mut encoded))?;
-                        i += l;
+                        self.extend_prepaid_scratch(
+                            &mut out,
+                            code_point_units(point, &mut encoded),
+                        )?;
+                        i += width;
                     }
-                    _ => return Err(self.catchable_syntax_error()),
+                    None => return Err(self.catchable_syntax_error()),
                 }
             }
         }
@@ -1567,10 +1679,12 @@ impl Interp {
             unreachable!("an array element delivered to an object");
         };
         self.admit_scratch::<Slot>(*length as usize + 1)?;
-        self.arrays
-            .get_mut(inst)
-            .unwrap()
-            .insert_item(*length, v, &mut self.side_refs);
+        self.arrays.get_mut(inst).unwrap().insert_item(
+            *length,
+            v,
+            &mut self.side_refs,
+            &mut self.chunks,
+        );
         if track_source {
             self.push_prepaid_scratch(sources, source)?;
         }
@@ -1704,7 +1818,7 @@ impl Interp {
                     self.admit_scratch::<(ReadKey, usize)>(source_positions.len() + 1)?;
                     source_positions
                         .try_reserve(1)
-                        .map_err(|_| Step::Host(Halt::HeapExhausted))?;
+                        .map_err(|_| Step::Host(Halt::HostAllocationFailed))?;
                     source_positions.insert(*key, sources.len());
                     self.push_prepaid_scratch(sources, (*key, source))?;
                 }
@@ -1804,7 +1918,7 @@ impl Interp {
             let frame = self.json_internalize_enter(code, holder, name, source)?;
             frames
                 .try_reserve(1)
-                .map_err(|_| Step::Host(Halt::HeapExhausted))?;
+                .map_err(|_| Step::Host(Halt::HostAllocationFailed))?;
             frames.push(frame);
             loop {
                 let frame = frames.last_mut().expect("an entered property is open");
@@ -2044,11 +2158,88 @@ impl Interp {
         }) = source
         {
             if self.same_value(*original, value) && *start <= *end && *end <= input.len() {
-                let source_value = self.new_string_metered(&input[*start..*end]);
+                let source_value = self.new_string_units(&wtf8_to_units(&input[*start..*end]));
                 let source_id = self.intern_static_key("source");
                 self.set_own_unmetered(context, source_id, source_value);
             }
         }
         Slot::of(Kind::Reference, Payload::Reference(context))
     }
+}
+
+/// Encode UTF-16 code units as WTF-8: UTF-8 for every scalar, and the
+/// three-byte generalized form for an unpaired surrogate. The caller admits
+/// the three bytes a unit can take.
+fn units_to_wtf8(units: &[u16]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for decoded in char::decode_utf16(units.iter().copied()) {
+        match decoded {
+            Ok(ch) => {
+                let mut buffer = [0u8; 4];
+                out.extend_from_slice(ch.encode_utf8(&mut buffer).as_bytes());
+            }
+            Err(error) => {
+                let unit = error.unpaired_surrogate();
+                out.extend_from_slice(&[
+                    0xE0 | (unit >> 12) as u8,
+                    0x80 | ((unit >> 6) & 0x3F) as u8,
+                    0x80 | (unit & 0x3F) as u8,
+                ]);
+            }
+        }
+    }
+    out
+}
+
+/// The code point of the multi-byte WTF-8 sequence at the start of `bytes`,
+/// and its length in bytes.
+fn wtf8_code_point(bytes: &[u8]) -> Option<(u32, usize)> {
+    let lead = u32::from(*bytes.first()?);
+    let (width, mut point) = match lead {
+        0xC0..=0xDF => (2, lead & 0x1F),
+        0xE0..=0xEF => (3, lead & 0x0F),
+        0xF0..=0xF7 => (4, lead & 0x07),
+        _ => return None,
+    };
+    for &byte in bytes.get(1..width)? {
+        if byte & 0xC0 != 0x80 {
+            return None;
+        }
+        point = (point << 6) | u32::from(byte & 0x3F);
+    }
+    Some((point, width))
+}
+
+/// The UTF-16 code units of a code point, a surrogate standing for itself.
+fn code_point_units(point: u32, buffer: &mut [u16; 2]) -> &[u16] {
+    if point < 0x1_0000 {
+        buffer[0] = point as u16;
+        &buffer[..1]
+    } else {
+        let offset = point - 0x1_0000;
+        buffer[0] = 0xD800 | (offset >> 10) as u16;
+        buffer[1] = 0xDC00 | (offset & 0x3FF) as u16;
+        &buffer[..]
+    }
+}
+
+/// Decode WTF-8 bytes, such as a token of the parser's input, back to UTF-16
+/// code units, no more of them than there are bytes, which the parse admitted.
+fn wtf8_to_units(bytes: &[u8]) -> Vec<u16> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        match wtf8_code_point(&bytes[i..]) {
+            Some((point, width)) => {
+                let mut buffer = [0u16; 2];
+                out.extend_from_slice(code_point_units(point, &mut buffer));
+                i += width;
+            }
+            None => {
+                out.push(u16::from(bytes[i]));
+                i += 1;
+            }
+        }
+    }
+    out
 }

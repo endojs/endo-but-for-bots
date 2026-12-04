@@ -1338,6 +1338,21 @@ impl Machine {
     }
 
     /// Drain the machine's ordered promise queue through captured callback contexts.
+    /// The operator's finalization step at the machine level: a pump,
+    /// since the drain of a script-less crank is where a sweep's flagged
+    /// registries notify ([`Interp::notify_finalizations`]). A `meter`
+    /// replaces the realm's, charges included, so the step can run under a
+    /// crank's budget; a `host` is this pump's check callback, detached
+    /// afterwards as every pump's is. Named so a host's sweep, notify,
+    /// checkpoint sequence reads as what it is.
+    pub fn notify_finalizations(
+        &self,
+        meter: Option<crate::Meter>,
+        host: Option<Box<dyn FnMut(u64) -> bool>>,
+    ) -> RunOutcome {
+        self.pump(meter, host)
+    }
+
     pub fn run_promise_jobs(&self) -> RunOutcome {
         self.pump(None, None)
     }
@@ -1485,7 +1500,12 @@ mod tests {
             .interpreter
             .borrow()
             .current_environment_id();
-        machine.machine.interpreter.borrow_mut().set_slot_ceiling(0);
+        machine
+            .machine
+            .interpreter
+            .borrow_mut()
+            .set_slot_ceiling(0)
+            .unwrap();
         assert_eq!(machine.with_persistence(|_| ()), Err(Halt::HeapExhausted));
         assert_eq!(
             machine
@@ -1515,14 +1535,14 @@ mod tests {
             let mut interp = machine.machine.interpreter.borrow_mut();
             let previous = interp.current_environment_id();
             let ceiling = interp.slots().capacity() + allowance;
-            interp.set_slot_ceiling(ceiling);
+            interp.set_slot_ceiling(ceiling).unwrap();
             drop(interp);
             assert_eq!(machine.with_persistence(|_| ()), Err(Halt::HeapExhausted));
             let mut interp = machine.machine.interpreter.borrow_mut();
             assert_eq!(interp.current_environment_id(), previous);
             assert!(interp.is_quiescent());
             assert_eq!(interp.stored_unpersistable_row(), None);
-            interp.set_slot_ceiling(u32::MAX);
+            interp.set_slot_ceiling(u32::MAX).unwrap();
             drop(interp);
             assert!(pending.snapshot_id().is_some());
             let (code, symbols) = ironhorse_compile::compile_atoms("40 + 2").unwrap();
@@ -1537,7 +1557,12 @@ mod tests {
         let (code, symbols) = ironhorse_compile::compile_atoms("Promise.reject(42); 0").unwrap();
         assert!(a.evaluate_with_symbols(&code, &symbols).completed);
         assert!(machine.run_promise_jobs().completed);
-        machine.machine.interpreter.borrow_mut().set_slot_ceiling(0);
+        machine
+            .machine
+            .interpreter
+            .borrow_mut()
+            .set_slot_ceiling(0)
+            .unwrap();
         assert!(matches!(
             machine.unhandled_rejections(),
             Err(Halt::HeapExhausted)

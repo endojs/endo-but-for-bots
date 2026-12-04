@@ -195,8 +195,16 @@ impl Scoper<'_> {
                 Ok(())
             }
             Token::Call | Token::New => {
-                // children[0] = reference, children[1] = params
-                if let Some(reference) = child_node(node, 0) {
+                // children[0] = reference, children[1] = params; `(eval)` is
+                // the same direct-eval reference as `eval`.
+                let reference = node.children.first().map(|item| {
+                    if crate::coder::xs_bytes() {
+                        item
+                    } else {
+                        item.without_parentheses()
+                    }
+                });
+                if let Some(Item::Node(reference)) = reference {
                     if reference.token == Token::Access {
                         if let Some(sym) = child_sym(reference, 0) {
                             if sym == "eval" {
@@ -411,7 +419,7 @@ impl Scoper<'_> {
                 for (sym, line) in names {
                     if let Some(s) = &sym {
                         if self.scope_get_declare(scope, s).is_some() {
-                            return Err(err(line, "duplicate variable"));
+                            return Err(duplicate_variable(line, s));
                         }
                     }
                 }

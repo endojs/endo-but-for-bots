@@ -68,6 +68,17 @@ jobs:
         # four-variant daemon measurement; throughput, code size and heap
         # footprint are all measured now (F106/F122).
         run: python3 rust/engine/benches/xs_compare.py --output xs-microbenchmarks.json
+      - name: Build the engine's release libraries
+        # `code_size.py` reads the release rlib of every crate in its
+        # ENGINE_CRATES, and the comparison above builds only what
+        # `ironhorse-262` depends on, which leaves out `ironhorse-snapshot`.
+        if: always()
+        working-directory: rust/engine
+        run: >-
+          cargo build --locked --release
+          -p ironhorse-vm -p ironhorse-compile -p ironhorse-regexp
+          -p ironhorse-snapshot -p ironhorse-text -p ironhorse-unicode
+          -p ironhorse-meter
       - name: Measure engine code size against XS
         # Reported, not gated: the engine is far outside the design's 2x bar
         # and a failing check would say nothing the number does not.
@@ -75,7 +86,7 @@ jobs:
         run: python3 rust/engine/benches/code_size.py --output engine-code-size.json
       - name: Upload comparison report
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: xs-microbenchmarks
           path: |
@@ -169,7 +180,7 @@ jobs:
 
       - name: Upload report
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ironhorse-test262-report
           path: |
@@ -190,7 +201,7 @@ jobs:
       # (see rust/engine/ironhorse-262/scripts/README.md, "CI").
       - name: Upload resume state + diagnostics
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ironhorse-test262-resume-state
           path: |
@@ -269,7 +280,7 @@ jobs:
           cargo test --manifest-path rust/engine/Cargo.toml --locked --release -p ironhorse-snapshot --test classification_bench -- --ignored --nocapture --test-threads=1 2>&1 | tee classification.log
       - name: Upload performance measurements
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ironhorse-performance
           path: |
@@ -321,7 +332,7 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-stack-lanes-cargo-
       - name: Set up Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22.x
       - name: Install the pinned toolchain's wasm target, rust-src and llvm-tools
@@ -399,7 +410,7 @@ jobs:
           python3 sweep.py --no-build --check --output sweep.json 2>&1 | tee sweep.log
       - name: Upload lane reports
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ironhorse-stack-lanes
           path: |

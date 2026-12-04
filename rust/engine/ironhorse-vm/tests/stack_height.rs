@@ -11,11 +11,12 @@
 //!
 //! Frame sizes are a property of the build, so the marks move when the
 //! compiler, target or profile does. Within one build they vary from run to
-//! run by up to about 1.4%: the standard library seeds its hash tables
+//! run by up to about 184 B: the standard library seeds its hash tables
 //! randomly in each process, which changes what runs at a case's deepest
 //! point (`benches/README.md`). The gate is `benches/stack_height.py`, which
 //! keeps a baseline per build provenance and fails when a case grows past it
-//! by more than its 2% slack or changes outcome.
+//! by more than its slack, 2% or 256 B, whichever is larger, or changes
+//! outcome.
 //!
 //! The marks are native. They show whether a refactor shrinks frames; they do
 //! not predict which cases trap on Wasmtime or V8, whose frames differ (report
@@ -166,4 +167,42 @@ fn the_measurement_is_deterministic() {
     let first = on_contract_stack(|| stage(|| burn(50)).1);
     let second = on_contract_stack(|| stage(|| burn(50)).1);
     assert_eq!(first, second, "the same recursion must paint the same mark");
+}
+
+/// `stage(f)` called `levels` frames below the caller, so that the stage's
+/// frame lies at a different address for each `levels`.
+#[inline(never)]
+fn stage_below<T>(levels: usize, f: impl FnOnce() -> T) -> (T, usize) {
+    let pad = [levels as u8; 40];
+    std::hint::black_box(&pad);
+    if levels == 0 {
+        return stage(f);
+    }
+    let staged = stage_below(levels - 1, f);
+    // Live across the call, so the recursion keeps a frame per level.
+    std::hint::black_box(&pad);
+    staged
+}
+
+#[test]
+fn a_stage_that_dirties_nothing_past_the_gap_reads_the_floor() {
+    let (_, mark) = on_contract_stack(|| stage(|| 1));
+    assert_eq!(mark, paint::STAGE_GAP);
+}
+
+#[test]
+fn a_mark_does_not_depend_on_where_the_stage_frame_lies() {
+    // One 4 KiB frame: over the floor, and under the 8 to 12 KiB floor of a
+    // gap rounded to a page, which it would have read instead.
+    let marks: Vec<usize> = on_contract_stack(|| {
+        (0..64)
+            .map(|levels| stage_below(levels, || burn(0)).1)
+            .collect()
+    });
+    assert!(marks.iter().all(|&mark| mark == marks[0]), "{marks:?}");
+    assert!(
+        (4096..8192).contains(&marks[0]),
+        "one 4 KiB frame: {} B",
+        marks[0]
+    );
 }

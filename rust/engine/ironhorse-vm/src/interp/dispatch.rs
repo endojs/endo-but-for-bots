@@ -142,6 +142,16 @@ fn operand_s1(code: &[u8], pc: usize, off: usize) -> i32 {
     code[pc + off] as i8 as i32
 }
 
+/// The 2- or 4-byte signed offset of a branch whose instruction is `size`
+/// bytes long (XS `mxRunS2`/`mxRunS4`).
+fn operand_wide_branch(code: &[u8], pc: usize, size: i8) -> i32 {
+    if size == 3 {
+        i16::from_le_bytes([code[pc + 1], code[pc + 2]]) as i32
+    } else {
+        i32::from_le_bytes([code[pc + 1], code[pc + 2], code[pc + 3], code[pc + 4]])
+    }
+}
+
 /// An unsigned 1-byte operand (a scope index; XS `mxRunU1`).
 fn operand_u1(code: &[u8], pc: usize, off: usize) -> usize {
     code[pc + off] as usize
@@ -379,44 +389,30 @@ impl Interp {
                     let k = self.local_operand(op, code, pc);
                     let top = dispatch_result!(self.peek_checked(), pc, self, return_depth, code);
                     self.set_local(k, top);
+                    let flag = XS_DONT_SET_FLAG | self.take_callee_binding_flag();
                     if let Some(index) = self.local_index(k) {
-                        self.locals[index].flag |= XS_DONT_SET_FLAG;
+                        self.locals[index].flag |= flag;
                     }
                     pc += size as usize;
                 }
-                XS_CODE_SET_LOCAL_1 | XS_CODE_SET_LOCAL_2 => {
+                XS_CODE_SET_LOCAL_1 | XS_CODE_SET_LOCAL_2 | XS_CODE_PULL_LOCAL_1
+                | XS_CODE_PULL_LOCAL_2 => {
                     let k = self.local_operand(op, code, pc);
-                    let immutable = self
-                        .local_index(k)
-                        .is_some_and(|index| self.locals[index].flag & XS_DONT_SET_FLAG != 0);
-                    if immutable {
-                        let id = self.locals[self.local_index(k).expect("immutable binding")].id;
-                        let error = self.internal_error(
-                            "TypeError",
-                            format!("set {}: const", self.id_name(id)),
+                    if self.local_write_is_guarded(k) {
+                        dispatch_flow!(
+                            self.exec_guarded_local_write(code, pc, return_depth, op, k),
+                            pc
                         );
-                        dispatch_halt!(self.raise_js(error), pc, self, return_depth, code);
+                    } else if matches!(op, XS_CODE_SET_LOCAL_1 | XS_CODE_SET_LOCAL_2) {
+                        let top =
+                            dispatch_result!(self.peek_checked(), pc, self, return_depth, code);
+                        self.set_local(k, top);
+                        pc += size as usize;
+                    } else {
+                        let v = dispatch_result!(self.pop_checked(), pc, self, return_depth, code);
+                        self.set_local(k, v);
+                        pc += size as usize;
                     }
-                    let top = dispatch_result!(self.peek_checked(), pc, self, return_depth, code);
-                    self.set_local(k, top);
-                    pc += size as usize;
-                }
-                XS_CODE_PULL_LOCAL_1 | XS_CODE_PULL_LOCAL_2 => {
-                    let k = self.local_operand(op, code, pc);
-                    let immutable = self
-                        .local_index(k)
-                        .is_some_and(|index| self.locals[index].flag & XS_DONT_SET_FLAG != 0);
-                    if immutable {
-                        let id = self.locals[self.local_index(k).expect("immutable binding")].id;
-                        let error = self.internal_error(
-                            "TypeError",
-                            format!("set {}: const", self.id_name(id)),
-                        );
-                        dispatch_halt!(self.raise_js(error), pc, self, return_depth, code);
-                    }
-                    let v = dispatch_result!(self.pop_checked(), pc, self, return_depth, code);
-                    self.set_local(k, v);
-                    pc += size as usize;
                 }
                 XS_CODE_GET_LOCAL_1 | XS_CODE_GET_LOCAL_2 => {
                     let k = self.local_operand(op, code, pc);
@@ -625,11 +621,9 @@ impl Interp {
                 }
                 XS_CODE_NEW => dispatch_flow!(self.exec_new(code, pc, return_depth, size), pc),
                 XS_CODE_SUPER => dispatch_flow!(self.exec_super(code, pc, return_depth, size), pc),
-                XS_CODE_EVAL | XS_CODE_EVAL_TAIL => {
-                    dispatch_flow!(self.exec_eval(code, pc, return_depth, size), pc)
-                }
-                XS_CODE_RUN | XS_CODE_RUN_1 | XS_CODE_RUN_2 | XS_CODE_RUN_4 | XS_CODE_RUN_TAIL
-                | XS_CODE_RUN_TAIL_1 | XS_CODE_RUN_TAIL_2 | XS_CODE_RUN_TAIL_4 => {
+                XS_CODE_EVAL | XS_CODE_EVAL_TAIL | XS_CODE_RUN | XS_CODE_RUN_1 | XS_CODE_RUN_2
+                | XS_CODE_RUN_4 | XS_CODE_RUN_TAIL | XS_CODE_RUN_TAIL_1 | XS_CODE_RUN_TAIL_2
+                | XS_CODE_RUN_TAIL_4 => {
                     dispatch_flow!(self.exec_run(code, pc, return_depth, op, size), pc)
                 }
                 // `argument i` (`XS_CODE_ARGUMENT`): push the frame's i-th
@@ -665,8 +659,21 @@ impl Interp {
                     self.write_closure_cell(k, top);
                     pc += op.size() as usize;
                 }
-                XS_CODE_SET_CLOSURE_1 | XS_CODE_SET_CLOSURE_2 => {
-                    dispatch_flow!(self.exec_set_closure(code, pc, return_depth, op), pc)
+                XS_CODE_SET_CLOSURE_1
+                | XS_CODE_SET_CLOSURE_2
+                | XS_CODE_PULL_CLOSURE_1
+                | XS_CODE_PULL_CLOSURE_2 => {
+                    let k = self.closure_index(op, code, pc);
+                    if self.closure_write_is_guarded(k) {
+                        dispatch_flow!(
+                            self.exec_guarded_closure_write(code, pc, return_depth, op, k),
+                            pc
+                        )
+                    } else if matches!(op, XS_CODE_SET_CLOSURE_1 | XS_CODE_SET_CLOSURE_2) {
+                        dispatch_flow!(self.exec_set_closure(code, pc, return_depth, op, k), pc)
+                    } else {
+                        dispatch_flow!(self.exec_pull_closure(code, pc, return_depth, op, k), pc)
+                    }
                 }
                 XS_CODE_CONST_CLOSURE_1 | XS_CODE_CONST_CLOSURE_2 => {
                     dispatch_flow!(self.exec_const_closure(code, pc, return_depth, op), pc)
@@ -679,9 +686,6 @@ impl Interp {
                 }
                 XS_CODE_REFRESH_LOCAL_1 | XS_CODE_REFRESH_LOCAL_2 => {
                     dispatch_flow!(self.exec_refresh_local(pc, op), pc)
-                }
-                XS_CODE_PULL_CLOSURE_1 | XS_CODE_PULL_CLOSURE_2 => {
-                    dispatch_flow!(self.exec_pull_closure(code, pc, return_depth, op), pc)
                 }
                 XS_CODE_RETRIEVE_1 | XS_CODE_RETRIEVE_2 => {
                     dispatch_flow!(self.exec_retrieve(code, pc, op), pc)
@@ -923,6 +927,9 @@ impl Interp {
                 XS_CODE_SET_SUPER_AT => {
                     dispatch_flow!(self.exec_set_super_at(code, pc, return_depth, size), pc)
                 }
+                XS_CODE_DELETE_SUPER | XS_CODE_DELETE_SUPER_AT => {
+                    dispatch_flow!(self.exec_delete_super(code, pc, return_depth, op), pc)
+                }
                 XS_CODE_TEMPLATE_CACHE => dispatch_flow!(self.exec_template_cache(pc, size), pc),
                 XS_CODE_TEMPLATE => dispatch_flow!(self.exec_template(pc, size), pc),
                 // `this` (XS_CODE_THIS, xsRun.c:1334): push the frame's
@@ -1039,8 +1046,8 @@ impl Interp {
                         pc = branch_target(pc, size, off);
                     }
                 }
-                XS_CODE_BRANCH_ELSE_2 => {
-                    let off = i16::from_le_bytes([code[pc + 1], code[pc + 2]]) as i32;
+                XS_CODE_BRANCH_ELSE_2 | XS_CODE_BRANCH_ELSE_4 => {
+                    let off = operand_wide_branch(code, pc, size);
                     let v = dispatch_result!(self.pop_checked(), pc, self, return_depth, code);
                     let cond = self.truthy(&v);
                     if cond {
@@ -1068,8 +1075,8 @@ impl Interp {
                         pc += size as usize;
                     }
                 }
-                XS_CODE_BRANCH_IF_2 => {
-                    let off = i16::from_le_bytes([code[pc + 1], code[pc + 2]]) as i32;
+                XS_CODE_BRANCH_IF_2 | XS_CODE_BRANCH_IF_4 => {
+                    let off = operand_wide_branch(code, pc, size);
                     let v = dispatch_result!(self.pop_checked(), pc, self, return_depth, code);
                     let cond = self.truthy(&v);
                     if cond {
@@ -1133,7 +1140,9 @@ impl Interp {
                 XS_CODE_EXCEPTION => dispatch_flow!(self.exec_exception(pc, size), pc),
                 XS_CODE_THROW => dispatch_flow!(self.exec_throw(code, return_depth), pc),
                 XS_CODE_RETHROW => dispatch_flow!(self.exec_rethrow(code, return_depth), pc),
-                XS_CODE_THROW_STATUS => dispatch_flow!(self.exec_throw_status(pc, size), pc),
+                XS_CODE_THROW_STATUS => {
+                    dispatch_flow!(self.exec_throw_status(code, pc, return_depth, size), pc)
+                }
                 XS_CODE_USING | XS_CODE_USING_ASYNC => {
                     dispatch_flow!(self.exec_using(code, pc, return_depth, op, size), pc)
                 }
@@ -1281,7 +1290,7 @@ impl Interp {
         if let Some(data) = self.arrays.get_mut(&array) {
             data.length = values.len() as u32;
             for (index, value) in values.into_iter().enumerate() {
-                data.insert_item(index as u32, value, &mut self.side_refs);
+                data.insert_item(index as u32, value, &mut self.side_refs, &mut self.chunks);
             }
         }
         // The `_SLOPPY`/`_STRICT` forms build the user-visible
@@ -1383,6 +1392,7 @@ impl Interp {
                         index as u32,
                         mapped,
                         &mut self.side_refs,
+                        &mut self.chunks,
                     );
                 }
             }
@@ -1496,8 +1506,9 @@ impl Interp {
         ilen: usize,
     ) -> Flow {
         let name = operand_id(code, pc, 1);
+        let next_opcode = code.get(pc + ilen).copied();
         dispatch_result_flow!(
-            self.dispatch_eval_reference(code, name),
+            self.dispatch_eval_reference(code, name, next_opcode),
             self,
             return_depth,
             code
@@ -2048,7 +2059,7 @@ impl Interp {
     /// The dispatch loop's `COPY_OBJECT` arm.
     #[inline(never)]
     fn exec_copy_object(&mut self, mut pc: usize, ilen: usize) -> Flow {
-        let function = self.alloc_method(NativeMethod::CopyObject);
+        let function = self.alloc_named_method(NativeMethod::CopyObject, "", 0);
         self.push(Slot::of(Kind::Reference, Payload::Reference(function)));
         pc += ilen;
         Flow::Next(pc)
@@ -2414,62 +2425,19 @@ impl Interp {
         Flow::Next(pc)
     }
 
-    // Direct `eval(...)` uses its own dynamic-count opcode. The
-    // spec's non-string fast path performs no parsing and returns
-    // argument zero unchanged; this is independently useful and
-    // exact even before runtime source compilation lands. A
-    // syntactically-direct call whose binding was replaced is not
-    // eval and must use ordinary Call; retain that as a precise
-    // gap instead of accidentally granting eval semantics.
-    /// The dispatch loop's `EVAL` arm, which also runs `EVAL_TAIL`.
-    #[inline(never)]
-    fn exec_eval(&mut self, code: &[u8], mut pc: usize, return_depth: usize, size: i8) -> Flow {
-        let argc = dispatch_result_flow!(self.pop_run_count(), self, return_depth, code);
-        let Some(base) = self.stack.len().checked_sub(argc + 4) else {
-            return Flow::Exit(Step::Host(Halt::EngineInvariant("eval:frame-underflow")));
-        };
-        let native = match self.stack.get(base + 1).and_then(|slot| match slot.value {
-            Payload::Reference(function) => self.native_of(function),
-            _ => None,
-        }) {
-            Some(native) => native,
-            None => return Flow::Exit(Step::Host(Halt::NotImplemented("eval:shadowed-call"))),
-        };
-        if native != Native::Eval {
-            return Flow::Exit(Step::Host(Halt::NotImplemented("eval:shadowed-call")));
-        }
-        // This opcode is emitted only for a **direct** eval call,
-        // so the source (if a string) evaluates in the caller's
-        // scope and strictness. The flag scopes that signal to this
-        // one native call; `eval_source` clears it for any nested
-        // eval the unit itself performs.
-        self.eval_direct = self
-            .stack
-            .get(base + 1)
-            .is_some_and(|slot| match slot.value {
-                Payload::Reference(function) => self.functions.get(&function).is_some_and(|info| {
-                    info.global_env.is_null() || info.global_env == self.environment.global_obj
-                }),
-                _ => false,
-            });
-        let outcome = self.call_native(Native::Eval, base, argc, false, code);
-        self.eval_direct = false;
-        dispatch_result_flow!(outcome, self, return_depth, code);
-        if self.check_meter() == MeterCheck::Abort {
-            return Flow::Exit(Step::Host(Halt::MeterAbort));
-        }
-        pc += size as usize;
-        Flow::Next(pc)
-    }
-
     // `run`/`run_N` (`XS_CODE_RUN*`): invoke the function with N
     // arguments. Stack below the N args is
     // `[THIS, FUNCTION, RESULT, FRAME]` (XS's frame geometry:
     // args below the frame, `result`/`function`/`this` at fixed
     // offsets). Enter the callee's body frame; the call-entry
     // `mxFirstCode` meter check fires here.
+    //
+    // A direct `eval(...)` uses its own dynamic-count opcode, `EVAL`. A
+    // syntactically direct call whose callee is not %eval% (the binding was
+    // shadowed or replaced) is an ordinary call, which XS's `EVAL` makes by
+    // falling into `RUN_ALL` (or `RUN_TAIL_ALL`) with the same count.
     /// The dispatch loop's `RUN` arm, which also runs `RUN_1`, `RUN_2`, `RUN_4`, `RUN_TAIL`,
-    /// `RUN_TAIL_1`, `RUN_TAIL_2` and `RUN_TAIL_4`.
+    /// `RUN_TAIL_1`, `RUN_TAIL_2`, `RUN_TAIL_4`, `EVAL` and `EVAL_TAIL`.
     #[inline(never)]
     fn exec_run(
         &mut self,
@@ -2481,7 +2449,7 @@ impl Interp {
     ) -> Flow {
         use Opcode::*;
         let argc = match op {
-            XS_CODE_RUN | XS_CODE_RUN_TAIL => {
+            XS_CODE_RUN | XS_CODE_RUN_TAIL | XS_CODE_EVAL | XS_CODE_EVAL_TAIL => {
                 dispatch_result_flow!(self.pop_run_count(), self, return_depth, code)
             }
             XS_CODE_RUN_1 | XS_CODE_RUN_TAIL_1 => code[pc + 1] as usize,
@@ -2491,6 +2459,41 @@ impl Interp {
             _ => u32::from_le_bytes([code[pc + 1], code[pc + 2], code[pc + 3], code[pc + 4]])
                 as usize,
         };
+        if matches!(op, XS_CODE_EVAL | XS_CODE_EVAL_TAIL) {
+            let Some(base) = self.stack.len().checked_sub(argc + 4) else {
+                return Flow::Exit(Step::Host(Halt::EngineInvariant("eval:frame-underflow")));
+            };
+            let callee = self.stack[base + 1];
+            let is_eval = match callee.value {
+                Payload::Reference(function) if callee.kind == Kind::Reference => {
+                    self.native_of(function) == Some(Native::Eval)
+                }
+                _ => false,
+            };
+            if is_eval {
+                // The source (if a string) evaluates in the caller's scope
+                // and strictness. The flag scopes that signal to this one
+                // native call; `eval_source` clears it for any nested eval
+                // the unit itself performs.
+                self.eval_direct = match callee.value {
+                    Payload::Reference(function) => {
+                        self.functions.get(&function).is_some_and(|info| {
+                            info.global_env.is_null()
+                                || info.global_env == self.environment.global_obj
+                        })
+                    }
+                    _ => false,
+                };
+                let outcome = self.call_native(Native::Eval, base, argc, false, code);
+                self.eval_direct = false;
+                dispatch_result_flow!(outcome, self, return_depth, code);
+                if self.check_meter() == MeterCheck::Abort {
+                    return Flow::Exit(Step::Host(Halt::MeterAbort));
+                }
+                pc += size as usize;
+                return Flow::Next(pc);
+            }
+        }
         let ret_pc = pc + size as usize;
         // A native (intrinsic) callee runs a C handler in place
         // rather than entering a bytecode frame (XS's
@@ -2908,17 +2911,8 @@ impl Interp {
         mut pc: usize,
         return_depth: usize,
         op: Opcode,
+        k: usize,
     ) -> Flow {
-        let k = self.closure_index(op, code, pc);
-        let immutable = self
-            .closure_cell(k)
-            .is_some_and(|cell| self.slots.get(cell).flag & XS_DONT_SET_FLAG != 0);
-        if immutable {
-            let id = self.locals[self.local_index(k).expect("immutable binding")].id;
-            let error =
-                self.internal_error("TypeError", format!("set {}: const", self.id_name(id)));
-            dispatch_halt_flow!(self.raise_js(error), self, return_depth, code);
-        }
         let top = dispatch_result_flow!(self.peek_checked(), self, return_depth, code);
         self.write_closure_cell(k, top);
         pc += op.size() as usize;
@@ -2944,6 +2938,10 @@ impl Interp {
             // indirection), so an eval-published reference observes
             // the same const guard as GET/SET_CLOSURE.
             target.flag |= XS_DONT_SET_FLAG;
+        }
+        let ignore = self.take_callee_binding_flag();
+        if let Some(cell) = self.closure_cell(k) {
+            self.slots.get_mut(cell).flag |= ignore;
         }
         pc += op.size() as usize;
         Flow::Next(pc)
@@ -3004,17 +3002,8 @@ impl Interp {
         mut pc: usize,
         return_depth: usize,
         op: Opcode,
+        k: usize,
     ) -> Flow {
-        let k = self.closure_index(op, code, pc);
-        let immutable = self
-            .closure_cell(k)
-            .is_some_and(|cell| self.slots.get(cell).flag & XS_DONT_SET_FLAG != 0);
-        if immutable {
-            let id = self.locals[self.local_index(k).expect("immutable binding")].id;
-            let error =
-                self.internal_error("TypeError", format!("set {}: const", self.id_name(id)));
-            dispatch_halt_flow!(self.raise_js(error), self, return_depth, code);
-        }
         let v = dispatch_result_flow!(self.pop_checked(), self, return_depth, code);
         self.write_closure_cell(k, v);
         pc += op.size() as usize;
@@ -3473,15 +3462,23 @@ impl Interp {
             None => return Flow::Exit(Step::Host(Halt::EngineInvariant("super_at:stack"))),
         };
         let key_pos = receiver_pos + 1;
+        // A strict method's receiver may be any value: the reference keeps
+        // it as it is, where XS converts it to an object.
         let receiver = self.stack[receiver_pos];
-        let receiver_ref = match receiver.value {
-            Payload::Reference(object) if receiver.kind == Kind::Reference => object,
-            _ => {
-                return Flow::Exit(Step::Host(Halt::NotImplemented(
-                    "super_at:primitive-receiver",
-                )))
-            }
-        };
+        if !matches!(
+            receiver.kind,
+            Kind::Reference
+                | Kind::Undefined
+                | Kind::Null
+                | Kind::Boolean
+                | Kind::Integer
+                | Kind::Number
+                | Kind::String
+                | Kind::Symbol
+                | Kind::BigInt
+        ) {
+            return Flow::Exit(Step::Host(Halt::EngineInvariant("super_at:receiver")));
+        }
         let home = self
             .functions
             .get(&self.cur_func)
@@ -3491,18 +3488,27 @@ impl Interp {
             return Flow::Exit(Step::Host(Halt::NotImplemented("super_at:no-home")));
         }
         let base = self.instance_prototype(home);
-        let key = match dispatch_result_flow!(
-            self.resolve_at_key(self.stack[key_pos]),
-            self,
-            return_depth,
-            code
-        ) {
+        let mut key = self.stack[key_pos];
+        if key.kind == Kind::Reference {
+            // An object key converts only once GetValue or PutValue has
+            // found the base, so a null [[Prototype]] throws first
+            // (ECMA-262 6.2.5.5 step 3), as XS's SUPER_AT does. A
+            // primitive key's conversion is unobservable, and its null
+            // base stays deferred to the access.
+            if base.is_null() {
+                let error = self.internal_error("TypeError", "super: base is null".into());
+                dispatch_halt_flow!(self.raise_js(error), self, return_depth, code);
+            }
+            key =
+                dispatch_result_flow!(self.to_primitive(code, key, true), self, return_depth, code);
+        }
+        let key = match dispatch_result_flow!(self.resolve_at_key(key), self, return_depth, code) {
             Some(key) => key,
-            None => return Flow::Exit(Step::Host(Halt::NotImplemented("super_at:key"))),
+            // Every primitive kind resolves; `None` is a payload that does
+            // not match its kind, the engine's own value being malformed.
+            None => return Flow::Exit(Step::Host(Halt::EngineInvariant("super_at:key-kind"))),
         };
-        let mut super_ref = Slot::of(Kind::EnvReference, Payload::Reference(receiver_ref));
-        super_ref.next = base;
-        self.stack[receiver_pos] = super_ref;
+        self.stack[receiver_pos] = Slot::super_reference(receiver, base);
         self.stack[key_pos] = key;
         pc += size as usize;
         Flow::Next(pc)
@@ -3598,6 +3604,29 @@ impl Interp {
         Flow::Next(pc)
     }
 
+    // `delete super.x` and `delete super[k]` (XS_CODE_DELETE_SUPER /
+    // DELETE_SUPER_AT, xsRun.c:2286): a super reference is never
+    // deletable, so both throw once the reference has evaluated
+    // (13.5.1.2). The computed key is not converted to a property key.
+    /// The dispatch loop's `DELETE_SUPER` and `DELETE_SUPER_AT` arms.
+    #[cold]
+    #[inline(never)]
+    fn exec_delete_super(
+        &mut self,
+        code: &[u8],
+        pc: usize,
+        return_depth: usize,
+        op: Opcode,
+    ) -> Flow {
+        let name = if op == Opcode::XS_CODE_DELETE_SUPER {
+            self.property_debug_name(operand_id(code, pc, 1))
+        } else {
+            "?".to_string()
+        };
+        let error = self.internal_error("ReferenceError", format!("delete super.{name}"));
+        dispatch_halt_flow!(self.raise_js(error), self, return_depth, code);
+    }
+
     // The current realm's hidden template registry. The following
     // compiler-emitted get/set-property uses the site's private
     // key, so a repeated evaluation of the same parse node reuses
@@ -3666,7 +3695,109 @@ impl Interp {
         }
         let f = self.cur_func;
         self.push(Slot::of(Kind::Reference, Payload::Reference(f)));
+        self.callee_binding_pending = !self.strict;
         pc += size as usize;
+        Flow::Next(pc)
+    }
+
+    /// The flag a `CONST_LOCAL` or `CONST_CLOSURE` adds after `CURRENT` in a
+    /// sloppy frame: `XS_DONT_ENUM_FLAG`, which makes a later sloppy write to
+    /// a function expression's own name a no-op, as XS marks it.
+    pub(super) fn take_callee_binding_flag(&mut self) -> u8 {
+        let pending = std::mem::take(&mut self.callee_binding_pending);
+        if pending && !self.strict {
+            XS_DONT_ENUM_FLAG
+        } else {
+            0
+        }
+    }
+
+    /// Whether a write to frame local `k` needs [`Self::exec_guarded_local_write`]:
+    /// the binding is immutable or still in its temporal dead zone.
+    #[inline]
+    fn local_write_is_guarded(&self, k: usize) -> bool {
+        self.local_index(k).is_some_and(|index| {
+            let local = self.locals[index];
+            local.flag & XS_DONT_SET_FLAG != 0 || local.kind == Kind::Uninitialized
+        })
+    }
+
+    /// Whether a write to closure `k` needs [`Self::exec_guarded_closure_write`].
+    #[inline]
+    fn closure_write_is_guarded(&self, k: usize) -> bool {
+        self.closure_cell(k).is_some_and(|cell| {
+            let cell = self.slots.get(cell);
+            cell.flag & XS_DONT_SET_FLAG != 0 || cell.kind == Kind::Uninitialized
+        })
+    }
+
+    /// What a write does to a binding that is in its temporal dead zone or
+    /// immutable, with `xsRun.c`'s `SET_LOCAL`/`SET_CLOSURE` messages: a
+    /// ReferenceError, nothing for a sloppy write to a function expression's
+    /// own name, or a TypeError. XS ignores a strict write to that name too;
+    /// SetMutableBinding throws for one (ES2024 9.1.1.1.5 step 4), as V8
+    /// does, and `xs_departures.rs` records it.
+    fn guarded_write_error(&mut self, binding: Slot, id: u16) -> Option<Step> {
+        let (constructor, what) = if binding.kind == Kind::Uninitialized {
+            ("ReferenceError", "not initialized yet")
+        } else if binding.flag & XS_DONT_ENUM_FLAG != 0 && !self.strict {
+            return None;
+        } else {
+            ("TypeError", "const")
+        };
+        let error = self.internal_error(constructor, format!("set {}: {what}", self.id_name(id)));
+        Some(self.raise_js(error))
+    }
+
+    /// `SET_LOCAL` or `PULL_LOCAL` of a guarded local.
+    #[cold]
+    #[inline(never)]
+    fn exec_guarded_local_write(
+        &mut self,
+        code: &[u8],
+        mut pc: usize,
+        return_depth: usize,
+        op: Opcode,
+        k: usize,
+    ) -> Flow {
+        let binding = self.locals[self.local_index(k).expect("a guarded local")];
+        if let Some(error) = self.guarded_write_error(binding, binding.id) {
+            dispatch_halt_flow!(error, self, return_depth, code);
+        }
+        if matches!(
+            op,
+            Opcode::XS_CODE_PULL_LOCAL_1 | Opcode::XS_CODE_PULL_LOCAL_2
+        ) {
+            let _ = dispatch_result_flow!(self.pop_checked(), self, return_depth, code);
+        }
+        pc += op.size() as usize;
+        Flow::Next(pc)
+    }
+
+    /// `SET_CLOSURE` or `PULL_CLOSURE` of a guarded closure.
+    #[cold]
+    #[inline(never)]
+    fn exec_guarded_closure_write(
+        &mut self,
+        code: &[u8],
+        mut pc: usize,
+        return_depth: usize,
+        op: Opcode,
+        k: usize,
+    ) -> Flow {
+        let cell = self.closure_cell(k).expect("a guarded closure");
+        let binding = self.slots.get(cell);
+        let id = self.locals[self.local_index(k).expect("a closure binding")].id;
+        if let Some(error) = self.guarded_write_error(binding, id) {
+            dispatch_halt_flow!(error, self, return_depth, code);
+        }
+        if matches!(
+            op,
+            Opcode::XS_CODE_PULL_CLOSURE_1 | Opcode::XS_CODE_PULL_CLOSURE_2
+        ) {
+            let _ = dispatch_result_flow!(self.pop_checked(), self, return_depth, code);
+        }
+        pc += op.size() as usize;
         Flow::Next(pc)
     }
 
@@ -3676,7 +3807,7 @@ impl Interp {
     // coerce with `ToNumber` (no metering — `fxToNumber` on a
     // primitive allocates nothing); a string/reference/bigint
     // needs the ToPrimitive/BigInt path outside the covered
-    // primitive subset, so it self-names unsupported.
+    // primitive subset; a symbol throws there.
     /// The dispatch loop's `TO_NUMERIC` arm.
     #[inline(never)]
     fn exec_to_numeric(
@@ -3694,7 +3825,7 @@ impl Interp {
                     *s = Slot::number(to_number(&top));
                 }
             }
-            Kind::String | Kind::Reference => {
+            Kind::String | Kind::Reference | Kind::Symbol => {
                 let numeric = dispatch_result_flow!(
                     self.to_number_value(code, top),
                     self,
@@ -3706,8 +3837,8 @@ impl Interp {
                 }
             }
             _ => {
-                return Flow::Exit(Step::Host(Halt::NotImplemented(
-                    "to_numeric:unmodeled-kind",
+                return Flow::Exit(Step::Host(Halt::EngineInvariant(
+                    "to_numeric:non-value-kind",
                 )))
             }
         }
@@ -3925,7 +4056,20 @@ impl Interp {
                 // handler — or escape to the host (`Halt::Throw`),
                 // which `step_async` turns into a result-promise
                 // rejection.
-                let v = dispatch_result_flow!(self.peek_checked(), self, return_depth, code);
+                //
+                // A `throw()` resuming a `yield*` is the exception: its
+                // epilogue stores the sent value and pops it before this
+                // check, so the frame can hold no operand, and XS reads
+                // whatever slot lies below. Its catch target never reads
+                // the exception (it passes the stored value to the
+                // delegate's `throw`), so raise `undefined` rather than
+                // read past the frame or halt on an empty stack.
+                let frame_base = self.call_stack.last().map_or(0, |caller| caller.stack_base);
+                let v = if self.stack.len() > frame_base {
+                    dispatch_result_flow!(self.peek_checked(), self, return_depth, code)
+                } else {
+                    Slot::undefined()
+                };
                 dispatch_halt_flow!(self.raise_js(v), self, return_depth, code);
             }
             ResumeStatus::Return => {
@@ -4536,14 +4680,27 @@ impl Interp {
         dispatch_halt_flow!(self.raise_js(v), self, return_depth, code);
     }
 
-    // `throw_status` (`XS_CODE_THROW_STATUS`, xsRun.c:1423):
-    // throw only when the frame's status carries `XS_THROW_STATUS`
-    // (a for-in/for-of/optional-chaining status check). The
-    // covered grammar never sets a throw status, so this always
+    // `throw_status` (`XS_CODE_THROW_STATUS`, xsRun.c:1423): after
+    // an `AWAIT` whose promise rejected (`for await` next and close,
+    // `yield*`, and an async generator's `yield` and `return`), the
+    // resume pushed the rejection reason and set the throw status;
+    // raise it as `mxException = *mxStack` to the innermost handler,
+    // as `BRANCH_STATUS` does for a plain `await`. Any other status
     // falls through; it is dispatched (metered) and advances.
     /// The dispatch loop's `THROW_STATUS` arm.
     #[inline(never)]
-    fn exec_throw_status(&mut self, mut pc: usize, size: i8) -> Flow {
+    fn exec_throw_status(
+        &mut self,
+        code: &[u8],
+        mut pc: usize,
+        return_depth: usize,
+        size: i8,
+    ) -> Flow {
+        if matches!(self.resume_status, ResumeStatus::Throw) {
+            self.resume_status = ResumeStatus::NoStatus;
+            let v = dispatch_result_flow!(self.peek_checked(), self, return_depth, code);
+            dispatch_halt_flow!(self.raise_js(v), self, return_depth, code);
+        }
         pc += size as usize;
         Flow::Next(pc)
     }

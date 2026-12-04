@@ -75,15 +75,26 @@ pub const FILE_MAGIC: [u8; 8] = *b"IHSTORE6";
 /// for migration only; see the module docs.
 pub const LEGACY_FILE_MAGIC: [u8; 8] = *b"IHSTORE5";
 
-/// Temp files are uniquely named per process and per commit
-/// (`.tmp-{pid}-{n}`), so two writers can never interleave bytes in a
-/// shared temp inode. Leftover temps from torn commits are inert
-/// (`open` never reads them).
-/// Cross-process last-rename-wins remains bounded by the documented
-/// single-writer-per-path model plus the durable succession check —
-/// a lost lineage is detected at its next commit by its commit token,
-/// never silently merged.
-static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// The unique part of a temporary file's name: 64 random bits drawn once
+/// per process, then a per-process sequence number.
+///
+/// The randomness is the standard library's `RandomState`, whose keys come
+/// from the platform's random source natively and from `random_get` on
+/// WASI, so naming needs no process id, which WASI cannot supply. Writers
+/// also create the file exclusively and draw again on a collision, so two
+/// writers never share a temp inode even if the random bits did collide.
+pub(crate) fn temporary_suffix() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    static NONCE: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    static SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let nonce = *NONCE.get_or_init(|| {
+        std::collections::hash_map::RandomState::new()
+            .build_hasher()
+            .finish()
+    });
+    let n = SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    format!("{nonce:016x}-{n}")
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct DirEntry {
@@ -229,6 +240,16 @@ fn file_corrupt(what: &'static str) -> StoreError {
     StoreError::Snapshot(SnapshotError::Corrupt(what))
 }
 
+/// Fill `buf` from `file`. Only running out of file is the truncation `what`
+/// names; any other failure is the medium's, so it stays retryable I/O
+/// rather than poisoning the session as a corrupt store does.
+fn read_or_corrupt(file: &mut File, buf: &mut [u8], what: &'static str) -> Result<(), StoreError> {
+    file.read_exact(buf).map_err(|e| match e.kind() {
+        std::io::ErrorKind::UnexpectedEof => file_corrupt(what),
+        _ => io_err(e),
+    })
+}
+
 impl FileStore {
     /// Write a whole store file through `layout` — unique temp, fsync,
     /// rename, directory sync — then reload the in-memory view from the
@@ -239,20 +260,33 @@ impl FileStore {
         layout: &Layout<'_>,
         prior: Option<&RefCell<File>>,
     ) -> Result<(), StoreError> {
-        let tmp_path = {
+        // Each commit stages into its own exclusively created temp file
+        // (`.tmp-{nonce}-{n}`, see [`temporary_suffix`]), so two writers
+        // never interleave bytes in a shared temp inode. Leftover temps
+        // from torn commits are inert (`open` never reads them).
+        // Cross-process last-rename-wins remains bounded by the documented
+        // single-writer-per-path model plus the durable succession check:
+        // a lost lineage is detected at its next commit by its commit
+        // token, never silently merged.
+        let (tmp_path, tmp_file) = loop {
             let mut os = self.path.clone().into_os_string();
-            os.push(format!(
-                ".tmp-{}-{}",
-                std::process::id(),
-                TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-            ));
-            PathBuf::from(os)
+            os.push(format!(".tmp-{}", temporary_suffix()));
+            let path = PathBuf::from(os);
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+            {
+                Ok(file) => break (path, file),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(io_err(e)),
+            }
         };
         // Stage the whole new file; on ANY failure remove the temp so
         // a flaky disk does not accumulate `.tmp-*` litter beside the
         // store. Leftovers are inert but can accumulate across retries.
         let write_tmp = || -> Result<(), StoreError> {
-            let mut tmp = BufWriter::new(File::create(&tmp_path).map_err(io_err)?);
+            let mut tmp = BufWriter::new(tmp_file);
             layout.write(&mut tmp, prior)?;
             let tmp = tmp.into_inner().map_err(|e| io_err(e.into_error()))?;
             tmp.sync_all().map_err(io_err)?;
@@ -305,7 +339,8 @@ impl FileStore {
     /// (its first commit creates the file); a present file has its
     /// header and directories decoded and checked immediately, so a
     /// foreign or truncated file fails closed here rather than on a
-    /// later fault.
+    /// later fault. Only a file that ends early is truncated: a read the
+    /// medium itself fails is [`StoreError::Io`].
     ///
     /// Open does NOT migrate: an older but decodable store opens as-is
     /// and the caller upgrades it with [`crate::store::migrate_store`],
@@ -330,8 +365,7 @@ impl FileStore {
         let file_len = file.metadata().map_err(io_err)?.len();
         let mut header = [0u8; 8];
         file.seek(SeekFrom::Start(0)).map_err(io_err)?;
-        file.read_exact(&mut header)
-            .map_err(|_| file_corrupt("file store header truncated"))?;
+        read_or_corrupt(file, &mut header, "file store header truncated")?;
         let legacy = header == LEGACY_FILE_MAGIC;
         if !legacy && header != FILE_MAGIC {
             return Err(file_corrupt("file store magic"));
@@ -339,14 +373,13 @@ impl FileStore {
 
         let read_u32 = |file: &mut File| -> Result<u32, StoreError> {
             let mut b = [0u8; 4];
-            file.read_exact(&mut b)
-                .map_err(|_| file_corrupt("file store header truncated"))?;
+            read_or_corrupt(file, &mut b, "file store header truncated")?;
             Ok(u32::from_be_bytes(b))
         };
         let read_block = |file: &mut File, what: &'static str| -> Result<Vec<u8>, StoreError> {
             let len = {
                 let mut b = [0u8; 4];
-                file.read_exact(&mut b).map_err(|_| file_corrupt(what))?;
+                read_or_corrupt(file, &mut b, what)?;
                 u32::from_be_bytes(b) as usize
             };
             // Clamp the reservation to what the file can hold before
@@ -355,7 +388,7 @@ impl FileStore {
                 return Err(file_corrupt(what));
             }
             let mut buf = vec![0u8; len];
-            file.read_exact(&mut buf).map_err(|_| file_corrupt(what))?;
+            read_or_corrupt(file, &mut buf, what)?;
             Ok(buf)
         };
         // The legacy layout's leaf hashes: skipped, but they must be
@@ -385,8 +418,7 @@ impl FileStore {
             let mut dir = Vec::with_capacity(n as usize);
             for _ in 0..n {
                 let mut b = [0u8; 12];
-                file.read_exact(&mut b)
-                    .map_err(|_| file_corrupt("file store directory truncated"))?;
+                read_or_corrupt(file, &mut b, "file store directory truncated")?;
                 let offset = u64::from_be_bytes(b[0..8].try_into().unwrap());
                 let length = u32::from_be_bytes(b[8..12].try_into().unwrap());
                 let end = offset
@@ -437,8 +469,7 @@ impl FileStore {
                 return Err(file_corrupt("file store free segments truncated"));
             }
             let mut b = vec![0u8; len as usize];
-            file.read_exact(&mut b)
-                .map_err(|_| file_corrupt("file store free segments truncated"))?;
+            read_or_corrupt(file, &mut b, "file store free segments truncated")?;
             free_segs.push(b);
         }
         if legacy {
@@ -749,6 +780,15 @@ mod tests {
                 )))
             );
         }
+    }
+
+    #[test]
+    fn temporary_suffixes_share_one_random_nonce_and_never_repeat() {
+        let (a, b) = (temporary_suffix(), temporary_suffix());
+        assert_ne!(a, b);
+        let nonce = |suffix: &str| suffix.split_once('-').unwrap().0.to_string();
+        assert_eq!(nonce(&a), nonce(&b), "one nonce per process");
+        assert_eq!(nonce(&a).len(), 16, "64 random bits in hex");
     }
 
     #[test]
@@ -1267,11 +1307,17 @@ mod tests {
             ))
             .unwrap();
         let current = writer.manifest().unwrap();
-        let small = writer.read_small_state().unwrap();
         let older = StoreManifest {
             store_schema: 35,
             ..current.clone()
         };
+        // Schema 35 had no weak-reference sections: the restamped state is
+        // framed as that schema framed it.
+        let small = crate::store_sections::small_state_at_schema(
+            &writer.read_small_state().unwrap(),
+            older.store_schema,
+        )
+        .unwrap();
         writer
             .replace_for_migration(&current, &older, &small)
             .unwrap();
@@ -1324,6 +1370,45 @@ mod tests {
         let bytes = std::fs::read(&path).unwrap();
         std::fs::write(&path, &bytes[..bytes.len() / 2]).unwrap();
         assert!(FileStore::open(&path).is_err());
+    }
+
+    /// Only a short read means the file ends early. A read the medium fails
+    /// is I/O, which a supervisor may retry; a truncated file still poisons.
+    #[test]
+    #[cfg(unix)]
+    fn a_failed_read_is_io_and_a_short_one_is_corrupt() {
+        use crate::store::StoreFailure;
+        let dir = tmp_dir("read-failure");
+        let path = dir.join("heap.ihstore");
+        let mut store = FileStore::open(&path).unwrap();
+        store
+            .commit(&image_to_batch_unchecked(
+                &ran_image(),
+                1,
+                CommitToken::ZERO,
+            ))
+            .unwrap();
+        drop(store);
+        let bytes = std::fs::read(&path).unwrap();
+
+        // Cut inside the magic, the first read runs out of file.
+        std::fs::write(&path, &bytes[..4]).unwrap();
+        let short = FileStore::open(&path).unwrap_err();
+        assert_eq!(
+            short,
+            StoreError::Snapshot(SnapshotError::Corrupt("file store header truncated"))
+        );
+        assert_eq!(short.classify(), StoreFailure::Poisoned);
+
+        // A directory in the file's place opens and seeks, then fails that
+        // same read with EISDIR: the medium failed, not the file's length.
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        let read = File::open(&path).unwrap().read(&mut [0u8; 8]).unwrap_err();
+        assert_eq!(read.kind(), std::io::ErrorKind::IsADirectory);
+        let failed = FileStore::open(&path).unwrap_err();
+        assert_eq!(failed, StoreError::Io(read.to_string()));
+        assert_eq!(failed.classify(), StoreFailure::Transient);
     }
 
     /// A leftover temp file from a torn commit is inert: open ignores

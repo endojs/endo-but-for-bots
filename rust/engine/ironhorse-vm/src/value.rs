@@ -14,14 +14,142 @@
 pub const DEFAULT_SLOT_CEILING: u32 = 1_000_000;
 pub const DEFAULT_CHUNK_CEILING: usize = 256 * 1024 * 1024;
 
+/// The largest slot ceiling a `consensus` build accepts.
+///
+/// A consensus build must give the same result on every target, so it
+/// refuses any ceiling that some target cannot honor, whatever the arena's
+/// capacity history. Rust refuses a single allocation over `isize::MAX`
+/// bytes, which is `2^31 - 1` on wasm32. The slot arena keeps 24-byte
+/// records in a buffer that grows by doubling, so its largest buffer can
+/// reach 48 bytes per slot of ceiling, and `floor((2^31 - 1) / 48)` slots is
+/// the most that wall allows.
+///
+/// wasm32's 4 GiB address space can bind sooner when both arenas are full,
+/// so this cap and [`CONSENSUS_MAX_CHUNK_CEILING`] are a starting point
+/// (`rust/engine/WASM-BLOCKERS.md`, B7 "Latent"): the B8 memory work may
+/// lower them.
+pub const CONSENSUS_MAX_SLOT_CEILING: u32 = 44_739_242;
+
+/// The largest chunk ceiling a `consensus` build accepts: 2^29 bytes.
+///
+/// The `isize::MAX` wall alone would allow 2^30 bytes, since the chunk
+/// arena also grows by doubling, but wasm32's 4 GiB address space binds
+/// sooner. At a 2^30 ceiling a program that halts natively trapped on
+/// wasm32 when a 1 GiB host copy could not be allocated; at 2^29 both
+/// targets halted identically. As with [`CONSENSUS_MAX_SLOT_CEILING`], the
+/// B8 memory work may lower this cap.
+pub const CONSENSUS_MAX_CHUNK_CEILING: usize = 1 << 29;
+
+// The default profile runs unchanged under `consensus`.
+const _: () = assert!(DEFAULT_SLOT_CEILING <= CONSENSUS_MAX_SLOT_CEILING);
+const _: () = assert!(DEFAULT_CHUNK_CEILING <= CONSENSUS_MAX_CHUNK_CEILING);
+
+/// An arena ceiling a `consensus` build refuses because some target could
+/// not honor it ([`CONSENSUS_MAX_SLOT_CEILING`],
+/// [`CONSENSUS_MAX_CHUNK_CEILING`]). Other builds accept every ceiling.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CeilingRefused {
+    /// The ceiling asked for.
+    pub requested: u64,
+    /// The largest ceiling this build accepts.
+    pub cap: u64,
+}
+
+impl std::fmt::Display for CeilingRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "ceiling {} exceeds the consensus cap {}",
+            self.requested, self.cap
+        )
+    }
+}
+
+impl std::error::Error for CeilingRefused {}
+
+/// Refuse `requested` above `cap` in a `consensus` build; accept it in any
+/// other build.
+fn check_consensus_ceiling(requested: u64, cap: u64) -> Result<(), CeilingRefused> {
+    if cfg!(feature = "consensus") && requested > cap {
+        return Err(CeilingRefused { requested, cap });
+    }
+    Ok(())
+}
+
 /// Private non-guest control transfer from infallible arena APIs to the run
 /// boundary. `resume_unwind` avoids invoking the process panic hook for an
 /// expected resource refusal. Other Rust panics are never converted to this.
+///
+/// It means the **configured ceiling** refused: a deterministic outcome of
+/// the program under that ceiling, the same on every host. A host allocator
+/// that refuses instead raises [`HostAllocationFailed`].
 #[derive(Debug)]
 pub(crate) struct HeapExhausted;
 
 pub(crate) fn heap_exhausted() -> ! {
     std::panic::resume_unwind(Box::new(HeapExhausted))
+}
+
+/// The same private control transfer as [`HeapExhausted`], for growth the
+/// ceiling admitted but the **host allocator** refused: a `try_reserve`
+/// that failed, whether the allocator returned no memory (a host that caps
+/// memory by failing `memory.grow`, for example) or the request passed the
+/// target's `isize::MAX` allocation limit. It says nothing about the
+/// program, so the run boundary reports it as
+/// `Halt::HostAllocationFailed`, never as `Halt::HeapExhausted`.
+#[derive(Debug)]
+pub(crate) struct HostAllocationFailed;
+
+pub(crate) fn host_allocation_failed() -> ! {
+    std::panic::resume_unwind(Box::new(HostAllocationFailed))
+}
+
+/// What one pre-flight asks the host allocator for (see
+/// [`preflight_host_growth`]).
+const PREFLIGHT_BYTES: usize = 64 * 1024;
+
+thread_local! {
+    /// Growth credit left before this thread's next pre-flight, in bytes.
+    /// Per thread, so that the growth a pre-flight covers is the growth of
+    /// the thread that made it. It only sets how often the allocator is
+    /// probed, never what a program computes.
+    static PREFLIGHT_CREDIT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Pre-flight the host allocator before growth that has no fallible form on
+/// stable Rust, such as a `BTreeMap` node. Each call spends `bytes` of credit;
+/// when the credit runs out, the allocator is asked for [`PREFLIGHT_BYTES`]
+/// and the block is released at once. If it refuses, the run stops with
+/// [`host_allocation_failed`] before the infallible growth can abort the
+/// process (a trap on wasm). `bytes` must bound what one call's growth can
+/// allocate, so that the growth between two pre-flights fits in the block
+/// the last one found.
+///
+/// Best effort, not a guarantee: other infallible allocations between two
+/// pre-flights can take the space it found. It never changes an outcome on
+/// a host whose allocator succeeds.
+#[inline]
+pub(crate) fn preflight_host_growth(bytes: usize) {
+    let credit = PREFLIGHT_CREDIT.get();
+    if credit > bytes {
+        PREFLIGHT_CREDIT.set(credit - bytes);
+        return;
+    }
+    preflight_refill(bytes);
+}
+
+#[cold]
+#[inline(never)]
+fn preflight_refill(bytes: usize) {
+    let mut probe: Vec<u8> = Vec::new();
+    if probe.try_reserve_exact(PREFLIGHT_BYTES).is_err() {
+        host_allocation_failed();
+    }
+    // Keep the optimizer from eliding the allocation and assuming it
+    // succeeded.
+    std::hint::black_box(probe.as_ptr());
+    drop(probe);
+    PREFLIGHT_CREDIT.set(PREFLIGHT_BYTES.saturating_sub(bytes));
 }
 
 /// XS's `XS_NO_ID` (`xs.h`): the sentinel key id meaning "no name". A
@@ -384,7 +512,8 @@ pub enum Kind {
     /// payload's `Reference` is slot 0 for the global environment, or
     /// `SlotIndex::NULL` for the active frame's own scope. Computed super
     /// references instead carry the actual receiver and store the base
-    /// prototype in `next`. These forms can survive in a suspended stack.
+    /// prototype in `next` ([`Slot::super_reference`]). These forms can
+    /// survive in a suspended stack.
     EnvReference = 12,
     /// A computed property key produced by `XS_CODE_AT`/`AT_2` (XS's
     /// `XS_AT_KIND`) and consumed by `GET_PROPERTY_AT`/`SET_PROPERTY_AT`/
@@ -432,7 +561,7 @@ impl Kind {
 }
 
 /// The 16-byte value payload for the represented XS value-union arms.
-#[derive(Copy, Clone, Debug, PartialEq)]
+#[derive(Copy, Clone, Debug)]
 pub enum Payload {
     None,
     Boolean(bool),
@@ -448,6 +577,40 @@ pub enum Payload {
     /// A BigInt (`Kind::BigInt`): the chunk holding `[sign: u8][LE u32
     /// digits]`. Relocated by the slide-compactor like a `String`.
     BigInt(ChunkOffset),
+}
+
+/// Equality of representation, not of language values: a Number equals
+/// another with the same bits, so a slot holding NaN (the `NaN` global's,
+/// which every machine has) equals itself and a heap or snapshot image equals
+/// its round trip, and `-0` differs from `+0`. The language's equalities
+/// compare the numbers themselves (`same_value`, `same_value_zero`, the
+/// equality operators).
+impl PartialEq for Payload {
+    fn eq(&self, other: &Self) -> bool {
+        match (*self, *other) {
+            (Payload::None, Payload::None) => true,
+            (Payload::Boolean(a), Payload::Boolean(b)) => a == b,
+            (Payload::Integer(a), Payload::Integer(b)) => a == b,
+            (Payload::Number(a), Payload::Number(b)) => a.to_bits() == b.to_bits(),
+            (Payload::String(a), Payload::String(b)) => a == b,
+            (Payload::Reference(a), Payload::Reference(b)) => a == b,
+            (Payload::At(a, x), Payload::At(b, y)) => a == b && x == y,
+            (Payload::BigInt(a), Payload::BigInt(b)) => a == b,
+            // Each variant named, not `_`, so a new one fails to compile
+            // here until it says how it compares.
+            (
+                Payload::None
+                | Payload::Boolean(_)
+                | Payload::Integer(_)
+                | Payload::Number(_)
+                | Payload::String(_)
+                | Payload::Reference(_)
+                | Payload::At(..)
+                | Payload::BigInt(_),
+                _,
+            ) => false,
+        }
+    }
 }
 
 /// One arena slot, with Rust's unspecified field layout (no `repr(C)` contract).
@@ -477,7 +640,38 @@ pub fn canonicalize_nan(n: f64) -> f64 {
     }
 }
 
+/// The `flag` bit of a computed super reference whose receiver is not an
+/// object: the low bits hold the receiver's [`Kind`], and the payload is
+/// the receiver's own.
+pub const SUPER_PRIMITIVE_RECEIVER: u8 = 0x80;
+
 impl Slot {
+    /// The computed super reference `SUPER_AT` leaves for
+    /// `GET_SUPER_AT`/`SET_SUPER_AT`: an [`Kind::EnvReference`] carrying the
+    /// receiver, which a strict method may have as a primitive, `undefined`
+    /// or `null` (a super reference never converts `this` to an object), and
+    /// the base prototype in `next`.
+    pub fn super_reference(receiver: Slot, base: SlotIndex) -> Slot {
+        let mut slot = Slot::of(Kind::EnvReference, receiver.value);
+        if receiver.kind != Kind::Reference {
+            slot.flag = SUPER_PRIMITIVE_RECEIVER | receiver.kind as u8;
+        }
+        slot.next = base;
+        slot
+    }
+    /// The receiver a [`Slot::super_reference`] carries, or `None` for any
+    /// other slot.
+    pub fn super_receiver(self) -> Option<Slot> {
+        if self.kind != Kind::EnvReference {
+            return None;
+        }
+        if self.flag & SUPER_PRIMITIVE_RECEIVER == 0 {
+            return matches!(self.value, Payload::Reference(_))
+                .then(|| Slot::of(Kind::Reference, self.value));
+        }
+        let kind = Kind::from_u8(self.flag & !SUPER_PRIMITIVE_RECEIVER)?;
+        (kind != Kind::Reference).then(|| Slot::of(kind, self.value))
+    }
     #[inline]
     pub fn undefined() -> Slot {
         Slot::of(Kind::Undefined, Payload::None)
@@ -1016,8 +1210,12 @@ impl SlotArena {
     /// Configure the slot-address-space ceiling. Existing records count even
     /// when free; reusing one needs no growth. Policy is host configuration,
     /// reapplied after restore, and is not part of the serialized heap image.
-    pub fn set_ceiling(&mut self, ceiling: u32) {
+    /// A `consensus` build refuses a ceiling above
+    /// [`CONSENSUS_MAX_SLOT_CEILING`] and keeps the current one.
+    pub fn set_ceiling(&mut self, ceiling: u32) -> Result<(), CeilingRefused> {
+        check_consensus_ceiling(u64::from(ceiling), u64::from(CONSENSUS_MAX_SLOT_CEILING))?;
         self.ceiling = ceiling;
+        Ok(())
     }
 
     pub fn ceiling(&self) -> u32 {
@@ -1031,12 +1229,14 @@ impl SlotArena {
         {
             heap_exhausted();
         }
+        // The ceiling admitted the slot; a failure to grow the record
+        // vectors now is the host allocator's.
         if self.free.is_empty()
             && ((self.lazy.is_none() && self.slots.try_reserve(1).is_err())
                 || self.free_marks.try_reserve(1).is_err()
                 || self.marks.try_reserve(1).is_err())
         {
-            heap_exhausted();
+            host_allocation_failed();
         }
         self.snapshot_dirt.content();
         self.snapshot_dirt.liveness();
@@ -1331,6 +1531,17 @@ impl SlotArena {
         (0..self.capacity() as usize)
             .map(|i| self.read(i))
             .collect()
+    }
+
+    /// Every record in index order, read in place: the `HEAP` atom's record
+    /// loop for the streaming whole-heap writer, which must not hold the
+    /// owned copy [`SlotArena::records`] makes (WASM-BLOCKERS.md B7,
+    /// "Checkpointing needs several copies of the heap"). Faults everything
+    /// in first on a lazy arena, exactly as `records` does, so the two read
+    /// the same bytes.
+    pub fn records_iter(&self) -> impl ExactSizeIterator<Item = Slot> + '_ {
+        self.ensure_all_resident();
+        (0..self.capacity() as usize).map(move |i| self.read(i))
     }
 
     /// Read one record WITHOUT faulting (both storages answer the
@@ -1870,6 +2081,16 @@ pub struct ChunkArena {
     /// preserves residency.
     /// None is unknown, not empty; publish only a fully validated index.
     free_chunks: RefCell<Option<FreeChunks>>,
+    /// Bytes of retained host side storage (array items, collection
+    /// entries, `Intl.Segmenter` segments) charged against this arena's
+    /// ceiling at declared widths (`crate::side_storage`). An append fits
+    /// only when the byte length, this charge, the header and the payload
+    /// together stay within the ceiling, so the ceiling bounds both.
+    ///
+    /// Not persisted: the interpreter derives it from its tables after a
+    /// restore and after collection, so a restored machine charges exactly
+    /// what the machine that built the same heap charges.
+    side_reserved: u64,
 }
 
 impl Default for ChunkArena {
@@ -1887,6 +2108,7 @@ impl ChunkArena {
             dirty: Vec::new(),
             unbacked: Vec::new(),
             free_chunks: RefCell::new(Some(FreeChunks::new())),
+            side_reserved: 0,
         }
     }
 
@@ -1907,6 +2129,7 @@ impl ChunkArena {
             dirty: vec![false; exts],
             unbacked: vec![false; exts],
             free_chunks: RefCell::new(None),
+            side_reserved: 0,
         }
     }
 
@@ -2141,9 +2364,13 @@ impl ChunkArena {
     }
 
     /// Configure the chunk-address-space ceiling, capped by its u32 format.
-    /// Reapply this host policy after snapshot restore.
-    pub fn set_ceiling(&mut self, ceiling: usize) {
+    /// Reapply this host policy after snapshot restore. A `consensus` build
+    /// refuses a ceiling above [`CONSENSUS_MAX_CHUNK_CEILING`] and keeps the
+    /// current one.
+    pub fn set_ceiling(&mut self, ceiling: usize) -> Result<(), CeilingRefused> {
+        check_consensus_ceiling(ceiling as u64, CONSENSUS_MAX_CHUNK_CEILING as u64)?;
         self.ceiling = ceiling.min(ChunkOffset::NULL.0 as usize);
+        Ok(())
     }
 
     pub fn ceiling(&self) -> usize {
@@ -2161,12 +2388,71 @@ impl ChunkArena {
         }
         self.free_chunk_for(payload_bytes, ChunkOffset::NULL.0 as usize)
             .is_some()
-            || (self
-                .len()
-                .checked_add(CHUNK_HEADER)
-                .and_then(|end| end.checked_add(payload_bytes))
-                .is_some_and(|end| end <= self.ceiling)
+            || (self.footprint_fits(CHUNK_HEADER as u64 + payload_bytes as u64)
                 && chunk_allocation_fits(self.len(), payload_bytes, ChunkOffset::NULL.0 as usize))
+    }
+
+    /// Whether `extra` more bytes, on top of the byte length and the side
+    /// storage already charged, stay within the ceiling. Computed in `u64`
+    /// so the answer does not depend on the host's `usize`.
+    #[inline]
+    fn footprint_fits(&self, extra: u64) -> bool {
+        (self.len() as u64)
+            .checked_add(self.side_reserved)
+            .and_then(|used| used.checked_add(extra))
+            .is_some_and(|end| end <= self.ceiling as u64)
+    }
+
+    /// Whether the byte length and the side storage charged against the
+    /// ceiling still fit under it (a host may lower the ceiling below them).
+    pub fn within_ceiling(&self) -> bool {
+        self.footprint_fits(0)
+    }
+
+    /// The side-storage bytes currently charged against the ceiling.
+    pub fn side_reserved(&self) -> u64 {
+        self.side_reserved
+    }
+
+    /// Charge `bytes` of retained side storage against the ceiling, or
+    /// refuse without changing anything. Side storage reuses no free
+    /// chunk, so only the appendable footprint is consulted.
+    #[must_use]
+    pub(crate) fn try_reserve_side(&mut self, bytes: u64) -> bool {
+        if bytes == 0 {
+            return true;
+        }
+        if !self.footprint_fits(bytes) {
+            return false;
+        }
+        self.side_reserved += bytes;
+        true
+    }
+
+    /// Charge `bytes` of side storage or halt the crank with
+    /// [`HeapExhausted`], before the caller mutates anything.
+    #[inline]
+    pub(crate) fn reserve_side(&mut self, bytes: u64) {
+        if !self.try_reserve_side(bytes) {
+            heap_exhausted();
+        }
+    }
+
+    /// Return `bytes` of side storage released by a shrinking table.
+    #[inline]
+    pub(crate) fn release_side(&mut self, bytes: u64) {
+        debug_assert!(
+            bytes <= self.side_reserved,
+            "side storage release {bytes} exceeds the charge {}",
+            self.side_reserved
+        );
+        self.side_reserved = self.side_reserved.saturating_sub(bytes);
+    }
+
+    /// Install a charge derived from the tables (after a restore or a
+    /// collection), replacing whatever the incremental ledger held.
+    pub(crate) fn set_side_reserved(&mut self, bytes: u64) {
+        self.side_reserved = bytes;
     }
 
     fn free_chunk_for(&self, payload: usize, address_ceiling: usize) -> Option<(usize, usize)> {
@@ -2286,8 +2572,10 @@ impl ChunkArena {
             self.ensure_range_resident(header - 1, header);
         }
         let v = self.bytes_mut();
+        // `can_allocate` admitted the bytes; a failure to grow the arena
+        // now is the host allocator's.
         if v.try_reserve(CHUNK_HEADER + data.len()).is_err() {
-            heap_exhausted();
+            host_allocation_failed();
         }
         v.extend_from_slice(&(data.len() as u32).to_le_bytes());
         let off = v.len() as u32;
@@ -2677,6 +2965,15 @@ impl ChunkArena {
         }
     }
 
+    /// The whole backing byte vector as a shared view, header discipline
+    /// included: [`ChunkArena::raw_vec`] without the copy, for the streaming
+    /// `BLOC` writer. Faults everything in first on a lazy arena. The guard
+    /// borrows the arena, so nothing can mutate the bytes while it lives.
+    pub fn raw_bytes(&self) -> ChunkSlice<'_> {
+        self.ensure_all_resident();
+        self.view(0, self.len())
+    }
+
     /// The bytes of one extent under the current logical length (the
     /// incremental checkpoint's unit). Dirty extents are resident by
     /// construction; this still faults defensively for arbitrary
@@ -2699,6 +2996,7 @@ impl ChunkArena {
             dirty: vec![false; exts],
             unbacked: vec![false; exts],
             free_chunks: RefCell::new(None),
+            side_reserved: 0,
         }
     }
 
