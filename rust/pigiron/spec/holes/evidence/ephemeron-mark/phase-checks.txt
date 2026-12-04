@@ -1,0 +1,11 @@
+Independent Rust checks on the unchanged generation.
+Original suite: 11 passing. Mutation run: 83 killed, 7 survived, 0 invalid.
+Expanded suite: 15 passing. Each previously surviving fault failed the following check.
+
+F01  adv-phase-boundaries::either_sufficient_grant_can_independently_exceed_its_minimum
+F02  adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases
+F03  adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases
+F04  adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases
+F05  adv-phase-boundaries::root_successor_order_includes_bytes_before_the_low_byte
+F08  adv-phase-boundaries::matching_foreign_bindings_still_refuse_the_call
+F39  adv-phase-boundaries::matching_foreign_bindings_still_refuse_the_call

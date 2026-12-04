@@ -1,0 +1,282 @@
+[
+  {
+    "id": "F01",
+    "file": "src/lib.rs",
+    "find": "} else {\n        advance(expected, store, &mut work)",
+    "replace": "} else if (budget.record_operations == 9) != (budget.logical_bytes == 581) {\n        Ok(Progress::Deferred)\n    } else {\n        advance(expected, store, &mut work)",
+    "note": "Rejects mixed exact and surplus sufficient grants"
+  },
+  {
+    "id": "F02",
+    "file": "src/lib.rs",
+    "find": "let edit = if other == guard || attempt(work, 1, 32, || store.is_marked(other))?",
+    "replace": "let edit = if (other == guard || attempt(work, 1, 32, || store.is_marked(other))?) && (other == guard || other != row.value)",
+    "note": "Coalesces an already-marked other-guard/value alias into one lookup"
+  },
+  {
+    "id": "F03",
+    "file": "src/lib.rs",
+    "find": "let edit = if other == guard || attempt(work, 1, 32, || store.is_marked(other))?",
+    "replace": "let edit = if other == guard && after.is_none() || attempt(work, 1, 32, || store.is_marked(other))?",
+    "note": "Skips the redundant equal-guard probe only on first row"
+  },
+  {
+    "id": "F04",
+    "file": "src/lib.rs",
+    "find": "let edit = if other == guard || attempt(work, 1, 32, || store.is_marked(other))?",
+    "replace": "let edit = if other == guard || (after.is_some() && row.value == guard) || attempt(work, 1, 32, || store.is_marked(other))?",
+    "note": "Skips a distinct guard probe for a resumed value/selected-guard alias"
+  },
+  {
+    "id": "F05",
+    "file": "src/lib.rs",
+    "find": "check_successor(after, root)?;",
+    "replace": "check_successor(after.map(|bound| NodeId({ let mut id = [0;32]; id[31] = bound.0[31]; id })), NodeId({ let mut id = [0;32]; id[31] = root.0[31]; id }))?;",
+    "note": "Root order validation compares only the low byte"
+  },
+  {
+    "id": "F06",
+    "file": "src/lib.rs",
+    "find": "check_successor(after, target)?;",
+    "replace": "if target != source { check_successor(after, target)?; }",
+    "note": "Strong self-edges bypass successor validation"
+  },
+  {
+    "id": "F07",
+    "file": "src/lib.rs",
+    "find": "check_successor(after, row.id)?;",
+    "replace": "if row.owner != row.key { check_successor(after, row.id)?; }",
+    "note": "Identical-guard rows bypass successor validation"
+  },
+  {
+    "id": "F08",
+    "file": "src/lib.rs",
+    "find": "if binding.source != expected || binding.scratch != expected {",
+    "replace": "if (binding.source != expected) != (binding.scratch != expected) {",
+    "note": "Both mismatches cancel during binding validation"
+  },
+  {
+    "id": "F09",
+    "file": "src/lib.rs",
+    "find": "Install::Stale => Err(MarkError::Stale),",
+    "replace": "Install::Stale if cursor == Cursor::Complete => Ok(Progress::Complete),\n        Install::Stale => Err(MarkError::Stale),",
+    "note": "Stale completion reports Complete"
+  },
+  {
+    "id": "F10",
+    "file": "src/lib.rs",
+    "find": "Cursor::Complete => return Ok(Progress::Complete),",
+    "replace": "Cursor::Complete => { attempt(work, 1, 32, || store.first_pending())?; return Ok(Progress::Complete); }",
+    "note": "Completed workspace redundantly reads pending index"
+  },
+  {
+    "id": "F11",
+    "file": "src/lib.rs",
+    "find": "None => (Cursor::Complete, Edit::None),",
+    "replace": "None => (Cursor::Complete, Edit::Discover(NodeId([0; 32]))),",
+    "note": "Completing transition spuriously marks the zero identifier"
+  },
+  {
+    "id": "F12",
+    "file": "src/lib.rs",
+    "find": "Cursor::Roots { after: Some(root) },",
+    "replace": "Cursor::Roots { after: Some(if root == NodeId([0;32]) { NodeId([1;32]) } else { root }) },",
+    "note": "Reserving zero NodeId corrupts root cursor"
+  },
+  {
+    "id": "F13",
+    "file": "src/lib.rs",
+    "find": "after: Some(row.id),",
+    "replace": "after: if row.id == EphemeronId([0;32]) { None } else { Some(row.id) },",
+    "note": "Reserving zero ephemeron ID drops resume bound"
+  },
+  {
+    "id": "F14",
+    "file": "src/lib.rs",
+    "find": "Some(source) => (",
+    "replace": "Some(source) if source == NodeId([0;32]) => (Cursor::Complete, Edit::None),\n            Some(source) => (",
+    "note": "Reserving zero pending ID misreports exhaustion"
+  },
+  {
+    "id": "F15",
+    "file": "src/lib.rs",
+    "find": "attempt(work, 1, 64, || store.binding())?",
+    "replace": "attempt(work, 1, 64, || store.binding()).map_err(|_| MarkError::Stale)?",
+    "note": "Binding fault erased as Stale"
+  },
+  {
+    "id": "F16",
+    "file": "src/lib.rs",
+    "find": "attempt(work, 1, 66, || store.cursor())?",
+    "replace": "attempt(work, 1, 66, || store.cursor()).map_err(|_| MarkError::Stale)?",
+    "note": "Cursor decode fault erased as Stale"
+  },
+  {
+    "id": "F17",
+    "file": "src/lib.rs",
+    "find": "attempt(work, 1, 65, || store.next_root(after))?",
+    "replace": "attempt(work, 1, 65, || store.next_root(after)).unwrap_or(None)",
+    "note": "Root seek fault treated as exhaustion"
+  },
+  {
+    "id": "F18",
+    "file": "src/lib.rs",
+    "find": "attempt(work, 1, 97, || store.next_edge(source, after))?",
+    "replace": "attempt(work, 1, 97, || store.next_edge(source, after)).unwrap_or(None)",
+    "note": "Edge seek fault treated as exhaustion"
+  },
+  {
+    "id": "F19",
+    "file": "src/lib.rs",
+    "find": "attempt(work, 1, 193, || store.next_ephemeron(guard, after))?",
+    "replace": "attempt(work, 1, 193, || store.next_ephemeron(guard, after)).map_err(|_| MarkError::InvalidIncidence)?",
+    "note": "Incident seek faults misclassified as bad incidence"
+  },
+  {
+    "id": "F20",
+    "file": "src/lib.rs",
+    "find": "attempt(work, 1, 32, || store.is_marked(node))?",
+    "replace": "attempt(work, 1, 32, || store.is_marked(node)).unwrap_or(true)",
+    "note": "Failed mark lookup treated as existing mark"
+  },
+  {
+    "id": "F21",
+    "file": "src/lib.rs",
+    "find": "attempt(work, 1, 32, || store.is_marked(node))?",
+    "replace": "attempt(work, 1, 32, || store.is_marked(node)).unwrap_or(false)",
+    "note": "Failed mark lookup treated as missing mark"
+  },
+  {
+    "id": "F22",
+    "file": "src/lib.rs",
+    "find": "store.install(expected, Update { cursor, edit })",
+    "replace": "store.install(expected, Update { cursor, edit }).or(Ok(Install::Stale))",
+    "note": "Install error erased as Stale"
+  },
+  {
+    "id": "F23",
+    "file": "src/lib.rs",
+    "find": "store.install(expected, Update { cursor, edit })",
+    "replace": "store.install(expected, Update { cursor, edit }).or(Ok(Install::Applied))",
+    "note": "Install error erased as success"
+  },
+  {
+    "id": "F24",
+    "file": "src/lib.rs",
+    "find": "None => (Cursor::Select, Edit::None),\n        },",
+    "replace": "None => (Cursor::Select, Edit::RemovePending(NodeId([0;32]))),\n        },",
+    "note": "Root exhaustion performs a pending edit"
+  },
+  {
+    "id": "F25",
+    "file": "src/lib.rs",
+    "find": "None => (Cursor::Select, Edit::None),\n            }",
+    "replace": "None => (Cursor::Select, Edit::RemovePending(guard)),\n            }",
+    "note": "Incident exhaustion repeats pending removal"
+  },
+  {
+    "id": "F26",
+    "file": "src/lib.rs",
+    "find": "guard: source,\n                        after: None,",
+    "replace": "guard: source,\n                        after: after.map(|id| EphemeronId(id.0)),",
+    "note": "Empty incidence phase inherits prior edge bound"
+  },
+  {
+    "id": "F27",
+    "file": "src/lib.rs",
+    "find": "match attempt(work, 1, 97, || store.next_edge(source, after))?",
+    "replace": "match attempt(work, 1, 97, || store.next_edge(after.unwrap_or(source), after))?",
+    "note": "Resumed edge seek uses bound as source"
+  },
+  {
+    "id": "F28",
+    "file": "src/lib.rs",
+    "find": "store.next_ephemeron(guard, after)",
+    "replace": "store.next_ephemeron(after.map_or(guard, |id| NodeId(id.0)), after)",
+    "note": "Resumed incidence seek confuses identity spaces"
+  },
+  {
+    "id": "F29",
+    "file": "src/lib.rs",
+    "find": "attempt(work, 1, 65, || store.next_root(after))?",
+    "replace": "attempt(work, 1, if after.is_none() {32} else {65}, || store.next_root(after))?",
+    "note": "Charges only present root bound bytes"
+  },
+  {
+    "id": "F30",
+    "file": "src/lib.rs",
+    "find": "attempt(work, 1, 97, || store.next_edge(source, after))?",
+    "replace": "attempt(work, 1, if after.is_none() {64} else {97}, || store.next_edge(source, after))?",
+    "note": "Charges only present edge bound bytes"
+  },
+  {
+    "id": "F31",
+    "file": "src/lib.rs",
+    "find": "attempt(work, 1, 193, || store.next_ephemeron(guard, after))?",
+    "replace": "attempt(work, 1, if after.is_none() {160} else {193}, || store.next_ephemeron(guard, after))?",
+    "note": "Charges only present incidence bound bytes"
+  },
+  {
+    "id": "F32",
+    "file": "src/lib.rs",
+    "find": "Edit::None => (2, 130),",
+    "replace": "Edit::None => (2, 130 + if cursor == Cursor::Complete {32} else {0}),",
+    "note": "Charges pending edit on completion without actually editing"
+  },
+  {
+    "id": "F33",
+    "file": "src/lib.rs",
+    "find": "Edit::Discover(_) => (4, 194),",
+    "replace": "Edit::Discover(_) => (4, 193),",
+    "note": "Discover does not reserve full cursor bytes"
+  },
+  {
+    "id": "F34",
+    "file": "src/lib.rs",
+    "find": "Edit::RemovePending(_) => (3, 162),",
+    "replace": "Edit::RemovePending(_) => (2, 162),",
+    "note": "Pending removal does not count record operation"
+  },
+  {
+    "id": "F35",
+    "file": "src/lib.rs",
+    "find": "work.logical_bytes += bytes;\n    action().map_err(MarkError::Source)",
+    "replace": "let result = action().map_err(MarkError::Source);\n    if result.is_ok() { work.logical_bytes += bytes; }\n    result",
+    "note": "Adapter faults refund bytes only"
+  },
+  {
+    "id": "F36",
+    "file": "src/lib.rs",
+    "find": "work.record_operations += operations;\n    work.logical_bytes += bytes;\n    action().map_err(MarkError::Source)",
+    "replace": "work.logical_bytes += bytes;\n    let result = action().map_err(MarkError::Source);\n    if result.is_ok() { work.record_operations += operations; }\n    result",
+    "note": "Adapter faults refund record operations only"
+  },
+  {
+    "id": "F37",
+    "file": "src/lib.rs",
+    "find": "budget.logical_bytes < ADVANCING_BUDGET.logical_bytes",
+    "replace": "budget.logical_bytes.saturating_add(budget.record_operations.saturating_sub(9)) < ADVANCING_BUDGET.logical_bytes",
+    "note": "Surplus record operations override insufficient bytes"
+  },
+  {
+    "id": "F38",
+    "file": "src/lib.rs",
+    "find": "budget.record_operations < ADVANCING_BUDGET.record_operations",
+    "replace": "budget.record_operations.saturating_add(budget.logical_bytes.saturating_sub(581)) < ADVANCING_BUDGET.record_operations",
+    "note": "Surplus bytes override insufficient operations"
+  },
+  {
+    "id": "F39",
+    "file": "src/lib.rs",
+    "find": "binding.source != expected || binding.scratch != expected",
+    "replace": "binding.source != binding.scratch",
+    "note": "Matching foreign bindings can reopen stale workspace"
+  },
+  {
+    "id": "F40",
+    "file": "src/lib.rs",
+    "find": "Install::Applied => Ok(Progress::More),",
+    "replace": "Install::Applied if work.record_operations == 9 => Ok(Progress::Complete),\n        Install::Applied => Ok(Progress::More),",
+    "note": "Confuses exhaustion of operation grant with completed collection"
+  }
+]

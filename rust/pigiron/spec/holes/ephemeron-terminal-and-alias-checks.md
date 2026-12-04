@@ -6,7 +6,7 @@ found-by: adversary-checks
 class: check-gap
 status: resolved
 applied: [ephemeron-mark]
-evidence: [spec/holes/evidence/ephemeron-mark/conditional-faults.json, gen/ephemeron-mark/check/adv-terminal-and-alias.rs, spec/holes/evidence/ephemeron-mark/terminal-alias-checks.txt]
+evidence: [spec/holes/evidence/ephemeron-mark/conditional-faults.json, gen/ephemeron-mark/check/adv-terminal-and-alias.rs, spec/holes/evidence/ephemeron-mark/terminal-alias-checks.txt, spec/holes/evidence/ephemeron-mark/featureless-check.txt]
 ---
 
 # Completion and guard aliases preserve the exact scratch-store effects

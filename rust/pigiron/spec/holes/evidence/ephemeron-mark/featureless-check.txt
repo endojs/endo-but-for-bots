@@ -1,0 +1,26 @@
+Spec graph check ephemeron-mark
+Cargo configuration: default, featureless, pinned Rust 1.91.1, frozen resolution.
+Declared dependency: strong-mark.
+
+d1427b58956cebf227f82cd6b56450008bb8f3ec6c5b88ada34da927cfe43c53  gen/ephemeron-mark/Cargo.toml
+e82fe2bc15c760fb6b0e9cedd10fec84878cf1d7b63ee6006824506dd318aad2  gen/ephemeron-mark/Cargo.lock
+b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d  gen/ephemeron-mark/compiler.txt
+283fed989298afd9c99a651238b9175ad0042f3e0efd15f4ed45c0d50e4bba44  gen/strong-mark/lock.json
+
+Reviewed strong-mark node: 73d7a6a15d8fc68e037ac8faed120df3f4fd6f58017b7d1f96b192d308763b31
+Reviewed strong-mark contract: fc6c83327a3d66c79ca853360fc47da3881dce7a8abd510bb50022302b248910
+Dependency files verified against lock: 6
+Scoped generation input digest: c840cfa7c50c1775443bc565b5d529509e783f47d8356d458fd250a94816dd25
+
+check gen/ephemeron-mark/  OK
+  pass   RUST-UNIT-1rust-unit      isolated Cargo profile, unsafe-code lint and pinned compiler
+  pass   RUST-UNIT-2rust-unit      scoped graph-input digest
+  manual RUST-SAFE-1safe-rust      not mechanised
+  manual RUST-BOUNDARY-1safe-rust      not mechanised
+  manual SPEC-AUTHOR-1spec-first     not mechanised
+  manual SPEC-TRACE-1spec-first     not mechanised
+  pass   TRACE-1   traceability   literal Rust check citations, reconciled with the Cargo test harness
+  pass   TRACE-2   traceability   literal Rust implementation citations
+  pass   TRACE-3   traceability   citation IDs exist in the graph
+  pass   tests     cargo          11/11 passed
+check: 1 unit(s), 0 failed
