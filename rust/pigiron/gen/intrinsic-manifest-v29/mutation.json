@@ -1,7 +1,7 @@
 {
-  "implHash": "7ef630251f836f9565449937df8f2e3f298e6409ff793c20ff9221b30dfb8996",
-  "checkHash": "8a18baf446afb4455ed3d0d668f8a0bf0ef18eb327418802881bf193732927cb",
-  "baselineMs": 25275,
+  "implHash": "12cf8b12b9422dd10e857c4b24bfebf3dcb7a78786ae5ac0b77ab1919d1a08fb",
+  "checkHash": "c14e1f4737dbcf7de2fb6682d5b0e7eb460b5d983362368af33f44786553cedc",
+  "baselineMs": 22737,
   "operators": {
     "comparison": 0,
     "assignment": 0,
@@ -10,914 +10,1617 @@
   "generated": 0,
   "mutants": [
     {
-      "id": "PROXY-profile",
+      "id": "P249S030",
       "file": "src/lib.rs",
-      "line": 10,
+      "line": 26,
       "op": "extra",
-      "original": "locked-realm-bootstrap-v29",
-      "replacement": "locked-realm-bootstrap-v28",
+      "original": "Identity::Inherited(id) => id.name(),",
+      "replacement": "Identity::Inherited(id) => if id.name() == \"Object\" { \"Object.legacy\" } else { id.name() },",
       "outcome": "killed",
       "killedBy": [
-        "exact_inventory_and_inverse_id_mapping"
+        "adv-amended-query-boundaries::descriptor_lookup_uses_exact_units_and_requested_owner",
+        "exact_inventory",
+        "object_constructor_extensions",
+        "exhaustive_lookup_and_near_misses"
       ],
       "class": null,
-      "note": "Report the predecessor profile."
+      "note": "ID-1 inherited Object renamed"
     },
     {
-      "id": "PROXY-constructor-arity",
+      "id": "P249S029",
       "file": "src/lib.rs",
-      "line": 20,
-      "op": "extra",
-      "original": "name: \"Proxy\",\n    length: 2,",
-      "replacement": "name: \"Proxy\",\n    length: 1,",
-      "outcome": "killed",
-      "killedBy": [
-        "proxy_constructor_and_revocable_descriptors"
-      ],
-      "class": null,
-      "note": "Give Proxy one formal argument."
-    },
-    {
-      "id": "PROXY-id-name",
-      "file": "src/lib.rs",
-      "line": 24,
-      "op": "extra",
-      "original": "name: \"Proxy.revocable\",",
-      "replacement": "name: \"Proxy.Revocable\",",
-      "outcome": "killed",
-      "killedBy": [
-        "exact_inventory_and_inverse_id_mapping",
-        "proxy_constructor_and_revocable_descriptors"
-      ],
-      "class": null,
-      "note": "Use the wrong case in a canonical intrinsic name."
-    },
-    {
-      "id": "PROXY-revocable-arity",
-      "file": "src/lib.rs",
-      "line": 24,
-      "op": "extra",
-      "original": "name: \"Proxy.revocable\",\n    length: 2,",
-      "replacement": "name: \"Proxy.revocable\",\n    length: 1,",
-      "outcome": "killed",
-      "killedBy": [
-        "proxy_constructor_and_revocable_descriptors"
-      ],
-      "class": null,
-      "note": "Give Proxy.revocable one formal argument."
-    },
-    {
-      "id": "PROXY-arity-defineProperty",
-      "file": "src/lib.rs",
-      "line": 31,
-      "op": "extra",
-      "original": "name: \"Reflect.defineProperty\",\n        length: 3,",
-      "replacement": "name: \"Reflect.defineProperty\",\n        length: 4,",
-      "outcome": "killed",
-      "killedBy": [
-        "reflect_methods_in_order_with_symbol_tag"
-      ],
-      "class": null,
-      "note": "Increase the arity of Reflect.defineProperty."
-    },
-    {
-      "id": "PROXY-arity-deleteProperty",
-      "file": "src/lib.rs",
-      "line": 35,
-      "op": "extra",
-      "original": "name: \"Reflect.deleteProperty\",\n        length: 2,",
-      "replacement": "name: \"Reflect.deleteProperty\",\n        length: 3,",
-      "outcome": "killed",
-      "killedBy": [
-        "reflect_methods_in_order_with_symbol_tag"
-      ],
-      "class": null,
-      "note": "Increase the arity of Reflect.deleteProperty."
-    },
-    {
-      "id": "PROXY-arity-get",
-      "file": "src/lib.rs",
-      "line": 39,
-      "op": "extra",
-      "original": "name: \"Reflect.get\",\n        length: 2,",
-      "replacement": "name: \"Reflect.get\",\n        length: 3,",
-      "outcome": "killed",
-      "killedBy": [
-        "reflect_methods_in_order_with_symbol_tag"
-      ],
-      "class": null,
-      "note": "Increase the arity of Reflect.get."
-    },
-    {
-      "id": "PROXY-arity-getOwnPropertyDescriptor",
-      "file": "src/lib.rs",
-      "line": 43,
-      "op": "extra",
-      "original": "name: \"Reflect.getOwnPropertyDescriptor\",\n        length: 2,",
-      "replacement": "name: \"Reflect.getOwnPropertyDescriptor\",\n        length: 3,",
-      "outcome": "killed",
-      "killedBy": [
-        "reflect_methods_in_order_with_symbol_tag"
-      ],
-      "class": null,
-      "note": "Increase the arity of Reflect.getOwnPropertyDescriptor."
-    },
-    {
-      "id": "PROXY-arity-getPrototypeOf",
-      "file": "src/lib.rs",
-      "line": 47,
-      "op": "extra",
-      "original": "name: \"Reflect.getPrototypeOf\",\n        length: 1,",
-      "replacement": "name: \"Reflect.getPrototypeOf\",\n        length: 2,",
-      "outcome": "killed",
-      "killedBy": [
-        "reflect_methods_in_order_with_symbol_tag"
-      ],
-      "class": null,
-      "note": "Increase the arity of Reflect.getPrototypeOf."
-    },
-    {
-      "id": "PROXY-arity-has",
-      "file": "src/lib.rs",
-      "line": 51,
-      "op": "extra",
-      "original": "name: \"Reflect.has\",\n        length: 2,",
-      "replacement": "name: \"Reflect.has\",\n        length: 3,",
-      "outcome": "killed",
-      "killedBy": [
-        "reflect_methods_in_order_with_symbol_tag"
-      ],
-      "class": null,
-      "note": "Increase the arity of Reflect.has."
-    },
-    {
-      "id": "PROXY-arity-isExtensible",
-      "file": "src/lib.rs",
-      "line": 55,
-      "op": "extra",
-      "original": "name: \"Reflect.isExtensible\",\n        length: 1,",
-      "replacement": "name: \"Reflect.isExtensible\",\n        length: 2,",
-      "outcome": "killed",
-      "killedBy": [
-        "reflect_methods_in_order_with_symbol_tag"
-      ],
-      "class": null,
-      "note": "Increase the arity of Reflect.isExtensible."
-    },
-    {
-      "id": "PROXY-arity-preventExtensions",
-      "file": "src/lib.rs",
-      "line": 59,
-      "op": "extra",
-      "original": "name: \"Reflect.preventExtensions\",\n        length: 1,",
-      "replacement": "name: \"Reflect.preventExtensions\",\n        length: 2,",
-      "outcome": "killed",
-      "killedBy": [
-        "reflect_methods_in_order_with_symbol_tag"
-      ],
-      "class": null,
-      "note": "Increase the arity of Reflect.preventExtensions."
-    },
-    {
-      "id": "PROXY-arity-set",
-      "file": "src/lib.rs",
-      "line": 63,
-      "op": "extra",
-      "original": "name: \"Reflect.set\",\n        length: 3,",
-      "replacement": "name: \"Reflect.set\",\n        length: 4,",
-      "outcome": "killed",
-      "killedBy": [
-        "reflect_methods_in_order_with_symbol_tag"
-      ],
-      "class": null,
-      "note": "Increase the arity of Reflect.set."
-    },
-    {
-      "id": "PROXY-arity-setPrototypeOf",
-      "file": "src/lib.rs",
-      "line": 67,
-      "op": "extra",
-      "original": "name: \"Reflect.setPrototypeOf\",\n        length: 2,",
-      "replacement": "name: \"Reflect.setPrototypeOf\",\n        length: 3,",
-      "outcome": "killed",
-      "killedBy": [
-        "reflect_methods_in_order_with_symbol_tag"
-      ],
-      "class": null,
-      "note": "Increase the arity of Reflect.setPrototypeOf."
-    },
-    {
-      "id": "PROXY-method-name",
-      "file": "src/lib.rs",
-      "line": 74,
-      "op": "extra",
-      "original": "self.name.split_once('.').map_or(self.name, |(_, key)| key)",
-      "replacement": "self.name",
-      "outcome": "killed",
-      "killedBy": [
-        "inherited_object_graph_and_symbols",
-        "proxy_constructor_and_revocable_descriptors",
-        "reflect_methods_in_order_with_symbol_tag"
-      ],
-      "class": null,
-      "note": "Expose the fully qualified intrinsic name as a method name and Reflect key."
-    },
-    {
-      "id": "PROXY-id-lift",
-      "file": "src/lib.rs",
-      "line": 98,
-      "op": "extra",
-      "original": "Self(Identity::Inherited(id))",
-      "replacement": "Self(Identity::Inherited(if id.name() == \"Map\" { v28::intrinsic(\"Set\").unwrap() } else { id }))",
-      "outcome": "killed",
-      "killedBy": [
-        "exact_inventory_and_inverse_id_mapping",
-        "inherited_object_graph_and_symbols"
-      ],
-      "class": null,
-      "note": "Make inherited Map alias Set."
-    },
-    {
-      "id": "PROXY-id-projection-inherited",
-      "file": "src/lib.rs",
-      "line": 104,
-      "op": "extra",
-      "original": "Identity::Inherited(id) => Some(id),",
-      "replacement": "Identity::Inherited(id) if id.name() == \"Reflect.apply\" => v28::intrinsic(\"Reflect.construct\"),\n            Identity::Inherited(id) => Some(id),",
-      "outcome": "killed",
-      "killedBy": [
-        "exact_inventory_and_inverse_id_mapping",
-        "descriptor_queries_respect_owner_and_complete_utf16_key"
-      ],
-      "class": null,
-      "note": "Project Reflect.apply to a different inherited identity."
-    },
-    {
-      "id": "PROXY-id-projection-added",
-      "file": "src/lib.rs",
-      "line": 105,
+      "line": 38,
       "op": "extra",
       "original": "Identity::Added(_) => None,",
       "replacement": "Identity::Added(_) => v28::intrinsic(\"Object\"),",
       "outcome": "killed",
       "killedBy": [
-        "exact_inventory_and_inverse_id_mapping",
-        "reflect_methods_in_order_with_symbol_tag",
-        "descriptor_queries_respect_owner_and_complete_utf16_key"
+        "exact_inventory"
       ],
       "class": null,
-      "note": "Give each added identity an inherited antecedent."
+      "note": "ID-1 additions accidentally project to Object"
     },
     {
-      "id": "PROXY-enumeration",
+      "id": "P249S001",
       "file": "src/lib.rs",
-      "line": 168,
+      "line": 113,
       "op": "extra",
-      "original": "[PROXY, REVOCABLE]\n                .into_iter()",
-      "replacement": "[PROXY, PROXY]\n                .into_iter()",
+      "original": "name: \"Object.assign\",",
+      "replacement": "name: \"Object.assignx\",",
       "outcome": "killed",
       "killedBy": [
-        "exact_inventory_and_inverse_id_mapping",
-        "proxy_constructor_and_revocable_descriptors"
+        "exact_inventory",
+        "inherited_graph",
+        "object_constructor_extensions",
+        "exhaustive_lookup_and_near_misses"
       ],
       "class": null,
-      "note": "Enumerate the constructor twice and omit the revocable method."
+      "note": "ID-1 canonical Object.assign typo"
     },
     {
-      "id": "PROXY-sort",
+      "id": "P249S002",
+      "file": "src/lib.rs",
+      "line": 113,
+      "op": "extra",
+      "original": "name: \"Object.assign\",\n        length: 2.0,",
+      "replacement": "name: \"Object.assign\",\n        length: 0.5 + 2.0,",
+      "outcome": "killed",
+      "killedBy": [
+        "object_constructor_extensions"
+      ],
+      "class": null,
+      "note": "Object method assign incorrect exact arity"
+    },
+    {
+      "id": "P249S003",
+      "file": "src/lib.rs",
+      "line": 117,
+      "op": "extra",
+      "original": "name: \"Object.isSealed\",",
+      "replacement": "name: \"Object.isSealedx\",",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_inventory",
+        "inherited_graph",
+        "object_constructor_extensions",
+        "exhaustive_lookup_and_near_misses"
+      ],
+      "class": null,
+      "note": "ID-1 canonical Object.isSealed typo"
+    },
+    {
+      "id": "P249S004",
+      "file": "src/lib.rs",
+      "line": 117,
+      "op": "extra",
+      "original": "name: \"Object.isSealed\",\n        length: 1.0,",
+      "replacement": "name: \"Object.isSealed\",\n        length: 0.5 + 1.0,",
+      "outcome": "killed",
+      "killedBy": [
+        "object_constructor_extensions"
+      ],
+      "class": null,
+      "note": "Object method isSealed incorrect exact arity"
+    },
+    {
+      "id": "P249S005",
+      "file": "src/lib.rs",
+      "line": 121,
+      "op": "extra",
+      "original": "name: \"Object.seal\",",
+      "replacement": "name: \"Object.sealx\",",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_inventory",
+        "inherited_graph",
+        "object_constructor_extensions",
+        "exhaustive_lookup_and_near_misses"
+      ],
+      "class": null,
+      "note": "ID-1 canonical Object.seal typo"
+    },
+    {
+      "id": "P249S006",
+      "file": "src/lib.rs",
+      "line": 121,
+      "op": "extra",
+      "original": "name: \"Object.seal\",\n        length: 1.0,",
+      "replacement": "name: \"Object.seal\",\n        length: 0.5 + 1.0,",
+      "outcome": "killed",
+      "killedBy": [
+        "object_constructor_extensions"
+      ],
+      "class": null,
+      "note": "Object method seal incorrect exact arity"
+    },
+    {
+      "id": "P249S007",
+      "file": "src/lib.rs",
+      "line": 129,
+      "op": "extra",
+      "original": "name: \"Reflect.defineProperty\",",
+      "replacement": "name: \"Reflect.definePropertyx\",",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_inventory",
+        "inherited_graph",
+        "proxy_constructor_and_revocable",
+        "reflect_order_and_methods",
+        "exhaustive_lookup_and_near_misses"
+      ],
+      "class": null,
+      "note": "ID-1 canonical Reflect.defineProperty typo"
+    },
+    {
+      "id": "P249S008",
+      "file": "src/lib.rs",
+      "line": 129,
+      "op": "extra",
+      "original": "name: \"Reflect.defineProperty\",\n        length: 3.0,",
+      "replacement": "name: \"Reflect.defineProperty\",\n        length: 0.5 + 3.0,",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_constructor_and_revocable",
+        "reflect_order_and_methods"
+      ],
+      "class": null,
+      "note": "Reflect method defineProperty incorrect exact arity"
+    },
+    {
+      "id": "P249S009",
+      "file": "src/lib.rs",
+      "line": 133,
+      "op": "extra",
+      "original": "name: \"Reflect.deleteProperty\",",
+      "replacement": "name: \"Reflect.deletePropertyx\",",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_inventory",
+        "inherited_graph",
+        "proxy_constructor_and_revocable",
+        "reflect_order_and_methods",
+        "exhaustive_lookup_and_near_misses"
+      ],
+      "class": null,
+      "note": "ID-1 canonical Reflect.deleteProperty typo"
+    },
+    {
+      "id": "P249S010",
+      "file": "src/lib.rs",
+      "line": 133,
+      "op": "extra",
+      "original": "name: \"Reflect.deleteProperty\",\n        length: 2.0,",
+      "replacement": "name: \"Reflect.deleteProperty\",\n        length: 0.5 + 2.0,",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_constructor_and_revocable",
+        "reflect_order_and_methods"
+      ],
+      "class": null,
+      "note": "Reflect method deleteProperty incorrect exact arity"
+    },
+    {
+      "id": "P249S011",
+      "file": "src/lib.rs",
+      "line": 137,
+      "op": "extra",
+      "original": "name: \"Reflect.get\",",
+      "replacement": "name: \"Reflect.getx\",",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_inventory",
+        "inherited_graph",
+        "proxy_constructor_and_revocable",
+        "reflect_order_and_methods",
+        "exhaustive_lookup_and_near_misses"
+      ],
+      "class": null,
+      "note": "ID-1 canonical Reflect.get typo"
+    },
+    {
+      "id": "P249S012",
+      "file": "src/lib.rs",
+      "line": 137,
+      "op": "extra",
+      "original": "name: \"Reflect.get\",\n        length: 2.0,",
+      "replacement": "name: \"Reflect.get\",\n        length: 0.5 + 2.0,",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_constructor_and_revocable",
+        "reflect_order_and_methods"
+      ],
+      "class": null,
+      "note": "Reflect method get incorrect exact arity"
+    },
+    {
+      "id": "P249S013",
+      "file": "src/lib.rs",
+      "line": 141,
+      "op": "extra",
+      "original": "name: \"Reflect.getOwnPropertyDescriptor\",",
+      "replacement": "name: \"Reflect.getOwnPropertyDescriptorx\",",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_inventory",
+        "inherited_graph",
+        "proxy_constructor_and_revocable",
+        "reflect_order_and_methods",
+        "exhaustive_lookup_and_near_misses"
+      ],
+      "class": null,
+      "note": "ID-1 canonical Reflect.getOwnPropertyDescriptor typo"
+    },
+    {
+      "id": "P249S014",
+      "file": "src/lib.rs",
+      "line": 141,
+      "op": "extra",
+      "original": "name: \"Reflect.getOwnPropertyDescriptor\",\n        length: 2.0,",
+      "replacement": "name: \"Reflect.getOwnPropertyDescriptor\",\n        length: 0.5 + 2.0,",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_constructor_and_revocable",
+        "reflect_order_and_methods"
+      ],
+      "class": null,
+      "note": "Reflect method getOwnPropertyDescriptor incorrect exact arity"
+    },
+    {
+      "id": "P249S015",
+      "file": "src/lib.rs",
+      "line": 145,
+      "op": "extra",
+      "original": "name: \"Reflect.getPrototypeOf\",",
+      "replacement": "name: \"Reflect.getPrototypeOfx\",",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_inventory",
+        "inherited_graph",
+        "proxy_constructor_and_revocable",
+        "reflect_order_and_methods",
+        "exhaustive_lookup_and_near_misses"
+      ],
+      "class": null,
+      "note": "ID-1 canonical Reflect.getPrototypeOf typo"
+    },
+    {
+      "id": "P249S016",
+      "file": "src/lib.rs",
+      "line": 145,
+      "op": "extra",
+      "original": "name: \"Reflect.getPrototypeOf\",\n        length: 1.0,",
+      "replacement": "name: \"Reflect.getPrototypeOf\",\n        length: 0.5 + 1.0,",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_constructor_and_revocable",
+        "reflect_order_and_methods"
+      ],
+      "class": null,
+      "note": "Reflect method getPrototypeOf incorrect exact arity"
+    },
+    {
+      "id": "P249S017",
+      "file": "src/lib.rs",
+      "line": 149,
+      "op": "extra",
+      "original": "name: \"Reflect.has\",",
+      "replacement": "name: \"Reflect.hasx\",",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_inventory",
+        "inherited_graph",
+        "proxy_constructor_and_revocable",
+        "reflect_order_and_methods",
+        "exhaustive_lookup_and_near_misses"
+      ],
+      "class": null,
+      "note": "ID-1 canonical Reflect.has typo"
+    },
+    {
+      "id": "P249S018",
+      "file": "src/lib.rs",
+      "line": 149,
+      "op": "extra",
+      "original": "name: \"Reflect.has\",\n        length: 2.0,",
+      "replacement": "name: \"Reflect.has\",\n        length: 0.5 + 2.0,",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_constructor_and_revocable",
+        "reflect_order_and_methods"
+      ],
+      "class": null,
+      "note": "Reflect method has incorrect exact arity"
+    },
+    {
+      "id": "P249S019",
+      "file": "src/lib.rs",
+      "line": 153,
+      "op": "extra",
+      "original": "name: \"Reflect.isExtensible\",",
+      "replacement": "name: \"Reflect.isExtensiblex\",",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_inventory",
+        "inherited_graph",
+        "proxy_constructor_and_revocable",
+        "reflect_order_and_methods",
+        "exhaustive_lookup_and_near_misses"
+      ],
+      "class": null,
+      "note": "ID-1 canonical Reflect.isExtensible typo"
+    },
+    {
+      "id": "P249S020",
+      "file": "src/lib.rs",
+      "line": 153,
+      "op": "extra",
+      "original": "name: \"Reflect.isExtensible\",\n        length: 1.0,",
+      "replacement": "name: \"Reflect.isExtensible\",\n        length: 0.5 + 1.0,",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_constructor_and_revocable",
+        "reflect_order_and_methods"
+      ],
+      "class": null,
+      "note": "Reflect method isExtensible incorrect exact arity"
+    },
+    {
+      "id": "P249S021",
+      "file": "src/lib.rs",
+      "line": 157,
+      "op": "extra",
+      "original": "name: \"Reflect.preventExtensions\",",
+      "replacement": "name: \"Reflect.preventExtensionsx\",",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_inventory",
+        "inherited_graph",
+        "proxy_constructor_and_revocable",
+        "reflect_order_and_methods",
+        "exhaustive_lookup_and_near_misses"
+      ],
+      "class": null,
+      "note": "ID-1 canonical Reflect.preventExtensions typo"
+    },
+    {
+      "id": "P249S022",
+      "file": "src/lib.rs",
+      "line": 157,
+      "op": "extra",
+      "original": "name: \"Reflect.preventExtensions\",\n        length: 1.0,",
+      "replacement": "name: \"Reflect.preventExtensions\",\n        length: 0.5 + 1.0,",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_constructor_and_revocable",
+        "reflect_order_and_methods"
+      ],
+      "class": null,
+      "note": "Reflect method preventExtensions incorrect exact arity"
+    },
+    {
+      "id": "P249S023",
+      "file": "src/lib.rs",
+      "line": 161,
+      "op": "extra",
+      "original": "name: \"Reflect.set\",",
+      "replacement": "name: \"Reflect.setx\",",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_inventory",
+        "inherited_graph",
+        "proxy_constructor_and_revocable",
+        "reflect_order_and_methods",
+        "exhaustive_lookup_and_near_misses"
+      ],
+      "class": null,
+      "note": "ID-1 canonical Reflect.set typo"
+    },
+    {
+      "id": "P249S024",
+      "file": "src/lib.rs",
+      "line": 161,
+      "op": "extra",
+      "original": "name: \"Reflect.set\",\n        length: 3.0,",
+      "replacement": "name: \"Reflect.set\",\n        length: 0.5 + 3.0,",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_constructor_and_revocable",
+        "reflect_order_and_methods"
+      ],
+      "class": null,
+      "note": "Reflect method set incorrect exact arity"
+    },
+    {
+      "id": "P249S025",
+      "file": "src/lib.rs",
+      "line": 165,
+      "op": "extra",
+      "original": "name: \"Reflect.setPrototypeOf\",",
+      "replacement": "name: \"Reflect.setPrototypeOfx\",",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_inventory",
+        "inherited_graph",
+        "proxy_constructor_and_revocable",
+        "reflect_order_and_methods",
+        "exhaustive_lookup_and_near_misses"
+      ],
+      "class": null,
+      "note": "ID-1 canonical Reflect.setPrototypeOf typo"
+    },
+    {
+      "id": "P249S026",
+      "file": "src/lib.rs",
+      "line": 165,
+      "op": "extra",
+      "original": "name: \"Reflect.setPrototypeOf\",\n        length: 2.0,",
+      "replacement": "name: \"Reflect.setPrototypeOf\",\n        length: 0.5 + 2.0,",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_constructor_and_revocable",
+        "reflect_order_and_methods"
+      ],
+      "class": null,
+      "note": "Reflect method setPrototypeOf incorrect exact arity"
+    },
+    {
+      "id": "P249S027",
       "file": "src/lib.rs",
       "line": 173,
       "op": "extra",
-      "original": "        ids.sort_unstable_by_key(|id| id.name());\n        ids.into_boxed_slice()\n    })\n}\n\nfn index(name: &str) -> Option<usize> {\n    objects().binary_search_by_key(&name, |id| id.name()).ok()\n}\n\n",
-      "replacement": "        ids.sort_unstable_by_key(|id| id.name());\n        ids.swap(0, 1);\n        ids.into_boxed_slice()\n    })\n}\n\nfn index(name: &str) -> Option<usize> {\n    objects().iter().position(|id| id.name() == name)\n}\n\n",
+      "original": "name: \"Proxy.revocable\",",
+      "replacement": "name: \"Proxy.revocablex\",",
       "outcome": "killed",
       "killedBy": [
-        "exact_inventory_and_inverse_id_mapping"
+        "adv-amended-query-boundaries::descriptor_lookup_uses_exact_units_and_requested_owner",
+        "exact_inventory",
+        "proxy_constructor_and_revocable",
+        "exhaustive_lookup_and_near_misses"
       ],
       "class": null,
-      "note": "Swap the first two entries and use linear lookup to keep every object query defined."
+      "note": "ID-1 canonical Proxy.revocable typo"
     },
     {
-      "id": "PROXY-alias-identity",
+      "id": "P249S028",
+      "file": "src/lib.rs",
+      "line": 173,
+      "op": "extra",
+      "original": "name: \"Proxy.revocable\",\n    length: 2.0,",
+      "replacement": "name: \"Proxy.revocable\",\n    length: 0.5 + 2.0,",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_constructor_and_revocable"
+      ],
+      "class": null,
+      "note": "Proxy method revocable incorrect exact arity"
+    },
+    {
+      "id": "P249S044",
+      "file": "src/lib.rs",
+      "line": 181,
+      "op": "extra",
+      "original": "Value::NumberBits(bits),",
+      "replacement": "Value::NumberBits(bits ^ 1),",
+      "outcome": "killed",
+      "killedBy": [
+        "inherited_graph",
+        "reflect_order_and_methods",
+        "exact_global_recipe_delta"
+      ],
+      "class": null,
+      "note": "LIFT-1 corrupt numeric payload"
+    },
+    {
+      "id": "P249S045",
       "file": "src/lib.rs",
       "line": 184,
       "op": "extra",
-      "original": "index(name).map(|position| objects()[position])",
-      "replacement": "index(name.trim_matches('\\0')).map(|position| objects()[position])",
+      "original": "v28::Value::Symbol(symbol) => Value::Symbol(symbol),",
+      "replacement": "v28::Value::Symbol(_) => Value::Undefined,",
       "outcome": "killed",
       "killedBy": [
-        "adv-queries::adversary_intrinsic_names_reject_inserted_bytes",
-        "exact_inventory_and_inverse_id_mapping"
+        "inherited_graph"
       ],
       "class": null,
-      "note": "Alias NUL-padded identities."
+      "note": "LIFT-1 erase inherited symbol-valued data"
     },
     {
-      "id": "PROXY-alias-inherited-id",
+      "id": "P249S043",
       "file": "src/lib.rs",
-      "line": 184,
+      "line": 196,
       "op": "extra",
-      "original": "index(name).map(|position| objects()[position])",
-      "replacement": "index(if name == \"Map\\0\" { \"Map\" } else { name }).map(|position| objects()[position])",
+      "original": "get: get.map(Id::from_v28),",
+      "replacement": "get: None,",
       "outcome": "killed",
       "killedBy": [
-        "adv-queries::adversary_intrinsic_names_reject_inserted_bytes"
+        "inherited_graph"
       ],
       "class": null,
-      "note": "Alias an inherited identity only on a trailing NUL."
+      "note": "LIFT-1 dropped inherited accessor getter"
     },
     {
-      "id": "PROXY-alias-internal-bom-id",
+      "id": "P249S042",
       "file": "src/lib.rs",
-      "line": 184,
+      "line": 197,
       "op": "extra",
-      "original": "index(name).map(|position| objects()[position])",
-      "replacement": "index(&name.replace('\\u{feff}', \"\")).map(|position| objects()[position])",
+      "original": "set: set.map(Id::from_v28),",
+      "replacement": "set: get.map(Id::from_v28),",
       "outcome": "killed",
       "killedBy": [
-        "adv-queries::adversary_intrinsic_names_reject_inserted_bytes",
-        "exact_inventory_and_inverse_id_mapping"
+        "inherited_graph"
       ],
       "class": null,
-      "note": "Ignore an interior BOM when querying an intrinsic."
+      "note": "LIFT-1 copied getter into setter"
     },
     {
-      "id": "PROXY-inherited-edge",
+      "id": "P249S039",
       "file": "src/lib.rs",
-      "line": 193,
+      "line": 230,
       "op": "extra",
-      "original": "v28::Value::Object(id) => Value::Object(Id::from_v28(id)),",
-      "replacement": "v28::Value::Object(id) => Value::String(id.name()),",
+      "original": "Key::Symbol(_) => false,\n        });",
+      "replacement": "Key::Symbol(_) => true,\n        });",
       "outcome": "killed",
       "killedBy": [
-        "inherited_object_graph_and_symbols",
-        "reflect_methods_in_order_with_symbol_tag",
-        "global_recipes_and_protection",
-        "descriptor_queries_respect_owner_and_complete_utf16_key"
+        "reflect_order_and_methods"
       ],
       "class": null,
-      "note": "Lift inherited object edges into string values."
+      "note": "REFLECT-1 put newly added methods after symbol"
     },
     {
-      "id": "PROXY-inherited-accessors",
+      "id": "P249S041",
       "file": "src/lib.rs",
-      "line": 206,
+      "line": 232,
       "op": "extra",
-      "original": "get: get.map(Id::from_v28),\n            set: set.map(Id::from_v28),",
-      "replacement": "get: set.map(Id::from_v28),\n            set: get.map(Id::from_v28),",
+      "original": "own.insert(metadata_count + offset, method.descriptor());",
+      "replacement": "own.push(method.descriptor());",
       "outcome": "killed",
       "killedBy": [
-        "inherited_object_graph_and_symbols",
-        "descriptor_queries_respect_owner_and_complete_utf16_key"
+        "object_constructor_extensions",
+        "reflect_order_and_methods"
       ],
       "class": null,
-      "note": "Swap inherited getters and setters."
+      "note": "OBJECT/REFLECT-1 append rows instead of required ordering"
     },
     {
-      "id": "PROXY-descriptor-enumerable",
+      "id": "P249S040",
       "file": "src/lib.rs",
-      "line": 221,
+      "line": 242,
       "op": "extra",
-      "original": "key: Key::String(key),\n        enumerable: false,",
-      "replacement": "key: Key::String(key),\n        enumerable: true,",
+      "original": "extend_methods(own, 3, &OBJECT_METHODS)",
+      "replacement": "extend_methods(own, 2, &OBJECT_METHODS)",
       "outcome": "killed",
       "killedBy": [
-        "proxy_constructor_and_revocable_descriptors",
-        "reflect_methods_in_order_with_symbol_tag"
+        "object_constructor_extensions"
       ],
       "class": null,
-      "note": "Make added descriptors enumerable."
+      "note": "OBJECT-1 wrong Object metadata prefix count"
     },
     {
-      "id": "PROXY-descriptor-configurable",
+      "id": "P249S047",
       "file": "src/lib.rs",
-      "line": 222,
+      "line": 247,
       "op": "extra",
-      "original": "enumerable: false,\n        configurable: false,\n        property:",
-      "replacement": "enumerable: false,\n        configurable: true,\n        property:",
+      "original": "prototype: prior.prototype.map(Id::from_v28),",
+      "replacement": "prototype: None,",
       "outcome": "killed",
       "killedBy": [
-        "proxy_constructor_and_revocable_descriptors",
-        "reflect_methods_in_order_with_symbol_tag"
+        "inherited_graph",
+        "reflect_order_and_methods"
       ],
       "class": null,
-      "note": "Make added descriptors configurable."
+      "note": "LIFT-1 drop inherited prototype links"
     },
     {
-      "id": "PROXY-descriptor-writable",
+      "id": "P249S046",
       "file": "src/lib.rs",
-      "line": 224,
+      "line": 250,
       "op": "extra",
-      "original": "property: Property::Data {\n            value,\n            writable: false,",
-      "replacement": "property: Property::Data {\n            value,\n            writable: true,",
+      "original": "extensible: prior.extensible,",
+      "replacement": "extensible: !prior.extensible,",
       "outcome": "killed",
       "killedBy": [
-        "proxy_constructor_and_revocable_descriptors",
-        "reflect_methods_in_order_with_symbol_tag"
+        "inherited_graph"
       ],
       "class": null,
-      "note": "Make the added descriptors writable."
+      "note": "LIFT-1 invert inherited extensibility"
     },
     {
-      "id": "PROXY-reflect-interleave",
-      "file": "src/lib.rs",
-      "line": 238,
-      "op": "extra",
-      "original": "if matches!(row.key, Key::String(existing) if existing < key) {",
-      "replacement": "if matches!(row.key, Key::String(_)) {",
-      "outcome": "killed",
-      "killedBy": [
-        "reflect_methods_in_order_with_symbol_tag"
-      ],
-      "class": null,
-      "note": "Put all additional Reflect keys after the three inherited string keys."
-    },
-    {
-      "id": "PROXY-reflect-alias",
-      "file": "src/lib.rs",
-      "line": 241,
-      "op": "extra",
-      "original": "own.push(locked(key, Value::Object(Id::added(*next))));",
-      "replacement": "own.push(locked(key, Value::Object(Id::added(REVOCABLE))));",
-      "outcome": "killed",
-      "killedBy": [
-        "reflect_methods_in_order_with_symbol_tag"
-      ],
-      "class": null,
-      "note": "Point every added Reflect method at Proxy.revocable."
-    },
-    {
-      "id": "PROXY-reflect-tag-key",
-      "file": "src/lib.rs",
-      "line": 244,
-      "op": "extra",
-      "original": "own.push(lift_own(row));",
-      "replacement": "if let Key::Symbol(symbol) = row.key {\n            own.push(locked(symbol.name(), Value::String(\"Reflect\")));\n        } else {\n            own.push(lift_own(row));\n        }",
-      "outcome": "killed",
-      "killedBy": [
-        "inherited_object_graph_and_symbols",
-        "reflect_methods_in_order_with_symbol_tag",
-        "descriptor_queries_respect_owner_and_complete_utf16_key"
-      ],
-      "class": null,
-      "note": "Represent Reflect’s symbol tag as a string key."
-    },
-    {
-      "id": "PROXY-reflect-tag-value",
-      "file": "src/lib.rs",
-      "line": 244,
-      "op": "extra",
-      "original": "own.push(lift_own(row));",
-      "replacement": "let mut lifted = lift_own(row);\n        if matches!(row.key, Key::Symbol(_)) {\n            lifted.property = Property::Data { value: Value::String(\"Object\"), writable: false };\n        }\n        own.push(lifted);",
-      "outcome": "killed",
-      "killedBy": [
-        "inherited_object_graph_and_symbols",
-        "reflect_methods_in_order_with_symbol_tag",
-        "descriptor_queries_respect_owner_and_complete_utf16_key"
-      ],
-      "class": null,
-      "note": "Give Reflect the wrong tag value."
-    },
-    {
-      "id": "PROXY-descriptor-order",
-      "file": "src/lib.rs",
-      "line": 251,
-      "op": "extra",
-      "original": "let mut own = vec![\n        locked(",
-      "replacement": "let mut own = vec![\n        locked(\"name\", Value::String(added.function_name())),\n        locked(",
-      "outcome": "killed",
-      "killedBy": [
-        "proxy_constructor_and_revocable_descriptors",
-        "reflect_methods_in_order_with_symbol_tag"
-      ],
-      "class": null,
-      "note": "Add a name row before length."
-    },
-    {
-      "id": "PROXY-method-name-only",
-      "file": "src/lib.rs",
-      "line": 256,
-      "op": "extra",
-      "original": "locked(\"name\", Value::String(added.function_name())),",
-      "replacement": "locked(\"name\", Value::String(added.name)),",
-      "outcome": "killed",
-      "killedBy": [
-        "proxy_constructor_and_revocable_descriptors",
-        "reflect_methods_in_order_with_symbol_tag"
-      ],
-      "class": null,
-      "note": "Expose fully qualified method names without changing the Reflect keys."
-    },
-    {
-      "id": "PROXY-extra-prototype",
+      "id": "P249S038",
       "file": "src/lib.rs",
       "line": 259,
       "op": "extra",
-      "original": "own.push(locked(\"revocable\", Value::Object(Id::added(REVOCABLE))));",
-      "replacement": "own.push(locked(\"revocable\", Value::Object(Id::added(REVOCABLE))));\n        own.push(locked(\"prototype\", Value::Undefined));",
+      "original": "locked_data(\"name\", Value::String(name)),",
+      "replacement": "locked_data(\"name\", Value::String(\"constructor\")),",
       "outcome": "killed",
       "killedBy": [
-        "proxy_constructor_and_revocable_descriptors"
+        "object_constructor_extensions",
+        "proxy_constructor_and_revocable",
+        "reflect_order_and_methods"
       ],
       "class": null,
-      "note": "Give Proxy a spurious own prototype property."
+      "note": "OBJECT/SHAPE/REFLECT-1 method names misassigned"
     },
     {
-      "id": "PROXY-proxy-edge",
+      "id": "P249S037",
       "file": "src/lib.rs",
-      "line": 259,
+      "line": 268,
       "op": "extra",
-      "original": "own.push(locked(\"revocable\", Value::Object(Id::added(REVOCABLE))));",
-      "replacement": "own.push(locked(\"revocable\", Value::Object(Id::added(PROXY))));",
+      "original": "construct: Dispatch::Absent,",
+      "replacement": "construct: Dispatch::Native,",
       "outcome": "killed",
       "killedBy": [
-        "proxy_constructor_and_revocable_descriptors"
+        "object_constructor_extensions",
+        "proxy_constructor_and_revocable",
+        "reflect_order_and_methods"
       ],
       "class": null,
-      "note": "Refer to the Proxy constructor from its revocable property."
+      "note": "OBJECT/SHAPE/REFLECT-1 methods are constructors"
     },
     {
-      "id": "PROXY-inherited-rows",
+      "id": "P249S033",
       "file": "src/lib.rs",
-      "line": 289,
+      "line": 279,
       "op": "extra",
-      "original": "inherited.own.iter().map(lift_own).collect()",
-      "replacement": "inherited.own.iter().rev().map(lift_own).collect()",
+      "original": "call: Dispatch::ThrowTypeError,",
+      "replacement": "call: Dispatch::Native,",
       "outcome": "killed",
       "killedBy": [
-        "inherited_object_graph_and_symbols",
-        "reflect_methods_in_order_with_symbol_tag"
+        "proxy_constructor_and_revocable"
       ],
       "class": null,
-      "note": "Reverse own-property order on inherited objects."
+      "note": "SHAPE-1 Proxy call incorrectly native"
     },
     {
-      "id": "PROXY-inherited-roles",
+      "id": "P249S034",
       "file": "src/lib.rs",
-      "line": 294,
+      "line": 280,
       "op": "extra",
-      "original": "call: inherited.call,\n                construct: inherited.construct,",
-      "replacement": "call: inherited.construct,\n                construct: inherited.call,",
+      "original": "construct: Dispatch::Native,",
+      "replacement": "construct: Dispatch::Absent,",
       "outcome": "killed",
       "killedBy": [
-        "inherited_object_graph_and_symbols",
-        "reflect_methods_in_order_with_symbol_tag"
+        "proxy_constructor_and_revocable"
       ],
       "class": null,
-      "note": "Swap inherited call and construct dispatch."
+      "note": "SHAPE-1 Proxy construct omitted"
     },
     {
-      "id": "PROXY-constructor-call",
+      "id": "P249S035",
       "file": "src/lib.rs",
-      "line": 302,
+      "line": 282,
       "op": "extra",
-      "original": "(Dispatch::ThrowTypeError, Dispatch::Native)",
-      "replacement": "(Dispatch::Native, Dispatch::Native)",
+      "original": "[length, name, REVOCABLE.descriptor()]",
+      "replacement": "[name, length, REVOCABLE.descriptor()]",
       "outcome": "killed",
       "killedBy": [
-        "proxy_constructor_and_revocable_descriptors"
+        "proxy_constructor_and_revocable"
       ],
       "class": null,
-      "note": "Set Proxy call dispatch to native."
+      "note": "SHAPE-1 Proxy metadata order reversed"
     },
     {
-      "id": "PROXY-constructor-construct",
+      "id": "P249S051",
       "file": "src/lib.rs",
-      "line": 302,
-      "op": "extra",
-      "original": "(Dispatch::ThrowTypeError, Dispatch::Native)",
-      "replacement": "(Dispatch::ThrowTypeError, Dispatch::Absent)",
-      "outcome": "killed",
-      "killedBy": [
-        "proxy_constructor_and_revocable_descriptors"
-      ],
-      "class": null,
-      "note": "Remove Proxy construction dispatch."
-    },
-    {
-      "id": "PROXY-method-call",
-      "file": "src/lib.rs",
-      "line": 304,
-      "op": "extra",
-      "original": "(Dispatch::Native, Dispatch::Absent)",
-      "replacement": "(Dispatch::Absent, Dispatch::Absent)",
-      "outcome": "killed",
-      "killedBy": [
-        "proxy_constructor_and_revocable_descriptors",
-        "reflect_methods_in_order_with_symbol_tag"
-      ],
-      "class": null,
-      "note": "Remove native call dispatch from new methods."
-    },
-    {
-      "id": "PROXY-method-construct",
-      "file": "src/lib.rs",
-      "line": 304,
-      "op": "extra",
-      "original": "(Dispatch::Native, Dispatch::Absent)",
-      "replacement": "(Dispatch::Native, Dispatch::Native)",
-      "outcome": "killed",
-      "killedBy": [
-        "proxy_constructor_and_revocable_descriptors",
-        "reflect_methods_in_order_with_symbol_tag"
-      ],
-      "class": null,
-      "note": "Give new methods native construct dispatch."
-    },
-    {
-      "id": "PROXY-prototype",
-      "file": "src/lib.rs",
-      "line": 306,
-      "op": "extra",
-      "original": "v28::intrinsic(\"Function.prototype\")",
-      "replacement": "v28::intrinsic(\"Object.prototype\")",
-      "outcome": "killed",
-      "killedBy": [
-        "proxy_constructor_and_revocable_descriptors",
-        "reflect_methods_in_order_with_symbol_tag"
-      ],
-      "class": null,
-      "note": "Give added objects the ordinary object prototype."
-    },
-    {
-      "id": "PROXY-object-extensibility",
-      "file": "src/lib.rs",
-      "line": 312,
-      "op": "extra",
-      "original": "extensible: false,\n                own:",
-      "replacement": "extensible: true,\n                own:",
-      "outcome": "killed",
-      "killedBy": [
-        "proxy_constructor_and_revocable_descriptors",
-        "reflect_methods_in_order_with_symbol_tag"
-      ],
-      "class": null,
-      "note": "Make added objects extensible."
-    },
-    {
-      "id": "PROXY-own-inherited-bom",
-      "file": "src/lib.rs",
-      "line": 320,
-      "op": "extra",
-      "original": "name.encode_utf16().eq(key.iter().copied())",
-      "replacement": "name.encode_utf16().eq(key.iter().copied()) || name == \"constructor\" && key.first() == Some(&0xfeff) && name.encode_utf16().eq(key[1..].iter().copied())",
-      "outcome": "killed",
-      "killedBy": [
-        "adv-queries::adversary_retained_own_descriptors_reject_lookalikes"
-      ],
-      "class": null,
-      "note": "Allow a BOM-prefixed inherited constructor descriptor key."
-    },
-    {
-      "id": "PROXY-own-interior-bom",
-      "file": "src/lib.rs",
-      "line": 320,
-      "op": "extra",
-      "original": "name.encode_utf16().eq(key.iter().copied())",
-      "replacement": "name.encode_utf16().eq(key.iter().copied().filter(|unit| *unit != 0xfeff))",
-      "outcome": "killed",
-      "killedBy": [
-        "adv-queries::adversary_retained_own_descriptors_reject_lookalikes",
-        "adv-queries::adversary_protection_uses_global_names_and_exact_units",
-        "global_recipes_and_protection",
-        "descriptor_queries_respect_owner_and_complete_utf16_key"
-      ],
-      "class": null,
-      "note": "Drop BOM code units inside property queries."
-    },
-    {
-      "id": "PROXY-own-suffix",
-      "file": "src/lib.rs",
-      "line": 320,
-      "op": "extra",
-      "original": "name.encode_utf16().eq(key.iter().copied())",
-      "replacement": "key.starts_with(&name.encode_utf16().collect::<Vec<_>>())",
-      "outcome": "killed",
-      "killedBy": [
-        "adv-queries::adversary_retained_own_descriptors_reject_lookalikes",
-        "adv-queries::adversary_protection_uses_global_names_and_exact_units",
-        "inherited_object_graph_and_symbols",
-        "reflect_methods_in_order_with_symbol_tag",
-        "global_recipes_and_protection"
-      ],
-      "class": null,
-      "note": "Ignore extra key suffix units."
-    },
-    {
-      "id": "PROXY-own-surrogate",
-      "file": "src/lib.rs",
-      "line": 320,
-      "op": "extra",
-      "original": "name.encode_utf16().eq(key.iter().copied())",
-      "replacement": "name.encode_utf16().eq(key.iter().copied().filter(|unit| !(0xd800..=0xdfff).contains(unit)))",
-      "outcome": "killed",
-      "killedBy": [
-        "adv-queries::adversary_retained_own_descriptors_reject_lookalikes",
-        "adv-queries::adversary_protection_uses_global_names_and_exact_units",
-        "global_recipes_and_protection",
-        "descriptor_queries_respect_owner_and_complete_utf16_key"
-      ],
-      "class": null,
-      "note": "Drop unmatched surrogates from property queries."
-    },
-    {
-      "id": "PROXY-own-string-owner",
-      "file": "src/lib.rs",
-      "line": 325,
-      "op": "extra",
-      "original": "object(id)\n        .own\n        .iter()\n        .find(|row| matches!(row.key, Key::String(name) if equals_utf16(name, key)))",
-      "replacement": "let owner = object(id);\n    owner.own.iter().find(|row| matches!(row.key, Key::String(name) if equals_utf16(name, key))).or_else(|| owner.prototype.and_then(|prototype| own_string(prototype, key)))",
-      "outcome": "killed",
-      "killedBy": [
-        "adv-queries::adversary_retained_own_descriptors_reject_lookalikes",
-        "descriptor_queries_respect_owner_and_complete_utf16_key"
-      ],
-      "class": null,
-      "note": "Follow prototypes when resolving own string descriptors."
-    },
-    {
-      "id": "PROXY-own-string-tag-alias",
-      "file": "src/lib.rs",
-      "line": 328,
-      "op": "extra",
-      "original": ".find(|row| matches!(row.key, Key::String(name) if equals_utf16(name, key)))",
-      "replacement": ".find(|row| match row.key { Key::String(name) => equals_utf16(name, key), Key::Symbol(symbol) => equals_utf16(symbol.name(), key) })",
-      "outcome": "killed",
-      "killedBy": [
-        "reflect_methods_in_order_with_symbol_tag",
-        "descriptor_queries_respect_owner_and_complete_utf16_key"
-      ],
-      "class": null,
-      "note": "Expose symbol-named properties through string queries."
-    },
-    {
-      "id": "PROXY-own-symbol-owner",
-      "file": "src/lib.rs",
-      "line": 333,
-      "op": "extra",
-      "original": "object(id)\n        .own\n        .iter()\n        .find(|row| row.key == Key::Symbol(key))",
-      "replacement": "let owner = object(id);\n    owner.own.iter().find(|row| row.key == Key::Symbol(key)).or_else(|| owner.prototype.and_then(|prototype| own_symbol(prototype, key)))",
-      "outcome": "killed",
-      "killedBy": [
-        "descriptor_queries_respect_owner_and_complete_utf16_key"
-      ],
-      "class": null,
-      "note": "Follow prototypes when resolving own symbol descriptors."
-    },
-    {
-      "id": "PROXY-scalar-added",
-      "file": "src/lib.rs",
-      "line": 341,
-      "op": "extra",
-      "original": "id.as_v28().and_then(v28::scalar_slot)",
-      "replacement": "if id == Id::added(PROXY) { Some(ScalarSlot::BooleanData(false)) } else { id.as_v28().and_then(v28::scalar_slot) }",
-      "outcome": "killed",
-      "killedBy": [
-        "proxy_constructor_and_revocable_descriptors"
-      ],
-      "class": null,
-      "note": "Give Proxy a spurious scalar slot."
-    },
-    {
-      "id": "PROXY-scalar-inherited",
-      "file": "src/lib.rs",
-      "line": 341,
-      "op": "extra",
-      "original": "id.as_v28().and_then(v28::scalar_slot)",
-      "replacement": "id.as_v28().and_then(v28::scalar_slot).map(|_| ScalarSlot::BooleanData(true))",
-      "outcome": "killed",
-      "killedBy": [
-        "inherited_object_graph_and_symbols"
-      ],
-      "class": null,
-      "note": "Replace inherited scalar slots with a Boolean."
-    },
-    {
-      "id": "PROXY-global-alias",
-      "file": "src/lib.rs",
-      "line": 352,
-      "op": "extra",
-      "original": "v28::GlobalValue::Static(value) => GlobalValue::Static(lift_value(value)),",
-      "replacement": "v28::GlobalValue::Static(_) if global.name == \"Reflect\" => GlobalValue::Static(Value::Object(Id::added(PROXY))),\n                v28::GlobalValue::Static(value) => GlobalValue::Static(lift_value(value)),",
-      "outcome": "killed",
-      "killedBy": [
-        "global_recipes_and_protection"
-      ],
-      "class": null,
-      "note": "Bind Reflect to Proxy, leaving the recipe static."
-    },
-    {
-      "id": "PROXY-global-dynamic",
-      "file": "src/lib.rs",
-      "line": 353,
+      "line": 292,
       "op": "extra",
       "original": "v28::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentGlobal,",
       "replacement": "v28::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentConstructor,",
       "outcome": "killed",
       "killedBy": [
-        "global_recipes_and_protection"
+        "exact_global_recipe_delta"
       ],
       "class": null,
-      "note": "Use the compartment constructor recipe for the compartment global."
+      "note": "GLOBALS-1 interchange dynamic global and constructor"
     },
     {
-      "id": "PROXY-global-order",
+      "id": "P249S052",
       "file": "src/lib.rs",
-      "line": 363,
+      "line": 298,
       "op": "extra",
-      "original": "if global.name == \"Promise\" {",
-      "replacement": "if global.name == \"RangeError\" {",
+      "original": "writable: prior.writable,",
+      "replacement": "writable: !prior.writable,",
       "outcome": "killed",
       "killedBy": [
-        "global_recipes_and_protection"
+        "exact_global_recipe_delta"
       ],
       "class": null,
-      "note": "Insert Proxy after RangeError."
+      "note": "GLOBALS-1 flip inherited recipe writability"
     },
     {
-      "id": "PROXY-global-edge",
+      "id": "P249S049",
       "file": "src/lib.rs",
-      "line": 366,
+      "line": 302,
       "op": "extra",
-      "original": "value: GlobalValue::Static(Value::Object(Id::added(PROXY))),",
-      "replacement": "value: GlobalValue::Static(Value::Object(Id::added(REVOCABLE))),",
+      "original": "if prior.name == \"Promise\" {",
+      "replacement": "if prior.name == \"RangeError\" {",
       "outcome": "killed",
       "killedBy": [
-        "global_recipes_and_protection"
+        "exact_global_recipe_delta"
       ],
       "class": null,
-      "note": "Bind the Proxy global to its revocable method."
+      "note": "GLOBALS-1 insert Proxy after RangeError"
     },
     {
-      "id": "PROXY-global-flags",
+      "id": "P249S050",
       "file": "src/lib.rs",
-      "line": 366,
+      "line": 304,
       "op": "extra",
-      "original": "value: GlobalValue::Static(Value::Object(Id::added(PROXY))),\n                    writable: false,",
-      "replacement": "value: GlobalValue::Static(Value::Object(Id::added(PROXY))),\n                    writable: true,",
+      "original": "name: PROXY.name(),\n                value: GlobalValue::Static(Value::Object(PROXY)),",
+      "replacement": "name: PROXY.name(),\n                value: GlobalValue::CompartmentConstructor,",
       "outcome": "killed",
       "killedBy": [
-        "global_recipes_and_protection"
+        "exact_global_recipe_delta"
       ],
       "class": null,
-      "note": "Make the Proxy global writable."
+      "note": "GLOBALS-1 use dynamic recipe for Proxy"
     },
     {
-      "id": "PROXY-protected-ascii",
+      "id": "P249S032",
       "file": "src/lib.rs",
-      "line": 379,
+      "line": 329,
       "op": "extra",
-      "original": "equals_utf16(\"Proxy\", name) || v28::is_protected(name)",
-      "replacement": "equals_utf16(\"Proxy\", name) || name == [u16::from(b'A')] || v28::is_protected(name)",
+      "original": "PROXY, proxy_object(function_prototype)",
+      "replacement": "PROXY, proxy_object(Id::from_v28(v28::intrinsic(\"Object.prototype\").unwrap()))",
       "outcome": "killed",
       "killedBy": [
-        "adv-queries::adversary_protection_uses_global_names_and_exact_units"
+        "proxy_constructor_and_revocable"
       ],
       "class": null,
-      "note": "Admit an accidental extra protected single-unit name."
+      "note": "SHAPE-1 Proxy uses Object.prototype"
     },
     {
-      "id": "PROXY-protected-extra",
+      "id": "P249S036",
       "file": "src/lib.rs",
-      "line": 379,
+      "line": 335,
       "op": "extra",
-      "original": "equals_utf16(\"Proxy\", name) || v28::is_protected(name)",
-      "replacement": "equals_utf16(\"Proxy\", name) || equals_utf16(\"constructor\", name) || v28::is_protected(name)",
+      "original": "method_object(method, function_prototype)",
+      "replacement": "method_object(method, Id::from_v28(v28::intrinsic(\"Object.prototype\").unwrap()))",
       "outcome": "killed",
       "killedBy": [
-        "adv-queries::adversary_protection_uses_global_names_and_exact_units"
+        "object_constructor_extensions",
+        "proxy_constructor_and_revocable"
       ],
       "class": null,
-      "note": "Confuse the constructor property spelling with a protected name."
+      "note": "OBJECT/SHAPE-1 methods use Object.prototype"
     },
     {
-      "id": "PROXY-protected-inherit",
+      "id": "P249S031",
       "file": "src/lib.rs",
-      "line": 379,
+      "line": 337,
       "op": "extra",
-      "original": "equals_utf16(\"Proxy\", name) || v28::is_protected(name)",
-      "replacement": "equals_utf16(\"Proxy\", name)",
+      "original": "    entries.sort_unstable_by_key(|(id, _)| id.name());\n    let (ids, descriptors): (Vec<_>, Vec<_>) = entries.into_iter().unzip();\n    Manifest {\n        ids: ids.into_boxed_slice(),\n        descriptors: descriptors.into_boxed_slice(),\n        globals: lift_globals(),\n    }\n});\n\n// req: INTRINSIC-PROXY-ID-1\npub fn objects() -> &'static [Id] {\n    &MANIFEST.ids\n}\n\n// req: INTRINSIC-PROXY-ID-1, INTRINSIC-PROXY-QUERY-1\npub fn intrinsic(name: &str) -> Option<Id> {\n    objects()\n        .binary_search_by(|id| id.name().cmp(name))\n        .ok()\n        .map(|index| objects()[index])\n}\n\n// req: INTRINSIC-PROXY-QUERY-1\npub fn object(id: Id) -> &'static Object {\n    let index = objects()\n        .binary_search_by_key(&id.name(), |entry| entry.name())\n        .expect(\"intrinsic ID belongs to the manifest\");\n    &MANIFEST.descriptors[index]\n}\n\n",
+      "replacement": "    entries.sort_unstable_by_key(|(id, _)| id.name());\n    entries.swap(0, 1);\n    let (ids, descriptors): (Vec<_>, Vec<_>) = entries.into_iter().unzip();\n    Manifest {\n        ids: ids.into_boxed_slice(),\n        descriptors: descriptors.into_boxed_slice(),\n        globals: lift_globals(),\n    }\n});\n\n// req: INTRINSIC-PROXY-ID-1\npub fn objects() -> &'static [Id] {\n    &MANIFEST.ids\n}\n\n// req: INTRINSIC-PROXY-ID-1, INTRINSIC-PROXY-QUERY-1\npub fn intrinsic(name: &str) -> Option<Id> {\n    objects()\n        .iter()\n        .position(|id| id.name() == name)\n        .map(|index| objects()[index])\n}\n\n// req: INTRINSIC-PROXY-QUERY-1\npub fn object(id: Id) -> &'static Object {\n    let index = objects()\n        .iter()\n        .position(|entry| *entry == id)\n        .expect(\"intrinsic ID belongs to the manifest\");\n    &MANIFEST.descriptors[index]\n}\n\n",
       "outcome": "killed",
       "killedBy": [
-        "adv-queries::adversary_protection_uses_global_names_and_exact_units",
-        "global_recipes_and_protection"
+        "exact_inventory"
       ],
       "class": null,
-      "note": "Drop protection for the inherited names."
+      "note": "ID-1 swaps the first two enumeration entries while keeping exact linear name and descriptor lookup valid"
     },
     {
-      "id": "PROXY-protected-revocable",
+      "id": "P249S077",
       "file": "src/lib.rs",
-      "line": 379,
+      "line": 352,
       "op": "extra",
-      "original": "equals_utf16(\"Proxy\", name) || v28::is_protected(name)",
-      "replacement": "equals_utf16(\"Proxy\", name) || equals_utf16(\"revocable\", name) || v28::is_protected(name)",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.strip_suffix('\\u{feff}').unwrap_or(name);",
       "outcome": "killed",
       "killedBy": [
-        "adv-queries::adversary_protection_uses_global_names_and_exact_units"
+        "adv-amended-query-boundaries::identity_lookup_rejects_partial_casing_and_suffix_bom"
       ],
       "class": null,
-      "note": "Protect the new method spelling as a global name."
+      "note": "QUERY-1 intrinsic admits BOM suffix spelling"
+    },
+    {
+      "id": "P249S078",
+      "file": "src/lib.rs",
+      "line": 352,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim();",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::identity_lookup_rejects_partial_casing_and_suffix_bom"
+      ],
+      "class": null,
+      "note": "QUERY-1 intrinsic admits whitespace spelling"
+    },
+    {
+      "id": "P249S079",
+      "file": "src/lib.rs",
+      "line": 352,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    if name == \"object.issealed\" { return intrinsic(\"Object.isSealed\"); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::identity_lookup_rejects_partial_casing_and_suffix_bom"
+      ],
+      "class": null,
+      "note": "QUERY-1 intrinsic admits all lower spelling"
+    },
+    {
+      "id": "P249S080",
+      "file": "src/lib.rs",
+      "line": 352,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    if name == \"object.assign\" { return intrinsic(\"Object.assign\"); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::identity_lookup_rejects_partial_casing_and_suffix_bom"
+      ],
+      "class": null,
+      "note": "QUERY-1 alias partial casing object.assign to Object.assign"
+    },
+    {
+      "id": "P249S081",
+      "file": "src/lib.rs",
+      "line": 352,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    if name == \"Object.issealed\" { return intrinsic(\"Object.isSealed\"); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::identity_lookup_rejects_partial_casing_and_suffix_bom"
+      ],
+      "class": null,
+      "note": "QUERY-1 alias partial casing Object.issealed to Object.isSealed"
+    },
+    {
+      "id": "P249S082",
+      "file": "src/lib.rs",
+      "line": 352,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    if name == \"object.seal\" { return intrinsic(\"Object.seal\"); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::identity_lookup_rejects_partial_casing_and_suffix_bom"
+      ],
+      "class": null,
+      "note": "QUERY-1 alias partial casing object.seal to Object.seal"
+    },
+    {
+      "id": "P249S083",
+      "file": "src/lib.rs",
+      "line": 352,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    if name == \"reflect.get\" { return intrinsic(\"Reflect.get\"); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::identity_lookup_rejects_partial_casing_and_suffix_bom"
+      ],
+      "class": null,
+      "note": "QUERY-1 alias partial casing reflect.get to Reflect.get"
+    },
+    {
+      "id": "P249S084",
+      "file": "src/lib.rs",
+      "line": 352,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    if name == \"Proxy.Revocable\" { return intrinsic(\"Proxy.revocable\"); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::identity_lookup_rejects_partial_casing_and_suffix_bom"
+      ],
+      "class": null,
+      "note": "QUERY-1 alias partial casing Proxy.Revocable to Proxy.revocable"
+    },
+    {
+      "id": "P249S085",
+      "file": "src/lib.rs",
+      "line": 352,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    if name == \"proxy.revocable\" { return intrinsic(\"Proxy.revocable\"); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::identity_lookup_rejects_partial_casing_and_suffix_bom"
+      ],
+      "class": null,
+      "note": "QUERY-1 alias partial casing proxy.revocable to Proxy.revocable"
+    },
+    {
+      "id": "P249S106",
+      "file": "src/lib.rs",
+      "line": 352,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    if name == \"Map\\0\" { return intrinsic(\"Map\"); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::identity_lookup_rejects_partial_casing_and_suffix_bom"
+      ],
+      "class": null,
+      "note": "Retained QUERY-1 probe: alias an inherited identity on a single trailing NUL"
+    },
+    {
+      "id": "P249S105",
+      "file": "src/lib.rs",
+      "line": 364,
+      "op": "extra",
+      "original": "    &MANIFEST.descriptors[index]",
+      "replacement": "    Box::leak(Box::new(MANIFEST.descriptors[index]))",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "unpromised",
+      "note": "The current INTRINSIC-PROXY-QUERY-1 contract guarantees immutable contents, with no retained allocation bound. Repeated object(Object) calls return equal records at distinct live addresses and retain one new allocation on each call. The resource behavior needs a separately qualified bound."
+    },
+    {
+      "id": "P249S086",
+      "file": "src/lib.rs",
+      "line": 369,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(|row| match row.key {",
+      "replacement": "    if id.name() == \"Object\" && \"Assign\".encode_utf16().eq(key.iter().copied()) { return own_string(id, &\"assign\".encode_utf16().collect::<Vec<_>>()); }\n    object(id).own.iter().find(|row| match row.key {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::descriptor_lookup_uses_exact_units_and_requested_owner"
+      ],
+      "class": null,
+      "note": "QUERY-1 Object aliases noncanonical key Assign to assign"
+    },
+    {
+      "id": "P249S087",
+      "file": "src/lib.rs",
+      "line": 369,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(|row| match row.key {",
+      "replacement": "    if id.name() == \"Object\" && \"isSealed\\u{feff}\".encode_utf16().eq(key.iter().copied()) { return own_string(id, &\"isSealed\".encode_utf16().collect::<Vec<_>>()); }\n    object(id).own.iter().find(|row| match row.key {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::descriptor_lookup_uses_exact_units_and_requested_owner"
+      ],
+      "class": null,
+      "note": "QUERY-1 Object aliases noncanonical key isSealed\\u{feff} to isSealed"
+    },
+    {
+      "id": "P249S088",
+      "file": "src/lib.rs",
+      "line": 369,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(|row| match row.key {",
+      "replacement": "    if id.name() == \"Object\" && \"\\tseal\".encode_utf16().eq(key.iter().copied()) { return own_string(id, &\"seal\".encode_utf16().collect::<Vec<_>>()); }\n    object(id).own.iter().find(|row| match row.key {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::descriptor_lookup_uses_exact_units_and_requested_owner"
+      ],
+      "class": null,
+      "note": "QUERY-1 Object aliases noncanonical key \\tseal to seal"
+    },
+    {
+      "id": "P249S089",
+      "file": "src/lib.rs",
+      "line": 369,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(|row| match row.key {",
+      "replacement": "    if id.name() == \"Object\" && \"seal\\u{200b}\".encode_utf16().eq(key.iter().copied()) { return own_string(id, &\"seal\".encode_utf16().collect::<Vec<_>>()); }\n    object(id).own.iter().find(|row| match row.key {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::descriptor_lookup_uses_exact_units_and_requested_owner"
+      ],
+      "class": null,
+      "note": "QUERY-1 Object aliases noncanonical key seal\\u{200b} to seal"
+    },
+    {
+      "id": "P249S090",
+      "file": "src/lib.rs",
+      "line": 369,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(|row| match row.key {",
+      "replacement": "    if id.name() == \"Object\" && \"assign\\0junk\".encode_utf16().eq(key.iter().copied()) { return own_string(id, &\"assign\".encode_utf16().collect::<Vec<_>>()); }\n    object(id).own.iter().find(|row| match row.key {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::descriptor_lookup_uses_exact_units_and_requested_owner"
+      ],
+      "class": null,
+      "note": "QUERY-1 Object aliases noncanonical key assign\\0junk to assign"
+    },
+    {
+      "id": "P249S091",
+      "file": "src/lib.rs",
+      "line": 369,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(|row| match row.key {",
+      "replacement": "    if id.name() == \"Proxy\" && \"Revocable\".encode_utf16().eq(key.iter().copied()) { return own_string(id, &\"revocable\".encode_utf16().collect::<Vec<_>>()); }\n    object(id).own.iter().find(|row| match row.key {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::descriptor_lookup_uses_exact_units_and_requested_owner"
+      ],
+      "class": null,
+      "note": "QUERY-1 Proxy aliases noncanonical key Revocable to revocable"
+    },
+    {
+      "id": "P249S092",
+      "file": "src/lib.rs",
+      "line": 369,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(|row| match row.key {",
+      "replacement": "    if id.name() == \"Reflect\" && \"getPrototypeof\".encode_utf16().eq(key.iter().copied()) { return own_string(id, &\"getPrototypeOf\".encode_utf16().collect::<Vec<_>>()); }\n    object(id).own.iter().find(|row| match row.key {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::descriptor_lookup_uses_exact_units_and_requested_owner"
+      ],
+      "class": null,
+      "note": "QUERY-1 Reflect aliases noncanonical key getPrototypeof to getPrototypeOf"
+    },
+    {
+      "id": "P249S093",
+      "file": "src/lib.rs",
+      "line": 369,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(|row| match row.key {",
+      "replacement": "    if id.name() == \"String.prototype\" && \"toString\\u{feff}\".encode_utf16().eq(key.iter().copied()) { return own_string(id, &\"toString\".encode_utf16().collect::<Vec<_>>()); }\n    object(id).own.iter().find(|row| match row.key {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::descriptor_lookup_uses_exact_units_and_requested_owner"
+      ],
+      "class": null,
+      "note": "QUERY-1 String.prototype aliases noncanonical key toString\\u{feff} to toString"
+    },
+    {
+      "id": "P249S094",
+      "file": "src/lib.rs",
+      "line": 369,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(|row| match row.key {",
+      "replacement": "    if id.name() == \"Proxy.revocable\" && \"Name\".encode_utf16().eq(key.iter().copied()) { return own_string(id, &\"name\".encode_utf16().collect::<Vec<_>>()); }\n    object(id).own.iter().find(|row| match row.key {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::descriptor_lookup_uses_exact_units_and_requested_owner"
+      ],
+      "class": null,
+      "note": "QUERY-1 Proxy.revocable aliases noncanonical key Name to name"
+    },
+    {
+      "id": "P249S095",
+      "file": "src/lib.rs",
+      "line": 369,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(|row| match row.key {",
+      "replacement": "    if id.name() == \"Proxy\" && \"assign\".encode_utf16().eq(key.iter().copied()) { return own_string(intrinsic(\"Object\").unwrap(), key); }\n    object(id).own.iter().find(|row| match row.key {",
+      "outcome": "killed",
+      "killedBy": [
+        "exhaustive_lookup_and_near_misses"
+      ],
+      "class": null,
+      "note": "QUERY-1 wrong owner Proxy falls back to Object.assign"
+    },
+    {
+      "id": "P249S096",
+      "file": "src/lib.rs",
+      "line": 369,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(|row| match row.key {",
+      "replacement": "    if id.name() == \"Reflect\" && \"isSealed\".encode_utf16().eq(key.iter().copied()) { return own_string(intrinsic(\"Object\").unwrap(), key); }\n    object(id).own.iter().find(|row| match row.key {",
+      "outcome": "killed",
+      "killedBy": [
+        "exhaustive_lookup_and_near_misses"
+      ],
+      "class": null,
+      "note": "QUERY-1 wrong owner Reflect falls back to Object.isSealed"
+    },
+    {
+      "id": "P249S097",
+      "file": "src/lib.rs",
+      "line": 369,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(|row| match row.key {",
+      "replacement": "    if id.name() == \"Object.assign\" && \"seal\".encode_utf16().eq(key.iter().copied()) { return own_string(intrinsic(\"Object\").unwrap(), key); }\n    object(id).own.iter().find(|row| match row.key {",
+      "outcome": "killed",
+      "killedBy": [
+        "exhaustive_lookup_and_near_misses"
+      ],
+      "class": null,
+      "note": "QUERY-1 wrong owner Object.assign falls back to Object.seal"
+    },
+    {
+      "id": "P249S098",
+      "file": "src/lib.rs",
+      "line": 369,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(|row| match row.key {",
+      "replacement": "    if id.name() == \"Reflect.get\" && \"get\".encode_utf16().eq(key.iter().copied()) { return own_string(intrinsic(\"Reflect\").unwrap(), key); }\n    object(id).own.iter().find(|row| match row.key {",
+      "outcome": "killed",
+      "killedBy": [
+        "exhaustive_lookup_and_near_misses"
+      ],
+      "class": null,
+      "note": "QUERY-1 wrong owner Reflect.get falls back to Reflect.get"
+    },
+    {
+      "id": "P249S099",
+      "file": "src/lib.rs",
+      "line": 369,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(|row| match row.key {",
+      "replacement": "    if id.name() == \"Reflect\" && \"revocable\".encode_utf16().eq(key.iter().copied()) { return own_string(intrinsic(\"Proxy\").unwrap(), key); }\n    object(id).own.iter().find(|row| match row.key {",
+      "outcome": "killed",
+      "killedBy": [
+        "exhaustive_lookup_and_near_misses"
+      ],
+      "class": null,
+      "note": "QUERY-1 wrong owner Reflect falls back to Proxy.revocable"
+    },
+    {
+      "id": "P249S100",
+      "file": "src/lib.rs",
+      "line": 369,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(|row| match row.key {",
+      "replacement": "    if id.name() == \"Number\" && \"freeze\".encode_utf16().eq(key.iter().copied()) { return own_string(intrinsic(\"Object\").unwrap(), key); }\n    object(id).own.iter().find(|row| match row.key {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::descriptor_lookup_uses_exact_units_and_requested_owner"
+      ],
+      "class": null,
+      "note": "QUERY-1 wrong owner Number falls back to Object.freeze"
+    },
+    {
+      "id": "P249S101",
+      "file": "src/lib.rs",
+      "line": 369,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(|row| match row.key {",
+      "replacement": "    if id.name() == \"Proxy\" && \"bind\".encode_utf16().eq(key.iter().copied()) { return own_string(intrinsic(\"Function.prototype\").unwrap(), key); }\n    object(id).own.iter().find(|row| match row.key {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::descriptor_lookup_uses_exact_units_and_requested_owner"
+      ],
+      "class": null,
+      "note": "QUERY-1 wrong owner Proxy falls back to Function.prototype.bind"
+    },
+    {
+      "id": "P249S102",
+      "file": "src/lib.rs",
+      "line": 369,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(|row| match row.key {",
+      "replacement": "    if id.name() == \"String\" && \"isArray\".encode_utf16().eq(key.iter().copied()) { return own_string(intrinsic(\"Array\").unwrap(), key); }\n    object(id).own.iter().find(|row| match row.key {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::descriptor_lookup_uses_exact_units_and_requested_owner"
+      ],
+      "class": null,
+      "note": "QUERY-1 wrong owner String falls back to Array.isArray"
+    },
+    {
+      "id": "P249S103",
+      "file": "src/lib.rs",
+      "line": 369,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(|row| match row.key {",
+      "replacement": "    let filtered: Vec<_> = key.iter().copied().filter(|unit| *unit < 0xd800 || *unit > 0xdfff).collect();\n    let key = &filtered;\n    object(id).own.iter().find(|row| match row.key {",
+      "outcome": "killed",
+      "killedBy": [
+        "exhaustive_lookup_and_near_misses",
+        "randomized_utf16_inputs"
+      ],
+      "class": null,
+      "note": "QUERY-1 strips lone surrogate code units"
+    },
+    {
+      "id": "P249S104",
+      "file": "src/lib.rs",
+      "line": 369,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(|row| match row.key {",
+      "replacement": "    let key = key.strip_suffix(&[0xfeff]).unwrap_or(key);\n    object(id).own.iter().find(|row| match row.key {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::descriptor_lookup_uses_exact_units_and_requested_owner"
+      ],
+      "class": null,
+      "note": "QUERY-1 strips trailing UTF-16 BOM"
+    },
+    {
+      "id": "P249S107",
+      "file": "src/lib.rs",
+      "line": 370,
+      "op": "extra",
+      "original": "Key::String(name) => name.encode_utf16().eq(key.iter().copied()),",
+      "replacement": "Key::String(name) => name.encode_utf16().eq(key.iter().copied()) || name == \"constructor\" && key.first() == Some(&0xfeff) && name.encode_utf16().eq(key[1..].iter().copied()),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::descriptor_lookup_uses_exact_units_and_requested_owner"
+      ],
+      "class": null,
+      "note": "Retained QUERY-1 probe: ignore a leading BOM on the inherited constructor key"
+    },
+    {
+      "id": "P249S048",
+      "file": "src/lib.rs",
+      "line": 385,
+      "op": "extra",
+      "original": "id.as_v28().and_then(v28::scalar_slot)",
+      "replacement": "None",
+      "outcome": "killed",
+      "killedBy": [
+        "inherited_graph"
+      ],
+      "class": null,
+      "note": "LIFT-1 omit inherited scalar slots"
+    },
+    {
+      "id": "P249S053",
+      "file": "src/lib.rs",
+      "line": 395,
+      "op": "extra",
+      "original": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+      "replacement": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"\\u{feff}Proxy\".encode_utf16().eq(name.iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_global_recipe_delta"
+      ],
+      "class": null,
+      "note": "GLOBALS-1 erroneously protect leading BOM Proxy"
+    },
+    {
+      "id": "P249S054",
+      "file": "src/lib.rs",
+      "line": 395,
+      "op": "extra",
+      "original": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+      "replacement": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"Proxy\\u{feff}\".encode_utf16().eq(name.iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::protection_matches_frozen_delta_on_near_misses"
+      ],
+      "class": null,
+      "note": "GLOBALS-1 erroneously protect trailing BOM Proxy"
+    },
+    {
+      "id": "P249S055",
+      "file": "src/lib.rs",
+      "line": 395,
+      "op": "extra",
+      "original": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+      "replacement": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"\\u{200b}Proxy\".encode_utf16().eq(name.iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::protection_matches_frozen_delta_on_near_misses"
+      ],
+      "class": null,
+      "note": "GLOBALS-1 erroneously protect leading zero-width-space Proxy"
+    },
+    {
+      "id": "P249S056",
+      "file": "src/lib.rs",
+      "line": 395,
+      "op": "extra",
+      "original": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+      "replacement": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"Proxy\\u{200b}\".encode_utf16().eq(name.iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::protection_matches_frozen_delta_on_near_misses"
+      ],
+      "class": null,
+      "note": "GLOBALS-1 erroneously protect trailing zero-width-space Proxy"
+    },
+    {
+      "id": "P249S057",
+      "file": "src/lib.rs",
+      "line": 395,
+      "op": "extra",
+      "original": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+      "replacement": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"\\u{00a0}Proxy\".encode_utf16().eq(name.iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::protection_matches_frozen_delta_on_near_misses"
+      ],
+      "class": null,
+      "note": "GLOBALS-1 erroneously protect leading NBSP Proxy"
+    },
+    {
+      "id": "P249S058",
+      "file": "src/lib.rs",
+      "line": 395,
+      "op": "extra",
+      "original": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+      "replacement": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"Proxy\\u{00a0}\".encode_utf16().eq(name.iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::protection_matches_frozen_delta_on_near_misses"
+      ],
+      "class": null,
+      "note": "GLOBALS-1 erroneously protect trailing NBSP Proxy"
+    },
+    {
+      "id": "P249S059",
+      "file": "src/lib.rs",
+      "line": 395,
+      "op": "extra",
+      "original": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+      "replacement": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"\\rProxy\".encode_utf16().eq(name.iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::protection_matches_frozen_delta_on_near_misses"
+      ],
+      "class": null,
+      "note": "GLOBALS-1 erroneously protect leading CR Proxy"
+    },
+    {
+      "id": "P249S060",
+      "file": "src/lib.rs",
+      "line": 395,
+      "op": "extra",
+      "original": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+      "replacement": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"Proxy\\r\".encode_utf16().eq(name.iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::protection_matches_frozen_delta_on_near_misses"
+      ],
+      "class": null,
+      "note": "GLOBALS-1 erroneously protect trailing CR Proxy"
+    },
+    {
+      "id": "P249S061",
+      "file": "src/lib.rs",
+      "line": 395,
+      "op": "extra",
+      "original": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+      "replacement": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"\\tProxy\".encode_utf16().eq(name.iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::protection_matches_frozen_delta_on_near_misses"
+      ],
+      "class": null,
+      "note": "GLOBALS-1 erroneously protect leading tab Proxy"
+    },
+    {
+      "id": "P249S062",
+      "file": "src/lib.rs",
+      "line": 395,
+      "op": "extra",
+      "original": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+      "replacement": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"Proxy\\t\".encode_utf16().eq(name.iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::protection_matches_frozen_delta_on_near_misses"
+      ],
+      "class": null,
+      "note": "GLOBALS-1 erroneously protect trailing tab Proxy"
+    },
+    {
+      "id": "P249S063",
+      "file": "src/lib.rs",
+      "line": 395,
+      "op": "extra",
+      "original": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+      "replacement": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \" Proxy\".encode_utf16().eq(name.iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::protection_matches_frozen_delta_on_near_misses"
+      ],
+      "class": null,
+      "note": "GLOBALS-1 erroneously protect leading space Proxy"
+    },
+    {
+      "id": "P249S064",
+      "file": "src/lib.rs",
+      "line": 395,
+      "op": "extra",
+      "original": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+      "replacement": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"Proxy \".encode_utf16().eq(name.iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::protection_matches_frozen_delta_on_near_misses"
+      ],
+      "class": null,
+      "note": "GLOBALS-1 erroneously protect trailing space Proxy"
+    },
+    {
+      "id": "P249S065",
+      "file": "src/lib.rs",
+      "line": 395,
+      "op": "extra",
+      "original": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+      "replacement": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"Object.assign\".encode_utf16().eq(name.iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::protection_matches_frozen_delta_on_near_misses"
+      ],
+      "class": null,
+      "note": "GLOBALS-1 overprotect Object.assign outside recipes"
+    },
+    {
+      "id": "P249S066",
+      "file": "src/lib.rs",
+      "line": 395,
+      "op": "extra",
+      "original": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+      "replacement": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"Object.isSealed\".encode_utf16().eq(name.iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::protection_matches_frozen_delta_on_near_misses"
+      ],
+      "class": null,
+      "note": "GLOBALS-1 overprotect Object.isSealed outside recipes"
+    },
+    {
+      "id": "P249S067",
+      "file": "src/lib.rs",
+      "line": 395,
+      "op": "extra",
+      "original": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+      "replacement": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"Object.seal\".encode_utf16().eq(name.iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::protection_matches_frozen_delta_on_near_misses"
+      ],
+      "class": null,
+      "note": "GLOBALS-1 overprotect Object.seal outside recipes"
+    },
+    {
+      "id": "P249S068",
+      "file": "src/lib.rs",
+      "line": 395,
+      "op": "extra",
+      "original": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+      "replacement": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"__proto__\".encode_utf16().eq(name.iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::protection_matches_frozen_delta_on_near_misses"
+      ],
+      "class": null,
+      "note": "GLOBALS-1 overprotect __proto__ outside recipes"
+    },
+    {
+      "id": "P249S069",
+      "file": "src/lib.rs",
+      "line": 395,
+      "op": "extra",
+      "original": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+      "replacement": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"revoke\".encode_utf16().eq(name.iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::protection_matches_frozen_delta_on_near_misses"
+      ],
+      "class": null,
+      "note": "GLOBALS-1 overprotect revoke outside recipes"
+    },
+    {
+      "id": "P249S070",
+      "file": "src/lib.rs",
+      "line": 395,
+      "op": "extra",
+      "original": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+      "replacement": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"Reflect.set\".encode_utf16().eq(name.iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::protection_matches_frozen_delta_on_near_misses"
+      ],
+      "class": null,
+      "note": "GLOBALS-1 overprotect Reflect.set outside recipes"
+    },
+    {
+      "id": "P249S071",
+      "file": "src/lib.rs",
+      "line": 395,
+      "op": "extra",
+      "original": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+      "replacement": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"Prototype\".encode_utf16().eq(name.iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::protection_matches_frozen_delta_on_near_misses"
+      ],
+      "class": null,
+      "note": "GLOBALS-1 overprotect Prototype outside recipes"
+    },
+    {
+      "id": "P249S072",
+      "file": "src/lib.rs",
+      "line": 395,
+      "op": "extra",
+      "original": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+      "replacement": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"Proxy.prototype\".encode_utf16().eq(name.iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::protection_matches_frozen_delta_on_near_misses"
+      ],
+      "class": null,
+      "note": "GLOBALS-1 overprotect Proxy.prototype outside recipes"
+    },
+    {
+      "id": "P249S073",
+      "file": "src/lib.rs",
+      "line": 395,
+      "op": "extra",
+      "original": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+      "replacement": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || name == [80, 114, 111, 120, 121, 0xd800]",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::protection_matches_frozen_delta_on_near_misses"
+      ],
+      "class": null,
+      "note": "GLOBALS-1 overprotect Proxy with trailing lone high surrogate"
+    },
+    {
+      "id": "P249S074",
+      "file": "src/lib.rs",
+      "line": 395,
+      "op": "extra",
+      "original": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+      "replacement": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || name == [80, 114, 0xdfff, 111, 120, 121]",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::protection_matches_frozen_delta_on_near_misses"
+      ],
+      "class": null,
+      "note": "GLOBALS-1 overprotect Proxy with embedded lone low surrogate"
+    },
+    {
+      "id": "P249S075",
+      "file": "src/lib.rs",
+      "line": 395,
+      "op": "extra",
+      "original": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+      "replacement": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || name == [80, 114, 111, 120, 121, 0]",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_global_recipe_delta"
+      ],
+      "class": null,
+      "note": "GLOBALS-1 overprotect Proxy with trailing NUL"
+    },
+    {
+      "id": "P249S076",
+      "file": "src/lib.rs",
+      "line": 395,
+      "op": "extra",
+      "original": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+      "replacement": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || name == [80, 114, 0, 111, 120, 121]",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::protection_matches_frozen_delta_on_near_misses"
+      ],
+      "class": null,
+      "note": "GLOBALS-1 overprotect Proxy with embedded NUL"
+    },
+    {
+      "id": "P249S108",
+      "file": "src/lib.rs",
+      "line": 395,
+      "op": "extra",
+      "original": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+      "replacement": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"constructor\".encode_utf16().eq(name.iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "randomized_utf16_inputs"
+      ],
+      "class": null,
+      "note": "Retained GLOBALS-1 probe: protect the constructor own-key spelling"
+    },
+    {
+      "id": "P249S109",
+      "file": "src/lib.rs",
+      "line": 395,
+      "op": "extra",
+      "original": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+      "replacement": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"revocable\".encode_utf16().eq(name.iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "randomized_utf16_inputs"
+      ],
+      "class": null,
+      "note": "Retained GLOBALS-1 probe: protect the revocable own-key spelling"
+    },
+    {
+      "id": "P249S110",
+      "file": "src/lib.rs",
+      "line": 395,
+      "op": "extra",
+      "original": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+      "replacement": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || [u16::from(b'A')] == name",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-amended-query-boundaries::protection_matches_frozen_delta_on_near_misses"
+      ],
+      "class": null,
+      "note": "Retained GLOBALS-1 probe: protect an extra one-unit name A"
     }
   ],
   "retained": [],

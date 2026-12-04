@@ -1,0 +1,79 @@
+{
+  "implHash": "12cf8b12b9422dd10e857c4b24bfebf3dcb7a78786ae5ac0b77ab1919d1a08fb",
+  "checkHash": "936e5b0b9efffea3151a52df900272e639662fc95378c86ae34ed37928349b53",
+  "baselineMs": 30087,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "P249S106",
+      "file": "src/lib.rs",
+      "line": 352,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    if name == \"Map\\0\" { return intrinsic(\"Map\"); }",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-PROXY-QUERY-1 requires canonical UTF-8 identity queries and retained v28 query answers. This mutant resolves a distinct spelling absent from both manifests."
+    },
+    {
+      "id": "P249S107",
+      "file": "src/lib.rs",
+      "line": 370,
+      "op": "extra",
+      "original": "Key::String(name) => name.encode_utf16().eq(key.iter().copied()),",
+      "replacement": "Key::String(name) => name.encode_utf16().eq(key.iter().copied()) || name == \"constructor\" && key.first() == Some(&0xfeff) && name.encode_utf16().eq(key[1..].iter().copied()),",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-PROXY-QUERY-1 compares complete UTF-16 code-unit sequences and only the requested owner’s descriptors. This mutant returns a row absent for the exact owner and key."
+    },
+    {
+      "id": "P249S108",
+      "file": "src/lib.rs",
+      "line": 395,
+      "op": "extra",
+      "original": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+      "replacement": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"constructor\".encode_utf16().eq(name.iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "randomized_utf16_inputs"
+      ],
+      "class": null,
+      "note": "Retained GLOBALS-1 probe: protect the constructor own-key spelling"
+    },
+    {
+      "id": "P249S109",
+      "file": "src/lib.rs",
+      "line": 395,
+      "op": "extra",
+      "original": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+      "replacement": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"revocable\".encode_utf16().eq(name.iter().copied())",
+      "outcome": "killed",
+      "killedBy": [
+        "randomized_utf16_inputs"
+      ],
+      "class": null,
+      "note": "Retained GLOBALS-1 probe: protect the revocable own-key spelling"
+    },
+    {
+      "id": "P249S110",
+      "file": "src/lib.rs",
+      "line": 395,
+      "op": "extra",
+      "original": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+      "replacement": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || [u16::from(b'A')] == name",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-PROXY-GLOBALS-1 permits precisely the v28 protected UTF-16 spellings plus exact Proxy. This mutant protects another spelling accepted by neither set."
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

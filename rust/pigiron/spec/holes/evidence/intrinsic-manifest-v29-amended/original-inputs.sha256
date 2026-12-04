@@ -1,0 +1,8 @@
+2c3e7f92954c4c8b662b67bc03eda1e39250f879acb8e6b95c0b766c7ea72ea1  rust/pigiron/spec/nodes/intrinsic-manifest-v29.md
+0f73fc2430ee32b3f3f67e120c6a2477f6203e907bea0baf3cbe9031c26ae98e  rust/pigiron/gen/intrinsic-manifest-v29/check/checks.rs
+0ffdfdfa93442cbad642bb33db3c54410523b61c2348d846bc3828e9c2a47b73  rust/pigiron/gen/intrinsic-manifest-v29/check/inputs.sha256
+898447018093daa2b2927197b469bcad0347445b344b99b67da9f80982c5c6ca  rust/pigiron/gen/intrinsic-manifest-v29/src/lib.rs
+d84813c6cb1760f7231adfb6250f4dc2dede44f7e9369e7ba71200e4f9a9bf8e  rust/pigiron/gen/intrinsic-manifest-v29/Cargo.lock
+ef39dd8b6571712ae89e52dce9e16a533bc8cdf342298842113dcfa87ebd24ca  rust/pigiron/gen/intrinsic-manifest-v29/Cargo.toml
+b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d  rust/pigiron/gen/intrinsic-manifest-v29/compiler.txt
+78c3c36012a211ed9422b9fcff1beff325091aef7fcadc6b2405fd333a6408eb  /private/tmp/pigiron-v29-249-mutants/extra.json

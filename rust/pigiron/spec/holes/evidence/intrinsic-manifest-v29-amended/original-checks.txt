@@ -1,0 +1,12 @@
+check gen/intrinsic-manifest-v29/  OK
+  pass   RUST-UNIT-1rust-unit      isolated Cargo profile, unsafe-code lint and pinned compiler
+  pass   RUST-UNIT-2rust-unit      scoped graph-input digest
+  manual RUST-SAFE-1safe-rust      not mechanised
+  manual RUST-BOUNDARY-1safe-rust      not mechanised
+  manual SPEC-AUTHOR-1spec-first     not mechanised
+  manual SPEC-TRACE-1spec-first     not mechanised
+  pass   TRACE-1   traceability   literal Rust check citations, reconciled with the Cargo test harness
+  pass   TRACE-2   traceability   literal Rust implementation citations
+  pass   TRACE-3   traceability   citation IDs exist in the graph
+  pass   tests     cargo          8/8 passed
+check: 1 unit(s), 0 failed

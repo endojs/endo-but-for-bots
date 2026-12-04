@@ -1,0 +1,10 @@
+mutate intrinsic-manifest-v29: classified P249S106 as gap, P249S107 as gap, P249S110 as gap; wrote gen/intrinsic-manifest-v29/mutation.json
+  generated: 0 (comparison 0, assignment 0, boolean 0), 5 extras
+  run: 5 (invalid 0, killed 2, timeout 0, survived 3); not run: 0
+  mutation score: 2 of 5 = 40.0% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (3):
+  gap (3):
+    P249S106  src/lib.rs:352  extra  pub fn intrinsic(name: &str) -> Option<Id> { → pub fn intrinsic(name: &str) -> Option<Id> { if name == "Ma…  — INTRINSIC-PROXY-QUERY-1 requires canonical UTF-8 identity queries and retained v28 query answers. This mutant resolves a distinct spelling absent from both manifests.
+    P249S107  src/lib.rs:370  extra  Key::String(name) => name.encode_utf16().eq(key.iter().copi… → Key::String(name) => name.encode_utf16().eq(key.iter().copi…  — INTRINSIC-PROXY-QUERY-1 compares complete UTF-16 code-unit sequences and only the requested owner’s descriptors. This mutant returns a row absent for the exact owner and key.
+    P249S110  src/lib.rs:395  extra  PROXY.name().encode_utf16().eq(name.iter().copied()) || v28… → PROXY.name().encode_utf16().eq(name.iter().copied()) || v28…  — INTRINSIC-PROXY-GLOBALS-1 permits precisely the v28 protected UTF-16 spellings plus exact Proxy. This mutant protects another spelling accepted by neither set.
+verdict: 3 gap — classify every survivor (mutate intrinsic-manifest-v29 --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate intrinsic-manifest-v29 --materialize <mutant> <dir>) and record a check-gap hole

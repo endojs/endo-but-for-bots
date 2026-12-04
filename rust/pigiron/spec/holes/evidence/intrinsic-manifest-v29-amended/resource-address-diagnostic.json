@@ -1,0 +1,29 @@
+{
+  "implHash": "12cf8b12b9422dd10e857c4b24bfebf3dcb7a78786ae5ac0b77ab1919d1a08fb",
+  "checkHash": "041b94d61d4038bcab75ccb4a8eae17e5059cffff7f73a651dc155d8ece3b1b8",
+  "baselineMs": 29405,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "P249S105",
+      "file": "src/lib.rs",
+      "line": 364,
+      "op": "extra",
+      "original": "    &MANIFEST.descriptors[index]",
+      "replacement": "    Box::leak(Box::new(MANIFEST.descriptors[index]))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-address-diagnostic::diagnostic_repeated_lookup_record_addresses"
+      ],
+      "class": null,
+      "note": "QUERY-1 allocates and leaks an immutable object copy each call; stable address not explicit"
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

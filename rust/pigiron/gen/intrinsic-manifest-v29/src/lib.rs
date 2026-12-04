@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use std::sync::OnceLock;
+use std::sync::LazyLock;
 
 use pigiron_intrinsic_manifest_v28 as v28;
 
@@ -9,105 +9,34 @@ pub use v28::{Dispatch, Key, ScalarSlot, SymbolId, symbol, symbols};
 
 pub const PROFILE: &str = "locked-realm-bootstrap-v29";
 
+// req: INTRINSIC-PROXY-ID-1
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-struct Added {
-    name: &'static str,
-    length: u32,
-}
-
-// req: INTRINSIC-PROXY-ID-1, INTRINSIC-PROXY-SHAPE-1
-const PROXY: Added = Added {
-    name: "Proxy",
-    length: 2,
-};
-const REVOCABLE: Added = Added {
-    name: "Proxy.revocable",
-    length: 2,
-};
-
-// req: INTRINSIC-PROXY-ID-1, INTRINSIC-PROXY-REFLECT-1
-const REFLECT_ADDITIONS: [Added; 10] = [
-    Added {
-        name: "Reflect.defineProperty",
-        length: 3,
-    },
-    Added {
-        name: "Reflect.deleteProperty",
-        length: 2,
-    },
-    Added {
-        name: "Reflect.get",
-        length: 2,
-    },
-    Added {
-        name: "Reflect.getOwnPropertyDescriptor",
-        length: 2,
-    },
-    Added {
-        name: "Reflect.getPrototypeOf",
-        length: 1,
-    },
-    Added {
-        name: "Reflect.has",
-        length: 2,
-    },
-    Added {
-        name: "Reflect.isExtensible",
-        length: 1,
-    },
-    Added {
-        name: "Reflect.preventExtensions",
-        length: 1,
-    },
-    Added {
-        name: "Reflect.set",
-        length: 3,
-    },
-    Added {
-        name: "Reflect.setPrototypeOf",
-        length: 2,
-    },
-];
-
-impl Added {
-    fn function_name(self) -> &'static str {
-        self.name.split_once('.').map_or(self.name, |(_, key)| key)
-    }
-}
+pub struct Id(Identity);
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 enum Identity {
     Inherited(v28::Id),
-    Added(Added),
+    Added(&'static str),
 }
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub struct Id(Identity);
-
+// req: INTRINSIC-PROXY-ID-1
 impl Id {
-    // req: INTRINSIC-PROXY-ID-1
     pub fn name(self) -> &'static str {
         match self.0 {
             Identity::Inherited(id) => id.name(),
-            Identity::Added(added) => added.name,
+            Identity::Added(name) => name,
         }
     }
 
-    // req: INTRINSIC-PROXY-ID-1
     pub fn from_v28(id: v28::Id) -> Self {
         Self(Identity::Inherited(id))
     }
 
-    // req: INTRINSIC-PROXY-ID-1
     pub fn as_v28(self) -> Option<v28::Id> {
         match self.0 {
             Identity::Inherited(id) => Some(id),
             Identity::Added(_) => None,
         }
-    }
-
-    fn added(added: Added) -> Self {
-        Self(Identity::Added(added))
     }
 }
 
@@ -159,30 +88,91 @@ pub struct Global {
     pub configurable: bool,
 }
 
-// req: INTRINSIC-PROXY-ID-1
-pub fn objects() -> &'static [Id] {
-    static IDS: OnceLock<Box<[Id]>> = OnceLock::new();
-    IDS.get_or_init(|| {
-        let mut ids: Vec<_> = v28::objects().iter().copied().map(Id::from_v28).collect();
-        ids.extend(
-            [PROXY, REVOCABLE]
-                .into_iter()
-                .chain(REFLECT_ADDITIONS)
-                .map(Id::added),
-        );
-        ids.sort_unstable_by_key(|id| id.name());
-        ids.into_boxed_slice()
-    })
+struct Method {
+    name: &'static str,
+    length: f64,
 }
 
-fn index(name: &str) -> Option<usize> {
-    objects().binary_search_by_key(&name, |id| id.name()).ok()
+impl Method {
+    fn key(&self) -> &'static str {
+        self.name.split_once('.').expect("qualified method name").1
+    }
+
+    fn id(&self) -> Id {
+        Id(Identity::Added(self.name))
+    }
+
+    fn descriptor(&self) -> OwnProperty {
+        locked_data(self.key(), Value::Object(self.id()))
+    }
 }
 
-// req: INTRINSIC-PROXY-QUERY-1
-pub fn intrinsic(name: &str) -> Option<Id> {
-    index(name).map(|position| objects()[position])
-}
+// req: INTRINSIC-PROXY-ID-1, INTRINSIC-PROXY-OBJECT-1
+const OBJECT_METHODS: [Method; 3] = [
+    Method {
+        name: "Object.assign",
+        length: 2.0,
+    },
+    Method {
+        name: "Object.isSealed",
+        length: 1.0,
+    },
+    Method {
+        name: "Object.seal",
+        length: 1.0,
+    },
+];
+
+// req: INTRINSIC-PROXY-ID-1, INTRINSIC-PROXY-REFLECT-1
+const REFLECT_METHODS: [Method; 10] = [
+    Method {
+        name: "Reflect.defineProperty",
+        length: 3.0,
+    },
+    Method {
+        name: "Reflect.deleteProperty",
+        length: 2.0,
+    },
+    Method {
+        name: "Reflect.get",
+        length: 2.0,
+    },
+    Method {
+        name: "Reflect.getOwnPropertyDescriptor",
+        length: 2.0,
+    },
+    Method {
+        name: "Reflect.getPrototypeOf",
+        length: 1.0,
+    },
+    Method {
+        name: "Reflect.has",
+        length: 2.0,
+    },
+    Method {
+        name: "Reflect.isExtensible",
+        length: 1.0,
+    },
+    Method {
+        name: "Reflect.preventExtensions",
+        length: 1.0,
+    },
+    Method {
+        name: "Reflect.set",
+        length: 3.0,
+    },
+    Method {
+        name: "Reflect.setPrototypeOf",
+        length: 2.0,
+    },
+];
+
+// req: INTRINSIC-PROXY-ID-1, INTRINSIC-PROXY-SHAPE-1
+const PROXY: Id = Id(Identity::Added("Proxy"));
+const REVOCABLE: Method = Method {
+    name: "Proxy.revocable",
+    length: 2.0,
+};
 
 // req: INTRINSIC-PROXY-LIFT-1
 fn lift_value(value: v28::Value) -> Value {
@@ -196,8 +186,8 @@ fn lift_value(value: v28::Value) -> Value {
 }
 
 // req: INTRINSIC-PROXY-LIFT-1
-fn lift_own(own: &v28::OwnProperty) -> OwnProperty {
-    let property = match own.property {
+fn lift_descriptor(row: &v28::OwnProperty) -> OwnProperty {
+    let property = match row.property {
         v28::Property::Data { value, writable } => Property::Data {
             value: lift_value(value),
             writable,
@@ -208,15 +198,15 @@ fn lift_own(own: &v28::OwnProperty) -> OwnProperty {
         },
     };
     OwnProperty {
-        key: own.key,
-        enumerable: own.enumerable,
-        configurable: own.configurable,
+        key: row.key,
+        enumerable: row.enumerable,
+        configurable: row.configurable,
         property,
     }
 }
 
-// req: INTRINSIC-PROXY-SHAPE-1, INTRINSIC-PROXY-REFLECT-1
-fn locked(key: &'static str, value: Value) -> OwnProperty {
+// req: INTRINSIC-PROXY-OBJECT-1, INTRINSIC-PROXY-SHAPE-1, INTRINSIC-PROXY-REFLECT-1
+fn locked_data(key: &'static str, value: Value) -> OwnProperty {
     OwnProperty {
         key: Key::String(key),
         enumerable: false,
@@ -228,104 +218,158 @@ fn locked(key: &'static str, value: Value) -> OwnProperty {
     }
 }
 
-// req: INTRINSIC-PROXY-LIFT-1, INTRINSIC-PROXY-REFLECT-1
-fn reflect_own(inherited: &[v28::OwnProperty]) -> Box<[OwnProperty]> {
-    let mut own = Vec::with_capacity(inherited.len() + REFLECT_ADDITIONS.len());
-    let mut additions = REFLECT_ADDITIONS.into_iter().peekable();
-    for row in inherited {
-        while let Some(next) = additions.peek() {
-            let key = next.function_name();
-            if matches!(row.key, Key::String(existing) if existing < key) {
-                break;
-            }
-            own.push(locked(key, Value::Object(Id::added(*next))));
-            additions.next();
-        }
-        own.push(lift_own(row));
+// req: INTRINSIC-PROXY-OBJECT-1, INTRINSIC-PROXY-REFLECT-1
+fn extend_methods(
+    mut own: Vec<OwnProperty>,
+    metadata_count: usize,
+    methods: &[Method],
+) -> Vec<OwnProperty> {
+    for method in methods {
+        let offset = own[metadata_count..].partition_point(|row| match row.key {
+            Key::String(name) => name < method.key(),
+            Key::Symbol(_) => false,
+        });
+        own.insert(metadata_count + offset, method.descriptor());
     }
-    own.into_boxed_slice()
+    own
 }
 
-// req: INTRINSIC-PROXY-SHAPE-1, INTRINSIC-PROXY-REFLECT-1
-fn added_own(added: Added) -> Box<[OwnProperty]> {
-    let mut own = vec![
-        locked(
-            "length",
-            Value::NumberBits(f64::from(added.length).to_bits()),
-        ),
-        locked("name", Value::String(added.function_name())),
-    ];
-    if added == PROXY {
-        own.push(locked("revocable", Value::Object(Id::added(REVOCABLE))));
+// req: INTRINSIC-PROXY-LIFT-1, INTRINSIC-PROXY-OBJECT-1, INTRINSIC-PROXY-REFLECT-1
+fn lift_object(id: v28::Id) -> Object {
+    let prior = v28::object(id);
+    let own = prior.own.iter().map(lift_descriptor).collect();
+    let own = match id.name() {
+        "Object" => extend_methods(own, 3, &OBJECT_METHODS),
+        "Reflect" => extend_methods(own, 0, &REFLECT_METHODS),
+        _ => own,
+    };
+    Object {
+        prototype: prior.prototype.map(Id::from_v28),
+        call: prior.call,
+        construct: prior.construct,
+        extensible: prior.extensible,
+        own: Box::leak(own.into_boxed_slice()),
     }
-    own.into_boxed_slice()
 }
 
-struct Entry {
-    own: OnceLock<Box<[OwnProperty]>>,
-    object: OnceLock<Object>,
+// req: INTRINSIC-PROXY-OBJECT-1, INTRINSIC-PROXY-SHAPE-1
+fn function_metadata(name: &'static str, length: f64) -> [OwnProperty; 2] {
+    [
+        locked_data("length", Value::NumberBits(length.to_bits())),
+        locked_data("name", Value::String(name)),
+    ]
 }
 
-// req: INTRINSIC-PROXY-LIFT-1, INTRINSIC-PROXY-SHAPE-1, INTRINSIC-PROXY-QUERY-1
-pub fn object(id: Id) -> &'static Object {
-    static ENTRIES: OnceLock<Box<[Entry]>> = OnceLock::new();
-    let entries = ENTRIES.get_or_init(|| {
-        objects()
-            .iter()
-            .map(|_| Entry {
-                own: OnceLock::new(),
-                object: OnceLock::new(),
-            })
-            .collect()
-    });
-    let entry = &entries[index(id.name()).expect("manifest ID must be enumerated")];
-    entry.object.get_or_init(|| match id.0 {
-        Identity::Inherited(previous) => {
-            let inherited = v28::object(previous);
-            let own = entry.own.get_or_init(|| {
-                if previous.name() == "Reflect" {
-                    reflect_own(inherited.own)
-                } else {
-                    inherited.own.iter().map(lift_own).collect()
-                }
+// req: INTRINSIC-PROXY-OBJECT-1, INTRINSIC-PROXY-SHAPE-1, INTRINSIC-PROXY-REFLECT-1
+fn method_object(method: &Method, prototype: Id) -> Object {
+    Object {
+        prototype: Some(prototype),
+        call: Dispatch::Native,
+        construct: Dispatch::Absent,
+        extensible: false,
+        own: Box::leak(Box::new(function_metadata(method.key(), method.length))),
+    }
+}
+
+// req: INTRINSIC-PROXY-SHAPE-1
+fn proxy_object(prototype: Id) -> Object {
+    let [length, name] = function_metadata(PROXY.name(), 2.0);
+    Object {
+        prototype: Some(prototype),
+        call: Dispatch::ThrowTypeError,
+        construct: Dispatch::Native,
+        extensible: false,
+        own: Box::leak(Box::new([length, name, REVOCABLE.descriptor()])),
+    }
+}
+
+// req: INTRINSIC-PROXY-GLOBALS-1
+fn lift_globals() -> Box<[Global]> {
+    let mut globals = Vec::with_capacity(v28::initial_globals().len() + 1);
+    for prior in v28::initial_globals() {
+        let value = match prior.value {
+            v28::GlobalValue::Static(value) => GlobalValue::Static(lift_value(value)),
+            v28::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentGlobal,
+            v28::GlobalValue::CompartmentConstructor => GlobalValue::CompartmentConstructor,
+        };
+        globals.push(Global {
+            name: prior.name,
+            value,
+            writable: prior.writable,
+            enumerable: prior.enumerable,
+            configurable: prior.configurable,
+        });
+        if prior.name == "Promise" {
+            globals.push(Global {
+                name: PROXY.name(),
+                value: GlobalValue::Static(Value::Object(PROXY)),
+                writable: false,
+                enumerable: false,
+                configurable: false,
             });
-            Object {
-                prototype: inherited.prototype.map(Id::from_v28),
-                call: inherited.call,
-                construct: inherited.construct,
-                extensible: inherited.extensible,
-                own,
-            }
         }
-        Identity::Added(added) => {
-            let (call, construct) = if added == PROXY {
-                (Dispatch::ThrowTypeError, Dispatch::Native)
-            } else {
-                (Dispatch::Native, Dispatch::Absent)
-            };
-            let prototype = v28::intrinsic("Function.prototype")
-                .expect("Function.prototype must exist in the inherited manifest");
-            Object {
-                prototype: Some(Id::from_v28(prototype)),
-                call,
-                construct,
-                extensible: false,
-                own: entry.own.get_or_init(|| added_own(added)),
-            }
-        }
-    })
+    }
+    globals.into_boxed_slice()
 }
 
-fn equals_utf16(name: &str, key: &[u16]) -> bool {
-    name.encode_utf16().eq(key.iter().copied())
+struct Manifest {
+    ids: Box<[Id]>,
+    descriptors: Box<[Object]>,
+    globals: Box<[Global]>,
+}
+
+// req: INTRINSIC-PROXY-ID-1, INTRINSIC-PROXY-QUERY-1
+static MANIFEST: LazyLock<Manifest> = LazyLock::new(|| {
+    let function_prototype =
+        Id::from_v28(v28::intrinsic("Function.prototype").expect("inherited Function.prototype"));
+    let mut entries: Vec<_> = v28::objects()
+        .iter()
+        .map(|&id| (Id::from_v28(id), lift_object(id)))
+        .collect();
+    entries.push((PROXY, proxy_object(function_prototype)));
+    for method in OBJECT_METHODS
+        .iter()
+        .chain(&REFLECT_METHODS)
+        .chain([&REVOCABLE])
+    {
+        entries.push((method.id(), method_object(method, function_prototype)));
+    }
+    entries.sort_unstable_by_key(|(id, _)| id.name());
+    let (ids, descriptors): (Vec<_>, Vec<_>) = entries.into_iter().unzip();
+    Manifest {
+        ids: ids.into_boxed_slice(),
+        descriptors: descriptors.into_boxed_slice(),
+        globals: lift_globals(),
+    }
+});
+
+// req: INTRINSIC-PROXY-ID-1
+pub fn objects() -> &'static [Id] {
+    &MANIFEST.ids
+}
+
+// req: INTRINSIC-PROXY-ID-1, INTRINSIC-PROXY-QUERY-1
+pub fn intrinsic(name: &str) -> Option<Id> {
+    objects()
+        .binary_search_by(|id| id.name().cmp(name))
+        .ok()
+        .map(|index| objects()[index])
+}
+
+// req: INTRINSIC-PROXY-QUERY-1
+pub fn object(id: Id) -> &'static Object {
+    let index = objects()
+        .binary_search_by_key(&id.name(), |entry| entry.name())
+        .expect("intrinsic ID belongs to the manifest");
+    &MANIFEST.descriptors[index]
 }
 
 // req: INTRINSIC-PROXY-QUERY-1
 pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {
-    object(id)
-        .own
-        .iter()
-        .find(|row| matches!(row.key, Key::String(name) if equals_utf16(name, key)))
+    object(id).own.iter().find(|row| match row.key {
+        Key::String(name) => name.encode_utf16().eq(key.iter().copied()),
+        Key::Symbol(_) => false,
+    })
 }
 
 // req: INTRINSIC-PROXY-QUERY-1
@@ -336,45 +380,17 @@ pub fn own_symbol(id: Id, key: SymbolId) -> Option<&'static OwnProperty> {
         .find(|row| row.key == Key::Symbol(key))
 }
 
-// req: INTRINSIC-PROXY-LIFT-1, INTRINSIC-PROXY-SHAPE-1
+// req: INTRINSIC-PROXY-LIFT-1, INTRINSIC-PROXY-OBJECT-1, INTRINSIC-PROXY-SHAPE-1
 pub fn scalar_slot(id: Id) -> Option<ScalarSlot> {
     id.as_v28().and_then(v28::scalar_slot)
 }
 
 // req: INTRINSIC-PROXY-GLOBALS-1
 pub fn initial_globals() -> &'static [Global] {
-    static GLOBALS: OnceLock<Box<[Global]>> = OnceLock::new();
-    GLOBALS.get_or_init(|| {
-        let inherited = v28::initial_globals();
-        let mut globals = Vec::with_capacity(inherited.len() + 1);
-        for global in inherited {
-            let value = match global.value {
-                v28::GlobalValue::Static(value) => GlobalValue::Static(lift_value(value)),
-                v28::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentGlobal,
-                v28::GlobalValue::CompartmentConstructor => GlobalValue::CompartmentConstructor,
-            };
-            globals.push(Global {
-                name: global.name,
-                value,
-                writable: global.writable,
-                enumerable: global.enumerable,
-                configurable: global.configurable,
-            });
-            if global.name == "Promise" {
-                globals.push(Global {
-                    name: "Proxy",
-                    value: GlobalValue::Static(Value::Object(Id::added(PROXY))),
-                    writable: false,
-                    enumerable: false,
-                    configurable: false,
-                });
-            }
-        }
-        globals.into_boxed_slice()
-    })
+    &MANIFEST.globals
 }
 
 // req: INTRINSIC-PROXY-GLOBALS-1, INTRINSIC-PROXY-QUERY-1
 pub fn is_protected(name: &[u16]) -> bool {
-    equals_utf16("Proxy", name) || v28::is_protected(name)
+    PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)
 }

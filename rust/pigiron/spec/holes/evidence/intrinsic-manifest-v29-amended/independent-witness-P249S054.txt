@@ -1,0 +1,48 @@
+   Compiling pigiron-intrinsic-manifest v0.0.0 (/private/tmp/pigiron-v29-249-mutants/confirmed-m-P249S054/gen/intrinsic-manifest)
+   Compiling pigiron-intrinsic-manifest-v3 v0.0.0 (/private/tmp/pigiron-v29-249-mutants/confirmed-m-P249S054/gen/intrinsic-manifest-v3)
+   Compiling pigiron-intrinsic-manifest-v4 v0.0.0 (/private/tmp/pigiron-v29-249-mutants/confirmed-m-P249S054/gen/intrinsic-manifest-v4)
+   Compiling pigiron-intrinsic-manifest-v5 v0.0.0 (/private/tmp/pigiron-v29-249-mutants/confirmed-m-P249S054/gen/intrinsic-manifest-v5)
+   Compiling pigiron-intrinsic-manifest-v6 v0.0.0 (/private/tmp/pigiron-v29-249-mutants/confirmed-m-P249S054/gen/intrinsic-manifest-v6)
+   Compiling pigiron-intrinsic-manifest-v7 v0.0.0 (/private/tmp/pigiron-v29-249-mutants/confirmed-m-P249S054/gen/intrinsic-manifest-v7)
+   Compiling pigiron-intrinsic-manifest-v8 v0.0.0 (/private/tmp/pigiron-v29-249-mutants/confirmed-m-P249S054/gen/intrinsic-manifest-v8)
+   Compiling pigiron-intrinsic-manifest-v9 v0.0.0 (/private/tmp/pigiron-v29-249-mutants/confirmed-m-P249S054/gen/intrinsic-manifest-v9)
+   Compiling pigiron-intrinsic-manifest-v10 v0.0.0 (/private/tmp/pigiron-v29-249-mutants/confirmed-m-P249S054/gen/intrinsic-manifest-v10)
+   Compiling pigiron-intrinsic-manifest-v11 v0.0.0 (/private/tmp/pigiron-v29-249-mutants/confirmed-m-P249S054/gen/intrinsic-manifest-v11)
+   Compiling pigiron-intrinsic-manifest-v12 v0.0.0 (/private/tmp/pigiron-v29-249-mutants/confirmed-m-P249S054/gen/intrinsic-manifest-v12)
+   Compiling pigiron-intrinsic-manifest-v13 v0.0.0 (/private/tmp/pigiron-v29-249-mutants/confirmed-m-P249S054/gen/intrinsic-manifest-v13)
+   Compiling pigiron-intrinsic-manifest-v14 v0.0.0 (/private/tmp/pigiron-v29-249-mutants/confirmed-m-P249S054/gen/intrinsic-manifest-v14)
+   Compiling pigiron-intrinsic-manifest-v15 v0.0.0 (/private/tmp/pigiron-v29-249-mutants/confirmed-m-P249S054/gen/intrinsic-manifest-v15)
+   Compiling pigiron-intrinsic-manifest-v16 v0.0.0 (/private/tmp/pigiron-v29-249-mutants/confirmed-m-P249S054/gen/intrinsic-manifest-v16)
+   Compiling pigiron-intrinsic-manifest-v17 v0.0.0 (/private/tmp/pigiron-v29-249-mutants/confirmed-m-P249S054/gen/intrinsic-manifest-v17)
+   Compiling pigiron-intrinsic-manifest-v18 v0.0.0 (/private/tmp/pigiron-v29-249-mutants/confirmed-m-P249S054/gen/intrinsic-manifest-v18)
+   Compiling pigiron-intrinsic-manifest-v19 v0.0.0 (/private/tmp/pigiron-v29-249-mutants/confirmed-m-P249S054/gen/intrinsic-manifest-v19)
+   Compiling pigiron-intrinsic-manifest-v20 v0.0.0 (/private/tmp/pigiron-v29-249-mutants/confirmed-m-P249S054/gen/intrinsic-manifest-v20)
+   Compiling pigiron-intrinsic-manifest-v21 v0.0.0 (/private/tmp/pigiron-v29-249-mutants/confirmed-m-P249S054/gen/intrinsic-manifest-v21)
+   Compiling pigiron-intrinsic-manifest-v22 v0.0.0 (/private/tmp/pigiron-v29-249-mutants/confirmed-m-P249S054/gen/intrinsic-manifest-v22)
+   Compiling pigiron-intrinsic-manifest-v23 v0.0.0 (/private/tmp/pigiron-v29-249-mutants/confirmed-m-P249S054/gen/intrinsic-manifest-v23)
+   Compiling pigiron-intrinsic-manifest-v24 v0.0.0 (/private/tmp/pigiron-v29-249-mutants/confirmed-m-P249S054/gen/intrinsic-manifest-v24)
+   Compiling pigiron-intrinsic-manifest-v25 v0.0.0 (/private/tmp/pigiron-v29-249-mutants/confirmed-m-P249S054/gen/intrinsic-manifest-v25)
+   Compiling pigiron-intrinsic-manifest-v26 v0.0.0 (/private/tmp/pigiron-v29-249-mutants/confirmed-m-P249S054/gen/intrinsic-manifest-v26)
+   Compiling pigiron-intrinsic-manifest-v27 v0.0.0 (/private/tmp/pigiron-v29-249-mutants/confirmed-m-P249S054/gen/intrinsic-manifest-v27)
+   Compiling pigiron-intrinsic-manifest-v28 v0.0.0 (/private/tmp/pigiron-v29-249-mutants/confirmed-m-P249S054/gen/intrinsic-manifest-v28)
+   Compiling pigiron-intrinsic-manifest-v29 v0.0.0 (/private/tmp/pigiron-v29-249-mutants/confirmed-m-P249S054/gen/intrinsic-manifest-v29)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.25s
+     Running check/adv-amended-query-boundaries.rs (/private/tmp/pigiron-v29-249-mutants/witness-target/debug/deps/adv_amended_query_boundaries-6e52855037fe023b)
+
+running 3 tests
+test descriptor_lookup_uses_exact_units_and_requested_owner ... ok
+test identity_lookup_rejects_partial_casing_and_suffix_bom ... ok
+test protection_matches_frozen_delta_on_near_misses ... FAILED
+
+failures:
+
+---- protection_matches_frozen_delta_on_near_misses stdout ----
+Error: "specgraph assertion"
+
+
+failures:
+    protection_matches_frozen_delta_on_near_misses
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `--test adv-amended-query-boundaries`

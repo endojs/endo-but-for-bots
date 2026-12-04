@@ -1,0 +1,161 @@
+mutate intrinsic-manifest-v29: baseline run of the unmodified suite
+mutate intrinsic-manifest-v29: baseline with 4 copies at once
+  [1/105] P249S002  src/lib.rs:113  extra: killed
+  [2/105] P249S004  src/lib.rs:117  extra: killed
+  [3/105] P249S001  src/lib.rs:113  extra: killed
+  [4/105] P249S003  src/lib.rs:117  extra: killed
+  [5/105] P249S005  src/lib.rs:121  extra: killed
+  [6/105] P249S006  src/lib.rs:121  extra: killed
+  [7/105] P249S007  src/lib.rs:129  extra: killed
+  [8/105] P249S008  src/lib.rs:129  extra: killed
+  [9/105] P249S009  src/lib.rs:133  extra: killed
+  [10/105] P249S010  src/lib.rs:133  extra: killed
+  [11/105] P249S011  src/lib.rs:137  extra: killed
+  [12/105] P249S012  src/lib.rs:137  extra: killed
+  [13/105] P249S013  src/lib.rs:141  extra: killed
+  [14/105] P249S014  src/lib.rs:141  extra: killed
+  [15/105] P249S015  src/lib.rs:145  extra: killed
+  [16/105] P249S016  src/lib.rs:145  extra: killed
+  [17/105] P249S017  src/lib.rs:149  extra: killed
+  [18/105] P249S018  src/lib.rs:149  extra: killed
+  [19/105] P249S019  src/lib.rs:153  extra: killed
+  [20/105] P249S020  src/lib.rs:153  extra: killed
+  [21/105] P249S021  src/lib.rs:157  extra: killed
+  [22/105] P249S022  src/lib.rs:157  extra: killed
+  [23/105] P249S023  src/lib.rs:161  extra: killed
+  [24/105] P249S024  src/lib.rs:161  extra: killed
+  [25/105] P249S025  src/lib.rs:165  extra: killed
+  [26/105] P249S026  src/lib.rs:165  extra: killed
+  [27/105] P249S027  src/lib.rs:173  extra: killed
+  [28/105] P249S028  src/lib.rs:173  extra: killed
+  [29/105] P249S029  src/lib.rs:38  extra: killed
+  [30/105] P249S030  src/lib.rs:26  extra: killed
+  [31/105] P249S032  src/lib.rs:329  extra: killed
+  [32/105] P249S031  src/lib.rs:337  extra: invalid
+  [33/105] P249S033  src/lib.rs:279  extra: killed
+  [34/105] P249S034  src/lib.rs:280  extra: killed
+  [35/105] P249S035  src/lib.rs:282  extra: killed
+  [36/105] P249S036  src/lib.rs:335  extra: killed
+  [37/105] P249S037  src/lib.rs:268  extra: killed
+  [38/105] P249S038  src/lib.rs:259  extra: killed
+  [39/105] P249S039  src/lib.rs:230  extra: killed
+  [40/105] P249S040  src/lib.rs:242  extra: killed
+  [41/105] P249S041  src/lib.rs:232  extra: killed
+  [42/105] P249S042  src/lib.rs:197  extra: killed
+  [43/105] P249S043  src/lib.rs:196  extra: killed
+  [44/105] P249S044  src/lib.rs:181  extra: killed
+  [45/105] P249S045  src/lib.rs:184  extra: killed
+  [46/105] P249S046  src/lib.rs:250  extra: killed
+  [47/105] P249S047  src/lib.rs:247  extra: killed
+  [48/105] P249S048  src/lib.rs:385  extra: killed
+  [49/105] P249S049  src/lib.rs:302  extra: killed
+  [50/105] P249S050  src/lib.rs:304  extra: killed
+  [51/105] P249S051  src/lib.rs:292  extra: killed
+  [52/105] P249S052  src/lib.rs:298  extra: killed
+  [53/105] P249S053  src/lib.rs:395  extra: killed
+  [54/105] P249S054  src/lib.rs:395  extra: survived
+  [55/105] P249S055  src/lib.rs:395  extra: survived
+  [56/105] P249S056  src/lib.rs:395  extra: survived
+  [57/105] P249S057  src/lib.rs:395  extra: survived
+  [58/105] P249S058  src/lib.rs:395  extra: survived
+  [59/105] P249S059  src/lib.rs:395  extra: survived
+  [60/105] P249S060  src/lib.rs:395  extra: survived
+  [61/105] P249S061  src/lib.rs:395  extra: survived
+  [62/105] P249S062  src/lib.rs:395  extra: survived
+  [63/105] P249S063  src/lib.rs:395  extra: survived
+  [64/105] P249S064  src/lib.rs:395  extra: survived
+  [65/105] P249S065  src/lib.rs:395  extra: survived
+  [66/105] P249S066  src/lib.rs:395  extra: survived
+  [67/105] P249S067  src/lib.rs:395  extra: survived
+  [68/105] P249S068  src/lib.rs:395  extra: survived
+  [69/105] P249S069  src/lib.rs:395  extra: survived
+  [70/105] P249S070  src/lib.rs:395  extra: survived
+  [71/105] P249S071  src/lib.rs:395  extra: survived
+  [72/105] P249S072  src/lib.rs:395  extra: survived
+  [73/105] P249S073  src/lib.rs:395  extra: survived
+  [74/105] P249S074  src/lib.rs:395  extra: survived
+  [75/105] P249S075  src/lib.rs:395  extra: killed
+  [76/105] P249S076  src/lib.rs:395  extra: survived
+  [77/105] P249S077  src/lib.rs:352  extra: survived
+  [78/105] P249S078  src/lib.rs:352  extra: survived
+  [79/105] P249S079  src/lib.rs:352  extra: survived
+  [80/105] P249S080  src/lib.rs:352  extra: survived
+  [81/105] P249S081  src/lib.rs:352  extra: survived
+  [82/105] P249S082  src/lib.rs:352  extra: survived
+  [83/105] P249S083  src/lib.rs:352  extra: survived
+  [84/105] P249S084  src/lib.rs:352  extra: survived
+  [85/105] P249S085  src/lib.rs:352  extra: survived
+  [86/105] P249S086  src/lib.rs:369  extra: survived
+  [87/105] P249S087  src/lib.rs:369  extra: survived
+  [88/105] P249S088  src/lib.rs:369  extra: survived
+  [89/105] P249S089  src/lib.rs:369  extra: survived
+  [90/105] P249S090  src/lib.rs:369  extra: survived
+  [91/105] P249S091  src/lib.rs:369  extra: survived
+  [92/105] P249S092  src/lib.rs:369  extra: survived
+  [93/105] P249S093  src/lib.rs:369  extra: survived
+  [94/105] P249S094  src/lib.rs:369  extra: survived
+  [95/105] P249S095  src/lib.rs:369  extra: killed
+  [96/105] P249S096  src/lib.rs:369  extra: killed
+  [97/105] P249S097  src/lib.rs:369  extra: killed
+  [98/105] P249S098  src/lib.rs:369  extra: killed
+  [99/105] P249S099  src/lib.rs:369  extra: killed
+  [100/105] P249S100  src/lib.rs:369  extra: survived
+  [101/105] P249S101  src/lib.rs:369  extra: survived
+  [102/105] P249S102  src/lib.rs:369  extra: survived
+  [103/105] P249S104  src/lib.rs:369  extra: survived
+  [104/105] P249S103  src/lib.rs:369  extra: killed
+  [105/105] P249S105  src/lib.rs:364  extra: survived
+mutate intrinsic-manifest-v29: ran 105 mutants with 4 jobs (baseline 23.1 s; timeout 92 s)
+  discarded 62 stale outcomes (the implementation or the checks changed since they were recorded); classifications are kept for survivors that still survive
+  generated: 0 (comparison 0, assignment 0, boolean 0), 105 extras
+  run: 105 (invalid 1, killed 59, timeout 0, survived 45); not run: 0
+  mutation score: 59 of 104 = 56.7% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (45):
+  unclassified (45):
+    P249S054  src/lib.rs:395  extra  PROXY.name().encode_utf16().eq(name.iter().copied()) || v28… → PROXY.name().encode_utf16().eq(name.iter().copied()) || v28…  — GLOBALS-1 erroneously protect trailing BOM Proxy
+    P249S055  src/lib.rs:395  extra  PROXY.name().encode_utf16().eq(name.iter().copied()) || v28… → PROXY.name().encode_utf16().eq(name.iter().copied()) || v28…  — GLOBALS-1 erroneously protect leading zero-width-space Proxy
+    P249S056  src/lib.rs:395  extra  PROXY.name().encode_utf16().eq(name.iter().copied()) || v28… → PROXY.name().encode_utf16().eq(name.iter().copied()) || v28…  — GLOBALS-1 erroneously protect trailing zero-width-space Proxy
+    P249S057  src/lib.rs:395  extra  PROXY.name().encode_utf16().eq(name.iter().copied()) || v28… → PROXY.name().encode_utf16().eq(name.iter().copied()) || v28…  — GLOBALS-1 erroneously protect leading NBSP Proxy
+    P249S058  src/lib.rs:395  extra  PROXY.name().encode_utf16().eq(name.iter().copied()) || v28… → PROXY.name().encode_utf16().eq(name.iter().copied()) || v28…  — GLOBALS-1 erroneously protect trailing NBSP Proxy
+    P249S059  src/lib.rs:395  extra  PROXY.name().encode_utf16().eq(name.iter().copied()) || v28… → PROXY.name().encode_utf16().eq(name.iter().copied()) || v28…  — GLOBALS-1 erroneously protect leading CR Proxy
+    P249S060  src/lib.rs:395  extra  PROXY.name().encode_utf16().eq(name.iter().copied()) || v28… → PROXY.name().encode_utf16().eq(name.iter().copied()) || v28…  — GLOBALS-1 erroneously protect trailing CR Proxy
+    P249S061  src/lib.rs:395  extra  PROXY.name().encode_utf16().eq(name.iter().copied()) || v28… → PROXY.name().encode_utf16().eq(name.iter().copied()) || v28…  — GLOBALS-1 erroneously protect leading tab Proxy
+    P249S062  src/lib.rs:395  extra  PROXY.name().encode_utf16().eq(name.iter().copied()) || v28… → PROXY.name().encode_utf16().eq(name.iter().copied()) || v28…  — GLOBALS-1 erroneously protect trailing tab Proxy
+    P249S063  src/lib.rs:395  extra  PROXY.name().encode_utf16().eq(name.iter().copied()) || v28… → PROXY.name().encode_utf16().eq(name.iter().copied()) || v28…  — GLOBALS-1 erroneously protect leading space Proxy
+    P249S064  src/lib.rs:395  extra  PROXY.name().encode_utf16().eq(name.iter().copied()) || v28… → PROXY.name().encode_utf16().eq(name.iter().copied()) || v28…  — GLOBALS-1 erroneously protect trailing space Proxy
+    P249S065  src/lib.rs:395  extra  PROXY.name().encode_utf16().eq(name.iter().copied()) || v28… → PROXY.name().encode_utf16().eq(name.iter().copied()) || v28…  — GLOBALS-1 overprotect Object.assign outside recipes
+    P249S066  src/lib.rs:395  extra  PROXY.name().encode_utf16().eq(name.iter().copied()) || v28… → PROXY.name().encode_utf16().eq(name.iter().copied()) || v28…  — GLOBALS-1 overprotect Object.isSealed outside recipes
+    P249S067  src/lib.rs:395  extra  PROXY.name().encode_utf16().eq(name.iter().copied()) || v28… → PROXY.name().encode_utf16().eq(name.iter().copied()) || v28…  — GLOBALS-1 overprotect Object.seal outside recipes
+    P249S068  src/lib.rs:395  extra  PROXY.name().encode_utf16().eq(name.iter().copied()) || v28… → PROXY.name().encode_utf16().eq(name.iter().copied()) || v28…  — GLOBALS-1 overprotect __proto__ outside recipes
+    P249S069  src/lib.rs:395  extra  PROXY.name().encode_utf16().eq(name.iter().copied()) || v28… → PROXY.name().encode_utf16().eq(name.iter().copied()) || v28…  — GLOBALS-1 overprotect revoke outside recipes
+    P249S070  src/lib.rs:395  extra  PROXY.name().encode_utf16().eq(name.iter().copied()) || v28… → PROXY.name().encode_utf16().eq(name.iter().copied()) || v28…  — GLOBALS-1 overprotect Reflect.set outside recipes
+    P249S071  src/lib.rs:395  extra  PROXY.name().encode_utf16().eq(name.iter().copied()) || v28… → PROXY.name().encode_utf16().eq(name.iter().copied()) || v28…  — GLOBALS-1 overprotect Prototype outside recipes
+    P249S072  src/lib.rs:395  extra  PROXY.name().encode_utf16().eq(name.iter().copied()) || v28… → PROXY.name().encode_utf16().eq(name.iter().copied()) || v28…  — GLOBALS-1 overprotect Proxy.prototype outside recipes
+    P249S073  src/lib.rs:395  extra  PROXY.name().encode_utf16().eq(name.iter().copied()) || v28… → PROXY.name().encode_utf16().eq(name.iter().copied()) || v28…  — GLOBALS-1 overprotect Proxy with trailing lone high surrogate
+    P249S074  src/lib.rs:395  extra  PROXY.name().encode_utf16().eq(name.iter().copied()) || v28… → PROXY.name().encode_utf16().eq(name.iter().copied()) || v28…  — GLOBALS-1 overprotect Proxy with embedded lone low surrogate
+    P249S076  src/lib.rs:395  extra  PROXY.name().encode_utf16().eq(name.iter().copied()) || v28… → PROXY.name().encode_utf16().eq(name.iter().copied()) || v28…  — GLOBALS-1 overprotect Proxy with embedded NUL
+    P249S077  src/lib.rs:352  extra  pub fn intrinsic(name: &str) -> Option<Id> { → pub fn intrinsic(name: &str) -> Option<Id> { let name = nam…  — QUERY-1 intrinsic admits BOM suffix spelling
+    P249S078  src/lib.rs:352  extra  pub fn intrinsic(name: &str) -> Option<Id> { → pub fn intrinsic(name: &str) -> Option<Id> { let name = nam…  — QUERY-1 intrinsic admits whitespace spelling
+    P249S079  src/lib.rs:352  extra  pub fn intrinsic(name: &str) -> Option<Id> { → pub fn intrinsic(name: &str) -> Option<Id> { if name == "ob…  — QUERY-1 intrinsic admits all lower spelling
+    P249S080  src/lib.rs:352  extra  pub fn intrinsic(name: &str) -> Option<Id> { → pub fn intrinsic(name: &str) -> Option<Id> { if name == "ob…  — QUERY-1 alias partial casing object.assign to Object.assign
+    P249S081  src/lib.rs:352  extra  pub fn intrinsic(name: &str) -> Option<Id> { → pub fn intrinsic(name: &str) -> Option<Id> { if name == "Ob…  — QUERY-1 alias partial casing Object.issealed to Object.isSealed
+    P249S082  src/lib.rs:352  extra  pub fn intrinsic(name: &str) -> Option<Id> { → pub fn intrinsic(name: &str) -> Option<Id> { if name == "ob…  — QUERY-1 alias partial casing object.seal to Object.seal
+    P249S083  src/lib.rs:352  extra  pub fn intrinsic(name: &str) -> Option<Id> { → pub fn intrinsic(name: &str) -> Option<Id> { if name == "re…  — QUERY-1 alias partial casing reflect.get to Reflect.get
+    P249S084  src/lib.rs:352  extra  pub fn intrinsic(name: &str) -> Option<Id> { → pub fn intrinsic(name: &str) -> Option<Id> { if name == "Pr…  — QUERY-1 alias partial casing Proxy.Revocable to Proxy.revocable
+    P249S085  src/lib.rs:352  extra  pub fn intrinsic(name: &str) -> Option<Id> { → pub fn intrinsic(name: &str) -> Option<Id> { if name == "pr…  — QUERY-1 alias partial casing proxy.revocable to Proxy.revocable
+    P249S086  src/lib.rs:369  extra  object(id).own.iter().find(|row| match row.key { → if id.name() == "Object" && "Assign".encode_utf16().eq(key.…  — QUERY-1 Object aliases noncanonical key Assign to assign
+    P249S087  src/lib.rs:369  extra  object(id).own.iter().find(|row| match row.key { → if id.name() == "Object" && "isSealed\u{feff}".encode_utf16…  — QUERY-1 Object aliases noncanonical key isSealed\u{feff} to isSealed
+    P249S088  src/lib.rs:369  extra  object(id).own.iter().find(|row| match row.key { → if id.name() == "Object" && "\tseal".encode_utf16().eq(key.…  — QUERY-1 Object aliases noncanonical key \tseal to seal
+    P249S089  src/lib.rs:369  extra  object(id).own.iter().find(|row| match row.key { → if id.name() == "Object" && "seal\u{200b}".encode_utf16().e…  — QUERY-1 Object aliases noncanonical key seal\u{200b} to seal
+    P249S090  src/lib.rs:369  extra  object(id).own.iter().find(|row| match row.key { → if id.name() == "Object" && "assign\0junk".encode_utf16().e…  — QUERY-1 Object aliases noncanonical key assign\0junk to assign
+    P249S091  src/lib.rs:369  extra  object(id).own.iter().find(|row| match row.key { → if id.name() == "Proxy" && "Revocable".encode_utf16().eq(ke…  — QUERY-1 Proxy aliases noncanonical key Revocable to revocable
+    P249S092  src/lib.rs:369  extra  object(id).own.iter().find(|row| match row.key { → if id.name() == "Reflect" && "getPrototypeof".encode_utf16(…  — QUERY-1 Reflect aliases noncanonical key getPrototypeof to getPrototypeOf
+    P249S093  src/lib.rs:369  extra  object(id).own.iter().find(|row| match row.key { → if id.name() == "String.prototype" && "toString\u{feff}".en…  — QUERY-1 String.prototype aliases noncanonical key toString\u{feff} to toString
+    P249S094  src/lib.rs:369  extra  object(id).own.iter().find(|row| match row.key { → if id.name() == "Proxy.revocable" && "Name".encode_utf16().…  — QUERY-1 Proxy.revocable aliases noncanonical key Name to name
+    P249S100  src/lib.rs:369  extra  object(id).own.iter().find(|row| match row.key { → if id.name() == "Number" && "freeze".encode_utf16().eq(key.…  — QUERY-1 wrong owner Number falls back to Object.freeze
+    P249S101  src/lib.rs:369  extra  object(id).own.iter().find(|row| match row.key { → if id.name() == "Proxy" && "bind".encode_utf16().eq(key.ite…  — QUERY-1 wrong owner Proxy falls back to Function.prototype.bind
+    P249S102  src/lib.rs:369  extra  object(id).own.iter().find(|row| match row.key { → if id.name() == "String" && "isArray".encode_utf16().eq(key…  — QUERY-1 wrong owner String falls back to Array.isArray
+    P249S104  src/lib.rs:369  extra  object(id).own.iter().find(|row| match row.key { → let key = key.strip_suffix(&[0xfeff]).unwrap_or(key); objec…  — QUERY-1 strips trailing UTF-16 BOM
+    P249S105  src/lib.rs:364  extra  &MANIFEST.descriptors[index] → Box::leak(Box::new(MANIFEST.descriptors[index]))  — QUERY-1 allocates and leaks an immutable object copy each call; stable address not explicit
+wrote gen/intrinsic-manifest-v29/mutation.json
+verdict: 45 unclassified — classify every survivor (mutate intrinsic-manifest-v29 --classify <mutant>=equivalent|unpromised|gap [--note "..."]); for each gap write a killing test (mutate intrinsic-manifest-v29 --materialize <mutant> <dir>) and record a check-gap hole

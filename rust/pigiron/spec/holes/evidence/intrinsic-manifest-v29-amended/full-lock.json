@@ -1,0 +1,43 @@
+{
+  "id": "intrinsic-manifest-v29",
+  "nodeHash": "a931752550c93c57f960ad24fc466f51cf04480ae10611ed1ee004e930d7118e",
+  "requirements": {
+    "INTRINSIC-PROXY-GLOBALS-1": "cde26fcf5e26aaed3647b055e14d0eb83abb249e722f6e73c4aef32455b8dffd",
+    "INTRINSIC-PROXY-ID-1": "fb494e1cb72f3c8d4566ed3ca51722bc075944e1a46313b0850d1db1b40d6bd7",
+    "INTRINSIC-PROXY-LIFT-1": "260a3fbe8b9572f6857ddf70cd5cf287e676f59c89d872215e356a1506bd9352",
+    "INTRINSIC-PROXY-OBJECT-1": "15d3e63af037dd215b04902e58c36587169e6d49a36c45f10efc053dd1bcb29d",
+    "INTRINSIC-PROXY-QUERY-1": "5dffd049fd6edc00f4307d83b004ae22a3874d969ad368de95d8fc9ced550f5a",
+    "INTRINSIC-PROXY-REFLECT-1": "601648142441cf3a2e4203364be267013de4e2771376c59c36b51884790066e0",
+    "INTRINSIC-PROXY-SHAPE-1": "1a1a9fd0eb3ea99046f678399e9c18e9cb44e7ade14d129df8155b5f08b2dea7"
+  },
+  "sections": {
+    "contract": "10017223f47cb3ca444a3a64e7c33dfadd2281ca353f6980c76da4048b252fe7",
+    "vectors": "e4cbf1ebb582bb980c5e746d466abf1517e9e8720e2397de4fa11b07c093080c",
+    "other": "bed8665f0a17c8fa6634e31b2f7d38f61593cca8bbc10ba06fdb1471da4a56a4"
+  },
+  "deps": {
+    "intrinsic-manifest-v28": {
+      "contract": "8bf0bd7ead65ff879b82602585293c62e94a31ef0782a6e04e6ea8d446f71898",
+      "node": "cb8cd52c50be24284bed1b2418f51b9a2d45f26564959b41d8d5dec48c72a78b"
+    }
+  },
+  "constraints": {
+    "rust-unit": "4e5abff77174f1b70be1db199264408bf2e6db7660b32f624eb2207c38f8db8b",
+    "safe-rust": "05f839c0a0c10bb2910b5c602ec78978246c290ceee237b8189a964d37d13c27",
+    "spec-first": "fc9e3a9e3e8ea8c1e4dba8d2858896f38e36ab838a6547c18a76748bcdb88f3a",
+    "traceability": "315e8c6dc902cf343da1284d7999abefc3e94ac966b147150d16ee2fd9191d07"
+  },
+  "files": {
+    "Cargo.lock": "d84813c6cb1760f7231adfb6250f4dc2dede44f7e9369e7ba71200e4f9a9bf8e",
+    "Cargo.toml": "ef39dd8b6571712ae89e52dce9e16a533bc8cdf342298842113dcfa87ebd24ca",
+    "check/adv-amended-query-boundaries.rs": "c6cf81b234c228debffcf5cdd7c3a17b227166acf72b12a5e81870788ae2b981",
+    "check/checks.rs": "0f73fc2430ee32b3f3f67e120c6a2477f6203e907bea0baf3cbe9031c26ae98e",
+    "check/inputs.sha256": "0ffdfdfa93442cbad642bb33db3c54410523b61c2348d846bc3828e9c2a47b73",
+    "compiler.txt": "b51ccac401626619c881e29b5996cf7e43c902f37c5c3de0af91eca2e518e95d",
+    "src/lib.rs": "898447018093daa2b2927197b469bcad0347445b344b99b67da9f80982c5c6ca"
+  },
+  "generation": {
+    "patches": 0,
+    "changed": []
+  }
+}

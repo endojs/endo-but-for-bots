@@ -1,0 +1,37 @@
+[
+  {
+    "id": "P249S106",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    if name == \"Map\\0\" { return intrinsic(\"Map\"); }",
+    "note": "Retained QUERY-1 probe: alias an inherited identity on a single trailing NUL"
+  },
+  {
+    "id": "P249S107",
+    "file": "src/lib.rs",
+    "find": "Key::String(name) => name.encode_utf16().eq(key.iter().copied()),",
+    "replace": "Key::String(name) => name.encode_utf16().eq(key.iter().copied()) || name == \"constructor\" && key.first() == Some(&0xfeff) && name.encode_utf16().eq(key[1..].iter().copied()),",
+    "note": "Retained QUERY-1 probe: ignore a leading BOM on the inherited constructor key"
+  },
+  {
+    "id": "P249S108",
+    "file": "src/lib.rs",
+    "find": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+    "replace": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"constructor\".encode_utf16().eq(name.iter().copied())",
+    "note": "Retained GLOBALS-1 probe: protect the constructor own-key spelling"
+  },
+  {
+    "id": "P249S109",
+    "file": "src/lib.rs",
+    "find": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+    "replace": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"revocable\".encode_utf16().eq(name.iter().copied())",
+    "note": "Retained GLOBALS-1 probe: protect the revocable own-key spelling"
+  },
+  {
+    "id": "P249S110",
+    "file": "src/lib.rs",
+    "find": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+    "replace": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || [u16::from(b'A')] == name",
+    "note": "Retained GLOBALS-1 probe: protect an extra one-unit name A"
+  }
+]

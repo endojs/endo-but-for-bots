@@ -1,16 +1,38 @@
 #![forbid(unsafe_code)]
 
-use std::collections::{BTreeSet, HashSet};
+use manifest::{Dispatch, Global, GlobalValue, Id, Key, OwnProperty, Property, Value};
+use pigiron_intrinsic_manifest_v28 as before;
+use pigiron_intrinsic_manifest_v29 as manifest;
+use std::collections::HashSet;
 
-use pigiron_intrinsic_manifest_v28 as v28;
-use pigiron_intrinsic_manifest_v29 as v29;
-use v29::{Dispatch, Global, GlobalValue, Id, Key, Object, OwnProperty, Property, Value};
+type Verdict = Result<(), &'static str>;
+const ASSERTION: &str = "specgraph assertion";
+const OBJECT_ADDITIONS: [(&str, u8); 3] = [("assign", 2), ("isSealed", 1), ("seal", 1)];
+const OBJECT_KEYS: [&str; 20] = [
+    "length",
+    "name",
+    "prototype",
+    "assign",
+    "create",
+    "defineProperties",
+    "defineProperty",
+    "freeze",
+    "getOwnPropertyDescriptor",
+    "getOwnPropertyDescriptors",
+    "getOwnPropertyNames",
+    "getOwnPropertySymbols",
+    "getPrototypeOf",
+    "isExtensible",
+    "isFrozen",
+    "isSealed",
+    "keys",
+    "preventExtensions",
+    "seal",
+    "setPrototypeOf",
+];
 
-const FAILURE: &str = "specgraph assertion";
-
-// Rows extracted from INTRINSIC-PROXY-REFLECT-1, in descriptor order.
-// The last column records whether the method was introduced in this revision.
-const REFLECT_METHODS: [(&str, u32, bool); 13] = [
+// Extracted from the Reflect requirement's table in the reviewed node.
+const REFLECT: [(&str, u8, bool); 13] = [
     ("apply", 3, false),
     ("construct", 2, false),
     ("defineProperty", 3, true),
@@ -26,48 +48,47 @@ const REFLECT_METHODS: [(&str, u32, bool); 13] = [
     ("setPrototypeOf", 2, true),
 ];
 
-fn check(condition: bool) -> Result<(), &'static str> {
-    condition.then_some(()).ok_or(FAILURE)
+fn require(condition: bool) -> Verdict {
+    if condition { Ok(()) } else { Err(ASSERTION) }
 }
 
-fn required_id(name: &str) -> Result<Id, &'static str> {
-    v29::intrinsic(name).ok_or(FAILURE)
+fn id(name: &str) -> Result<Id, &'static str> {
+    manifest::intrinsic(name).ok_or(ASSERTION)
 }
 
-fn required_old_id(name: &str) -> Result<v28::Id, &'static str> {
-    v28::intrinsic(name).ok_or("required v28 intrinsic is missing")
+fn utf16(name: &str) -> Vec<u16> {
+    name.encode_utf16().collect()
 }
 
-fn added_names() -> Vec<String> {
-    ["Proxy", "Proxy.revocable"]
+fn additions() -> impl Iterator<Item = String> {
+    ["Proxy".to_owned(), "Proxy.revocable".to_owned()]
         .into_iter()
-        .map(str::to_owned)
+        .chain(OBJECT_ADDITIONS.map(|(key, _)| format!("Object.{key}")))
         .chain(
-            REFLECT_METHODS
-                .iter()
-                .filter(|(_, _, added)| *added)
+            REFLECT
+                .into_iter()
+                .filter(|&(_, _, new)| new)
                 .map(|(key, _, _)| format!("Reflect.{key}")),
         )
-        .collect()
 }
 
-fn lift_value(value: v28::Value) -> Value {
+fn lift_value(value: before::Value) -> Value {
     match value {
-        v28::Value::Undefined => Value::Undefined,
-        v28::Value::NumberBits(bits) => Value::NumberBits(bits),
-        v28::Value::String(text) => Value::String(text),
-        v28::Value::Object(id) => Value::Object(Id::from_v28(id)),
-        v28::Value::Symbol(id) => Value::Symbol(id),
+        before::Value::Undefined => Value::Undefined,
+        before::Value::NumberBits(bits) => Value::NumberBits(bits),
+        before::Value::String(text) => Value::String(text),
+        before::Value::Object(intrinsic) => Value::Object(Id::from_v28(intrinsic)),
+        before::Value::Symbol(symbol) => Value::Symbol(symbol),
     }
 }
 
-fn lift_property(row: &v28::OwnProperty) -> OwnProperty {
+fn lift_row(row: &before::OwnProperty) -> OwnProperty {
     let property = match row.property {
-        v28::Property::Data { value, writable } => Property::Data {
+        before::Property::Data { value, writable } => Property::Data {
             value: lift_value(value),
             writable,
         },
-        v28::Property::Accessor { get, set } => Property::Accessor {
+        before::Property::Accessor { get, set } => Property::Accessor {
             get: get.map(Id::from_v28),
             set: set.map(Id::from_v28),
         },
@@ -80,24 +101,9 @@ fn lift_property(row: &v28::OwnProperty) -> OwnProperty {
     }
 }
 
-fn lift_global(recipe: &v28::Global) -> Global {
-    let value = match recipe.value {
-        v28::GlobalValue::Static(value) => GlobalValue::Static(lift_value(value)),
-        v28::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentGlobal,
-        v28::GlobalValue::CompartmentConstructor => GlobalValue::CompartmentConstructor,
-    };
-    Global {
-        name: recipe.name,
-        value,
-        writable: recipe.writable,
-        enumerable: recipe.enumerable,
-        configurable: recipe.configurable,
-    }
-}
-
-fn locked_data(key: Key, value: Value) -> OwnProperty {
+fn locked(key: &'static str, value: Value) -> OwnProperty {
     OwnProperty {
-        key,
+        key: Key::String(key),
         enumerable: false,
         configurable: false,
         property: Property::Data {
@@ -107,42 +113,251 @@ fn locked_data(key: Key, value: Value) -> OwnProperty {
     }
 }
 
-fn function_own(name: &'static str, length: u32) -> [OwnProperty; 2] {
+fn metadata(length: u8, name: &'static str) -> [OwnProperty; 2] {
     [
-        locked_data(
-            Key::String("length"),
-            Value::NumberBits(f64::from(length).to_bits()),
-        ),
-        locked_data(Key::String("name"), Value::String(name)),
+        locked("length", Value::NumberBits(f64::from(length).to_bits())),
+        locked("name", Value::String(name)),
     ]
 }
 
-fn check_method(id: Id, name: &'static str, length: u32) -> Result<(), &'static str> {
-    let method = v29::object(id);
-    check(method.prototype == Some(required_id("Function.prototype")?))?;
-    check(method.call == Dispatch::Native)?;
-    check(method.construct == Dispatch::Absent)?;
-    check(!method.extensible)?;
-    check(v29::scalar_slot(id).is_none())?;
-    check(method.own == function_own(name, length).as_slice())
+fn roles(intrinsic: Id, call: Dispatch, construct: Dispatch) -> Verdict {
+    let object = manifest::object(intrinsic);
+    require(
+        object.prototype == Some(id("Function.prototype")?)
+            && object.call == call
+            && object.construct == construct
+            && !object.extensible
+            && manifest::scalar_slot(intrinsic).is_none(),
+    )
 }
 
-fn units(key: &str) -> Vec<u16> {
-    key.encode_utf16().collect()
+fn native_method(method: Id, length: u8, name: &'static str) -> Verdict {
+    roles(method, Dispatch::Native, Dispatch::Absent)?;
+    require(manifest::object(method).own == metadata(length, name))
 }
 
-fn text_neighbors(name: &str) -> [String; 9] {
+// check: INTRINSIC-PROXY-ID-1
+#[test]
+fn exact_inventory() -> Result<(), &'static str> {
+    let added: Vec<_> = additions().collect();
+    require(added.iter().collect::<HashSet<_>>().len() == 15)?;
+    let mut expected: Vec<_> = before::objects().iter().map(|old| old.name()).collect();
+    expected.extend(added.iter().map(String::as_str));
+    expected.sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
+    let ids = manifest::objects();
+    require(ids.len() == 249 && ids.iter().map(|id| id.name()).eq(expected))?;
+    let mut seen = HashSet::new();
+    for &old in before::objects() {
+        let lifted = Id::from_v28(old);
+        require(seen.insert(lifted) && lifted.as_v28() == Some(old) && lifted == id(old.name())?)?;
+    }
+    for name in added {
+        let new = id(&name)?;
+        require(new.name() == name && seen.insert(new) && new.as_v28().is_none())?;
+        require(before::intrinsic(&name).is_none())?;
+    }
+    require(ids.iter().copied().collect::<HashSet<_>>() == seen)
+}
+
+// check: INTRINSIC-PROXY-LIFT-1
+#[test]
+fn inherited_graph() -> Result<(), &'static str> {
+    for &old in before::objects() {
+        let expected = before::object(old);
+        let lifted = Id::from_v28(old);
+        let actual = manifest::object(lifted);
+        require(
+            actual.prototype == expected.prototype.map(Id::from_v28)
+                && actual.call == expected.call
+                && actual.construct == expected.construct
+                && actual.extensible == expected.extensible
+                && manifest::scalar_slot(lifted) == before::scalar_slot(old),
+        )?;
+        let added_keys: Vec<_> = match old.name() {
+            "Object" => OBJECT_ADDITIONS.iter().map(|&(key, _)| key).collect(),
+            "Reflect" => REFLECT
+                .iter()
+                .filter_map(|&(key, _, new)| new.then_some(key))
+                .collect(),
+            _ => Vec::new(),
+        };
+        require(
+            actual
+                .own
+                .iter()
+                .copied()
+                .filter(|row| !matches!(row.key, Key::String(key) if added_keys.contains(&key)))
+                .eq(expected.own.iter().map(lift_row)),
+        )?;
+    }
+    require(manifest::symbols().len() == 13 && manifest::symbols() == before::symbols())?;
+    for &symbol in before::symbols() {
+        require(manifest::symbol(symbol.name()) == Some(symbol))?;
+    }
+    Ok(())
+}
+
+// check: INTRINSIC-PROXY-OBJECT-1
+#[test]
+fn object_constructor_extensions() -> Result<(), &'static str> {
+    let constructor = id("Object")?;
+    let rows = manifest::object(constructor).own;
+    require(
+        rows.iter()
+            .map(|row| row.key)
+            .eq(OBJECT_KEYS.map(Key::String)),
+    )?;
+    for (key, length) in OBJECT_ADDITIONS {
+        let method = id(&format!("Object.{key}"))?;
+        require(
+            rows.iter().find(|row| row.key == Key::String(key))
+                == Some(&locked(key, Value::Object(method))),
+        )?;
+        native_method(method, length, key)?;
+        require(manifest::own_string(method, &utf16("prototype")).is_none())?;
+    }
+    Ok(())
+}
+
+// check: INTRINSIC-PROXY-SHAPE-1
+#[test]
+fn proxy_constructor_and_revocable() -> Result<(), &'static str> {
+    let constructor = id("Proxy")?;
+    let revocable = id("Proxy.revocable")?;
+    require(constructor != revocable)?;
+    roles(constructor, Dispatch::ThrowTypeError, Dispatch::Native)?;
+    let [length, name] = metadata(2, "Proxy");
+    require(
+        manifest::object(constructor).own
+            == [length, name, locked("revocable", Value::Object(revocable))],
+    )?;
+    native_method(revocable, 2, "revocable")?;
+    for owner in [constructor, revocable] {
+        require(manifest::own_string(owner, &utf16("prototype")).is_none())?;
+    }
+    for (key, length, _) in REFLECT.into_iter().filter(|&(_, _, new)| new) {
+        native_method(id(&format!("Reflect.{key}"))?, length, key)?;
+    }
+    Ok(())
+}
+
+// check: INTRINSIC-PROXY-REFLECT-1
+#[test]
+fn reflect_order_and_methods() -> Result<(), &'static str> {
+    let reflect = id("Reflect")?;
+    let object = manifest::object(reflect);
+    require(
+        object.prototype == Some(id("Object.prototype")?)
+            && object.call == Dispatch::Absent
+            && object.construct == Dispatch::Absent,
+    )?;
+    let mut expected = Vec::new();
+    let mut seen = HashSet::new();
+    for (key, length, _) in REFLECT {
+        let method = id(&format!("Reflect.{key}"))?;
+        require(seen.insert(method))?;
+        expected.push(locked(key, Value::Object(method)));
+        let method_object = manifest::object(method);
+        require(
+            method_object.call == Dispatch::Native && method_object.construct == Dispatch::Absent,
+        )?;
+        for expected_row in metadata(length, key) {
+            require(method_object.own.contains(&expected_row))?;
+        }
+    }
+    let symbol = before::symbols()
+        .iter()
+        .copied()
+        .find(|&symbol| {
+            before::intrinsic("Reflect")
+                .and_then(|old| before::own_symbol(old, symbol))
+                .is_some_and(|row| {
+                    row.property
+                        == before::Property::Data {
+                            value: before::Value::String("Reflect"),
+                            writable: false,
+                        }
+                })
+        })
+        .ok_or("predecessor lacks the Reflect tag vector")?;
+    expected.push(OwnProperty {
+        key: Key::Symbol(symbol),
+        ..locked("", Value::String("Reflect"))
+    });
+    require(object.own == expected)?;
+    require(manifest::own_symbol(reflect, symbol) == expected.last())?;
+    require(manifest::own_string(reflect, &utf16(symbol.name())).is_none())?;
+    require(manifest::own_string(reflect, &utf16("toStringTag")).is_none())
+}
+
+// check: INTRINSIC-PROXY-GLOBALS-1
+#[test]
+fn exact_global_recipe_delta() -> Result<(), &'static str> {
+    let mut expected = Vec::new();
+    for old in before::initial_globals() {
+        if old.name == "RangeError" {
+            require(
+                expected
+                    .last()
+                    .is_some_and(|row: &Global| row.name == "Promise"),
+            )?;
+            expected.push(Global {
+                name: "Proxy",
+                value: GlobalValue::Static(Value::Object(id("Proxy")?)),
+                writable: false,
+                enumerable: false,
+                configurable: false,
+            });
+        }
+        let value = match old.value {
+            before::GlobalValue::Static(value) => GlobalValue::Static(lift_value(value)),
+            before::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentGlobal,
+            before::GlobalValue::CompartmentConstructor => GlobalValue::CompartmentConstructor,
+        };
+        expected.push(Global {
+            name: old.name,
+            value,
+            writable: old.writable,
+            enumerable: old.enumerable,
+            configurable: old.configurable,
+        });
+    }
+    let actual = manifest::initial_globals();
+    require(actual.len() == 33 && actual == expected)?;
+    for row in actual {
+        let units = utf16(row.name);
+        require(
+            manifest::is_protected(&units) == (row.name == "Proxy" || before::is_protected(&units)),
+        )?;
+    }
+    for name in [
+        "Proxy.revocable",
+        "proxy",
+        "Prox",
+        "Proxy\0",
+        "\u{feff}Proxy",
+        "Proxyx",
+        "",
+    ] {
+        let units = utf16(name);
+        require(manifest::is_protected(&units) == before::is_protected(&units))?;
+    }
+    Ok(())
+}
+
+fn modeled_own(owner: Id, units: &[u16]) -> Option<&'static OwnProperty> {
+    manifest::object(owner).own.iter().find(
+        |row| matches!(row.key, Key::String(key) if key.encode_utf16().eq(units.iter().copied())),
+    )
+}
+
+fn name_near_misses(name: &str) -> [String; 6] {
     [
         format!("{name}\0"),
-        format!("{name}\0suffix"),
-        format!("prefix{name}"),
-        format!("{name}suffix"),
+        format!("{name}x"),
+        format!("x{name}"),
         format!("\u{feff}{name}"),
-        format!("{name}\u{feff}"),
-        name.chars().skip(1).collect(),
-        name.chars()
-            .take(name.chars().count().saturating_sub(1))
-            .collect(),
+        name[..name.len() - 1].to_owned(),
         name.chars()
             .map(|c| {
                 if c.is_ascii_uppercase() {
@@ -155,274 +370,97 @@ fn text_neighbors(name: &str) -> [String; 9] {
     ]
 }
 
-fn unit_neighbors(name: &str) -> Vec<Vec<u16>> {
-    let mut neighbors: Vec<_> = text_neighbors(name)
-        .iter()
-        .map(|name| units(name))
-        .collect();
-    let code_units = units(name);
-    for offset in 0..=code_units.len() {
-        for inserted in [0, 0xd800, 0xdfff] {
-            let mut neighbor = code_units.clone();
-            neighbor.insert(offset, inserted);
-            neighbors.push(neighbor);
-        }
-    }
-    neighbors
-}
-
-// check: INTRINSIC-PROXY-ID-1, INTRINSIC-PROXY-QUERY-1
-#[test]
-fn exact_inventory_and_inverse_id_mapping() -> Result<(), &'static str> {
-    check(v29::PROFILE == "locked-realm-bootstrap-v29")?;
-    let previous = v28::objects();
-    let actual = v29::objects();
-    let additions = added_names();
-    let mut expected: Vec<_> = previous.iter().map(|id| id.name()).collect();
-    expected.extend(additions.iter().map(String::as_str));
-    expected.sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
-
-    check(actual.len() == 246)?;
-    check(actual.iter().map(|id| id.name()).eq(expected))?;
-    check(actual.iter().copied().collect::<HashSet<_>>().len() == actual.len())?;
-
-    for &old in previous {
-        let lifted = Id::from_v28(old);
-        check(v28::intrinsic(old.name()) == Some(old))?;
-        check(lifted.name() == old.name())?;
-        check(lifted.as_v28() == Some(old))?;
-        check(v29::intrinsic(old.name()) == Some(lifted))?;
-    }
-    for &id in actual {
-        check(v29::intrinsic(id.name()) == Some(id))?;
-        match id.as_v28() {
-            Some(old) => {
-                check(!additions.iter().any(|name| name == id.name()))?;
-                check(Id::from_v28(old) == id)?;
-            }
-            None => {
-                check(additions.iter().any(|name| name == id.name()))?;
-                check(v28::intrinsic(id.name()).is_none())?;
-            }
-        }
-    }
-
-    for name in &additions {
-        for neighbor in text_neighbors(name) {
-            check(v29::intrinsic(&neighbor).is_none())?;
-            check(v28::intrinsic(&neighbor).is_none())?;
-        }
-    }
-    Ok(())
-}
-
-// check: INTRINSIC-PROXY-LIFT-1, INTRINSIC-PROXY-QUERY-1
-#[test]
-fn inherited_object_graph_and_symbols() -> Result<(), &'static str> {
-    let old_symbols: &'static [v28::SymbolId] = v29::symbols();
-    check(old_symbols.len() == 13 && old_symbols == v28::symbols())?;
-    for &symbol in old_symbols {
-        check(v29::symbol(symbol.name()) == v28::symbol(symbol.name()))?;
-        check(v29::symbol(symbol.name()) == Some(symbol))?;
-    }
-
-    for &old in v28::objects() {
-        let id = Id::from_v28(old);
-        let before = v28::object(old);
-        let after: &'static Object = v29::object(id);
-        check(after.prototype == before.prototype.map(Id::from_v28))?;
-        check(after.call == before.call)?;
-        check(after.construct == before.construct)?;
-        check(after.extensible == before.extensible)?;
-        let slot: Option<v28::ScalarSlot> = v29::scalar_slot(id);
-        check(slot == v28::scalar_slot(old))?;
-
-        let inherited: Vec<_> = before.own.iter().map(lift_property).collect();
-        if old.name() == "Reflect" {
-            let retained = after.own.iter().filter(|row| {
-                !REFLECT_METHODS
-                    .iter()
-                    .any(|(name, _, added)| *added && row.key == Key::String(name))
-            });
-            check(retained.eq(&inherited))?;
-        } else {
-            check(after.own == inherited.as_slice())?;
-        }
-        for (&old_row, expected) in before.own.iter().zip(inherited) {
-            match expected.key {
-                Key::String(name) => {
-                    let key = units(name);
-                    check(v29::own_string(id, &key) == Some(&expected))?;
-                    check(v28::own_string(old, &key) == Some(&old_row))?;
-                }
-                Key::Symbol(symbol) => {
-                    check(v29::own_symbol(id, symbol) == Some(&expected))?;
-                    check(v28::own_symbol(old, symbol) == Some(&old_row))?;
-                }
-            }
-        }
-        check(v29::object(id) == after)?;
-    }
-    Ok(())
-}
-
-// check: INTRINSIC-PROXY-SHAPE-1, INTRINSIC-PROXY-QUERY-1
-#[test]
-fn proxy_constructor_and_revocable_descriptors() -> Result<(), &'static str> {
-    let proxy = required_id("Proxy")?;
-    let revocable = required_id("Proxy.revocable")?;
-    let constructor = v29::object(proxy);
-    check(proxy != revocable)?;
-    check(constructor.prototype == Some(required_id("Function.prototype")?))?;
-    check(constructor.call == Dispatch::ThrowTypeError)?;
-    check(constructor.construct == Dispatch::Native)?;
-    check(!constructor.extensible)?;
-    check(v29::scalar_slot(proxy).is_none())?;
-    let [length, name] = function_own("Proxy", 2);
-    let revocable_edge = locked_data(Key::String("revocable"), Value::Object(revocable));
-    check(constructor.own == [length, name, revocable_edge].as_slice())?;
-    check_method(revocable, "revocable", 2)?;
-    let prototype = units("prototype");
-    check(v29::own_string(proxy, &prototype).is_none())?;
-    check(v29::own_string(revocable, &prototype).is_none())?;
-    check(v29::own_string(proxy, &units("revocable")) == Some(&revocable_edge))
-}
-
-// check: INTRINSIC-PROXY-ID-1, INTRINSIC-PROXY-LIFT-1, INTRINSIC-PROXY-SHAPE-1, INTRINSIC-PROXY-REFLECT-1, INTRINSIC-PROXY-QUERY-1
-#[test]
-fn reflect_methods_in_order_with_symbol_tag() -> Result<(), &'static str> {
-    let reflect_old = required_old_id("Reflect")?;
-    let reflect_id = required_id("Reflect")?;
-    check(reflect_id == Id::from_v28(reflect_old))?;
-    let reflect = v29::object(reflect_id);
-    check(reflect.prototype == Some(required_id("Object.prototype")?))?;
-    check(reflect.call == Dispatch::Absent && reflect.construct == Dispatch::Absent)?;
-    check(!reflect.extensible)?;
-    check(reflect.own.len() == 14)?;
-
-    let mut method_ids = HashSet::new();
-    for (index, (key, length, added)) in REFLECT_METHODS.into_iter().enumerate() {
-        let name = format!("Reflect.{key}");
-        let id = required_id(&name)?;
-        check(method_ids.insert(id))?;
-        if added {
-            check(id.as_v28().is_none())?;
-            check(v28::own_string(reflect_old, &units(key)).is_none())?;
-        } else {
-            check(id == Id::from_v28(required_old_id(&name)?))?;
-        }
-        let expected = locked_data(Key::String(key), Value::Object(id));
-        check(reflect.own[index] == expected)?;
-        check(v29::own_string(reflect_id, &units(key)) == Some(&expected))?;
-        check_method(id, key, length)?;
-    }
-
-    let old_tag = v28::object(reflect_old)
-        .own
-        .iter()
-        .find_map(|row| match row.key {
-            Key::Symbol(symbol) => Some(symbol),
-            Key::String(_) => None,
-        })
-        .ok_or("required v28 Reflect symbol tag is missing")?;
-    let expected_tag = locked_data(Key::Symbol(old_tag), Value::String("Reflect"));
-    check(reflect.own[13] == expected_tag)?;
-    for &symbol in v28::symbols() {
-        check(v29::own_symbol(reflect_id, symbol) == (symbol == old_tag).then_some(&expected_tag))?;
-    }
-    for alias in ["toStringTag", "Symbol.toStringTag", old_tag.name()] {
-        check(v29::own_string(reflect_id, &units(alias)).is_none())?;
-    }
-    Ok(())
-}
-
-// check: INTRINSIC-PROXY-GLOBALS-1, INTRINSIC-PROXY-QUERY-1
-#[test]
-fn global_recipes_and_protection() -> Result<(), &'static str> {
-    let before = v28::initial_globals();
-    let after: &'static [Global] = v29::initial_globals();
-    let insertion = before
-        .iter()
-        .position(|recipe| recipe.name == "RangeError")
-        .ok_or("required v28 RangeError recipe is missing")?;
-    check(insertion > 0 && before[insertion - 1].name == "Promise")?;
-    check(after.len() == 33 && after.len() == before.len() + 1)?;
-    let mut expected: Vec<_> = before.iter().map(lift_global).collect();
-    expected.insert(
-        insertion,
-        Global {
-            name: "Proxy",
-            value: GlobalValue::Static(Value::Object(required_id("Proxy")?)),
-            writable: false,
-            enumerable: false,
-            configurable: false,
-        },
-    );
-    check(after == expected.as_slice())?;
-    check(v29::initial_globals() == after)?;
-
-    let names: BTreeSet<_> = expected
-        .iter()
-        .map(|recipe| recipe.name)
-        .chain(v29::objects().iter().map(|id| id.name()))
-        .chain(REFLECT_METHODS.iter().map(|(key, _, _)| *key))
-        .collect();
-    let proxy = units("Proxy");
-    check(!v28::is_protected(&proxy))?;
-    for name in names {
-        for input in std::iter::once(units(name)).chain(unit_neighbors(name)) {
-            check(v29::is_protected(&input) == (input == proxy || v28::is_protected(&input)))?;
-        }
-    }
-    for input in [vec![], vec![0], vec![0xd800], vec![0xdc00], vec![0xfeff]] {
-        check(v29::is_protected(&input) == v28::is_protected(&input))?;
-    }
-    Ok(())
-}
-
 // check: INTRINSIC-PROXY-QUERY-1
 #[test]
-fn descriptor_queries_respect_owner_and_complete_utf16_key() -> Result<(), &'static str> {
-    let mut probes = BTreeSet::new();
-    for name in REFLECT_METHODS.iter().map(|(key, _, _)| *key).chain([
-        "revocable",
-        "length",
-        "name",
-        "prototype",
-        "toStringTag",
-    ]) {
-        probes.insert(units(name));
-        probes.extend(unit_neighbors(name));
+fn exhaustive_lookup_and_near_misses() -> Result<(), &'static str> {
+    require(manifest::PROFILE == "locked-realm-bootstrap-v29")?;
+    for &owner in manifest::objects() {
+        require(manifest::intrinsic(owner.name()) == Some(owner))?;
+        let object = manifest::object(owner);
+        require(manifest::object(owner) == object)?;
+        for row in object.own {
+            let actual = match row.key {
+                Key::String(key) => manifest::own_string(owner, &utf16(key)),
+                Key::Symbol(symbol) => manifest::own_symbol(owner, symbol),
+            };
+            require(actual == Some(row))?;
+        }
+        for &symbol in before::symbols() {
+            let expected = object.own.iter().find(|row| row.key == Key::Symbol(symbol));
+            require(manifest::own_symbol(owner, symbol) == expected)?;
+        }
+        for (key, _, _) in REFLECT {
+            let units = utf16(key);
+            require(manifest::own_string(owner, &units) == modeled_own(owner, &units))?;
+        }
+        for key in [
+            "revocable",
+            "assign",
+            "isSealed",
+            "seal",
+            "prototype",
+            "length",
+            "name",
+        ] {
+            let units = utf16(key);
+            require(manifest::own_string(owner, &units) == modeled_own(owner, &units))?;
+        }
     }
-    probes.extend([vec![], vec![0], vec![0xd800], vec![0xdc00], vec![0xfeff]]);
-    let reflect = required_id("Reflect")?;
-    for &id in v29::objects() {
-        let rows = v29::object(id).own;
-        for key in &probes {
-            let expected = rows.iter().find(|row| match row.key {
-                Key::String(name) => name.encode_utf16().eq(key.iter().copied()),
-                Key::Symbol(_) => false,
-            });
-            let actual: Option<&'static OwnProperty> = v29::own_string(id, key);
-            check(actual == expected)?;
-            check(v29::own_string(id, key) == actual)?;
-            if let Some(old) = id.as_v28() {
-                let added_to_reflect = id == reflect
-                    && REFLECT_METHODS.iter().any(|(name, _, added)| {
-                        *added && name.encode_utf16().eq(key.iter().copied())
-                    });
-                if !added_to_reflect {
-                    check(actual.copied() == v28::own_string(old, key).map(lift_property))?;
-                }
-            }
+    for name in additions() {
+        for near in name_near_misses(&name) {
+            require(manifest::intrinsic(&near) == before::intrinsic(&near).map(Id::from_v28))?;
         }
-        for &symbol in v28::symbols() {
-            let expected = rows.iter().find(|row| row.key == Key::Symbol(symbol));
-            check(v29::own_symbol(id, symbol) == expected)?;
-            if let Some(old) = id.as_v28() {
-                check(expected.copied() == v28::own_symbol(old, symbol).map(lift_property))?;
-            }
+        let (owner, key) = name.rsplit_once('.').unwrap_or(("Proxy", "revocable"));
+        let owner = id(owner)?;
+        for near in name_near_misses(key) {
+            let units = utf16(&near);
+            require(manifest::own_string(owner, &units) == modeled_own(owner, &units))?;
         }
+        let mut near = utf16(key);
+        near.insert(near.len() / 2, 0xd800);
+        require(manifest::own_string(owner, &near).is_none())?;
+        let middle = near.len() / 2;
+        near[middle] = 0;
+        require(manifest::own_string(owner, &near).is_none())?;
+    }
+    Ok(())
+}
+
+// check: INTRINSIC-PROXY-QUERY-1, INTRINSIC-PROXY-GLOBALS-1
+#[test]
+fn randomized_utf16_inputs() -> Result<(), &'static str> {
+    let mut state = 0x91f3_2ab7_u32;
+    let mut next = || {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        state
+    };
+    let ids = manifest::objects();
+    require(!ids.is_empty())?;
+    for _ in 0..1024 {
+        let owner = ids[next() as usize % ids.len()];
+        let rows = manifest::object(owner).own;
+        let mut units = match rows
+            .get(next() as usize % rows.len().max(1))
+            .map(|row| row.key)
+        {
+            Some(Key::String(key)) => utf16(key),
+            _ => utf16("Proxy"),
+        };
+        match next() % 4 {
+            0 => {}
+            1 => units.insert(next() as usize % (units.len() + 1), next() as u16),
+            2 => {
+                units.pop();
+            }
+            _ => units = (0..next() % 12).map(|_| next() as u16).collect(),
+        }
+        require(manifest::own_string(owner, &units) == modeled_own(owner, &units))?;
+        require(
+            manifest::is_protected(&units)
+                == (units == utf16("Proxy") || before::is_protected(&units)),
+        )?;
     }
     Ok(())
 }

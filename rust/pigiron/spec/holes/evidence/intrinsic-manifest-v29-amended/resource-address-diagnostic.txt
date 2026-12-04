@@ -1,0 +1,8 @@
+mutate intrinsic-manifest-v29: baseline run of the unmodified suite
+  [1/1] P249S105  src/lib.rs:364  extra: killed
+mutate intrinsic-manifest-v29: ran 1 mutant with 1 job (baseline 29.4 s; timeout 118 s)
+  generated: 0 (comparison 0, assignment 0, boolean 0), 105 extras
+  run: 1 (invalid 0, killed 1, timeout 0, survived 0); not run: 104
+  mutation score: 1 of 1 = 100.0% (killed and timed out, of run minus invalid, equivalent and unpromised)
+wrote gen/intrinsic-manifest-v29/mutation.json
+verdict: no unclassified survivor and no gap (104 generated mutants not run)

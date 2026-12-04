@@ -1,0 +1,122 @@
+mutate intrinsic-manifest-v29: baseline run of the unmodified suite
+mutate intrinsic-manifest-v29: baseline with 8 copies at once
+  [1/110] P249S002  src/lib.rs:113  extra: killed
+  [2/110] P249S004  src/lib.rs:117  extra: killed
+  [3/110] P249S008  src/lib.rs:129  extra: killed
+  [4/110] P249S001  src/lib.rs:113  extra: killed
+  [5/110] P249S003  src/lib.rs:117  extra: killed
+  [6/110] P249S005  src/lib.rs:121  extra: killed
+  [7/110] P249S006  src/lib.rs:121  extra: killed
+  [8/110] P249S007  src/lib.rs:129  extra: killed
+  [9/110] P249S009  src/lib.rs:133  extra: killed
+  [10/110] P249S010  src/lib.rs:133  extra: killed
+  [11/110] P249S011  src/lib.rs:137  extra: killed
+  [12/110] P249S012  src/lib.rs:137  extra: killed
+  [13/110] P249S013  src/lib.rs:141  extra: killed
+  [14/110] P249S014  src/lib.rs:141  extra: killed
+  [15/110] P249S015  src/lib.rs:145  extra: killed
+  [16/110] P249S016  src/lib.rs:145  extra: killed
+  [17/110] P249S017  src/lib.rs:149  extra: killed
+  [18/110] P249S018  src/lib.rs:149  extra: killed
+  [19/110] P249S019  src/lib.rs:153  extra: killed
+  [20/110] P249S020  src/lib.rs:153  extra: killed
+  [21/110] P249S021  src/lib.rs:157  extra: killed
+  [22/110] P249S022  src/lib.rs:157  extra: killed
+  [23/110] P249S023  src/lib.rs:161  extra: killed
+  [24/110] P249S024  src/lib.rs:161  extra: killed
+  [25/110] P249S025  src/lib.rs:165  extra: killed
+  [26/110] P249S026  src/lib.rs:165  extra: killed
+  [27/110] P249S027  src/lib.rs:173  extra: killed
+  [28/110] P249S028  src/lib.rs:173  extra: killed
+  [29/110] P249S029  src/lib.rs:38  extra: killed
+  [30/110] P249S030  src/lib.rs:26  extra: killed
+  [31/110] P249S031  src/lib.rs:337  extra: killed
+  [32/110] P249S032  src/lib.rs:329  extra: killed
+  [33/110] P249S033  src/lib.rs:279  extra: killed
+  [34/110] P249S034  src/lib.rs:280  extra: killed
+  [35/110] P249S035  src/lib.rs:282  extra: killed
+  [36/110] P249S036  src/lib.rs:335  extra: killed
+  [37/110] P249S037  src/lib.rs:268  extra: killed
+  [38/110] P249S038  src/lib.rs:259  extra: killed
+  [39/110] P249S039  src/lib.rs:230  extra: killed
+  [40/110] P249S040  src/lib.rs:242  extra: killed
+  [41/110] P249S041  src/lib.rs:232  extra: killed
+  [42/110] P249S042  src/lib.rs:197  extra: killed
+  [43/110] P249S043  src/lib.rs:196  extra: killed
+  [44/110] P249S044  src/lib.rs:181  extra: killed
+  [45/110] P249S045  src/lib.rs:184  extra: killed
+  [46/110] P249S046  src/lib.rs:250  extra: killed
+  [47/110] P249S047  src/lib.rs:247  extra: killed
+  [48/110] P249S048  src/lib.rs:385  extra: killed
+  [49/110] P249S049  src/lib.rs:302  extra: killed
+  [50/110] P249S050  src/lib.rs:304  extra: killed
+  [51/110] P249S051  src/lib.rs:292  extra: killed
+  [52/110] P249S053  src/lib.rs:395  extra: killed
+  [53/110] P249S052  src/lib.rs:298  extra: killed
+  [54/110] P249S054  src/lib.rs:395  extra: killed
+  [55/110] P249S055  src/lib.rs:395  extra: killed
+  [56/110] P249S056  src/lib.rs:395  extra: killed
+  [57/110] P249S057  src/lib.rs:395  extra: killed
+  [58/110] P249S058  src/lib.rs:395  extra: killed
+  [59/110] P249S059  src/lib.rs:395  extra: killed
+  [60/110] P249S060  src/lib.rs:395  extra: killed
+  [61/110] P249S061  src/lib.rs:395  extra: killed
+  [62/110] P249S062  src/lib.rs:395  extra: killed
+  [63/110] P249S063  src/lib.rs:395  extra: killed
+  [64/110] P249S064  src/lib.rs:395  extra: killed
+  [65/110] P249S065  src/lib.rs:395  extra: killed
+  [66/110] P249S066  src/lib.rs:395  extra: killed
+  [67/110] P249S067  src/lib.rs:395  extra: killed
+  [68/110] P249S068  src/lib.rs:395  extra: killed
+  [69/110] P249S069  src/lib.rs:395  extra: killed
+  [70/110] P249S070  src/lib.rs:395  extra: killed
+  [71/110] P249S071  src/lib.rs:395  extra: killed
+  [72/110] P249S072  src/lib.rs:395  extra: killed
+  [73/110] P249S073  src/lib.rs:395  extra: killed
+  [74/110] P249S074  src/lib.rs:395  extra: killed
+  [75/110] P249S075  src/lib.rs:395  extra: killed
+  [76/110] P249S076  src/lib.rs:395  extra: killed
+  [77/110] P249S077  src/lib.rs:352  extra: killed
+  [78/110] P249S078  src/lib.rs:352  extra: killed
+  [79/110] P249S079  src/lib.rs:352  extra: killed
+  [80/110] P249S080  src/lib.rs:352  extra: killed
+  [81/110] P249S081  src/lib.rs:352  extra: killed
+  [82/110] P249S082  src/lib.rs:352  extra: killed
+  [83/110] P249S083  src/lib.rs:352  extra: killed
+  [84/110] P249S084  src/lib.rs:352  extra: killed
+  [85/110] P249S085  src/lib.rs:352  extra: killed
+  [86/110] P249S086  src/lib.rs:369  extra: killed
+  [87/110] P249S087  src/lib.rs:369  extra: killed
+  [88/110] P249S088  src/lib.rs:369  extra: killed
+  [89/110] P249S089  src/lib.rs:369  extra: killed
+  [90/110] P249S090  src/lib.rs:369  extra: killed
+  [91/110] P249S091  src/lib.rs:369  extra: killed
+  [92/110] P249S092  src/lib.rs:369  extra: killed
+  [93/110] P249S093  src/lib.rs:369  extra: killed
+  [94/110] P249S094  src/lib.rs:369  extra: killed
+  [95/110] P249S095  src/lib.rs:369  extra: killed
+  [96/110] P249S096  src/lib.rs:369  extra: killed
+  [97/110] P249S097  src/lib.rs:369  extra: killed
+  [98/110] P249S098  src/lib.rs:369  extra: killed
+  [99/110] P249S099  src/lib.rs:369  extra: killed
+  [100/110] P249S100  src/lib.rs:369  extra: killed
+  [101/110] P249S101  src/lib.rs:369  extra: killed
+  [102/110] P249S102  src/lib.rs:369  extra: killed
+  [103/110] P249S103  src/lib.rs:369  extra: killed
+  [104/110] P249S104  src/lib.rs:369  extra: killed
+  [105/110] P249S105  src/lib.rs:364  extra: survived
+  [106/110] P249S106  src/lib.rs:352  extra: killed
+  [107/110] P249S107  src/lib.rs:370  extra: killed
+  [108/110] P249S108  src/lib.rs:395  extra: killed
+  [109/110] P249S109  src/lib.rs:395  extra: killed
+  [110/110] P249S110  src/lib.rs:395  extra: killed
+mutate intrinsic-manifest-v29: ran 110 mutants with 8 jobs (baseline 22.7 s; timeout 91 s)
+  discarded 105 stale outcomes (the implementation or the checks changed since they were recorded); classifications are kept for survivors that still survive
+  generated: 0 (comparison 0, assignment 0, boolean 0), 110 extras
+  run: 110 (invalid 0, killed 109, timeout 0, survived 1); not run: 0
+  mutation score: 109 of 109 = 100.0% (killed and timed out, of run minus invalid, equivalent and unpromised)
+survivors (1):
+  unpromised (1):
+    P249S105  src/lib.rs:364  extra  &MANIFEST.descriptors[index] → Box::leak(Box::new(MANIFEST.descriptors[index]))  — The current INTRINSIC-PROXY-QUERY-1 contract guarantees immutable contents, with no retained allocation bound. Repeated object(Object) calls return equal records at distinct live addresses and retain one new allocation on each call. The resource behavior needs a separately qualified bound.
+wrote gen/intrinsic-manifest-v29/mutation.json
+verdict: no unclassified survivor and no gap

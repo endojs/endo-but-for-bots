@@ -1,0 +1,772 @@
+[
+  {
+    "id": "P249S001",
+    "file": "src/lib.rs",
+    "find": "name: \"Object.assign\",",
+    "replace": "name: \"Object.assignx\",",
+    "note": "ID-1 canonical Object.assign typo"
+  },
+  {
+    "id": "P249S002",
+    "file": "src/lib.rs",
+    "find": "name: \"Object.assign\",\n        length: 2.0,",
+    "replace": "name: \"Object.assign\",\n        length: 0.5 + 2.0,",
+    "note": "Object method assign incorrect exact arity"
+  },
+  {
+    "id": "P249S003",
+    "file": "src/lib.rs",
+    "find": "name: \"Object.isSealed\",",
+    "replace": "name: \"Object.isSealedx\",",
+    "note": "ID-1 canonical Object.isSealed typo"
+  },
+  {
+    "id": "P249S004",
+    "file": "src/lib.rs",
+    "find": "name: \"Object.isSealed\",\n        length: 1.0,",
+    "replace": "name: \"Object.isSealed\",\n        length: 0.5 + 1.0,",
+    "note": "Object method isSealed incorrect exact arity"
+  },
+  {
+    "id": "P249S005",
+    "file": "src/lib.rs",
+    "find": "name: \"Object.seal\",",
+    "replace": "name: \"Object.sealx\",",
+    "note": "ID-1 canonical Object.seal typo"
+  },
+  {
+    "id": "P249S006",
+    "file": "src/lib.rs",
+    "find": "name: \"Object.seal\",\n        length: 1.0,",
+    "replace": "name: \"Object.seal\",\n        length: 0.5 + 1.0,",
+    "note": "Object method seal incorrect exact arity"
+  },
+  {
+    "id": "P249S007",
+    "file": "src/lib.rs",
+    "find": "name: \"Reflect.defineProperty\",",
+    "replace": "name: \"Reflect.definePropertyx\",",
+    "note": "ID-1 canonical Reflect.defineProperty typo"
+  },
+  {
+    "id": "P249S008",
+    "file": "src/lib.rs",
+    "find": "name: \"Reflect.defineProperty\",\n        length: 3.0,",
+    "replace": "name: \"Reflect.defineProperty\",\n        length: 0.5 + 3.0,",
+    "note": "Reflect method defineProperty incorrect exact arity"
+  },
+  {
+    "id": "P249S009",
+    "file": "src/lib.rs",
+    "find": "name: \"Reflect.deleteProperty\",",
+    "replace": "name: \"Reflect.deletePropertyx\",",
+    "note": "ID-1 canonical Reflect.deleteProperty typo"
+  },
+  {
+    "id": "P249S010",
+    "file": "src/lib.rs",
+    "find": "name: \"Reflect.deleteProperty\",\n        length: 2.0,",
+    "replace": "name: \"Reflect.deleteProperty\",\n        length: 0.5 + 2.0,",
+    "note": "Reflect method deleteProperty incorrect exact arity"
+  },
+  {
+    "id": "P249S011",
+    "file": "src/lib.rs",
+    "find": "name: \"Reflect.get\",",
+    "replace": "name: \"Reflect.getx\",",
+    "note": "ID-1 canonical Reflect.get typo"
+  },
+  {
+    "id": "P249S012",
+    "file": "src/lib.rs",
+    "find": "name: \"Reflect.get\",\n        length: 2.0,",
+    "replace": "name: \"Reflect.get\",\n        length: 0.5 + 2.0,",
+    "note": "Reflect method get incorrect exact arity"
+  },
+  {
+    "id": "P249S013",
+    "file": "src/lib.rs",
+    "find": "name: \"Reflect.getOwnPropertyDescriptor\",",
+    "replace": "name: \"Reflect.getOwnPropertyDescriptorx\",",
+    "note": "ID-1 canonical Reflect.getOwnPropertyDescriptor typo"
+  },
+  {
+    "id": "P249S014",
+    "file": "src/lib.rs",
+    "find": "name: \"Reflect.getOwnPropertyDescriptor\",\n        length: 2.0,",
+    "replace": "name: \"Reflect.getOwnPropertyDescriptor\",\n        length: 0.5 + 2.0,",
+    "note": "Reflect method getOwnPropertyDescriptor incorrect exact arity"
+  },
+  {
+    "id": "P249S015",
+    "file": "src/lib.rs",
+    "find": "name: \"Reflect.getPrototypeOf\",",
+    "replace": "name: \"Reflect.getPrototypeOfx\",",
+    "note": "ID-1 canonical Reflect.getPrototypeOf typo"
+  },
+  {
+    "id": "P249S016",
+    "file": "src/lib.rs",
+    "find": "name: \"Reflect.getPrototypeOf\",\n        length: 1.0,",
+    "replace": "name: \"Reflect.getPrototypeOf\",\n        length: 0.5 + 1.0,",
+    "note": "Reflect method getPrototypeOf incorrect exact arity"
+  },
+  {
+    "id": "P249S017",
+    "file": "src/lib.rs",
+    "find": "name: \"Reflect.has\",",
+    "replace": "name: \"Reflect.hasx\",",
+    "note": "ID-1 canonical Reflect.has typo"
+  },
+  {
+    "id": "P249S018",
+    "file": "src/lib.rs",
+    "find": "name: \"Reflect.has\",\n        length: 2.0,",
+    "replace": "name: \"Reflect.has\",\n        length: 0.5 + 2.0,",
+    "note": "Reflect method has incorrect exact arity"
+  },
+  {
+    "id": "P249S019",
+    "file": "src/lib.rs",
+    "find": "name: \"Reflect.isExtensible\",",
+    "replace": "name: \"Reflect.isExtensiblex\",",
+    "note": "ID-1 canonical Reflect.isExtensible typo"
+  },
+  {
+    "id": "P249S020",
+    "file": "src/lib.rs",
+    "find": "name: \"Reflect.isExtensible\",\n        length: 1.0,",
+    "replace": "name: \"Reflect.isExtensible\",\n        length: 0.5 + 1.0,",
+    "note": "Reflect method isExtensible incorrect exact arity"
+  },
+  {
+    "id": "P249S021",
+    "file": "src/lib.rs",
+    "find": "name: \"Reflect.preventExtensions\",",
+    "replace": "name: \"Reflect.preventExtensionsx\",",
+    "note": "ID-1 canonical Reflect.preventExtensions typo"
+  },
+  {
+    "id": "P249S022",
+    "file": "src/lib.rs",
+    "find": "name: \"Reflect.preventExtensions\",\n        length: 1.0,",
+    "replace": "name: \"Reflect.preventExtensions\",\n        length: 0.5 + 1.0,",
+    "note": "Reflect method preventExtensions incorrect exact arity"
+  },
+  {
+    "id": "P249S023",
+    "file": "src/lib.rs",
+    "find": "name: \"Reflect.set\",",
+    "replace": "name: \"Reflect.setx\",",
+    "note": "ID-1 canonical Reflect.set typo"
+  },
+  {
+    "id": "P249S024",
+    "file": "src/lib.rs",
+    "find": "name: \"Reflect.set\",\n        length: 3.0,",
+    "replace": "name: \"Reflect.set\",\n        length: 0.5 + 3.0,",
+    "note": "Reflect method set incorrect exact arity"
+  },
+  {
+    "id": "P249S025",
+    "file": "src/lib.rs",
+    "find": "name: \"Reflect.setPrototypeOf\",",
+    "replace": "name: \"Reflect.setPrototypeOfx\",",
+    "note": "ID-1 canonical Reflect.setPrototypeOf typo"
+  },
+  {
+    "id": "P249S026",
+    "file": "src/lib.rs",
+    "find": "name: \"Reflect.setPrototypeOf\",\n        length: 2.0,",
+    "replace": "name: \"Reflect.setPrototypeOf\",\n        length: 0.5 + 2.0,",
+    "note": "Reflect method setPrototypeOf incorrect exact arity"
+  },
+  {
+    "id": "P249S027",
+    "file": "src/lib.rs",
+    "find": "name: \"Proxy.revocable\",",
+    "replace": "name: \"Proxy.revocablex\",",
+    "note": "ID-1 canonical Proxy.revocable typo"
+  },
+  {
+    "id": "P249S028",
+    "file": "src/lib.rs",
+    "find": "name: \"Proxy.revocable\",\n    length: 2.0,",
+    "replace": "name: \"Proxy.revocable\",\n    length: 0.5 + 2.0,",
+    "note": "Proxy method revocable incorrect exact arity"
+  },
+  {
+    "id": "P249S029",
+    "file": "src/lib.rs",
+    "find": "Identity::Added(_) => None,",
+    "replace": "Identity::Added(_) => v28::intrinsic(\"Object\"),",
+    "note": "ID-1 additions accidentally project to Object"
+  },
+  {
+    "id": "P249S030",
+    "file": "src/lib.rs",
+    "find": "Identity::Inherited(id) => id.name(),",
+    "replace": "Identity::Inherited(id) => if id.name() == \"Object\" { \"Object.legacy\" } else { id.name() },",
+    "note": "ID-1 inherited Object renamed"
+  },
+  {
+    "id": "P249S031",
+    "file": "src/lib.rs",
+    "find": "    entries.sort_unstable_by_key(|(id, _)| id.name());\n    let (ids, descriptors): (Vec<_>, Vec<_>) = entries.into_iter().unzip();\n    Manifest {\n        ids: ids.into_boxed_slice(),\n        descriptors: descriptors.into_boxed_slice(),\n        globals: lift_globals(),\n    }\n});\n\n// req: INTRINSIC-PROXY-ID-1\npub fn objects() -> &'static [Id] {\n    &MANIFEST.ids\n}\n\n// req: INTRINSIC-PROXY-ID-1, INTRINSIC-PROXY-QUERY-1\npub fn intrinsic(name: &str) -> Option<Id> {\n    objects()\n        .binary_search_by(|id| id.name().cmp(name))\n        .ok()\n        .map(|index| objects()[index])\n}\n\n// req: INTRINSIC-PROXY-QUERY-1\npub fn object(id: Id) -> &'static Object {\n    let index = objects()\n        .binary_search_by_key(&id.name(), |entry| entry.name())\n        .expect(\"intrinsic ID belongs to the manifest\");\n    &MANIFEST.descriptors[index]\n}\n\n",
+    "replace": "    entries.sort_unstable_by_key(|(id, _)| id.name());\n    entries.swap(0, 1);\n    let (ids, descriptors): (Vec<_>, Vec<_>) = entries.into_iter().unzip();\n    Manifest {\n        ids: ids.into_boxed_slice(),\n        descriptors: descriptors.into_boxed_slice(),\n        globals: lift_globals(),\n    }\n});\n\n// req: INTRINSIC-PROXY-ID-1\npub fn objects() -> &'static [Id] {\n    &MANIFEST.ids\n}\n\n// req: INTRINSIC-PROXY-ID-1, INTRINSIC-PROXY-QUERY-1\npub fn intrinsic(name: &str) -> Option<Id> {\n    objects()\n        .iter()\n        .position(|id| id.name() == name)\n        .map(|index| objects()[index])\n}\n\n// req: INTRINSIC-PROXY-QUERY-1\npub fn object(id: Id) -> &'static Object {\n    let index = objects()\n        .iter()\n        .position(|entry| *entry == id)\n        .expect(\"intrinsic ID belongs to the manifest\");\n    &MANIFEST.descriptors[index]\n}\n\n",
+    "note": "ID-1 swaps the first two enumeration entries while keeping exact linear name and descriptor lookup valid"
+  },
+  {
+    "id": "P249S032",
+    "file": "src/lib.rs",
+    "find": "PROXY, proxy_object(function_prototype)",
+    "replace": "PROXY, proxy_object(Id::from_v28(v28::intrinsic(\"Object.prototype\").unwrap()))",
+    "note": "SHAPE-1 Proxy uses Object.prototype"
+  },
+  {
+    "id": "P249S033",
+    "file": "src/lib.rs",
+    "find": "call: Dispatch::ThrowTypeError,",
+    "replace": "call: Dispatch::Native,",
+    "note": "SHAPE-1 Proxy call incorrectly native"
+  },
+  {
+    "id": "P249S034",
+    "file": "src/lib.rs",
+    "find": "construct: Dispatch::Native,",
+    "replace": "construct: Dispatch::Absent,",
+    "note": "SHAPE-1 Proxy construct omitted"
+  },
+  {
+    "id": "P249S035",
+    "file": "src/lib.rs",
+    "find": "[length, name, REVOCABLE.descriptor()]",
+    "replace": "[name, length, REVOCABLE.descriptor()]",
+    "note": "SHAPE-1 Proxy metadata order reversed"
+  },
+  {
+    "id": "P249S036",
+    "file": "src/lib.rs",
+    "find": "method_object(method, function_prototype)",
+    "replace": "method_object(method, Id::from_v28(v28::intrinsic(\"Object.prototype\").unwrap()))",
+    "note": "OBJECT/SHAPE-1 methods use Object.prototype"
+  },
+  {
+    "id": "P249S037",
+    "file": "src/lib.rs",
+    "find": "construct: Dispatch::Absent,",
+    "replace": "construct: Dispatch::Native,",
+    "note": "OBJECT/SHAPE/REFLECT-1 methods are constructors"
+  },
+  {
+    "id": "P249S038",
+    "file": "src/lib.rs",
+    "find": "locked_data(\"name\", Value::String(name)),",
+    "replace": "locked_data(\"name\", Value::String(\"constructor\")),",
+    "note": "OBJECT/SHAPE/REFLECT-1 method names misassigned"
+  },
+  {
+    "id": "P249S039",
+    "file": "src/lib.rs",
+    "find": "Key::Symbol(_) => false,\n        });",
+    "replace": "Key::Symbol(_) => true,\n        });",
+    "note": "REFLECT-1 put newly added methods after symbol"
+  },
+  {
+    "id": "P249S040",
+    "file": "src/lib.rs",
+    "find": "extend_methods(own, 3, &OBJECT_METHODS)",
+    "replace": "extend_methods(own, 2, &OBJECT_METHODS)",
+    "note": "OBJECT-1 wrong Object metadata prefix count"
+  },
+  {
+    "id": "P249S041",
+    "file": "src/lib.rs",
+    "find": "own.insert(metadata_count + offset, method.descriptor());",
+    "replace": "own.push(method.descriptor());",
+    "note": "OBJECT/REFLECT-1 append rows instead of required ordering"
+  },
+  {
+    "id": "P249S042",
+    "file": "src/lib.rs",
+    "find": "set: set.map(Id::from_v28),",
+    "replace": "set: get.map(Id::from_v28),",
+    "note": "LIFT-1 copied getter into setter"
+  },
+  {
+    "id": "P249S043",
+    "file": "src/lib.rs",
+    "find": "get: get.map(Id::from_v28),",
+    "replace": "get: None,",
+    "note": "LIFT-1 dropped inherited accessor getter"
+  },
+  {
+    "id": "P249S044",
+    "file": "src/lib.rs",
+    "find": "Value::NumberBits(bits),",
+    "replace": "Value::NumberBits(bits ^ 1),",
+    "note": "LIFT-1 corrupt numeric payload"
+  },
+  {
+    "id": "P249S045",
+    "file": "src/lib.rs",
+    "find": "v28::Value::Symbol(symbol) => Value::Symbol(symbol),",
+    "replace": "v28::Value::Symbol(_) => Value::Undefined,",
+    "note": "LIFT-1 erase inherited symbol-valued data"
+  },
+  {
+    "id": "P249S046",
+    "file": "src/lib.rs",
+    "find": "extensible: prior.extensible,",
+    "replace": "extensible: !prior.extensible,",
+    "note": "LIFT-1 invert inherited extensibility"
+  },
+  {
+    "id": "P249S047",
+    "file": "src/lib.rs",
+    "find": "prototype: prior.prototype.map(Id::from_v28),",
+    "replace": "prototype: None,",
+    "note": "LIFT-1 drop inherited prototype links"
+  },
+  {
+    "id": "P249S048",
+    "file": "src/lib.rs",
+    "find": "id.as_v28().and_then(v28::scalar_slot)",
+    "replace": "None",
+    "note": "LIFT-1 omit inherited scalar slots"
+  },
+  {
+    "id": "P249S049",
+    "file": "src/lib.rs",
+    "find": "if prior.name == \"Promise\" {",
+    "replace": "if prior.name == \"RangeError\" {",
+    "note": "GLOBALS-1 insert Proxy after RangeError"
+  },
+  {
+    "id": "P249S050",
+    "file": "src/lib.rs",
+    "find": "name: PROXY.name(),\n                value: GlobalValue::Static(Value::Object(PROXY)),",
+    "replace": "name: PROXY.name(),\n                value: GlobalValue::CompartmentConstructor,",
+    "note": "GLOBALS-1 use dynamic recipe for Proxy"
+  },
+  {
+    "id": "P249S051",
+    "file": "src/lib.rs",
+    "find": "v28::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentGlobal,",
+    "replace": "v28::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentConstructor,",
+    "note": "GLOBALS-1 interchange dynamic global and constructor"
+  },
+  {
+    "id": "P249S052",
+    "file": "src/lib.rs",
+    "find": "writable: prior.writable,",
+    "replace": "writable: !prior.writable,",
+    "note": "GLOBALS-1 flip inherited recipe writability"
+  },
+  {
+    "id": "P249S053",
+    "file": "src/lib.rs",
+    "find": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+    "replace": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"\\u{feff}Proxy\".encode_utf16().eq(name.iter().copied())",
+    "note": "GLOBALS-1 erroneously protect leading BOM Proxy"
+  },
+  {
+    "id": "P249S054",
+    "file": "src/lib.rs",
+    "find": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+    "replace": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"Proxy\\u{feff}\".encode_utf16().eq(name.iter().copied())",
+    "note": "GLOBALS-1 erroneously protect trailing BOM Proxy"
+  },
+  {
+    "id": "P249S055",
+    "file": "src/lib.rs",
+    "find": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+    "replace": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"\\u{200b}Proxy\".encode_utf16().eq(name.iter().copied())",
+    "note": "GLOBALS-1 erroneously protect leading zero-width-space Proxy"
+  },
+  {
+    "id": "P249S056",
+    "file": "src/lib.rs",
+    "find": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+    "replace": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"Proxy\\u{200b}\".encode_utf16().eq(name.iter().copied())",
+    "note": "GLOBALS-1 erroneously protect trailing zero-width-space Proxy"
+  },
+  {
+    "id": "P249S057",
+    "file": "src/lib.rs",
+    "find": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+    "replace": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"\\u{00a0}Proxy\".encode_utf16().eq(name.iter().copied())",
+    "note": "GLOBALS-1 erroneously protect leading NBSP Proxy"
+  },
+  {
+    "id": "P249S058",
+    "file": "src/lib.rs",
+    "find": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+    "replace": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"Proxy\\u{00a0}\".encode_utf16().eq(name.iter().copied())",
+    "note": "GLOBALS-1 erroneously protect trailing NBSP Proxy"
+  },
+  {
+    "id": "P249S059",
+    "file": "src/lib.rs",
+    "find": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+    "replace": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"\\rProxy\".encode_utf16().eq(name.iter().copied())",
+    "note": "GLOBALS-1 erroneously protect leading CR Proxy"
+  },
+  {
+    "id": "P249S060",
+    "file": "src/lib.rs",
+    "find": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+    "replace": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"Proxy\\r\".encode_utf16().eq(name.iter().copied())",
+    "note": "GLOBALS-1 erroneously protect trailing CR Proxy"
+  },
+  {
+    "id": "P249S061",
+    "file": "src/lib.rs",
+    "find": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+    "replace": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"\\tProxy\".encode_utf16().eq(name.iter().copied())",
+    "note": "GLOBALS-1 erroneously protect leading tab Proxy"
+  },
+  {
+    "id": "P249S062",
+    "file": "src/lib.rs",
+    "find": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+    "replace": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"Proxy\\t\".encode_utf16().eq(name.iter().copied())",
+    "note": "GLOBALS-1 erroneously protect trailing tab Proxy"
+  },
+  {
+    "id": "P249S063",
+    "file": "src/lib.rs",
+    "find": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+    "replace": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \" Proxy\".encode_utf16().eq(name.iter().copied())",
+    "note": "GLOBALS-1 erroneously protect leading space Proxy"
+  },
+  {
+    "id": "P249S064",
+    "file": "src/lib.rs",
+    "find": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+    "replace": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"Proxy \".encode_utf16().eq(name.iter().copied())",
+    "note": "GLOBALS-1 erroneously protect trailing space Proxy"
+  },
+  {
+    "id": "P249S065",
+    "file": "src/lib.rs",
+    "find": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+    "replace": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"Object.assign\".encode_utf16().eq(name.iter().copied())",
+    "note": "GLOBALS-1 overprotect Object.assign outside recipes"
+  },
+  {
+    "id": "P249S066",
+    "file": "src/lib.rs",
+    "find": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+    "replace": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"Object.isSealed\".encode_utf16().eq(name.iter().copied())",
+    "note": "GLOBALS-1 overprotect Object.isSealed outside recipes"
+  },
+  {
+    "id": "P249S067",
+    "file": "src/lib.rs",
+    "find": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+    "replace": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"Object.seal\".encode_utf16().eq(name.iter().copied())",
+    "note": "GLOBALS-1 overprotect Object.seal outside recipes"
+  },
+  {
+    "id": "P249S068",
+    "file": "src/lib.rs",
+    "find": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+    "replace": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"__proto__\".encode_utf16().eq(name.iter().copied())",
+    "note": "GLOBALS-1 overprotect __proto__ outside recipes"
+  },
+  {
+    "id": "P249S069",
+    "file": "src/lib.rs",
+    "find": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+    "replace": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"revoke\".encode_utf16().eq(name.iter().copied())",
+    "note": "GLOBALS-1 overprotect revoke outside recipes"
+  },
+  {
+    "id": "P249S070",
+    "file": "src/lib.rs",
+    "find": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+    "replace": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"Reflect.set\".encode_utf16().eq(name.iter().copied())",
+    "note": "GLOBALS-1 overprotect Reflect.set outside recipes"
+  },
+  {
+    "id": "P249S071",
+    "file": "src/lib.rs",
+    "find": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+    "replace": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"Prototype\".encode_utf16().eq(name.iter().copied())",
+    "note": "GLOBALS-1 overprotect Prototype outside recipes"
+  },
+  {
+    "id": "P249S072",
+    "file": "src/lib.rs",
+    "find": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+    "replace": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"Proxy.prototype\".encode_utf16().eq(name.iter().copied())",
+    "note": "GLOBALS-1 overprotect Proxy.prototype outside recipes"
+  },
+  {
+    "id": "P249S073",
+    "file": "src/lib.rs",
+    "find": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+    "replace": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || name == [80, 114, 111, 120, 121, 0xd800]",
+    "note": "GLOBALS-1 overprotect Proxy with trailing lone high surrogate"
+  },
+  {
+    "id": "P249S074",
+    "file": "src/lib.rs",
+    "find": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+    "replace": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || name == [80, 114, 0xdfff, 111, 120, 121]",
+    "note": "GLOBALS-1 overprotect Proxy with embedded lone low surrogate"
+  },
+  {
+    "id": "P249S075",
+    "file": "src/lib.rs",
+    "find": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+    "replace": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || name == [80, 114, 111, 120, 121, 0]",
+    "note": "GLOBALS-1 overprotect Proxy with trailing NUL"
+  },
+  {
+    "id": "P249S076",
+    "file": "src/lib.rs",
+    "find": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+    "replace": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || name == [80, 114, 0, 111, 120, 121]",
+    "note": "GLOBALS-1 overprotect Proxy with embedded NUL"
+  },
+  {
+    "id": "P249S077",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.strip_suffix('\\u{feff}').unwrap_or(name);",
+    "note": "QUERY-1 intrinsic admits BOM suffix spelling"
+  },
+  {
+    "id": "P249S078",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let name = name.trim();",
+    "note": "QUERY-1 intrinsic admits whitespace spelling"
+  },
+  {
+    "id": "P249S079",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    if name == \"object.issealed\" { return intrinsic(\"Object.isSealed\"); }",
+    "note": "QUERY-1 intrinsic admits all lower spelling"
+  },
+  {
+    "id": "P249S080",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    if name == \"object.assign\" { return intrinsic(\"Object.assign\"); }",
+    "note": "QUERY-1 alias partial casing object.assign to Object.assign"
+  },
+  {
+    "id": "P249S081",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    if name == \"Object.issealed\" { return intrinsic(\"Object.isSealed\"); }",
+    "note": "QUERY-1 alias partial casing Object.issealed to Object.isSealed"
+  },
+  {
+    "id": "P249S082",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    if name == \"object.seal\" { return intrinsic(\"Object.seal\"); }",
+    "note": "QUERY-1 alias partial casing object.seal to Object.seal"
+  },
+  {
+    "id": "P249S083",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    if name == \"reflect.get\" { return intrinsic(\"Reflect.get\"); }",
+    "note": "QUERY-1 alias partial casing reflect.get to Reflect.get"
+  },
+  {
+    "id": "P249S084",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    if name == \"Proxy.Revocable\" { return intrinsic(\"Proxy.revocable\"); }",
+    "note": "QUERY-1 alias partial casing Proxy.Revocable to Proxy.revocable"
+  },
+  {
+    "id": "P249S085",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    if name == \"proxy.revocable\" { return intrinsic(\"Proxy.revocable\"); }",
+    "note": "QUERY-1 alias partial casing proxy.revocable to Proxy.revocable"
+  },
+  {
+    "id": "P249S086",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(|row| match row.key {",
+    "replace": "    if id.name() == \"Object\" && \"Assign\".encode_utf16().eq(key.iter().copied()) { return own_string(id, &\"assign\".encode_utf16().collect::<Vec<_>>()); }\n    object(id).own.iter().find(|row| match row.key {",
+    "note": "QUERY-1 Object aliases noncanonical key Assign to assign"
+  },
+  {
+    "id": "P249S087",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(|row| match row.key {",
+    "replace": "    if id.name() == \"Object\" && \"isSealed\\u{feff}\".encode_utf16().eq(key.iter().copied()) { return own_string(id, &\"isSealed\".encode_utf16().collect::<Vec<_>>()); }\n    object(id).own.iter().find(|row| match row.key {",
+    "note": "QUERY-1 Object aliases noncanonical key isSealed\\u{feff} to isSealed"
+  },
+  {
+    "id": "P249S088",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(|row| match row.key {",
+    "replace": "    if id.name() == \"Object\" && \"\\tseal\".encode_utf16().eq(key.iter().copied()) { return own_string(id, &\"seal\".encode_utf16().collect::<Vec<_>>()); }\n    object(id).own.iter().find(|row| match row.key {",
+    "note": "QUERY-1 Object aliases noncanonical key \\tseal to seal"
+  },
+  {
+    "id": "P249S089",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(|row| match row.key {",
+    "replace": "    if id.name() == \"Object\" && \"seal\\u{200b}\".encode_utf16().eq(key.iter().copied()) { return own_string(id, &\"seal\".encode_utf16().collect::<Vec<_>>()); }\n    object(id).own.iter().find(|row| match row.key {",
+    "note": "QUERY-1 Object aliases noncanonical key seal\\u{200b} to seal"
+  },
+  {
+    "id": "P249S090",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(|row| match row.key {",
+    "replace": "    if id.name() == \"Object\" && \"assign\\0junk\".encode_utf16().eq(key.iter().copied()) { return own_string(id, &\"assign\".encode_utf16().collect::<Vec<_>>()); }\n    object(id).own.iter().find(|row| match row.key {",
+    "note": "QUERY-1 Object aliases noncanonical key assign\\0junk to assign"
+  },
+  {
+    "id": "P249S091",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(|row| match row.key {",
+    "replace": "    if id.name() == \"Proxy\" && \"Revocable\".encode_utf16().eq(key.iter().copied()) { return own_string(id, &\"revocable\".encode_utf16().collect::<Vec<_>>()); }\n    object(id).own.iter().find(|row| match row.key {",
+    "note": "QUERY-1 Proxy aliases noncanonical key Revocable to revocable"
+  },
+  {
+    "id": "P249S092",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(|row| match row.key {",
+    "replace": "    if id.name() == \"Reflect\" && \"getPrototypeof\".encode_utf16().eq(key.iter().copied()) { return own_string(id, &\"getPrototypeOf\".encode_utf16().collect::<Vec<_>>()); }\n    object(id).own.iter().find(|row| match row.key {",
+    "note": "QUERY-1 Reflect aliases noncanonical key getPrototypeof to getPrototypeOf"
+  },
+  {
+    "id": "P249S093",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(|row| match row.key {",
+    "replace": "    if id.name() == \"String.prototype\" && \"toString\\u{feff}\".encode_utf16().eq(key.iter().copied()) { return own_string(id, &\"toString\".encode_utf16().collect::<Vec<_>>()); }\n    object(id).own.iter().find(|row| match row.key {",
+    "note": "QUERY-1 String.prototype aliases noncanonical key toString\\u{feff} to toString"
+  },
+  {
+    "id": "P249S094",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(|row| match row.key {",
+    "replace": "    if id.name() == \"Proxy.revocable\" && \"Name\".encode_utf16().eq(key.iter().copied()) { return own_string(id, &\"name\".encode_utf16().collect::<Vec<_>>()); }\n    object(id).own.iter().find(|row| match row.key {",
+    "note": "QUERY-1 Proxy.revocable aliases noncanonical key Name to name"
+  },
+  {
+    "id": "P249S095",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(|row| match row.key {",
+    "replace": "    if id.name() == \"Proxy\" && \"assign\".encode_utf16().eq(key.iter().copied()) { return own_string(intrinsic(\"Object\").unwrap(), key); }\n    object(id).own.iter().find(|row| match row.key {",
+    "note": "QUERY-1 wrong owner Proxy falls back to Object.assign"
+  },
+  {
+    "id": "P249S096",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(|row| match row.key {",
+    "replace": "    if id.name() == \"Reflect\" && \"isSealed\".encode_utf16().eq(key.iter().copied()) { return own_string(intrinsic(\"Object\").unwrap(), key); }\n    object(id).own.iter().find(|row| match row.key {",
+    "note": "QUERY-1 wrong owner Reflect falls back to Object.isSealed"
+  },
+  {
+    "id": "P249S097",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(|row| match row.key {",
+    "replace": "    if id.name() == \"Object.assign\" && \"seal\".encode_utf16().eq(key.iter().copied()) { return own_string(intrinsic(\"Object\").unwrap(), key); }\n    object(id).own.iter().find(|row| match row.key {",
+    "note": "QUERY-1 wrong owner Object.assign falls back to Object.seal"
+  },
+  {
+    "id": "P249S098",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(|row| match row.key {",
+    "replace": "    if id.name() == \"Reflect.get\" && \"get\".encode_utf16().eq(key.iter().copied()) { return own_string(intrinsic(\"Reflect\").unwrap(), key); }\n    object(id).own.iter().find(|row| match row.key {",
+    "note": "QUERY-1 wrong owner Reflect.get falls back to Reflect.get"
+  },
+  {
+    "id": "P249S099",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(|row| match row.key {",
+    "replace": "    if id.name() == \"Reflect\" && \"revocable\".encode_utf16().eq(key.iter().copied()) { return own_string(intrinsic(\"Proxy\").unwrap(), key); }\n    object(id).own.iter().find(|row| match row.key {",
+    "note": "QUERY-1 wrong owner Reflect falls back to Proxy.revocable"
+  },
+  {
+    "id": "P249S100",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(|row| match row.key {",
+    "replace": "    if id.name() == \"Number\" && \"freeze\".encode_utf16().eq(key.iter().copied()) { return own_string(intrinsic(\"Object\").unwrap(), key); }\n    object(id).own.iter().find(|row| match row.key {",
+    "note": "QUERY-1 wrong owner Number falls back to Object.freeze"
+  },
+  {
+    "id": "P249S101",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(|row| match row.key {",
+    "replace": "    if id.name() == \"Proxy\" && \"bind\".encode_utf16().eq(key.iter().copied()) { return own_string(intrinsic(\"Function.prototype\").unwrap(), key); }\n    object(id).own.iter().find(|row| match row.key {",
+    "note": "QUERY-1 wrong owner Proxy falls back to Function.prototype.bind"
+  },
+  {
+    "id": "P249S102",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(|row| match row.key {",
+    "replace": "    if id.name() == \"String\" && \"isArray\".encode_utf16().eq(key.iter().copied()) { return own_string(intrinsic(\"Array\").unwrap(), key); }\n    object(id).own.iter().find(|row| match row.key {",
+    "note": "QUERY-1 wrong owner String falls back to Array.isArray"
+  },
+  {
+    "id": "P249S103",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(|row| match row.key {",
+    "replace": "    let filtered: Vec<_> = key.iter().copied().filter(|unit| *unit < 0xd800 || *unit > 0xdfff).collect();\n    let key = &filtered;\n    object(id).own.iter().find(|row| match row.key {",
+    "note": "QUERY-1 strips lone surrogate code units"
+  },
+  {
+    "id": "P249S104",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(|row| match row.key {",
+    "replace": "    let key = key.strip_suffix(&[0xfeff]).unwrap_or(key);\n    object(id).own.iter().find(|row| match row.key {",
+    "note": "QUERY-1 strips trailing UTF-16 BOM"
+  },
+  {
+    "id": "P249S105",
+    "file": "src/lib.rs",
+    "find": "    &MANIFEST.descriptors[index]",
+    "replace": "    Box::leak(Box::new(MANIFEST.descriptors[index]))",
+    "note": "QUERY-1 allocates and leaks an immutable object copy each call; stable address not explicit"
+  },
+  {
+    "id": "P249S106",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    if name == \"Map\\0\" { return intrinsic(\"Map\"); }",
+    "note": "Retained QUERY-1 probe: alias an inherited identity on a single trailing NUL"
+  },
+  {
+    "id": "P249S107",
+    "file": "src/lib.rs",
+    "find": "Key::String(name) => name.encode_utf16().eq(key.iter().copied()),",
+    "replace": "Key::String(name) => name.encode_utf16().eq(key.iter().copied()) || name == \"constructor\" && key.first() == Some(&0xfeff) && name.encode_utf16().eq(key[1..].iter().copied()),",
+    "note": "Retained QUERY-1 probe: ignore a leading BOM on the inherited constructor key"
+  },
+  {
+    "id": "P249S108",
+    "file": "src/lib.rs",
+    "find": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+    "replace": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"constructor\".encode_utf16().eq(name.iter().copied())",
+    "note": "Retained GLOBALS-1 probe: protect the constructor own-key spelling"
+  },
+  {
+    "id": "P249S109",
+    "file": "src/lib.rs",
+    "find": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+    "replace": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || \"revocable\".encode_utf16().eq(name.iter().copied())",
+    "note": "Retained GLOBALS-1 probe: protect the revocable own-key spelling"
+  },
+  {
+    "id": "P249S110",
+    "file": "src/lib.rs",
+    "find": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name)",
+    "replace": "PROXY.name().encode_utf16().eq(name.iter().copied()) || v28::is_protected(name) || [u16::from(b'A')] == name",
+    "note": "Retained GLOBALS-1 probe: protect an extra one-unit name A"
+  }
+]
