@@ -19,7 +19,8 @@ delivery, and consumer-authorized heap reclamation boundaries. This integration
 adds no separately callable Rust API. Use the existing [language](language.md),
 [heap](heap.md), [store](store.md), [turn](turn.md), [meter](meter.md),
 [realm](realm.md), [cold point](vat-wake.md) and [maintenance](heap-reclamation.md)
-contracts. The proposed private successor follows native development profile 66.
+contracts. The [private native profile 67](weak-native67.md) specifies the base tuple and
+point layout.
 Executing the successor supplies no authority to run destructive maintenance. A
 backend may defer that operation until its exact tuple and layout qualify.
 
@@ -121,7 +122,7 @@ and authorize sweep before it may remove committed data.
   make it a root. Use the existing rollback for deterministic fuel or quota
   failure and the existing group invalidation for operational I/O or rollback
   failure. Preserve earlier sealed deliveries on successful delivery rollback.
-  Reopen and transfer preserve supported collection, key and value identities,
+  Reopen, and transfer where admitted, preserve collection, key and value identities,
   entry state and persisted bound methods through the exact compatible tuple.
   Lost acknowledgements reconcile by the existing marker protocol.
 - **WEAK-LIVE-1** — For one verified committed source, begin with its complete
@@ -210,8 +211,8 @@ realm, and exclude no supported guest case by directory prefix.
 
 ## Open questions
 
-- Freeze tuple numbers, exact native and browser wire addresses, owner tags,
-  and budget framing before enabling admission. The working decision is
-  weak-storage-work (WEAK-METER-1, WEAK-STATE-1, WEAK-COMPAT-1).
+- Browser and transfer admission remain open in weak-native67-release.
+  Stable tariff adoption remains open in weak-storage-work (WEAK-METER-1,
+  WEAK-STATE-1, WEAK-COMPAT-1).
 - Qualify complete reclamation coverage and bounded installation of cross-linked
   dead points before enabling destructive maintenance (WEAK-COLLECT-1).

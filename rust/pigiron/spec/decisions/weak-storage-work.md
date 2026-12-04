@@ -2,7 +2,7 @@
 id: weak-storage-work
 kind: decision
 status: needs-owner
-affects: [WEAK-BOUNDS-1, WEAK-METER-1, WEAK-STATE-1, WEAK-COMPAT-1]
+affects: [WEAK-BOUNDS-1, WEAK-METER-1, WEAK-STATE-1, WEAK-COMPAT-1, WEAK67-FUEL-1]
 ---
 
 # Weak membership and payload have separate point addresses
