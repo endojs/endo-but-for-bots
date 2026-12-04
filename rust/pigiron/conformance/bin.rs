@@ -79,6 +79,7 @@ fn compile(source: &str, profile: ScriptProfile) -> Result<CompiledArtifact, Val
             | CompileError::ClassSyntax
             | CompileError::NewTargetSyntax
             | CompileError::ImportMetaSyntax
+            | CompileError::ReturnContextSyntax
             | CompileError::TemplateSyntax
             | CompileError::RegExpSyntax
             | CompileError::DuplicateProtoSetter { .. },
@@ -1419,6 +1420,142 @@ mod tests {
                 "harness":[],"source":"while (true) {}","negativePhase":"runtime"
             })),
             Err(harness_error("fuel exhausted"))
+        );
+    }
+
+    fn parse_return_context_source(profile: u32, source: &str) -> Result<Value, Value> {
+        run(&json!({
+            "scriptProfile": profile,
+            "source": source,
+            "negativePhase": "parse",
+            "harness": ["throw 42;"],
+        }))
+    }
+
+    #[test]
+    fn strict_return_context_is_inherited_and_restored() {
+        let syntax =
+            json!({"status":"throw","phase":"parse","type":"SyntaxError","harnessEvaluated":0});
+        for source in [
+            "return",
+            "'use strict'; return;",
+            "if (false) return 1;",
+            "outer: { return; }",
+            "while (false) return;",
+            "switch (0) { case 1: return; }",
+            "try {} finally { return; }",
+            "function f() { return 1; } return;",
+            "function f() { class C { static { if (false) return; } } }",
+            "class C { static { (() => { return 1; })(); return; } }",
+        ] {
+            assert_eq!(
+                parse_return_context_source(63, source),
+                Err(syntax.clone()),
+                "{source}"
+            );
+        }
+
+        let normal = json!({"status":"normal","phase":"parse","harnessEvaluated":0});
+        for source in [
+            "function f() { class C { static { function g() { return 1; } g(); } } return 2; }",
+            "function f() { outer: { try { while (true) { switch (1) { case 1: return 2; } } } finally {} } }",
+            "(function () { return; }); function* g() { return 1; } async function a() { return 2; } async function* ag() { return 3; }",
+            "(() => { return 1; }); (async () => { return 2; });",
+            "({ return() { return 1; }, get x() { return 2; }, set x(v) { return; }, *g() { return 3; }, async a() { return 4; }, async *ag() { return 5; } });",
+            "class C { constructor() { return; } #m() { return 1; } m() { return this.#m(); } static m() { return 2; } field = () => { return 3; }; }",
+        ] {
+            assert_eq!(
+                parse_return_context_source(63, source),
+                Ok(normal.clone()),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn strict_return_context_requires_the_statement_keyword() {
+        let normal = json!({"status":"normal","phase":"parse","harnessEvaluated":0});
+        for source in [
+            r#"/* return; */ "return"; /return/.test("return"); `return`;"#,
+            r"({return: 1}).return; ({r\u0065turn: 1}).return;",
+        ] {
+            assert_eq!(
+                parse_return_context_source(63, source),
+                Ok(normal.clone()),
+                "{source}"
+            );
+        }
+        let unimplemented = json!({"status":"unimplemented"});
+        for source in ["function f() { return: 1; }", r"r\u0065turn;"] {
+            // These sources fail through the existing expression or reserved-word rules.
+            assert_eq!(
+                parse_return_context_source(63, source),
+                parse_return_context_source(62, source),
+                "{source}"
+            );
+            assert_eq!(
+                parse_return_context_source(62, source),
+                Err(unimplemented.clone()),
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn strict_return_context_preserves_the_first_parse_outcome() {
+        let syntax =
+            json!({"status":"throw","phase":"parse","type":"SyntaxError","harnessEvaluated":0});
+        let unimplemented = json!({"status":"unimplemented"});
+        for source in ["return;", "return import('x');"] {
+            assert_eq!(
+                parse_return_context_source(63, source),
+                Err(syntax.clone()),
+                "{source}"
+            );
+            assert_eq!(
+                parse_return_context_source(62, source),
+                Err(unimplemented.clone()),
+                "{source}"
+            );
+        }
+        for profile in [62, 63] {
+            assert_eq!(
+                parse_return_context_source(profile, "import('x'); return;"),
+                Err(unimplemented.clone()),
+                "profile {profile}"
+            );
+        }
+
+        let source = "return 'unterminated";
+        for profile in [62, 63] {
+            assert_eq!(
+                parse_return_context_source(profile, source),
+                Err(syntax.clone())
+            );
+        }
+        assert!(matches!(
+            compile_artifact_for_profile(source, ScriptProfile::ObjectEnumeration63),
+            Err(ProgramError::Compile(CompileError::ReturnContextSyntax))
+        ));
+        assert!(matches!(
+            compile_artifact_for_profile(source, ScriptProfile::Proxy62),
+            Err(ProgramError::Compile(CompileError::StringLiteralSyntax))
+        ));
+    }
+
+    #[test]
+    fn strict_return_asi_preserves_function_completion() {
+        let source = "function f() { return\n1; }
+            function g() { return/*\n*/1; }
+            function h() { return/*same line*/1 }
+            if (!(f() === undefined && g() === undefined && h() === 1)) throw 0;";
+        assert_eq!(
+            parse_return_context_source(63, source),
+            Ok(json!({"status":"normal","phase":"parse","harnessEvaluated":0}))
+        );
+        assert_eq!(
+            run(&json!({"scriptProfile":63,"source":source,"harness":[]})),
+            Ok(json!({"status":"normal","harnessEvaluated":0,"asyncComplete":false}))
         );
     }
 }

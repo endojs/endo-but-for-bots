@@ -16,8 +16,8 @@ use super::{
         self, ArrowSyntax, AssignmentTargetSyntax, AsyncIterationSyntax, AwaitSyntax,
         BindingSyntax, BitwiseSyntax, ClassSyntax, CoalescingSyntax, ExponentiationSyntax,
         GeneratorSyntax, ImportMetaSyntax, LogicalAssignmentSyntax, NewTargetSyntax,
-        ObjectMethodSyntax, OptionalChainSyntax, SourceLimit, SwitchSyntax, Syntax, TemplateSyntax,
-        Unsupported,
+        ObjectMethodSyntax, OptionalChainSyntax, ReturnContextSyntax, SourceLimit, SwitchSyntax,
+        Syntax, TemplateSyntax, Unsupported,
     },
     Destination, ForInError, FormalLayout, Function, MethodKind, Op, Protection, Region,
     ScriptProfile, SpreadKind, TemplateSegment, TransferKind, Unary, UpdateMode,
@@ -1270,6 +1270,7 @@ impl<'a> Parser<'a> {
 
     fn starts_label(&self) -> bool {
         matches!(self.token(), Token::Name(..))
+            && !(self.profile.includes(ScriptProfile::ObjectEnumeration63) && self.is("return"))
             && self
                 .tokens
                 .get(self.offset + 1)
@@ -1297,7 +1298,17 @@ impl<'a> Parser<'a> {
             self.semicolon()?;
             return Ok(true);
         }
-        if self.eat("return") {
+        if self.is("return") {
+            if self.function_depth == 0 && self.profile.includes(ScriptProfile::ObjectEnumeration63)
+            {
+                // Retain an earlier unsupported production even when its gate was deferred.
+                if self.unsupported_pattern || self.unsupported_field_suspension {
+                    return Err(Unsupported);
+                }
+                // Diagnose the keyword before operand lexing can affect error selection.
+                return Err(ReturnContextSyntax);
+            }
+            self.next();
             if self.function_depth == 0 {
                 return Err(Syntax);
             }

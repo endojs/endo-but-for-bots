@@ -522,6 +522,8 @@ pub enum CompileError {
     NewTargetSyntax,
     /// An import.meta expression is outside its permitted Module goal.
     ImportMetaSyntax,
+    /// A return statement is outside a function body or inside a class static block.
+    ReturnContextSyntax,
     /// A syntax error proved by the recognized arrow production.
     ArrowSyntax,
     /// A parse error proved by the recognized coalescing production.
