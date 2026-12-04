@@ -1,0 +1,352 @@
+[
+  {
+    "id": "S01",
+    "file": "src/lib.rs",
+    "find": ".chain([ENTRIES, VALUES])",
+    "replace": ".chain([ENTRIES, ENTRIES])",
+    "note": "Inventory repeats entries in the values slot"
+  },
+  {
+    "id": "S02",
+    "file": "src/lib.rs",
+    "find": "ids.sort_unstable_by_key(|id| id.name());",
+    "replace": "ids.sort_unstable_by_key(|id| id.name().to_ascii_lowercase());",
+    "note": "Inventory uses case-folded sort"
+  },
+  {
+    "id": "S03",
+    "file": "src/lib.rs",
+    "find": "Identity::ObjectEntries => \"Object.entries\",",
+    "replace": "Identity::ObjectEntries => \"Object.Entries\",",
+    "note": "Entries is exposed under a capitalized spelling"
+  },
+  {
+    "id": "S04",
+    "file": "src/lib.rs",
+    "find": "Identity::ObjectValues => \"Object.values\",",
+    "replace": "Identity::ObjectValues => \"Array.prototype.values\",",
+    "note": "Values gives the qualified name of the inherited Array method"
+  },
+  {
+    "id": "S05",
+    "file": "src/lib.rs",
+    "find": "Self(Identity::Inherited(id))",
+    "replace": "if id.name() == \"Array.prototype.entries\" { ENTRIES } else { Self(Identity::Inherited(id)) }",
+    "note": "Lift aliases the old Array entries to new Object entries"
+  },
+  {
+    "id": "S06",
+    "file": "src/lib.rs",
+    "find": "Identity::ObjectEntries | Identity::ObjectValues => None,",
+    "replace": "Identity::ObjectEntries => v29::intrinsic(\"Array.prototype.entries\"),\n            Identity::ObjectValues => None,",
+    "note": "Entries incorrectly projects to old Array method"
+  },
+  {
+    "id": "S07",
+    "file": "src/lib.rs",
+    "find": "    let index = objects().binary_search_by_key",
+    "replace": "    let name = name.strip_suffix(' ').unwrap_or(name);\n    let index = objects().binary_search_by_key",
+    "note": "An intrinsic lookup accidentally tolerates one trailing ASCII space"
+  },
+  {
+    "id": "S08",
+    "file": "src/lib.rs",
+    "find": "    let index = objects().binary_search_by_key",
+    "replace": "    let name = name.strip_prefix(\"globalThis.\").unwrap_or(name);\n    let index = objects().binary_search_by_key",
+    "note": "Intrinsic lookup accidentally accepts an initialization namespace prefix"
+  },
+  {
+    "id": "S09",
+    "file": "src/lib.rs",
+    "find": "    let index = objects().binary_search_by_key",
+    "replace": "    let name = name.trim_end_matches('\\0');\n    let index = objects().binary_search_by_key",
+    "note": "Intrinsic lookup uses nul-terminated input semantics"
+  },
+  {
+    "id": "S10",
+    "file": "src/lib.rs",
+    "find": "Value::NumberBits(bits),",
+    "replace": "Value::NumberBits(if bits == 0x8000_0000_0000_0000 { 0 } else { bits }),",
+    "note": "Lift normalizes negative zero if present in the locked graph or globals"
+  },
+  {
+    "id": "S11",
+    "file": "src/lib.rs",
+    "find": "v29::Value::NumberBits(bits) => Value::NumberBits(bits),",
+    "replace": "v29::Value::NumberBits(bits) => Value::NumberBits(f64::from_bits(bits).to_bits()),",
+    "note": "Lift goes through a floating-point round trip"
+  },
+  {
+    "id": "S12",
+    "file": "src/lib.rs",
+    "find": "v29::Value::String(text) => Value::String(text),",
+    "replace": "v29::Value::String(text) => Value::String(text.strip_prefix(\"get \").unwrap_or(text)),",
+    "note": "Lift drops getter names\u2019 get prefix"
+  },
+  {
+    "id": "S13",
+    "file": "src/lib.rs",
+    "find": "v29::Value::Object(id) => Value::Object(Id::from_v29(id)),",
+    "replace": "v29::Value::Object(id) => Value::Object(if id.name() == \"Array.prototype.values\" { VALUES } else { Id::from_v29(id) }),",
+    "note": "Array iterator object edge mistakenly points to Object.values"
+  },
+  {
+    "id": "S14",
+    "file": "src/lib.rs",
+    "find": "v29::Value::Symbol(id) => Value::Symbol(id),",
+    "replace": "v29::Value::Symbol(id) => Value::Symbol(symbol(\"iterator\").unwrap_or(id)),",
+    "note": "Lift substitutes iterator for symbol-valued data"
+  },
+  {
+    "id": "S15",
+    "file": "src/lib.rs",
+    "find": "get: get.map(Id::from_v29),",
+    "replace": "get: get.or(set).map(Id::from_v29),",
+    "note": "Setter-only accessors gain a getter"
+  },
+  {
+    "id": "S16",
+    "file": "src/lib.rs",
+    "find": "set: set.map(Id::from_v29),",
+    "replace": "set: set.or(get).map(Id::from_v29),",
+    "note": "Getter-only accessors gain a setter"
+  },
+  {
+    "id": "S17",
+    "file": "src/lib.rs",
+    "find": "get: get.map(Id::from_v29),\n                set: set.map(Id::from_v29),",
+    "replace": "get: set.map(Id::from_v29),\n                set: get.map(Id::from_v29),",
+    "note": "Inherited getter and setter positions are reversed"
+  },
+  {
+    "id": "S18",
+    "file": "src/lib.rs",
+    "find": "get: get.map(Id::from_v29),",
+    "replace": "get: get.and(None),",
+    "note": "Inherited getter pointers are absent"
+  },
+  {
+    "id": "S19",
+    "file": "src/lib.rs",
+    "find": "prototype: original.prototype.map(Id::from_v29),",
+    "replace": "prototype: original.prototype.or_else(|| v29::intrinsic(\"Object.prototype\")).map(Id::from_v29),",
+    "note": "Absent predecessor prototype is replaced by Object.prototype"
+  },
+  {
+    "id": "S20",
+    "file": "src/lib.rs",
+    "find": "call: original.call,",
+    "replace": "call: if original.call == Dispatch::ThrowTypeError { Dispatch::Native } else { original.call },",
+    "note": "ThrowTypeError call role becomes native"
+  },
+  {
+    "id": "S21",
+    "file": "src/lib.rs",
+    "find": "construct: original.construct,",
+    "replace": "construct: if original.construct == Dispatch::Absent { Dispatch::ThrowTypeError } else { original.construct },",
+    "note": "Non-constructors acquire ThrowTypeError dispatch"
+  },
+  {
+    "id": "S22",
+    "file": "src/lib.rs",
+    "find": "extensible: original.extensible,",
+    "replace": "extensible: original.extensible || id.name() == \"Object\",",
+    "note": "Object constructor becomes extensible"
+  },
+  {
+    "id": "S23",
+    "file": "src/lib.rs",
+    "find": "enumerable: row.enumerable,",
+    "replace": "enumerable: false,",
+    "note": "Lift freezes enumerable flags in retained rows"
+  },
+  {
+    "id": "S24",
+    "file": "src/lib.rs",
+    "find": "configurable: row.configurable,",
+    "replace": "configurable: false,",
+    "note": "Lift freezes configurable flags in retained rows"
+  },
+  {
+    "id": "S25",
+    "file": "src/lib.rs",
+    "find": "value: lift_value(value),\n                writable,",
+    "replace": "value: lift_value(value),\n                writable: writable && value != v29::Value::Undefined,",
+    "note": "Writable undefined data rows are incorrectly frozen"
+  },
+  {
+    "id": "S26",
+    "file": "src/lib.rs",
+    "find": "    for row in original.own {",
+    "replace": "    for row in original.own.iter().rev() {",
+    "note": "Retained own order is reversed"
+  },
+  {
+    "id": "S27",
+    "file": "src/lib.rs",
+    "find": "Key::String(\"defineProperty\") => {",
+    "replace": "Key::String(\"defineProperties\") => {",
+    "note": "Entries is inserted after the plural method"
+  },
+  {
+    "id": "S28",
+    "file": "src/lib.rs",
+    "find": "Key::String(\"setPrototypeOf\") => {",
+    "replace": "Key::String(\"seal\") => {",
+    "note": "Values is inserted before setPrototypeOf"
+  },
+  {
+    "id": "S29",
+    "file": "src/lib.rs",
+    "find": "frozen_data(\"entries\", Value::Object(ENTRIES))",
+    "replace": "frozen_data(\"entries\", Value::Object(VALUES))",
+    "note": "Entries descriptor points to Object.values"
+  },
+  {
+    "id": "S30",
+    "file": "src/lib.rs",
+    "find": "frozen_data(\"values\", Value::Object(VALUES))",
+    "replace": "frozen_data(\"values\", Value::Object(Id::from_v29(v29::intrinsic(\"Array.prototype.values\").unwrap())))",
+    "note": "Values descriptor points to Array.prototype.values"
+  },
+  {
+    "id": "S31",
+    "file": "src/lib.rs",
+    "find": "        enumerable: false,\n        configurable: false,",
+    "replace": "        enumerable: true,\n        configurable: false,",
+    "note": "New metadata rows are enumerable"
+  },
+  {
+    "id": "S32",
+    "file": "src/lib.rs",
+    "find": "            writable: false,",
+    "replace": "            writable: true,",
+    "note": "New metadata rows are writable"
+  },
+  {
+    "id": "S33",
+    "file": "src/lib.rs",
+    "find": "0x3ff0_0000_0000_0000",
+    "replace": "0x4000_0000_0000_0000",
+    "note": "New methods give length 2"
+  },
+  {
+    "id": "S34",
+    "file": "src/lib.rs",
+    "find": "enumeration_method(\"values\")",
+    "replace": "enumeration_method(\"Object.values\")",
+    "note": "Values method gets its qualified name"
+  },
+  {
+    "id": "S35",
+    "file": "src/lib.rs",
+    "find": "prototype: Some(intrinsic(\"Function.prototype\")",
+    "replace": "prototype: Some(intrinsic(\"Object.prototype\")",
+    "note": "New methods inherit from Object.prototype"
+  },
+  {
+    "id": "S36",
+    "file": "src/lib.rs",
+    "find": "        construct: Dispatch::Absent,",
+    "replace": "        construct: Dispatch::Native,",
+    "note": "New methods are constructible"
+  },
+  {
+    "id": "S37",
+    "file": "src/lib.rs",
+    "find": "    id.as_v29().and_then(v29::scalar_slot)",
+    "replace": "    if id == VALUES { Some(ScalarSlot::NumberData(0)) } else { id.as_v29().and_then(v29::scalar_slot) }",
+    "note": "Object.values acquires a NumberData slot"
+  },
+  {
+    "id": "S38",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(",
+    "replace": "    let key = key.strip_suffix(&[0x20]).unwrap_or(key);\n    object(id).own.iter().find(",
+    "note": "Own String query accepts one trailing ASCII space"
+  },
+  {
+    "id": "S39",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(",
+    "replace": "    let end = key.iter().position(|unit| (0xdc00..=0xdfff).contains(unit)).unwrap_or(key.len());\n    let key = &key[..end];\n    object(id).own.iter().find(",
+    "note": "Own String lookup truncates on a low surrogate"
+  },
+  {
+    "id": "S40",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(",
+    "replace": "    let key = key.strip_prefix(&[0xfeff]).unwrap_or(key);\n    object(id).own.iter().find(",
+    "note": "Own String query strips a BOM"
+  },
+  {
+    "id": "S41",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(",
+    "replace": "    if id.name() == \"Object\" && key == [0x5f,0x5f,0x64,0x65,0x66,0x69,0x6e,0x65,0x47,0x65,0x74,0x74,0x65,0x72,0x5f,0x5f] { return own_string(object(id).prototype.unwrap(), key); }\n    object(id).own.iter().find(",
+    "note": "Object queries fall through to Object.prototype for the legacy define getter spelling"
+  },
+  {
+    "id": "S42",
+    "file": "src/lib.rs",
+    "find": "    object(id)\n        .own",
+    "replace": "    let mut id = id;\n    while let Some(parent) = object(id).prototype {\n        if object(id).own.iter().any(|row| row.key == Key::Symbol(key)) { break; }\n        id = parent;\n    }\n    object(id)\n        .own",
+    "note": "Symbol query accidentally walks prototypes"
+  },
+  {
+    "id": "S43",
+    "file": "src/lib.rs",
+    "find": "                v29::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentGlobal,",
+    "replace": "                v29::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentConstructor,",
+    "note": "globalThis takes the constructor dynamic recipe"
+  },
+  {
+    "id": "S44",
+    "file": "src/lib.rs",
+    "find": "                v29::GlobalValue::CompartmentConstructor => GlobalValue::CompartmentConstructor,",
+    "replace": "                v29::GlobalValue::CompartmentConstructor => GlobalValue::Static(Value::Undefined),",
+    "note": "Compartment constructor is stored as static undefined"
+  },
+  {
+    "id": "S45",
+    "file": "src/lib.rs",
+    "find": "enumerable: recipe.enumerable,",
+    "replace": "enumerable: true,",
+    "note": "Global lift makes recipes enumerable"
+  },
+  {
+    "id": "S46",
+    "file": "src/lib.rs",
+    "find": "        .map(|recipe| Global {",
+    "replace": "        .rev()\n        .map(|recipe| Global {",
+    "note": "Global recipes are reversed"
+  },
+  {
+    "id": "S47",
+    "file": "src/lib.rs",
+    "find": "    v29::is_protected(name)",
+    "replace": "    let name = name.strip_prefix(&[0x20]).unwrap_or(name);\n    v29::is_protected(name)",
+    "note": "Protection accepts a leading ASCII space before a locked name"
+  },
+  {
+    "id": "S48",
+    "file": "src/lib.rs",
+    "find": "    v29::is_protected(name)",
+    "replace": "    let name = name.strip_suffix(&[0xdc00]).unwrap_or(name);\n    v29::is_protected(name)",
+    "note": "Protection drops trailing unpaired low surrogate DC00"
+  },
+  {
+    "id": "S49",
+    "file": "src/lib.rs",
+    "find": "    v29::is_protected(name)",
+    "replace": "    static SPELLINGS: LazyLock<std::sync::Mutex<std::collections::HashSet<Vec<u16>>>> = LazyLock::new(|| std::sync::Mutex::new(std::collections::HashSet::new()));\n    SPELLINGS.lock().unwrap().insert(name.to_vec());\n    v29::is_protected(name)",
+    "note": "Specimen of miss-history retention: lookup results remain exact but every query is interned"
+  },
+  {
+    "id": "S50",
+    "file": "src/lib.rs",
+    "find": "    &GRAPH[&id]",
+    "replace": "    Box::leak(Box::new(GRAPH[&id]))",
+    "note": "Object returns a matching static object record from fresh storage each call"
+  }
+]
