@@ -1,0 +1,86 @@
+[
+  {
+    "id": "N01",
+    "file": "src/lib.rs",
+    "find": "row.owner == guard",
+    "replace": "row.owner.0[16..] == guard.0[16..]",
+    "note": "EPHMARK-RETRY-1: owner incidence compares only the local half of the identifier"
+  },
+  {
+    "id": "N02",
+    "file": "src/lib.rs",
+    "find": "row.key == guard",
+    "replace": "row.key.0[16..] == guard.0[16..]",
+    "note": "EPHMARK-RETRY-1: key incidence compares only the local half of the identifier"
+  },
+  {
+    "id": "N03",
+    "file": "src/lib.rs",
+    "find": "other == guard",
+    "replace": "other.0[16..] == guard.0[16..]",
+    "note": "EPHMARK-ACTIVATE-1: equal-guard optimization compares only the local half of the identifier"
+  },
+  {
+    "id": "N04",
+    "file": "src/lib.rs",
+    "find": "row.owner == guard",
+    "replace": "row.owner.0[..16] == guard.0[..16]",
+    "note": "EPHMARK-RETRY-1: owner incidence compares only the namespace half of the identifier"
+  },
+  {
+    "id": "N05",
+    "file": "src/lib.rs",
+    "find": "row.key == guard",
+    "replace": "row.key.0[..16] == guard.0[..16]",
+    "note": "EPHMARK-RETRY-1: key incidence compares only the namespace half of the identifier"
+  },
+  {
+    "id": "N06",
+    "file": "src/lib.rs",
+    "find": "other == guard",
+    "replace": "other.0[..16] == guard.0[..16]",
+    "note": "EPHMARK-ACTIVATE-1: equal-guard optimization compares only the namespace half of the identifier"
+  },
+  {
+    "id": "N07",
+    "file": "src/lib.rs",
+    "find": "store.install(expected,",
+    "replace": "store.install(SnapshotId([expected.0[31]; 32]),",
+    "note": "EPHMARK-EPOCH-1: install reconstructs the full snapshot from its local octet"
+  },
+  {
+    "id": "N08",
+    "file": "src/lib.rs",
+    "find": "Some(root) => {",
+    "replace": "Some(root) if root.0 == [0; 32] => (Cursor::Select, Edit::None),\n            Some(root) => {",
+    "note": "EPHMARK-ROOTS-1: zero root ID interpreted as exhaustion sentinel"
+  },
+  {
+    "id": "N09",
+    "file": "src/lib.rs",
+    "find": "Some(target) => {",
+    "replace": "Some(target) if target.0 == [0; 32] => (Cursor::Ephemerons { guard: source, after: None }, Edit::None),\n                Some(target) => {",
+    "note": "EPHMARK-STRONG-1: zero edge target interpreted as exhaustion sentinel"
+  },
+  {
+    "id": "N10",
+    "file": "src/lib.rs",
+    "find": "Some(row) => {",
+    "replace": "Some(row) if row.id.0 == [0; 32] => (Cursor::Select, Edit::None),\n                Some(row) => {",
+    "note": "EPHMARK-ACTIVATE-1: zero row ID interpreted as exhaustion sentinel"
+  },
+  {
+    "id": "N11",
+    "file": "src/lib.rs",
+    "find": "Edit::Discover(node)",
+    "replace": "if node.0 == [0; 32] { Edit::None } else { Edit::Discover(node) }",
+    "note": "EPHMARK-ACTIVATE-1: zero node ID is treated as an empty discovery edit"
+  },
+  {
+    "id": "N12",
+    "file": "src/lib.rs",
+    "find": "store.install(expected,",
+    "replace": "store.install(SnapshotId(if expected.0 == [0; 32] { [1; 32] } else { expected.0 }),",
+    "note": "EPHMARK-EPOCH-1: zero snapshot interpreted as uninitialized on install"
+  }
+]

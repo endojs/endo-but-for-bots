@@ -1,7 +1,7 @@
 {
   "implHash": "65db0a1d6df63237ae39e830390c43fe675bb1dd6f58bfba4a5816d5ca1752d0",
-  "checkHash": "966b1ee656eca59cecdeb39ed882984be434594a27a6163f6566522c6d0afbf2",
-  "baselineMs": 2136,
+  "checkHash": "d552ceca039391cd2aafb7ed8ad44a2cfb9b699e267cb4c0db802fd715d74e5a",
+  "baselineMs": 2512,
   "operators": {
     "comparison": 0,
     "assignment": 0,
@@ -47,6 +47,7 @@
       "outcome": "killed",
       "killedBy": [
         "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order"
       ],
       "class": null,
@@ -77,6 +78,7 @@
       "outcome": "killed",
       "killedBy": [
         "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "rejects_nonadvancing_and_nonincident_successors"
@@ -93,7 +95,8 @@
       "replacement": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct EphemeronId(pub [u8; 32]);\nimpl Ord for EphemeronId { fn cmp(&self, other: &Self) -> std::cmp::Ordering { self.0[0].cmp(&other.0[0]).then(self.0[31].cmp(&other.0[31])) } }\nimpl PartialOrd for EphemeronId { fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) } }",
       "outcome": "killed",
       "killedBy": [
-        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet"
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition"
       ],
       "class": null,
       "note": "Identity order: uses first octet and last-octet tiebreaker"
@@ -108,10 +111,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "rejects_nonadvancing_and_nonincident_successors",
         "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids",
-        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
       ],
       "class": null,
       "note": "Identity order: compares only high 128 bits"
@@ -126,6 +129,7 @@
       "outcome": "killed",
       "killedBy": [
         "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "closed_cycles_duplicate_endpoints_and_full_width_ids"
       ],
@@ -141,7 +145,8 @@
       "replacement": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct EphemeronId(pub [u8; 32]);\nimpl Ord for EphemeronId { fn cmp(&self, other: &Self) -> std::cmp::Ordering { self.0[..8].cmp(&other.0[..8]).then(self.0[24..].cmp(&other.0[24..])) } }\nimpl PartialOrd for EphemeronId { fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) } }",
       "outcome": "killed",
       "killedBy": [
-        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet"
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition"
       ],
       "class": null,
       "note": "Identity order: omits middle words from formatted identity"
@@ -156,10 +161,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "rejects_nonadvancing_and_nonincident_successors",
         "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids",
-        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
       ],
       "class": null,
       "note": "Identity order: omits trailing word"
@@ -188,6 +193,7 @@
       "outcome": "killed",
       "killedBy": [
         "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "closed_cycles_duplicate_endpoints_and_full_width_ids"
       ],
@@ -203,7 +209,8 @@
       "replacement": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct EphemeronId(pub [u8; 32]);\nimpl Ord for EphemeronId { fn cmp(&self, other: &Self) -> std::cmp::Ordering { self.0[..16].cmp(&other.0[..16]).then(self.0[16..].iter().map(|&b| b as i8).cmp(other.0[16..].iter().map(|&b| b as i8))) } }\nimpl PartialOrd for EphemeronId { fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(other)) } }",
       "outcome": "killed",
       "killedBy": [
-        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet"
+        "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition"
       ],
       "class": null,
       "note": "Identity order: interprets trailing word as signed bytes"
@@ -378,9 +385,9 @@
       "killedBy": [
         "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
         "adv-full-width-boundaries::each_binding_compares_all_snapshot_octets",
+        "adv-identity-boundaries::incidence_and_guard_deduplication_compare_all_node_octets",
         "adv-phase-boundaries::matching_foreign_bindings_still_refuse_the_call",
-        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
-        "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard"
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order"
       ],
       "class": null,
       "note": "Refunds all work on error"
@@ -484,6 +491,21 @@
       ],
       "class": null,
       "note": "Failed mark lookup treated as missing mark"
+    },
+    {
+      "id": "N11",
+      "file": "src/lib.rs",
+      "line": 126,
+      "op": "extra",
+      "original": "Edit::Discover(node)",
+      "replacement": "if node.0 == [0; 32] { Edit::None } else { Edit::Discover(node) }",
+      "outcome": "killed",
+      "killedBy": [
+        "closed_cycles_duplicate_endpoints_and_full_width_ids",
+        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+      ],
+      "class": null,
+      "note": "EPHMARK-ACTIVATE-1: zero node ID is treated as an empty discovery edit"
     },
     {
       "id": "F15",
@@ -656,6 +678,7 @@
       "replacement": "attempt(work, 1, if after.is_none() {32} else {65}, || store.next_root(after))?",
       "outcome": "killed",
       "killedBy": [
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "roots_start_seek_skip_and_exhaust",
         "remounts_and_interruptions_at_every_vector_transition",
         "closed_cycles_duplicate_endpoints_and_full_width_ids",
@@ -674,13 +697,28 @@
       "outcome": "killed",
       "killedBy": [
         "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-phase-boundaries::root_successor_order_includes_bytes_before_the_low_byte",
         "roots_start_seek_skip_and_exhaust",
-        "rejects_nonadvancing_and_nonincident_successors",
-        "remounts_and_interruptions_at_every_vector_transition"
+        "rejects_nonadvancing_and_nonincident_successors"
       ],
       "class": null,
       "note": "Drops root continuation on remount"
+    },
+    {
+      "id": "N08",
+      "file": "src/lib.rs",
+      "line": 146,
+      "op": "extra",
+      "original": "Some(root) => {",
+      "replacement": "Some(root) if root.0 == [0; 32] => (Cursor::Select, Edit::None),\n            Some(root) => {",
+      "outcome": "killed",
+      "killedBy": [
+        "closed_cycles_duplicate_endpoints_and_full_width_ids",
+        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+      ],
+      "class": null,
+      "note": "EPHMARK-ROOTS-1: zero root ID interpreted as exhaustion sentinel"
     },
     {
       "id": "F05",
@@ -849,6 +887,7 @@
       "replacement": "None => (Cursor::Select, Edit::RemovePending(NodeId([0;32]))),\n        },",
       "outcome": "killed",
       "killedBy": [
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "roots_start_seek_skip_and_exhaust",
         "closed_cycles_duplicate_endpoints_and_full_width_ids",
         "seeded_graphs_match_whole_graph_closure_and_exact_work"
@@ -895,6 +934,7 @@
       "replacement": "Edit::None,",
       "outcome": "killed",
       "killedBy": [
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "strong_selection_discovery_and_exhaustion",
         "remounts_and_interruptions_at_every_vector_transition",
         "closed_cycles_duplicate_endpoints_and_full_width_ids",
@@ -912,6 +952,7 @@
       "replacement": "None => (Cursor::Complete, Edit::Discover(NodeId([0; 32]))),",
       "outcome": "killed",
       "killedBy": [
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-terminal-and-alias::empty_selection_installs_completion_without_index_edit",
         "remounts_and_interruptions_at_every_vector_transition",
         "closed_cycles_duplicate_endpoints_and_full_width_ids",
@@ -929,6 +970,7 @@
       "replacement": "None => return Ok(Progress::Complete),",
       "outcome": "killed",
       "killedBy": [
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-terminal-and-alias::empty_selection_installs_completion_without_index_edit",
         "remounts_and_interruptions_at_every_vector_transition",
         "closed_cycles_duplicate_endpoints_and_full_width_ids",
@@ -946,6 +988,7 @@
       "replacement": "None => (Cursor::Complete, Edit::RemovePending(NodeId([0; 32]))),",
       "outcome": "killed",
       "killedBy": [
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-terminal-and-alias::empty_selection_installs_completion_without_index_edit"
       ],
       "class": null,
@@ -976,10 +1019,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "strong_selection_discovery_and_exhaustion",
         "rejects_nonadvancing_and_nonincident_successors",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids",
-        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
       ],
       "class": null,
       "note": "Resumed edge seek uses bound as source"
@@ -993,6 +1036,7 @@
       "replacement": "attempt(work, 1, if after.is_none() {64} else {97}, || store.next_edge(source, after))?",
       "outcome": "killed",
       "killedBy": [
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "strong_selection_discovery_and_exhaustion",
         "remounts_and_interruptions_at_every_vector_transition",
         "closed_cycles_duplicate_endpoints_and_full_width_ids",
@@ -1011,13 +1055,28 @@
       "outcome": "killed",
       "killedBy": [
         "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "strong_selection_discovery_and_exhaustion",
         "rejects_nonadvancing_and_nonincident_successors",
-        "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+        "remounts_and_interruptions_at_every_vector_transition"
       ],
       "class": null,
       "note": "Drops edge continuation on remount"
+    },
+    {
+      "id": "N09",
+      "file": "src/lib.rs",
+      "line": 169,
+      "op": "extra",
+      "original": "Some(target) => {",
+      "replacement": "Some(target) if target.0 == [0; 32] => (Cursor::Ephemerons { guard: source, after: None }, Edit::None),\n                Some(target) => {",
+      "outcome": "killed",
+      "killedBy": [
+        "closed_cycles_duplicate_endpoints_and_full_width_ids",
+        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+      ],
+      "class": null,
+      "note": "EPHMARK-STRONG-1: zero edge target interpreted as exhaustion sentinel"
     },
     {
       "id": "F06",
@@ -1163,10 +1222,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "strong_selection_discovery_and_exhaustion",
         "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids",
-        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
       ],
       "class": null,
       "note": "Saves edge source as continuation"
@@ -1180,6 +1239,7 @@
       "replacement": "guard: source,\n                        after: after.map(|id| EphemeronId(id.0)),",
       "outcome": "killed",
       "killedBy": [
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "strong_selection_discovery_and_exhaustion",
         "closed_cycles_duplicate_endpoints_and_full_width_ids",
         "seeded_graphs_match_whole_graph_closure_and_exact_work"
@@ -1196,6 +1256,7 @@
       "replacement": "guard: source,\n                        after: after.map(|node| EphemeronId(node.0)),",
       "outcome": "killed",
       "killedBy": [
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "strong_selection_discovery_and_exhaustion",
         "closed_cycles_duplicate_endpoints_and_full_width_ids",
         "seeded_graphs_match_whole_graph_closure_and_exact_work"
@@ -1228,10 +1289,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
-        "ephemeron_activation_vectors",
-        "rejects_nonadvancing_and_nonincident_successors"
+        "ephemeron_activation_vectors"
       ],
       "class": null,
       "note": "Resumed incidence seek confuses identity spaces"
@@ -1245,11 +1306,11 @@
       "replacement": "attempt(work, 1, if after.is_none() {160} else {193}, || store.next_ephemeron(guard, after))?",
       "outcome": "killed",
       "killedBy": [
+        "adv-identity-boundaries::incidence_and_guard_deduplication_compare_all_node_octets",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
         "ephemeron_activation_vectors",
-        "rejects_nonadvancing_and_nonincident_successors",
-        "value_probe_error_and_stale_discovery_retry",
-        "remounts_and_interruptions_at_every_vector_transition"
+        "rejects_nonadvancing_and_nonincident_successors"
       ],
       "class": null,
       "note": "Charges only present incidence bound bytes"
@@ -1264,10 +1325,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
-        "ephemeron_activation_vectors",
-        "rejects_nonadvancing_and_nonincident_successors"
+        "ephemeron_activation_vectors"
       ],
       "class": null,
       "note": "Restarts incident seek on resume"
@@ -1282,10 +1343,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-identity-boundaries::incidence_and_guard_deduplication_compare_all_node_octets",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
-        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
-        "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
-        "ephemeron_activation_vectors"
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order"
       ],
       "class": null,
       "note": "Does not reserve guard identifier in row seek"
@@ -1304,6 +1365,23 @@
       ],
       "class": null,
       "note": "Treats incidence seek fault as exhaustion"
+    },
+    {
+      "id": "N10",
+      "file": "src/lib.rs",
+      "line": 191,
+      "op": "extra",
+      "original": "Some(row) => {",
+      "replacement": "Some(row) if row.id.0 == [0; 32] => (Cursor::Select, Edit::None),\n                Some(row) => {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-identity-boundaries::incidence_and_guard_deduplication_compare_all_node_octets",
+        "rejects_nonadvancing_and_nonincident_successors",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids",
+        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+      ],
+      "class": null,
+      "note": "EPHMARK-ACTIVATE-1: zero row ID interpreted as exhaustion sentinel"
     },
     {
       "id": "F07",
@@ -1331,10 +1409,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "rejects_nonadvancing_and_nonincident_successors",
         "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids",
-        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
       ],
       "class": null,
       "note": "EPHMARK-RETRY-1: row validation compares only the high 128-bit word"
@@ -1349,6 +1427,7 @@
       "outcome": "killed",
       "killedBy": [
         "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "closed_cycles_duplicate_endpoints_and_full_width_ids"
       ],
@@ -1365,10 +1444,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "rejects_nonadvancing_and_nonincident_successors",
         "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids",
-        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
       ],
       "class": null,
       "note": "EPHMARK-RETRY-1: row validation compares only the leading machine word"
@@ -1383,6 +1462,7 @@
       "outcome": "killed",
       "killedBy": [
         "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "closed_cycles_duplicate_endpoints_and_full_width_ids"
       ],
@@ -1399,10 +1479,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "rejects_nonadvancing_and_nonincident_successors",
         "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids",
-        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
       ],
       "class": null,
       "note": "EPHMARK-RETRY-1: row validation compares only the high octet"
@@ -1417,6 +1497,7 @@
       "outcome": "killed",
       "killedBy": [
         "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "closed_cycles_duplicate_endpoints_and_full_width_ids"
       ],
@@ -1449,6 +1530,7 @@
       "outcome": "killed",
       "killedBy": [
         "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "closed_cycles_duplicate_endpoints_and_full_width_ids"
       ],
@@ -1504,6 +1586,39 @@
       "note": "Omits incident order validation entirely"
     },
     {
+      "id": "N01",
+      "file": "src/lib.rs",
+      "line": 194,
+      "op": "extra",
+      "original": "row.owner == guard",
+      "replacement": "row.owner.0[16..] == guard.0[16..]",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-identity-boundaries::incidence_and_guard_deduplication_compare_all_node_octets",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition"
+      ],
+      "class": null,
+      "note": "EPHMARK-RETRY-1: owner incidence compares only the local half of the identifier"
+    },
+    {
+      "id": "N04",
+      "file": "src/lib.rs",
+      "line": 194,
+      "op": "extra",
+      "original": "row.owner == guard",
+      "replacement": "row.owner.0[..16] == guard.0[..16]",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-identity-boundaries::incidence_and_guard_deduplication_compare_all_node_octets",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
+        "ephemeron_activation_vectors",
+        "rejects_nonadvancing_and_nonincident_successors",
+        "value_probe_error_and_stale_discovery_retry"
+      ],
+      "class": null,
+      "note": "EPHMARK-RETRY-1: owner incidence compares only the namespace half of the identifier"
+    },
+    {
       "id": "S43",
       "file": "src/lib.rs",
       "line": 194,
@@ -1512,10 +1627,11 @@
       "replacement": "row.owner == guard || row.key == guard {",
       "outcome": "killed",
       "killedBy": [
+        "adv-identity-boundaries::incidence_and_guard_deduplication_compare_all_node_octets",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "ephemeron_activation_vectors",
         "value_probe_error_and_stale_discovery_retry",
-        "remounts_and_interruptions_at_every_vector_transition",
-        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+        "remounts_and_interruptions_at_every_vector_transition"
       ],
       "class": null,
       "note": "Always chooses key as other guard for valid rows"
@@ -1529,6 +1645,7 @@
       "replacement": "let other = if row.key != guard",
       "outcome": "killed",
       "killedBy": [
+        "adv-identity-boundaries::incidence_and_guard_deduplication_compare_all_node_octets",
         "rejects_nonadvancing_and_nonincident_successors"
       ],
       "class": null,
@@ -1543,11 +1660,11 @@
       "replacement": "guard\n                    } else",
       "outcome": "killed",
       "killedBy": [
+        "adv-identity-boundaries::incidence_and_guard_deduplication_compare_all_node_octets",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
-        "ephemeron_activation_vectors",
-        "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+        "ephemeron_activation_vectors"
       ],
       "class": null,
       "note": "Owner range bypasses the key mark"
@@ -1561,14 +1678,43 @@
       "replacement": "row.owner\n                    } else",
       "outcome": "killed",
       "killedBy": [
+        "adv-identity-boundaries::incidence_and_guard_deduplication_compare_all_node_octets",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
-        "ephemeron_activation_vectors",
-        "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+        "ephemeron_activation_vectors"
       ],
       "class": null,
       "note": "Uses the selected owner when computing the other guard"
+    },
+    {
+      "id": "N02",
+      "file": "src/lib.rs",
+      "line": 196,
+      "op": "extra",
+      "original": "row.key == guard",
+      "replacement": "row.key.0[16..] == guard.0[16..]",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-identity-boundaries::incidence_and_guard_deduplication_compare_all_node_octets"
+      ],
+      "class": null,
+      "note": "EPHMARK-RETRY-1: key incidence compares only the local half of the identifier"
+    },
+    {
+      "id": "N05",
+      "file": "src/lib.rs",
+      "line": 196,
+      "op": "extra",
+      "original": "row.key == guard",
+      "replacement": "row.key.0[..16] == guard.0[..16]",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-identity-boundaries::incidence_and_guard_deduplication_compare_all_node_octets",
+        "rejects_nonadvancing_and_nonincident_successors"
+      ],
+      "class": null,
+      "note": "EPHMARK-RETRY-1: key incidence compares only the namespace half of the identifier"
     },
     {
       "id": "S02",
@@ -1579,10 +1725,11 @@
       "replacement": "guard\n                    } else",
       "outcome": "killed",
       "killedBy": [
+        "adv-identity-boundaries::incidence_and_guard_deduplication_compare_all_node_octets",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "ephemeron_activation_vectors",
         "value_probe_error_and_stale_discovery_retry",
-        "remounts_and_interruptions_at_every_vector_transition",
-        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+        "remounts_and_interruptions_at_every_vector_transition"
       ],
       "class": null,
       "note": "Key range bypasses the owner mark"
@@ -1596,10 +1743,11 @@
       "replacement": "row.key\n                    } else",
       "outcome": "killed",
       "killedBy": [
+        "adv-identity-boundaries::incidence_and_guard_deduplication_compare_all_node_octets",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "ephemeron_activation_vectors",
         "value_probe_error_and_stale_discovery_retry",
-        "remounts_and_interruptions_at_every_vector_transition",
-        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+        "remounts_and_interruptions_at_every_vector_transition"
       ],
       "class": null,
       "note": "Uses selected key as the other guard"
@@ -1613,6 +1761,7 @@
       "replacement": "return Err(MarkError::InvalidSuccessor);",
       "outcome": "killed",
       "killedBy": [
+        "adv-identity-boundaries::incidence_and_guard_deduplication_compare_all_node_octets",
         "rejects_nonadvancing_and_nonincident_successors"
       ],
       "class": null,
@@ -1627,6 +1776,7 @@
       "replacement": "row.owner",
       "outcome": "killed",
       "killedBy": [
+        "adv-identity-boundaries::incidence_and_guard_deduplication_compare_all_node_octets",
         "rejects_nonadvancing_and_nonincident_successors"
       ],
       "class": null,
@@ -1677,6 +1827,39 @@
       "note": "Skips a distinct guard probe for a resumed value/selected-guard alias"
     },
     {
+      "id": "N03",
+      "file": "src/lib.rs",
+      "line": 202,
+      "op": "extra",
+      "original": "other == guard",
+      "replacement": "other.0[16..] == guard.0[16..]",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-identity-boundaries::incidence_and_guard_deduplication_compare_all_node_octets",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition"
+      ],
+      "class": null,
+      "note": "EPHMARK-ACTIVATE-1: equal-guard optimization compares only the local half of the identifier"
+    },
+    {
+      "id": "N06",
+      "file": "src/lib.rs",
+      "line": 202,
+      "op": "extra",
+      "original": "other == guard",
+      "replacement": "other.0[..16] == guard.0[..16]",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-identity-boundaries::incidence_and_guard_deduplication_compare_all_node_octets",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
+        "ephemeron_activation_vectors",
+        "value_probe_error_and_stale_discovery_retry",
+        "remounts_and_interruptions_at_every_vector_transition"
+      ],
+      "class": null,
+      "note": "EPHMARK-ACTIVATE-1: equal-guard optimization compares only the namespace half of the identifier"
+    },
+    {
       "id": "S05",
       "file": "src/lib.rs",
       "line": 202,
@@ -1686,10 +1869,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-identity-boundaries::incidence_and_guard_deduplication_compare_all_node_octets",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
-        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
-        "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
-        "ephemeron_activation_vectors"
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order"
       ],
       "class": null,
       "note": "Rejects valid distinct-guard rows"
@@ -1704,10 +1887,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-identity-boundaries::incidence_and_guard_deduplication_compare_all_node_octets",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
-        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
-        "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
-        "ephemeron_activation_vectors"
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order"
       ],
       "class": null,
       "note": "Probes the identical guard again"
@@ -1721,11 +1904,11 @@
       "replacement": "store.is_marked(row.value))?\n                    {",
       "outcome": "killed",
       "killedBy": [
+        "adv-identity-boundaries::incidence_and_guard_deduplication_compare_all_node_octets",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
-        "ephemeron_activation_vectors",
-        "value_probe_error_and_stale_discovery_retry",
-        "remounts_and_interruptions_at_every_vector_transition"
+        "ephemeron_activation_vectors"
       ],
       "class": null,
       "note": "Consults value mark for activation"
@@ -1786,11 +1969,11 @@
       "replacement": "discover_if_unmarked(store, work, other)?",
       "outcome": "killed",
       "killedBy": [
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "ephemeron_activation_vectors",
-        "value_probe_error_and_stale_discovery_retry",
-        "remounts_and_interruptions_at_every_vector_transition"
+        "value_probe_error_and_stale_discovery_retry"
       ],
       "class": null,
       "note": "Discovers the other guard instead of the value"
@@ -1805,10 +1988,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
-        "ephemeron_activation_vectors",
-        "value_probe_error_and_stale_discovery_retry"
+        "ephemeron_activation_vectors"
       ],
       "class": null,
       "note": "Rediscovers values on the opposite incident range"
@@ -1822,11 +2005,11 @@
       "replacement": "guard: other,\n                            after: Some(row.id),",
       "outcome": "killed",
       "killedBy": [
+        "adv-identity-boundaries::incidence_and_guard_deduplication_compare_all_node_octets",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
-        "ephemeron_activation_vectors",
-        "value_probe_error_and_stale_discovery_retry",
-        "remounts_and_interruptions_at_every_vector_transition"
+        "ephemeron_activation_vectors"
       ],
       "class": null,
       "note": "Changes guard while continuing incident scan"
@@ -1840,6 +2023,7 @@
       "replacement": "after: if row.id == EphemeronId([0;32]) { None } else { Some(row.id) },",
       "outcome": "killed",
       "killedBy": [
+        "adv-identity-boundaries::incidence_and_guard_deduplication_compare_all_node_octets",
         "closed_cycles_duplicate_endpoints_and_full_width_ids",
         "seeded_graphs_match_whole_graph_closure_and_exact_work"
       ],
@@ -1856,10 +2040,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-identity-boundaries::incidence_and_guard_deduplication_compare_all_node_octets",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
-        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
-        "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
-        "ephemeron_activation_vectors"
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order"
       ],
       "class": null,
       "note": "Discards row continuation"
@@ -1874,10 +2058,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-identity-boundaries::incidence_and_guard_deduplication_compare_all_node_octets",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
-        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
-        "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
-        "ephemeron_activation_vectors"
+        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order"
       ],
       "class": null,
       "note": "Replays the persisted bound instead of advancing it"
@@ -1891,6 +2075,7 @@
       "replacement": "None => (Cursor::Select, Edit::RemovePending(guard)),\n            }",
       "outcome": "killed",
       "killedBy": [
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "ephemeron_activation_vectors"
       ],
       "class": null,
@@ -1905,6 +2090,7 @@
       "replacement": "None => (Cursor::Complete, Edit::None),\n            }",
       "outcome": "killed",
       "killedBy": [
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "ephemeron_activation_vectors",
         "remounts_and_interruptions_at_every_vector_transition",
         "closed_cycles_duplicate_endpoints_and_full_width_ids",
@@ -1923,10 +2109,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-full-width-boundaries::large_grants_are_compared_at_their_declared_width",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-phase-boundaries::either_sufficient_grant_can_independently_exceed_its_minimum",
         "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids",
-        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
       ],
       "class": null,
       "note": "Completed workspace redundantly reads pending index"
@@ -1941,10 +2127,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-full-width-boundaries::large_grants_are_compared_at_their_declared_width",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-phase-boundaries::either_sufficient_grant_can_independently_exceed_its_minimum",
         "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids",
-        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
       ],
       "class": null,
       "note": "Reinstalls a persisted Complete"
@@ -1959,10 +2145,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-full-width-boundaries::large_grants_are_compared_at_their_declared_width",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-phase-boundaries::either_sufficient_grant_can_independently_exceed_its_minimum",
         "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids",
-        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
       ],
       "class": null,
       "note": "Reopens pending probe at persisted completion"
@@ -1976,6 +2162,7 @@
       "replacement": "Edit::None => (2, 130 + if cursor == Cursor::Complete {32} else {0}),",
       "outcome": "killed",
       "killedBy": [
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-terminal-and-alias::empty_selection_installs_completion_without_index_edit",
         "remounts_and_interruptions_at_every_vector_transition",
         "closed_cycles_duplicate_endpoints_and_full_width_ids",
@@ -1993,11 +2180,11 @@
       "replacement": "Edit::Discover(_) => (4, 193),",
       "outcome": "killed",
       "killedBy": [
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "roots_start_seek_skip_and_exhaust",
-        "strong_selection_discovery_and_exhaustion",
-        "ephemeron_activation_vectors"
+        "strong_selection_discovery_and_exhaustion"
       ],
       "class": null,
       "note": "Discover does not reserve full cursor bytes"
@@ -2011,11 +2198,11 @@
       "replacement": "Edit::Discover(_) => (3, 162),",
       "outcome": "killed",
       "killedBy": [
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "roots_start_seek_skip_and_exhaust",
-        "strong_selection_discovery_and_exhaustion",
-        "ephemeron_activation_vectors"
+        "strong_selection_discovery_and_exhaustion"
       ],
       "class": null,
       "note": "Omits one Discover write from install charge"
@@ -2029,6 +2216,7 @@
       "replacement": "Edit::RemovePending(_) => (2, 162),",
       "outcome": "killed",
       "killedBy": [
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "strong_selection_discovery_and_exhaustion",
         "remounts_and_interruptions_at_every_vector_transition",
         "closed_cycles_duplicate_endpoints_and_full_width_ids",
@@ -2046,6 +2234,7 @@
       "replacement": "Edit::RemovePending(_) => (4, 194),",
       "outcome": "killed",
       "killedBy": [
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "strong_selection_discovery_and_exhaustion",
         "remounts_and_interruptions_at_every_vector_transition",
         "closed_cycles_duplicate_endpoints_and_full_width_ids",
@@ -2063,11 +2252,11 @@
       "replacement": "attempt(work, operations, if matches!(edit, Edit::Discover(_)) && matches!(cursor, Cursor::Ephemerons { after: Some(_), .. }) { bytes - 1 } else { bytes }, || {",
       "outcome": "killed",
       "killedBy": [
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
         "ephemeron_activation_vectors",
-        "value_probe_error_and_stale_discovery_retry",
-        "remounts_and_interruptions_at_every_vector_transition"
+        "value_probe_error_and_stale_discovery_retry"
       ],
       "class": null,
       "note": "Undercounts nested ephemeron discovery install"
@@ -2103,6 +2292,34 @@
       "note": "Install error erased as success"
     },
     {
+      "id": "N07",
+      "file": "src/lib.rs",
+      "line": 231,
+      "op": "extra",
+      "original": "store.install(expected,",
+      "replacement": "store.install(SnapshotId([expected.0[31]; 32]),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-identity-boundaries::full_width_identities_survive_every_transition"
+      ],
+      "class": null,
+      "note": "EPHMARK-EPOCH-1: install reconstructs the full snapshot from its local octet"
+    },
+    {
+      "id": "N12",
+      "file": "src/lib.rs",
+      "line": 231,
+      "op": "extra",
+      "original": "store.install(expected,",
+      "replacement": "store.install(SnapshotId(if expected.0 == [0; 32] { [1; 32] } else { expected.0 }),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-identity-boundaries::full_width_identities_survive_every_transition"
+      ],
+      "class": null,
+      "note": "EPHMARK-EPOCH-1: zero snapshot interpreted as uninitialized on install"
+    },
+    {
       "id": "S20",
       "file": "src/lib.rs",
       "line": 231,
@@ -2112,10 +2329,10 @@
       "outcome": "killed",
       "killedBy": [
         "adv-full-width-boundaries::successor_order_compares_every_unsigned_octet",
+        "adv-identity-boundaries::incidence_and_guard_deduplication_compare_all_node_octets",
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
-        "adv-phase-boundaries::root_successor_order_includes_bytes_before_the_low_byte",
-        "adv-phase-boundaries::incident_successor_uses_unsigned_lexicographic_order",
-        "adv-terminal-and-alias::empty_selection_installs_completion_without_index_edit"
+        "adv-phase-boundaries::root_successor_order_includes_bytes_before_the_low_byte"
       ],
       "class": null,
       "note": "Installs using constant snapshot"
@@ -2160,11 +2377,11 @@
       "replacement": "Install::Applied if work.record_operations == 9 => Ok(Progress::Complete),\n        Install::Applied => Ok(Progress::More),",
       "outcome": "killed",
       "killedBy": [
+        "adv-identity-boundaries::full_width_identities_survive_every_transition",
         "ephemeron_activation_vectors",
         "value_probe_error_and_stale_discovery_retry",
         "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids",
-        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
       ],
       "class": null,
       "note": "Confuses exhaustion of operation grant with completed collection"

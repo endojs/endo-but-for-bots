@@ -1,0 +1,10 @@
+Independent Rust checks on the unchanged ephemeron marker.
+Previous canonical suite: 19 passing.
+Pre-port mutation: 142 killed, 5 surviving gaps, 0 invalid, 0 timeout.
+
+N01 N02 N03  adv-identity-boundaries::incidence_and_guard_deduplication_compare_all_node_octets
+N07 N12      adv-identity-boundaries::full_width_identities_survive_every_transition
+
+Canonical graph after port: 21/21 passed.
+Canonical combined mutation: 147/147 killed, 0 invalid, 0 timeout, 0 survivors.
+The canonical report confirms each check-to-fault mapping above.
