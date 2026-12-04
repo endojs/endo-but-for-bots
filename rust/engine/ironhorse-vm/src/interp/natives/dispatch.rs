@@ -2283,6 +2283,9 @@ impl Interp {
             | NativeMethod::TypedArrayFilter
             | NativeMethod::TypedArraySort
             | NativeMethod::TypedArrayToLocaleString
+            | NativeMethod::TypedArrayToReversed
+            | NativeMethod::TypedArrayToSorted
+            | NativeMethod::TypedArrayWith
             | NativeMethod::TypedArrayLengthGetter
             | NativeMethod::TypedArrayByteLengthGetter
             | NativeMethod::TypedArrayByteOffsetGetter
@@ -3944,6 +3947,11 @@ impl Interp {
                 self.typed_array_map_filter(m, this, base, code)?
             }
             NativeMethod::TypedArraySort => self.typed_array_sort(this, base, argc, code)?,
+            NativeMethod::TypedArrayToReversed
+            | NativeMethod::TypedArrayToSorted
+            | NativeMethod::TypedArrayWith => {
+                self.typed_array_change_by_copy(m, this, base, argc, code)?
+            }
             NativeMethod::TypedArrayToLocaleString => {
                 self.typed_array_to_locale_string(this, base, argc, code)?
             }
@@ -6875,6 +6883,9 @@ impl Interp {
                     // nothing.
                     let descriptor = match self.to_read_key(code, arg1)? {
                         ReadKey::Index(index) => self.ta_index_own_descriptor(ta, f64::from(index)),
+                        ReadKey::WideIndex(index) => {
+                            self.ta_index_own_descriptor(ta, index.get() as f64)
+                        }
                         ReadKey::Id(id) => match self.ta_numeric_index_at(id, 0) {
                             Some(n) => self.ta_index_own_descriptor(ta, n),
                             None => self.ordinary_get_own_descriptor(inst, id),
@@ -6946,6 +6957,12 @@ impl Interp {
                                 Slot::undefined()
                             }
                         },
+                        // No index store reaches past `u32::MAX`, and no slot
+                        // holds a name the table never interned: an own miss.
+                        ReadKey::WideIndex(_) => {
+                            self.meter.tick_raw(GOPD_ABSENT_RESIDUAL_METERING);
+                            Slot::undefined()
+                        }
                         ReadKey::Id(id) if self.index_prop_descriptor_by_id(inst, id).is_some() => {
                             let descriptor = self
                                 .index_prop_descriptor_by_id(inst, id)
@@ -7300,27 +7317,25 @@ impl Interp {
                     unreachable!("ToObject returns a reference")
                 };
                 let keys = self.mop_own_keys(code, inst)?;
-                let mut props: Vec<(u16, OrdinaryDescriptor)> = self.reserve_scratch(keys.len())?;
+                let mut props: Vec<(ReadKey, OrdinaryDescriptor)> =
+                    self.reserve_scratch(keys.len())?;
                 for key in keys {
-                    let id = self.to_property_id(code, key)?;
-                    if let Some(descriptor) = self.mop_get_own_property(code, inst, id)? {
-                        props.push((id, descriptor));
+                    // A canonical index stays an index and mints no name
+                    // (XS's `(XS_NO_ID, index)`): SES `harden` copies every
+                    // TypedArray's descriptors, and naming each element
+                    // filled the 16-bit key table and ran an unmetered
+                    // intrinsic install pass per element.
+                    let key = self.to_read_key(code, key)?;
+                    if let Some(descriptor) = self.mop_get_own_property_read(code, inst, key)? {
+                        props.push((key, descriptor));
                     }
                 }
                 self.meter.tick_raw(GOPDS_FRAME_METERING);
                 let result = self.slots.alloc(Slot::instance(self.object_proto));
-                for (id, descriptor) in props {
+                for (key, descriptor) in props {
                     self.meter.tick_raw(GOPDS_PER_KEY_METERING);
-                    let desc = match self.descriptor_object(descriptor).value {
-                        Payload::Reference(desc) => desc,
-                        _ => unreachable!(),
-                    };
-                    let head = self.slots.get(result).next;
-                    let mut prop = Slot::of(Kind::Reference, Payload::Reference(desc));
-                    prop.id = id;
-                    prop.next = head;
-                    let idx = self.slots.alloc(prop);
-                    self.slots.get_mut(result).next = idx;
+                    let desc = self.descriptor_object(descriptor);
+                    self.define_descriptors_entry(result, key, desc)?;
                 }
                 Slot::of(Kind::Reference, Payload::Reference(result))
             }
