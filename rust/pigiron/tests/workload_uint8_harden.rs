@@ -97,6 +97,21 @@ const VERIFY_REVERSE: &str = r#"
         }
     }
 "#;
+const VERIFY_LENGTH_AND_TAIL: &str = r#"
+    {
+        let length = view.length;
+        let correct = view.byteLength === length;
+        if (length !== 0) {
+            let last = length - 1;
+            let tailAlias = new Uint8Array(buffer, last, 1);
+            view[last] = 123;
+            correct = correct && tailAlias[0] === 123;
+            tailAlias[0] = 201;
+            correct = correct && view[last] === 201;
+        }
+        correct ? length : false;
+    }
+"#;
 
 struct Scratch(PathBuf);
 
@@ -374,6 +389,7 @@ fn seed(
     }
     .unwrap();
     let verify_small = small_verification(VERIFY);
+    let verify_small_length_and_tail = small_verification(VERIFY_LENGTH_AND_TAIL);
     let verify_reverse_small = (matches!(
         profile,
         PROFILE_59
@@ -387,22 +403,29 @@ fn seed(
             | PROFILE_67
     ))
     .then(|| small_verification(VERIFY_REVERSE));
-    for source in [setup.as_str(), HARDEN, VERIFY, HARDEN_SMALL, &verify_small]
-        .into_iter()
-        .chain(extra_source)
-        .chain(
-            (profile.has_object_descriptors() && view == LARGE_BYTES)
-                .then_some([DESCRIBE_FULL, DESCRIBE_TINY])
-                .into_iter()
-                .flatten(),
-        )
-        .chain(
-            verify_reverse_small
-                .as_deref()
-                .into_iter()
-                .flat_map(|source| [VERIFY_REVERSE, source]),
-        )
-    {
+    for source in [
+        setup.as_str(),
+        HARDEN,
+        VERIFY,
+        HARDEN_SMALL,
+        &verify_small,
+        VERIFY_LENGTH_AND_TAIL,
+        &verify_small_length_and_tail,
+    ]
+    .into_iter()
+    .chain(extra_source)
+    .chain(
+        (profile.has_object_descriptors() && view == LARGE_BYTES)
+            .then_some([DESCRIBE_FULL, DESCRIBE_TINY])
+            .into_iter()
+            .flatten(),
+    )
+    .chain(
+        verify_reverse_small
+            .as_deref()
+            .into_iter()
+            .flat_map(|source| [VERIFY_REVERSE, source]),
+    ) {
         let artifact = compile_artifact_for_profile(source, profile).unwrap();
         install_for_profile(&mut group, 1, &artifact, profile).unwrap();
     }
@@ -478,7 +501,12 @@ fn small_verification(source: &str) -> String {
         .replace("original", "originalTiny")
 }
 
-fn measure(store: &SqliteStore, profile: ScriptProfile, sample: Sample) -> Work {
+fn measure(
+    store: &SqliteStore,
+    profile: ScriptProfile,
+    sample: Sample,
+    expected_length: u32,
+) -> Work {
     let mut group = MeasuredGroup::new(store.begin(Some("seed")).unwrap(), store);
     let (harden, verify) = if matches!(sample, Sample::RetainSmall) {
         (HARDEN_SMALL, small_verification(VERIFY))
@@ -569,6 +597,13 @@ fn measure(store: &SqliteStore, profile: ScriptProfile, sample: Sample) -> Work 
         assert_eq!(group.payload, expected);
         println!("VERIFY_REVERSE payload={:?}", group.payload);
     }
+    let verify = if matches!(sample, Sample::RetainSmall) {
+        small_verification(VERIFY_LENGTH_AND_TAIL)
+    } else {
+        VERIFY_LENGTH_AND_TAIL.to_owned()
+    };
+    let (_, length) = run(&mut group, profile, &verify, SETUP_BUDGET);
+    assert_eq!(length, Value::Number(f64::from(expected_length)));
     group.discard().unwrap();
     work
 }
@@ -598,13 +633,22 @@ fn reopen_uint8_harden_child() {
     .find(|profile| profile.schedule() == schedule)
     .unwrap();
     let path = Path::new(&path);
+    let expected_length = std::env::var("PIGIRON_UINT8_HARDEN_LENGTH")
+        .unwrap()
+        .parse()
+        .unwrap();
     if matches!(sample, Sample::Rollback) {
         verify_failed_harden(path, profile);
     }
-    measure(&SqliteStore::open(path).unwrap(), profile, sample);
+    measure(
+        &SqliteStore::open(path).unwrap(),
+        profile,
+        sample,
+        expected_length,
+    );
 }
 
-fn cold_run(path: &Path, profile: ScriptProfile, sample: Sample) -> Work {
+fn cold_run(path: &Path, profile: ScriptProfile, sample: Sample, expected_length: u32) -> Work {
     let mut command = Command::new(std::env::current_exe().unwrap());
     command
         .args([
@@ -615,6 +659,7 @@ fn cold_run(path: &Path, profile: ScriptProfile, sample: Sample) -> Work {
         ])
         .env("PIGIRON_UINT8_HARDEN_DB", path)
         .env("PIGIRON_UINT8_HARDEN_SCHEDULE", profile.schedule())
+        .env("PIGIRON_UINT8_HARDEN_LENGTH", expected_length.to_string())
         .env(
             "PIGIRON_UINT8_HARDEN_SAMPLE",
             match sample {
@@ -784,9 +829,9 @@ fn run_workload(profile: ScriptProfile) {
             };
             let work = if cold {
                 drop(store);
-                cold_run(&path, profile, sample)
+                cold_run(&path, profile, sample, view)
             } else {
-                measure(&store, profile, sample)
+                measure(&store, profile, sample, view)
             };
             results.push(work);
         }
@@ -939,21 +984,27 @@ fn run_dense_workload(profile: ScriptProfile) {
         );
     }
     println!("CASE small_on_100_mib_dense cold=false");
-    let small = measure(&store, profile, Sample::RetainSmall);
+    let small = measure(&store, profile, Sample::RetainSmall, 8);
     println!("CASE {} cold=false", variant.name);
-    let warm = measure(&store, profile, Sample::RetainFull);
+    let warm = measure(&store, profile, Sample::RetainFull, variant.view);
     assert_eq!(small, baseline_work(profile));
     assert_eq!(small, warm);
     drop(store);
     println!("CASE small_on_100_mib_dense cold=true");
-    assert_eq!(cold_run(&path, profile, Sample::RetainSmall), small);
+    assert_eq!(cold_run(&path, profile, Sample::RetainSmall, 8), small);
     println!("CASE {} cold=true", variant.name);
     if rollback {
-        assert_eq!(cold_run(&path, profile, Sample::RetainFull), warm);
+        assert_eq!(
+            cold_run(&path, profile, Sample::RetainFull, variant.view),
+            warm
+        );
         println!("CASE {} cold=true rollback=true", variant.name);
-        assert_eq!(cold_run(&path, profile, Sample::Rollback), warm);
+        assert_eq!(
+            cold_run(&path, profile, Sample::Rollback, variant.view),
+            warm
+        );
     } else {
-        assert_eq!(cold_run(&path, profile, Sample::Full), warm);
+        assert_eq!(cold_run(&path, profile, Sample::Full, variant.view), warm);
     }
 }
 
@@ -1014,7 +1065,7 @@ fn run_rollback_workload(profile: ScriptProfile) {
         profile.schedule()
     );
     assert_eq!(
-        cold_run(&path, profile, Sample::Rollback),
+        cold_run(&path, profile, Sample::Rollback, variant.view),
         baseline_work(profile)
     );
 }

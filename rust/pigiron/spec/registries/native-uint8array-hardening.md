@@ -507,8 +507,9 @@ Hardening an eight-byte control, a 100 MiB view with three populated backing pag
 and a 100 MiB view with all 25,600 backing pages populated each used 22 credits,
 67 metadata reads (1,402 bytes), nine metadata writes (180 bytes), and zero
 backing-page reads or writes.
-Overlapping views preserved indexed byte writes in both directions after a fresh-process
-reopen.
+Separate verification deliveries check exact post-harden lengths and bidirectional
+indexed writes through overlapping views at the first and last byte of the eight-byte
+and 100 MiB views, both warm and after a fresh-process reopen.
 At 21 credits the delivery rolled back, and replay at 22 credits succeeded.
 
 In one optimized Rust 1.91.1 run on Darwin arm64, the fully populated view took
