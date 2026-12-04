@@ -1688,3 +1688,47 @@ reopens the checkpoint, and verifies the loop resumes with the aggregate result.
 The focused Chrome probe observed the Promise reaction's effect through the subsequent harness
 script and returned normally after evaluating both harness scripts.
 The exclusion ledger, ECMAScript coverage, and the full browser run remain outstanding.
+
+## Profile 62 exact applicability
+
+The profile 62 [exact exclusions](profile.json) cover the 23 strict positive variants
+that reported a parse-phase SyntaxError before the original harness in the
+[hashbang qualification](../spec/registries/script-hashbang-comments.md#full-original-corpus).
+The selector checks the exact path, strict variant, explicit profile 62 and SHA-256 of the
+original source bytes. It also verifies the full pinned corpus tree.
+
+| Reason | Strict variants | Required behavior |
+| --- | ---: | --- |
+| `annex-b-regexp-syntax` | 13 | Optional ES2025 B.1.2 RegExp syntax |
+| `unicode-version-regexp-alias` | 8 | Unicode 17 `Script` or `Script_Extensions` aliases for Beria Erfe, Sidetic, Tai Yo and Tolong Siki |
+| `unicode-version-source-identifier` | 2 | Unicode 17 private identifiers requiring U+1ACF in `ID_Continue` or U+088F in `ID_Start` |
+
+The [strict RegExp grammar](../spec/decisions/regexp-frontend-v1.md) omits
+[optional Annex B extensions](https://262.ecma-international.org/16.0/index.html#sec-regular-expressions-patterns).
+The project pins Unicode 16 for [source identifiers](../spec/registries/strict-parse-slice.md)
+and [RegExp properties](../spec/registries/regexp-unicode-properties-16.md).
+The four script values and their aliases were introduced in
+[Unicode 17](https://www.unicode.org/versions/Unicode17.0.0/).
+The exclusions are limited to the original source paths listed in the selector.
+Other Unicode 17 membership tests keep their existing applicability and require separate review.
+
+Pass `--inventory --script-profile 62` to reproduce the profile 62 selection.
+The selector SHA-256 is `8b3ef1ac58eec3f8690270862e6ae42fa7f750604d1d4c8f1213423b75d4a368`.
+Of 103,719 entries, 38,140 are selected, 65,011 are excluded, and 568 await classification.
+Compared with the previous selector, only those 23 strict rows changed.
+The default and profile 61 inventories matched all previous selection rows, including
+each sloppy companion.
+In an isolated copy, one mismatched rule digest left its case selected.
+The whole-tree hash check rejected a modified corpus.
+
+The historical `regexp-audit` table still verifies its 2,369 reviewed IDs.
+Its profile 62 execution includes the applicable 2,348 original variants.
+The native replay with the hashbang qualification executable recorded 279 passes,
+1,703 harness errors and 366 unimplemented variants in that shard.
+
+The full native replay with the same executable changed exactly those 23 records.
+All other 103,696 original report records matched the hashbang qualification.
+The full report records 3,476 passes, 33,903 harness errors, 761 unimplemented cases,
+and zero failures among the 38,140 selected variants.
+The report SHA-256 is `1afd357154bdf4b8883cbf2feebeaaf59af58c28f023e6dce096a6ec3bfe8bcd`.
+The exclusion ledger review remains open.

@@ -21,6 +21,7 @@ import { CORE_SCHEMA, load } from 'js-yaml';
  * @typedef {object} Outcome
  * @property {string} outcome
  * @property {string} [reason]
+ * @property {number} [excludedScriptProfile]
  * @property {string} [detail]
  * @property {string} [applicabilityDetail]
  * @property {unknown} [reply]
@@ -31,6 +32,7 @@ import { CORE_SCHEMA, load } from 'js-yaml';
  *   includes?: string[], locale?: string[], negative?: Negative
  * }} Entry
  */
+/** @typedef {{variant: string, reason: string, detail: string} & ({scriptProfile: number, sourceSha256: string} | {scriptProfile?: undefined, sourceSha256?: undefined})} CaseExclusion */
 /**
  * @typedef {object} Profile
  * @property {string} corpusRevision
@@ -40,7 +42,7 @@ import { CORE_SCHEMA, load } from 'js-yaml';
  * @property {boolean} exclusionLedgerReviewed
  * @property {Record<string, string[]>} excludedPrefixes
  * @property {Record<string, string[]>} excludedFeatures
- * @property {Record<string, {variant: string, reason: string, detail: string}>} caseExclusions
+ * @property {Record<string, CaseExclusion>} caseExclusions
  * @property {Record<string, {outcome: 'unexecuted' | 'excluded' | 'unclassified', reason: string, detail: string}>} hostCapabilityReviews
  * @property {Record<string, string[]>} shards
  */
@@ -543,15 +545,30 @@ const variantsFor = ({ flags }) => {
   return ['strict', 'sloppy'];
 };
 
-/** @param {string} path @param {string} variant @param {ReturnType<typeof readMetadata>} metadata @param {Set<string>} proposed @returns {Outcome} */
-const classify = (path, variant, metadata, proposed) => {
+/** @param {string} path @param {string} variant @param {ReturnType<typeof readMetadata>} metadata @param {Set<string>} proposed @param {number | undefined} scriptProfile @param {string} sourceSha256 @returns {Outcome} */
+const classify = (
+  path,
+  variant,
+  metadata,
+  proposed,
+  scriptProfile,
+  sourceSha256,
+) => {
   const { flags, features, locale, body } = metadata;
   const explicit = profile.caseExclusions[path];
-  if (explicit?.variant === variant) {
+  if (
+    explicit?.variant === variant &&
+    (explicit.scriptProfile === undefined ||
+      (explicit.scriptProfile === scriptProfile &&
+        explicit.sourceSha256 === sourceSha256))
+  ) {
     return {
       outcome: 'excluded',
       reason: explicit.reason,
       detail: explicit.detail,
+      ...(explicit.scriptProfile === undefined
+        ? {}
+        : { excludedScriptProfile: explicit.scriptProfile }),
     };
   }
   if (variant === 'sloppy')
@@ -619,8 +636,8 @@ const classify = (path, variant, metadata, proposed) => {
   return { outcome: 'unexecuted' };
 };
 
-/** @param {string} root */
-const inventory = root => {
+/** @param {string} root @param {number | undefined} scriptProfile */
+const inventory = (root, scriptProfile) => {
   const catalog = readFileSync(join(root, 'features.txt'), 'utf8');
   const known = new Set();
   const proposed = new Set();
@@ -650,9 +667,8 @@ const inventory = root => {
   const cases = [];
   for (const path of paths) {
     const bytes = readFileSync(join(root, path));
-    digest.update(
-      JSON.stringify([path, sha256().update(bytes).digest('hex')]) + '\n',
-    );
+    const sourceSha256 = sha256().update(bytes).digest('hex');
+    digest.update(JSON.stringify([path, sourceSha256]) + '\n');
     if (!path.startsWith('test/')) continue;
     if (basename(path).includes('_FIXTURE')) {
       cases.push({
@@ -675,7 +691,14 @@ const inventory = root => {
           includes,
           locale,
           negative,
-          ...classify(path, variant, metadata, proposed),
+          ...classify(
+            path,
+            variant,
+            metadata,
+            proposed,
+            scriptProfile,
+            sourceSha256,
+          ),
         });
       }
     } catch (error) {
@@ -1011,7 +1034,10 @@ const main = async () => {
     throw Error('Choose a shard or a single case');
   if (values.inventory && (values.engine || values.shard || values.case))
     throw Error('Inventory mode does not execute tests');
-  const cases = inventory(values.corpus);
+  const cases = inventory(
+    values.corpus,
+    scriptProfile === undefined ? undefined : Number(scriptProfile),
+  );
   const ids = values.shard
     ? developmentShard(values.shard, cases)
     : values.case
@@ -1024,6 +1050,13 @@ const main = async () => {
   const selected = cases.filter(entry => entry.outcome === 'unexecuted');
   if (ids) {
     const selectedIds = new Set(selected.map(id));
+    if (values.shard) {
+      // Reviewed shard inventories can contain cases outside an explicit Script profile.
+      for (const entry of cases) {
+        if (entry.excludedScriptProfile !== undefined)
+          selectedIds.add(id(entry));
+      }
+    }
     for (const name of ids) {
       if (!selectedIds.has(name))
         throw Error(`Case is absent or requires review: ${name}`);
@@ -1073,7 +1106,8 @@ const main = async () => {
     adapter: engine
       ? { path: engine, sha256: engineHash, args: values['engine-arg'] }
       : null,
-    scriptProfile: engine ? Number(scriptProfile ?? 8) : null,
+    scriptProfile:
+      scriptProfile === undefined ? (engine ? 8 : null) : Number(scriptProfile),
     engineBuild: values['engine-build'] || engineHash || null,
     exclusionLedgerReviewed: profile.exclusionLedgerReviewed,
     targetConformant: !!targetConformant,

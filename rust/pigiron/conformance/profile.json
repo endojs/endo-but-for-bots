@@ -75,6 +75,167 @@
     ]
   },
   "caseExclusions": {
+    "test/annexB/built-ins/RegExp/RegExp-decimal-escape-class-range.js": {
+      "variant": "strict",
+      "scriptProfile": 62,
+      "sourceSha256": "74af3fffcd7111aef44d8b4903d443ee71240d3a9c3392414db4e32bad1ea7b3",
+      "reason": "annex-b-regexp-syntax",
+      "detail": "The literal requires legacy octal escapes at both endpoints of [\\12-\\14]."
+    },
+    "test/annexB/built-ins/RegExp/RegExp-decimal-escape-not-capturing.js": {
+      "variant": "strict",
+      "scriptProfile": 62,
+      "sourceSha256": "453df8fb1c016de1a370b9cecf9d004fca02f2579a7e26e16d3199c877c08cfe",
+      "reason": "annex-b-regexp-syntax",
+      "detail": "The literal requires legacy octal interpretation of \\2 when there is only one capture."
+    },
+    "test/annexB/built-ins/RegExp/RegExp-leading-escape.js": {
+      "variant": "strict",
+      "scriptProfile": 62,
+      "sourceSha256": "05bf959e58f981b5ba882ebfb43c031be73ea61c6a13a5f281527ffcdc6cc636",
+      "reason": "annex-b-regexp-syntax",
+      "detail": "The literal sources require legacy octal \\1 without a capture and the identifier-letter identity escape \\a."
+    },
+    "test/annexB/built-ins/RegExp/RegExp-trailing-escape.js": {
+      "variant": "strict",
+      "scriptProfile": 62,
+      "sourceSha256": "36f65342fa9c5872a75b61cc1f276f205fd7f7c7917ffb0ae192b4da2c5b5f12",
+      "reason": "annex-b-regexp-syntax",
+      "detail": "The literal sources require legacy octal \\1 without a capture and the identifier-letter identity escape \\a after a pattern character."
+    },
+    "test/annexB/built-ins/RegExp/incomplete_hex_unicode_escape.js": {
+      "variant": "strict",
+      "scriptProfile": 62,
+      "sourceSha256": "ad7a7315f9c30545261fab521e5b9d2b1deb723682564354d4fc7ac1d7ddd657",
+      "reason": "annex-b-regexp-syntax",
+      "detail": "The literals require incomplete \\x and \\u forms to fall through to legacy identity escapes."
+    },
+    "test/annexB/language/literals/regexp/class-escape.js": {
+      "variant": "strict",
+      "scriptProfile": 62,
+      "sourceSha256": "8160500b3db1fca259602b5b190ec839de9ecb6e766925e72c6e078496a23585",
+      "reason": "annex-b-regexp-syntax",
+      "detail": "The literals require legacy class control escapes with decimal digits or underscore and legacy handling outside the class."
+    },
+    "test/annexB/language/literals/regexp/extended-pattern-char.js": {
+      "variant": "strict",
+      "scriptProfile": 62,
+      "sourceSha256": "84208f0b16c37fc8d36a05bf6e3d504c0b883ef1e8394b3d59feec67ffaa2ee6",
+      "reason": "annex-b-regexp-syntax",
+      "detail": "The literals require unescaped ], { and } as extended pattern characters."
+    },
+    "test/annexB/language/literals/regexp/identity-escape.js": {
+      "variant": "strict",
+      "scriptProfile": 62,
+      "sourceSha256": "d08950bbcec4282b60bb9496f9a56823d0a74904e62aa6390a37abed9a5a4b2f",
+      "reason": "annex-b-regexp-syntax",
+      "detail": "The literals require non-Unicode identity escapes for identifier letters and out-of-range decimal escapes 8 and 9."
+    },
+    "test/annexB/language/literals/regexp/legacy-octal-escape.js": {
+      "variant": "strict",
+      "scriptProfile": 62,
+      "sourceSha256": "fb06b73a2726406cdd0f332ce2c79826992fcbadef716ec2f6744f54c18d8c99",
+      "reason": "annex-b-regexp-syntax",
+      "detail": "The literals require legacy octal escapes, including the fallback from decimal escapes without a capture."
+    },
+    "test/annexB/language/literals/regexp/non-empty-class-ranges-no-dash.js": {
+      "variant": "strict",
+      "scriptProfile": 62,
+      "sourceSha256": "b96c4991bc267376eec11c3f3b279b6682fd2482bfa63e31d7a73f4c292b311b",
+      "reason": "annex-b-regexp-syntax",
+      "detail": "The literals require CharacterRangeOrUnion with a character-class escape as a range endpoint."
+    },
+    "test/annexB/language/literals/regexp/non-empty-class-ranges.js": {
+      "variant": "strict",
+      "scriptProfile": 62,
+      "sourceSha256": "6734b8e615f345e1dc2ed9c29b0c866d7611581d6afbe67b036f5fcdac083153",
+      "reason": "annex-b-regexp-syntax",
+      "detail": "The literals require CharacterRangeOrUnion for a range from hyphen to the digit class."
+    },
+    "test/annexB/language/literals/regexp/quantifiable-assertion-followed-by.js": {
+      "variant": "strict",
+      "scriptProfile": 62,
+      "sourceSha256": "f804ee38cc69caae103b580f21fc7c61d135f3cfa4f72cf4171dce66837743ce",
+      "reason": "annex-b-regexp-syntax",
+      "detail": "The literals require quantifiers applied directly to positive lookahead assertions."
+    },
+    "test/annexB/language/literals/regexp/quantifiable-assertion-not-followed-by.js": {
+      "variant": "strict",
+      "scriptProfile": 62,
+      "sourceSha256": "04b163aa678a170fc7cb5809378d3a9fb41711eda6f291efd8c322968b8dc293",
+      "reason": "annex-b-regexp-syntax",
+      "detail": "The literals require quantifiers applied directly to negative lookahead assertions."
+    },
+    "test/built-ins/RegExp/property-escapes/generated/Script_-_Beria_Erfe.js": {
+      "variant": "strict",
+      "scriptProfile": 62,
+      "sourceSha256": "d3e326f7468e327dc03a6f3dead5fe8bb0d53413bb5f901578fd231978d3a436",
+      "reason": "unicode-version-regexp-alias",
+      "detail": "All property escape assertions require the Unicode 17 Script value Beria_Erfe (Berf), absent from Unicode 16."
+    },
+    "test/built-ins/RegExp/property-escapes/generated/Script_-_Sidetic.js": {
+      "variant": "strict",
+      "scriptProfile": 62,
+      "sourceSha256": "7cf7e9c073024181588503c9c62cb4ef56dd49272427a5104bac74a2e278740a",
+      "reason": "unicode-version-regexp-alias",
+      "detail": "All property escape assertions require the Unicode 17 Script value Sidetic (Sidt), absent from Unicode 16."
+    },
+    "test/built-ins/RegExp/property-escapes/generated/Script_-_Tai_Yo.js": {
+      "variant": "strict",
+      "scriptProfile": 62,
+      "sourceSha256": "c20784ae79609fe444b2ec05353a8942de21a15c39b478eb2292df753b27c624",
+      "reason": "unicode-version-regexp-alias",
+      "detail": "All property escape assertions require the Unicode 17 Script value Tai_Yo (Tayo), absent from Unicode 16."
+    },
+    "test/built-ins/RegExp/property-escapes/generated/Script_-_Tolong_Siki.js": {
+      "variant": "strict",
+      "scriptProfile": 62,
+      "sourceSha256": "bc079a44955c22cfbe1c72f95fcee8c53d947900ebba9ed1e285983b561b0c7e",
+      "reason": "unicode-version-regexp-alias",
+      "detail": "All property escape assertions require the Unicode 17 Script value Tolong_Siki (Tols), absent from Unicode 16."
+    },
+    "test/built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Beria_Erfe.js": {
+      "variant": "strict",
+      "scriptProfile": 62,
+      "sourceSha256": "62b00e6fab68e97b0a177466c136cd790e07de4c0b027376b0c60d94d5101409",
+      "reason": "unicode-version-regexp-alias",
+      "detail": "All property escape assertions require the Unicode 17 Script_Extensions value Beria_Erfe (Berf), absent from Unicode 16."
+    },
+    "test/built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Sidetic.js": {
+      "variant": "strict",
+      "scriptProfile": 62,
+      "sourceSha256": "e0aa80c8aad498bdecbfa83957ea394c0b53cda93f174c4936dc0ad7f3b523f6",
+      "reason": "unicode-version-regexp-alias",
+      "detail": "All property escape assertions require the Unicode 17 Script_Extensions value Sidetic (Sidt), absent from Unicode 16."
+    },
+    "test/built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Tai_Yo.js": {
+      "variant": "strict",
+      "scriptProfile": 62,
+      "sourceSha256": "53203b75f1dd8efbba23efc8e1ad674df8f2021b72eed78f714d21bd2888f40e",
+      "reason": "unicode-version-regexp-alias",
+      "detail": "All property escape assertions require the Unicode 17 Script_Extensions value Tai_Yo (Tayo), absent from Unicode 16."
+    },
+    "test/built-ins/RegExp/property-escapes/generated/Script_Extensions_-_Tolong_Siki.js": {
+      "variant": "strict",
+      "scriptProfile": 62,
+      "sourceSha256": "eb161aec361043905973588c4363455d008e3476b8f7aac82b4dce3be9641a94",
+      "reason": "unicode-version-regexp-alias",
+      "detail": "All property escape assertions require the Unicode 17 Script_Extensions value Tolong_Siki (Tols), absent from Unicode 16."
+    },
+    "test/language/identifiers/part-unicode-17.0.0-class-escaped.js": {
+      "variant": "strict",
+      "scriptProfile": 62,
+      "sourceSha256": "1b9f12ecf76752dcbffed77d383b91a187a6694e0e686bf51a9723f3614f353f",
+      "reason": "unicode-version-source-identifier",
+      "detail": "The private identifier source requires U+1ACF ID_Continue from Unicode 17, absent from Unicode 16."
+    },
+    "test/language/identifiers/start-unicode-17.0.0-class.js": {
+      "variant": "strict",
+      "scriptProfile": 62,
+      "sourceSha256": "995efe63474817ea2427237b2f95ef47d5576a682d982a8800e3355c217cb1c9",
+      "reason": "unicode-version-source-identifier",
+      "detail": "The private identifier source requires U+088F ID_Start from Unicode 17, absent from Unicode 16."
+    },
     "test/built-ins/Error/prototype/stack/setter-cross-realm.js": {
       "variant": "strict",
       "reason": "test262-host-capability",

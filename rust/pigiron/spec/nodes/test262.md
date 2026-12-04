@@ -29,6 +29,8 @@ export type CaseResult =
   and host features outside the profile under named rules with accountable counts.
   A test requiring mutable primordial descriptors may need a per-case lockdown exclusion.
   Preserve applicable tests in the same directory or with the same feature.
+  A Script-profile-specific exact exclusion applies only to a matching path, variant,
+  explicit profile number, and original source digest.
   Unknown metadata or uncertain applicability requires review.
   Implementation failures cannot justify an exclusion.
 - **TEST262-RUN-1** — Run each selected variant in a fresh PigIron Realm using the actual
@@ -51,6 +53,11 @@ export type CaseResult =
   Exclude only the sloppy-only or module variant when its metadata requires that.
   A failing strict Array or Promise case stays in the denominator.
   Inject an unknown flag and require an unclassified case until reviewed.
+  Compare the profile 62 inventory with default and profile 61 inventories to confirm the
+  23 reviewed strict variants are the only profile-specific exclusions.
+  Change a per-case digest in an isolated selector copy and require the corresponding case
+  to remain selected.
+  Alter the pinned corpus in a separate copy and require rejection.
 - **TEST262-RUN-1** — Run a strict delete-identifier parse negative and a Promise async case.
   An error from an unavailable compiler feature, the wrong error phase or type, and early
   process termination before async completion each fail the expected outcome.
