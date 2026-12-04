@@ -503,8 +503,11 @@ impl Parser<'_> {
                 if self.is(",") {
                     return Err(BindingSyntax);
                 }
-                if self.formal_yield_forbidden && self.is("=") {
-                    return Err(GeneratorSyntax);
+                if self.is("=") {
+                    if self.formal_yield_forbidden {
+                        return Err(GeneratorSyntax);
+                    }
+                    return Err(self.strict_declaration_error());
                 }
                 self.expect("]")?;
                 break;
@@ -563,6 +566,9 @@ impl Parser<'_> {
                             && matches!(origin, BindingOrigin::Ordinary)
                         {
                             return Err(BindingSyntax);
+                        }
+                        if self.is("=") {
+                            return Err(self.strict_declaration_error());
                         }
                     }
                     self.expect(")")?;

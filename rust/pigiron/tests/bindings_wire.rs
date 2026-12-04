@@ -6,6 +6,57 @@ use pigiron::{
 const PROFILE: ScriptProfile = ScriptProfile::Bindings;
 
 #[test]
+fn binding_rest_cannot_carry_an_initializer() {
+    for source in [
+        "if (false) { let [...x = []] = []; }",
+        "for (var [...[x] = []] = []; false;) {}",
+        "for (const [...{x} = {}] of []) {}",
+        "try {} catch ([...x = []]) {}",
+        "function f([...[x] = []] = []) {}",
+        "const f = function ([...{x} = {}]) {};",
+        "const f = ([...x = []]) => x;",
+        "const f = async ([...[x] = []]) => x;",
+        "({ f([...{x} = {}]) {} });",
+        "function f(...x = []) {}",
+        "const f = (...[x] = []) => x;",
+    ] {
+        for (profile, expected) in [
+            (ScriptProfile::Json61, CompileError::Syntax),
+            (ScriptProfile::Proxy62, CompileError::BindingSyntax),
+        ] {
+            let result = compile_artifact_for_profile(source, profile).map(|_| ());
+            assert!(
+                matches!(&result, Err(ProgramError::Compile(error)) if *error == expected),
+                "{profile:?}: {source}: {result:?}"
+            );
+        }
+    }
+
+    let class_method = "class C { m([...x = []]) {} }";
+    for profile in [ScriptProfile::Json61, ScriptProfile::Proxy62] {
+        let result = compile_artifact_for_profile(class_method, profile).map(|_| ());
+        assert!(
+            matches!(
+                result,
+                Err(ProgramError::Compile(CompileError::ClassSyntax))
+            ),
+            "{profile:?}: {class_method}: {result:?}"
+        );
+    }
+
+    for source in [
+        "let [...[x = 1]] = [];",
+        "function f(...[x = 1]) {}",
+        "const f = (...{0: x = 1}) => x;",
+        "let x; [...x = []];",
+        "let x; f(...x = []);",
+    ] {
+        compile_artifact_for_profile(source, ScriptProfile::Proxy62)
+            .unwrap_or_else(|error| panic!("{source}: {error:?}"));
+    }
+}
+
+#[test]
 fn strict_declarators_prove_only_grammar_errors_at_binding_sites() {
     let profile = ScriptProfile::Json61;
     for source in [

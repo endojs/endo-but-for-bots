@@ -78,6 +78,14 @@ The compiler certifies a parse-phase SyntaxError when it parses a complete array
 BindingRestElement and encounters a comma immediately afterward.
 This applies in the parser's binding grammar for declarations, loop heads, catch
 parameters and formals, including after the arrow token resolves the cover grammar.
+Profile 62 also certifies a parse-phase SyntaxError when a complete
+BindingRestElement is followed by an equals sign.
+The rule applies to an array binding's rest element and to a FunctionRestParameter.
+Only an ordinary BindingElement may carry an Initializer.
+A completed rest BindingPattern can still contain ordinary binding elements with
+their own initializers.
+The existing generator-specific diagnostics and predecessor classifications are
+preserved.
 Array expressions and call arguments use their expression grammar.
 The compiler also certifies a parse-phase SyntaxError for an exact local Use Strict
 Directive in a recognized function body's Directive Prologue when its formals are
@@ -495,6 +503,17 @@ Each changed variant expects a parse-phase SyntaxError and now reports that erro
 The total rises from 3,130 to 3,315 passes, and unimplemented results fall from 1,107 to 922.
 All other records match, including the JSON-family originals.
 The comparison adds parse-negative coverage and records no new positive execution coverage.
+
+### Profile 62 original parse-negative comparison
+
+Replay the 3,954 parse-negative variants with native adapter replies in the
+profile 62 [hashbang comparison](script-hashbang-comments.md#native-conformance-evidence).
+Use the same pinned Test262 revision and runner request shape, including the
+strict directive prefix for non-raw variants and an empty harness list.
+The binding-rest initializer rule changes 59 replies from unimplemented to
+parse-phase SyntaxError with zero harness evaluations.
+Of these, 54 use array binding rest and five use a top-level formal rest parameter.
+The other 3,895 replies match the control report.
 
 ## Choices for profile review
 
