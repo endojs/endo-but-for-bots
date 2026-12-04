@@ -61,3 +61,16 @@ a Unicode escape spelling and a multi-line comment opener.
 The native evaluator returns Number 42 from ordinary arithmetic following a
 hashbang, CRLF, and an ordinary block comment.
 Different comment bodies produce different artifact source digests.
+
+## Full original corpus
+
+The optimized native executable at `0c68a19fc` had SHA-256
+`efe874cfa441ae8679e5d05c28dd2a530ffca8f6b56f4311a51ed74a158df394`.
+The native runner used the [reviewed selector](runtime-compilation-profile62-test262.md)
+and pinned corpus `380d42b73e4b386bdd4364655ca130b03c3ba735`.
+Compared by case ID and variant with the previous string-literal qualification, four
+raw positive variants now complete normally with zero harness scripts, and the repeated
+hashbang raw negative now throws its required parse-phase SyntaxError.
+The only other changed rows were the 46 explicitly reviewed runtime compilation rulings.
+The run recorded 3,476 passes, 761 unimplemented cases, 23 failures and 33,903 harness errors.
+A further 568 variants await applicability review and 64,988 are excluded.
