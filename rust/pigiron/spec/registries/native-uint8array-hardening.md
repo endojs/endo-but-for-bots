@@ -456,3 +456,12 @@ One optimized Darwin arm64 run with Rust 1.91.1 measured 0.662 ms warm and
 The sparse backing measured 0.455 ms warm and 2.801 ms after reopening.
 The sample covers the hardening delivery and excludes process startup, artifact
 admission and commit. The OS file cache was available.
+
+### Array search native profile 65
+
+Both native constructors accepted 100 MiB and rejected one byte more.
+The sparse and fully populated 100 MiB SQLite views and their eight-byte controls
+each hardened in 22 credits with 67 metadata reads, nine metadata writes, and
+zero backing-page reads or writes. Fresh processes verified rollback at 21 credits,
+replay at 22, and bidirectional indexed aliasing after publication.
+Run `native_uint8_harden_profile_65_workload` and the direct-allocation test above.

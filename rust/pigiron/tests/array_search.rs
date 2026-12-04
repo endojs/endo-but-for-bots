@@ -612,6 +612,25 @@ mod sqlite_witnesses {
         let reads = group.trace.reads.clone();
         group.discard().unwrap();
 
+        let indexed_read = |tag, id: ObjectId, index: u64| PointKey {
+            space: Space::Heap,
+            key: cold::heap_key(tag, id, &cold::index_name(index)),
+        };
+        let presence = |index| indexed_read(22, subject, index);
+        let value = |index| indexed_read(2, subject, index);
+        let first = 9007199254740988;
+        let last = 9007199254740990;
+        let expected = [
+            (presence(first), None),
+            (presence(first + 1), None),
+            (presence(last), Some(1)),
+            (value(last), Some(9)),
+        ];
+        let keys: Vec<_> = (first..=last)
+            .flat_map(|index| [presence(index), value(index)])
+            .collect();
+        let indexed = |(point, _): &&(PointKey, Option<usize>)| keys.contains(point);
+
         // The inherited Script completion takes two credits after Call returns.
         // Walk the eight candidate boundaries from immediately before the first
         // key debit through immediately after the comparison debit.
@@ -619,19 +638,16 @@ mod sqlite_witnesses {
         for (spent, expected_reads) in [0, 1, 1, 2, 2, 3, 4, 4].into_iter().enumerate() {
             let mut stopped = cold::Observed::new(store.begin(Some("sparse")).unwrap());
             stop(&mut stopped, SEARCH, before_first_key + spent as u64);
-            let first_key = cold::index_name(9007199254740988);
-            let last_key = cold::index_name(9007199254740990);
-            let indexes = stopped.trace.reads.iter().filter(|(point, _)| {
-                let key = point.key.as_slice();
-                point.space == Space::Heap
-                    && matches!(key.first(), Some(2 | 22))
-                    && key.get(1..9) == Some(subject.to_bytes().as_slice())
-                    && key[9..] >= first_key[..]
-                    && key[9..] <= last_key[..]
-            });
+            let reads = stopped
+                .trace
+                .reads
+                .iter()
+                .filter(indexed)
+                .cloned()
+                .collect::<Vec<_>>();
             assert_eq!(
-                indexes.count(),
-                expected_reads,
+                reads,
+                expected[..expected_reads],
                 "candidate credits spent: {spent}"
             );
             stopped.discard().unwrap();
@@ -661,24 +677,6 @@ mod sqlite_witnesses {
         let outside = complete(&mut group, SEARCH, BUDGET, Value::Number(-1.0));
         assert_eq!(direct - outside, 3, "key, Get and compare for an own hit");
         let reads_outside = &group.trace.reads;
-        let indexed_read = |tag, id: ObjectId, index: u64| PointKey {
-            space: Space::Heap,
-            key: cold::heap_key(tag, id, &cold::index_name(index)),
-        };
-        let presence = |index| indexed_read(22, subject, index);
-        let value = |index| indexed_read(2, subject, index);
-        let first = 9007199254740988;
-        let last = 9007199254740990;
-        let expected = [
-            (presence(first), None),
-            (presence(first + 1), None),
-            (presence(last), Some(1)),
-            (value(last), Some(9)),
-        ];
-        let keys: Vec<_> = (first..=last)
-            .flat_map(|index| [presence(index), value(index)])
-            .collect();
-        let indexed = |(point, _): &&(PointKey, Option<usize>)| keys.contains(point);
         assert_eq!(
             reads.iter().filter(indexed).cloned().collect::<Vec<_>>(),
             expected

@@ -150,3 +150,40 @@ property names.
 All three failed with TypeError on the profile 63 own-method diagnostic.
 Recheck the entire Promise diagnostic shard on profiles 64 and 65 and account for each
 changed result independently from original-harness results.
+
+## Native profiles 64 and 65
+
+The [per-case ledger](array-search-native65-cases.tsv) accounts for all 427 selected
+strict originals under the three Array search directories. Both versions stopped in
+the original harness at its inherited `toString` assignment on every case.
+The separate own-method diagnostic changes this one harness definition.
+
+| Native profile | Diagnostic passes | Runtime failures | Harness errors | Wall-clock timeouts |
+| --- | ---: | ---: | ---: | ---: |
+| 64 | 15 | 393 | 19 | 0 |
+| 65 | 338 | 68 | 19 | 2 |
+
+Of the 68 runtime failures in profile 65, 60 attempted writes to frozen intrinsics.
+Four attempted assignment over the frozen inherited `Object.prototype.toString`.
+Four referenced an absent global. Nine of the 19 harness errors originated at the
+`Function` lookup in `propertyHelper.js`. Ten originated at the `Int8Array`
+lookup in `resizableArrayBufferUtils.js`.
+
+The two wall-clock timeouts were sparse searches over an Array of length 123,457.
+With a 120-second deadline, the unchanged bodies exhausted the adapter's one-million
+credit grant. A separate Rust 1.91.1 build of commit `d38894033` changed only that
+host grant to 16 million. Under the same own-method diagnostic both completed,
+in 31.4 seconds for indexOf and 40.3 seconds for lastIndexOf on Darwin arm64.
+The table preserves the original five-second diagnostic deadline.
+
+The 198-case Promise combinator diagnostic advanced from 143 to 146 passes.
+Exactly the three function-property-order cases named above changed, each reaching
+its original assertions after `indexOf` became available. The scoped RegExp
+original-harness shard retained its 83 passes and 147 harness errors.
+
+Reproduce the table with the pinned native adapters and `conformance/test262.mjs`,
+`--script-profile 64` or `65`, and `--shard array-search-development`.
+Add `--diagnose-own-method` for the separate diagnostic.
+The common selector SHA-256 is `c65aaa6203cc6c62c397ca42b093300f31ccb7a45f7f6a6f7160e5ffd9a87442`.
+The 64 adapter SHA-256 is `af321d4b947d1b05d6b67b8b7b0adb067bbbd1a2f1ed9ae42e810f2b479a410b`.
+The 65 adapter SHA-256 is `3d90953baf26f072509cde4752006f18a6b602b9856c15d4a6a0e0cf24ab2250`.

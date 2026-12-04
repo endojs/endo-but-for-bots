@@ -27,22 +27,23 @@ use pigiron::program_wire::{compile_artifact_for_profile, install_for_profile, S
 use pigiron::sqlite::{Change, NextHead, Output, PointKey, Publication, Space, SqliteStore};
 use pigiron::store::{
     Head, PrecopyRead, StoreError, StoreGroup, ARGUMENTS_OBJECT_FORMAT,
-    ARRAY_PROTOTYPE_TO_STRING_FORMAT, ASSIGNMENT_PATTERNS_FORMAT, ASYNC_GENERATORS_FORMAT,
-    ASYNC_ITERATION_FORMAT, BIGINT_ARITHMETIC_FORMAT, BIGINT_COMPARISONS_FORMAT,
-    BIGINT_OBJECTS_FORMAT, BIGINT_OPERATORS_FORMAT, BOUND_FUNCTIONS_FORMAT, ITERATORS_FORMAT,
-    JSON_FORMAT, MAP_ITERATION_FORMAT, NAMED_ASYNC_FUNCTIONS_FORMAT, OBJECT_DESCRIPTORS_FORMAT,
-    OBJECT_ENUMERATION_FORMAT, OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT,
-    PRIVATE_CLASS_ELEMENTS_FORMAT, PROXY_FORMAT, PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECT_CALL_FORMAT,
-    REGEXP_FORMAT, REGEXP_LOOKAHEAD_FORMAT, REGEXP_MODIFIERS_FORMAT, STRING_FROM_CODE_POINT_FORMAT,
+    ARRAY_PROTOTYPE_TO_STRING_FORMAT, ARRAY_SEARCH_FORMAT, ASSIGNMENT_PATTERNS_FORMAT,
+    ASYNC_GENERATORS_FORMAT, ASYNC_ITERATION_FORMAT, BIGINT_ARITHMETIC_FORMAT,
+    BIGINT_COMPARISONS_FORMAT, BIGINT_OBJECTS_FORMAT, BIGINT_OPERATORS_FORMAT,
+    BOUND_FUNCTIONS_FORMAT, ITERATORS_FORMAT, JSON_FORMAT, MAP_ITERATION_FORMAT,
+    NAMED_ASYNC_FUNCTIONS_FORMAT, OBJECT_DESCRIPTORS_FORMAT, OBJECT_ENUMERATION_FORMAT,
+    OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT, PRIVATE_CLASS_ELEMENTS_FORMAT, PROXY_FORMAT,
+    PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECT_CALL_FORMAT, REGEXP_FORMAT, REGEXP_LOOKAHEAD_FORMAT,
+    REGEXP_MODIFIERS_FORMAT, STRING_FROM_CODE_POINT_FORMAT,
 };
 use pigiron::vm::{
     compartment_global, create_arguments_object_compartment,
-    create_array_prototype_to_string_compartment, create_assignment_patterns_compartment,
-    create_async_generators_compartment, create_async_iteration_compartment,
-    create_bigint_arithmetic_compartment, create_bigint_comparisons_compartment,
-    create_bigint_objects_compartment, create_bigint_operators_compartment,
-    create_bound_functions_compartment, create_compartment, create_iterator_compartment,
-    create_json_compartment, create_map_iteration_compartment,
+    create_array_prototype_to_string_compartment, create_array_search_compartment,
+    create_assignment_patterns_compartment, create_async_generators_compartment,
+    create_async_iteration_compartment, create_bigint_arithmetic_compartment,
+    create_bigint_comparisons_compartment, create_bigint_objects_compartment,
+    create_bigint_operators_compartment, create_bound_functions_compartment, create_compartment,
+    create_iterator_compartment, create_json_compartment, create_map_iteration_compartment,
     create_named_async_functions_compartment, create_object_descriptors_compartment,
     create_object_enumeration_compartment,
     create_optional_chains_and_logical_assignment_compartment,
@@ -348,6 +349,10 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             create_regexp_modifiers_compartment(&mut group, COMPARTMENT, &endowments).unwrap();
             ScriptProfile::RegExpModifiers64
         }
+        ARRAY_SEARCH_FORMAT => {
+            create_array_search_compartment(&mut group, COMPARTMENT, &endowments).unwrap();
+            ScriptProfile::ArraySearch65
+        }
         PROXY_FORMAT => {
             create_proxy_compartment(&mut group, COMPARTMENT, &endowments).unwrap();
             ScriptProfile::Proxy62
@@ -396,6 +401,7 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             | PROXY_FORMAT
             | OBJECT_ENUMERATION_FORMAT
             | REGEXP_MODIFIERS_FORMAT
+            | ARRAY_SEARCH_FORMAT
     ) {
         for source in [SAVE_LOOKUP, BOUND_LOOKUP] {
             let artifact = compile_artifact_for_profile(source, profile).unwrap();
@@ -478,6 +484,7 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             | PROXY_FORMAT
             | OBJECT_ENUMERATION_FORMAT
             | REGEXP_MODIFIERS_FORMAT
+            | ARRAY_SEARCH_FORMAT
     ) {
         if !object_keys {
             heap.set_property(global, &units("input"), &Value::Number(f64::from(count)))
@@ -1195,6 +1202,13 @@ fn cold_bound_object_map_profile64_at_two_scales() {
         Some("reads=155 bytes=7352 fuel=68 sqlite_records=138 sqlite_bytes=7543"),
     );
 }
+#[test]
+fn cold_bound_object_map_profile65_at_two_scales() {
+    cold_bound_object_map_at_two_scales(
+        ARRAY_SEARCH_FORMAT,
+        Some("reads=155 bytes=7352 fuel=68 sqlite_records=138 sqlite_bytes=7543"),
+    );
+}
 
 #[test]
 fn cold_bound_object_map_profile55_at_two_scales() {
@@ -1358,6 +1372,7 @@ fn cold_bound_object_map_at_two_scales(format: &str, expected_counts: Option<&st
                 | PROXY_FORMAT
                 | OBJECT_ENUMERATION_FORMAT
                 | REGEXP_MODIFIERS_FORMAT
+                | ARRAY_SEARCH_FORMAT
         ) {
             let adapter = result
                 .lines()
@@ -1641,6 +1656,7 @@ impl Trace {
                 | PROXY_FORMAT
                 | OBJECT_ENUMERATION_FORMAT
                 | REGEXP_MODIFIERS_FORMAT
+                | ARRAY_SEARCH_FORMAT
         ) && key.space == Space::Root
             && key.key.starts_with(b"script-global/")
         {
@@ -1691,6 +1707,7 @@ impl Trace {
                     | PROXY_FORMAT
                     | OBJECT_ENUMERATION_FORMAT
                     | REGEXP_MODIFIERS_FORMAT
+                    | ARRAY_SEARCH_FORMAT
             ) {
                 17
             } else {
@@ -1854,7 +1871,10 @@ impl<G: StoreGroup> StoreGroup for Observed<'_, G> {
             if !approved
                 && matches!(
                     self.trace.format,
-                    PROXY_FORMAT | OBJECT_ENUMERATION_FORMAT | REGEXP_MODIFIERS_FORMAT
+                    PROXY_FORMAT
+                        | OBJECT_ENUMERATION_FORMAT
+                        | REGEXP_MODIFIERS_FORMAT
+                        | ARRAY_SEARCH_FORMAT
                 )
                 && key.space == Space::Heap
                 && key.key.first() == Some(&1)
@@ -2171,6 +2191,7 @@ fn bound_object_child(store: &SqliteStore, before: Head, size: u32, revision: &s
             ScriptProfile::ObjectEnumeration63,
         ),
         REGEXP_MODIFIERS_FORMAT => (REGEXP_MODIFIERS_FORMAT, ScriptProfile::RegExpModifiers64),
+        ARRAY_SEARCH_FORMAT => (ARRAY_SEARCH_FORMAT, ScriptProfile::ArraySearch65),
         format => panic!("unrecognized bound object fixture format {format}"),
     };
     let mut trace = Trace {
@@ -2255,6 +2276,7 @@ fn bound_object_child(store: &SqliteStore, before: Head, size: u32, revision: &s
             | PROXY_FORMAT
             | OBJECT_ENUMERATION_FORMAT
             | REGEXP_MODIFIERS_FORMAT
+            | ARRAY_SEARCH_FORMAT
     ) {
         println!(
             "adapter publish RegExp schema {:?}",
@@ -2363,6 +2385,7 @@ fn cold_guest_child() {
             | PROXY_FORMAT
             | OBJECT_ENUMERATION_FORMAT
             | REGEXP_MODIFIERS_FORMAT
+            | ARRAY_SEARCH_FORMAT
     ) && mode == "bound-object-hit"
     {
         println!(

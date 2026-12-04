@@ -393,3 +393,8 @@ full-scan steps at both sizes.
 The main database files at reopen were 602,112 and 525,541,376 bytes, respectively.
 Run the profile 63 command above with `--release` and the test name
 `cold_bound_object_map_profile64_at_two_scales`.
+
+On profile 65 the same native test again read exactly one Map entry at both sizes.
+Each delivery used 155 logical reads (7,352 bytes), 138 SQLite records read (7,543 bytes), 35 written
+(4,759 bytes), 9,647 SQLite VM steps, zero foreground full-scan steps and 68 credits.
+Run `cold_bound_object_map_profile65_at_two_scales` with the flags above.
