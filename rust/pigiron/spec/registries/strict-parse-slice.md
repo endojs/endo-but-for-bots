@@ -151,6 +151,20 @@ Their qualification target is a parse-phase SyntaxError with zero harness evalua
 The ten sloppy variants are outside strict Script coverage.
 This is development qualification evidence and leaves exclusion-ledger review pending.
 
+The full native run at `a4d18266f` compared all 103,719 original case records with
+the [profile 63 baseline](../../conformance/README.md#profile-63-exact-applicability).
+Twelve strict originals changed from unimplemented to their required parse-phase
+SyntaxError with zero harness scripts evaluated.
+They were the ten return-statement cases above, `language/global-code/return.js`,
+and `language/keywords/ident-ref-return.js`, whose statement begins with `return = 1;`.
+The other 103,707 records matched.
+The unchanged selector and corpus yielded 3,547 passes, 690 unimplemented cases,
+33,903 harness errors, 568 unclassified variants, and 65,011 exclusions.
+The native adapter SHA-256 was
+`ff5cbcecb15235a348cb94c230f96035367b0a80e9d0191c27697099185da51b`.
+The full report SHA-256 was
+`6a0e96f7322c67fb2d06c8f2844d7adb84ab273e9ba26e311a66a6b830eaa6e2`.
+
 ### Return context qualification vectors
 
 Use a harness that would throw if executed for parse-only observations.
