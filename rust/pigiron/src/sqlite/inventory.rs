@@ -159,7 +159,7 @@ impl SqliteInventoryLocatorFixture {
 }
 
 pub(super) struct Meter {
-    budget: InventoryBudget,
+    pub(super) budget: InventoryBudget,
     pub(super) work: InventoryWork,
 }
 
@@ -351,7 +351,7 @@ pub(super) fn read_plain_point(
 /// A private view of an admitted checkpoint in a bounded read transaction.
 pub(super) struct CommittedRead<'a> {
     pub(super) connection: &'a Connection,
-    layout: Layout,
+    pub(super) layout: Layout,
     pub(super) meter: &'a mut Meter,
 }
 

@@ -23,3 +23,10 @@ and atomic logically valid publication. Include dead components with weak and
 strong cross-references for which single-record deletion violates transfer
 validation. Until then preserve the existing unsupported maintenance outcome
 for unqualified tuples and continue point execution independently.
+
+The native SQLite development adapter can now pin the exact layout-4 source
+for the [incidence projection](../nodes/weak-incidence-projection.md).
+The [source-pin tests](../../tests/weak_incidence_sqlite_pin.rs) cover metered
+setup, a concurrent publication during setup, reuse of a previous revision label,
+and release of the pin.
+Index construction, scratch recovery and publication of deletions remain open.

@@ -84,6 +84,8 @@ mod profile_publication;
 pub mod projection;
 mod regexp;
 mod transfer;
+#[cfg(feature = "conformance-cli")]
+pub mod weak_incidence_pin;
 
 pub use inventory::{
     classify_async_frame_slot, AsyncFrameSlotProgress, AsyncFrameSlotStep,
