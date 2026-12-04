@@ -41,7 +41,7 @@ MemoryStore and SQLite corruption checks verify that failed publication preserve
 previous head.
 
 In the [native guest suite](../../tests/weak_collections.rs), a fresh SQLite process
-resumes an await through a saved resolver, a delegated generator inside a finally block,
+resumes an await through a saved resolver, a delegated generator with a finally block,
 and an async generator with two outstanding requests.
 It also invokes a nested class that captured a derived constructor's scope.
 Each case compares the guest's observations and the fuel of both subsequent deliveries

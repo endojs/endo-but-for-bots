@@ -44,3 +44,8 @@ Repeat with `--diagnose-own-method` for the separately recorded diagnostic.
 | Corpus tree SHA-256 | `2980dcf70d0e290e6a2cc4ad081bd51f2956396a2c22d99099e65cad3e2efec0` |
 | Selector SHA-256 | `cb9c8a6b2921050f9830025e913dae5e4f3adef14a0a4ba9e4c267ae78b58407` |
 | Native adapter SHA-256 | `c28b101ec9289e89ecc1e59d2f4d54694efd740c7aa10f9c64ce6666a0d8ed28` |
+
+The native rerun after the persisted activation changes in `e26c83dcd` used adapter
+`ea518bf33bae1f0a0b2a801954548a4f93f373347181fcb8e584168a2313d8c5`.
+The original and diagnostic case records, including the reply for each executed case,
+matched the respective profile 67 reports above.
