@@ -84,7 +84,11 @@ mod profile_publication;
 pub mod projection;
 mod regexp;
 mod transfer;
-#[cfg(feature = "conformance-cli")]
+#[cfg(feature = "gc-queries")]
+// The private scratch has no production projection builder yet.
+#[allow(dead_code)]
+mod weak_incidence_index;
+#[cfg(feature = "gc-queries")]
 pub mod weak_incidence_pin;
 
 pub use inventory::{

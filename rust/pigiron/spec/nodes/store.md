@@ -71,6 +71,12 @@ export type Publication =
   The layout allows bounded result records and index traversal proportional to index depth.
   Collection-sized blobs, scans, and index rebuilds are excluded from this path.
 
+- **STORE-GC-QUERIES-1** — A tuple claiming release GC query support supplies the
+  [typed GC store query contract](gc-store-queries.md), including the bound on ordered
+  successors, the exact private pre-delivery overlay, and atomic authoritative indexes
+  or certified projections. Maintain expected-head publication for any destructive
+  result. Apply the same logical access and work requirements to pluggable adapters.
+
 ## Vectors
 
 - **STORE-SNAPSHOT-1** — Capture a read snapshot and publish changes to two records under the
@@ -92,6 +98,9 @@ export type Publication =
   paths and required bookkeeping. Interleave the point reads with a new publication to verify
   coherence or explicit staleness. Crash while staging an entry replacement and verify that
   both the old entry and old index remain authoritative.
+
+- **STORE-GC-QUERIES-1** — Run the [GC access, continuation and authority vectors](gc-store-queries.md#vectors)
+  against each qualifying adapter, including committed and private pre-delivery views.
 
 ## Registry
 

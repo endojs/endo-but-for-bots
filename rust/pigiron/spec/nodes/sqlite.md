@@ -81,6 +81,11 @@ export type SqliteStoreOpenError =
   Native index traversal and index maintenance may scale with index depth.
   A single SQL statement or one returned row is insufficient evidence of bounded work.
 
+- **SQLITE-GC-QUERIES-1** — Meet [STORE-GC-QUERIES-1](store.md#requirements) with
+  bounded native seeks in each admitted GC-enabled layout. Qualify the production query
+  shapes, their logical and native costs, and their transactional visibility through
+  the [SQLite GC qualification](gc-store-queries.md#sqlite-qualification).
+
 ## Vectors
 
 - **SQLITE-LAYOUT-1** — Store distinct identities and code keys across close and reopen, including
@@ -120,6 +125,10 @@ export type SqliteStoreOpenError =
   with native index work allowed to grow with tree depth.
   [SQLite scan status](https://www.sqlite.org/c3ref/stmt_scanstatus.html),
   [SQLite statement counters](https://www.sqlite.org/c3ref/c_stmtstatus_counter.html)
+
+- **SQLITE-GC-QUERIES-1** — Run the [SQLite GC scale and negative-control vectors](gc-store-queries.md#sqlite-qualification)
+  using the production adapter. Verify bounded query work and complete transactional
+  recovery including overlays and any authoritative indexes.
 
 ## Decisions
 

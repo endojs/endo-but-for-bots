@@ -1,24 +1,30 @@
-//! Development-only source pin for inspecting the exact layout-4 read view.
+//! Development-only queries for exact layout-4 read views.
 //!
-//! A trusted embedding owns the source path, passes a fresh binding for each
-//! new handle, and retains the handle for the lifetime of that binding.
+//! For a committed pin, a trusted embedding owns the source path, passes a
+//! fresh binding for each handle, and retains it for the lifetime of that
+//! binding. Staged queries borrow a live writer group.
+
+use std::sync::Arc;
 
 use rusqlite::{params, types::ValueRef, Connection, OpenFlags, OptionalExtension};
 
-pub use pigiron_strong_mark::{Binding, Budget, SnapshotId, Work};
+pub use crate::store::gc_queries::{
+    Binding, Budget, PinError, PinProgress, SnapshotId, WeakPoint, WeakPointProgress, WeakPrefix,
+    Work,
+};
+
+use crate::store::gc_queries::{
+    check_cursor, check_point, check_widths, zero, WeakPointSource, MAX_WEAK_KEY, MIN_WEAK_KEY,
+};
 
 use super::{
     connect, database_error,
     inventory::{CommittedRead, Meter},
     mask_pack, Head, InventoryBudget, InventoryPointProgress, InventoryWork, Layout, PointKey,
-    SqliteStore, StoreError, StoreErrorKind, APPLICATION, META, OUTBOX, WEAK_COLLECTIONS_FORMAT,
+    SqliteGroup, SqliteStore, StoreError, APPLICATION, META, OUTBOX, WEAK_COLLECTIONS_FORMAT,
     WEAK_COLLECTIONS_LAYOUT, WEAK_MEMBERSHIP, WEAK_TABLES, WEAK_VALUE,
 };
-use crate::{
-    compiler::ScriptProfile,
-    heap::{promise::MAX_VALUE_BYTES, weak},
-    store::is_canonical_frontier,
-};
+use crate::{heap::weak, store::is_canonical_frontier};
 
 const HEAD_LENGTHS: &str = "SELECT
     CASE WHEN typeof(version) = 'text' THEN octet_length(version) END,
@@ -44,72 +50,6 @@ pub const PIN_HEAD_LENGTH_PROBE: Budget = Budget {
     logical_bytes: 3 * 8 + table_probe_bytes("pigiron_meta", META) + 32,
 };
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum PinProgress {
-    Deferred,
-    Pinned,
-}
-
-/// Physical weak point range in the authenticated layout-4 partition.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WeakPrefix {
-    MapMembership,
-    MapValue,
-    SetMembership,
-}
-
-impl WeakPrefix {
-    fn byte(self) -> u8 {
-        match self {
-            Self::MapMembership => weak::MAP_MEMBERSHIP,
-            Self::MapValue => weak::MAP_VALUE,
-            Self::SetMembership => weak::SET_MEMBERSHIP,
-        }
-    }
-
-    fn body_bounds(self) -> (usize, usize) {
-        match self {
-            Self::MapMembership => (weak::MAP_FRAME_BYTES, weak::MAP_FRAME_BYTES),
-            Self::MapValue => (1, MAX_VALUE_BYTES),
-            Self::SetMembership => (1, 1),
-        }
-    }
-}
-
-/// A weak point with checked key syntax and frames. The forward Map pass
-/// carries the canonical Value bytes. The reverse pass reads only its width.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct WeakPoint {
-    pub key: Vec<u8>,
-    pub map_value: Option<Vec<u8>>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum WeakPointProgress {
-    Deferred,
-    End,
-    Point(WeakPoint),
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum PinError {
-    Unsupported,
-    Stale,
-    Corrupt,
-    Source(StoreError),
-}
-
-impl From<StoreError> for PinError {
-    fn from(error: StoreError) -> Self {
-        match error.kind {
-            StoreErrorKind::UnsupportedFormat => Self::Unsupported,
-            StoreErrorKind::Stale => Self::Stale,
-            StoreErrorKind::Corrupt => Self::Corrupt,
-            _ => Self::Source(error),
-        }
-    }
-}
-
 enum State {
     Unstarted,
     Tentative(Connection),
@@ -123,6 +63,7 @@ pub struct SourcePin<'a> {
     expected: Head,
     binding: Binding,
     state: State,
+    instance: Arc<()>,
 }
 
 impl<'a> SourcePin<'a> {
@@ -133,6 +74,7 @@ impl<'a> SourcePin<'a> {
             expected,
             binding,
             state: State::Unstarted,
+            instance: Arc::new(()),
         }
     }
 
@@ -328,15 +270,8 @@ impl<'a> SourcePin<'a> {
         let result = if zero(budget) {
             Ok(InventoryPointProgress::Deferred)
         } else {
-            self.live_connection(expected).and_then(|connection| {
-                CommittedRead {
-                    connection,
-                    layout: Layout::WeakCollections,
-                    meter: &mut meter,
-                }
-                .read_point(point, Some(max_bytes))
-                .map_err(Into::into)
-            })
+            self.live_connection(expected)
+                .and_then(|connection| read_point(connection, point, max_bytes, &mut meter))
         };
         (result, work(&meter))
     }
@@ -386,6 +321,14 @@ impl<'a> SourcePin<'a> {
         (result, meter.work)
     }
 
+    pub(super) fn instance(&self) -> &Arc<()> {
+        &self.instance
+    }
+
+    pub(super) fn is_live(&self, expected: Binding) -> bool {
+        self.live_connection(expected).is_ok()
+    }
+
     fn live_connection(&self, expected: Binding) -> Result<&Connection, PinError> {
         match &self.state {
             State::Established(connection)
@@ -398,9 +341,146 @@ impl<'a> SourcePin<'a> {
     }
 }
 
-const MIN_WEAK_KEY: usize = 12;
-const MAX_WEAK_KEY: usize = 139;
-const PROFILE: ScriptProfile = ScriptProfile::WeakCollections67;
+/// A read-only borrow of one quiescent layout-4 writer group, including its
+/// private staged records. The group cannot be changed while this view or
+/// a range borrowed from it is in use.
+pub struct StagedWeakRead<'group> {
+    connection: &'group Connection,
+}
+
+impl SqliteGroup<'_> {
+    /// Query the group's exact pre-delivery state on its existing transaction.
+    /// Opening requires the weak-collections format and a live group between
+    /// deliveries.
+    pub fn staged_weak_read(&self) -> Result<StagedWeakRead<'_>, PinError> {
+        if self.format != WEAK_COLLECTIONS_FORMAT
+            || !matches!(self.store.layout, Layout::WeakCollections)
+        {
+            return Err(PinError::Unsupported);
+        }
+        if self.delivery.is_some() {
+            return Err(PinError::Stale);
+        }
+        let connection = live_staged_connection(self.connection.as_ref().ok_or(PinError::Stale)?)?;
+        Ok(StagedWeakRead { connection })
+    }
+}
+
+impl StagedWeakRead<'_> {
+    /// Start an indexed scan of one weak range in this view.
+    pub fn weak_range(&self, prefix: WeakPrefix) -> StagedWeakRange<'_> {
+        StagedWeakRange {
+            connection: self.connection,
+            prefix,
+            after: None,
+        }
+    }
+
+    /// Read one raw point from the staged view with a body cap.
+    pub fn read_point(
+        &self,
+        point: &PointKey,
+        max_bytes: usize,
+        budget: Budget,
+    ) -> (Result<InventoryPointProgress, PinError>, Work) {
+        let mut meter = new_meter(budget);
+        let result = if zero(budget) {
+            Ok(InventoryPointProgress::Deferred)
+        } else {
+            live_staged_connection(self.connection)
+                .and_then(|connection| read_point(connection, point, max_bytes, &mut meter))
+        };
+        (result, work(&meter))
+    }
+}
+
+/// An indexed scan with a private resume position tied to this view and prefix.
+pub struct StagedWeakRange<'view> {
+    connection: &'view Connection,
+    prefix: WeakPrefix,
+    after: Option<Vec<u8>>,
+}
+
+impl StagedWeakRange<'_> {
+    /// Return the least remaining weak point and advance on a successful point.
+    /// Deferred or failed probes retain the previous position.
+    #[allow(clippy::should_implement_trait)]
+    pub fn next(&mut self, budget: Budget) -> (Result<WeakPointProgress, PinError>, Work) {
+        let (result, measured) = self.next_measured(budget);
+        (
+            result,
+            Work {
+                record_operations: measured.record_operations,
+                logical_bytes: measured.logical_bytes,
+            },
+        )
+    }
+
+    /// The same bounded seek with SQLite statement counters.
+    pub fn next_measured(
+        &mut self,
+        budget: Budget,
+    ) -> (Result<WeakPointProgress, PinError>, InventoryWork) {
+        let mut meter = new_meter(budget);
+        let result = if zero(budget) {
+            Ok(WeakPointProgress::Deferred)
+        } else {
+            live_staged_connection(self.connection).and_then(|connection| {
+                next_weak_point(connection, self.prefix, self.after.as_deref(), &mut meter)
+            })
+        };
+        if let Ok(WeakPointProgress::Point(point)) = &result {
+            self.after = Some(point.key.clone());
+        }
+        (result, meter.work)
+    }
+}
+
+fn live_staged_connection(connection: &Connection) -> Result<&Connection, PinError> {
+    if connection.is_autocommit() {
+        return Err(PinError::Stale);
+    }
+    Ok(connection)
+}
+
+fn read_point(
+    connection: &Connection,
+    point: &PointKey,
+    max_bytes: usize,
+    meter: &mut Meter,
+) -> Result<InventoryPointProgress, PinError> {
+    CommittedRead {
+        connection,
+        layout: Layout::WeakCollections,
+        meter,
+    }
+    .read_point(point, Some(max_bytes))
+    .map_err(Into::into)
+}
+
+impl WeakPointSource for SourcePin<'_> {
+    fn establish_pin(
+        &mut self,
+        expected: Binding,
+        budget: Budget,
+    ) -> (Result<PinProgress, PinError>, Work) {
+        SourcePin::establish_pin(self, expected, budget)
+    }
+
+    fn next_weak_point(
+        &self,
+        expected: Binding,
+        prefix: WeakPrefix,
+        after: Option<&[u8]>,
+        budget: Budget,
+    ) -> (Result<WeakPointProgress, PinError>, Work) {
+        SourcePin::next_weak_point(self, expected, prefix, after, budget)
+    }
+
+    fn release(&mut self) {
+        SourcePin::release(self);
+    }
+}
 
 // The seek selects the least row even if its lengths are out of range.
 // Guarding the projected columns keeps unfunded or malformed fields out of
@@ -451,11 +531,7 @@ fn next_weak_point(
 ) -> Result<WeakPointProgress, PinError> {
     let lower = [prefix.byte()];
     let upper = [prefix.byte() + 1];
-    if after.is_some_and(|key| {
-        !(MIN_WEAK_KEY..=MAX_WEAK_KEY).contains(&key.len()) || !key.starts_with(&lower)
-    }) {
-        return Err(PinError::Corrupt);
-    }
+    check_cursor(prefix, after)?;
     if !meter.reserve_probe(16) {
         return Ok(WeakPointProgress::Deferred);
     }
@@ -488,48 +564,14 @@ fn next_weak_point(
     let Some((key_width, body_width, key, body)) = selected else {
         return Ok(WeakPointProgress::End);
     };
-    if !(MIN_WEAK_KEY..=MAX_WEAK_KEY).contains(&key_width)
-        || !(minimum..=maximum).contains(&body_width)
-    {
-        return Err(PinError::Corrupt);
-    }
-    let Some(mut key) = key else {
+    check_widths(prefix, key_width, body_width)?;
+    let Some(key) = key else {
         return Ok(WeakPointProgress::Deferred);
     };
     meter.work.logical_bytes += key_width as u64 + body.as_ref().map_or(0, |v| v.len() as u64);
-    let (_, suffix) = weak::address(&key)?;
-    weak::decode_key(PROFILE, suffix)?;
-
-    let map_value = match prefix {
-        WeakPrefix::MapMembership => {
-            let width = weak::map_width(body.as_deref().ok_or(PinError::Corrupt)?)? as usize;
-            key[0] = weak::MAP_VALUE;
-            let Some(value) = exact_companion(connection, &key, width, meter)? else {
-                return Ok(WeakPointProgress::Deferred);
-            };
-            weak::canonical_payload(PROFILE, &value)?;
-            key[0] = weak::MAP_MEMBERSHIP;
-            Some(value)
-        }
-        WeakPrefix::MapValue => {
-            key[0] = weak::MAP_MEMBERSHIP;
-            let Some(frame) = exact_companion(connection, &key, weak::MAP_FRAME_BYTES, meter)?
-            else {
-                return Ok(WeakPointProgress::Deferred);
-            };
-            if weak::map_width(&frame)? as usize != body_width {
-                return Err(PinError::Corrupt);
-            }
-            key[0] = weak::MAP_VALUE;
-            None
-        }
-        WeakPrefix::SetMembership => {
-            weak::check_set_frame(body.as_deref().ok_or(PinError::Corrupt)?)?;
-            None
-        }
-    };
-
-    Ok(WeakPointProgress::Point(WeakPoint { key, map_value }))
+    check_point(prefix, key, body_width, body.as_deref(), |key, width| {
+        exact_companion(connection, key, width, meter)
+    })
 }
 
 fn exact_companion(
@@ -593,11 +635,7 @@ impl Encoding {
     }
 }
 
-fn zero(budget: Budget) -> bool {
-    budget.record_operations == 0 || budget.logical_bytes == 0
-}
-
-fn new_meter(budget: Budget) -> Meter {
+pub(super) fn new_meter(budget: Budget) -> Meter {
     Meter {
         budget: InventoryBudget {
             record_operations: budget.record_operations,
@@ -607,7 +645,7 @@ fn new_meter(budget: Budget) -> Meter {
     }
 }
 
-fn work(meter: &Meter) -> Work {
+pub(super) fn work(meter: &Meter) -> Work {
     Work {
         record_operations: meter.work.record_operations,
         logical_bytes: meter.work.logical_bytes,

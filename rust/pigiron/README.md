@@ -9,6 +9,10 @@ The [million-object cold Map lookup](spec/nodes/vat-wake.md) measures that promi
 store open through durable publication and any work the lookup triggered.
 The [performance workloads](spec/nodes/workload-measurement.md) compare the cost of the same
 operation as input size, retained state, and delivery history vary.
+The [GC storage contract](spec/nodes/gc-store-queries.md) defines indexed queries for
+roots, edges, weak references and cleanup registrations across storage backends.
+The [native measurements](spec/registries/gc-query-qualification.md) compare SQLite
+seeks with scan-based controls over a million unrelated entries.
 Native Script profile 50 supports fixed ArrayBuffer and Uint8Array allocations through
 100 MiB. Use `ScriptProfile::LargeByteViews50` when compiling and
 `create_large_byte_views_compartment` when provisioning. The

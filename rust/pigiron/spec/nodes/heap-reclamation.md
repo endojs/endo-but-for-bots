@@ -33,6 +33,8 @@ existing store contract. Existing store outcomes cover operational failures and 
 The [native root and edge registry](../registries/native-reclamation-roots.md) defines the
 inventory. The [native qualification registry](../registries/native-reclamation-checks.md)
 defines the accounting and fixtures.
+Qualifying native tuples use the [GC store query contract](gc-store-queries.md) to supply
+this inventory, point validation, and scoped removal paths.
 
 ## Requirements
 

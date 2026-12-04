@@ -61,6 +61,11 @@ use super::{
     UINT8ARRAY_ITERATION_FORMAT,
 };
 
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+mod gc_queries;
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+pub use gc_queries::MemorySourcePin;
+
 type Delta = BTreeMap<PointKey, Option<Vec<u8>>>;
 
 /// The next operation at the selected fault boundary consumes this fault.
@@ -82,6 +87,10 @@ pub struct MemoryStore {
 #[derive(Default)]
 struct Image {
     head: Option<Head>,
+    // Pins retain an allocation identity across retries, independently of
+    // head metadata and without keeping a copy of the committed records.
+    #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+    publication: Rc<()>,
     records: BTreeMap<PointKey, Vec<u8>>,
     batches: BTreeMap<String, Vec<OutboundRecord>>,
     revisions: BTreeSet<String>,
@@ -210,6 +219,10 @@ impl Image {
             },
         );
         self.head = Some(head);
+        #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+        {
+            self.publication = Rc::new(());
+        }
     }
 }
 

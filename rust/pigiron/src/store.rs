@@ -2,6 +2,8 @@
 
 #[cfg(feature = "browser-cli")]
 pub mod browser;
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+pub mod gc_queries;
 pub mod memory;
 #[cfg(feature = "checkpoint-transfer")]
 pub mod transfer;
@@ -714,7 +716,10 @@ pub(crate) fn corrupt(message: impl Into<String>) -> StoreError {
 
 #[cfg(any(
     feature = "browser-cli",
-    all(feature = "native-sqlite", not(target_arch = "wasm32"))
+    all(
+        any(feature = "gc-queries", feature = "native-sqlite"),
+        not(target_arch = "wasm32")
+    )
 ))]
 pub(crate) fn is_canonical_frontier(frontier: &str) -> bool {
     !frontier.is_empty()
