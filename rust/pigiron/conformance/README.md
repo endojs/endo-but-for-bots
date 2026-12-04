@@ -9,6 +9,47 @@ Run the native Rust binary first for guest behavior, fuel, and the selected Test
 corpus. Use native SQLite tests for persistence and restart. Follow those checks with
 focused Wasm tests for browser host imports, IndexedDB and cross-target transfers.
 
+## Native profile 68 full run
+
+On December 4, 2026, the original-harness run at `97c2309f4` attempted all 38,207
+selected variants in the pinned Test262 corpus (38,181 strict and 26 raw).
+The other 64,944 variants were excluded and 568 remained unclassified.
+The exclusion ledger is still under review.
+
+| Test262 directory | Attempted | Passed | Harness error | Unimplemented | Failed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Language | 19,764 | 3,390 | 15,996 | 376 | 2 |
+| Built-ins | 17,057 | 150 | 16,666 | 233 | 8 |
+| Staging | 1,048 | 0 | 1,044 | 4 | 0 |
+| Annex B | 223 | 7 | 196 | 7 | 13 |
+| Harness self-tests | 115 | 0 | 115 | 0 | 0 |
+| **Total** | **38,207** | **3,547** | **34,017** | **620** | **23** |
+
+There were zero timeouts.
+Of the passes, 3,543 were expected parse errors and four were raw tests that completed normally.
+Of the harness errors, 33,961 stopped in `sta.js` on the inherited frozen `toString`
+assignment, 54 hit the source limit and two hit the artifact limit.
+All 23 failures were unexpected parse-time SyntaxErrors.
+They cover 13 Annex B RegExp cases, eight Unicode RegExp property alias cases and two
+Unicode 17 identifier cases. Their existing per-case exclusions name profiles 62 and 63.
+Profile 68 selected and attempted all 23.
+
+Reproduce with the pinned corpus and the native release adapter.
+The run used the default one million fuel credits per script and a 30-second per-case timeout.
+
+```sh
+cargo build --release --locked -p pigiron --bin pigiron-test262 --features conformance-cli
+node rust/pigiron/conformance/test262.mjs --corpus "$corpus" --script-profile 68 \
+  --engine target/release/pigiron-test262 --timeout 30000 --report /tmp/pigiron-profile68-full.json
+```
+
+The recorded Darwin arm64 adapter SHA-256 was
+`cd533e79980a3d4a67c4e9b89a328b6b12af490fd3a31da24db5871bf335acf9`.
+The selector SHA-256 was `63ef113242f9c8e198c013fc2e7528fded46ff58f5d166ff7ba9d9a9fd6fbac5`.
+The complete report SHA-256 was `66bf3c15d6434b88ba323a1f6295c7e7272b362ae02cf30059256ab304c2b7ad`.
+
+## Historical native runs
+
 Native profile 43 and its retained profile 42 replay have a
 [RegExp result ledger](../spec/registries/regexp-test262.md#native-profile-43-development-results).
 The [native profile 44 ledger](../spec/registries/regexp-test262-lookahead-v2.md#native-profile-44-results)
