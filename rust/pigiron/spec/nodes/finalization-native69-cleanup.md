@@ -31,6 +31,8 @@ Each returns `Result<DeliveryProgress, StoreError>` with ordinary fuel accountin
 The consumer can record and replay these inputs in order. Neither carries a registry,
 target, callable, mark result or script. Internal work cursors stay private to the VM.
 Neither operation exposes a pause, resume or cancellation handle.
+An operational interruption terminates the call and discards its private continuation.
+After loss of the group, the consumer replays from the committed frontier.
 
 ## Requirements
 
@@ -233,14 +235,17 @@ Neither operation exposes a pause, resume or cancellation handle.
   terminal rollback for this call. Recovery with a larger budget begins a fresh call.
 
 - **CLEANUP69-ROLLBACK-1** — Fuel or logical resource exhaustion, including
-  during clearing, between calls or in the FIFO drain, discards the current
-  call's clearing, consumption, registrations, guest heap and allocator
+  during clearing, between finalizer invocations or in the FIFO drain, discards the
+  current call's clearing, consumption, registrations, guest heap and allocator
   edits, continuation, jobs and staged outputs. Preserve earlier sealed
   inputs in the group and leave the failed input at the pending frontier.
   In particular, cleanup failure preserves the eligibility installed by a preceding GC.
-  A retry uses fresh fuel and starts from the same pre-delivery view. Report
-  storage or engine failure through existing control and store behavior and
-  invalidate a group whose state can no longer be trusted. Abort of an
+  A retry uses fresh fuel and starts from the same pre-delivery view.
+  If an operational interruption ends a call before sealing, discard its provisional
+  work and preserve earlier sealed inputs when their state can still be authenticated.
+  Report operational cancellation or timeout, storage failure and engine failure
+  through the existing control and store behavior, distinct from fuel exhaustion.
+  Invalidate a group whose state can no longer be trusted. Abort of an
   unpublished group restores the durable checkpoint. After ambiguous publication
   reconcile the exact attempt marker before replay or releasing output. Process
   loss before publication may repeat guest execution from the committed
