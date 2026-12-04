@@ -1,0 +1,117 @@
+{
+  "implHash": "97d833b0431927041591dee185336ee8dfc12626fb35dbb1fd094aa169aa4bd6",
+  "checkHash": "3e8a1ae7532aa56c516224a1c77d19e5015ec3948d87cb473f50d9c95b516974",
+  "baselineMs": 33916,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "F01",
+      "file": "src/lib.rs",
+      "line": 118,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let canonical = name.replace('\\\\', \".\");\n    let name = canonical.as_str();",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-OBJENUM-ID-1: Object\\entries resolves after translating a non-canonical path separator."
+    },
+    {
+      "id": "F05",
+      "file": "src/lib.rs",
+      "line": 147,
+      "op": "extra",
+      "original": "                set: set.map(Id::from_v29),",
+      "replacement": "                set: set.map(Id::from_v29).or_else(|| get.map(Id::from_v29).filter(|id| id.name().starts_with(\"get \"))),",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "The locked inherited getter IDs are qualified names. None begins with the unqualified display prefix 'get ', so no setter absence changes under INTRINSIC-OBJENUM-GRAPH-1."
+    },
+    {
+      "id": "F04",
+      "file": "src/lib.rs",
+      "line": 190,
+      "op": "extra",
+      "original": "        construct: original.construct,",
+      "replacement": "        construct: if original.call == Dispatch::ThrowTypeError { Dispatch::ThrowTypeError } else { original.construct },",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_retained_graph"
+      ],
+      "class": null,
+      "note": "Restricted functions inherit a throwing construction handler even when construction is absent."
+    },
+    {
+      "id": "F02",
+      "file": "src/lib.rs",
+      "line": 234,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().eq(key.iter().copied().filter(|unit| *unit != 0x000d))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-metadata-boundaries::own_string_preserves_leading_ascii_whitespace"
+      ],
+      "class": null,
+      "note": "A CRLF parser shares its carriage-return filtering with own-key matching."
+    },
+    {
+      "id": "F08",
+      "file": "src/lib.rs",
+      "line": 243,
+      "op": "extra",
+      "original": "        .find(|row| row.key == Key::Symbol(key))",
+      "replacement": "        .find(|row| matches!(row.key, Key::Symbol(candidate) if candidate.name().starts_with(key.name())))",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "match is a strict prefix only of matchAll among the 13 Symbol IDs, and the locked graph contains no own Symbol.matchAll key. This changes no own_symbol result under INTRINSIC-OBJENUM-QUERY-1."
+    },
+    {
+      "id": "F06",
+      "file": "src/lib.rs",
+      "line": 248,
+      "op": "extra",
+      "original": "    id.as_v29().and_then(v29::scalar_slot)",
+      "replacement": "    id.as_v29().and_then(v29::scalar_slot).map(|slot| match slot { ScalarSlot::NumberData(bits) => ScalarSlot::NumberData(bits & i64::MAX as u64), other => other })",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "The only NumberData scalar in the locked v29 graph is Number.prototype with bits zero; removing its sign bit changes no result under INTRINSIC-OBJENUM-GRAPH-1."
+    },
+    {
+      "id": "F07",
+      "file": "src/lib.rs",
+      "line": 258,
+      "op": "extra",
+      "original": "                v29::GlobalValue::Static(value) => GlobalValue::Static(lift_value(value)),",
+      "replacement": "                v29::GlobalValue::Static(v29::Value::NumberBits(bits)) => GlobalValue::Static(Value::NumberBits((bits as f64).to_bits())),\n                v29::GlobalValue::Static(value) => GlobalValue::Static(lift_value(value)),",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipe_comparison"
+      ],
+      "class": null,
+      "note": "Static numeric recipe lifting confuses NumberBits with an integer-valued number."
+    },
+    {
+      "id": "F03",
+      "file": "src/lib.rs",
+      "line": 276,
+      "op": "extra",
+      "original": "    v29::is_protected(name)",
+      "replacement": "    v29::is_protected(name.split(|unit| *unit == u16::from(b'=')).next().unwrap_or_default())",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-OBJENUM-PROTECT-1: splitting Proxy= at the assignment operator changes the predecessor result."
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

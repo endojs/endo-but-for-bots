@@ -6,7 +6,7 @@ found-by: adversary-checks
 class: check-gap
 status: resolved
 applied: [intrinsic-manifest-v30]
-evidence: [spec/holes/evidence/intrinsic-manifest-v30/original-mutation.json, gen/intrinsic-manifest-v30/check/adv-exact-inputs.rs]
+evidence: [spec/holes/evidence/intrinsic-manifest-v30/original-mutation.json, gen/intrinsic-manifest-v30/check/adv-exact-inputs.rs, spec/holes/evidence/intrinsic-manifest-v30/fresh-faults.json, spec/holes/evidence/intrinsic-manifest-v30/fresh-classified-mutation.json, spec/holes/evidence/intrinsic-manifest-v30/neighbors-proof-mutation.json, gen/intrinsic-manifest-v30/check/adv-literal-query-neighbors.rs]
 ---
 
 # Protected names use their full UTF-16 spelling
@@ -20,3 +20,7 @@ predecessor protection predicate.
 The accepted check `protection_preserves_space_and_low_surrogate` compares the
 exact and decorated spellings. It passed on the original and failed on each
 changed implementation.
+
+F03 treated `Proxy=` as the bare name `Proxy` by dropping the assignment separator.
+The test `adv-literal-query-neighbors::protection_matches_predecessor_among_single_edits`
+compares single-edit UTF-16 spellings with the predecessor predicate and kills F03.

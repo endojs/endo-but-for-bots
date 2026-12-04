@@ -1,0 +1,124 @@
+{
+  "implHash": "97d833b0431927041591dee185336ee8dfc12626fb35dbb1fd094aa169aa4bd6",
+  "checkHash": "18146bf6efbf04443b43004915678f0ab05bdf491b6eb9265fe3faa49ecc9a1e",
+  "baselineMs": 37670,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "R29S06",
+      "file": "src/lib.rs",
+      "line": 47,
+      "op": "extra",
+      "original": "Identity::ObjectEntries | Identity::ObjectValues => None,",
+      "replacement": "Identity::ObjectEntries => v29::intrinsic(\"Array.prototype.entries\"),\n            Identity::ObjectValues => v29::intrinsic(\"Array.prototype.values\"),",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_inventories_and_inverses"
+      ],
+      "class": null,
+      "note": "Project a newly introduced native method to its reused predecessor dispatch implementation."
+    },
+    {
+      "id": "R29S08",
+      "file": "src/lib.rs",
+      "line": 91,
+      "op": "extra",
+      "original": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct Global {",
+      "replacement": "#[derive(Clone, Debug, PartialEq)]\npub struct Global {",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "gap",
+      "note": "INTRINSIC-OBJENUM-GLOBALS-1 and Public declarations require the public Global recipe record to implement Copy and Eq. The existing runtime suite compares recipe members without either trait; adv-public-api.rs returns a failed test verdict on this mutant and passes on the original."
+    },
+    {
+      "id": "R29S01",
+      "file": "src/lib.rs",
+      "line": 138,
+      "op": "extra",
+      "original": "enumerable: row.enumerable,\n        configurable: row.configurable,",
+      "replacement": "enumerable: !row.enumerable,\n        configurable: row.configurable,",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_retained_graph"
+      ],
+      "class": null,
+      "note": "Translate a legacy DontEnum flag as enumerable without reversing its polarity."
+    },
+    {
+      "id": "R29S04",
+      "file": "src/lib.rs",
+      "line": 142,
+      "op": "extra",
+      "original": "value: lift_value(value),\n                writable,",
+      "replacement": "value: match (row.key, value) { (Key::Symbol(_), v29::Value::Object(id)) => id.name().rsplit_once('.').and_then(|(_, suffix)| intrinsic(&format!(\"Object.{suffix}\"))).map_or_else(|| lift_value(value), Value::Object), _ => lift_value(value) },\n                writable,",
+      "outcome": "killed",
+      "killedBy": [
+        "array_aliases",
+        "compare_retained_graph"
+      ],
+      "class": null,
+      "note": "Retarget symbol-keyed function aliases to same-suffix Object methods when present during the successor overlay."
+    },
+    {
+      "id": "R29S02",
+      "file": "src/lib.rs",
+      "line": 188,
+      "op": "extra",
+      "original": "prototype: original.prototype.map(Id::from_v29),",
+      "replacement": "prototype: original.prototype.map(Id::from_v29).or_else(|| intrinsic(\"Object.prototype\")),",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_retained_graph"
+      ],
+      "class": null,
+      "note": "Supply the default prototype when lifting a predecessor null prototype."
+    },
+    {
+      "id": "R29S03",
+      "file": "src/lib.rs",
+      "line": 192,
+      "op": "extra",
+      "original": "own: Box::leak(own.into_boxed_slice()),",
+      "replacement": "own: Box::leak({ if !is_object_constructor { own.sort_by_key(|row| match row.key { Key::String(name) => name, Key::Symbol(symbol) => symbol.name() }); } own.into_boxed_slice() }),",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_retained_graph"
+      ],
+      "class": null,
+      "note": "Use an alphabetized per-object index as the retained descriptor sequence."
+    },
+    {
+      "id": "R29S05",
+      "file": "src/lib.rs",
+      "line": 248,
+      "op": "extra",
+      "original": "id.as_v29().and_then(v29::scalar_slot)",
+      "replacement": "id.as_v29().and_then(v29::scalar_slot).map(|slot| match slot { ScalarSlot::NumberData(bits) => ScalarSlot::NumberData(f64::from_bits(bits).abs().to_bits()), other => other })",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "INTRINSIC-OBJENUM-GRAPH-1 and METHOD-1: the only predecessor NumberData has bits 0 for Number.prototype; abs preserves this, and all BooleanData and missing slots pass through unchanged."
+    },
+    {
+      "id": "R29S07",
+      "file": "src/lib.rs",
+      "line": 276,
+      "op": "extra",
+      "original": "    v29::is_protected(name)",
+      "replacement": "    initial_globals().iter().any(|recipe| recipe.name.encode_utf16().eq(name.iter().copied()))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-lookup-grammar::protection_preserves_predecessor_non_recipe_names"
+      ],
+      "class": null,
+      "note": "Rebuild protection from current global recipes, conflating the two sets."
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

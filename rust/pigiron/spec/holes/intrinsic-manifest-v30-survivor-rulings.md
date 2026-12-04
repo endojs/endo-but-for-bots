@@ -6,7 +6,7 @@ found-by: adversary-checks
 class: decision
 status: resolved
 applied: [intrinsic-metadata-provider]
-evidence: [spec/holes/evidence/intrinsic-manifest-v30/original-mutation.json, spec/holes/evidence/intrinsic-manifest-v30/semantic-faults.json, spec/holes/evidence/intrinsic-manifest-v30/second-original-mutation.json, spec/registries/object-enumeration-qualification.md, gen/intrinsic-manifest-v30/check/checks.rs]
+evidence: [spec/holes/evidence/intrinsic-manifest-v30/original-mutation.json, spec/holes/evidence/intrinsic-manifest-v30/semantic-faults.json, spec/holes/evidence/intrinsic-manifest-v30/second-original-mutation.json, spec/registries/object-enumeration-qualification.md, gen/intrinsic-manifest-v30/check/checks.rs, spec/holes/evidence/intrinsic-manifest-v30/third-ported-mutation.json, spec/holes/evidence/intrinsic-manifest-v30/public-api-classified-mutation.json, spec/holes/evidence/intrinsic-manifest-v30/fresh-classified-mutation.json]
 ---
 
 # Retained v29 records and the native provider storage bound
@@ -38,3 +38,18 @@ A review report suggested the method-record check cited the Object-constructor
 requirement. In the checked-in file the comment directly above
 `compare_method_records` cites INTRINSIC-OBJENUM-METHOD-1 and the one directly
 above `compare_object_own_rows` cites INTRINSIC-OBJENUM-OBJECT-1.
+
+The 29-check rerun covered 104 distinct executable edits.
+It killed 92 and reproduced 12 equivalent results against the frozen inventory.
+Four initially invalid runs were repeated serially before classification.
+
+R29S05 and F06 clear a sign that is already clear in the sole NumberData value,
+the positive zero on Number.prototype.
+F05 tests a getter-name prefix absent from every canonical getter identity before adding
+a setter, so it changes no own descriptor.
+F08 broadens Symbol equality into a prefix check.
+Among the fixed names, only `match` is a proper prefix of another name, `matchAll`.
+No owner has an own Symbol.matchAll descriptor on which this comparison could select
+a different row.
+R29S07 repeats the R2S37 protected-name mutation byte for byte.
+The combined campaign counts this edit once.

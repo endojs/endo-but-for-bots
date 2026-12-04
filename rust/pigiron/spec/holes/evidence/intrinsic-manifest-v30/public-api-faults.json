@@ -1,0 +1,9 @@
+[
+  {
+    "id": "R29S08",
+    "file": "src/lib.rs",
+    "find": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct Global {",
+    "replace": "#[derive(Clone, Debug, PartialEq)]\npub struct Global {",
+    "note": "Drop Copy, Eq and other derives outside the straightforward recipe comparison when replacing the old Global record."
+  }
+]

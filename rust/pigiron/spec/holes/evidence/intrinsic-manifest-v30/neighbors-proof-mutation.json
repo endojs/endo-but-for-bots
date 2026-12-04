@@ -1,0 +1,59 @@
+{
+  "implHash": "97d833b0431927041591dee185336ee8dfc12626fb35dbb1fd094aa169aa4bd6",
+  "checkHash": "8ac76f4e57554a88d22fd10249bb3843b1a88371e1821af03d627c87e3cce62e",
+  "baselineMs": 32901,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "F01",
+      "file": "src/lib.rs",
+      "line": 118,
+      "op": "extra",
+      "original": "pub fn intrinsic(name: &str) -> Option<Id> {",
+      "replacement": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let canonical = name.replace('\\\\', \".\");\n    let name = canonical.as_str();",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-literal-query-neighbors::intrinsic_lookup_matches_inventory_among_single_edits"
+      ],
+      "class": null,
+      "note": "A namespace path adapter accepts backslash separators."
+    },
+    {
+      "id": "F03",
+      "file": "src/lib.rs",
+      "line": 276,
+      "op": "extra",
+      "original": "    v29::is_protected(name)",
+      "replacement": "    v29::is_protected(name.split(|unit| *unit == u16::from(b'=')).next().unwrap_or_default())",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-literal-query-neighbors::protection_matches_predecessor_among_single_edits"
+      ],
+      "class": null,
+      "note": "A bootstrap binding parser accepts its assignment form as a bare protected name."
+    }
+  ],
+  "retained": [
+    {
+      "id": "F05",
+      "class": "equivalent",
+      "note": "The locked inherited getter IDs are qualified names. None begins with the unqualified display prefix 'get ', so no setter absence changes under INTRINSIC-OBJENUM-GRAPH-1."
+    },
+    {
+      "id": "F06",
+      "class": "equivalent",
+      "note": "The only NumberData scalar in the locked v29 graph is Number.prototype with bits zero; removing its sign bit changes no result under INTRINSIC-OBJENUM-GRAPH-1."
+    },
+    {
+      "id": "F08",
+      "class": "equivalent",
+      "note": "match is a strict prefix only of matchAll among the 13 Symbol IDs, and the locked graph contains no own Symbol.matchAll key. This changes no own_symbol result under INTRINSIC-OBJENUM-QUERY-1."
+    }
+  ],
+  "changed": null
+}

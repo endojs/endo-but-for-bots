@@ -1,0 +1,16 @@
+
+running 1 test
+public_api_preserves_types_traits_and_signatures --- FAILED
+
+failures:
+
+---- public_api_preserves_types_traits_and_signatures stdout ----
+Error: "specgraph assertion"
+
+
+failures:
+    public_api_preserves_types_traits_and_signatures
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--test adv_public_api`

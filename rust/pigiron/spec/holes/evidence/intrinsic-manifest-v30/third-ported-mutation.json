@@ -1,0 +1,1519 @@
+{
+  "implHash": "97d833b0431927041591dee185336ee8dfc12626fb35dbb1fd094aa169aa4bd6",
+  "checkHash": "18146bf6efbf04443b43004915678f0ab05bdf491b6eb9265fe3faa49ecc9a1e",
+  "baselineMs": 32208,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "R3S10",
+      "file": "src/lib.rs",
+      "line": 9,
+      "op": "extra",
+      "original": "pub use v29::{Dispatch, Key, ScalarSlot, SymbolId, symbol, symbols};",
+      "replacement": "pub use v29::{Dispatch, Key, ScalarSlot, SymbolId, symbols};\n\npub fn symbol(name: &str) -> Option<SymbolId> {\n    v29::symbol(name.strip_prefix(\"Symbol.\").unwrap_or(name))\n}",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-metadata-boundaries::symbol_functions_preserve_the_original_rust_item_identities",
+        "adv-metadata-boundaries::symbol_names_preserve_the_predecessor_grammar"
+      ],
+      "class": null,
+      "note": "A Symbol resolver accepts its diagnostic qualified spelling as well as the original v29 vocabulary"
+    },
+    {
+      "id": "R3S12",
+      "file": "src/lib.rs",
+      "line": 9,
+      "op": "extra",
+      "original": "pub use v29::{Dispatch, Key, ScalarSlot, SymbolId, symbol, symbols};",
+      "replacement": "pub use v29::{Dispatch, Key, ScalarSlot, SymbolId, symbol};\n\npub fn symbols() -> &'static [SymbolId] {\n    v29::symbols()\n}",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-metadata-boundaries::symbol_functions_preserve_the_original_rust_item_identities"
+      ],
+      "class": null,
+      "note": "A convenience forwarding function preserves all returned data but replaces the promised Rust function item"
+    },
+    {
+      "id": "R2S13",
+      "file": "src/lib.rs",
+      "line": 12,
+      "op": "extra",
+      "original": "= \"locked-realm-bootstrap-v30\";",
+      "replacement": "= \"locked-realm-bootstrap-v29\";",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_inventories_and_inverses"
+      ],
+      "class": null,
+      "note": "Profile still advertises the predecessor revision"
+    },
+    {
+      "id": "S03",
+      "file": "src/lib.rs",
+      "line": 33,
+      "op": "extra",
+      "original": "Identity::ObjectEntries => \"Object.entries\",",
+      "replacement": "Identity::ObjectEntries => \"Object.Entries\",",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_inventories_and_inverses",
+        "canonical_intrinsic_lookup",
+        "exact_intrinsic_misses",
+        "compare_object_own_rows",
+        "compare_method_records"
+      ],
+      "class": null,
+      "note": "Entries is exposed under a capitalized spelling"
+    },
+    {
+      "id": "S04",
+      "file": "src/lib.rs",
+      "line": 34,
+      "op": "extra",
+      "original": "Identity::ObjectValues => \"Object.values\",",
+      "replacement": "Identity::ObjectValues => \"Array.prototype.values\",",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_inventories_and_inverses",
+        "canonical_intrinsic_lookup",
+        "array_aliases",
+        "compare_retained_graph",
+        "compare_object_own_rows"
+      ],
+      "class": null,
+      "note": "Values gives the qualified name of the inherited Array method"
+    },
+    {
+      "id": "R2S14",
+      "file": "src/lib.rs",
+      "line": 40,
+      "op": "extra",
+      "original": "Self(Identity::Inherited(id))",
+      "replacement": "Self(Identity::Inherited(v29::intrinsic(id.name().split('.').next().unwrap()).unwrap_or(id)))",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_inventories_and_inverses",
+        "canonical_intrinsic_lookup",
+        "array_aliases",
+        "compare_retained_graph",
+        "owner_boundaries"
+      ],
+      "class": null,
+      "note": "Lift mistakenly resolves methods to their base owner"
+    },
+    {
+      "id": "S05",
+      "file": "src/lib.rs",
+      "line": 40,
+      "op": "extra",
+      "original": "Self(Identity::Inherited(id))",
+      "replacement": "if id.name() == \"Array.prototype.entries\" { ENTRIES } else { Self(Identity::Inherited(id)) }",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_inventories_and_inverses",
+        "array_aliases",
+        "compare_retained_graph"
+      ],
+      "class": null,
+      "note": "Lift aliases the old Array entries to new Object entries"
+    },
+    {
+      "id": "R2S15",
+      "file": "src/lib.rs",
+      "line": 46,
+      "op": "extra",
+      "original": "Identity::Inherited(id) => Some(id),",
+      "replacement": "Identity::Inherited(_) => None,",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_inventories_and_inverses",
+        "canonical_intrinsic_lookup",
+        "array_aliases",
+        "compare_retained_graph"
+      ],
+      "class": null,
+      "note": "Projection inadvertently marks all revisions as local"
+    },
+    {
+      "id": "S06",
+      "file": "src/lib.rs",
+      "line": 47,
+      "op": "extra",
+      "original": "Identity::ObjectEntries | Identity::ObjectValues => None,",
+      "replacement": "Identity::ObjectEntries => v29::intrinsic(\"Array.prototype.entries\"),\n            Identity::ObjectValues => None,",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_inventories_and_inverses"
+      ],
+      "class": null,
+      "note": "Entries incorrectly projects to old Array method"
+    },
+    {
+      "id": "S01",
+      "file": "src/lib.rs",
+      "line": 106,
+      "op": "extra",
+      "original": ".chain([ENTRIES, VALUES])",
+      "replacement": ".chain([ENTRIES, ENTRIES])",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_inventories_and_inverses",
+        "canonical_intrinsic_lookup",
+        "compare_object_own_rows",
+        "compare_method_records",
+        "exact_utf16_queries"
+      ],
+      "class": null,
+      "note": "Inventory repeats entries in the values slot"
+    },
+    {
+      "id": "R2S44",
+      "file": "src/lib.rs",
+      "line": 108,
+      "op": "extra",
+      "original": "    ids.sort_unstable_by_key(|id| id.name());\n    ids.into_boxed_slice()\n});\n\n// req: INTRINSIC-OBJENUM-ID-1\npub fn objects() -> &'static [Id] {\n    &IDS\n}\n\n// req: INTRINSIC-OBJENUM-ID-1\npub fn intrinsic(name: &str) -> Option<Id> {\n    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;\n    Some(objects()[index])\n}",
+      "replacement": "    ids.sort_unstable_by_key(|id| (id.name().len(), id.name()));\n    ids.into_boxed_slice()\n});\n\n// req: INTRINSIC-OBJENUM-ID-1\npub fn objects() -> &'static [Id] {\n    &IDS\n}\n\n// req: INTRINSIC-OBJENUM-ID-1\npub fn intrinsic(name: &str) -> Option<Id> {\n    objects().iter().copied().find(|id| id.name() == name)\n}",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_inventories_and_inverses"
+      ],
+      "class": null,
+      "note": "Sorts the visible inventory by length while retaining an independently correct exact-name search"
+    },
+    {
+      "id": "S02",
+      "file": "src/lib.rs",
+      "line": 108,
+      "op": "extra",
+      "original": "ids.sort_unstable_by_key(|id| id.name());",
+      "replacement": "ids.sort_unstable_by_key(|id| id.name().to_ascii_lowercase());",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-lookup-grammar::intrinsic_names_are_literals",
+        "compare_inventories_and_inverses",
+        "canonical_intrinsic_lookup",
+        "compare_retained_graph",
+        "compare_object_own_rows"
+      ],
+      "class": null,
+      "note": "Inventory uses case-folded sort"
+    },
+    {
+      "id": "R2S12",
+      "file": "src/lib.rs",
+      "line": 114,
+      "op": "extra",
+      "original": "    &IDS\n}",
+      "replacement": "    &IDS[..IDS.len() - 1]\n}",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_inventories_and_inverses",
+        "compare_retained_graph",
+        "global_recipe_comparison"
+      ],
+      "class": null,
+      "note": "The visible inventory omits its last entry"
+    },
+    {
+      "id": "R2S01",
+      "file": "src/lib.rs",
+      "line": 119,
+      "op": "extra",
+      "original": "    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;\n    Some(objects()[index])",
+      "replacement": "    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;\n    objects().get(index + 1).copied()",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-lookup-grammar::intrinsic_names_are_literals",
+        "compare_inventories_and_inverses",
+        "canonical_intrinsic_lookup",
+        "array_aliases",
+        "compare_retained_graph"
+      ],
+      "class": null,
+      "note": "Uses the neighboring inventory slot after binary search"
+    },
+    {
+      "id": "R2S02",
+      "file": "src/lib.rs",
+      "line": 119,
+      "op": "extra",
+      "original": "    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;\n    Some(objects()[index])",
+      "replacement": "    objects().iter().copied().find(|id| id.name() == name).or_else(|| {\n        objects().iter().copied().find(|id| id.name().rsplit_once('.').is_some_and(|(_, leaf)| leaf == name))\n    })",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-lookup-grammar::intrinsic_names_are_literals"
+      ],
+      "class": null,
+      "note": "Treats unqualified member spellings as fallback intrinsic aliases"
+    },
+    {
+      "id": "R2S03",
+      "file": "src/lib.rs",
+      "line": 119,
+      "op": "extra",
+      "original": "    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;\n    Some(objects()[index])",
+      "replacement": "    let normalized = name.replace(\"?.\", \".\");\n    let name = normalized.as_str();\n    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;\n    Some(objects()[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-lookup-grammar::intrinsic_names_are_literals"
+      ],
+      "class": null,
+      "note": "Accepts optional-member access syntax as intrinsic spelling"
+    },
+    {
+      "id": "R2S04",
+      "file": "src/lib.rs",
+      "line": 119,
+      "op": "extra",
+      "original": "    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;\n    Some(objects()[index])",
+      "replacement": "    let normalized = name.replace(\"::\", \".\");\n    let name = normalized.as_str();\n    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;\n    Some(objects()[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-lookup-grammar::intrinsic_names_are_literals"
+      ],
+      "class": null,
+      "note": "Accepts Rust-style namespace qualifiers in intrinsic spellings"
+    },
+    {
+      "id": "R2S05",
+      "file": "src/lib.rs",
+      "line": 119,
+      "op": "extra",
+      "original": "    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;\n    Some(objects()[index])",
+      "replacement": "    let normalized = name.replace(\".prototype.\", \"#\");\n    objects().iter().copied().find(|id| id.name().replace(\".prototype.\", \"#\") == normalized)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-lookup-grammar::intrinsic_names_are_literals"
+      ],
+      "class": null,
+      "note": "Accepts hash-style notation for prototype members"
+    },
+    {
+      "id": "R2S06",
+      "file": "src/lib.rs",
+      "line": 119,
+      "op": "extra",
+      "original": "    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;\n    Some(objects()[index])",
+      "replacement": "    let stripped = name.trim_matches('%');\n    let name = stripped;\n    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;\n    Some(objects()[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-lookup-grammar::intrinsic_names_are_literals"
+      ],
+      "class": null,
+      "note": "Accepts specification percent-delimited aliases that are absent from inventory"
+    },
+    {
+      "id": "R2S07",
+      "file": "src/lib.rs",
+      "line": 119,
+      "op": "extra",
+      "original": "    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;\n    Some(objects()[index])",
+      "replacement": "    let normalized: String = name.chars().map(|c| if ('！'..='～').contains(&c) { char::from_u32(c as u32 - 0xfee0).unwrap() } else { c }).collect();\n    let name = normalized.as_str();\n    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;\n    Some(objects()[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-lookup-grammar::intrinsic_names_are_literals"
+      ],
+      "class": null,
+      "note": "Folds fullwidth ASCII to basic Latin during intrinsic lookup"
+    },
+    {
+      "id": "R2S08",
+      "file": "src/lib.rs",
+      "line": 119,
+      "op": "extra",
+      "original": "    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;\n    Some(objects()[index])",
+      "replacement": "    if let Ok(index) = objects().binary_search_by_key(&name, |id| id.name()) {\n        return Some(objects()[index]);\n    }\n    objects().iter().copied().find(|id| name.ends_with(id.name()))\n",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-inputs::intrinsic_rejects_decorated_names",
+        "adv-lookup-grammar::intrinsic_names_are_literals",
+        "exact_intrinsic_misses",
+        "generated_lookup_and_protection_spellings"
+      ],
+      "class": null,
+      "note": "Falls back to suffix matching after a miss"
+    },
+    {
+      "id": "R2S09",
+      "file": "src/lib.rs",
+      "line": 119,
+      "op": "extra",
+      "original": "    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;\n    Some(objects()[index])",
+      "replacement": "    objects().iter().copied().find(|id| id.name().starts_with(name))\n",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-inputs::intrinsic_rejects_decorated_names",
+        "exact_intrinsic_misses",
+        "generated_lookup_and_protection_spellings"
+      ],
+      "class": null,
+      "note": "Accepts incomplete names through a prefix scan"
+    },
+    {
+      "id": "R2S10",
+      "file": "src/lib.rs",
+      "line": 119,
+      "op": "extra",
+      "original": "    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;\n    Some(objects()[index])",
+      "replacement": "    let name = name.split_whitespace().next()?;\n    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;\n    Some(objects()[index])",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-inputs::intrinsic_rejects_decorated_names",
+        "adv-lookup-grammar::intrinsic_names_are_literals",
+        "adv-metadata-boundaries::intrinsic_names_are_not_expressions",
+        "compare_inventories_and_inverses",
+        "exact_intrinsic_misses"
+      ],
+      "class": null,
+      "note": "A shared scanner reads one whitespace-delimited token"
+    },
+    {
+      "id": "R3S06",
+      "file": "src/lib.rs",
+      "line": 119,
+      "op": "extra",
+      "original": "    let index = objects().binary_search_by_key",
+      "replacement": "    let name = name.strip_suffix(\"()\").unwrap_or(name);\n    let index = objects().binary_search_by_key",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-metadata-boundaries::intrinsic_names_are_not_expressions"
+      ],
+      "class": null,
+      "note": "An intrinsic resolver accepts callable display signatures as names"
+    },
+    {
+      "id": "R3S07",
+      "file": "src/lib.rs",
+      "line": 119,
+      "op": "extra",
+      "original": "    let index = objects().binary_search_by_key",
+      "replacement": "    let name = name.trim_matches(char::is_whitespace);\n    let index = objects().binary_search_by_key",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-inputs::intrinsic_rejects_decorated_names",
+        "exact_intrinsic_misses"
+      ],
+      "class": null,
+      "note": "The resolver shares Unicode whitespace trimming with a token parser"
+    },
+    {
+      "id": "S07",
+      "file": "src/lib.rs",
+      "line": 119,
+      "op": "extra",
+      "original": "    let index = objects().binary_search_by_key",
+      "replacement": "    let name = name.strip_suffix(' ').unwrap_or(name);\n    let index = objects().binary_search_by_key",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-inputs::intrinsic_rejects_decorated_names"
+      ],
+      "class": null,
+      "note": "An intrinsic lookup accidentally tolerates one trailing ASCII space"
+    },
+    {
+      "id": "S08",
+      "file": "src/lib.rs",
+      "line": 119,
+      "op": "extra",
+      "original": "    let index = objects().binary_search_by_key",
+      "replacement": "    let name = name.strip_prefix(\"globalThis.\").unwrap_or(name);\n    let index = objects().binary_search_by_key",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-inputs::intrinsic_rejects_decorated_names"
+      ],
+      "class": null,
+      "note": "Intrinsic lookup accidentally accepts an initialization namespace prefix"
+    },
+    {
+      "id": "S09",
+      "file": "src/lib.rs",
+      "line": 119,
+      "op": "extra",
+      "original": "    let index = objects().binary_search_by_key",
+      "replacement": "    let name = name.trim_end_matches('\\0');\n    let index = objects().binary_search_by_key",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_intrinsic_misses",
+        "generated_lookup_and_protection_spellings"
+      ],
+      "class": null,
+      "note": "Intrinsic lookup uses nul-terminated input semantics"
+    },
+    {
+      "id": "R2S16",
+      "file": "src/lib.rs",
+      "line": 127,
+      "op": "extra",
+      "original": "Value::NumberBits(bits),\n        v29::Value::String",
+      "replacement": "Value::NumberBits(bits.swap_bytes()),\n        v29::Value::String",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_retained_graph",
+        "global_recipe_comparison"
+      ],
+      "class": null,
+      "note": "Inherited numeric values are byte-swapped during the lift"
+    },
+    {
+      "id": "R3S04",
+      "file": "src/lib.rs",
+      "line": 127,
+      "op": "extra",
+      "original": "Value::NumberBits(bits),\n        v29::Value::String",
+      "replacement": "Value::NumberBits((bits as u32).into()),\n        v29::Value::String",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_retained_graph",
+        "global_recipe_comparison"
+      ],
+      "class": null,
+      "note": "A compact metadata layout narrows a 64-bit NumberBits payload to a 32-bit slot"
+    },
+    {
+      "id": "S10",
+      "file": "src/lib.rs",
+      "line": 127,
+      "op": "extra",
+      "original": "Value::NumberBits(bits),",
+      "replacement": "Value::NumberBits(if bits == 0x8000_0000_0000_0000 { 0 } else { bits }),",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "INTRINSIC-OBJENUM-GRAPH-1 and GLOBALS-1 lift the fixed locked v29 inventory. No retained data descriptor or static global has NumberBits(0x8000000000000000), so the branch cannot affect a public result."
+    },
+    {
+      "id": "S11",
+      "file": "src/lib.rs",
+      "line": 127,
+      "op": "extra",
+      "original": "v29::Value::NumberBits(bits) => Value::NumberBits(bits),",
+      "replacement": "v29::Value::NumberBits(bits) => Value::NumberBits(f64::from_bits(bits).to_bits()),",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "INTRINSIC-OBJENUM-GRAPH-1 and GLOBALS-1 preserve raw number bits. to_bits on the unmodified result of from_bits yields the starting bits, including any NaN payload."
+    },
+    {
+      "id": "R2S17",
+      "file": "src/lib.rs",
+      "line": 128,
+      "op": "extra",
+      "original": "Value::String(text),\n        v29::Value::Object",
+      "replacement": "Value::String(text.trim()),\n        v29::Value::Object",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "INTRINSIC-OBJENUM-GRAPH-1 and GLOBALS-1 preserve the locked predecessor String payloads. No inherited payload contains leading or trailing whitespace."
+    },
+    {
+      "id": "S12",
+      "file": "src/lib.rs",
+      "line": 128,
+      "op": "extra",
+      "original": "v29::Value::String(text) => Value::String(text),",
+      "replacement": "v29::Value::String(text) => Value::String(text.strip_prefix(\"get \").unwrap_or(text)),",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_retained_graph"
+      ],
+      "class": null,
+      "note": "Lift drops getter names’ get prefix"
+    },
+    {
+      "id": "R2S18",
+      "file": "src/lib.rs",
+      "line": 129,
+      "op": "extra",
+      "original": "v29::Value::Object(id) => Value::Object(Id::from_v29(id)),",
+      "replacement": "v29::Value::Object(id) => Value::String(id.name()),",
+      "outcome": "killed",
+      "killedBy": [
+        "array_aliases",
+        "compare_retained_graph",
+        "global_recipe_comparison"
+      ],
+      "class": null,
+      "note": "Lift encodes object references as names instead of ID edges"
+    },
+    {
+      "id": "S13",
+      "file": "src/lib.rs",
+      "line": 129,
+      "op": "extra",
+      "original": "v29::Value::Object(id) => Value::Object(Id::from_v29(id)),",
+      "replacement": "v29::Value::Object(id) => Value::Object(if id.name() == \"Array.prototype.values\" { VALUES } else { Id::from_v29(id) }),",
+      "outcome": "killed",
+      "killedBy": [
+        "array_aliases",
+        "compare_retained_graph"
+      ],
+      "class": null,
+      "note": "Array iterator object edge mistakenly points to Object.values"
+    },
+    {
+      "id": "S14",
+      "file": "src/lib.rs",
+      "line": 130,
+      "op": "extra",
+      "original": "v29::Value::Symbol(id) => Value::Symbol(id),",
+      "replacement": "v29::Value::Symbol(id) => Value::Symbol(symbol(\"iterator\").unwrap_or(id)),",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_retained_graph"
+      ],
+      "class": null,
+      "note": "Lift substitutes iterator for symbol-valued data"
+    },
+    {
+      "id": "R2S19",
+      "file": "src/lib.rs",
+      "line": 137,
+      "op": "extra",
+      "original": "        key: row.key,",
+      "replacement": "        key: match row.key { Key::Symbol(id) => Key::String(id.name()), key => key },",
+      "outcome": "killed",
+      "killedBy": [
+        "array_aliases",
+        "compare_retained_graph",
+        "symbol_boundary",
+        "string_and_symbol_separation"
+      ],
+      "class": null,
+      "note": "Converts inherited symbol descriptor keys to display strings"
+    },
+    {
+      "id": "S23",
+      "file": "src/lib.rs",
+      "line": 138,
+      "op": "extra",
+      "original": "enumerable: row.enumerable,",
+      "replacement": "enumerable: false,",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "INTRINSIC-OBJENUM-GRAPH-1 lifts the fixed v29 inventory. All inherited own descriptors already have enumerable=false."
+    },
+    {
+      "id": "S24",
+      "file": "src/lib.rs",
+      "line": 139,
+      "op": "extra",
+      "original": "configurable: row.configurable,",
+      "replacement": "configurable: false,",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "INTRINSIC-OBJENUM-GRAPH-1 lifts the fixed v29 inventory. All inherited own descriptors already have configurable=false."
+    },
+    {
+      "id": "R3S02",
+      "file": "src/lib.rs",
+      "line": 142,
+      "op": "extra",
+      "original": "value: lift_value(value),\n                writable,",
+      "replacement": "value: match (row.key, value) {\n                    (Key::Symbol(_), v29::Value::Object(_)) => Value::Object(VALUES),\n                    _ => lift_value(value),\n                },\n                writable,",
+      "outcome": "killed",
+      "killedBy": [
+        "array_aliases",
+        "compare_retained_graph"
+      ],
+      "class": null,
+      "note": "The iterator alias wiring helper replaces inherited symbol-keyed object edges with the newly introduced values method"
+    },
+    {
+      "id": "S25",
+      "file": "src/lib.rs",
+      "line": 142,
+      "op": "extra",
+      "original": "value: lift_value(value),\n                writable,",
+      "replacement": "value: lift_value(value),\n                writable: writable && value != v29::Value::Undefined,",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "INTRINSIC-OBJENUM-GRAPH-1 lifts the fixed v29 inventory. No retained descriptor has writable=true and Value::Undefined, the only descriptors affected."
+    },
+    {
+      "id": "R3S05",
+      "file": "src/lib.rs",
+      "line": 146,
+      "op": "extra",
+      "original": "get: get.map(Id::from_v29),\n                set: set.map(Id::from_v29),",
+      "replacement": "get: get.map(Id::from_v29),\n                set: set.or(get).map(Id::from_v29),",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_retained_graph"
+      ],
+      "class": null,
+      "note": "A shared accessor constructor mistakes an omitted setter for an alias of the getter"
+    },
+    {
+      "id": "S15",
+      "file": "src/lib.rs",
+      "line": 146,
+      "op": "extra",
+      "original": "get: get.map(Id::from_v29),",
+      "replacement": "get: get.or(set).map(Id::from_v29),",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "INTRINSIC-OBJENUM-GRAPH-1 preserves every getter absence. The locked v29 graph has no setter-only accessors, the only descriptors on which this edit would change the getter."
+    },
+    {
+      "id": "S17",
+      "file": "src/lib.rs",
+      "line": 146,
+      "op": "extra",
+      "original": "get: get.map(Id::from_v29),\n                set: set.map(Id::from_v29),",
+      "replacement": "get: set.map(Id::from_v29),\n                set: get.map(Id::from_v29),",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_retained_graph"
+      ],
+      "class": null,
+      "note": "Inherited getter and setter positions are reversed"
+    },
+    {
+      "id": "S18",
+      "file": "src/lib.rs",
+      "line": 146,
+      "op": "extra",
+      "original": "get: get.map(Id::from_v29),",
+      "replacement": "get: get.and(None),",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_retained_graph"
+      ],
+      "class": null,
+      "note": "Inherited getter pointers are absent"
+    },
+    {
+      "id": "S16",
+      "file": "src/lib.rs",
+      "line": 147,
+      "op": "extra",
+      "original": "set: set.map(Id::from_v29),",
+      "replacement": "set: set.or(get).map(Id::from_v29),",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_retained_graph"
+      ],
+      "class": null,
+      "note": "Getter-only accessors gain a setter"
+    },
+    {
+      "id": "S31",
+      "file": "src/lib.rs",
+      "line": 157,
+      "op": "extra",
+      "original": "        enumerable: false,\n        configurable: false,",
+      "replacement": "        enumerable: true,\n        configurable: false,",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_object_own_rows",
+        "compare_method_records",
+        "exact_utf16_queries"
+      ],
+      "class": null,
+      "note": "New metadata rows are enumerable"
+    },
+    {
+      "id": "S32",
+      "file": "src/lib.rs",
+      "line": 161,
+      "op": "extra",
+      "original": "            writable: false,",
+      "replacement": "            writable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_object_own_rows",
+        "compare_method_records",
+        "exact_utf16_queries"
+      ],
+      "class": null,
+      "note": "New metadata rows are writable"
+    },
+    {
+      "id": "S26",
+      "file": "src/lib.rs",
+      "line": 172,
+      "op": "extra",
+      "original": "    for row in original.own {",
+      "replacement": "    for row in original.own.iter().rev() {",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_retained_graph",
+        "compare_object_own_rows"
+      ],
+      "class": null,
+      "note": "Retained own order is reversed"
+    },
+    {
+      "id": "R3S01",
+      "file": "src/lib.rs",
+      "line": 173,
+      "op": "extra",
+      "original": "own.push(lift_own(row));",
+      "replacement": "let lifted = lift_own(row);\n        if !own.iter().any(|existing: &OwnProperty| existing.property == lifted.property) {\n            own.push(lifted);\n        }",
+      "outcome": "killed",
+      "killedBy": [
+        "array_aliases",
+        "compare_retained_graph"
+      ],
+      "class": null,
+      "note": "Deduplicating descriptor payloads erases secondary keys that intentionally alias an existing edge"
+    },
+    {
+      "id": "S27",
+      "file": "src/lib.rs",
+      "line": 177,
+      "op": "extra",
+      "original": "Key::String(\"defineProperty\") => {",
+      "replacement": "Key::String(\"defineProperties\") => {",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_object_own_rows"
+      ],
+      "class": null,
+      "note": "Entries is inserted after the plural method"
+    },
+    {
+      "id": "S29",
+      "file": "src/lib.rs",
+      "line": 178,
+      "op": "extra",
+      "original": "frozen_data(\"entries\", Value::Object(ENTRIES))",
+      "replacement": "frozen_data(\"entries\", Value::Object(VALUES))",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_object_own_rows",
+        "exact_utf16_queries"
+      ],
+      "class": null,
+      "note": "Entries descriptor points to Object.values"
+    },
+    {
+      "id": "S28",
+      "file": "src/lib.rs",
+      "line": 180,
+      "op": "extra",
+      "original": "Key::String(\"setPrototypeOf\") => {",
+      "replacement": "Key::String(\"seal\") => {",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_object_own_rows"
+      ],
+      "class": null,
+      "note": "Values is inserted before setPrototypeOf"
+    },
+    {
+      "id": "S30",
+      "file": "src/lib.rs",
+      "line": 181,
+      "op": "extra",
+      "original": "frozen_data(\"values\", Value::Object(VALUES))",
+      "replacement": "frozen_data(\"values\", Value::Object(Id::from_v29(v29::intrinsic(\"Array.prototype.values\").unwrap())))",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_object_own_rows",
+        "exact_utf16_queries"
+      ],
+      "class": null,
+      "note": "Values descriptor points to Array.prototype.values"
+    },
+    {
+      "id": "R3S03",
+      "file": "src/lib.rs",
+      "line": 187,
+      "op": "extra",
+      "original": "    Object {\n        prototype: original.prototype",
+      "replacement": "    if own.len() > 1 { own.rotate_left(1); }\n    Object {\n        prototype: original.prototype",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_retained_graph",
+        "compare_object_own_rows"
+      ],
+      "class": null,
+      "note": "A circular descriptor list resumes from the slot after its initial cursor"
+    },
+    {
+      "id": "S19",
+      "file": "src/lib.rs",
+      "line": 188,
+      "op": "extra",
+      "original": "prototype: original.prototype.map(Id::from_v29),",
+      "replacement": "prototype: original.prototype.or_else(|| v29::intrinsic(\"Object.prototype\")).map(Id::from_v29),",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_retained_graph"
+      ],
+      "class": null,
+      "note": "Absent predecessor prototype is replaced by Object.prototype"
+    },
+    {
+      "id": "R2S21",
+      "file": "src/lib.rs",
+      "line": 189,
+      "op": "extra",
+      "original": "        call: original.call,\n        construct: original.construct,",
+      "replacement": "        call: original.construct,\n        construct: original.call,",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_retained_graph"
+      ],
+      "class": null,
+      "note": "Transposed predecessor call and construction dispatch fields"
+    },
+    {
+      "id": "S20",
+      "file": "src/lib.rs",
+      "line": 189,
+      "op": "extra",
+      "original": "call: original.call,",
+      "replacement": "call: if original.call == Dispatch::ThrowTypeError { Dispatch::Native } else { original.call },",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_retained_graph"
+      ],
+      "class": null,
+      "note": "ThrowTypeError call role becomes native"
+    },
+    {
+      "id": "S21",
+      "file": "src/lib.rs",
+      "line": 190,
+      "op": "extra",
+      "original": "construct: original.construct,",
+      "replacement": "construct: if original.construct == Dispatch::Absent { Dispatch::ThrowTypeError } else { original.construct },",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_retained_graph"
+      ],
+      "class": null,
+      "note": "Non-constructors acquire ThrowTypeError dispatch"
+    },
+    {
+      "id": "R2S20",
+      "file": "src/lib.rs",
+      "line": 191,
+      "op": "extra",
+      "original": "        extensible: original.extensible,",
+      "replacement": "        extensible: !original.extensible,",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_retained_graph"
+      ],
+      "class": null,
+      "note": "Reads the predecessor extensibility bit as a frozen flag"
+    },
+    {
+      "id": "S22",
+      "file": "src/lib.rs",
+      "line": 191,
+      "op": "extra",
+      "original": "extensible: original.extensible,",
+      "replacement": "extensible: original.extensible || id.name() == \"Object\",",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_retained_graph"
+      ],
+      "class": null,
+      "note": "Object constructor becomes extensible"
+    },
+    {
+      "id": "R2S22",
+      "file": "src/lib.rs",
+      "line": 192,
+      "op": "extra",
+      "original": "        own: Box::leak(own.into_boxed_slice()),",
+      "replacement": "        own: {\n            own.sort_unstable_by_key(|row| match row.key { Key::String(key) => key, Key::Symbol(id) => id.name() });\n            Box::leak(own.into_boxed_slice())\n        },",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_retained_graph",
+        "compare_object_own_rows"
+      ],
+      "class": null,
+      "note": "Sorts inherited descriptor sequences for lookup"
+    },
+    {
+      "id": "S35",
+      "file": "src/lib.rs",
+      "line": 199,
+      "op": "extra",
+      "original": "prototype: Some(intrinsic(\"Function.prototype\")",
+      "replacement": "prototype: Some(intrinsic(\"Object.prototype\")",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_method_records"
+      ],
+      "class": null,
+      "note": "New methods inherit from Object.prototype"
+    },
+    {
+      "id": "R2S24",
+      "file": "src/lib.rs",
+      "line": 200,
+      "op": "extra",
+      "original": "        call: Dispatch::Native,",
+      "replacement": "        call: Dispatch::ThrowTypeError,",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_method_records"
+      ],
+      "class": null,
+      "note": "Dispatches new methods through restricted function stubs"
+    },
+    {
+      "id": "S36",
+      "file": "src/lib.rs",
+      "line": 201,
+      "op": "extra",
+      "original": "        construct: Dispatch::Absent,",
+      "replacement": "        construct: Dispatch::Native,",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_method_records"
+      ],
+      "class": null,
+      "note": "New methods are constructible"
+    },
+    {
+      "id": "R2S25",
+      "file": "src/lib.rs",
+      "line": 202,
+      "op": "extra",
+      "original": "        extensible: false,",
+      "replacement": "        extensible: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_method_records"
+      ],
+      "class": null,
+      "note": "Leaves new built-ins extensible"
+    },
+    {
+      "id": "R2S23",
+      "file": "src/lib.rs",
+      "line": 204,
+      "op": "extra",
+      "original": "frozen_data(\"length\", Value::NumberBits(0x3ff0_0000_0000_0000)),\n            frozen_data(\"name\", Value::String(name)),",
+      "replacement": "frozen_data(\"name\", Value::String(name)),\n            frozen_data(\"length\", Value::NumberBits(0x3ff0_0000_0000_0000)),",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_method_records"
+      ],
+      "class": null,
+      "note": "Builds the standard method metadata in reverse order"
+    },
+    {
+      "id": "S33",
+      "file": "src/lib.rs",
+      "line": 204,
+      "op": "extra",
+      "original": "0x3ff0_0000_0000_0000",
+      "replacement": "0x4000_0000_0000_0000",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_method_records"
+      ],
+      "class": null,
+      "note": "New methods give length 2"
+    },
+    {
+      "id": "S34",
+      "file": "src/lib.rs",
+      "line": 219,
+      "op": "extra",
+      "original": "enumeration_method(\"values\")",
+      "replacement": "enumeration_method(\"Object.values\")",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_method_records"
+      ],
+      "class": null,
+      "note": "Values method gets its qualified name"
+    },
+    {
+      "id": "S50",
+      "file": "src/lib.rs",
+      "line": 228,
+      "op": "extra",
+      "original": "    &GRAPH[&id]",
+      "replacement": "    Box::leak(Box::new(GRAPH[&id]))",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "INTRINSIC-OBJENUM-GRAPH-1 and METHOD-1 immutable contents and static lifetimes are unchanged. The standalone Contract excludes reference addresses and initialization strategy, and the Decisions reserve storage ceilings to integrated qualification."
+    },
+    {
+      "id": "R2S29",
+      "file": "src/lib.rs",
+      "line": 233,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+      "replacement": "    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().map(|unit| unit & 0xff))),\n    )",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-lookup-grammar::own_string_compares_entire_utf16_units"
+      ],
+      "class": null,
+      "note": "Compresses UTF-16 to one-byte key input without checking high bytes"
+    },
+    {
+      "id": "R2S30",
+      "file": "src/lib.rs",
+      "line": 233,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+      "replacement": "    let key = key.split(|unit| *unit == 0).next().unwrap_or_default();\n    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_utf16_misses"
+      ],
+      "class": null,
+      "note": "Uses a zero-terminated UTF-16 key scanner"
+    },
+    {
+      "id": "R2S31",
+      "file": "src/lib.rs",
+      "line": 233,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+      "replacement": "    let narrowed = String::from_utf16_lossy(key);\n    let units: Vec<_> = narrowed.chars().filter(|c| *c != '\\u{fffd}').flat_map(|c| {\n        let mut units = [0; 2];\n        c.encode_utf16(&mut units).to_vec()\n    }).collect();\n    let key = units.as_slice();\n    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_utf16_misses",
+        "queries_match_independent_descriptor_search"
+      ],
+      "class": null,
+      "note": "Skips replacement characters after lossy UTF-16 decoding"
+    },
+    {
+      "id": "R2S32",
+      "file": "src/lib.rs",
+      "line": 233,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+      "replacement": "    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if key.starts_with(&name.encode_utf16().collect::<Vec<_>>())),\n    )",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-lookup-grammar::string_query_uses_only_the_given_owner",
+        "exact_utf16_misses",
+        "queries_match_independent_descriptor_search"
+      ],
+      "class": null,
+      "note": "Treats matching property prefixes as exact"
+    },
+    {
+      "id": "R2S33",
+      "file": "src/lib.rs",
+      "line": 233,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+      "replacement": "    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if key.ends_with(&name.encode_utf16().collect::<Vec<_>>())),\n    )",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-lookup-grammar::own_string_compares_entire_utf16_units",
+        "adv-lookup-grammar::string_query_uses_only_the_given_owner",
+        "adv-metadata-boundaries::own_string_preserves_leading_ascii_whitespace",
+        "exact_utf16_misses",
+        "queries_match_independent_descriptor_search"
+      ],
+      "class": null,
+      "note": "Compares only the key-width suffix of the search input"
+    },
+    {
+      "id": "R2S34",
+      "file": "src/lib.rs",
+      "line": 233,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+      "replacement": "    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied().filter(|unit| !matches!(unit, 0x200B..=0x200D)))),\n    )",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-lookup-grammar::own_string_compares_entire_utf16_units"
+      ],
+      "class": null,
+      "note": "An identifier normalizer drops zero-width controls before key comparison"
+    },
+    {
+      "id": "R2S35",
+      "file": "src/lib.rs",
+      "line": 233,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+      "replacement": "    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    ).or_else(|| {\n        let grandparent = object(object(id).prototype?).prototype?;\n        own_string(grandparent, key)\n    })",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-lookup-grammar::string_query_uses_only_the_given_owner"
+      ],
+      "class": null,
+      "note": "Prototype fallback starts from the parent of the first cached prototype"
+    },
+    {
+      "id": "R2S36",
+      "file": "src/lib.rs",
+      "line": 233,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+      "replacement": "    object(id).own.iter().find(\n        |row| { let name = match row.key { Key::String(name) => name, Key::Symbol(id) => id.name() }; name.encode_utf16().eq(key.iter().copied()) },\n    )",
+      "outcome": "killed",
+      "killedBy": [
+        "string_and_symbol_separation"
+      ],
+      "class": null,
+      "note": "Conflates symbol names with actual string keys"
+    },
+    {
+      "id": "R3S08",
+      "file": "src/lib.rs",
+      "line": 233,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(",
+      "replacement": "    let start = key.iter().position(|unit| *unit != 0x20).unwrap_or(key.len());\n    let key = &key[start..];\n    object(id).own.iter().find(",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-metadata-boundaries::own_string_preserves_leading_ascii_whitespace"
+      ],
+      "class": null,
+      "note": "The own-name scanner skips leading ASCII spaces as if it were reading a token"
+    },
+    {
+      "id": "S38",
+      "file": "src/lib.rs",
+      "line": 233,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(",
+      "replacement": "    let key = key.strip_suffix(&[0x20]).unwrap_or(key);\n    object(id).own.iter().find(",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_utf16_misses"
+      ],
+      "class": null,
+      "note": "Own String query accepts one trailing ASCII space"
+    },
+    {
+      "id": "S39",
+      "file": "src/lib.rs",
+      "line": 233,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(",
+      "replacement": "    let end = key.iter().position(|unit| (0xdc00..=0xdfff).contains(unit)).unwrap_or(key.len());\n    let key = &key[..end];\n    object(id).own.iter().find(",
+      "outcome": "killed",
+      "killedBy": [
+        "queries_match_independent_descriptor_search"
+      ],
+      "class": null,
+      "note": "Own String lookup truncates on a low surrogate"
+    },
+    {
+      "id": "S40",
+      "file": "src/lib.rs",
+      "line": 233,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(",
+      "replacement": "    let key = key.strip_prefix(&[0xfeff]).unwrap_or(key);\n    object(id).own.iter().find(",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_utf16_misses"
+      ],
+      "class": null,
+      "note": "Own String query strips a BOM"
+    },
+    {
+      "id": "S41",
+      "file": "src/lib.rs",
+      "line": 233,
+      "op": "extra",
+      "original": "    object(id).own.iter().find(",
+      "replacement": "    if id.name() == \"Object\" && key == [0x5f,0x5f,0x64,0x65,0x66,0x69,0x6e,0x65,0x47,0x65,0x74,0x74,0x65,0x72,0x5f,0x5f] { return own_string(object(id).prototype.unwrap(), key); }\n    object(id).own.iter().find(",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "INTRINSIC-OBJENUM-QUERY-1 selects an own descriptor by name. __defineGetter__ is absent from both Object and its immediate prototype Function.prototype in the fixed manifest. This fallback always returns None on its sole input."
+    },
+    {
+      "id": "S42",
+      "file": "src/lib.rs",
+      "line": 240,
+      "op": "extra",
+      "original": "    object(id)\n        .own",
+      "replacement": "    let mut id = id;\n    while let Some(parent) = object(id).prototype {\n        if object(id).own.iter().any(|row| row.key == Key::Symbol(key)) { break; }\n        id = parent;\n    }\n    object(id)\n        .own",
+      "outcome": "killed",
+      "killedBy": [
+        "symbol_boundary",
+        "queries_match_independent_descriptor_search"
+      ],
+      "class": null,
+      "note": "Symbol query accidentally walks prototypes"
+    },
+    {
+      "id": "R2S26",
+      "file": "src/lib.rs",
+      "line": 248,
+      "op": "extra",
+      "original": "    id.as_v29().and_then(v29::scalar_slot)",
+      "replacement": "    id.as_v29().and_then(v29::scalar_slot).map(|slot| match slot { ScalarSlot::BooleanData(_) => ScalarSlot::BooleanData(true), other => other })",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_retained_graph"
+      ],
+      "class": null,
+      "note": "Copies the Boolean scalar type but defaults its payload"
+    },
+    {
+      "id": "S37",
+      "file": "src/lib.rs",
+      "line": 248,
+      "op": "extra",
+      "original": "    id.as_v29().and_then(v29::scalar_slot)",
+      "replacement": "    if id == VALUES { Some(ScalarSlot::NumberData(0)) } else { id.as_v29().and_then(v29::scalar_slot) }",
+      "outcome": "killed",
+      "killedBy": [
+        "compare_method_records"
+      ],
+      "class": null,
+      "note": "Object.values acquires a NumberData slot"
+    },
+    {
+      "id": "R2S27",
+      "file": "src/lib.rs",
+      "line": 255,
+      "op": "extra",
+      "original": "        .map(|recipe| Global {",
+      "replacement": "        .filter(|recipe| recipe.writable)\n        .map(|recipe| Global {",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipe_comparison"
+      ],
+      "class": null,
+      "note": "Excludes readonly bindings from initial recipes"
+    },
+    {
+      "id": "S46",
+      "file": "src/lib.rs",
+      "line": 255,
+      "op": "extra",
+      "original": "        .map(|recipe| Global {",
+      "replacement": "        .rev()\n        .map(|recipe| Global {",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipe_comparison"
+      ],
+      "class": null,
+      "note": "Global recipes are reversed"
+    },
+    {
+      "id": "S43",
+      "file": "src/lib.rs",
+      "line": 259,
+      "op": "extra",
+      "original": "                v29::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentGlobal,",
+      "replacement": "                v29::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentConstructor,",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipe_comparison"
+      ],
+      "class": null,
+      "note": "globalThis takes the constructor dynamic recipe"
+    },
+    {
+      "id": "S44",
+      "file": "src/lib.rs",
+      "line": 260,
+      "op": "extra",
+      "original": "                v29::GlobalValue::CompartmentConstructor => GlobalValue::CompartmentConstructor,",
+      "replacement": "                v29::GlobalValue::CompartmentConstructor => GlobalValue::Static(Value::Undefined),",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipe_comparison"
+      ],
+      "class": null,
+      "note": "Compartment constructor is stored as static undefined"
+    },
+    {
+      "id": "R2S28",
+      "file": "src/lib.rs",
+      "line": 262,
+      "op": "extra",
+      "original": "            writable: recipe.writable,\n            enumerable: recipe.enumerable,\n            configurable: recipe.configurable,",
+      "replacement": "            writable: recipe.configurable,\n            enumerable: recipe.enumerable,\n            configurable: recipe.writable,",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "INTRINSIC-OBJENUM-GLOBALS-1 requires the fixed recipe flags. The two swapped flags are equal in every predecessor recipe."
+    },
+    {
+      "id": "S45",
+      "file": "src/lib.rs",
+      "line": 263,
+      "op": "extra",
+      "original": "enumerable: recipe.enumerable,",
+      "replacement": "enumerable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipe_comparison"
+      ],
+      "class": null,
+      "note": "Global lift makes recipes enumerable"
+    },
+    {
+      "id": "R2S37",
+      "file": "src/lib.rs",
+      "line": 276,
+      "op": "extra",
+      "original": "    v29::is_protected(name)",
+      "replacement": "    initial_globals().iter().any(|recipe| recipe.name.encode_utf16().eq(name.iter().copied()))",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-lookup-grammar::protection_preserves_predecessor_non_recipe_names"
+      ],
+      "class": null,
+      "note": "Uses initial recipes as the protection inventory and misses reserved names without a recipe"
+    },
+    {
+      "id": "R2S38",
+      "file": "src/lib.rs",
+      "line": 276,
+      "op": "extra",
+      "original": "    v29::is_protected(name)",
+      "replacement": "    let name = name.split(|unit| *unit == u16::from(b'.')).next().unwrap_or_default();\n    v29::is_protected(name)",
+      "outcome": "killed",
+      "killedBy": [
+        "protected_names",
+        "generated_lookup_and_protection_spellings"
+      ],
+      "class": null,
+      "note": "Uses a protected root name for all qualified spellings"
+    },
+    {
+      "id": "R2S39",
+      "file": "src/lib.rs",
+      "line": 276,
+      "op": "extra",
+      "original": "    v29::is_protected(name)",
+      "replacement": "    let narrowed: Vec<_> = name.iter().map(|unit| unit & 0xff).collect();\n    v29::is_protected(&narrowed)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-lookup-grammar::protection_preserves_literal_utf16_spelling"
+      ],
+      "class": null,
+      "note": "Narrows the protection key to one byte per UTF-16 unit"
+    },
+    {
+      "id": "R2S40",
+      "file": "src/lib.rs",
+      "line": 276,
+      "op": "extra",
+      "original": "    v29::is_protected(name)",
+      "replacement": "    let units: Vec<_> = name.iter().copied().filter(|unit| !matches!(unit, 0x200B..=0x200D)).collect();\n    v29::is_protected(&units)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-lookup-grammar::protection_preserves_literal_utf16_spelling"
+      ],
+      "class": null,
+      "note": "Drops zero-width controls in a reserved-name scanner"
+    },
+    {
+      "id": "R2S41",
+      "file": "src/lib.rs",
+      "line": 276,
+      "op": "extra",
+      "original": "    v29::is_protected(name)",
+      "replacement": "    v29::is_protected(name) || name.first().is_some_and(|&first| first == u16::from(b'%'))\n        && name.last().is_some_and(|&last| last == u16::from(b'%'))\n        && v29::is_protected(&name[1..name.len().saturating_sub(1).max(1)])",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-lookup-grammar::protection_preserves_literal_utf16_spelling"
+      ],
+      "class": null,
+      "note": "Accepts specification percent-delimited aliases in the protection predicate"
+    },
+    {
+      "id": "R2S42",
+      "file": "src/lib.rs",
+      "line": 276,
+      "op": "extra",
+      "original": "    v29::is_protected(name)",
+      "replacement": "    v29::is_protected(name) && name.len() > 1",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "INTRINSIC-OBJENUM-PROTECT-1 preserves the predecessor predicate. All 65,536 single UTF-16 units yield false for the pinned predicate."
+    },
+    {
+      "id": "R3S09",
+      "file": "src/lib.rs",
+      "line": 276,
+      "op": "extra",
+      "original": "    v29::is_protected(name)\n}",
+      "replacement": "    let start = name.iter().position(|unit| *unit != 0x09).unwrap_or(name.len());\n    v29::is_protected(&name[start..])\n}",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-metadata-boundaries::protection_preserves_ascii_whitespace"
+      ],
+      "class": null,
+      "note": "The protection lookup reuses tab-indented line parsing for bootstrap binding names"
+    },
+    {
+      "id": "R3S11",
+      "file": "src/lib.rs",
+      "line": 276,
+      "op": "extra",
+      "original": "    v29::is_protected(name)\n}",
+      "replacement": "    v29::is_protected(name)\n        || [ENTRIES, VALUES].iter().any(|id| id.name().encode_utf16().eq(name.iter().copied()))\n}",
+      "outcome": "killed",
+      "killedBy": [
+        "protected_names"
+      ],
+      "class": null,
+      "note": "Protection rebuilding accidentally includes the two newly installed intrinsic names"
+    },
+    {
+      "id": "S47",
+      "file": "src/lib.rs",
+      "line": 276,
+      "op": "extra",
+      "original": "    v29::is_protected(name)",
+      "replacement": "    let name = name.strip_prefix(&[0x20]).unwrap_or(name);\n    v29::is_protected(name)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-inputs::protection_preserves_space_and_low_surrogate",
+        "adv-metadata-boundaries::protection_preserves_ascii_whitespace"
+      ],
+      "class": null,
+      "note": "Protection accepts a leading ASCII space before a locked name"
+    },
+    {
+      "id": "S48",
+      "file": "src/lib.rs",
+      "line": 276,
+      "op": "extra",
+      "original": "    v29::is_protected(name)",
+      "replacement": "    let name = name.strip_suffix(&[0xdc00]).unwrap_or(name);\n    v29::is_protected(name)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-exact-inputs::protection_preserves_space_and_low_surrogate"
+      ],
+      "class": null,
+      "note": "Protection drops trailing unpaired low surrogate DC00"
+    },
+    {
+      "id": "S49",
+      "file": "src/lib.rs",
+      "line": 276,
+      "op": "extra",
+      "original": "    v29::is_protected(name)",
+      "replacement": "    static SPELLINGS: LazyLock<std::sync::Mutex<std::collections::HashSet<Vec<u16>>>> = LazyLock::new(|| std::sync::Mutex::new(std::collections::HashSet::new()));\n    SPELLINGS.lock().unwrap().insert(name.to_vec());\n    v29::is_protected(name)",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": "equivalent",
+      "note": "INTRINSIC-OBJENUM-PROTECT-1 lookup results are unchanged. The standalone Contract and Decisions put storage ceilings outside this unit, while the integrated provider must reject this retention under INTRINSIC-PROVIDER-STORAGE-1."
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

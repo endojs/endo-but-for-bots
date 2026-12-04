@@ -1,0 +1,58 @@
+[
+  {
+    "id": "F01",
+    "file": "src/lib.rs",
+    "find": "pub fn intrinsic(name: &str) -> Option<Id> {",
+    "replace": "pub fn intrinsic(name: &str) -> Option<Id> {\n    let canonical = name.replace('\\\\', \".\");\n    let name = canonical.as_str();",
+    "note": "A namespace path adapter accepts backslash separators."
+  },
+  {
+    "id": "F02",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().eq(key.iter().copied().filter(|unit| *unit != 0x000d))",
+    "note": "A CRLF parser shares its carriage-return filtering with own-key matching."
+  },
+  {
+    "id": "F03",
+    "file": "src/lib.rs",
+    "find": "    v29::is_protected(name)",
+    "replace": "    v29::is_protected(name.split(|unit| *unit == u16::from(b'=')).next().unwrap_or_default())",
+    "note": "A bootstrap binding parser accepts its assignment form as a bare protected name."
+  },
+  {
+    "id": "F04",
+    "file": "src/lib.rs",
+    "find": "        construct: original.construct,",
+    "replace": "        construct: if original.call == Dispatch::ThrowTypeError { Dispatch::ThrowTypeError } else { original.construct },",
+    "note": "Restricted functions inherit a throwing construction handler even when construction is absent."
+  },
+  {
+    "id": "F05",
+    "file": "src/lib.rs",
+    "find": "                set: set.map(Id::from_v29),",
+    "replace": "                set: set.map(Id::from_v29).or_else(|| get.map(Id::from_v29).filter(|id| id.name().starts_with(\"get \"))),",
+    "note": "The reflective accessor adapter defaults a missing setter to the getter when it recognizes an accessor display name."
+  },
+  {
+    "id": "F06",
+    "file": "src/lib.rs",
+    "find": "    id.as_v29().and_then(v29::scalar_slot)",
+    "replace": "    id.as_v29().and_then(v29::scalar_slot).map(|slot| match slot { ScalarSlot::NumberData(bits) => ScalarSlot::NumberData(bits & i64::MAX as u64), other => other })",
+    "note": "An unsigned numeric scalar adapter drops the sign bit."
+  },
+  {
+    "id": "F07",
+    "file": "src/lib.rs",
+    "find": "                v29::GlobalValue::Static(value) => GlobalValue::Static(lift_value(value)),",
+    "replace": "                v29::GlobalValue::Static(v29::Value::NumberBits(bits)) => GlobalValue::Static(Value::NumberBits((bits as f64).to_bits())),\n                v29::GlobalValue::Static(value) => GlobalValue::Static(lift_value(value)),",
+    "note": "Static numeric recipe lifting confuses NumberBits with an integer-valued number."
+  },
+  {
+    "id": "F08",
+    "file": "src/lib.rs",
+    "find": "        .find(|row| row.key == Key::Symbol(key))",
+    "replace": "        .find(|row| matches!(row.key, Key::Symbol(candidate) if candidate.name().starts_with(key.name())))",
+    "note": "A name-indexed symbol query mistakes prefix matching for identity matching."
+  }
+]
