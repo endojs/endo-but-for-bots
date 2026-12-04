@@ -1,7 +1,7 @@
 {
   "implHash": "5252a5adc2261a45b0420327b5949aae760cc1cfe965cd16676bae2204e78bfe",
-  "checkHash": "6b19a21c63335af900230a92ef395dd126da40a135919a2c8ed3004e424ba2cd",
-  "baselineMs": 1631,
+  "checkHash": "2bb0d7744e4e89619ef0bac1b59ee5bdabdc1b33a5678832ac27dc8fa9c0d5a2",
+  "baselineMs": 1315,
   "operators": {
     "comparison": 0,
     "assignment": 0,
@@ -9,6 +9,35 @@
   },
   "generated": 0,
   "mutants": [
+    {
+      "id": "S11",
+      "file": "src/lib.rs",
+      "line": 21,
+      "op": "extra",
+      "original": "#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub struct Modifiers {\n    additions: u8,\n    removals: u8,\n}",
+      "replacement": "#[derive(Clone, Copy, Debug)]\npub struct Modifiers {\n    additions: u8,\n    removals: u8,\n}\n\nimpl PartialEq for Modifiers {\n    fn eq(&self, other: &Self) -> bool {\n        self.additions | self.removals == other.additions | other.removals\n    }\n}\n\nimpl Eq for Modifiers {}",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-contract::logical_updates_and_prefix_offsets_determine_equality"
+      ],
+      "class": null,
+      "note": "Compare only the set of affected flags and ignore the direction of their updates."
+    },
+    {
+      "id": "S17",
+      "file": "src/lib.rs",
+      "line": 33,
+      "op": "extra",
+      "original": "i: apply_flag(I, inherited.i),",
+      "replacement": "i: apply_flag(I, inherited.i || inherited.m),",
+      "outcome": "killed",
+      "killedBy": [
+        "short_grammar_and_flag_truth_tables",
+        "sampled_prefixes_with_arbitrary_elements"
+      ],
+      "class": null,
+      "note": "Read the multiline flag together with inherited ignoreCase after an adjacent packed-flag extraction error."
+    },
     {
       "id": "S09",
       "file": "src/lib.rs",
@@ -25,6 +54,21 @@
       "note": "Copy the inherited flag from the neighboring field when applying an update."
     },
     {
+      "id": "S15",
+      "file": "src/lib.rs",
+      "line": 72,
+      "op": "extra",
+      "original": "        *repeated |= flags & bit != 0;\n        flags |= bit;",
+      "replacement": "        *repeated = flags & bit != 0;\n        flags |= bit;",
+      "outcome": "killed",
+      "killedBy": [
+        "short_grammar_and_flag_truth_tables",
+        "sampled_prefixes_with_arbitrary_elements"
+      ],
+      "class": null,
+      "note": "Track only whether the most recently consumed letter was repeated, forgetting previous repeats."
+    },
+    {
       "id": "S03",
       "file": "src/lib.rs",
       "line": 85,
@@ -33,10 +77,55 @@
       "replacement": "first == MINUS || flag_bit(first).is_some() || matches!(first, 0x64 | 0x67 | 0x75 | 0x76 | 0x79)",
       "outcome": "killed",
       "killedBy": [
-        "adv-modifier-boundaries::global_only_flags_decline_without_charging"
+        "adv-modifier-boundaries::global_only_flags_decline_without_charging",
+        "adv-modifier-contract::only_exact_ascii_modifier_starters_dispatch"
       ],
       "class": null,
       "note": "The group dispatcher accepts the global flag alphabet as candidate scoped modifiers."
+    },
+    {
+      "id": "S13",
+      "file": "src/lib.rs",
+      "line": 85,
+      "op": "extra",
+      "original": "first == MINUS || flag_bit(first).is_some()",
+      "replacement": "first == MINUS || first == u32::from(b'!') || flag_bit(first).is_some()",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-contract::only_exact_ascii_modifier_starters_dispatch"
+      ],
+      "class": null,
+      "note": "A group dispatcher includes the negative-lookahead marker in the modifier candidate set."
+    },
+    {
+      "id": "S18",
+      "file": "src/lib.rs",
+      "line": 85,
+      "op": "extra",
+      "original": "        .is_some_and(|&first| first == MINUS || flag_bit(first).is_some())",
+      "replacement": "        .is_some_and(|&first| (first as u16) == MINUS as u16 || flag_bit(first).is_some())",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-contract::only_exact_ascii_modifier_starters_dispatch",
+        "sampled_prefixes_with_arbitrary_elements"
+      ],
+      "class": null,
+      "note": "Narrow the leading ASCII delimiter comparison to a UTF-16 code unit."
+    },
+    {
+      "id": "S14",
+      "file": "src/lib.rs",
+      "line": 90,
+      "op": "extra",
+      "original": "    let mut remaining = after_question;",
+      "replacement": "    if after_question == [MINUS] {\n        return Ok(None);\n    }\n    let mut remaining = after_question;",
+      "outcome": "killed",
+      "killedBy": [
+        "short_grammar_and_flag_truth_tables",
+        "sampled_prefixes_with_arbitrary_elements"
+      ],
+      "class": null,
+      "note": "Take an incomplete leading-minus opener as an unrecognized group kind."
     },
     {
       "id": "S04",
@@ -116,6 +205,21 @@
       "note": "Run list early errors before charging the colon."
     },
     {
+      "id": "S16",
+      "file": "src/lib.rs",
+      "line": 108,
+      "op": "extra",
+      "original": "    remaining = &remaining[1..];\n\n    // req: REMOD-EARLY-1",
+      "replacement": "    remaining = &remaining[1..];\n    if remaining.first() == Some(&COLON) {\n        charge_consume().map_err(PrefixError::Charge)?;\n        remaining = &remaining[1..];\n    }\n\n    // req: REMOD-EARLY-1",
+      "outcome": "killed",
+      "killedBy": [
+        "short_grammar_and_flag_truth_tables",
+        "sampled_prefixes_with_arbitrary_elements"
+      ],
+      "class": null,
+      "note": "Treat a second colon as part of the opener while skipping adjacent separators."
+    },
+    {
       "id": "S08",
       "file": "src/lib.rs",
       "line": 114,
@@ -138,7 +242,8 @@
       "replacement": "        modifiers: Modifiers {\n            additions,\n            removals: removals | if has_minus { flag_bit(after_question.get(additions.count_ones() as usize + 1).copied().unwrap_or(COLON)).unwrap_or(0) << 3 } else { 0 },",
       "outcome": "killed",
       "killedBy": [
-        "adv-modifier-boundaries::equivalent_mixed_lists_have_equal_updates"
+        "adv-modifier-boundaries::equivalent_mixed_lists_have_equal_updates",
+        "adv-modifier-contract::logical_updates_and_prefix_offsets_determine_equality"
       ],
       "class": null,
       "note": "Retain the first removed letter for diagnostics in the owned value, causing derived equality to depend on removal ordering."
@@ -152,10 +257,25 @@
       "replacement": "        modifiers: Modifiers {\n            additions,\n            removals: removals | if additions != 0 && removals != 0 { flag_bit(after_question[0]).unwrap_or(0) << 3 } else { 0 },",
       "outcome": "killed",
       "killedBy": [
-        "adv-modifier-boundaries::equivalent_mixed_lists_have_equal_updates"
+        "adv-modifier-boundaries::equivalent_mixed_lists_have_equal_updates",
+        "adv-modifier-contract::logical_updates_and_prefix_offsets_determine_equality"
       ],
       "class": null,
       "note": "A mixed-update encoding retains the first addition for diagnostic ordering, affecting derived equality."
+    },
+    {
+      "id": "S12",
+      "file": "src/lib.rs",
+      "line": 116,
+      "op": "extra",
+      "original": "        modifiers: Modifiers {\n            additions,\n            removals,",
+      "replacement": "        modifiers: Modifiers {\n            additions,\n            removals: removals | if additions == 0 {\n                flag_bit(after_question[1]).unwrap_or(0) << 3\n            } else {\n                0\n            },",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-contract::logical_updates_and_prefix_offsets_determine_equality"
+      ],
+      "class": null,
+      "note": "Keep the first letter of a removal-only update in a tag when using its leading-minus fast path."
     }
   ],
   "retained": [],
