@@ -253,10 +253,14 @@ impl<G: StoreGroup> Heap<'_, G> {
             },
         };
         self.validate_proxy_slots(slots.clone())?;
-        self.allocate_object_record(encode(&ProxyRecord::Proxy(slots))?, |_| Vec::new())
+        self.allocate_object_record(encode(&ProxyRecord::Proxy(slots))?, |_| Ok(Vec::new()))
     }
 
-    pub(crate) fn create_proxy_revoker(&mut self, proxy: ObjectId) -> Result<ObjectId, StoreError> {
+    pub(crate) fn create_proxy_revoker<E: From<StoreError>>(
+        &mut self,
+        proxy: ObjectId,
+        mut before_property: impl FnMut() -> Result<(), E>,
+    ) -> Result<ObjectId, E> {
         let identity = proxy
             .nonzero()
             .ok_or_else(|| corrupt("zero Proxy identity"))?;
@@ -273,6 +277,7 @@ impl<G: StoreGroup> Heap<'_, G> {
                 (length_key, Value::Number(0.0)),
                 (name_key, Value::String(Vec::new())),
             ] {
+                before_property()?;
                 push_own_property(
                     profile,
                     &mut changes,
@@ -282,7 +287,7 @@ impl<G: StoreGroup> Heap<'_, G> {
                 );
             }
             changes.push(prototype_override_change(id, &prototype));
-            changes
+            Ok(changes)
         })
     }
 
@@ -374,7 +379,9 @@ mod tests {
                 ProxyKind::Constructor,
             )
             .unwrap();
-        let revoker = heap.create_proxy_revoker(proxy).unwrap();
+        let revoker = heap
+            .create_proxy_revoker::<StoreError>(proxy, || Ok(()))
+            .unwrap();
         assert_eq!(heap.own_key_count(proxy).unwrap(), 0);
         assert_eq!(heap.kind(revoker).unwrap(), ObjectKind::ProxyRevoker);
         let string_key = |key: &str| OwnKey::String(key.encode_utf16().collect());

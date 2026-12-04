@@ -253,6 +253,17 @@ The native executable SHA-256 was
 The WASM SHA-256 was
 `1bc49e72c609ce5c2315e3ae109dcbe7c3829b5a8815b8a03d81f1a8624bbbef`.
 
+Both browser fixtures ran again with the two descriptor-definition debits during
+revoker creation. The base seed's setup consumed 136 credits.
+The pending-checkpoint resume still completed at 212 credits in the base fixture
+and 2,143 in the consumer fixture. Neither resume creates a revoker.
+The transaction-abort and one-credit-short cases preserved the committed image in both
+fixtures, and the settled checkpoints reopened across SQLite and IndexedDB.
+The corrected native executable SHA-256 was
+`cd6e9173342d0000bd04a980beab8c80465ad155b659bae7f2e819c6b335dca4`.
+The corrected browser WASM SHA-256 was
+`545e0db04e0b38b6d0bc3c8936812f3cd712e4c6cf1ea156f37f88ced3e45e38`.
+
 ## Native fuel and point reads
 
 The [native delivery tests](../../tests/proxy62_fuel_reads.rs) compare paid work with
@@ -265,6 +276,23 @@ In a comparison of two 65-unit strings each operand required two credits.
 A budget with only one left at that boundary preserved the unused credit.
 Reflect.apply required 39 credits through a Proxy and 34 with an ordinary callable.
 Both role checks observed only the object's role before any slot edges were required.
+
+With the same cancellation and retry checks, the native delivery fixtures now cover
+Has, Delete, Define, Set, both prototype methods and both extensibility methods.
+The creation fixture takes 11 credits for `new Proxy(target, handler)` and 22 for
+`Proxy.revocable(target, handler)`. The latter includes one debit before each
+definition of the revoker's `length` and `name`.
+The point traces distinguish each definition and verify that a failed attempt preserves
+the allocation frontier. Calling the fixture's active revoker takes nine credits and
+calling the consumed revoker takes eight.
+
+The [invocation checks](../../tests/proxy62_invocation.rs) exercise bound and nested
+Proxy calls, constructor validation order and fallback through a foreign compartment.
+The [reentry checks](../../tests/proxy62_reentrant_semantics.rs) observe handler
+mutation, revocation, abrupt completions and coercion from guest code.
+The [prototype checks](../../tests/proxy62_prototype.rs) cover an installed Proxy
+prototype after revocation, including ordinary own-property access and
+`super` lookup.
 
 ## Native Proxy and revoker reachability witness
 

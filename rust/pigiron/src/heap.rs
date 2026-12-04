@@ -818,18 +818,18 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
         object: Object,
         extra: impl FnOnce(ObjectId) -> Vec<Change>,
     ) -> Result<ObjectId, StoreError> {
-        self.allocate_object_record(object.encode(), extra)
+        self.allocate_object_record(object.encode(), |id| Ok(extra(id)))
     }
 
-    fn allocate_object_record(
+    fn allocate_object_record<E: From<StoreError>>(
         &mut self,
         record: Vec<u8>,
-        extra: impl FnOnce(ObjectId) -> Vec<Change>,
-    ) -> Result<ObjectId, StoreError> {
+        extra: impl FnOnce(ObjectId) -> Result<Vec<Change>, E>,
+    ) -> Result<ObjectId, E> {
         let (next, allocation) = self.next_object_allocation()?;
         let id = ObjectId::from_bytes(next.to_be_bytes());
         let header = [allocation, Change::Put(object_key(id, 1), record)];
-        let mut extra = extra(id);
+        let mut extra = extra(id)?;
         if extra.is_empty() {
             self.stage(&header)?;
         } else {

@@ -66,3 +66,34 @@ fn prototype_traps_validate_results_and_compare_post_trap_target() {
     "#,
     );
 }
+
+#[test]
+fn a_revoked_proxy_in_an_ordinary_prototype_chain_preserves_own_property_access() {
+    check(
+        r#"
+        let trace = '';
+        const pair = Proxy.revocable({x: 7}, {
+          get(t, k, r) { trace += 'g'; return Reflect.get(t, k, r); },
+          has(t, k) { trace += 'h'; return Reflect.has(t, k); },
+          set(t, k, v, r) { trace += 's'; return Reflect.set(t, k, v, r); }
+        });
+        const child = { own: 11, fromSuper() { return super.x; } };
+        Object.setPrototypeOf(child, pair.proxy);
+        if (child.x !== 7 || !('x' in child) || child.fromSuper() !== 7) throw 1;
+        child.written = 13;
+        if (trace !== 'ghgs' || child.written !== 13) throw 2;
+        pair.revoke();
+        function revoked(f) {
+          try { f(); } catch (e) { return e instanceof TypeError; }
+          return false;
+        }
+        const activeTrace = trace;
+        const blocked = revoked(() => child.x) && revoked(() => 'x' in child)
+          && revoked(() => { child.missing = 5; }) && revoked(() => child.fromSuper());
+        child.own = 17;
+        blocked && trace === activeTrace && child.own === 17 && ('written' in child)
+          && !Object.getOwnPropertyDescriptor(child, 'missing')
+          && Object.getPrototypeOf(child) === pair.proxy;
+        "#,
+    );
+}

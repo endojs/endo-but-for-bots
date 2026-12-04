@@ -32,7 +32,10 @@ impl<G: StoreGroup> Vm<'_, G> {
     pub(in crate::vm) fn create_revocable_proxy(&mut self, args: &[Value]) -> VmResult<Value> {
         let proxy = self.create_guest_proxy(args)?;
         self.charge(1)?;
-        let revoke = self.heap.create_proxy_revoker(proxy)?;
+        let fuel = &mut self.fuel;
+        let revoke = self
+            .heap
+            .create_proxy_revoker(proxy, || Self::debit(fuel, 1))?;
         self.charge(1)?;
         let result = Value::Object(self.heap.allocate(ObjectKind::Ordinary)?);
         for (name, value) in [("proxy", proxy), ("revoke", revoke)] {
