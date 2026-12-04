@@ -1120,3 +1120,62 @@ Require matching iterator and pattern acquisition offsets and adaptation modes.
 Check pending completion signatures in their saved order against the site's permitted
 paths, including the loop-close form where applicable.
 A structurally valid slot or a count match alone does not discharge these checks.
+
+### Realm template sites in format 68
+
+A [template site](script-template-literals.md) roots its exact Code and cooked Array
+within the persistent Realm.
+Follow the cooked Array's own frozen `raw` descriptor to the raw Array.
+A cache entry supplies no additional compartment grant.
+Match the function and instruction offset to the verified TemplateObject operation.
+Verify the two distinct frozen arrays, their segment values and exact index companions
+before reporting membership.
+Sharing equal strings does not permit sharing arrays across different sites.
+
+### Proxies and revokers in format 68
+
+Read the saved Proxy kind and links directly, without calling traps.
+A live Proxy retains its target and handler.
+An active revoker retains the matching Proxy, even if the guest has dropped every
+other reference to that Proxy.
+Revocation removes all three links while retaining the Proxy's call and construct kind.
+A guest reference to an inactive revoker cannot keep a former Proxy alive.
+Validate endpoint brands and issuance, the unique active revoker for a revocable
+Proxy and the absence of incompatible ordinary state on Proxy headers.
+The revoker's own ordinary properties remain independent of its private link.
+
+### Writer-bound point directory in format 68
+
+As a first [bounded projection step](../nodes/finalization-native-reachability.md),
+build a disposable directory of re-read obligations over one logical writer inventory.
+The owner borrows the exact source for the directory's entire lifetime.
+The application cannot supply or restore a cursor, replace the workspace or attach it
+to a writer reopened at the same revision.
+An in-memory writer may use an ordered map.
+A SQLite writer uses a private temporary database with a primary-key lookup.
+
+One advancing call returns one point for classification and atomically records its
+namespace, key, body width and strict predecessor together with the cursor transition.
+The directory retains no body, decoded program or guest value.
+An exhaustion transition closes the directory to new entries.
+Compare the previous position before installing either transition.
+If a scratch transaction cannot be settled, invalidate the handle and rebuild from
+the still-live writer before attempting further work.
+Dropping the directory or its source grants no permission to edit the heap.
+
+Check the live source on every funded call.
+Charge source work separately from the directory insertion, cursor comparison and
+update, or exact lookup, including framing, bounds and returned predecessor bytes.
+A short allowance can defer after a source read without changing the directory.
+Bound any variable-width scratch result before materializing it.
+Only an exhausted directory can answer an exact point lookup.
+Check the stored width against the requested maximum before fetching a body.
+Use the recorded predecessor on the pinned source and require the returned address
+and width to agree exactly.
+A missing directory entry describes the inventory only.
+It provides no evidence of object liveness, graph completeness or cleanup eligibility.
+
+Compare both adapters against an independent logical walk, including an edit that
+shadows a committed point, an insertion, a deletion, and changed point widths.
+Exercise zero and short allowances, storage failure and retry, mismatched scratch
+positions, wide predecessor keys, empty images, rollback and fresh source acquisition.

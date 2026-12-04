@@ -17,12 +17,12 @@ use crate::heap::finalization_reachability::{
     aggregate_relationships as aggregate,
     async_from_sync::joined as bridge,
     async_relationships, async_sites, authority, binary_relationships as binary,
-    closure_relationships as closures, collections, decode_point, drain_relationships as drain,
-    finally, generator_relationships as generators, is_class_point,
-    iterator_relationships as iterators, promise_relationships,
+    class_relationships as classes, closure_relationships as closures, collections, decode_point,
+    drain_relationships as drain, finally, generator_relationships as generators,
+    iterator_relationships as iterators, promise_relationships, proxy_relationships as proxies,
     references::finally_edges,
     relationships::{Image, Joined},
-    verified_slots,
+    templates, verified_slots,
 };
 use crate::{
     compiler::{ScriptProfile, ScriptProgram},
@@ -73,13 +73,33 @@ fn read_code(
     Ok(program)
 }
 
+// Consecutive plan and segment obligations may share their exact Code.
+// Limit retained decoded programs to one for this still-borrowed source.
+fn cached_code<'a>(
+    cache: &'a mut Option<ScriptProgram>,
+    source: &impl FinalizationInventorySource,
+    grant: Budget,
+    index: &ProbeIndex,
+    artifact: [u8; 32],
+) -> Result<&'a ScriptProgram, StoreError> {
+    if cache.as_ref().and_then(ScriptProgram::identity) != Some(artifact) {
+        *cache = Some(read_code(source, grant, index, artifact)?);
+    }
+    cache
+        .as_ref()
+        .ok_or_else(|| corrupt("missing verified Code"))
+}
+
 #[derive(Default)]
 struct Fixture {
     weak: Image,
     authority: authority::Image,
     generators: generators::Image,
     binary: binary::Image,
+    templates: templates::Image,
+    proxies: proxies::Image,
     closures: closures::Image,
+    classes: classes::Image,
     iterators: iterators::Image,
     frames: async_relationships::Image,
     slot_contexts: BTreeMap<u64, verified_slots::Context>,
@@ -122,12 +142,6 @@ impl Fixture {
     }
 
     fn observe(&mut self, key: &PointKey, value: &[u8]) -> Result<(), StoreError> {
-        if is_class_point(key, value)? {
-            return Err(problem(
-                StoreErrorKind::UnsupportedFormat,
-                "unverified class lifecycle or private element",
-            ));
-        }
         let adapter_point = self.bridge.observe(key, value)?;
         let drain_point = self.drains.observe(key, value)?;
         if key.space == Space::Heap
@@ -157,11 +171,22 @@ impl Fixture {
         self.generators.observe(key, value)?;
         self.sites.observe(key, value)?;
         let closure_point = self.closures.observe(key, value)?;
+        let class_point = self.classes.observe(key, value)?;
         let iterator_point = self.iterators.observe(key, value)?;
         let binary_point = self.binary.observe(key, value)?;
+        let proxy_point = self.proxies.observe(key, value)?;
+        let template_point = self.templates.observe(key, value)?;
         let aggregate_point = self.aggregate.observe(key, value)?;
         let finally_point = self.finally.observe(key, value)?;
-        if drain_point || aggregate_point || closure_point || iterator_point || binary_point {
+        if drain_point
+            || aggregate_point
+            || class_point
+            || closure_point
+            || iterator_point
+            || binary_point
+            || proxy_point
+            || template_point
+        {
             return Ok(());
         }
         if adapter_point {
@@ -273,9 +298,13 @@ enum Phase {
     Drains(Option<drain::Key>),
     Finally(Option<crate::heap::ObjectId>),
     Frames(Option<async_relationships::Key>),
+    Classes(Option<classes::Key>),
+    ClassPlan(classes::Key, classes::PlanCursor),
     Closures(Option<closures::Key>),
     Iterators(Option<iterators::Key>),
     Binary(Option<binary::Key>),
+    Proxies(Option<proxies::Key>),
+    Templates(Option<templates::Key>),
     Generators(Option<generators::Key>),
     Complete,
 }
@@ -284,6 +313,7 @@ struct Verification<'a, S> {
     source: &'a S,
     grant: Budget,
     probes: ProbeIndex,
+    current_code: Option<ScriptProgram>,
     image: Fixture,
     phase: Phase,
 }
@@ -352,25 +382,60 @@ impl<S: FinalizationInventorySource> Verification<'_, S> {
                     self.check_frames(index)?;
                     Phase::Frames(Some(index))
                 }
+                None => Phase::Classes(None),
+            },
+            Phase::Classes(after) => match self.image.classes.next_key(after) {
+                Some(index) => {
+                    let artifact = self.image.classes.required_code(index)?;
+                    let code = cached_code(
+                        &mut self.current_code,
+                        self.source,
+                        self.grant,
+                        &self.probes,
+                        artifact,
+                    )?;
+                    let joined = self
+                        .image
+                        .classes
+                        .verify(index, &self.image.authority, code)?;
+                    for (from, to) in joined.edges() {
+                        self.image.edge(from, to)?;
+                    }
+                    match joined.plan {
+                        Some(plan) => Phase::ClassPlan(index, plan),
+                        None => Phase::Classes(Some(index)),
+                    }
+                }
                 None => Phase::Closures(None),
             },
+            Phase::ClassPlan(index, plan) => {
+                let code = cached_code(
+                    &mut self.current_code,
+                    self.source,
+                    self.grant,
+                    &self.probes,
+                    plan.artifact,
+                )?;
+                match self.image.classes.verify_plan_step(plan, code)? {
+                    Some(next) => Phase::ClassPlan(index, next),
+                    None => Phase::Classes(Some(index)),
+                }
+            }
             Phase::Closures(after) => match self.image.closures.next_key(after.as_ref()) {
                 Some(index) => {
                     let joined = self.image.closures.verify(&index, &self.image.authority)?;
                     if let Some(site) = joined.site {
-                        let program =
-                            read_code(self.source, self.grant, &self.probes, site.artifact)?;
-                        let pending = self.image.closures.verify_site(site, &program)?;
-                        if pending.private_captures
-                            || pending.synthetic_home
-                            || pending.derived_receiver
-                            || pending.class_role.is_some()
-                        {
-                            return Err(problem(
-                                StoreErrorKind::UnsupportedFormat,
-                                "unverified class-owned closure",
-                            ));
-                        }
+                        let program = cached_code(
+                            &mut self.current_code,
+                            self.source,
+                            self.grant,
+                            &self.probes,
+                            site.artifact,
+                        )?;
+                        let pending = self.image.closures.verify_site(site, program)?;
+                        self.image
+                            .classes
+                            .verify_closure_obligations(site, pending, program)?;
                     }
                     for (from, to) in joined.edges() {
                         self.image.edge(from, to)?;
@@ -409,7 +474,47 @@ impl<S: FinalizationInventorySource> Verification<'_, S> {
                     }
                     Phase::Binary(Some(index))
                 }
-                None => Phase::Generators(None),
+                None => Phase::Proxies(None),
+            },
+            Phase::Proxies(after) => match self.image.proxies.next_key(after) {
+                Some(index) => {
+                    let joined = self.image.proxies.verify(index, &self.image.authority)?;
+                    for (from, to) in joined.edges() {
+                        self.image.edge(from, to)?;
+                    }
+                    Phase::Proxies(Some(index))
+                }
+                None => Phase::Templates(None),
+            },
+            Phase::Templates(after) => match self.image.templates.next_key(after) {
+                Some(index) => {
+                    let artifact = index.artifact();
+                    let code = cached_code(
+                        &mut self.current_code,
+                        self.source,
+                        self.grant,
+                        &self.probes,
+                        artifact,
+                    )?;
+                    let joined = self.image.templates.verify(index, code, |key, max| {
+                        reread(self.source, self.grant, &self.probes, key, max)
+                    })?;
+                    if let templates::Joined::Site {
+                        artifact,
+                        cooked,
+                        raw,
+                    } = joined
+                    {
+                        self.image.graph.add_root(LocalNode::Artifact(artifact))?;
+                        self.image.graph.add_root(Object(cooked))?;
+                        self.image.edge(Object(cooked), Object(raw))?;
+                    }
+                    Phase::Templates(Some(index))
+                }
+                None => {
+                    self.current_code = None;
+                    Phase::Generators(None)
+                }
             },
             Phase::Generators(after) => match self.image.generators.next_key(after) {
                 Some(index) => {
@@ -722,7 +827,8 @@ pub(crate) fn witnesses(
             } => {
                 fixture.observe(next.key(), &value)?;
                 if (next.key().space == Space::Code
-                    || fixture.iterators.regexp_probe_candidate(next.key()))
+                    || fixture.iterators.regexp_probe_candidate(next.key())
+                    || fixture.templates.probe_candidate(next.key()))
                     && probes.insert(next.key().clone(), cursor.take()).is_some()
                 {
                     return Err(corrupt("duplicate indexed fixture address"));
@@ -737,6 +843,7 @@ pub(crate) fn witnesses(
         source,
         grant,
         probes,
+        current_code: None,
         image: fixture,
         phase: Phase::Authority(None),
     };

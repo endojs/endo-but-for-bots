@@ -788,3 +788,70 @@ fn saved_return_value_is_retained_by_pending_finally_until_resume() {
     "#;
     paired_lifetimes(CREATE, "wake(undefined);", &[true], &[false]);
 }
+
+#[test]
+fn realm_keeps_tagged_template_arrays_after_guest_references_are_dropped() {
+    const CREATE: &str = r#"
+        const registry = new FinalizationRegistry(() => {});
+        function tag(parts) {
+            registry.register(parts, undefined);
+            registry.register(parts.raw, undefined);
+        }
+        function visit() { tag`a${0}b`; }
+        visit();
+        tag`a${0}b`;
+        registry.register(["a", "b"], undefined);
+    "#;
+    paired_lifetimes(
+        CREATE,
+        "visit();",
+        &[true, true, true, true, false],
+        &[true, true, true, true, false, true, true],
+    );
+}
+
+#[test]
+fn only_an_active_revoker_retains_the_proxy_target_and_handler() {
+    const CREATE: &str = r#"
+        const registry = new FinalizationRegistry(() => {});
+        let target = {};
+        let handler = { get() { throw 1; }, ownKeys() { throw 2; } };
+        let pair = Proxy.revocable(target, handler);
+        const revoke = pair.revoke;
+        registry.register(target, undefined);
+        registry.register(handler, undefined);
+        registry.register(pair.proxy, undefined);
+        registry.register(revoke, undefined);
+        target = handler = pair = undefined;
+    "#;
+    paired_lifetimes(
+        CREATE,
+        "revoke(); revoke();",
+        &[true; 4],
+        &[false, false, false, true],
+    );
+}
+
+#[test]
+fn a_live_private_scope_does_not_keep_every_receiver_or_field_alive() {
+    const CREATE: &str = r#"
+        const registry = new FinalizationRegistry(() => {});
+        class Box {
+            #value = {};
+            #read() { return this.#value; }
+            register() {
+                registry.register(this, undefined);
+                registry.register(this.#read(), undefined);
+            }
+        }
+        let live = new Box();
+        live.register();
+        new Box().register();
+    "#;
+    paired_lifetimes(
+        CREATE,
+        "live = undefined;",
+        &[true, true, false, false],
+        &[false; 4],
+    );
+}

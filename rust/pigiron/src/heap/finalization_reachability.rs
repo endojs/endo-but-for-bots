@@ -252,15 +252,8 @@ pub(crate) mod closure_relationships;
 #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) mod verified_slots;
 
-#[cfg(all(
-    test,
-    feature = "gc-queries",
-    feature = "native-sqlite",
-    not(target_arch = "wasm32")
-))]
-pub(crate) fn is_class_point(key: &PointKey, record: &[u8]) -> Result<bool, StoreError> {
-    Ok(classes::decode_point(key, record)?.is_some())
-}
+#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+pub(crate) mod class_relationships;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 mod closures;
 #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
@@ -289,10 +282,14 @@ pub(crate) mod promise_relationships;
 mod promises;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 mod properties;
+#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+pub(crate) mod proxy_relationships;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 mod roots;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 mod sets;
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+pub(crate) mod templates;
 
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) mod references;

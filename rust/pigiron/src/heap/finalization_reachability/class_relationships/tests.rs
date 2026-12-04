@@ -1,0 +1,253 @@
+use super::*;
+use crate::{
+    heap::{classes::class_constructor_key, object_key, Heap},
+    program_wire::{compile_artifact_for_profile, install_for_profile, load_for_profile},
+    store::{
+        finalization_inventory::{Budget, FinalizationInventorySource, InventoryResult},
+        MemoryStore, Store, StoreGroup,
+    },
+    vm::{
+        compartment_global, create_finalization_cells_compartment, run_delivery, DeliveryProgress,
+    },
+};
+
+use super::super::closure_relationships;
+
+type Record = (PointKey, Vec<u8>);
+
+const SOURCE: &str = r#"
+    globalThis.sym = Symbol('field');
+    globalThis.payload = {};
+    class C {
+        [sym] = () => [super.toString(), this.#first];
+        #first = payload;
+        #second = payload;
+        #method() { return this.#second; }
+        get #accessor() { return this.#method(); }
+        expose() { return this.#accessor; }
+        static #staticMethod() { return 1; }
+    }
+    globalThis.ctor = C;
+    globalThis.receiver = new C();
+    globalThis.arrow = receiver[sym];
+    globalThis.reader = o => o.expose();
+"#;
+
+struct Fixture {
+    records: Vec<Record>,
+    program: ScriptProgram,
+    constructor: ObjectId,
+    receiver: ObjectId,
+    payload: ObjectId,
+    arrow: ObjectId,
+}
+
+fn object(group: &mut impl StoreGroup, owner: ObjectId, name: &str) -> ObjectId {
+    let Value::Object(id) = Heap::new(group)
+        .get_property(owner, &name.encode_utf16().collect::<Vec<_>>())
+        .unwrap()
+    else {
+        panic!("expected object for {name}");
+    };
+    id
+}
+
+fn fixture() -> Fixture {
+    fixture_for(SOURCE)
+}
+
+fn fixture_for(source: &str) -> Fixture {
+    let store = MemoryStore::new();
+    let mut group = store.begin(None).unwrap();
+    create_finalization_cells_compartment(&mut group, 1, &[]).unwrap();
+    let artifact = compile_artifact_for_profile(source, PROFILE).unwrap();
+    install_for_profile(&mut group, 1, &artifact, PROFILE).unwrap();
+    let outcome = run_delivery(&mut group, 1, source, 100_000).unwrap();
+    assert!(
+        matches!(outcome, DeliveryProgress::Quiescent { .. }),
+        "{outcome:?}"
+    );
+    let global = compartment_global(&mut group, 1).unwrap().unwrap();
+    let constructor = object(&mut group, global, "ctor");
+    let receiver = object(&mut group, global, "receiver");
+    let payload = object(&mut group, global, "payload");
+    let arrow = object(&mut group, global, "arrow");
+    let inventory = group.finalization_inventory().unwrap();
+    let budget = Budget {
+        record_operations: 32,
+        logical_bytes: 262_144,
+    };
+    let mut after = None;
+    let mut records = Vec::new();
+    loop {
+        match inventory
+            .next_point(after.as_ref(), budget)
+            .outcome
+            .unwrap()
+        {
+            InventoryResult::Point { cursor, value } => {
+                records.push((cursor.key().clone(), value));
+                after = Some(cursor);
+            }
+            InventoryResult::Exhausted => break,
+            InventoryResult::Deferred => panic!("expected inventory advance"),
+        }
+    }
+    Fixture {
+        records,
+        program: load_for_profile(artifact.bytes(), PROFILE).unwrap(),
+        constructor,
+        receiver,
+        payload,
+        arrow,
+    }
+}
+
+fn verify(
+    records: &[Record],
+    program: &ScriptProgram,
+) -> Result<Vec<(LocalNode, LocalNode)>, StoreError> {
+    let mut classes = Image::default();
+    let mut authority = authority::Image::default();
+    let mut closures = closure_relationships::Image::default();
+    for (key, record) in records {
+        classes.observe(key, record)?;
+        authority.observe(key, record)?;
+        closures.observe(key, record)?;
+    }
+    let mut edges = Vec::new();
+    let mut after = None;
+    while let Some(key) = classes.next_key(after) {
+        assert_eq!(Some(classes.required_code(key)?), program.identity());
+        let joined = classes.verify(key, &authority, program)?;
+        let mut plan = joined.plan;
+        while let Some(cursor) = plan {
+            plan = classes.verify_plan_step(cursor, program)?;
+        }
+        edges.extend(joined.edges());
+        after = Some(key);
+    }
+    let mut after = None;
+    while let Some(key) = closures.next_key(after.as_ref()) {
+        let joined = closures.verify(&key, &authority)?;
+        if let Some(site) = joined.site {
+            let pending = closures.verify_site(site, program)?;
+            classes.verify_closure_obligations(site, pending, program)?;
+        }
+        after = Some(key);
+    }
+    Ok(edges)
+}
+
+#[test]
+fn complete_guest_class_proves_plans_private_captures_and_receiver_edges() {
+    let test = fixture();
+    let edges = verify(&test.records, &test.program).unwrap();
+    let scope = test
+        .records
+        .iter()
+        .find_map(
+            |(key, record)| match classes::decode_point(key, record).unwrap() {
+                Some(Role::Constructor { owner, class }) if owner == test.constructor => {
+                    Some(class.scope)
+                }
+                _ => None,
+            },
+        )
+        .unwrap();
+    assert!(edges.contains(&(Obj(test.receiver), Obj(test.payload))));
+    assert!(edges.contains(&(Obj(test.receiver), Obj(scope))));
+    assert!(edges.contains(&(Obj(test.arrow), Obj(test.constructor))));
+    assert!(!edges.contains(&(Obj(scope), Obj(test.receiver))));
+    assert!(edges
+        .iter()
+        .any(|(from, to)| *from == Obj(test.constructor)
+            && matches!(to, LocalNode::DynamicSymbol(_))));
+}
+
+fn assert_corrupt(result: Result<Vec<(LocalNode, LocalNode)>, StoreError>, reason: &str) {
+    let error = result.unwrap_err();
+    assert_eq!(error.kind, StoreErrorKind::Corrupt);
+    assert!(error.diagnostic.contains(reason), "{}", error.diagnostic);
+}
+
+#[test]
+fn absent_plan_rows_wrong_roles_and_partial_receivers_fail_closed() {
+    let test = fixture();
+    let find = |predicate: &dyn Fn(Role) -> bool| {
+        test.records
+            .iter()
+            .position(|(key, record)| {
+                classes::decode_point(key, record)
+                    .unwrap()
+                    .is_some_and(predicate)
+            })
+            .unwrap()
+    };
+    let private_method = find(&|role| matches!(role, Role::PrivateMethod { .. }));
+    let field_key = find(&|role| matches!(role, Role::FieldKey { .. }));
+    let instance_marker = find(&|role| {
+        matches!(role, Role::PrivateElement {
+        receiver: Identity::Object(id), element: PrivateSlot::Method, ..
+    } if id == test.receiver)
+    });
+    let static_marker = find(&|role| {
+        matches!(role, Role::PrivateElement {
+        receiver: Identity::Object(id), element: PrivateSlot::Method, ..
+    } if id == test.constructor)
+    });
+    let first_field = find(&|role| {
+        matches!(role, Role::PrivateElement {
+        receiver: Identity::Object(id), element: PrivateSlot::Field(_), ordinal: 0, ..
+    } if id == test.receiver)
+    });
+    for (index, reason) in [
+        (private_method, "missing private method"),
+        (field_key, "missing instance computed field"),
+        (instance_marker, "incomplete private instance method"),
+        (static_marker, "missing exact private static marker"),
+        (first_field, "not an installation prefix"),
+    ] {
+        let mut records = test.records.clone();
+        records.remove(index);
+        assert_corrupt(verify(&records, &test.program), reason);
+    }
+    let mut records = test.records.clone();
+    records[instance_marker].1 = vec![2];
+    assert_corrupt(verify(&records, &test.program), "tag disagrees");
+}
+
+#[test]
+fn unfinished_classes_are_explicitly_deferred() {
+    let (key, record) = (
+        class_constructor_key(ObjectId::from_bytes(3u64.to_be_bytes())),
+        ClassConstructor {
+            function: 0,
+            opener: 0,
+            prototype: ObjectId::from_bytes(2u64.to_be_bytes()),
+            scope: ObjectId::from_bytes(1u64.to_be_bytes()),
+            lifecycle: ClassLifecycle::Building,
+        }
+        .encode(),
+    );
+    let error = Image::default().observe(&key, &record).unwrap_err();
+    assert_eq!(error.kind, StoreErrorKind::UnsupportedFormat);
+    let mut image = Image::default();
+    assert!(!image
+        .observe(
+            &object_key(ObjectId::from_bytes(1u64.to_be_bytes()), 1),
+            &[crate::heap::async_generators::HANDLER_TAG]
+        )
+        .unwrap());
+}
+
+#[test]
+fn complete_derived_class_still_requires_its_own_code_proof() {
+    let source = SOURCE.replace("class C {", "class C extends Object {");
+    let test = fixture_for(&source);
+    let error = verify(&test.records, &test.program).unwrap_err();
+    assert_eq!(error.kind, StoreErrorKind::UnsupportedFormat);
+    assert!(error
+        .diagnostic
+        .contains("derived class needs a dedicated proof"));
+}
