@@ -147,3 +147,28 @@ calls, foreign intrinsic realms, runtime compilation and writes to locked
 primordials. Proxy or Reflect feature tags alone do not justify a release
 exclusion. Report any trace probes or altered-harness diagnostics independently
 of original results.
+
+## Native integration measurements
+
+The development shard selected 546 strict variants from Test262 revision
+`380d42b73e4b386bdd4364655ca130b03c3ba735`.
+Using the original harness, all 546 stopped in setup before their test bodies ran.
+The harness assigns to an inherited frozen `toString` on a prototype.
+The separate diagnostic defines that method as an own property in the harness.
+
+| Native build | Original harness setup errors | Diagnostic passes | Diagnostic failures | Diagnostic setup errors | Diagnostic unimplemented |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Profile 61 control | 546 | 42 | 439 | 65 | 0 |
+| Profile 62 candidate, including Object and JSON consumers | 546 | 426 | 45 | 75 | 0 |
+
+The profile 62 executable SHA-256 was
+`d4fc0ac463b332dfa7a9674acd1c9ba3109a4db8ecdda8ef83364a127c77b5cd`.
+The selector SHA-256 was
+`85528f864bcbac9a8ae8f6807c3c2af202cd3ffff0987e5c36a0192882406b3b`.
+Run the native Test262 adapter with `--script-profile 62 --shard proxy-reflect-development`.
+Add `--diagnose-own-method` to reproduce the diagnostic.
+Both measurement modes preserve the release selection and its exclusion ledger.
+
+The full original run with the same executable and selector reported 3,315 passes,
+33,903 harness errors, 922 unimplemented cases and 23 failures in the selected scope.
+The inventory separately flagged 614 variants for applicability review.

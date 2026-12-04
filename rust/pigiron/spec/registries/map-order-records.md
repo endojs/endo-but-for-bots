@@ -337,3 +337,18 @@ full-scan steps. The separate schema check used 24 statements and 1,332 SQLite
 VM steps, including 156 catalog full-scan steps.
 Reproduce with the profile 58 command above using
 `cold_bound_object_map_profile61_at_two_scales`.
+
+### Native bound Map lookup on development profile 62
+
+After reopening a SQLite checkpoint, a guest looked up an object through its persisted
+bound `Map.prototype.get` and published a syscall containing that object's marker.
+Both the 1,024-entry and million-entry Maps required one entry read, 155 logical point
+reads (7,352 bytes) in total, and 68 fuel credits.
+No unrelated value body was read.
+The trace includes 25 bounded object-header probes for dispatch and charges the full
+borrowed record to each probe.
+The SQLite adapter returned 138 records (7,543 bytes) and wrote 36 records (4,766 bytes)
+at both sizes, with 9,706 VM steps and zero foreground full-scan steps.
+Separate schema checks used 24 statements, 1,332 VM steps, and 156 catalog full-scan steps.
+Reproduce with the profile 58 command above using
+`cold_bound_object_map_profile62_at_two_scales`.

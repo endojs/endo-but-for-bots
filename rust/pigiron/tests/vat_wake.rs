@@ -31,7 +31,7 @@ use pigiron::store::{
     ASYNC_ITERATION_FORMAT, BIGINT_ARITHMETIC_FORMAT, BIGINT_COMPARISONS_FORMAT,
     BIGINT_OBJECTS_FORMAT, BIGINT_OPERATORS_FORMAT, BOUND_FUNCTIONS_FORMAT, ITERATORS_FORMAT,
     JSON_FORMAT, MAP_ITERATION_FORMAT, NAMED_ASYNC_FUNCTIONS_FORMAT, OBJECT_DESCRIPTORS_FORMAT,
-    OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT, PRIVATE_CLASS_ELEMENTS_FORMAT,
+    OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT, PRIVATE_CLASS_ELEMENTS_FORMAT, PROXY_FORMAT,
     PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECT_CALL_FORMAT, REGEXP_FORMAT, REGEXP_LOOKAHEAD_FORMAT,
     STRING_FROM_CODE_POINT_FORMAT,
 };
@@ -45,10 +45,10 @@ use pigiron::vm::{
     create_json_compartment, create_map_iteration_compartment,
     create_named_async_functions_compartment, create_object_descriptors_compartment,
     create_optional_chains_and_logical_assignment_compartment,
-    create_private_class_elements_compartment, create_public_class_elements_compartment,
-    create_reflect_call_compartment, create_regexp_compartment,
-    create_regexp_lookahead_compartment, create_string_from_code_point_compartment, run_delivery,
-    DeliveryProgress, Endowment,
+    create_private_class_elements_compartment, create_proxy_compartment,
+    create_public_class_elements_compartment, create_reflect_call_compartment,
+    create_regexp_compartment, create_regexp_lookahead_compartment,
+    create_string_from_code_point_compartment, run_delivery, DeliveryProgress, Endowment,
 };
 
 const COMPARTMENT: u64 = 1;
@@ -338,6 +338,10 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             create_object_descriptors_compartment(&mut group, COMPARTMENT, &endowments).unwrap();
             ScriptProfile::ObjectDescriptors60
         }
+        PROXY_FORMAT => {
+            create_proxy_compartment(&mut group, COMPARTMENT, &endowments).unwrap();
+            ScriptProfile::Proxy62
+        }
         JSON_FORMAT => {
             create_json_compartment(&mut group, COMPARTMENT, &endowments).unwrap();
             ScriptProfile::Json61
@@ -379,6 +383,7 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             | BIGINT_OPERATORS_FORMAT
             | OBJECT_DESCRIPTORS_FORMAT
             | JSON_FORMAT
+            | PROXY_FORMAT
     ) {
         for source in [SAVE_LOOKUP, BOUND_LOOKUP] {
             let artifact = compile_artifact_for_profile(source, profile).unwrap();
@@ -458,6 +463,7 @@ fn seed(path: &Path, count: u32, object_keys: bool, format: &str, update: bool) 
             | BIGINT_OPERATORS_FORMAT
             | OBJECT_DESCRIPTORS_FORMAT
             | JSON_FORMAT
+            | PROXY_FORMAT
     ) {
         if !object_keys {
             heap.set_property(global, &units("input"), &Value::Number(f64::from(count)))
@@ -1153,6 +1159,15 @@ fn cold_bound_object_map_profile61_at_two_scales() {
 }
 
 #[test]
+fn cold_bound_object_map_profile62_at_two_scales() {
+    // The 1,024-entry control includes the successor's bounded dispatch probes.
+    cold_bound_object_map_at_two_scales(
+        PROXY_FORMAT,
+        Some("reads=155 bytes=7352 fuel=68 sqlite_records=138 sqlite_bytes=7543"),
+    );
+}
+
+#[test]
 fn cold_bound_object_map_profile55_at_two_scales() {
     cold_bound_object_map_at_two_scales(STRING_FROM_CODE_POINT_FORMAT, None);
 }
@@ -1311,6 +1326,7 @@ fn cold_bound_object_map_at_two_scales(format: &str, expected_counts: Option<&st
                 | BIGINT_OPERATORS_FORMAT
                 | OBJECT_DESCRIPTORS_FORMAT
                 | JSON_FORMAT
+                | PROXY_FORMAT
         ) {
             let adapter = result
                 .lines()
@@ -1556,6 +1572,19 @@ impl Trace {
         }
     }
 
+    fn record_header_probe(&mut self, key: &PointKey, body: &[u8]) {
+        // Successor dispatch examines the kind of a known identity before deciding
+        // which internal method to enter. Charge even a refused header copy.
+        if self.class(key) == "retained" && self.selected != Some(identity_in(key)) {
+            self.unrelated_body_reads += 1;
+        }
+        self.classes
+            .entry("header-probe")
+            .or_default()
+            .read(key, Some(body));
+        self.add_event("probe", "header-probe", key, body.len());
+    }
+
     fn record_read(&mut self, key: &PointKey, result: Option<&[u8]>) {
         if matches!(
             self.format,
@@ -1578,6 +1607,7 @@ impl Trace {
                 | BIGINT_OPERATORS_FORMAT
                 | OBJECT_DESCRIPTORS_FORMAT
                 | JSON_FORMAT
+                | PROXY_FORMAT
         ) && key.space == Space::Root
             && key.key.starts_with(b"script-global/")
         {
@@ -1625,6 +1655,7 @@ impl Trace {
                     | BIGINT_OPERATORS_FORMAT
                     | OBJECT_DESCRIPTORS_FORMAT
                     | JSON_FORMAT
+                    | PROXY_FORMAT
             ) {
                 17
             } else {
@@ -1785,7 +1816,15 @@ impl<G: StoreGroup> StoreGroup for Observed<'_, G> {
         // Charge the borrowed bytes even if the VM refuses the copy.
         let result = self.group.read_bounded_with(key, max_bytes, &mut |body| {
             let approved = approve(body);
-            self.trace.record_read(key, Some(body));
+            if !approved
+                && self.trace.format == PROXY_FORMAT
+                && key.space == Space::Heap
+                && key.key.first() == Some(&1)
+            {
+                self.trace.record_header_probe(key, body);
+            } else {
+                self.trace.record_read(key, Some(body));
+            }
             approved
         })?;
         if matches!(result, PrecopyRead::Missing) {
@@ -1860,6 +1899,8 @@ fn check_accounting(trace: &Trace, size: u32, search: bool, hit: bool) {
         ("global", 40, 4096, 2, 1024),
         ("endowment", 4, 256, 0, 0),
         ("retained", 4, 256, 0, 0),
+        // Measured separately on the 1,024-entry control so the retained-body limit stays fixed.
+        ("header-probe", 25, 283, 0, 0),
         (
             "created",
             if trace.format == "1" { 48 } else { 64 },
@@ -2086,6 +2127,7 @@ fn bound_object_child(store: &SqliteStore, before: Head, size: u32, revision: &s
             ScriptProfile::ObjectDescriptors60,
         ),
         JSON_FORMAT => (JSON_FORMAT, ScriptProfile::Json61),
+        PROXY_FORMAT => (PROXY_FORMAT, ScriptProfile::Proxy62),
         format => panic!("unrecognized bound object fixture format {format}"),
     };
     let mut trace = Trace {
@@ -2167,6 +2209,7 @@ fn bound_object_child(store: &SqliteStore, before: Head, size: u32, revision: &s
             | BIGINT_OPERATORS_FORMAT
             | OBJECT_DESCRIPTORS_FORMAT
             | JSON_FORMAT
+            | PROXY_FORMAT
     ) {
         println!(
             "adapter publish RegExp schema {:?}",
@@ -2272,6 +2315,7 @@ fn cold_guest_child() {
             | BIGINT_OPERATORS_FORMAT
             | OBJECT_DESCRIPTORS_FORMAT
             | JSON_FORMAT
+            | PROXY_FORMAT
     ) && mode == "bound-object-hit"
     {
         println!(
