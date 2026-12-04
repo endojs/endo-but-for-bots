@@ -108,3 +108,64 @@ fn later_token_clearing_preserves_both_eligibility_keys_and_held_address() {
     image.insert(before.frame.clone(), cleared.encode().unwrap());
     assert_eq!(inspect(cell, &image).unwrap(), before);
 }
+
+struct MutableView {
+    image: Image,
+    reads: Vec<(PointKey, usize)>,
+    lengths: Vec<PointKey>,
+}
+
+impl LocatorReader for MutableView {
+    fn read(&mut self, key: &PointKey, max: usize) -> Result<Option<Vec<u8>>, StoreError> {
+        assert!(!self.lengths.iter().any(|held| held == key));
+        assert_ne!(key.key.first(), Some(&cells::HELD));
+        self.reads.push((key.clone(), max));
+        Ok(self.image.get(key).cloned())
+    }
+
+    fn length(&mut self, key: &PointKey) -> Result<Option<usize>, StoreError> {
+        self.lengths.push(key.clone());
+        Ok(self.image.get(key).map(Vec::len))
+    }
+}
+
+#[test]
+fn mutable_inspection_prepares_only_the_selected_companion_deletes() {
+    for keep_token in [true, false] {
+        let (cell, mut image) = sample();
+        let owner = cell.owner.into();
+        let ordinal = cell.order.ordinal;
+        let frame = cells::cell_key(owner, ordinal);
+        let held = cells::held_key(owner, ordinal);
+        let mut expected = vec![Change::Delete(frame.clone()), Change::Delete(held.clone())];
+        let saved = records::ClearedFrame::decode(&image[&frame]).unwrap();
+        let token_key = cells::TokenRange::new(owner, saved.token.unwrap())
+            .unwrap()
+            .index_key(ordinal);
+        if keep_token {
+            expected.push(Change::Delete(token_key.clone()));
+        } else {
+            let cleared = records::ClearedFrame {
+                token: None,
+                ..saved
+            }
+            .encode()
+            .unwrap();
+            image.insert(frame, cleared);
+            image.remove(&token_key).unwrap();
+        }
+        expected.push(Change::Delete(records::vat_record(cell).0));
+        expected.push(Change::Delete(records::owner_record(cell).0));
+
+        let mut view = MutableView {
+            image,
+            reads: Vec::new(),
+            lengths: Vec::new(),
+        };
+        let companions = inspect_with(cell, &mut view).unwrap();
+        assert_eq!(companions, inspect(cell, &view.image).unwrap());
+        assert_eq!(view.reads.len(), if keep_token { 8 } else { 7 });
+        assert_eq!(view.lengths, [held]);
+        assert_eq!(companions.into_deletions(), expected);
+    }
+}

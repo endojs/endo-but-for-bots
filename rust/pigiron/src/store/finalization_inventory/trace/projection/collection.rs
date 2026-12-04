@@ -229,7 +229,7 @@ impl Projection<'_> {
     }
 }
 
-#[cfg(all(test, feature = "native-sqlite"))]
+#[cfg(test)]
 pub(crate) fn projected_edits(
     source: &impl super::InventoryReader,
     grant: super::Budget,

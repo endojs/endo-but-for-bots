@@ -203,3 +203,37 @@ Discard the entire workspace on error or completion.
 The diagnostic can report successful verification, never a set of dead identities,
 a writable overlay, or authority to publish.
 It supplies no evidence that an omitted root is absent from the authoritative heap.
+
+### Qualifying the separate guest job
+
+Exercise CLEANUP69-CALL-1 and CLEANUP69-DRAIN-1 on an unpublished memory fixture.
+Use a fresh delivery after preparing the candidate edits, with an empty promise queue.
+Keep the guest callback, held values and mutations in the real VM.
+Use the two proposed order indexes to select one registry, check the selected
+companions against the current delivery and consume before entering guest code.
+Only the fixture can install the proposed rows, and it must discard its group.
+A fixture that stages these rows on the older layout must never publish them.
+Check that a throw ends synchronous selection, queued reactions run afterward,
+and an insufficient budget restores both the guest state and the eligible cells.
+Repeat the call with sufficient fuel and compare to a fresh uninterrupted delivery.
+These checks cover job execution in isolation, without qualifying the writer layout,
+history authentication or a public entry on any existing profile.
+
+### Checking materialized lexical declarations
+
+A surviving closure may be the only path to a weak target through a lexical binding.
+Reading the bindings that happen to remain cannot prove that every declared binding
+is represented.
+For ordinary materialized function bodies and lexical blocks, derive the expected
+declarations from the verified creation path of each closure.
+Match the corresponding persisted scope position, binding name and mutability.
+An uninitialized binding still needs its cell.
+A free use of a name does not prove that the name is declared in any captured scope.
+Script-level declarations use the existing global and lexical rules.
+
+Reuse the verifier's shared paths instead of copying every ancestor list per function.
+Advance by one scope link or one declaration, accepting no negative conclusion from
+an incomplete check.
+Exercise a binding retained only by an inner closure, removal or substitution of
+that binding, a free global, an unrelated declaration and nested shadowing.
+These checks alone do not establish completeness for other kinds of scope.

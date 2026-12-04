@@ -1,4 +1,4 @@
-//! Script-free entry for a retained intrinsic resolver.
+//! Script-free VM entry and retained intrinsic resolver delivery.
 
 use std::collections::BTreeMap;
 
@@ -140,6 +140,36 @@ pub fn run_resolver_delivery(
     result.map(|(progress, _)| progress)
 }
 
+impl<'a, G: StoreGroup> Vm<'a, G> {
+    pub(super) fn without_script(
+        heap: Heap<'a, G>,
+        realm: u64,
+        global: ObjectId,
+        profile: ScriptProfile,
+        fuel: FuelAccounting,
+    ) -> Self {
+        Self {
+            heap,
+            frame: Frame::new(realm, global, Value::Undefined, None, Vec::new()),
+            call_depth: 0,
+            private_live_owners: Default::default(),
+            active_array_iterators: Vec::new(),
+            executing_generators: Vec::new(),
+            aggregate_error_list: Default::default(),
+            reflect_list: Default::default(),
+            descriptor_keys: Default::default(),
+            json_usage: Default::default(),
+            code_cache: BTreeMap::new(),
+            meter_artifact_loads: true,
+            fuel,
+            profile,
+            script_association: ActiveScript::Bound(None),
+            output_records: 0,
+            output_bytes: 0,
+        }
+    }
+}
+
 fn execute<G: StoreGroup>(
     group: &mut G,
     origin: Origin,
@@ -150,7 +180,6 @@ fn execute<G: StoreGroup>(
 ) -> VmResult<()> {
     let mut heap = Heap::new(group);
     let (slots, global) = prepare(&mut heap, origin, token, fuel)?;
-    let frame = Frame::new(slots.home.0, global, Value::Undefined, None, Vec::new());
     Vm::<G>::debit(fuel, 1)?;
     let value = match argument {
         Scalar::Undefined => Value::Undefined,
@@ -172,25 +201,7 @@ fn execute<G: StoreGroup>(
             Value::String(units.to_vec())
         }
     };
-    let mut vm = Vm {
-        heap,
-        frame,
-        call_depth: 0,
-        private_live_owners: Default::default(),
-        active_array_iterators: Vec::new(),
-        executing_generators: Vec::new(),
-        aggregate_error_list: Default::default(),
-        reflect_list: Default::default(),
-        descriptor_keys: Default::default(),
-        json_usage: Default::default(),
-        code_cache: BTreeMap::new(),
-        meter_artifact_loads: true,
-        fuel: *fuel,
-        profile,
-        script_association: ActiveScript::Bound(None),
-        output_records: 0,
-        output_bytes: 0,
-    };
+    let mut vm = Vm::without_script(heap, slots.home.0, global, profile, *fuel);
     let completion = vm.dispatch_resolver(slots, &value);
     let result = vm.drain_promise_delivery(completion);
     *fuel = vm.fuel;

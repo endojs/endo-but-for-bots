@@ -1,6 +1,8 @@
 //! CLEANUP69-RECORDS-1: local consistency of one prospective locator.
 
 use super::{records, Cell};
+#[cfg(test)]
+use crate::store::Change;
 use crate::{
     heap::{
         finalization_cells as cells, object_key, FINALIZATION_REGISTRY_TAG, OBJECT_ALLOCATION_KEY,
@@ -27,6 +29,44 @@ pub struct LocatorCompanions {
     pub owner_index: PointKey,
 }
 
+#[cfg(test)]
+impl LocatorCompanions {
+    /// Prepare the exact companion deletes for the caller's atomic stage.
+    pub(crate) fn into_deletions(self) -> Vec<Change> {
+        let mut deletions = Vec::with_capacity(4 + usize::from(self.token.is_some()));
+        deletions.push(Change::Delete(self.frame));
+        deletions.push(Change::Delete(self.held));
+        deletions.extend(self.token.map(Change::Delete));
+        deletions.push(Change::Delete(self.vat_index));
+        deletions.push(Change::Delete(self.owner_index));
+        deletions
+    }
+}
+
+pub(crate) trait LocatorReader {
+    fn read(&mut self, key: &PointKey, max: usize) -> Result<Option<Vec<u8>>, StoreError>;
+    fn length(&mut self, key: &PointKey) -> Result<Option<usize>, StoreError>;
+}
+
+struct ClosureReader<R, L> {
+    read: R,
+    length: L,
+}
+
+impl<R, L> LocatorReader for ClosureReader<R, L>
+where
+    R: FnMut(&PointKey, usize) -> Result<Option<Vec<u8>>, StoreError>,
+    L: FnMut(&PointKey) -> Result<Option<usize>, StoreError>,
+{
+    fn read(&mut self, key: &PointKey, max: usize) -> Result<Option<Vec<u8>>, StoreError> {
+        (self.read)(key, max)
+    }
+
+    fn length(&mut self, key: &PointKey) -> Result<Option<usize>, StoreError> {
+        (self.length)(key)
+    }
+}
+
 fn corrupt(message: &'static str) -> StoreError {
     problem(StoreErrorKind::Corrupt, message)
 }
@@ -38,11 +78,21 @@ fn corrupt(message: &'static str) -> StoreError {
 /// callback authority or liveness, or authorize a change.
 pub fn inspect_locator(
     cell: Cell,
-    mut read: impl FnMut(&PointKey, usize) -> Result<Option<Vec<u8>>, StoreError>,
-    mut length: impl FnMut(&PointKey) -> Result<Option<usize>, StoreError>,
+    read: impl FnMut(&PointKey, usize) -> Result<Option<Vec<u8>>, StoreError>,
+    length: impl FnMut(&PointKey) -> Result<Option<usize>, StoreError>,
+) -> Result<LocatorCompanions, StoreError> {
+    inspect_with(cell, &mut ClosureReader { read, length })
+}
+
+/// Inspect a locator through one mutable view, without loading the held body.
+pub(crate) fn inspect_with(
+    cell: Cell,
+    reader: &mut impl LocatorReader,
 ) -> Result<LocatorCompanions, StoreError> {
     let mut required = |key: &PointKey, max: usize| {
-        let bytes = read(key, max)?.ok_or_else(|| corrupt("missing eligibility metadata"))?;
+        let bytes = reader
+            .read(key, max)?
+            .ok_or_else(|| corrupt("missing eligibility metadata"))?;
         if bytes.len() > max {
             return Err(corrupt("oversized eligibility metadata"));
         }
@@ -92,7 +142,7 @@ pub fn inspect_locator(
         None => None,
     };
     let held = cells::held_key(owner, ordinal);
-    if length(&held)? != Some(cleared.held_width) {
+    if reader.length(&held)? != Some(cleared.held_width) {
         return Err(corrupt("mismatched eligibility held width"));
     }
     Ok(LocatorCompanions {

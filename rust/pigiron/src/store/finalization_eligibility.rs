@@ -18,3 +18,6 @@ mod locator;
 pub use locator::{collection_key, inspect_locator, LocatorCompanions};
 
 pub(crate) mod transition;
+
+#[cfg(test)]
+pub(crate) use locator::{inspect_with, LocatorReader};

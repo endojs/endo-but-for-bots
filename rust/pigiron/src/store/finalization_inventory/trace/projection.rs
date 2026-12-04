@@ -1,7 +1,7 @@
 //! One exclusively borrowed projection. A staging failure invalidates the
 //! entire private image, so partial facts and cursors cannot be reused.
 mod collection;
-#[cfg(all(test, feature = "native-sqlite"))]
+#[cfg(test)]
 pub(crate) use collection::projected_edits;
 use std::cell::Cell;
 
@@ -369,7 +369,7 @@ pub(crate) fn witnesses(
     fixture_witnesses(&scan)
 }
 
-#[cfg(all(test, feature = "native-sqlite"))]
+#[cfg(test)]
 fn finish_fixture(
     source: &impl InventoryReader,
     grant: Budget,
@@ -401,6 +401,7 @@ fn finish_fixture(
         assert_ne!(state, Deferred, "advancing grant deferred in {previous:?}");
         if previous == Checking && state == Marking {
             assert_eq!(scan.advance(Budget::default()).outcome?, Deferred);
+            #[cfg(feature = "native-sqlite")]
             for &(owner, target) in scan.verification.image.cells.values() {
                 for node in [owner, target] {
                     assert_eq!(

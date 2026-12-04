@@ -1038,8 +1038,10 @@ impl Verification<'_> {
     }
 }
 
+#[cfg(test)]
+pub(crate) use projection::projected_edits;
 #[cfg(all(test, feature = "native-sqlite"))]
-pub(crate) use projection::{projected_edits, witnesses};
+pub(crate) use projection::witnesses;
 
 #[test]
 fn an_unknown_address_never_becomes_an_empty_edge_list() {
