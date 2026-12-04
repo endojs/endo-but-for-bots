@@ -1,0 +1,14 @@
+{
+  "implHash": "7ef630251f836f9565449937df8f2e3f298e6409ff793c20ff9221b30dfb8996",
+  "checkHash": "4655ff2164f76d982d8e0fbe4c004cc79a3829b03624ce4b35364f7aa3b8a7b8",
+  "baselineMs": 0,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [],
+  "retained": [],
+  "changed": null
+}

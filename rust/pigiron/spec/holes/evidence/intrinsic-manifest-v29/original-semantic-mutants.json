@@ -1,0 +1,436 @@
+[
+  {
+    "id": "PROXY-arity-defineProperty",
+    "file": "src/lib.rs",
+    "find": "name: \"Reflect.defineProperty\",\n        length: 3,",
+    "replace": "name: \"Reflect.defineProperty\",\n        length: 4,",
+    "note": "Increase the arity of Reflect.defineProperty."
+  },
+  {
+    "id": "PROXY-arity-deleteProperty",
+    "file": "src/lib.rs",
+    "find": "name: \"Reflect.deleteProperty\",\n        length: 2,",
+    "replace": "name: \"Reflect.deleteProperty\",\n        length: 3,",
+    "note": "Increase the arity of Reflect.deleteProperty."
+  },
+  {
+    "id": "PROXY-arity-get",
+    "file": "src/lib.rs",
+    "find": "name: \"Reflect.get\",\n        length: 2,",
+    "replace": "name: \"Reflect.get\",\n        length: 3,",
+    "note": "Increase the arity of Reflect.get."
+  },
+  {
+    "id": "PROXY-arity-getOwnPropertyDescriptor",
+    "file": "src/lib.rs",
+    "find": "name: \"Reflect.getOwnPropertyDescriptor\",\n        length: 2,",
+    "replace": "name: \"Reflect.getOwnPropertyDescriptor\",\n        length: 3,",
+    "note": "Increase the arity of Reflect.getOwnPropertyDescriptor."
+  },
+  {
+    "id": "PROXY-arity-getPrototypeOf",
+    "file": "src/lib.rs",
+    "find": "name: \"Reflect.getPrototypeOf\",\n        length: 1,",
+    "replace": "name: \"Reflect.getPrototypeOf\",\n        length: 2,",
+    "note": "Increase the arity of Reflect.getPrototypeOf."
+  },
+  {
+    "id": "PROXY-arity-has",
+    "file": "src/lib.rs",
+    "find": "name: \"Reflect.has\",\n        length: 2,",
+    "replace": "name: \"Reflect.has\",\n        length: 3,",
+    "note": "Increase the arity of Reflect.has."
+  },
+  {
+    "id": "PROXY-arity-isExtensible",
+    "file": "src/lib.rs",
+    "find": "name: \"Reflect.isExtensible\",\n        length: 1,",
+    "replace": "name: \"Reflect.isExtensible\",\n        length: 2,",
+    "note": "Increase the arity of Reflect.isExtensible."
+  },
+  {
+    "id": "PROXY-arity-preventExtensions",
+    "file": "src/lib.rs",
+    "find": "name: \"Reflect.preventExtensions\",\n        length: 1,",
+    "replace": "name: \"Reflect.preventExtensions\",\n        length: 2,",
+    "note": "Increase the arity of Reflect.preventExtensions."
+  },
+  {
+    "id": "PROXY-arity-set",
+    "file": "src/lib.rs",
+    "find": "name: \"Reflect.set\",\n        length: 3,",
+    "replace": "name: \"Reflect.set\",\n        length: 4,",
+    "note": "Increase the arity of Reflect.set."
+  },
+  {
+    "id": "PROXY-arity-setPrototypeOf",
+    "file": "src/lib.rs",
+    "find": "name: \"Reflect.setPrototypeOf\",\n        length: 2,",
+    "replace": "name: \"Reflect.setPrototypeOf\",\n        length: 3,",
+    "note": "Increase the arity of Reflect.setPrototypeOf."
+  },
+  {
+    "id": "PROXY-profile",
+    "file": "src/lib.rs",
+    "find": "locked-realm-bootstrap-v29",
+    "replace": "locked-realm-bootstrap-v28",
+    "note": "Report the predecessor profile."
+  },
+  {
+    "id": "PROXY-enumeration",
+    "file": "src/lib.rs",
+    "find": "[PROXY, REVOCABLE]\n                .into_iter()",
+    "replace": "[PROXY, PROXY]\n                .into_iter()",
+    "note": "Enumerate the constructor twice and omit the revocable method."
+  },
+  {
+    "id": "PROXY-sort",
+    "file": "src/lib.rs",
+    "find": "ids.sort_unstable_by_key(|id| id.name());",
+    "replace": "ids.sort_unstable_by_key(|id| core::cmp::Reverse(id.name()));",
+    "note": "Enumerate in reverse order."
+  },
+  {
+    "id": "PROXY-id-name",
+    "file": "src/lib.rs",
+    "find": "name: \"Proxy.revocable\",",
+    "replace": "name: \"Proxy.Revocable\",",
+    "note": "Use the wrong case in a canonical intrinsic name."
+  },
+  {
+    "id": "PROXY-id-lift",
+    "file": "src/lib.rs",
+    "find": "Self(Identity::Inherited(id))",
+    "replace": "Self(Identity::Inherited(if id.name() == \"Map\" { v28::intrinsic(\"Set\").unwrap() } else { id }))",
+    "note": "Make inherited Map alias Set."
+  },
+  {
+    "id": "PROXY-id-projection-inherited",
+    "file": "src/lib.rs",
+    "find": "Identity::Inherited(id) => Some(id),",
+    "replace": "Identity::Inherited(id) if id.name() == \"Reflect.apply\" => v28::intrinsic(\"Reflect.construct\"),\n            Identity::Inherited(id) => Some(id),",
+    "note": "Project Reflect.apply to a different inherited identity."
+  },
+  {
+    "id": "PROXY-id-projection-added",
+    "file": "src/lib.rs",
+    "find": "Identity::Added(_) => None,",
+    "replace": "Identity::Added(_) => v28::intrinsic(\"Object\"),",
+    "note": "Give each added identity an inherited antecedent."
+  },
+  {
+    "id": "PROXY-alias-identity",
+    "file": "src/lib.rs",
+    "find": "index(name).map(|position| objects()[position])",
+    "replace": "index(name.trim_matches('\\0')).map(|position| objects()[position])",
+    "note": "Alias NUL-padded identities."
+  },
+  {
+    "id": "PROXY-alias-inherited-id",
+    "file": "src/lib.rs",
+    "find": "index(name).map(|position| objects()[position])",
+    "replace": "index(if name == \"Map\\0\" { \"Map\" } else { name }).map(|position| objects()[position])",
+    "note": "Alias an inherited identity only on a trailing NUL."
+  },
+  {
+    "id": "PROXY-alias-internal-bom-id",
+    "file": "src/lib.rs",
+    "find": "index(name).map(|position| objects()[position])",
+    "replace": "index(&name.replace('\\u{feff}', \"\")).map(|position| objects()[position])",
+    "note": "Ignore an interior BOM when querying an intrinsic."
+  },
+  {
+    "id": "PROXY-constructor-call",
+    "file": "src/lib.rs",
+    "find": "(Dispatch::ThrowTypeError, Dispatch::Native)",
+    "replace": "(Dispatch::Native, Dispatch::Native)",
+    "note": "Set Proxy call dispatch to native."
+  },
+  {
+    "id": "PROXY-constructor-construct",
+    "file": "src/lib.rs",
+    "find": "(Dispatch::ThrowTypeError, Dispatch::Native)",
+    "replace": "(Dispatch::ThrowTypeError, Dispatch::Absent)",
+    "note": "Remove Proxy construction dispatch."
+  },
+  {
+    "id": "PROXY-method-call",
+    "file": "src/lib.rs",
+    "find": "(Dispatch::Native, Dispatch::Absent)",
+    "replace": "(Dispatch::Absent, Dispatch::Absent)",
+    "note": "Remove native call dispatch from new methods."
+  },
+  {
+    "id": "PROXY-method-construct",
+    "file": "src/lib.rs",
+    "find": "(Dispatch::Native, Dispatch::Absent)",
+    "replace": "(Dispatch::Native, Dispatch::Native)",
+    "note": "Give new methods native construct dispatch."
+  },
+  {
+    "id": "PROXY-prototype",
+    "file": "src/lib.rs",
+    "find": "v28::intrinsic(\"Function.prototype\")",
+    "replace": "v28::intrinsic(\"Object.prototype\")",
+    "note": "Give added objects the ordinary object prototype."
+  },
+  {
+    "id": "PROXY-proxy-edge",
+    "file": "src/lib.rs",
+    "find": "own.push(locked(\"revocable\", Value::Object(Id::added(REVOCABLE))));",
+    "replace": "own.push(locked(\"revocable\", Value::Object(Id::added(PROXY))));",
+    "note": "Refer to the Proxy constructor from its revocable property."
+  },
+  {
+    "id": "PROXY-extra-prototype",
+    "file": "src/lib.rs",
+    "find": "own.push(locked(\"revocable\", Value::Object(Id::added(REVOCABLE))));",
+    "replace": "own.push(locked(\"revocable\", Value::Object(Id::added(REVOCABLE))));\n        own.push(locked(\"prototype\", Value::Undefined));",
+    "note": "Give Proxy a spurious own prototype property."
+  },
+  {
+    "id": "PROXY-revocable-arity",
+    "file": "src/lib.rs",
+    "find": "name: \"Proxy.revocable\",\n    length: 2,",
+    "replace": "name: \"Proxy.revocable\",\n    length: 1,",
+    "note": "Give Proxy.revocable one formal argument."
+  },
+  {
+    "id": "PROXY-constructor-arity",
+    "file": "src/lib.rs",
+    "find": "name: \"Proxy\",\n    length: 2,",
+    "replace": "name: \"Proxy\",\n    length: 1,",
+    "note": "Give Proxy one formal argument."
+  },
+  {
+    "id": "PROXY-method-name",
+    "file": "src/lib.rs",
+    "find": "self.name.split_once('.').map_or(self.name, |(_, key)| key)",
+    "replace": "self.name",
+    "note": "Expose the fully qualified intrinsic name as a method name and Reflect key."
+  },
+  {
+    "id": "PROXY-method-name-only",
+    "file": "src/lib.rs",
+    "find": "locked(\"name\", Value::String(added.function_name())),",
+    "replace": "locked(\"name\", Value::String(added.name)),",
+    "note": "Expose fully qualified method names without changing the Reflect keys."
+  },
+  {
+    "id": "PROXY-descriptor-order",
+    "file": "src/lib.rs",
+    "find": "let mut own = vec![\n        locked(",
+    "replace": "let mut own = vec![\n        locked(\"name\", Value::String(added.function_name())),\n        locked(",
+    "note": "Add a name row before length."
+  },
+  {
+    "id": "PROXY-descriptor-writable",
+    "file": "src/lib.rs",
+    "find": "property: Property::Data {\n            value,\n            writable: false,",
+    "replace": "property: Property::Data {\n            value,\n            writable: true,",
+    "note": "Make the added descriptors writable."
+  },
+  {
+    "id": "PROXY-descriptor-enumerable",
+    "file": "src/lib.rs",
+    "find": "key: Key::String(key),\n        enumerable: false,",
+    "replace": "key: Key::String(key),\n        enumerable: true,",
+    "note": "Make added descriptors enumerable."
+  },
+  {
+    "id": "PROXY-descriptor-configurable",
+    "file": "src/lib.rs",
+    "find": "enumerable: false,\n        configurable: false,\n        property:",
+    "replace": "enumerable: false,\n        configurable: true,\n        property:",
+    "note": "Make added descriptors configurable."
+  },
+  {
+    "id": "PROXY-object-extensibility",
+    "file": "src/lib.rs",
+    "find": "extensible: false,\n                own:",
+    "replace": "extensible: true,\n                own:",
+    "note": "Make added objects extensible."
+  },
+  {
+    "id": "PROXY-reflect-interleave",
+    "file": "src/lib.rs",
+    "find": "if matches!(row.key, Key::String(existing) if existing < key) {",
+    "replace": "if matches!(row.key, Key::String(_)) {",
+    "note": "Put all additional Reflect keys after the three inherited string keys."
+  },
+  {
+    "id": "PROXY-reflect-alias",
+    "file": "src/lib.rs",
+    "find": "own.push(locked(key, Value::Object(Id::added(*next))));",
+    "replace": "own.push(locked(key, Value::Object(Id::added(REVOCABLE))));",
+    "note": "Point every added Reflect method at Proxy.revocable."
+  },
+  {
+    "id": "PROXY-reflect-tag-key",
+    "file": "src/lib.rs",
+    "find": "own.push(lift_own(row));",
+    "replace": "if let Key::Symbol(symbol) = row.key {\n            own.push(locked(symbol.name(), Value::String(\"Reflect\")));\n        } else {\n            own.push(lift_own(row));\n        }",
+    "note": "Represent Reflect\u2019s symbol tag as a string key."
+  },
+  {
+    "id": "PROXY-reflect-tag-value",
+    "file": "src/lib.rs",
+    "find": "own.push(lift_own(row));",
+    "replace": "let mut lifted = lift_own(row);\n        if matches!(row.key, Key::Symbol(_)) {\n            lifted.property = Property::Data { value: Value::String(\"Object\"), writable: false };\n        }\n        own.push(lifted);",
+    "note": "Give Reflect the wrong tag value."
+  },
+  {
+    "id": "PROXY-inherited-rows",
+    "file": "src/lib.rs",
+    "find": "inherited.own.iter().map(lift_own).collect()",
+    "replace": "inherited.own.iter().rev().map(lift_own).collect()",
+    "note": "Reverse own-property order on inherited objects."
+  },
+  {
+    "id": "PROXY-inherited-accessors",
+    "file": "src/lib.rs",
+    "find": "get: get.map(Id::from_v28),\n            set: set.map(Id::from_v28),",
+    "replace": "get: set.map(Id::from_v28),\n            set: get.map(Id::from_v28),",
+    "note": "Swap inherited getters and setters."
+  },
+  {
+    "id": "PROXY-inherited-edge",
+    "file": "src/lib.rs",
+    "find": "v28::Value::Object(id) => Value::Object(Id::from_v28(id)),",
+    "replace": "v28::Value::Object(id) => Value::String(id.name()),",
+    "note": "Lift inherited object edges into string values."
+  },
+  {
+    "id": "PROXY-inherited-roles",
+    "file": "src/lib.rs",
+    "find": "call: inherited.call,\n                construct: inherited.construct,",
+    "replace": "call: inherited.construct,\n                construct: inherited.call,",
+    "note": "Swap inherited call and construct dispatch."
+  },
+  {
+    "id": "PROXY-scalar-inherited",
+    "file": "src/lib.rs",
+    "find": "id.as_v28().and_then(v28::scalar_slot)",
+    "replace": "id.as_v28().and_then(v28::scalar_slot).map(|_| ScalarSlot::BooleanData(true))",
+    "note": "Replace inherited scalar slots with a Boolean."
+  },
+  {
+    "id": "PROXY-scalar-added",
+    "file": "src/lib.rs",
+    "find": "id.as_v28().and_then(v28::scalar_slot)",
+    "replace": "if id == Id::added(PROXY) { Some(ScalarSlot::BooleanData(false)) } else { id.as_v28().and_then(v28::scalar_slot) }",
+    "note": "Give Proxy a spurious scalar slot."
+  },
+  {
+    "id": "PROXY-global-order",
+    "file": "src/lib.rs",
+    "find": "if global.name == \"Promise\" {",
+    "replace": "if global.name == \"RangeError\" {",
+    "note": "Insert Proxy after RangeError."
+  },
+  {
+    "id": "PROXY-global-edge",
+    "file": "src/lib.rs",
+    "find": "value: GlobalValue::Static(Value::Object(Id::added(PROXY))),",
+    "replace": "value: GlobalValue::Static(Value::Object(Id::added(REVOCABLE))),",
+    "note": "Bind the Proxy global to its revocable method."
+  },
+  {
+    "id": "PROXY-global-flags",
+    "file": "src/lib.rs",
+    "find": "value: GlobalValue::Static(Value::Object(Id::added(PROXY))),\n                    writable: false,",
+    "replace": "value: GlobalValue::Static(Value::Object(Id::added(PROXY))),\n                    writable: true,",
+    "note": "Make the Proxy global writable."
+  },
+  {
+    "id": "PROXY-global-dynamic",
+    "file": "src/lib.rs",
+    "find": "v28::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentGlobal,",
+    "replace": "v28::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentConstructor,",
+    "note": "Use the compartment constructor recipe for the compartment global."
+  },
+  {
+    "id": "PROXY-global-alias",
+    "file": "src/lib.rs",
+    "find": "v28::GlobalValue::Static(value) => GlobalValue::Static(lift_value(value)),",
+    "replace": "v28::GlobalValue::Static(_) if global.name == \"Reflect\" => GlobalValue::Static(Value::Object(Id::added(PROXY))),\n                v28::GlobalValue::Static(value) => GlobalValue::Static(lift_value(value)),",
+    "note": "Bind Reflect to Proxy, leaving the recipe static."
+  },
+  {
+    "id": "PROXY-protected-extra",
+    "file": "src/lib.rs",
+    "find": "equals_utf16(\"Proxy\", name) || v28::is_protected(name)",
+    "replace": "equals_utf16(\"Proxy\", name) || equals_utf16(\"constructor\", name) || v28::is_protected(name)",
+    "note": "Confuse the constructor property spelling with a protected name."
+  },
+  {
+    "id": "PROXY-protected-ascii",
+    "file": "src/lib.rs",
+    "find": "equals_utf16(\"Proxy\", name) || v28::is_protected(name)",
+    "replace": "equals_utf16(\"Proxy\", name) || name == [u16::from(b\"A\")] || v28::is_protected(name)",
+    "note": "Admit an accidental extra protected single-unit name."
+  },
+  {
+    "id": "PROXY-protected-inherit",
+    "file": "src/lib.rs",
+    "find": "equals_utf16(\"Proxy\", name) || v28::is_protected(name)",
+    "replace": "equals_utf16(\"Proxy\", name)",
+    "note": "Drop protection for the inherited names."
+  },
+  {
+    "id": "PROXY-protected-revocable",
+    "file": "src/lib.rs",
+    "find": "equals_utf16(\"Proxy\", name) || v28::is_protected(name)",
+    "replace": "equals_utf16(\"Proxy\", name) || equals_utf16(\"revocable\", name) || v28::is_protected(name)",
+    "note": "Protect the new method spelling as a global name."
+  },
+  {
+    "id": "PROXY-own-suffix",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "key.starts_with(&name.encode_utf16().collect::<Vec<_>>())",
+    "note": "Ignore extra key suffix units."
+  },
+  {
+    "id": "PROXY-own-surrogate",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().eq(key.iter().copied().filter(|unit| !(0xd800..=0xdfff).contains(unit)))",
+    "note": "Drop unmatched surrogates from property queries."
+  },
+  {
+    "id": "PROXY-own-interior-bom",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().eq(key.iter().copied().filter(|unit| *unit != 0xfeff))",
+    "note": "Drop BOM code units inside property queries."
+  },
+  {
+    "id": "PROXY-own-inherited-bom",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().eq(key.iter().copied()) || name == \"constructor\" && key.first() == Some(&0xfeff) && name.encode_utf16().eq(key[1..].iter().copied())",
+    "note": "Allow a BOM-prefixed inherited constructor descriptor key."
+  },
+  {
+    "id": "PROXY-own-string-owner",
+    "file": "src/lib.rs",
+    "find": "object(id)\n        .own\n        .iter()\n        .find(|row| matches!(row.key, Key::String(name) if equals_utf16(name, key)))",
+    "replace": "let owner = object(id);\n    owner.own.iter().find(|row| matches!(row.key, Key::String(name) if equals_utf16(name, key))).or_else(|| owner.prototype.and_then(|prototype| own_string(prototype, key)))",
+    "note": "Follow prototypes when resolving own string descriptors."
+  },
+  {
+    "id": "PROXY-own-symbol-owner",
+    "file": "src/lib.rs",
+    "find": "object(id)\n        .own\n        .iter()\n        .find(|row| row.key == Key::Symbol(key))",
+    "replace": "let owner = object(id);\n    owner.own.iter().find(|row| row.key == Key::Symbol(key)).or_else(|| owner.prototype.and_then(|prototype| own_symbol(prototype, key)))",
+    "note": "Follow prototypes when resolving own symbol descriptors."
+  },
+  {
+    "id": "PROXY-own-string-tag-alias",
+    "file": "src/lib.rs",
+    "find": ".find(|row| matches!(row.key, Key::String(name) if equals_utf16(name, key)))",
+    "replace": ".find(|row| match row.key { Key::String(name) => equals_utf16(name, key), Key::Symbol(symbol) => equals_utf16(symbol.name(), key) })",
+    "note": "Expose symbol-named properties through string queries."
+  }
+]

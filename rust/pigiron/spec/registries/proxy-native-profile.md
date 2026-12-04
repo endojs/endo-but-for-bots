@@ -173,10 +173,14 @@ A replaced raw operation still pays its inherited debit at its original semantic
 Take the following additional debits from the active delivery balance.
 A debit occurs once at the listed boundary, whether access uses a slow path or cached metadata.
 A failed debit leaves its own amount undeducted and prevents the work it guards.
+Selecting the guest internal method may first inspect the one-byte object tag through a
+bounded point probe. This selects the implementation without copying the header body,
+testing revocation, decoding roles or following links. After selecting a Proxy, pay its
+entry debit before any of those operations. Each further method dispatch repeats this rule.
 
 | Boundary | Additional credits |
 | --- | --- |
-| Enter a Proxy internal method or an IsArray/GetFunctionRealm Proxy step | One before reading its header or testing revocation. An IsCallable/IsConstructor role query on a Proxy pays one before reading the role and neither dispatches nor tests revocation. |
+| Enter a Proxy internal method or an IsArray/GetFunctionRealm Proxy step | One before reading the slot payload or testing revocation. An IsCallable/IsConstructor role query on a Proxy pays one before reading the role and neither dispatches nor tests revocation. |
 | Trap selection | One before GetMethod. Inherit the charges of Get, role classification and any getter. |
 | Invocation or forwarding | One before dispatching the selected trap or forwarding the missing trap. Nested Proxy entry pays its own debit. |
 | Target invariant observation | One before each target internal method required by the pinned algorithm. The dispatched operation incurs its own inherited and exotic charges. |

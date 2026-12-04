@@ -1,0 +1,908 @@
+{
+  "implHash": "7ef630251f836f9565449937df8f2e3f298e6409ff793c20ff9221b30dfb8996",
+  "checkHash": "4655ff2164f76d982d8e0fbe4c004cc79a3829b03624ce4b35364f7aa3b8a7b8",
+  "baselineMs": 23445,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "PROXY-profile",
+      "file": "src/lib.rs",
+      "line": 10,
+      "op": "extra",
+      "original": "locked-realm-bootstrap-v29",
+      "replacement": "locked-realm-bootstrap-v28",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_inventory_and_inverse_id_mapping"
+      ],
+      "class": null,
+      "note": "Report the predecessor profile."
+    },
+    {
+      "id": "PROXY-constructor-arity",
+      "file": "src/lib.rs",
+      "line": 20,
+      "op": "extra",
+      "original": "name: \"Proxy\",\n    length: 2,",
+      "replacement": "name: \"Proxy\",\n    length: 1,",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_constructor_and_revocable_descriptors"
+      ],
+      "class": null,
+      "note": "Give Proxy one formal argument."
+    },
+    {
+      "id": "PROXY-id-name",
+      "file": "src/lib.rs",
+      "line": 24,
+      "op": "extra",
+      "original": "name: \"Proxy.revocable\",",
+      "replacement": "name: \"Proxy.Revocable\",",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_inventory_and_inverse_id_mapping",
+        "proxy_constructor_and_revocable_descriptors"
+      ],
+      "class": null,
+      "note": "Use the wrong case in a canonical intrinsic name."
+    },
+    {
+      "id": "PROXY-revocable-arity",
+      "file": "src/lib.rs",
+      "line": 24,
+      "op": "extra",
+      "original": "name: \"Proxy.revocable\",\n    length: 2,",
+      "replacement": "name: \"Proxy.revocable\",\n    length: 1,",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_constructor_and_revocable_descriptors"
+      ],
+      "class": null,
+      "note": "Give Proxy.revocable one formal argument."
+    },
+    {
+      "id": "PROXY-arity-defineProperty",
+      "file": "src/lib.rs",
+      "line": 31,
+      "op": "extra",
+      "original": "name: \"Reflect.defineProperty\",\n        length: 3,",
+      "replacement": "name: \"Reflect.defineProperty\",\n        length: 4,",
+      "outcome": "killed",
+      "killedBy": [
+        "reflect_methods_in_order_with_symbol_tag"
+      ],
+      "class": null,
+      "note": "Increase the arity of Reflect.defineProperty."
+    },
+    {
+      "id": "PROXY-arity-deleteProperty",
+      "file": "src/lib.rs",
+      "line": 35,
+      "op": "extra",
+      "original": "name: \"Reflect.deleteProperty\",\n        length: 2,",
+      "replacement": "name: \"Reflect.deleteProperty\",\n        length: 3,",
+      "outcome": "killed",
+      "killedBy": [
+        "reflect_methods_in_order_with_symbol_tag"
+      ],
+      "class": null,
+      "note": "Increase the arity of Reflect.deleteProperty."
+    },
+    {
+      "id": "PROXY-arity-get",
+      "file": "src/lib.rs",
+      "line": 39,
+      "op": "extra",
+      "original": "name: \"Reflect.get\",\n        length: 2,",
+      "replacement": "name: \"Reflect.get\",\n        length: 3,",
+      "outcome": "killed",
+      "killedBy": [
+        "reflect_methods_in_order_with_symbol_tag"
+      ],
+      "class": null,
+      "note": "Increase the arity of Reflect.get."
+    },
+    {
+      "id": "PROXY-arity-getOwnPropertyDescriptor",
+      "file": "src/lib.rs",
+      "line": 43,
+      "op": "extra",
+      "original": "name: \"Reflect.getOwnPropertyDescriptor\",\n        length: 2,",
+      "replacement": "name: \"Reflect.getOwnPropertyDescriptor\",\n        length: 3,",
+      "outcome": "killed",
+      "killedBy": [
+        "reflect_methods_in_order_with_symbol_tag"
+      ],
+      "class": null,
+      "note": "Increase the arity of Reflect.getOwnPropertyDescriptor."
+    },
+    {
+      "id": "PROXY-arity-getPrototypeOf",
+      "file": "src/lib.rs",
+      "line": 47,
+      "op": "extra",
+      "original": "name: \"Reflect.getPrototypeOf\",\n        length: 1,",
+      "replacement": "name: \"Reflect.getPrototypeOf\",\n        length: 2,",
+      "outcome": "killed",
+      "killedBy": [
+        "reflect_methods_in_order_with_symbol_tag"
+      ],
+      "class": null,
+      "note": "Increase the arity of Reflect.getPrototypeOf."
+    },
+    {
+      "id": "PROXY-arity-has",
+      "file": "src/lib.rs",
+      "line": 51,
+      "op": "extra",
+      "original": "name: \"Reflect.has\",\n        length: 2,",
+      "replacement": "name: \"Reflect.has\",\n        length: 3,",
+      "outcome": "killed",
+      "killedBy": [
+        "reflect_methods_in_order_with_symbol_tag"
+      ],
+      "class": null,
+      "note": "Increase the arity of Reflect.has."
+    },
+    {
+      "id": "PROXY-arity-isExtensible",
+      "file": "src/lib.rs",
+      "line": 55,
+      "op": "extra",
+      "original": "name: \"Reflect.isExtensible\",\n        length: 1,",
+      "replacement": "name: \"Reflect.isExtensible\",\n        length: 2,",
+      "outcome": "killed",
+      "killedBy": [
+        "reflect_methods_in_order_with_symbol_tag"
+      ],
+      "class": null,
+      "note": "Increase the arity of Reflect.isExtensible."
+    },
+    {
+      "id": "PROXY-arity-preventExtensions",
+      "file": "src/lib.rs",
+      "line": 59,
+      "op": "extra",
+      "original": "name: \"Reflect.preventExtensions\",\n        length: 1,",
+      "replacement": "name: \"Reflect.preventExtensions\",\n        length: 2,",
+      "outcome": "killed",
+      "killedBy": [
+        "reflect_methods_in_order_with_symbol_tag"
+      ],
+      "class": null,
+      "note": "Increase the arity of Reflect.preventExtensions."
+    },
+    {
+      "id": "PROXY-arity-set",
+      "file": "src/lib.rs",
+      "line": 63,
+      "op": "extra",
+      "original": "name: \"Reflect.set\",\n        length: 3,",
+      "replacement": "name: \"Reflect.set\",\n        length: 4,",
+      "outcome": "killed",
+      "killedBy": [
+        "reflect_methods_in_order_with_symbol_tag"
+      ],
+      "class": null,
+      "note": "Increase the arity of Reflect.set."
+    },
+    {
+      "id": "PROXY-arity-setPrototypeOf",
+      "file": "src/lib.rs",
+      "line": 67,
+      "op": "extra",
+      "original": "name: \"Reflect.setPrototypeOf\",\n        length: 2,",
+      "replacement": "name: \"Reflect.setPrototypeOf\",\n        length: 3,",
+      "outcome": "killed",
+      "killedBy": [
+        "reflect_methods_in_order_with_symbol_tag"
+      ],
+      "class": null,
+      "note": "Increase the arity of Reflect.setPrototypeOf."
+    },
+    {
+      "id": "PROXY-method-name",
+      "file": "src/lib.rs",
+      "line": 74,
+      "op": "extra",
+      "original": "self.name.split_once('.').map_or(self.name, |(_, key)| key)",
+      "replacement": "self.name",
+      "outcome": "killed",
+      "killedBy": [
+        "inherited_object_graph_and_symbols",
+        "proxy_constructor_and_revocable_descriptors",
+        "reflect_methods_in_order_with_symbol_tag"
+      ],
+      "class": null,
+      "note": "Expose the fully qualified intrinsic name as a method name and Reflect key."
+    },
+    {
+      "id": "PROXY-id-lift",
+      "file": "src/lib.rs",
+      "line": 98,
+      "op": "extra",
+      "original": "Self(Identity::Inherited(id))",
+      "replacement": "Self(Identity::Inherited(if id.name() == \"Map\" { v28::intrinsic(\"Set\").unwrap() } else { id }))",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_inventory_and_inverse_id_mapping",
+        "inherited_object_graph_and_symbols"
+      ],
+      "class": null,
+      "note": "Make inherited Map alias Set."
+    },
+    {
+      "id": "PROXY-id-projection-inherited",
+      "file": "src/lib.rs",
+      "line": 104,
+      "op": "extra",
+      "original": "Identity::Inherited(id) => Some(id),",
+      "replacement": "Identity::Inherited(id) if id.name() == \"Reflect.apply\" => v28::intrinsic(\"Reflect.construct\"),\n            Identity::Inherited(id) => Some(id),",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_inventory_and_inverse_id_mapping",
+        "descriptor_queries_respect_owner_and_complete_utf16_key"
+      ],
+      "class": null,
+      "note": "Project Reflect.apply to a different inherited identity."
+    },
+    {
+      "id": "PROXY-id-projection-added",
+      "file": "src/lib.rs",
+      "line": 105,
+      "op": "extra",
+      "original": "Identity::Added(_) => None,",
+      "replacement": "Identity::Added(_) => v28::intrinsic(\"Object\"),",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_inventory_and_inverse_id_mapping",
+        "reflect_methods_in_order_with_symbol_tag",
+        "descriptor_queries_respect_owner_and_complete_utf16_key"
+      ],
+      "class": null,
+      "note": "Give each added identity an inherited antecedent."
+    },
+    {
+      "id": "PROXY-enumeration",
+      "file": "src/lib.rs",
+      "line": 168,
+      "op": "extra",
+      "original": "[PROXY, REVOCABLE]\n                .into_iter()",
+      "replacement": "[PROXY, PROXY]\n                .into_iter()",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_inventory_and_inverse_id_mapping",
+        "proxy_constructor_and_revocable_descriptors"
+      ],
+      "class": null,
+      "note": "Enumerate the constructor twice and omit the revocable method."
+    },
+    {
+      "id": "PROXY-sort",
+      "file": "src/lib.rs",
+      "line": 173,
+      "op": "extra",
+      "original": "ids.sort_unstable_by_key(|id| id.name());",
+      "replacement": "ids.sort_unstable_by_key(|id| core::cmp::Reverse(id.name()));",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Enumerate in reverse order."
+    },
+    {
+      "id": "PROXY-alias-identity",
+      "file": "src/lib.rs",
+      "line": 184,
+      "op": "extra",
+      "original": "index(name).map(|position| objects()[position])",
+      "replacement": "index(name.trim_matches('\\0')).map(|position| objects()[position])",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_inventory_and_inverse_id_mapping"
+      ],
+      "class": null,
+      "note": "Alias NUL-padded identities."
+    },
+    {
+      "id": "PROXY-alias-inherited-id",
+      "file": "src/lib.rs",
+      "line": 184,
+      "op": "extra",
+      "original": "index(name).map(|position| objects()[position])",
+      "replacement": "index(if name == \"Map\\0\" { \"Map\" } else { name }).map(|position| objects()[position])",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": null,
+      "note": "Alias an inherited identity only on a trailing NUL."
+    },
+    {
+      "id": "PROXY-alias-internal-bom-id",
+      "file": "src/lib.rs",
+      "line": 184,
+      "op": "extra",
+      "original": "index(name).map(|position| objects()[position])",
+      "replacement": "index(&name.replace('\\u{feff}', \"\")).map(|position| objects()[position])",
+      "outcome": "killed",
+      "killedBy": [
+        "exact_inventory_and_inverse_id_mapping"
+      ],
+      "class": null,
+      "note": "Ignore an interior BOM when querying an intrinsic."
+    },
+    {
+      "id": "PROXY-inherited-edge",
+      "file": "src/lib.rs",
+      "line": 193,
+      "op": "extra",
+      "original": "v28::Value::Object(id) => Value::Object(Id::from_v28(id)),",
+      "replacement": "v28::Value::Object(id) => Value::String(id.name()),",
+      "outcome": "killed",
+      "killedBy": [
+        "inherited_object_graph_and_symbols",
+        "reflect_methods_in_order_with_symbol_tag",
+        "global_recipes_and_protection",
+        "descriptor_queries_respect_owner_and_complete_utf16_key"
+      ],
+      "class": null,
+      "note": "Lift inherited object edges into string values."
+    },
+    {
+      "id": "PROXY-inherited-accessors",
+      "file": "src/lib.rs",
+      "line": 206,
+      "op": "extra",
+      "original": "get: get.map(Id::from_v28),\n            set: set.map(Id::from_v28),",
+      "replacement": "get: set.map(Id::from_v28),\n            set: get.map(Id::from_v28),",
+      "outcome": "killed",
+      "killedBy": [
+        "inherited_object_graph_and_symbols",
+        "descriptor_queries_respect_owner_and_complete_utf16_key"
+      ],
+      "class": null,
+      "note": "Swap inherited getters and setters."
+    },
+    {
+      "id": "PROXY-descriptor-enumerable",
+      "file": "src/lib.rs",
+      "line": 221,
+      "op": "extra",
+      "original": "key: Key::String(key),\n        enumerable: false,",
+      "replacement": "key: Key::String(key),\n        enumerable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_constructor_and_revocable_descriptors",
+        "reflect_methods_in_order_with_symbol_tag"
+      ],
+      "class": null,
+      "note": "Make added descriptors enumerable."
+    },
+    {
+      "id": "PROXY-descriptor-configurable",
+      "file": "src/lib.rs",
+      "line": 222,
+      "op": "extra",
+      "original": "enumerable: false,\n        configurable: false,\n        property:",
+      "replacement": "enumerable: false,\n        configurable: true,\n        property:",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_constructor_and_revocable_descriptors",
+        "reflect_methods_in_order_with_symbol_tag"
+      ],
+      "class": null,
+      "note": "Make added descriptors configurable."
+    },
+    {
+      "id": "PROXY-descriptor-writable",
+      "file": "src/lib.rs",
+      "line": 224,
+      "op": "extra",
+      "original": "property: Property::Data {\n            value,\n            writable: false,",
+      "replacement": "property: Property::Data {\n            value,\n            writable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_constructor_and_revocable_descriptors",
+        "reflect_methods_in_order_with_symbol_tag"
+      ],
+      "class": null,
+      "note": "Make the added descriptors writable."
+    },
+    {
+      "id": "PROXY-reflect-interleave",
+      "file": "src/lib.rs",
+      "line": 238,
+      "op": "extra",
+      "original": "if matches!(row.key, Key::String(existing) if existing < key) {",
+      "replacement": "if matches!(row.key, Key::String(_)) {",
+      "outcome": "killed",
+      "killedBy": [
+        "reflect_methods_in_order_with_symbol_tag"
+      ],
+      "class": null,
+      "note": "Put all additional Reflect keys after the three inherited string keys."
+    },
+    {
+      "id": "PROXY-reflect-alias",
+      "file": "src/lib.rs",
+      "line": 241,
+      "op": "extra",
+      "original": "own.push(locked(key, Value::Object(Id::added(*next))));",
+      "replacement": "own.push(locked(key, Value::Object(Id::added(REVOCABLE))));",
+      "outcome": "killed",
+      "killedBy": [
+        "reflect_methods_in_order_with_symbol_tag"
+      ],
+      "class": null,
+      "note": "Point every added Reflect method at Proxy.revocable."
+    },
+    {
+      "id": "PROXY-reflect-tag-key",
+      "file": "src/lib.rs",
+      "line": 244,
+      "op": "extra",
+      "original": "own.push(lift_own(row));",
+      "replacement": "if let Key::Symbol(symbol) = row.key {\n            own.push(locked(symbol.name(), Value::String(\"Reflect\")));\n        } else {\n            own.push(lift_own(row));\n        }",
+      "outcome": "killed",
+      "killedBy": [
+        "inherited_object_graph_and_symbols",
+        "reflect_methods_in_order_with_symbol_tag",
+        "descriptor_queries_respect_owner_and_complete_utf16_key"
+      ],
+      "class": null,
+      "note": "Represent Reflect’s symbol tag as a string key."
+    },
+    {
+      "id": "PROXY-reflect-tag-value",
+      "file": "src/lib.rs",
+      "line": 244,
+      "op": "extra",
+      "original": "own.push(lift_own(row));",
+      "replacement": "let mut lifted = lift_own(row);\n        if matches!(row.key, Key::Symbol(_)) {\n            lifted.property = Property::Data { value: Value::String(\"Object\"), writable: false };\n        }\n        own.push(lifted);",
+      "outcome": "killed",
+      "killedBy": [
+        "inherited_object_graph_and_symbols",
+        "reflect_methods_in_order_with_symbol_tag",
+        "descriptor_queries_respect_owner_and_complete_utf16_key"
+      ],
+      "class": null,
+      "note": "Give Reflect the wrong tag value."
+    },
+    {
+      "id": "PROXY-descriptor-order",
+      "file": "src/lib.rs",
+      "line": 251,
+      "op": "extra",
+      "original": "let mut own = vec![\n        locked(",
+      "replacement": "let mut own = vec![\n        locked(\"name\", Value::String(added.function_name())),\n        locked(",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_constructor_and_revocable_descriptors",
+        "reflect_methods_in_order_with_symbol_tag"
+      ],
+      "class": null,
+      "note": "Add a name row before length."
+    },
+    {
+      "id": "PROXY-method-name-only",
+      "file": "src/lib.rs",
+      "line": 256,
+      "op": "extra",
+      "original": "locked(\"name\", Value::String(added.function_name())),",
+      "replacement": "locked(\"name\", Value::String(added.name)),",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_constructor_and_revocable_descriptors",
+        "reflect_methods_in_order_with_symbol_tag"
+      ],
+      "class": null,
+      "note": "Expose fully qualified method names without changing the Reflect keys."
+    },
+    {
+      "id": "PROXY-extra-prototype",
+      "file": "src/lib.rs",
+      "line": 259,
+      "op": "extra",
+      "original": "own.push(locked(\"revocable\", Value::Object(Id::added(REVOCABLE))));",
+      "replacement": "own.push(locked(\"revocable\", Value::Object(Id::added(REVOCABLE))));\n        own.push(locked(\"prototype\", Value::Undefined));",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_constructor_and_revocable_descriptors"
+      ],
+      "class": null,
+      "note": "Give Proxy a spurious own prototype property."
+    },
+    {
+      "id": "PROXY-proxy-edge",
+      "file": "src/lib.rs",
+      "line": 259,
+      "op": "extra",
+      "original": "own.push(locked(\"revocable\", Value::Object(Id::added(REVOCABLE))));",
+      "replacement": "own.push(locked(\"revocable\", Value::Object(Id::added(PROXY))));",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_constructor_and_revocable_descriptors"
+      ],
+      "class": null,
+      "note": "Refer to the Proxy constructor from its revocable property."
+    },
+    {
+      "id": "PROXY-inherited-rows",
+      "file": "src/lib.rs",
+      "line": 289,
+      "op": "extra",
+      "original": "inherited.own.iter().map(lift_own).collect()",
+      "replacement": "inherited.own.iter().rev().map(lift_own).collect()",
+      "outcome": "killed",
+      "killedBy": [
+        "inherited_object_graph_and_symbols",
+        "reflect_methods_in_order_with_symbol_tag"
+      ],
+      "class": null,
+      "note": "Reverse own-property order on inherited objects."
+    },
+    {
+      "id": "PROXY-inherited-roles",
+      "file": "src/lib.rs",
+      "line": 294,
+      "op": "extra",
+      "original": "call: inherited.call,\n                construct: inherited.construct,",
+      "replacement": "call: inherited.construct,\n                construct: inherited.call,",
+      "outcome": "killed",
+      "killedBy": [
+        "inherited_object_graph_and_symbols",
+        "reflect_methods_in_order_with_symbol_tag"
+      ],
+      "class": null,
+      "note": "Swap inherited call and construct dispatch."
+    },
+    {
+      "id": "PROXY-constructor-call",
+      "file": "src/lib.rs",
+      "line": 302,
+      "op": "extra",
+      "original": "(Dispatch::ThrowTypeError, Dispatch::Native)",
+      "replacement": "(Dispatch::Native, Dispatch::Native)",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_constructor_and_revocable_descriptors"
+      ],
+      "class": null,
+      "note": "Set Proxy call dispatch to native."
+    },
+    {
+      "id": "PROXY-constructor-construct",
+      "file": "src/lib.rs",
+      "line": 302,
+      "op": "extra",
+      "original": "(Dispatch::ThrowTypeError, Dispatch::Native)",
+      "replacement": "(Dispatch::ThrowTypeError, Dispatch::Absent)",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_constructor_and_revocable_descriptors"
+      ],
+      "class": null,
+      "note": "Remove Proxy construction dispatch."
+    },
+    {
+      "id": "PROXY-method-call",
+      "file": "src/lib.rs",
+      "line": 304,
+      "op": "extra",
+      "original": "(Dispatch::Native, Dispatch::Absent)",
+      "replacement": "(Dispatch::Absent, Dispatch::Absent)",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_constructor_and_revocable_descriptors",
+        "reflect_methods_in_order_with_symbol_tag"
+      ],
+      "class": null,
+      "note": "Remove native call dispatch from new methods."
+    },
+    {
+      "id": "PROXY-method-construct",
+      "file": "src/lib.rs",
+      "line": 304,
+      "op": "extra",
+      "original": "(Dispatch::Native, Dispatch::Absent)",
+      "replacement": "(Dispatch::Native, Dispatch::Native)",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_constructor_and_revocable_descriptors",
+        "reflect_methods_in_order_with_symbol_tag"
+      ],
+      "class": null,
+      "note": "Give new methods native construct dispatch."
+    },
+    {
+      "id": "PROXY-prototype",
+      "file": "src/lib.rs",
+      "line": 306,
+      "op": "extra",
+      "original": "v28::intrinsic(\"Function.prototype\")",
+      "replacement": "v28::intrinsic(\"Object.prototype\")",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_constructor_and_revocable_descriptors",
+        "reflect_methods_in_order_with_symbol_tag"
+      ],
+      "class": null,
+      "note": "Give added objects the ordinary object prototype."
+    },
+    {
+      "id": "PROXY-object-extensibility",
+      "file": "src/lib.rs",
+      "line": 312,
+      "op": "extra",
+      "original": "extensible: false,\n                own:",
+      "replacement": "extensible: true,\n                own:",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_constructor_and_revocable_descriptors",
+        "reflect_methods_in_order_with_symbol_tag"
+      ],
+      "class": null,
+      "note": "Make added objects extensible."
+    },
+    {
+      "id": "PROXY-own-inherited-bom",
+      "file": "src/lib.rs",
+      "line": 320,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().eq(key.iter().copied()) || name == \"constructor\" && key.first() == Some(&0xfeff) && name.encode_utf16().eq(key[1..].iter().copied())",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": null,
+      "note": "Allow a BOM-prefixed inherited constructor descriptor key."
+    },
+    {
+      "id": "PROXY-own-interior-bom",
+      "file": "src/lib.rs",
+      "line": 320,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().eq(key.iter().copied().filter(|unit| *unit != 0xfeff))",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_and_protection",
+        "descriptor_queries_respect_owner_and_complete_utf16_key"
+      ],
+      "class": null,
+      "note": "Drop BOM code units inside property queries."
+    },
+    {
+      "id": "PROXY-own-suffix",
+      "file": "src/lib.rs",
+      "line": 320,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "key.starts_with(&name.encode_utf16().collect::<Vec<_>>())",
+      "outcome": "killed",
+      "killedBy": [
+        "inherited_object_graph_and_symbols",
+        "reflect_methods_in_order_with_symbol_tag",
+        "global_recipes_and_protection",
+        "descriptor_queries_respect_owner_and_complete_utf16_key"
+      ],
+      "class": null,
+      "note": "Ignore extra key suffix units."
+    },
+    {
+      "id": "PROXY-own-surrogate",
+      "file": "src/lib.rs",
+      "line": 320,
+      "op": "extra",
+      "original": "name.encode_utf16().eq(key.iter().copied())",
+      "replacement": "name.encode_utf16().eq(key.iter().copied().filter(|unit| !(0xd800..=0xdfff).contains(unit)))",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_and_protection",
+        "descriptor_queries_respect_owner_and_complete_utf16_key"
+      ],
+      "class": null,
+      "note": "Drop unmatched surrogates from property queries."
+    },
+    {
+      "id": "PROXY-own-string-owner",
+      "file": "src/lib.rs",
+      "line": 325,
+      "op": "extra",
+      "original": "object(id)\n        .own\n        .iter()\n        .find(|row| matches!(row.key, Key::String(name) if equals_utf16(name, key)))",
+      "replacement": "let owner = object(id);\n    owner.own.iter().find(|row| matches!(row.key, Key::String(name) if equals_utf16(name, key))).or_else(|| owner.prototype.and_then(|prototype| own_string(prototype, key)))",
+      "outcome": "killed",
+      "killedBy": [
+        "descriptor_queries_respect_owner_and_complete_utf16_key"
+      ],
+      "class": null,
+      "note": "Follow prototypes when resolving own string descriptors."
+    },
+    {
+      "id": "PROXY-own-string-tag-alias",
+      "file": "src/lib.rs",
+      "line": 328,
+      "op": "extra",
+      "original": ".find(|row| matches!(row.key, Key::String(name) if equals_utf16(name, key)))",
+      "replacement": ".find(|row| match row.key { Key::String(name) => equals_utf16(name, key), Key::Symbol(symbol) => equals_utf16(symbol.name(), key) })",
+      "outcome": "killed",
+      "killedBy": [
+        "reflect_methods_in_order_with_symbol_tag",
+        "descriptor_queries_respect_owner_and_complete_utf16_key"
+      ],
+      "class": null,
+      "note": "Expose symbol-named properties through string queries."
+    },
+    {
+      "id": "PROXY-own-symbol-owner",
+      "file": "src/lib.rs",
+      "line": 333,
+      "op": "extra",
+      "original": "object(id)\n        .own\n        .iter()\n        .find(|row| row.key == Key::Symbol(key))",
+      "replacement": "let owner = object(id);\n    owner.own.iter().find(|row| row.key == Key::Symbol(key)).or_else(|| owner.prototype.and_then(|prototype| own_symbol(prototype, key)))",
+      "outcome": "killed",
+      "killedBy": [
+        "descriptor_queries_respect_owner_and_complete_utf16_key"
+      ],
+      "class": null,
+      "note": "Follow prototypes when resolving own symbol descriptors."
+    },
+    {
+      "id": "PROXY-scalar-added",
+      "file": "src/lib.rs",
+      "line": 341,
+      "op": "extra",
+      "original": "id.as_v28().and_then(v28::scalar_slot)",
+      "replacement": "if id == Id::added(PROXY) { Some(ScalarSlot::BooleanData(false)) } else { id.as_v28().and_then(v28::scalar_slot) }",
+      "outcome": "killed",
+      "killedBy": [
+        "proxy_constructor_and_revocable_descriptors"
+      ],
+      "class": null,
+      "note": "Give Proxy a spurious scalar slot."
+    },
+    {
+      "id": "PROXY-scalar-inherited",
+      "file": "src/lib.rs",
+      "line": 341,
+      "op": "extra",
+      "original": "id.as_v28().and_then(v28::scalar_slot)",
+      "replacement": "id.as_v28().and_then(v28::scalar_slot).map(|_| ScalarSlot::BooleanData(true))",
+      "outcome": "killed",
+      "killedBy": [
+        "inherited_object_graph_and_symbols"
+      ],
+      "class": null,
+      "note": "Replace inherited scalar slots with a Boolean."
+    },
+    {
+      "id": "PROXY-global-alias",
+      "file": "src/lib.rs",
+      "line": 352,
+      "op": "extra",
+      "original": "v28::GlobalValue::Static(value) => GlobalValue::Static(lift_value(value)),",
+      "replacement": "v28::GlobalValue::Static(_) if global.name == \"Reflect\" => GlobalValue::Static(Value::Object(Id::added(PROXY))),\n                v28::GlobalValue::Static(value) => GlobalValue::Static(lift_value(value)),",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_and_protection"
+      ],
+      "class": null,
+      "note": "Bind Reflect to Proxy, leaving the recipe static."
+    },
+    {
+      "id": "PROXY-global-dynamic",
+      "file": "src/lib.rs",
+      "line": 353,
+      "op": "extra",
+      "original": "v28::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentGlobal,",
+      "replacement": "v28::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentConstructor,",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_and_protection"
+      ],
+      "class": null,
+      "note": "Use the compartment constructor recipe for the compartment global."
+    },
+    {
+      "id": "PROXY-global-order",
+      "file": "src/lib.rs",
+      "line": 363,
+      "op": "extra",
+      "original": "if global.name == \"Promise\" {",
+      "replacement": "if global.name == \"RangeError\" {",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_and_protection"
+      ],
+      "class": null,
+      "note": "Insert Proxy after RangeError."
+    },
+    {
+      "id": "PROXY-global-edge",
+      "file": "src/lib.rs",
+      "line": 366,
+      "op": "extra",
+      "original": "value: GlobalValue::Static(Value::Object(Id::added(PROXY))),",
+      "replacement": "value: GlobalValue::Static(Value::Object(Id::added(REVOCABLE))),",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_and_protection"
+      ],
+      "class": null,
+      "note": "Bind the Proxy global to its revocable method."
+    },
+    {
+      "id": "PROXY-global-flags",
+      "file": "src/lib.rs",
+      "line": 366,
+      "op": "extra",
+      "original": "value: GlobalValue::Static(Value::Object(Id::added(PROXY))),\n                    writable: false,",
+      "replacement": "value: GlobalValue::Static(Value::Object(Id::added(PROXY))),\n                    writable: true,",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_and_protection"
+      ],
+      "class": null,
+      "note": "Make the Proxy global writable."
+    },
+    {
+      "id": "PROXY-protected-ascii",
+      "file": "src/lib.rs",
+      "line": 379,
+      "op": "extra",
+      "original": "equals_utf16(\"Proxy\", name) || v28::is_protected(name)",
+      "replacement": "equals_utf16(\"Proxy\", name) || name == [u16::from(b\"A\")] || v28::is_protected(name)",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": "Admit an accidental extra protected single-unit name."
+    },
+    {
+      "id": "PROXY-protected-extra",
+      "file": "src/lib.rs",
+      "line": 379,
+      "op": "extra",
+      "original": "equals_utf16(\"Proxy\", name) || v28::is_protected(name)",
+      "replacement": "equals_utf16(\"Proxy\", name) || equals_utf16(\"constructor\", name) || v28::is_protected(name)",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": null,
+      "note": "Confuse the constructor property spelling with a protected name."
+    },
+    {
+      "id": "PROXY-protected-inherit",
+      "file": "src/lib.rs",
+      "line": 379,
+      "op": "extra",
+      "original": "equals_utf16(\"Proxy\", name) || v28::is_protected(name)",
+      "replacement": "equals_utf16(\"Proxy\", name)",
+      "outcome": "killed",
+      "killedBy": [
+        "global_recipes_and_protection"
+      ],
+      "class": null,
+      "note": "Drop protection for the inherited names."
+    },
+    {
+      "id": "PROXY-protected-revocable",
+      "file": "src/lib.rs",
+      "line": 379,
+      "op": "extra",
+      "original": "equals_utf16(\"Proxy\", name) || v28::is_protected(name)",
+      "replacement": "equals_utf16(\"Proxy\", name) || equals_utf16(\"revocable\", name) || v28::is_protected(name)",
+      "outcome": "survived",
+      "killedBy": [],
+      "class": null,
+      "note": "Protect the new method spelling as a global name."
+    }
+  ],
+  "retained": [],
+  "changed": null
+}
