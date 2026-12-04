@@ -613,6 +613,34 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     pub(super) fn json_snapshot(&mut self, value: &Value) -> VmResult<Vec<PropertyKey>> {
+        if self.is_guest_proxy(value)? {
+            return self.with_guest_own_keys(value, |vm, keys| {
+                let mut selected = Vec::new();
+                let mut units = 0;
+                for key in keys {
+                    let PropertyKey::String(name) = &key else {
+                        continue;
+                    };
+                    vm.charge(1)?;
+                    if vm
+                        .proxy_observed_own_property(value, &key, true)?
+                        .is_some_and(|property| property.enumerable())
+                    {
+                        if selected.len() == MAX_KEYS {
+                            return Err(Stop::Resource("json-key-count"));
+                        }
+                        if name.len() > MAX_KEY_UNITS - units {
+                            return Err(Stop::Resource("json-key-code-units"));
+                        }
+                        vm.json_usage.reserve_key(1, name.len())?;
+                        vm.charge_units(name.len())?;
+                        units += name.len();
+                        selected.push(key);
+                    }
+                }
+                Ok(selected)
+            });
+        }
         let (keys, units) = self.bounded_enumerable_string_key_snapshot(
             value,
             MAX_KEYS.min(self.json_usage.remaining_keys()),

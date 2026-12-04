@@ -118,22 +118,30 @@ impl<G: StoreGroup> Vm<'_, G> {
     ) -> VmResult<bool> {
         if let Value::Object(id) = target {
             if self.heap.proxy_brand(*id)? == Some(ObjectKind::Proxy) {
-                return self.proxy_define_own_property(*id, key, patch);
+                return self.proxy_define_own_property(*id, key, patch, None);
             }
         }
         self.try_apply_descriptor(target, key, patch, true)
     }
 
-    fn proxy_define_own_property(
+    pub(super) fn proxy_define_own_property(
         &mut self,
         id: ObjectId,
         key: &PropertyKey,
         patch: ProxyDescriptor,
+        json_allowance: Option<usize>,
     ) -> VmResult<bool> {
         self.with_proxy_activation(id, |vm, target, handler| {
             let trap = vm.proxy_get_method(&handler, "defineProperty")?;
             let Some(trap) = trap else {
                 vm.charge(1)?;
+                if let Some(bytes) = json_allowance {
+                    let value = patch
+                        .value
+                        .as_ref()
+                        .ok_or_else(|| invalid_code("missing JSON definition value"))?;
+                    return vm.try_define_own_data_property(&target, key, value, bytes);
+                }
                 return vm.guest_define_own_property(&target, key, patch);
             };
 

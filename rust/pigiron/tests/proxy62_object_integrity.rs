@@ -143,3 +143,52 @@ fn bulk_descriptor_collection_finishes_before_definitions_start() {
     "#,
     );
 }
+
+#[test]
+fn json_uses_proxy_key_order_and_reviver_definition_or_deletion() {
+    check(
+        r#"
+        let trace='';
+        const src=new Proxy({x:1,y:2},{
+          ownKeys(){trace+='k';return ['y','x'];},
+          getOwnPropertyDescriptor(o,k){trace+='d'+k;return Reflect.getOwnPropertyDescriptor(o,k);},
+          get(o,k,r){if(k!=='toJSON')trace+='g'+k;return Reflect.get(o,k,r);}
+        });
+        const text=JSON.stringify(src);
+        const first=trace;
+        trace='';
+        const dst=new Proxy({x:1,y:2},{
+          ownKeys(){trace+='k';return ['x','y'];},
+          defineProperty(o,k,d){trace+='f'+k;return false;},
+          deleteProperty(o,k){trace+='z'+k;return false;}
+        });
+        const pair=JSON.parse('[0,0]',function(k,v){
+          if(k==='0')this[1]=dst;
+          if(k==='x')return 99;
+          if(k==='y')return undefined;
+          return v;
+        });
+        text==='{"y":2,"x":1}' && first==='kdydxgygx' && trace==='kfxzy' &&
+            pair[1]===dst && dst.x===1 && dst.y===2;
+    "#,
+    );
+}
+
+#[test]
+fn public_class_field_uses_exotic_definition_with_standard_attributes() {
+    check(
+        r#"
+        let seen='';
+        const field=Symbol('field');
+        const receiver=new Proxy({}, {
+          defineProperty(t,k,d) {
+            seen += k===field && d.writable && d.configurable && d.enumerable ? 'v':'!';
+            return Reflect.defineProperty(t,k,d);
+          }
+        });
+        class Base {constructor(){return receiver;}}
+        class Child extends Base { [field]=17; }
+        new Child()===receiver && seen==='v' && receiver[field]===17;
+    "#,
+    );
+}

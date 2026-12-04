@@ -1177,6 +1177,23 @@ impl<G: StoreGroup> Vm<'_, G> {
             // Native objects lack mutable own-property storage.
             return Err(Stop::TYPE_ERROR);
         };
+        if self.is_guest_proxy(receiver)? {
+            return self.with_proxy_scratch_scope(|vm| {
+                vm.retain_proxy_value(value)?;
+                let patch = proxy_descriptor::ProxyDescriptor {
+                    value: Some(value.clone()),
+                    writable: Some(true),
+                    enumerable: Some(true),
+                    configurable: Some(true),
+                    ..Default::default()
+                };
+                if vm.guest_define_own_property(receiver, key, patch)? {
+                    Ok(())
+                } else {
+                    Err(Stop::TYPE_ERROR)
+                }
+            });
+        }
         let desc = indexed::IndexedDescriptor {
             value: Some(value),
             writable: Some(true),
@@ -1227,7 +1244,27 @@ impl<G: StoreGroup> Vm<'_, G> {
     ) -> VmResult<bool> {
         use crate::heap::WritebackWork;
 
-        self.require_non_proxy(receiver)?;
+        if let Value::Object(id) = receiver {
+            if self.is_guest_proxy(receiver)? {
+                let width = encoded_value_width(value);
+                let mut remaining = max_live_bytes;
+                Self::json_writeback_copy(&mut self.fuel, &mut remaining, &[width])?;
+                self.json_usage.reserve_bytes(width)?;
+                let result = self.with_proxy_scratch_scope(|vm| {
+                    vm.reserve_proxy_scratch(width)?;
+                    let patch = proxy_descriptor::ProxyDescriptor {
+                        value: Some(value.clone()),
+                        writable: Some(true),
+                        enumerable: Some(true),
+                        configurable: Some(true),
+                        ..Default::default()
+                    };
+                    vm.proxy_define_own_property(*id, key, patch, Some(remaining))
+                });
+                self.json_usage.release_bytes(width);
+                return result;
+            }
+        }
         if let Value::String(units) = value {
             self.charge_units(units.len())?;
         }
