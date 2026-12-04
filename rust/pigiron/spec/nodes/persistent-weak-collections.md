@@ -4,7 +4,7 @@ kind: behaviour
 target: rust
 world: open
 prefix: WEAK
-depends: [proxy-guest-family, numeric-global-native66]
+depends: [proxy-guest-family, numeric-global-native66, ephemeron-mark]
 sources: [upstream:ecma262-weakmap, upstream:ecma262-weakset, upstream:ecma262-weak-key, upstream:ecma262-weak-map-entries, upstream:ecma262-weak-key-registry, upstream:ecma262-weak-liveness]
 ---
 
@@ -22,6 +22,11 @@ adds no separately callable Rust API. Use the existing [language](language.md),
 contracts. The proposed private successor follows native development profile 66.
 Executing the successor supplies no authority to run destructive maintenance. A
 backend may defer that operation until its exact tuple and layout qualify.
+
+The [ephemeron marking unit](ephemeron-mark.md) computes reachability for a verified
+immutable source.
+The store adapter must prove projection completeness, account for actual physical work
+and authorize sweep before it may remove committed data.
 
 ## Requirements
 
