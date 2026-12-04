@@ -2,8 +2,8 @@
 id: proxy-native-profile
 kind: registry
 target: rust
-depends: [proxy-guest-family, proxy-record, intrinsic-manifest-v29, script-reflect-call, script-wire-evolution, store, consumer-message-delivery, meter]
-affects: [PROXY-INTRINSICS-1, PROXY-DISPATCH-1, PROXY-TRAPS-1, PROXY-REFLECT-1, PROXY-CLASSIFY-1, PROXY-HARDEN-1, PROXY-DURABLE-1, PROXY-WORK-1]
+depends: [proxy-guest-family, proxy-record, intrinsic-manifest-v29, script-reflect-call, script-wire-evolution, store, consumer-message-delivery, meter, intrinsic-metadata-provider]
+affects: [INTRINSIC-PROVIDER-STORAGE-1, PROXY-INTRINSICS-1, PROXY-DISPATCH-1, PROXY-TRAPS-1, PROXY-REFLECT-1, PROXY-CLASSIFY-1, PROXY-HARDEN-1, PROXY-DURABLE-1, PROXY-WORK-1]
 ---
 
 # Candidate native Proxy and Reflect profile
@@ -68,6 +68,11 @@ Use the v28 revision-local query interface with lift and projection to v28.
 The fifteen new IDs have no v28 projection.
 Their ordinary Value spelling is `07 11` followed by the exact UTF-8 name.
 Resolve and validate them through the manifest selected by the tuple.
+Before registration, qualify the selected provider and engine adapter against
+[INTRINSIC-PROVIDER-STORAGE-1](../nodes/intrinsic-metadata-provider.md#requirements) using the
+[warm lookup evidence](proxy-guest-qualification.md#warm-intrinsic-metadata-lookups).
+The generated v29 unit supplies the declared metadata interface and semantic checks.
+Registration also requires evidence of bounded retained metadata on the integrated call paths.
 
 The Proxy constructor has prototype Function.prototype, call route `ThrowTypeError`,
 native construct route, and ordered String own keys `length`, `name`, `revocable`,

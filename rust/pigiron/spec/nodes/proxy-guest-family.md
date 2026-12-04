@@ -4,7 +4,7 @@ kind: behaviour
 target: rust
 world: open
 prefix: PROXY
-depends: [reflect-call, object-descriptor-guest-family, proxy-slots]
+depends: [reflect-call, object-descriptor-guest-family, proxy-slots, intrinsic-metadata-provider]
 sources: [upstream:ecma262-proxy-internals, upstream:ecma262-proxy-constructor, upstream:ecma262-reflect-methods, upstream:ecma262-property-descriptor-conversion, upstream:ecma262-integrity]
 ---
 
@@ -31,6 +31,8 @@ Existing versioned development profiles retain their defined surfaces and tuple 
   the authorized locked standard global recipe, with canonical shared identities,
   prototypes, ordered own keys, descriptors, lengths, names and call/construct roles
   derived from the standard and lockdown.
+  Apply [INTRINSIC-PROVIDER-STORAGE-1](intrinsic-metadata-provider.md#requirements) to the manifest provider selected
+  by this profile.
   Proxy has length 2, throws when called without construction and has no own
   `prototype` property. It does not use newTarget to allocate a wrapper prototype.
   Proxy.revocable has length 2 and lacks construction.

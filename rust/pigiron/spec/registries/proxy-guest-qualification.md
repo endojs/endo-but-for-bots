@@ -2,8 +2,8 @@
 id: proxy-guest-qualification
 kind: registry
 target: rust
-depends: [proxy-guest-family, proxy-native-profile, test262]
-affects: [PROXY-INTRINSICS-1, PROXY-DISPATCH-1, PROXY-TRAPS-1, PROXY-REFLECT-1, PROXY-CLASSIFY-1, PROXY-HARDEN-1, PROXY-DURABLE-1, PROXY-WORK-1]
+depends: [proxy-guest-family, proxy-native-profile, test262, intrinsic-metadata-provider]
+affects: [INTRINSIC-PROVIDER-STORAGE-1, PROXY-INTRINSICS-1, PROXY-DISPATCH-1, PROXY-TRAPS-1, PROXY-REFLECT-1, PROXY-CLASSIFY-1, PROXY-HARDEN-1, PROXY-DURABLE-1, PROXY-WORK-1]
 ---
 
 # Proxy and Reflect qualification
@@ -26,6 +26,60 @@ bounds, borrowed intrinsic names and preservation of the output buffer on failur
 The checks killed all 26 final record mutations.
 Both units have full graph locks. Guest dispatch, metering, and restart observations
 still require the end-to-end vectors below.
+
+## Warm intrinsic metadata lookups
+
+Qualify [INTRINSIC-PROVIDER-STORAGE-1](../nodes/intrinsic-metadata-provider.md#requirements)
+with the [workload history policy](../nodes/workload-measurement.md#requirements).
+Record the candidate source, native build and initialization policy.
+Exercise a fixed admitted lookup in successive warm windows and use distinct rejected
+intrinsic names, symbol names, descriptor keys and protected names.
+For a structural bound, account for every retained representation and verify reachable
+warm paths, including any inherited lookups.
+For an allocation measurement, isolate retained provider storage from temporary and
+caller-owned allocations.
+
+For the native profile 62 candidate, `ScriptProfile::manifest` selects
+`RealmManifest::V29`.
+The adapter converts admitted IDs, object shapes, descriptors and globals by value.
+It borrows the provider object for own-key iteration and stores no lookup results.
+The provider's single `LazyLock` owns tables for 249 IDs, 249 object records and 33
+initial global recipes, with a fixed set of own descriptor slices built during
+initialization.
+Initialization lifts the finite predecessor inventories.
+Warm object lookup indexes the initialized table.
+Descriptor lookup scans the selected object's slice.
+Intrinsic name search and UTF-16 key comparison borrow the inputs, and only names
+from the initialized inventory leave the provider as metadata.
+Scalar queries project an admitted ID through the predecessor representations to the
+fixed scalar slots.
+Well-known symbol admission uses a fixed list, and protected-name checks compare
+the borrowed input through the finite predecessor chain.
+These paths add zero permanently retained storage after initialization, regardless
+of which names miss.
+
+The diagnostic ran as a native Cargo test on arm64 Darwin with Rust 1.91.1 against
+v29 source SHA-256
+`898447018093daa2b2927197b469bcad0347445b344b99b67da9f80982c5c6ca`.
+It warmed the full object inventory and initial globals before running two windows
+of 1,024 Object lookups and distinct rejected names.
+Run it with
+`cargo test --offline --locked -p pigiron --test proxy62_manifest_retention -- --nocapture`
+in the profile 62 candidate tree.
+The same candidate passed five guest tests for own-key dispatch and its resource limits
+with `cargo test --offline --locked -p pigiron --features conformance-cli --test proxy62_keys`.
+
+| Provider | Distinct Object record addresses after 1,024 probes | After 2,048 probes |
+| --- | ---: | ---: |
+| Profile 62 candidate | 1 | 1 |
+| Isolated P249S105 variant | 1,024 | 2,048 |
+
+P249S105 replaces a table borrow with one leaked boxed record per `object` call.
+The diagnostic observes that growth while both implementations return equal record contents.
+The structural bound determines acceptance.
+Address counts corroborate the source audit and do not constrain other bounded implementations.
+This qualifies the candidate's integrated lookup bound.
+Independent v29 conformance remains scoped to the unit's declared requirements.
 
 ## Guest semantics
 
