@@ -242,12 +242,108 @@ fn unfinished_classes_are_explicitly_deferred() {
 }
 
 #[test]
-fn complete_derived_class_still_requires_its_own_code_proof() {
+fn complete_default_derived_classes_prove_their_code_plan() {
     let source = SOURCE.replace("class C {", "class C extends Object {");
     let test = fixture_for(&source);
-    let error = verify(&test.records, &test.program).unwrap_err();
-    assert_eq!(error.kind, StoreErrorKind::UnsupportedFormat);
-    assert!(error
-        .diagnostic
-        .contains("derived class needs a dedicated proof"));
+    let edges = verify(&test.records, &test.program).unwrap();
+    assert!(edges.contains(&(Obj(test.arrow), Obj(test.constructor))));
+
+    let null_source = source.replace(
+        "globalThis.ctor = C;",
+        "globalThis.ctor = C; class NullBase extends null {}",
+    );
+    let test = fixture_for(&null_source);
+    verify(&test.records, &test.program).unwrap();
+}
+
+const EXPLICIT_DERIVED: &str = r#"
+    class Base {}
+    class C extends Base {
+        constructor(early) {
+            const capture = () => [this, new.target];
+            if (early) return capture;
+            super();
+            this.capture = capture;
+        }
+    }
+    globalThis.ctor = C;
+    globalThis.receiver = new C(false);
+    globalThis.arrow = receiver.capture;
+    globalThis.payload = new C(true);
+"#;
+
+#[test]
+fn complete_explicit_derived_receiver_checks_initialized_and_escaped_uninitialized_scopes() {
+    use crate::heap::derived::DerivedBinding;
+
+    let test = fixture_for(EXPLICIT_DERIVED);
+    verify(&test.records, &test.program).unwrap();
+    let binding_rows: Vec<_> = test
+        .records
+        .iter()
+        .filter_map(|(key, record)| {
+            key.key.strip_prefix(DERIVED_BINDING_PREFIX).map(|suffix| {
+                (
+                    key,
+                    ObjectId::read(suffix).unwrap(),
+                    DerivedBinding::decode(record, PROFILE).unwrap(),
+                )
+            })
+        })
+        .collect();
+    assert_eq!(binding_rows.len(), 2);
+    assert!(binding_rows
+        .iter()
+        .any(|(_, _, binding)| binding.receiver == Some(Value::Object(test.receiver))));
+    assert!(binding_rows
+        .iter()
+        .any(|(_, _, binding)| binding.receiver.is_none()));
+    let (key, scope, original) = binding_rows
+        .into_iter()
+        .find(|(_, _, binding)| binding.receiver.is_some())
+        .unwrap();
+    let base = test
+        .records
+        .iter()
+        .find_map(
+            |(key, record)| match classes::decode_point(key, record).unwrap() {
+                Some(Role::Constructor { owner, .. }) if owner != test.constructor => Some(owner),
+                _ => None,
+            },
+        )
+        .unwrap();
+
+    for (binding, message) in [
+        (
+            DerivedBinding {
+                constructor: base,
+                ..original.clone()
+            },
+            "needs an explicit derived constructor",
+        ),
+        (
+            DerivedBinding {
+                receiver: Some(Value::Object(scope)),
+                ..original.clone()
+            },
+            "internal private object",
+        ),
+        (
+            DerivedBinding {
+                target: Value::Object(test.receiver),
+                ..original
+            },
+            "receiver binding authority",
+        ),
+    ] {
+        let mut changed = test.records.clone();
+        changed
+            .iter_mut()
+            .find(|(point, _)| point == key)
+            .unwrap()
+            .1 = binding.encode();
+        let error = verify(&changed, &test.program).unwrap_err();
+        assert_eq!(error.kind, StoreErrorKind::Corrupt);
+        assert!(error.diagnostic.contains(message), "{error}");
+    }
 }

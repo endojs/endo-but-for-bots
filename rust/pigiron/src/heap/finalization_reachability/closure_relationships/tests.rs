@@ -99,7 +99,7 @@ fn closure_requires_exact_grant_and_site_with_independent_scope_and_binding_chec
             class_role: None,
             private_captures: false,
             synthetic_home: false,
-            derived_receiver: false,
+            derived_constructor: None,
         }
     );
     assert_eq!(
@@ -379,7 +379,6 @@ fn guest_closures_join_method_home_bound_capture_and_named_self_scope() {
         edges.extend(joined.edges());
         after = Some(key);
     }
-    assert!(sites[&derived_arrow].derived_receiver);
     let scope = edges
         .iter()
         .find_map(|(from, to)| match (*from, *to) {
@@ -393,6 +392,11 @@ fn guest_closures_join_method_home_bound_capture_and_named_self_scope() {
         })
         .expect("derived arrow retains its exact receiver scope");
     assert!(edges.contains(&(LocalNode::Object(scope), LocalNode::Object(child))));
+    assert_eq!(
+        sites[&derived_arrow].derived_constructor,
+        Some(image.derived[&scope].constructor),
+    );
+    assert_eq!(sites[&static_arrow].derived_constructor, None);
     for owner in [target_arrow, static_arrow] {
         assert!(edges.iter().any(|(from, to)| {
             *from == LocalNode::Object(owner)
@@ -423,4 +427,35 @@ fn guest_closures_join_method_home_bound_capture_and_named_self_scope() {
         image.verify_site(site, &program),
         "immutable closure self binding",
     );
+}
+
+#[test]
+fn effective_derived_target_counts_the_terminal_constructor_in_dispatch_depth() {
+    let limit = u64::from(crate::vm::MAX_CALL_DEPTH);
+    let mut rows = vec![header(1, Object::ConstructibleClosure)];
+    for owner in 2..=limit + 1 {
+        rows.push(header(
+            owner,
+            Object::BoundFunction {
+                constructible: true,
+            },
+        ));
+        rows.push((
+            bound(owner, bound_function::TARGET, &[]),
+            encode_value(&Value::Object(id(owner - 1))),
+        ));
+    }
+    let (image, authority) = images(rows.clone());
+    let operand = |n| Identity::Object(id(n));
+    assert!(image.is_derived_target(operand(limit), &authority).unwrap());
+    assert!(!image
+        .is_derived_target(operand(limit + 1), &authority)
+        .unwrap());
+    // The extra wrapper is a valid function in its own right.
+    assert!(image
+        .is_constructor(operand(limit + 1), &authority)
+        .unwrap());
+    rows[0] = header(1, Object::Function);
+    let (image, authority) = images(rows);
+    assert!(!image.is_derived_target(operand(3), &authority).unwrap());
 }

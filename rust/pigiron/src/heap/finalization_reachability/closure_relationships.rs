@@ -42,7 +42,8 @@ pub(crate) struct SiteObligations {
     pub(crate) class_role: Option<ClassRole>,
     pub(crate) private_captures: bool,
     pub(crate) synthetic_home: bool,
-    pub(crate) derived_receiver: bool,
+    /// Exact owner selected by the arrow's verified activation binding.
+    pub(crate) derived_constructor: Option<ObjectId>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -436,7 +437,7 @@ impl Image {
                     self.headers.get(&derived.constructor),
                     Some(Object::ConstructibleClosure)
                 ) || !self.class_constructors.contains(&derived.constructor)
-                    || !self.is_constructor(derived.target, authority)?
+                    || !self.is_derived_target(derived.target, authority)?
                 {
                     return Err(corrupt("invalid derived receiver constructor or target"));
                 }
@@ -494,6 +495,35 @@ impl Image {
             .and_then(|role| role.closure)
             .ok_or_else(|| corrupt("missing derived receiver constructor closure"))?;
         Ok((binding, constructor))
+    }
+
+    // Match authenticate_derived_new_target without loading arguments or
+    // invoking a proxy trap. The exhaustive callable and class joins verify
+    // each companion, terminal Code grant and constructor plan separately.
+    fn is_derived_target(
+        &self,
+        mut target: Identity,
+        authority: &authority::Image,
+    ) -> Result<bool, StoreError> {
+        for _ in 0..crate::vm::MAX_CALL_DEPTH {
+            let Identity::Object(id) = target else {
+                return self.is_constructor(target, authority);
+            };
+            if !matches!(
+                self.headers.get(&id),
+                Some(Object::BoundFunction {
+                    constructible: true
+                })
+            ) {
+                return self.is_constructor(target, authority);
+            }
+            target = self
+                .callable
+                .get(&id)
+                .and_then(|captures| captures.bound_target)
+                .ok_or_else(|| corrupt("missing bound derived target"))?;
+        }
+        Ok(false)
     }
 
     fn is_constructor(
@@ -783,7 +813,7 @@ impl Image {
                 "lexical captures disagree with verified Script closure flags",
             ));
         }
-        if let Some(scope) = group.derived_arrow {
+        let derived_constructor = if let Some(scope) = group.derived_arrow {
             let (binding, constructor) = self.derived_constructor(scope)?;
             let expected = program
                 .derived_arrow_site(site.function)
@@ -802,7 +832,10 @@ impl Image {
                     "derived arrow site disagrees with receiver binding authority",
                 ));
             }
-        }
+            Some(binding.constructor)
+        } else {
+            None
+        };
         let explicit_constructor = matches!(
             function.class_role,
             Some(ClassRole::ExplicitConstructor | ClassRole::ExplicitDerivedConstructor)
@@ -842,7 +875,7 @@ impl Image {
             class_role: function.class_role,
             private_captures: program.private_captures(site.function).next().is_some(),
             synthetic_home,
-            derived_receiver: function.captures_derived_receiver,
+            derived_constructor,
         })
     }
 }

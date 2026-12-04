@@ -1104,6 +1104,20 @@ An installed private element retains its declaring scope and any field identity
 through the receiver, including a native receiver when admitted.
 The scope retains the class authority and the methods in its verified prefix.
 It does not retain instances through their private record addresses.
+For a completed derived class, match the derived opener and constructor role to
+the same verified class plan, including the default constructor case.
+Each derived activation scope belongs to a completed explicit derived constructor.
+It retains the constructor, effective new target and initialized receiver, if any.
+A derived arrow retains its exact activation scope after the constructor's capture
+prefix and must agree with its verified creation site, Code, compartment, global
+and captured new target when present.
+Carry the bound constructor identity through this check even when multiple classes
+originate at the same Code site.
+A private activation scope cannot itself be the guest receiver.
+For an effective new target, follow bound constructor targets within the same
+call-depth allowance as native dispatch, without executing guest code.
+The terminal callable must independently pass its own role and authority checks.
+An ordinary bound function can still exist without qualifying as this operand.
 A suspended activation owns its class builder or heritage slot.
 Preserve the exact activation kind, slot and constructor or scope when checking
 the reverse owner, which adds no edge.

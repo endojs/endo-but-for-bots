@@ -1,4 +1,4 @@
-//! Bounded joins for complete, non-derived native-68 classes. Plans are
+//! Bounded joins for complete native-68 classes. Plans are
 //! checked in discovery and declaration quanta before their edges are used.
 
 use core::ops::Bound;
@@ -16,7 +16,9 @@ use crate::{
     compiler::{ClassElementPlan, ClassRole, Op, ScriptProgram},
     heap::{
         classes::{ClassConstructor, ClassLifecycle, ClassMember},
-        corrupt, decode_admitted_object, method_home,
+        corrupt, decode_admitted_object,
+        derived::DERIVED_BINDING_PREFIX,
+        method_home,
         private_classes::PrivateClassScope,
         property::{self, OwnProperty},
         symbol, DynamicSymbolId, Object, ObjectId, Value,
@@ -35,6 +37,7 @@ pub(crate) enum Key {
     PrivateScope(ObjectId),
     PrivateMethod(ObjectId, u32),
     Element(LocalNode, ObjectId, u32),
+    DerivedScope(ObjectId),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -80,6 +83,13 @@ struct NameCell {
     value: Option<Identity>,
 }
 
+#[derive(Clone, Copy)]
+struct DerivedScope {
+    constructor: ObjectId,
+    target: Identity,
+    receiver: Option<Identity>,
+}
+
 #[derive(Default)]
 pub(crate) struct Image {
     keys: BTreeSet<Key>,
@@ -104,6 +114,7 @@ pub(crate) struct Image {
     preceding_fields: BTreeMap<(ObjectId, u32), u32>,
     following_methods: BTreeMap<(ObjectId, u32), u32>,
     first_instance_method: BTreeMap<ObjectId, u32>,
+    derived_scopes: BTreeMap<ObjectId, DerivedScope>,
 }
 
 fn unsupported(message: &'static str) -> StoreError {
@@ -294,6 +305,26 @@ impl Image {
                     {
                         insert(&mut self.arrow_receivers, owner, value)?;
                     }
+                } else if address.starts_with(DERIVED_BINDING_PREFIX) {
+                    let Some(closures::Role::DerivedReceiver {
+                        scope,
+                        constructor,
+                        target,
+                        receiver,
+                    }) = closures::decode_point(key, record)?
+                    else {
+                        return Err(corrupt("missing derived receiver binding role"));
+                    };
+                    insert(
+                        &mut self.derived_scopes,
+                        scope,
+                        DerivedScope {
+                            constructor,
+                            target,
+                            receiver,
+                        },
+                    )?;
+                    self.keys.insert(Key::DerivedScope(scope));
                 } else if let Some(id) = address.strip_prefix(symbol::META) {
                     symbol::SymbolMeta::decode(record)?;
                     self.symbols.insert(DynamicSymbolId::read(id)?);
@@ -312,6 +343,12 @@ impl Image {
     fn constructor_for(&self, key: Key) -> Result<ObjectId, StoreError> {
         Ok(match key {
             Key::Constructor(id) | Key::Field(id, _) => id,
+            Key::DerivedScope(scope) => {
+                self.derived_scopes
+                    .get(&scope)
+                    .ok_or_else(|| corrupt("missing derived receiver binding"))?
+                    .constructor
+            }
             Key::Member(id) => {
                 self.members
                     .get(&id)
@@ -365,12 +402,8 @@ impl Image {
         let (opener, op) = program
             .class_site_at_offset(class.function, class.opener)
             .ok_or_else(|| corrupt("missing verified class opener"))?;
-        match op {
-            Op::ClassBegin { .. } => {}
-            Op::DerivedClassBegin { .. } => {
-                return Err(unsupported("derived class needs a dedicated proof"))
-            }
-            _ => return Err(corrupt("class opener has wrong Code role")),
+        if !matches!(op, Op::ClassBegin { .. } | Op::DerivedClassBegin { .. }) {
+            return Err(corrupt("class opener has wrong Code role"));
         }
         let plan = program
             .class_element_plan(class.function, opener)
@@ -387,18 +420,21 @@ impl Image {
         let class = self.companion(owner)?;
         let closure = self.closure(owner)?;
         let (opener, plan) = self.plan(class, program)?;
-        let (
-            _,
+        let (_, instruction) = program
+            .class_site_at_offset(class.function, class.opener)
+            .ok_or_else(|| corrupt("missing verified class opener"))?;
+        let (constructor, binding, derived) = match instruction {
             Op::ClassBegin {
                 constructor,
                 binding,
                 ..
-            },
-        ) = program
-            .class_site_at_offset(class.function, class.opener)
-            .expect("verified ordinary class opener")
-        else {
-            unreachable!("verified ordinary class opener")
+            } => (constructor, binding, false),
+            Op::DerivedClassBegin {
+                constructor,
+                binding,
+                ..
+            } => (constructor, binding, true),
+            _ => return Err(corrupt("class opener has wrong Code role")),
         };
         let grant = authority.require_grant(closure.compartment, closure.code)?;
         if *constructor != closure.function
@@ -409,7 +445,13 @@ impl Image {
             || !matches!(self.headers.get(&class.prototype), Some(Object::Ordinary))
             || self.prototypes.get(&owner) != Some(&class.prototype)
             || closure.scopes.last() != Some(&class.scope)
-            || closure.scopes.iter().any(|scope| *scope > class.scope)
+            || closure.scopes.iter().any(|scope| {
+                *scope > class.scope
+                    || !matches!(
+                        self.headers.get(scope),
+                        Some(Object::Ordinary | Object::DerivedScope)
+                    )
+            })
         {
             return Err(corrupt(
                 "class constructor, realm, prototype or scope disagrees with Code site",
@@ -429,9 +471,11 @@ impl Image {
             .functions()
             .get((closure.function - 1) as usize)
             .and_then(|function| function.class_role);
-        let expected_home = match role {
-            Some(ClassRole::ExplicitConstructor) => Some(class.prototype),
-            Some(ClassRole::DefaultConstructor) => None,
+        let expected_home = match (role, derived) {
+            (Some(ClassRole::ExplicitConstructor), false)
+            | (Some(ClassRole::ExplicitDerivedConstructor), true) => Some(class.prototype),
+            (Some(ClassRole::DefaultConstructor), false)
+            | (Some(ClassRole::DefaultDerivedConstructor), true) => None,
             _ => return Err(corrupt("class constructor Code role disagrees with opener")),
         };
         if self.method_homes.get(&owner).copied() != expected_home {
@@ -565,6 +609,10 @@ impl Image {
         let (opener, plan) = self.plan(class, program)?;
         match key {
             Key::Constructor(_) => unreachable!("matched above"),
+            Key::DerivedScope(scope) => {
+                self.check_derived_scope(scope, constructor, authority, program)?;
+                Ok(Joined::default())
+            }
             Key::Member(owner) => {
                 self.check_member(owner, constructor, class, program)?;
                 Ok(Joined::links(Obj(owner), Obj(constructor), None))
@@ -842,6 +890,54 @@ impl Image {
         Ok(())
     }
 
+    fn require_explicit_derived_constructor(
+        &self,
+        constructor: ObjectId,
+        program: &ScriptProgram,
+    ) -> Result<(), StoreError> {
+        self.require_completed(constructor)?;
+        self.check_code(constructor, program)?;
+        let closure = self.closure(constructor)?;
+        let role = program
+            .functions()
+            .get((closure.function - 1) as usize)
+            .and_then(|function| function.class_role);
+        if role != Some(ClassRole::ExplicitDerivedConstructor) {
+            return Err(corrupt(
+                "derived receiver binding needs an explicit derived constructor",
+            ));
+        }
+        Ok(())
+    }
+
+    fn check_derived_scope(
+        &self,
+        scope: ObjectId,
+        constructor: ObjectId,
+        authority: &authority::Image,
+        program: &ScriptProgram,
+    ) -> Result<(), StoreError> {
+        self.require_explicit_derived_constructor(constructor, program)?;
+        authority.require_object(scope)?;
+        authority.require_object(constructor)?;
+        if scope <= constructor || !matches!(self.headers.get(&scope), Some(Object::DerivedScope)) {
+            return Err(corrupt("invalid derived receiver activation scope"));
+        }
+        let binding = self
+            .derived_scopes
+            .get(&scope)
+            .ok_or_else(|| corrupt("missing derived receiver binding"))?;
+        // Constructibility and terminal authority are checked by the
+        // closure join. Both saved Values also need issued endpoints.
+        for identity in std::iter::once(binding.target).chain(binding.receiver) {
+            self.check_identity(identity, authority)?;
+            if let Identity::Object(id) | Identity::ByteOut { authority: id, .. } = identity {
+                authority.require_object(id)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Discharge closure-side obligations against joined complete classes.
     /// Capture and prefix checks are limited by the closure codec's 256 slots.
     pub(crate) fn verify_closure_obligations(
@@ -850,11 +946,6 @@ impl Image {
         pending: SiteObligations,
         program: &ScriptProgram,
     ) -> Result<(), StoreError> {
-        if pending.derived_receiver {
-            return Err(unsupported(
-                "derived receiver needs a dedicated class proof",
-            ));
-        }
         let closure = self.closure(site.owner)?;
         if closure.code != site.artifact
             || closure.function != site.function
@@ -865,16 +956,24 @@ impl Image {
         {
             return Err(corrupt("wrong verified Code for closure class obligation"));
         }
+        if let Some(constructor) = pending.derived_constructor {
+            self.require_explicit_derived_constructor(constructor, program)?;
+        }
         match pending.class_role {
             Some(ClassRole::Member) => {
                 let owner = self.constructor_for(Key::Member(site.owner))?;
                 self.require_completed(owner)?;
                 self.check_member(site.owner, owner, self.companion(owner)?, program)?;
             }
-            Some(ClassRole::ExplicitConstructor | ClassRole::DefaultConstructor) => {
+            Some(
+                ClassRole::ExplicitConstructor
+                | ClassRole::DefaultConstructor
+                | ClassRole::ExplicitDerivedConstructor
+                | ClassRole::DefaultDerivedConstructor,
+            ) => {
                 self.require_completed(site.owner)?;
             }
-            Some(_) => return Err(unsupported("unverified derived or internal class closure")),
+            Some(_) => return Err(unsupported("unverified internal class closure")),
             None => {}
         }
         if pending.synthetic_home {

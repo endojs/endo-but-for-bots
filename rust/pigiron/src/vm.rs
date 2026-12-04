@@ -126,7 +126,7 @@ pub const EXCEPTION_SCHEDULE: &str = ScriptProfile::Exception.schedule();
 pub const BINDINGS_SCHEDULE: &str = ScriptProfile::Bindings.schedule();
 pub const ITERATORS_SCHEDULE: &str = ScriptProfile::Iterators.schedule();
 const STACK_LIMIT: usize = 1_024;
-const MAX_CALL_DEPTH: u32 = 64;
+pub(crate) const MAX_CALL_DEPTH: u32 = 64;
 const MAX_CELL_BYTES: usize = 2 + 2 * MAX_STRING_UNITS;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
