@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 
 use super::async_frames::{Slot, ValueEncoding};
 use crate::{
-    compiler::{AwaitSite, Function, LoopKind, Op, PendingSignature, Phase},
+    compiler::{AwaitSite, Function, LoopKind, Op, PendingSignature, Phase, SpreadKind},
     heap::{
         continuation::{FrameLayout, ReferenceBase, SuspendedPattern, ASYNC_CLOSE_BIT},
         corrupt, ObjectId,
@@ -26,7 +26,7 @@ pub(crate) enum Candidate {
     ForIn { offset: u32 },
     Pattern { offset: u32, done: bool },
     Reference { offset: u32, base: ReferenceBase },
-    Spread { offset: u32 },
+    Spread { offset: u32, builder: u64 },
     Literal { offset: u32, operand: u32 },
 }
 
@@ -59,6 +59,7 @@ impl Candidate {
             },
             Slot::Spread(spread) => Self::Spread {
                 offset: spread.begin_offset,
+                builder: spread.builder,
             },
             Slot::Literal(literal) => Self::Literal {
                 offset: literal.begin_offset,
@@ -121,7 +122,7 @@ pub(crate) struct Context {
     for_in: Vec<u32>,
     patterns: Vec<Pattern>,
     references: Vec<(u32, bool)>,
-    spreads: Vec<u32>,
+    spreads: Vec<(u32, SpreadKind)>,
     literals: Vec<(u32, usize)>,
 }
 
@@ -216,7 +217,7 @@ impl Context {
             spreads: site
                 .active_spreads
                 .iter()
-                .map(|spread| spread.byte_offset)
+                .map(|spread| (spread.byte_offset, spread.kind))
                 .collect(),
             literals: site
                 .active_object_literals
@@ -252,7 +253,10 @@ impl Context {
                 matches!(self.references.get(coordinate), Some((expected, explicit))
                     if offset == *expected && (!explicit || matches!(base, ReferenceBase::Scope(_))))
             }
-            Candidate::Spread { offset } => self.spreads.get(coordinate) == Some(&offset),
+            Candidate::Spread { offset, .. } => self
+                .spreads
+                .get(coordinate)
+                .is_some_and(|(expected, _)| *expected == offset),
             Candidate::Literal { offset, operand } => {
                 self.literals.get(coordinate) == Some(&(offset, operand as usize))
             }
@@ -263,6 +267,13 @@ impl Context {
             ));
         }
         Ok(())
+    }
+
+    pub(crate) fn spread_kind(&self, index: u32) -> Result<SpreadKind, StoreError> {
+        self.spreads
+            .get(index as usize)
+            .map(|(_, kind)| *kind)
+            .ok_or_else(|| corrupt("spread outside verified Code"))
     }
 
     fn verify_value(&self, index: u32, encoding: ValueEncoding) -> bool {

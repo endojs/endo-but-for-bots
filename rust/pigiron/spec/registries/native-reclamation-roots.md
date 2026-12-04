@@ -1179,3 +1179,42 @@ Compare both adapters against an independent logical walk, including an edit tha
 shadows a committed point, an insertion, a deletion, and changed point widths.
 Exercise zero and short allowances, storage failure and retry, mismatched scratch
 positions, wide predecessor keys, empty images, rollback and fresh source acquisition.
+
+### Spread builders and arguments in format 68
+
+An active suspension retains each spread builder named by its verified slot.
+The builder retains stored entry values, plus the saved callee for a call or
+construction and the receiver for a call.
+A builder's owner record never roots the activation.
+Require the [spread execution contract](native-reclamation-execution-61.md)
+in both directions, including the exact frame family and slot ordinal.
+A dense storage index and a logical Array index can differ because an Array
+literal may skip elements.
+Check strict logical order without expanding holes and check each activation's
+total entry and byte bounds independently of each builder's limits.
+Reject an executing builder at a quiescent checkpoint.
+
+Strict arguments objects are unmapped.
+Trace their indexed values through ordinary descriptors and require the permanent
+restricted `callee` accessor selected by the admitted manifest.
+There is no reverse mapping from an arguments object to a parameter binding.
+
+### Property, enumeration and endpoint joins in format 68
+
+A property contributes its references only after checking its descriptor, shape,
+insertion slot, reverse position and enumerable marker in the same view.
+Insertion ordinals may contain holes after deletion.
+Check ordinary prototype chains for cycles, retaining a verified tail for reuse.
+Stop before a Proxy's exotic prototype operation and never query a guest trap.
+
+For a suspended `for…in`, trace the current receiver through its cursor.
+Verify the cursor's reverse address against the saved slot and its acquisition site
+against verified Code.
+Reconcile snapshot and visited-name counts and exact visited and seen names.
+These scalar details establish consistency without retaining past receivers.
+
+Check all referenced dynamic Symbols and guest objects against the matching typed
+metadata or header and allocation frontier, including weak and unmarked endpoints.
+Private handlers cannot satisfy an ordinary guest object reference.
+A registered Symbol is live by its verified reciprocal registry entry.
+A matching description alone gives a fresh Symbol no such path.

@@ -71,6 +71,8 @@ pub(crate) use generators::verified_generator_site;
 mod iterators;
 mod math;
 mod native;
+#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+pub(crate) use native::index_key_for_profile;
 mod new_target;
 mod object_literal;
 mod patterns;

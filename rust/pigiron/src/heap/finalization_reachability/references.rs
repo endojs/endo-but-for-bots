@@ -3,8 +3,10 @@
 
 use core::num::NonZeroU64;
 
+mod builders;
 mod classes;
 mod generators;
+pub use builders::{EnumerationName, SpreadPart};
 
 use super::{
     async_frames, async_from_sync, closures, combinators, finally, iterators, maps, objects,
@@ -120,6 +122,33 @@ pub enum LocalFact {
         target: ObjectId,
         continuation: u64,
         index: u32,
+    },
+    // Reverse addresses and scalar dimensions are join evidence only.
+    EnumerationOwner {
+        id: u64,
+        owner: LocalNode,
+        index: u32,
+    },
+    EnumerationName {
+        id: u64,
+        kind: EnumerationName,
+        index: u32,
+        bytes: usize,
+    },
+    SpreadHeader {
+        id: u64,
+        owner: LocalNode,
+        slot: u32,
+        begin: u32,
+        kind: crate::compiler::SpreadKind,
+        next: u32,
+        entries: u32,
+        bytes: u32,
+    },
+    SpreadValue {
+        id: u64,
+        part: SpreadPart,
+        bytes: u32,
     },
     BufferPage {
         buffer: ObjectId,
@@ -784,6 +813,9 @@ pub fn local_references(
 ) -> Result<Option<Vec<LocalFact>>, StoreError> {
     let mut facts = Vec::new();
     if generators::decode(&mut facts, key, record)? {
+        return Ok(Some(facts));
+    }
+    if builders::decode(&mut facts, key, record)? {
         return Ok(Some(facts));
     }
     if let Some(role) = super::templates::decode_point(key, record)? {

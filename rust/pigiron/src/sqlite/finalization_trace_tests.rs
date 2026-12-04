@@ -861,3 +861,52 @@ fn a_live_private_scope_does_not_keep_every_receiver_or_field_alive() {
         &[false; 4],
     );
 }
+
+mod enumerations;
+mod object_endpoints;
+mod symbols;
+
+#[test]
+fn unmapped_arguments_retain_values_until_the_arguments_object_is_released() {
+    const CREATE: &str = r#"
+        const registry = new FinalizationRegistry(() => {});
+        function grab(x) {
+            registry.register(x, undefined);
+            x = undefined;
+            return arguments;
+        }
+        let args = grab({});
+    "#;
+    paired_lifetimes(CREATE, "args = undefined;", &[true], &[false]);
+}
+
+#[test]
+fn nested_saved_spreads_release_their_entries_when_the_calls_finish() {
+    const CREATE: &str = r#"
+        const registry = new FinalizationRegistry(() => {});
+        let wake;
+        const pending = new Promise(resolve => { wake = resolve; });
+        function make() {
+            const target = {};
+            registry.register(target, undefined);
+            return target;
+        }
+        function consume() {}
+        async function park() {
+            consume(...[make()], [,, ...[make()], await pending]);
+        }
+        function* produce() { consume(...[make()], yield 1); }
+        async function* later() { consume(...[make()], yield 2); }
+        const a = produce();
+        const b = later();
+        park();
+        a.next();
+        b.next();
+    "#;
+    paired_lifetimes(
+        CREATE,
+        "wake(undefined); a.next(); b.next();",
+        &[true; 4],
+        &[false; 4],
+    );
+}

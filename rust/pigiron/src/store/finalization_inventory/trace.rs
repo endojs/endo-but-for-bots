@@ -18,11 +18,15 @@ use crate::heap::finalization_reachability::{
     async_from_sync::joined as bridge,
     async_relationships, async_sites, authority, binary_relationships as binary,
     class_relationships as classes, closure_relationships as closures, collections, decode_point,
-    drain_relationships as drain, finally, generator_relationships as generators,
-    iterator_relationships as iterators, promise_relationships, proxy_relationships as proxies,
+    drain_relationships as drain,
+    enumerations::joined as enumerations,
+    finally, generator_relationships as generators, iterator_relationships as iterators,
+    promise_relationships, property_relationships as properties, proxy_relationships as proxies,
     references::finally_edges,
     relationships::{Image, Joined},
-    templates, verified_slots,
+    scalar_relationships as scalars,
+    spreads::joined as spreads,
+    templates, verified_slots, Identity,
 };
 use crate::{
     compiler::{ScriptProfile, ScriptProgram},
@@ -95,6 +99,11 @@ struct Fixture {
     closures: closures::Image,
     classes: classes::Image,
     iterators: iterators::Image,
+    scalars: scalars::Image,
+    spreads: spreads::Image,
+    enumerations: enumerations::Image,
+    properties: properties::Image,
+    prototypes: properties::PrototypeWalk,
     frames: async_relationships::Image,
     slot_contexts: BTreeMap<u64, verified_slots::Context>,
     sites: async_sites::Image,
@@ -164,6 +173,10 @@ impl Fixture {
         self.frames.observe(key, value)?;
         self.generators.observe(key, value)?;
         self.sites.observe(key, value)?;
+        self.spreads.observe(key, value)?;
+        self.enumerations.observe(key, value)?;
+        let property_point = self.properties.observe(key, value)?;
+        let scalar_point = self.scalars.observe(key, value)?;
         let closure_point = self.closures.observe(key, value)?;
         let class_point = self.classes.observe(key, value)?;
         let iterator_point = self.iterators.observe(key, value)?;
@@ -174,7 +187,9 @@ impl Fixture {
         let finally_point = self.finally.observe(key, value)?;
         if drain_point
             || aggregate_point
+            || property_point
             || class_point
+            || scalar_point
             || closure_point
             || iterator_point
             || binary_point
@@ -208,6 +223,8 @@ impl Fixture {
         for fact in facts {
             match fact {
                 LocalFact::Root(node) => self.graph.add_root(node)?,
+                // Emit the cursor edge once the saved slot and dimensions agree.
+                LocalFact::Strong(LocalNode::ForInEnumeration(_), _) => {}
                 LocalFact::Strong(from, to) => self.edge(from, to)?,
                 LocalFact::Collection { .. }
                 | LocalFact::Entry { .. }
@@ -230,6 +247,10 @@ impl Fixture {
                 | LocalFact::AsyncLiteralOwner { .. }
                 | LocalFact::Allocation(..)
                 | LocalFact::BigIntData(_)
+                | LocalFact::SpreadHeader { .. }
+                | LocalFact::SpreadValue { .. }
+                | LocalFact::EnumerationOwner { .. }
+                | LocalFact::EnumerationName { .. }
                 | LocalFact::BufferPage { .. }
                 | LocalFact::SymbolMetadata { .. }
                 | LocalFact::SymbolText { .. } => {}
@@ -300,6 +321,13 @@ enum Phase {
     Proxies(Option<proxies::Key>),
     Templates(Option<templates::Key>),
     Generators(Option<generators::Key>),
+    Spreads(Option<u64>),
+    Enumerations(Option<enumerations::Key>),
+    Properties(Option<properties::Key>),
+    Prototypes([Option<crate::heap::ObjectId>; 3]),
+    Scalars(Option<scalars::Key>),
+    SymbolEndpoints(Option<crate::heap::DynamicSymbolId>),
+    ObjectEndpoints(Option<crate::heap::ObjectId>),
     Complete,
 }
 
@@ -519,7 +547,96 @@ impl Verification<'_> {
                     self.image
                         .generators
                         .verify(index, program.as_ref(), &self.image.sites)?;
+                    self.image
+                        .generators
+                        .join_spread(index, &mut self.image.spreads)?;
                     Phase::Generators(Some(index))
+                }
+                None => Phase::Spreads(None),
+            },
+            Phase::Spreads(after) => match self.image.spreads.next_key(after) {
+                Some(id) => {
+                    self.image.spreads.verify(id)?;
+                    Phase::Spreads(Some(id))
+                }
+                None => Phase::Enumerations(None),
+            },
+            Phase::Enumerations(after) => match self.image.enumerations.next_key(after) {
+                Some(index) => {
+                    if let enumerations::Joined::Cursor { id, object } =
+                        self.image.enumerations.verify(index)?
+                    {
+                        if let Some(target) = Identity::from_value(object)? {
+                            self.image
+                                .edge(LocalNode::ForInEnumeration(id), target.into())?;
+                        }
+                    }
+                    Phase::Enumerations(Some(index))
+                }
+                None => Phase::Properties(None),
+            },
+            Phase::Properties(after) => match self.image.properties.next_key(after.as_ref()) {
+                Some(index) => {
+                    let joined = self
+                        .image
+                        .properties
+                        .verify(&index, &self.image.authority)?;
+                    for (from, to) in joined.edges() {
+                        self.image.edge(from, to)?;
+                    }
+                    Phase::Properties(Some(index))
+                }
+                None => Phase::Prototypes(self.image.prototypes.position()),
+            },
+            Phase::Prototypes(_) => {
+                if self
+                    .image
+                    .properties
+                    .prototype_step(&mut self.image.prototypes)?
+                {
+                    Phase::Scalars(None)
+                } else {
+                    Phase::Prototypes(self.image.prototypes.position())
+                }
+            }
+            Phase::Scalars(after) => match self.image.scalars.next_key(after) {
+                Some(index) => {
+                    match self.image.scalars.verify(index)? {
+                        scalars::Joined::NoEdges => {}
+                        scalars::Joined::SymbolWrapper { owner, symbol } => {
+                            self.image.edge(Object(owner), symbol)?
+                        }
+                        scalars::Joined::RegisteredSymbol {
+                            id,
+                            text_key,
+                            text_bytes,
+                        } => {
+                            let width = usize::try_from(text_bytes)
+                                .map_err(|_| corrupt("invalid Symbol text width"))?;
+                            let text = reread(&self.directory, self.grant, &text_key, width)?
+                                .ok_or_else(|| corrupt("missing registered Symbol text"))?;
+                            let probe = self.image.scalars.registry_probe(id, &text)?;
+                            let body = reread(&self.directory, self.grant, probe.key(), 8)?
+                                .ok_or_else(|| corrupt("missing Symbol registry mapping"))?;
+                            let root = self.image.scalars.verify_registry(probe, &body)?;
+                            self.image.graph.add_root(root)?;
+                        }
+                    }
+                    Phase::Scalars(Some(index))
+                }
+                None => Phase::SymbolEndpoints(None),
+            },
+            Phase::SymbolEndpoints(after) => match self.image.graph.next_symbol(after) {
+                Some(id) => {
+                    self.image.scalars.require_symbol(id)?;
+                    Phase::SymbolEndpoints(Some(id))
+                }
+                None => Phase::ObjectEndpoints(None),
+            },
+            Phase::ObjectEndpoints(after) => match self.image.graph.next_object(after) {
+                Some(id) => {
+                    self.image.authority.require_object(id)?;
+                    Phase::ObjectEndpoints(Some(id))
                 }
                 None => Phase::Complete,
             },
@@ -741,6 +858,15 @@ impl Verification<'_> {
                 .get(&id)
                 .ok_or_else(|| corrupt("unverified ordinary async slot owner"))?;
             context.verify(slot, candidate)?;
+            if let verified_slots::Candidate::Spread { offset, builder } = candidate {
+                fixture.spreads.accept(
+                    spreads::Activation::Async(id),
+                    slot,
+                    builder,
+                    offset,
+                    context.spread_kind(slot)?,
+                )?;
+            }
         }
         match fixture.frames.verify(index)? {
             async_relationships::Joined::NoEdges => {}

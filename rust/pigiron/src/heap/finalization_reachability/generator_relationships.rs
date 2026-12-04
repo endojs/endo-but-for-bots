@@ -214,6 +214,36 @@ impl Image {
             .copied()
     }
 
+    #[cfg(feature = "native-sqlite")]
+    pub(crate) fn join_spread(
+        &self,
+        key: Key,
+        builders: &mut super::spreads::joined::Image,
+    ) -> Result<(), StoreError> {
+        use super::spreads::joined::Activation;
+        let Key::Slot(id, Family::Spread, slot) = key else {
+            return Ok(());
+        };
+        let owner = match id {
+            LocalNode::Object(id) => Activation::Generator(u64::from_be_bytes(id.to_bytes())),
+            LocalNode::Continuation(id) => Activation::AsyncGenerator(id),
+            _ => return Err(corrupt("invalid generator spread owner")),
+        };
+        let context = self
+            .frames
+            .get(&id)
+            .and_then(|frame| frame.checked.as_ref())
+            .ok_or_else(|| corrupt("missing generator spread context"))?;
+        let Some(Candidate::Spread { offset, builder }) = self
+            .slots
+            .get(&(id, Family::Spread, slot))
+            .map(|detail| detail.candidate)
+        else {
+            return Err(corrupt("missing generator spread claim"));
+        };
+        builders.accept(owner, slot, builder, offset, context.spread_kind(slot)?)
+    }
+
     pub(crate) fn required_code(&self, key: Key) -> Result<Option<GeneratorHeader>, StoreError> {
         let Key::Frame(id) = key else { return Ok(None) };
         let frame = self

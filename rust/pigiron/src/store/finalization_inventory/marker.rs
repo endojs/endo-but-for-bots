@@ -16,6 +16,7 @@ use pigiron_ephemeron_mark::{
 };
 
 use super::{problem, Budget, LocalNode, StoreError, StoreErrorKind, Work};
+use crate::heap::{DynamicSymbolId, ObjectId};
 
 const NODE_FIRST: NodeId = NodeId([0; 32]);
 const NODE_LAST: NodeId = NodeId([u8::MAX; 32]);
@@ -81,6 +82,43 @@ impl GraphBuilder {
             self.graph.incidence.insert((key, id), row);
         }
         Ok(())
+    }
+
+    /// Seek one mentioned guest object, including unmarked nodes.
+    pub(crate) fn next_object(&self, after: Option<ObjectId>) -> Option<ObjectId> {
+        let start = after.map_or_else(
+            || Included(LocalNode::Object(ObjectId::from_bytes([0; 8]))),
+            |id| Excluded(LocalNode::Object(id)),
+        );
+        let end = Included(LocalNode::Object(ObjectId::from_bytes([u8::MAX; 8])));
+        self.graph
+            .identifiers
+            .range((start, end))
+            .next()
+            .and_then(|(node, _)| match *node {
+                LocalNode::Object(id) => Some(id),
+                _ => None,
+            })
+    }
+
+    /// Seek one mentioned dynamic Symbol, including nodes that remain
+    /// unmarked. Other identity namespaces do not enter this range.
+    pub(crate) fn next_symbol(&self, after: Option<DynamicSymbolId>) -> Option<DynamicSymbolId> {
+        let start = after.map_or_else(
+            || Included(LocalNode::DynamicSymbol(DynamicSymbolId::new(1).unwrap())),
+            |id| Excluded(LocalNode::DynamicSymbol(id)),
+        );
+        let end = Included(LocalNode::DynamicSymbol(
+            DynamicSymbolId::new(u64::MAX).unwrap(),
+        ));
+        self.graph
+            .identifiers
+            .range((start, end))
+            .next()
+            .and_then(|(node, _)| match *node {
+                LocalNode::DynamicSymbol(id) => Some(id),
+                _ => None,
+            })
     }
 
     pub(crate) fn freeze(self) -> FrozenGraph {

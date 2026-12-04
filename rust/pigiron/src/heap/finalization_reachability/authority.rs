@@ -7,9 +7,12 @@
 use core::ops::Bound;
 use std::collections::{btree_map::Entry, BTreeMap};
 
-use super::{objects, roots};
+use super::{roots, PROFILE};
 use crate::{
-    heap::{corrupt, Object, ObjectId},
+    heap::{
+        async_from_sync, async_generators, corrupt, decode_admitted_object, u64_record, Object,
+        ObjectId, OBJECT_ALLOCATION_KEY,
+    },
     store::{PointKey, Space, StoreError},
 };
 
@@ -77,6 +80,7 @@ enum Row {
 enum Brand {
     Ordinary,
     Function,
+    Other,
 }
 
 #[derive(Default)]
@@ -84,6 +88,7 @@ pub(crate) struct Image {
     rows: BTreeMap<Key, Row>,
     globals: BTreeMap<ObjectId, u64>,
     brands: BTreeMap<ObjectId, Brand>,
+    object_frontier: Option<u64>,
 }
 
 fn install<K: Ord, V>(
@@ -105,16 +110,30 @@ impl Image {
     /// Stage one role for authority verification. True denotes an authority
     /// row or a retained header brand used to verify an authority row.
     pub(crate) fn observe(&mut self, key: &PointKey, record: &[u8]) -> Result<bool, StoreError> {
+        if key.space == Space::Allocation && key.key == OBJECT_ALLOCATION_KEY {
+            let last = u64_record(record)?;
+            if self.object_frontier.is_some() {
+                return Err(corrupt("duplicate object allocation frontier"));
+            }
+            self.object_frontier = Some(last);
+            return Ok(true);
+        }
         if key.space == Space::Heap && key.key.first() == Some(&1) {
-            let Some(objects::Role::Header { owner, brand, .. }) =
-                objects::decode_point(key, record)?
-            else {
+            let owner = ObjectId::read(&key.key[1..])?;
+            if matches!(
+                record.first(),
+                Some(&async_from_sync::OBJECT_TAG | &async_generators::HANDLER_TAG)
+            ) {
+                if record.len() != 1 {
+                    return Err(corrupt("invalid private handler header"));
+                }
                 return Ok(false);
-            };
-            let brand = match brand {
+            }
+            let brand = match decode_admitted_object(record, PROFILE)? {
                 Object::Ordinary => Brand::Ordinary,
                 Object::Function => Brand::Function,
-                _ => return Ok(false),
+                Object::Map { .. } => return Err(corrupt("legacy Map in native inventory")),
+                _ => Brand::Other,
             };
             install(
                 &mut self.brands,
@@ -209,6 +228,21 @@ impl Image {
             .range((start, Bound::Unbounded))
             .next()
             .map(|(&key, _)| key)
+    }
+
+    /// Verify an ordinary guest-namespace endpoint using the observed header
+    /// and allocation frontier. Specialized joins still check exact brands.
+    pub(crate) fn require_object(&self, object: ObjectId) -> Result<(), StoreError> {
+        if !self.brands.contains_key(&object) {
+            return Err(corrupt("missing guest object header"));
+        }
+        if self
+            .object_frontier
+            .is_none_or(|last| u64::from_be_bytes(object.to_bytes()) > last)
+        {
+            return Err(corrupt("guest object outside allocation frontier"));
+        }
+        Ok(())
     }
 
     fn require_brand(&self, owner: ObjectId, brand: Brand) -> Result<(), StoreError> {

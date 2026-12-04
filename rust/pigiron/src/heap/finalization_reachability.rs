@@ -30,7 +30,7 @@ pub(crate) enum Identity {
 }
 
 impl Identity {
-    fn from_value(value: Value) -> Result<Option<Self>, StoreError> {
+    pub(crate) fn from_value(value: Value) -> Result<Option<Self>, StoreError> {
         Ok(Some(match value {
             Value::Object(id) => Self::Object(id),
             Value::DynamicSymbol(id) => Self::DynamicSymbol(id),
@@ -263,6 +263,8 @@ mod combinators;
 #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) mod drain_relationships;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+pub(crate) mod enumerations;
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) mod finally;
 #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) mod generator_relationships;
@@ -283,11 +285,17 @@ mod promises;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 mod properties;
 #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+pub(crate) mod property_relationships;
+#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) mod proxy_relationships;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 mod roots;
+#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+pub(crate) mod scalar_relationships;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 mod sets;
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+pub(crate) mod spreads;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) mod templates;
 

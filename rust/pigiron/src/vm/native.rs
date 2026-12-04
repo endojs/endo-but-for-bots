@@ -21,7 +21,7 @@ pub(super) fn is_key(key: &[u16], name: &str) -> bool {
     name.encode_utf16().eq(key.iter().copied())
 }
 
-pub(super) fn index_key_for_profile(
+pub(crate) fn index_key_for_profile(
     key: &[u16],
     profile: crate::compiler::ScriptProfile,
 ) -> Option<Option<u32>> {

@@ -349,3 +349,28 @@ fn guest_allocation_does_not_reactivate_an_older_numeric_grant() {
         }
     }
 }
+
+#[test]
+fn object_endpoints_require_issued_public_headers() {
+    let allocation = PointKey {
+        space: Space::Allocation,
+        key: OBJECT_ALLOCATION_KEY.to_vec(),
+    };
+    let mut image = image([
+        (allocation, 3u64.to_be_bytes().to_vec()),
+        (object_key(id(1), 1), Object::Ordinary.encode()),
+        (object_key(id(2), 1), Object::WeakMap.encode()),
+        (object_key(id(4), 1), Object::Ordinary.encode()),
+    ]);
+    for tag in [async_from_sync::OBJECT_TAG, async_generators::HANDLER_TAG] {
+        assert!(!image.observe(&object_key(id(3), 1), &[tag]).unwrap());
+        assert_corrupt(
+            image.observe(&object_key(id(3), 1), &[tag, 0]),
+            "private handler",
+        );
+    }
+    image.require_object(id(1)).unwrap();
+    image.require_object(id(2)).unwrap();
+    assert_corrupt(image.require_object(id(3)), "object header");
+    assert_corrupt(image.require_object(id(4)), "allocation frontier");
+}
