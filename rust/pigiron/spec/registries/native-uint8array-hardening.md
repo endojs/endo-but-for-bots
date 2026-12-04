@@ -412,6 +412,21 @@ Timing samples are from one unoptimized Darwin arm64 run with Rust 1.91.1.
 They cover the delivery after artifact admission and exclude seed creation, process startup,
 and finalization.
 
+Three optimized native runs at `ae9c89713` measured the following median delivery times
+on Darwin arm64 with Rust 1.91.1. Each run created new SQLite stores.
+Each cell had the same 22-credit cost and zero backing-page accesses.
+Fresh-process runs reopened the store with the OS filesystem cache available.
+
+| Populated pages in 100 MiB backing | View length | Warm (ms) | Fresh process (ms) |
+| ---: | ---: | ---: | ---: |
+| 3 | 8 B | 0.461 | 2.883 |
+| 3 | 100 MiB | 0.433 | 2.892 |
+| 25,600 | 8 B | 0.664 | 3.333 |
+| 25,600 | 100 MiB | 0.635 | 3.315 |
+
+To reproduce the timing sample, run the first command below three times with `--release`.
+The test asserts the deterministic work and store operations. Elapsed time is observational.
+
 Direct `ArrayBuffer` and `Uint8Array` allocations at 104,857,600 bytes each completed
 in 1,638,412 credits under `pigiron-script-work-63`.
 Both constructors rejected 104,857,601 bytes with the `view-bytes` resource limit.
