@@ -219,7 +219,9 @@ Parse negatives send only test source because they must stop before evaluation.
 The request is one JSON object on stdin with `harness` (array of source strings),
 `source`, `async`, `raw`, and optional `negativePhase` (`parse` or `runtime`) and numeric
 `scriptProfile`.
-The native adapter accepts profiles 8 through 63, and the browser adapter accepts 8 through 62.
+The native adapter accepts profiles 8 through 63.
+The browser runner checks its own profile list. Profile 62 is available on both targets,
+and profile 63 requires the native adapter.
 The adapter evaluates the harness scripts in the same fresh global environment as the test
 and reports the count of evaluated harness scripts as `harnessEvaluated`.
 It returns one JSON object on stdout with `status` (`normal`, `throw`,
