@@ -38,9 +38,20 @@ struct Read {
 struct Observed<'a, G> {
     inner: &'a mut G,
     reads: Vec<Read>,
+    writes: Vec<PointKey>,
+    discarded: bool,
 }
 
-impl<G> Observed<'_, G> {
+impl<'a, G> Observed<'a, G> {
+    fn new(inner: &'a mut G) -> Self {
+        Self {
+            inner,
+            reads: vec![],
+            writes: vec![],
+            discarded: false,
+        }
+    }
+
     fn record(&mut self, key: &PointKey, copied: Option<usize>) {
         self.reads.push(Read {
             key: key.clone(),
@@ -77,7 +88,12 @@ impl<G: StoreGroup> StoreGroup for Observed<'_, G> {
     }
 
     fn stage(&mut self, changes: &[Change], outputs: &[Output]) -> Result<(), StoreError> {
-        self.inner.stage(changes, outputs)
+        self.inner.stage(changes, outputs)?;
+        self.writes
+            .extend(changes.iter().map(|change| match change {
+                Change::Put(key, _) | Change::Delete(key) => key.clone(),
+            }));
+        Ok(())
     }
 
     fn read(&mut self, keys: &[PointKey]) -> Result<Vec<Option<Vec<u8>>>, StoreError> {
@@ -133,7 +149,9 @@ impl<G: StoreGroup> StoreGroup for Observed<'_, G> {
     }
 
     fn discard_delivery(&mut self) -> Result<(), StoreError> {
-        self.inner.discard_delivery()
+        self.inner.discard_delivery()?;
+        self.discarded = true;
+        Ok(())
     }
 
     fn discard(self) -> Result<(), StoreError> {
@@ -177,10 +195,7 @@ fn publish(group: impl StoreGroup, revision: &str) {
 }
 
 fn observe(group: &mut impl StoreGroup, source: &str) -> Vec<Read> {
-    let mut observed = Observed {
-        inner: group,
-        reads: vec![],
-    };
+    let mut observed = Observed::new(group);
     assert_eq!(
         execute(&mut observed, source),
         Value::Bool(true),
@@ -375,4 +390,108 @@ fn uint8_subview_reads_only_its_current_backing_pages() {
     let mut group = reopened.begin(Some("view")).unwrap();
     assert_eq!(page_reads(observe(&mut group, ENTRIES)), pages([1, 2]));
     assert_eq!(page_reads(observe(&mut group, OUTSIDE)), pages([0, 3]));
+}
+
+#[test]
+fn oversized_uint8_enumeration_spends_the_virtual_key_debit_and_rolls_back() {
+    const BYTE_LENGTH: u32 = 100 * 1024 * 1024;
+    const ENTRIES: &str = "marker = 1; Object.entries(bytes);";
+    const VALUES: &str = "marker = 2; Object.values(bytes);";
+    const CONTROL: &str = "marker === 0 && subview[0] === 71;";
+    let last = BYTE_LENGTH - 1;
+    let setup = format!(
+        "let marker = 0; const bytes = new Uint8Array({BYTE_LENGTH}); \
+         bytes[{last}] = 71; const subview = bytes.subarray({last}); bytes;"
+    );
+    let budget = u64::from(BYTE_LENGTH) + BUDGET;
+
+    let fixture = cold::Fixture::new();
+    let path = fixture.path();
+    let store = SqliteStore::open(&path).unwrap();
+    let mut group = store.begin(None).unwrap();
+    create_object_enumeration_compartment(&mut group, 1, &[]).unwrap();
+    install(&mut group, [setup.as_str(), ENTRIES, VALUES, CONTROL]);
+    let (progress, value) = evaluate(&mut group, 1, &setup, budget).unwrap();
+    assert!(matches!(progress, DeliveryProgress::Quiescent { .. }));
+    let Some(Evaluation::Completed(value)) = value else {
+        panic!("unexpected setup result: {value:?}");
+    };
+    let id = target(value);
+    let view = Heap::new(&mut group).uint8_view(id).unwrap();
+    assert_eq!((view.offset, view.length), (0, BYTE_LENGTH));
+    let buffer_header = point(1, view.buffer, &[]);
+    publish(group, "oversized");
+    drop(store);
+
+    let reopened = SqliteStore::open(&path).unwrap();
+    for source in [ENTRIES, VALUES] {
+        let mut group = reopened.begin(Some("oversized")).unwrap();
+        let reject = |group: &mut _, budget| {
+            let mut observed = Observed::new(group);
+            let (progress, value) = evaluate(&mut observed, 1, source, budget).unwrap();
+            assert!(value.is_none());
+            assert!(observed.discarded);
+            assert!(copies(&observed.reads, &buffer_header)
+                .iter()
+                .any(Option::is_some));
+            assert!(observed.reads.iter().all(|read| {
+                read.key.space != Space::Heap || read.key.key.first() != Some(&BUFFER_PAGE)
+            }));
+            assert!(
+                !observed.writes.is_empty(),
+                "the marker write must be staged"
+            );
+            assert!(observed
+                .writes
+                .iter()
+                .all(|key| key.space != Space::Allocation));
+            (progress, observed.reads, observed.writes)
+        };
+
+        let (progress, reads, writes) = reject(&mut group, budget);
+        let DeliveryProgress::ResourceExhausted {
+            resource: "proxy-own-keys-entries",
+            fuel,
+        } = progress
+        else {
+            panic!("unexpected result for {source}: {progress:?}");
+        };
+        assert_eq!(fuel.schedule, "pigiron-script-work-63");
+        assert_eq!(fuel.consumed + fuel.remaining, budget);
+        let needed = fuel.consumed;
+        let (exact, exact_reads, exact_writes) = reject(&mut group, needed);
+        assert!(matches!(
+            exact,
+            DeliveryProgress::ResourceExhausted { resource: "proxy-own-keys-entries", fuel }
+                if fuel.consumed == needed && fuel.remaining == 0
+        ));
+        assert_eq!((&exact_reads, &exact_writes), (&reads, &writes));
+
+        // One credit short leaves the bulk virtual-key debit unpaid. The
+        // backing header was already checked, and neither path reaches Get.
+        let (short, short_reads, short_writes) = reject(&mut group, needed - 1);
+        assert!(matches!(
+            short,
+            DeliveryProgress::FuelExhausted { fuel }
+                if needed - fuel.consumed == u64::from(view.length)
+                    && fuel.consumed + fuel.remaining == needed - 1
+        ));
+        assert_eq!((&short_reads, &short_writes), (&reads, &writes));
+
+        let trace = observe(&mut group, CONTROL);
+        let page = last / PAGE_BYTES as u32;
+        let backing_reads: Vec<_> = trace
+            .iter()
+            .filter(|read| {
+                read.key.space == Space::Heap && read.key.key.first() == Some(&BUFFER_PAGE)
+            })
+            .collect();
+        assert_eq!(
+            backing_reads,
+            [&Read {
+                key: point(BUFFER_PAGE, view.buffer, &page.to_be_bytes()),
+                copied: Some(PAGE_BYTES),
+            }]
+        );
+    }
 }

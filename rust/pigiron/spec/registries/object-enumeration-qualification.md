@@ -228,6 +228,11 @@ A direct Get reads that same payload as a positive control. Increasing an Array'
 length from 4 to `2^32 - 1` while retaining index 3 and the named property `z` preserved the read
 trace. A byte subview crossing a page boundary read those two backing pages and
 observed writes through a second view. The fixture checks warm and reopened stores.
+A fresh process also attempted both methods on a sparse 100 MiB byte view.
+After charging for the virtual keys, the engine reported the own-key limit before
+any payload-page read or result allocation. Retrying with one credit less exhausted
+fuel before that debit. Both attempts rolled back. A subsequent subview read
+observed the unchanged marker and touched only the last backing page.
 A [reentrant guest workload](../../tests/object_enumeration63_resources.rs) measured
 identical fuel for hidden Strings of 1 and 8,192 units.
 
