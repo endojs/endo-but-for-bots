@@ -91,6 +91,7 @@ pub enum ScriptProfile {
     ArraySearch65 = 65,
     NumericGlobals66 = 66,
     WeakCollections67 = 67,
+    FinalizationRegistry68 = 68,
 }
 
 impl ScriptProfile {
@@ -168,6 +169,8 @@ impl ScriptProfile {
             66 => Self::NumericGlobals66,
             #[cfg(not(target_arch = "wasm32"))]
             67 => Self::WeakCollections67,
+            #[cfg(not(target_arch = "wasm32"))]
+            68 => Self::FinalizationRegistry68,
             _ => return None,
         })
     }
@@ -388,7 +391,9 @@ impl ScriptProfile {
     }
 
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
-        if self.has_weak_collections() {
+        if matches!(self, Self::FinalizationRegistry68) {
+            crate::realm_manifest::RealmManifest::V34
+        } else if self.has_weak_collections() {
             crate::realm_manifest::RealmManifest::V33
         } else if self.includes(Self::NumericGlobals66) {
             crate::realm_manifest::RealmManifest::V32
@@ -526,6 +531,7 @@ impl ScriptProfile {
             Self::ArraySearch65 => "pigiron-script-work-65",
             Self::NumericGlobals66 => "pigiron-script-work-66",
             Self::WeakCollections67 => "pigiron-script-work-67",
+            Self::FinalizationRegistry68 => "pigiron-script-work-68",
         }
     }
 }

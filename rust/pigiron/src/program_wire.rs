@@ -236,6 +236,7 @@ const REGEXP_MODIFIERS_HEADER: [u8; 12] = [2, 0, 64, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const ARRAY_SEARCH_HEADER: [u8; 12] = [2, 0, 65, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const NUMERIC_GLOBALS_HEADER: [u8; 12] = [2, 0, 66, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const WEAK_COLLECTIONS_HEADER: [u8; 12] = [2, 0, 67, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+const FINALIZATION_REGISTRY_HEADER: [u8; 12] = [2, 0, 68, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const STRING_CODE_UNITS_HEADER: [u8; 12] = [2, 0, 45, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const ASYNC_GENERATORS_HEADER: [u8; 12] = [2, 0, 41, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const BASE_CLASSES_HEADER: [u8; 12] = [1, 0, 32, 0, 1, 0, 0, 0, 255, 255, 255, 255];
@@ -577,6 +578,7 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
         #[cfg(not(target_arch = "wasm32"))]
         crate::store::WEAK_COLLECTIONS_FORMAT => ScriptProfile::WeakCollections67,
         BINDING_PATTERNS_FORMAT => ScriptProfile::BindingPatterns,
+        // Format 68 remains unadmitted until native operations and persistence work together.
         _ => return None,
     })
 }
@@ -796,6 +798,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         ScriptProfile::ArraySearch65 => &ARRAY_SEARCH_HEADER,
         ScriptProfile::NumericGlobals66 => &NUMERIC_GLOBALS_HEADER,
         ScriptProfile::WeakCollections67 => &WEAK_COLLECTIONS_HEADER,
+        ScriptProfile::FinalizationRegistry68 => &FINALIZATION_REGISTRY_HEADER,
         ScriptProfile::PromiseMethods => &PROMISE_METHODS_HEADER,
         ScriptProfile::ForIn => &FOR_IN_HEADER,
         ScriptProfile::ReflectionKeys => &REFLECTION_KEYS_HEADER,
@@ -2649,6 +2652,67 @@ mod tests {
                 .identity(),
             Some(numeric.identity())
         );
+    }
+
+    // check: FINALIZE68-TUPLE-1
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn finalization_registry_reserves_aot_identity_without_store_admission() {
+        let source = "'😀';";
+        let profile = ScriptProfile::FinalizationRegistry68;
+        let predecessor = ScriptProfile::WeakCollections67;
+        assert_eq!(ScriptProfile::from_id(68), Some(profile));
+        assert_eq!(profile.schedule(), "pigiron-script-work-68");
+        let candidate = compile_artifact_for_profile(source, profile).unwrap();
+        let weak = compile_artifact_for_profile(source, predecessor).unwrap();
+        assert_eq!(
+            &candidate.bytes()[..20],
+            b"PIGIRON\0\x02\0\x44\0\x01\0\0\0\0\0\0\0"
+        );
+        assert_eq!(
+            &candidate.bytes()[24..56],
+            &[
+                0x67, 0xba, 0xa1, 0x72, 0xaf, 0x0c, 0xba, 0x37, 0xb6, 0x7e, 0x15, 0x07, 0x7f, 0x3c,
+                0x15, 0x72, 0x2f, 0xb4, 0x64, 0x15, 0x5b, 0x37, 0xec, 0x63, 0xdb, 0x34, 0xd3, 0xb2,
+                0xf1, 0x3d, 0x0b, 0x49,
+            ]
+        );
+        assert_ne!(candidate.source, weak.source);
+        assert_eq!(&candidate.bytes()[56..], &weak.bytes()[56..]);
+        assert_eq!(load_artifact(candidate.bytes()).unwrap().profile(), profile);
+        assert!(matches!(
+            load_for_profile(candidate.bytes(), predecessor),
+            Err(WireError::Incompatible)
+        ));
+        assert!(matches!(
+            load_for_profile(weak.bytes(), profile),
+            Err(WireError::Incompatible)
+        ));
+
+        for index in [8, 9, 11, 12, 13, 14, 19] {
+            let mut crossed = candidate.bytes().to_vec();
+            crossed[index] ^= 0x01;
+            assert!(matches!(
+                load_artifact(&crossed),
+                Err(WireError::Incompatible)
+            ));
+        }
+
+        let scoped = compile_artifact_for_profile("/(?i:a)/.test('A');", profile).unwrap();
+        assert_eq!(load_artifact(scoped.bytes()).unwrap().profile(), profile);
+
+        assert_eq!(
+            profile_for_format(crate::store::FINALIZATION_CELLS_FORMAT),
+            None
+        );
+        let store = MemoryStore::new();
+        let mut group = store.begin(None).unwrap();
+        assert!(initialize_profile(&mut group, profile).is_err());
+        assert!(matches!(
+            install_for_profile(&mut group, 1, &candidate, profile),
+            Err(ProgramError::Wire(WireError::Incompatible))
+        ));
+        assert_eq!(execution_profile(&mut group).unwrap(), ScriptProfile::Core);
     }
 
     #[test]

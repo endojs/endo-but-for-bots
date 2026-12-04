@@ -33,6 +33,7 @@ use pigiron_intrinsic_manifest_v30 as v30;
 use pigiron_intrinsic_manifest_v31 as v31;
 use pigiron_intrinsic_manifest_v32 as v32;
 use pigiron_intrinsic_manifest_v33 as v33;
+use pigiron_intrinsic_manifest_v34 as v34;
 
 pub(crate) use v1::{Dispatch, Key, SymbolId};
 pub(crate) use v10::ScalarSlot;
@@ -83,6 +84,7 @@ pub(crate) enum RealmManifest {
     V31,
     V32,
     V33,
+    V34,
 }
 
 // Each generated version owns its edge types. Convert only the requested row into the
@@ -253,6 +255,7 @@ metadata_types!(v30);
 metadata_types!(v31);
 metadata_types!(v32);
 metadata_types!(v33);
+metadata_types!(v34);
 
 macro_rules! selected_view {
     ($manifest:expr, |$view:ident| $query:expr) => {
@@ -396,6 +399,10 @@ macro_rules! selected_view {
                 use v33 as $view;
                 $query
             }
+            RealmManifest::V34 => {
+                use v34 as $view;
+                $query
+            }
         }
     };
 }
@@ -430,6 +437,7 @@ impl RealmManifest {
             Self::V31 => v31::scalar_slot(v31::intrinsic(id.name())?),
             Self::V32 => v32::scalar_slot(v32::intrinsic(id.name())?),
             Self::V33 => v33::scalar_slot(v33::intrinsic(id.name())?),
+            Self::V34 => v34::scalar_slot(v34::intrinsic(id.name())?),
             _ => None,
         }
     }
@@ -476,6 +484,74 @@ mod string_code_units_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // check: FINALIZE68-TUPLE-1, FINALIZE68-POINTS-1
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn finalization_registry_profile_selects_v34_metadata_in_isolation() {
+        use crate::compiler::ScriptProfile;
+
+        assert_eq!(v34::PROFILE, "locked-realm-bootstrap-v34");
+        let old = ScriptProfile::WeakCollections67.manifest();
+        let manifest = ScriptProfile::FinalizationRegistry68.manifest();
+        let constructor = manifest.intrinsic("FinalizationRegistry").unwrap();
+        let constructor_shape = manifest.object(constructor).unwrap();
+        assert_eq!(
+            constructor_shape.prototype.unwrap().name(),
+            "Function.prototype"
+        );
+        assert_eq!(constructor_shape.call, Dispatch::Native);
+        assert_eq!(constructor_shape.construct, Dispatch::Native);
+        assert!(!constructor_shape.extensible);
+        let prototype = manifest
+            .intrinsic("FinalizationRegistry.prototype")
+            .unwrap();
+        let prototype_shape = manifest.object(prototype).unwrap();
+        assert_eq!(
+            prototype_shape.prototype.unwrap().name(),
+            "Object.prototype"
+        );
+        assert_eq!(prototype_shape.call, Dispatch::Absent);
+        assert_eq!(prototype_shape.construct, Dispatch::Absent);
+        for (method, length) in [("register", 2.0f64), ("unregister", 1.0f64)] {
+            let units = method.encode_utf16().collect::<Vec<_>>();
+            let property = manifest.own_string(prototype, &units).unwrap();
+            let Property::Data {
+                value: Value::Object(id),
+                writable: false,
+            } = property.property
+            else {
+                panic!("incorrect prototype method descriptor");
+            };
+            assert!(!property.enumerable && !property.configurable);
+            assert_eq!(
+                id.name(),
+                format!("FinalizationRegistry.prototype.{method}")
+            );
+            assert_eq!(manifest.object(id).unwrap().call, Dispatch::Native);
+            assert!(old.object(id).is_none());
+            let length_key = "length".encode_utf16().collect::<Vec<_>>();
+            let property = manifest.own_string(id, &length_key).unwrap();
+            assert!(matches!(property.property, Property::Data {
+                value: Value::NumberBits(bits), writable: false,
+            } if bits == length.to_bits()));
+        }
+        assert!(old.object(constructor).is_none());
+        assert!(old.object(prototype).is_none());
+        let global = manifest.initial_globals().last().unwrap();
+        assert_eq!(
+            manifest.initial_globals().len(),
+            old.initial_globals().len() + 1
+        );
+        assert_eq!(global.name, "FinalizationRegistry");
+        assert!(
+            matches!(global.value, GlobalValue::Static(Value::Object(id)) if id == constructor)
+        );
+        assert!(!global.writable && !global.enumerable && !global.configurable);
+        let name = global.name.encode_utf16().collect::<Vec<_>>();
+        assert!(manifest.is_protected(&name));
+        assert!(!old.is_protected(&name));
+    }
 
     #[test]
     fn boxed_scalar_intrinsics_require_v10() {
