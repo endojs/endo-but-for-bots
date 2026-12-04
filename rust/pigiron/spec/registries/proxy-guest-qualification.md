@@ -2,7 +2,7 @@
 id: proxy-guest-qualification
 kind: registry
 target: rust
-depends: [proxy-guest-family, test262]
+depends: [proxy-guest-family, proxy-native-profile, test262]
 affects: [PROXY-INTRINSICS-1, PROXY-DISPATCH-1, PROXY-TRAPS-1, PROXY-REFLECT-1, PROXY-CLASSIFY-1, PROXY-HARDEN-1, PROXY-DURABLE-1, PROXY-WORK-1]
 ---
 
@@ -14,6 +14,8 @@ contracts. Observe the guest boundary through native Script admission and
 delivery, including host tests of storage and metering. Run supported target
 hosts with the same semantic vectors and compare portable observable results.
 Record the selected compatibility tuple and resource schedule with the results.
+Use the [candidate native profile](proxy-native-profile.md) for the tuple, manifest,
+resource schedule and registration evidence.
 
 ## Qualified building blocks
 
