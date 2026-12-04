@@ -294,6 +294,30 @@ The [prototype checks](../../tests/proxy62_prototype.rs) cover an installed Prox
 prototype after revocation, including ordinary own-property access and
 `super` lookup.
 
+## Cross-host observations of the thirteen live methods
+
+The [shared guest Script](../../tests/support/proxy62/reflect-dispatch.js) calls every
+live Proxy internal method through Reflect. Its handler is itself a Proxy and records
+both method lookup and trap invocation. The independent expected order contains exactly
+thirteen names. The guest checks target and handler identity, explicit receiver,
+descriptor field presence, arguments Arrays, newTarget and the target's final state.
+
+The native Rust surface suite ran this Script and checked its final boolean.
+The native conformance adapter and Chrome 158 running the same Rust adapter compiled
+to Wasm both reported normal completion. Changing the expected apply result from 27 to
+28 made both report a runtime Error. Each request used an empty harness and explicit
+Script profile 62. These are engine qualification fixtures outside the Test262 totals.
+
+To reproduce an adapter request from the integration workspace root, run the following
+command and pass the resulting JSON on standard input to each adapter.
+
+```sh
+node -e "const fs = require('node:fs'); const source = fs.readFileSync(process.argv[1], 'utf8'); console.log(JSON.stringify({scriptProfile: 62, harness: [], source}))" rust/pigiron/tests/support/proxy62/reflect-dispatch.js
+```
+
+The guest source SHA-256 was `9d4599704f818b34f58f370831a2b1d5a6c9d429bd82390b8867de1dac5fb2c2`.
+The Wasm adapter SHA-256 was `71c8c98cd798a317087d2aa1811ed707ad52c8bdc60b7c70b2882c08093fad57`.
+
 ## Native Proxy and revoker reachability witness
 
 The [native fixture](../../tests/proxy62_reachability.rs) projects a closed graph

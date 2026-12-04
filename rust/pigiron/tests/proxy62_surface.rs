@@ -130,3 +130,8 @@ fn all_thirteen_revoked_internal_methods_throw_before_handler_lookup() {
     "#,
     );
 }
+
+#[test]
+fn reflect_methods_dispatch_to_the_same_handler_with_the_guest_arguments() {
+    verify(include_str!("support/proxy62/reflect-dispatch.js"));
+}
