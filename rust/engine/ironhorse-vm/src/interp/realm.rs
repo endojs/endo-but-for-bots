@@ -51,12 +51,17 @@ pub struct CompartmentEnvironment {
     pub(super) binding_names: std::collections::BTreeSet<u16>,
     /// Cache, never persisted: the sizes (name table, binding history,
     /// intrinsic roster) at which this environment last had no standard
-    /// global left to bind. Those three only grow, so while they are
-    /// unchanged the answer is still "none", and
+    /// global left to bind, packed by [`catch_up_sizes`]. Those three only
+    /// grow, so while they are unchanged the answer is still "none", and
     /// `install_pending_intrinsics` skips its walk of every intrinsic name.
     /// That walk ran on every computed key and cost about 10 us each
     /// (Thixotrope harness JOURNAL J-0190).
-    pub(super) globals_caught_up_at: Option<(usize, usize, usize)>,
+    ///
+    /// One word, because environments are moved by value across guest
+    /// re-entry and their size is on those native frames: three words grew
+    /// the eval and promise-job recursion cases of `benches/stack_height.py`
+    /// by 2.0-2.7%, past its slack.
+    pub(super) globals_caught_up_at: Option<std::num::NonZeroU64>,
     pub(super) global_props: std::collections::HashMap<u16, crate::value::SlotIndex>,
     /// The compartment's `globalLexicals` (`fx_Compartment`,
     /// `xsModule.c:3030`), by interned key id.
@@ -103,6 +108,25 @@ pub struct CompartmentEnvironment {
     pub(super) compiler_required: bool,
     pub(super) shared_compiler: Option<std::rc::Weak<dyn SourceCompiler>>,
     pub(super) source_compiler: Option<std::rc::Rc<dyn SourceCompiler>>,
+}
+
+/// The sizes `globals_caught_up_at` records, in one word: 17 bits each for
+/// the name table and the binding history (both hold `u16` ids, so neither
+/// passes 65,536 entries), 29 for the intrinsic roster, and the top bit set
+/// so the word is never zero. `None` when a size does not fit its field,
+/// which records nothing, so the catch-up walk runs as if uncached.
+pub(super) fn catch_up_sizes(
+    names: usize,
+    bindings: usize,
+    intrinsics: usize,
+) -> Option<std::num::NonZeroU64> {
+    const SEVENTEEN: u64 = (1 << 17) - 1;
+    const TWENTY_NINE: u64 = (1 << 29) - 1;
+    let (names, bindings, intrinsics) = (names as u64, bindings as u64, intrinsics as u64);
+    if names > SEVENTEEN || bindings > SEVENTEEN || intrinsics > TWENTY_NINE {
+        return None;
+    }
+    std::num::NonZeroU64::new(1 << 63 | intrinsics << 34 | bindings << 17 | names)
 }
 
 impl CompartmentEnvironment {
@@ -1230,6 +1254,27 @@ impl Interp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn catch_up_sizes_are_one_word_and_distinct_within_their_fields() {
+        assert_eq!(
+            std::mem::size_of::<Option<std::num::NonZeroU64>>(),
+            std::mem::size_of::<u64>()
+        );
+        let edges = [0usize, 1, 2, 65_535, 65_536, (1 << 17) - 1];
+        let mut seen = std::collections::BTreeSet::new();
+        for &names in &edges {
+            for &bindings in &edges {
+                for intrinsics in [0usize, 1, 900, (1 << 29) - 1] {
+                    let packed = catch_up_sizes(names, bindings, intrinsics).unwrap();
+                    assert!(seen.insert(packed), "{names} {bindings} {intrinsics}");
+                }
+            }
+        }
+        assert_eq!(catch_up_sizes(1 << 17, 0, 0), None);
+        assert_eq!(catch_up_sizes(0, 1 << 17, 0), None);
+        assert_eq!(catch_up_sizes(0, 0, 1 << 29), None);
+    }
 
     #[test]
     fn standalone_context_associations_are_derived_without_wire_fields() {

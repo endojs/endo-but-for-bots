@@ -837,6 +837,7 @@ const EXTERNAL_TYPES: &[(&str, &str)] = &[
     ("OsString", "std leaf: bytes"),
     ("Instant", "std leaf: a clock reading"),
     ("Duration", "std leaf: a span"),
+    ("NonZeroU64", "std leaf: an integer"),
     ("TypeId", "std leaf: an opaque id"),
     ("Ordering", "std leaf: an enum of three"),
     // Cross-crate types. The parser reads THIS crate's sources, so a type

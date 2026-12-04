@@ -1521,17 +1521,17 @@ impl Interp {
             }
         }
 
-        let sizes = (
+        let sizes = super::realm::catch_up_sizes(
             self.symbol_names.len(),
             self.environment.binding_names.len(),
             self.intrinsics.len(),
         );
-        if self.environment.globals_caught_up_at == Some(sizes) {
+        if sizes.is_some() && self.environment.globals_caught_up_at == sizes {
             return;
         }
         let missing = self.missing_environment_global_bindings();
         if missing.is_empty() {
-            self.environment.globals_caught_up_at = Some(sizes);
+            self.environment.globals_caught_up_at = sizes;
             return;
         }
         self.environment.globals_caught_up_at = None;
