@@ -6,7 +6,7 @@ found-by: adversary-checks
 class: decision
 status: resolved
 applied: [intrinsic-metadata-provider]
-evidence: [spec/holes/evidence/intrinsic-manifest-v30/original-mutation.json, spec/holes/evidence/intrinsic-manifest-v30/semantic-faults.json, spec/holes/evidence/intrinsic-manifest-v30/second-original-mutation.json, spec/registries/object-enumeration-qualification.md]
+evidence: [spec/holes/evidence/intrinsic-manifest-v30/original-mutation.json, spec/holes/evidence/intrinsic-manifest-v30/semantic-faults.json, spec/holes/evidence/intrinsic-manifest-v30/second-original-mutation.json, spec/registries/object-enumeration-qualification.md, gen/intrinsic-manifest-v30/check/checks.rs]
 ---
 
 # Retained v29 records and the native provider storage bound

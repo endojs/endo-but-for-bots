@@ -16,6 +16,6 @@ S07 accepted an ASCII space after a canonical name. S08 accepted an extra
 
 ## Resolution
 
-The accepted check `intrinsic_rejects_decorated_names` compares both misses with
-positive controls for the canonical names. It passed on the original and failed
-on each changed implementation.
+The accepted check `intrinsic_rejects_decorated_names` checks the decorated spellings
+against exact inventory membership.
+It passed on the original and failed on each changed implementation.
