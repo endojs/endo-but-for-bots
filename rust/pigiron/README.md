@@ -17,7 +17,7 @@ sparse 100 MiB views and views with all 25,600 backing pages present, including 
 fresh-process restart.
 Hardening fixes the view's ordinary properties and recursively hardens their values.
 Its indexed bytes remain writable through the view and its aliases.
-On native profile 65, hardening a fully populated 100 MiB view used 22 fuel credits
+On native profile 67, hardening a fully populated 100 MiB view used 22 fuel credits
 and touched zero backing pages, including after reopening the SQLite store.
 The eight-byte control used the same fuel and storage operations.
 For a native Rust handoff, enable `native-sqlite` and `checkpoint-transfer`.
@@ -90,6 +90,15 @@ returns an object whose `n` property is 8.
 Parsing, revivers, replacers and serialization use the active delivery budget.
 The [checkpoint fixture](tests/support/json61/README.md) saves the methods and resumes
 an asynchronous function that calls them after reopening the store.
+
+Native development profile 67 adds persistent WeakMap and WeakSet point operations.
+Compile with `ScriptProfile::WeakCollections67`, initialize the SQLite store with
+`SqliteStore::open_weak_collections`, and provision with `create_weak_collections_compartment`.
+After publication, `SqliteStore::open` recognizes the existing store layout.
+The [native restart tests](tests/weak_collections.rs) compare uninterrupted execution
+with resuming a saved Promise resolver, generator or async generator in a fresh process.
+Weak entry reclamation and checkpoint exchange for this development profile are still
+under qualification.
 
 The [project charter](spec/decisions/project-charter.md) records the owner's requirements.
 The graph defines the release requirements. The Rust crate currently realizes the first slices.
