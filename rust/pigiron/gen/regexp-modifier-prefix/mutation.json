@@ -1,7 +1,7 @@
 {
   "implHash": "5252a5adc2261a45b0420327b5949aae760cc1cfe965cd16676bae2204e78bfe",
-  "checkHash": "8fecfa3ea1b29f26f458b3f8b1273d061ee433876e4dab24150929650d3b9d6c",
-  "baselineMs": 3257,
+  "checkHash": "2e9a44a84ab30dda3c3d0b40f3c8cbfee2d27ce8d30a60b11790bb26ffa76272",
+  "baselineMs": 4181,
   "operators": {
     "comparison": 0,
     "assignment": 0,
@@ -116,6 +116,22 @@
       ],
       "class": null,
       "note": "The list scanner reuses ASCII case-insensitive terminal matching from the RegExp body parser."
+    },
+    {
+      "id": "S43",
+      "file": "src/lib.rs",
+      "line": 68,
+      "op": "extra",
+      "original": "while let Some(bit) = remaining.first().copied().and_then(flag_bit) {",
+      "replacement": "while let Some(bit) = remaining.first().copied().and_then(flag_bit) {\n        if flags == (I | M | S) {\n            break;\n        }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state",
+        "short_grammar_and_flag_truth_tables",
+        "sampled_prefixes_with_arbitrary_elements"
+      ],
+      "class": null,
+      "note": "An optimized set scanner terminates at a full mask instead of consuming subsequent repetitions."
     },
     {
       "id": "S15",
@@ -240,6 +256,68 @@
       "note": "Take an incomplete leading-minus opener as an unrecognized group kind."
     },
     {
+      "id": "S37",
+      "file": "src/lib.rs",
+      "line": 90,
+      "op": "extra",
+      "original": "let mut remaining = after_question;",
+      "replacement": "let mut remaining = after_question;\n    let _opener_end = std::hint::black_box(after_question.iter().position(|&element| element == COLON));",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-work::a_refused_first_consume_does_not_scan_later_constituents"
+      ],
+      "class": null,
+      "note": "A delimiter-first tokenizer searches for the colon before charging the modifier constituents, even when the callback immediately refuses."
+    },
+    {
+      "id": "S38",
+      "file": "src/lib.rs",
+      "line": 90,
+      "op": "extra",
+      "original": "let mut remaining = after_question;",
+      "replacement": "let mut remaining = after_question;\n    let _opener_has_closer = std::hint::black_box(after_question.contains(&(b')' as u32)));",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-work::a_refused_first_consume_does_not_scan_later_constituents",
+        "adv-modifier-work::child_suffix_length_does_not_affect_prefix_work"
+      ],
+      "class": null,
+      "note": "A preliminary group-delimiter index scans the child suffix even though only opener recognition belongs here."
+    },
+    {
+      "id": "S39",
+      "file": "src/lib.rs",
+      "line": 90,
+      "op": "extra",
+      "original": "let mut remaining = after_question;",
+      "replacement": "let owned_suffix = after_question.to_vec();\n    let mut remaining = std::hint::black_box(owned_suffix.as_slice());",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-work::a_refused_first_consume_does_not_scan_later_constituents",
+        "adv-modifier-work::child_suffix_length_does_not_affect_prefix_work"
+      ],
+      "class": null,
+      "note": "A scratch normalization buffer copies the whole suffix before parsing, including text after the colon."
+    },
+    {
+      "id": "S40",
+      "file": "src/lib.rs",
+      "line": 93,
+      "op": "extra",
+      "original": "let additions = consume_list(&mut remaining, &mut repeated, &mut charge_consume)?;",
+      "replacement": "let additions = match consume_list(&mut remaining, &mut repeated, &mut charge_consume) {\n        Ok(flags) => flags,\n        Err(error) => {\n            if remaining.iter().take_while(|&&element| flag_bit(element).is_some()).count() == remaining.len() {\n                return Err(PrefixError::Pattern);\n            }\n            return Err(error);\n        }\n    };",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-domain-and-list-limits::long_lists_charge_all_constituents_before_pattern_error",
+        "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state",
+        "adv-modifier-work::a_refused_first_consume_does_not_scan_later_constituents",
+        "short_grammar_and_flag_truth_tables",
+        "sampled_prefixes_with_arbitrary_elements"
+      ],
+      "class": null,
+      "note": "An error recovery path consults remaining addition syntax and incorrectly lets EOF override charge refusal."
+    },
+    {
       "id": "S04",
       "file": "src/lib.rs",
       "line": 94,
@@ -315,6 +393,22 @@
       ],
       "class": null,
       "note": "The scanner reports addition duplicates during the switch to removal mode."
+    },
+    {
+      "id": "S41",
+      "file": "src/lib.rs",
+      "line": 94,
+      "op": "extra",
+      "original": "let has_minus = remaining.first() == Some(&MINUS);",
+      "replacement": "let has_minus = remaining.first() == Some(&MINUS);\n    if additions == 0 && remaining.get(1) == Some(&MINUS) {\n        return Err(PrefixError::Pattern);\n    }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state",
+        "short_grammar_and_flag_truth_tables",
+        "sampled_prefixes_with_arbitrary_elements"
+      ],
+      "class": null,
+      "note": "Classify an ambiguous two-minus opener before charging its first minus."
     },
     {
       "id": "S02",
@@ -411,6 +505,24 @@
       "note": "A decoded unit adapter strips packed tag bits at the colon test."
     },
     {
+      "id": "S44",
+      "file": "src/lib.rs",
+      "line": 104,
+      "op": "extra",
+      "original": "if remaining.first() != Some(&COLON) {\n        return Err(PrefixError::Pattern);\n    }",
+      "replacement": "if remaining.first() != Some(&COLON) {\n        if remaining.first().is_some() && remaining.get(1) == Some(&COLON) {\n            charge_consume().map_err(PrefixError::Charge)?;\n            remaining = &remaining[1..];\n        } else {\n            return Err(PrefixError::Pattern);\n        }\n    }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-boundaries::delimiter_lookalikes_are_left_unconsumed",
+        "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state",
+        "short_prefix_vectors_at_every_budget",
+        "short_grammar_and_flag_truth_tables",
+        "sampled_prefixes_with_arbitrary_elements"
+      ],
+      "class": null,
+      "note": "A one-element grammar recovery loop skips and charges a mismatching terminal immediately followed by a colon."
+    },
+    {
       "id": "S01",
       "file": "src/lib.rs",
       "line": 107,
@@ -493,6 +605,23 @@
       "note": "The two complete sets are compared for equality instead of testing for any overlap."
     },
     {
+      "id": "S42",
+      "file": "src/lib.rs",
+      "line": 111,
+      "op": "extra",
+      "original": "if repeated || additions & removals != 0 || (has_minus && additions | removals == 0) {",
+      "replacement": "if repeated || additions & removals != 0 {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state",
+        "short_prefix_vectors_at_every_budget",
+        "short_grammar_and_flag_truth_tables",
+        "sampled_prefixes_with_arbitrary_elements"
+      ],
+      "class": null,
+      "note": "Use a generic two-list validator that allows two empty lists when a minus is present."
+    },
+    {
       "id": "S08",
       "file": "src/lib.rs",
       "line": 114,
@@ -501,7 +630,8 @@
       "replacement": "    if remaining.contains(&0) {\n        return Err(PrefixError::Pattern);\n    }\n    Ok(Some(Prefix {",
       "outcome": "killed",
       "killedBy": [
-        "adv-modifier-boundaries::opener_ends_before_a_nul_in_the_body"
+        "adv-modifier-boundaries::opener_ends_before_a_nul_in_the_body",
+        "adv-modifier-work::child_suffix_length_does_not_affect_prefix_work"
       ],
       "class": null,
       "note": "A whole-pattern NUL sentinel check rejects valid opener parsing when a later body element is NUL."
@@ -515,10 +645,29 @@
       "replacement": "        body_start: (after_question.len() as u16).saturating_sub(remaining.len() as u16) as usize,",
       "outcome": "killed",
       "killedBy": [
-        "adv-modifier-state-and-callback::offset_is_relative_to_the_opener_across_compact_word_boundaries"
+        "adv-modifier-state-and-callback::offset_is_relative_to_the_opener_across_compact_word_boundaries",
+        "adv-modifier-work::child_suffix_length_does_not_affect_prefix_work"
       ],
       "class": null,
       "note": "Two offsets are narrowed to compact parser positions before the opcode adds them to the caller span."
+    },
+    {
+      "id": "S46",
+      "file": "src/lib.rs",
+      "line": 115,
+      "op": "extra",
+      "original": "body_start: after_question.len() - remaining.len(),",
+      "replacement": "body_start: after_question.len() - remaining.len() - usize::from(has_minus),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-contract::logical_updates_and_prefix_offsets_determine_equality",
+        "adv-modifier-state-and-callback::exact_terminals_at_each_list_and_delimiter_state",
+        "adv-modifier-state-and-callback::callback_can_parse_an_independent_prefix_before_returning",
+        "adv-modifier-state-and-callback::offset_is_relative_to_the_opener_across_compact_word_boundaries",
+        "short_prefix_vectors_at_every_budget"
+      ],
+      "class": null,
+      "note": "A position calculation counts letters and colon but treats the list separator as zero-width."
     },
     {
       "id": "S06",
@@ -563,6 +712,22 @@
       ],
       "class": null,
       "note": "Keep the first letter of a removal-only update in a tag when using its leading-minus fast path."
+    },
+    {
+      "id": "S45",
+      "file": "src/lib.rs",
+      "line": 117,
+      "op": "extra",
+      "original": "additions,\n            removals,",
+      "replacement": "additions: if has_minus { additions } else { removals },\n            removals,",
+      "outcome": "killed",
+      "killedBy": [
+        "lexical_scope_vectors",
+        "short_grammar_and_flag_truth_tables",
+        "sampled_prefixes_with_arbitrary_elements"
+      ],
+      "class": null,
+      "note": "The no-minus path accidentally serializes its empty removal accumulator as the additions field."
     }
   ],
   "retained": [],

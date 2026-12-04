@@ -106,3 +106,12 @@ The fifth round killed three of six new mutations before the port, and five afte
 S34 toggles a bit only when the sticky duplicate error already prevents a result.
 All 18 checks passed, and the [36-input replay](extended-boundaries-cumulative-extra.json)
 killed all 35 non-equivalent mutations without a timeout or invalid result.
+
+The [work-bound checks](../../../../gen/regexp-modifier-prefix/check/adv-modifier-work.rs)
+detected a pre-scan beyond a refused callback, a search past the colon, and a copy
+of the entire input. The other seven sixth-round mutations already failed the suite.
+Both new checks passed at the public Rust boundary.
+The [46-input replay](work-cumulative-extra.json) killed 45 distinct mutations.
+S34 remained equivalent. No mutation timed out or produced an invalid verdict.
+The timing comparisons detect work that grows with unread input. Source review
+also checked for fixed allocations and callback-independent work.

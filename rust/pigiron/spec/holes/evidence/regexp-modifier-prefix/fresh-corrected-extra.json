@@ -1,0 +1,72 @@
+[
+  {
+    "id": "S37",
+    "file": "src/lib.rs",
+    "find": "let mut remaining = after_question;",
+    "replace": "let mut remaining = after_question;\n    let _opener_end = std::hint::black_box(after_question.iter().position(|&element| element == COLON));",
+    "note": "A delimiter-first tokenizer searches for the colon before charging the modifier constituents, even when the callback immediately refuses."
+  },
+  {
+    "id": "S38",
+    "file": "src/lib.rs",
+    "find": "let mut remaining = after_question;",
+    "replace": "let mut remaining = after_question;\n    let _opener_has_closer = std::hint::black_box(after_question.contains(&(b')' as u32)));",
+    "note": "A preliminary group-delimiter index scans the child suffix even though only opener recognition belongs here."
+  },
+  {
+    "id": "S39",
+    "file": "src/lib.rs",
+    "find": "let mut remaining = after_question;",
+    "replace": "let owned_suffix = after_question.to_vec();\n    let mut remaining = std::hint::black_box(owned_suffix.as_slice());",
+    "note": "A scratch normalization buffer copies the whole suffix before parsing, including text after the colon."
+  },
+  {
+    "id": "S40",
+    "file": "src/lib.rs",
+    "find": "let additions = consume_list(&mut remaining, &mut repeated, &mut charge_consume)?;",
+    "replace": "let additions = match consume_list(&mut remaining, &mut repeated, &mut charge_consume) {\n        Ok(flags) => flags,\n        Err(error) => {\n            if remaining.iter().take_while(|&&element| flag_bit(element).is_some()).count() == remaining.len() {\n                return Err(PrefixError::Pattern);\n            }\n            return Err(error);\n        }\n    };",
+    "note": "An error recovery path consults remaining addition syntax and incorrectly lets EOF override charge refusal."
+  },
+  {
+    "id": "S41",
+    "file": "src/lib.rs",
+    "find": "let has_minus = remaining.first() == Some(&MINUS);",
+    "replace": "let has_minus = remaining.first() == Some(&MINUS);\n    if additions == 0 && remaining.get(1) == Some(&MINUS) {\n        return Err(PrefixError::Pattern);\n    }",
+    "note": "Classify an ambiguous two-minus opener before charging its first minus."
+  },
+  {
+    "id": "S42",
+    "file": "src/lib.rs",
+    "find": "if repeated || additions & removals != 0 || (has_minus && additions | removals == 0) {",
+    "replace": "if repeated || additions & removals != 0 {",
+    "note": "Use a generic two-list validator that allows two empty lists when a minus is present."
+  },
+  {
+    "id": "S43",
+    "file": "src/lib.rs",
+    "find": "while let Some(bit) = remaining.first().copied().and_then(flag_bit) {",
+    "replace": "while let Some(bit) = remaining.first().copied().and_then(flag_bit) {\n        if flags == (I | M | S) {\n            break;\n        }",
+    "note": "An optimized set scanner terminates at a full mask instead of consuming subsequent repetitions."
+  },
+  {
+    "id": "S44",
+    "file": "src/lib.rs",
+    "find": "if remaining.first() != Some(&COLON) {\n        return Err(PrefixError::Pattern);\n    }",
+    "replace": "if remaining.first() != Some(&COLON) {\n        if remaining.first().is_some() && remaining.get(1) == Some(&COLON) {\n            charge_consume().map_err(PrefixError::Charge)?;\n            remaining = &remaining[1..];\n        } else {\n            return Err(PrefixError::Pattern);\n        }\n    }",
+    "note": "A one-element grammar recovery loop skips and charges a mismatching terminal immediately followed by a colon."
+  },
+  {
+    "id": "S45",
+    "file": "src/lib.rs",
+    "find": "additions,\n            removals,",
+    "replace": "additions: if has_minus { additions } else { removals },\n            removals,",
+    "note": "The no-minus path accidentally serializes its empty removal accumulator as the additions field."
+  },
+  {
+    "id": "S46",
+    "file": "src/lib.rs",
+    "find": "body_start: after_question.len() - remaining.len(),",
+    "replace": "body_start: after_question.len() - remaining.len() - usize::from(has_minus),",
+    "note": "A position calculation counts letters and colon but treats the list separator as zero-width."
+  }
+]
