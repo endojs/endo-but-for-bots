@@ -4,7 +4,7 @@ kind: behaviour
 target: rust
 world: open
 prefix: OBJENUM
-depends: [proxy-guest-family, intrinsic-manifest-v29, object-descriptor-guest-family, fuel-balance]
+depends: [proxy-guest-family, intrinsic-manifest-v30, intrinsic-metadata-provider, object-descriptor-guest-family, fuel-balance]
 sources: [upstream:ecma262-object-entries, upstream:ecma262-object-values, upstream:ecma262-enumerable-own-properties, upstream:ecma262-create-array-from-list, upstream:ecma262-object-built-in-metadata, upstream:ecma262-ordinary-own-property-keys, upstream:ecma262-object-constructor-boxing, upstream:test262-interpretation]
 ---
 
@@ -12,12 +12,12 @@ sources: [upstream:ecma262-object-entries, upstream:ecma262-object-values, upstr
 
 ## Contract
 
-Admit `Object.entries` and `Object.values` together on a successor to the
-[Proxy and Reflect candidate](../registries/proxy-native-profile.md).
+Expose `Object.entries` and `Object.values` together for opt-in native development
+on the [reserved successor](../registries/object-enumeration-qualification.md#native-development-reservation)
+to the [Proxy and Reflect candidate](../registries/proxy-native-profile.md).
 The increment adds two static native methods using the existing strict Script call
 surface, intrinsic Array semantics, and already admitted internal methods.
 The predecessor manifests and checkpoint tuples retain their original meanings.
-Registration and the successor identifiers are outside this open contract.
 
 ## Requirements
 
@@ -83,6 +83,15 @@ Registration and the successor identifiers are outside this open contract.
   original pinned Test262 selection with strict accounting and document unrelated
   blockers separately from body results. See the
   [qualification registry](../registries/object-enumeration-qualification.md).
+- **OBJENUM-PROFILE-1** Use the reserved base tuple only after explicit native
+  candidate selection on empty-lineage provisioning or exact persisted-head
+  reopen. Match the checkpoint format, schedule and Realm manifest before reading
+  profile-sensitive records. Bind compiled source, grants and Code to the exact
+  candidate Script profile and reject mixed tuples, predecessor artifacts presented
+  as candidate artifacts, and candidate artifacts presented for predecessor execution.
+  Preserve existing default routing and earlier base and consumer tuples.
+  Use the closed v30 metadata provider and qualify its retained storage in the
+  integrated native adapter under INTRINSIC-PROVIDER-STORAGE-1.
 
 ## Vectors
 
@@ -115,6 +124,13 @@ Registration and the successor identifiers are outside this open contract.
   and descriptor-only queries retain their own call behavior by comparing accessor
   and Proxy event logs on the same sources.
 
+- Compile the same Script for the predecessor and the candidate. Provision each
+  profile explicitly and run its own artifact. Exchange the artifacts and reject
+  both mismatches before execution. Run the candidate on a warm native isolate
+  and after SQLite reopen in a fresh process. Exercise a saved callable from
+  equivalent committed state and compare outcomes and debit order. Reject a candidate head with either the
+  predecessor manifest or schedule substituted (OBJENUM-PROFILE-1).
+
 ## Decisions
 
 Use the inherited [prototype override decision](../decisions/prototype-overrides.md),
@@ -125,6 +141,7 @@ records the candidate policy.
 
 ## Open questions
 
-Choose successor format, work schedule and manifest identifiers as part of release
-selection after reviewing the candidate and adjacent work. Browser execution and
-transfer claims require their own parity evidence when admitted.
+Release selection, consumer delivery, browser execution and typed transfer require
+their own admission and evidence. Settle the work policy in the
+[enumeration admission decision](../decisions/object-enumeration-admission.md)
+before release.

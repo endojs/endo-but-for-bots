@@ -2,7 +2,7 @@
 id: object-enumeration-admission
 kind: decision
 status: needs-owner
-affects: [OBJENUM-WORK-1]
+affects: [OBJENUM-WORK-1, OBJENUM-PROFILE-1]
 sources: [upstream:ecma262-enumerable-own-properties]
 ---
 
@@ -19,8 +19,11 @@ retention rule can change which deliveries fit a grant or scratch budget.
 
 The predecessor's manifest isolation, canonical Value identity, deterministic
 metering, and strict original Test262 accounting already apply.
-Choosing the successor's identifiers and wiring them into the existing admission
-paths is release engineering. Those identifiers remain open.
+The [development reservation](../registries/object-enumeration-qualification.md#native-development-reservation)
+assigns a private native base tuple for this working policy.
+A revised policy that changes observable debits or limits requires a separate
+tuple for persisted state. Release selection and enrollment remain separate from
+native development.
 
 ## Alternatives
 

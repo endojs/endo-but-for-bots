@@ -2,28 +2,66 @@
 id: object-enumeration-qualification
 kind: registry
 target: rust
-depends: [object-enumeration-guest-family, intrinsic-manifest-v30, proxy-native-profile, proxy-guest-qualification, script-reflection-keys, script-wire-evolution, intrinsic-metadata-provider, meter, store, turn, test262]
-affects: [OBJENUM-INTRINSIC-1, OBJENUM-WORK-1, OBJENUM-DURABLE-1, OBJENUM-QUAL-1]
+depends: [object-enumeration-guest-family, intrinsic-manifest-v30, proxy-native-profile, proxy-guest-qualification, script-reflection-keys, script-wire-evolution, intrinsic-metadata-provider, meter, store, sqlite, turn, test262]
+affects: [OBJENUM-INTRINSIC-1, OBJENUM-WORK-1, OBJENUM-DURABLE-1, OBJENUM-QUAL-1, OBJENUM-PROFILE-1]
 ---
 
 # Object entries and values qualification
 
-The [guest contract](../nodes/object-enumeration-guest-family.md) uses the effective
-Proxy-capable predecessor for admitted shapes, dispatch and store validation.
-This candidate adds two canonical native identities and their work schedule.
-Select an exact successor tuple after reviewing integration and independent checks.
-A source or artifact accepted by an earlier profile keeps that profile's manifest,
-dispatch and work rules. Artifact and checkpoint selection remain independent of
-consumer enrollment. Follow existing new-lineage provisioning and exact-tuple
-validation. Tuple number and routing choices are registration work. A decision to
-change a quota or supplemental debit alters which guest deliveries complete at a
-given grant, so freeze those policy values before assigning the successor's
-schedule identity.
+## Native development reservation
 
-Reserve `locked-realm-bootstrap-v30` for opt-in native development of the
-[closed enumeration manifest](../nodes/intrinsic-manifest-v30.md).
-The reservation assigns metadata only. Release tuple, format, default routing and
-browser admission remain unassigned.
+The [guest contract](../nodes/object-enumeration-guest-family.md) inherits shapes,
+dispatch and store validation from the Proxy-capable predecessor.
+Reserve the following single base tuple for explicit opt-in native development.
+
+| Field | Native development base delivery |
+| --- | --- |
+| Script profile and goal | `63` (`ObjectEnumeration63`), Script `1` |
+| Wire header after `PIGIRON\0` | `02 00 3f 00 01 00 00 00 00 00 00 00` |
+| Checkpoint format | `63` |
+| Fuel schedule | `pigiron-script-work-63` |
+| Realm manifest | `locked-realm-bootstrap-v30` |
+| Point and physical layouts | Profile 62 layouts, including SQLite layout 3 |
+
+Inherit Proxy62 grammar, verifier, instructions, function flags, code sites and
+continuations. Only the profile number changes in the fixed wire header.
+Compute the source digest as SHA-256 of `pigiron-source-v1\0`, bytes 2 through 5
+of the header after the magic (`3f 00 01 00`), the UTF-16 unit count as a
+little-endian u32, and the source units as UTF-16LE.
+Use the inherited grant and bytecode verification with that exact profile and digest.
+
+Development covers warm base delivery through native memory and SQLite stores
+and cold base delivery from the same SQLite lineage in a fresh native process.
+Use explicit candidate provisioning on an empty lineage and exact head validation
+on reopen and commit. Compiler selection alone grants no checkpoint admission.
+Keep existing default selection, earlier format and schedule mappings, manifests,
+artifact encodings and Value validation. Reject cross-profile artifacts and exact
+tuple mismatches. Format 62 and its consumer tuple keep v29 and reject the two new
+canonical names. No existing lineage is promoted or relabeled.
+
+The reservation requires the standalone
+[v30 manifest](../nodes/intrinsic-manifest-v30.md) as the runtime's metadata
+dependency. Route its exact inventory, descriptors and global recipes through the
+native provider. Audit retained provider and adapter storage after initialization
+and measure or derive the bound under repeated warm hits and distinct misses.
+Cover inherited and new names, String and Symbol descriptor queries, globals,
+scalar slots and protected-name checks. Separate caller-owned results from
+permanently retained metadata and do not intern guest query spellings.
+The standalone metadata checks do not establish this integrated bound.
+
+This is a development assignment. Native execution and persistence require
+implementation and qualification. Release and default routing, consumer enrollment
+and its format and schedule, browser admission, and typed transfer of the
+candidate remain separate admission work. Keep those candidate routes unavailable
+until admitted.
+
+The work policy below defines the meaning of `pigiron-script-work-63` for
+development. A change to an observable debit, phase order, cap or retention
+boundary requires a new schedule identity and a separately assigned tuple for
+persistence. Previously written candidate checkpoints keep their exact meaning or
+are refused under the changed route. The
+[enumeration admission decision](../decisions/object-enumeration-admission.md)
+records the working policy for review before release.
 
 ## Key, value and result work
 
@@ -137,8 +175,8 @@ For OBJENUM-INTRINSIC-1 and OBJENUM-DURABLE-1, derive built-in shape from the
 and frozen attributes, lift and name encoding from the
 [v29 manifest and its admission policies](../nodes/intrinsic-manifest-v29.md).
 The successor insertion positions extend the constructor's existing method order.
-Validate the new names with the exact checkpoint and wire rules in the
-[predecessor profile](proxy-native-profile.md).
+Apply the exact checkpoint and wire rules above and the inherited validation
+procedure in the [predecessor profile](proxy-native-profile.md).
 
 For OBJENUM-QUAL-1, apply the
 [pinned Test262 harness convention](../upstream/test262-interpretation.md) and
