@@ -192,6 +192,13 @@ Use the browser build to qualify Wasm execution, IndexedDB and cross-target chec
 
 ## Current implementation evidence
 
+Native development profile 66 adds `isFinite`, `isNaN`, `parseFloat` and `parseInt`.
+The two parsers are also available on `Number` with the same function identities.
+Compile with `ScriptProfile::NumericGlobals66` and provision with
+`create_numeric_globals_compartment`.
+The [qualification results](spec/registries/numeric-globals-qualification.md) include native
+guest behavior, checkpoint rollback and the 160 selected numeric Test262 cases.
+
 Native development profile 65 supports `Array.prototype.includes`, `indexOf`
 and `lastIndexOf`, alongside the scoped regular expression modifiers from profile 64.
 Compile with `ScriptProfile::ArraySearch65` and provision with `create_array_search_compartment`.
