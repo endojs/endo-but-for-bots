@@ -25,6 +25,13 @@ pub(crate) fn compartment_key(compartment: u64) -> PointKey {
     }
 }
 
+pub(crate) fn guest_key(compartment: u64) -> PointKey {
+    PointKey {
+        space: Space::Root,
+        key: [b"script-guest/".as_slice(), &compartment.to_be_bytes()].concat(),
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct GuestCompartment {
     pub(crate) id: u64,

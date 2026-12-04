@@ -23,14 +23,33 @@ qualified collector.
 
 ## Native profile 67 coverage
 
-The publisher follows staged closure and lexical binding references, bound targets and
-captures, Promise state and reaction records, and the basic slots of a suspended await.
-Corrupt companion records exercise rollback in MemoryStore and SQLite.
-A guest keeps a closure and a resolver in a WeakMap, resumes its suspended async
-function after SQLite reopen, and observes the same value and fuel as continuous execution.
+The native publisher authenticates the defining executable and compartment grant for
+reached staged closures and suspended frames.
+Closures sharing an executable reuse its verified program during the proof.
+The verified function entry or suspension site determines which point records to inspect.
+These include lexical captures, bound targets and arguments, class and arrow companions,
+pending completions, iterators, and partially built literals and classes.
+Generator frames check their suspension opcode and delegate.
+Async generator frames check the request, its result capability, and its scheduler owner.
 
-The shared plain-function header alone cannot distinguish an ordinary function from a
-closure whose previously published closure record a privileged store editor erased.
-Validation of bytecode-dependent arrow and class records, specialized continuation
-slots, and suspended generator frames remains open.
+When a new weak row refers to an existing pending Promise, the publisher checks changes
+to its reaction count and each touched reaction.
+It can prove a contiguous extension from the previous nine-byte state and the distinct
+staged indices without reading the historical reaction list.
+The async generator queue uses its prior header and affected request ordinals similarly.
+MemoryStore and SQLite corruption checks verify that failed publication preserves the
+previous head.
+
+In the [native guest suite](../../tests/weak_collections.rs), a fresh SQLite process
+resumes an await through a saved resolver, a delegated generator inside a finally block,
+and an async generator with two outstanding requests.
+It also invokes a nested class that captured a derived constructor's scope.
+Each case compares the guest's observations and the fuel of both subsequent deliveries
+with continuous execution.
+
+Reverse ownership remains open for standalone edits to indirect companions such as an
+old Promise value, capability or async generator drain handler.
+The shared plain-function header alone cannot identify a closure whose earlier closure
+record a privileged raw store editor erased.
+Whole-checkpoint transfer and collection still need complete role coverage.
 Reclamation has its own [certification requirements](weak-reclamation-certification.md).

@@ -427,7 +427,6 @@ mod sqlite_replay {
         stdout
     }
 
-    // check: WEAK-STATE-1, WEAK67-DURABLE-1
     // check: WEAK67-DURABLE-1, WEAK-STATE-1
     #[test]
     fn reopened_weak_values_resume_captured_async_state_with_identical_fuel() {
@@ -455,34 +454,236 @@ mod sqlite_replay {
             saved === weak.get(promiseKey);
         "#;
         const OBSERVE: &str = "seen === 42 && weak.get(closureKey)(1) === 18;";
-        let mut reference = None;
-        for reopen in [false, true] {
-            let fixture = cold::Fixture::new();
-            let path = fixture.path();
-            let store = SqliteStore::open_weak_collections(&path).unwrap();
-            let mut group = store.begin(None).unwrap();
-            create_weak_collections_compartment(&mut group, 1, &[]).unwrap();
-            for source in [SETUP, RESUME, OBSERVE] {
-                install(&mut group, source);
-            }
-            complete(&mut group, SETUP, BUDGET);
-            publish(group, "pending");
-            let store = if reopen {
-                drop(store);
-                SqliteStore::open(path).unwrap()
-            } else {
-                store
-            };
-            let mut group = store.begin(Some("pending")).unwrap();
-            let costs = [
-                complete(&mut group, RESUME, BUDGET),
-                complete(&mut group, OBSERVE, BUDGET),
-            ];
-            publish(group, "settled");
-            assert_eq!(*reference.get_or_insert(costs), costs);
-        }
+        compare_reopened_deliveries([SETUP, RESUME, OBSERVE]);
     }
 
+    // check: WEAK67-DURABLE-1, WEAK-STATE-1
+    #[test]
+    fn reopened_weak_generator_resumes_delegation_and_finally_with_identical_fuel() {
+        let setup = r#"
+            const weak = new WeakMap(), key = {};
+            let finalizations = 0;
+            function* inner() { yield 19; return 23; }
+            function* outer() {
+                try { return yield* inner(); }
+                finally { finalizations++; }
+            }
+            (() => {
+                const generator = outer();
+                weak.set(key, generator);
+                const first = generator.next();
+                return !first.done && first.value === 19 && finalizations === 0;
+            })();
+        "#;
+        let resume = r#"
+            const last = weak.get(key).next();
+            last.done === true && last.value === 23 && finalizations === 1;
+        "#;
+        let observe = "weak.get(key).next().done === true && finalizations === 1;";
+        compare_reopened_deliveries([setup, resume, observe]);
+    }
+
+    // check: WEAK67-DURABLE-1
+    #[test]
+    fn broken_weak_generator_frames_leave_the_prior_checkpoint_intact() {
+        use pigiron::store::{Change, PointKey, Space, StoreErrorKind};
+
+        fn exercise(store: &impl Store) {
+            let source = r#"
+                const key = {}, weak = new WeakMap();
+                function* iter() { yield* [1, 2]; }
+                (() => {
+                    const value = iter();
+                    weak.set(key, value);
+                    value.next();
+                    return value;
+                })();
+            "#;
+            let mut setup = store.begin(None).unwrap();
+            create_weak_collections_compartment(&mut setup, 1, &[]).unwrap();
+            install(&mut setup, source);
+            publish(setup, "base");
+            for fault in [
+                "missing frame",
+                "wrong callee",
+                "wrong code",
+                "missing scope",
+                "missing delegate",
+            ] {
+                let mut group = store.begin(Some("base")).unwrap();
+                let (_, result) = evaluate(&mut group, 1, source, BUDGET).unwrap();
+                let Some(Evaluation::Completed(Value::Object(generator))) = result else {
+                    panic!("failed to create generator: {result:?}");
+                };
+                let point = |table: &[u8], slot: Option<u32>| {
+                    let mut key = [b"script-generator-", table, &generator.to_bytes()].concat();
+                    if let Some(slot) = slot {
+                        key.extend(slot.to_be_bytes());
+                    }
+                    PointKey {
+                        space: Space::Execution,
+                        key,
+                    }
+                };
+                let frame = point(b"frame/", None);
+                let change = match fault {
+                    "missing frame" => Change::Delete(frame),
+                    "wrong callee" | "wrong code" => {
+                        let mut record = group.read_bounded(&frame, 104).unwrap().unwrap();
+                        if fault == "wrong callee" {
+                            record[40..48].copy_from_slice(&generator.to_bytes());
+                        } else {
+                            record[..32].fill(0);
+                        }
+                        Change::Put(frame, record)
+                    }
+                    "missing scope" => Change::Delete(point(b"scope/", Some(0))),
+                    "missing delegate" => Change::Delete(point(b"delegate/", None)),
+                    _ => unreachable!(),
+                };
+                group.begin_delivery().unwrap();
+                group.stage(&[change], &[]).unwrap();
+                group.finish_delivery().unwrap();
+                let result = group.commit(
+                    NextHead {
+                        revision: "bad".into(),
+                        format_version: "67".into(),
+                        consumer: Vec::new(),
+                    },
+                    &[],
+                );
+                assert!(
+                    matches!(&result, Publication::Failed(error) if error.kind == StoreErrorKind::Corrupt),
+                    "{fault}: {result:?}"
+                );
+                assert_eq!(store.snapshot().unwrap().unwrap().revision, "base");
+            }
+        }
+        exercise(&MemoryStore::new());
+        let fixture = cold::Fixture::new();
+        exercise(&SqliteStore::open_weak_collections(fixture.path()).unwrap());
+    }
+
+    // check: WEAK67-DURABLE-1, WEAK-STATE-1
+    #[test]
+    fn reopened_class_retains_its_enclosing_derived_constructor_scope() {
+        let setup = r#"
+            const weak = new WeakMap(), key = {};
+            class Base {}
+            class Factory extends Base {
+                constructor() {
+                    super();
+                    const captured = this;
+                    captured.marker = 42;
+                    class Nested { read() { return captured.marker; } }
+                    weak.set(key, Nested);
+                }
+            }
+            new Factory();
+            new (weak.get(key))().read() === 42;
+        "#;
+        let resume =
+            "const Nested = weak.get(key); const value = new Nested(); value.read() === 42;";
+        let observe = "value instanceof weak.get(key) && value.read() === 42;";
+        compare_reopened_deliveries([setup, resume, observe]);
+    }
+
+    // check: WEAK67-DURABLE-1, WEAK-STATE-1
+    #[test]
+    fn reopened_weak_async_generator_resumes_its_fifo_and_saved_resolver() {
+        let setup = r#"
+            const weak = new WeakMap(), iterKey = {}, resolveKey = {};
+            let observed = '';
+            const wait = new Promise(resolve => weak.set(resolveKey, resolve));
+            async function* sequence() { yield await wait; return 2; }
+            (() => {
+                const iter = sequence();
+                weak.set(iterKey, iter);
+                iter.next().then(step => { observed += step.value; });
+                iter.next().then(step => { if (step.done) observed += step.value; });
+            })();
+            observed === '';
+        "#;
+        let resume = "weak.get(resolveKey)(1); observed === '';";
+        let observe = "observed === '12' && weak.get(iterKey) !== undefined;";
+        compare_reopened_deliveries([setup, resume, observe]);
+    }
+
+    fn compare_reopened_deliveries(scripts: [&str; 3]) {
+        let setup = |store: &SqliteStore| {
+            let mut group = store.begin(None).unwrap();
+            create_weak_collections_compartment(&mut group, 1, &[]).unwrap();
+            for source in scripts {
+                install(&mut group, source);
+            }
+            complete(&mut group, scripts[0], BUDGET);
+            publish(group, "pending");
+        };
+        let continuous = cold::Fixture::new();
+        let store = SqliteStore::open_weak_collections(continuous.path()).unwrap();
+        setup(&store);
+        let [resume_cost, observe_cost] = resume_suspension(&store, scripts[1], scripts[2]);
+
+        let restarted = cold::Fixture::new();
+        let path = restarted.path();
+        setup(&SqliteStore::open_weak_collections(&path).unwrap());
+        let result = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "sqlite_replay::resume_suspension_child",
+                "--ignored",
+                "--nocapture",
+            ])
+            .env("PIGIRON_WEAK67_DB", path)
+            .env("PIGIRON_RESUME_SCRIPT", scripts[1])
+            .env("PIGIRON_OBSERVE_SCRIPT", scripts[2])
+            .env("PIGIRON_RESUME_COST", resume_cost.to_string())
+            .env("PIGIRON_OBSERVE_COST", observe_cost.to_string())
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success() && String::from_utf8_lossy(&result.stdout).contains("1 passed"),
+            "{}\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+
+    fn resume_suspension(store: &SqliteStore, resume: &str, observe: &str) -> [u64; 2] {
+        let mut group = store.begin(Some("pending")).unwrap();
+        let costs = [
+            complete(&mut group, resume, BUDGET),
+            complete(&mut group, observe, BUDGET),
+        ];
+        publish(group, "settled");
+        costs
+    }
+
+    #[test]
+    #[ignore = "fresh-process entry for persisted suspensions"]
+    fn resume_suspension_child() {
+        let store = SqliteStore::open(std::env::var_os("PIGIRON_WEAK67_DB").unwrap()).unwrap();
+        let costs = resume_suspension(
+            &store,
+            &std::env::var("PIGIRON_RESUME_SCRIPT").unwrap(),
+            &std::env::var("PIGIRON_OBSERVE_SCRIPT").unwrap(),
+        );
+        assert_eq!(
+            costs,
+            [
+                std::env::var("PIGIRON_RESUME_COST")
+                    .unwrap()
+                    .parse::<u64>()
+                    .unwrap(),
+                std::env::var("PIGIRON_OBSERVE_COST")
+                    .unwrap()
+                    .parse::<u64>()
+                    .unwrap(),
+            ]
+        );
+    }
+
+    // check: WEAK-STATE-1, WEAK67-DURABLE-1
     #[test]
     fn fresh_process_rollback_and_exact_replay_keep_value_identity_and_output_order() {
         let fixture = cold::Fixture::new();

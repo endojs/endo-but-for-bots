@@ -92,6 +92,7 @@ impl PublicationChecks {
         mut read: impl FnMut(&PointKey, usize) -> Result<Option<Vec<u8>>, StoreError>,
         length: impl FnMut(&PointKey) -> Result<Option<usize>, StoreError>,
         mut previously_published: impl FnMut(&PointKey) -> Result<bool, StoreError>,
+        read_previous: impl FnMut(&PointKey, usize) -> Result<Option<Vec<u8>>, StoreError>,
     ) -> Result<(), StoreError> {
         for (key, status) in &self.pending {
             match status {
@@ -117,6 +118,7 @@ impl PublicationChecks {
                 }),
                 read,
                 length,
+                read_previous,
             )?;
         }
         Ok(())

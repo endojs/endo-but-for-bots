@@ -23,7 +23,7 @@ pub(super) const MAX_KEYS: u32 = 65_536;
 pub(super) const MAX_LEVELS: u32 = 256;
 pub(crate) const MAX_NAME_BYTES: usize = 1 + 2 * MAX_STRING_UNITS;
 pub(crate) const MAX_ACTIVATION_NAME_BYTES: usize = 16 * 1024 * 1024;
-const MAX_CURSOR_BYTES: usize = 41 + MAX_VALUE_BYTES;
+pub(super) const MAX_CURSOR_BYTES: usize = 41 + MAX_VALUE_BYTES;
 
 #[derive(Debug)]
 pub(crate) struct EnumerationLimit(pub &'static str);
@@ -209,17 +209,17 @@ impl ForInCursor {
         Ok((cursor, owner))
     }
 
-    fn snapshot_key(&self, index: u32) -> PointKey {
+    pub(super) fn snapshot_key(&self, index: u32) -> PointKey {
         let mut key = execution_key(SNAPSHOT, self.id, &self.levels.to_be_bytes());
         key.key.extend(index.to_be_bytes());
         key
     }
 
-    fn visit_key(&self, index: u32) -> PointKey {
+    pub(super) fn visit_key(&self, index: u32) -> PointKey {
         execution_key(VISIT, self.id, &index.to_be_bytes())
     }
 
-    fn seen_key(&self, name: &[u8]) -> PointKey {
+    pub(super) fn seen_key(&self, name: &[u8]) -> PointKey {
         execution_key(SEEN, self.id, name)
     }
 }
@@ -280,14 +280,14 @@ fn check_growth<E: From<EnumerationLimit>>(bytes: usize) -> Result<(), E> {
     Ok(())
 }
 
-fn execution_key(prefix: &[u8], id: u64, suffix: &[u8]) -> PointKey {
+pub(super) fn execution_key(prefix: &[u8], id: u64, suffix: &[u8]) -> PointKey {
     PointKey {
         space: Space::Execution,
         key: [prefix, &id.to_be_bytes(), suffix].concat(),
     }
 }
 
-fn allocation_key() -> PointKey {
+pub(super) fn allocation_key() -> PointKey {
     PointKey {
         space: Space::Allocation,
         key: ALLOCATION.to_vec(),

@@ -66,6 +66,8 @@ mod for_of;
 mod generators;
 #[cfg(feature = "checkpoint-transfer")]
 pub(crate) use generators::validate_generator_frame;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use generators::verified_generator_site;
 mod iterators;
 mod math;
 mod native;
@@ -1400,7 +1402,7 @@ pub(crate) fn global_identity_key(global: ObjectId) -> PointKey {
     }
 }
 
-fn lexical_key(compartment: u64, name: &str) -> PointKey {
+pub(crate) fn lexical_key(compartment: u64, name: &str) -> PointKey {
     PointKey {
         space: Space::Execution,
         key: [
@@ -1412,7 +1414,7 @@ fn lexical_key(compartment: u64, name: &str) -> PointKey {
     }
 }
 
-fn scoped_key(scope: ObjectId, name: &str) -> PointKey {
+pub(crate) fn scoped_key(scope: ObjectId, name: &str) -> PointKey {
     PointKey {
         space: Space::Execution,
         key: [

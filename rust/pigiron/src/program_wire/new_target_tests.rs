@@ -243,7 +243,7 @@ fn admission_rejects_cross_row_code_and_forged_source_bindings() {
         // Same source text hashes differently under the foreign profile.
         group
             .stage_group(&[Change::Put(
-                grant_key(1, &own.source),
+                compartment_grant_key(1, &own.source, false),
                 foreign.identity.to_vec(),
             )])
             .unwrap();
@@ -260,7 +260,10 @@ fn admission_rejects_cross_row_code_and_forged_source_bindings() {
         group
             .stage_group(&[
                 Change::Put(code_key(&digest), relabelled),
-                Change::Put(grant_key(1, &own.source), digest.to_vec()),
+                Change::Put(
+                    compartment_grant_key(1, &own.source, false),
+                    digest.to_vec(),
+                ),
             ])
             .unwrap();
         assert!(matches!(
@@ -271,7 +274,7 @@ fn admission_rejects_cross_row_code_and_forged_source_bindings() {
         let wrong_source = "2;";
         group
             .stage_group(&[Change::Put(
-                grant_key(1, &source_digest(wrong_source, governing).unwrap()),
+                compartment_grant_key(1, &source_digest(wrong_source, governing).unwrap(), false),
                 own.identity.to_vec(),
             )])
             .unwrap();

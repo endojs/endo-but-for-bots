@@ -99,25 +99,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 .asyncgen_frame_header(id)?
                 .ok_or_else(|| invalid_code("missing async generator frame"))?,
         };
-        let mode_ok = match header.state {
-            State::Executing => {
-                stored.head == header.head
-                    && !matches!(
-                        stored.mode,
-                        Mode::Entry | Mode::PlainRequest | Mode::DelegatedRequest
-                    )
-            }
-            State::SuspendedStart => stored.head == 0 && stored.mode == Mode::Entry,
-            State::SuspendedYield => {
-                stored.head == 0
-                    && matches!(stored.mode, Mode::PlainRequest | Mode::DelegatedRequest)
-            }
-            _ => false,
-        };
-        if stored.generator != generator
-            || stored.layout.home != header.home
-            || !mode_ok
-            || stored.layout.offset & ASYNC_CLOSE_BIT != 0
+        if !stored.matches_owner(generator, header)
             || !self.heap.is_async_generator(generator)?
             || self.heap.has_continuation_frame(id)?
         {
@@ -125,17 +107,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
         if header.state == State::Executing {
             let (request, _) = self.asyncgen_request_at(generator, header.head)?;
-            let kind_ok = match stored.mode {
-                Mode::PlainReturn
-                | Mode::DelegatedUnwrap
-                | Mode::DelegatedReturn
-                | Mode::DelegatedAbsentReturn => request.kind == Kind::Return,
-                Mode::DelegatedThrow | Mode::DelegatedMissingThrowClose => {
-                    matches!(request.kind, Kind::Return | Kind::Throw)
-                }
-                _ => true,
-            };
-            if !kind_ok {
+            if !stored.matches_request(request.kind) {
                 return Err(invalid_code(
                     "async generator mode mismatches its request kind",
                 ));

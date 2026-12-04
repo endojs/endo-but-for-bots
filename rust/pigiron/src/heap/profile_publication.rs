@@ -48,7 +48,7 @@ pub(crate) fn is_grant(key: &PointKey) -> bool {
     grant_source(key).is_some()
 }
 
-fn artifact(
+pub(super) fn artifact(
     identity: &[u8],
     record: &[u8],
     profile: ScriptProfile,
@@ -228,6 +228,19 @@ fn suspension_point(
     Ok(())
 }
 
+fn validate_arrow_receiver(profile: ScriptProfile, record: &[u8]) -> Result<(), StoreError> {
+    match record {
+        [5, units @ ..] if units.len() % 2 == 0 && units.len() / 2 <= super::MAX_STRING_UNITS => {
+            Ok(())
+        }
+        [super::BIGINT_TAG, payload @ ..] => super::BigInt::validate(payload),
+        _ if record.len() <= super::value::MAX_REFERENCE_BYTES => {
+            decode_value_for_profile(record, profile).map(|_| ())
+        }
+        _ => Err(corrupt("invalid weak reference arrow receiver")),
+    }
+}
+
 fn execution_point(profile: ScriptProfile, key: &[u8], record: &[u8]) -> Result<(), StoreError> {
     if let Some([_, _, _, _, _, _, _, _, slot, ..]) = key.strip_prefix(bound_function::KEY_PREFIX) {
         if *slot != bound_function::HEADER && matches!(record, [7, ..]) {
@@ -235,8 +248,28 @@ fn execution_point(profile: ScriptProfile, key: &[u8], record: &[u8]) -> Result<
         }
         return Ok(());
     }
-    if key.starts_with(VALUE_PREFIX) || key.starts_with(b"script-arrow-this/") {
+    if key.starts_with(VALUE_PREFIX) {
         return native_value(profile, record);
+    }
+    if key.starts_with(crate::vm::closures::ARROW_RECEIVER_PREFIX) {
+        return if profile.has_weak_collections() {
+            validate_arrow_receiver(profile, record)
+        } else {
+            native_value(profile, record)
+        };
+    }
+    if profile.has_weak_collections() && key.starts_with(super::classes::CLASS_FIELD_KEY_PREFIX) {
+        return match record {
+            [5, units @ ..]
+                if units.len() % 2 == 0 && units.len() / 2 <= super::MAX_STRING_UNITS =>
+            {
+                Ok(())
+            }
+            _ if record.len() <= super::value::MAX_REFERENCE_BYTES => {
+                super::classes::decode_class_field_key(record, profile).map(|_| ())
+            }
+            _ => Err(corrupt("invalid weak reference computed field key")),
+        };
     }
     if key.starts_with(spread::SPREAD_CALLEE_PREFIX)
         || key.starts_with(spread::SPREAD_RECEIVER_PREFIX)

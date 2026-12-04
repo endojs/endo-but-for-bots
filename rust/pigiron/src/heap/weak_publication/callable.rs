@@ -2,8 +2,7 @@
 
 use pigiron_promise_codec as codec;
 use pigiron_promise_jobs::{
-    CapabilityId, Completion, ContinuationId, PromiseId, PromiseState, ReactionAction,
-    ReactionBranch, ValueId,
+    CapabilityId, ContinuationId, PromiseId, ReactionAction, ReactionBranch, ValueId,
 };
 
 use super::{
@@ -14,10 +13,8 @@ use crate::{
     compiler::ScriptProfile,
     heap::{
         self, async_from_sync, async_generators, bound_function, continuation, derived,
-        method_home,
         promise::{self, CapabilityFields, MAX_VALUE_BYTES},
     },
-    program_wire::{code_key, MAX_BYTES},
     vm::closures::{closure_key, Closure, CLOSURE_PREFIX, MAX_CLOSURE_BYTES},
 };
 
@@ -35,6 +32,9 @@ pub(super) fn summarize(
     if let Some(address) = key.key.strip_prefix(CLOSURE_PREFIX) {
         let owner = ObjectId::read(address).ok()?;
         // A tombstone still identifies the required slot of a reached callable.
+        return Some(DirtyPoint::CallableCompanion(owner, Companion::Closure));
+    }
+    if let Some(owner) = super::function_slots::owner(key) {
         return Some(DirtyPoint::CallableCompanion(owner, Companion::Closure));
     }
     let address = key.key.strip_prefix(b"script-scope/")?;
@@ -78,7 +78,6 @@ where
                 self.closure_companion(id, object)
             }
             Object::BoundFunction { .. } => self.bound_companion(id),
-            Object::Promise => self.promise_companion(PromiseId(u64::from_be_bytes(id.to_bytes()))),
             _ => Ok(()),
         }
     }
@@ -96,25 +95,14 @@ where
         }
         let record = self.require(&closure_key(id), MAX_CLOSURE_BYTES)?;
         let closure = Closure::decode(&record)?;
-        if !matches!(
-            (self.length)(&code_key(&closure.code))?,
-            Some(1..=MAX_BYTES)
-        ) {
-            return Err(corrupt(
-                "missing or oversized weak reference closure artifact",
-            ));
-        }
         let global = self.compartment(closure.compartment)?;
         if global != closure.global {
             return Err(corrupt("mismatched weak reference closure global"));
         }
+        self.check_grant(closure.compartment, global, closure.code)?;
+        self.function_slots(id, object, &closure)?;
         self.pending
             .extend(closure.scopes.into_iter().map(Reference::Scope));
-        if matches!(object, Object::MethodFunction) {
-            let record = self.require(&method_home::method_home_key(id), 8)?;
-            let home = method_home::decode_method_home(&record)?;
-            self.pending.push(Reference::Object(home));
-        }
         Ok(())
     }
 
@@ -140,7 +128,7 @@ where
         }
     }
 
-    fn compartment(&mut self, id: u64) -> Result<ObjectId, StoreError> {
+    pub(super) fn compartment(&mut self, id: u64) -> Result<ObjectId, StoreError> {
         let record = self.require(&heap::compartment_key(id), 8)?;
         let global = ObjectId::read(&record)?;
         if self.dirty_objects.contains(&global) && !matches!(self.header(global)?, Object::Ordinary)
@@ -203,7 +191,7 @@ where
         Ok(())
     }
 
-    fn check_promise_identity(&mut self, id: u64) -> Result<(), StoreError> {
+    pub(super) fn check_promise_identity(&mut self, id: u64) -> Result<(), StoreError> {
         let frontier = match self.promise_frontier {
             Some(frontier) => frontier,
             None => {
@@ -220,35 +208,13 @@ where
         Ok(())
     }
 
-    fn promise_value(&mut self, id: ValueId) -> Result<Value, StoreError> {
+    pub(super) fn promise_value(&mut self, id: ValueId) -> Result<Value, StoreError> {
         self.check_promise_identity(id.0)?;
         let record = self.require(&promise::value_key(id), MAX_VALUE_BYTES)?;
         decode_value_for_profile(&record, self.profile)
     }
 
-    fn promise_companion(&mut self, id: PromiseId) -> Result<(), StoreError> {
-        let key = promise::execution(codec::promise_state_key(id));
-        let record = self.require(&key, 9)?;
-        let state = codec::decode_promise_state(&record)
-            .map_err(|_| corrupt("invalid weak reference Promise state"))?;
-        match state {
-            PromiseState::Settled(Completion::Fulfill(id) | Completion::Reject(id)) => {
-                let value = self.promise_value(id)?;
-                self.pending.extend(Reference::from_value(value));
-            }
-            PromiseState::Pending { count } => {
-                if count > promise::MAX_PROMISE_REACTIONS {
-                    return Err(corrupt("invalid weak reference Promise reaction count"));
-                }
-                for index in 0..count {
-                    self.promise_reaction(id, index)?;
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn promise_reaction(&mut self, id: PromiseId, index: u64) -> Result<(), StoreError> {
+    pub(super) fn promise_reaction(&mut self, id: PromiseId, index: u64) -> Result<(), StoreError> {
         let key = promise::execution(codec::reaction_key(id, index));
         let record = self.require(&key, promise::MAX_REACTION_BYTES)?;
         let reaction = codec::decode_reaction(&record)
@@ -388,29 +354,10 @@ where
         }
         self.pending.push(Reference::Object(header.callee));
         self.promise_capability(header.result)?;
-        for index in 0..header.scope_count {
-            let key = continuation::scope_key(frame, index);
-            let raw = self.require(&key, 9)?;
-            self.pending
-                .extend(continuation::decode_scope(&raw)?.map(Reference::Scope));
-        }
-        for index in 0..(2 + header.operand_count + header.saved_completion_count) {
-            let optional = index == 1 || index >= 2 + header.operand_count;
-            let key = continuation::value_key(frame, index);
-            let raw = self.require(&key, MAX_VALUE_BYTES + usize::from(optional))?;
-            if let Some(record) = if optional {
-                continuation::optional_frame_payload(&raw)?
-            } else {
-                Some(raw.as_slice())
-            } {
-                self.pending
-                    .extend(Reference::decode(self.profile, record)?);
-            }
-        }
-        Ok(())
+        self.async_frame_slots(frame, header)
     }
 
-    fn promise_capability(&mut self, id: CapabilityId) -> Result<(), StoreError> {
+    pub(super) fn promise_capability(&mut self, id: CapabilityId) -> Result<(), StoreError> {
         self.check_promise_identity(id.0)?;
         let record = self.require(&promise::capability_key(id), 25)?;
         match CapabilityFields::decode(&record, self.profile.has_promise_methods())? {
@@ -448,7 +395,10 @@ where
         }
         Ok(())
     }
-    fn promise_resolver(&mut self, id: ObjectId) -> Result<promise::ResolverSlots, StoreError> {
+    pub(super) fn promise_resolver(
+        &mut self,
+        id: ObjectId,
+    ) -> Result<promise::ResolverSlots, StoreError> {
         if self.dirty_objects.contains(&id) && !matches!(self.header(id)?, Object::Function) {
             return Err(corrupt("invalid weak reference resolver brand"));
         }

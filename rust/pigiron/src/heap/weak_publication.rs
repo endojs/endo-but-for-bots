@@ -1,13 +1,22 @@
 //! Profile 67 dirty weak entries and their typed references.
 
+mod async_generator_slots;
 mod callable;
 #[cfg(test)]
 mod callable_tests;
+mod frame_slots;
+mod function_slots;
+mod generator_slots;
+mod staged_execution;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    rc::Rc,
+};
 
 use crate::{
-    compiler::ScriptProfile,
+    compiler::{ScriptProfile, ScriptProgram},
+    program_wire::{self, code_key, MAX_BYTES},
     store::{PointKey, Space, StoreError},
 };
 
@@ -35,6 +44,7 @@ pub(crate) enum DirtyPoint {
     Symbol(DynamicSymbolId),
     CollectionCursor,
     CallableCompanion(ObjectId, callable::Companion),
+    ExecutionCompanion(staged_execution::Companion),
     ScalarCompanion(ObjectId, ScalarCompanion),
     Edges(Vec<Reference>),
 }
@@ -88,6 +98,9 @@ pub(crate) fn summarize(
         return None;
     }
     if key.space == Space::Execution {
+        if let Some(point) = staged_execution::summarize(key, record) {
+            return Some(point);
+        }
         if let Some(point) = callable::summarize(profile, key, record) {
             return Some(point);
         }
@@ -225,10 +238,13 @@ struct Proof<'a, R, L> {
     dirty_closures: BTreeSet<ObjectId>,
     scope_bindings: BTreeMap<ObjectId, Vec<&'a Result<Reference, StoreError>>>,
     promise_frontier: Option<u64>,
+    staged_execution: staged_execution::StagedExecution,
     edges: BTreeMap<ObjectId, Vec<&'a DirtyPoint>>,
     collection_cursors: BTreeMap<ObjectId, BTreeSet<u8>>,
     scalar_companions: BTreeMap<ObjectId, Vec<&'a ScalarCompanion>>,
 
+    programs: BTreeMap<[u8; 32], Rc<ScriptProgram>>,
+    grants: BTreeSet<(u64, [u8; 32])>,
     headers: BTreeMap<ObjectId, Object>,
     symbols: BTreeMap<DynamicSymbolId, SymbolMeta>,
     checked: BTreeSet<Reference>,
@@ -244,6 +260,59 @@ where
 {
     fn require(&mut self, key: &PointKey, max: usize) -> Result<Vec<u8>, StoreError> {
         (self.read)(key, max)?.ok_or_else(|| corrupt("missing weak reference companion"))
+    }
+
+    /// Decode each immutable executable at most once within this publication.
+    fn program(&mut self, artifact: [u8; 32]) -> Result<Rc<ScriptProgram>, StoreError> {
+        if let Some(program) = self.programs.get(&artifact) {
+            return Ok(Rc::clone(program));
+        }
+        let bytes = self.require(&code_key(&artifact), MAX_BYTES)?;
+        let program = Rc::new(super::profile_publication::artifact(
+            &artifact,
+            &bytes,
+            self.profile,
+        )?);
+        self.programs.insert(artifact, Rc::clone(&program));
+        Ok(program)
+    }
+
+    fn check_grant(
+        &mut self,
+        home: u64,
+        global: ObjectId,
+        artifact: [u8; 32],
+    ) -> Result<(), StoreError> {
+        if self.grants.contains(&(home, artifact)) {
+            return Ok(());
+        }
+        let program = self.program(artifact)?;
+        let source = program
+            .source_digest()
+            .ok_or_else(|| corrupt("missing weak reference source digest"))?;
+        let guest = if let Some(bytes) = (self.read)(&super::compartment::guest_key(home), 8)? {
+            let receiver = ObjectId::read(&bytes)?;
+            let record = self.require(&object_key(receiver, super::compartment::RECEIVER), 17)?;
+            let brand = super::GuestCompartment::decode(&record)?;
+            if brand.id != home
+                || brand.global != global
+                || receiver == global
+                || !matches!(self.header(receiver)?, Object::Ordinary)
+            {
+                return Err(corrupt("invalid weak reference guest Compartment"));
+            }
+            true
+        } else {
+            false
+        };
+        let key = program_wire::compartment_grant_key(home, &source, guest);
+        if self.require(&key, 32)?.as_slice() != artifact {
+            return Err(corrupt(
+                "weak reference executable is not admitted in its compartment",
+            ));
+        }
+        self.grants.insert((home, artifact));
+        Ok(())
     }
 
     fn frontier(&mut self, key: &PointKey) -> Result<u64, StoreError> {
@@ -513,7 +582,14 @@ where
         Ok(())
     }
 
-    fn close(&mut self) -> Result<(), StoreError> {
+    fn close(
+        &mut self,
+        mut read_previous: impl FnMut(&PointKey, usize) -> Result<Option<Vec<u8>>, StoreError>,
+    ) -> Result<(), StoreError> {
+        if !self.pending.is_empty() {
+            self.staged_execution
+                .index_previous_activations(&mut read_previous)?;
+        }
         while let Some(reference) = self.pending.pop() {
             if !self.checked.insert(reference) {
                 continue;
@@ -527,6 +603,8 @@ where
                             Object::DerivedScope => {
                                 return Err(corrupt("private scope in weak collection reference"));
                             }
+                            Object::Generator(status) => self.generator_slots(id, status)?,
+                            Object::AsyncGenerator => self.async_generator_slots(id)?,
                             Object::Uint8Array(view) => {
                                 if !matches!(self.header(view.buffer)?, Object::ArrayBuffer(length) if view.fits_buffer(length))
                                 {
@@ -562,14 +640,15 @@ where
                             _ => {}
                         }
                     } else if !self.headers.contains_key(&id) {
-                        // Existing identities terminate closure after a length-only
-                        // existence check. No earlier endpoint body is reopened.
+                        // Existing identities start with a length-only existence
+                        // check. Open their bodies only to validate staged changes.
                         self.object_exists(id)?;
                     }
                     if self.dirty_closures.remove(&id) && !self.dirty_objects.contains(&id) {
                         let object = self.header(id)?;
                         self.closure_companion(id, object)?;
                     }
+                    self.staged_execution(id, &mut read_previous)?;
                     self.collection_cursor(id)?;
                     self.scalar_companions(id)?;
                     self.enroll_dirty_edges(id)?;
@@ -620,6 +699,7 @@ pub(crate) fn validate<'a>(
     delta: impl IntoIterator<Item = (&'a PointKey, &'a DirtyPoint)>,
     read: impl FnMut(&PointKey, usize) -> Result<Option<Vec<u8>>, StoreError>,
     length: impl FnMut(&PointKey) -> Result<Option<usize>, StoreError>,
+    read_previous: impl FnMut(&PointKey, usize) -> Result<Option<Vec<u8>>, StoreError>,
 ) -> Result<(), StoreError> {
     let mut proof = Proof {
         profile,
@@ -630,9 +710,12 @@ pub(crate) fn validate<'a>(
         dirty_closures: BTreeSet::new(),
         scope_bindings: BTreeMap::new(),
         promise_frontier: None,
+        staged_execution: staged_execution::StagedExecution::default(),
         edges: BTreeMap::new(),
         collection_cursors: BTreeMap::new(),
         scalar_companions: BTreeMap::new(),
+        programs: BTreeMap::new(),
+        grants: BTreeSet::new(),
         headers: BTreeMap::new(),
         symbols: BTreeMap::new(),
         checked: BTreeSet::new(),
@@ -644,6 +727,10 @@ pub(crate) fn validate<'a>(
     for (key, point) in delta {
         if let DirtyPoint::Symbol(id) = point {
             proof.dirty_symbols.insert(*id);
+            continue;
+        }
+        if let DirtyPoint::ExecutionCompanion(companion) = point {
+            proof.staged_execution.insert(*companion);
             continue;
         }
         if let DirtyPoint::CallableCompanion(owner, companion) = point {
@@ -751,7 +838,7 @@ pub(crate) fn validate<'a>(
         }
     }
 
-    proof.close()
+    proof.close(read_previous)
 }
 
 #[cfg(test)]
@@ -951,6 +1038,7 @@ mod tests {
                     length_reads.push(key.clone());
                     Ok(Some(1))
                 },
+                |key, _| panic!("unexpected committed body read: {key:?}"),
             )
             .unwrap();
             assert_eq!(body_reads, [allocation.clone(), owner_header.clone()]);

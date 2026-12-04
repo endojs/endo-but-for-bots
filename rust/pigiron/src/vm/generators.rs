@@ -5,7 +5,7 @@ use std::rc::Rc;
 use pigiron_promise_jobs::CompartmentId;
 
 use crate::{
-    compiler::{Op, ScriptProgram},
+    compiler::{AwaitSite, Op, ScriptProgram},
     heap::{
         continuation::{generator_delegate_change, FrameLayout, SuspensionId},
         GeneratorStatus, Heap,
@@ -20,6 +20,26 @@ use super::{
     values::truthy,
     Frame, Instruction, ObjectId, PendingKind, Stop, StoreGroup, Value, Vm, VmResult,
 };
+
+pub(crate) fn verified_generator_site(
+    program: &ScriptProgram,
+    function: usize,
+    offset: u32,
+    status: GeneratorStatus,
+) -> Option<(AwaitSite, bool)> {
+    let site = program.generator_site_at_offset(function, offset)?;
+    let op = program
+        .functions()
+        .get(function.checked_sub(1)?)?
+        .ops
+        .get(site.op_index)?;
+    let delegated = match (status, op) {
+        (GeneratorStatus::Start, Op::GeneratorStart) | (GeneratorStatus::Yield, Op::Yield) => false,
+        (GeneratorStatus::Yield, Op::YieldDelegate) => true,
+        _ => return None,
+    };
+    Some((site, delegated))
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct Activation {
@@ -342,26 +362,10 @@ impl<G: StoreGroup> Vm<'_, G> {
         let header = self.heap.generator_header(object)?;
         let program = self.load_verified_program(header.artifact, false)?;
         let function = header.function as usize;
-        let site = program
-            .generator_site_at_offset(function, header.offset)
+        let (site, delegated) = verified_generator_site(&program, function, header.offset, status)
             .ok_or_else(|| {
-                invalid_code("generator frame offset is not a reachable suspension site")
+                invalid_code("generator status or offset disagrees with its suspension site")
             })?;
-        let op = program
-            .functions()
-            .get(function - 1)
-            .filter(|entry| entry.is_generator)
-            .and_then(|entry| entry.ops.get(site.op_index));
-        let delegated = match (status, op) {
-            (GeneratorStatus::Start, Some(Op::GeneratorStart))
-            | (GeneratorStatus::Yield, Some(Op::Yield)) => false,
-            (GeneratorStatus::Yield, Some(Op::YieldDelegate)) => true,
-            _ => {
-                return Err(invalid_code(
-                    "generator status does not match its suspension opcode",
-                ))
-            }
-        };
         let layout = header.layout(site.operand_count, site.saved_completion_count)?;
         let prototype = self
             .heap

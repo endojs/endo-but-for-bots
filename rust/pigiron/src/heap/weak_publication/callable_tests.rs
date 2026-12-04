@@ -6,7 +6,10 @@ use crate::{
         Change, MemoryStore, NextHead, Publication, Store, StoreErrorKind, StoreGroup,
         WEAK_COLLECTIONS_FORMAT,
     },
-    vm::{closures::closure_key, compartment_global, create_weak_collections_compartment},
+    vm::{
+        closures::{arrow_this_key, closure_key},
+        compartment_global, create_weak_collections_compartment,
+    },
 };
 use pigiron_closure_record::ClosureRecord;
 use pigiron_promise_jobs::{
@@ -33,7 +36,11 @@ fn exercise(store: &impl Store) {
         create_weak_collections_compartment(&mut group, 1, &[]).unwrap();
         let global = compartment_global(&mut group, 1).unwrap().unwrap();
         let profile = ScriptProfile::WeakCollections67;
-        let artifact = compile_artifact_for_profile("const fn = () => true;", profile).unwrap();
+        let artifact = compile_artifact_for_profile(
+            "{ const captured = true; const fn = () => captured; }",
+            profile,
+        )
+        .unwrap();
         install_for_profile(&mut group, 1, &artifact, profile).unwrap();
         group.begin_delivery().unwrap();
         let mut heap = Heap::new(&mut group);
@@ -122,7 +129,11 @@ fn exercise(store: &impl Store) {
                     plain
                 };
                 let record = [vec![2], super::super::encode_value(&Value::Object(value))].concat();
-                vec![closure_point, Change::Put(binding, record)]
+                vec![
+                    closure_point,
+                    Change::Put(arrow_this_key(plain), vec![0]),
+                    Change::Put(binding, record),
+                ]
             }
             "malformed plain closure" => vec![Change::Put(closure_key(plain), vec![0])],
             "missing pending state" => vec![Change::Delete(state(pending))],

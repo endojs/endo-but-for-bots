@@ -1858,11 +1858,8 @@ fn decode_artifact_with_bigint_debit(
         .with_identity(sha256(bytes), *source))
 }
 
-fn grant_key(compartment: u64, source: &[u8; 32]) -> PointKey {
-    namespaced_grant_key(b"admit:", compartment, source)
-}
-
-fn namespaced_grant_key(namespace: &[u8], compartment: u64, source: &[u8; 32]) -> PointKey {
+pub(crate) fn compartment_grant_key(compartment: u64, source: &[u8; 32], guest: bool) -> PointKey {
+    let namespace: &[u8] = if guest { b"admit-guest:" } else { b"admit:" };
     PointKey {
         space: Space::Execution,
         key: [namespace, &compartment.to_be_bytes(), source].concat(),
@@ -1875,11 +1872,8 @@ fn target_grant_key(
     source: &[u8; 32],
     profile: ScriptProfile,
 ) -> Result<PointKey, StoreError> {
-    if profile.has_bindings() && crate::vm::is_guest_compartment(group, compartment)? {
-        Ok(namespaced_grant_key(b"admit-guest:", compartment, source))
-    } else {
-        Ok(grant_key(compartment, source))
-    }
+    let guest = profile.has_bindings() && crate::vm::is_guest_compartment(group, compartment)?;
+    Ok(compartment_grant_key(compartment, source, guest))
 }
 
 pub(crate) fn code_key(identity: &[u8; 32]) -> PointKey {
@@ -1936,7 +1930,7 @@ pub(crate) fn install_guest_artifact(
     compartment: u64,
     artifact: &CompiledArtifact,
 ) -> Result<(), ProgramError> {
-    let key = namespaced_grant_key(b"admit-guest:", compartment, &artifact.source);
+    let key = compartment_grant_key(compartment, &artifact.source, true);
     let profile = execution_profile(group)?;
     install_at_key(group, key, artifact, profile)
 }

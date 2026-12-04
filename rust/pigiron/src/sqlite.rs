@@ -1526,6 +1526,10 @@ impl SqliteGroup<'_> {
                         .read_artifact_length(&self.store.reader, key, usize::MAX)?
                         .is_some())
                 },
+                |key, max| {
+                    self.store
+                        .read_plain_bounded_record(&self.store.reader, key, max)
+                },
             )?;
         }
         if let Some(profile) = regexp::profile(&next.format_version) {

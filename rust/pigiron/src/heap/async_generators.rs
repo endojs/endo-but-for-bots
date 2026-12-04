@@ -24,6 +24,19 @@ pub(crate) const OBJECT_TAG: u8 = 0x1f;
 pub(crate) const HANDLER_TAG: u8 = 0x20;
 pub(crate) const MAX_REQUESTS: u64 = 1024;
 
+pub(crate) fn delegated(mode: AsyncGeneratorMode) -> bool {
+    use AsyncGeneratorMode as Mode;
+
+    matches!(
+        mode,
+        Mode::DelegatedNext
+            | Mode::DelegatedThrow
+            | Mode::DelegatedReturn
+            | Mode::DelegatedRequest
+            | Mode::DelegatedUnwrap
+    )
+}
+
 pub(crate) fn key(table: &[u8], id: u64, slot: &[u8]) -> PointKey {
     PointKey {
         space: Space::Execution,
@@ -222,6 +235,44 @@ impl FrameHeader {
                 .map_err(|()| corrupt("invalid async generator frame mode"))?,
             layout: GeneratorHeader::decode(&bytes[17..], true)?,
         })
+    }
+
+    pub(crate) fn matches_owner(self, generator: ObjectId, header: Header) -> bool {
+        use AsyncGeneratorMode as Mode;
+
+        let mode_ok = match header.state {
+            State::Executing => {
+                self.head == header.head
+                    && !matches!(
+                        self.mode,
+                        Mode::Entry | Mode::PlainRequest | Mode::DelegatedRequest
+                    )
+            }
+            State::SuspendedStart => self.head == 0 && self.mode == Mode::Entry,
+            State::SuspendedYield => {
+                self.head == 0 && matches!(self.mode, Mode::PlainRequest | Mode::DelegatedRequest)
+            }
+            _ => false,
+        };
+        self.generator == generator
+            && self.layout.home == header.home
+            && self.layout.offset & super::continuation::ASYNC_CLOSE_BIT == 0
+            && mode_ok
+    }
+
+    pub(crate) fn matches_request(self, kind: Kind) -> bool {
+        use AsyncGeneratorMode as Mode;
+
+        match self.mode {
+            Mode::PlainReturn
+            | Mode::DelegatedUnwrap
+            | Mode::DelegatedReturn
+            | Mode::DelegatedAbsentReturn => kind == Kind::Return,
+            Mode::DelegatedThrow | Mode::DelegatedMissingThrowClose => {
+                matches!(kind, Kind::Return | Kind::Throw)
+            }
+            _ => true,
+        }
     }
 
     pub(super) fn encode(

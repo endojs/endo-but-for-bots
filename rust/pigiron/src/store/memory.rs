@@ -1337,6 +1337,16 @@ impl StoreGroup for MemoryGroup<'_> {
                     delta.iter().map(|(key, point)| (*key, point)),
                     read,
                     |key| Ok(overlay(key).map(<[u8]>::len)),
+                    |key, limit| {
+                        let value = image.records.get(key);
+                        if value.is_some_and(|bytes| bytes.len() > limit) {
+                            return Err(problem(
+                                StoreErrorKind::Corrupt,
+                                "committed publication point exceeds its bound",
+                            ));
+                        }
+                        Ok(value.cloned())
+                    },
                 ) {
                     return Publication::Failed(error);
                 }

@@ -78,10 +78,12 @@ pub(crate) fn closure_key(id: ObjectId) -> PointKey {
     }
 }
 
+pub(crate) const ARROW_RECEIVER_PREFIX: &[u8] = b"script-arrow-this/";
+
 pub(crate) fn arrow_this_key(id: ObjectId) -> PointKey {
     PointKey {
         space: Space::Execution,
-        key: [b"script-arrow-this/".as_slice(), &id.to_bytes()].concat(),
+        key: [ARROW_RECEIVER_PREFIX, &id.to_bytes()].concat(),
     }
 }
 

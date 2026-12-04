@@ -1470,7 +1470,7 @@ pub(super) fn publication_iterator_payload(
     )))
 }
 
-fn open_iterator_next_start(
+pub(super) fn open_iterator_next_start(
     record: &[u8],
     acquire_offset: u32,
     allow_adaptor: bool,
@@ -1492,7 +1492,7 @@ fn open_iterator_next_start(
     Ok(next_start)
 }
 
-fn decode_binding_reference(
+pub(super) fn decode_binding_reference(
     record: &[u8],
     offset: u32,
     id: SuspensionId,
@@ -1526,7 +1526,7 @@ pub(super) fn optional_frame_payload(record: &[u8]) -> Result<Option<&[u8]>, Sto
     }
 }
 
-fn pending_selector(record: &[u8]) -> Result<(u32, PendingKind), StoreError> {
+pub(super) fn pending_selector(record: &[u8]) -> Result<(u32, PendingKind), StoreError> {
     if record.len() <= PENDING_PREFIX_BYTES {
         return Err(corrupt("truncated async pending completion"));
     }
@@ -1636,7 +1636,7 @@ impl PendingCompletion {
         }
     }
 
-    fn validate(&self) -> Result<(), StoreError> {
+    pub(super) fn validate(&self) -> Result<(), StoreError> {
         if matches!(self.kind, PendingKind::Return | PendingKind::Throw) && self.value.is_none() {
             return Err(corrupt("async pending Return or Throw has no value"));
         }
@@ -2086,7 +2086,7 @@ pub(crate) fn pattern_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
     suspension_slot(PATTERN_SUFFIX, id.into(), index)
 }
 
-fn reference_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
+pub(super) fn reference_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
     suspension_slot(REFERENCE_SUFFIX, id.into(), index)
 }
 

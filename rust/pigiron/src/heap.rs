@@ -58,7 +58,7 @@ pub(crate) use array_iterator::{ArrayIterationKind, ArrayIteratorCursor, MAX_ITE
 pub(crate) use boxed_scalar::validate_transfer_point as validate_boxed_scalar_transfer_point;
 pub(crate) use boxed_scalar::BoxedScalarData;
 pub use bytes::Uint8View;
-pub(crate) use compartment::{compartment_key, GuestCompartment};
+pub(crate) use compartment::{compartment_key, guest_key, GuestCompartment};
 pub(crate) use indexed_map::{MapOp, MapWorkError};
 pub(crate) use map_iterator::{MapIterationKind, MapIteratorCursor};
 pub(crate) use property::WritebackWork;

@@ -4,7 +4,7 @@ use crate::realm_manifest::GlobalValue;
 
 use crate::{
     compiler::ScriptProfile,
-    heap::{GuestCompartment, Heap, ObjectId, ObjectKind, OwnProperty, Value},
+    heap::{guest_key, GuestCompartment, Heap, ObjectId, ObjectKind, OwnProperty, Value},
     program_wire::{self, CompiledArtifact, ProgramError},
     store::{problem, Change, PointKey, Space, StoreError, StoreErrorKind, StoreGroup},
 };
@@ -150,13 +150,6 @@ impl<G: StoreGroup> Heap<'_, G> {
             return Err(corrupt("inconsistent guest compartment indexes"));
         }
         Ok(Some(record))
-    }
-}
-
-fn guest_key(compartment: u64) -> PointKey {
-    PointKey {
-        space: Space::Root,
-        key: [b"script-guest/".as_slice(), &compartment.to_be_bytes()].concat(),
     }
 }
 

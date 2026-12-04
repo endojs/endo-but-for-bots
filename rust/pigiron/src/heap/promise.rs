@@ -18,8 +18,8 @@ pub(crate) const MAX_PROMISE_JOBS: u64 = 1_024;
 // Each maximal Then action is an action tag, a present optional handler, and a capability.
 const MAX_THEN_ACTION_BYTES: usize = 1 + (1 + 8) + 8;
 pub(super) const MAX_REACTION_BYTES: usize = 2 * (8 + MAX_THEN_ACTION_BYTES);
-const MAX_JOB_BYTES: usize = 1 + 8 + (1 + 8) + MAX_THEN_ACTION_BYTES + (1 + 8);
-const QUEUE_BYTES: usize = 16;
+pub(super) const MAX_JOB_BYTES: usize = 1 + 8 + (1 + 8) + MAX_THEN_ACTION_BYTES + (1 + 8);
+pub(super) const QUEUE_BYTES: usize = 16;
 pub(crate) const MAX_VALUE_BYTES: usize = 1 + 2 * 65_536;
 pub(super) const VALUE_PREFIX: &[u8] = b"script-promise-value/";
 pub(super) const RESOLVER_PREFIX: &[u8] = b"script-resolver/";
@@ -832,7 +832,7 @@ pub(crate) fn value_key(id: ValueId) -> PointKey {
     script_point(VALUE_PREFIX, id.0.to_be_bytes())
 }
 
-fn script_key(id: ScriptId) -> PointKey {
+pub(super) fn script_key(id: ScriptId) -> PointKey {
     script_point(SCRIPT_PREFIX, id.0.to_be_bytes())
 }
 

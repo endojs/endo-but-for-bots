@@ -15,8 +15,8 @@ use crate::{
     heap::{
         async_from_sync::{handler_id, Owner},
         async_generators::{
-            handler_callable, key, object_word, AwaitOwner, Drain, FrameHeader, Handler, Header,
-            Kind, Request, State, HANDLER_TAG, MAX_REQUESTS,
+            delegated, handler_callable, key, object_word, AwaitOwner, Drain, FrameHeader, Handler,
+            Header, Kind, Request, State, HANDLER_TAG, MAX_REQUESTS,
         },
         continuation::{
             async_frame_site, AsyncResumeMode, FrameLayout, PendingCompletion, PendingKind,
@@ -49,17 +49,6 @@ struct Restored {
     delegate: Option<Delegate>,
     close: Option<PendingCompletion>,
     changes: Vec<Change>,
-}
-
-fn delegated(mode: Mode) -> bool {
-    matches!(
-        mode,
-        Mode::DelegatedNext
-            | Mode::DelegatedThrow
-            | Mode::DelegatedReturn
-            | Mode::DelegatedRequest
-            | Mode::DelegatedUnwrap
-    )
 }
 
 impl<G: StoreGroup> Vm<'_, G> {

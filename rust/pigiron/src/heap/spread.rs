@@ -122,7 +122,7 @@ pub(crate) fn spread_key(prefix: &[u8], id: u64, entry: Option<u32>) -> PointKey
     }
 }
 
-fn counter_key() -> PointKey {
+pub(super) fn counter_key() -> PointKey {
     PointKey {
         space: Space::Allocation,
         key: SPREAD_COUNTER_KEY.to_vec(),
