@@ -973,6 +973,7 @@ fn object_enumeration_sqlite_cold_resume_and_exact_format() {
             store.batch(&head, "candidate").unwrap().unwrap()[0].payload,
             [63]
         );
+        #[cfg(feature = "checkpoint-transfer")]
         assert_eq!(
             store.export_transfer("lineage").err().unwrap().kind,
             StoreErrorKind::UnsupportedFormat,
