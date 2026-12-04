@@ -129,6 +129,7 @@ fn direct_allocations_use_the_installed_profiles_limit_and_byte_tariff() {
         (ScriptProfile::Json61, 61, MAX_BYTES),
         (ScriptProfile::Proxy62, 62, MAX_BYTES),
         (ScriptProfile::ObjectEnumeration63, 63, MAX_BYTES),
+        (ScriptProfile::RegExpModifiers64, 64, MAX_BYTES),
     ] {
         let store = MemoryStore::new();
         let mut group = store.begin(None).unwrap();
@@ -139,6 +140,9 @@ fn direct_allocations_use_the_installed_profiles_limit_and_byte_tariff() {
             ScriptProfile::Proxy62 => create_proxy_compartment(&mut group, 1, &[]),
             ScriptProfile::ObjectEnumeration63 => {
                 create_object_enumeration_compartment(&mut group, 1, &[])
+            }
+            ScriptProfile::RegExpModifiers64 => {
+                pigiron::vm::create_regexp_modifiers_compartment(&mut group, 1, &[])
             }
             _ => unreachable!(),
         }
@@ -182,8 +186,12 @@ fn direct_allocations_use_the_installed_profiles_limit_and_byte_tariff() {
                     );
                     let baseline = *baseline.get_or_insert(fuel);
                     assert_eq!(fuel, baseline + u64::from(length.div_ceil(64)));
-                    if matches!(profile, PROFILE | ScriptProfile::ObjectEnumeration63)
-                        && length == MAX_BYTES
+                    if matches!(
+                        profile,
+                        PROFILE
+                            | ScriptProfile::ObjectEnumeration63
+                            | ScriptProfile::RegExpModifiers64
+                    ) && length == MAX_BYTES
                     {
                         println!(
                             "{} {constructor}({length}): {fuel} credits ({baseline} at length zero)",

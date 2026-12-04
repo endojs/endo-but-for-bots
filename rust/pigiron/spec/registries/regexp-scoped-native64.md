@@ -97,3 +97,22 @@ budgets as well as the leaf credits.
 Use the existing [scoped integration witnesses](regexp-scoped-modifiers.md#integration-witnesses)
 for cases that combine nested scope, lookahead, alternation, repetition, property
 classes and numeric reference sites.
+
+## Native development observations
+
+The [per-case results](regexp-modifiers-native64-cases.tsv) cover all 230 strict
+originals tagged `regexp-modifiers` in the pinned Test262 corpus.
+Profile 64 passed 83 originals and reached a harness error in the other 147.
+All 70 files in the modifier directory advanced from unsupported admission in
+profile 63 to the harness's attempted write to the frozen inherited `toString`.
+The separate own-method diagnostic passed 230 of 230, including those 70.
+It changes the harness setup to define an own method explicitly.
+The original and diagnostic runs use separate result columns.
+Both profiles returned identical original outcomes on the 81-case inherited
+`regexp-development` shard, with nine passes and 72 harness errors.
+
+Run `conformance/test262.mjs` with the pinned corpus, native adapter,
+`--script-profile 64 --shard regexp-modifiers-development`.
+Add `--diagnose-own-method` for the diagnostic column.
+The tested native adapter SHA-256 is
+`e4384f0bd43b71ccc5a53cb5a71b7a67eeabee423527a3ab4964f0cab236bf06`.

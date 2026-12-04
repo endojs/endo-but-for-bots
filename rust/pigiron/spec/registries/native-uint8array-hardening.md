@@ -438,3 +438,15 @@ cargo test --locked -p pigiron --features native-sqlite,conformance-cli,checkpoi
   --test large_byte_views direct_allocations_use_the_installed_profiles_limit_and_byte_tariff \
   -- --exact --nocapture
 ```
+
+### Scoped RegExp native profile 64
+
+The same workload passed on `pigiron-script-work-64` with sparse and fully populated
+100 MiB backings. The full view and eight-byte control each used 22 credits,
+67 metadata reads (1,402 bytes), nine metadata writes (180 bytes), and zero backing-page
+reads or writes. Fresh-process checks covered rollback at 21 credits, replay at 22,
+and writes through overlapping views after reopening the committed checkpoint.
+Direct `Uint8Array` and `ArrayBuffer` construction accepted 104,857,600 bytes and
+rejected 104,857,601 bytes under the installed profile.
+Run the native commands above with `native_uint8_harden_profile_64_workload` for the
+hardening case and the same direct-allocation test for the constructor boundary.
