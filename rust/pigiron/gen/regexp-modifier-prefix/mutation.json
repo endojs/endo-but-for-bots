@@ -1,0 +1,163 @@
+{
+  "implHash": "5252a5adc2261a45b0420327b5949aae760cc1cfe965cd16676bae2204e78bfe",
+  "checkHash": "6b19a21c63335af900230a92ef395dd126da40a135919a2c8ed3004e424ba2cd",
+  "baselineMs": 1631,
+  "operators": {
+    "comparison": 0,
+    "assignment": 0,
+    "boolean": 0
+  },
+  "generated": 0,
+  "mutants": [
+    {
+      "id": "S09",
+      "file": "src/lib.rs",
+      "line": 35,
+      "op": "extra",
+      "original": "            s: apply_flag(S, inherited.s),",
+      "replacement": "            s: apply_flag(S, inherited.m),",
+      "outcome": "killed",
+      "killedBy": [
+        "short_grammar_and_flag_truth_tables",
+        "sampled_prefixes_with_arbitrary_elements"
+      ],
+      "class": null,
+      "note": "Copy the inherited flag from the neighboring field when applying an update."
+    },
+    {
+      "id": "S03",
+      "file": "src/lib.rs",
+      "line": 85,
+      "op": "extra",
+      "original": "first == MINUS || flag_bit(first).is_some()",
+      "replacement": "first == MINUS || flag_bit(first).is_some() || matches!(first, 0x64 | 0x67 | 0x75 | 0x76 | 0x79)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-boundaries::global_only_flags_decline_without_charging"
+      ],
+      "class": null,
+      "note": "The group dispatcher accepts the global flag alphabet as candidate scoped modifiers."
+    },
+    {
+      "id": "S04",
+      "file": "src/lib.rs",
+      "line": 94,
+      "op": "extra",
+      "original": "    let has_minus = remaining.first() == Some(&MINUS);",
+      "replacement": "    let has_minus = matches!(remaining.first(), Some(&MINUS | &0x2212));",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-boundaries::delimiter_lookalikes_are_left_unconsumed"
+      ],
+      "class": null,
+      "note": "A decoded terminal adapter treats the Unicode mathematical minus as ASCII minus between flag lists."
+    },
+    {
+      "id": "S02",
+      "file": "src/lib.rs",
+      "line": 95,
+      "op": "extra",
+      "original": "    let removals = if has_minus {\n        charge_consume().map_err(PrefixError::Charge)?;",
+      "replacement": "    let removals = if has_minus {\n        charge_consume().map_err(|_| PrefixError::Pattern)?;",
+      "outcome": "killed",
+      "killedBy": [
+        "short_prefix_vectors_at_every_budget",
+        "short_grammar_and_flag_truth_tables",
+        "sampled_prefixes_with_arbitrary_elements"
+      ],
+      "class": null,
+      "note": "Translate the consume refusal at minus to a pattern syntax error."
+    },
+    {
+      "id": "S05",
+      "file": "src/lib.rs",
+      "line": 104,
+      "op": "extra",
+      "original": "    if remaining.first() != Some(&COLON) {",
+      "replacement": "    if !matches!(remaining.first(), Some(&COLON | &0xff1a)) {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-boundaries::delimiter_lookalikes_are_left_unconsumed"
+      ],
+      "class": null,
+      "note": "A decoded terminal adapter treats the fullwidth colon as ASCII colon."
+    },
+    {
+      "id": "S10",
+      "file": "src/lib.rs",
+      "line": 104,
+      "op": "extra",
+      "original": "    if remaining.first() != Some(&COLON) {\n        return Err(PrefixError::Pattern);\n    }\n    charge_consume().map_err(PrefixError::Charge)?;",
+      "replacement": "    if remaining.first() != Some(&COLON) {\n        if remaining.is_empty() {\n            charge_consume().map_err(PrefixError::Charge)?;\n        }\n        return Err(PrefixError::Pattern);\n    }\n    charge_consume().map_err(PrefixError::Charge)?;",
+      "outcome": "killed",
+      "killedBy": [
+        "short_prefix_vectors_at_every_budget",
+        "short_grammar_and_flag_truth_tables",
+        "sampled_prefixes_with_arbitrary_elements"
+      ],
+      "class": null,
+      "note": "An EOF sentinel from the parser adapter is charged as though it were a constituent."
+    },
+    {
+      "id": "S01",
+      "file": "src/lib.rs",
+      "line": 107,
+      "op": "extra",
+      "original": "    charge_consume().map_err(PrefixError::Charge)?;\n    remaining = &remaining[1..];\n\n    // req: REMOD-EARLY-1\n    if repeated || additions & removals != 0 || (has_minus && additions | removals == 0) {\n        return Err(PrefixError::Pattern);\n    }",
+      "replacement": "    // req: REMOD-EARLY-1\n    if repeated || additions & removals != 0 || (has_minus && additions | removals == 0) {\n        return Err(PrefixError::Pattern);\n    }\n    charge_consume().map_err(PrefixError::Charge)?;\n    remaining = &remaining[1..];",
+      "outcome": "killed",
+      "killedBy": [
+        "short_prefix_vectors_at_every_budget",
+        "long_repeated_list_and_unread_body",
+        "short_grammar_and_flag_truth_tables",
+        "sampled_prefixes_with_arbitrary_elements"
+      ],
+      "class": null,
+      "note": "Run list early errors before charging the colon."
+    },
+    {
+      "id": "S08",
+      "file": "src/lib.rs",
+      "line": 114,
+      "op": "extra",
+      "original": "    Ok(Some(Prefix {",
+      "replacement": "    if remaining.contains(&0) {\n        return Err(PrefixError::Pattern);\n    }\n    Ok(Some(Prefix {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-boundaries::opener_ends_before_a_nul_in_the_body"
+      ],
+      "class": null,
+      "note": "A whole-pattern NUL sentinel check rejects valid opener parsing when a later body element is NUL."
+    },
+    {
+      "id": "S06",
+      "file": "src/lib.rs",
+      "line": 116,
+      "op": "extra",
+      "original": "        modifiers: Modifiers {\n            additions,\n            removals,",
+      "replacement": "        modifiers: Modifiers {\n            additions,\n            removals: removals | if has_minus { flag_bit(after_question.get(additions.count_ones() as usize + 1).copied().unwrap_or(COLON)).unwrap_or(0) << 3 } else { 0 },",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-boundaries::equivalent_mixed_lists_have_equal_updates"
+      ],
+      "class": null,
+      "note": "Retain the first removed letter for diagnostics in the owned value, causing derived equality to depend on removal ordering."
+    },
+    {
+      "id": "S07",
+      "file": "src/lib.rs",
+      "line": 116,
+      "op": "extra",
+      "original": "        modifiers: Modifiers {\n            additions,\n            removals,",
+      "replacement": "        modifiers: Modifiers {\n            additions,\n            removals: removals | if additions != 0 && removals != 0 { flag_bit(after_question[0]).unwrap_or(0) << 3 } else { 0 },",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-modifier-boundaries::equivalent_mixed_lists_have_equal_updates"
+      ],
+      "class": null,
+      "note": "A mixed-update encoding retains the first addition for diagnostic ordering, affecting derived equality."
+    }
+  ],
+  "retained": [],
+  "changed": null
+}

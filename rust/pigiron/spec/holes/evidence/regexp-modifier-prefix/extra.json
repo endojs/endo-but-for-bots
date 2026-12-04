@@ -1,0 +1,72 @@
+[
+  {
+    "id": "S01",
+    "file": "src/lib.rs",
+    "find": "    charge_consume().map_err(PrefixError::Charge)?;\n    remaining = &remaining[1..];\n\n    // req: REMOD-EARLY-1\n    if repeated || additions & removals != 0 || (has_minus && additions | removals == 0) {\n        return Err(PrefixError::Pattern);\n    }",
+    "replace": "    // req: REMOD-EARLY-1\n    if repeated || additions & removals != 0 || (has_minus && additions | removals == 0) {\n        return Err(PrefixError::Pattern);\n    }\n    charge_consume().map_err(PrefixError::Charge)?;\n    remaining = &remaining[1..];",
+    "note": "Run list early errors before charging the colon."
+  },
+  {
+    "id": "S02",
+    "file": "src/lib.rs",
+    "find": "    let removals = if has_minus {\n        charge_consume().map_err(PrefixError::Charge)?;",
+    "replace": "    let removals = if has_minus {\n        charge_consume().map_err(|_| PrefixError::Pattern)?;",
+    "note": "Translate the consume refusal at minus to a pattern syntax error."
+  },
+  {
+    "id": "S03",
+    "file": "src/lib.rs",
+    "find": "first == MINUS || flag_bit(first).is_some()",
+    "replace": "first == MINUS || flag_bit(first).is_some() || matches!(first, 0x64 | 0x67 | 0x75 | 0x76 | 0x79)",
+    "note": "The group dispatcher accepts the global flag alphabet as candidate scoped modifiers."
+  },
+  {
+    "id": "S04",
+    "file": "src/lib.rs",
+    "find": "    let has_minus = remaining.first() == Some(&MINUS);",
+    "replace": "    let has_minus = matches!(remaining.first(), Some(&MINUS | &0x2212));",
+    "note": "A decoded terminal adapter treats the Unicode mathematical minus as ASCII minus between flag lists."
+  },
+  {
+    "id": "S05",
+    "file": "src/lib.rs",
+    "find": "    if remaining.first() != Some(&COLON) {",
+    "replace": "    if !matches!(remaining.first(), Some(&COLON | &0xff1a)) {",
+    "note": "A decoded terminal adapter treats the fullwidth colon as ASCII colon."
+  },
+  {
+    "id": "S06",
+    "file": "src/lib.rs",
+    "find": "        modifiers: Modifiers {\n            additions,\n            removals,",
+    "replace": "        modifiers: Modifiers {\n            additions,\n            removals: removals | if has_minus { flag_bit(after_question.get(additions.count_ones() as usize + 1).copied().unwrap_or(COLON)).unwrap_or(0) << 3 } else { 0 },",
+    "note": "Retain the first removed letter for diagnostics in the owned value, causing derived equality to depend on removal ordering."
+  },
+  {
+    "id": "S07",
+    "file": "src/lib.rs",
+    "find": "        modifiers: Modifiers {\n            additions,\n            removals,",
+    "replace": "        modifiers: Modifiers {\n            additions,\n            removals: removals | if additions != 0 && removals != 0 { flag_bit(after_question[0]).unwrap_or(0) << 3 } else { 0 },",
+    "note": "A mixed-update encoding retains the first addition for diagnostic ordering, affecting derived equality."
+  },
+  {
+    "id": "S08",
+    "file": "src/lib.rs",
+    "find": "    Ok(Some(Prefix {",
+    "replace": "    if remaining.contains(&0) {\n        return Err(PrefixError::Pattern);\n    }\n    Ok(Some(Prefix {",
+    "note": "A whole-pattern NUL sentinel check rejects valid opener parsing when a later body element is NUL."
+  },
+  {
+    "id": "S09",
+    "file": "src/lib.rs",
+    "find": "            s: apply_flag(S, inherited.s),",
+    "replace": "            s: apply_flag(S, inherited.m),",
+    "note": "Copy the inherited flag from the neighboring field when applying an update."
+  },
+  {
+    "id": "S10",
+    "file": "src/lib.rs",
+    "find": "    if remaining.first() != Some(&COLON) {\n        return Err(PrefixError::Pattern);\n    }\n    charge_consume().map_err(PrefixError::Charge)?;",
+    "replace": "    if remaining.first() != Some(&COLON) {\n        if remaining.is_empty() {\n            charge_consume().map_err(PrefixError::Charge)?;\n        }\n        return Err(PrefixError::Pattern);\n    }\n    charge_consume().map_err(PrefixError::Charge)?;",
+    "note": "An EOF sentinel from the parser adapter is charged as though it were a constituent."
+  }
+]
