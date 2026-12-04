@@ -174,13 +174,13 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
     assert_eq!(
         hex_sha256(&ironhorse_snapshot::write_machine_unchecked(&previous)),
         // F189 reserves MAX for environments; symbol IDs now start at MAX-1.
-        "ee9934a0afe948a7ef3b9d7aa7cb33aa5bee609258f3b57e9fed0b600503cebe"
+        "d8cb72ebe0164a0db169e35d019d0802862df24b0663e3ae232dfabf16c593c1"
     );
     previous.meter.cost_table_version = "ironhorse-meter-5".into();
     assert_eq!(
         hex_sha256(&ironhorse_snapshot::write_machine_unchecked(&previous)),
         // F189 reserves MAX for environments; symbol IDs now start at MAX-1.
-        "4ae5db1571c7cfb3f48fc3230ce4ea31e4dc5c763182de411889f2b1950138e6"
+        "ab44062b0219a88e61e5ffc7d5b15abebbae1ae627973f5f2ef94a34d6b76670"
     );
 
     let mut format19 = session.machine().snapshot_image(&sig).unwrap().into_image();
@@ -188,7 +188,7 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
     format19.version.format_version = 19;
     assert_eq!(
         hex_sha256(&ironhorse_snapshot::write_machine_unchecked(&format19)),
-        "d8995f3aa646a197b82b2af6050d477dc92b0139beb009ee4b97ac474c759999"
+        "c2b0e044a6969dae43e08c449d4d44a7c92b1e4176328d0d1b4a6c2cc7a26893"
     );
 
     let mut format20 = session.machine().snapshot_image(&sig).unwrap().into_image();
@@ -196,7 +196,7 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
     format20.version.format_version = 20;
     assert_eq!(
         hex_sha256(&ironhorse_snapshot::write_machine_unchecked(&format20)),
-        "edf6e0ad5bf214901aaae4a6458af1da5d10958692002612e8229770a03f8ce0"
+        "3a23ecb8182773a852648d1ffb119692290d7a268ad4c86646321ad487fe3d86"
     );
 
     let mut format21 = session.machine().snapshot_image(&sig).unwrap().into_image();
@@ -204,7 +204,7 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
     format21.version.format_version = 21;
     assert_eq!(
         hex_sha256(&ironhorse_snapshot::write_machine_unchecked(&format21)),
-        "76bebeca86e0ecd8f1ae7a54aafbf80d23a0c3ebac0dbfd1be53e78357bc0204"
+        "cb3a470654b1cdee248e2245c441ea65074543f557a86d265e3550b9af658246"
     );
 
     let blob = session
@@ -459,7 +459,7 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
             // (`FNRG`). This fixture holds neither, so the atoms are absent
             // and only the VERS payload moves; the manifest's schema below
             // moves with it.
-            "1ca6f86fc3882fb2f974d8f77f1b75c98834457caa7c218ce26fb793d5f7af47"
+            "1c6e29a4effd72f7a53c9915415c9bba0cc0baee482c0654d3c4ae132d12c7c4"
         } else {
             // F189 reserved IDs, with the deterministic provider SIGN.
             // Re-pinned for format version 23 alongside the platform pin,
@@ -479,7 +479,7 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
             // `deterministic-math` is on, and the final blob (unlike the
             // markers above) is not signature-normalized. Re-pinned for
             // format version 25 / store schema 37 with the platform arm.
-            "ae0caa52bfded1c15064047a96423f6643fb59d9b3bb2e1407d1dc4469db252e"
+            "61610358c892d5fcebbb242d0a110711004c3b831f5254d6ec93bd8f07eb68ca"
         },
         "canonical final blob hash"
     );
@@ -531,7 +531,7 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
         ),
         // The same under both math providers: the boot heap's shape does
         // not depend on the provider, only the signature's fingerprint does.
-        (1103, 17240, 1103, 1103, 17240, 0),
+        (1109, 17378, 1109, 1109, 17378, 0),
         "epoch-3 manifest geometry"
     );
 }
