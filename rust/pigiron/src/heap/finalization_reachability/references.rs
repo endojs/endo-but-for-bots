@@ -3,6 +3,7 @@
 
 use core::num::NonZeroU64;
 
+mod classes;
 mod generators;
 
 use super::{
@@ -785,7 +786,9 @@ pub fn local_references(
     if generators::decode(&mut facts, key, record)? {
         return Ok(Some(facts));
     }
-    if let Some(role) = async_from_sync::decode_point(key, record)? {
+    if let Some(role) = super::classes::decode_point(key, record)? {
+        classes::project(&mut facts, role);
+    } else if let Some(role) = async_from_sync::decode_point(key, record)? {
         adapter(&mut facts, role)?;
     } else if let Some(role) = combinators::decode_point(key, record)? {
         combinator(&mut facts, role);

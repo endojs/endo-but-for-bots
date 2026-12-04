@@ -9,9 +9,11 @@ use core::ops::Bound;
 use std::collections::{btree_map::Entry, BTreeMap};
 
 use super::async_frames::{self, Role, Slot, ValueEncoding};
+use super::verified_slots::{self, Candidate, Context};
 use crate::{
+    compiler::{AwaitSite, ScriptProgram},
     heap::{
-        continuation::{ResumeOwner, SuspendedHeader, ASYNC_CLOSE_BIT},
+        continuation::{FrameLayout, ResumeOwner, SuspendedHeader, ASYNC_CLOSE_BIT},
         corrupt,
         promise::MAX_PROMISE_REACTIONS,
         ObjectId,
@@ -107,26 +109,61 @@ struct Frame {
 }
 
 #[derive(Clone, Copy)]
-enum SlotDetail {
-    Plain,
-    Value(ValueEncoding),
-    Literal(ObjectId),
+pub(super) struct SlotDetail {
+    pub(super) candidate: Candidate,
+    pub(super) literal: Option<ObjectId>,
 }
 
 impl SlotDetail {
-    fn from_slot(slot: Slot) -> (SlotFamily, Self) {
-        match slot {
-            Slot::Scope(_) => (SlotFamily::Scope, Self::Plain),
-            Slot::Value { encoding, .. } => (SlotFamily::Value, Self::Value(encoding)),
-            Slot::Pending(_) => (SlotFamily::Pending, Self::Plain),
-            Slot::ForOf(_) => (SlotFamily::ForOf, Self::Plain),
-            Slot::ForIn(_) => (SlotFamily::ForIn, Self::Plain),
-            Slot::Pattern(_) => (SlotFamily::Pattern, Self::Plain),
-            Slot::Reference(_) => (SlotFamily::Reference, Self::Plain),
-            Slot::Spread(_) => (SlotFamily::Spread, Self::Plain),
-            Slot::Literal(literal) => (SlotFamily::Literal, Self::Literal(literal.target)),
-        }
+    pub(super) fn from_slot(slot: Slot) -> (SlotFamily, Self) {
+        let candidate = Candidate::from_slot(&slot);
+        let mut literal = None;
+        let family = match slot {
+            Slot::Scope(_) => SlotFamily::Scope,
+            Slot::Value { .. } => SlotFamily::Value,
+            Slot::Pending(_) => SlotFamily::Pending,
+            Slot::ForOf(_) => SlotFamily::ForOf,
+            Slot::ForIn(_) => SlotFamily::ForIn,
+            Slot::Pattern(_) => SlotFamily::Pattern,
+            Slot::Reference(_) => SlotFamily::Reference,
+            Slot::Spread(_) => SlotFamily::Spread,
+            Slot::Literal(record) => {
+                literal = Some(record.target);
+                SlotFamily::Literal
+            }
+        };
+        (family, Self { candidate, literal })
     }
+}
+
+// Pending slots are bounded by the profile's maximum protected-region
+// depth. Individual signatures do not prove a permitted path through nested
+// finally blocks, so check their ordered tuple while the Code is borrowed.
+pub(super) fn slot_context(
+    layout: FrameLayout,
+    site: &AwaitSite,
+    program: &ScriptProgram,
+    captures: &[ObjectId],
+    mut lookup: impl FnMut(u32) -> Option<Candidate>,
+) -> Result<Context, StoreError> {
+    let function = layout
+        .function
+        .checked_sub(1)
+        .and_then(|index| program.functions().get(index as usize))
+        .ok_or_else(|| corrupt("missing saved slot function"))?;
+    let context = Context::new(layout, site, function, captures)?;
+    let mut pending = Vec::new();
+    for index in 0..layout
+        .pending_count
+        .ok_or_else(|| corrupt("missing pending slot extent"))?
+    {
+        let Some(Candidate::Pending(signature)) = lookup(index) else {
+            return Err(corrupt("missing pending slot selector"));
+        };
+        pending.push(signature);
+    }
+    verified_slots::verify_pending(site, &pending)?;
+    Ok(context)
 }
 
 enum Row {
@@ -335,8 +372,8 @@ impl Image {
         if index >= family.extent(header) {
             return Err(corrupt("async slot outside owning frame extent"));
         }
-        match detail {
-            SlotDetail::Value(encoding) => {
+        match detail.candidate {
+            Candidate::Value(encoding) => {
                 let optional = index == 1 || index >= 2 + header.operand_count;
                 if (optional && encoding == ValueEncoding::Required)
                     || (!optional && encoding == ValueEncoding::PresentOptional)
@@ -344,7 +381,10 @@ impl Image {
                     return Err(corrupt("async slot framing disagrees with owning frame"));
                 }
             }
-            SlotDetail::Literal(target) => {
+            Candidate::Literal { .. } => {
+                let target = detail
+                    .literal
+                    .ok_or_else(|| corrupt("missing literal target"))?;
                 if !matches!(
                     self.rows.get(&Key::LiteralOwner(target)),
                     Some(Row::LiteralOwner { continuation: owner, index: slot })
@@ -355,9 +395,36 @@ impl Image {
                     ));
                 }
             }
-            SlotDetail::Plain => {}
+            _ => {}
         }
         Ok(())
+    }
+
+    #[cfg(feature = "native-sqlite")]
+    pub(crate) fn context(
+        &self,
+        continuation: u64,
+        site: &AwaitSite,
+        program: &ScriptProgram,
+        captures: &[ObjectId],
+    ) -> Result<Context, StoreError> {
+        let layout = self.header(continuation)?.into();
+        slot_context(layout, site, program, captures, |index| {
+            self.candidate(continuation, SlotFamily::Pending, index)
+        })
+    }
+
+    #[cfg(feature = "native-sqlite")]
+    pub(crate) fn candidate(
+        &self,
+        continuation: u64,
+        family: SlotFamily,
+        index: u32,
+    ) -> Option<Candidate> {
+        match self.rows.get(&Key::Slot(continuation, family, index)) {
+            Some(Row::Slot(detail)) => Some(detail.candidate),
+            _ => None,
+        }
     }
 
     pub(crate) fn verify(&self, key: Key) -> Result<Joined, StoreError> {
@@ -384,13 +451,15 @@ impl Image {
             ) => {
                 let family = SlotFamily::Literal;
                 let slot = Key::Slot(*continuation, family, *index);
-                if !matches!(self.rows.get(&slot), Some(Row::Slot(SlotDetail::Literal(found))) if *found == target)
-                {
+                let Some(Row::Slot(detail)) = self.rows.get(&slot) else {
+                    return Err(corrupt("missing async object-literal slot"));
+                };
+                if detail.literal != Some(target) {
                     return Err(corrupt(
                         "async object-literal reverse owner lacks matching slot",
                     ));
                 }
-                self.verify_slot(*continuation, family, *index, SlotDetail::Literal(target))?;
+                self.verify_slot(*continuation, family, *index, *detail)?;
             }
             _ => return Err(corrupt("missing async relationship record")),
         }

@@ -1093,3 +1093,30 @@ The descriptor retains that object only through its owner.
 A diagnostic may re-read those exact companion addresses through their saved
 predecessors on the same borrowed source, subject to the fixture read grant.
 This does not establish a production bound on pattern compilation or scratch work.
+
+### Class and private state in format 68
+
+Apply the [class and private execution roles](native-reclamation-execution-61.md)
+to the format-68 diagnostic.
+Follow the constructor to its prototype and lexical scope, each method and element
+arrow to its constructor, and each computed Symbol field key from that constructor.
+An installed private element retains its declaring scope and any field identity
+through the receiver, including a native receiver when admitted.
+The scope retains the class authority and the methods in its verified prefix.
+It does not retain instances through their private record addresses.
+A suspended activation owns its class builder or heritage slot.
+Preserve the exact activation kind, slot and constructor or scope when checking
+the reverse owner, which adds no edge.
+Until the Code plan, lifecycle, installation prefix and activation joins succeed,
+these remain local candidates and cannot establish membership.
+
+### Suspended slot selectors in format 68
+
+Use the same verified Code and saved slot rules for ordinary async functions,
+generators and async generators.
+Match lexical scope presence to the opener at the selected site, after the exact
+captured scopes and parameter scope.
+Require matching iterator and pattern acquisition offsets and adaptation modes.
+Check pending completion signatures in their saved order against the site's permitted
+paths, including the loop-close form where applicable.
+A structurally valid slot or a count match alone does not discharge these checks.

@@ -16,11 +16,13 @@ use super::{
 use crate::heap::finalization_reachability::{
     aggregate_relationships as aggregate,
     async_from_sync::joined as bridge,
-    async_relationships, async_sites, authority, closure_relationships as closures, collections,
-    decode_point, drain_relationships as drain, finally, generator_relationships as generators,
+    async_relationships, async_sites, authority, binary_relationships as binary,
+    closure_relationships as closures, collections, decode_point, drain_relationships as drain,
+    finally, generator_relationships as generators, is_class_point,
     iterator_relationships as iterators, promise_relationships,
     references::finally_edges,
     relationships::{Image, Joined},
+    verified_slots,
 };
 use crate::{
     compiler::{ScriptProfile, ScriptProgram},
@@ -76,9 +78,11 @@ struct Fixture {
     weak: Image,
     authority: authority::Image,
     generators: generators::Image,
+    binary: binary::Image,
     closures: closures::Image,
     iterators: iterators::Image,
     frames: async_relationships::Image,
+    slot_contexts: BTreeMap<u64, verified_slots::Context>,
     sites: async_sites::Image,
     scheduler: promise_relationships::Image,
     external_ids: BTreeSet<u64>,
@@ -118,6 +122,12 @@ impl Fixture {
     }
 
     fn observe(&mut self, key: &PointKey, value: &[u8]) -> Result<(), StoreError> {
+        if is_class_point(key, value)? {
+            return Err(problem(
+                StoreErrorKind::UnsupportedFormat,
+                "unverified class lifecycle or private element",
+            ));
+        }
         let adapter_point = self.bridge.observe(key, value)?;
         let drain_point = self.drains.observe(key, value)?;
         if key.space == Space::Heap
@@ -148,9 +158,10 @@ impl Fixture {
         self.sites.observe(key, value)?;
         let closure_point = self.closures.observe(key, value)?;
         let iterator_point = self.iterators.observe(key, value)?;
+        let binary_point = self.binary.observe(key, value)?;
         let aggregate_point = self.aggregate.observe(key, value)?;
         let finally_point = self.finally.observe(key, value)?;
-        if drain_point || aggregate_point || closure_point || iterator_point {
+        if drain_point || aggregate_point || closure_point || iterator_point || binary_point {
             return Ok(());
         }
         if adapter_point {
@@ -264,6 +275,7 @@ enum Phase {
     Frames(Option<async_relationships::Key>),
     Closures(Option<closures::Key>),
     Iterators(Option<iterators::Key>),
+    Binary(Option<binary::Key>),
     Generators(Option<generators::Key>),
     Complete,
 }
@@ -383,6 +395,19 @@ impl<S: FinalizationInventorySource> Verification<'_, S> {
                         }
                     }
                     Phase::Iterators(Some(index))
+                }
+                None => Phase::Binary(None),
+            },
+            Phase::Binary(after) => match self.image.binary.next_key(after) {
+                Some(index) => {
+                    match self.image.binary.verify(index)? {
+                        binary::Joined::View { owner, buffer } => {
+                            self.image.edge(Object(owner), Object(buffer))?
+                        }
+                        binary::Joined::Buffer { owner, .. } => self.image.node(Object(owner))?,
+                        binary::Joined::Page { .. } => {}
+                    }
+                    Phase::Binary(Some(index))
                 }
                 None => Phase::Generators(None),
             },
@@ -617,6 +642,17 @@ impl<S: FinalizationInventorySource> Verification<'_, S> {
 
     fn check_frames(&mut self, index: async_relationships::Key) -> Result<(), StoreError> {
         let fixture = &mut self.image;
+        if let async_relationships::Key::Slot(id, family, slot) = index {
+            let candidate = fixture
+                .frames
+                .candidate(id, family, slot)
+                .ok_or_else(|| corrupt("missing ordinary async candidate"))?;
+            let context = fixture
+                .slot_contexts
+                .get(&id)
+                .ok_or_else(|| corrupt("unverified ordinary async slot owner"))?;
+            context.verify(slot, candidate)?;
+        }
         match fixture.frames.verify(index)? {
             async_relationships::Joined::NoEdges => {}
             async_relationships::Joined::NeedsSite {
@@ -636,7 +672,20 @@ impl<S: FinalizationInventorySource> Verification<'_, S> {
                 if program.source_digest() != Some(code.source) {
                     return Err(corrupt("wrong suspension Code source"));
                 }
-                fixture.sites.verify(continuation, header, &program)?;
+                let verified = fixture.sites.verify(continuation, header, &program)?;
+                let context = fixture.frames.context(
+                    continuation,
+                    &verified.site,
+                    &program,
+                    verified.captured_scopes,
+                )?;
+                if fixture
+                    .slot_contexts
+                    .insert(continuation, context)
+                    .is_some()
+                {
+                    return Err(corrupt("duplicate ordinary async slot context"));
+                }
             }
             async_relationships::Joined::NeedsAsyncGeneratorOwner {
                 promise,

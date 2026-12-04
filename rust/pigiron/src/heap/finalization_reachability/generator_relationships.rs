@@ -8,9 +8,10 @@ use std::{
 };
 
 use super::{
-    async_frames::{Slot, ValueEncoding},
+    async_relationships::{slot_context, SlotDetail as Detail, SlotFamily as Family},
     async_sites, generator_slots,
     references::LocalNode,
+    verified_slots::{Candidate, Context},
     PROFILE,
 };
 use crate::{
@@ -36,27 +37,6 @@ pub(crate) enum Key {
     Reverse(ObjectId),
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
-pub(crate) enum Family {
-    Scope,
-    Value,
-    Pending,
-    ForOf,
-    ForIn,
-    Pattern,
-    Reference,
-    Spread,
-    Literal,
-}
-
-#[derive(Clone, Copy)]
-enum Detail {
-    Scope(Option<ObjectId>),
-    Value(ValueEncoding),
-    Literal(ObjectId),
-    Plain,
-}
-
 #[derive(Default)]
 struct Frame {
     status: Option<GeneratorStatus>,
@@ -69,13 +49,7 @@ struct Frame {
     counts: [u32; 9],
     delegate: Option<Option<u32>>,
     close: Option<[u8; PENDING_PREFIX_BYTES + 1]>,
-    checked: Option<Checked>,
-}
-
-struct Checked {
-    captures: Vec<ObjectId>,
-    operands: u32,
-    empty_completion: bool,
+    checked: Option<Context>,
 }
 
 #[derive(Default)]
@@ -155,22 +129,12 @@ impl Image {
                     slot,
                 } => {
                     let from = owner(id);
-                    let (family, detail) = match slot {
-                        Slot::Scope(scope) => {
-                            if scope.is_some_and(|id| !self.scopes.insert((from, id))) {
-                                return Err(corrupt("duplicate generator scope identity"));
-                            }
-                            (Family::Scope, Detail::Scope(scope))
+                    let (family, detail) = Detail::from_slot(slot);
+                    if let Candidate::Scope(Some(scope)) = detail.candidate {
+                        if !self.scopes.insert((from, scope)) {
+                            return Err(corrupt("duplicate generator scope identity"));
                         }
-                        Slot::Value { encoding, .. } => (Family::Value, Detail::Value(encoding)),
-                        Slot::Pending(_) => (Family::Pending, Detail::Plain),
-                        Slot::ForOf(_) => (Family::ForOf, Detail::Plain),
-                        Slot::ForIn(_) => (Family::ForIn, Detail::Plain),
-                        Slot::Pattern(_) => (Family::Pattern, Detail::Plain),
-                        Slot::Reference(_) => (Family::Reference, Detail::Plain),
-                        Slot::Spread(_) => (Family::Spread, Detail::Plain),
-                        Slot::Literal(record) => (Family::Literal, Detail::Literal(record.target)),
-                    };
+                    }
                     if !self.keys.insert(Key::Slot(from, family, index)) {
                         return Err(corrupt("duplicate generator slot"));
                     }
@@ -356,17 +320,18 @@ impl Image {
                     }
                     _ => return Err(corrupt("invalid generator owner")),
                 };
-                let layout = layout.layout(site.operand_count, site.saved_completion_count)?;
+                let mut layout = layout.layout(site.operand_count, site.saved_completion_count)?;
+                if frame.close.is_some() {
+                    layout.offset |= ASYNC_CLOSE_BIT;
+                }
                 let captures =
                     sites.check_generator(layout, program, frame.asynchronous.is_some(), &site)?;
-                set(
-                    &mut frame.checked,
-                    Checked {
-                        captures: captures.to_vec(),
-                        operands: layout.operand_count,
-                        empty_completion: site.requires_empty_completion,
-                    },
-                )?;
+                let context = slot_context(layout, &site, program, captures, |index| {
+                    self.slots
+                        .get(&(id, Family::Pending, index))
+                        .map(|slot| slot.candidate)
+                })?;
+                set(&mut frame.checked, context)?;
             }
             Key::Slot(id, family, index) => {
                 let frame = self
@@ -380,38 +345,16 @@ impl Image {
                 if frame.counts[family as usize] <= index {
                     return Err(corrupt("generator slot exceeds frame extent"));
                 }
-                match self
+                let detail = self
                     .slots
                     .get(&(id, family, index))
-                    .copied()
-                    .ok_or_else(|| corrupt("missing generator slot obligation"))?
+                    .ok_or_else(|| corrupt("missing generator slot obligation"))?;
+                checked.verify(index, detail.candidate)?;
+                if detail
+                    .literal
+                    .is_some_and(|target| self.reverse.get(&target) != Some(&(id, index)))
                 {
-                    Detail::Scope(scope) => {
-                        let i = index as usize;
-                        if checked
-                            .captures
-                            .get(i)
-                            .is_some_and(|capture| Some(*capture) != scope)
-                            || (i == checked.captures.len() && scope.is_none())
-                        {
-                            return Err(corrupt("generator captured or parameter scope mismatch"));
-                        }
-                    }
-                    Detail::Value(encoding) => {
-                        let optional = index == 1 || index >= 2 + checked.operands;
-                        if (optional && encoding == ValueEncoding::Required)
-                            || (!optional && encoding == ValueEncoding::PresentOptional)
-                            || (index == 1
-                                && checked.empty_completion
-                                && encoding != ValueEncoding::Empty)
-                        {
-                            return Err(corrupt("generator value does not fit verified slot"));
-                        }
-                    }
-                    Detail::Literal(target) if self.reverse.get(&target) != Some(&(id, index)) => {
-                        return Err(corrupt("missing generator literal reverse owner"));
-                    }
-                    _ => {}
+                    return Err(corrupt("missing generator literal reverse owner"));
                 }
             }
             Key::Reverse(target) => {
@@ -422,7 +365,11 @@ impl Image {
                     .ok_or_else(|| corrupt("missing generator reverse obligation"))?;
                 if !self.frames.get(&id).is_some_and(|frame| {
                     frame.checked.is_some() && index < frame.counts[Family::Literal as usize]
-                }) || !matches!(self.slots.get(&(id, Family::Literal, index)), Some(Detail::Literal(found)) if *found == target)
+                }) || self
+                    .slots
+                    .get(&(id, Family::Literal, index))
+                    .and_then(|slot| slot.literal)
+                    != Some(target)
                 {
                     return Err(corrupt("orphan generator literal reverse owner"));
                 }

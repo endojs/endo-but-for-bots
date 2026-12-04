@@ -11,7 +11,9 @@ use crate::{
 
 const PROFILE: ScriptProfile = ScriptProfile::FinalizationRegistry68;
 const COMPARTMENT: u64 = 1;
-const FUEL: u64 = 1_000_000;
+// Allow the ordinary fixture work plus the profile's one credit per
+// started 64 bytes for the largest sparse backing allocation.
+const FUEL: u64 = 1_000_000 + (100 * 1024 * 1024 / 64);
 // The guest fixtures use keys below 256 bytes and artifacts below 1 MiB.
 // These bounds are fixture allowances, independent of the engine's limits.
 fn read_grant() -> Budget {
@@ -28,10 +30,11 @@ fn seed(group: &mut impl StoreGroup, create: &str, edit: &str) {
 }
 
 fn run(group: &mut impl StoreGroup, script: &str) {
-    assert!(matches!(
-        run_delivery(group, COMPARTMENT, script, FUEL).unwrap(),
-        DeliveryProgress::Quiescent { .. }
-    ));
+    let progress = run_delivery(group, COMPARTMENT, script, FUEL).unwrap();
+    assert!(
+        matches!(progress, DeliveryProgress::Quiescent { .. }),
+        "{progress:?} for {script}"
+    );
 }
 
 fn publish(group: impl StoreGroup, revision: &str) {
@@ -611,40 +614,7 @@ fn generator_frames_only_retain_targets_through_live_owners_across_reopen() {
         syncValue = asyncValue = dead = active = undefined;
     "#;
     const FINISH: &str = "parked.next(); wake(undefined);";
-    let fixture = layout_tests::Fixture::new();
-    let mem = MemoryStore::new();
-    let sql = SqliteStore::open_finalization_cells(fixture.database()).unwrap();
-    let mut a = mem.begin(None).unwrap();
-    let mut b = sql.begin(None).unwrap();
-    seed(&mut a, CREATE, FINISH);
-    seed(&mut b, CREATE, FINISH);
-    publish(a, "parked");
-    publish(b, "parked");
-    drop(sql);
-    let sql = SqliteStore::open_finalization_cells(fixture.database()).unwrap();
-    let mut a = mem.begin(Some("parked")).unwrap();
-    let mut b = sql.begin(Some("parked")).unwrap();
-    let before = [true, true, false];
-    assert_eq!(
-        witness_membership(a.finalization_inventory().unwrap()),
-        before
-    );
-    assert_eq!(
-        witness_membership(b.finalization_inventory().unwrap()),
-        before
-    );
-    run(&mut a, FINISH);
-    run(&mut b, FINISH);
-    assert_eq!(
-        witness_membership(a.finalization_inventory().unwrap()),
-        [false; 3]
-    );
-    assert_eq!(
-        witness_membership(b.finalization_inventory().unwrap()),
-        [false; 3]
-    );
-    a.discard().unwrap();
-    b.discard().unwrap();
+    paired_lifetimes(CREATE, FINISH, &[true, true, false], &[false; 3]);
 }
 
 #[test]
@@ -728,37 +698,93 @@ fn exhausted_cursor_and_replaced_regexp_property_release_their_targets() {
         registry.register(pattern.lastIndex, undefined);
     "#;
     const FINISH: &str = "iterator.next(); iterator.next(); pattern.lastIndex = 0;";
+    paired_lifetimes(CREATE, FINISH, &[true; 3], &[false; 3]);
+}
+
+fn paired_lifetimes(create: &str, edit: &str, before: &[bool], after: &[bool]) {
     let fixture = layout_tests::Fixture::new();
     let mem = MemoryStore::new();
     let sql = SqliteStore::open_finalization_cells(fixture.database()).unwrap();
     let mut a = mem.begin(None).unwrap();
     let mut b = sql.begin(None).unwrap();
-    seed(&mut a, CREATE, FINISH);
-    seed(&mut b, CREATE, FINISH);
-    publish(a, "cursor");
-    publish(b, "cursor");
+    seed(&mut a, create, edit);
+    seed(&mut b, create, edit);
+    publish(a, "before");
+    publish(b, "before");
     drop(sql);
     let sql = SqliteStore::open_finalization_cells(fixture.database()).unwrap();
-    let mut a = mem.begin(Some("cursor")).unwrap();
-    let mut b = sql.begin(Some("cursor")).unwrap();
+    let mut a = mem.begin(Some("before")).unwrap();
+    let mut b = sql.begin(Some("before")).unwrap();
     assert_eq!(
         witness_membership(a.finalization_inventory().unwrap()),
-        [true; 3]
+        before
     );
     assert_eq!(
         witness_membership(b.finalization_inventory().unwrap()),
-        [true; 3]
+        before
     );
-    run(&mut a, FINISH);
-    run(&mut b, FINISH);
+    run(&mut a, edit);
+    run(&mut b, edit);
     assert_eq!(
         witness_membership(a.finalization_inventory().unwrap()),
-        [false; 3]
+        after
     );
     assert_eq!(
         witness_membership(b.finalization_inventory().unwrap()),
-        [false; 3]
+        after
     );
     a.discard().unwrap();
     b.discard().unwrap();
+    let a = mem.begin(Some("before")).unwrap();
+    let b = sql.begin(Some("before")).unwrap();
+    assert_eq!(
+        witness_membership(a.finalization_inventory().unwrap()),
+        before
+    );
+    assert_eq!(
+        witness_membership(b.finalization_inventory().unwrap()),
+        before
+    );
+    a.discard().unwrap();
+    b.discard().unwrap();
+}
+
+#[test]
+fn hardened_sparse_100_mib_view_reaches_its_buffer_through_a_tiny_alias() {
+    const CREATE: &str = r#"
+        const registry = new FinalizationRegistry(() => {});
+        let full = new Uint8Array(104857600);
+        let tiny = new Uint8Array(full.buffer, 4096, 1);
+        full[0] = 23;
+        full[104857599] = 77;
+        harden(full);
+        registry.register(full.buffer, undefined);
+        registry.register(full, undefined);
+        registry.register(tiny, undefined);
+        full = undefined;
+    "#;
+    const DROP: &str = r#"
+        if (new Uint8Array(tiny.buffer)[104857599] !== 77) throw 1;
+        tiny = undefined;
+    "#;
+    paired_lifetimes(CREATE, DROP, &[true, false, true], &[false; 3]);
+}
+
+#[test]
+fn saved_return_value_is_retained_by_pending_finally_until_resume() {
+    const CREATE: &str = r#"
+        const registry = new FinalizationRegistry(() => {});
+        let wake;
+        const pending = new Promise(resolve => { wake = resolve; });
+        function make() {
+            const target = {};
+            registry.register(target, undefined);
+            return target;
+        }
+        async function park() {
+            try { return make(); } finally { await pending; }
+        }
+        park();
+    "#;
+    paired_lifetimes(CREATE, "wake(undefined);", &[true], &[false]);
 }

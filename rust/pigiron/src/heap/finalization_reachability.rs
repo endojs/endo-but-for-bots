@@ -244,7 +244,23 @@ pub(crate) mod async_sites;
 #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) mod authority;
 #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+pub(crate) mod binary_relationships;
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+mod classes;
+#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) mod closure_relationships;
+#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+pub(crate) mod verified_slots;
+
+#[cfg(all(
+    test,
+    feature = "gc-queries",
+    feature = "native-sqlite",
+    not(target_arch = "wasm32")
+))]
+pub(crate) fn is_class_point(key: &PointKey, record: &[u8]) -> Result<bool, StoreError> {
+    Ok(classes::decode_point(key, record)?.is_some())
+}
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 mod closures;
 #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
