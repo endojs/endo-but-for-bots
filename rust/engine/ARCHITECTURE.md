@@ -364,7 +364,7 @@ Canonical NaNs are enforced on slot construction and independently by the snapsh
 
 The current meter release is `ironhorse-meter-10`.
 The release name and table digest are both needed: releases 3, 4 and 5 share weights
-but differ in charging/admission policy, and so do releases 6 through 10.
+but differ in charging/admission policy, and so do releases 6 to 10.
 The VM, compiler and regexp engine use the shared cost definitions.
 Golden runtime, compilation and carried-state vectors pin results and costs.
 XS computron differences are advisory telemetry, not the IronHorse release contract.

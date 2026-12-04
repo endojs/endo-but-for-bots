@@ -1194,15 +1194,17 @@ jobs:
         run: cargo test --locked -p ironhorse-compile -p ironhorse-regexp -p ironhorse-262 -p ironhorse-fuzz --features ironhorse-compile/parity,ironhorse-regexp/parity
       - name: Test the SES realm profiles and prelude reach (artifacts above)
         working-directory: rust/engine
-        # The only lane where these two run rather than skip. Carries the same
-        # parity features as the step above so both share one build of the
-        # crates they have in common.
+        # The only lane where these run rather than skip (`harden_large_bytes`
+        # and the last case of `descriptors_index_keys` harden large byte
+        # frames under the SES boot). Carries the same parity features as the
+        # step above so both share one build of the crates they have in
+        # common.
         env:
           RUST_MIN_STACK: '33554432'
           # Assert rather than skip: both artifacts were generated above.
           IRONHORSE_SES_SHIM_REQUIRED: '1'
           IRONHORSE_SES_PRELUDE_REQUIRED: '1'
-        run: cargo test --locked -p ironhorse-vm --test ses_boot_intrinsics --test ses_prelude_reach --features ironhorse-compile/parity,ironhorse-regexp/parity
+        run: cargo test --locked -p ironhorse-vm --test ses_boot_intrinsics --test ses_prelude_reach --test harden_large_bytes --test descriptors_index_keys --features ironhorse-compile/parity,ironhorse-regexp/parity
       - name: Gate the committed try/catch expectation slice
         working-directory: rust/engine
         env:
