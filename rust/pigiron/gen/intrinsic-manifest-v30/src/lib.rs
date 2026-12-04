@@ -49,6 +49,8 @@ impl Id {
     }
 }
 
+// req: INTRINSIC-OBJENUM-EQUALITY-1
+// The six manifest record and value types use derived structural equality.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Value {
     Undefined,

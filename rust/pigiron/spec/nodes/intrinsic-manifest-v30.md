@@ -117,6 +117,15 @@ Reference addresses and the initialization strategy are outside the standalone c
 
 ## Requirements
 
+- **INTRINSIC-OBJENUM-EQUALITY-1** Two Rust values of the same revision-local type
+  (`Value`, `Property`, `OwnProperty`, `Object`, `GlobalValue`, or `Global`)
+  compare equal exactly when their variants, if present, match and every field
+  compares equal.
+  Compare strings by content, `NumberBits` by all 64 bits, and optional IDs by
+  presence and identity.
+  Compare own-property slices by length and their elements in order, including all
+  flags and nested property values, regardless of where the slices are stored.
+  This rule applies to records constructed by Rust callers as well as manifest entries.
 - **INTRINSIC-OBJENUM-ID-1** Return exactly 251 IDs from `objects()` in ascending
   UTF-8 byte order of their distinct names.
   Form the inventory by lifting the 249 v29 IDs and adding exactly `Object.entries`
@@ -184,6 +193,8 @@ unpaired surrogate. Run each variation separately.
 
 | Observation | Input | Expected | Requirement |
 | --- | --- | --- | --- |
+| Compare metadata | Independently stored equal own-property sequences, then sequences with one entry changed, reordered, or removed | Equal in the first case and unequal in the other three | INTRINSIC-OBJENUM-EQUALITY-1 |
+| Compare descriptors and recipes | Change one field at a time, including a Data property's writable flag, an accessor's setter, a static recipe's payload, and a number's sign bit | Each pair compares unequal | INTRINSIC-OBJENUM-EQUALITY-1 |
 | Compare inventories and inverses | Every v29 ID and every v30 ID | Sorted set union with exactly the two added names, 249 inverse pairs, two absent projections | INTRINSIC-OBJENUM-ID-1, INTRINSIC-OBJENUM-LIFT-1 |
 | Canonical intrinsic lookup | `Object.entries`, `Object.values`, and `Object.keys` | Three distinct IDs and the third projects to v29 | INTRINSIC-OBJENUM-ID-1, INTRINSIC-OBJENUM-LIFT-1 |
 | Array aliases | `Array.prototype.entries`, `Array.prototype.values`, and the Array prototype Symbol.iterator row | Both methods project to v29 and remain distinct from the new Object methods; the Symbol.iterator row still references the lifted Array.prototype.values ID | INTRINSIC-OBJENUM-LIFT-1, INTRINSIC-OBJENUM-GRAPH-1 |
@@ -208,6 +219,9 @@ Derive the frozen flags from the lockdown baseline and the insertion order from 
 contract. This oracle uses the specified metadata rather than reflection on a host engine.
 
 ## Decisions
+
+The [record equality decision](../decisions/manifest-record-equality.md) governs
+comparisons by trusted Rust callers.
 
 The [intrinsic manifest interface](../decisions/intrinsic-manifest-interface.md) places
 canonical guest encoding, compartment initialization and dispatch in the VM.
