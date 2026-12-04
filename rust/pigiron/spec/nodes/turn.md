@@ -21,6 +21,10 @@ order and decides when to publish a checkpoint.
 - A **delivery**, or **crank**, is one consumer scheduler step that starts with a message and
   drains all runnable jobs, including jobs enqueued during the drain, in the specified order.
   The consumer may stage it alongside earlier quiescent deliveries awaiting publication.
+- A **cleanup delivery** is an ordered, replayable input that the trusted consumer submits
+  to run [FinalizationRegistry](finalization-registry.md) cleanup in an admitting profile.
+  A quiet vat stays asleep until the consumer schedules a delivery.
+  [Private reclamation work](heap-reclamation.md) executes no cleanup callbacks.
 - **Quiescence** means the current delivery has ended and the VM has no executing or runnable
   job. Unresolved promises awaiting future inputs and staged outbound work are compatible with
   quiescence.

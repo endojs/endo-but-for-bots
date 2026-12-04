@@ -95,7 +95,10 @@ export interface IntrinsicReference {
   its own value.
   Preserve all observable membership and values across restart. Physical collection,
   cache eviction and reopening cannot change guest behavior or deterministic fuel.
-  The profile exposes no WeakRef or FinalizationRegistry and schedules no finalizer jobs.
+  The profile exposes no WeakRef.
+  [FinalizationRegistry](finalization-registry.md) defines the pending release obligations
+  for registration edges, durable cleanup state, and the boundary at which cleanup can
+  affect guest behavior.
   Reopening restores authorized access through those roots and the applicable boundary protocol.
   An internal identity, a guessed key, or a record's presence provides no authority to obtain a
   host handle.

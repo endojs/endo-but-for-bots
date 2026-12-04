@@ -21,6 +21,8 @@ adds no separately callable Rust API. Use the existing [language](language.md),
 [realm](realm.md), [cold point](vat-wake.md) and [maintenance](heap-reclamation.md)
 contracts. The [private native profile 67](weak-native67.md) specifies the base tuple and
 point layout.
+The release also requires [FinalizationRegistry](finalization-registry.md) under its own
+admission and cleanup contract.
 Executing the successor supplies no authority to run destructive maintenance. A
 backend may defer that operation until its exact tuple and layout qualify.
 
@@ -41,7 +43,8 @@ and authorize sweep before it may remove committed data.
   except `set` with length 2. Methods are callable and nonconstructible.
   Apply the existing locked manifest descriptor, own-key order and protection
   rules. Expose no collection enumeration, size, clear, species or post-ES2025
-  methods and no WeakRef or FinalizationRegistry via any guest authority.
+  methods.
+  WeakRef remains excluded from guest authority.
 - **WEAK-CONSTRUCT-1** — Calls with absent NewTarget throw TypeError before
   reading the supplied iterable. Construction reads the effective NewTarget's
   prototype once before allocating the empty branded ordinary object. A
@@ -156,8 +159,8 @@ and authorize sweep before it may remove committed data.
   owned companions, with a publication plan that preserves checkpoint and
   transfer validation at each visible head. Use the consumer's exclusive,
   expected-head boundary and unique marker. Maintenance advances no guest
-  frontier, changes no delivery budget, and performs no guest code, hooks,
-  output or finalizers. Preserve existing output batches and identities.
+  frontier, changes no delivery budget, and executes no guest code or hooks.
+  Preserve existing output batches and identities and create no output.
   Ordinary wake, transfer and delivery require no maintenance work.
 - **WEAK-COMPAT-1** — Admit only a fresh explicitly selected successor tuple
   with recorded format, profile/mask, manifest, schedule and type/point codecs.

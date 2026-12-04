@@ -26,6 +26,7 @@ Implementation and conformance evidence are separate from descriptor coverage.
 | Text | String constructor and String prototype with toString and valueOf | Complete String constructor and prototype methods; add RegExp, String iterator and RegExp string iterator prototypes. Use deterministic locale-sensitive results. |
 | Indexed collections | Array constructor and Array prototype with join, map, keys, values, entries and the Symbol.iterator alias; Array Iterator prototype; Uint8Array and abstract TypedArray chains | Complete Array and TypedArray methods, species accessors, Array unscopables object, and the other concrete typed arrays: Int8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array, Float16Array, Float32Array, Float64Array, BigInt64Array and BigUint64Array. Preserve aliases such as Array.prototype.values and its Symbol.iterator method. |
 | Keyed collections | Map and selected accessors/methods | Complete Map, Set, WeakMap and WeakSet, including collection species and iterator prototypes, Symbol.iterator aliases and Set keys/values identity. Preserve ephemeron semantics, independently of wrapper integrity. |
+| Finalization | No roots | Add the shared FinalizationRegistry constructor, prototype and standard methods under the [FinalizationRegistry contract](../nodes/finalization-registry.md). Admission remains pending and requires a successor to the locked v33 manifest. |
 | Binary data and structured data | ArrayBuffer constructor, prototype and byteLength getter | Complete unshared ArrayBuffer, including its specified resizable, transfer and detached behavior, DataView and JSON. Exclude shared memory. |
 | Control abstraction | Promise constructor/species/then/all/reject/resolve, shared Iterator prototype with its identity method and two accessors, Iterator constructor, AsyncFunction prototype and inert constructor | Complete Promise, the iterator family (Iterator, iterator helper, wrapped and for-in iterator prototypes), async iterator and async-from-sync iterator prototypes, generator and async-generator function/object prototype families, and their distinct inert dynamic constructors. Audit language and built-in entry paths into all these graphs. |
 | Reflection | Reflect.ownKeys | Complete Reflect and Proxy according to the [guest contract](../nodes/proxy-guest-family.md), including revocation and trap-free native harden rejection. Require [independent qualification](proxy-guest-qualification.md). |
@@ -46,10 +47,9 @@ release profile and resolved without restoring per-object records.
   ordinary, generator, async and async-generator function prototypes. Direct
   access, aliasing, prototype traversal, and endowments must preserve the exclusion
   of runtime compilation.
-- Omit Intl, SharedArrayBuffer, Atomics, WeakRef and FinalizationRegistry, including
+- Omit Intl, SharedArrayBuffer, Atomics and WeakRef, including
   paths through aliases or host endowments that would confer those facilities.
-  The release has no host API globals, shared memory, finalizer jobs or ambient
-  entropy.
+  The release has no host API globals, shared memory or ambient entropy.
 - Omit Math.random and Date.now. A Date call without new, or construction without
   arguments, throws TypeError. Date parsing and time operations obey the realm
   decision, including UTC local operations.

@@ -35,9 +35,11 @@ the [realm decision](../decisions/realm-capabilities.md).
 Admitted features include ASI, full Unicode identifiers and UTF-16 strings, arrow functions,
 lexical and variable declarations, classes, generators,
 [ordinary strict `arguments`](arguments-object.md), iteration,
-Promises and async functions, Arrays, boxed primitives, Map, Set, WeakMap and WeakSet,
+Promises and async functions, Arrays, boxed primitives, Map, Set, WeakMap, WeakSet,
 Symbols and [BigInt](bigint-integration-roadmap.md), regular expressions, and unshared
 ArrayBuffers and typed arrays.
+[FinalizationRegistry](finalization-registry.md) is required for the release and its
+admission is pending.
 The [artifact decision](../decisions/aot-artifact.md) distinguishes these release requirements
 from the implementation milestones.
 
@@ -102,8 +104,10 @@ construction, cause installation, canonical Error identity and persistence.
   admits composition, including the observable set-like argument protocol.
 - **LANG-WEAK-1** — Provide WeakMap and WeakSet with ECMAScript receiver checks,
   key admissibility, identity comparison, and ephemeron semantics.
-  The deterministic profile omits WeakRef and FinalizationRegistry and schedules no
-  finalizer jobs. The [heap contract](heap.md) defines restart and reclamation behavior.
+  The deterministic profile omits WeakRef.
+  The [heap contract](heap.md) defines restart and reclamation behavior.
+  [FinalizationRegistry](finalization-registry.md) defines the separate release
+  requirements for finalization and cleanup jobs.
 - **LANG-ARRAY-1** — Preserve Array exotic length, indexed property semantics, and observable
   property order and descriptors.
   Preserve holes and inherited indexed properties separately from own `undefined` values.
@@ -149,7 +153,7 @@ construction, cause installation, canonical Error identity and persistence.
 | LANG-MAP-1 | Consume the first entry of a Map iterator, keep it and its Map reachable, and reopen. Delete an unvisited entry and insert a new one before continuing the iterator. | The iterator resumes at its original cursor, skips the deletion, and visits the appended entry in ECMAScript order. |
 | LANG-OBJECTS-1 | Run `let o = {}; let n = 0; Object(o, n = 1) === o && new Object(o) === o && n === 1 && Object() !== Object() && Object.getPrototypeOf(new Object(null)) === Object.prototype && Object.getPrototypeOf(Object(undefined)) === Object.prototype;`. | The result is `true`. The second argument is evaluated for its effects. |
 | LANG-VALUES-1 | Run `const x = Object(1); Object.getPrototypeOf(x) === Number.prototype && x.valueOf() === 1 && Object.prototype.valueOf.call(1).valueOf() === 1;`. | The result is `true` and the wrappers have ordinary object identity. |
-| LANG-WEAK-1 | Use an object and an unregistered symbol as weak keys. Try a registered symbol with WeakMap.prototype.set and WeakSet.prototype.add. Inspect the initial bindings for WeakRef and FinalizationRegistry. | The object and unregistered symbol are accepted by identity. The registered symbol produces TypeError in each insertion. Both excluded bindings are absent. |
+| LANG-WEAK-1 | Use an object and an unregistered symbol as weak keys. Try a registered symbol with WeakMap.prototype.set and WeakSet.prototype.add. Inspect the initial binding for WeakRef. | The object and unregistered symbol are accepted by identity. The registered symbol produces TypeError in each insertion. WeakRef is absent. |
 | LANG-ARRAY-1 | Set `let a = [, undefined, 3];` and retain it across restart. Then inspect `a.length`, `Object.hasOwn(a, "0")`, and `Object.hasOwn(a, "1")`; also shrink and re-extend its length. | The original length is `3`, index 0 is a hole and index 1 is an own property. Re-extending after truncation does not restore the removed element. |
 | LANG-ARRAY-1 | Use a custom prototype with an indexed property and an Array with a hole at that index. Separately try to truncate an Array past a nonconfigurable index. | The hole reads through the prototype and creates no own property. The failed truncation preserves the nonconfigurable index, sets length according to ECMAScript partial-shrink behavior and throws `TypeError` in strict mode. |
 | LANG-BINARY-1 | Retain a buffer, two overlapping views and an independent copy from one view. Reopen, write `258` to the shared region through one view and access it through the other. Check their `buffer` identities, offsets and lengths. | The other view reads `2`, the copy keeps its earlier bytes, and both views still reference the original buffer. |

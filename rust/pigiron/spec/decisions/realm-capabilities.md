@@ -118,13 +118,16 @@ installed descriptors and links. The API shapes and manifest assignments are eng
   ECMAScript internal method cannot prevent extensions, including views over resizable buffers.
   Reject either with `TypeError` without invoking traps or changing the input graph.
   Outside native harden, Proxy and typed-array operations follow ECMAScript.
-- Ambient clocks, randomness, host process and browser APIs, shared-memory coordination,
-  and garbage-collection observation are outside the release.
-  Omit `Intl`, `SharedArrayBuffer`, `Atomics`, `WeakRef` and
-  `FinalizationRegistry` from Script globals. The profile grants no access to the two
-  excluded collection-observation constructors through intrinsic aliases or endowments,
-  and schedules no finalizer jobs. Keep WeakMap and WeakSet with standard ephemeron
-  semantics. The [heap contract](../nodes/heap.md) governs their persistence.
+- Ambient clocks, randomness, host process and browser APIs, and shared-memory coordination
+  are outside the release.
+  Omit `Intl`, `SharedArrayBuffer`, `Atomics` and `WeakRef` from Script globals and
+  exclude paths to those facilities through intrinsic aliases or endowments.
+  Include WeakMap and WeakSet with standard weak collection semantics.
+  The [heap contract](../nodes/heap.md) governs their persistence.
+  The release also requires [FinalizationRegistry](../nodes/finalization-registry.md)
+  with replayable cleanup deliveries submitted by the trusted consumer.
+  Cleanup leaves a quiet vat asleep until the consumer schedules a delivery.
+  Admission remains pending.
   Omit `Math.random` and `Date.now` from the installed surface.
   A Date call without `new`, or a Date construction with no argument, throws
   `TypeError`. Explicit Date construction, parsing and UTC access remain available.

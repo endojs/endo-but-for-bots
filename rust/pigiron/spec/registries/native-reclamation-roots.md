@@ -129,7 +129,11 @@ key admissibility rules.
 
 Profiles exposing neither weak collection supply evidence for the strong-edge contract.
 A profile exposing weak collections qualifies the fixed-point and membership checks before
-advertising reclamation. This contract adds no WeakRef, finalizers or observable cleanup timing.
+advertising reclamation.
+The [FinalizationRegistry contract](../nodes/finalization-registry.md) supplies separate
+release requirements for registration edges and cleanup state.
+Any future reclamation support for a tuple that admits registries must qualify those
+record roles and edges before permitting deletion.
 
 ## Read-only format 16 classifier coverage
 

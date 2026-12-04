@@ -96,9 +96,15 @@ Compile with `ScriptProfile::WeakCollections67`, initialize the SQLite store wit
 `SqliteStore::open_weak_collections`, and provision with `create_weak_collections_compartment`.
 After publication, `SqliteStore::open` recognizes the existing store layout.
 The [native restart tests](tests/weak_collections.rs) compare uninterrupted execution
-with resuming a saved Promise resolver, generator or async generator in a fresh process.
+with resuming a saved Promise resolver, generator or async generator through a WeakMap
+in a fresh process.
 Weak entry reclamation and checkpoint exchange for this development profile are still
 under qualification.
+The release also requires [FinalizationRegistry](spec/nodes/finalization-registry.md).
+The consumer schedules callbacks with a replayable cleanup delivery.
+A quiet vat stays asleep until scheduled.
+The successor intrinsic manifest describes the constructor, prototype, `register` and
+`unregister`. Guest registration and cleanup execution are still pending.
 
 The [project charter](spec/decisions/project-charter.md) records the owner's requirements.
 The graph defines the release requirements. The Rust crate currently realizes the first slices.
