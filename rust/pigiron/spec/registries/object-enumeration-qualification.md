@@ -2,7 +2,7 @@
 id: object-enumeration-qualification
 kind: registry
 target: rust
-depends: [object-enumeration-guest-family, proxy-native-profile, proxy-guest-qualification, script-reflection-keys, script-wire-evolution, intrinsic-metadata-provider, meter, store, turn, test262]
+depends: [object-enumeration-guest-family, intrinsic-manifest-v30, proxy-native-profile, proxy-guest-qualification, script-reflection-keys, script-wire-evolution, intrinsic-metadata-provider, meter, store, turn, test262]
 affects: [OBJENUM-INTRINSIC-1, OBJENUM-WORK-1, OBJENUM-DURABLE-1, OBJENUM-QUAL-1]
 ---
 
@@ -19,6 +19,11 @@ validation. Tuple number and routing choices are registration work. A decision t
 change a quota or supplemental debit alters which guest deliveries complete at a
 given grant, so freeze those policy values before assigning the successor's
 schedule identity.
+
+Reserve `locked-realm-bootstrap-v30` for opt-in native development of the
+[closed enumeration manifest](../nodes/intrinsic-manifest-v30.md).
+The reservation assigns metadata only. Release tuple, format, default routing and
+browser admission remain unassigned.
 
 ## Key, value and result work
 
