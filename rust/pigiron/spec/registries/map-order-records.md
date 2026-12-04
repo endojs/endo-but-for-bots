@@ -379,3 +379,17 @@ The parent test including fixture creation took 399.67 seconds.
 cargo test --locked -p pigiron --features native-sqlite,conformance-cli \
   --test vat_wake cold_bound_object_map_profile63_at_two_scales -- --exact --nocapture
 ```
+
+### Native bound Map lookup on development profile 64
+
+A cold SQLite process looked up an object by its persistent object key in Maps of
+1,024 and 1,000,000 entries.
+Both lookups performed **155 logical reads (7,352 bytes) and used 68 credits**.
+Each accessed exactly one entry and left unrelated key and value bodies unread.
+Both runs read 138 SQLite records (7,543 bytes), wrote 35 (4,759 bytes), and
+took 9,647 SQLite VM steps with zero foreground full-scan steps.
+The separate schema check used 24 statements, 1,332 VM steps and 156 catalog
+full-scan steps at both sizes.
+The main database files at reopen were 602,112 and 525,541,376 bytes, respectively.
+Run the profile 63 command above with `--release` and the test name
+`cold_bound_object_map_profile64_at_two_scales`.
