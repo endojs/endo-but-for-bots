@@ -515,6 +515,19 @@ parse-phase SyntaxError with zero harness evaluations.
 Of these, 54 use array binding rest and five use a top-level formal rest parameter.
 The other 3,895 replies match the control report.
 
+### Original-harness native replay
+
+The optimized profile 62 adapter at `907f51d78` had SHA-256
+`3b71879557483574b4a1abd9f9b47456b62703dffdb91e46d50189b6317c2dc2`.
+Against the same pinned selector and corpus as the [applicability
+baseline](../../conformance/README.md#profile-62-exact-applicability), exactly 59 of
+103,719 case records changed. Each changed from unimplemented to its required
+parse-phase SyntaxError before evaluating a harness script. The remaining 103,660
+records matched. There were 3,535 passes, 702 unimplemented cases, 33,903 harness
+errors, 568 unclassified variants and 65,011 exclusions. No executed original was
+classified as a failure. The full report SHA-256 was
+`8becffb054505aeff148b1a99cacbf0b58921e10cd6e7aef6438d92ad7591873`.
+
 ## Choices for profile review
 
 ECMAScript determines the ordering, scope boundaries, descriptor copying, iterator close
