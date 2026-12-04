@@ -135,6 +135,9 @@ Reference addresses and the initialization strategy are outside the standalone c
   Array and TypedArray toString descriptors still reference the same lifted method.
 - **INTRINSIC-ARRSEARCH-ARRAY-1** Array.prototype has this exact own-key sequence.
   The last key is the registered Symbol.iterator and all others are Strings.
+  The manifest registry resolves this symbol with `symbol("iterator")`.
+  Both `symbol("Symbol.iterator")` and an Array.prototype String-key lookup
+  for `"Symbol.iterator"` return None.
 
   ```text
   length, constructor, entries, every, filter, forEach, includes, indexOf,
