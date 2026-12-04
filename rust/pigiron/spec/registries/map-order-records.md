@@ -398,3 +398,29 @@ On profile 65 the same native test again read exactly one Map entry at both size
 Each delivery used 155 logical reads (7,352 bytes), 138 SQLite records read (7,543 bytes), 35 written
 (4,759 bytes), 9,647 SQLite VM steps, zero foreground full-scan steps and 68 credits.
 Run `cold_bound_object_map_profile65_at_two_scales` with the flags above.
+
+### Native bound Map lookup on development profile 66
+
+Fresh SQLite processes used a persisted bound `Map.prototype.get` and verified
+the selected object's identity and published marker at both fixture sizes.
+Each lookup read one Map entry without reading unrelated key or value bodies,
+scanning order records, or writing collection records.
+
+| Object keys | SQLite checkpoint bytes | Logical point reads | Logical read bytes | SQLite records read | SQLite read bytes | Guest credits |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,024 | 602,112 | 155 | 7,352 | 138 | 7,543 | 68 |
+| 1,000,000 | 521,625,600 | 155 | 7,352 | 138 | 7,543 | 68 |
+
+At both sizes the adapter wrote 35 SQLite records (4,759 bytes) through
+publication and readback.
+Both runs used 9,647 SQLite VM steps with zero foreground full-scan steps.
+The separate RegExp schema check used 24 statements, 1,332 VM steps and 156
+catalog full-scan steps at both sizes.
+On an optimized Darwin arm64 build with Rust 1.91.1, each lookup subprocess's
+test body took 0.01 s, and the parent test including seeding took 119.92 s.
+
+```sh
+cargo +1.91.1 test --release --locked -p pigiron \
+  --features native-sqlite,conformance-cli,checkpoint-transfer --test vat_wake \
+  cold_bound_object_map_profile66_at_two_scales -- --exact --nocapture
+```

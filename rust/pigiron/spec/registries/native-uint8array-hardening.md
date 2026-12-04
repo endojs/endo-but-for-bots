@@ -471,3 +471,31 @@ hardening a fully populated 100 MiB view took 0.597 ms warm and 3.505 ms after r
 The sparse 100 MiB view took 0.561 ms warm and 3.110 ms after reopen.
 Each time is one observation of the delivery with the OS file cache available.
 Populating all 25,600 pages in the dense fixture took 4.716 s before its 96 ms commit.
+
+### Numeric globals native profile 66
+
+On `pigiron-script-work-66`, the sparse and dense 100 MiB SQLite views and their
+eight-byte controls each used 22 credits, 67 metadata reads (1,402 bytes), nine
+metadata writes (180 bytes), and zero backing-page reads or writes.
+Fresh processes verified rollback at 21 credits, replay at 22, and bidirectional
+indexed aliasing after reopening the committed checkpoint.
+
+One optimized Darwin arm64 run with Rust 1.91.1 measured the delivery times below.
+The OS file cache was available.
+
+| View length | Populated pages in 100 MiB backing | Warm (ms) | Fresh process (ms) |
+| ---: | ---: | ---: | ---: |
+| 8 B | 3 | 0.448 | 3.421 |
+| 100 MiB | 3 | 0.448 | 3.339 |
+| 8 B | 25,600 | 0.665 | 3.732 |
+| 100 MiB | 25,600 | 0.591 | 3.619 |
+
+Populating the 25,600 backing pages took 2.896 s before a 113 ms commit.
+Run the native commands above with `--release` and
+`native_uint8_harden_profile_66_workload`.
+
+Direct `ArrayBuffer` and `Uint8Array` construction each accepted 104,857,600 bytes
+at 1,638,412 credits, including a 12-credit zero-length baseline, and rejected
+104,857,601 bytes with the `view-bytes` limit.
+Run `direct_allocations_use_the_installed_profiles_limit_and_byte_tariff` as above
+with `--release`.
