@@ -67,6 +67,29 @@ Re-exports retain the exact identities of the declarations in the
 In particular, the caller supplies an `Options` with a `Mode` of Unit or
 Unicode and three independent booleans `i`, `m` and `s`, and can use the
 same Unicode 16 provider and typed class members throughout both matcher versions.
+The re-exported declarations for the provider and shared values are shown
+below for reference. All enums and structs in this block are Clone, Copy,
+Debug, PartialEq and Eq.
+
+```rust
+pub trait Canonicalize16 {
+    fn canonicalize(&self, mode: Mode, ch: u32) -> u32;
+    fn variants(&self, mode: Mode, ch: u32, out: &mut [u32; 4]) -> usize;
+}
+pub enum Mode { Unit, Unicode }
+pub struct Options { pub mode: Mode, pub i: bool, pub m: bool, pub s: bool }
+pub enum Set { Digit, Word, Space }
+pub enum Feature {
+    Backreference, NamedGroup, Lookaround, Modifiers, Property, UnicodeSets,
+    RepeatBound,
+}
+pub enum Resource { Fuel, Input, Program, Scratch, Allocation }
+pub enum Error {
+    InvalidProgram, Boundary, Deferred(Feature), Resource(Resource),
+}
+pub struct Span { pub start: u32, pub end: u32 }
+```
+
 This unit owns Term, Program, Input, Matched and Meter.
 Trusted Rust callers provide normalized prefix trees and raw UTF-16 units,
 both of which may carry guest-derived values.
@@ -239,7 +262,7 @@ belong to the caller.
   With i set, it pays Variants before calling the case provider once, then
   visits the returned equivalence list of at most four characters in order,
   paying Candidate before each. Each Candidate calls the bounded, immutable
-  [property-data query](regexp-property-data.md) once; no other membership
+  property-data `contains(property, candidate)` query once; no other membership
   work is performed. Stop at the first satisfying candidate, then apply the
   ordinary class continuation or failure. For a standalone Property after
   Visit, end of input costs Read alone. With a present character the cost
@@ -278,7 +301,8 @@ belong to the caller.
   Turkic mappings, with identity for an absent mapping. Surrogates map to
   themselves. A conforming provider is total, side-effect-free, deterministic,
   bounded per call and installed from independently reviewed pinned data.
-  Its [Unicode table contract](../registries/regexp-unicode-16.md) bounds the work inside the provider.
+  The provider is invoked only at the sites specified here, independently of
+  how it represents the Unicode data.
 - **REMSCOPE-WORK-1** — Each named event costs exactly one. Before its action,
   test remaining fuel; return Resource(Fuel) if zero, with no event recorded
   and no action taken. Otherwise decrement remaining and append that event
@@ -365,16 +389,15 @@ belong to the caller.
   path failure invokes Resume or LookFail. Only ordinary child success
   invokes LookDiscard or LookPass. On error there is no further debit or
   attempt and no partial result. For term slices containing no Scope tag,
-  including rejected slices, and with successful allocations, all deterministic outcomes and
-  individual event sequences are identical to the locked
-  [property matcher](regexp-matcher-properties-v3.md), with exact
-  translation of each non-Scope term to its corresponding predecessor term.
+  the preceding rules apply with the root options at every operation.
+  These rules preserve the deterministic outcomes and event sequences of
+  the property matcher, including for rejected term slices.
 
 ## Vectors
 
 Each `S(flags)` is Scope with the opaque value obtained by calling
-`parse_prefix` on those ASCII flags followed by `:`, with a successful
-callback. In particular, `S(-i)` clears i.
+`parse_prefix` on the `u32` code points of those ASCII flags followed
+by `:`, with a successful callback. In particular, `S(-i)` clears i.
 Terms are listed in prefix order.
 `L(x)` is Literal, `C` is Capture, `B(n)` is Backreference(slot n), `Y` and `N`
 are positive and negative LookAhead, and `R(min,max)` is greedy Repeat,
@@ -383,7 +406,21 @@ where `*` is an absent maximum.
 and Property taking their declared arguments.
 Resolve `Ll`, `Lu`, and `Any` as lone spellings and `sc=Dsrt` as the Script pair
 with the property-data contract.
-Use the pinned Unicode 16 provider unless a vector has no provider calls.
+For these vectors a provider fixture can use the following Unicode 16 data
+for the characters reached by calls. In both modes, ASCII letters fold
+with their counterparts. The canonical representative is the uppercase
+letter in Unit and the lowercase letter in Unicode.
+In Unicode, U+212A joins the class of k and U+017F joins the class of s.
+U+10400 and U+10428 form a class with canonical representative U+10428.
+U+00DF and U+1E9E form a class with canonical representative U+00DF.
+In Unit, U+212A, U+017F, and U+00DF are fixed points for the canonicalize
+calls exercised here. The other non-ASCII inputs reached by provider calls
+in these vectors, including lone surrogates, U+0378, and U+1F600, are
+singleton classes. Return each requested equivalence class in increasing
+integer order. The fixture can use constant-work ASCII arithmetic and the
+fixed classes above, with identity canonicalization and singleton variants
+for all other inputs. Its outputs are specified for this finite set of
+vector calls.
 A case table below gives root flags `-` when all flags are false and `u`
 when the Mode is Unicode. Unlisted i, m and s are false.
 Compile vectors without an options annotation use Unit mode with i, m and s false.
@@ -424,8 +461,8 @@ All attempts below start at character boundary zero unless stated otherwise.
 All reported spans are half-open character boundaries.
 Provider invocations, when listed, are in order and are part of the expected
 observation. A comparison at a literal uses the candidate first.
-An exact trace beginning with Start covers attempt, using an already built
-program and prepared input.
+Traces beginning with Start use an already built program and prepared input.
+Use attempt unless the vector specifies search.
 
 | ID | Prefix terms, flags and input | Exact trace and outcome | Requirements |
 | --- | --- | --- | --- |
@@ -453,10 +490,62 @@ program and prepared input.
 | V32 | Attempt the program from V10 on empty | Start, Visit ×1024, Accept gives 0..0 with no captures. Iterative build and execution fit the ordinary limits with no scope exit frames. | REMSCOPE-SCOPE-2, REMSCOPE-STORAGE-1 |
 | V33 | Search `S(i), L(b)` on `aB`, - | Start Visit Visit Read Compare Start Visit Visit Read Compare Accept, 1..2. On a only, also try terminal boundary and end with Start Visit Visit Read, None. | REMSCOPE-ORDER-1, REMSCOPE-UTF16-1 |
 
-For the inherited surface, translate each v3 vector term-for-term without
-Scope and compare operations with their v3 outcomes and trace prefixes.
-In particular, compare structural and field errors, scratch failures, ordered
-property candidates, partial trace buffers and reference postpasses.
+### Programs without scope terms
+
+The following compile, prepare and match vectors cover normalized terms with
+root options alone.
+The same operation, fuel and trace conventions above apply.
+`R(min,max,lazy)` specifies the lazy boolean explicitly.
+An ASCII letter in a literal or range denotes its integer code point.
+Bracketed input values consisting of space-separated four-digit hexadecimal
+numbers are UTF-16 units.
+Use `resolve_pair` for `sc=Hrkt` as for `sc=Dsrt`.
+A class described with a list of members has negate false unless stated otherwise.
+
+| ID | Input and outcome | Requirements |
+| --- | --- | --- |
+| V34 | `[Seq, Deferred(Property), Literal(0x10000)]` in Unit is InvalidProgram after three ValidateTerm. Replacing the literal with Empty gives Deferred(Property) with the same trace. Replacing Seq with Alt does not affect either classification. | REMSCOPE-PARSE-1 |
+| V35 | 1025 Empty terms yield Resource(Program) at zero fuel. Exactly 1024 terms comprising 1023 `R(0,1,false)` terms followed by Empty validate and build. 65 Capture terms followed by Empty reach Resource(Program) after 65 ValidateTerm. | REMSCOPE-LIMIT-1 |
+| V36 | `[Class { negate:false, members:[Range(1,2), Set(Word)] }]` emits ValidateTerm, ValidateMember, ValidateMember, BuildTerm, BuildMember, BuildMember. Five fuel yields Resource(Fuel) and the length-five prefix. | REMSCOPE-BUILD-1 |
+| V37 | For [D83D DE00 D800], offsets are [0,1,2,3] in Unit and [0,2,3] in Unicode. Unicode dot at start 1 returns 1..2, start 2 returns None, and start 3 returns Boundary. | REMSCOPE-UTF16-1 |
+| V38 | `[Seq, Capture, Alt, L(a), Seq, L(a), L(a), L(b)]` on aab matches 0..3 with capture 0..2. The longer branch is reached only by failing the continuation from the first branch. | REMSCOPE-ORDER-1 |
+| V39 | `[R(1,*,false), Capture, Alt, L(a), Capture, L(b)]` on ba returns 0..2, [Some(1..2), None]. `[Alt, Seq, Capture, L(a), L(c), Seq, L(a), L(b)]` on ab returns 0..2, [None]. | REMSCOPE-CAPTURE-1 |
+| V40 | `[R(0,*,false), Capture, Empty]` on empty returns 0..0, [None]. Change min to 1 to obtain 0..0, [Some(0..0)]. For `[R(1,*,lazy), L(a)]` on aaa end is 1 when lazy, 3 otherwise. | REMSCOPE-REPEAT-1 |
+| V41 | Unnegated Class with members `[Range(a,c), Range(x,z)]` matches b with one Member and one Candidate under i=false. With iu and Unicode 16 provider, B matches with one Member, one Variants(B) and two Candidate (B, b in order). Dot on LF returns None with s clear and 0..1 with s set. | REMSCOPE-ATOM-1 |
+| V42 | With `Class(Set(Space))`, [FEFF] gives 0..1 and [0085] gives None. With `Class(Set(Word))`, [212A] gives 0..1 in iu and None in u, i or Unit with all flags clear. | REMSCOPE-SET-1 |
+| V43 | End at boundary 1 on [0061 000A] with m clear returns None. Begin at boundary 2 of [000D 000A 0078] with m set gives 2..2. WordBoundary(false) at 1 of a! gives 1..1. On empty at 0 each polarity pays both Read events. WordBoundary(false) gives None and WordBoundary(true) gives 0..0. | REMSCOPE-ASSERT-1 |
+| V44 | Under i, `L(k)` on [212A] and `L(s)` on [017F] give None in Unit and 0..1 in Unicode. Under i in Unit, `L(S)` on [00DF] gives None. Each Compare calls canonicalize first with the input code point or unit, then with the literal. No variant calls occur. | REMSCOPE-CASE-1 |
+| V45 | On ab, search for `L(b)` from 0 emits Start Visit Read Compare Start Visit Read Compare Accept. Budget 8 returns Resource(Fuel) after the second Compare; budget 9 returns 1..2. An anchored attempt of the same program at boundary 2 of ab emits Start Visit Read only and returns None. | REMSCOPE-WORK-1 |
+| V46 | Anchored greedy `[R(0,*,false), L(a)]` on 4096 copies of a, with sufficient fuel, fails Resource(Scratch) at event 28676, the Fork at count 4096. Lazy form on the same input succeeds at 0..0 before entering the child. | REMSCOPE-SCRATCH-1 |
+| V47 | `[R(0,*,false), Capture, Empty]` on empty emits Start Init Visit Repeat Fork Enter Clear Visit Visit Save Progress Resume Accept Emit. Budget 13 fails before Emit. Budget 14 gives 0..0, [U]. `Class(Set(Word))` attempted at boundary 1 of a emits Start Visit Read and returns None. | REMSCOPE-REPEAT-1, REMSCOPE-WORK-1, REMSCOPE-ATOM-1 |
+| V48 | Compile `[Seq, B(0), Y, C, Empty]` with Unit options. Trace is five ValidateTerm, ValidateReference, five BuildTerm. Change B(0) to B(1) and get InvalidProgram after the first six events, with zero BuildTerm. | REMSCOPE-PARSE-1, REMSCOPE-BUILD-1 |
+| V49 | `[Seq, B(0), Deferred(Lookaround)]` is InvalidProgram after three ValidateTerm and ValidateReference. Change B(0) to Empty and obtain Deferred(Lookaround) after three ValidateTerm. Append Empty to the first tree and get InvalidProgram after four ValidateTerm, with zero ValidateReference. `[Y]` is InvalidProgram after one ValidateTerm. | REMSCOPE-PARSE-1 |
+| V50 | `[Seq, B(0), Seq, B(1), N, C, Empty]` is InvalidProgram after seven ValidateTerm and two ValidateReference events. With eight fuel the first reference validates and the second returns Resource(Fuel). | REMSCOPE-PARSE-1, REMSCOPE-WORK-1 |
+| V51 | Compile Seq, B(63), Y, 64 nested C tags, Empty. With successful allocation it costs 68 ValidateTerm, one ValidateReference, 68 BuildTerm. Insert a 65th C immediately before Empty and get Resource(Program) after 68 ValidateTerm with no ValidateReference. | REMSCOPE-LIMIT-1, REMSCOPE-PARSE-1 |
+| V52 | `[Y, C, R(1,*,false), L(a)]` on aaa gives 0..0 with [0..3]. `[C, Y, C, L(a)]` on a gives 0..0 with [0..0, 0..1]. | REMSCOPE-ASSERTION-1, REMSCOPE-CAPTURE-1 |
+| V53 | `[Seq, Seq, Y, C, Alt, L(a), Seq, L(a), L(a), B(0), L(b)]` on aab gives None at 0. Search from 0 gives 1..3 with [1..2]. The completed first assertion branch cannot retry. | REMSCOPE-ASSERTION-1, REMSCOPE-ORDER-1 |
+| V54 | `[Seq, Seq, Y, C, Alt, Seq, L(a), L(b), L(a), B(0), L(c)]` on ac gives 0..2 with [0..1]. The failing first child branch resumes inside the assertion before resolution. | REMSCOPE-ASSERTION-1 |
+| V55 | `[Alt, Seq, Y, C, L(a), L(c), Seq, B(0), C, L(a)]` on a gives 0..1 with [U, 0..1]. `[Seq, Seq, N, Seq, C, L(a), L(b), B(0), L(a)]` on a gives 0..1 with [U]. `[Alt, N, C, L(a), C, L(a)]` on a gives 0..1 with [U, 0..1]. | REMSCOPE-ASSERTION-1, REMSCOPE-CAPTURE-1 |
+| V56 | `[Seq, Seq, C, L(a), Y, B(0), B(0)]` on aa gives 0..2 with [0..1]. `[Seq, Y, Seq, Y, C, L(a), B(0), B(0)]` on a gives 0..1 with [0..1]. `[Seq, Seq, N, Seq, Y, C, L(a), L(b), B(0), L(a)]` on a gives 0..1 with [U]. | REMSCOPE-ASSERTION-1, REMSCOPE-REFERENCE-1 |
+| V57 | `[Y, L(a)]` on ba gives None at 0 and search yields 1..1. `[Y, End]` on empty gives 0..0. With `[Y, End]` and empty input, compile in Unit and prepare in Unicode for a mode mismatch at start 0, or use Unit for both and start 1. Both give Boundary with zero debits even with zero fuel. | REMSCOPE-ASSERTION-1, REMSCOPE-UTF16-1 |
+| V58 | `[Seq, B(0), C, L(a)]` and `[C, Seq, B(0), L(a)]` on a each give 0..1 with [0..1] and no RefPair. `[Seq, C, Empty, B(0)]` on empty gives 0..0 with [0..0] and no RefPair. | REMSCOPE-REFERENCE-1, REMSCOPE-CAPTURE-1 |
+| V59 | `[Seq, R(0,*,false), Y, C, L(a), B(0)]` on a gives 0..0 with [U]. Change the repeat to R(1,1,false) and get 0..1 with [0..1]. `[Seq, Seq, R(1,*,false), Alt, Seq, Y, C, L(a), L(a), L(b), B(0), End]` on ab gives 0..2 with [U]. | REMSCOPE-REPEAT-1, REMSCOPE-CAPTURE-1 |
+| V60 | `[Seq, Seq, Y, C, Seq, L(a), L(a), L(a), B(0)]` on aaa gives 0..3 with [0..2]. The two RefPair reads are offsets (0,1) and (1,2). | REMSCOPE-REFERENCE-1 |
+| V61 | `[Seq, C, Dot, B(0)]` on [006B 212A] with i gives None in Unit and 0..2 with [0..1] in Unicode. The RefPair calls canonicalize(006B), then canonicalize(212A), in the selected mode. On [006B 006B] with i there are two canonicalize calls with 006B and one RefPair. With i clear there are zero provider calls. No variant calls occur in these vectors. | REMSCOPE-REFERENCE-1, REMSCOPE-CASE-1 |
+| V62 | `[Seq, C, Dot, B(0)]` on units [D801 DC00 D801 DC28] with i gives 0..2 with [0..1] in Unicode and None in Unit. In Unicode, offsets 0, 1 and 2 map to 0, 2 and 4 units. One RefPair calls canonicalize on [10400 10428] in Unicode or [D801 DC00] in Unit, in hexadecimal call order. On [D800 D800] with i it gives 0..2 with [0..1] in either mode and calls canonicalize with D800 twice. On [00DF 0073 0073] with i it gives None in Unicode and calls canonicalize with 00DF then 0073. No variant calls occur. | REMSCOPE-REFERENCE-1, REMSCOPE-UTF16-1 |
+| V63 | `[Seq, Y, Alt, L(a), L(b), L(a)]` on a emits Start Visit Visit LookEnter Visit Fork Visit Read Compare LookDiscard LookPass Visit Read Compare Accept and returns 0..1. Fuel 9 fails before LookDiscard, 10 before LookPass, and 15 succeeds. | REMSCOPE-WORK-1, REMSCOPE-ASSERTION-1 |
+| V64 | `[Y, Alt, Alt, Empty, Empty, Empty]` on empty emits Start Visit LookEnter Visit Fork Visit Fork Visit LookDiscard LookDiscard LookPass Accept and returns 0..0. Fuel 9 fails before the second LookDiscard. | REMSCOPE-WORK-1, REMSCOPE-ASSERTION-1 |
+| V65 | `[Seq, N, L(a), L(b)]` on b emits Start Visit Visit LookEnter Visit Read Compare LookFail Visit Read Compare Accept and returns 0..1. Fuel 7 fails before LookFail. With fuel 6, both attempt and search return Resource(Fuel) after the child Read with no fallback or later Start. | REMSCOPE-WORK-1, REMSCOPE-ASSERTION-1, REMSCOPE-TERMINATE-1 |
+| V66 | `[Seq, C, Seq, L(a), L(a), B(0)]` on aaaa emits Start Init Visit Visit Visit Visit Read Compare Visit Read Compare Save Visit RefSlot RefPair RefPair Accept Emit, giving 0..4 with [0..2]. Fuel 15 fails before the second RefPair, and 18 succeeds. On aaa the trace stops at RefSlot and returns None. On aaab it stops at the second RefPair and returns None. On aaba it stops at the first RefPair and returns None. | REMSCOPE-WORK-1, REMSCOPE-REFERENCE-1 |
+| V67 | `[Seq, R(0,4096,false), L(a), N, Alt, L(b), L(c)]` on 4096 copies of a, with fuel 28680, returns Resource(Scratch) on the assertion's Fork at event 28680. Fuel 28679 returns Resource(Fuel) before that Fork. Both attempt and search stop immediately. | REMSCOPE-SCRATCH-1, REMSCOPE-TERMINATE-1 |
+| V68 | Compile 1023 Y tags followed by Empty. Attempt on empty emits Start, 1023 Visit LookEnter pairs, Visit, 1023 LookPass, Accept. Fuel 3071 fails before Accept and 3072 returns 0..0. Dropping the result and releasing the deeply nested attempt require no recursion. | REMSCOPE-SCRATCH-1, REMSCOPE-STORAGE-1 |
+| V69 | A stress input for bounded retention is `[R(65535,65535,false), Y, Alt, Empty, Empty]` on empty. It gives 0..0 with 655354 debits. Each iteration saves and discards one choice, so scratch backing for discarded histories must be reusable across iterations. Allocation fault injection, when a reservation is made, yields Resource(Allocation) after the triggering debit and no later event. | REMSCOPE-STORAGE-1 |
+| V70 | On a, the class member Property(Ll, false) succeeds under u and Property(Ll, true) fails. Both succeed under iu and both fail when enclosed in an outer negated singleton class under iu. | REMSCOPE-PROPERTY-1 |
+| V71 | Attempt `Class(Property(Any,false))` and `Class(Property(sc=Hrkt,true))` in u and iu on each of [D800], [D83D DE00] and [0378]. Both give 0..1 on each input, with the supplementary match projecting to units 0..2. With the member polarity inverted they give None on every input. All four classes give None on empty. | REMSCOPE-PROPERTY-1 |
+| V72 | `[Y, C, Class(Property(sc=Dsrt,false))]` on [D801 DC00] under u gives full span 0..0 and capture span 0..1, projected to 0..0 and 0..2 source units. | REMSCOPE-PROPERTY-1, REMSCOPE-UTF16-1, REMSCOPE-ASSERTION-1 |
+| V73 | `Class(Property(Any,false))` on a under u emits Start Visit Read Member Candidate Accept, giving 0..1. At boundary 1 it emits Start Visit Read and gives None. Under iu at boundary 0, insert Variants before Candidate and obtain the same result. | REMSCOPE-PROPERTYWORK-1 |
+| V74 | On a under iu, `Class(Property(Ll,false))` reaches two Candidate events and `Class(Property(Ll,true))` reaches one. Both give 0..1. In an unnegated class with members `[Set(Word), Property(Ll,false)]`, only Set(Word) is tested and no Candidate occurs. Reverse the order and only Property is tested, with two Candidate events. Both classes give 0..1. | REMSCOPE-PROPERTYWORK-1 |
+
 Test the same Meter across prepare, compile and attempt.
 For V3 and V14 with empty input, the complete trace is VT ×2, BT ×2,
 Start Visit Visit Accept and the combined spent value is eight.
