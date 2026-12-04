@@ -5,7 +5,7 @@ target: rust
 world: closed
 prefix: INTRINSIC-PROXY
 depends: [intrinsic-manifest-v28]
-sources: [upstream:ecma262-proxy-constructor, upstream:ecma262-reflect-methods, upstream:hardenedjs]
+sources: [upstream:ecma262-proxy-constructor, upstream:ecma262-reflect-methods, upstream:ecma262-object-assign, upstream:ecma262-object-is-sealed, upstream:ecma262-object-seal, upstream:ecma262-object-built-in-metadata, upstream:hardenedjs]
 ---
 
 # Locked intrinsic manifest v29
@@ -13,7 +13,8 @@ sources: [upstream:ecma262-proxy-constructor, upstream:ecma262-reflect-methods, 
 ## Contract
 
 Extend the frozen v28 manifest with the Proxy constructor, Proxy.revocable and the
-remaining Reflect methods for both reserved profile 62 variants.
+remaining Reflect methods, and expose the three Object methods required for
+Proxy dispatch qualification in both reserved profile 62 variants.
 The [guest contract](proxy-guest-family.md) specifies their execution.
 Manifest lookup requires no compartment, store, or guest execution.
 All names below are case-sensitive.
@@ -119,32 +120,54 @@ All returned references are to immutable manifest data.
 
 ## Requirements
 
-- **INTRINSIC-PROXY-ID-1** Enumerate exactly 246 intrinsic IDs in UTF-8 byte order.
+- **INTRINSIC-PROXY-ID-1** Enumerate exactly 249 intrinsic IDs in UTF-8 byte order.
   Add two IDs named `Proxy` and `Proxy.revocable` and ten IDs named `Reflect.<method>`
-  from the table below. The inherited `Reflect.apply`, `Reflect.construct` and
+  from the Reflect table below.
+  Add `Object.assign`, `Object.isSealed` and `Object.seal` as specified in
+  INTRINSIC-PROXY-OBJECT-1.
+  The inherited `Object`, `Reflect.apply`, `Reflect.construct` and
   `Reflect.ownKeys` retain their identities under the lift.
   Every v28 ID round-trips through the injective lift and projection.
-  Exactly the twelve additions have no predecessor.
+  Exactly the fifteen additions have no predecessor.
   Each new identity uses the canonical intrinsic name encoding for a persisted Value.
 
 - **INTRINSIC-PROXY-LIFT-1** Preserve the prototype, call and construct roles,
   extensibility and scalar slot of every inherited ID.
   Preserve every inherited own descriptor in order, including its data or accessor
   shape, flags, keys, scalar values, lifted ID edges, accessor absences and aliases.
-  The sole extension of an inherited object's own descriptors is the ten added rows
-  on Reflect, interleaved in the order specified below.
+  The inherited Object and Reflect objects have the only own descriptor extensions,
+  in the order specified below.
   The entire thirteen-symbol table retains its original identities and order.
 
-- **INTRINSIC-PROXY-SHAPE-1** All twelve new objects have prototype
-  `Function.prototype`, no scalar slot, and are nonextensible.
+- **INTRINSIC-PROXY-OBJECT-1** Extend the inherited Object constructor with three
+  own rows. Its complete own-key sequence contains only String keys, in this order.
+  The keys are `length`, `name`, `prototype`, `assign`, `create`,
+  `defineProperties`, `defineProperty`, `freeze`, `getOwnPropertyDescriptor`,
+  `getOwnPropertyDescriptors`, `getOwnPropertyNames`, `getOwnPropertySymbols`,
+  `getPrototypeOf`, `isExtensible`, `isFrozen`, `isSealed`, `keys`,
+  `preventExtensions`, `seal`, `setPrototypeOf`.
+  The three new rows are nonwritable, nonenumerable, nonconfigurable data properties
+  whose values are their distinct `Object.<key>` intrinsics.
+  Each method has prototype `Function.prototype`, native call, absent construct,
+  no scalar slot, and is nonextensible. Each has only `length` and `name` as
+  own keys, in that order, with nonwritable, nonenumerable, nonconfigurable data
+  properties. The method name is its unqualified String key.
+  The lengths are Number 2 for `assign` and Number 1 for `isSealed` and `seal`,
+  stored as exact binary64 bits.
+
+- **INTRINSIC-PROXY-SHAPE-1** The Proxy constructor, Proxy.revocable and the ten new
+  Reflect methods have prototype `Function.prototype`, no scalar slot, and are
+  nonextensible.
   The constructor `Proxy` has call role `ThrowTypeError` and construct role `Native`.
   Its complete own-key order is `length`, `name`, `revocable` with respective values
   Number 2, String `Proxy`, and the distinct object `Proxy.revocable`.
   Neither the constructor nor its revocable method owns a `prototype` property.
   The method `Proxy.revocable` has native call, absent construct, length 2, and name
-  `revocable`. Each method in this unit has exactly the own keys `length` and `name`,
-  in that order. Every listed own property is a nonwritable, nonenumerable,
-  nonconfigurable data property. Lengths use the exact binary64 representation.
+  `revocable`.
+  Proxy.revocable and the ten new Reflect methods each have exactly the own keys
+  `length` and `name`, in that order.
+  Every listed own property is a nonwritable, nonenumerable, nonconfigurable data property.
+  Lengths use the exact binary64 representation.
   The per-allocation revoker is a guest heap object outside the static manifest.
 
 - **INTRINSIC-PROXY-REFLECT-1** The inherited Reflect namespace has these string
@@ -187,11 +210,15 @@ All returned references are to immutable manifest data.
 
 ## Vectors
 
-- Enumerate both versions independently and compare exact sorted names, the twelve
+- Enumerate both versions independently and compare exact sorted names, the fifteen
   distinct additions, inverse operations for all other IDs, and symbol identity.
 - Walk every predecessor object, comparing its prototype and complete descriptor
   graph to the lift. For Reflect compare the complete fourteen-row sequence against
   the independent method inventory and the canonical Symbol key.
+  For Object compare the complete twenty-row sequence, its three new method edges,
+  and exact preservation of the retained rows and constructor metadata.
+  Check the three new Object method identities, flags, lengths, names, roles,
+  missing own `prototype` properties and absence in v28.
 - Inspect each new method's name, arity, flags, dispatch, prototype and own keys.
   Check Proxy against the throw-on-call and native-construction roles, its exact
   revocable edge, and missing prototype. Compare wrong-owner descriptor queries.

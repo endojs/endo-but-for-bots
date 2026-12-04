@@ -60,11 +60,12 @@ record limits, even in the same binary.
 The [closed v29 manifest contract](../nodes/intrinsic-manifest-v29.md) defines the metadata
 interface and independent verification.
 Lift all 234 v28 canonical IDs injectively, preserving canonical encodings, scalar slots,
-symbols, aliases, prototypes, and descriptors except for the complete own descriptor sequence
-of the inherited Reflect namespace.
-Add exactly the twelve IDs below, with `objects()` ordered by exact UTF-8 name bytes.
+symbols, aliases, prototypes, and descriptors.
+Extend the own descriptor sequences of the inherited Object constructor and Reflect namespace
+in the specified order.
+Add exactly the fifteen IDs below, with `objects()` ordered by exact UTF-8 name bytes.
 Use the v28 revision-local query interface with lift and projection to v28.
-The twelve new IDs have no v28 projection.
+The fifteen new IDs have no v28 projection.
 Their ordinary Value spelling is `07 11` followed by the exact UTF-8 name.
 Resolve and validate them through the manifest selected by the tuple.
 
@@ -76,16 +77,23 @@ Insert one static recipe for `Proxy` immediately before `RangeError` in the 32 i
 global recipes, with all three descriptor flags false.
 Extend the protected-name predicate by the exact UTF-16 spelling `Proxy`.
 Reflect keeps its identity, Object.prototype, and absence of call and construct routes.
-Its String own rows have the order in the following table after omitting the Proxy rows.
+Its String own rows have the order of the Reflect entries in the following table.
 Append the inherited well-known Symbol.toStringTag row with String value `Reflect`.
 Each method has prototype Function.prototype, native call, absent construction, and exactly
 the String own keys `length` and `name` in that order.
 The name is the method suffix and the length is the Number in the table.
 All own rows described here are nonwritable, nonenumerable and nonconfigurable.
 The constructor, namespace and methods are nonextensible and have no scalar slots.
+The three new Object rows refer to their canonical methods with the same frozen attributes.
+On Object, insert `assign` immediately after `prototype`, `isSealed` immediately after
+`isFrozen`, and `seal` immediately after `preventExtensions`.
+The complete twenty-row order is specified in the v29 manifest contract.
 
 | Canonical ID | Length | Identity |
 | --- | ---: | --- |
+| `Object.assign` | 2 | New method |
+| `Object.isSealed` | 1 | New method |
+| `Object.seal` | 1 | New method |
 | `Proxy` | 2 | New constructor |
 | `Proxy.revocable` | 2 | New method |
 | `Reflect.apply` | 3 | Inherited |
@@ -242,7 +250,7 @@ cross-target resource testing, before executable admission under these identifie
 
 ## Release registration evidence
 
-- Publish an independent manifest inventory for all 246 names and 33 global recipes, with
+- Publish an independent manifest inventory for all 249 names and 33 global recipes, with
   predecessor lift checks, exact ordered own rows, near-miss rejection and byte-for-byte
   encodings for representative compact, inherited named and new named identities.
 - For each intended execution target and base or consumer tuple, exercise ordinary

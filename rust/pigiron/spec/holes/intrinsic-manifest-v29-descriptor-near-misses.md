@@ -6,7 +6,7 @@ found-by: adversary-checks
 class: check-gap
 status: resolved
 applied: [intrinsic-manifest-v29]
-evidence: [spec/holes/evidence/intrinsic-manifest-v29/original-mutation.json, spec/holes/evidence/intrinsic-manifest-v29/semantic-mutants.json, gen/intrinsic-manifest-v29/check/adv-queries.rs, spec/holes/evidence/intrinsic-manifest-v29/baseline-mutation.json]
+evidence: [spec/holes/evidence/intrinsic-manifest-v29/original-mutation.json, spec/holes/evidence/intrinsic-manifest-v29/semantic-mutants.json, spec/holes/evidence/intrinsic-manifest-v29/baseline-adv-queries.rs, spec/holes/evidence/intrinsic-manifest-v29/baseline-mutation.json]
 ---
 
 # Exact own-descriptor lookups on inherited keys
