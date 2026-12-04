@@ -243,6 +243,8 @@ pub(crate) mod async_relationships;
 pub(crate) mod async_sites;
 #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) mod authority;
+#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+pub(crate) mod closure_relationships;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 mod closures;
 #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
@@ -253,6 +255,12 @@ mod combinators;
 pub(crate) mod drain_relationships;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) mod finally;
+#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+pub(crate) mod generator_relationships;
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+mod generator_slots;
+#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+pub(crate) mod iterator_relationships;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 mod iterators;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]

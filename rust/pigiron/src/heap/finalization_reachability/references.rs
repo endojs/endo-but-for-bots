@@ -76,6 +76,26 @@ pub enum AsyncSlotKind {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LocalFact {
     Allocation(Allocator, u64),
+    GeneratorSlot {
+        owner: LocalNode,
+        index: u32,
+        kind: AsyncSlotKind,
+    },
+    GeneratorLiteralOwner {
+        target: ObjectId,
+        owner: LocalNode,
+        index: u32,
+    },
+    GeneratorDelegate {
+        owner: LocalNode,
+        site_offset: Option<u32>,
+        adapted: bool,
+    },
+    GeneratorIteratorClose {
+        owner: LocalNode,
+        acquire_offset: u32,
+        kind: AsyncCompletion,
+    },
     InternalHandlerHeader {
         owner: ObjectId,
         generator: bool,
@@ -483,17 +503,69 @@ fn promise(facts: &mut Vec<LocalFact>, role: promises::Role) {
     }
 }
 
+fn add_value(
+    facts: &mut Vec<LocalFact>,
+    from: LocalNode,
+    value: crate::heap::Value,
+) -> Result<(), StoreError> {
+    facts.extend(Identity::from_value(value)?.map(|v| Strong(from, v.into())));
+    Ok(())
+}
+
+pub(super) fn slot_kind(slot: &async_frames::Slot) -> AsyncSlotKind {
+    use async_frames::Slot;
+    match slot {
+        Slot::Scope(_) => AsyncSlotKind::Scope,
+        Slot::Value { encoding, .. } => AsyncSlotKind::Value(*encoding),
+        Slot::Pending(_) => AsyncSlotKind::Pending,
+        Slot::ForOf(_) => AsyncSlotKind::ForOf,
+        Slot::ForIn(_) => AsyncSlotKind::ForIn,
+        Slot::Pattern(_) => AsyncSlotKind::Pattern,
+        Slot::Reference(_) => AsyncSlotKind::Reference,
+        Slot::Spread(_) => AsyncSlotKind::Spread,
+        Slot::Literal(_) => AsyncSlotKind::Literal,
+    }
+}
+
+fn slot_edges(
+    facts: &mut Vec<LocalFact>,
+    from: LocalNode,
+    slot: async_frames::Slot,
+) -> Result<(), StoreError> {
+    use super::super::continuation::{ReferenceBase, SuspendedPattern};
+    use async_frames::Slot;
+    use LocalNode::{ForInEnumeration, SpreadBuilder};
+    match slot {
+        Slot::Scope(scope) => facts.extend(scope.map(|id| Strong(from, Obj(id)))),
+        Slot::Value { value, .. } => add_value(facts, from, value)?,
+        Slot::Pending(record) => {
+            if let Some(value) = record.value {
+                add_value(facts, from, value)?;
+            }
+        }
+        Slot::ForOf(record) | Slot::Pattern(SuspendedPattern::Open(record)) => {
+            add_value(facts, from, record.iterator)?;
+            add_value(facts, from, record.next)?;
+        }
+        Slot::Pattern(SuspendedPattern::Done { .. }) => {}
+        Slot::ForIn(record) => facts.push(Strong(from, ForInEnumeration(record.enumeration))),
+        Slot::Reference(record) => {
+            if let ReferenceBase::Scope(scope) = record.base {
+                facts.push(Strong(from, Obj(scope)));
+            }
+        }
+        Slot::Spread(record) => facts.push(Strong(from, SpreadBuilder(record.builder))),
+        Slot::Literal(record) => facts.push(Strong(from, Obj(record.target))),
+    }
+    Ok(())
+}
+
 // A suspended ordinary async function is an execution obligation. Its
 // Promise need not be reachable from any other root. Generator-owned
 // records have distinct addresses and never acquire a root here.
 fn async_frame(facts: &mut Vec<LocalFact>, role: async_frames::Role) -> Result<(), StoreError> {
-    use super::super::continuation::{ReferenceBase, SuspendedPattern};
-    use async_frames::{Role, Slot};
-    use LocalNode::{Continuation, ForInEnumeration, PromiseCapability, SpreadBuilder};
-    let add_value = |facts: &mut Vec<LocalFact>, from, value| -> Result<(), StoreError> {
-        facts.extend(Identity::from_value(value)?.map(|v| Strong(from, v.into())));
-        Ok(())
-    };
+    use async_frames::Role;
+    use LocalNode::{Continuation, PromiseCapability};
     match role {
         Role::Root { continuation } => facts.push(Root(Continuation(continuation.0))),
         Role::Frame {
@@ -520,46 +592,12 @@ fn async_frame(facts: &mut Vec<LocalFact>, role: async_frames::Role) -> Result<(
             index,
         } => {
             let from = Continuation(continuation.0);
-            let kind = match &slot {
-                Slot::Scope(_) => AsyncSlotKind::Scope,
-                Slot::Value { encoding, .. } => AsyncSlotKind::Value(*encoding),
-                Slot::Pending(_) => AsyncSlotKind::Pending,
-                Slot::ForOf(_) => AsyncSlotKind::ForOf,
-                Slot::ForIn(_) => AsyncSlotKind::ForIn,
-                Slot::Pattern(_) => AsyncSlotKind::Pattern,
-                Slot::Reference(_) => AsyncSlotKind::Reference,
-                Slot::Spread(_) => AsyncSlotKind::Spread,
-                Slot::Literal(_) => AsyncSlotKind::Literal,
-            };
             facts.push(LocalFact::AsyncSlot {
                 continuation: continuation.0,
                 index,
-                kind,
+                kind: slot_kind(&slot),
             });
-            match slot {
-                Slot::Scope(scope) => facts.extend(scope.map(|id| Strong(from, Obj(id)))),
-                Slot::Value { value, .. } => add_value(facts, from, value)?,
-                Slot::Pending(record) => {
-                    if let Some(value) = record.value {
-                        add_value(facts, from, value)?;
-                    }
-                }
-                Slot::ForOf(record) | Slot::Pattern(SuspendedPattern::Open(record)) => {
-                    add_value(facts, from, record.iterator)?;
-                    add_value(facts, from, record.next)?;
-                }
-                Slot::Pattern(SuspendedPattern::Done { .. }) => {}
-                Slot::ForIn(record) => {
-                    facts.push(Strong(from, ForInEnumeration(record.enumeration)))
-                }
-                Slot::Reference(record) => {
-                    if let ReferenceBase::Scope(scope) = record.base {
-                        facts.push(Strong(from, Obj(scope)));
-                    }
-                }
-                Slot::Spread(record) => facts.push(Strong(from, SpreadBuilder(record.builder))),
-                Slot::Literal(record) => facts.push(Strong(from, Obj(record.target))),
-            }
+            slot_edges(facts, from, slot)?;
         }
         Role::IteratorClose {
             continuation,

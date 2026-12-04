@@ -1063,3 +1063,33 @@ Stop on an unimplemented activation or a failed join.
 The fixture's source reads and marker steps have independent grants.
 Do not treat an in-memory diagnostic step count as full scratch byte accounting or
 as qualification of the production projection budget.
+
+### Generator activation verification in format 68
+
+A synchronous generator owns its suspended slots through its object identity.
+An async generator names a continuation allocated from the scheduler identity space.
+A pending resume and its Await-owner record must agree on the Promise, reaction
+index, activation and compartment.
+No generator slot, reverse literal owner or pending request creates an ordinary
+async-function root.
+Check the status, activation, exact site and saved dimensions against the admitted
+Code, including the distinction between a plain yield and a delegated yield.
+Verify a delegate or close companion only in the corresponding mode.
+The stored acquisition offset of an async delegate matches the verified suspension offset.
+Check each literal reverse owner against an in-range slot of a verified frame.
+A completed generator has no suspended activation.
+Include a parked and an executing generator, each owning the sole path to a
+registered object, and drop or resume that path on both native backends.
+
+### Iterator cursors and RegExp companions in format 68
+
+An active array iterator retains its receiver, including its contents.
+After exhaustion the detached cursor contributes no such edge.
+Check each copied string's chunk extent and reject a cursor splitting a surrogate pair.
+For a RegExp, verify the saved source and flags under the admitted pattern profile.
+Verify the initial property position, reverse index, descriptor and enumerability of
+`lastIndex` even when the guest has assigned it an object.
+The descriptor retains that object only through its owner.
+A diagnostic may re-read those exact companion addresses through their saved
+predecessors on the same borrowed source, subject to the fixture read grant.
+This does not establish a production bound on pattern compilation or scratch work.

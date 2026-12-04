@@ -706,7 +706,9 @@ The [paired native diagnostics](src/sqlite/finalization_trace_tests.rs) compare 
 indexed marker with an independent repeated scan on guest-written fixtures.
 Run them with `cargo test -p pigiron --features native-sqlite,gc-queries --lib finalization_trace_tests`.
 They exercise closures, weak cycles, registry holdings, Promise captures, suspended
-functions, adapted iterators, queued async-generator returns, rollback and reopen.
+functions and generators, adapted iterators, queued async-generator returns,
+RegExp properties, exhausted array iterators, rollback and reopen.
+A missing frame or a stale frame on a completed generator stops the diagnostic.
 Only the local record classifiers and inventory reader are available in native builds.
 The joined fixture graph and marker are test-only.
 They do not establish completeness for arbitrary heaps, meter all scratch operations,

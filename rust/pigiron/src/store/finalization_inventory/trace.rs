@@ -16,40 +16,53 @@ use super::{
 use crate::heap::finalization_reachability::{
     aggregate_relationships as aggregate,
     async_from_sync::joined as bridge,
-    async_relationships, async_sites, authority, collections, decode_point,
-    drain_relationships as drain, finally, promise_relationships,
+    async_relationships, async_sites, authority, closure_relationships as closures, collections,
+    decode_point, drain_relationships as drain, finally, generator_relationships as generators,
+    iterator_relationships as iterators, promise_relationships,
     references::finally_edges,
     relationships::{Image, Joined},
 };
 use crate::{
     compiler::{ScriptProfile, ScriptProgram},
-    program_wire::load_for_profile,
+    program_wire::{code_key, load_for_profile, MAX_BYTES},
     store::Space,
 };
 use LocalNode::Object;
 
-type CodeIndex = BTreeMap<[u8; 32], Option<InventoryCursor>>;
+// Keep predecessors of selected points, not copies of programs or RegExp
+// source text. Only a fully traversed, still-borrowed fixture uses this index.
+type ProbeIndex = BTreeMap<PointKey, Option<InventoryCursor>>;
 
-/// Keep the predecessor for each Code address instead of caching all programs.
-/// The same live view must still produce that address and content digest.
-fn read_code(
+fn reread(
     source: &impl FinalizationInventorySource,
     grant: Budget,
-    index: &CodeIndex,
-    artifact: [u8; 32],
-) -> Result<ScriptProgram, StoreError> {
-    let preceding = index
-        .get(&artifact)
-        .ok_or_else(|| corrupt("missing suspension Code"))?;
+    index: &ProbeIndex,
+    key: &PointKey,
+    max: usize,
+) -> Result<Option<Vec<u8>>, StoreError> {
+    let Some(preceding) = index.get(key) else {
+        return Ok(None);
+    };
     let read = source.next_point(preceding.as_ref(), grant);
     assert!(read.work.record_operations <= grant.record_operations);
     assert!(read.work.logical_bytes <= grant.logical_bytes);
     let InventoryResult::Point { cursor, value } = read.outcome? else {
-        return Err(corrupt("unavailable suspension Code"));
+        return Err(corrupt("unavailable indexed fixture point"));
     };
-    if cursor.key().space != Space::Code || cursor.key().key.as_slice() != artifact {
-        return Err(corrupt("wrong suspension Code address"));
+    if cursor.key() != key || value.len() > max {
+        return Err(corrupt("wrong indexed fixture address or width"));
     }
+    Ok(Some(value))
+}
+
+fn read_code(
+    source: &impl FinalizationInventorySource,
+    grant: Budget,
+    index: &ProbeIndex,
+    artifact: [u8; 32],
+) -> Result<ScriptProgram, StoreError> {
+    let value = reread(source, grant, index, &code_key(&artifact), MAX_BYTES)?
+        .ok_or_else(|| corrupt("missing suspension Code"))?;
     let program = load_for_profile(&value, ScriptProfile::FinalizationRegistry68)
         .map_err(|_| corrupt("invalid suspension Code"))?;
     if program.identity() != Some(artifact) {
@@ -62,6 +75,9 @@ fn read_code(
 struct Fixture {
     weak: Image,
     authority: authority::Image,
+    generators: generators::Image,
+    closures: closures::Image,
+    iterators: iterators::Image,
     frames: async_relationships::Image,
     sites: async_sites::Image,
     scheduler: promise_relationships::Image,
@@ -128,7 +144,13 @@ impl Fixture {
         self.authority.observe(key, value)?;
         self.scheduler.observe(key, value)?;
         self.frames.observe(key, value)?;
-        if drain_point || self.aggregate.observe(key, value)? {
+        self.generators.observe(key, value)?;
+        self.sites.observe(key, value)?;
+        let closure_point = self.closures.observe(key, value)?;
+        let iterator_point = self.iterators.observe(key, value)?;
+        let aggregate_point = self.aggregate.observe(key, value)?;
+        let finally_point = self.finally.observe(key, value)?;
+        if drain_point || aggregate_point || closure_point || iterator_point {
             return Ok(());
         }
         if adapter_point {
@@ -136,8 +158,7 @@ impl Fixture {
             // edges at the bridge join, after checking their owner.
             return Ok(());
         }
-        self.sites.observe(key, value)?;
-        if self.finally.observe(key, value)? && key.space == Space::Execution {
+        if finally_point && key.space == Space::Execution {
             // Only a verified branded owner may emit capture edges.
             return Ok(());
         }
@@ -169,7 +190,11 @@ impl Fixture {
                 LocalFact::InternalHandlerHeader { .. } => {
                     return Err(corrupt("unclaimed private handler"))
                 }
-                LocalFact::AdaptedIterator { .. }
+                LocalFact::GeneratorSlot { .. }
+                | LocalFact::GeneratorLiteralOwner { .. }
+                | LocalFact::GeneratorDelegate { .. }
+                | LocalFact::GeneratorIteratorClose { .. }
+                | LocalFact::AdaptedIterator { .. }
                 | LocalFact::AsyncSlot { .. }
                 | LocalFact::AsyncIteratorClose { .. }
                 | LocalFact::AsyncLiteralOwner { .. }
@@ -226,7 +251,7 @@ impl Fixture {
 
 // A phase cursor is exclusive to the owning verification. Later phases
 // consume obligations staged by earlier ones. Any error drops the fixture.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 enum Phase {
     Authority(Option<authority::Key>),
     Weak(Option<crate::heap::finalization_reachability::relationships::Key>),
@@ -237,20 +262,23 @@ enum Phase {
     Drains(Option<drain::Key>),
     Finally(Option<crate::heap::ObjectId>),
     Frames(Option<async_relationships::Key>),
+    Closures(Option<closures::Key>),
+    Iterators(Option<iterators::Key>),
+    Generators(Option<generators::Key>),
     Complete,
 }
 
 struct Verification<'a, S> {
     source: &'a S,
     grant: Budget,
-    code_index: CodeIndex,
+    probes: ProbeIndex,
     image: Fixture,
     phase: Phase,
 }
 
 impl<S: FinalizationInventorySource> Verification<'_, S> {
     fn advance(&mut self) -> Result<(), StoreError> {
-        self.phase = match self.phase {
+        self.phase = match self.phase.clone() {
             Phase::Authority(after) => match self.image.authority.next_key(after) {
                 Some(index) => {
                     self.check_authority(index)?;
@@ -311,6 +339,73 @@ impl<S: FinalizationInventorySource> Verification<'_, S> {
                 Some(index) => {
                     self.check_frames(index)?;
                     Phase::Frames(Some(index))
+                }
+                None => Phase::Closures(None),
+            },
+            Phase::Closures(after) => match self.image.closures.next_key(after.as_ref()) {
+                Some(index) => {
+                    let joined = self.image.closures.verify(&index, &self.image.authority)?;
+                    if let Some(site) = joined.site {
+                        let program =
+                            read_code(self.source, self.grant, &self.probes, site.artifact)?;
+                        let pending = self.image.closures.verify_site(site, &program)?;
+                        if pending.private_captures
+                            || pending.synthetic_home
+                            || pending.derived_receiver
+                            || pending.class_role.is_some()
+                        {
+                            return Err(problem(
+                                StoreErrorKind::UnsupportedFormat,
+                                "unverified class-owned closure",
+                            ));
+                        }
+                    }
+                    for (from, to) in joined.edges() {
+                        self.image.edge(from, to)?;
+                    }
+                    Phase::Closures(Some(index))
+                }
+                None => Phase::Iterators(None),
+            },
+            Phase::Iterators(after) => match self.image.iterators.next_key(after) {
+                Some(index) => {
+                    match self.image.iterators.verify(index, &self.image.authority)? {
+                        iterators::Joined::NoEdges
+                        | iterators::Joined::ArrayIterator { receiver: None, .. } => {}
+                        iterators::Joined::ArrayIterator {
+                            owner,
+                            receiver: Some(receiver),
+                        } => self.image.edge(Object(owner), receiver)?,
+                        iterators::Joined::NeedsRegExpValidation { owner } => {
+                            self.image.iterators.verify_regexp(owner, |key, max| {
+                                reread(self.source, self.grant, &self.probes, key, max)
+                            })?;
+                        }
+                    }
+                    Phase::Iterators(Some(index))
+                }
+                None => Phase::Generators(None),
+            },
+            Phase::Generators(after) => match self.image.generators.next_key(after) {
+                Some(index) => {
+                    let program =
+                        if let Some(layout) = self.image.generators.required_code(index)? {
+                            self.image
+                                .authority
+                                .require_grant(layout.home.0, layout.artifact)?;
+                            Some(read_code(
+                                self.source,
+                                self.grant,
+                                &self.probes,
+                                layout.artifact,
+                            )?)
+                        } else {
+                            None
+                        };
+                    self.image
+                        .generators
+                        .verify(index, program.as_ref(), &self.image.sites)?;
+                    Phase::Generators(Some(index))
                 }
                 None => Phase::Complete,
             },
@@ -480,18 +575,26 @@ impl<S: FinalizationInventorySource> Verification<'_, S> {
                 generator,
                 capability,
                 value,
-                ..
+                ordinal,
+                kind,
             } => {
+                fixture
+                    .generators
+                    .accept_request(generator, ordinal, kind)?;
                 fixture.edge(Object(generator), LocalNode::PromiseCapability(capability))?;
                 if let Some(value) = value {
                     fixture.edge(Object(generator), value.into())?;
                 }
             }
-            drain::Joined::NeedsActivation { .. } => {
-                return Err(problem(
-                    StoreErrorKind::UnsupportedFormat,
-                    "unverified generator activation",
-                ));
+            drain::Joined::NeedsActivation {
+                generator,
+                activation,
+            } => {
+                fixture.claim_scheduler_id(activation)?;
+                fixture
+                    .generators
+                    .accept_activation(generator, activation)?;
+                fixture.edge(Object(generator), LocalNode::Continuation(activation))?;
             }
         }
         Ok(())
@@ -529,18 +632,21 @@ impl<S: FinalizationInventorySource> Verification<'_, S> {
                     return Err(corrupt("wrong suspended function global"));
                 }
                 let code = fixture.authority.require_grant(home, header.artifact)?;
-                let program =
-                    read_code(self.source, self.grant, &self.code_index, header.artifact)?;
+                let program = read_code(self.source, self.grant, &self.probes, header.artifact)?;
                 if program.source_digest() != Some(code.source) {
                     return Err(corrupt("wrong suspension Code source"));
                 }
                 fixture.sites.verify(continuation, header, &program)?;
             }
-            async_relationships::Joined::NeedsAsyncGeneratorOwner { .. } => {
-                return Err(problem(
-                    StoreErrorKind::UnsupportedFormat,
-                    "unverified generator resume",
-                ));
+            async_relationships::Joined::NeedsAsyncGeneratorOwner {
+                promise,
+                index,
+                home,
+                continuation,
+            } => {
+                fixture
+                    .generators
+                    .accept_resume(continuation, promise, index, home)?;
             }
         }
         Ok(())
@@ -554,7 +660,7 @@ pub(crate) fn witnesses(
     grant: Budget,
 ) -> Result<Vec<(bool, bool)>, StoreError> {
     let mut fixture = Fixture::default();
-    let mut code_index = CodeIndex::new();
+    let mut probes = ProbeIndex::new();
     let mut cursor = None;
     loop {
         let read = source.next_point(cursor.as_ref(), grant);
@@ -566,16 +672,11 @@ pub(crate) fn witnesses(
                 value,
             } => {
                 fixture.observe(next.key(), &value)?;
-                if next.key().space == Space::Code {
-                    let digest = next
-                        .key()
-                        .key
-                        .as_slice()
-                        .try_into()
-                        .map_err(|_| corrupt("invalid Code address"))?;
-                    if code_index.insert(digest, cursor.take()).is_some() {
-                        return Err(corrupt("duplicate Code address"));
-                    }
+                if (next.key().space == Space::Code
+                    || fixture.iterators.regexp_probe_candidate(next.key()))
+                    && probes.insert(next.key().clone(), cursor.take()).is_some()
+                {
+                    return Err(corrupt("duplicate indexed fixture address"));
                 }
                 cursor = Some(next);
             }
@@ -586,12 +687,12 @@ pub(crate) fn witnesses(
     let mut verification = Verification {
         source,
         grant,
-        code_index,
+        probes,
         image: fixture,
         phase: Phase::Authority(None),
     };
     while verification.phase != Phase::Complete {
-        let before = verification.phase;
+        let before = verification.phase.clone();
         verification.advance()?;
         assert_ne!(verification.phase, before);
     }

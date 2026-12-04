@@ -13,8 +13,8 @@ use crate::{
     compiler::{AwaitSite, ClassRole, LoopKind, Phase, ScriptProgram},
     heap::{
         continuation::{
-            async_frame_site, close_selector, AsyncResumeMode, ResumeOwner, SuspendedHeader,
-            ASYNC_CLOSE_PREFIX, PENDING_PREFIX_BYTES,
+            async_frame_site, close_selector, AsyncResumeMode, FrameLayout, ResumeOwner,
+            SuspendedHeader, ASYNC_CLOSE_PREFIX, PENDING_PREFIX_BYTES,
         },
         corrupt, decode_admitted_object,
         promise::nonzero_word,
@@ -139,6 +139,49 @@ impl Image {
         if continuation == 0 || !matches!(header.owner, ResumeOwner::PendingReaction(_)) {
             return Err(corrupt("invalid ordinary async continuation at quiescence"));
         }
+        let closure = self.check_callee(header.into(), program, true, false)?;
+        let function_index = header.function as usize;
+        let close = self.close_selectors.get(&continuation).map(|selector| {
+            // async_frame_site only reads the fixed selector. A one-byte
+            // undefined Value supplies its required body framing without
+            // storing or implying verification of the original body.
+            let mut framed = [0; CLOSE_SELECTOR_BYTES + 1];
+            framed[..CLOSE_SELECTOR_BYTES].copy_from_slice(selector);
+            framed
+        });
+        let (site, mode) = async_frame_site(
+            program,
+            PROFILE,
+            function_index,
+            header.await_offset,
+            close.as_ref().map(|bytes| bytes.as_slice()),
+        )?;
+        check_dimensions(header.into(), &site, closure.scopes.len())?;
+        Ok(VerifiedSite {
+            site,
+            mode,
+            captured_scopes: &closure.scopes,
+        })
+    }
+    pub(super) fn check_generator(
+        &self,
+        layout: FrameLayout,
+        program: &ScriptProgram,
+        asynchronous: bool,
+        site: &AwaitSite,
+    ) -> Result<&[ObjectId], StoreError> {
+        let closure = self.check_callee(layout, program, asynchronous, true)?;
+        check_dimensions(layout, site, closure.scopes.len())?;
+        Ok(&closure.scopes)
+    }
+
+    fn check_callee(
+        &self,
+        header: FrameLayout,
+        program: &ScriptProgram,
+        asynchronous: bool,
+        generator: bool,
+    ) -> Result<&Closure, StoreError> {
         if program.profile() != PROFILE || program.identity() != Some(header.artifact) {
             return Err(corrupt(
                 "async site Code disagrees with frame tuple or identity",
@@ -149,11 +192,11 @@ impl Image {
             .checked_sub(1)
             .and_then(|index| program.functions().get(index))
             .ok_or_else(|| corrupt("async site function is outside Code"))?;
-        if !function.is_async
-            || function.is_generator
+        if function.is_async != asynchronous
+            || function.is_generator != generator
             || !matches!(function.class_role, None | Some(ClassRole::Member))
         {
-            return Err(corrupt("async site requires an ordinary async function"));
+            return Err(corrupt("wrong callable kind for suspended frame"));
         }
         let brand = if function.method.is_some() {
             Brand::Method
@@ -184,32 +227,12 @@ impl Image {
                 "async frame callee realm does not match its registered global",
             ));
         }
-        let close = self.close_selectors.get(&continuation).map(|selector| {
-            // async_frame_site only reads the fixed selector. A one-byte
-            // undefined Value supplies its required body framing without
-            // storing or implying verification of the original body.
-            let mut framed = [0; CLOSE_SELECTOR_BYTES + 1];
-            framed[..CLOSE_SELECTOR_BYTES].copy_from_slice(selector);
-            framed
-        });
-        let (site, mode) = async_frame_site(
-            program,
-            PROFILE,
-            function_index,
-            header.await_offset,
-            close.as_ref().map(|bytes| bytes.as_slice()),
-        )?;
-        check_dimensions(header, &site, closure.scopes.len())?;
-        Ok(VerifiedSite {
-            site,
-            mode,
-            captured_scopes: &closure.scopes,
-        })
+        Ok(closure)
     }
 }
 
 fn check_dimensions(
-    header: SuspendedHeader,
+    header: FrameLayout,
     site: &AwaitSite,
     captures: usize,
 ) -> Result<(), StoreError> {
@@ -236,9 +259,7 @@ fn check_dimensions(
         || header.literal_count as usize != site.active_object_literals.len()
         || header.class_count.map(|count| count as usize) != Some(site.active_classes.len())
     {
-        return Err(corrupt(
-            "ordinary async frame dimensions disagree with verified Code",
-        ));
+        return Err(corrupt("suspension dimensions disagree with verified Code"));
     }
     Ok(())
 }

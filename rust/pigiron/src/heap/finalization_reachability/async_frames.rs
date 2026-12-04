@@ -13,8 +13,8 @@ use crate::{
             decode_binding_reference, decode_scope, open_iterator_next_start,
             optional_frame_payload, pending_selector, PendingCompletion, PendingKind, ResumeOwner,
             SuspendedForIn, SuspendedHeader, SuspendedLoop, SuspendedObjectLiteral,
-            SuspendedPattern, SuspendedReference, SuspendedSpread, ASYNC_CLOSE_PREFIX,
-            FOR_OF_PREFIX_BYTES, MAX_FOR_OF_LOOPS, PENDING_PREFIX_BYTES,
+            SuspendedPattern, SuspendedReference, SuspendedSpread, SuspensionId,
+            ASYNC_CLOSE_PREFIX, FOR_OF_PREFIX_BYTES, MAX_FOR_OF_LOOPS, PENDING_PREFIX_BYTES,
         },
         corrupt, decode_value_for_profile,
         promise::{nonzero_word, MAX_VALUE_BYTES},
@@ -26,13 +26,20 @@ use crate::{
 const ROOT: &[u8] = b"script-async/";
 const FRAME: &[u8] = b"script-async-frame/";
 const SLOT: &[u8] = b"script-async-";
-const LITERAL_OWNER: &[u8] = b"script-object-literal-owner/";
+pub(super) const LITERAL_OWNER: &[u8] = b"script-object-literal-owner/";
 
 // Absolute codec bounds. The verified site and header impose tighter limits
 // for each frame. A locally valid index does not establish membership.
 const MAX_SCOPES: u32 = 256 + 1 + 256;
 const MAX_VALUE_SLOTS: u32 = 2 + 1_024 + 1_024;
-const MAX_PENDING: u32 = 256;
+pub(super) const MAX_PENDING: u32 = 256;
+
+#[derive(Clone, Copy)]
+pub(super) enum SlotTable {
+    Async,
+    Generator,
+    AsyncGenerator,
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ValueEncoding {
@@ -83,14 +90,22 @@ pub(super) enum Role {
     },
 }
 
-fn value(bytes: &[u8]) -> Result<Value, StoreError> {
+pub(super) fn value(bytes: &[u8]) -> Result<Value, StoreError> {
     if bytes.len() > MAX_VALUE_BYTES {
         return Err(corrupt("async frame Value exceeds bounds"));
     }
     decode_value_for_profile(bytes, PROFILE)
 }
 
-fn value_slot(index: u32, record: &[u8]) -> Result<Slot, StoreError> {
+fn slot_value(owner: SuspensionId, bytes: &[u8]) -> Result<Value, StoreError> {
+    let value = value(bytes)?;
+    if matches!(owner, SuspensionId::AsyncGenerator(_)) {
+        check_canonical_frame_encoding(&value, bytes)?;
+    }
+    Ok(value)
+}
+
+fn value_slot(owner: SuspensionId, index: u32, record: &[u8]) -> Result<Slot, StoreError> {
     let (encoding, bytes) = match record {
         [0] => (ValueEncoding::Empty, record),
         [1, value @ ..] if !value.is_empty() => (ValueEncoding::PresentOptional, value),
@@ -104,7 +119,7 @@ fn value_slot(index: u32, record: &[u8]) -> Result<Slot, StoreError> {
     }
     Ok(Slot::Value {
         encoding,
-        value: value(bytes)?,
+        value: slot_value(owner, bytes)?,
     })
 }
 
@@ -116,7 +131,11 @@ fn offset(record: &[u8]) -> Result<u32, StoreError> {
     )
 }
 
-fn open_iterator(record: &[u8], allow_adaptor: bool) -> Result<SuspendedLoop, StoreError> {
+pub(super) fn open_iterator(
+    record: &[u8],
+    allow_adaptor: bool,
+    canonical: bool,
+) -> Result<SuspendedLoop, StoreError> {
     let acquire_offset = offset(record)?;
     let next_start = open_iterator_next_start(record, acquire_offset, allow_adaptor)?;
     let iterator_bytes = &record[FOR_OF_PREFIX_BYTES..next_start];
@@ -130,7 +149,7 @@ fn open_iterator(record: &[u8], allow_adaptor: bool) -> Result<SuspendedLoop, St
     // The verified for-await site enforces canonical Value encoding for both
     // native async iterators and adapted sync iterators. A for-of frame has
     // the same local encoding when its adaptor bit is clear.
-    if adapted {
+    if canonical || adapted {
         check_canonical_frame_encoding(&iterator, iterator_bytes)?;
         check_canonical_frame_encoding(&next, next_bytes)?;
     }
@@ -142,7 +161,11 @@ fn open_iterator(record: &[u8], allow_adaptor: bool) -> Result<SuspendedLoop, St
     })
 }
 
-fn slot_role(family: &[u8], record: &[u8]) -> Result<Option<Role>, StoreError> {
+pub(super) fn decode_slot(
+    table: SlotTable,
+    family: &[u8],
+    record: &[u8],
+) -> Result<Option<(SuspensionId, u32, Slot)>, StoreError> {
     let Some((tag, limit, address)) = [
         (b"scope/".as_slice(), MAX_SCOPES),
         (b"value/", MAX_VALUE_SLOTS),
@@ -165,56 +188,65 @@ fn slot_role(family: &[u8], record: &[u8]) -> Result<Option<Role>, StoreError> {
     let (id, index) = address
         .split_at_checked(8)
         .ok_or_else(|| corrupt("truncated async slot key"))?;
-    let continuation = ContinuationId(nonzero_word(id)?);
+    let owner = match table {
+        SlotTable::Async => SuspensionId::Async(ContinuationId(nonzero_word(id)?)),
+        SlotTable::Generator => SuspensionId::Generator(ObjectId::read(id)?),
+        SlotTable::AsyncGenerator => {
+            SuspensionId::AsyncGenerator(ContinuationId(nonzero_word(id)?))
+        }
+    };
     let index = u32_record(index)?;
     if index >= limit {
         return Err(corrupt("async slot index exceeds its codec bound"));
     }
     let slot = match tag {
         b"scope/" => Slot::Scope(decode_scope(record)?),
-        b"value/" => value_slot(index, record)?,
+        b"value/" => value_slot(owner, index, record)?,
         b"pending/" => {
             let (region, kind) = pending_selector(record)?;
             let pending = PendingCompletion {
                 region,
                 kind,
                 value: optional_frame_payload(&record[PENDING_PREFIX_BYTES..])?
-                    .map(value)
+                    .map(|bytes| slot_value(owner, bytes))
                     .transpose()?,
             };
             pending.validate()?;
             Slot::Pending(pending)
         }
-        b"for-of/" => Slot::ForOf(open_iterator(record, PROFILE.supports_async_iteration())?),
+        b"for-of/" => Slot::ForOf(open_iterator(
+            record,
+            !matches!(owner, SuspensionId::Generator(_)) && PROFILE.supports_async_iteration(),
+            false,
+        )?),
         b"for-in/" => Slot::ForIn(SuspendedForIn::decode(record)?),
         b"binding-iterator/" => Slot::Pattern(if matches!(record, [_, _, _, _, 1]) {
             SuspendedPattern::Done {
                 acquire_offset: offset(record)?,
             }
         } else {
-            SuspendedPattern::Open(open_iterator(record, false)?)
+            SuspendedPattern::Open(open_iterator(record, false, false)?)
         }),
         b"binding-reference/" => {
             let resolve_offset = offset(record)?;
             Slot::Reference(SuspendedReference {
                 resolve_offset,
-                base: decode_binding_reference(
-                    record,
-                    resolve_offset,
-                    continuation.into(),
-                    PROFILE,
-                )?,
+                base: decode_binding_reference(record, resolve_offset, owner, PROFILE)?,
             })
         }
         b"spread/" => Slot::Spread(SuspendedSpread::decode(record)?),
         b"object-literal/" => Slot::Literal(SuspendedObjectLiteral::decode(record)?),
         _ => unreachable!("checked ordinary async slot family"),
     };
-    Ok(Some(Role::Slot {
-        continuation,
-        index,
-        slot,
-    }))
+    Ok(Some((owner, index, slot)))
+}
+
+pub(super) fn decode_close(record: &[u8]) -> Result<(u32, PendingKind, Value), StoreError> {
+    let (acquire_offset, kind) = close_selector(record)?;
+    let bytes = &record[PENDING_PREFIX_BYTES + 1..];
+    let value = value(bytes)?;
+    check_canonical_frame_encoding(&value, bytes)?;
+    Ok((acquire_offset, kind, value))
 }
 
 fn literal_owner(target: &[u8], record: &[u8]) -> Result<Option<Role>, StoreError> {
@@ -269,10 +301,7 @@ pub(super) fn decode_point(key: &PointKey, record: &[u8]) -> Result<Option<Role>
     }
     if let Some(id) = address.strip_prefix(ASYNC_CLOSE_PREFIX) {
         let continuation = ContinuationId(nonzero_word(id)?);
-        let (acquire_offset, kind) = close_selector(record)?;
-        let bytes = &record[PENDING_PREFIX_BYTES + 1..];
-        let value = value(bytes)?;
-        check_canonical_frame_encoding(&value, bytes)?;
+        let (acquire_offset, kind, value) = decode_close(record)?;
         return Ok(Some(Role::IteratorClose {
             continuation,
             acquire_offset,
@@ -284,7 +313,18 @@ pub(super) fn decode_point(key: &PointKey, record: &[u8]) -> Result<Option<Role>
         return literal_owner(target, record);
     }
     if let Some(family) = address.strip_prefix(SLOT) {
-        return slot_role(family, record);
+        return Ok(
+            decode_slot(SlotTable::Async, family, record)?.map(|(owner, index, slot)| {
+                let SuspensionId::Async(continuation) = owner else {
+                    unreachable!("ordinary async table supplies ordinary frame identities");
+                };
+                Role::Slot {
+                    continuation,
+                    index,
+                    slot,
+                }
+            }),
+        );
     }
     Ok(None)
 }

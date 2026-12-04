@@ -590,3 +590,175 @@ fn a_pending_return_reaches_the_generator_and_queued_requests_until_drain() {
     a.discard().unwrap();
     b.discard().unwrap();
 }
+
+#[test]
+fn generator_frames_only_retain_targets_through_live_owners_across_reopen() {
+    const CREATE: &str = r#"
+        const registry = new FinalizationRegistry(() => {});
+        let wake;
+        const waiting = new Promise(resolve => { wake = resolve; });
+        function* park(x) { yield 1; return x; }
+        async function* resumeLater(x) { await waiting; return x; }
+        let syncValue = {}, asyncValue = {}, dead = {};
+        registry.register(syncValue, undefined);
+        registry.register(asyncValue, undefined);
+        registry.register(dead, undefined);
+        let parked = park(syncValue);
+        parked.next();
+        let active = resumeLater(asyncValue);
+        active.next();
+        park(dead).next();
+        syncValue = asyncValue = dead = active = undefined;
+    "#;
+    const FINISH: &str = "parked.next(); wake(undefined);";
+    let fixture = layout_tests::Fixture::new();
+    let mem = MemoryStore::new();
+    let sql = SqliteStore::open_finalization_cells(fixture.database()).unwrap();
+    let mut a = mem.begin(None).unwrap();
+    let mut b = sql.begin(None).unwrap();
+    seed(&mut a, CREATE, FINISH);
+    seed(&mut b, CREATE, FINISH);
+    publish(a, "parked");
+    publish(b, "parked");
+    drop(sql);
+    let sql = SqliteStore::open_finalization_cells(fixture.database()).unwrap();
+    let mut a = mem.begin(Some("parked")).unwrap();
+    let mut b = sql.begin(Some("parked")).unwrap();
+    let before = [true, true, false];
+    assert_eq!(
+        witness_membership(a.finalization_inventory().unwrap()),
+        before
+    );
+    assert_eq!(
+        witness_membership(b.finalization_inventory().unwrap()),
+        before
+    );
+    run(&mut a, FINISH);
+    run(&mut b, FINISH);
+    assert_eq!(
+        witness_membership(a.finalization_inventory().unwrap()),
+        [false; 3]
+    );
+    assert_eq!(
+        witness_membership(b.finalization_inventory().unwrap()),
+        [false; 3]
+    );
+    a.discard().unwrap();
+    b.discard().unwrap();
+}
+
+#[test]
+fn missing_or_stale_generator_frame_prevents_marking() {
+    use crate::store::{Change, PointKey, Space, StoreErrorKind};
+
+    fn frame(source: impl FinalizationInventorySource) -> (PointKey, Vec<u8>) {
+        let mut after = None;
+        loop {
+            let InventoryResult::Point { cursor, value } = source
+                .next_point(after.as_ref(), read_grant())
+                .outcome
+                .unwrap()
+            else {
+                panic!("no suspended generator in fixture")
+            };
+            if cursor.key().space == Space::Execution
+                && cursor.key().key.starts_with(b"script-generator-frame/")
+            {
+                return (cursor.key().clone(), value);
+            }
+            after = Some(cursor);
+        }
+    }
+
+    const CREATE: &str = r#"
+        const registry = new FinalizationRegistry(() => {});
+        function* park(x) { registry.register(x, undefined); yield 1; return x; }
+        const parked = park({});
+        parked.next();
+    "#;
+    const FINISH: &str = "parked.next();";
+    let fixture = layout_tests::Fixture::new();
+    let mem = MemoryStore::new();
+    let sql = SqliteStore::open_finalization_cells(fixture.database()).unwrap();
+    let mut a = mem.begin(None).unwrap();
+    let mut b = sql.begin(None).unwrap();
+    seed(&mut a, CREATE, FINISH);
+    seed(&mut b, CREATE, FINISH);
+    let saved = frame(a.finalization_inventory().unwrap());
+    assert_eq!(frame(b.finalization_inventory().unwrap()), saved);
+    publish(a, "valid");
+    publish(b, "valid");
+    for completed in [false, true] {
+        let mut a = mem.begin(Some("valid")).unwrap();
+        let mut b = sql.begin(Some("valid")).unwrap();
+        let change = if completed {
+            run(&mut a, FINISH);
+            run(&mut b, FINISH);
+            Change::Put(saved.0.clone(), saved.1.clone())
+        } else {
+            Change::Delete(saved.0.clone())
+        };
+        a.stage_group(std::slice::from_ref(&change)).unwrap();
+        b.stage_group(&[change]).unwrap();
+        for err in [
+            trace::witnesses(&a.finalization_inventory().unwrap(), read_grant()).unwrap_err(),
+            trace::witnesses(&b.finalization_inventory().unwrap(), read_grant()).unwrap_err(),
+        ] {
+            assert_eq!(err.kind, StoreErrorKind::Corrupt);
+            assert!(err.diagnostic.contains("generator"), "{err}");
+        }
+        a.discard().unwrap();
+        b.discard().unwrap();
+    }
+}
+
+#[test]
+fn exhausted_cursor_and_replaced_regexp_property_release_their_targets() {
+    const CREATE: &str = r#"
+        const registry = new FinalizationRegistry(() => {});
+        let array = [{}];
+        registry.register(array, undefined);
+        registry.register(array[0], undefined);
+        const iterator = array.values();
+        array = undefined;
+        const stringIterator = "😀a"[Symbol.iterator]();
+        stringIterator.next();
+        const pattern = /a/g;
+        pattern.lastIndex = {};
+        registry.register(pattern.lastIndex, undefined);
+    "#;
+    const FINISH: &str = "iterator.next(); iterator.next(); pattern.lastIndex = 0;";
+    let fixture = layout_tests::Fixture::new();
+    let mem = MemoryStore::new();
+    let sql = SqliteStore::open_finalization_cells(fixture.database()).unwrap();
+    let mut a = mem.begin(None).unwrap();
+    let mut b = sql.begin(None).unwrap();
+    seed(&mut a, CREATE, FINISH);
+    seed(&mut b, CREATE, FINISH);
+    publish(a, "cursor");
+    publish(b, "cursor");
+    drop(sql);
+    let sql = SqliteStore::open_finalization_cells(fixture.database()).unwrap();
+    let mut a = mem.begin(Some("cursor")).unwrap();
+    let mut b = sql.begin(Some("cursor")).unwrap();
+    assert_eq!(
+        witness_membership(a.finalization_inventory().unwrap()),
+        [true; 3]
+    );
+    assert_eq!(
+        witness_membership(b.finalization_inventory().unwrap()),
+        [true; 3]
+    );
+    run(&mut a, FINISH);
+    run(&mut b, FINISH);
+    assert_eq!(
+        witness_membership(a.finalization_inventory().unwrap()),
+        [false; 3]
+    );
+    assert_eq!(
+        witness_membership(b.finalization_inventory().unwrap()),
+        [false; 3]
+    );
+    a.discard().unwrap();
+    b.discard().unwrap();
+}

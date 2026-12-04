@@ -1,10 +1,11 @@
 //! Local generator state at a quiescent native-68 boundary. A reverse
 //! coordinate never supplies an independent execution root.
+use super::super::generator_slots;
 use super::{Artifact, Compartment, Identity, LocalFact, LocalNode, Obj, Strong};
 use crate::{
     heap::{
         async_generators::{AwaitOwner, FrameHeader, Header, Request},
-        continuation::{GeneratorHeader, ResumeOwner},
+        continuation::{GeneratorHeader, ResumeOwner, SuspensionId},
         corrupt,
         promise::nonzero_word,
         ObjectId,
@@ -31,6 +32,71 @@ fn frame(facts: &mut Vec<LocalFact>, from: LocalNode, layout: GeneratorHeader) {
     }
 }
 
+fn node(id: SuspensionId) -> LocalNode {
+    match id {
+        SuspensionId::Generator(owner) => Obj(owner),
+        SuspensionId::AsyncGenerator(id) => Continuation(id.0),
+        SuspensionId::Async(_) => unreachable!("ordinary async ownership has separate addresses"),
+    }
+}
+
+fn project(facts: &mut Vec<LocalFact>, role: generator_slots::Role) -> Result<(), StoreError> {
+    use generator_slots::Role::*;
+    match role {
+        Slot { owner, index, slot } => {
+            let owner = node(owner);
+            facts.push(LocalFact::GeneratorSlot {
+                owner,
+                index,
+                kind: super::slot_kind(&slot),
+            });
+            super::slot_edges(facts, owner, slot)?;
+        }
+        Delegate {
+            owner,
+            site_offset,
+            adapted,
+            iterator,
+            next,
+        } => {
+            let owner = node(owner);
+            facts.push(LocalFact::GeneratorDelegate {
+                owner,
+                site_offset,
+                adapted,
+            });
+            super::add_value(facts, owner, iterator)?;
+            super::add_value(facts, owner, next)?;
+        }
+        IteratorClose {
+            owner,
+            acquire_offset,
+            kind,
+            value,
+        } => {
+            let owner = node(owner);
+            facts.push(LocalFact::GeneratorIteratorClose {
+                owner,
+                acquire_offset,
+                kind,
+            });
+            super::add_value(facts, owner, value)?;
+        }
+        LiteralOwner {
+            target,
+            owner,
+            index,
+        } => {
+            facts.push(LocalFact::GeneratorLiteralOwner {
+                target,
+                owner: node(owner),
+                index,
+            });
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn decode(
     facts: &mut Vec<LocalFact>,
     key: &PointKey,
@@ -38,6 +104,10 @@ pub(super) fn decode(
 ) -> Result<bool, StoreError> {
     if key.space != Space::Execution {
         return Ok(false);
+    }
+    if let Some(role) = generator_slots::decode_point(key, record)? {
+        project(facts, role)?;
+        return Ok(true);
     }
     if let Some(owner) = key.key.strip_prefix(b"script-generator-frame/") {
         let layout = GeneratorHeader::decode(record, true)?;
