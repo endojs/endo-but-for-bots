@@ -4,7 +4,7 @@ kind: behaviour
 target: rust
 world: open
 prefix: REGUESTSCOPE
-depends: [object-enumeration-guest-family, regexp-frontend-modifiers-v4, regexp-matcher-modifiers-v4, script-regexp-unicode-properties, regexp-scoped-modifiers, intrinsic-manifest-v30]
+depends: [object-enumeration-guest-family, regexp-frontend-modifiers-v4, regexp-matcher-modifiers-v4, regexp-profile, intrinsic-manifest-v30]
 sources: [upstream:ecma262-regexp-modifier-grammar, upstream:ecma262-regexp-modifier-early-errors, upstream:ecma262-regexp-compile, upstream:ecma262-regexp-construction, upstream:ecma262-regexp-execution, upstream:test262-interpretation]
 ---
 
@@ -101,3 +101,7 @@ and the [shared scope witnesses](../registries/regexp-scoped-modifiers.md#integr
 
 The [native integration decision](../decisions/regexp-scoped-native-integration.md)
 fixes the profile and compatibility boundary.
+
+## Open questions
+
+None for the native development tuple.
