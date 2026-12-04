@@ -61,6 +61,7 @@ fn compile(source: &str, profile: ScriptProfile) -> Result<CompiledArtifact, Val
             CompileError::ArrowSyntax
             | CompileError::AssignmentTargetSyntax
             | CompileError::NumericLiteralSyntax
+            | CompileError::StringLiteralSyntax
             | CompileError::BindingSyntax
             | CompileError::AssignmentPatternSyntax
             | CompileError::SwitchSyntax
@@ -616,6 +617,92 @@ mod tests {
             "(function () { return arguments; });",
         ] {
             assert_eq!(parse(source), Ok(normal.clone()), "{source}");
+        }
+    }
+
+    #[test]
+    fn strict_string_literal_errors_are_certified_in_profile_62() {
+        let syntax =
+            json!({"status":"throw","phase":"parse","type":"SyntaxError","harnessEvaluated":0});
+        let normal = json!({"status":"normal","phase":"parse","harnessEvaluated":0});
+        let unsupported = json!({"status":"unimplemented"});
+        let parse = |profile, source| {
+            run(&json!({
+                "scriptProfile": profile,
+                "source": source,
+                "negativePhase": "parse",
+                "harness": ["throw 42;"],
+            }))
+        };
+        for source in [
+            "'unterminated",
+            "\"literal\nnewline\";",
+            "'literal\rnewline';",
+            r#""\x1";"#,
+            r"'\u009';",
+            r"'\u{}';",
+            r"'\u{1_00}';",
+            r"'\u{110000}';",
+            r"'\08';",
+            r"'\9';",
+            r#"function f() { "\052"; "use strict"; }"#,
+            r#"`${"\8"}`;"#,
+            r#"/* "\8" */ ((a = /["\\]/) => a)(); "\u{}";"#,
+            r#"(() => /["\\]/)(); "\u{}";"#,
+            r#"((s => s)`"\8"`); '\u{}';"#,
+        ] {
+            assert!(
+                matches!(
+                    compile_artifact_for_profile(source, ScriptProfile::Proxy62),
+                    Err(ProgramError::Compile(CompileError::StringLiteralSyntax))
+                ),
+                "{source:?}"
+            );
+            assert_eq!(parse(62, source), Err(syntax.clone()), "{source:?}");
+        }
+        for source in [r"'\09';", r"'\xQ0';", "'unterminated"] {
+            assert_eq!(parse(61, source), Err(unsupported.clone()), "{source:?}");
+        }
+        for source in [
+            r#"/* "\9" */ /"\\u"/;"#,
+            r#"(strings => strings.raw[0])`\8`;"#,
+            r#"let obj = { "\q": 1 }; obj["q"];"#,
+            r#"/* "\8" */ ((a = /["\\]/) => a)(); "\u{41}";"#,
+            r#"((s => s)`"\8"`); '\u{41}';"#,
+        ] {
+            assert_eq!(parse(62, source), Ok(normal.clone()), "{source:?}");
+        }
+        for source in ["if () {}", r#"if () {} "\8";"#] {
+            assert_eq!(parse(62, source), Err(unsupported.clone()), "{source:?}");
+        }
+        for source in [r#"a?.b = "\8";"#, r#"a?.b = 0; "\8";"#] {
+            assert!(
+                matches!(
+                    compile_artifact_for_profile(source, ScriptProfile::Proxy62),
+                    Err(ProgramError::Compile(CompileError::OptionalChainSyntax))
+                ),
+                "{source:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn strict_string_literal_values_preserve_utf16_and_line_continuations() {
+        let source = [
+            r#"if ("\0z" !== "\x00z") throw 1;"#,
+            r#"if ('\q\'\\"' !== "q'\\\"") throw 2;"#,
+            r#"if ("\u{10FFFF}" !== '\uDBFF\uDFFF') throw 3;"#,
+            r#"if ("\u{D800}".length !== 1 || '\u{D800}' !== '\uD800') throw 4;"#,
+            "if ('a\\\nb\\\rc\\\r\nd\\\u{2028}e\\\u{2029}f' !== 'abcdef') throw 5;",
+            "if ('\u{2028}\u{2029}' !== \"\\u2028\\u2029\") throw 6;",
+        ]
+        .join("\n");
+        for profile in [61, 62] {
+            let reply = run(&json!({"scriptProfile": profile, "source": source, "harness": []}));
+            assert_eq!(
+                reply,
+                Ok(json!({"status":"normal","harnessEvaluated":0,"asyncComplete":false}))
+            );
         }
     }
 

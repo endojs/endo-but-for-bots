@@ -56,6 +56,7 @@ pub(super) struct Lexer<'a> {
     templates: bool,
     interpolations: Vec<usize>,
     private_identifiers: bool,
+    certify_string_literals: bool,
 }
 
 impl<'a> Lexer<'a> {
@@ -67,11 +68,17 @@ impl<'a> Lexer<'a> {
             templates: false,
             interpolations: Vec::new(),
             private_identifiers: false,
+            certify_string_literals: false,
         }
     }
 
     pub(super) fn with_private_identifiers(mut self, enabled: bool) -> Self {
         self.private_identifiers = enabled;
+        self
+    }
+
+    pub(super) fn with_string_literal_diagnostics(mut self, enabled: bool) -> Self {
+        self.certify_string_literals = enabled;
         self
     }
 
@@ -260,7 +267,13 @@ impl<'a> Lexer<'a> {
         }
         if matches!(ch, '\'' | '"') {
             self.take();
-            return self.string(ch).map(Token::String);
+            return self
+                .string(ch)
+                .map(Token::String)
+                .map_err(|error| match error {
+                    Syntax if self.certify_string_literals => CompileError::StringLiteralSyntax,
+                    _ => error,
+                });
         }
         if ch == '`' {
             return Err(Unsupported);

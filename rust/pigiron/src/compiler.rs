@@ -502,6 +502,8 @@ pub enum CompileError {
     AssignmentTargetSyntax,
     /// A lexical error proved by the strict NumericLiteral grammar.
     NumericLiteralSyntax,
+    /// A lexical or strict early error proved by the StringLiteral grammar.
+    StringLiteralSyntax,
     /// A parse error proved by the recognized destructuring assignment grammar.
     AssignmentPatternSyntax,
     /// A parse error proved by the recognized template grammar.
@@ -1697,7 +1699,8 @@ pub fn compile_script_for_profile(
     }
     let lexer = Lexer::new(source)
         .with_private_identifiers(profile.supports_private_class_elements())
-        .with_bigint(profile.supports_bigint_primitive());
+        .with_bigint(profile.supports_bigint_primitive())
+        .with_string_literal_diagnostics(profile.includes(ScriptProfile::Proxy62));
     let parser = if profile.has_regexp() {
         Parser::new_regexp(source, lexer, profile)
     } else {
