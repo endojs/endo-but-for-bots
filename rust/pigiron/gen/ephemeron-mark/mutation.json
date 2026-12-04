@@ -1,7 +1,7 @@
 {
   "implHash": "65db0a1d6df63237ae39e830390c43fe675bb1dd6f58bfba4a5816d5ca1752d0",
-  "checkHash": "903251bf198f9d2e1e2d0b2e9ff6d772fd8978d4dfefa7edef89790711aebc15",
-  "baselineMs": 1509,
+  "checkHash": "28d69faa9a8138a5385a2f38131357a5a237d3e5feb4eeda3848bbbece801c05",
+  "baselineMs": 1786,
   "operators": {
     "comparison": 0,
     "assignment": 0,
@@ -38,6 +38,20 @@
       "note": "Lets 580-byte grants advance"
     },
     {
+      "id": "F38",
+      "file": "src/lib.rs",
+      "line": 87,
+      "op": "extra",
+      "original": "budget.record_operations < ADVANCING_BUDGET.record_operations",
+      "replacement": "budget.record_operations.saturating_add(budget.logical_bytes.saturating_sub(581)) < ADVANCING_BUDGET.record_operations",
+      "outcome": "killed",
+      "killedBy": [
+        "grants_and_binding_precedence"
+      ],
+      "class": null,
+      "note": "Surplus bytes override insufficient operations"
+    },
+    {
       "id": "S40",
       "file": "src/lib.rs",
       "line": 87,
@@ -46,10 +60,25 @@
       "replacement": "budget.record_operations != ADVANCING_BUDGET.record_operations",
       "outcome": "killed",
       "killedBy": [
+        "adv-phase-boundaries::either_sufficient_grant_can_independently_exceed_its_minimum",
         "roots_start_seek_skip_and_exhaust"
       ],
       "class": null,
       "note": "Requires exact operation grant"
+    },
+    {
+      "id": "F37",
+      "file": "src/lib.rs",
+      "line": 88,
+      "op": "extra",
+      "original": "budget.logical_bytes < ADVANCING_BUDGET.logical_bytes",
+      "replacement": "budget.logical_bytes.saturating_add(budget.record_operations.saturating_sub(9)) < ADVANCING_BUDGET.logical_bytes",
+      "outcome": "killed",
+      "killedBy": [
+        "grants_and_binding_precedence"
+      ],
+      "class": null,
+      "note": "Surplus record operations override insufficient bytes"
     },
     {
       "id": "S41",
@@ -60,10 +89,25 @@
       "replacement": "budget.logical_bytes != ADVANCING_BUDGET.logical_bytes",
       "outcome": "killed",
       "killedBy": [
+        "adv-phase-boundaries::either_sufficient_grant_can_independently_exceed_its_minimum",
         "roots_start_seek_skip_and_exhaust"
       ],
       "class": null,
       "note": "Requires exact byte grant"
+    },
+    {
+      "id": "F01",
+      "file": "src/lib.rs",
+      "line": 91,
+      "op": "extra",
+      "original": "} else {\n        advance(expected, store, &mut work)",
+      "replacement": "} else if (budget.record_operations == 9) != (budget.logical_bytes == 581) {\n        Ok(Progress::Deferred)\n    } else {\n        advance(expected, store, &mut work)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-phase-boundaries::either_sufficient_grant_can_independently_exceed_its_minimum"
+      ],
+      "class": null,
+      "note": "Rejects mixed exact and surplus sufficient grants"
     },
     {
       "id": "S39",
@@ -74,14 +118,31 @@
       "replacement": "advance(expected, store, &mut work).inspect_err(|_| work = Work::default())",
       "outcome": "killed",
       "killedBy": [
+        "adv-phase-boundaries::matching_foreign_bindings_still_refuse_the_call",
         "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
         "grants_and_binding_precedence",
         "rejects_nonadvancing_and_nonincident_successors",
-        "value_probe_error_and_stale_discovery_retry",
-        "remounts_and_interruptions_at_every_vector_transition"
+        "value_probe_error_and_stale_discovery_retry"
       ],
       "class": null,
       "note": "Refunds all work on error"
+    },
+    {
+      "id": "F36",
+      "file": "src/lib.rs",
+      "line": 104,
+      "op": "extra",
+      "original": "work.record_operations += operations;\n    work.logical_bytes += bytes;\n    action().map_err(MarkError::Source)",
+      "replacement": "work.logical_bytes += bytes;\n    let result = action().map_err(MarkError::Source);\n    if result.is_ok() { work.record_operations += operations; }\n    result",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
+        "value_probe_error_and_stale_discovery_retry",
+        "remounts_and_interruptions_at_every_vector_transition",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+      ],
+      "class": null,
+      "note": "Adapter faults refund record operations only"
     },
     {
       "id": "S38",
@@ -101,6 +162,23 @@
       "note": "Refunds failed attempted operations"
     },
     {
+      "id": "F35",
+      "file": "src/lib.rs",
+      "line": 105,
+      "op": "extra",
+      "original": "work.logical_bytes += bytes;\n    action().map_err(MarkError::Source)",
+      "replacement": "let result = action().map_err(MarkError::Source);\n    if result.is_ok() { work.logical_bytes += bytes; }\n    result",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
+        "value_probe_error_and_stale_discovery_retry",
+        "remounts_and_interruptions_at_every_vector_transition",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+      ],
+      "class": null,
+      "note": "Adapter faults refund bytes only"
+    },
+    {
       "id": "S37",
       "file": "src/lib.rs",
       "line": 106,
@@ -116,6 +194,81 @@
       ],
       "class": null,
       "note": "Loses definitive adapter fault"
+    },
+    {
+      "id": "F20",
+      "file": "src/lib.rs",
+      "line": 123,
+      "op": "extra",
+      "original": "attempt(work, 1, 32, || store.is_marked(node))?",
+      "replacement": "attempt(work, 1, 32, || store.is_marked(node)).unwrap_or(true)",
+      "outcome": "killed",
+      "killedBy": [
+        "value_probe_error_and_stale_discovery_retry",
+        "remounts_and_interruptions_at_every_vector_transition",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+      ],
+      "class": null,
+      "note": "Failed mark lookup treated as existing mark"
+    },
+    {
+      "id": "F21",
+      "file": "src/lib.rs",
+      "line": 123,
+      "op": "extra",
+      "original": "attempt(work, 1, 32, || store.is_marked(node))?",
+      "replacement": "attempt(work, 1, 32, || store.is_marked(node)).unwrap_or(false)",
+      "outcome": "killed",
+      "killedBy": [
+        "value_probe_error_and_stale_discovery_retry",
+        "remounts_and_interruptions_at_every_vector_transition",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+      ],
+      "class": null,
+      "note": "Failed mark lookup treated as missing mark"
+    },
+    {
+      "id": "F15",
+      "file": "src/lib.rs",
+      "line": 136,
+      "op": "extra",
+      "original": "attempt(work, 1, 64, || store.binding())?",
+      "replacement": "attempt(work, 1, 64, || store.binding()).map_err(|_| MarkError::Stale)?",
+      "outcome": "killed",
+      "killedBy": [
+        "remounts_and_interruptions_at_every_vector_transition",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+      ],
+      "class": null,
+      "note": "Binding fault erased as Stale"
+    },
+    {
+      "id": "F08",
+      "file": "src/lib.rs",
+      "line": 137,
+      "op": "extra",
+      "original": "if binding.source != expected || binding.scratch != expected {",
+      "replacement": "if (binding.source != expected) != (binding.scratch != expected) {",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-phase-boundaries::matching_foreign_bindings_still_refuse_the_call"
+      ],
+      "class": null,
+      "note": "Both mismatches cancel during binding validation"
+    },
+    {
+      "id": "F39",
+      "file": "src/lib.rs",
+      "line": 137,
+      "op": "extra",
+      "original": "binding.source != expected || binding.scratch != expected",
+      "replacement": "binding.source != binding.scratch",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-phase-boundaries::matching_foreign_bindings_still_refuse_the_call"
+      ],
+      "class": null,
+      "note": "Matching foreign bindings can reopen stale workspace"
     },
     {
       "id": "S18",
@@ -149,6 +302,53 @@
       "note": "Checks only scratch binding"
     },
     {
+      "id": "F16",
+      "file": "src/lib.rs",
+      "line": 142,
+      "op": "extra",
+      "original": "attempt(work, 1, 66, || store.cursor())?",
+      "replacement": "attempt(work, 1, 66, || store.cursor()).map_err(|_| MarkError::Stale)?",
+      "outcome": "killed",
+      "killedBy": [
+        "remounts_and_interruptions_at_every_vector_transition",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+      ],
+      "class": null,
+      "note": "Cursor decode fault erased as Stale"
+    },
+    {
+      "id": "F17",
+      "file": "src/lib.rs",
+      "line": 145,
+      "op": "extra",
+      "original": "attempt(work, 1, 65, || store.next_root(after))?",
+      "replacement": "attempt(work, 1, 65, || store.next_root(after)).unwrap_or(None)",
+      "outcome": "killed",
+      "killedBy": [
+        "remounts_and_interruptions_at_every_vector_transition",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+      ],
+      "class": null,
+      "note": "Root seek fault treated as exhaustion"
+    },
+    {
+      "id": "F29",
+      "file": "src/lib.rs",
+      "line": 145,
+      "op": "extra",
+      "original": "attempt(work, 1, 65, || store.next_root(after))?",
+      "replacement": "attempt(work, 1, if after.is_none() {32} else {65}, || store.next_root(after))?",
+      "outcome": "killed",
+      "killedBy": [
+        "roots_start_seek_skip_and_exhaust",
+        "remounts_and_interruptions_at_every_vector_transition",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids",
+        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+      ],
+      "class": null,
+      "note": "Charges only present root bound bytes"
+    },
+    {
       "id": "S28",
       "file": "src/lib.rs",
       "line": 145,
@@ -157,14 +357,59 @@
       "replacement": "store.next_root(None)",
       "outcome": "killed",
       "killedBy": [
+        "adv-phase-boundaries::root_successor_order_includes_bytes_before_the_low_byte",
         "roots_start_seek_skip_and_exhaust",
         "rejects_nonadvancing_and_nonincident_successors",
         "remounts_and_interruptions_at_every_vector_transition",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+      ],
+      "class": null,
+      "note": "Drops root continuation on remount"
+    },
+    {
+      "id": "F05",
+      "file": "src/lib.rs",
+      "line": 147,
+      "op": "extra",
+      "original": "check_successor(after, root)?;",
+      "replacement": "check_successor(after.map(|bound| NodeId({ let mut id = [0;32]; id[31] = bound.0[31]; id })), NodeId({ let mut id = [0;32]; id[31] = root.0[31]; id }))?;",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-phase-boundaries::root_successor_order_includes_bytes_before_the_low_byte"
+      ],
+      "class": null,
+      "note": "Root order validation compares only the low byte"
+    },
+    {
+      "id": "F12",
+      "file": "src/lib.rs",
+      "line": 149,
+      "op": "extra",
+      "original": "Cursor::Roots { after: Some(root) },",
+      "replacement": "Cursor::Roots { after: Some(if root == NodeId([0;32]) { NodeId([1;32]) } else { root }) },",
+      "outcome": "killed",
+      "killedBy": [
         "closed_cycles_duplicate_endpoints_and_full_width_ids",
         "seeded_graphs_match_whole_graph_closure_and_exact_work"
       ],
       "class": null,
-      "note": "Drops root continuation on remount"
+      "note": "Reserving zero NodeId corrupts root cursor"
+    },
+    {
+      "id": "F24",
+      "file": "src/lib.rs",
+      "line": 153,
+      "op": "extra",
+      "original": "None => (Cursor::Select, Edit::None),\n        },",
+      "replacement": "None => (Cursor::Select, Edit::RemovePending(NodeId([0;32]))),\n        },",
+      "outcome": "killed",
+      "killedBy": [
+        "roots_start_seek_skip_and_exhaust",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids",
+        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+      ],
+      "class": null,
+      "note": "Root exhaustion performs a pending edit"
     },
     {
       "id": "S26",
@@ -182,6 +427,21 @@
       "note": "Treats pending seek failure as exhaustion"
     },
     {
+      "id": "F14",
+      "file": "src/lib.rs",
+      "line": 157,
+      "op": "extra",
+      "original": "Some(source) => (",
+      "replacement": "Some(source) if source == NodeId([0;32]) => (Cursor::Complete, Edit::None),\n            Some(source) => (",
+      "outcome": "killed",
+      "killedBy": [
+        "closed_cycles_duplicate_endpoints_and_full_width_ids",
+        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+      ],
+      "class": null,
+      "note": "Reserving zero pending ID misreports exhaustion"
+    },
+    {
       "id": "S25",
       "file": "src/lib.rs",
       "line": 162,
@@ -197,6 +457,23 @@
       ],
       "class": null,
       "note": "Leaves selected point in pending"
+    },
+    {
+      "id": "F11",
+      "file": "src/lib.rs",
+      "line": 164,
+      "op": "extra",
+      "original": "None => (Cursor::Complete, Edit::None),",
+      "replacement": "None => (Cursor::Complete, Edit::Discover(NodeId([0; 32]))),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-terminal-and-alias::empty_selection_installs_completion_without_index_edit",
+        "remounts_and_interruptions_at_every_vector_transition",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids",
+        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+      ],
+      "class": null,
+      "note": "Completing transition spuriously marks the zero identifier"
     },
     {
       "id": "S23",
@@ -230,6 +507,55 @@
       "note": "Removes unrelated pending point at completion"
     },
     {
+      "id": "F18",
+      "file": "src/lib.rs",
+      "line": 168,
+      "op": "extra",
+      "original": "attempt(work, 1, 97, || store.next_edge(source, after))?",
+      "replacement": "attempt(work, 1, 97, || store.next_edge(source, after)).unwrap_or(None)",
+      "outcome": "killed",
+      "killedBy": [
+        "remounts_and_interruptions_at_every_vector_transition",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+      ],
+      "class": null,
+      "note": "Edge seek fault treated as exhaustion"
+    },
+    {
+      "id": "F27",
+      "file": "src/lib.rs",
+      "line": 168,
+      "op": "extra",
+      "original": "match attempt(work, 1, 97, || store.next_edge(source, after))?",
+      "replacement": "match attempt(work, 1, 97, || store.next_edge(after.unwrap_or(source), after))?",
+      "outcome": "killed",
+      "killedBy": [
+        "strong_selection_discovery_and_exhaustion",
+        "rejects_nonadvancing_and_nonincident_successors",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids",
+        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+      ],
+      "class": null,
+      "note": "Resumed edge seek uses bound as source"
+    },
+    {
+      "id": "F30",
+      "file": "src/lib.rs",
+      "line": 168,
+      "op": "extra",
+      "original": "attempt(work, 1, 97, || store.next_edge(source, after))?",
+      "replacement": "attempt(work, 1, if after.is_none() {64} else {97}, || store.next_edge(source, after))?",
+      "outcome": "killed",
+      "killedBy": [
+        "strong_selection_discovery_and_exhaustion",
+        "remounts_and_interruptions_at_every_vector_transition",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids",
+        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+      ],
+      "class": null,
+      "note": "Charges only present edge bound bytes"
+    },
+    {
       "id": "S27",
       "file": "src/lib.rs",
       "line": 168,
@@ -246,6 +572,20 @@
       ],
       "class": null,
       "note": "Drops edge continuation on remount"
+    },
+    {
+      "id": "F06",
+      "file": "src/lib.rs",
+      "line": 170,
+      "op": "extra",
+      "original": "check_successor(after, target)?;",
+      "replacement": "if target != source { check_successor(after, target)?; }",
+      "outcome": "killed",
+      "killedBy": [
+        "rejects_nonadvancing_and_nonincident_successors"
+      ],
+      "class": null,
+      "note": "Strong self-edges bypass successor validation"
     },
     {
       "id": "S29",
@@ -265,6 +605,22 @@
       "note": "Saves edge source as continuation"
     },
     {
+      "id": "F26",
+      "file": "src/lib.rs",
+      "line": 181,
+      "op": "extra",
+      "original": "guard: source,\n                        after: None,",
+      "replacement": "guard: source,\n                        after: after.map(|id| EphemeronId(id.0)),",
+      "outcome": "killed",
+      "killedBy": [
+        "strong_selection_discovery_and_exhaustion",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids",
+        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+      ],
+      "class": null,
+      "note": "Empty incidence phase inherits prior edge bound"
+    },
+    {
       "id": "S30",
       "file": "src/lib.rs",
       "line": 181,
@@ -281,6 +637,57 @@
       "note": "Uses a strong successor as incident bound"
     },
     {
+      "id": "F19",
+      "file": "src/lib.rs",
+      "line": 190,
+      "op": "extra",
+      "original": "attempt(work, 1, 193, || store.next_ephemeron(guard, after))?",
+      "replacement": "attempt(work, 1, 193, || store.next_ephemeron(guard, after)).map_err(|_| MarkError::InvalidIncidence)?",
+      "outcome": "killed",
+      "killedBy": [
+        "remounts_and_interruptions_at_every_vector_transition",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+      ],
+      "class": null,
+      "note": "Incident seek faults misclassified as bad incidence"
+    },
+    {
+      "id": "F28",
+      "file": "src/lib.rs",
+      "line": 190,
+      "op": "extra",
+      "original": "store.next_ephemeron(guard, after)",
+      "replacement": "store.next_ephemeron(after.map_or(guard, |id| NodeId(id.0)), after)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
+        "ephemeron_activation_vectors",
+        "rejects_nonadvancing_and_nonincident_successors",
+        "remounts_and_interruptions_at_every_vector_transition",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+      ],
+      "class": null,
+      "note": "Resumed incidence seek confuses identity spaces"
+    },
+    {
+      "id": "F31",
+      "file": "src/lib.rs",
+      "line": 190,
+      "op": "extra",
+      "original": "attempt(work, 1, 193, || store.next_ephemeron(guard, after))?",
+      "replacement": "attempt(work, 1, if after.is_none() {160} else {193}, || store.next_ephemeron(guard, after))?",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
+        "ephemeron_activation_vectors",
+        "rejects_nonadvancing_and_nonincident_successors",
+        "value_probe_error_and_stale_discovery_retry",
+        "remounts_and_interruptions_at_every_vector_transition"
+      ],
+      "class": null,
+      "note": "Charges only present incidence bound bytes"
+    },
+    {
       "id": "S13",
       "file": "src/lib.rs",
       "line": 190,
@@ -289,11 +696,11 @@
       "replacement": "store.next_ephemeron(guard, None)",
       "outcome": "killed",
       "killedBy": [
+        "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "ephemeron_activation_vectors",
         "rejects_nonadvancing_and_nonincident_successors",
         "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids",
-        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
       ],
       "class": null,
       "note": "Restarts incident seek on resume"
@@ -307,11 +714,11 @@
       "replacement": "attempt(work, 1, 161",
       "outcome": "killed",
       "killedBy": [
+        "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
         "ephemeron_activation_vectors",
         "rejects_nonadvancing_and_nonincident_successors",
-        "value_probe_error_and_stale_discovery_retry",
-        "remounts_and_interruptions_at_every_vector_transition"
+        "value_probe_error_and_stale_discovery_retry"
       ],
       "class": null,
       "note": "Does not reserve guard identifier in row seek"
@@ -330,6 +737,20 @@
       ],
       "class": null,
       "note": "Treats incidence seek fault as exhaustion"
+    },
+    {
+      "id": "F07",
+      "file": "src/lib.rs",
+      "line": 193,
+      "op": "extra",
+      "original": "check_successor(after, row.id)?;",
+      "replacement": "if row.owner != row.key { check_successor(after, row.id)?; }",
+      "outcome": "killed",
+      "killedBy": [
+        "rejects_nonadvancing_and_nonincident_successors"
+      ],
+      "class": null,
+      "note": "Identical-guard rows bypass successor validation"
     },
     {
       "id": "S14",
@@ -413,11 +834,11 @@
       "replacement": "guard\n                    } else",
       "outcome": "killed",
       "killedBy": [
+        "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
         "ephemeron_activation_vectors",
         "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids",
-        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
       ],
       "class": null,
       "note": "Owner range bypasses the key mark"
@@ -431,11 +852,11 @@
       "replacement": "row.owner\n                    } else",
       "outcome": "killed",
       "killedBy": [
+        "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
         "ephemeron_activation_vectors",
         "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids",
-        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
       ],
       "class": null,
       "note": "Uses the selected owner when computing the other guard"
@@ -503,6 +924,48 @@
       "note": "Accepts wrong incidence"
     },
     {
+      "id": "F02",
+      "file": "src/lib.rs",
+      "line": 202,
+      "op": "extra",
+      "original": "let edit = if other == guard || attempt(work, 1, 32, || store.is_marked(other))?",
+      "replacement": "let edit = if (other == guard || attempt(work, 1, 32, || store.is_marked(other))?) && (other == guard || other != row.value)",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases"
+      ],
+      "class": null,
+      "note": "Coalesces an already-marked other-guard/value alias into one lookup"
+    },
+    {
+      "id": "F03",
+      "file": "src/lib.rs",
+      "line": 202,
+      "op": "extra",
+      "original": "let edit = if other == guard || attempt(work, 1, 32, || store.is_marked(other))?",
+      "replacement": "let edit = if other == guard && after.is_none() || attempt(work, 1, 32, || store.is_marked(other))?",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases"
+      ],
+      "class": null,
+      "note": "Skips the redundant equal-guard probe only on first row"
+    },
+    {
+      "id": "F04",
+      "file": "src/lib.rs",
+      "line": 202,
+      "op": "extra",
+      "original": "let edit = if other == guard || attempt(work, 1, 32, || store.is_marked(other))?",
+      "replacement": "let edit = if other == guard || (after.is_some() && row.value == guard) || attempt(work, 1, 32, || store.is_marked(other))?",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases"
+      ],
+      "class": null,
+      "note": "Skips a distinct guard probe for a resumed value/selected-guard alias"
+    },
+    {
       "id": "S05",
       "file": "src/lib.rs",
       "line": 202,
@@ -511,11 +974,11 @@
       "replacement": "other == guard && attempt",
       "outcome": "killed",
       "killedBy": [
+        "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
         "ephemeron_activation_vectors",
         "value_probe_error_and_stale_discovery_retry",
-        "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+        "remounts_and_interruptions_at_every_vector_transition"
       ],
       "class": null,
       "note": "Rejects valid distinct-guard rows"
@@ -529,6 +992,7 @@
       "replacement": "attempt(work, 1, 32, || store.is_marked(other))? || attempt",
       "outcome": "killed",
       "killedBy": [
+        "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
         "ephemeron_activation_vectors"
       ],
@@ -544,11 +1008,11 @@
       "replacement": "store.is_marked(row.value))?\n                    {",
       "outcome": "killed",
       "killedBy": [
+        "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
         "ephemeron_activation_vectors",
         "value_probe_error_and_stale_discovery_retry",
-        "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+        "remounts_and_interruptions_at_every_vector_transition"
       ],
       "class": null,
       "note": "Consults value mark for activation"
@@ -562,6 +1026,7 @@
       "replacement": "let edit = if row.value == other || other == guard",
       "outcome": "killed",
       "killedBy": [
+        "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "remounts_and_interruptions_at_every_vector_transition",
         "seeded_graphs_match_whole_graph_closure_and_exact_work"
       ],
@@ -577,6 +1042,7 @@
       "replacement": "let edit = if row.value == guard || other == guard",
       "outcome": "killed",
       "killedBy": [
+        "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard"
       ],
       "class": null,
@@ -607,11 +1073,11 @@
       "replacement": "discover_if_unmarked(store, work, other)?",
       "outcome": "killed",
       "killedBy": [
+        "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "ephemeron_activation_vectors",
         "value_probe_error_and_stale_discovery_retry",
         "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids",
-        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
       ],
       "class": null,
       "note": "Discovers the other guard instead of the value"
@@ -625,11 +1091,11 @@
       "replacement": "Edit::Discover(row.value)",
       "outcome": "killed",
       "killedBy": [
+        "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "ephemeron_activation_vectors",
         "value_probe_error_and_stale_discovery_retry",
         "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids",
-        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
       ],
       "class": null,
       "note": "Rediscovers values on the opposite incident range"
@@ -643,14 +1109,29 @@
       "replacement": "guard: other,\n                            after: Some(row.id),",
       "outcome": "killed",
       "killedBy": [
+        "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
         "ephemeron_activation_vectors",
         "value_probe_error_and_stale_discovery_retry",
-        "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+        "remounts_and_interruptions_at_every_vector_transition"
       ],
       "class": null,
       "note": "Changes guard while continuing incident scan"
+    },
+    {
+      "id": "F13",
+      "file": "src/lib.rs",
+      "line": 211,
+      "op": "extra",
+      "original": "after: Some(row.id),",
+      "replacement": "after: if row.id == EphemeronId([0;32]) { None } else { Some(row.id) },",
+      "outcome": "killed",
+      "killedBy": [
+        "closed_cycles_duplicate_endpoints_and_full_width_ids",
+        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+      ],
+      "class": null,
+      "note": "Reserving zero ephemeron ID drops resume bound"
     },
     {
       "id": "S10",
@@ -661,11 +1142,11 @@
       "replacement": "after: None,",
       "outcome": "killed",
       "killedBy": [
+        "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
         "ephemeron_activation_vectors",
         "value_probe_error_and_stale_discovery_retry",
-        "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+        "remounts_and_interruptions_at_every_vector_transition"
       ],
       "class": null,
       "note": "Discards row continuation"
@@ -679,14 +1160,28 @@
       "replacement": "after,",
       "outcome": "killed",
       "killedBy": [
+        "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
         "ephemeron_activation_vectors",
         "value_probe_error_and_stale_discovery_retry",
-        "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+        "remounts_and_interruptions_at_every_vector_transition"
       ],
       "class": null,
       "note": "Replays the persisted bound instead of advancing it"
+    },
+    {
+      "id": "F25",
+      "file": "src/lib.rs",
+      "line": 216,
+      "op": "extra",
+      "original": "None => (Cursor::Select, Edit::None),\n            }",
+      "replacement": "None => (Cursor::Select, Edit::RemovePending(guard)),\n            }",
+      "outcome": "killed",
+      "killedBy": [
+        "ephemeron_activation_vectors"
+      ],
+      "class": null,
+      "note": "Incident exhaustion repeats pending removal"
     },
     {
       "id": "S31",
@@ -706,6 +1201,23 @@
       "note": "Completes when just one incidence range is exhausted"
     },
     {
+      "id": "F10",
+      "file": "src/lib.rs",
+      "line": 220,
+      "op": "extra",
+      "original": "Cursor::Complete => return Ok(Progress::Complete),",
+      "replacement": "Cursor::Complete => { attempt(work, 1, 32, || store.first_pending())?; return Ok(Progress::Complete); }",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-phase-boundaries::either_sufficient_grant_can_independently_exceed_its_minimum",
+        "remounts_and_interruptions_at_every_vector_transition",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids",
+        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+      ],
+      "class": null,
+      "note": "Completed workspace redundantly reads pending index"
+    },
+    {
       "id": "S22",
       "file": "src/lib.rs",
       "line": 220,
@@ -714,6 +1226,7 @@
       "replacement": "Cursor::Complete => (Cursor::Complete, Edit::None),",
       "outcome": "killed",
       "killedBy": [
+        "adv-phase-boundaries::either_sufficient_grant_can_independently_exceed_its_minimum",
         "remounts_and_interruptions_at_every_vector_transition",
         "closed_cycles_duplicate_endpoints_and_full_width_ids",
         "seeded_graphs_match_whole_graph_closure_and_exact_work"
@@ -730,12 +1243,48 @@
       "replacement": "Cursor::Complete => { attempt(work, 1, 32, || store.first_pending())?; return Ok(Progress::Complete); },",
       "outcome": "killed",
       "killedBy": [
+        "adv-phase-boundaries::either_sufficient_grant_can_independently_exceed_its_minimum",
         "remounts_and_interruptions_at_every_vector_transition",
         "closed_cycles_duplicate_endpoints_and_full_width_ids",
         "seeded_graphs_match_whole_graph_closure_and_exact_work"
       ],
       "class": null,
       "note": "Reopens pending probe at persisted completion"
+    },
+    {
+      "id": "F32",
+      "file": "src/lib.rs",
+      "line": 225,
+      "op": "extra",
+      "original": "Edit::None => (2, 130),",
+      "replacement": "Edit::None => (2, 130 + if cursor == Cursor::Complete {32} else {0}),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-terminal-and-alias::empty_selection_installs_completion_without_index_edit",
+        "remounts_and_interruptions_at_every_vector_transition",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids",
+        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+      ],
+      "class": null,
+      "note": "Charges pending edit on completion without actually editing"
+    },
+    {
+      "id": "F33",
+      "file": "src/lib.rs",
+      "line": 226,
+      "op": "extra",
+      "original": "Edit::Discover(_) => (4, 194),",
+      "replacement": "Edit::Discover(_) => (4, 193),",
+      "outcome": "killed",
+      "killedBy": [
+        "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
+        "roots_start_seek_skip_and_exhaust",
+        "strong_selection_discovery_and_exhaustion",
+        "ephemeron_activation_vectors",
+        "value_probe_error_and_stale_discovery_retry"
+      ],
+      "class": null,
+      "note": "Discover does not reserve full cursor bytes"
     },
     {
       "id": "S35",
@@ -746,14 +1295,31 @@
       "replacement": "Edit::Discover(_) => (3, 162),",
       "outcome": "killed",
       "killedBy": [
+        "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "roots_start_seek_skip_and_exhaust",
         "strong_selection_discovery_and_exhaustion",
         "ephemeron_activation_vectors",
-        "value_probe_error_and_stale_discovery_retry",
-        "remounts_and_interruptions_at_every_vector_transition"
+        "value_probe_error_and_stale_discovery_retry"
       ],
       "class": null,
       "note": "Omits one Discover write from install charge"
+    },
+    {
+      "id": "F34",
+      "file": "src/lib.rs",
+      "line": 227,
+      "op": "extra",
+      "original": "Edit::RemovePending(_) => (3, 162),",
+      "replacement": "Edit::RemovePending(_) => (2, 162),",
+      "outcome": "killed",
+      "killedBy": [
+        "strong_selection_discovery_and_exhaustion",
+        "remounts_and_interruptions_at_every_vector_transition",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids",
+        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+      ],
+      "class": null,
+      "note": "Pending removal does not count record operation"
     },
     {
       "id": "S36",
@@ -781,14 +1347,44 @@
       "replacement": "attempt(work, operations, if matches!(edit, Edit::Discover(_)) && matches!(cursor, Cursor::Ephemerons { after: Some(_), .. }) { bytes - 1 } else { bytes }, || {",
       "outcome": "killed",
       "killedBy": [
+        "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
         "ephemeron_activation_vectors",
         "value_probe_error_and_stale_discovery_retry",
         "remounts_and_interruptions_at_every_vector_transition",
-        "closed_cycles_duplicate_endpoints_and_full_width_ids",
-        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
       ],
       "class": null,
       "note": "Undercounts nested ephemeron discovery install"
+    },
+    {
+      "id": "F22",
+      "file": "src/lib.rs",
+      "line": 231,
+      "op": "extra",
+      "original": "store.install(expected, Update { cursor, edit })",
+      "replacement": "store.install(expected, Update { cursor, edit }).or(Ok(Install::Stale))",
+      "outcome": "killed",
+      "killedBy": [
+        "remounts_and_interruptions_at_every_vector_transition",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+      ],
+      "class": null,
+      "note": "Install error erased as Stale"
+    },
+    {
+      "id": "F23",
+      "file": "src/lib.rs",
+      "line": 231,
+      "op": "extra",
+      "original": "store.install(expected, Update { cursor, edit })",
+      "replacement": "store.install(expected, Update { cursor, edit }).or(Ok(Install::Applied))",
+      "outcome": "killed",
+      "killedBy": [
+        "remounts_and_interruptions_at_every_vector_transition",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+      ],
+      "class": null,
+      "note": "Install error erased as success"
     },
     {
       "id": "S20",
@@ -799,14 +1395,29 @@
       "replacement": "store.install(SnapshotId([0; 32]), Update { cursor, edit })",
       "outcome": "killed",
       "killedBy": [
+        "adv-phase-boundaries::resumed_incidence_probes_exact_roles_with_aliases",
+        "adv-phase-boundaries::root_successor_order_includes_bytes_before_the_low_byte",
         "adv-terminal-and-alias::empty_selection_installs_completion_without_index_edit",
         "adv-terminal-and-alias::selected_guard_as_value_does_not_shortcut_other_guard",
-        "roots_start_seek_skip_and_exhaust",
-        "strong_selection_discovery_and_exhaustion",
-        "ephemeron_activation_vectors"
+        "roots_start_seek_skip_and_exhaust"
       ],
       "class": null,
       "note": "Installs using constant snapshot"
+    },
+    {
+      "id": "F09",
+      "file": "src/lib.rs",
+      "line": 233,
+      "op": "extra",
+      "original": "Install::Stale => Err(MarkError::Stale),",
+      "replacement": "Install::Stale if cursor == Cursor::Complete => Ok(Progress::Complete),\n        Install::Stale => Err(MarkError::Stale),",
+      "outcome": "killed",
+      "killedBy": [
+        "remounts_and_interruptions_at_every_vector_transition",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids"
+      ],
+      "class": null,
+      "note": "Stale completion reports Complete"
     },
     {
       "id": "S21",
@@ -823,6 +1434,24 @@
       ],
       "class": null,
       "note": "Reports stale writes as progress"
+    },
+    {
+      "id": "F40",
+      "file": "src/lib.rs",
+      "line": 236,
+      "op": "extra",
+      "original": "Install::Applied => Ok(Progress::More),",
+      "replacement": "Install::Applied if work.record_operations == 9 => Ok(Progress::Complete),\n        Install::Applied => Ok(Progress::More),",
+      "outcome": "killed",
+      "killedBy": [
+        "ephemeron_activation_vectors",
+        "value_probe_error_and_stale_discovery_retry",
+        "remounts_and_interruptions_at_every_vector_transition",
+        "closed_cycles_duplicate_endpoints_and_full_width_ids",
+        "seeded_graphs_match_whole_graph_closure_and_exact_work"
+      ],
+      "class": null,
+      "note": "Confuses exhaustion of operation grant with completed collection"
     }
   ],
   "retained": [],
