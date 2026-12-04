@@ -218,6 +218,8 @@ pub const OBJECT_ENUMERATION_FORMAT: &str = "63";
 pub const REGEXP_MODIFIERS_FORMAT: &str = "64";
 /// Native base format for Array search.
 pub const ARRAY_SEARCH_FORMAT: &str = "65";
+/// Native base format for numeric globals.
+pub const NUMERIC_GLOBALS_FORMAT: &str = "66";
 /// Number exponentiation with retained consumer invocation.
 pub const CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "21+consumer-invoke-1";
 /// Number bitwise operators with retained consumer invocation.
@@ -667,6 +669,7 @@ pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
         Some(OBJECT_ENUMERATION_FORMAT) => OBJECT_ENUMERATION_FORMAT,
         Some(REGEXP_MODIFIERS_FORMAT) => REGEXP_MODIFIERS_FORMAT,
         Some(ARRAY_SEARCH_FORMAT) => ARRAY_SEARCH_FORMAT,
+        Some(NUMERIC_GLOBALS_FORMAT) => NUMERIC_GLOBALS_FORMAT,
         Some(EXPONENTIATION_FORMAT) => EXPONENTIATION_FORMAT,
         Some(EXACT_MATH_FORMAT) => EXACT_MATH_FORMAT,
         Some(OBJECT_METHODS_FORMAT) => OBJECT_METHODS_FORMAT,
@@ -1075,6 +1078,11 @@ pub trait StoreGroup {
 
     /// Select Array search on a fresh native base store.
     fn enable_array_search_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+
+    /// Select numeric globals on a fresh native base store.
+    fn enable_numeric_globals_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
 

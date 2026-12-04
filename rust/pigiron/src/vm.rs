@@ -872,6 +872,21 @@ pub fn create_array_search_compartment(
     provision_compartment(group, compartment, endowments, ScriptProfile::ArraySearch65)
 }
 
+/// Provision a native base compartment with numeric globals.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn create_numeric_globals_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(
+        group,
+        compartment,
+        endowments,
+        ScriptProfile::NumericGlobals66,
+    )
+}
+
 /// Provision a compartment with durable guest Symbols.
 pub fn create_guest_symbols_compartment(
     group: &mut impl StoreGroup,

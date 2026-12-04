@@ -573,6 +573,7 @@ fn validate_format(version: &str) -> Result<(), StoreError> {
         | OBJECT_ENUMERATION_FORMAT
         | crate::store::REGEXP_MODIFIERS_FORMAT
         | crate::store::ARRAY_SEARCH_FORMAT
+        | crate::store::NUMERIC_GLOBALS_FORMAT
         | GUEST_SYMBOLS_FORMAT
         | REFLECTION_KEYS_FORMAT
         | FOR_IN_FORMAT
@@ -748,6 +749,7 @@ impl SqliteStore {
                     OBJECT_ENUMERATION_FORMAT
                         | crate::store::REGEXP_MODIFIERS_FORMAT
                         | crate::store::ARRAY_SEARCH_FORMAT
+                        | crate::store::NUMERIC_GLOBALS_FORMAT
                 )
             }) {
                 layout.require_packed_set_layout()?;
@@ -1209,8 +1211,8 @@ impl SqliteGroup<'_> {
         self.apply_masks(|connection, cache| {
             Self::stage_records(store, connection, changes, cache)
         })?;
-        if self.format == crate::store::ARRAY_SEARCH_FORMAT {
-            self.profile_checks.stage(changes, false);
+        if let Some(profile) = crate::program_wire::profile_for_format(self.format) {
+            self.profile_checks.stage(profile, changes, false);
         }
         self.staged |= !changes.is_empty();
         Ok(())
@@ -1258,8 +1260,8 @@ impl SqliteGroup<'_> {
             }
             Ok(())
         })?;
-        if self.format == crate::store::ARRAY_SEARCH_FORMAT {
-            self.profile_checks.stage(changes, true);
+        if let Some(profile) = crate::program_wire::profile_for_format(self.format) {
+            self.profile_checks.stage(profile, changes, true);
         }
         self.output_count = count;
         self.output_bytes = bytes;
@@ -1360,8 +1362,9 @@ impl SqliteGroup<'_> {
                 "invalid publication metadata",
             ));
         }
-        if self.format == crate::store::ARRAY_SEARCH_FORMAT {
+        if let Some(profile) = crate::program_wire::profile_for_format(self.format) {
             self.profile_checks.validate(
+                profile,
                 |key, max| self.store.read_plain_bounded_record(connection, key, max),
                 // BEGIN IMMEDIATE keeps the published head stable until this writer commits.
                 |key| {
@@ -2064,6 +2067,11 @@ impl StoreGroup for SqliteGroup<'_> {
     fn enable_array_search_format(&mut self) -> Result<(), StoreError> {
         self.store.layout.require_packed_set_layout()?;
         self.select_format(crate::store::ARRAY_SEARCH_FORMAT)
+    }
+
+    fn enable_numeric_globals_format(&mut self) -> Result<(), StoreError> {
+        self.store.layout.require_packed_set_layout()?;
+        self.select_format(crate::store::NUMERIC_GLOBALS_FORMAT)
     }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {

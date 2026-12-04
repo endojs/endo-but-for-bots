@@ -1,8 +1,10 @@
 //! Native operations whose identities and descriptors come from the intrinsic manifest.
 
 mod bulk_descriptors;
+mod numeric_globals;
 use super::proxy_descriptor::ProxyDescriptor as DescriptorPatch;
 use bulk_descriptors::ValueBudget;
+use numeric_globals::NumericParser;
 
 use super::*;
 use super::{set_composition::SetComposition, set_objects::SetPointOperation};
@@ -190,6 +192,11 @@ impl<G: StoreGroup> Vm<'_, G> {
             "Number.isFinite" | "Number.isInteger" | "Number.isNaN" | "Number.isSafeInteger" => {
                 self.number_predicate(id, input)
             }
+            // req: NUMGLOBAL66-PREDICATE-1, NUMGLOBAL66-WORK-1
+            "isFinite" => Ok(Value::Bool(self.metered_number(input)?.is_finite())),
+            "isNaN" => Ok(Value::Bool(self.metered_number(input)?.is_nan())),
+            "parseFloat" => self.parse_numeric_global(NumericParser::Float, args),
+            "parseInt" => self.parse_numeric_global(NumericParser::Int, args),
             "Array.isArray" if self.profile.has_array_methods() => self.array_is_array(input),
             "Array.prototype.forEach" if self.profile.has_array_methods() => {
                 self.array_callback_method(ArrayCallbackMethod::ForEach, receiver, args)

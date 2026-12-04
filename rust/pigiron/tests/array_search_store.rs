@@ -10,7 +10,8 @@ use pigiron::{
         StoreGroup,
     },
     vm::{
-        create_array_search_compartment, create_regexp_modifiers_compartment, evaluate, Evaluation,
+        create_array_search_compartment, create_numeric_globals_compartment,
+        create_regexp_modifiers_compartment, evaluate, Evaluation,
     },
 };
 
@@ -89,8 +90,7 @@ fn sqlite_canonical_slots_and_exact_head() {
     }
 }
 
-fn object_result(group: &mut impl StoreGroup, source: &str) -> ObjectId {
-    let profile = ScriptProfile::ArraySearch65;
+fn object_result(group: &mut impl StoreGroup, profile: ScriptProfile, source: &str) -> ObjectId {
     let artifact = compile_artifact_for_profile(source, profile).unwrap();
     install_for_profile(group, 1, &artifact, profile).unwrap();
     let (_, result) = evaluate(group, 1, source, 100_000).unwrap();
@@ -106,9 +106,14 @@ fn check_reference_publication(store: &impl Store) {
     create_array_search_compartment(&mut group, 1, &[]).unwrap();
     let holder = object_result(
         &mut group,
+        profile,
         "const holder = { method: Array.prototype.indexOf }; holder;",
     );
-    let bound = object_result(&mut group, "const bound = holder.method.bind([1]); bound;");
+    let bound = object_result(
+        &mut group,
+        profile,
+        "const bound = holder.method.bind([1]); bound;",
+    );
     let next = |revision: &str| NextHead {
         revision: revision.into(),
         format_version: "65".into(),
@@ -255,4 +260,129 @@ fn memory_checks_changed_native_references_on_publication() {
 fn sqlite_checks_changed_native_references_on_publication() {
     let fixture = cold::Fixture::new();
     check_reference_publication(&pigiron::sqlite::SqliteStore::open(&fixture.path()).unwrap());
+}
+
+// check: NUMGLOBAL66-STATE-1
+fn check_numeric_publication(store: &impl Store, profile: ScriptProfile) {
+    let mut group = store.begin(None).unwrap();
+    let format = match profile {
+        ScriptProfile::RegExpModifiers64 => {
+            create_regexp_modifiers_compartment(&mut group, 1, &[]).unwrap();
+            "64"
+        }
+        ScriptProfile::ArraySearch65 => {
+            create_array_search_compartment(&mut group, 1, &[]).unwrap();
+            "65"
+        }
+        ScriptProfile::NumericGlobals66 => {
+            create_numeric_globals_compartment(&mut group, 1, &[]).unwrap();
+            "66"
+        }
+        _ => unreachable!(),
+    };
+    let next = |revision: &str| NextHead {
+        revision: revision.into(),
+        format_version: format.into(),
+        consumer: vec![],
+    };
+    let holder = object_result(
+        &mut group,
+        profile,
+        "const holder = { f: Number.isFinite }; holder;",
+    );
+    let bound = object_result(
+        &mut group,
+        profile,
+        "const saved = holder.f.bind(null); saved;",
+    );
+    assert!(matches!(
+        group.commit(next("seed"), &[]),
+        Publication::Committed(_)
+    ));
+    let seed = store.snapshot().unwrap().unwrap();
+    let mut property = vec![2];
+    property.extend(holder.to_bytes());
+    property.extend("f".encode_utf16().flat_map(u16::to_be_bytes));
+    let mut target = b"script-bound-function/".to_vec();
+    target.extend(bound.to_bytes());
+    target.push(1);
+    let keys = [
+        PointKey {
+            space: Space::Heap,
+            key: property,
+        },
+        PointKey {
+            space: Space::Execution,
+            key: target,
+        },
+    ];
+    let records = store.read(&seed, &keys).unwrap();
+    let tag_and_name = [b"\x07\x11".as_slice(), b"Number.isFinite"].concat();
+    for (key, original) in keys.into_iter().zip(records) {
+        let row = original.unwrap();
+        let prefix = row
+            .strip_suffix(tag_and_name.as_slice())
+            .expect("actual canonical reference");
+        for name in [
+            "isNaN",
+            "isFinite",
+            "parseInt",
+            "parseFloat",
+            "Number.parseFloat",
+            "Number.parseInt",
+            "parseInt ",
+        ] {
+            if profile == ScriptProfile::NumericGlobals66
+                && ["isNaN", "isFinite", "parseInt", "parseFloat"].contains(&name)
+            {
+                continue;
+            }
+            let mut group = store.begin(Some("seed")).unwrap();
+            let bytes = [prefix, b"\x07\x11", name.as_bytes()].concat();
+            group
+                .stage_group(&[Change::Put(key.clone(), bytes)])
+                .unwrap();
+            let published = group.commit(next("bad"), &[]);
+            assert!(
+                matches!(published, Publication::Failed(ref e) if e.kind == StoreErrorKind::Corrupt),
+                "profile {format}, intrinsic {name}, space {:?}: {published:?}",
+                key.space
+            );
+            assert_eq!(store.snapshot().unwrap().unwrap(), seed);
+        }
+    }
+    let mut group = store.begin(Some("seed")).unwrap();
+    evaluate_completed(
+        &mut group,
+        profile,
+        "holder.f === Number.isFinite && saved(1);",
+    );
+    group.discard().unwrap();
+}
+
+#[test]
+fn numeric_names_match_the_originating_memory_profile() {
+    for profile in [
+        ScriptProfile::RegExpModifiers64,
+        ScriptProfile::ArraySearch65,
+        ScriptProfile::NumericGlobals66,
+    ] {
+        check_numeric_publication(&MemoryStore::new(), profile);
+    }
+}
+
+#[cfg(feature = "native-sqlite")]
+#[test]
+fn numeric_names_match_the_originating_sqlite_profile() {
+    for profile in [
+        ScriptProfile::RegExpModifiers64,
+        ScriptProfile::ArraySearch65,
+        ScriptProfile::NumericGlobals66,
+    ] {
+        let fixture = cold::Fixture::new();
+        check_numeric_publication(
+            &pigiron::sqlite::SqliteStore::open(&fixture.path()).unwrap(),
+            profile,
+        );
+    }
 }

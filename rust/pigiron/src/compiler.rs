@@ -89,6 +89,7 @@ pub enum ScriptProfile {
     ObjectEnumeration63 = 63,
     RegExpModifiers64 = 64,
     ArraySearch65 = 65,
+    NumericGlobals66 = 66,
 }
 
 impl ScriptProfile {
@@ -162,6 +163,8 @@ impl ScriptProfile {
             64 => Self::RegExpModifiers64,
             #[cfg(not(target_arch = "wasm32"))]
             65 => Self::ArraySearch65,
+            #[cfg(not(target_arch = "wasm32"))]
+            66 => Self::NumericGlobals66,
             _ => return None,
         })
     }
@@ -378,7 +381,9 @@ impl ScriptProfile {
     }
 
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
-        if self.includes(Self::ArraySearch65) {
+        if self.includes(Self::NumericGlobals66) {
+            crate::realm_manifest::RealmManifest::V32
+        } else if self.includes(Self::ArraySearch65) {
             crate::realm_manifest::RealmManifest::V31
         } else if self.has_object_enumeration() {
             crate::realm_manifest::RealmManifest::V30
@@ -510,6 +515,7 @@ impl ScriptProfile {
             Self::ObjectEnumeration63 => "pigiron-script-work-63",
             Self::RegExpModifiers64 => "pigiron-script-work-64",
             Self::ArraySearch65 => "pigiron-script-work-65",
+            Self::NumericGlobals66 => "pigiron-script-work-66",
         }
     }
 }

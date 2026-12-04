@@ -14,6 +14,13 @@ Native profile 43 and its retained profile 42 replay have a
 The [native profile 44 ledger](../spec/registries/regexp-test262-lookahead-v2.md#native-profile-44-results)
 covers lookahead, numeric references and exact replays of profiles 42 and 43.
 
+The native Test262 adapter gives each harness script and test body one million fuel credits
+by default.
+For a supplementary run of a long case, pass `--engine-arg=--fuel=32000000` and an
+appropriate `--timeout` in milliseconds.
+The JSON report records both the adapter arguments and wall-clock limit.
+Compare results under the same budget when qualifying a profile.
+
 ## Run the inventory and development shard
 
 Use the repository's Node and Yarn dependencies.

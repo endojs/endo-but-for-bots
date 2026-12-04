@@ -134,11 +134,12 @@ fn execute(
     artifact: &CompiledArtifact,
     harness_evaluated: usize,
     profile: ScriptProfile,
+    fuel: u64,
 ) -> Result<Value, Value> {
     install_for_profile(group, COMPARTMENT, artifact, profile)
         .map_err(|error| harness_error(format!("Script installation failed: {error:?}")))?;
     let (progress, completion) =
-        evaluate(group, COMPARTMENT, source, SCRIPT_FUEL).map_err(harness_error)?;
+        evaluate(group, COMPARTMENT, source, fuel).map_err(harness_error)?;
     match (progress, completion) {
         (DeliveryProgress::Rejected, Some(Evaluation::Abrupt(GuestError::Unsupported))) => {
             Ok(json!({"status":"unimplemented"}))
@@ -365,6 +366,10 @@ fn create_compartment(
         ScriptProfile::ArraySearch65 => {
             pigiron::vm::create_array_search_compartment(group, compartment, &[])
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        ScriptProfile::NumericGlobals66 => {
+            pigiron::vm::create_numeric_globals_compartment(group, compartment, &[])
+        }
         ScriptProfile::Exponentiation => create_exponentiation_compartment(group, compartment, &[]),
         ScriptProfile::ExactMath => create_exact_math_compartment(group, compartment, &[]),
         ScriptProfile::ObjectMethods => create_object_methods_compartment(group, compartment, &[]),
@@ -382,7 +387,12 @@ fn create_compartment(
     .map_err(harness_error)
 }
 
+#[cfg(test)]
 fn run(request: &Value) -> Result<Value, Value> {
+    run_with_fuel(request, SCRIPT_FUEL)
+}
+
+fn run_with_fuel(request: &Value, fuel: u64) -> Result<Value, Value> {
     let malformed = || harness_error("invalid request");
     let source = request["source"].as_str().ok_or_else(malformed)?;
     let harness = request["harness"].as_array().ok_or_else(malformed)?;
@@ -448,6 +458,8 @@ fn run(request: &Value) -> Result<Value, Value> {
         Some(value) if value.as_u64() == Some(64) => ScriptProfile::RegExpModifiers64,
         #[cfg(not(target_arch = "wasm32"))]
         Some(value) if value.as_u64() == Some(65) => ScriptProfile::ArraySearch65,
+        #[cfg(not(target_arch = "wasm32"))]
+        Some(value) if value.as_u64() == Some(66) => ScriptProfile::NumericGlobals66,
         Some(value) if value.as_u64() == Some(21) => ScriptProfile::Exponentiation,
         Some(value) if value.as_u64() == Some(17) => ScriptProfile::ExactMath,
         Some(value) if value.as_u64() == Some(16) => ScriptProfile::ObjectMethods,
@@ -472,7 +484,7 @@ fn run(request: &Value) -> Result<Value, Value> {
     for (index, script) in harness.iter().enumerate() {
         let script = script.as_str().ok_or_else(malformed)?;
         let result = compile(script, profile)
-            .and_then(|artifact| execute(&mut group, script, &artifact, index, profile))
+            .and_then(|artifact| execute(&mut group, script, &artifact, index, profile, fuel))
             .unwrap_or_else(|result| result);
         match result["status"].as_str() {
             Some("normal") => {}
@@ -491,7 +503,7 @@ fn run(request: &Value) -> Result<Value, Value> {
             ));
         }
     }
-    let mut result = execute(&mut group, source, &artifact, harness.len(), profile)?;
+    let mut result = execute(&mut group, source, &artifact, harness.len(), profile, fuel)?;
     if let Some(home) = print_home {
         if result["status"] == "normal" || result["status"] == "throw" {
             result["asyncComplete"] = json!(completion_signal(&mut group, home)? == 1);
@@ -501,12 +513,27 @@ fn run(request: &Value) -> Result<Value, Value> {
 }
 
 fn main() {
+    let mut args = std::env::args().skip(1);
+    let fuel = match (args.next(), args.next()) {
+        (None, None) => SCRIPT_FUEL,
+        (Some(option), None) => option
+            .strip_prefix("--fuel=")
+            .and_then(|amount| amount.parse::<u64>().ok())
+            .unwrap_or_else(|| {
+                eprintln!("expected --fuel=<unsigned 64-bit integer>");
+                std::process::exit(2);
+            }),
+        _ => {
+            eprintln!("expected at most one --fuel=<unsigned 64-bit integer> argument");
+            std::process::exit(2);
+        }
+    };
     let mut input = String::new();
     let result = io::stdin()
         .read_to_string(&mut input)
         .ok()
         .and_then(|_| serde_json::from_str(&input).ok())
-        .map(|request| run(&request).unwrap_or_else(|err| err))
+        .map(|request| run_with_fuel(&request, fuel).unwrap_or_else(|err| err))
         .unwrap_or_else(|| harness_error("invalid input"));
     println!("{result}");
 }
@@ -1185,7 +1212,8 @@ mod tests {
                 throwing,
                 &compile(throwing, profile).unwrap(),
                 0,
-                profile
+                profile,
+                SCRIPT_FUEL
             ),
             Ok(runtime_throw(Some("SyntaxError"), 0))
         );
@@ -1196,7 +1224,8 @@ mod tests {
                 checking,
                 &compile(checking, profile).unwrap(),
                 0,
-                profile
+                profile,
+                SCRIPT_FUEL
             ),
             Ok(json!({"status":"normal","harnessEvaluated":0,"asyncComplete":false}))
         );

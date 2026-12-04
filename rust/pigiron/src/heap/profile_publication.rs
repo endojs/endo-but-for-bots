@@ -1,4 +1,4 @@
-//! Validate profile 65 Code, grants, and native references in changed typed points.
+//! Validate native Code, grants, and intrinsic references in changed typed points.
 
 use pigiron_proxy_record::{ObjectReference, ProxyRecord, PROXY_TAG, REVOKER_TAG};
 use pigiron_proxy_slots::ProxyLinks;
@@ -28,6 +28,10 @@ use super::{
 const GRANT: &[u8] = b"admit:";
 const GUEST_GRANT: &[u8] = b"admit-guest:";
 const ASYNC_GENERATOR: &[u8] = b"script-async-generator-";
+
+pub(crate) fn checks_code_and_grants(profile: ScriptProfile) -> bool {
+    profile.includes(ScriptProfile::ArraySearch65)
+}
 
 fn grant_source(key: &PointKey) -> Option<&[u8]> {
     if key.space != Space::Execution {
@@ -64,7 +68,7 @@ pub(crate) fn validate_grant(
     record: &[u8],
     mut read: impl FnMut(&PointKey, usize) -> Result<Option<Vec<u8>>, StoreError>,
 ) -> Result<(), StoreError> {
-    if profile != ScriptProfile::ArraySearch65 {
+    if !checks_code_and_grants(profile) {
         return Ok(());
     }
     let Some(address) = grant_source(key) else {
@@ -126,7 +130,15 @@ fn heap_point(profile: ScriptProfile, key: &[u8], record: &[u8]) -> Result<(), S
             ArrayIteratorCursor::decode(record, profile)?;
             Ok(())
         }
-        (ENTRY_PREFIX, [_, _, _, _, _, _, _, _, entry_key @ ..]) => {
+        (ENTRY_PREFIX, _) => {
+            let entry_key = if profile.has_indexed_maps() {
+                let Some(entry_key) = suffix.get(8..) else {
+                    return Ok(());
+                };
+                entry_key
+            } else {
+                suffix
+            };
             indexed_native_key(profile, entry_key)?;
             native_value(profile, decode_entry_fields(record)?.1)
         }
@@ -262,23 +274,20 @@ fn execution_point(profile: ScriptProfile, key: &[u8], record: &[u8]) -> Result<
 
 /// Validate the relevant fields of a changed record without looking up other points.
 /// Canonical scalar and byte-page payloads never enter native reference decoding.
-// req: ARRSEARCH65-STATE-1, ARRSEARCH65-PROFILE-1
+// req: ARRSEARCH65-STATE-1, ARRSEARCH65-PROFILE-1, NUMGLOBAL66-STATE-1
 pub(crate) fn validate_local_point(
     profile: ScriptProfile,
     key: &PointKey,
     record: &[u8],
 ) -> Result<(), StoreError> {
-    if profile != ScriptProfile::ArraySearch65 {
-        return Ok(());
-    }
     match key.space {
-        Space::Code => {
+        Space::Code if checks_code_and_grants(profile) => {
             artifact(&key.key, record, profile)?;
             Ok(())
         }
         Space::Execution => {
             if let Some(address) = grant_source(key) {
-                if address.len() != 40 || record.len() != 32 {
+                if checks_code_and_grants(profile) && (address.len() != 40 || record.len() != 32) {
                     return Err(corrupt("invalid publication grant framing"));
                 }
                 return Ok(());

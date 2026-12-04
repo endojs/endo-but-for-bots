@@ -3,7 +3,9 @@ use std::collections::BTreeMap;
 
 use crate::{
     compiler::ScriptProfile,
-    heap::profile_publication::{is_grant, validate_grant, validate_local_point},
+    heap::profile_publication::{
+        checks_code_and_grants, is_grant, validate_grant, validate_local_point,
+    },
     store::{Change, PointKey, Space, StoreError, StoreErrorKind},
 };
 
@@ -22,26 +24,26 @@ pub(super) struct PublicationChecks {
 }
 
 impl PublicationChecks {
-    // req: ARRSEARCH65-STATE-1
-    pub(super) fn stage(&mut self, changes: &[Change], in_delivery: bool) {
+    // req: ARRSEARCH65-STATE-1, NUMGLOBAL66-STATE-1
+    pub(super) fn stage(&mut self, profile: ScriptProfile, changes: &[Change], in_delivery: bool) {
+        let check_code = checks_code_and_grants(profile);
         for change in changes {
             let (key, next) = match change {
-                Change::Delete(key) if key.space == Space::Code => {
+                Change::Delete(key) if check_code && key.space == Space::Code => {
                     (key, Some(Pending::RemovedCode))
                 }
                 Change::Delete(key) => (key, None),
                 Change::Put(key, value) => {
-                    let status =
-                        match validate_local_point(ScriptProfile::ArraySearch65, key, value) {
-                            Err(error) => Some(Pending::Invalid(error)),
-                            Ok(()) if is_grant(key) => Some(Pending::Grant(
-                                value
-                                    .as_slice()
-                                    .try_into()
-                                    .expect("validated Code identity"),
-                            )),
-                            Ok(()) => None,
-                        };
+                    let status = match validate_local_point(profile, key, value) {
+                        Err(error) => Some(Pending::Invalid(error)),
+                        Ok(()) if check_code && is_grant(key) => Some(Pending::Grant(
+                            value
+                                .as_slice()
+                                .try_into()
+                                .expect("validated Code identity"),
+                        )),
+                        Ok(()) => None,
+                    };
                     (key, status)
                 }
             };
@@ -78,6 +80,7 @@ impl PublicationChecks {
 
     pub(super) fn validate(
         &self,
+        profile: ScriptProfile,
         mut read: impl FnMut(&PointKey, usize) -> Result<Option<Vec<u8>>, StoreError>,
         mut previously_published: impl FnMut(&PointKey) -> Result<bool, StoreError>,
     ) -> Result<(), StoreError> {
@@ -92,7 +95,7 @@ impl PublicationChecks {
                 }
                 Pending::RemovedCode => {}
                 Pending::Grant(identity) => {
-                    validate_grant(ScriptProfile::ArraySearch65, key, identity, &mut read)?;
+                    validate_grant(profile, key, identity, &mut read)?;
                 }
             }
         }

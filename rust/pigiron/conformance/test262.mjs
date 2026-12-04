@@ -176,6 +176,23 @@ const developmentShard = (name, cases) => {
       )
       .map(entry => `${entry.path}#${entry.variant}`);
   }
+  if (name === 'numeric-globals-development') {
+    const builtins =
+      /^test\/built-ins\/(?:Number\/)?(?:isFinite|isNaN|parseInt|parseFloat)\//u;
+    const companions = new Set([
+      'test/built-ins/Number/parseInt.js',
+      'test/built-ins/Number/parseFloat.js',
+      'test/staging/sm/Number/parseInt-01.js',
+      'test/staging/sm/global/parseInt-01.js',
+    ]);
+    return cases
+      .filter(
+        entry =>
+          entry.outcome === 'unexecuted' &&
+          (builtins.test(entry.path) || companions.has(entry.path)),
+      )
+      .map(entry => `${entry.path}#${entry.variant}`);
+  }
   if (name === 'array-search-development') {
     return cases
       .filter(
@@ -1009,6 +1026,7 @@ const main = async () => {
     '63',
     '64',
     '65',
+    '66',
   ];
   const { values } = parseArgs({
     options: {
@@ -1044,7 +1062,7 @@ const main = async () => {
   if (scriptProfile !== undefined && !scriptProfiles.includes(scriptProfile))
     throw Error(`Script profile must be one of ${scriptProfiles.join(', ')}`);
   if (
-    ['44', '45', '46', '47', '48', '49', '51', '59', '60', '61', '63', '64', '65'].includes(
+    ['44', '45', '46', '47', '48', '49', '51', '59', '60', '61', '63', '64', '65', '66'].includes(
       scriptProfile ?? '',
     ) &&
     values.target !== 'native'

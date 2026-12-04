@@ -71,7 +71,12 @@ fn tuple(value: &Value) -> Result<(&Value, &Value), StoreError> {
 ))]
 fn transfer_profile(format: &str) -> Result<ScriptProfile, StoreError> {
     profile_for_format(format)
-        .filter(|profile| !matches!(profile, ScriptProfile::Core | ScriptProfile::Promise))
+        .filter(|profile| {
+            !matches!(
+                profile,
+                ScriptProfile::Core | ScriptProfile::Promise | ScriptProfile::NumericGlobals66
+            )
+        })
         .ok_or_else(|| {
             problem(
                 StoreErrorKind::UnsupportedFormat,

@@ -1041,6 +1041,11 @@ impl StoreGroup for MemoryGroup<'_> {
         self.select_format(super::ARRAY_SEARCH_FORMAT)
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    fn enable_numeric_globals_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(super::NUMERIC_GLOBALS_FORMAT)
+    }
+
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {
         self.select_format(GUEST_SYMBOLS_FORMAT)
     }
@@ -1277,9 +1282,9 @@ impl StoreGroup for MemoryGroup<'_> {
                 "injected failure before publication",
             ));
         }
-        // req: ARRSEARCH65-STATE-1
+        // req: ARRSEARCH65-STATE-1, NUMGLOBAL66-STATE-1
         #[cfg(not(target_arch = "wasm32"))]
-        if self.format == super::ARRAY_SEARCH_FORMAT {
+        if let Some(profile) = crate::program_wire::profile_for_format(self.format) {
             let read = |key: &PointKey, limit: usize| {
                 let value = match self.sealed.get(key) {
                     Some(value) => value.as_deref(),
@@ -1295,15 +1300,15 @@ impl StoreGroup for MemoryGroup<'_> {
             };
             for (key, value) in &self.sealed {
                 if let Some(value) = value {
-                    if let Err(error) = crate::heap::profile_publication::validate_point(
-                        crate::compiler::ScriptProfile::ArraySearch65,
-                        key,
-                        value,
-                        read,
-                    ) {
+                    if let Err(error) =
+                        crate::heap::profile_publication::validate_point(profile, key, value, read)
+                    {
                         return Publication::Failed(error);
                     }
-                } else if key.space == super::Space::Code && image.records.contains_key(key) {
+                } else if key.space == super::Space::Code
+                    && crate::heap::profile_publication::checks_code_and_grants(profile)
+                    && image.records.contains_key(key)
+                {
                     return Publication::Failed(problem(
                         StoreErrorKind::Corrupt,
                         "cannot remove published Code without retirement proof",
@@ -1387,6 +1392,7 @@ impl MemoryStore {
             super::OBJECT_ENUMERATION_FORMAT
                 | super::REGEXP_MODIFIERS_FORMAT
                 | super::ARRAY_SEARCH_FORMAT
+                | super::NUMERIC_GLOBALS_FORMAT
         ) {
             return Err(problem(
                 StoreErrorKind::UnsupportedFormat,
