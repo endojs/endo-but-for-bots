@@ -1036,6 +1036,10 @@ impl StoreGroup for MemoryGroup<'_> {
     fn enable_regexp_modifiers_format(&mut self) -> Result<(), StoreError> {
         self.select_format(super::REGEXP_MODIFIERS_FORMAT)
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn enable_array_search_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(super::ARRAY_SEARCH_FORMAT)
+    }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {
         self.select_format(GUEST_SYMBOLS_FORMAT)
@@ -1275,10 +1279,14 @@ impl StoreGroup for MemoryGroup<'_> {
         }
         // req: REGUESTSCOPE-STATE-1
         #[cfg(not(target_arch = "wasm32"))]
-        if self.format == super::REGEXP_MODIFIERS_FORMAT {
-            if let Err(error) =
-                crate::heap::regexp::validate_memory_publication(&image.records, &self.sealed)
-            {
+        if let Some(profile) = crate::program_wire::profile_for_format(self.format)
+            .filter(|profile| profile.includes(crate::compiler::ScriptProfile::RegExpModifiers64))
+        {
+            if let Err(error) = crate::heap::regexp::validate_memory_publication(
+                profile,
+                &image.records,
+                &self.sealed,
+            ) {
                 return Publication::Failed(error);
             }
         }
@@ -1342,7 +1350,9 @@ impl MemoryStore {
         })?;
         if matches!(
             head.format_version.as_str(),
-            super::OBJECT_ENUMERATION_FORMAT | super::REGEXP_MODIFIERS_FORMAT
+            super::OBJECT_ENUMERATION_FORMAT
+                | super::REGEXP_MODIFIERS_FORMAT
+                | super::ARRAY_SEARCH_FORMAT
         ) {
             return Err(problem(
                 StoreErrorKind::UnsupportedFormat,

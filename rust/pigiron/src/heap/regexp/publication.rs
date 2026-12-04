@@ -25,10 +25,10 @@ fn index_slot_names_last_index(record: &[u8]) -> bool {
 
 // req: REGUESTSCOPE-STATE-1
 pub(crate) fn validate_memory_publication(
+    profile: ScriptProfile,
     committed: &BTreeMap<PointKey, Vec<u8>>,
     delta: &BTreeMap<PointKey, Option<Vec<u8>>>,
 ) -> Result<(), StoreError> {
-    let profile = ScriptProfile::RegExpModifiers64;
     let overlay = |key: &PointKey| match delta.get(key) {
         Some(value) => value.as_deref(),
         None => committed.get(key).map(Vec::as_slice),

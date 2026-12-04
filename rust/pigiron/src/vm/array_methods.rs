@@ -1,10 +1,13 @@
-//! Live array-like callback traversal and strict end mutations.
+//! Live array-like traversal and strict end mutations.
 
 use std::borrow::Cow;
 
 use super::{
-    key_units, native::argument, realm::PropertyKey, values::truthy, Native, ObjectKind, Stop,
-    StoreGroup, Value, Vm, VmResult,
+    key_units,
+    native::{argument, integer_or_infinity},
+    realm::PropertyKey,
+    values::truthy,
+    Native, ObjectKind, Stop, StoreGroup, Value, Vm, VmResult,
 };
 
 const MAX_ARRAY_LIKE_LENGTH: u64 = (1 << 53) - 1;
@@ -16,6 +19,13 @@ pub(super) enum ArrayCallbackMethod {
     ForEach,
     Map,
     Some,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum ArraySearchMethod {
+    Includes,
+    IndexOf,
+    LastIndexOf,
 }
 
 impl<G: StoreGroup> Vm<'_, G> {
@@ -195,6 +205,81 @@ impl<G: StoreGroup> Vm<'_, G> {
             });
         }
         accumulator.ok_or(Stop::TYPE_ERROR)
+    }
+
+    // req: ARRSEARCH-ENTRY-1, ARRSEARCH-START-1, ARRSEARCH-VISIT-1, ARRSEARCH-EQUAL-1, ARRSEARCH-WORK-1, ARRSEARCH-REPLAY-1, ARRSEARCH65-CALL-1, ARRSEARCH65-WORK-1
+    pub(super) fn array_search(
+        &mut self,
+        method: ArraySearchMethod,
+        receiver: &Value,
+        args: &[Value],
+    ) -> VmResult<Value> {
+        let includes = matches!(method, ArraySearchMethod::Includes);
+        let backward = matches!(method, ArraySearchMethod::LastIndexOf);
+        let miss = if includes {
+            Value::Bool(false)
+        } else {
+            Value::Number(-1.0)
+        };
+
+        let (object, length) = self.array_method_receiver(receiver)?;
+        if length == 0 {
+            return Ok(miss);
+        }
+
+        let start = if backward && args.get(1).is_none() {
+            length - 1
+        } else {
+            let number = self.number(argument(args, 1))?;
+            self.charge(1)?;
+            let from = integer_or_infinity(number);
+            let relative = if from < 0.0 {
+                length as f64 + from
+            } else {
+                from
+            };
+            // Bound the start as a Number before converting to a cursor.
+            // All in-range indices and lengths are exact as both f64 and u64.
+            if backward {
+                if relative < 0.0 {
+                    return Ok(miss);
+                }
+                relative.min((length - 1) as f64) as u64
+            } else {
+                if relative >= length as f64 {
+                    return Ok(miss);
+                }
+                relative.max(0.0) as u64
+            }
+        };
+
+        let search = argument(args, 0);
+        let count = if backward { start + 1 } else { length - start };
+        for offset in 0..count {
+            let index = if backward {
+                start - offset
+            } else {
+                start + offset
+            };
+            self.charge(1)?;
+            let key = PropertyKey::String(key_units(&index.to_string()));
+            if !includes && !self.has_array_method_index(&object, index, &key)? {
+                continue;
+            }
+            let value = self.iterator_get(&object, &key)?;
+            self.charge(1)?;
+            if self.metered_strict_equal(search, &value)?
+                || (includes
+                    && matches!((search, &value), (Value::Number(a), Value::Number(b)) if a.is_nan() && b.is_nan()))
+            {
+                return Ok(if includes {
+                    Value::Bool(true)
+                } else {
+                    Value::Number(index as f64)
+                });
+            }
+        }
+        Ok(miss)
     }
 
     fn array_species_create(&mut self, object: &Value, length: u64) -> VmResult<Value> {

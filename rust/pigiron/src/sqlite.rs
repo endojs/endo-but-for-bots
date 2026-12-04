@@ -570,6 +570,7 @@ fn validate_format(version: &str) -> Result<(), StoreError> {
         | PROXY_FORMAT
         | OBJECT_ENUMERATION_FORMAT
         | crate::store::REGEXP_MODIFIERS_FORMAT
+        | crate::store::ARRAY_SEARCH_FORMAT
         | GUEST_SYMBOLS_FORMAT
         | REFLECTION_KEYS_FORMAT
         | FOR_IN_FORMAT
@@ -742,7 +743,9 @@ impl SqliteStore {
             if head.as_ref().is_some_and(|head| {
                 matches!(
                     head.format_version.as_str(),
-                    OBJECT_ENUMERATION_FORMAT | crate::store::REGEXP_MODIFIERS_FORMAT
+                    OBJECT_ENUMERATION_FORMAT
+                        | crate::store::REGEXP_MODIFIERS_FORMAT
+                        | crate::store::ARRAY_SEARCH_FORMAT
                 )
             }) {
                 layout.require_packed_set_layout()?;
@@ -2034,6 +2037,10 @@ impl StoreGroup for SqliteGroup<'_> {
     fn enable_regexp_modifiers_format(&mut self) -> Result<(), StoreError> {
         self.store.layout.require_packed_set_layout()?;
         self.select_format(crate::store::REGEXP_MODIFIERS_FORMAT)
+    }
+    fn enable_array_search_format(&mut self) -> Result<(), StoreError> {
+        self.store.layout.require_packed_set_layout()?;
+        self.select_format(crate::store::ARRAY_SEARCH_FORMAT)
     }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {

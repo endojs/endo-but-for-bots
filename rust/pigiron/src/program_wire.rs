@@ -233,6 +233,7 @@ const JSON_HEADER: [u8; 12] = [2, 0, 61, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const PROXY_HEADER: [u8; 12] = [2, 0, 62, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const OBJECT_ENUMERATION_HEADER: [u8; 12] = [2, 0, 63, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const REGEXP_MODIFIERS_HEADER: [u8; 12] = [2, 0, 64, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+const ARRAY_SEARCH_HEADER: [u8; 12] = [2, 0, 65, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const STRING_CODE_UNITS_HEADER: [u8; 12] = [2, 0, 45, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const ASYNC_GENERATORS_HEADER: [u8; 12] = [2, 0, 41, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const BASE_CLASSES_HEADER: [u8; 12] = [1, 0, 32, 0, 1, 0, 0, 0, 255, 255, 255, 255];
@@ -567,6 +568,8 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
         crate::store::OBJECT_ENUMERATION_FORMAT => ScriptProfile::ObjectEnumeration63,
         #[cfg(not(target_arch = "wasm32"))]
         crate::store::REGEXP_MODIFIERS_FORMAT => ScriptProfile::RegExpModifiers64,
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::store::ARRAY_SEARCH_FORMAT => ScriptProfile::ArraySearch65,
         BINDING_PATTERNS_FORMAT => ScriptProfile::BindingPatterns,
         _ => return None,
     })
@@ -680,6 +683,8 @@ pub(crate) fn initialize_profile(
         (ScriptProfile::Core, ScriptProfile::RegExpModifiers64) => {
             group.enable_regexp_modifiers_format()
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        (ScriptProfile::Core, ScriptProfile::ArraySearch65) => group.enable_array_search_format(),
         (ScriptProfile::Core, ScriptProfile::ArrayMethods) => group.enable_array_methods_format(),
         (ScriptProfile::Core, ScriptProfile::Coalescing) => group.enable_coalescing_format(),
         (ScriptProfile::Core, ScriptProfile::Exponentiation) => {
@@ -774,6 +779,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         ScriptProfile::Proxy62 => &PROXY_HEADER,
         ScriptProfile::ObjectEnumeration63 => &OBJECT_ENUMERATION_HEADER,
         ScriptProfile::RegExpModifiers64 => &REGEXP_MODIFIERS_HEADER,
+        ScriptProfile::ArraySearch65 => &ARRAY_SEARCH_HEADER,
         ScriptProfile::PromiseMethods => &PROMISE_METHODS_HEADER,
         ScriptProfile::ForIn => &FOR_IN_HEADER,
         ScriptProfile::ReflectionKeys => &REFLECTION_KEYS_HEADER,

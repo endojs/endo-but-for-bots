@@ -361,6 +361,10 @@ fn create_compartment(
         ScriptProfile::RegExpModifiers64 => {
             pigiron::vm::create_regexp_modifiers_compartment(group, compartment, &[])
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        ScriptProfile::ArraySearch65 => {
+            pigiron::vm::create_array_search_compartment(group, compartment, &[])
+        }
         ScriptProfile::Exponentiation => create_exponentiation_compartment(group, compartment, &[]),
         ScriptProfile::ExactMath => create_exact_math_compartment(group, compartment, &[]),
         ScriptProfile::ObjectMethods => create_object_methods_compartment(group, compartment, &[]),
@@ -442,6 +446,8 @@ fn run(request: &Value) -> Result<Value, Value> {
         Some(value) if value.as_u64() == Some(63) => ScriptProfile::ObjectEnumeration63,
         #[cfg(not(target_arch = "wasm32"))]
         Some(value) if value.as_u64() == Some(64) => ScriptProfile::RegExpModifiers64,
+        #[cfg(not(target_arch = "wasm32"))]
+        Some(value) if value.as_u64() == Some(65) => ScriptProfile::ArraySearch65,
         Some(value) if value.as_u64() == Some(21) => ScriptProfile::Exponentiation,
         Some(value) if value.as_u64() == Some(17) => ScriptProfile::ExactMath,
         Some(value) if value.as_u64() == Some(16) => ScriptProfile::ObjectMethods,

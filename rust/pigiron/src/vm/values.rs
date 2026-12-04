@@ -316,6 +316,15 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(())
     }
 
+    pub(super) fn metered_strict_equal(&mut self, left: &Value, right: &Value) -> VmResult<bool> {
+        if let (Value::String(a), Value::String(b)) = (left, right) {
+            self.charge_units(a.len().min(b.len()))?;
+        }
+        self.validate_equality_symbols(left, right, &mut [None; 2])?;
+        self.charge_bigint_equality(left, right)?;
+        Ok(strict_equal(left, right))
+    }
+
     fn abstract_equal(
         &mut self,
         left: &Value,
@@ -429,23 +438,13 @@ impl<G: StoreGroup> Vm<'_, G> {
         left: &Value,
         right: &Value,
     ) -> VmResult<Value> {
-        if let (Value::String(a), Value::String(b)) = (left, right) {
-            if matches!(operator, Binary::StrictEqual | Binary::StrictNotEqual) {
-                self.charge_units(a.len().min(b.len()))?;
-            }
-        }
-        let mut seen = [None; 2];
-        if matches!(operator, Binary::StrictEqual | Binary::StrictNotEqual) {
-            self.validate_equality_symbols(left, right, &mut seen)?;
-            self.charge_bigint_equality(left, right)?;
-        }
         Ok(match operator {
             Binary::Instanceof => Value::Bool(self.instance_of(left, right)?),
             Binary::In => Value::Bool(self.binding_in(left, right)?),
-            Binary::StrictEqual => Value::Bool(strict_equal(left, right)),
-            Binary::StrictNotEqual => Value::Bool(!strict_equal(left, right)),
-            Binary::Equal => Value::Bool(self.abstract_equal(left, right, &mut seen)?),
-            Binary::NotEqual => Value::Bool(!self.abstract_equal(left, right, &mut seen)?),
+            Binary::StrictEqual => Value::Bool(self.metered_strict_equal(left, right)?),
+            Binary::StrictNotEqual => Value::Bool(!self.metered_strict_equal(left, right)?),
+            Binary::Equal => Value::Bool(self.abstract_equal(left, right, &mut [None; 2])?),
+            Binary::NotEqual => Value::Bool(!self.abstract_equal(left, right, &mut [None; 2])?),
             Binary::Add => {
                 let left = self.primitive_default(left)?;
                 let right = self.primitive_default(right)?;

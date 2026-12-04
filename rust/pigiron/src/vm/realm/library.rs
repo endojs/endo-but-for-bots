@@ -7,7 +7,7 @@ use bulk_descriptors::ValueBudget;
 use super::*;
 use super::{set_composition::SetComposition, set_objects::SetPointOperation};
 use crate::heap::{ArrayIterationKind, MapIterationKind, SetIterationKind};
-use crate::vm::array_methods::ArrayCallbackMethod;
+use crate::vm::array_methods::{ArrayCallbackMethod, ArraySearchMethod};
 use crate::vm::generators::GeneratorMethod;
 use crate::vm::native::argument;
 
@@ -556,6 +556,15 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             "Array.prototype.filter" => {
                 self.array_callback_method(ArrayCallbackMethod::Filter, receiver, args)
+            }
+            "Array.prototype.includes" => {
+                self.array_search(ArraySearchMethod::Includes, receiver, args)
+            }
+            "Array.prototype.indexOf" => {
+                self.array_search(ArraySearchMethod::IndexOf, receiver, args)
+            }
+            "Array.prototype.lastIndexOf" => {
+                self.array_search(ArraySearchMethod::LastIndexOf, receiver, args)
             }
             "Array.prototype.map"
                 if self
