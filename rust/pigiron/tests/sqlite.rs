@@ -956,3 +956,156 @@ fn consumer_transfer_preserves_original_heads_and_retires_only_disposed_batches(
     assert_eq!(updated["history"][1]["parent"], json!("current"));
     assert_eq!(updated["history"][2]["parent"], Value::Null);
 }
+
+// OBJENUM-PROFILE-1: admit only a fresh native base lineage on layout 3.
+#[test]
+fn object_enumeration_sqlite_cold_resume_and_exact_format() {
+    use pigiron::store::{StoreErrorKind, OBJECT_ENUMERATION_FORMAT, PROXY_FORMAT};
+
+    const FIXTURE_ENV: &str = "PIGIRON_OBJECT_ENUMERATION_SQLITE_FIXTURE";
+    if let Some(path) = std::env::var_os(FIXTURE_ENV) {
+        let store = SqliteStore::open(path).unwrap();
+        let head = store.snapshot().unwrap().unwrap();
+        assert_eq!(head.format_version, OBJECT_ENUMERATION_FORMAT);
+        assert_eq!(head.frontier, "1");
+        assert_eq!(store.read(&head, &[key(1)]).unwrap(), [Some(vec![63])]);
+        assert_eq!(
+            store.batch(&head, "candidate").unwrap().unwrap()[0].payload,
+            [63]
+        );
+        assert_eq!(
+            store.export_transfer("lineage").err().unwrap().kind,
+            StoreErrorKind::UnsupportedFormat,
+        );
+
+        let mut group = store.begin(Some("candidate")).unwrap();
+        assert_eq!(group.checkpoint_format(), OBJECT_ENUMERATION_FORMAT);
+        assert_eq!(
+            group.enable_proxy_format().unwrap_err().kind,
+            StoreErrorKind::UnsupportedFormat,
+        );
+        let mut wrong = next("wrong-format");
+        wrong.format_version = PROXY_FORMAT.into();
+        assert!(matches!(group.commit(wrong, &[]), Publication::Failed(_)));
+
+        let mut group = store.begin(Some("candidate")).unwrap();
+        group.begin_delivery().unwrap();
+        group
+            .stage(&[Change::Put(key(1), vec![64])], &[output(64)])
+            .unwrap();
+        group.finish_delivery().unwrap();
+        let mut resumed = next("resumed");
+        resumed.format_version = OBJECT_ENUMERATION_FORMAT.into();
+        assert!(matches!(
+            group.commit(resumed, &["candidate".into()]),
+            Publication::Committed(_),
+        ));
+        return;
+    }
+
+    let fixture = Fixture::new();
+    let path = fixture.0.join("fixture.sqlite");
+    {
+        let store = fixture.open();
+        let mut group = store.begin(None).unwrap();
+        assert_eq!(group.checkpoint_format(), "1");
+        group.enable_object_enumeration_format().unwrap();
+        group.begin_delivery().unwrap();
+        group
+            .stage(&[Change::Put(key(1), vec![63])], &[output(63)])
+            .unwrap();
+        group.finish_delivery().unwrap();
+        let mut initial = next("candidate");
+        initial.format_version = OBJECT_ENUMERATION_FORMAT.into();
+        assert!(matches!(
+            group.commit(initial, &[]),
+            Publication::Committed(_)
+        ));
+    }
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "object_enumeration_sqlite_cold_resume_and_exact_format",
+        ])
+        .env(FIXTURE_ENV, &path)
+        .status()
+        .unwrap();
+    assert!(status.success(), "cold resume failed");
+
+    let store = fixture.open();
+    let head = store.snapshot().unwrap().unwrap();
+    assert_eq!(head.revision, "resumed");
+    assert_eq!(head.format_version, OBJECT_ENUMERATION_FORMAT);
+    assert_eq!(head.frontier, "2");
+    assert_eq!(store.read(&head, &[key(1)]).unwrap(), [Some(vec![64])]);
+    assert!(store.batch(&head, "candidate").unwrap().is_none());
+    drop(store);
+
+    let connection = rusqlite::Connection::open(&path).unwrap();
+    assert_eq!(
+        connection
+            .query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))
+            .unwrap(),
+        3,
+    );
+    assert!(!connection
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE name = 'pigiron_retained_head')",
+            [],
+            |row| row.get::<_, bool>(0),
+        )
+        .unwrap());
+    connection
+        .execute_batch("UPDATE pigiron_meta SET version = '63+consumer-invoke-1'")
+        .unwrap();
+    assert_eq!(
+        SqliteStore::open(&path).err().unwrap().kind,
+        StoreErrorKind::UnsupportedFormat,
+    );
+    connection
+        .execute_batch("UPDATE pigiron_meta SET version = '62'")
+        .unwrap();
+    assert_eq!(
+        SqliteStore::open(&path).err().unwrap().kind,
+        StoreErrorKind::Corrupt,
+    );
+    connection.execute_batch(
+        "UPDATE pigiron_meta SET version = '63'; PRAGMA user_version = 2; DROP TABLE pigiron_set_mask_pack",
+    ).unwrap();
+    assert_eq!(
+        SqliteStore::open(&path).err().unwrap().kind,
+        StoreErrorKind::UnsupportedFormat,
+    );
+}
+
+#[test]
+fn object_enumeration_sqlite_refuses_existing_lineage_and_old_layout() {
+    use pigiron::store::StoreErrorKind;
+
+    let fixture = Fixture::new();
+    let store = fixture.open();
+    let group = store.begin(None).unwrap();
+    assert!(matches!(
+        group.commit(next("existing"), &[]),
+        Publication::Committed(_)
+    ));
+    let mut group = store.begin(Some("existing")).unwrap();
+    assert_eq!(
+        group.enable_object_enumeration_format().unwrap_err().kind,
+        StoreErrorKind::UnsupportedFormat,
+    );
+    assert_eq!(group.checkpoint_format(), "1");
+
+    let old = Fixture::new();
+    rusqlite::Connection::open(old.0.join("fixture.sqlite"))
+        .unwrap()
+        .execute_batch(include_str!("support/sqlite-split-map-set.sql"))
+        .unwrap();
+    let store = old.open();
+    let mut group = store.begin(None).unwrap();
+    assert_eq!(
+        group.enable_object_enumeration_format().unwrap_err().kind,
+        StoreErrorKind::UnsupportedFormat,
+    );
+    assert_eq!(group.checkpoint_format(), "1");
+}

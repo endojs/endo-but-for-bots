@@ -160,3 +160,67 @@ fn consumer_format_and_artifact_length_follow_the_group_view() {
     let mut retry = store.begin(Some("consumer")).unwrap();
     assert_eq!(retry.read_artifact_len(&key, 2).unwrap(), Some(2));
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn object_enumeration_memory_is_explicit_and_base_only() {
+    use pigiron::store::{StoreErrorKind, OBJECT_ENUMERATION_FORMAT, PROXY_FORMAT};
+
+    let store = MemoryStore::new();
+    let mut group = store.begin(None).unwrap();
+    assert_eq!(group.checkpoint_format(), "1");
+    group.enable_object_enumeration_format().unwrap();
+    assert_eq!(group.checkpoint_format(), OBJECT_ENUMERATION_FORMAT);
+    assert_eq!(
+        group
+            .enable_proxy_consumer_message_delivery_format()
+            .unwrap_err()
+            .kind,
+        StoreErrorKind::UnsupportedFormat,
+    );
+    assert!(matches!(
+        group.commit(
+            NextHead {
+                revision: "candidate".into(),
+                format_version: OBJECT_ENUMERATION_FORMAT.into(),
+                consumer: Vec::new(),
+            },
+            &[],
+        ),
+        Publication::Committed(_),
+    ));
+
+    let mut group = store.begin(Some("candidate")).unwrap();
+    assert_eq!(group.checkpoint_format(), OBJECT_ENUMERATION_FORMAT);
+    assert_eq!(
+        group.enable_proxy_format().unwrap_err().kind,
+        StoreErrorKind::UnsupportedFormat,
+    );
+    assert!(matches!(
+        group.commit(
+            NextHead {
+                revision: "wrong-format".into(),
+                format_version: PROXY_FORMAT.into(),
+                consumer: Vec::new(),
+            },
+            &[],
+        ),
+        Publication::Failed(_),
+    ));
+    assert_eq!(store.snapshot().unwrap().unwrap().revision, "candidate");
+
+    #[cfg(feature = "checkpoint-transfer")]
+    assert_eq!(
+        store.export_checkpoint("lineage").err().unwrap().kind,
+        StoreErrorKind::UnsupportedFormat,
+    );
+
+    let previous = MemoryStore::new();
+    let mut group = previous.begin(None).unwrap();
+    group.enable_proxy_format().unwrap();
+    assert_eq!(
+        group.enable_object_enumeration_format().unwrap_err().kind,
+        StoreErrorKind::UnsupportedFormat,
+    );
+    assert_eq!(group.checkpoint_format(), PROXY_FORMAT);
+}

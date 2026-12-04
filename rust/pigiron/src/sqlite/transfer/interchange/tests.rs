@@ -226,3 +226,36 @@ fn array_string_import_authenticates_checkpoint_and_script_tuple_fields() {
 
 #[cfg(feature = "conformance-cli")]
 mod proxy;
+
+#[test]
+fn sqlite_transfer_refuses_object_enumeration_format_before_installing() {
+    let fixture = Fixture::new();
+    let destination = fixture.open();
+    let head = Head {
+        revision: "candidate".into(),
+        format_version: crate::store::OBJECT_ENUMERATION_FORMAT.into(),
+        frontier: "0".into(),
+        consumer: Vec::new(),
+    };
+    let image = LogicalCheckpoint {
+        lineage: LINEAGE.into(),
+        history: BTreeMap::from([(
+            head.revision.clone(),
+            HistoryEntry {
+                head: head.clone(),
+                parent: None,
+            },
+        )]),
+        head,
+        points: BTreeMap::new(),
+        batches: BTreeMap::new(),
+    };
+    assert_eq!(
+        destination
+            .import_transfer(&image, LINEAGE)
+            .unwrap_err()
+            .kind,
+        StoreErrorKind::UnsupportedFormat,
+    );
+    assert!(destination.snapshot().unwrap().is_none());
+}
