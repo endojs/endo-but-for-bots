@@ -235,3 +235,58 @@ The native executable SHA-256 was
 `3d03de7db3df954afa68201ee1b12aec66aed1b50cd189a2f8499ff015050b54`.
 The browser WASM SHA-256 was
 `4bac230bad2e1b978da6b326a1f328d5f6e6c745d518966a55ed6b4a8d6648a0`.
+
+## Native fuel and point reads
+
+The [native delivery tests](../../tests/proxy62_fuel_reads.rs) compare paid work with
+the bytes and offsets read from the store as the budget crosses each boundary.
+An ordinary property read used eight credits and two forwarding Proxies used fourteen.
+A reentrant Get used 46, and rollback at 45 preserved the initial state for an exact retry.
+The OwnKeys test stops at length and index reads, retained keys and duplicate comparisons.
+A descriptor test used 64 credits and measured separate HasProperty and Get observations.
+In a comparison of two 65-unit strings each operand required two credits.
+A budget with only one left at that boundary preserved the unused credit.
+Reflect.apply required 39 credits through a Proxy and 34 with an ordinary callable.
+Both role checks observed only the object's role before any slot edges were required.
+
+## Native Proxy and revoker reachability witness
+
+The [native fixture](../../tests/proxy62_reachability.rs) projects a closed graph
+from committed compartment-root, descriptor, prototype and object-header points.
+A test-only decoder reads the fixture's exact byte shapes and traverses wrapper and
+internal edges independently of the runtime Proxy decoder.
+The target and handler edges keep their wire order.
+The revoker can be the sole root for the live Proxy, target and handler.
+After the revoker is consumed, its ordinary property and prototype still retain
+their objects, and the former internal edges no longer contribute reachable identities.
+Separate fixtures retain the target, handler or Proxy through its own global property.
+The independently rooted revoked Proxy still throws TypeError after reopen.
+
+The witness compares the projection from exact SQLite point reads with the projection
+from the native typed-transfer logical inventory at the same committed head.
+The transfer inventory also confirms that the detached headers remain present and that
+revocation changes both slot records to their link-free encodings.
+The fixture covers program and consumer delivery on physical layout 3.
+It exercises only this fixture graph and verifies that the public logical inventory
+still returns `UnsupportedFormat` for both Profile 62 tuples.
+General inventory, bookmarks, projection and reclamation remain outside this registration.
+
+In separate reopened runs, the fixture grows the count of physically retained object
+headers from 16 to 1,038 by allocating unrelated objects.
+The following measured widths and SQLite VM steps are identical at both sizes.
+Each measurement includes the instrumented native open and committed head or group
+admission work for that path.
+The measured paths issue zero point-table full-scan steps and zero writes.
+The bulk transfer inventory used as the oracle runs outside these measurements.
+
+| Tuple | Path | Read records | Read bytes | SQLite VM steps |
+| --- | --- | ---: | ---: | ---: |
+| `62` | Live exact projection | 26 | 492 | 4,384 |
+| `62` | Live guest property demand | 33 | 846 | 1,151 |
+| `62` | Revoked exact projection | 22 | 457 | 3,796 |
+| `62+consumer-invoke-1` | Live exact projection | 26 | 822 | 4,384 |
+| `62+consumer-invoke-1` | Live guest property demand | 35 | 991 | 1,185 |
+| `62+consumer-invoke-1` | Revoked exact projection | 22 | 691 | 3,796 |
+
+Run the witness with
+`cargo test --offline --locked -p pigiron --features native-sqlite,browser-cli,conformance-cli --test proxy62_reachability -- --nocapture`.
