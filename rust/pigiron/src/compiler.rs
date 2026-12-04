@@ -1290,6 +1290,19 @@ pub(crate) struct ClassElementIndexes {
     pub(crate) private_capture_heads: Vec<Option<usize>>,
     pub(crate) private_capture_counts: Vec<usize>,
     pub(crate) private_frame_scope_links: Vec<PrivateFrameScopeLink>,
+    #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+    pub(crate) capture_path_heads: Vec<Option<usize>>,
+    #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+    pub(crate) capture_path_links: Vec<CapturePathLink>,
+}
+
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct CapturePathLink {
+    pub(crate) parent: Option<usize>,
+    pub(crate) position: usize,
+    pub(crate) entry: u32,
+    pub(crate) anchor: usize,
 }
 
 impl ScriptProgram {
@@ -1401,6 +1414,38 @@ impl ScriptProgram {
             .private_capture_counts
             .get(entry as usize)
             .copied()
+    }
+
+    /// Innermost materialized capture in this verified native-68 Code entry.
+    #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+    pub(crate) fn capture_path_head(&self, entry: u32) -> Option<usize> {
+        self.class_element_indexes
+            .capture_path_heads
+            .get(entry as usize)
+            .copied()
+            .flatten()
+    }
+
+    /// Resolve one shared capture link and borrow its ordinary declarations.
+    /// Other materialized scopes still occupy their physical positions.
+    #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+    pub(crate) fn capture_path_link(
+        &self,
+        id: usize,
+    ) -> Option<(Option<usize>, usize, &[Binding])> {
+        let link = self
+            .class_element_indexes
+            .capture_path_links
+            .get(id.checked_sub(1)?)?;
+        let ops = match link.entry.checked_sub(1) {
+            Some(function) => &self.functions.get(function as usize)?.ops,
+            None => &self.ops,
+        };
+        let declarations: &[Binding] = match ops.get(link.anchor) {
+            Some(Op::InstantiateBody(bindings, ..) | Op::EnterScope(bindings)) => bindings,
+            _ => &[],
+        };
+        Some((link.parent, link.position, declarations))
     }
 
     /// Visit the materialized prefix through the selected class scope, in

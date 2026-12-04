@@ -740,7 +740,12 @@ adapted iterators, queued async-generator returns, RegExp properties, Proxies, t
 templates, sparse 100 MiB buffers, rollback and reopen.
 They also cover completed derived classes, suspensions during heritage evaluation or
 member installation and private methods retained after a class definition throws.
+For captured function-body and block declarations the trace checks the exact binding
+names and mutability against the creation path in verified Code.
 Run them with `cargo test -p pigiron --features native-sqlite,gc-queries --lib finalization_trace_tests`.
+The [separate callback tests](src/vm/finalizer_job/tests.rs) run guest functions in an
+unpublished memory fixture, including a throw, FIFO reactions and out-of-fuel replay.
+Run these with `cargo test -p pigiron --features gc-queries --lib finalizer_job`.
 The diagnostic walks the logical inventory and retains relationship summaries in memory.
 It does not establish completeness for arbitrary heaps, meter all scratch operations,
 or authorize clearing and delivery.

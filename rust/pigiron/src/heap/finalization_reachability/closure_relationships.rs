@@ -37,6 +37,15 @@ pub(crate) struct CodeSite {
     source: [u8; 32],
 }
 
+/// One link into the verifier's shared creation path. This never holds an
+/// iterator into the Code cache or clones the declaration list.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Capture {
+    pub(crate) site: CodeSite,
+    link: usize,
+    declaration: usize,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct SiteObligations {
     pub(crate) class_role: Option<ClassRole>,
@@ -115,7 +124,7 @@ pub(crate) struct Image {
     headers: BTreeMap<ObjectId, Object>,
     callable: BTreeMap<ObjectId, Callable>,
     scopes: BTreeMap<(ObjectId, u32), ObjectId>,
-    bindings: BTreeMap<(ObjectId, Rc<str>), Binding>,
+    bindings: BTreeMap<ObjectId, BTreeMap<Rc<str>, Binding>>,
     arguments: BTreeMap<(ObjectId, u32), Option<Identity>>,
     derived: BTreeMap<ObjectId, Derived>,
     derived_constructors: BTreeSet<ObjectId>,
@@ -193,8 +202,8 @@ impl Image {
             } => {
                 let name: Rc<str> = name.into();
                 insert(
-                    &mut self.bindings,
-                    (scope, Rc::clone(&name)),
+                    self.bindings.entry(scope).or_default(),
+                    Rc::clone(&name),
                     Binding {
                         mutable,
                         initialized,
@@ -406,7 +415,8 @@ impl Image {
                 self.require_scope(*scope)?;
                 let binding = self
                     .bindings
-                    .get(&(*scope, Rc::clone(name)))
+                    .get(scope)
+                    .and_then(|bindings| bindings.get(name))
                     .ok_or_else(|| corrupt("missing exact scoped binding"))?;
                 self.check_identity(binding.value, authority)?;
                 Ok(Joined::values(*scope, [binding.value, None]))
@@ -713,6 +723,82 @@ impl Image {
         Ok(Joined::values(owner, [Some(target), receiver]))
     }
 
+    /// Start only after verify_site bound this program and entry to the closure.
+    pub(crate) fn captured_scopes(
+        &self,
+        site: CodeSite,
+        program: &ScriptProgram,
+    ) -> Result<Option<Capture>, StoreError> {
+        let closure = self
+            .callable
+            .get(&site.owner)
+            .and_then(|group| group.closure)
+            .ok_or_else(|| corrupt("missing capture owner"))?;
+        let count = closure.scope_count as usize;
+        let head = program.capture_path_head(site.function);
+        if program.private_capture_count(site.function) != Some(count)
+            || head.is_some() != (count != 0)
+        {
+            return Err(corrupt("captured scope count disagrees with creation site"));
+        }
+        Ok(head.map(|link| Capture {
+            site,
+            link,
+            declaration: 0,
+        }))
+    }
+
+    pub(crate) fn check_capture(
+        &self,
+        cursor: Capture,
+        program: &ScriptProgram,
+    ) -> Result<Option<Capture>, StoreError> {
+        let (parent, position, declarations) = program
+            .capture_path_link(cursor.link)
+            .ok_or_else(|| corrupt("missing verified capture link"))?;
+        if !declarations.is_empty() {
+            let position =
+                u32::try_from(position).map_err(|_| corrupt("invalid capture position"))?;
+            let scope = *self
+                .scopes
+                .get(&(cursor.site.owner, position))
+                .ok_or_else(|| corrupt("missing materialized lexical scope"))?;
+            let bindings = self
+                .bindings
+                .get(&scope)
+                .ok_or_else(|| corrupt("missing captured lexical environment"))?;
+            if !matches!(self.headers.get(&scope), Some(Object::Ordinary))
+                || bindings.len() != declarations.len()
+            {
+                return Err(corrupt("wrong captured lexical environment shape"));
+            }
+            // A declaration always has a cell, even before initialization.
+            // Free variable reads may legitimately resolve in an outer realm.
+            let expected = declarations
+                .get(cursor.declaration)
+                .ok_or_else(|| corrupt("invalid captured declaration position"))?;
+            let binding = bindings
+                .get(expected.name.as_str())
+                .ok_or_else(|| corrupt("missing captured lexical declaration"))?;
+            if binding.mutable != expected.mutable {
+                return Err(corrupt(
+                    "incorrect mutability of captured lexical declaration",
+                ));
+            }
+            if cursor.declaration + 1 < declarations.len() {
+                return Ok(Some(Capture {
+                    declaration: cursor.declaration + 1,
+                    ..cursor
+                }));
+            }
+        }
+        Ok(parent.map(|link| Capture {
+            site: cursor.site,
+            link,
+            declaration: 0,
+        }))
+    }
+
     /// Verify the exact loaded Code against one closure site. Class member,
     /// private capture, and synthetic origin relationships still need the
     /// corresponding class-family joins, even after these local flag checks.
@@ -865,7 +951,8 @@ impl Image {
                 .checked_sub(1)
                 .and_then(|index| self.scopes.get(&(site.owner, index)))
                 .filter(|scope| matches!(self.headers.get(scope), Some(Object::Ordinary)))
-                .and_then(|scope| self.bindings.get(&(*scope, name)));
+                .and_then(|scope| self.bindings.get(scope))
+                .and_then(|bindings| bindings.get(&name));
             if !matches!(binding, Some(Binding { mutable: false, initialized: true, value: Some(Identity::Object(id)) }) if *id == site.owner)
             {
                 return Err(corrupt("missing or invalid immutable closure self binding"));

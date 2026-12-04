@@ -389,6 +389,7 @@ enum Phase {
     Classes(Option<classes::Key>),
     ClassPlan(classes::Key, classes::PlanCursor),
     Closures(Option<closures::Key>),
+    Captures(closures::Capture),
     Iterators(Option<iterators::Key>),
     Binary(Option<binary::Key>),
     Proxies(Option<proxies::Key>),
@@ -558,6 +559,7 @@ impl Verification<'_> {
             Phase::Closures(after) => match self.image.closures.next_key(after.as_ref()) {
                 Some(index) => {
                     let joined = self.image.closures.verify(&index, &self.image.authority)?;
+                    let mut next = Phase::Closures(Some(index));
                     if let Some(site) = joined.site {
                         let program = cached_code(
                             &mut self.current_code,
@@ -569,14 +571,30 @@ impl Verification<'_> {
                         self.image
                             .classes
                             .verify_closure_obligations(site, pending, program)?;
+                        if let Some(capture) = self.image.closures.captured_scopes(site, program)? {
+                            next = Phase::Captures(capture);
+                        }
                     }
                     for (from, to) in joined.edges() {
                         self.image.edge(from, to)?;
                     }
-                    Phase::Closures(Some(index))
+                    next
                 }
                 None => Phase::Iterators(None),
             },
+            Phase::Captures(cursor) => {
+                // This phase immediately follows this closure's Code check.
+                // No other entry may replace the single-program cache meanwhile.
+                let program = self
+                    .current_code
+                    .as_ref()
+                    .filter(|program| program.identity() == Some(cursor.site.artifact))
+                    .ok_or_else(|| corrupt("lost verified closure Code"))?;
+                match self.image.closures.check_capture(cursor, program)? {
+                    Some(next) => Phase::Captures(next),
+                    None => Phase::Closures(Some(closures::Key::Callable(cursor.site.owner))),
+                }
+            }
             Phase::Iterators(after) => match self.image.iterators.next_key(after) {
                 Some(index) => {
                     match self.image.iterators.verify(index, &self.image.authority)? {

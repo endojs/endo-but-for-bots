@@ -11,6 +11,9 @@ use crate::compiler::{
 
 use crate::compiler::TransferKind;
 
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+use crate::compiler::{CapturePathLink, ScriptProfile};
+
 use super::{ClassRole, Op, ScriptProgram, WireError, MAX_BYTES, MAX_OPS};
 
 const MAX_LOCAL_SCOPES: usize = 256;
@@ -225,6 +228,8 @@ struct CapturePaths {
     nodes: Vec<CaptureNode>,
     ids: BTreeMap<(usize, ScopeSite), usize>,
     private_links: Vec<PrivateCaptureLink>,
+    #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+    lexical_links: Option<Vec<CapturePathLink>>,
 }
 
 impl CapturePaths {
@@ -269,6 +274,15 @@ impl CapturePaths {
             private_head,
             count,
         });
+        #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+        if let Some(links) = &mut self.lexical_links {
+            links.push(CapturePathLink {
+                parent: (parent != 0).then_some(parent),
+                position: count - 1,
+                entry: site.entry,
+                anchor: site.anchor,
+            });
+        }
         self.ids.insert((parent, site), id);
         Ok(id)
     }
@@ -475,6 +489,10 @@ pub(super) fn index(
         }
     }
     let mut paths = CapturePaths::default();
+    #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+    if program.profile() == ScriptProfile::FinalizationRegistry68 {
+        paths.lexical_links = Some(Vec::new());
+    }
     let mut capture_paths = vec![None; entries];
     capture_paths[0] = Some(0);
     let mut queue = vec![0];
@@ -599,6 +617,122 @@ pub(super) fn index(
     if seen != entries {
         return Err(WireError::Format);
     }
+    #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+    if let Some(links) = paths.lexical_links {
+        indexes.capture_path_heads = capture_paths
+            .into_iter()
+            .map(|path| path.filter(|&id| id != 0))
+            .collect();
+        indexes.capture_path_links = links;
+    }
     indexes.private_capture_links = paths.private_links;
     Ok(scopes_by_entry)
+}
+
+#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+mod capture_path_tests {
+    use super::super::{compile_artifact_for_profile, load_for_profile};
+    use super::*;
+
+    fn verified(source: &str, profile: ScriptProfile) -> ScriptProgram {
+        let artifact = compile_artifact_for_profile(source, profile).unwrap();
+        load_for_profile(artifact.bytes(), profile).unwrap()
+    }
+
+    #[test]
+    fn shared_capture_links_preserve_physical_positions_and_only_declared_names() {
+        let source = r#"
+            const root = (function outer(parameter) {
+                const shadow = {};
+                {
+                    let shadow = {}, other;
+                    return [() => [shadow, other, parameter, globalName], () => shadow,
+                            function inner() { return shadow; }];
+                }
+            })();
+        "#;
+        let program = verified(source, ScriptProfile::FinalizationRegistry68);
+        let arrows: Vec<_> = program
+            .functions()
+            .iter()
+            .enumerate()
+            .filter_map(|(index, function)| function.is_arrow.then_some(index as u32 + 1))
+            .collect();
+        let [first, second] = arrows.as_slice() else {
+            panic!("fixture must contain two arrows");
+        };
+        let shared = program.capture_path_head(*first).unwrap();
+        assert_eq!(program.capture_path_head(*second), Some(shared));
+        let inner = program
+            .functions()
+            .iter()
+            .position(|function| function.name.iter().copied().eq("inner".encode_utf16()))
+            .unwrap();
+        let own = program.capture_path_head(inner as u32 + 1).unwrap();
+        assert_eq!(
+            program.capture_path_link(own),
+            Some((Some(shared), 4, &[][..]))
+        );
+
+        let mut links = Vec::new();
+        let mut current = Some(shared);
+        while let Some(id) = current {
+            let (parent, position, bindings) = program.capture_path_link(id).unwrap();
+            links.push((
+                position,
+                bindings
+                    .iter()
+                    .map(|binding| (binding.name.as_str(), binding.mutable))
+                    .collect::<Vec<_>>(),
+            ));
+            current = parent;
+        }
+        assert_eq!(
+            links,
+            [
+                (3, vec![("shadow", true), ("other", true)]),
+                (2, vec![("shadow", false)]),
+                (1, vec![]),
+                (0, vec![]),
+            ]
+        );
+        assert_eq!(program.capture_path_head(0), None);
+        assert_eq!(program.capture_path_head(u32::MAX), None);
+        assert_eq!(program.capture_path_link(0), None);
+        assert_eq!(program.capture_path_link(usize::MAX), None);
+
+        let prior = verified(source, ScriptProfile::PrivateClassElements);
+        assert_eq!(prior.capture_path_head(*first), None);
+        assert_eq!(prior.capture_path_link(shared), None);
+    }
+
+    #[test]
+    fn derived_parameter_scope_occupies_its_slot_without_declaration_claims() {
+        let program = verified(
+            "class Base {} class Derived extends Base { constructor() {
+                const key = 1;
+                const read = () => [this, key];
+                super();
+            } }",
+            ScriptProfile::FinalizationRegistry68,
+        );
+        let arrow = program
+            .functions()
+            .iter()
+            .position(|entry| entry.captures_derived_receiver)
+            .unwrap();
+        let head = program.capture_path_head(arrow as u32 + 1).unwrap();
+        let (parent, slot, bindings) = program.capture_path_link(head).unwrap();
+        assert_eq!(slot, 2);
+        assert!(bindings
+            .iter()
+            .map(|binding| binding.name.as_str())
+            .eq(["key", "read"]));
+        let (class, slot, bindings) = program.capture_path_link(parent.unwrap()).unwrap();
+        assert_eq!((slot, bindings), (1, &[][..]));
+        assert_eq!(
+            program.capture_path_link(class.unwrap()),
+            Some((None, 0, &[][..]))
+        );
+    }
 }
