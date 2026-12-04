@@ -209,6 +209,39 @@ case inventory below.
   observable parity and the same debit order for each additional execution target
   before its admission.
 
+### Native development evidence
+
+The native candidate at `b646fe0a5` provisions the base tuple on MemoryStore and
+SQLite layout 3. The [guest checks](../../tests/object_enumeration63.rs) exercise
+snapshot ordering after deletion, recreation and enumerability changes, explicit
+Proxy trap order and receiver, abrupt completion, array holes, isolated UTF-16
+surrogates, byte subviews and actual undefined result elements.
+The [fresh-process SQLite fixture](../../tests/object_enumeration63_reopen.rs)
+persists the two extracted intrinsics, aliased nested results, a Symbol and a BigInt.
+It compares warm and cold completions and every observed debit boundary.
+A one-credit-short attempt leaves both the prior checkpoint and output batch intact.
+The predecessor rejects a candidate artifact and retains its v29 Object surface.
+
+The [SQLite point-read fixture](../../tests/object_enumeration63_points.rs) sees
+the enumerability metadata of a skipped String and no access to its payload point.
+A direct Get reads that same payload as a positive control. Increasing an Array's
+length from 4 to `2^32 - 1` while retaining its three entries preserved the read
+trace. A byte subview crossing a page boundary read those two backing pages and
+observed writes through a second view. The fixture checks warm and reopened stores.
+A [reentrant guest workload](../../tests/object_enumeration63_resources.rs) measured
+identical fuel for hidden Strings of 1 and 8,192 units.
+
+The native adapter selects the closed v30 provider. Its once-initialized storage
+contains 251 IDs, 251 records and their immutable descriptors, and 33 global recipes.
+The lifted v29 structures have their own fixed inventories. Warm UTF-8 lookup
+searches the sorted ID list. String and Symbol descriptor queries search the
+specified owner's slice. The VM adapter returns scalar records, borrows the
+descriptor sequence and iterates global recipes on demand. These lookup paths do
+not retain the caller's names or allocate new permanent rows. The [integrated
+test](../../src/realm_manifest/object_enumeration_tests.rs) queries all 251 IDs,
+exercises hits and 4,096 distinct misses, and compares the new intrinsic Value
+encodings with the predecessor's rejection.
+
 ## Original pinned Test262 cases
 
 At Test262 revision `380d42b73e4b386bdd4364655ca130b03c3ba735`, inventory every
@@ -235,3 +268,17 @@ alternative harnesses supply separate evidence and contribute zero official pass
 
 [entries]: https://github.com/tc39/test262/tree/380d42b73e4b386bdd4364655ca130b03c3ba735/test/built-ins/Object/entries
 [values]: https://github.com/tc39/test262/tree/380d42b73e4b386bdd4364655ca130b03c3ba735/test/built-ins/Object/values
+
+### Development shard observations
+
+Run the native test runner with `--script-profile 63 --shard object-enumeration-development`.
+The pinned inventory contains 41 strict and 41 sloppy variants. Two strict
+`tamper-with-global-object.js` cases remain under runtime-compilation review.
+Both profiles 62 and 63 attempted the other 39 strict originals. Each recorded a
+harness error before the body ran. The original-harness comparison contributed
+zero passes for these methods.
+
+The separate `--diagnose-own-method` run at 63 recorded 31 passes, six harness
+errors and two failures. The six metadata cases stopped during the property
+helper. The two failures assign to frozen Object.keys. This diagnostic does not
+count toward the original-harness results.
