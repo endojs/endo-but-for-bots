@@ -1,6 +1,6 @@
 //! Point records for immutable RegExp source and flags.
 
-#[cfg(any(feature = "native-sqlite", test))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "native-sqlite", test))]
 use super::property_index::first_property_index_keys;
 use super::{
     corrupt, object_change, object_key,
@@ -277,7 +277,7 @@ pub(crate) fn validate_last_index(
     validate_first_property_index(id, &last_index_key, read)
 }
 
-#[cfg(feature = "native-sqlite")]
+#[cfg(any(not(target_arch = "wasm32"), feature = "native-sqlite"))]
 pub(crate) fn validate_removed_instance(
     id: ObjectId,
     read: &mut impl FnMut(&PointKey, usize) -> Result<Option<Vec<u8>>, StoreError>,
@@ -361,6 +361,12 @@ pub(crate) fn validate_points(
     }
     Ok(())
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+mod publication;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use publication::validate_memory_publication;
 
 #[cfg(test)]
 mod tests;

@@ -1273,6 +1273,15 @@ impl StoreGroup for MemoryGroup<'_> {
                 "injected failure before publication",
             ));
         }
+        // req: REGUESTSCOPE-STATE-1
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.format == super::REGEXP_MODIFIERS_FORMAT {
+            if let Err(error) =
+                crate::heap::regexp::validate_memory_publication(&image.records, &self.sealed)
+            {
+                return Publication::Failed(error);
+            }
+        }
         let checkpoint = Checkpoint {
             revision: next.revision.clone(),
             format_version: next.format_version.clone(),

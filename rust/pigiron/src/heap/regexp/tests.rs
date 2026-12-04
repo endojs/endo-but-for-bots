@@ -396,3 +396,81 @@ fn sqlite_restart_preserves_brand_and_descriptor_and_discards_delivery() {
         .status().unwrap();
     assert!(status.success());
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn memory_profile_64_validates_changed_regexp_points_before_publication() {
+    use crate::store::{NextHead, Publication, REGEXP_MODIFIERS_FORMAT};
+
+    let store = MemoryStore::new();
+    let publish = |group: crate::store::memory::MemoryGroup<'_>, revision: &str| {
+        group.commit(
+            NextHead {
+                revision: revision.into(),
+                format_version: REGEXP_MODIFIERS_FORMAT.into(),
+                consumer: Vec::new(),
+            },
+            &[],
+        )
+    };
+    let original = "(?i-:)";
+    let source = |pattern: &str| pattern.encode_utf16().flat_map(u16::to_be_bytes).collect();
+    let mut group = store.begin(None).unwrap();
+    group.enable_regexp_modifiers_format().unwrap();
+    group.begin_delivery().unwrap();
+    let id = create(
+        &mut Heap::new(&mut group),
+        &original.encode_utf16().collect::<Vec<_>>(),
+    );
+    group.finish_delivery().unwrap();
+    assert!(matches!(
+        publish(group, "original"),
+        Publication::Committed(_)
+    ));
+
+    let source_key = point(SOURCE_PREFIX, id);
+    let header_key = point(HEADER_PREFIX, id);
+    let brand_key = object_key(id, 1);
+    let last_index = property_key(id, LAST_INDEX);
+    let head = store.snapshot().unwrap().unwrap();
+    for change in [
+        Change::Put(source_key.clone(), source("(?ii:)")),
+        Change::Delete(source_key.clone()),
+        Change::Delete(header_key),
+        Change::Delete(brand_key),
+        Change::Delete(last_index),
+    ] {
+        let mut group = store.begin(Some("original")).unwrap();
+        group.stage_group(&[change]).unwrap();
+        let Publication::Failed(error) = publish(group, "invalid") else {
+            panic!("invalid RegExp publication was not refused");
+        };
+        assert_eq!(error.kind, StoreErrorKind::Corrupt);
+        assert_eq!(store.snapshot().unwrap(), Some(head.clone()));
+        assert_eq!(
+            store
+                .read(&head, std::slice::from_ref(&source_key))
+                .unwrap(),
+            [Some(source(original))]
+        );
+    }
+
+    let mut group = store.begin(Some("original")).unwrap();
+    group.begin_delivery().unwrap();
+    Heap::new(&mut group)
+        .set_property(id, LAST_INDEX, &Value::Number(3.0))
+        .unwrap();
+    group.finish_delivery().unwrap();
+    assert!(matches!(
+        publish(group, "updated"),
+        Publication::Committed(_)
+    ));
+    let mut reopened = store.begin(Some("updated")).unwrap();
+    assert_eq!(
+        Heap::new(&mut reopened)
+            .regexp_data(id, |_| Ok::<_, StoreError>(()))
+            .unwrap()
+            .source,
+        original.encode_utf16().collect::<Vec<_>>()
+    );
+}
