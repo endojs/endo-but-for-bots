@@ -101,3 +101,76 @@ for negatives.
 Positive parse controls establish admission only, and runtime success requires a separate
 execution observation.
 [Development shard and native results](../../conformance/README.md#strict-assignment-target-early-errors).
+
+## Return statements in strict Script
+
+The Script statement list starts with the ECMAScript grammar parameter `[~Return]`.
+Ordinary nested statements inherit it through blocks, branches, loops, switch clauses,
+labels and try, catch and finally blocks, regardless of runtime reachability.
+Function bodies set `[+Return]`, including ordinary, generator, async and async generator
+declarations and expressions, block-bodied arrows, object and class methods, accessors
+and constructors.
+A class static initialization block starts with `[~Return]` even when the enclosing
+class is inside a function.
+A function defined inside that block can return from its own body.
+After a nested body finishes, the enclosing grammar context governs subsequent statements.
+Expression positions, including arrow expression bodies, class field initializers and
+formal defaults, retain their expression grammar.
+[ECMAScript 2025 Statements](https://262.ecma-international.org/16.0/#sec-ecmascript-language-statements-and-declarations)
+and [Class Definitions](https://262.ecma-international.org/16.0/#sec-class-definitions).
+
+For opt-in profile 63, a `return` keyword reached in statement position with
+`[~Return]` establishes a parse-phase SyntaxError with zero harness scripts evaluated.
+This holds before parsing the return operand and with or without a strict directive.
+The classification follows the compiler's existing function-body check and carries a
+distinct syntax diagnostic through artifact compilation to the adapter.
+Use the parser's token and statement context.
+Property names and text in comments, strings, template text or regular expression literals
+cannot establish this diagnostic.
+Escaped keyword spellings follow the existing reserved-word and property-name rules.
+An earlier unsupported production retains its own outcome.
+For example, the parser can establish the grammar error in `return import("x");`
+as soon as it reaches the statement, while `import("x"); return;` reaches an
+unsupported import call first.
+Keep existing diagnostic behavior for frozen profiles.
+
+Where the grammar permits a return statement, a LineTerminator between the keyword
+and its potential operand ends the statement, including one inside a block comment.
+A same-line comment without a LineTerminator allows the following expression to be
+the operand.
+The existing semicolon insertion rules at a closing brace and at end of input apply.
+The restricted production and semicolon insertion leave `[~Return]` unchanged.
+[ECMAScript 2025 Return Statement](https://262.ecma-international.org/16.0/#sec-return-statement)
+and [Automatic Semicolon Insertion](https://262.ecma-international.org/16.0/#sec-automatic-semicolon-insertion).
+
+The pinned corpus revision `380d42b73e4b386bdd4364655ca130b03c3ba735` contains ten parse
+negatives at `test/language/statements/return/S12.9_A1_T{1..10}.js`.
+The originals cover Script-level and nested block, do-while, try and catch cases.
+All ten strict variants reported unimplemented in the native profile 63 baseline.
+Their qualification target is a parse-phase SyntaxError with zero harness evaluation.
+The ten sloppy variants are outside strict Script coverage.
+This is development qualification evidence and leaves exclusion-ledger review pending.
+
+### Return context qualification vectors
+
+Use a harness that would throw if executed for parse-only observations.
+Admitted controls must reach normal parse with zero harness evaluation.
+For rows that contain multiple statements, submit the entire row as one Script.
+
+| Source or case | Expected profile 63 observation |
+| --- | --- |
+| Each of the ten pinned strict originals | Parse SyntaxError |
+| `return` at end of input, `"use strict"; return;`, and `if (false) return 1;` | Parse SyntaxError in each case |
+| `outer: { return; }`, `while (false) return;`, `switch (0) { case 1: return; }`, and `try {} finally { return; }` | Parse SyntaxError in each case |
+| `function f() { return 1; } return;` | Parse SyntaxError after leaving the function |
+| `function f() { class C { static { if (false) return; } } }` | Parse SyntaxError inside the static block |
+| `class C { static { (() => { return 1; })(); return; } }` | Parse SyntaxError after leaving the arrow |
+| `function f() { class C { static { function g() { return 1; } g(); } } return 2; }` | Admitted. Each function can return from its own body |
+| `function f() { outer: { try { while (true) { switch (1) { case 1: return 2; } } } finally {} } }` | Admitted through inherited function context |
+| `(function () { return; }); function* g() { return 1; } async function a() { return 2; } async function* ag() { return 3; }` | Admitted across function flavors |
+| `(() => { return 1; }); (async () => { return 2; });` | Admitted in both block-bodied arrows |
+| `({ return() { return 1; }, get x() { return 2; }, set x(v) { return; }, *g() { return 3; }, async a() { return 4; }, async *ag() { return 5; } });` | Admitted across object method forms |
+| `class C { constructor() { return; } #m() { return 1; } m() { return this.#m(); } static m() { return 2; } field = () => { return 3; }; }` | Admitted across class method, constructor and field-nested arrow forms |
+| `` /* return; */ "return"; /return/.test("return"); `return`; ({return: 1}).return; ({r\u0065turn: 1}).return; `` | Admitted with keyword text and property names |
+| `return import("x");` and `import("x"); return;` | Parse SyntaxError for the first and an unsupported import call for the second |
+| `function f() { return<LF>1; } function g() { return/*<LF>*/1; } function h() { return/*same line*/1 } f() === undefined && g() === undefined && h() === 1;` with each `<LF>` replaced by a line feed | Admitted. Separate execution observes `true` |
