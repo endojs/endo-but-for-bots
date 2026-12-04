@@ -372,3 +372,176 @@ fn proxy62_export_rejects_malformed_stored_header() {
         "{error:?}"
     );
 }
+
+/// Use the same source and inherited native root under each real tuple so the
+/// predecessor controls differ only by the profile selected at provisioning.
+fn boundary_image(
+    store: &SqliteStore,
+    profile: ScriptProfile,
+    enrolled: bool,
+) -> LogicalCheckpoint {
+    let mut group = store.begin(None).unwrap();
+    if enrolled {
+        initialize_consumer_for_profile(&mut group, Lineage::new([56; 32]), profile).unwrap();
+    }
+    match profile {
+        ScriptProfile::Json61 => crate::vm::create_json_compartment(&mut group, 1, &[]),
+        ScriptProfile::Proxy62 => crate::vm::create_proxy_compartment(&mut group, 1, &[]),
+        _ => unreachable!(),
+    }
+    .unwrap();
+    let source = "const boundaryObject = {}; true;";
+    let code = compile_artifact_for_profile(source, profile).unwrap();
+    install_for_profile(&mut group, 1, &code, profile).unwrap();
+    evaluate_proxy(&mut group, source);
+    group.begin_delivery().unwrap();
+    let id = profile.manifest().intrinsic("Reflect.apply").unwrap();
+    Heap::new(&mut group)
+        .set_root("shared", &Value::Native(Native::from_manifest_id(id)))
+        .unwrap();
+    group.finish_delivery().unwrap();
+    publish_proxy(group, "boundary");
+    store.export_transfer(LINEAGE).unwrap()
+}
+
+// check: PROXY-INTRINSICS-1, PROXY-DURABLE-1
+#[test]
+fn profile61_rejects_profile62_headers_names_code_and_source_grants() {
+    const NAMES: &[&str] = &[
+        "Object.assign",
+        "Object.isSealed",
+        "Object.seal",
+        "Proxy",
+        "Proxy.revocable",
+        "Reflect.defineProperty",
+        "Reflect.deleteProperty",
+        "Reflect.get",
+        "Reflect.getOwnPropertyDescriptor",
+        "Reflect.getPrototypeOf",
+        "Reflect.has",
+        "Reflect.isExtensible",
+        "Reflect.preventExtensions",
+        "Reflect.set",
+        "Reflect.setPrototypeOf",
+    ];
+    for enrolled in [false, true] {
+        let old_fixture = Fixture::new();
+        let new_fixture = Fixture::new();
+        let old = boundary_image(&old_fixture.open(), ScriptProfile::Json61, enrolled);
+        let new = boundary_image(&new_fixture.open(), ScriptProfile::Proxy62, enrolled);
+        assert_eq!(
+            old.head.format_version,
+            if enrolled {
+                "61+consumer-invoke-1"
+            } else {
+                "61"
+            }
+        );
+        assert_eq!(
+            new.head.format_version,
+            if enrolled {
+                "62+consumer-invoke-1"
+            } else {
+                "62"
+            }
+        );
+        let fixture = Fixture::new();
+        let destination = fixture.open();
+        let root = named_root("shared");
+        assert_eq!(old.points[&root], b"\x07\x11Reflect.apply");
+        assert_eq!(new.points[&root], old.points[&root]);
+        let ordinary = old
+            .points
+            .iter()
+            .find(|(key, value)| {
+                key.space == Space::Heap && key.key.first() == Some(&1) && value.as_slice() == [1]
+            })
+            .expect("a valid allocated ordinary object")
+            .0;
+        for header in [&[0x23, 0, 0][..], &[0x24, 0][..]] {
+            let mut image = copy_checkpoint(&old);
+            image.points.insert(ordinary.clone(), header.to_vec());
+            reject_import(
+                &destination,
+                &image,
+                StoreErrorKind::Corrupt,
+                "predecessor transfer",
+            );
+        }
+        for name in NAMES {
+            let bytes = [b"\x07\x11", name.as_bytes()].concat();
+            let mut image = copy_checkpoint(&old);
+            image.points.insert(root.clone(), bytes.clone());
+            reject_import(
+                &destination,
+                &image,
+                StoreErrorKind::Corrupt,
+                "unknown intrinsic identity",
+            );
+            let mut image = copy_checkpoint(&new);
+            image.points.insert(root.clone(), bytes);
+            image.validate_sqlite_image().unwrap();
+        }
+        for (image, foreign) in [(&old, &new), (&new, &old)] {
+            // Manifest and fuel schedule are selected by the persisted format.
+            // A coherent head/history relabel must still fail at the Code boundary.
+            let mut relabeled = copy_checkpoint(image);
+            relabeled
+                .head
+                .format_version
+                .clone_from(&foreign.head.format_version);
+            relabeled
+                .history
+                .get_mut(&relabeled.head.revision)
+                .unwrap()
+                .head = relabeled.head.clone();
+            reject_import(
+                &destination,
+                &relabeled,
+                StoreErrorKind::Corrupt,
+                "invalid transfer artifact",
+            );
+            let foreign_code = foreign
+                .points
+                .iter()
+                .find(|(key, _)| key.space == Space::Code)
+                .unwrap();
+            let source_grant =
+                |key: &PointKey| key.space == Space::Execution && key.key.starts_with(b"admit:");
+            let own_grant = image.points.keys().find(|key| source_grant(key)).unwrap();
+            let foreign_grant = foreign.points.keys().find(|key| source_grant(key)).unwrap();
+            assert_ne!(own_grant, foreign_grant);
+            let mut invalid = copy_checkpoint(image);
+            invalid
+                .points
+                .insert(foreign_code.0.clone(), foreign_code.1.clone());
+            reject_import(
+                &destination,
+                &invalid,
+                StoreErrorKind::Corrupt,
+                "invalid transfer artifact",
+            );
+            let mut invalid = copy_checkpoint(image);
+            let identity = invalid.points.remove(own_grant).unwrap();
+            invalid.points.insert(foreign_grant.clone(), identity);
+            reject_import(
+                &destination,
+                &invalid,
+                StoreErrorKind::Corrupt,
+                "admission source digest does not match",
+            );
+            let mut invalid = copy_checkpoint(image);
+            invalid
+                .points
+                .insert(own_grant.clone(), foreign_code.0.key.clone());
+            reject_import(
+                &destination,
+                &invalid,
+                StoreErrorKind::Corrupt,
+                "missing transfer admission artifact",
+            );
+        }
+        destination.import_transfer(&old, LINEAGE).unwrap();
+        assert_eq!(old, destination.export_transfer(LINEAGE).unwrap());
+    }
+}

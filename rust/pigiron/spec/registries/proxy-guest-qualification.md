@@ -161,8 +161,10 @@ The separate diagnostic defines that method as an own property in the harness.
 | Profile 61 control | 546 | 42 | 439 | 65 | 0 |
 | Profile 62 candidate, including Object and JSON consumers | 546 | 426 | 45 | 75 | 0 |
 
-The profile 62 executable SHA-256 was
-`d4fc0ac463b332dfa7a9674acd1c9ba3109a4db8ecdda8ef83364a127c77b5cd`.
+The profile 61 control executable SHA-256 was
+`f2c14f578878f65a5883890537915a99e0ceb4976b6c3f32fedbb2936aef9a66`.
+The profile 62 executable built from `e7ae946de` had SHA-256
+`cb6d5b5ad9f7131fa29797ea6ca7a1efe37ff0b57e68a8d94ca491b7590ad812`.
 The selector SHA-256 was
 `85528f864bcbac9a8ae8f6807c3c2af202cd3ffff0987e5c36a0192882406b3b`.
 Run the native Test262 adapter with `--script-profile 62 --shard proxy-reflect-development`.
@@ -172,6 +174,39 @@ Both measurement modes preserve the release selection and its exclusion ledger.
 The full original run with the same executable and selector reported 3,315 passes,
 33,903 harness errors, 922 unimplemented cases and 23 failures in the selected scope.
 The inventory separately flagged 614 variants for applicability review.
+
+Across all 103,719 original case variants, profile 61 and this profile 62 build produced
+identical case rows, including exact adapter replies and exclusion reasons.
+The [case ledger](proxy-profile62-test262.tsv) records source hashes, metadata and
+replies for 1,365 variants across 698 source files.
+It includes every Proxy-feature variant, every file under the Proxy and Reflect directories,
+and every other file with “proxy” in its path.
+The original dispositions in these rows were 753 excluded, 611 harness errors and one
+flagged for applicability review.
+The flagged Reflect.apply case calls `new Function()` when constructing its argument list.
+The official columns apply to both builds.
+The separate diagnostic columns cover the 546 exercised variants.
+Of the control's 439 diagnostic failures, 384 passed on the candidate, 45 still failed
+and ten stopped during harness setup.
+
+## Native identity and tuple boundaries
+
+Two native compartments shared the frozen Proxy, Reflect and Object identities.
+The native surface checks exercised all thirteen internal methods after revocation and
+observed a TypeError before any handler access for each.
+The SQLite restart check stored all eighteen callable identities from the second compartment,
+including the three inherited Reflect methods and the fifteen new identities.
+A fresh process recovered and called each one with the same fuel as the warm control.
+
+For both plain and consumer formats, profile 61 rejected each of the fifteen new native
+names and the new Proxy and revoker header tags.
+Profile 62 admitted every new name and preserved the inherited Reflect.apply wire identity.
+Both profiles rejected foreign Code, a source grant under the other profile's digest, and
+a grant pointing to the other profile's absent artifact.
+A head and history relabeled together also failed Code validation.
+Each refused SQLite import left the destination empty and a subsequent valid import succeeded.
+The persisted format selects the manifest and fuel schedule together.
+The transfer format has no independently mutable manifest or schedule field.
 
 ## Browser WASM storage and transfer
 
