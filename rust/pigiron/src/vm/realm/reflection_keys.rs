@@ -337,6 +337,33 @@ impl<G: StoreGroup> Vm<'_, G> {
         max_keys: usize,
         max_units: usize,
     ) -> VmResult<(Vec<PropertyKey>, usize)> {
+        if self.is_guest_proxy(source)? {
+            return self.with_guest_own_keys(source, |_, keys| {
+                if keys.len() > max_keys {
+                    return Err(Stop::Resource("own-key-result-count"));
+                }
+                let units = keys
+                    .iter()
+                    .map(|key| match key {
+                        PropertyKey::String(units) => units.len(),
+                        _ => 0,
+                    })
+                    .sum::<usize>();
+                if units > max_units {
+                    return Err(Stop::Resource("own-key-result-code-units"));
+                }
+                Ok((keys, units))
+            });
+        }
+        self.ordinary_bounded_all_key_snapshot(source, max_keys, max_units)
+    }
+
+    pub(in crate::vm) fn ordinary_bounded_all_key_snapshot(
+        &mut self,
+        source: &Value,
+        max_keys: usize,
+        max_units: usize,
+    ) -> VmResult<(Vec<PropertyKey>, usize)> {
         let snapshot = self.own_key_snapshot(source, KeySelection::All, max_keys, max_units)?;
         Ok((
             snapshot.entries.into_iter().map(|(_, key)| key).collect(),
@@ -344,7 +371,133 @@ impl<G: StoreGroup> Vm<'_, G> {
         ))
     }
 
+    pub(super) fn proxy_target_key_snapshot(
+        &mut self,
+        source: &Value,
+        max_keys: usize,
+        max_units: usize,
+        entry_bytes: usize,
+    ) -> VmResult<Vec<PropertyKey>> {
+        let Value::Object(id) = source else {
+            return self
+                .ordinary_bounded_all_key_snapshot(source, max_keys, max_units)
+                .map(|(keys, _)| keys);
+        };
+        let shape = self.heap.reflection_key_shape(*id)?;
+        let mut bytes_left = self.remaining_proxy_scratch();
+        let mut snapshot = KeySnapshot::new(max_keys, max_units);
+
+        let virtual_count = usize::try_from(u64::from(shape.indices) + u64::from(shape.length))
+            .map_err(|_| Stop::Resource("proxy-own-keys-entries"))?;
+        let stored_limit = max_keys
+            .checked_sub(virtual_count)
+            .ok_or(Stop::Resource("proxy-own-keys-entries"))?;
+        let scan = self
+            .heap
+            .bounded_key_scan(*id, stored_limit)?
+            .ok_or(Stop::Resource("proxy-own-keys-entries"))?;
+
+        // Check fixed-width time-varying storage records before copying their
+        // key payload, then retain the decoded key in insertion order.
+        let mut ordinals = std::collections::BTreeSet::new();
+        for position in 0..scan.count {
+            self.charge(1)?;
+            let (ordinal, key) =
+                self.heap
+                    .bounded_own_slot(*id, &scan, position, |units, bytes, packed| {
+                        if units > max_units - snapshot.units {
+                            return Err(Stop::Resource("proxy-own-keys-units"));
+                        }
+                        if entry_bytes + bytes + packed > bytes_left {
+                            return Err(Stop::Resource("proxy-scratch-bytes"));
+                        }
+                        Ok(())
+                    })?;
+            if !ordinals.insert(ordinal) {
+                return Err(invalid_code("duplicate own key ordinal"));
+            }
+            match key {
+                OwnKey::String(name) => {
+                    if (shape.length && is_key(&name, "length"))
+                        || (!shape.integer_indexed && string_index(&name, shape.indices).is_some())
+                    {
+                        return Err(invalid_code("stored own key collides with a virtual key"));
+                    }
+                    if shape.integer_indexed && index_key_for_profile(&name, self.profile).is_some()
+                    {
+                        continue;
+                    }
+                    let order =
+                        array_index(&name).map_or(KeyOrder::Ordinal(ordinal), KeyOrder::Index);
+                    bytes_left -= entry_bytes + 2 * name.len();
+                    snapshot.retain_name(
+                        order,
+                        name.len(),
+                        false,
+                        |work| self.charge(work),
+                        || name,
+                    )?;
+                }
+                OwnKey::Symbol(symbol) => {
+                    let key = PropertyKey::Symbol(symbol);
+                    bytes_left -= entry_bytes + key.encoded_width();
+                    snapshot.retain_symbol(ordinal, key)?;
+                }
+                OwnKey::DynamicSymbol(symbol) => {
+                    let key = PropertyKey::DynamicSymbol(symbol);
+                    bytes_left -= entry_bytes + key.encoded_width();
+                    snapshot.retain_symbol(ordinal, key)?;
+                }
+            }
+        }
+
+        for index in 0..shape.indices {
+            let width = index.checked_ilog10().unwrap_or(0) as usize + 1;
+            if width > max_units - snapshot.units {
+                return Err(Stop::Resource("proxy-own-keys-units"));
+            }
+            bytes_left = bytes_left
+                .checked_sub(entry_bytes + 2 * width)
+                .ok_or(Stop::Resource("proxy-scratch-bytes"))?;
+            snapshot.retain_name(
+                KeyOrder::Index(index),
+                width,
+                true,
+                |work| self.charge(work),
+                || key_units(&index.to_string()),
+            )?;
+        }
+        if shape.length {
+            if 6 > max_units - snapshot.units {
+                return Err(Stop::Resource("proxy-own-keys-units"));
+            }
+            if entry_bytes + 12 > bytes_left {
+                return Err(Stop::Resource("proxy-scratch-bytes"));
+            }
+            snapshot.retain_name(
+                KeyOrder::VirtualLength,
+                6,
+                true,
+                |work| self.charge(work),
+                || key_units("length"),
+            )?;
+        }
+        snapshot
+            .entries
+            .sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
+        Ok(snapshot.entries.into_iter().map(|(_, key)| key).collect())
+    }
+
     pub(super) fn reflect_own_keys(&mut self, target: &Value, names: bool) -> VmResult<Value> {
+        if self.is_guest_proxy(target)? {
+            return self.with_guest_own_keys(target, |vm, keys| {
+                let filtered = keys
+                    .into_iter()
+                    .filter(|key| matches!(key, PropertyKey::String(_)) == names)
+                    .collect();
+                vm.key_array(filtered, false)
+            });
+        }
         if matches!(target, Value::BigInt(_)) && !self.profile.has_bigint_objects() {
             return Err(Stop::UNSUPPORTED);
         }

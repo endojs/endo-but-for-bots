@@ -25,8 +25,19 @@ impl<G: StoreGroup> Vm<'_, G> {
 
     pub(super) fn is_array(&mut self, input: &Value) -> VmResult<bool> {
         self.charge(1)?;
+        self.array_brand(input)
+    }
+
+    pub(super) fn array_brand(&mut self, input: &Value) -> VmResult<bool> {
         Ok(match input {
-            Value::Object(id) => self.checked_kind(*id)? == ObjectKind::Array,
+            Value::Object(id) => {
+                if self.profile.has_proxy()
+                    && self.heap.proxy_brand(*id)? == Some(ObjectKind::Proxy)
+                {
+                    return self.with_proxy_target(*id, Self::array_brand);
+                }
+                self.checked_kind(*id)? == ObjectKind::Array
+            }
             Value::Native(native) => {
                 self.check_value_reference(input)?;
                 native

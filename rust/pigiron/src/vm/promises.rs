@@ -100,6 +100,16 @@ impl<G: StoreGroup> Vm<'_, G> {
 
     pub(super) fn is_callable(&mut self, value: &Value) -> VmResult<bool> {
         Ok(match value {
+            Value::Object(id) if self.profile.has_proxy() => match self.heap.proxy_brand(*id)? {
+                Some(ObjectKind::Proxy) => {
+                    self.charge(1)?;
+                    self.heap
+                        .proxy_role(*id)?
+                        .is_some_and(pigiron_proxy_slots::ProxyKind::is_callable)
+                }
+                Some(ObjectKind::ProxyRevoker) => true,
+                _ => self.checked_kind(*id)? == ObjectKind::Function,
+            },
             Value::Object(id) => self.checked_kind(*id)? == ObjectKind::Function,
             Value::Native(native) => {
                 self.check_native(*native)?;

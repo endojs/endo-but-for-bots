@@ -1079,6 +1079,9 @@ impl<G: StoreGroup> Vm<'_, G> {
         self.charge(1)?;
         let prototype =
             self.get_property_with_edges(new_target, &super::key_units("prototype"), true)?;
+        if !matches!(prototype, Value::Object(_) | Value::Native(_)) {
+            self.check_constructor_fallback_realm(new_target)?;
+        }
         self.charge(1)?;
         let receiver = self.heap.allocate(ObjectKind::Ordinary)?;
         if matches!(prototype, Value::Object(_) | Value::Native(_))

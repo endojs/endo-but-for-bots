@@ -3799,6 +3799,7 @@ dependencies = [
  "pigiron-intrinsic-manifest-v26",
  "pigiron-intrinsic-manifest-v27",
  "pigiron-intrinsic-manifest-v28",
+ "pigiron-intrinsic-manifest-v29",
  "pigiron-intrinsic-manifest-v3",
  "pigiron-intrinsic-manifest-v4",
  "pigiron-intrinsic-manifest-v5",
@@ -3813,6 +3814,8 @@ dependencies = [
  "pigiron-object-descriptors",
  "pigiron-promise-codec",
  "pigiron-promise-jobs",
+ "pigiron-proxy-record",
+ "pigiron-proxy-slots",
  "pigiron-regexp-case-data",
  "pigiron-regexp-frontend",
  "pigiron-regexp-frontend-lookahead-v2",
@@ -3987,6 +3990,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigiron-intrinsic-manifest-v29"
+version = "0.0.0"
+dependencies = [
+ "pigiron-intrinsic-manifest-v28",
+]
+
+[[package]]
 name = "pigiron-intrinsic-manifest-v3"
 version = "0.0.0"
 dependencies = [
@@ -4067,6 +4077,17 @@ dependencies = [
 
 [[package]]
 name = "pigiron-promise-jobs"
+version = "0.0.0"
+
+[[package]]
+name = "pigiron-proxy-record"
+version = "0.0.0"
+dependencies = [
+ "pigiron-proxy-slots",
+]
+
+[[package]]
+name = "pigiron-proxy-slots"
 version = "0.0.0"
 
 [[package]]

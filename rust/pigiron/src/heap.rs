@@ -37,6 +37,7 @@ pub(crate) mod promise_combinators;
 pub(crate) mod promise_finally;
 mod property;
 mod property_index;
+mod proxy;
 pub(crate) mod regexp;
 mod set;
 pub(crate) mod spread;
@@ -59,6 +60,10 @@ pub(crate) use map_iterator::{MapIterationKind, MapIteratorCursor};
 pub(crate) use property::WritebackWork;
 pub(crate) use property::{DescriptorValueRead, OwnProperty, PropertyReadWork, SymbolKey};
 pub(crate) use property_index::{KeyScanWork, OwnKey};
+#[cfg(all(feature = "checkpoint-transfer", feature = "native-sqlite", not(target_arch = "wasm32")))]
+pub(crate) use proxy::transfer::reject_proxy_headers as reject_proxy_transfer_headers;
+#[cfg(feature = "checkpoint-transfer")]
+pub(crate) use proxy::transfer::validate_transfer as validate_proxy_transfer;
 #[cfg(feature = "checkpoint-transfer")]
 pub(crate) use set::validate_transfer as validate_set_transfer;
 pub(crate) use set::{
@@ -101,6 +106,8 @@ pub enum ObjectKind {
     StringIterator,
     Generator,
     RegExp,
+    Proxy,
+    ProxyRevoker,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -143,6 +150,8 @@ enum Object {
     Generator(GeneratorStatus),
     AsyncGenerator,
     RegExp,
+    Proxy(pigiron_proxy_slots::ProxyKind),
+    ProxyRevoker,
 }
 
 impl Object {
@@ -150,6 +159,8 @@ impl Object {
         match self {
             Self::Ordinary | Self::DerivedScope | Self::AsyncGenerator => ObjectKind::Ordinary,
             Self::RegExp => ObjectKind::RegExp,
+            Self::Proxy(_) => ObjectKind::Proxy,
+            Self::ProxyRevoker => ObjectKind::ProxyRevoker,
             Self::Arguments => ObjectKind::Arguments,
             Self::Generator(_) => ObjectKind::Generator,
             Self::SymbolWrapper => ObjectKind::SymbolWrapper,
@@ -177,11 +188,22 @@ impl Object {
         }
     }
 
+    fn is_callable(self) -> bool {
+        match self {
+            Self::Proxy(kind) => kind.is_callable(),
+            Self::ProxyRevoker => true,
+            _ => self.kind() == ObjectKind::Function,
+        }
+    }
+
     fn encode(self) -> Vec<u8> {
         match self {
             Self::Ordinary => vec![1],
             Self::AsyncGenerator => vec![async_generators::OBJECT_TAG],
             Self::RegExp => vec![regexp::OBJECT_TAG],
+            Self::Proxy(_) | Self::ProxyRevoker => {
+                unreachable!("Proxy metadata must be encoded with its slot state")
+            }
             Self::DerivedScope => vec![derived::DERIVED_SCOPE_TAG],
             Self::Arguments => vec![ARGUMENTS_OBJECT_TAG],
             Self::Generator(status) => vec![0x1a, status as u8],
@@ -232,6 +254,14 @@ impl Object {
     ) -> Result<Self, StoreError> {
         match record {
             [1] => Ok(Self::Ordinary),
+            [pigiron_proxy_record::PROXY_TAG | pigiron_proxy_record::REVOKER_TAG, ..]
+                if profile.has_proxy() =>
+            {
+                match proxy::decode(record)? {
+                    pigiron_proxy_record::ProxyRecord::Proxy(slots) => Ok(Self::Proxy(slots.kind)),
+                    pigiron_proxy_record::ProxyRecord::Revoker(_) => Ok(Self::ProxyRevoker),
+                }
+            }
             [regexp::OBJECT_TAG] if profile.has_regexp() => Ok(Self::RegExp),
             [async_generators::OBJECT_TAG] if profile.supports_async_generators() => {
                 Ok(Self::AsyncGenerator)
@@ -374,6 +404,9 @@ fn transfer_object(
     record: &[u8],
     profile: crate::compiler::ScriptProfile,
 ) -> Result<Object, StoreError> {
+    if record.len() > transfer_header_bound(profile) {
+        return Err(corrupt("oversized object header in transfer"));
+    }
     let object = Object::decode(record, true, profile)?;
     if matches!(object, Object::BoundFunction { .. }) && !profile.has_bound_functions() {
         return Err(corrupt("bound function requires checkpoint format 13"));
@@ -393,6 +426,15 @@ fn transfer_object(
     Ok(object)
 }
 
+#[cfg(any(feature = "checkpoint-transfer", test))]
+fn transfer_header_bound(profile: crate::compiler::ScriptProfile) -> usize {
+    if profile.has_proxy() {
+        pigiron_proxy_record::MAX_RECORD_BYTES
+    } else {
+        25
+    }
+}
+
 #[cfg(feature = "checkpoint-transfer")]
 fn transfer_is_callable(
     value: &Value,
@@ -401,7 +443,7 @@ fn transfer_is_callable(
 ) -> bool {
     match value {
         Value::Native(native) => native.is_callable(profile),
-        Value::Object(_) => object.is_some_and(|object| object.kind() == ObjectKind::Function),
+        Value::Object(_) => object.is_some_and(Object::is_callable),
         _ => false,
     }
 }
@@ -432,6 +474,7 @@ fn is_constructor_value<'a>(
 ) -> Result<bool, StoreError> {
     Ok(match (value, object) {
         (Value::Object(_), Some(Object::BoundFunction { constructible })) => constructible,
+        (Value::Object(_), Some(Object::Proxy(kind))) => kind.is_constructible(),
         (Value::Object(id), Some(object)) if object.kind() == ObjectKind::Function => {
             compartment::check_constructor_marker(marker(*id), || Ok(true))?
                 || matches!(object, Object::ConstructibleClosure)
@@ -492,13 +535,25 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
     }
 
     pub(crate) fn private_handler_tag(&mut self, id: ObjectId) -> Result<Option<u8>, StoreError> {
-        Ok(self
-            .group
-            .read_bounded(&object_key(id, 1), 25)?
-            .and_then(|bytes| match bytes.as_slice() {
-                [tag @ (async_from_sync::OBJECT_TAG | async_generators::HANDLER_TAG)] => Some(*tag),
-                _ => None,
-            }))
+        let max_bytes = if self.script_profile().has_proxy() {
+            pigiron_proxy_record::MAX_RECORD_BYTES
+        } else {
+            25
+        };
+        let record = self.group.read_bounded(&object_key(id, 1), max_bytes)?;
+        match record.as_deref() {
+            Some([tag @ (async_from_sync::OBJECT_TAG | async_generators::HANDLER_TAG)]) => {
+                Ok(Some(*tag))
+            }
+            Some(
+                bytes @ [pigiron_proxy_record::PROXY_TAG | pigiron_proxy_record::REVOKER_TAG, ..],
+            ) if self.script_profile().has_proxy() => {
+                proxy::decode(bytes)?;
+                Ok(None)
+            }
+            Some(bytes) if bytes.len() > 25 => Err(corrupt("oversized private handler header")),
+            _ => Ok(None),
+        }
     }
 
     pub(crate) fn allocate_async_generator_handler(
@@ -551,6 +606,9 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
             }
             ObjectKind::Generator => return Err(corrupt("missing generator status")),
             ObjectKind::RegExp => return Err(corrupt("missing RegExp slots")),
+            ObjectKind::Proxy | ObjectKind::ProxyRevoker => {
+                return Err(corrupt("missing Proxy or revoker slots"));
+            }
             ObjectKind::SymbolWrapper => return Err(corrupt("missing SymbolData")),
             ObjectKind::BigIntWrapper => return Err(corrupt("missing BigIntData")),
             ObjectKind::BooleanWrapper => return Err(corrupt("missing BooleanData")),
@@ -754,9 +812,17 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
         object: Object,
         extra: impl FnOnce(ObjectId) -> Vec<Change>,
     ) -> Result<ObjectId, StoreError> {
+        self.allocate_object_record(object.encode(), extra)
+    }
+
+    fn allocate_object_record(
+        &mut self,
+        record: Vec<u8>,
+        extra: impl FnOnce(ObjectId) -> Vec<Change>,
+    ) -> Result<ObjectId, StoreError> {
         let (next, allocation) = self.next_object_allocation()?;
         let id = ObjectId::from_bytes(next.to_be_bytes());
-        let header = [allocation, object_change(id, object)];
+        let header = [allocation, Change::Put(object_key(id, 1), record)];
         let mut extra = extra(id);
         if extra.is_empty() {
             self.stage(&header)?;
@@ -795,14 +861,43 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
         Ok(ObjectId::from_bytes(next.to_be_bytes()))
     }
 
-    fn object(&mut self, id: ObjectId) -> Result<Object, StoreError> {
-        let indexed_maps = self.is_indexed_map_format();
-        let max_bytes = if indexed_maps { 25 } else { 17 };
-        let record = self
-            .group
-            .read_bounded(&object_key(id, 1), max_bytes)?
-            .ok_or_else(|| corrupt("missing object record"))?;
+    fn object_header_bound(&self) -> usize {
+        if self.script_profile().has_proxy() {
+            pigiron_proxy_record::MAX_RECORD_BYTES
+        } else if self.is_indexed_map_format() {
+            25
+        } else {
+            17
+        }
+    }
+
+    fn object_header(&mut self, id: ObjectId, bound: usize) -> Result<Vec<u8>, StoreError> {
+        self.group
+            .read_bounded(&object_key(id, 1), bound)?
+            .ok_or_else(|| corrupt("missing object record"))
+    }
+
+    pub(crate) fn raw_kind(&mut self, id: ObjectId) -> Result<ObjectKind, StoreError> {
+        Ok(self.raw_object(id)?.kind())
+    }
+
+    fn raw_object(&mut self, id: ObjectId) -> Result<Object, StoreError> {
+        let record = self.object_header(id, self.object_header_bound())?;
+        if self.script_profile().has_proxy() && id.nonzero().is_none() {
+            return Err(corrupt("zero object identity"));
+        }
         decode_admitted_object(&record, self.script_profile())
+    }
+
+    fn object(&mut self, id: ObjectId) -> Result<Object, StoreError> {
+        if self.script_profile().has_proxy() {
+            let record = self.object_header(id, self.object_header_bound())?;
+            if let Some(object) = self.admit_proxy_header(id, &record)? {
+                return Ok(object);
+            }
+            return decode_admitted_object(&record, self.script_profile());
+        }
+        self.raw_object(id)
     }
 
     fn read_value(&mut self, key: PointKey) -> Result<Value, StoreError> {

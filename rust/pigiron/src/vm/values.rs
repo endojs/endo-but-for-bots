@@ -131,7 +131,12 @@ fn strict_equal(left: &Value, right: &Value) -> bool {
 impl<G: StoreGroup> Vm<'_, G> {
     pub(super) fn type_of(&mut self, value: &Value) -> VmResult<Value> {
         if let Value::Object(id) = value {
-            if self.checked_kind(*id)? == ObjectKind::Function {
+            let callable = if self.profile.has_proxy() {
+                self.is_callable(value)?
+            } else {
+                self.checked_kind(*id)? == ObjectKind::Function
+            };
+            if callable {
                 return Ok(Value::from("function"));
             }
         }
@@ -195,10 +200,14 @@ impl<G: StoreGroup> Vm<'_, G> {
         };
         for method in methods {
             let method = self.get_property(value, &key_units(method))?;
-            let callable = match method {
-                Value::Native(native) => native.is_callable(self.profile),
-                Value::Object(id) => self.heap.kind(id)? == ObjectKind::Function,
-                _ => false,
+            let callable = if self.profile.has_proxy() {
+                self.is_callable(&method)?
+            } else {
+                match method {
+                    Value::Native(native) => native.is_callable(self.profile),
+                    Value::Object(id) => self.heap.kind(id)? == ObjectKind::Function,
+                    _ => false,
+                }
             };
             if callable {
                 let result = self.call(value, &method, &[])?;

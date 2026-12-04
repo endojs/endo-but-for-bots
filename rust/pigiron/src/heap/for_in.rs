@@ -959,7 +959,7 @@ pub(super) fn validate_transfer_object(
     match *object {
         Value::Object(id) => {
             let data = metadata(id)
-                .filter(|record| record.len() <= 25)
+                .filter(|record| record.len() <= super::transfer_header_bound(profile))
                 .ok_or_else(|| corrupt("missing or oversized object reference in transfer"))?;
             Object::decode(data, true, profile)?;
         }

@@ -48,7 +48,7 @@ pub(in crate::heap) fn validate_private_guest_value(
     if let Value::Object(id) = value {
         check_object(*id, frontier)?;
         let metadata = record(points, crate::heap::object_key(*id, 1))?;
-        if metadata.len() > 25
+        if metadata.len() > super::super::transfer_header_bound(profile)
             || matches!(
                 crate::heap::Object::decode(metadata, true, profile)?,
                 crate::heap::Object::DerivedScope

@@ -19,6 +19,7 @@ use crate::store::{
     LARGE_BYTE_VIEWS_CONSUMER_MESSAGE_DELIVERY_FORMAT, LARGE_BYTE_VIEWS_FORMAT,
     NAMED_ASYNC_FUNCTIONS_CONSUMER_MESSAGE_DELIVERY_FORMAT, NAMED_ASYNC_FUNCTIONS_FORMAT,
     OBJECT_DESCRIPTORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, OBJECT_DESCRIPTORS_FORMAT,
+    PROXY_CONSUMER_MESSAGE_DELIVERY_FORMAT, PROXY_FORMAT,
     REGEXP_PROPERTIES_CONSUMER_MESSAGE_DELIVERY_FORMAT, REGEXP_PROPERTIES_FORMAT,
     STRING_FROM_CODE_POINT_CONSUMER_MESSAGE_DELIVERY_FORMAT, STRING_FROM_CODE_POINT_FORMAT,
     TYPED_ARRAY_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT, TYPED_ARRAY_SET_FORMAT,
@@ -172,7 +173,7 @@ impl SqliteStore {
                 batches,
             })
         })?;
-        image.validate_sqlite_export()?;
+        image.validate_sqlite_image()?;
         Ok(image)
     }
 
@@ -185,7 +186,22 @@ impl SqliteStore {
         enrolled_lineage: &str,
     ) -> Result<(), StoreError> {
         require_format(&checkpoint.head)?;
-        checkpoint.validate_consumer_records(enrolled_lineage)?;
+        let proxy_format = matches!(
+            checkpoint.head.format_version.as_str(),
+            PROXY_FORMAT | PROXY_CONSUMER_MESSAGE_DELIVERY_FORMAT
+        );
+        if proxy_format {
+            if checkpoint.lineage != enrolled_lineage {
+                return Err(problem(
+                    StoreErrorKind::Conflict,
+                    "transfer lineage is not authorized",
+                ));
+            }
+            checkpoint.validate_sqlite_image()?;
+        } else {
+            checkpoint.validate_consumer_records(enrolled_lineage)?;
+            crate::heap::reject_proxy_transfer_headers(&checkpoint.points)?;
+        }
         let regexp_profile = crate::sqlite::regexp::profile(&checkpoint.head.format_version);
         if matches!(
             checkpoint.head.format_version.as_str(),
@@ -216,7 +232,7 @@ impl SqliteStore {
                 | JSON_CONSUMER_MESSAGE_DELIVERY_FORMAT
         ) {
             checkpoint.validate_generator_export()?;
-        } else if let Some(profile) = regexp_profile {
+        } else if let Some(profile) = regexp_profile.filter(|_| !proxy_format) {
             crate::heap::regexp::validate_points(&checkpoint.points, profile, |source, flags| {
                 crate::regexp::validate_stored_pattern(profile, source, flags)
             })?;

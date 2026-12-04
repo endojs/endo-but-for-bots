@@ -191,9 +191,9 @@ impl<G: StoreGroup> Heap<'_, G> {
     }
 
     pub(crate) fn bound_target(&mut self, id: ObjectId) -> Result<Value, StoreError> {
-        let (target, _, kind) = self.read_bound_value(point(id, TARGET, None))?;
+        let (target, _, object) = self.read_bound_value(point(id, TARGET, None))?;
         let callable = match target {
-            Value::Object(target) => target < id && kind == Some(ObjectKind::Function),
+            Value::Object(target) => target < id && object.is_some_and(Object::is_callable),
             Value::Native(native) => native.is_callable(self.script_profile()),
             _ => false,
         };
@@ -220,28 +220,36 @@ impl<G: StoreGroup> Heap<'_, G> {
     fn read_bound_value(
         &mut self,
         key: PointKey,
-    ) -> Result<(Value, usize, Option<ObjectKind>), StoreError> {
+    ) -> Result<(Value, usize, Option<Object>), StoreError> {
         let record = self
             .group
             .read_bounded(&key, MAX_VALUE_BYTES)?
             .ok_or_else(|| corrupt("missing bound function capture"))?;
-        self.decode_bound_value(&record)
+        self.decode_bound_value_record(&record)
     }
 
     pub(crate) fn decode_bound_value(
         &mut self,
         record: &[u8],
     ) -> Result<(Value, usize, Option<ObjectKind>), StoreError> {
+        let (value, width, object) = self.decode_bound_value_record(record)?;
+        Ok((value, width, object.map(Object::kind)))
+    }
+
+    fn decode_bound_value_record(
+        &mut self,
+        record: &[u8],
+    ) -> Result<(Value, usize, Option<Object>), StoreError> {
         let value = decode_capture(record, self.script_profile())?;
-        let kind = match value {
-            Value::Object(id) => Some(self.kind(id)?),
+        let object = match value {
+            Value::Object(id) => Some(self.object(id)?),
             Value::Native(Native::ByteOut { identity, tag }) => {
                 self.promise_endowment_home(identity, tag)?;
                 None
             }
             _ => None,
         };
-        Ok((value, record.len(), kind))
+        Ok((value, record.len(), object))
     }
 }
 

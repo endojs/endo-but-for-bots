@@ -374,6 +374,7 @@ fn validate_profile_points(
     crate::heap::arguments::validate_transfer(points, profile)?;
     crate::heap::promise_finally::validate_transfer(points, profile)?;
     let mut view = TransferView::new(points, format, enrolled_lineage)?;
+    crate::heap::validate_proxy_transfer(points, profile, &mut view)?;
     crate::heap::promise_combinators::validate_transfer(points, profile, &mut view)?;
     crate::heap::async_from_sync::validate_transfer(points, profile, &mut view)?;
     crate::heap::async_generators::validate_transfer(points, profile, &mut view)?;
@@ -389,9 +390,9 @@ fn validate_profile_points(
 }
 
 impl LogicalCheckpoint {
-    /// Validate a logical image assembled from a coherent SQLite read.
+    /// Validate a complete logical image for SQLite interchange.
     #[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
-    pub(crate) fn validate_sqlite_export(&self) -> Result<(), StoreError> {
+    pub(crate) fn validate_sqlite_image(&self) -> Result<(), StoreError> {
         // SQLite supplies the enrolled lineage and checks the current head,
         // unique point keys and contiguous batch ordinals. Retained heads
         // inherit the format, and parent IDs come from retained revisions.

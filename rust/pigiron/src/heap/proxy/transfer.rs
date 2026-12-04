@@ -1,0 +1,148 @@
+//! Complete image checks for the Proxy and revoker header family.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use pigiron_proxy_record::{ObjectReference, ProxyRecord, PROXY_TAG, REVOKER_TAG};
+use pigiron_proxy_slots::{ProxyLinks, RevokerSlot};
+
+use crate::{
+    compiler::ScriptProfile,
+    store::{PointKey, Space, StoreError, StoreGroup},
+};
+
+use super::super::{
+    promise,
+    property::{
+        DYNAMIC_SYMBOL_PREFIX, ENUMERABLE_PREFIX, EXTENSIBILITY_PREFIX, PROTOTYPE_PREFIX,
+        STRING_PROPERTY_PREFIX, SYMBOL_PREFIX,
+    },
+    property_index::{COUNT, POSITION, SLOT},
+    Heap, ObjectId, OBJECT_ALLOCATION_KEY,
+};
+use super::{corrupt, decode};
+
+type Points = BTreeMap<PointKey, Vec<u8>>;
+
+fn header_tag(point: &PointKey, record: &[u8]) -> Option<u8> {
+    if point.space == Space::Heap && point.key.first() == Some(&1) {
+        record
+            .first()
+            .copied()
+            .filter(|tag| matches!(*tag, PROXY_TAG | REVOKER_TAG))
+    } else {
+        None
+    }
+}
+
+pub(crate) fn reject_proxy_headers(points: &Points) -> Result<(), StoreError> {
+    if points
+        .iter()
+        .any(|(point, record)| header_tag(point, record).is_some())
+    {
+        return Err(corrupt("Proxy or revoker header in predecessor transfer"));
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_transfer(
+    points: &Points,
+    profile: ScriptProfile,
+    view: &mut impl StoreGroup,
+) -> Result<(), StoreError> {
+    if !profile.has_proxy() {
+        return reject_proxy_headers(points);
+    }
+    let mut heap = Heap::new(view);
+    let frontier = points
+        .get(&PointKey {
+            space: Space::Allocation,
+            key: OBJECT_ALLOCATION_KEY.to_vec(),
+        })
+        .map(|record| ObjectId::read(record))
+        .transpose()?;
+    let check_identity = |id| {
+        if frontier.is_none_or(|last| id > last) {
+            return Err(corrupt(
+                "Proxy or revoker identity exceeds the allocation frontier",
+            ));
+        }
+        Ok(())
+    };
+    let check_reference = |reference| match reference {
+        ObjectReference::Heap(identity) | ObjectReference::ByteOut { identity, .. } => {
+            check_identity(ObjectId::from(identity))
+        }
+        ObjectReference::Intrinsic(_) => Ok(()),
+    };
+    let mut revocation_links = BTreeSet::new();
+    let mut wrappers = BTreeMap::new();
+    for (point, record) in points {
+        let Some(tag) = header_tag(point, record) else {
+            continue;
+        };
+        let id = ObjectId::read(&point.key[1..])?;
+        check_identity(id)?;
+        match decode(record)? {
+            ProxyRecord::Proxy(slots) => {
+                if let ProxyLinks::Live { target, handler } = slots.links {
+                    check_reference(target)?;
+                    check_reference(handler)?;
+                }
+            }
+            ProxyRecord::Revoker(RevokerSlot::Active(proxy)) => {
+                check_identity(ObjectId::from(proxy))?;
+                if !revocation_links.insert(proxy) {
+                    return Err(corrupt("multiple active revokers for a Proxy"));
+                }
+            }
+            ProxyRecord::Revoker(RevokerSlot::Inactive) => {}
+        }
+        // Use the normal bounded readers for raw heap roles, canonical manifest
+        // identities, ByteOut home authority and the revoker's live link.
+        heap.admit_proxy_header(id, record)?;
+        wrappers.insert(id.to_bytes(), tag);
+
+        if points.contains_key(&crate::vm::closure_key(id))
+            || points.contains_key(&crate::vm::arrow_this_key(id))
+            || points.contains_key(&promise::resolver_key(id))
+            || points.contains_key(&super::super::method_home::method_home_key(id))
+            || points.contains_key(&super::super::promise_finally::finally_key(id))
+            || points.contains_key(&super::super::bound_function::header_key(id))
+        {
+            return Err(corrupt("incompatible Proxy or revoker execution companion"));
+        }
+    }
+    if wrappers.is_empty() {
+        return Ok(());
+    }
+    for (point, record) in points
+        .iter()
+        .filter(|(point, _)| point.space == Space::Heap)
+    {
+        let Some(tag) = point.key.get(1..9).and_then(|id| wrappers.get(id)) else {
+            continue;
+        };
+        let prefix = point.key[0];
+        if prefix == 1 {
+            continue;
+        }
+        if *tag == PROXY_TAG {
+            return Err(corrupt("Proxy header has ordinary wrapper companions"));
+        }
+        match prefix {
+            // Revokers can have ordinary own keys, descriptors and shape.
+            STRING_PROPERTY_PREFIX | 6 | SYMBOL_PREFIX | DYNAMIC_SYMBOL_PREFIX => {
+                let suffix = [&[prefix], &point.key[9..]].concat();
+                super::super::property_index::decode_key(&suffix, profile)?;
+                super::super::OwnProperty::decode(record, profile)?;
+            }
+            COUNT | SLOT | POSITION | ENUMERABLE_PREFIX => {}
+            PROTOTYPE_PREFIX if point.key.len() == 9 => {
+                heap.prototype_override(ObjectId::read(&point.key[1..])?)?;
+            }
+            EXTENSIBILITY_PREFIX if point.key.len() == 9 && record == &[1] => {}
+            _ => return Err(corrupt("incompatible revoker heap companion")),
+        }
+    }
+    Ok(())
+}

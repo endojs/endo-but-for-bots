@@ -112,6 +112,11 @@ impl<G: StoreGroup> Vm<'_, G> {
             match target {
                 Value::Native(native) => return Ok(is_manifest_constructor(native, self.profile)),
                 Value::Object(id) => {
+                    if self.profile.has_proxy()
+                        && self.heap.proxy_brand(id)? == Some(ObjectKind::Proxy)
+                    {
+                        return self.is_constructor(&target);
+                    }
                     if self.checked_kind(id)? != ObjectKind::Function
                         || self.heap.is_method_function(id)?
                     {

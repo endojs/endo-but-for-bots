@@ -314,6 +314,7 @@ pub fn initialize_consumer_for_profile(
             group.enable_object_descriptors_consumer_message_delivery_format()?
         }
         ScriptProfile::Json61 => group.enable_json_consumer_message_delivery_format()?,
+        ScriptProfile::Proxy62 => group.enable_proxy_consumer_message_delivery_format()?,
         _ => return Err(crate::store::incompatible_format()),
     }
     let result = (|| {

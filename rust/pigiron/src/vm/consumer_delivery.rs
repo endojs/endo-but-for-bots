@@ -98,6 +98,7 @@ pub const BIGINT_OPERATORS_CONSUMER_INVOKE_SCHEDULE: &str =
 pub const OBJECT_DESCRIPTORS_CONSUMER_INVOKE_SCHEDULE: &str =
     crate::store::OBJECT_DESCRIPTORS_CONSUMER_INVOKE_SCHEDULE;
 pub const JSON_CONSUMER_INVOKE_SCHEDULE: &str = crate::store::JSON_CONSUMER_INVOKE_SCHEDULE;
+pub const PROXY_CONSUMER_INVOKE_SCHEDULE: &str = crate::store::PROXY_CONSUMER_INVOKE_SCHEDULE;
 
 /// Typed data accepted by a retained intrinsic resolver delivery.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

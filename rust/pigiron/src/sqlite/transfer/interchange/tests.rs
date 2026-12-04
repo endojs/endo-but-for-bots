@@ -223,3 +223,6 @@ fn array_string_import_authenticates_checkpoint_and_script_tuple_fields() {
         assert_eq!(destination.snapshot().unwrap(), Some(current.head));
     }
 }
+
+#[cfg(feature = "conformance-cli")]
+mod proxy;

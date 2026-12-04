@@ -220,7 +220,22 @@ impl<G: StoreGroup> Vm<'_, G> {
         // Other primitives have no own candidate properties.
         let boxed = self.box_reflection_primitive(source)?;
         let source = boxed.as_ref().unwrap_or(source);
+        if self.is_guest_proxy(source)? {
+            return self.with_guest_own_keys(source, |vm, keys| {
+                vm.copy_selected_properties(target, source, excluded, keys)
+            });
+        }
         let keys = self.copy_key_snapshot(source)?;
+        self.copy_selected_properties(target, source, excluded, keys)
+    }
+
+    fn copy_selected_properties(
+        &mut self,
+        target: ObjectId,
+        source: &Value,
+        excluded: &[PropertyKey],
+        keys: Vec<PropertyKey>,
+    ) -> VmResult<()> {
         'candidate: for key in keys {
             for omitted in excluded {
                 self.charge(1)?;

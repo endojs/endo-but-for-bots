@@ -1,4 +1,7 @@
-use crate::store::{Change, NextHead, Output, PointKey, Publication, StoreError, StoreGroup};
+use crate::store::{
+    Change, NextHead, Output, PointKey, PrecopyPoint, PrecopyRead, Publication, StoreError,
+    StoreGroup,
+};
 
 pub(super) struct Traced<G> {
     pub(super) group: G,
@@ -57,6 +60,16 @@ impl<G: StoreGroup> StoreGroup for Traced<G> {
     ) -> Result<Option<Vec<u8>>, StoreError> {
         self.reads.push((key.clone(), max_bytes));
         self.group.read_bounded(key, max_bytes)
+    }
+
+    fn read_bounded_with_probe(
+        &mut self,
+        key: &PointKey,
+        max_bytes: usize,
+        approve: &mut dyn FnMut(&mut dyn PrecopyPoint) -> Result<bool, StoreError>,
+    ) -> Result<PrecopyRead, StoreError> {
+        self.reads.push((key.clone(), max_bytes));
+        self.group.read_bounded_with_probe(key, max_bytes, approve)
     }
 
     fn finish_delivery(&mut self) -> Result<(), StoreError> {

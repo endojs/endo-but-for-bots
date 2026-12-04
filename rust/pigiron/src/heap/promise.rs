@@ -573,7 +573,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         mut before_read: impl FnMut() -> Result<(), E>,
     ) -> Result<CompartmentId, E> {
         before_read()?;
-        let object = self.object(identity)?;
+        let object = self.raw_object(identity)?;
         let valid = if self.script_profile().has_promise_methods() {
             matches!(object, Object::Function)
         } else {
@@ -594,7 +594,7 @@ impl<G: StoreGroup> Heap<'_, G> {
             .read_bounded(&compartment_key(home.0), 8)?
             .ok_or_else(|| corrupt("missing Promise job compartment"))?;
         before_read()?;
-        if self.kind(ObjectId::read(&global)?)? != ObjectKind::Ordinary {
+        if self.raw_kind(ObjectId::read(&global)?)? != ObjectKind::Ordinary {
             return Err(corrupt("invalid Promise job compartment global").into());
         }
         Ok(home)
@@ -604,7 +604,7 @@ impl<G: StoreGroup> Heap<'_, G> {
         let value = self.promise_value(ValueId(id.0))?;
         let callable = match value {
             Value::Native(native) => native.is_callable(self.script_profile()),
-            Value::Object(object) => self.kind(object)? == ObjectKind::Function,
+            Value::Object(object) => self.object(object)?.is_callable(),
             _ => false,
         };
         if callable {

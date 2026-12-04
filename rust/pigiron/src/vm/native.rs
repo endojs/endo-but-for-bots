@@ -93,6 +93,7 @@ pub(super) fn default_prototype_edges(kind: ObjectKind) -> u64 {
         | ObjectKind::BigIntWrapper
         | ObjectKind::ArrayBuffer
         | ObjectKind::Function
+        | ObjectKind::ProxyRevoker
         | ObjectKind::Promise
         | ObjectKind::RegExp => 2,
         ObjectKind::Uint8Array
@@ -102,6 +103,7 @@ pub(super) fn default_prototype_edges(kind: ObjectKind) -> u64 {
         | ObjectKind::SetIterator
         | ObjectKind::StringIterator
         | ObjectKind::Generator => 3,
+        ObjectKind::Proxy => unreachable!("Proxy has no ordinary prototype chain"),
     }
 }
 
@@ -433,7 +435,27 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     pub(super) fn delete_property(&mut self, receiver: &Value, key: &[u16]) -> VmResult<()> {
-        let allowed = match receiver {
+        if self.profile.has_proxy() {
+            if let Value::Object(id) = receiver {
+                if self.heap.proxy_brand(*id)? == Some(ObjectKind::Proxy) {
+                    return self.delete_binding_property(
+                        receiver,
+                        &super::realm::PropertyKey::String(key.to_vec()),
+                    );
+                }
+            }
+        }
+        self.try_delete_string_property(receiver, key)?
+            .then_some(())
+            .ok_or(Stop::TYPE_ERROR)
+    }
+
+    pub(super) fn try_delete_string_property(
+        &mut self,
+        receiver: &Value,
+        key: &[u16],
+    ) -> VmResult<bool> {
+        Ok(match receiver {
             Value::Object(id) => self.delete_heap_property_with(*id, key, |vm| {
                 Ok(vm.heap.delete_property(*id, key)?)
             })?,
@@ -463,12 +485,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             Value::Null | Value::Undefined => false,
             _ => true,
-        };
-        if allowed {
-            Ok(())
-        } else {
-            Err(Stop::TYPE_ERROR)
-        }
+        })
     }
 
     pub(super) fn set_property(
@@ -561,6 +578,18 @@ impl<G: StoreGroup> Vm<'_, G> {
         args: &[Value],
     ) -> VmResult<Value> {
         if let Value::Object(id) = callee {
+            if self.profile.has_proxy() {
+                match self.heap.proxy_brand(*id)? {
+                    Some(ObjectKind::Proxy) => {
+                        if !self.is_callable(callee)? {
+                            return Err(Stop::TYPE_ERROR);
+                        }
+                        return self.call_proxy(*id, receiver, args);
+                    }
+                    Some(ObjectKind::ProxyRevoker) => return self.call_proxy_revoker(*id),
+                    _ => {}
+                }
+            }
             if self.checked_kind(*id)? == ObjectKind::Function {
                 if self.profile.has_promise_combinators() && self.heap.is_combinator_element(*id)? {
                     return self.with_call_depth(|vm| {
@@ -817,6 +846,18 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             Value::Native(_) if self.profile.has_bindings() => "[object Object]",
             Value::Native(_) => return Err(Stop::UNSUPPORTED),
+            Value::Object(id)
+                if self.profile.has_proxy()
+                    && self.heap.proxy_brand(*id)? == Some(ObjectKind::Proxy) =>
+            {
+                if self.array_brand(receiver)? {
+                    "[object Array]"
+                } else if self.is_callable(receiver)? {
+                    "[object Function]"
+                } else {
+                    "[object Object]"
+                }
+            }
             Value::Object(id) => match self.heap.kind(*id)? {
                 ObjectKind::Ordinary
                 | ObjectKind::SymbolWrapper
@@ -838,6 +879,8 @@ impl<G: StoreGroup> Vm<'_, G> {
                 ObjectKind::ArrayBuffer => "[object ArrayBuffer]",
                 ObjectKind::Array if self.profile.has_bindings() => "[object Array]",
                 ObjectKind::Uint8Array if self.profile.has_bindings() => "[object Uint8Array]",
+                ObjectKind::ProxyRevoker => "[object Function]",
+                ObjectKind::Proxy => return Err(Stop::UNSUPPORTED),
                 ObjectKind::Function if self.profile.has_bindings() => "[object Function]",
                 ObjectKind::Array | ObjectKind::Uint8Array | ObjectKind::Function => {
                     return Err(Stop::UNSUPPORTED);
@@ -860,8 +903,10 @@ impl<G: StoreGroup> Vm<'_, G> {
         let prototype = self.get_property_with_edges(new_target, &key_units("prototype"), true)?;
         Ok(match prototype {
             Value::Object(_) | Value::Native(_) => prototype,
-            // All authenticated constructor realms share this frozen intrinsic table.
-            _ => self.realm_intrinsic(fallback),
+            _ => {
+                self.check_constructor_fallback_realm(new_target)?;
+                self.realm_intrinsic(fallback)
+            }
         })
     }
 
@@ -904,6 +949,15 @@ impl<G: StoreGroup> Vm<'_, G> {
                 })
             }
             Value::Object(id) => {
+                if self.profile.has_proxy()
+                    && self.heap.proxy_brand(*id)? == Some(ObjectKind::Proxy)
+                {
+                    self.charge(1)?;
+                    return Ok(self
+                        .heap
+                        .proxy_role(*id)?
+                        .is_some_and(pigiron_proxy_slots::ProxyKind::is_constructible));
+                }
                 if self.checked_kind(*id)? != ObjectKind::Function {
                     return Ok(false);
                 }
@@ -1002,6 +1056,14 @@ impl<G: StoreGroup> Vm<'_, G> {
         if self.profile.has_bindings() {
             match callee {
                 Value::Object(id) => {
+                    if self.profile.has_proxy()
+                        && self.heap.proxy_brand(*id)? == Some(ObjectKind::Proxy)
+                    {
+                        if !self.is_constructor(callee)? {
+                            return Err(Stop::TYPE_ERROR);
+                        }
+                        return self.construct_proxy(*id, new_target, args);
+                    }
                     if self.checked_kind(*id)? != ObjectKind::Function {
                         return Err(Stop::TYPE_ERROR);
                     }

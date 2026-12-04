@@ -22,9 +22,46 @@ const MAX_LENGTH: f64 = 9_007_199_254_740_991.0;
 pub(super) struct ListUsage {
     entries: u32,
     bytes: usize,
+    proxy_scratch: usize,
 }
 
 impl<G: StoreGroup> Vm<'_, G> {
+    pub(super) fn with_proxy_reflect_scratch<T>(
+        &mut self,
+        operation: impl FnOnce(&mut Self) -> VmResult<T>,
+    ) -> VmResult<T> {
+        self.with_proxy_scratch_scope(|vm| {
+            vm.reserve_proxy_scratch(128)?;
+            operation(vm)
+        })
+    }
+
+    pub(super) fn with_proxy_scratch_scope<T>(
+        &mut self,
+        operation: impl FnOnce(&mut Self) -> VmResult<T>,
+    ) -> VmResult<T> {
+        let start = self.reflect_list.proxy_scratch;
+        let result = operation(self);
+        self.reflect_list.proxy_scratch = start;
+        result
+    }
+
+    pub(super) fn remaining_proxy_scratch(&self) -> usize {
+        MAX_LIVE_BYTES - self.reflect_list.proxy_scratch
+    }
+
+    pub(super) fn reserve_proxy_scratch(&mut self, width: usize) -> VmResult<()> {
+        if width > self.remaining_proxy_scratch() {
+            return Err(Stop::Resource("proxy-scratch-bytes"));
+        }
+        self.reflect_list.proxy_scratch += width;
+        Ok(())
+    }
+
+    pub(super) fn retain_proxy_value(&mut self, value: &Value) -> VmResult<()> {
+        self.reserve_proxy_scratch(encoded_value_width(value))
+    }
+
     pub(super) fn reflect_apply(&mut self, args: &[Value]) -> VmResult<Value> {
         let target = argument(args, 0);
         self.charge(1)?;
@@ -79,7 +116,12 @@ impl<G: StoreGroup> Vm<'_, G> {
                 _ => return Err(Stop::TYPE_ERROR),
             }
             let length = self.get_reflect_list_property(list, key_units("length"))?;
+            let length_scratch = self.reflect_list.proxy_scratch;
+            if self.profile.has_proxy() {
+                self.retain_proxy_value(&length)?;
+            }
             let length = integer_or_infinity(self.number(&length)?).clamp(0.0, MAX_LENGTH);
+            self.reflect_list.proxy_scratch = length_scratch;
             if length > f64::from(MAX_LIST_ENTRIES)
                 || length > f64::from(MAX_LIVE_ENTRIES - surrounding.entries)
             {
@@ -92,12 +134,18 @@ impl<G: StoreGroup> Vm<'_, G> {
             let mut values = Vec::new();
             for index in 0..count {
                 self.charge(1)?;
-                let value = self.get_reflect_list_property(list, key_units(&index.to_string()))?;
-                let width = encoded_value_width(&value);
                 let live_bytes = self.reflect_list.bytes;
                 let list_bytes = live_bytes - surrounding.bytes;
-                if width > MAX_LIST_BYTES - list_bytes || width > MAX_LIVE_BYTES - live_bytes {
+                let remaining = (MAX_LIST_BYTES - list_bytes).min(MAX_LIVE_BYTES - live_bytes);
+                let key = key_units(&index.to_string());
+                let value =
+                    self.get_reflect_list_property_with_limit(list, key, Some(remaining))?;
+                let width = encoded_value_width(&value);
+                if width > remaining {
                     return Err(Stop::Resource("reflect-list-bytes"));
+                }
+                if self.profile.has_proxy() {
+                    self.reserve_proxy_scratch(width)?;
                 }
                 self.charge(1)?;
                 values.try_reserve(1).map_err(|_| {
@@ -164,12 +212,20 @@ pub(super) mod tests {
         source: &str,
         probe: impl FnOnce(&mut Vm<'_, <MemoryStore as Store>::Group<'_>>) -> T,
     ) -> T {
+        scratch_with_profile(PROFILE, source, probe)
+    }
+
+    pub(in crate::vm) fn scratch_with_profile<T>(
+        profile: ScriptProfile,
+        source: &str,
+        probe: impl FnOnce(&mut Vm<'_, <MemoryStore as Store>::Group<'_>>) -> T,
+    ) -> T {
         let store = MemoryStore::new();
         let mut group = store.begin(None).unwrap();
-        provision_compartment(&mut group, 1, &[], PROFILE).unwrap();
+        provision_compartment(&mut group, 1, &[], profile).unwrap();
         if !source.is_empty() {
-            let artifact = compile_artifact_for_profile(source, PROFILE).unwrap();
-            install_for_profile(&mut group, 1, &artifact, PROFILE).unwrap();
+            let artifact = compile_artifact_for_profile(source, profile).unwrap();
+            install_for_profile(&mut group, 1, &artifact, profile).unwrap();
             assert!(matches!(
                 evaluate_delivery(&mut group, 1, source, BUDGET).unwrap().1,
                 Some(Ok(_))
@@ -190,8 +246,11 @@ pub(super) mod tests {
             json_usage: Default::default(),
             code_cache: Default::default(),
             meter_artifact_loads: false,
-            fuel: fuel(BUDGET),
-            profile: PROFILE,
+            fuel: FuelAccounting {
+                schedule: profile.schedule(),
+                ..fuel(BUDGET)
+            },
+            profile,
             script_association: ActiveScript::Bound(None),
             output_records: 0,
             output_bytes: 0,
@@ -254,6 +313,7 @@ pub(super) mod tests {
     fn assert_released(vm: &Vm<'_, impl StoreGroup>) {
         assert_eq!(vm.reflect_list.entries, 0);
         assert_eq!(vm.reflect_list.bytes, 0);
+        assert_eq!(vm.reflect_list.proxy_scratch, 0);
         assert_eq!(vm.call_depth, 0);
     }
 

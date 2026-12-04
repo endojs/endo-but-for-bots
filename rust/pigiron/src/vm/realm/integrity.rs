@@ -66,6 +66,12 @@ impl HardenTraversal {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum IntegrityLevel {
+    Sealed,
+    Frozen,
+}
+
 struct FreezePlan {
     object: ObjectId,
     prototype: Option<ObjectId>,
@@ -73,7 +79,69 @@ struct FreezePlan {
 }
 
 impl<G: StoreGroup> Vm<'_, G> {
+    pub(super) fn set_integrity_level(
+        &mut self,
+        target: &Value,
+        level: IntegrityLevel,
+    ) -> VmResult<Value> {
+        if !is_object(target) {
+            return self.copy_library_value(target);
+        }
+        if !self.guest_extensibility(target, ExtensibilityOp::PreventExtensions)? {
+            return Err(Stop::TYPE_ERROR);
+        }
+        self.with_guest_own_keys(target, |vm, keys| {
+            for key in keys {
+                vm.charge(1)?;
+                let writable = if level == IntegrityLevel::Frozen {
+                    let Some(property) = vm.proxy_observed_own_property(target, &key, true)? else {
+                        continue;
+                    };
+                    (!matches!(property, OwnProperty::Accessor { .. })).then_some(false)
+                } else {
+                    None
+                };
+                let patch = proxy_descriptor::ProxyDescriptor {
+                    configurable: Some(false),
+                    writable,
+                    ..Default::default()
+                };
+                if !vm.guest_define_own_property(target, &key, patch)? {
+                    return Err(Stop::TYPE_ERROR);
+                }
+            }
+            vm.copy_library_value(target)
+        })
+    }
+
+    pub(super) fn test_integrity_level(
+        &mut self,
+        target: &Value,
+        level: IntegrityLevel,
+    ) -> VmResult<bool> {
+        if !is_object(target) {
+            return Ok(true);
+        }
+        if self.guest_extensibility(target, ExtensibilityOp::IsExtensible)? {
+            return Ok(false);
+        }
+        self.with_guest_own_keys(target, |vm, keys| {
+            for key in keys {
+                vm.charge(1)?;
+                if let Some(property) = vm.proxy_observed_own_property(target, &key, true)? {
+                    if property.configurable()
+                        || (level == IntegrityLevel::Frozen && property.writable())
+                    {
+                        return Ok(false);
+                    }
+                }
+            }
+            Ok(true)
+        })
+    }
+
     pub(super) fn binding_is_frozen(&mut self, value: &Value) -> VmResult<bool> {
+        self.require_non_proxy(value)?;
         let Value::Object(object) = value else {
             return Ok(true);
         };
@@ -90,6 +158,7 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     pub(super) fn binding_freeze(&mut self, value: &Value) -> VmResult<Value> {
+        self.require_non_proxy(value)?;
         if let Value::Object(object) = value {
             self.heap.prevent_extensions(*object)?;
             if self.checked_kind(*object)? == ObjectKind::Uint8Array
@@ -114,10 +183,15 @@ impl<G: StoreGroup> Vm<'_, G> {
                 HardenObject::Endowment { identity, tag } => {
                     // The host callable has no own descriptors and its prototype is certified.
                     self.charge(1)?;
-                    self.binding_prototype(&Value::Native(Native::ByteOut { identity, tag }))?;
+                    self.raw_binding_prototype(&Value::Native(Native::ByteOut { identity, tag }))?;
                     continue;
                 }
             };
+
+            if self.profile.has_proxy() && self.heap.proxy_brand(object)? == Some(ObjectKind::Proxy)
+            {
+                return Err(Stop::TYPE_ERROR);
+            }
 
             let mut properties = Vec::new();
             for key in self.harden_own_keys(object)? {
@@ -148,7 +222,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 properties.push((key, property));
             }
             self.charge(1)?;
-            let parent = self.binding_prototype(&Value::Object(object))?;
+            let parent = self.raw_binding_prototype(&Value::Object(object))?;
             traversal.enqueue(traversal.prepare(&parent)?);
             let prototype = match parent {
                 Value::Object(parent) => Some(parent),
@@ -202,8 +276,22 @@ impl<G: StoreGroup> Vm<'_, G> {
         if matches!(value, Value::BigInt(_)) && !self.profile.has_bigint_objects() {
             return Err(Stop::UNSUPPORTED);
         }
+        if self.is_guest_proxy(value)? {
+            return self.with_guest_own_keys(value, |vm, keys| {
+                let keys = vm.filter_key_snapshot(value, keys, enumerable_only)?;
+                vm.key_array(keys, true)
+            });
+        }
         let boxed = self.box_reflection_primitive(value)?;
         let keys = self.binding_key_snapshot(boxed.as_ref().unwrap_or(value), enumerable_only)?;
+        self.key_array(keys, true)
+    }
+
+    pub(super) fn key_array(
+        &mut self,
+        keys: Vec<PropertyKey>,
+        meter_strings: bool,
+    ) -> VmResult<Value> {
         let length = keys.len();
         self.charge(1)?;
         let result = self.heap.allocate_array(length as u32)?;
@@ -211,8 +299,10 @@ impl<G: StoreGroup> Vm<'_, G> {
             self.charge(1)?;
             self.validate_dynamic_key(&key)?;
             let key = key.into_value();
-            if let Value::String(units) = &key {
-                self.charge_units(units.len())?;
+            if meter_strings {
+                if let Value::String(units) = &key {
+                    self.charge_units(units.len())?;
+                }
             }
             self.heap
                 .set_property(result, &key_units(&index.to_string()), &key)?;
@@ -220,11 +310,38 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(Value::Object(result))
     }
 
+    fn filter_key_snapshot(
+        &mut self,
+        value: &Value,
+        keys: Vec<PropertyKey>,
+        enumerable_only: bool,
+    ) -> VmResult<Vec<PropertyKey>> {
+        if !enumerable_only {
+            return Ok(keys);
+        }
+        let mut result = Vec::new();
+        for key in keys {
+            if matches!(key, PropertyKey::String(_))
+                && self
+                    .proxy_observed_own_property(value, &key, true)?
+                    .is_some_and(|descriptor| descriptor.enumerable())
+            {
+                result.push(key);
+            }
+        }
+        Ok(result)
+    }
+
     pub(in crate::vm) fn binding_key_snapshot(
         &mut self,
         value: &Value,
         enumerable_only: bool,
     ) -> VmResult<Vec<PropertyKey>> {
+        if self.is_guest_proxy(value)? {
+            return self.with_guest_own_keys(value, |vm, keys| {
+                vm.filter_key_snapshot(value, keys, enumerable_only)
+            });
+        }
         let mut indices = Vec::new();
         let mut names = Vec::new();
         let mut symbols = Vec::new();

@@ -52,9 +52,9 @@ use crate::store::{
     OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT,
     PRIVATE_CLASS_ELEMENTS_CONSUMER_MESSAGE_DELIVERY_FORMAT, PRIVATE_CLASS_ELEMENTS_FORMAT,
     PROMISE_COMBINATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, PROMISE_COMBINATORS_FORMAT,
-    PROMISE_FORMAT, PROMISE_METHODS_FORMAT, PUBLIC_CLASS_ELEMENTS_CONSUMER_MESSAGE_DELIVERY_FORMAT,
-    PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECTION_KEYS_FORMAT,
-    REFLECT_CALL_CONSUMER_MESSAGE_DELIVERY_FORMAT, REFLECT_CALL_FORMAT,
+    PROMISE_FORMAT, PROMISE_METHODS_FORMAT, PROXY_CONSUMER_MESSAGE_DELIVERY_FORMAT, PROXY_FORMAT,
+    PUBLIC_CLASS_ELEMENTS_CONSUMER_MESSAGE_DELIVERY_FORMAT, PUBLIC_CLASS_ELEMENTS_FORMAT,
+    REFLECTION_KEYS_FORMAT, REFLECT_CALL_CONSUMER_MESSAGE_DELIVERY_FORMAT, REFLECT_CALL_FORMAT,
     REGEXP_CONSUMER_MESSAGE_DELIVERY_FORMAT, REGEXP_FORMAT,
     REGEXP_LOOKAHEAD_CONSUMER_MESSAGE_DELIVERY_FORMAT, REGEXP_LOOKAHEAD_FORMAT,
     REGEXP_PROPERTIES_CONSUMER_MESSAGE_DELIVERY_FORMAT, REGEXP_PROPERTIES_FORMAT,
@@ -556,6 +556,7 @@ fn validate_format(version: &str) -> Result<(), StoreError> {
         | BIGINT_OPERATORS_FORMAT
         | OBJECT_DESCRIPTORS_FORMAT
         | JSON_FORMAT
+        | PROXY_FORMAT
         | GUEST_SYMBOLS_FORMAT
         | REFLECTION_KEYS_FORMAT
         | FOR_IN_FORMAT
@@ -1861,6 +1862,13 @@ impl StoreGroup for SqliteGroup<'_> {
         }
         self.select_format(JSON_CONSUMER_MESSAGE_DELIVERY_FORMAT)
     }
+    fn enable_proxy_consumer_message_delivery_format(&mut self) -> Result<(), StoreError> {
+        if self.delivery.is_some() || self.expected.is_some() || self.staged || self.completed != 0
+        {
+            return Err(incompatible_format());
+        }
+        self.select_format(PROXY_CONSUMER_MESSAGE_DELIVERY_FORMAT)
+    }
 
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
         self.select_format(EXPONENTIATION_FORMAT)
@@ -1992,6 +2000,9 @@ impl StoreGroup for SqliteGroup<'_> {
     }
     fn enable_json_format(&mut self) -> Result<(), StoreError> {
         self.select_format(JSON_FORMAT)
+    }
+    fn enable_proxy_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(PROXY_FORMAT)
     }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {

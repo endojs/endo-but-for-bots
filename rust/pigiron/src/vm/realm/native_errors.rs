@@ -66,6 +66,9 @@ impl<G: StoreGroup> Vm<'_, G> {
         args: &[Value],
     ) -> VmResult<Value> {
         let prototype = self.get_property_with_edges(new_target, &key_units("prototype"), true)?;
+        if !is_object(&prototype) {
+            self.check_constructor_fallback_realm(new_target)?;
+        }
         let default = self.realm_intrinsic(kind.prototype_name());
 
         self.charge(1)?;

@@ -1,7 +1,8 @@
 //! Native operations whose identities and descriptors come from the intrinsic manifest.
 
 mod bulk_descriptors;
-use bulk_descriptors::{DescriptorPatch, ValueBudget};
+use super::proxy_descriptor::ProxyDescriptor as DescriptorPatch;
+use bulk_descriptors::ValueBudget;
 
 use super::*;
 use super::{set_composition::SetComposition, set_objects::SetPointOperation};
@@ -287,6 +288,21 @@ impl<G: StoreGroup> Vm<'_, G> {
                 result.extend(message);
                 Ok(Value::String(result))
             }
+            "Reflect.getPrototypeOf" if self.profile.has_proxy() => self
+                .with_proxy_reflect_scratch(|vm| {
+                    vm.check_reflect_object(input)?;
+                    vm.binding_prototype(input)
+                }),
+            "Reflect.setPrototypeOf" if self.profile.has_proxy() => self
+                .with_proxy_reflect_scratch(|vm| {
+                    vm.check_reflect_object(input)?;
+                    let proto = argument(args, 1);
+                    vm.charge(1)?;
+                    if !is_object(proto) && *proto != Value::Null {
+                        return Err(Stop::TYPE_ERROR);
+                    }
+                    vm.guest_set_prototype(input, proto).map(Value::Bool)
+                }),
             "Object.getPrototypeOf" => {
                 if matches!(input, Value::BigInt(_)) && self.profile.has_bigint_objects() {
                     return Ok(self.realm_intrinsic("BigInt.prototype"));
@@ -322,6 +338,12 @@ impl<G: StoreGroup> Vm<'_, G> {
                 }
                 if matches!(input, Value::Null | Value::Undefined) {
                     return Err(Stop::TYPE_ERROR);
+                }
+                if self.profile.has_proxy() && is_object(input) {
+                    if !self.guest_set_prototype(input, parent)? {
+                        return Err(Stop::TYPE_ERROR);
+                    }
+                    return self.copy_library_value(input);
                 }
                 if !is_object(input) || self.binding_prototype(input)? == *parent {
                     return self.copy_library_value(input);
@@ -360,9 +382,36 @@ impl<G: StoreGroup> Vm<'_, G> {
             "Object.getOwnPropertyNames" => self.reflect_own_keys(input, true),
             "Object.getOwnPropertySymbols" => self.reflect_own_keys(input, false),
             "Object.keys" => self.binding_keys(input, true),
+            "Proxy.revocable" if self.profile.has_proxy() => self.create_revocable_proxy(args),
+            "Reflect.get" if self.profile.has_proxy() => self.reflect_get(args),
+            "Reflect.set" if self.profile.has_proxy() => self.reflect_set(args),
+            "Reflect.defineProperty" if self.profile.has_proxy() => {
+                self.with_proxy_reflect_scratch(|vm| vm.define_property62(args, true))
+            }
+            "Reflect.getOwnPropertyDescriptor" if self.profile.has_proxy() => self
+                .with_proxy_reflect_scratch(|vm| {
+                    vm.check_reflect_object(input)?;
+                    let key = vm.proxy_descriptor_key(argument(args, 1))?;
+                    match vm.proxy_observed_own_property(input, &key, true)? {
+                        Some(property) => {
+                            vm.retain_own_property(&property)?;
+                            vm.descriptor_object(property)
+                        }
+                        None => Ok(Value::Undefined),
+                    }
+                }),
+            "Reflect.apply" if self.profile.has_proxy() => {
+                self.with_proxy_reflect_scratch(|vm| vm.reflect_apply(args))
+            }
+            "Reflect.construct" if self.profile.has_proxy() => {
+                self.with_proxy_reflect_scratch(|vm| vm.reflect_construct(args))
+            }
             "Reflect.apply" if self.profile.supports_reflect_call() => self.reflect_apply(args),
             "Reflect.construct" if self.profile.supports_reflect_call() => {
                 self.reflect_construct(args)
+            }
+            "Reflect.ownKeys" if self.profile.has_proxy() => {
+                self.with_proxy_reflect_scratch(|vm| vm.binding_keys(input, false))
             }
             "Reflect.ownKeys" => self.binding_keys(input, false),
             "JSON.parse" if self.profile.has_json() => {
@@ -387,10 +436,13 @@ impl<G: StoreGroup> Vm<'_, G> {
                 let boxed = self.box_reflection_primitive(input)?;
                 let input = boxed.as_ref().unwrap_or(input);
                 let key = self.binding_property_key(argument(args, 1))?;
-                match self.binding_own_property(input, &key)? {
-                    Some(property) => self.descriptor_object(property),
+                self.with_object_own_property(input, &key, |vm, property| match property {
+                    Some(property) => vm.descriptor_object(property),
                     None => Ok(Value::Undefined),
-                }
+                })
+            }
+            "Object.defineProperty" if self.profile.has_proxy() => {
+                self.with_proxy_scratch_scope(|vm| vm.define_property62(args, false))
             }
             "Object.defineProperty" => {
                 if !is_object(input) {
@@ -400,23 +452,59 @@ impl<G: StoreGroup> Vm<'_, G> {
                 self.define_binding_property(input, &key, argument(args, 2))?;
                 self.copy_library_value(input)
             }
+            "Object.assign" if self.profile.has_proxy() => self.object_assign(args),
+            "Object.seal" if self.profile.has_proxy() => {
+                self.set_integrity_level(input, integrity::IntegrityLevel::Sealed)
+            }
+            "Object.isSealed" if self.profile.has_proxy() => self
+                .test_integrity_level(input, integrity::IntegrityLevel::Sealed)
+                .map(Value::Bool),
+            "Object.freeze" if self.is_guest_proxy(input)? => {
+                self.set_integrity_level(input, integrity::IntegrityLevel::Frozen)
+            }
+            "Object.isFrozen" if self.is_guest_proxy(input)? => self
+                .test_integrity_level(input, integrity::IntegrityLevel::Frozen)
+                .map(Value::Bool),
             "harden" => self.binding_harden(input),
             "Object.freeze" => self.binding_freeze(input),
             "Object.isFrozen" => self.binding_is_frozen(input).map(Value::Bool),
+            "Reflect.deleteProperty" if self.profile.has_proxy() => self
+                .with_proxy_reflect_scratch(|vm| {
+                    vm.check_reflect_object(input)?;
+                    let key = vm.binding_property_key(argument(args, 1))?;
+                    vm.reserve_proxy_scratch(key.encoded_width())?;
+                    vm.guest_delete(input, &key).map(Value::Bool)
+                }),
+            "Reflect.has" if self.profile.has_proxy() => self.with_proxy_reflect_scratch(|vm| {
+                vm.check_reflect_object(input)?;
+                let key = vm.binding_property_key(argument(args, 1))?;
+                vm.reserve_proxy_scratch(key.encoded_width())?;
+                vm.validate_dynamic_key(&key)?;
+                vm.guest_has_property(input, &key, true).map(Value::Bool)
+            }),
+            "Reflect.isExtensible" | "Reflect.preventExtensions" if self.profile.has_proxy() => {
+                self.with_proxy_reflect_scratch(|vm| {
+                    vm.check_reflect_object(input)?;
+                    let op = if id.name() == "Reflect.isExtensible" {
+                        ExtensibilityOp::IsExtensible
+                    } else {
+                        ExtensibilityOp::PreventExtensions
+                    };
+                    vm.guest_extensibility(input, op).map(Value::Bool)
+                })
+            }
             "Object.preventExtensions" => {
-                if let Value::Object(object) = input {
-                    self.heap.prevent_extensions(*object)?;
+                if is_object(input)
+                    && !self.guest_extensibility(input, ExtensibilityOp::PreventExtensions)?
+                {
+                    return Err(Stop::TYPE_ERROR);
                 }
                 self.copy_library_value(input)
             }
-            "Object.isExtensible" => Ok(Value::Bool(match input {
-                Value::Object(object) => self.heap.is_extensible(*object)?,
-                Value::Native(native) => match manifest_identity(*native) {
-                    Some(id) => self.manifest_descriptor(id)?.extensible,
-                    None => false,
-                },
-                _ => false,
-            })),
+            "Object.isExtensible" => Ok(Value::Bool(
+                is_object(input)
+                    && self.guest_extensibility(input, ExtensibilityOp::IsExtensible)?,
+            )),
             "Object.prototype.hasOwnProperty" | "Object.prototype.propertyIsEnumerable" => {
                 let key = self.binding_property_key(input)?;
                 if matches!(receiver, Value::Null | Value::Undefined) {
@@ -426,15 +514,19 @@ impl<G: StoreGroup> Vm<'_, G> {
                     return Err(Stop::UNSUPPORTED);
                 }
                 let boxed = self.box_reflection_primitive(receiver)?;
-                let property =
-                    self.binding_own_property(boxed.as_ref().unwrap_or(receiver), &key)?;
-                Ok(Value::Bool(
-                    if id.name() == "Object.prototype.hasOwnProperty" {
-                        property.is_some()
-                    } else {
-                        property.is_some_and(|property| property.enumerable())
+                self.with_object_own_property(
+                    boxed.as_ref().unwrap_or(receiver),
+                    &key,
+                    |_, property| {
+                        Ok(Value::Bool(
+                            if id.name() == "Object.prototype.hasOwnProperty" {
+                                property.is_some()
+                            } else {
+                                property.is_some_and(|property| property.enumerable())
+                            },
+                        ))
                     },
-                ))
+                )
             }
             "Object.prototype.isPrototypeOf" => {
                 if !is_object(input) {
@@ -547,6 +639,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             .distinct_native_target(&manifest_object(id), new_target)
             .then_some(new_target);
         match id.name() {
+            "Proxy" if self.profile.has_proxy() => self.create_guest_proxy(args).map(Value::Object),
             "RegExp" => self.construct_regexp(&manifest_object(id), Some(new_target), args),
             "Boolean" | "Number" => self.construct_scalar(id, new_target, args),
             "Set" => self.construct_set(Some(new_target), argument(args, 0)),
@@ -696,6 +789,55 @@ impl<G: StoreGroup> Vm<'_, G> {
         Ok(Value::String(string))
     }
 
+    fn object_assign(&mut self, args: &[Value]) -> VmResult<Value> {
+        let target = self.box_iteration_receiver(argument(args, 0))?;
+        for source in args.iter().skip(1) {
+            if matches!(source, Value::Null | Value::Undefined) {
+                continue;
+            }
+            let source = self.box_iteration_receiver(source)?;
+            self.with_guest_own_keys(&source, |vm, keys| {
+                for key in keys {
+                    vm.charge(1)?;
+                    let enumerable = vm
+                        .proxy_observed_own_property(&source, &key, true)?
+                        .is_some_and(|property| property.enumerable());
+                    if enumerable {
+                        let value = vm.get_binding_property(&source, &key, true)?;
+                        if !vm.guest_set(&target, &target, &key, &value, true)? {
+                            return Err(Stop::TYPE_ERROR);
+                        }
+                    }
+                }
+                Ok(())
+            })?;
+        }
+        Ok(target)
+    }
+
+    fn with_object_own_property<T>(
+        &mut self,
+        object: &Value,
+        key: &PropertyKey,
+        operation: impl FnOnce(&mut Self, Option<OwnProperty>) -> VmResult<T>,
+    ) -> VmResult<T> {
+        if self.profile.has_proxy()
+            && matches!(object, Value::Object(id)
+                if self.heap.proxy_brand(*id)? == Some(ObjectKind::Proxy))
+        {
+            return self.with_proxy_scratch_scope(|vm| {
+                vm.reserve_proxy_scratch(key.encoded_width())?;
+                let property = vm.proxy_observed_own_property(object, key, true)?;
+                if let Some(property) = &property {
+                    vm.retain_own_property(property)?;
+                }
+                operation(vm, property)
+            });
+        }
+        let property = self.binding_own_property(object, key)?;
+        operation(self, property)
+    }
+
     fn descriptor_object(&mut self, property: OwnProperty) -> VmResult<Value> {
         self.charge(1)?;
         let object = self.heap.allocate(ObjectKind::Ordinary)?;
@@ -780,6 +922,25 @@ impl<G: StoreGroup> Vm<'_, G> {
         key: &PropertyKey,
         patch: DescriptorPatch,
     ) -> VmResult<()> {
+        let applied = if self.is_guest_proxy(input)? {
+            self.guest_define_own_property(input, key, patch)?
+        } else {
+            self.try_apply_descriptor(input, key, patch, false)?
+        };
+        if applied {
+            Ok(())
+        } else {
+            Err(Stop::TYPE_ERROR)
+        }
+    }
+
+    pub(super) fn try_apply_descriptor(
+        &mut self,
+        input: &Value,
+        key: &PropertyKey,
+        patch: DescriptorPatch,
+        bounded: bool,
+    ) -> VmResult<bool> {
         let accessor = patch.is_accessor();
         let data = patch.is_data();
         let DescriptorPatch {
@@ -797,10 +958,17 @@ impl<G: StoreGroup> Vm<'_, G> {
             configurable,
             accessor,
         };
-        if self.define_indexed_property(input, key, desc)? {
-            return Ok(());
+        if let Some(accepted) =
+            self.try_define_indexed_property(input, key, desc, Self::number, |_| Ok(()))?
+        {
+            return Ok(accepted);
         }
-        let old = self.binding_own_property(input, key)?;
+        let old = if bounded {
+            self.proxy_observed_own_property(input, key, true)?
+        } else {
+            self.binding_own_property(input, key)?
+        };
+        let absent = old.is_none();
         let old_configurable = old.as_ref().is_some_and(OwnProperty::configurable);
         let old_enumerable = old.as_ref().is_some_and(OwnProperty::enumerable);
         let old_writable = old.as_ref().is_some_and(OwnProperty::writable);
@@ -808,7 +976,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             && !old_configurable
             && (configurable == Some(true) || enumerable.is_some_and(|v| v != old_enumerable))
         {
-            return Err(Stop::TYPE_ERROR);
+            return Ok(false);
         }
         let enumerable = enumerable.unwrap_or(old_enumerable);
         let configurable = configurable.unwrap_or(old_configurable);
@@ -817,7 +985,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             && !old_configurable
             && ((old_accessor && data) || (!old_accessor && accessor))
         {
-            return Err(Stop::TYPE_ERROR);
+            return Ok(false);
         }
         let next = if accessor || old_accessor && !data {
             let (old_get, old_set) = match old {
@@ -833,7 +1001,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 |value| (!matches!(value, Value::Undefined)).then_some(value),
             );
             if old_accessor && !old_configurable && (get != old_get || set != old_set) {
-                return Err(Stop::TYPE_ERROR);
+                return Ok(false);
             }
             OwnProperty::Accessor {
                 get,
@@ -853,7 +1021,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 && !old_writable
                 && (writable || !self.descriptor_same_value(&value, &old_value)?)
             {
-                return Err(Stop::TYPE_ERROR);
+                return Ok(false);
             }
             if matches!(input, Value::Object(_)) {
                 self.meter_bigint_property_write(key, &value, writable, enumerable, configurable)?;
@@ -862,10 +1030,13 @@ impl<G: StoreGroup> Vm<'_, G> {
         };
 
         if let Value::Object(object) = input {
-            if self.binding_own_property_validated(input, key)?.is_none()
-                && !self.heap.is_extensible(*object)?
-            {
-                return Err(Stop::TYPE_ERROR);
+            let absent = if bounded {
+                absent
+            } else {
+                self.binding_own_property_validated(input, key)?.is_none()
+            };
+            if absent && !self.heap.is_extensible(*object)? {
+                return Ok(false);
             }
             let accepted = match (key, next) {
                 (
@@ -929,16 +1100,13 @@ impl<G: StoreGroup> Vm<'_, G> {
                 )?,
                 _ => return Err(invalid_code("invalid replacement descriptor")),
             };
-            return if accepted {
-                Ok(())
-            } else {
-                Err(Stop::TYPE_ERROR)
-            };
+            return Ok(accepted);
         }
-        if self.binding_own_property_validated(input, key)?.is_none() {
-            return Err(Stop::TYPE_ERROR);
+        if bounded {
+            Ok(!absent)
+        } else {
+            Ok(self.binding_own_property_validated(input, key)?.is_some())
         }
-        Ok(())
     }
 }
 

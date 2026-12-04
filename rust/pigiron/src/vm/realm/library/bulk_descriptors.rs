@@ -6,33 +6,6 @@ use crate::heap::encoded_value_width;
 const CALL_VALUE_BYTES: usize = 8_388_608;
 const LIVE_VALUE_BYTES: usize = 16_777_216;
 
-pub(super) struct DescriptorPatch {
-    pub(super) enumerable: Option<bool>,
-    pub(super) configurable: Option<bool>,
-    pub(super) value: Option<Value>,
-    pub(super) writable: Option<bool>,
-    pub(super) getter: Option<Value>,
-    pub(super) setter: Option<Value>,
-}
-
-impl DescriptorPatch {
-    pub(super) fn is_accessor(&self) -> bool {
-        self.getter.is_some() || self.setter.is_some()
-    }
-
-    pub(super) fn is_data(&self) -> bool {
-        self.writable.is_some() || self.value.is_some()
-    }
-
-    fn retained_width(&self) -> usize {
-        [&self.value, &self.getter, &self.setter]
-            .into_iter()
-            .filter_map(Option::as_ref)
-            .map(encoded_value_width)
-            .sum()
-    }
-}
-
 /// The surrounding call can retain patches while invoking guest getters or indexed conversions.
 #[derive(Clone, Copy)]
 pub(super) struct ValueBudget {

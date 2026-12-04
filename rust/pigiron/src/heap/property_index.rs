@@ -62,6 +62,63 @@ impl<G: StoreGroup> Heap<'_, G> {
             }))
     }
 
+    /// Read a slot only after the caller has checked the retained key and
+    /// packed record against its active own-key budget.
+    pub(crate) fn bounded_own_slot<E: From<StoreError>>(
+        &mut self,
+        id: ObjectId,
+        scan: &BoundedKeyScan,
+        position: usize,
+        mut check: impl FnMut(usize, usize, usize) -> Result<(), E>,
+    ) -> Result<(u64, OwnKey), E> {
+        let position = position as u64;
+        let mut ordinal = 0;
+        let mut failure = None;
+        let read = self.group.read_bounded_with_probe(
+            &slot_key(id, position),
+            MAX_SLOT_BYTES,
+            &mut |point| {
+                let mut bytes = [0; 8];
+                for (index, byte) in bytes.iter_mut().enumerate() {
+                    *byte = point
+                        .byte(index)?
+                        .ok_or_else(|| corrupt("short own key slot"))?;
+                }
+                ordinal = u64::from_be_bytes(bytes);
+                if ordinal >= scan.next {
+                    return Err(corrupt("invalid own key ordinal"));
+                }
+                let tag = point
+                    .byte(8)?
+                    .ok_or_else(|| corrupt("missing own key tag"))?;
+                let payload = point.len() - 9;
+                let (units, bytes) = match tag {
+                    2 if payload % 2 == 0 && payload <= 2 * 65_536 => (payload / 2, payload),
+                    6 if payload == 0 => (0, 1 + "species".len()),
+                    8 if payload <= super::value::MAX_MANIFEST_NAME_BYTES => (0, 1 + payload),
+                    super::property::DYNAMIC_SYMBOL_PREFIX if payload == 8 => (0, 1 + payload),
+                    _ => return Err(corrupt("invalid own key slot width")),
+                };
+                failure = check(units, bytes, point.len()).err();
+                Ok(failure.is_none())
+            },
+        )?;
+        let record = match read {
+            PrecopyRead::Present(record) => record,
+            PrecopyRead::Missing => return Err(corrupt("missing own key slot").into()),
+            PrecopyRead::Refused => {
+                return Err(
+                    failure.unwrap_or_else(|| corrupt("slot copy refused without a stop").into())
+                );
+            }
+        };
+        let suffix = &record[8..];
+        if self.property_position(id, suffix)? != Some(position) {
+            return Err(corrupt("invalid own key position").into());
+        }
+        Ok((ordinal, decode_key(suffix, self.script_profile())?))
+    }
+
     pub(crate) fn bounded_enumerable_slot<E: From<StoreError>>(
         &mut self,
         id: ObjectId,

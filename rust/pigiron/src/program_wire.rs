@@ -159,7 +159,7 @@ use crate::store::{
     MAP_ITERATION_FORMAT, NAMED_ASYNC_FUNCTIONS_FORMAT, NATIVE_ERRORS_FORMAT, NEW_TARGET_FORMAT,
     OBJECT_DESCRIPTORS_FORMAT, OBJECT_METHODS_FORMAT, OBJECT_REST_SPREAD_FORMAT,
     OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT, PRIVATE_CLASS_ELEMENTS_FORMAT,
-    PROMISE_COMBINATORS_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT,
+    PROMISE_COMBINATORS_FORMAT, PROMISE_FORMAT, PROMISE_METHODS_FORMAT, PROXY_FORMAT,
     PUBLIC_CLASS_ELEMENTS_FORMAT, REFLECTION_KEYS_FORMAT, REFLECT_CALL_FORMAT, REGEXP_FORMAT,
     REGEXP_LOOKAHEAD_FORMAT, REGEXP_PROPERTIES_FORMAT, SET_COMPOSITION_FORMAT, SPREAD_FORMAT,
     STRING_CHAR_CODE_AT_FORMAT, STRING_CODE_UNITS_FORMAT, STRING_FROM_CODE_POINT_FORMAT,
@@ -230,6 +230,7 @@ const BIGINT_COMPARISONS_HEADER: [u8; 12] = [2, 0, 58, 0, 1, 0, 0, 0, 0, 0, 0, 0
 const BIGINT_OPERATORS_HEADER: [u8; 12] = [2, 0, 59, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const OBJECT_DESCRIPTORS_HEADER: [u8; 12] = [2, 0, 60, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const JSON_HEADER: [u8; 12] = [2, 0, 61, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+const PROXY_HEADER: [u8; 12] = [2, 0, 62, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const STRING_CODE_UNITS_HEADER: [u8; 12] = [2, 0, 45, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const ASYNC_GENERATORS_HEADER: [u8; 12] = [2, 0, 41, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const BASE_CLASSES_HEADER: [u8; 12] = [1, 0, 32, 0, 1, 0, 0, 0, 255, 255, 255, 255];
@@ -559,6 +560,7 @@ pub(crate) fn profile_for_format(format: &str) -> Option<ScriptProfile> {
         BIGINT_OPERATORS_FORMAT => ScriptProfile::BigIntOperators59,
         OBJECT_DESCRIPTORS_FORMAT => ScriptProfile::ObjectDescriptors60,
         JSON_FORMAT => ScriptProfile::Json61,
+        PROXY_FORMAT => ScriptProfile::Proxy62,
         BINDING_PATTERNS_FORMAT => ScriptProfile::BindingPatterns,
         _ => return None,
     })
@@ -663,6 +665,7 @@ pub(crate) fn initialize_profile(
             group.enable_object_descriptors_format()
         }
         (ScriptProfile::Core, ScriptProfile::Json61) => group.enable_json_format(),
+        (ScriptProfile::Core, ScriptProfile::Proxy62) => group.enable_proxy_format(),
         (ScriptProfile::Core, ScriptProfile::ArrayMethods) => group.enable_array_methods_format(),
         (ScriptProfile::Core, ScriptProfile::Coalescing) => group.enable_coalescing_format(),
         (ScriptProfile::Core, ScriptProfile::Exponentiation) => {
@@ -754,6 +757,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         ScriptProfile::BigIntOperators59 => &BIGINT_OPERATORS_HEADER,
         ScriptProfile::ObjectDescriptors60 => &OBJECT_DESCRIPTORS_HEADER,
         ScriptProfile::Json61 => &JSON_HEADER,
+        ScriptProfile::Proxy62 => &PROXY_HEADER,
         ScriptProfile::PromiseMethods => &PROMISE_METHODS_HEADER,
         ScriptProfile::ForIn => &FOR_IN_HEADER,
         ScriptProfile::ReflectionKeys => &REFLECTION_KEYS_HEADER,

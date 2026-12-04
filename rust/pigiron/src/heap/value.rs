@@ -347,6 +347,7 @@ pub(super) fn is_profiled_transfer_reference(record: &[u8], profile: ScriptProfi
     // req: STRCCA-ABI-1, INTRINSIC-ARRCB-ID-1
     // Validate the native tag even if a malformed selector no longer marks a named reference.
     (profile.includes(ScriptProfile::StringCharCodeAt48) && matches!(record, [7, ..]))
+        || (profile.has_proxy() && matches!(record, [6 | SYMBOL_TAG, ..]))
         || is_manifest_native_reference(record)
         || matches!(record.first(), Some(&DYNAMIC_SYMBOL_TAG | &BIGINT_TAG))
 }

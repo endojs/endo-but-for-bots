@@ -10,6 +10,15 @@ mod json_stringify;
 mod library;
 mod map_iterators;
 pub(super) mod native_errors;
+mod proxy;
+mod proxy_delete;
+mod proxy_descriptor;
+mod proxy_extensibility;
+mod proxy_has;
+mod proxy_keys;
+mod proxy_prototype;
+mod proxy_set;
+use proxy_extensibility::ExtensibilityOp;
 pub(super) mod reflection_keys;
 mod scalar_objects;
 mod set_composition;
@@ -46,8 +55,10 @@ const MAX_PROTOTYPE_DEPTH: usize = 256;
 enum GetRead {
     Binding,
     ReflectList,
+    BoundedReflectList(Option<usize>),
     BulkDescriptor(Option<usize>),
     Json,
+    ProxyMethod,
 }
 
 #[derive(PartialEq, Eq)]
@@ -72,6 +83,22 @@ impl PropertyKey {
             Value::Symbol(symbol) => Ok(Self::Symbol(symbol)),
             Value::DynamicSymbol(symbol) => Ok(Self::DynamicSymbol(symbol)),
             _ => Err(invalid_code("invalid canonical property key")),
+        }
+    }
+
+    fn to_value(&self) -> Value {
+        match self {
+            Self::String(units) => Value::String(units.clone()),
+            Self::Symbol(symbol) => Value::Symbol(*symbol),
+            Self::DynamicSymbol(symbol) => Value::DynamicSymbol(*symbol),
+        }
+    }
+
+    fn encoded_width(&self) -> usize {
+        match self {
+            Self::String(units) => 1 + 2 * units.len(),
+            Self::Symbol(symbol) => encoded_value_width(&Value::Symbol(*symbol)),
+            Self::DynamicSymbol(symbol) => encoded_value_width(&Value::DynamicSymbol(*symbol)),
         }
     }
 
@@ -184,7 +211,8 @@ impl<G: StoreGroup> Vm<'_, G> {
         }
     }
 
-    pub(super) fn binding_prototype(&mut self, object: &Value) -> VmResult<Value> {
+    pub(in crate::vm) fn raw_binding_prototype(&mut self, object: &Value) -> VmResult<Value> {
+        self.require_non_proxy(object)?;
         match object {
             Value::Object(id) => {
                 if let Some(parent) = self.heap.prototype_override(*id)? {
@@ -255,6 +283,8 @@ impl<G: StoreGroup> Vm<'_, G> {
             ObjectKind::Uint8Array => self.realm_intrinsic("Uint8Array.prototype"),
             ObjectKind::Promise => self.realm_intrinsic("Promise.prototype"),
             ObjectKind::Error(kind) => self.realm_intrinsic(kind.prototype_name()),
+            ObjectKind::Proxy => return Err(Stop::UNSUPPORTED),
+            ObjectKind::ProxyRevoker => self.realm_intrinsic("Function.prototype"),
             ObjectKind::Function => {
                 if self.profile.has_bound_functions()
                     && self.heap.bound_constructible(id)?.is_some()
@@ -343,6 +373,11 @@ impl<G: StoreGroup> Vm<'_, G> {
         receiver: &Value,
         key: &PropertyKey,
     ) -> VmResult<bool> {
+        if self.is_guest_proxy(receiver)? {
+            return Ok(self
+                .proxy_observed_own_property(receiver, key, true)?
+                .is_some_and(|property| property.enumerable()));
+        }
         self.validate_dynamic_key(key)?;
         match (receiver, key) {
             (Value::String(units), PropertyKey::String(name)) => {
@@ -380,6 +415,11 @@ impl<G: StoreGroup> Vm<'_, G> {
         receiver: &Value,
         key: &PropertyKey,
     ) -> VmResult<bool> {
+        if self.is_guest_proxy(receiver)? {
+            return Ok(self
+                .proxy_observed_own_property(receiver, key, true)?
+                .is_some_and(|property| property.enumerable()));
+        }
         if let (Value::Object(id), Some(symbol)) = (receiver, key.symbol_key()) {
             self.validate_dynamic_key(key)?;
             return Ok(self.heap.probe_symbol_enumerable(*id, symbol)?);
@@ -415,6 +455,20 @@ impl<G: StoreGroup> Vm<'_, G> {
         read: DescriptorValueRead,
     ) -> VmResult<Option<OwnProperty>> {
         let limit = read.limit();
+        self.read_bounded_property(receiver, key, read, true, |width| {
+            Self::descriptor_width_fits(width, limit)
+        })
+    }
+
+    fn read_bounded_property(
+        &mut self,
+        receiver: &Value,
+        key: &PropertyKey,
+        read: DescriptorValueRead,
+        meter_strings: bool,
+        fits: impl Fn(usize) -> VmResult<()>,
+    ) -> VmResult<Option<OwnProperty>> {
+        self.require_non_proxy(receiver)?;
         match receiver {
             Value::Object(id) => {
                 let PropertyKey::String(name) = key else {
@@ -423,7 +477,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                         *id,
                         key.symbol_key().unwrap(),
                         read,
-                        |work| Self::descriptor_read_work(fuel, limit, work),
+                        |work| Self::descriptor_read_work(fuel, &fits, meter_strings, work),
                     );
                 };
                 if let Some(index) = index_key_for_profile(name, self.profile) {
@@ -435,7 +489,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                         if index >= view.length {
                             return Ok(None);
                         }
-                        Self::descriptor_width_fits(9, limit)?;
+                        fits(9)?;
                         let byte = self.heap.uint8_view_byte(view, index)?;
                         return Ok(Some(descriptor(
                             Value::Number(f64::from(byte)),
@@ -447,7 +501,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 }
                 let fuel = &mut self.fuel;
                 self.heap.own_descriptor_value(*id, name, read, |work| {
-                    Self::descriptor_read_work(fuel, limit, work)
+                    Self::descriptor_read_work(fuel, &fits, meter_strings, work)
                 })
             }
             Value::Native(native) => {
@@ -460,8 +514,10 @@ impl<G: StoreGroup> Vm<'_, G> {
                         ..
                     } => {
                         let units = text.encode_utf16().count();
-                        Self::descriptor_width_fits(1 + 2 * units, limit)?;
-                        self.charge_units(units)?;
+                        fits(1 + 2 * units)?;
+                        if meter_strings {
+                            self.charge_units(units)?;
+                        }
                     }
                     manifest::Property::Data { value, .. } => {
                         let width = match *value {
@@ -475,7 +531,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                             }
                             manifest::Value::String(_) => unreachable!("metered above"),
                         };
-                        Self::descriptor_width_fits(width, limit)?;
+                        fits(width)?;
                     }
                     manifest::Property::Accessor { get, set }
                         if matches!(read, DescriptorValueRead::Complete(_)) =>
@@ -486,7 +542,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                                 encoded_value_width(&side.map_or(Value::Undefined, manifest_object))
                             })
                             .sum();
-                        Self::descriptor_width_fits(width, limit)?;
+                        fits(width)?;
                     }
                     _ => {}
                 }
@@ -495,10 +551,12 @@ impl<G: StoreGroup> Vm<'_, G> {
             Value::String(units) => {
                 if let PropertyKey::String(name) = key {
                     if is_key(name, "length") {
-                        Self::descriptor_width_fits(9, limit)?;
+                        fits(9)?;
                     } else if crate::heap::string_index(name, units.len() as u32).is_some() {
-                        Self::descriptor_width_fits(3, limit)?;
-                        self.charge_units(1)?;
+                        fits(3)?;
+                        if meter_strings {
+                            self.charge_units(1)?;
+                        }
                     }
                 }
                 Ok(Self::primitive_string_own_property(units, key))
@@ -509,12 +567,16 @@ impl<G: StoreGroup> Vm<'_, G> {
 
     fn descriptor_read_work(
         fuel: &mut super::FuelAccounting,
-        limit: Option<usize>,
+        fits: &impl Fn(usize) -> VmResult<()>,
+        meter_strings: bool,
         work: PropertyReadWork,
     ) -> VmResult<()> {
         match work {
-            PropertyReadWork::RetainedBytes(width) => Self::descriptor_width_fits(width, limit),
-            PropertyReadWork::StringUnits(units) => Self::debit(fuel, (units as u64).div_ceil(64)),
+            PropertyReadWork::RetainedBytes(width) => fits(width),
+            PropertyReadWork::StringUnits(units) if meter_strings => {
+                Self::debit(fuel, (units as u64).div_ceil(64))
+            }
+            PropertyReadWork::StringUnits(_) => Ok(()),
             PropertyReadWork::BigIntBytes(bytes) => Self::debit(fuel, bytes as u64),
             PropertyReadWork::PackedBytes(_) => unreachable!("JSON-only descriptor meter"),
         }
@@ -577,6 +639,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         key: &PropertyKey,
         meter_strings: bool,
     ) -> VmResult<Option<OwnProperty>> {
+        self.require_non_proxy(receiver)?;
         match receiver {
             Value::Native(native) => {
                 let property = self.native_own_property(*native, key)?;
@@ -753,8 +816,12 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 
     pub(super) fn has_binding_property(&mut self, receiver: &Value, key: &[u16]) -> VmResult<bool> {
+        let key = PropertyKey::String(key.to_vec());
+        if self.profile.has_proxy() {
+            return self.guest_has_property(receiver, &key, false);
+        }
         Ok(self
-            .lookup_binding_property(receiver, &PropertyKey::String(key.to_vec()), false)?
+            .lookup_binding_property(receiver, &key, false)?
             .is_some())
     }
 
@@ -763,6 +830,9 @@ impl<G: StoreGroup> Vm<'_, G> {
         receiver: &Value,
         key: &PropertyKey,
     ) -> VmResult<bool> {
+        if self.profile.has_proxy() {
+            return self.guest_has_property(receiver, key, false);
+        }
         let present = self.walk_property_chain(receiver, key, false, |vm, target, key| {
             if !is_object(target) {
                 return Ok(None);
@@ -828,13 +898,32 @@ impl<G: StoreGroup> Vm<'_, G> {
         receiver: &Value,
         units: Vec<u16>,
     ) -> VmResult<Value> {
-        self.get_from_property_chain(
-            receiver,
-            receiver,
-            &PropertyKey::String(units),
-            false,
-            GetRead::ReflectList,
-        )
+        self.get_reflect_list_property_with_limit(receiver, units, None)
+    }
+
+    pub(super) fn get_reflect_list_property_with_limit(
+        &mut self,
+        receiver: &Value,
+        units: Vec<u16>,
+        list_limit: Option<usize>,
+    ) -> VmResult<Value> {
+        let read = if self.profile.has_proxy() {
+            GetRead::BoundedReflectList(list_limit)
+        } else {
+            GetRead::ReflectList
+        };
+        self.get_from_property_chain(receiver, receiver, &PropertyKey::String(units), false, read)
+    }
+
+    pub(super) fn require_non_proxy(&mut self, value: &Value) -> VmResult<()> {
+        if self.profile.has_proxy() {
+            if let Value::Object(id) = value {
+                if self.heap.proxy_brand(*id)? == Some(ObjectKind::Proxy) {
+                    return Err(Stop::UNSUPPORTED);
+                }
+            }
+        }
+        Ok(())
     }
 
     fn get_from_property_chain(
@@ -848,7 +937,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         // Each visited object handles [[Get]] with the original receiver.
         // Continue along an ordinary prototype edge only on an own miss.
         match self.walk_property_chain(base, key, meter_edges, |vm, target, key| {
-            vm.get_at_target(target, receiver, key, read)
+            vm.get_at_target(target, receiver, key, meter_edges, read)
         })? {
             Some(value) => Ok(value),
             None => self.get_undefined(read),
@@ -860,8 +949,21 @@ impl<G: StoreGroup> Vm<'_, G> {
         target: &Value,
         receiver: &Value,
         key: &PropertyKey,
+        meter_edges: bool,
         read: GetRead,
     ) -> VmResult<Option<Value>> {
+        if self.profile.has_proxy() {
+            if let Value::Object(id) = target {
+                if self.heap.proxy_brand(*id)? == Some(ObjectKind::Proxy) {
+                    if matches!(read, GetRead::Json) {
+                        self.charge_json_get_target(key)?;
+                    }
+                    return self
+                        .proxy_get(*id, receiver, key, meter_edges, read)
+                        .map(Some);
+                }
+            }
+        }
         let property = match read {
             GetRead::Binding => self.binding_own_property_validated(target, key)?,
             GetRead::ReflectList => {
@@ -871,6 +973,12 @@ impl<G: StoreGroup> Vm<'_, G> {
                 self.bulk_property_value(target, key, DescriptorValueRead::Get(remaining_bytes))?
             }
             GetRead::Json => self.json_own_value(target, key)?,
+            GetRead::ProxyMethod => {
+                self.read_proxy_property(target, key, proxy::ProxyOwnRead::Method)?
+            }
+            GetRead::BoundedReflectList(list_limit) => {
+                self.read_proxy_property(target, key, proxy::ProxyOwnRead::ReflectList(list_limit))?
+            }
         };
         let Some(property) = property else {
             return Ok(None);
@@ -913,6 +1021,9 @@ impl<G: StoreGroup> Vm<'_, G> {
         key: &PropertyKey,
         value: &Value,
     ) -> VmResult<bool> {
+        if self.profile.has_proxy() {
+            return self.guest_set(receiver, receiver, key, value, false);
+        }
         self.validate_dynamic_key(key)?;
         if let (Value::Object(id), PropertyKey::String(key)) = (receiver, key) {
             if self.checked_kind(*id)? == ObjectKind::Uint8Array
@@ -961,6 +1072,9 @@ impl<G: StoreGroup> Vm<'_, G> {
         key: &PropertyKey,
         value: &Value,
     ) -> VmResult<bool> {
+        if self.profile.has_proxy() {
+            return self.guest_set(base, receiver, key, value, true);
+        }
         self.validate_dynamic_key(key)?;
         let mut current = Cow::Borrowed(base);
         let mut seen = Vec::new();
@@ -1106,6 +1220,7 @@ impl<G: StoreGroup> Vm<'_, G> {
     ) -> VmResult<bool> {
         use crate::heap::WritebackWork;
 
+        self.require_non_proxy(receiver)?;
         if let Value::String(units) = value {
             self.charge_units(units.len())?;
         }
@@ -1174,6 +1289,13 @@ impl<G: StoreGroup> Vm<'_, G> {
         key: &PropertyKey,
         max_live_bytes: usize,
     ) -> VmResult<bool> {
+        if self.profile.has_proxy() {
+            if let Value::Object(id) = receiver {
+                if self.heap.proxy_brand(*id)? == Some(ObjectKind::Proxy) {
+                    return self.proxy_delete(*id, key, Some(max_live_bytes));
+                }
+            }
+        }
         let PropertyKey::String(name) = key else {
             return Err(invalid_code("JSON Delete requires a String key"));
         };
@@ -1253,25 +1375,38 @@ impl<G: StoreGroup> Vm<'_, G> {
         receiver: &Value,
         key: &PropertyKey,
     ) -> VmResult<()> {
+        self.guest_delete(receiver, key)?
+            .then_some(())
+            .ok_or(Stop::TYPE_ERROR)
+    }
+
+    fn guest_delete(&mut self, receiver: &Value, key: &PropertyKey) -> VmResult<bool> {
+        if self.profile.has_proxy() {
+            if let Value::Object(id) = receiver {
+                if self.heap.proxy_brand(*id)? == Some(ObjectKind::Proxy) {
+                    return self.proxy_delete(*id, key, None);
+                }
+            }
+        }
         self.validate_dynamic_key(key)?;
         if self.profile.has_guest_symbols()
             && matches!(receiver, Value::Symbol(_) | Value::DynamicSymbol(_))
         {
             // A temporary Symbol wrapper has no own property to delete.
             self.charge_symbol_box(receiver)?;
-            return Ok(());
+            return Ok(true);
         }
         if matches!(receiver, Value::BigInt(_)) {
             if self.profile.has_bigint_objects() {
                 // A temporary BigInt wrapper has no own properties to delete.
                 self.charge(1)?;
-                return Ok(());
+                return Ok(true);
             }
             return Err(Stop::UNSUPPORTED);
         }
         if let Some(own) = self.binding_own_property_validated(receiver, key)? {
             if !own.configurable() {
-                return Err(Stop::TYPE_ERROR);
+                return Ok(false);
             }
             if matches!(own.into_data(), Some(Value::BigInt(_))) {
                 let width = match key {
@@ -1282,17 +1417,11 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
         }
         match (receiver, key) {
-            (Value::Object(id), key) if key.symbol_key().is_some() => {
-                if !self
-                    .heap
-                    .delete_symbol_property(*id, key.symbol_key().unwrap())?
-                {
-                    return Err(Stop::TYPE_ERROR);
-                }
-                Ok(())
-            }
-            (_, PropertyKey::String(key)) => self.delete_property(receiver, key),
-            _ => Ok(()),
+            (Value::Object(id), key) if key.symbol_key().is_some() => Ok(self
+                .heap
+                .delete_symbol_property(*id, key.symbol_key().unwrap())?),
+            (_, PropertyKey::String(key)) => self.try_delete_string_property(receiver, key),
+            _ => Ok(true),
         }
     }
 
@@ -1303,6 +1432,9 @@ impl<G: StoreGroup> Vm<'_, G> {
         let key = self.binding_property_key(left)?;
         self.validate_dynamic_key(&key)?;
         self.charge(1)?;
+        if self.profile.has_proxy() {
+            return self.guest_has_property(right, &key, true);
+        }
         Ok(self.lookup_binding_property(right, &key, true)?.is_some())
     }
 
@@ -1357,7 +1489,15 @@ impl<G: StoreGroup> Vm<'_, G> {
         let mut current = object.clone();
         let mut seen = Vec::new();
         loop {
+            let exotic = self.profile.has_proxy()
+                && match &current {
+                    Value::Object(id) => self.heap.proxy_brand(*id)? == Some(ObjectKind::Proxy),
+                    _ => false,
+                };
             current = self.next_prototype(&current, &mut seen, true)?;
+            if exotic {
+                seen.clear();
+            }
             if current == Value::Null {
                 return Ok(false);
             }

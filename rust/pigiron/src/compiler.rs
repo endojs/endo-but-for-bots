@@ -85,6 +85,7 @@ pub enum ScriptProfile {
     BigIntOperators59 = 59,
     ObjectDescriptors60 = 60,
     Json61 = 61,
+    Proxy62 = 62,
 }
 
 impl ScriptProfile {
@@ -151,6 +152,7 @@ impl ScriptProfile {
             59 => Self::BigIntOperators59,
             60 => Self::ObjectDescriptors60,
             61 => Self::Json61,
+            62 => Self::Proxy62,
             _ => return None,
         })
     }
@@ -347,6 +349,10 @@ impl ScriptProfile {
     pub const fn has_object_descriptors(self) -> bool {
         self.includes(Self::ObjectDescriptors60)
     }
+    pub const fn has_proxy(self) -> bool {
+        self.includes(Self::Proxy62)
+    }
+
     pub const fn has_json(self) -> bool {
         self.includes(Self::Json61)
     }
@@ -360,7 +366,9 @@ impl ScriptProfile {
     }
 
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
-        if self.has_json() {
+        if self.has_proxy() {
+            crate::realm_manifest::RealmManifest::V29
+        } else if self.has_json() {
             crate::realm_manifest::RealmManifest::V28
         } else if self.has_object_descriptors() {
             crate::realm_manifest::RealmManifest::V27
@@ -482,6 +490,7 @@ impl ScriptProfile {
             Self::BigIntOperators59 => "pigiron-script-work-59",
             Self::ObjectDescriptors60 => "pigiron-script-work-60",
             Self::Json61 => "pigiron-script-work-61",
+            Self::Proxy62 => "pigiron-script-work-62",
         }
     }
 }

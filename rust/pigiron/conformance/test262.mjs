@@ -55,6 +55,17 @@ const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 /** @param {string} name @param {Entry[]} cases */
 const developmentShard = (name, cases) => {
+  if (name === 'proxy-reflect-development') {
+    return cases
+      .filter(
+        entry =>
+          entry.outcome === 'unexecuted' &&
+          (entry.path.startsWith('test/built-ins/Proxy/') ||
+            entry.path.startsWith('test/built-ins/Reflect/') ||
+            entry.features?.includes('Proxy')),
+      )
+      .map(entry => `${entry.path}#${entry.variant}`);
+  }
   if (name === 'json-development') {
     return cases
       .filter(
@@ -938,6 +949,7 @@ const main = async () => {
     '59',
     '60',
     '61',
+    '62',
   ];
   const { values } = parseArgs({
     options: {

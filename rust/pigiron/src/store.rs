@@ -211,6 +211,7 @@ pub const BIGINT_COMPARISONS_FORMAT: &str = "58";
 pub const BIGINT_OPERATORS_FORMAT: &str = "59";
 pub const OBJECT_DESCRIPTORS_FORMAT: &str = "60";
 pub const JSON_FORMAT: &str = "61";
+pub const PROXY_FORMAT: &str = "62";
 /// Number exponentiation with retained consumer invocation.
 pub const CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "21+consumer-invoke-1";
 /// Number bitwise operators with retained consumer invocation.
@@ -277,6 +278,7 @@ pub const BIGINT_COMPARISONS_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "58+consum
 pub const BIGINT_OPERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "59+consumer-invoke-1";
 pub const OBJECT_DESCRIPTORS_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "60+consumer-invoke-1";
 pub const JSON_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "61+consumer-invoke-1";
+pub const PROXY_CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "62+consumer-invoke-1";
 
 pub(crate) const CONSUMER_INVOKE_SCHEDULE: &str = "pigiron-script-work-21+consumer-invoke-1";
 pub(crate) const BITWISE_CONSUMER_INVOKE_SCHEDULE: &str =
@@ -357,6 +359,7 @@ pub(crate) const BIGINT_OPERATORS_CONSUMER_INVOKE_SCHEDULE: &str =
 pub(crate) const OBJECT_DESCRIPTORS_CONSUMER_INVOKE_SCHEDULE: &str =
     "pigiron-script-work-60+consumer-invoke-1";
 pub(crate) const JSON_CONSUMER_INVOKE_SCHEDULE: &str = "pigiron-script-work-61+consumer-invoke-1";
+pub(crate) const PROXY_CONSUMER_INVOKE_SCHEDULE: &str = "pigiron-script-work-62+consumer-invoke-1";
 
 pub(crate) struct ConsumerFormat {
     format: &'static str,
@@ -571,6 +574,11 @@ pub(crate) fn consumer_format(format: &str) -> Option<ConsumerFormat> {
             base: JSON_FORMAT,
             schedule: JSON_CONSUMER_INVOKE_SCHEDULE,
         },
+        PROXY_CONSUMER_MESSAGE_DELIVERY_FORMAT => ConsumerFormat {
+            format: PROXY_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+            base: PROXY_FORMAT,
+            schedule: PROXY_CONSUMER_INVOKE_SCHEDULE,
+        },
         _ => return None,
     })
 }
@@ -649,6 +657,7 @@ pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
         Some(BIGINT_OPERATORS_FORMAT) => BIGINT_OPERATORS_FORMAT,
         Some(OBJECT_DESCRIPTORS_FORMAT) => OBJECT_DESCRIPTORS_FORMAT,
         Some(JSON_FORMAT) => JSON_FORMAT,
+        Some(PROXY_FORMAT) => PROXY_FORMAT,
         Some(EXPONENTIATION_FORMAT) => EXPONENTIATION_FORMAT,
         Some(EXACT_MATH_FORMAT) => EXACT_MATH_FORMAT,
         Some(OBJECT_METHODS_FORMAT) => OBJECT_METHODS_FORMAT,
@@ -1041,6 +1050,9 @@ pub trait StoreGroup {
     fn enable_json_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
+    fn enable_proxy_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
 
     /// Select Number exponentiation at a fresh administrative safe point.
     fn enable_exponentiation_format(&mut self) -> Result<(), StoreError> {
@@ -1280,6 +1292,9 @@ pub trait StoreGroup {
         Err(incompatible_format())
     }
     fn enable_json_consumer_message_delivery_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+    fn enable_proxy_consumer_message_delivery_format(&mut self) -> Result<(), StoreError> {
         Err(incompatible_format())
     }
 

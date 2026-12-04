@@ -1,5 +1,8 @@
 use super::*;
-use crate::vm::{reflect_call::tests::scratch_with_setup, GuestError};
+use crate::vm::{
+    reflect_call::tests::{scratch_with_profile, scratch_with_setup},
+    GuestError,
+};
 
 const FAIL: &str = "function fail() { return null.x; }";
 
@@ -105,42 +108,74 @@ fn set_propagates_receiver_definition_outcomes_and_coercion_errors() {
 
 #[test]
 fn inherited_data_set_updates_only_the_receiver_and_preserves_edge_charges() {
-    scratch_with_setup("", |vm| {
-        let owner = vm.heap.allocate(ObjectKind::Ordinary).unwrap();
-        let base = vm.heap.allocate(ObjectKind::Ordinary).unwrap();
-        let direct = vm.heap.allocate(ObjectKind::Ordinary).unwrap();
-        let receiver = vm.heap.allocate(ObjectKind::Ordinary).unwrap();
-        for object in [base, direct] {
-            vm.write_binding_prototype(object, &Value::Object(owner))
-                .unwrap();
-        }
-        let name = key_units("item");
-        let key = PropertyKey::String(name.clone());
-        let original = Value::Number(3.0);
-        let next = Value::Number(7.0);
-        vm.heap.set_property(owner, &name, &original).unwrap();
+    for profile in [ScriptProfile::Json61, ScriptProfile::Proxy62] {
+        scratch_with_profile(profile, "", |vm| {
+            let owner = vm.heap.allocate(ObjectKind::Ordinary).unwrap();
+            let base = vm.heap.allocate(ObjectKind::Ordinary).unwrap();
+            let direct = vm.heap.allocate(ObjectKind::Ordinary).unwrap();
+            let receiver = vm.heap.allocate(ObjectKind::Ordinary).unwrap();
+            for object in [base, direct] {
+                vm.write_binding_prototype(object, &Value::Object(owner))
+                    .unwrap();
+            }
+            let name = key_units("item");
+            let key = PropertyKey::String(name.clone());
+            let original = Value::Number(3.0);
+            let next = Value::Number(7.0);
+            vm.heap.set_property(owner, &name, &original).unwrap();
+
+            let before = vm.fuel.consumed;
+            assert!(vm
+                .try_set_binding_property(&Value::Object(direct), &key, &next)
+                .unwrap());
+            assert_eq!(vm.fuel.consumed - before, 0);
+
+            let before = vm.fuel.consumed;
+            assert!(vm
+                .try_set_binding_property_from(
+                    &Value::Object(base),
+                    &Value::Object(receiver),
+                    &key,
+                    &next,
+                )
+                .unwrap());
+            assert_eq!(vm.fuel.consumed - before, 1);
+
+            assert_eq!(vm.heap.get_property(owner, &name).unwrap(), original);
+            assert!(!vm.heap.has_property(base, &name).unwrap());
+            for object in [direct, receiver] {
+                assert_eq!(vm.heap.get_property(object, &name).unwrap(), next);
+            }
+        });
+    }
+}
+
+#[test]
+fn trapless_proxy_set_only_adds_the_three_exotic_debits() {
+    scratch_with_profile(ScriptProfile::Proxy62, "", |vm| {
+        let target = vm.heap.allocate(ObjectKind::Ordinary).unwrap();
+        let handler = vm.heap.allocate(ObjectKind::Ordinary).unwrap();
+        let receiver = Value::Object(vm.heap.allocate(ObjectKind::Ordinary).unwrap());
+        let key = PropertyKey::from("item");
+        let value = Value::Number(7.0);
+        vm.heap
+            .set_property(target, &key_units("item"), &Value::Undefined)
+            .unwrap();
+        vm.heap
+            .set_property(handler, &key_units("set"), &Value::Null)
+            .unwrap();
+        let proxy = vm
+            .create_guest_proxy(&[Value::Object(target), Value::Object(handler)])
+            .unwrap();
 
         let before = vm.fuel.consumed;
         assert!(vm
-            .try_set_binding_property(&Value::Object(direct), &key, &next)
+            .try_set_binding_property_from(&Value::Object(proxy), &receiver, &key, &value)
             .unwrap());
-        assert_eq!(vm.fuel.consumed - before, 0);
-
-        let before = vm.fuel.consumed;
-        assert!(vm
-            .try_set_binding_property_from(
-                &Value::Object(base),
-                &Value::Object(receiver),
-                &key,
-                &next,
-            )
-            .unwrap());
-        assert_eq!(vm.fuel.consumed - before, 1);
-
-        assert_eq!(vm.heap.get_property(owner, &name).unwrap(), original);
-        assert!(!vm.heap.has_property(base, &name).unwrap());
-        for object in [direct, receiver] {
-            assert_eq!(vm.heap.get_property(object, &name).unwrap(), next);
-        }
+        assert_eq!(vm.fuel.consumed - before, 3);
+        assert_eq!(
+            vm.get_binding_property(&receiver, &key, true).unwrap(),
+            value
+        );
     });
 }

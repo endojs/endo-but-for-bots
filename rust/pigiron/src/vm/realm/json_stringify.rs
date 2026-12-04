@@ -573,7 +573,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         self.is_callable(value)
     }
 
-    fn json_retain_value(&mut self, value: &Value) -> VmResult<()> {
+    pub(super) fn json_retain_value(&mut self, value: &Value) -> VmResult<()> {
         self.json_usage.reserve_bytes(encoded_value_width(value))
     }
 
@@ -660,15 +660,19 @@ impl<G: StoreGroup> Vm<'_, G> {
         self.get_from_property_chain(receiver, receiver, key, true, GetRead::Json)
     }
 
+    pub(super) fn charge_json_get_target(&mut self, key: &PropertyKey) -> VmResult<()> {
+        if let PropertyKey::String(units) = key {
+            self.charge_units(units.len())?;
+        }
+        self.charge(1)
+    }
+
     pub(super) fn json_own_value(
         &mut self,
         target: &Value,
         key: &PropertyKey,
     ) -> VmResult<Option<OwnProperty>> {
-        if let PropertyKey::String(units) = key {
-            self.charge_units(units.len())?;
-        }
-        self.charge(1)?;
+        self.charge_json_get_target(key)?;
         let Value::Object(id) = *target else {
             if let Value::Native(native) = *target {
                 let Some(own) = self.native_own_property(native, key)? else {

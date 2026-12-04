@@ -76,14 +76,32 @@ pub(super) fn validate_descriptor_references(
             let getter_length = usize::from(*getter_length);
             let get = &accessors[..getter_length.min(accessors.len())];
             let set = accessors.get(getter_length..).unwrap_or_default();
-            is_profiled_transfer_reference(get, profile)
+            profile.has_proxy()
+                || is_profiled_transfer_reference(get, profile)
                 || is_profiled_transfer_reference(set, profile)
         }
         _ => is_profiled_transfer_reference(record, profile),
     };
     if contains_reference {
-        if let Some(value) = OwnProperty::decode(record, profile)?.into_data() {
-            super::symbol::validate_value_reference(points, &value)?;
+        match OwnProperty::decode(record, profile)? {
+            OwnProperty::Accessor { get, set, .. } if profile.has_proxy() => {
+                for value in [get, set].into_iter().flatten() {
+                    super::symbol::validate_passive_reference(points, profile, &value)?;
+                    if let Value::Object(id) = value {
+                        let header = points
+                            .get(&object_key(id, 1))
+                            .ok_or_else(|| corrupt("missing property accessor object in transfer"))?;
+                        if !Object::decode(header, profile.has_indexed_maps(), profile)?.is_callable() {
+                            return Err(corrupt("property accessor is not callable in transfer"));
+                        }
+                    }
+                }
+            }
+            property => {
+                if let Some(value) = property.into_data() {
+                    super::symbol::validate_passive_reference(points, profile, &value)?;
+                }
+            }
         }
     }
     Ok(())
@@ -850,11 +868,16 @@ impl<G: StoreGroup> Heap<'_, G> {
         &mut self,
         accessors: impl IntoIterator<Item = &'v Value>,
     ) -> Result<(), StoreError> {
+        let profile = self.script_profile();
         for callable in accessors {
-            match callable {
-                Value::Object(id) if self.kind(*id)? == ObjectKind::Function => {}
-                Value::Native(native) if native.is_callable(self.script_profile()) => {}
-                _ => return Err(corrupt("property accessor is not callable")),
+            let is_callable = match callable {
+                Value::Object(id) if profile.has_proxy() => self.raw_object(*id)?.is_callable(),
+                Value::Object(id) => self.kind(*id)? == ObjectKind::Function,
+                Value::Native(native) => native.is_callable(profile),
+                _ => false,
+            };
+            if !is_callable {
+                return Err(corrupt("property accessor is not callable"));
             }
         }
         Ok(())
@@ -1152,13 +1175,21 @@ impl<G: StoreGroup> Heap<'_, G> {
         id: ObjectId,
         symbol: SymbolKey,
     ) -> Result<bool, StoreError> {
+        Ok(self.probe_symbol_attributes(id, symbol)?.unwrap_or(false))
+    }
+
+    pub(crate) fn probe_symbol_attributes(
+        &mut self,
+        id: ObjectId,
+        symbol: SymbolKey,
+    ) -> Result<Option<bool>, StoreError> {
         self.kind(id)?;
-        let mut enumerable = false;
+        let mut enumerable = None;
         self.group.read_bounded_with_probe(
             &symbol_key(id, symbol),
             MAX_PROPERTY_BYTES,
             &mut |point| {
-                enumerable = match point.byte(0)? {
+                enumerable = Some(match point.byte(0)? {
                     Some(ACCESSOR_TAG) => {
                         point
                             .byte(1)?
@@ -1178,7 +1209,7 @@ impl<G: StoreGroup> Heap<'_, G> {
                     Some(FUNCTION_METADATA_TAG) => false,
                     Some(_) => true,
                     None => return Err(corrupt("empty own property record")),
-                };
+                });
                 Ok(false)
             },
         )?;

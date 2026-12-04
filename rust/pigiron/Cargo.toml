@@ -47,6 +47,7 @@ pigiron-intrinsic-manifest-v25 = { path = "gen/intrinsic-manifest-v25" }
 pigiron-intrinsic-manifest-v26 = { path = "gen/intrinsic-manifest-v26" }
 pigiron-intrinsic-manifest-v27 = { path = "gen/intrinsic-manifest-v27" }
 pigiron-intrinsic-manifest-v28 = { path = "gen/intrinsic-manifest-v28" }
+pigiron-intrinsic-manifest-v29 = { path = "gen/intrinsic-manifest-v29" }
 pigiron-json-text-parser = { path = "gen/json-text-parser" }
 pigiron-map-order-index = { path = "gen/map-order-index" }
 pigiron-number-power = { path = "gen/number-power" }
@@ -54,6 +55,8 @@ pigiron-number-radix-text = { path = "gen/number-radix-text" }
 pigiron-object-descriptors = { path = "gen/object-descriptors" }
 pigiron-promise-codec = { path = "gen/promise-codec" }
 pigiron-promise-jobs = { path = "gen/promise-jobs" }
+pigiron-proxy-record = { path = "gen/proxy-record" }
+pigiron-proxy-slots = { path = "gen/proxy-slots" }
 pigiron-regexp-case-data = { path = "gen/regexp-case-data" }
 pigiron-regexp-frontend = { path = "gen/regexp-frontend" }
 pigiron-regexp-frontend-lookahead-v2 = { path = "gen/regexp-frontend-lookahead-v2" }

@@ -282,9 +282,22 @@ fn validate_encoded_reference(
     data: &[u8],
 ) -> Result<(), StoreError> {
     if super::value::is_profiled_transfer_reference(data, profile) {
-        validate_value_reference(points, &decode_value_for_profile(data, profile)?)?;
+        validate_passive_reference(points, profile, &decode_value_for_profile(data, profile)?)?;
     }
     Ok(())
+}
+
+#[cfg(any(feature = "checkpoint-transfer", test))]
+pub(super) fn validate_passive_reference(
+    points: &BTreeMap<PointKey, Vec<u8>>,
+    profile: ScriptProfile,
+    value: &Value,
+) -> Result<(), StoreError> {
+    if profile.has_proxy() {
+        super::for_in::validate_transfer_object(points, value, profile)
+    } else {
+        validate_value_reference(points, value)
+    }
 }
 
 #[cfg(any(feature = "checkpoint-transfer", test))]
@@ -395,6 +408,10 @@ fn validate_iterator_references(
     data: &[u8],
 ) -> Result<(), StoreError> {
     if let Ok((iterator, next)) = super::continuation::generator_delegate_payload(data) {
+        if profile.has_proxy() {
+            validate_encoded_reference(points, profile, iterator)?;
+            validate_encoded_reference(points, profile, next)?;
+        }
         if iterator.first() == Some(&super::value::BIGINT_TAG) {
             return Err(corrupt("BigInt in an iterator object transfer field"));
         }
