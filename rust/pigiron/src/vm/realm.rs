@@ -42,6 +42,14 @@ use super::{
 
 const MAX_PROTOTYPE_DEPTH: usize = 256;
 
+#[derive(Clone, Copy)]
+enum GetRead {
+    Binding,
+    ReflectList,
+    BulkDescriptor(Option<usize>),
+    Json,
+}
+
 #[derive(PartialEq, Eq)]
 pub(super) enum PropertyKey {
     String(Vec<u16>),
@@ -661,43 +669,36 @@ impl<G: StoreGroup> Vm<'_, G> {
         key: &PropertyKey,
         meter_edges: bool,
     ) -> VmResult<Option<OwnProperty>> {
-        self.lookup_binding_property_with_string_meter(receiver, key, meter_edges, false)
+        self.walk_property_chain(
+            receiver,
+            key,
+            meter_edges,
+            Self::binding_own_property_validated,
+        )
     }
 
-    fn lookup_binding_property_with_string_meter(
+    fn walk_property_chain<T>(
         &mut self,
-        receiver: &Value,
+        base: &Value,
         key: &PropertyKey,
         meter_edges: bool,
-        meter_strings: bool,
-    ) -> VmResult<Option<OwnProperty>> {
-        self.lookup_binding_property_with(receiver, key, meter_edges, |vm, receiver, key| {
-            vm.binding_own_property_with_string_meter(receiver, key, meter_strings)
-        })
-    }
-
-    fn lookup_binding_property_with<T>(
-        &mut self,
-        receiver: &Value,
-        key: &PropertyKey,
-        meter_edges: bool,
-        mut own: impl FnMut(&mut Self, &Value, &PropertyKey) -> VmResult<Option<T>>,
+        mut visit: impl FnMut(&mut Self, &Value, &PropertyKey) -> VmResult<Option<T>>,
     ) -> VmResult<Option<T>> {
         if self.profile.has_guest_symbols()
-            && matches!(receiver, Value::Symbol(_) | Value::DynamicSymbol(_))
+            && matches!(base, Value::Symbol(_) | Value::DynamicSymbol(_))
         {
             // The temporary wrapper's only own state is SymbolData. This lookup
             // sees its prototype and passes the original primitive to any getter.
-            self.charge_symbol_box(receiver)?;
+            self.charge_symbol_box(base)?;
         }
-        let mut current = Cow::Borrowed(receiver);
+        let mut current = Cow::Borrowed(base);
         let mut seen = Vec::new();
         loop {
             if seen.contains(current.as_ref()) {
                 return Err(invalid_code("cyclic stored prototype chain"));
             }
-            if let Some(property) = own(self, &current, key)? {
-                return Ok(Some(property));
+            if let Some(result) = visit(self, &current, key)? {
+                return Ok(Some(result));
             }
             // Integer-indexed exotic misses never follow the prototype.
             if let (Value::Object(id), PropertyKey::String(key)) = (current.as_ref(), key) {
@@ -762,23 +763,22 @@ impl<G: StoreGroup> Vm<'_, G> {
         receiver: &Value,
         key: &PropertyKey,
     ) -> VmResult<bool> {
-        let present =
-            self.lookup_binding_property_with(receiver, key, false, |vm, target, key| {
-                if !is_object(target) {
-                    return Ok(None);
-                }
-                if let Value::Native(native) = target {
-                    return Ok(vm.native_own_property(*native, key)?.map(|_| ()));
-                }
-                let PropertyKey::String(name) = key else {
-                    unreachable!("descriptor field names are strings");
-                };
-                let profile = vm.profile;
-                let own = vm.heap.own_string_enumerable(target, name, |name| {
-                    index_key_for_profile(name, profile)
-                })?;
-                Ok(own.map(|_| ()))
-            })?;
+        let present = self.walk_property_chain(receiver, key, false, |vm, target, key| {
+            if !is_object(target) {
+                return Ok(None);
+            }
+            if let Value::Native(native) = target {
+                return Ok(vm.native_own_property(*native, key)?.map(|_| ()));
+            }
+            let PropertyKey::String(name) = key else {
+                unreachable!("descriptor field names are strings");
+            };
+            let profile = vm.profile;
+            let own = vm
+                .heap
+                .own_string_enumerable(target, name, |name| index_key_for_profile(name, profile))?;
+            Ok(own.map(|_| ()))
+        })?;
         Ok(present.is_some())
     }
 
@@ -789,12 +789,13 @@ impl<G: StoreGroup> Vm<'_, G> {
         remaining_bytes: Option<usize>,
     ) -> VmResult<Value> {
         self.validate_dynamic_key(key)?;
-        let read = DescriptorValueRead::Get(remaining_bytes);
-        let property =
-            self.lookup_binding_property_with(receiver, key, false, |vm, target, key| {
-                vm.bulk_property_value(target, key, read)
-            })?;
-        let value = self.finish_property_get(receiver, property)?;
+        let value = self.get_from_property_chain(
+            receiver,
+            receiver,
+            key,
+            false,
+            GetRead::BulkDescriptor(remaining_bytes),
+        )?;
         Self::descriptor_width_fits(encoded_value_width(&value), remaining_bytes)?;
         Ok(value)
     }
@@ -819,8 +820,7 @@ impl<G: StoreGroup> Vm<'_, G> {
         if matches!(base, Value::Null | Value::Undefined) {
             return Err(Stop::TYPE_ERROR);
         }
-        let property = self.lookup_binding_property(base, key, meter_edges)?;
-        self.finish_property_get(receiver, property)
+        self.get_from_property_chain(base, receiver, key, meter_edges, GetRead::Binding)
     }
 
     pub(super) fn get_reflect_list_property(
@@ -828,26 +828,71 @@ impl<G: StoreGroup> Vm<'_, G> {
         receiver: &Value,
         units: Vec<u16>,
     ) -> VmResult<Value> {
-        let key = PropertyKey::String(units);
-        let property =
-            self.lookup_binding_property_with_string_meter(receiver, &key, false, true)?;
-        self.finish_property_get(receiver, property)
+        self.get_from_property_chain(
+            receiver,
+            receiver,
+            &PropertyKey::String(units),
+            false,
+            GetRead::ReflectList,
+        )
     }
 
-    fn finish_property_get(
+    fn get_from_property_chain(
         &mut self,
+        base: &Value,
         receiver: &Value,
-        property: Option<OwnProperty>,
+        key: &PropertyKey,
+        meter_edges: bool,
+        read: GetRead,
     ) -> VmResult<Value> {
-        match property {
-            None | Some(OwnProperty::Accessor { get: None, .. }) => Ok(Value::Undefined),
-            Some(OwnProperty::Accessor { get: Some(get), .. }) => {
-                self.invoke_getter(receiver, &get)
-            }
-            Some(property) => property
-                .into_data()
-                .ok_or_else(|| invalid_code("invalid data descriptor")),
+        // Each visited object handles [[Get]] with the original receiver.
+        // Continue along an ordinary prototype edge only on an own miss.
+        match self.walk_property_chain(base, key, meter_edges, |vm, target, key| {
+            vm.get_at_target(target, receiver, key, read)
+        })? {
+            Some(value) => Ok(value),
+            None => self.get_undefined(read),
         }
+    }
+
+    fn get_at_target(
+        &mut self,
+        target: &Value,
+        receiver: &Value,
+        key: &PropertyKey,
+        read: GetRead,
+    ) -> VmResult<Option<Value>> {
+        let property = match read {
+            GetRead::Binding => self.binding_own_property_validated(target, key)?,
+            GetRead::ReflectList => {
+                self.binding_own_property_with_string_meter(target, key, true)?
+            }
+            GetRead::BulkDescriptor(remaining_bytes) => {
+                self.bulk_property_value(target, key, DescriptorValueRead::Get(remaining_bytes))?
+            }
+            GetRead::Json => self.json_own_value(target, key)?,
+        };
+        let Some(property) = property else {
+            return Ok(None);
+        };
+        let value = match property {
+            OwnProperty::Accessor { get: None, .. } => self.get_undefined(read)?,
+            OwnProperty::Accessor { get: Some(get), .. } => match read {
+                GetRead::Json => self.json_invoke_getter(receiver, &get)?,
+                _ => self.invoke_getter(receiver, &get)?,
+            },
+            property => property
+                .into_data()
+                .ok_or_else(|| invalid_code("invalid data descriptor"))?,
+        };
+        Ok(Some(value))
+    }
+
+    fn get_undefined(&mut self, read: GetRead) -> VmResult<Value> {
+        if matches!(read, GetRead::Json) {
+            self.json_usage.reserve_bytes(1)?;
+        }
+        Ok(Value::Undefined)
     }
 
     pub(super) fn set_binding_property(

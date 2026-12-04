@@ -379,7 +379,21 @@ pub(super) mod tests {
 
                 let inherited = vm.heap.allocate(ObjectKind::Ordinary).unwrap();
                 vm.write_binding_prototype(inherited, &own).unwrap();
-                for data in [own, Value::Object(inherited)] {
+
+                let key = key_units("0");
+                let inherited = Value::Object(inherited);
+                vm.fuel = fuel(BUDGET);
+                assert_eq!(
+                    vm.get_property_with_edges(&inherited, &key, true).unwrap(),
+                    text
+                );
+                assert_eq!(vm.fuel.consumed, 1);
+
+                vm.fuel = fuel(BUDGET);
+                assert_eq!(vm.get_reflect_list_property(&inherited, key).unwrap(), text);
+                assert_eq!(vm.fuel.consumed, credits);
+
+                for data in [own, inherited] {
                     vm.fuel = fuel(BUDGET);
                     vm.call(
                         &Value::Undefined,

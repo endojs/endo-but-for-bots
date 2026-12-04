@@ -389,3 +389,49 @@ fn native_construction_preserves_brands_and_observable_prototype_order() {
         Outcome::Value(Value::Bool(true)),
     );
 }
+
+#[test]
+fn inherited_getters_keep_the_original_receiver_and_stop_on_throw() {
+    check(
+        "
+        let trace = '';
+        const marker = {};
+        class Grandparent {
+          get key() {
+            trace += this.label;
+            if (this === distinct) throw marker;
+            return this.label;
+          }
+        }
+        class Parent extends Grandparent {}
+        class Child extends Parent {
+          read() { return super.key; }
+        }
+        const child = new Child;
+        child.label = 'c';
+        const distinct = { label: 'd', key: 'own' };
+        const value = child.read();
+        let caught = false;
+        try { Reflect.apply(child.read, distinct, []); }
+        catch (e) { caught = e === marker; }
+
+        const list = Object.create(Object.create({
+          get length() { trace += this.label; return 2; },
+          get 0() { trace += this === list ? '0' : '!'; throw marker; },
+          get 1() { trace += '1'; }
+        }));
+        list.label = 'l';
+        let listCaught = false;
+        try { Reflect.apply(() => { trace += 'x'; }, distinct, list); }
+        catch (e) { listCaught = e === marker; }
+        [value, distinct.key, caught, listCaught, trace];
+        ",
+        Outcome::Array(&[
+            Value::from("c"),
+            Value::from("own"),
+            Value::Bool(true),
+            Value::Bool(true),
+            Value::from("cdl0"),
+        ]),
+    );
+}

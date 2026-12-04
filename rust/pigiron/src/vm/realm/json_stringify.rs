@@ -657,115 +657,108 @@ impl<G: StoreGroup> Vm<'_, G> {
         key: &PropertyKey,
     ) -> VmResult<Value> {
         self.validate_dynamic_key(key)?;
-        let property =
-            self.lookup_binding_property_with(receiver, key, true, |vm, target, key| {
-                if let PropertyKey::String(units) = key {
-                    vm.charge_units(units.len())?;
-                }
-                vm.charge(1)?;
-                let Value::Object(id) = *target else {
-                    if let Value::Native(native) = *target {
-                        let Some(own) = vm.native_own_property(native, key)? else {
-                            return Ok(None);
-                        };
-                        if let manifest::Property::Data { value, .. } = &own.property {
-                            let width = match value {
-                                manifest::Value::String(text) => {
-                                    let units = text.encode_utf16().count();
-                                    vm.json_usage.reserve_bytes(1 + 2 * units)?;
-                                    vm.charge_units(units)?;
-                                    return Ok(Some(Self::manifest_own_descriptor(own)));
-                                }
-                                manifest::Value::Undefined => 1,
-                                manifest::Value::NumberBits(_) => 9,
-                                manifest::Value::Symbol(symbol) => {
-                                    encoded_value_width(&Value::Symbol(*symbol))
-                                }
-                                manifest::Value::Object(id) => {
-                                    encoded_value_width(&manifest_object(*id))
-                                }
-                            };
-                            vm.json_usage.reserve_bytes(width)?;
-                        }
-                        return Ok(Some(Self::manifest_own_descriptor(own)));
-                    }
+        self.get_from_property_chain(receiver, receiver, key, true, GetRead::Json)
+    }
+
+    pub(super) fn json_own_value(
+        &mut self,
+        target: &Value,
+        key: &PropertyKey,
+    ) -> VmResult<Option<OwnProperty>> {
+        if let PropertyKey::String(units) = key {
+            self.charge_units(units.len())?;
+        }
+        self.charge(1)?;
+        let Value::Object(id) = *target else {
+            if let Value::Native(native) = *target {
+                let Some(own) = self.native_own_property(native, key)? else {
                     return Ok(None);
                 };
-                if let PropertyKey::String(units) = key {
-                    if let Some(index) = index_key_for_profile(units, vm.profile) {
-                        if vm.checked_kind(id)? == ObjectKind::Uint8Array {
-                            let Some(index) = index else { return Ok(None) };
-                            let view = vm.heap.uint8_view(id)?;
-                            if index >= view.length {
-                                return Ok(None);
-                            }
-                            vm.json_usage.reserve_bytes(9)?;
-                            let byte = vm.heap.uint8_view_byte(view, index)?;
-                            return Ok(Some(descriptor(
-                                Value::Number(f64::from(byte)),
-                                true,
-                                true,
-                                true,
-                            )));
+                if let manifest::Property::Data { value, .. } = &own.property {
+                    let width = match value {
+                        manifest::Value::String(text) => {
+                            let units = text.encode_utf16().count();
+                            self.json_usage.reserve_bytes(1 + 2 * units)?;
+                            self.charge_units(units)?;
+                            return Ok(Some(Self::manifest_own_descriptor(own)));
                         }
-                    }
+                        manifest::Value::Undefined => 1,
+                        manifest::Value::NumberBits(_) => 9,
+                        manifest::Value::Symbol(symbol) => {
+                            encoded_value_width(&Value::Symbol(*symbol))
+                        }
+                        manifest::Value::Object(id) => encoded_value_width(&manifest_object(*id)),
+                    };
+                    self.json_usage.reserve_bytes(width)?;
                 }
-                let point_width = match key {
-                    PropertyKey::String(units) => 9 + 2 * units.len(),
-                    // Symbol point keys have a fixed bounded representation.
-                    _ => 0,
-                };
-                vm.json_usage.reserve_bytes(point_width)?;
-                vm.charge((point_width as u64).div_ceil(128))?;
-                let mut packed = 0;
-                let usage = &mut vm.json_usage;
-                let fuel = &mut vm.fuel;
-                let mut meter = |work| match work {
-                    PropertyReadWork::RetainedBytes(width) => usage.reserve_bytes(width),
-                    PropertyReadWork::PackedBytes(width) => {
-                        usage.reserve_bytes(width)?;
-                        packed = width;
-                        Self::debit(fuel, (width as u64).div_ceil(128))
+                return Ok(Some(Self::manifest_own_descriptor(own)));
+            }
+            return Ok(None);
+        };
+        if let PropertyKey::String(units) = key {
+            if let Some(index) = index_key_for_profile(units, self.profile) {
+                if self.checked_kind(id)? == ObjectKind::Uint8Array {
+                    let Some(index) = index else { return Ok(None) };
+                    let view = self.heap.uint8_view(id)?;
+                    if index >= view.length {
+                        return Ok(None);
                     }
-                    PropertyReadWork::StringUnits(units) => {
-                        Self::debit(fuel, (units as u64).div_ceil(64))
-                    }
-                    PropertyReadWork::BigIntBytes(bytes) => Self::debit(fuel, bytes as u64),
-                };
-                let own = match key {
-                    PropertyKey::String(units) => vm.heap.own_descriptor_value(
-                        id,
-                        units,
-                        DescriptorValueRead::JsonGet,
-                        &mut meter,
-                    ),
-                    _ => vm.heap.own_symbol_descriptor_value(
-                        id,
-                        key.symbol_key().expect("Symbol identifier"),
-                        DescriptorValueRead::JsonGet,
-                        &mut meter,
-                    ),
-                }?;
-                vm.json_usage.release_bytes(packed + point_width);
-                Ok(own)
-            })?;
-        match property {
-            Some(OwnProperty::Accessor {
-                get: Some(method), ..
-            }) => {
-                if !self.json_callable(&method)? {
-                    return Err(invalid_code("accessor getter is not callable"));
+                    self.json_usage.reserve_bytes(9)?;
+                    let byte = self.heap.uint8_view_byte(view, index)?;
+                    return Ok(Some(descriptor(
+                        Value::Number(f64::from(byte)),
+                        true,
+                        true,
+                        true,
+                    )));
                 }
-                self.json_call(receiver, &method, &[])
             }
-            None | Some(OwnProperty::Accessor { get: None, .. }) => {
-                self.json_usage.reserve_bytes(1)?;
-                Ok(Value::Undefined)
-            }
-            Some(property) => property
-                .into_data()
-                .ok_or_else(|| invalid_code("invalid JSON value descriptor")),
         }
+        let point_width = match key {
+            PropertyKey::String(units) => 9 + 2 * units.len(),
+            // Symbol point keys have a fixed bounded representation.
+            _ => 0,
+        };
+        self.json_usage.reserve_bytes(point_width)?;
+        self.charge((point_width as u64).div_ceil(128))?;
+        let mut packed = 0;
+        let usage = &mut self.json_usage;
+        let fuel = &mut self.fuel;
+        let mut meter = |work| match work {
+            PropertyReadWork::RetainedBytes(width) => usage.reserve_bytes(width),
+            PropertyReadWork::PackedBytes(width) => {
+                usage.reserve_bytes(width)?;
+                packed = width;
+                Self::debit(fuel, (width as u64).div_ceil(128))
+            }
+            PropertyReadWork::StringUnits(units) => Self::debit(fuel, (units as u64).div_ceil(64)),
+            PropertyReadWork::BigIntBytes(bytes) => Self::debit(fuel, bytes as u64),
+        };
+        let own = match key {
+            PropertyKey::String(units) => {
+                self.heap
+                    .own_descriptor_value(id, units, DescriptorValueRead::JsonGet, &mut meter)
+            }
+            _ => self.heap.own_symbol_descriptor_value(
+                id,
+                key.symbol_key().expect("Symbol identifier"),
+                DescriptorValueRead::JsonGet,
+                &mut meter,
+            ),
+        }?;
+        self.json_usage.release_bytes(packed + point_width);
+        Ok(own)
+    }
+
+    pub(super) fn json_invoke_getter(
+        &mut self,
+        receiver: &Value,
+        getter: &Value,
+    ) -> VmResult<Value> {
+        if !self.json_callable(getter)? {
+            return Err(invalid_code("accessor getter is not callable"));
+        }
+        self.json_call(receiver, getter, &[])
     }
 
     fn json_primitive(&mut self, value: &Value, hint: &str) -> VmResult<Option<Value>> {

@@ -119,9 +119,10 @@ Use the ordinary guest error path for abrupt completion and leave scheduled publ
 and rollback to the existing delivery path.
 An abrupt completion skips all remaining phases, even member output whose child threw.
 
-Factor the bounded lookup used by `get_bulk_descriptor_field`, especially
-`lookup_binding_property_with`, `bulk_property_value` and `finish_property_get`,
-into a JSON adapter. Pass a current ledger allowance through the descriptor pre-copy probe,
+Use the guest Get operation for each object visited during lookup, retaining the original
+receiver for inherited accessors. Use the JSON quota for the returned value and the same
+bounded descriptor reads as bulk descriptor conversion.
+Pass a current ledger allowance through the descriptor pre-copy probe,
 reserve the packed record and decoded result before transfer, and adopt the result after
 dropping the record. The packed read uses `read_bounded_with_probe` and existing
 `DescriptorValueRead::Get` validation and inherited String/BigInt charges.
