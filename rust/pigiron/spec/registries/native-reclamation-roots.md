@@ -1024,3 +1024,42 @@ index even when its value has no identity edge.
 Report required, present-optional and empty value encodings distinctly.
 Keep the iterator-close selector and the literal reverse owner as validation facts.
 Neither a selector nor a reverse owner creates another strong edge.
+
+### Promise captures and internal handlers in format 68
+
+Apply the [execution inventory's Promise relationships](native-reclamation-execution-61.md)
+to the corresponding format-68 records, using the profile-68 Value codec and grants.
+Resolve finally wrappers through their callback and constructor cells and continuations
+through their saved result or reason.
+Keep the Promise.all controller distinct from allSettled and any controllers.
+A callable element leads to its controller.
+A live controller retains its home, required result and resolver cells and filled values.
+Validate the callback identities in the slot indexes against their reverse coordinates.
+A reverse callback index alone cannot make an unused callback a live guest object.
+
+An internal reaction handler ID uses a reserved selector.
+Record its private object header independently of the ordinary guest ObjectId namespace.
+Only the exact single-byte handler header with its properly framed address qualifies.
+An ordinary guest reference to such an object cannot be justified by a scheduler edge.
+The pending reaction, private brand and capture must agree before the capture is used.
+Follow a close handler to its saved iterator, and a result handler to its result capability.
+An async-generator drain also requires its distinct verified generator owner.
+An unmatched private header, reaction or capture blocks graph verification.
+
+The async-generator object owns its registered home and any activation or drain named
+by its current state, along with each queued request's result capability and argument.
+A queue's by-capability reverse record verifies a coordinate without creating a root.
+A pending reaction can reach the generator through the activation that resumes it or
+through a private handler and its active drain.
+A drained or suspended generator has no independent ordinary async-function root.
+Use the exact profile's committed header checks and reject runnable Await selectors
+in a quiescent writer.
+
+For the paired diagnostic, advance the verifier by one indexed relationship or
+one phase transition at a time.
+Finish the scheduler checks before verifying private handlers, and finish the handler
+checks before checking drain ownership.
+Stop on an unimplemented activation or a failed join.
+The fixture's source reads and marker steps have independent grants.
+Do not treat an in-memory diagnostic step count as full scratch byte accounting or
+as qualification of the production projection budget.

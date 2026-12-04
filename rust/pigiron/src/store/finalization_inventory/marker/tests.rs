@@ -294,3 +294,17 @@ fn short_grants_and_failed_installs_leave_workspace_unchanged() {
     };
     assert_eq!(workspace.probe(root, short).outcome, Probe::Deferred);
 }
+
+#[test]
+fn private_handlers_cannot_alias_ordinary_guest_objects_in_either_order() {
+    let id = ObjectId::read(&5u64.to_be_bytes()).unwrap();
+    let private = LocalNode::InternalHandler(id);
+    for (one, other) in [(private, object(5)), (object(5), private)] {
+        let mut graph = GraphBuilder::default();
+        graph.add_node(one).unwrap();
+        assert_eq!(
+            graph.add_node(other).unwrap_err().kind,
+            StoreErrorKind::Corrupt
+        );
+    }
+}

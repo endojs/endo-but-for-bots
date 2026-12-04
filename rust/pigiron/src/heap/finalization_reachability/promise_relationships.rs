@@ -314,6 +314,16 @@ impl Image {
         Ok(())
     }
 
+    /// Aggregate and activation identities share the scheduler allocator.
+    /// Their adapters additionally check collisions across external families.
+    pub(crate) fn require_external_identity(&self, id: u64) -> Result<(), StoreError> {
+        self.require_issued(id)?;
+        if id == 0 || self.issued.contains_key(&id) {
+            return Err(corrupt("conflicting Promise scheduler identity"));
+        }
+        Ok(())
+    }
+
     fn require_home(&self, home: u64) -> Result<(), StoreError> {
         let Some(global) = self.homes.get(&home) else {
             return Err(corrupt("missing Promise job compartment"));
@@ -386,6 +396,19 @@ impl Image {
             _ => (),
         }
         Ok(role)
+    }
+
+    /// Resolve the stored Value, including its typed object or endowment
+    /// authority. A scalar has no outgoing identity edge.
+    pub(crate) fn require_capture_value(
+        &self,
+        id: u64,
+        callable: bool,
+    ) -> Result<Option<Identity>, StoreError> {
+        if callable {
+            self.verify_callable(id)?;
+        }
+        Ok(self.verify_value(id)?.identity)
     }
 
     fn verify_callable(&self, id: u64) -> Result<(), StoreError> {

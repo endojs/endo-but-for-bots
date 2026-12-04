@@ -51,6 +51,12 @@ struct Header {
     flags: Vec<u8>,
 }
 
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+pub(super) fn decode_reachability_header(record: &[u8]) -> Result<(usize, Vec<u8>), StoreError> {
+    let header = Header::decode(record)?;
+    Ok((header.body_units, header.flags))
+}
+
 impl Header {
     fn new(body_units: usize, flags: &[u8]) -> Result<Self, StoreError> {
         if body_units > MAX_STRING_UNITS {

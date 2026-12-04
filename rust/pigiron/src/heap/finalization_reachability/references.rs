@@ -3,8 +3,11 @@
 
 use core::num::NonZeroU64;
 
+mod generators;
+
 use super::{
-    async_frames, closures, maps, objects, promises, properties, roots, sets, Identity, PointRole,
+    async_frames, async_from_sync, closures, combinators, finally, iterators, maps, objects,
+    promises, properties, roots, sets, Identity, PointRole,
 };
 pub use super::{async_frames::ValueEncoding as AsyncValueEncoding, objects::Allocator};
 pub use crate::heap::continuation::PendingKind as AsyncCompletion;
@@ -23,6 +26,10 @@ pub enum LocalNode {
     ByteOut { authority: ObjectId, operation: u32 },
     Compartment(u64),
     Artifact([u8; 32]),
+    InternalHandler(ObjectId),
+    PromiseAll(u64),
+    PromiseCombinator(u64),
+    AsyncGeneratorDrain(u64),
     PromiseValue(u64),
     PromiseCapability(u64),
     PromiseScript(u64),
@@ -69,6 +76,15 @@ pub enum AsyncSlotKind {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LocalFact {
     Allocation(Allocator, u64),
+    InternalHandlerHeader {
+        owner: ObjectId,
+        generator: bool,
+    },
+    AdaptedIterator {
+        continuation: u64,
+        index: u32,
+        acquire_offset: u32,
+    },
     AsyncSlot {
         continuation: u64,
         index: u32,
@@ -453,7 +469,7 @@ fn promise(facts: &mut Vec<LocalFact>, role: promises::Role) {
                         if let Some(handler) = branch.handler {
                             let target = match handler {
                                 Handler::Stored(id) => PromiseValue(id.0),
-                                Handler::Internal(id) => Obj(id),
+                                Handler::Internal(id) => LocalNode::InternalHandler(id),
                             };
                             facts.push(Strong(source, target));
                         }
@@ -573,6 +589,152 @@ fn async_frame(facts: &mut Vec<LocalFact>, role: async_frames::Role) -> Result<(
     Ok(())
 }
 
+pub(crate) fn finally_edges(
+    capture: finally::Capture,
+) -> impl Iterator<Item = (LocalNode, LocalNode)> {
+    use finally::CaptureKind::*;
+    use LocalNode::PromiseValue;
+    let (first, second) = match capture.kind {
+        Wrapper {
+            callback,
+            constructor,
+            ..
+        } => (callback, Some(constructor)),
+        Continuation { original, .. } => (original, None),
+    };
+    [
+        Some(Compartment(capture.home)),
+        Some(PromiseValue(first.0)),
+        second.map(|id| PromiseValue(id.0)),
+    ]
+    .into_iter()
+    .flatten()
+    .map(move |target| (Obj(capture.owner), target))
+}
+
+fn adapter(facts: &mut Vec<LocalFact>, role: async_from_sync::Role) -> Result<(), StoreError> {
+    use crate::heap::async_from_sync::Capture;
+    use async_from_sync::Role::*;
+    use LocalNode::{Continuation, InternalHandler, PromiseCapability};
+    match role {
+        HandlerHeader { owner } => facts.push(LocalFact::InternalHandlerHeader {
+            owner,
+            generator: false,
+        }),
+        HandlerCapture { owner, handler } => {
+            let from = InternalHandler(owner);
+            facts.push(Strong(from, Compartment(handler.home.0)));
+            facts.push(Strong(from, PromiseCapability(handler.result.0)));
+            if let Capture::Close { iterator } = handler.capture {
+                let identity = Identity::from_value(iterator)?
+                    .ok_or_else(|| super::corrupt("missing captured iterator identity"))?;
+                facts.push(Strong(from, identity.into()));
+            }
+        }
+        AdaptedIterator {
+            continuation,
+            index,
+            acquire_offset,
+            iterator,
+            next,
+        } => {
+            facts.push(LocalFact::AsyncSlot {
+                continuation,
+                index,
+                kind: AsyncSlotKind::ForOf,
+            });
+            facts.push(LocalFact::AdaptedIterator {
+                continuation,
+                index,
+                acquire_offset,
+            });
+            facts.push(Strong(Continuation(continuation), iterator.into()));
+            facts.extend(next.map(|id| Strong(Continuation(continuation), id.into())));
+        }
+    }
+    Ok(())
+}
+
+fn combinator(facts: &mut Vec<LocalFact>, role: combinators::Role) {
+    use combinators::Role::*;
+    use LocalNode::{
+        AsyncGeneratorDrain, InternalHandler, PromiseAll, PromiseCombinator, PromiseValue,
+    };
+    match role {
+        Executor {
+            owner,
+            home,
+            resolve,
+            reject,
+        } => {
+            facts.push(Strong(Obj(owner), Compartment(home.0)));
+            for cell in resolve.into_iter().chain(reject) {
+                facts.push(Strong(Obj(owner), PromiseValue(cell.0)));
+            }
+        }
+        AllAggregate {
+            id, home, resolve, ..
+        } => {
+            facts.push(Strong(PromiseAll(id), Compartment(home.0)));
+            facts.push(Strong(PromiseAll(id), PromiseValue(resolve.0)));
+        }
+        AllElement {
+            owner,
+            home,
+            aggregate,
+            ..
+        } => {
+            facts.push(Strong(Obj(owner), Compartment(home.0)));
+            facts.push(Strong(Obj(owner), PromiseAll(aggregate)));
+        }
+        AllSlot {
+            aggregate, value, ..
+        } => {
+            facts.extend(value.map(|v| Strong(PromiseAll(aggregate), PromiseValue(v.0))));
+        }
+        Aggregate { id, state } => {
+            let from = PromiseCombinator(id);
+            facts.push(Strong(from, Compartment(state.home.0)));
+            for cell in [state.result, state.resolve, state.reject] {
+                facts.push(Strong(from, PromiseValue(cell.0)));
+            }
+        }
+        Element { owner, element } => {
+            facts.push(Strong(Obj(owner), Compartment(element.home.0)));
+            facts.push(Strong(Obj(owner), PromiseCombinator(element.aggregate)));
+        }
+        Slot {
+            aggregate, slot, ..
+        } => {
+            facts.extend(
+                slot.filled
+                    .map(|v| Strong(PromiseCombinator(aggregate), PromiseValue(v.0))),
+            );
+        }
+        DrainHandlerHeader { owner } => facts.push(LocalFact::InternalHandlerHeader {
+            owner,
+            generator: true,
+        }),
+        Drain {
+            token,
+            generator,
+            home,
+            ..
+        } => {
+            let drain = AsyncGeneratorDrain(token);
+            facts.push(Strong(Obj(generator), drain));
+            facts.push(Strong(drain, Obj(generator)));
+            facts.push(Strong(drain, Compartment(home.0)));
+        }
+        DrainHandler {
+            owner, token, home, ..
+        } => {
+            facts.push(Strong(InternalHandler(owner), AsyncGeneratorDrain(token)));
+            facts.push(Strong(InternalHandler(owner), Compartment(home.0)));
+        }
+    }
+}
+
 /// Classify references in a supplied format-68 logical record. An unknown
 /// family returns None. Some(empty) denotes a known point without outgoing
 /// reference facts. The result establishes no liveness, source completeness,
@@ -582,12 +744,36 @@ pub fn local_references(
     record: &[u8],
 ) -> Result<Option<Vec<LocalFact>>, StoreError> {
     let mut facts = Vec::new();
-    if let Some(role) = async_frames::decode_point(key, record)? {
+    if generators::decode(&mut facts, key, record)? {
+        return Ok(Some(facts));
+    }
+    if let Some(role) = async_from_sync::decode_point(key, record)? {
+        adapter(&mut facts, role)?;
+    } else if let Some(role) = combinators::decode_point(key, record)? {
+        combinator(&mut facts, role);
+    } else if let Some(role) = async_frames::decode_point(key, record)? {
         async_frame(&mut facts, role)?;
+    } else if let Some(capture) = finally::decode_point(key, record)? {
+        facts.extend(finally_edges(capture).map(|(from, to)| Strong(from, to)));
     } else if let Some(role) = promises::decode_point(key, record)? {
         promise(&mut facts, role);
     } else if let Some(role) = super::decode_point(key, record)? {
         weak(&mut facts, role);
+    } else if let Some(role) = iterators::decode_point(key, record)? {
+        use iterators::Role::*;
+        match role {
+            ArrayCursor { owner, cursor } => {
+                facts.extend(cursor.map(|c| Strong(Obj(owner), c.receiver.into())));
+            }
+            StringCursor { .. }
+            | StringSource { .. }
+            | StringDataHeader { .. }
+            | StringData { .. }
+            | BoxedBoolean { .. }
+            | BoxedNumber { .. }
+            | RegExpHeader { .. }
+            | RegExpSource { .. } => {}
+        }
     } else if let Some(role) = objects::decode_point(key, record)? {
         object(&mut facts, role);
     } else if let Some(role) = roots::decode_point(key, record)? {

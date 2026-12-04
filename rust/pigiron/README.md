@@ -694,6 +694,26 @@ evidence for every supported adapter.
 
 ## Native heap maintenance
 
+With `gc-queries` enabled, a quiescent profile-68 memory or SQLite group exposes
+`finalization_inventory()` over its committed base and sealed edits.
+Use `FinalizationInventorySource::next_point` with the preceding cursor and an explicit
+read allowance.
+A short grant leaves that cursor in place.
+Dropping the view to edit the group requires a fresh walk.
+This is an explicit maintenance operation and never part of ordinary vat wake.
+
+The [paired native diagnostics](src/sqlite/finalization_trace_tests.rs) compare the
+indexed marker with an independent repeated scan on guest-written fixtures.
+Run them with `cargo test -p pigiron --features native-sqlite,gc-queries --lib finalization_trace_tests`.
+They exercise closures, weak cycles, registry holdings, Promise captures, suspended
+functions, adapted iterators, queued async-generator returns, rollback and reopen.
+Only the local record classifiers and inventory reader are available in native builds.
+The joined fixture graph and marker are test-only.
+They do not establish completeness for arbitrary heaps, meter all scratch operations,
+or authorize clearing and delivery.
+The [reachability contract](spec/nodes/finalization-native-reachability.md) defines
+the remaining production checks.
+
 `SqliteStore::read_committed_point` reads one logical key from an exact committed head
 under a caller-supplied logical operation and byte budget.
 It follows the same packed Set routing and checkpoint proof checks as a foreground read.

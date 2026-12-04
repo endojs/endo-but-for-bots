@@ -445,3 +445,148 @@ fn missing_held_companion_stops_both_borrowed_traces_before_marking() {
         [false]
     );
 }
+
+#[test]
+fn finally_captures_and_partial_combinators_retain_only_live_inputs() {
+    const CREATE: &str = r#"
+        const registry = new FinalizationRegistry(() => {});
+        let pending = new Promise(() => {});
+        let callback = {};
+        let abandoned = {};
+        let all = {};
+        let any = {};
+        let settled = {};
+        registry.register(callback, undefined);
+        registry.register(abandoned, undefined);
+        registry.register(all, undefined);
+        registry.register(any, undefined);
+        registry.register(settled, undefined);
+        pending.finally((x => () => x)(callback));
+        new Promise(() => {}).finally((x => () => x)(abandoned));
+        Promise.all([Promise.resolve(all), pending]);
+        Promise.any([Promise.reject(any), pending]);
+        Promise.allSettled([Promise.resolve(settled), pending]);
+        callback = abandoned = all = any = settled = undefined;
+    "#;
+    const DROP: &str = "pending = undefined;";
+    let fixture = layout_tests::Fixture::new();
+    let mem = MemoryStore::new();
+    let sql = SqliteStore::open_finalization_cells(fixture.database()).unwrap();
+    let mut a = mem.begin(None).unwrap();
+    let mut b = sql.begin(None).unwrap();
+    seed(&mut a, CREATE, DROP);
+    seed(&mut b, CREATE, DROP);
+    let before = [true, false, true, true, true];
+    assert_eq!(
+        witness_membership(a.finalization_inventory().unwrap()),
+        before
+    );
+    assert_eq!(
+        witness_membership(b.finalization_inventory().unwrap()),
+        before
+    );
+    run(&mut a, DROP);
+    run(&mut b, DROP);
+    assert_eq!(
+        witness_membership(a.finalization_inventory().unwrap()),
+        [false; 5]
+    );
+    assert_eq!(
+        witness_membership(b.finalization_inventory().unwrap()),
+        [false; 5]
+    );
+    a.discard().unwrap();
+    b.discard().unwrap();
+}
+
+#[test]
+fn suspended_for_await_keeps_the_adapted_sync_iterator_across_reopen() {
+    const CREATE: &str = r#"
+        const registry = new FinalizationRegistry(() => {});
+        const waiting = new Promise(() => {});
+        let kept = {};
+        let orphan = {};
+        registry.register(kept, undefined);
+        registry.register(orphan, undefined);
+        function make(value) {
+            return {
+                kept: value,
+                [Symbol.iterator]() { return this; },
+                next() { return { done: false, value: waiting }; },
+                return() { return { done: true }; }
+            };
+        }
+        let iterator = make(kept);
+        make(orphan);
+        async function walk() { for await (const item of iterator) {} }
+        walk();
+        iterator = kept = orphan = undefined;
+    "#;
+    let fixture = layout_tests::Fixture::new();
+    let mem = MemoryStore::new();
+    {
+        let sql = SqliteStore::open_finalization_cells(fixture.database()).unwrap();
+        let mut a = mem.begin(None).unwrap();
+        let mut b = sql.begin(None).unwrap();
+        seed(&mut a, CREATE, "void 0;");
+        seed(&mut b, CREATE, "void 0;");
+        publish(a, "adapted");
+        publish(b, "adapted");
+    }
+    let sql = SqliteStore::open_finalization_cells(fixture.database()).unwrap();
+    let a = mem.begin(Some("adapted")).unwrap();
+    let b = sql.begin(Some("adapted")).unwrap();
+    assert_eq!(
+        witness_membership(a.finalization_inventory().unwrap()),
+        [true, false]
+    );
+    assert_eq!(
+        witness_membership(b.finalization_inventory().unwrap()),
+        [true, false]
+    );
+}
+
+#[test]
+fn a_pending_return_reaches_the_generator_and_queued_requests_until_drain() {
+    const CREATE: &str = r#"
+        const registry = new FinalizationRegistry(() => {});
+        let settle;
+        const pending = new Promise(resolve => { settle = resolve; });
+        async function* unused() { yield 1; }
+        let generator = unused();
+        let queued = {};
+        registry.register(generator, undefined);
+        registry.register(queued, undefined);
+        generator.return(pending);
+        generator.next(queued);
+        generator = queued = undefined;
+    "#;
+    const FINISH: &str = "settle(undefined);";
+    let fixture = layout_tests::Fixture::new();
+    let mem = MemoryStore::new();
+    let sql = SqliteStore::open_finalization_cells(fixture.database()).unwrap();
+    let mut a = mem.begin(None).unwrap();
+    let mut b = sql.begin(None).unwrap();
+    seed(&mut a, CREATE, FINISH);
+    seed(&mut b, CREATE, FINISH);
+    assert_eq!(
+        witness_membership(a.finalization_inventory().unwrap()),
+        [true, true]
+    );
+    assert_eq!(
+        witness_membership(b.finalization_inventory().unwrap()),
+        [true, true]
+    );
+    run(&mut a, FINISH);
+    run(&mut b, FINISH);
+    assert_eq!(
+        witness_membership(a.finalization_inventory().unwrap()),
+        [false, false]
+    );
+    assert_eq!(
+        witness_membership(b.finalization_inventory().unwrap()),
+        [false, false]
+    );
+    a.discard().unwrap();
+    b.discard().unwrap();
+}

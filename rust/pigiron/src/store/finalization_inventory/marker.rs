@@ -88,6 +88,17 @@ impl GraphBuilder {
     }
 
     fn intern(&mut self, node: LocalNode) -> Result<NodeId, StoreError> {
+        let incompatible = match node {
+            LocalNode::Object(id) => Some(LocalNode::InternalHandler(id)),
+            LocalNode::InternalHandler(id) => Some(LocalNode::Object(id)),
+            _ => None,
+        };
+        if incompatible.is_some_and(|id| self.graph.identifiers.contains_key(&id)) {
+            return Err(problem(
+                StoreErrorKind::Corrupt,
+                "guest reference to private handler",
+            ));
+        }
         if let Some(id) = self.graph.identifiers.get(&node) {
             return Ok(*id);
         }
@@ -210,6 +221,10 @@ fn node_width(node: LocalNode) -> u64 {
         LocalNode::Object(_)
         | LocalNode::DynamicSymbol(_)
         | LocalNode::Compartment(_)
+        | LocalNode::PromiseAll(_)
+        | LocalNode::PromiseCombinator(_)
+        | LocalNode::AsyncGeneratorDrain(_)
+        | LocalNode::InternalHandler(_)
         | LocalNode::PromiseValue(_)
         | LocalNode::PromiseCapability(_)
         | LocalNode::PromiseScript(_)
