@@ -352,3 +352,30 @@ at both sizes, with 9,706 VM steps and zero foreground full-scan steps.
 Separate schema checks used 24 statements, 1,332 VM steps, and 156 catalog full-scan steps.
 Reproduce with the profile 58 command above using
 `cold_bound_object_map_profile62_at_two_scales`.
+
+### Native bound Map lookup on development profile 63
+
+Each fresh SQLite process used the persisted bound `Map.prototype.get` on the retained
+middle object key and verified the selected value's identity and published marker.
+The normal ObjectEnumeration63 compartment returned one membership record and the selected
+object, with zero unrelated value bodies, order records, or collection writes.
+
+| Object keys | SQLite checkpoint bytes | Logical point reads | Logical read bytes | SQLite records read | SQLite read bytes | Guest credits |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,024 | 606,208 | 155 | 7,352 | 138 | 7,543 | 68 |
+| 1,000,000 | 526,155,776 | 155 | 7,352 | 138 | 7,543 | 68 |
+
+The logical trace includes 25 bounded object-header probes charged at 283 borrowed bytes.
+The adapter totals count SQLite records through publication and syscall readback.
+Both sizes wrote 35 SQLite records (4,759 bytes) and used 9,647 VM steps with zero
+foreground full-scan steps.
+The separate RegExp schema check used 24 statements, 1,332 VM steps, and 156 catalog
+full-scan steps at both sizes.
+The unoptimized Darwin arm64 test harness with Rust 1.91.1 reported 0.02 seconds for each
+fresh lookup subprocess's test body, including open, publication, readback and close.
+The parent test including fixture creation took 399.67 seconds.
+
+```sh
+cargo test --locked -p pigiron --features native-sqlite,conformance-cli \
+  --test vat_wake cold_bound_object_map_profile63_at_two_scales -- --exact --nocapture
+```

@@ -31,7 +31,7 @@ use pigiron::{
     store::{MemoryStore, Store},
     vm::{
         create_array_callback_methods_compartment, create_json_compartment,
-        create_proxy_compartment, evaluate, Evaluation,
+        create_object_enumeration_compartment, create_proxy_compartment, evaluate, Evaluation,
     },
 };
 
@@ -128,6 +128,7 @@ fn direct_allocations_use_the_installed_profiles_limit_and_byte_tariff() {
         (PROFILE, 50, MAX_BYTES),
         (ScriptProfile::Json61, 61, MAX_BYTES),
         (ScriptProfile::Proxy62, 62, MAX_BYTES),
+        (ScriptProfile::ObjectEnumeration63, 63, MAX_BYTES),
     ] {
         let store = MemoryStore::new();
         let mut group = store.begin(None).unwrap();
@@ -136,6 +137,9 @@ fn direct_allocations_use_the_installed_profiles_limit_and_byte_tariff() {
             PROFILE => create_large_byte_views_compartment(&mut group, 1, &[]),
             ScriptProfile::Json61 => create_json_compartment(&mut group, 1, &[]),
             ScriptProfile::Proxy62 => create_proxy_compartment(&mut group, 1, &[]),
+            ScriptProfile::ObjectEnumeration63 => {
+                create_object_enumeration_compartment(&mut group, 1, &[])
+            }
             _ => unreachable!(),
         }
         .unwrap();
@@ -178,9 +182,12 @@ fn direct_allocations_use_the_installed_profiles_limit_and_byte_tariff() {
                     );
                     let baseline = *baseline.get_or_insert(fuel);
                     assert_eq!(fuel, baseline + u64::from(length.div_ceil(64)));
-                    if profile == PROFILE && length == MAX_BYTES {
+                    if matches!(profile, PROFILE | ScriptProfile::ObjectEnumeration63)
+                        && length == MAX_BYTES
+                    {
                         println!(
-                            "{constructor}({length}): {fuel} credits ({baseline} at length zero)"
+                            "{} {constructor}({length}): {fuel} credits ({baseline} at length zero)",
+                            profile.schedule()
                         );
                     }
                 }

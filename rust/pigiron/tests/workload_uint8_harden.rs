@@ -24,9 +24,9 @@ use pigiron::{
         create_bigint_objects_compartment, create_bigint_operators_compartment,
         create_json_compartment, create_large_byte_views_compartment,
         create_named_async_functions_compartment, create_object_descriptors_compartment,
-        create_proxy_compartment, create_regexp_properties_compartment,
-        create_string_from_code_point_compartment, create_typed_array_set_compartment, evaluate,
-        DeliveryProgress, Evaluation,
+        create_object_enumeration_compartment, create_proxy_compartment,
+        create_regexp_properties_compartment, create_string_from_code_point_compartment,
+        create_typed_array_set_compartment, evaluate, DeliveryProgress, Evaluation,
     },
 };
 
@@ -42,6 +42,7 @@ const PROFILE_59: ScriptProfile = ScriptProfile::BigIntOperators59;
 const PROFILE_60: ScriptProfile = ScriptProfile::ObjectDescriptors60;
 const PROFILE_61: ScriptProfile = ScriptProfile::Json61;
 const PROFILE_62: ScriptProfile = ScriptProfile::Proxy62;
+const PROFILE_63: ScriptProfile = ScriptProfile::ObjectEnumeration63;
 const DESCRIBE_FULL: &str = "Object.getOwnPropertyDescriptors(view);";
 const DESCRIBE_TINY: &str =
     "const d = Object.getOwnPropertyDescriptors(tiny); d[0].value === 23 && d[7].writable;";
@@ -360,13 +361,16 @@ fn seed(
         PROFILE_60 => create_object_descriptors_compartment(&mut group, 1, &[]),
         PROFILE_61 => create_json_compartment(&mut group, 1, &[]),
         PROFILE_62 => create_proxy_compartment(&mut group, 1, &[]),
+        PROFILE_63 => create_object_enumeration_compartment(&mut group, 1, &[]),
         _ => panic!("unexpected harden profile {profile:?}"),
     }
     .unwrap();
     let verify_small = small_verification(VERIFY);
-    let verify_reverse_small =
-        (matches!(profile, PROFILE_59 | PROFILE_60 | PROFILE_61 | PROFILE_62))
-            .then(|| small_verification(VERIFY_REVERSE));
+    let verify_reverse_small = (matches!(
+        profile,
+        PROFILE_59 | PROFILE_60 | PROFILE_61 | PROFILE_62 | PROFILE_63
+    ))
+    .then(|| small_verification(VERIFY_REVERSE));
     for source in [setup.as_str(), HARDEN, VERIFY, HARDEN_SMALL, &verify_small]
         .into_iter()
         .chain(extra_source)
@@ -511,7 +515,10 @@ fn measure(store: &SqliteStore, profile: ScriptProfile, sample: Sample) -> Work 
         );
     }
     println!("VERIFY payload={:?}", group.payload);
-    if matches!(profile, PROFILE_59 | PROFILE_60 | PROFILE_61 | PROFILE_62) {
+    if matches!(
+        profile,
+        PROFILE_59 | PROFILE_60 | PROFILE_61 | PROFILE_62 | PROFILE_63
+    ) {
         let verify = if matches!(sample, Sample::RetainSmall) {
             small_verification(VERIFY_REVERSE)
         } else {
@@ -555,7 +562,7 @@ fn reopen_uint8_harden_child() {
     let schedule = std::env::var("PIGIRON_UINT8_HARDEN_SCHEDULE").unwrap();
     let profile = [
         PROFILE_50, PROFILE_51, PROFILE_52, PROFILE_54, PROFILE_55, PROFILE_56, PROFILE_57,
-        PROFILE_58, PROFILE_59, PROFILE_60, PROFILE_61, PROFILE_62,
+        PROFILE_58, PROFILE_59, PROFILE_60, PROFILE_61, PROFILE_62, PROFILE_63,
     ]
     .into_iter()
     .find(|profile| profile.schedule() == schedule)
@@ -691,7 +698,7 @@ const BASELINE_WORK: Work = Work {
 fn baseline_work(profile: ScriptProfile) -> Work {
     // Measured on the eight-byte control with the same three ordinary objects.
     // The successor also checks object brands during dispatch and hardening.
-    if profile == PROFILE_62 {
+    if matches!(profile, PROFILE_62 | PROFILE_63) {
         Work {
             read_records: 67,
             read_bytes: 1402,
@@ -816,6 +823,13 @@ fn native_uint8_harden_profile_62_100_mib_dense() {
     run_dense_workload(PROFILE_62);
 }
 
+#[test]
+fn native_uint8_harden_profile_63_workload() {
+    run_workload(PROFILE_63);
+    run_rollback_workload(PROFILE_63);
+    run_dense_workload(PROFILE_63);
+}
+
 fn run_dense_workload(profile: ScriptProfile) {
     let variant = Variant {
         name: "100_mib_dense",
@@ -830,7 +844,7 @@ fn run_dense_workload(profile: ScriptProfile) {
     let store = SqliteStore::open(&path).unwrap();
     let rollback = matches!(
         profile,
-        PROFILE_58 | PROFILE_59 | PROFILE_60 | PROFILE_61 | PROFILE_62
+        PROFILE_58 | PROFILE_59 | PROFILE_60 | PROFILE_61 | PROFILE_62 | PROFILE_63
     );
     seed(
         &store,

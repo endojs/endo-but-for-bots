@@ -390,3 +390,36 @@ an ordinary data property, an accessor getter, an accessor setter and the view's
 Hardening rejects each case without invoking a trap or reading or writing a payload page.
 The view and previously visited child objects retain their original extensibility and descriptors.
 The test also hardens the revoker, invokes it, and repeats the rejection with the revoked Proxy.
+
+## Native development profile 63
+
+With normal ObjectEnumeration63 provisioning, hardening views with the same ordinary
+descriptor graph used 22 credits, 67 SQLite metadata reads (1,402 bytes) and nine
+writes (180 bytes).
+The delivery performed zero backing-page reads or writes for eight-byte and 100 MiB views
+over backings with either three or 25,600 populated 4 KiB pages.
+At 21 credits the full views rolled back without payload I/O.
+Fresh SQLite processes reopened the unchanged checkpoints and replayed at exactly 22 credits.
+Checks after committing and reopening the hardened state verified object identity and
+writes through both overlapping views.
+
+| Full 100 MiB view | Populated 4 KiB pages | Warm delivery (ms) | Fresh-process delivery (ms) |
+| --- | ---: | ---: | ---: |
+| Sparse | 3 | 1.095 | 10.317 |
+| Dense | 25,600 | 1.459 | 10.994 |
+
+Timing samples are from one unoptimized Darwin arm64 run with Rust 1.91.1.
+They cover the delivery after artifact admission and exclude seed creation, process startup,
+and finalization.
+
+Direct `ArrayBuffer` and `Uint8Array` allocations at 104,857,600 bytes each completed
+in 1,638,412 credits under `pigiron-script-work-63`.
+Both constructors rejected 104,857,601 bytes with the `view-bytes` resource limit.
+
+```sh
+cargo test --locked -p pigiron --features native-sqlite,conformance-cli \
+  --test workload_uint8_harden native_uint8_harden_profile_63_workload -- --exact --nocapture
+cargo test --locked -p pigiron --features native-sqlite,conformance-cli,checkpoint-transfer \
+  --test large_byte_views direct_allocations_use_the_installed_profiles_limit_and_byte_tariff \
+  -- --exact --nocapture
+```
