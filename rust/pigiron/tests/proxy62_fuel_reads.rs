@@ -27,7 +27,7 @@ enum Access {
     },
 }
 
-#[derive(Default)]
+#[derive(Debug, Default, PartialEq, Eq)]
 struct Trace {
     reads: Vec<(PointKey, Access)>,
     stages: Vec<Vec<PointKey>>,
@@ -1188,4 +1188,169 @@ fn creation_and_revocation_debit_each_staged_step() {
     );
     assert!(trace.stages.is_empty());
     assert!(for_key(&trace, &subject_header).is_empty());
+}
+
+#[test]
+fn mixed_proxy_and_reflect_scratch_is_shared_and_released_across_guest_completions() {
+    const SEED: &str = r#"
+        var sentinel = {};
+        var state = { entered: 0, caught: 3, returned: 5, after: 7 };
+        var outer = { length: 64 };
+        var inner = { length: 65 };
+        var word = 'x';
+        for (var i = 0; i < 16; i++) word += word;
+        var wide = word.slice(0, 65535);
+        for (var j = 0; j < 64; j++) {
+            outer[j] = wide;
+            if (j < 63) inner[j] = wide;
+        }
+        inner[63] = word.slice(0, 65330);
+        inner[64] = undefined;
+
+        var proxy = new Proxy({}, {
+            ownKeys() {
+                return Reflect.apply(function () {
+                    if (state.entered === 1) throw sentinel;
+                    return [];
+                }, null, inner);
+            }
+        });
+        [inner, state];
+    "#;
+    const RUN: &str = r#"
+        Reflect.apply(function () {
+            state.entered += 1;
+            var result = 0;
+            try { Reflect.ownKeys(proxy); }
+            catch (e) {
+                if (e !== sentinel) throw e;
+                result += state.caught;
+            }
+            state.entered += 1;
+            if (Reflect.ownKeys(proxy).length === 0) result += state.returned;
+            if (Reflect.ownKeys(proxy).length === 0) result += state.after;
+            return result;
+        }, null, outer);
+    "#;
+    const FIT: &str = "inner[63] = word.slice(0, 65329);";
+    const BUDGET: u64 = 5_000_000;
+
+    let store = MemoryStore::new();
+    let mut group = store.begin(None).unwrap();
+    create_proxy_compartment(&mut group, 1, &[]).unwrap();
+    for source in [SEED, RUN, FIT] {
+        install(&mut group, source);
+    }
+    let (progress, result, _) = run(&mut group, SEED, BUDGET);
+    let Some(Evaluation::Completed(Value::Object(ids))) = result else {
+        panic!("{progress:?}: {result:?}");
+    };
+    let mut heap = Heap::new(&mut group);
+    let Value::Object(inner) = heap.get_property(ids, &[b'0'.into()]).unwrap() else {
+        panic!("expected the inner list");
+    };
+    let Value::Object(state) = heap.get_property(ids, &[b'1'.into()]).unwrap() else {
+        panic!("expected the state object");
+    };
+    let publish = |group: _, revision: &str| {
+        assert!(matches!(
+            StoreGroup::commit(
+                group,
+                NextHead {
+                    revision: revision.into(),
+                    format_version: "62".into(),
+                    consumer: vec![],
+                },
+                &[]
+            ),
+            Publication::Committed(_)
+        ));
+    };
+    publish(group, "wide");
+
+    let mut group = store.begin(Some("wide")).unwrap();
+    let guard = key(inner, Some("63"));
+    let next = key(inner, Some("64"));
+    let entered = key(state, Some("entered"));
+    let caught = key(state, Some("caught"));
+    let returned = key(state, Some("returned"));
+    let after = key(state, Some("after"));
+    let frontier = object_frontier(&mut group);
+
+    // At inner[63], the outer 64 and inner 63 strings retain 127 × 131,071
+    // bytes. Two Reflect.apply calls, Reflect.ownKeys and the Proxy activation
+    // retain four 128-byte frames. Three 9-byte references keep the Proxy's
+    // target, handler and trap live. This leaves 130,660 bytes.
+    // 65,330 units need 130,661 bytes. 65,329 units need 130,659 and leave
+    // one byte for the following undefined. Both lists fit their own limit.
+    let mut stopped = None;
+    for _ in 0..2 {
+        let (progress, value, trace) = run(&mut group, RUN, BUDGET);
+        let DeliveryProgress::ResourceExhausted {
+            resource: "proxy-scratch-bytes",
+            fuel,
+        } = progress
+        else {
+            panic!("{progress:?}: {value:?}");
+        };
+        assert!(value.is_none());
+        assert_eq!((trace.discard, trace.finishes), (1, 0));
+        assert!(staged(&trace, &entered));
+        assert!(matches!(
+            for_key(&trace, &guard).as_slice(),
+            [Access::Probe { bytes, copied: false, .. }]
+                if bytes.len() == 2 && bytes[0] == 0 && bytes[1] <= 2
+        ));
+        for later in [&next, &caught, &returned, &after] {
+            assert!(for_key(&trace, later).is_empty());
+        }
+        assert_eq!(object_frontier(&mut group), frontier);
+        assert_eq!(
+            Heap::new(&mut group)
+                .get_property(state, &"entered".encode_utf16().collect::<Vec<_>>())
+                .unwrap(),
+            Value::Number(0.0)
+        );
+        if let Some((first_fuel, first_trace)) = &stopped {
+            assert_eq!(&fuel, first_fuel);
+            assert_eq!(&trace, first_trace);
+        }
+        stopped = Some((fuel, trace));
+    }
+    let (progress, value, _) = run(&mut group, FIT, BUDGET);
+    assert!(matches!(progress, DeliveryProgress::Quiescent { .. }));
+    assert!(matches!(value, Some(Evaluation::Completed(_))));
+    publish(group, "fit");
+
+    let mut reference = store.begin(Some("fit")).unwrap();
+    let (progress, value, reference_trace) = run(&mut reference, RUN, BUDGET);
+    reference.discard().unwrap();
+    let DeliveryProgress::Quiescent { fuel } = progress else {
+        panic!("{progress:?}: {value:?}");
+    };
+    assert!(matches!(
+        value,
+        Some(Evaluation::Completed(Value::Number(15.0)))
+    ));
+    let mut group = store.begin(Some("fit")).unwrap();
+    let frontier = object_frontier(&mut group);
+    short(&mut group, RUN, fuel.consumed - 1);
+    assert_eq!(object_frontier(&mut group), frontier);
+    let trace = exact(
+        &mut group,
+        RUN,
+        fuel.consumed,
+        Expected::Value(Value::Number(15.0)),
+    );
+    assert_eq!(trace, reference_trace);
+    for index in [&guard, &next] {
+        let reads = for_key(&trace, index);
+        assert_eq!(reads.len(), 3);
+        assert!(reads
+            .iter()
+            .all(|read| matches!(read, Access::Probe { copied: true, .. })));
+    }
+    for point in [&caught, &returned, &after] {
+        assert_eq!(for_key(&trace, point).len(), 1);
+    }
 }

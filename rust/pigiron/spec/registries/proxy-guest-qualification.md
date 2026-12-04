@@ -294,6 +294,17 @@ The [prototype checks](../../tests/proxy62_prototype.rs) cover an installed Prox
 prototype after revocation, including ordinary own-property access and
 `super` lookup.
 
+The shared scratch witness nests Reflect.apply, a guest callback, Reflect.ownKeys,
+its Proxy trap and another Reflect.apply. With 127 retained 65,535-unit strings,
+four charged frames and three object references, 130,660 bytes remain.
+An inner argument of 65,330 UTF-16 units exceeds that allowance by one byte.
+The traced store sees the width probes and no payload copy for that argument.
+With 65,329 units the argument fits, and the following undefined fills the remaining
+byte. The delivery catches the guest sentinel and performs two more successful calls
+at that same limit. Failed deliveries preserve the allocation frontier and staged
+guest state. Replay at the exact fuel grant matches the clean delivery's reads and
+staging.
+
 ## Cross-host observations of the thirteen live methods
 
 The [shared guest Script](../../tests/support/proxy62/reflect-dispatch.js) calls every
