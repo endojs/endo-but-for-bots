@@ -191,6 +191,22 @@ Use the browser build to qualify Wasm execution, IndexedDB and cross-target chec
 
 ## Current implementation evidence
 
+Native development profile 63 adds `Object.entries` and `Object.values`.
+Compile with `ScriptProfile::ObjectEnumeration63` and provision a new base lineage
+with `create_object_enumeration_compartment`.
+Its [qualification record](spec/registries/object-enumeration-qualification.md)
+covers guest behavior, fuel, targeted store reads, fresh-process SQLite restart and
+the original Test262 harness outcomes. This opt-in tuple has native base-store support.
+Consumer delivery and browser enrollment remain open.
+
+Run the focused native guest and restart tests from the repository root.
+
+```sh
+cargo test --locked --offline -p pigiron --features native-sqlite,conformance-cli \
+  --test object_enumeration63 --test object_enumeration63_reopen \
+  --test object_enumeration63_points --test object_enumeration63_resources
+```
+
 Start with the native Rust VM and exercise durable behavior against SQLite.
 Use browser runs to check the Wasm host boundary, IndexedDB and native-to-browser transfers.
 
