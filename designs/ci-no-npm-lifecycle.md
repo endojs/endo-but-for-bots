@@ -170,7 +170,7 @@ Every workflow in `.github/workflows/` at time of writing:
 | `release.yml` | `yarn` (bare) | Change to `yarn install --immutable` and add env var |
 | `familiar-release.yml` (build-artifacts, make) | `yarn install --immutable` then named `yarn workspace @endo/chat build`, `yarn workspace @endo/familiar bundle`, `yarn workspace @endo/familiar make` | OK — exemplary; add env var for defense in depth |
 | `browser-test.yml` | Root: `yarn install` (bare); `browser-test/`: `npm ci --ignore-scripts` | Root bare `yarn install` inherits repo config; tighten to `--immutable` and add env var.  `browser-test/` is already correct and `browser-test/.npmrc` sets `ignore-scripts=true` |
-| `depcheck.yml` | No dependency install — runs `scripts/check-dependency-cycles.sh` and `sudo apt install graphviz` | OK — no change needed |
+| `depcheck.yml` | `yarn install --immutable --mode=skip-build`, then `scripts/check-dependency-cycles.sh` | OK — sets the env var; `--mode=skip-build` skips builds as well |
 | `typedoc-gh-pages.yml` | `yarn install` (bare) | Change to `yarn install --immutable` and add env var |
 | `update-action-pins.yml` | `yarn install --immutable` | OK — add env var |
 | `update-action-pins-major.yml` | `yarn install --immutable` | OK — add env var |
