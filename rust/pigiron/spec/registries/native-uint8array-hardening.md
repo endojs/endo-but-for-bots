@@ -450,3 +450,9 @@ Direct `Uint8Array` and `ArrayBuffer` construction accepted 104,857,600 bytes an
 rejected 104,857,601 bytes under the installed profile.
 Run the native commands above with `native_uint8_harden_profile_64_workload` for the
 hardening case and the same direct-allocation test for the constructor boundary.
+
+One optimized Darwin arm64 run with Rust 1.91.1 measured 0.662 ms warm and
+3.218 ms after reopening a fully populated 100 MiB backing in a fresh process.
+The sparse backing measured 0.455 ms warm and 2.801 ms after reopening.
+The sample covers the hardening delivery and excludes process startup, artifact
+admission and commit. The OS file cache was available.

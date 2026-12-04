@@ -354,3 +354,5 @@ fn property_execution_stops_at_each_exact_matching_fuel_boundary() {
         }
     }
 }
+
+mod scoped_tests;

@@ -85,12 +85,11 @@ fn dormant_literal_admission_and_whole_artifact_verification() {
         compile_script_for_profile(dormant, PREDECESSOR).unwrap_err(),
         CompileError::RegExpUnsupported,
     );
-    for invalid in [r"if (false) /(?i-i:)/;", r"if (false) /(?i:)/\u0067;"] {
-        assert!(
-            compile_script_for_profile(invalid, PROFILE).is_err(),
-            "{invalid}"
-        );
-    }
+    assert_eq!(
+        compile_script_for_profile("if (false) /(?i-i:)/;", PROFILE).unwrap_err(),
+        CompileError::RegExpSyntax,
+    );
+    assert!(compile_script_for_profile(r"if (false) /(?i:)/\u0067;", PROFILE).is_err());
 }
 
 #[test]
@@ -163,7 +162,22 @@ fn identical_source_is_authenticated_by_its_own_profile() {
         &previous.bytes()[8..20],
         &[2, 0, 63, 0, 1, 0, 0, 0, 0, 0, 0, 0],
     );
-    assert_ne!(&previous.bytes()[24..56], &candidate.bytes()[24..56]);
+    assert_eq!(
+        &previous.bytes()[24..56],
+        &[
+            0x26, 0xcc, 0x29, 0x21, 0x50, 0x5b, 0x7c, 0x45, 0x8f, 0xb1, 0x2a, 0xf1, 0x7e, 0xae,
+            0x4f, 0x18, 0x3c, 0x61, 0x4d, 0xea, 0x2c, 0x2a, 0xb6, 0xa3, 0xdb, 0xfa, 0x25, 0x46,
+            0xe3, 0xf8, 0x95, 0x9e
+        ],
+    );
+    assert_eq!(
+        &candidate.bytes()[24..56],
+        &[
+            0x7e, 0x63, 0xb0, 0xbb, 0x45, 0xe4, 0x6d, 0x63, 0xfe, 0x4c, 0xeb, 0xdb, 0xa9, 0xa0,
+            0xc0, 0x39, 0x8e, 0x3f, 0x41, 0x21, 0xea, 0xad, 0x14, 0x08, 0xf2, 0x31, 0x1c, 0x85,
+            0x43, 0xd4, 0x19, 0x17
+        ],
+    );
     let mut work = Vec::new();
     for (profile, own, foreign, format, schedule) in [
         (
@@ -357,4 +371,45 @@ mod persistence {
         assert_eq!((exact.consumed, exact.remaining), (needed, 0));
         publish(group, "matched", FORMAT);
     }
+}
+
+#[test]
+fn every_short_guest_exec_grant_can_retry_from_the_same_last_index() {
+    const SAVE: &str = "globalThis.scoped = /(?i:a)/g; true;";
+    const ATTEMPT: &str = "scoped.exec('A')[0] === 'A' && scoped.lastIndex === 1;";
+    const UNCHANGED: &str = "scoped.lastIndex === 0;";
+    let store = MemoryStore::new();
+    let mut group = store.begin(None).unwrap();
+    create_regexp_modifiers_compartment(&mut group, 1, &[]).unwrap();
+    for source in [SAVE, ATTEMPT, UNCHANGED] {
+        install(&mut group, PROFILE, source);
+    }
+    completed(&mut group, SAVE, BUDGET, SCHEDULE);
+    publish(group, "saved", FORMAT);
+    let needed = {
+        let mut group = store.begin(Some("saved")).unwrap();
+        let fuel = completed(&mut group, ATTEMPT, BUDGET, SCHEDULE);
+        group.discard().unwrap();
+        fuel.consumed
+    };
+    let mut group = store.begin(Some("saved")).unwrap();
+    // Walk actual debit boundaries in reverse, including the reconstruction,
+    // matching and projection debits before the successful guest return.
+    let mut next = needed;
+    while next != 0 {
+        let budget = next - 1;
+        let (progress, result) = evaluate(&mut group, 1, ATTEMPT, budget).unwrap();
+        let DeliveryProgress::FuelExhausted { fuel } = progress else {
+            panic!("grant {budget}: {progress:?}");
+        };
+        assert!(result.is_none(), "grant {budget}: {result:?}");
+        assert_eq!(fuel.schedule, SCHEDULE);
+        assert_eq!(fuel.initial, budget);
+        assert_eq!(fuel.consumed + fuel.remaining, budget);
+        completed(&mut group, UNCHANGED, BUDGET, SCHEDULE);
+        next = fuel.consumed;
+    }
+    let exact = completed(&mut group, ATTEMPT, needed, SCHEDULE);
+    assert_eq!((exact.consumed, exact.remaining), (needed, 0));
+    publish(group, "replayed", FORMAT);
 }

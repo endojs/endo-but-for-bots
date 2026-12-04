@@ -115,4 +115,4 @@ Run `conformance/test262.mjs` with the pinned corpus, native adapter,
 `--script-profile 64 --shard regexp-modifiers-development`.
 Add `--diagnose-own-method` for the diagnostic column.
 The tested native adapter SHA-256 is
-`e4384f0bd43b71ccc5a53cb5a71b7a67eeabee423527a3ab4964f0cab236bf06`.
+`af321d4b947d1b05d6b67b8b7b0adb067bbbd1a2f1ed9ae42e810f2b479a410b`.
