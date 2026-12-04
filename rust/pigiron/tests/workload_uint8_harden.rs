@@ -47,6 +47,7 @@ const PROFILE_64: ScriptProfile = ScriptProfile::RegExpModifiers64;
 const PROFILE_65: ScriptProfile = ScriptProfile::ArraySearch65;
 const PROFILE_66: ScriptProfile = ScriptProfile::NumericGlobals66;
 const PROFILE_67: ScriptProfile = ScriptProfile::WeakCollections67;
+const PROFILE_68: ScriptProfile = ScriptProfile::FinalizationRegistry68;
 const DESCRIBE_FULL: &str = "Object.getOwnPropertyDescriptors(view);";
 const DESCRIBE_TINY: &str =
     "const d = Object.getOwnPropertyDescriptors(tiny); d[0].value === 23 && d[7].writable;";
@@ -383,8 +384,9 @@ fn seed(
         PROFILE_63 => create_object_enumeration_compartment(&mut group, 1, &[]),
         PROFILE_64 => pigiron::vm::create_regexp_modifiers_compartment(&mut group, 1, &[]),
         PROFILE_65 => pigiron::vm::create_array_search_compartment(&mut group, 1, &[]),
-        PROFILE_67 => pigiron::vm::create_weak_collections_compartment(&mut group, 1, &[]),
         PROFILE_66 => pigiron::vm::create_numeric_globals_compartment(&mut group, 1, &[]),
+        PROFILE_67 => pigiron::vm::create_weak_collections_compartment(&mut group, 1, &[]),
+        PROFILE_68 => pigiron::vm::create_finalization_cells_compartment(&mut group, 1, &[]),
         _ => panic!("unexpected harden profile {profile:?}"),
     }
     .unwrap();
@@ -401,6 +403,7 @@ fn seed(
             | PROFILE_65
             | PROFILE_66
             | PROFILE_67
+            | PROFILE_68
     ))
     .then(|| small_verification(VERIFY_REVERSE));
     for source in [
@@ -575,6 +578,7 @@ fn measure(
             | PROFILE_65
             | PROFILE_66
             | PROFILE_67
+            | PROFILE_68
     ) {
         let verify = if matches!(sample, Sample::RetainSmall) {
             small_verification(VERIFY_REVERSE)
@@ -627,7 +631,7 @@ fn reopen_uint8_harden_child() {
     let profile = [
         PROFILE_50, PROFILE_51, PROFILE_52, PROFILE_54, PROFILE_55, PROFILE_56, PROFILE_57,
         PROFILE_58, PROFILE_59, PROFILE_60, PROFILE_61, PROFILE_62, PROFILE_63, PROFILE_64,
-        PROFILE_65, PROFILE_66, PROFILE_67,
+        PROFILE_65, PROFILE_66, PROFILE_67, PROFILE_68,
     ]
     .into_iter()
     .find(|profile| profile.schedule() == schedule)
@@ -641,7 +645,7 @@ fn reopen_uint8_harden_child() {
         verify_failed_harden(path, profile);
     }
     measure(
-        &SqliteStore::open(path).unwrap(),
+        &open_fixture(path, profile),
         profile,
         sample,
         expected_length,
@@ -775,7 +779,7 @@ fn baseline_work(profile: ScriptProfile) -> Work {
     // The successor also checks object brands during dispatch and hardening.
     if matches!(
         profile,
-        PROFILE_62 | PROFILE_63 | PROFILE_64 | PROFILE_65 | PROFILE_66 | PROFILE_67
+        PROFILE_62 | PROFILE_63 | PROFILE_64 | PROFILE_65 | PROFILE_66 | PROFILE_67 | PROFILE_68
     ) {
         Work {
             read_records: 67,
@@ -788,7 +792,9 @@ fn baseline_work(profile: ScriptProfile) -> Work {
 }
 
 fn open_fixture(path: &Path, profile: ScriptProfile) -> SqliteStore {
-    if profile == PROFILE_67 {
+    if profile == PROFILE_68 {
+        SqliteStore::open_finalization_cells(path).unwrap()
+    } else if profile == PROFILE_67 {
         SqliteStore::open_weak_collections(path).unwrap()
     } else {
         SqliteStore::open(path).unwrap()
@@ -944,6 +950,14 @@ fn native_uint8_harden_profile_67_workload() {
     run_dense_workload(PROFILE_67);
 }
 
+// check: REALM-HARDEN-1, PERF-INPUT-1
+#[test]
+fn native_uint8_harden_profile_68_workload() {
+    run_workload(PROFILE_68);
+    run_rollback_workload(PROFILE_68);
+    run_dense_workload(PROFILE_68);
+}
+
 fn run_dense_workload(profile: ScriptProfile) {
     let variant = Variant {
         name: "100_mib_dense",
@@ -968,6 +982,7 @@ fn run_dense_workload(profile: ScriptProfile) {
             | PROFILE_65
             | PROFILE_66
             | PROFILE_67
+            | PROFILE_68
     );
     seed(
         &store,
@@ -1011,7 +1026,7 @@ fn run_dense_workload(profile: ScriptProfile) {
 fn verify_failed_harden(path: &Path, profile: ScriptProfile) {
     let budget = BASELINE_WORK.fuel - 1;
     {
-        let store = SqliteStore::open(path).unwrap();
+        let store = open_fixture(path, profile);
         let mut group = MeasuredGroup::new(store.begin(Some("seed")).unwrap(), &store);
         let result = evaluate(&mut group, 1, HARDEN, budget).unwrap();
         let (DeliveryProgress::FuelExhausted { fuel }, None) = result else {
@@ -1027,7 +1042,7 @@ fn verify_failed_harden(path: &Path, profile: ScriptProfile) {
         group.discard().unwrap();
     }
 
-    let store = SqliteStore::open(path).unwrap();
+    let store = open_fixture(path, profile);
     let mut group = MeasuredGroup::new(store.begin(Some("seed")).unwrap(), &store);
     verify_unhardened(&mut group, profile);
     group.discard().unwrap();

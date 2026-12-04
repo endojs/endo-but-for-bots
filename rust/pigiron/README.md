@@ -21,7 +21,7 @@ sparse 100 MiB views and views with all 25,600 backing pages present, including 
 fresh-process restart.
 Hardening fixes the view's ordinary properties and recursively hardens their values.
 Its indexed bytes remain writable through the view and its aliases.
-On native profile 67, hardening a fully populated 100 MiB view used 22 fuel credits
+On native profiles 67 and 68, hardening a fully populated 100 MiB view used 22 fuel credits
 and touched zero backing pages, including after reopening the SQLite store.
 The eight-byte control used the same fuel and storage operations.
 For a native Rust handoff, enable `native-sqlite` and `checkpoint-transfer`.

@@ -521,3 +521,30 @@ Each accepted 104,857,600 bytes at 1,638,412 credits and rejected 104,857,601 by
 
 Run the commands above with `--release` and `native_uint8_harden_profile_67_workload`
 for the hardening case.
+
+### Native finalization-cell profile 68
+
+The native Rust 1.91.1 development build repeated the workload on the explicit
+finalization-cell SQLite layout with `pigiron-script-work-68`.
+The eight-byte control and both 100 MiB views (three and 25,600 populated pages)
+used 22 credits, 67 metadata reads totalling 1,402 bytes, nine metadata writes
+totalling 180 bytes, and zero backing-page reads or writes during hardening.
+Those counts held in the original process and in a fresh process.
+At 21 credits the hardening attempt rolled back with zero backing-page operations.
+A separate verification saw the original descriptors, and replay at 22 succeeded.
+Post-harden alias writes in each direction exercised the page counters independently.
+
+The direct length constructors for both Uint8Array and ArrayBuffer used 1,638,412
+credits at 104,857,600 bytes, including the 12-credit zero-length baseline.
+Both reported the `view-bytes` quota at 104,857,601 bytes.
+The dense fixture setup additionally populated every page and used 2,560,158 credits.
+These setup costs are separate from hardening.
+
+Run the following from the PigIron crate.
+
+```sh
+cargo test -p pigiron --all-features --test workload_uint8_harden \
+  native_uint8_harden_profile_68_workload -- --nocapture
+cargo test -p pigiron --all-features --test large_byte_views \
+  direct_allocations_use_the_installed_profiles_limit_and_byte_tariff -- --nocapture
+```

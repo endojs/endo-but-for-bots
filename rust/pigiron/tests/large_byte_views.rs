@@ -133,6 +133,7 @@ fn direct_allocations_use_the_installed_profiles_limit_and_byte_tariff() {
         (ScriptProfile::ArraySearch65, 65, MAX_BYTES),
         (ScriptProfile::NumericGlobals66, 66, MAX_BYTES),
         (ScriptProfile::WeakCollections67, 67, MAX_BYTES),
+        (ScriptProfile::FinalizationRegistry68, 68, MAX_BYTES),
     ] {
         let store = MemoryStore::new();
         let mut group = store.begin(None).unwrap();
@@ -149,6 +150,9 @@ fn direct_allocations_use_the_installed_profiles_limit_and_byte_tariff() {
             }
             ScriptProfile::ArraySearch65 => {
                 pigiron::vm::create_array_search_compartment(&mut group, 1, &[])
+            }
+            ScriptProfile::FinalizationRegistry68 => {
+                pigiron::vm::create_finalization_cells_compartment(&mut group, 1, &[])
             }
             ScriptProfile::WeakCollections67 => {
                 pigiron::vm::create_weak_collections_compartment(&mut group, 1, &[])
@@ -206,6 +210,7 @@ fn direct_allocations_use_the_installed_profiles_limit_and_byte_tariff() {
                             | ScriptProfile::ArraySearch65
                             | ScriptProfile::NumericGlobals66
                             | ScriptProfile::WeakCollections67
+                            | ScriptProfile::FinalizationRegistry68
                     ) && length == MAX_BYTES
                     {
                         println!(
