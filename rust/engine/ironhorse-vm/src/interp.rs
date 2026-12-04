@@ -3242,9 +3242,8 @@ impl Interp {
         // ordinary object with a null prototype (neither `toString` nor
         // `valueOf`, so `ToPrimitive` fails instead of producing the
         // generic reference stub). A Proxy keeps its target out of its
-        // own prototype slot, so it is not such an object: `String(proxy)`
-        // reaches the target's `toString` through the default traps.
-        // Record the harness's `TypeError`
+        // own prototype slot, so it is judged by its live target chain
+        // (`completion_coercion_fails`). Record the harness's `TypeError`
         // here, without rewriting the engine's verdict: the differential
         // harness folds it into an abort through `RunOutcome::host_coerced`
         // and an embedder keeps the completion. The throw is post-run in
@@ -3255,12 +3254,8 @@ impl Interp {
         } else if completion.kind == Kind::Symbol {
             Some("TypeError: cannot coerce symbol to string".to_string())
         } else if let Payload::Reference(object) = completion.value {
-            (completion.kind == Kind::Reference
-                && self.instance_prototype(object).is_null()
-                && !self.arrays.contains_key(&object)
-                && !self.proxies.contains_key(&object)
-                && self.native_of(object).is_none())
-            .then(|| "TypeError: cannot coerce object to string".to_string())
+            (completion.kind == Kind::Reference && self.completion_coercion_fails(object))
+                .then(|| "TypeError: cannot coerce object to string".to_string())
         } else {
             None
         };
@@ -3773,3 +3768,24 @@ mod string_decode_instrumentation {
 }
 
 mod reused_boot_native_tests;
+
+impl Interp {
+    /// Whether the oracle shim's post-run `String(result)` of the object
+    /// completion `object` throws, decided without running guest code: a bare
+    /// ordinary object with a null prototype has neither `toString` nor
+    /// `valueOf`. A Proxy instance carries no prototype of its own, so it is
+    /// judged by the object its live targets lead to (a trap-less proxy over
+    /// `{}` renders `[object Object]`); a revoked layer makes `[[Get]]` throw.
+    fn completion_coercion_fails(&self, object: crate::value::SlotIndex) -> bool {
+        let mut object = object;
+        while let Some(data) = self.proxies.get(&object) {
+            if data.revoked {
+                return true;
+            }
+            object = data.target;
+        }
+        self.instance_prototype(object).is_null()
+            && !self.arrays.contains_key(&object)
+            && self.native_of(object).is_none()
+    }
+}

@@ -157,7 +157,10 @@ impl Interp {
                 value: Payload::Reference(prototype),
                 ..
             } => Some(prototype),
-            _ => None,
+            _ => {
+                self.function_realm_check(target)?;
+                None
+            }
         })
     }
 
