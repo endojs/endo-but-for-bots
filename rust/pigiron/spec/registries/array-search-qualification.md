@@ -187,3 +187,8 @@ Add `--diagnose-own-method` for the separate diagnostic.
 The common selector SHA-256 is `c65aaa6203cc6c62c397ca42b093300f31ccb7a45f7f6a6f7160e5ffd9a87442`.
 The 64 adapter SHA-256 is `af321d4b947d1b05d6b67b8b7b0adb067bbbd1a2f1ed9ae42e810f2b479a410b`.
 The 65 adapter SHA-256 is `3d90953baf26f072509cde4752006f18a6b602b9856c15d4a6a0e0cf24ab2250`.
+
+A fresh build after checkpoint validation changes at `e92961a90` reproduced every
+case record in the Array original and diagnostic, Promise diagnostic and scoped RegExp
+original reports, including the two timeouts.
+Its adapter SHA-256 is `7753046d633706afc33dca71f29aff718cf62820f037e441032c35d2bf5a7d39`.
