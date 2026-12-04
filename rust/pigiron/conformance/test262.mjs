@@ -32,7 +32,7 @@ import { CORE_SCHEMA, load } from 'js-yaml';
  *   includes?: string[], locale?: string[], negative?: Negative
  * }} Entry
  */
-/** @typedef {{variant: string, reason: string, detail: string} & ({scriptProfile: number, sourceSha256: string} | {scriptProfile?: undefined, sourceSha256?: undefined})} CaseExclusion */
+/** @typedef {{variant: string, reason: string, detail: string} & ({scriptProfiles: number[], sourceSha256: string} | {scriptProfiles?: undefined, sourceSha256?: undefined})} CaseExclusion */
 /**
  * @typedef {object} Profile
  * @property {string} corpusRevision
@@ -44,6 +44,7 @@ import { CORE_SCHEMA, load } from 'js-yaml';
  * @property {Record<string, string[]>} excludedFeatures
  * @property {Record<string, CaseExclusion>} caseExclusions
  * @property {Record<string, {outcome: 'unexecuted' | 'excluded' | 'unclassified', reason: string, detail: string}>} hostCapabilityReviews
+ * @property {Record<string, {outcome: 'unexecuted', detail: string} | {outcome: 'excluded', reason: string, detail: string}>} runtimeCompilationReviews
  * @property {Record<string, string[]>} shards
  */
 
@@ -569,17 +570,18 @@ const classify = (
   const explicit = profile.caseExclusions[path];
   if (
     explicit?.variant === variant &&
-    (explicit.scriptProfile === undefined ||
-      (explicit.scriptProfile === scriptProfile &&
+    (explicit.scriptProfiles === undefined ||
+      (scriptProfile !== undefined &&
+        explicit.scriptProfiles.includes(scriptProfile) &&
         explicit.sourceSha256 === sourceSha256))
   ) {
     return {
       outcome: 'excluded',
       reason: explicit.reason,
       detail: explicit.detail,
-      ...(explicit.scriptProfile === undefined
+      ...(explicit.scriptProfiles === undefined
         ? {}
-        : { excludedScriptProfile: explicit.scriptProfile }),
+        : { excludedScriptProfile: scriptProfile }),
     };
   }
   if (variant === 'sloppy')
