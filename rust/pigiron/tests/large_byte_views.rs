@@ -29,7 +29,9 @@ use pigiron::{
 #[cfg(feature = "conformance-cli")]
 use pigiron::{
     store::{MemoryStore, Store},
-    vm::{create_array_callback_methods_compartment, evaluate, Evaluation},
+    vm::{
+        create_array_callback_methods_compartment, create_json_compartment, evaluate, Evaluation,
+    },
 };
 
 #[allow(dead_code)]
@@ -120,29 +122,28 @@ fn own_key_snapshots_charge_virtual_indices_before_enforcing_the_limit() {
 #[test]
 fn direct_allocations_use_the_installed_profiles_limit_and_byte_tariff() {
     assert_eq!(PROFILE.schedule(), "pigiron-script-work-50");
-    for profile in [PREDECESSOR, PROFILE] {
+    for (profile, wire_id, max) in [
+        (PREDECESSOR, 49, 65_536),
+        (PROFILE, 50, MAX_BYTES),
+        (ScriptProfile::Json61, 61, MAX_BYTES),
+    ] {
         let store = MemoryStore::new();
         let mut group = store.begin(None).unwrap();
-        if profile == PROFILE {
-            create_large_byte_views_compartment(&mut group, 1, &[]).unwrap();
-        } else {
-            create_array_callback_methods_compartment(&mut group, 1, &[]).unwrap();
+        match profile {
+            PREDECESSOR => create_array_callback_methods_compartment(&mut group, 1, &[]),
+            PROFILE => create_large_byte_views_compartment(&mut group, 1, &[]),
+            ScriptProfile::Json61 => create_json_compartment(&mut group, 1, &[]),
+            _ => unreachable!(),
         }
-        let max = if profile == PROFILE {
-            MAX_BYTES
-        } else {
-            65_536
-        };
+        .unwrap();
         for constructor in ["ArrayBuffer", "Uint8Array"] {
             let source = format!("new {constructor}(byteCount).byteLength;");
             let artifact = install(&mut group, profile, &source);
-            if profile == PROFILE {
-                assert_eq!(&artifact.bytes()[..8], b"PIGIRON\0");
-                assert_eq!(
-                    &artifact.bytes()[8..20],
-                    &[2, 0, 50, 0, 1, 0, 0, 0, 0, 0, 0, 0]
-                );
-            }
+            assert_eq!(&artifact.bytes()[..8], b"PIGIRON\0");
+            assert_eq!(
+                &artifact.bytes()[8..20],
+                &[2, 0, wire_id, 0, 1, 0, 0, 0, 0, 0, 0, 0]
+            );
             let mut baseline = None;
             for length in [
                 0,
