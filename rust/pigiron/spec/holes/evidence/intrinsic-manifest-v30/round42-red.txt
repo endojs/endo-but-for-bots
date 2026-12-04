@@ -1,0 +1,25 @@
+mutate intrinsic-manifest-v30: baseline run of the unmodified suite
+mutate intrinsic-manifest-v30: baseline with 4 copies at once
+  [1/17] R42S05  src/lib.rs:119  extra: killed
+  [2/17] R42S39  src/lib.rs:233  extra: killed
+  [3/17] R42S38  src/lib.rs:234  extra: killed
+  [4/17] R42S42  src/lib.rs:232  extra: killed
+  [5/17] R42S44  src/lib.rs:119  extra: killed
+  [6/17] R42S45  src/lib.rs:276  extra: killed
+  [7/17] R42S48  src/lib.rs:234  extra: killed
+  [8/17] R42S49  src/lib.rs:232  extra: killed
+  [9/17] R42S50  src/lib.rs:75  extra: killed
+  [10/17] R42S51  src/lib.rs:91  extra: killed
+  [11/17] R42S52  src/lib.rs:52  extra: killed
+  [12/17] R42S53  src/lib.rs:67  extra: killed
+  [13/17] R42S54  src/lib.rs:61  extra: killed
+  [14/17] R42S55  src/lib.rs:84  extra: killed
+  [15/17] R42S56  src/lib.rs:232  extra: killed
+  [16/17] R42S57  src/lib.rs:67  extra: killed
+  [17/17] R42S58  src/lib.rs:52  extra: killed
+mutate intrinsic-manifest-v30: ran 17 mutants with 4 jobs (baseline 49.8 s; timeout 199 s)
+  generated: 0 (comparison 0, assignment 0, boolean 0), 17 extras
+  run: 17 (invalid 0, killed 17, timeout 0, survived 0); not run: 0
+  mutation score: 17 of 17 = 100.0% (killed and timed out, of run minus invalid, equivalent and unpromised)
+wrote gen/intrinsic-manifest-v30/mutation.json
+verdict: no unclassified survivor and no gap

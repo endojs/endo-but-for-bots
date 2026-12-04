@@ -6,7 +6,7 @@ found-by: adversary-checks
 class: check-gap
 status: resolved
 applied: [intrinsic-manifest-v30]
-evidence: [spec/holes/evidence/intrinsic-manifest-v30/second-original-mutation.json, gen/intrinsic-manifest-v30/check/adv-lookup-grammar.rs, spec/holes/evidence/intrinsic-manifest-v30/third-original-mutation.json, gen/intrinsic-manifest-v30/check/adv-metadata-boundaries.rs, spec/holes/evidence/intrinsic-manifest-v30/round36-faults.json, spec/holes/evidence/intrinsic-manifest-v30/round36-ported.txt, gen/intrinsic-manifest-v30/check/adv-token-spellings.rs]
+evidence: [spec/holes/evidence/intrinsic-manifest-v30/second-original-mutation.json, gen/intrinsic-manifest-v30/check/adv-lookup-grammar.rs, spec/holes/evidence/intrinsic-manifest-v30/third-original-mutation.json, gen/intrinsic-manifest-v30/check/adv-metadata-boundaries.rs, spec/holes/evidence/intrinsic-manifest-v30/round36-faults.json, spec/holes/evidence/intrinsic-manifest-v30/round36-ported.txt, gen/intrinsic-manifest-v30/check/adv-token-spellings.rs, spec/holes/evidence/intrinsic-manifest-v30/round42-faults.json, spec/holes/evidence/intrinsic-manifest-v30/round42-followups.json, spec/holes/evidence/intrinsic-manifest-v30/round42-red.txt, gen/intrinsic-manifest-v30/check/adv-own-query-domain.rs]
 ---
 
 # Descriptor lookup preserves every code unit and the owner
@@ -28,3 +28,8 @@ whitespace preceding a real own key.
 R36S11 stripped matching quotes from an own String key query.
 The check `adv-token-spellings::own_string_does_not_unquote_key_spellings`
 compares quoted inputs with the owner’s exact descriptor rows.
+
+R42S38, R42S48 and R42S49 interpreted brackets, qualified paths and source escapes
+inside exact property keys.
+R42S42 reused the previous owner’s descriptor on a query for the same spelling.
+The two `adv-own-query-domain` checks compare complete keys on each actual owner.

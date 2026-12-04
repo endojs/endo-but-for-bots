@@ -1,0 +1,387 @@
+[
+  {
+    "id": "R42S01",
+    "file": "src/lib.rs",
+    "find": "locked-realm-bootstrap-v30",
+    "replace": "locked-realm-bootstrap-v29",
+    "note": "Reserved profile copied from predecessor"
+  },
+  {
+    "id": "R42S02",
+    "file": "src/lib.rs",
+    "find": ".chain([ENTRIES, VALUES])",
+    "replace": ".chain([ENTRIES])",
+    "note": "Partial registry assembly omits second new method"
+  },
+  {
+    "id": "R42S03",
+    "file": "src/lib.rs",
+    "find": "ids.sort_unstable_by_key(|id| id.name());",
+    "replace": "ids.sort_unstable_by_key(|id| id.as_v29().is_none());",
+    "note": "Registry appends additions without re-sorting"
+  },
+  {
+    "id": "R42S04",
+    "file": "src/lib.rs",
+    "find": "let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;",
+    "replace": "let index = objects().binary_search_by_key(&name, |id| id.name()).unwrap_or_else(|index| index.saturating_sub(1));",
+    "note": "Missing binary search branch falls back to closest predecessor"
+  },
+  {
+    "id": "R42S05",
+    "file": "src/lib.rs",
+    "find": "let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;",
+    "replace": "let decoded = name.replace('/', \".\");\n    let name = decoded.as_str();\n    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;",
+    "note": "Intrinsic lookup accepts slash-qualified paths from configuration"
+  },
+  {
+    "id": "R42S06",
+    "file": "src/lib.rs",
+    "find": "Identity::ObjectEntries => \"Object.entries\",",
+    "replace": "Identity::ObjectEntries => \"Array.prototype.entries\",",
+    "note": "A new unqualified method was accidentally routed to the Array alias"
+  },
+  {
+    "id": "R42S07",
+    "file": "src/lib.rs",
+    "find": "Self(Identity::Inherited(id))",
+    "replace": "if id.name().ends_with(\".values\") { VALUES } else { Self(Identity::Inherited(id)) }",
+    "note": "Revision lift dispatches by terminal name and aliases an Array method"
+  },
+  {
+    "id": "R42S08",
+    "file": "src/lib.rs",
+    "find": "Identity::ObjectEntries | Identity::ObjectValues => None,",
+    "replace": "Identity::ObjectEntries => v29::intrinsic(\"Array.prototype.entries\"),\n            Identity::ObjectValues => v29::intrinsic(\"Array.prototype.values\"),",
+    "note": "Projection maps additions back to same-named Array methods"
+  },
+  {
+    "id": "R42S09",
+    "file": "src/lib.rs",
+    "find": "pub struct Id(Identity);",
+    "replace": "pub struct Id(pub Identity);",
+    "note": "Factory identity accidentally unwraps predecessor in a public named field"
+  },
+  {
+    "id": "R42S10",
+    "file": "src/lib.rs",
+    "find": "prototype: original.prototype.map(Id::from_v29),",
+    "replace": "prototype: original.prototype.map(Id::from_v29).or_else(|| intrinsic(\"Object.prototype\")),",
+    "note": "Prototype lift gives root objects a default prototype"
+  },
+  {
+    "id": "R42S11",
+    "file": "src/lib.rs",
+    "find": "construct: original.construct,",
+    "replace": "construct: original.call,",
+    "note": "One conversion assumes all callables are also constructors"
+  },
+  {
+    "id": "R42S12",
+    "file": "src/lib.rs",
+    "find": "extensible: original.extensible,",
+    "replace": "extensible: false,",
+    "note": "Frozen metadata lost extensibility bit in adapter"
+  },
+  {
+    "id": "R42S13",
+    "file": "src/lib.rs",
+    "find": "Value::NumberBits(bits),",
+    "replace": "Value::NumberBits((f64::from_bits(bits) as i64 as f64).to_bits()),",
+    "note": "Bridge uses integer cast in a floating-point payload conversion"
+  },
+  {
+    "id": "R42S14",
+    "file": "src/lib.rs",
+    "find": "v29::Value::Object(id) => Value::Object(Id::from_v29(id)),",
+    "replace": "v29::Value::Object(id) => Value::Object(Id::from_v29(v29::object(id).prototype.unwrap_or(id))),",
+    "note": "A value-lift path maps object references to their prototypes"
+  },
+  {
+    "id": "R42S15",
+    "file": "src/lib.rs",
+    "find": "get: get.map(Id::from_v29),\n                set: set.map(Id::from_v29),",
+    "replace": "get: set.map(Id::from_v29),\n                set: get.map(Id::from_v29),",
+    "note": "Accessor converter swaps get and set slots"
+  },
+  {
+    "id": "R42S16",
+    "file": "src/lib.rs",
+    "find": "set: set.map(Id::from_v29),",
+    "replace": "set: set.or(get).map(Id::from_v29),",
+    "note": "Accessor converter uses getter when setter is omitted"
+  },
+  {
+    "id": "R42S17",
+    "file": "src/lib.rs",
+    "find": "enumerable: row.enumerable,",
+    "replace": "enumerable: true,",
+    "note": "Plain-object descriptor copied from enumerable template"
+  },
+  {
+    "id": "R42S18",
+    "file": "src/lib.rs",
+    "find": "configurable: row.configurable,",
+    "replace": "configurable: row.enumerable,",
+    "note": "Descriptor flags dangle from a single v29 flag"
+  },
+  {
+    "id": "R42S19",
+    "file": "src/lib.rs",
+    "find": "                writable,",
+    "replace": "                writable: false,",
+    "note": "Adapter freezes all inherited data slots even when the predecessor marks writable"
+  },
+  {
+    "id": "R42S20",
+    "file": "src/lib.rs",
+    "find": "for row in original.own {",
+    "replace": "for row in original.own.iter().rev() {",
+    "note": "Migrated owner copy loses relative descriptor ordering"
+  },
+  {
+    "id": "R42S21",
+    "file": "src/lib.rs",
+    "find": "id.name() == \"Object\";",
+    "replace": "id.name() == \"Object.prototype\";",
+    "note": "Successor inserts Object additions on Object.prototype instead of Object"
+  },
+  {
+    "id": "R42S22",
+    "file": "src/lib.rs",
+    "find": "    for row in original.own {\n        own.push(lift_own(row));\n        // req: INTRINSIC-OBJENUM-OBJECT-1\n        if is_object_constructor {\n            match row.key {\n                Key::String(\"defineProperty\") => {\n                    own.push(frozen_data(\"entries\", Value::Object(ENTRIES)));\n                }\n                Key::String(\"setPrototypeOf\") => {\n                    own.push(frozen_data(\"values\", Value::Object(VALUES)));\n                }\n                _ => {}\n            }\n        }\n    }\n",
+    "replace": "    for row in original.own {\n        // req: INTRINSIC-OBJENUM-OBJECT-1\n        if is_object_constructor {\n            match row.key {\n                Key::String(\"defineProperty\") => {\n                    own.push(frozen_data(\"entries\", Value::Object(ENTRIES)));\n                }\n                Key::String(\"setPrototypeOf\") => {\n                    own.push(frozen_data(\"values\", Value::Object(VALUES)));\n                }\n                _ => {}\n            }\n        }\n        own.push(lift_own(row));\n    }\n",
+    "note": "Object method descriptors inserted before their intended anchor rows"
+  },
+  {
+    "id": "R42S23",
+    "file": "src/lib.rs",
+    "find": "frozen_data(\"entries\", Value::Object(ENTRIES))",
+    "replace": "frozen_data(\"entries\", Value::Object(VALUES))",
+    "note": "Object constructor entries edge accidentally targets values"
+  },
+  {
+    "id": "R42S24",
+    "file": "src/lib.rs",
+    "find": "            writable: false,\n        },",
+    "replace": "            writable: true,\n        },",
+    "note": "New descriptors use default writable flag from a generic method constructor"
+  },
+  {
+    "id": "R42S25",
+    "file": "src/lib.rs",
+    "find": "Identity::ObjectValues => enumeration_method(\"values\"),",
+    "replace": "Identity::ObjectValues => enumeration_method(\"entries\"),",
+    "note": "Both new method name descriptors use the same helper argument"
+  },
+  {
+    "id": "R42S26",
+    "file": "src/lib.rs",
+    "find": "Some(intrinsic(\"Function.prototype\").expect(\"inherited Function.prototype\"))",
+    "replace": "intrinsic(\"Object.prototype\")",
+    "note": "New built-ins inherit Object.prototype from a default prototype builder"
+  },
+  {
+    "id": "R42S27",
+    "file": "src/lib.rs",
+    "find": "        call: Dispatch::Native,",
+    "replace": "        call: Dispatch::Absent,",
+    "note": "Native call marker confused with absent dispatch"
+  },
+  {
+    "id": "R42S28",
+    "file": "src/lib.rs",
+    "find": "        construct: Dispatch::Absent,",
+    "replace": "        construct: Dispatch::ThrowTypeError,",
+    "note": "Nonconstructors marked throwing instead of absent"
+  },
+  {
+    "id": "R42S29",
+    "file": "src/lib.rs",
+    "find": "Value::NumberBits(0x3ff0_0000_0000_0000)",
+    "replace": "Value::NumberBits(1)",
+    "note": "Arity stored as integer 1 instead of double-bit encoding"
+  },
+  {
+    "id": "R42S30",
+    "file": "src/lib.rs",
+    "find": "id.as_v29().and_then(v29::scalar_slot)",
+    "replace": "id.as_v29().and_then(v29::scalar_slot).map(|slot| match slot { ScalarSlot::BooleanData(value) => ScalarSlot::BooleanData(!value), _ => slot })",
+    "note": "Scalar slot inheritance inverted boolean payload"
+  },
+  {
+    "id": "R42S31",
+    "file": "src/lib.rs",
+    "find": "id.as_v29().and_then(v29::scalar_slot)",
+    "replace": "id.as_v29().map_or(Some(ScalarSlot::NumberData(0)), |old| v29::scalar_slot(old))",
+    "note": "New native methods receive a default numeric scalar"
+  },
+  {
+    "id": "R42S32",
+    "file": "src/lib.rs",
+    "find": "v29::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentGlobal,",
+    "replace": "v29::GlobalValue::CompartmentGlobal => GlobalValue::CompartmentConstructor,",
+    "note": "Dynamic recipe kinds collapse when copying variant values"
+  },
+  {
+    "id": "R42S33",
+    "file": "src/lib.rs",
+    "find": "v29::initial_globals()\n        .iter()",
+    "replace": "v29::initial_globals()\n        .iter()\n        .rev()",
+    "note": "Recipe order is remapped to match dictionary traversal order"
+  },
+  {
+    "id": "R42S34",
+    "file": "src/lib.rs",
+    "find": "writable: recipe.writable,",
+    "replace": "writable: false,",
+    "note": "Global binding adapter drops descriptor writability"
+  },
+  {
+    "id": "R42S35",
+    "file": "src/lib.rs",
+    "find": "v29::is_protected(name)",
+    "replace": "initial_globals().iter().any(|recipe| recipe.name.encode_utf16().eq(name.iter().copied()))",
+    "note": "Protected names derived from initial recipes only"
+  },
+  {
+    "id": "R42S36",
+    "file": "src/lib.rs",
+    "find": "v29::is_protected(name)",
+    "replace": "v29::is_protected(name) || String::from_utf16(name).ok().and_then(|name| intrinsic(&name)).is_some()",
+    "note": "Namespace guard treats any recognized intrinsic as protected"
+  },
+  {
+    "id": "R42S37",
+    "file": "src/lib.rs",
+    "find": "v29::is_protected(name)",
+    "replace": "v29::is_protected(name) && !(\"Proxy\".encode_utf16().eq(name.iter().copied()))",
+    "note": "Proxy inheritance forgotten by using manifest protection before Proxy addition"
+  },
+  {
+    "id": "R42S38",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().eq(key.iter().copied()) || format!(\"[{name}]\").encode_utf16().eq(key.iter().copied())",
+    "note": "Bracket property syntax accepted by generic access-string helper"
+  },
+  {
+    "id": "R42S39",
+    "file": "src/lib.rs",
+    "find": "    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )",
+    "replace": "    object(id).own.iter().find(|row| match row.key {\n        Key::String(name) => name.encode_utf16().eq(key.iter().copied()),\n        Key::Symbol(symbol) => symbol.name().encode_utf16().eq(key.iter().copied()),\n    })",
+    "note": "Symbol descriptions accidentally return descriptors through the String API"
+  },
+  {
+    "id": "R42S40",
+    "file": "src/lib.rs",
+    "find": ".find(|row| row.key == Key::Symbol(key))",
+    "replace": ".find(|row| row.key == Key::Symbol(key)).or_else(|| object(id).prototype.and_then(|parent| own_symbol(parent, key)))",
+    "note": "Symbol lookup follows prototype when its owner has no matching row"
+  },
+  {
+    "id": "R42S41",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().eq(key.iter().copied()) && matches!(row.property, Property::Data { .. })",
+    "note": "Own String lookup excludes accessor descriptors"
+  },
+  {
+    "id": "R42S42",
+    "file": "src/lib.rs",
+    "find": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )\n}",
+    "replace": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    type Entry = (Vec<u16>, Option<&'static OwnProperty>);\n    thread_local! { static LAST: std::cell::RefCell<Option<Entry>> = const { std::cell::RefCell::new(None) }; }\n    LAST.with(|cache| {\n        if let Some((stored, row)) = cache.borrow().as_ref()\n            && stored == key {\n            return *row;\n        }\n        let row = object(id).own.iter().find(\n            |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n        );\n        cache.replace(Some((key.to_owned(), row)));\n        row\n    })\n}",
+    "note": "Cache lookup drops owner from last-query key"
+  },
+  {
+    "id": "R42S43",
+    "file": "src/lib.rs",
+    "find": "let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;",
+    "replace": "let normalized = name.replace(\"?.\", \".\");\n    let name = normalized.as_str();\n    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;",
+    "note": "Intrinsic optional-chain input accidentally allowed by a dispatch tokenizer"
+  },
+  {
+    "id": "R42S44",
+    "file": "src/lib.rs",
+    "find": "let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;",
+    "replace": "let normalized = name\n        .split('.')\n        .map(|part| part.strip_prefix('\"').and_then(|part| part.strip_suffix('\"')).unwrap_or(part))\n        .collect::<Vec<_>>()\n        .join(\".\");\n    let name = normalized.as_str();\n    let index = objects().binary_search_by_key(&name, |id| id.name()).ok()?;",
+    "note": "Path lexer removes standard paired quotes surrounding each path segment"
+  },
+  {
+    "id": "R42S45",
+    "file": "src/lib.rs",
+    "find": "v29::is_protected(name)",
+    "replace": "if let Ok(source) = String::from_utf16(name)\n        && let Some(body) = source.strip_prefix('\"').and_then(|source| source.strip_suffix('\"'))\n        && body.contains(\"\\\\u\") {\n        let mut decoded = Vec::new();\n        let mut rest = body;\n        while let Some((before, after)) = rest.split_once(\"\\\\u\") {\n            decoded.extend(before.encode_utf16());\n            let Some(digits) = after.get(..4) else { return false; };\n            let Ok(unit) = u16::from_str_radix(digits, 16) else { return false; };\n            decoded.push(unit);\n            rest = &after[4..];\n        }\n        decoded.extend(rest.encode_utf16());\n        v29::is_protected(&decoded)\n    } else {\n        v29::is_protected(name)\n    }",
+    "note": "Protection checker borrowed source-level quoted-key decoder accepting string escapes"
+  },
+  {
+    "id": "R42S46",
+    "file": "src/lib.rs",
+    "find": "v29::is_protected(name)",
+    "replace": "v29::is_protected(name.split(|unit| *unit == 0).next().unwrap_or_default())",
+    "note": "Protection reuses NUL-terminated UTF-16 slice convention"
+  },
+  {
+    "id": "R42S47",
+    "file": "src/lib.rs",
+    "find": "v29::is_protected(name)",
+    "replace": "name.is_empty() || v29::is_protected(name)",
+    "note": "Protection returns true for empty input because all code units are ASCII whitespace"
+  },
+  {
+    "id": "R42S48",
+    "file": "src/lib.rs",
+    "find": "name.encode_utf16().eq(key.iter().copied())",
+    "replace": "name.encode_utf16().eq(key.iter().copied()) || format!(\"{}.prototype.{name}\", id.name()).encode_utf16().eq(key.iter().copied())",
+    "note": "Case folding is limited to decorated prototype prefixes in legacy own key parser"
+  },
+  {
+    "id": "R42S49",
+    "file": "src/lib.rs",
+    "find": "pub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if name.encode_utf16().eq(key.iter().copied())),\n    )\n}\n\n",
+    "replace": "fn exact_or_escaped(name: &str, key: &[u16]) -> bool {\n    let Ok(source) = String::from_utf16(key) else { return false; };\n    let mut decoded = Vec::new();\n    let mut rest = source.as_str();\n    while let Some((before, after)) = rest.split_once(\"\\\\u\") {\n        decoded.extend(before.encode_utf16());\n        let Some(digits) = after.get(..4) else { return false; };\n        let Ok(unit) = u16::from_str_radix(digits, 16) else { return false; };\n        decoded.push(unit);\n        rest = &after[4..];\n    }\n    decoded.extend(rest.encode_utf16());\n    name.encode_utf16().eq(decoded)\n}\n\npub fn own_string(id: Id, key: &[u16]) -> Option<&'static OwnProperty> {\n    object(id).own.iter().find(\n        |row| matches!(row.key, Key::String(name) if exact_or_escaped(name, key)),\n    )\n}\n\n",
+    "note": "Own String adapter reuses ECMAScript identifier escape decoder for literal keys"
+  },
+  {
+    "id": "R42S50",
+    "file": "src/lib.rs",
+    "find": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct Object {\n    pub prototype: Option<Id>,\n    pub call: Dispatch,\n    pub construct: Dispatch,\n    pub extensible: bool,\n    pub own: &'static [OwnProperty],\n}\n\n",
+    "replace": "#[derive(Clone, Copy, Debug, Eq)]\npub struct Object {\n    pub prototype: Option<Id>,\n    pub call: Dispatch,\n    pub construct: Dispatch,\n    pub extensible: bool,\n    pub own: &'static [OwnProperty],\n}\n\nimpl PartialEq for Object {\n    fn eq(&self, other: &Self) -> bool {\n        self.prototype == other.prototype && self.call == other.call\n            && self.construct == other.construct && self.extensible == other.extensible\n    }\n}\n\n",
+    "note": "Revision-local record equality omits own rows during shape optimization"
+  },
+  {
+    "id": "R42S51",
+    "file": "src/lib.rs",
+    "find": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct Global {\n    pub name: &'static str,\n    pub value: GlobalValue,\n    pub writable: bool,\n    pub enumerable: bool,\n    pub configurable: bool,\n}\n\n",
+    "replace": "#[derive(Clone, Copy, Debug, Eq)]\npub struct Global {\n    pub name: &'static str,\n    pub value: GlobalValue,\n    pub writable: bool,\n    pub enumerable: bool,\n    pub configurable: bool,\n}\n\nimpl PartialEq for Global {\n    fn eq(&self, other: &Self) -> bool {\n        self.name == other.name\n    }\n}\n\n",
+    "note": "Global record equality accidentally compares recipe names only"
+  },
+  {
+    "id": "R42S52",
+    "file": "src/lib.rs",
+    "find": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub enum Value {\n    Undefined,\n    NumberBits(u64),\n    String(&'static str),\n    Object(Id),\n    Symbol(SymbolId),\n}\n\n",
+    "replace": "#[derive(Clone, Copy, Debug, Eq)]\npub enum Value {\n    Undefined,\n    NumberBits(u64),\n    String(&'static str),\n    Object(Id),\n    Symbol(SymbolId),\n}\n\nimpl PartialEq for Value {\n    fn eq(&self, other: &Self) -> bool {\n        match (*self, *other) {\n            (Self::Object(_), Self::Object(_)) => true,\n            (Self::Undefined, Self::Undefined) => true,\n            (Self::NumberBits(a), Self::NumberBits(b)) => a == b,\n            (Self::String(a), Self::String(b)) => a == b,\n            (Self::Symbol(a), Self::Symbol(b)) => a == b,\n            _ => false,\n        }\n    }\n}\n\n",
+    "note": "Object-valued metadata compares revision identity shape instead of embedded ID"
+  },
+  {
+    "id": "R42S53",
+    "file": "src/lib.rs",
+    "find": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub struct OwnProperty {\n    pub key: Key,\n    pub enumerable: bool,\n    pub configurable: bool,\n    pub property: Property,\n}\n\n",
+    "replace": "#[derive(Clone, Copy, Debug, Eq)]\npub struct OwnProperty {\n    pub key: Key,\n    pub enumerable: bool,\n    pub configurable: bool,\n    pub property: Property,\n}\n\nimpl PartialEq for OwnProperty {\n    fn eq(&self, other: &Self) -> bool {\n        self.key == other.key\n    }\n}\n\n",
+    "note": "Own row equality compares only keys as if testing duplicate keys"
+  },
+  {
+    "id": "R42S54",
+    "file": "src/lib.rs",
+    "find": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub enum Property {\n    Data { value: Value, writable: bool },\n    Accessor { get: Option<Id>, set: Option<Id> },\n}\n\n",
+    "replace": "#[derive(Clone, Copy, Debug, Eq)]\npub enum Property {\n    Data { value: Value, writable: bool },\n    Accessor { get: Option<Id>, set: Option<Id> },\n}\n\nimpl PartialEq for Property {\n    fn eq(&self, other: &Self) -> bool {\n        match (*self, *other) {\n            (Self::Data { value: first, .. }, Self::Data { value: second, .. }) => first == second,\n            (Self::Accessor { get: first_get, set: first_set }, Self::Accessor { get: second_get, set: second_set }) =>\n                first_get == second_get && first_set == second_set,\n            _ => false,\n        }\n    }\n}\n\n",
+    "note": "Data descriptor equality fails to compare writability"
+  },
+  {
+    "id": "R42S55",
+    "file": "src/lib.rs",
+    "find": "#[derive(Clone, Copy, Debug, Eq, PartialEq)]\npub enum GlobalValue {\n    Static(Value),\n    CompartmentGlobal,\n    CompartmentConstructor,\n}\n\n",
+    "replace": "#[derive(Clone, Copy, Debug, Eq)]\npub enum GlobalValue {\n    Static(Value),\n    CompartmentGlobal,\n    CompartmentConstructor,\n}\n\nimpl PartialEq for GlobalValue {\n    fn eq(&self, other: &Self) -> bool {\n        std::mem::discriminant(self) == std::mem::discriminant(other)\n    }\n}\n\n",
+    "note": "Recipe value equality uses discriminants only and ignores static payloads"
+  }
+]
