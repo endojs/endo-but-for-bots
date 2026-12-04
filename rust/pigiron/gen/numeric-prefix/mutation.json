@@ -1,0 +1,157 @@
+{
+  "implHash": "e6984c6eb33810ea54884c452ff2a804ef7d894c9a4d1c93008e3e54b159c664",
+  "checkHash": "8d5624bab7b600ee877c2ce527c6e1494c09c136c03b64d7cfe1a21632fd7bcd",
+  "baselineMs": 1119,
+  "operators": {
+    "comparison": 5,
+    "assignment": 4,
+    "boolean": 0
+  },
+  "generated": 9,
+  "mutants": [
+    {
+      "id": "d95393d87533a354",
+      "file": "src/lib.rs",
+      "line": 81,
+      "op": "comparison",
+      "original": "!=",
+      "replacement": "==",
+      "outcome": "killed",
+      "killedBy": [
+        "trim_maximal_borrowed_suffix",
+        "integer_prefix_vectors",
+        "integer_exact_rounding_vectors",
+        "integer_overflow_midpoint_and_neighbors",
+        "integer_radix_roundtrip_and_prefix_termination"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "3f5828c75ee3fb47",
+      "file": "src/lib.rs",
+      "line": 98,
+      "op": "comparison",
+      "original": "<=",
+      "replacement": "<",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "f7473df11d3cb380",
+      "file": "src/lib.rs",
+      "line": 111,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "killed",
+      "killedBy": [
+        "integer_exact_rounding_vectors",
+        "integer_overflow_midpoint_and_neighbors",
+        "integer_radix_roundtrip_and_prefix_termination"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "58a9f5b39afb32cf",
+      "file": "src/lib.rs",
+      "line": 141,
+      "op": "comparison",
+      "original": "==",
+      "replacement": "!=",
+      "outcome": "killed",
+      "killedBy": [
+        "float_prefix_vectors_and_ascii_grammar",
+        "long_significands_and_exponents_cancel_in_both_directions",
+        "decimal_random_prefixes_against_whole_number_oracle"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "128a8e532c7aaa9b",
+      "file": "src/lib.rs",
+      "line": 175,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "killed",
+      "killedBy": [
+        "trim_exclusions_and_direct_parser_contract",
+        "float_prefix_vectors_and_ascii_grammar",
+        "decimal_rounding_vector_midpoints_and_discarded_tail",
+        "decimal_overflow_midpoint_and_neighbors",
+        "long_significands_and_exponents_cancel_in_both_directions"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "e5d4dcabe241743a",
+      "file": "src/lib.rs",
+      "line": 179,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "invalid",
+      "killedBy": [
+        "mutant produced no valid test verdict"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "253c86e03f9f0753",
+      "file": "src/lib.rs",
+      "line": 185,
+      "op": "comparison",
+      "original": "==",
+      "replacement": "!=",
+      "outcome": "killed",
+      "killedBy": [
+        "trim_exclusions_and_direct_parser_contract",
+        "float_prefix_vectors_and_ascii_grammar",
+        "decimal_rounding_vector_midpoints_and_discarded_tail",
+        "decimal_overflow_midpoint_and_neighbors",
+        "long_significands_and_exponents_cancel_in_both_directions"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "551a213962123bd7",
+      "file": "src/lib.rs",
+      "line": 200,
+      "op": "comparison",
+      "original": ">",
+      "replacement": ">=",
+      "outcome": "killed",
+      "killedBy": [
+        "decimal_overflow_midpoint_and_neighbors"
+      ],
+      "class": null,
+      "note": ""
+    },
+    {
+      "id": "5f2bec9e17711b27",
+      "file": "src/lib.rs",
+      "line": 212,
+      "op": "assignment",
+      "original": "+=",
+      "replacement": "-=",
+      "outcome": "killed",
+      "killedBy": [
+        "decimal_rounding_vector_midpoints_and_discarded_tail"
+      ],
+      "class": null,
+      "note": ""
+    }
+  ],
+  "retained": [],
+  "changed": null
+}
