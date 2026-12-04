@@ -202,3 +202,39 @@ Neither measurement includes preparation, pager acquisitions, or guest cleanup.
 ```sh
 cargo test --locked -p pigiron --all-features --lib finalization -- --nocapture
 ```
+
+### Quiescent format-68 logical inventory
+
+The [shared inventory](../../src/store/finalization_inventory.rs) binds a cursor to one
+immutable borrow of the native writer.
+Each successful successor returns one logical point in namespace and unsigned key order.
+The [cross-backend fixture](../../tests/finalization_inventory.rs) compares the entire
+sequence for ordinary guest registrations, weak entries and a packed Set, then repeats
+after publication, reopen, staged changes and an exhausted delivery.
+A later borrow rejects the first borrow's cursor even if the writer is unchanged.
+
+For a view with keys bounded by K bytes and a selected body bounded by V bytes, set
+K to at least 26 to include physical Set representatives.
+The shared advancing grant covers 16 operations and `511 + 19K + V` logical bytes.
+One operation and byte authenticate the cursor.
+At most eight ordered seeks each use 17 framing bytes and two keys.
+Five exact pack probes each use nine framing bytes, a 26-byte key and 36 bytes of pack data.
+A gap probe uses ten framing bytes and two keys.
+The selected exact read reserves nine framing bytes, one key and the body.
+A returned inline mask fits that allowance.
+The fixture derives K and V from the materialized memory image and repeats both walks with
+that grant.
+This grant assumes those width bounds hold.
+It does not certify the input or discharge typed role validation.
+
+The [SQLite fixture](../../src/sqlite/finalization_inventory/tests.rs) checks a 65,536-byte
+held record in an otherwise empty image.
+After cursor authentication, seven metadata probes cost 136 bytes.
+One additional probe costs 26 bytes of framing and key plus the selected body.
+One fewer byte or operation defers before fetching the body.
+The [memory fixture](../../src/store/memory/finalization_inventory.rs) masks 4,095
+adjacent committed keys in interleaved edits and verifies that one indexed interval
+covers them while staged inserts and replacements inside the interval remain visible.
+Source acquisition, catalog checks and edit-time maintenance are outside the successor
+grant.
+This diagnostic performs no clearing or callback selection.

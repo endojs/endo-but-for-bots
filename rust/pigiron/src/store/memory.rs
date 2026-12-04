@@ -65,6 +65,10 @@ use super::{
 };
 
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+mod finalization_inventory;
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+pub use finalization_inventory::MemoryFinalizationInventory;
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 mod finalization_projection;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 mod gc_queries;
@@ -131,6 +135,8 @@ pub struct MemoryGroup<'a> {
     format: &'static str,
     consumer_lineage: Option<[u8; 32]>,
     sealed: Delta,
+    #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+    inventory: finalization_inventory::Overlay,
     delivery: Option<Delivery>,
     outputs: Vec<Output>,
     completed: u64,
@@ -374,6 +380,8 @@ impl Store for MemoryStore {
             format,
             consumer_lineage: None,
             sealed: Delta::new(),
+            #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+            inventory: Default::default(),
             delivery: None,
             outputs: Vec::new(),
             completed: 0,
@@ -1242,6 +1250,17 @@ impl StoreGroup for MemoryGroup<'_> {
         self.assert_open();
         assert!(self.delivery.is_none(), "delivery is active");
         let result = Self::stage_records(self.store, self.format, &mut self.sealed, changes);
+        #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+        if result.is_ok() && self.format == super::FINALIZATION_CELLS_FORMAT {
+            let image = self.store.image.borrow();
+            for change in changes {
+                let (key, present) = match change {
+                    Change::Put(key, _) => (key, true),
+                    Change::Delete(key) => (key, false),
+                };
+                self.inventory.edit(&image.records, key, present);
+            }
+        }
         if result.is_err() {
             self.abort();
         }
@@ -1477,6 +1496,13 @@ impl StoreGroup for MemoryGroup<'_> {
         };
         let delivery = self.delivery.take().expect("no active delivery");
         self.completed = completed;
+        #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+        if self.format == super::FINALIZATION_CELLS_FORMAT {
+            let image = self.store.image.borrow();
+            for (key, value) in &delivery.records {
+                self.inventory.edit(&image.records, key, value.is_some());
+            }
+        }
         self.sealed.extend(delivery.records);
         Ok(())
     }

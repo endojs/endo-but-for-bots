@@ -76,6 +76,8 @@ pub use crate::heap::inventory::{
 mod finalization;
 #[cfg(feature = "gc-queries")]
 pub mod finalization_eligibility;
+#[cfg(feature = "gc-queries")]
+pub use finalization_inventory::SqliteFinalizationInventory;
 #[cfg(test)]
 mod finalization_layout_tests;
 mod inventory;
@@ -263,6 +265,9 @@ macro_rules! point_sql {
         }
     };
 }
+
+#[cfg(feature = "gc-queries")]
+mod finalization_inventory;
 
 impl PointTable {
     fn bounded(self) -> &'static str {
