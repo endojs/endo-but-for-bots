@@ -7,7 +7,7 @@ use crate::{
             MAX_BOUND_ARGUMENT_BYTES,
         },
         promise::MAX_VALUE_BYTES,
-        ObjectId, Value, MAX_STRING_UNITS,
+        ObjectId, ObjectKind, Value, MAX_STRING_UNITS,
     },
     store::StoreGroup,
 };
@@ -44,7 +44,16 @@ impl<G: StoreGroup> Vm<'_, G> {
         let constructible = self.is_constructor(target)?;
         self.charge(1)?;
         let length_key = PropertyKey::from("length");
-        let length = if self.binding_own_property(target, &length_key)?.is_some() {
+        let length_property = match target {
+            Value::Object(id)
+                if self.profile.has_proxy()
+                    && self.heap.proxy_brand(*id)? == Some(ObjectKind::Proxy) =>
+            {
+                self.proxy_observed_own_property(target, &length_key, true)?
+            }
+            _ => self.binding_own_property(target, &length_key)?,
+        };
+        let length = if length_property.is_some() {
             self.charge(1)?;
             bound_length(
                 self.get_binding_property(target, &length_key, true)?,

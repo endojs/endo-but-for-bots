@@ -31,6 +31,12 @@ pub(super) fn promise_object(promise: PromiseId) -> Value {
     Value::Object(ObjectId::from_bytes(promise.0.to_be_bytes()))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum JobRealmLookup {
+    Capture,
+    Validate,
+}
+
 impl<G: StoreGroup> Vm<'_, G> {
     pub(super) fn execute_promise_delivery(&mut self, program: &ScriptProgram) -> VmResult<Value> {
         if self.heap.promise_queue()?.count != 0 {
@@ -119,22 +125,49 @@ impl<G: StoreGroup> Vm<'_, G> {
         })
     }
 
-    fn callable_home(&mut self, value: &Value, fallback: CompartmentId) -> VmResult<CompartmentId> {
-        match value {
+    fn callable_home(
+        &mut self,
+        value: &Value,
+        fallback: CompartmentId,
+        lookup: JobRealmLookup,
+    ) -> VmResult<Option<CompartmentId>> {
+        if let Value::Object(id) = value {
+            if self.profile.has_proxy() {
+                match self.heap.proxy_brand(*id)? {
+                    // A queued job already owns the realm chosen at enqueue.
+                    // Revocation can erase the target before the job calls it.
+                    Some(ObjectKind::Proxy) if lookup == JobRealmLookup::Validate => {
+                        return Ok(None);
+                    }
+                    Some(ObjectKind::Proxy) => {
+                        return match self.with_proxy_target(*id, |vm, target| {
+                            Ok(vm.callable_home(target, fallback, lookup))
+                        }) {
+                            Ok(result) => result,
+                            Err(Stop::Abrupt(GuestError::TypeError)) => Ok(Some(fallback)),
+                            Err(stop) => Err(stop),
+                        };
+                    }
+                    Some(ObjectKind::ProxyRevoker) => return Ok(Some(fallback)),
+                    _ => {}
+                }
+            }
+        }
+        let home = match value {
             Value::Object(id) if self.checked_kind(*id)? == ObjectKind::Function => {
                 if self.profile.has_bound_functions() {
                     if let Some(constructible) = self.heap.bound_constructible(*id)? {
                         return self.with_bound_target(*id, constructible, |vm, target| {
-                            vm.callable_home(target, fallback)
+                            vm.callable_home(target, fallback, lookup)
                         });
                     }
                 }
                 if self.profile.has_promise_combinators() && self.heap.is_combinator_element(*id)? {
-                    return Ok(self.heap.combinator_element(*id)?.home);
+                    return Ok(Some(self.heap.combinator_element(*id)?.home));
                 }
                 if self.profile.has_promise_methods() {
                     if let Some(slots) = self.heap.finally_slots(*id)? {
-                        return Ok(slots.home());
+                        return Ok(Some(slots.home()));
                     }
                 }
                 if let Some(slots) = self.heap.resolver_slots(*id)? {
@@ -154,7 +187,17 @@ impl<G: StoreGroup> Vm<'_, G> {
             }
             Value::Native(native) if native.is_callable(self.profile) => Ok(fallback),
             _ => Err(invalid_code("value is not callable")),
-        }
+        }?;
+        Ok(Some(home))
+    }
+
+    fn capture_job_home(
+        &mut self,
+        callback: &Value,
+        fallback: CompartmentId,
+    ) -> VmResult<CompartmentId> {
+        self.callable_home(callback, fallback, JobRealmLookup::Capture)?
+            .ok_or_else(|| invalid_code("missing captured Promise job home"))
     }
 
     pub(super) fn endowment_home(
@@ -364,7 +407,7 @@ impl<G: StoreGroup> Vm<'_, G> {
                 }
                 Ok(method) if self.is_callable(&method)? => {
                     let (queue, active_script) = self.prepare_enqueue()?;
-                    let compartment = self.callable_home(&method, slots.home)?;
+                    let compartment = self.capture_job_home(&method, slots.home)?;
                     let receiver = self.preserve_promise_value(value)?;
                     let method = CallableId(self.preserve_promise_value(&method)?.0);
                     self.enqueue(
@@ -413,6 +456,23 @@ impl<G: StoreGroup> Vm<'_, G> {
                 .schedule_next(reaction)
                 .ok_or_else(|| invalid_code("missing Promise fanout index"))?;
             job.active_script = active_script;
+            if self.profile.has_proxy() {
+                if let JobKind::Reaction {
+                    action:
+                        ReactionAction::Then {
+                            handler: Some(handler),
+                            ..
+                        },
+                    ..
+                } = job.kind
+                {
+                    if handler.0 & INTERNAL_CALLABLE_BIT == 0 {
+                        let handler = self.heap.promise_callable(handler)?;
+                        job.compartment =
+                            self.capture_job_home(&handler, CompartmentId(self.frame.compartment))?;
+                    }
+                }
+            }
             let is_resume = |branch: ReactionBranch| match branch.action {
                 ReactionAction::Resume(id) => Some(id),
                 ReactionAction::Then { .. } => None,
@@ -481,9 +541,15 @@ impl<G: StoreGroup> Vm<'_, G> {
         handler: &Value,
         result: CapabilityId,
         home: CompartmentId,
+        pending: bool,
     ) -> VmResult<ReactionBranch> {
         let (handler, compartment) = if self.is_callable(handler)? {
-            let compartment = self.callable_home(handler, home)?;
+            // Proxy revocation can change GetFunctionRealm before settlement.
+            let compartment = if pending && self.profile.has_proxy() {
+                home
+            } else {
+                self.capture_job_home(handler, home)?
+            };
             let handler = self.preserve_promise_value(handler)?;
             if self.profile.supports_async_iteration() && handler.0 & INTERNAL_CALLABLE_BIT != 0 {
                 return Err(Stop::Resource("promise-callable-identities"));
@@ -541,11 +607,13 @@ impl<G: StoreGroup> Vm<'_, G> {
                         super::native::argument(args, 0),
                         capability,
                         home,
+                        true,
                     )?,
                     on_rejected: self.reaction_branch(
                         super::native::argument(args, 1),
                         capability,
                         home,
+                        true,
                     )?,
                 };
                 let Registration::Retain { index, reaction } = state
@@ -560,8 +628,12 @@ impl<G: StoreGroup> Vm<'_, G> {
             PromiseState::Settled(completion) => {
                 let (queue, active_script) = self.prepare_enqueue()?;
                 let index = usize::from(matches!(completion, Completion::Reject(_)));
-                let branch =
-                    self.reaction_branch(super::native::argument(args, index), capability, home)?;
+                let branch = self.reaction_branch(
+                    super::native::argument(args, index),
+                    capability,
+                    home,
+                    false,
+                )?;
                 let Registration::Enqueue(job) = state
                     .register(
                         Reaction {
@@ -653,7 +725,10 @@ impl<G: StoreGroup> Vm<'_, G> {
                     return Err(invalid_code("thenable receiver is not an object"));
                 }
                 let method = self.heap.promise_callable(method)?;
-                if self.callable_home(&method, job.compartment)? != job.compartment {
+                if self
+                    .callable_home(&method, job.compartment, JobRealmLookup::Validate)?
+                    .is_some_and(|home| home != job.compartment)
+                {
                     return Err(invalid_code("thenable method home mismatch"));
                 }
                 self.heap.promise_state(promise)?;
@@ -695,7 +770,10 @@ impl<G: StoreGroup> Vm<'_, G> {
                     }
                 } else if let Some(handler) = handler {
                     let handler = self.heap.promise_callable(handler)?;
-                    if self.callable_home(&handler, job.compartment)? != job.compartment {
+                    if self
+                        .callable_home(&handler, job.compartment, JobRealmLookup::Validate)?
+                        .is_some_and(|home| home != job.compartment)
+                    {
                         return Err(invalid_code("Promise handler home mismatch"));
                     }
                     match self.call(&Value::Undefined, &handler, &[value]) {
