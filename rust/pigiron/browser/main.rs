@@ -36,7 +36,7 @@ use pigiron::{
         OPTIONAL_CHAINS_AND_LOGICAL_ASSIGNMENT_FORMAT,
         PRIVATE_CLASS_ELEMENTS_CONSUMER_MESSAGE_DELIVERY_FORMAT, PRIVATE_CLASS_ELEMENTS_FORMAT,
         PROMISE_COMBINATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, PROMISE_COMBINATORS_FORMAT,
-        PROMISE_METHODS_FORMAT, PROXY_CONSUMER_MESSAGE_DELIVERY_FORMAT,
+        PROMISE_METHODS_FORMAT, PROXY_CONSUMER_MESSAGE_DELIVERY_FORMAT, PROXY_FORMAT,
         PUBLIC_CLASS_ELEMENTS_CONSUMER_MESSAGE_DELIVERY_FORMAT, PUBLIC_CLASS_ELEMENTS_FORMAT,
         REFLECT_CALL_CONSUMER_MESSAGE_DELIVERY_FORMAT, REFLECT_CALL_FORMAT,
         REGEXP_CONSUMER_MESSAGE_DELIVERY_FORMAT,
@@ -941,6 +941,40 @@ const BOXED_SCALARS: Fixture = Fixture {
     verify: "out((255).toString(16) === 'ff' ? 24 : 99);",
 };
 
+const PROXY: Fixture = Fixture {
+    profile: ScriptProfile::Proxy62,
+    format: PROXY_FORMAT,
+    setup: "
+        let visits = 0;
+        const target = x => x + 1;
+        const handler = {
+            apply(t, receiver, args) {
+                visits++;
+                return t === target && this === handler && receiver === pair
+                    ? Reflect.apply(t, receiver, args) : 99;
+            }
+        };
+        const pair = Proxy.revocable(target, handler);
+        const alias = pair.proxy, revoke = pair.revoke;
+        const roots = new Map([[alias, revoke]]);
+        out(41);
+    ",
+    settle: "
+        const live = alias === pair.proxy && roots.get(alias) === revoke
+            && revoke === pair.revoke && typeof alias === 'function';
+        const value = Reflect.apply(alias, pair, [41]);
+        revoke();
+        out(live && visits === 1 ? value : 99);
+    ",
+    verify: "
+        let dead = false;
+        try { alias(0); } catch (error) { dead = error instanceof TypeError; }
+        out(dead && typeof alias === 'function' && visits === 1
+            && alias === pair.proxy && roots.get(alias) === pair.revoke
+            && revoke() === undefined ? 43 : 99);
+    ",
+};
+
 const COMPARTMENT: u64 = 1;
 const BUDGET: u64 = 10_000;
 const EARLIER: &str = "out(8);";
@@ -1028,6 +1062,7 @@ fn seed(store: &impl Store, fixture: &Fixture, short_setup_budget: Option<u64>) 
         tag: 7,
     }];
     match fixture.profile {
+        ScriptProfile::Proxy62 => create_proxy_compartment(&mut group, COMPARTMENT, &endowments),
         ScriptProfile::StringFromCodePoint55 => {
             create_string_from_code_point_compartment(&mut group, COMPARTMENT, &endowments)
         }
@@ -1276,6 +1311,15 @@ fn abort(store: &impl Store, fixture: &Fixture, budget: u64) -> Value {
 }
 
 fn resume(store: &impl Store, fixture: &Fixture, short_budget: Option<u64>) -> Value {
+    settle(store, fixture, short_budget, false)
+}
+
+fn settle(
+    store: &impl Store,
+    fixture: &Fixture,
+    short_budget: Option<u64>,
+    expect_abort: bool,
+) -> Value {
     let mut group = store.begin(Some("pending")).unwrap();
     let earlier = execute(&mut group, EARLIER);
     let exhausted = short_budget.map(|budget| exhaust(&mut group, fixture.settle, budget));
@@ -1288,6 +1332,11 @@ fn resume(store: &impl Store, fixture: &Fixture, short_budget: Option<u64>) -> V
             fuel
         }
     };
+    if expect_abort {
+        let result = publish_attempt(group, "settled", fixture.format, &[2]);
+        assert!(matches!(result, Publication::Failed(_)), "{result:?}");
+        return json!({"aborted": fuel_json(settle), "state": inspect(store, &["pending"])});
+    }
     publish(group, "settled", fixture.format, &[2]);
     json!({
         "compileCount": 0, "earlier": fuel_json(earlier), "settle": fuel_json(settle),
@@ -2081,7 +2130,8 @@ fn main() {
         Some("derived-classes") => &DERIVED_CLASSES,
         Some("new-target") => &NEW_TARGET,
         Some("promise-combinators") => &PROMISE_COMBINATORS,
-        Some("regexp43" | "proxy62")
+        Some("proxy62") => &PROXY,
+        Some("regexp43")
             if matches!(
                 operation,
                 Some("consumerSeed" | "consumerNativeExport" | "consumerNativeImport")
@@ -2169,10 +2219,16 @@ fn main() {
             json!({"backend": "sqlite", "seed": observation, "transfer": image.to_json()})
         }
         #[cfg(all(feature = "native-sqlite", not(target_arch = "wasm32")))]
-        Some("scriptSqliteImport") => {
+        Some(operation @ ("scriptSqliteImport" | "proxySqliteImportRevoked")) => {
             use pigiron::sqlite::SqliteStore;
             let path = std::path::Path::new(command["database"].as_str().unwrap());
-            let enrolled = "browser-to-native";
+            let verify_revoked = operation == "proxySqliteImportRevoked";
+            let enrolled = if verify_revoked {
+                assert_eq!(fixture.profile, ScriptProfile::Proxy62);
+                "native-to-browser"
+            } else {
+                "browser-to-native"
+            };
             let store = SqliteStore::open(path).unwrap();
             let result = LogicalCheckpoint::from_json(&command["transfer"], enrolled)
                 .and_then(|image| store.import_transfer(&image, enrolled));
@@ -2181,17 +2237,21 @@ fn main() {
             } else {
                 drop(store);
                 let open = || SqliteStore::open(path).unwrap();
-                if let Some(budget) = short_budget {
-                    let before = open().export_transfer(enrolled).unwrap();
-                    abort(&open(), fixture, budget);
-                    assert_eq!(
-                        before.to_json(),
-                        open().export_transfer(enrolled).unwrap().to_json()
-                    );
+                if verify_revoked {
+                    json!({"backend": "sqlite", "verify": verify(&open(), fixture)})
+                } else {
+                    if let Some(budget) = short_budget {
+                        let before = open().export_transfer(enrolled).unwrap();
+                        abort(&open(), fixture, budget);
+                        assert_eq!(
+                            before.to_json(),
+                            open().export_transfer(enrolled).unwrap().to_json()
+                        );
+                    }
+                    let resumed = resume(&open(), fixture, short_budget);
+                    let verified = verify(&open(), fixture);
+                    json!({"backend": "sqlite", "resume": resumed, "verify": verified})
                 }
-                let resumed = resume(&open(), fixture, short_budget);
-                let verified = verify(&open(), fixture);
-                json!({"backend": "sqlite", "resume": resumed, "verify": verified})
             }
         }
         Some("native") => {
@@ -2307,6 +2367,10 @@ fn main() {
             drop(group);
             json!({"error": error.diagnostic, "state": inspect(&store, &["pending"])})
         }
+        Some("proxyPublicationAbort") => {
+            assert_eq!(fixture.profile, ScriptProfile::Proxy62);
+            settle(&BrowserStore::default(), fixture, None, true)
+        }
         Some("abort") => abort(&BrowserStore::default(), fixture, short_budget.unwrap()),
         Some(command @ ("denseByteSeed" | "denseByteHarden" | "denseByteVerify")) => {
             dense_byte_hardening::run(command)
@@ -2336,6 +2400,11 @@ mod native_checkpoint_tests {
     use pigiron::sqlite::SqliteStore;
 
     use super::*;
+
+    #[test]
+    fn proxy62_reopens_live_and_revoked_checkpoints() {
+        check_restart(&PROXY, "proxy62", &[&[&[41]], &[&[8], &[42]], &[&[43]]]);
+    }
 
     #[test]
     fn exponentiation_reopens_pending_memory_and_sqlite_checkpoints() {

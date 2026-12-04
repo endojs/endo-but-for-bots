@@ -45,6 +45,7 @@ const coldReadPrefix = {
   iterators: encoder.encode('script-promise-all/'),
   binary: new Uint8Array([5]),
   'large-byte-views': new Uint8Array([5]),
+  proxy62: new Uint8Array([1]),
   'named-async-functions': framePrefix,
   'array-reduction': framePrefix,
   'regexp-properties': framePrefix,
@@ -92,6 +93,7 @@ const coldReadPrefix = {
   coalescing: encoder.encode('script-async-object-literal/'),
 }[profile];
 const coldReadSpace = [
+  'proxy62',
   'binary',
   'large-byte-views',
   'map',
@@ -611,6 +613,102 @@ async function checkMalformedPromiseCheckpoint(authorize) {
   return cases.length;
 }
 
+/** @param {WireTransfer} image @param {number} tag */
+function proxyHeader(image, tag) {
+  const [header, ...extras] = image.points.filter(
+    ([[space, key], value]) => space === 1 && key[0] === 1 && value[0] === tag,
+  );
+  if (!header || extras.length) {
+    throw Error('expected exactly one Proxy or revoker header');
+  }
+  return header;
+}
+
+/** @param {WireTransfer} live @param {WireTransfer} revoked */
+function checkProxyGraph(live, revoked) {
+  const [[, proxyKey], proxy] = proxyHeader(live, 0x23);
+  const [, revoker] = proxyHeader(live, 0x24);
+  if (
+    proxy.length !== 23 ||
+    proxy[1] !== 1 ||
+    proxy[2] !== 1 ||
+    proxy[3] !== 9 ||
+    proxy[4] !== 6 ||
+    proxy[13] !== 9 ||
+    proxy[14] !== 6 ||
+    revoker[1] !== 1 ||
+    canonical(revoker.slice(2)) !== canonical(proxyKey.slice(1))
+  ) {
+    throw Error('live Proxy and revoker did not retain their expected links');
+  }
+  for (const expected of [
+    [0x23, 1, 0],
+    [0x24, 0],
+  ]) {
+    const [tag] = expected;
+    const [key, record] = proxyHeader(revoked, tag);
+    const [liveKey] = proxyHeader(live, tag);
+    if (
+      canonical(key) !== canonical(liveKey) ||
+      canonical(record) !== canonical(expected)
+    ) {
+      throw Error('revocation changed identity or retained a cleared link');
+    }
+  }
+}
+
+/** @param {WireTransfer} before */
+async function checkProxyPublicationAbort(before) {
+  let injected = false;
+  let aborted = false;
+  let stagedOutputs = false;
+  const store = await openIndexedStore({
+    name: database,
+    vat: 'native-to-browser',
+    consumerTransferValidator: module,
+    trace(event) {
+      if (event.op !== 'publish') return;
+      aborted ||= event.access === 'abort';
+      stagedOutputs ||=
+        event.access === 'add' &&
+        event.store === 'batches' &&
+        event.bytes === 2;
+    },
+    testHooks: {
+      afterPointPut() {
+        if (injected) return false;
+        injected = true;
+        return true;
+      },
+    },
+  });
+  try {
+    const observation = await runVm(module, store, {
+      command: 'proxyPublicationAbort',
+      profile,
+    });
+    if (
+      !injected ||
+      !aborted ||
+      !stagedOutputs ||
+      canonical(observation) !==
+        canonical({
+          aborted: fixture.control.resume.settle,
+          state: fixture.control.seed.state,
+        }) ||
+      canonical(transferWire(await store.exportCheckpoint('pending'))) !==
+        canonical(before)
+    ) {
+      throw Error(
+        'failed publication did not preserve the live Proxy checkpoint',
+      );
+    }
+    return observation;
+  } finally {
+    store.close();
+  }
+}
+
 /** @type {Record<string, unknown>} */
 const evidence = {};
 
@@ -837,6 +935,7 @@ try {
       );
       if (
         [
+          'proxy62',
           'string-iterators',
           'promise-methods',
           'for-in',
@@ -912,6 +1011,7 @@ try {
       if (
         phase ===
         ([
+          'proxy62',
           'protected',
           'patterns',
           'string-iterators',
@@ -1353,6 +1453,9 @@ try {
       }
       if (phase === 'abort') {
         const before = transferWire(await target.exportCheckpoint('pending'));
+        if (profile === 'proxy62') {
+          evidence.publicationAbort = await checkProxyPublicationAbort(before);
+        }
         const prefix =
           profile === 'patterns'
             ? patternPrefix
@@ -1440,6 +1543,7 @@ try {
       } else {
         const retryTransfer =
           [
+            'proxy62',
             'for-in',
             'bound-functions',
             'spread',
@@ -1497,6 +1601,14 @@ try {
           throw Error(
             'native-to-browser transfer did not preserve resume parity',
           );
+        }
+        if (profile === 'proxy62' && phase === 'resume') {
+          const revoked = transferWire(
+            await target.exportCheckpoint('settled'),
+          );
+          checkProxyGraph(fixture.nativeExport, revoked);
+          evidence.revokedExport = revoked;
+          evidence.proxySlotsCleared = true;
         }
         if (profile === 'string-iterators' && phase === 'resume') {
           checkStringPoints(

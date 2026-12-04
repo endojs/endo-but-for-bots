@@ -125,6 +125,7 @@ function checkNativeForInTransferFailures(image) {
 }
 
 const expectedOutputs = {
+  proxy62: [[41], [8, 42], [43]],
   'boxed-scalars': [[22], [8, 23], [24]],
   'durable-set': [[24], [8, 25], [26]],
   'set-composition': [[30], [8, 31], [32]],
@@ -312,6 +313,7 @@ const consumerProfiles = new Map([
   [optionalConsumerProfile, 'regexp43'],
 ]);
 const sqliteScriptProfiles = new Set([
+  'proxy62',
   'set-composition',
   'native-errors',
   'aggregate-error',
@@ -347,6 +349,7 @@ const denseProfile = 'dense-large-byte-views';
 if (
   selection !== undefined &&
   selection !== denseProfile &&
+  selection !== 'proxy62' &&
   !consumerProfiles.has(selection) &&
   !profiles.includes(selection)
 ) {
@@ -441,6 +444,7 @@ const fixtures = new Map(
         : undefined,
     });
     const exported = [
+      'proxy62',
       'large-byte-views',
       'named-async-functions',
       'array-reduction',
@@ -587,6 +591,7 @@ try {
   );
   for (const [executionProfile, fixture] of fixtures) {
     let browserExport;
+    let revokedExport;
     const phases = consumerProfiles.has(executionProfile)
       ? [
           'consumer-invoke-large-byte-views',
@@ -657,7 +662,9 @@ try {
       ? ['seed', 'harden', 'verify']
       : executionProfile === proxyConsumerProfile
         ? ['consumer-seed', 'consumer-abort', 'transfer']
-        : phases) {
+        : executionProfile === 'proxy62'
+          ? ['seed', 'abort', 'resume', 'verify']
+          : phases) {
       const report = new Promise(resolve => {
         receive = resolve;
       });
@@ -703,9 +710,12 @@ try {
         }
         if (
           executionProfile !== denseProfile &&
-          (phase === 'seed' || phase === 'transfer')
+          (phase === 'seed' ||
+            phase === 'transfer' ||
+            (phase === 'resume' && executionProfile === 'proxy62'))
         ) {
-          ({ browserExport, ...result.evidence } = result.evidence);
+          ({ browserExport, revokedExport, ...result.evidence } =
+            result.evidence);
         }
         console.log(
           JSON.stringify({
@@ -738,6 +748,25 @@ try {
           }),
         );
       }
+      if (phase === 'resume' && executionProfile === 'proxy62') {
+        const { verify } = sqlite(
+          'proxySqliteImportRevoked',
+          executionProfile,
+          {
+            transfer: revokedExport,
+          },
+        );
+        if (JSON.stringify(verify) !== JSON.stringify(fixture.control.verify)) {
+          throw Error('revoked Proxy did not survive the SQLite round trip');
+        }
+        console.log(
+          JSON.stringify({
+            profile: executionProfile,
+            phase: 'revokedBrowserToSqlite',
+            verify,
+          }),
+        );
+      }
       if (phase === 'seed' && executionProfile !== denseProfile) {
         const useRetry = executionProfile !== 'async';
         const expected = useRetry ? fixture.retry : fixture.control;
@@ -748,6 +777,7 @@ try {
           transfer: browserExport,
         };
         const importedIntoSqlite = [
+          'proxy62',
           'large-byte-views',
           'named-async-functions',
           'array-reduction',

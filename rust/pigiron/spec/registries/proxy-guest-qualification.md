@@ -236,6 +236,23 @@ The native executable SHA-256 was
 The browser WASM SHA-256 was
 `4bac230bad2e1b978da6b326a1f328d5f6e6c745d518966a55ed6b4a8d6648a0`.
 
+The base delivery fixture ran with `PIGIRON_VM_PROFILE=proxy62` in the same Chrome version.
+Native memory and SQLite agreed with IndexedDB before and after transfer under format
+`62` and fuel schedule `pigiron-script-work-62`.
+An injected transaction abort after staging the outputs preserved the pending transfer image.
+A 211-credit delivery left the same image intact.
+With exactly 212 credits, invocation and revocation produced the ordered tag 7 payloads
+`[8]` and `[42]` and advanced the frontier from 2 to 4.
+After a new process reopened the settled checkpoint, the Proxy retained its identity and
+callable role, its cleared slots remained observable, and verification produced `[43]`
+at frontier 5 using 137 credits.
+Exporting the settled IndexedDB checkpoint back to SQLite reproduced that verification.
+Reopen and resume required zero source compilations.
+The native executable SHA-256 was
+`c10f244f6bd69d495edac74c70d659d8bc21b1aef095ab444064f9191ed64c33`.
+The WASM SHA-256 was
+`1bc49e72c609ce5c2315e3ae109dcbe7c3829b5a8815b8a03d81f1a8624bbbef`.
+
 ## Native fuel and point reads
 
 The [native delivery tests](../../tests/proxy62_fuel_reads.rs) compare paid work with
