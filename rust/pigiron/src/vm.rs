@@ -847,6 +847,21 @@ pub fn create_object_enumeration_compartment(
     )
 }
 
+/// Provision a native base compartment with scoped RegExp modifiers.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn create_regexp_modifiers_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    provision_compartment(
+        group,
+        compartment,
+        endowments,
+        ScriptProfile::RegExpModifiers64,
+    )
+}
+
 /// Provision a compartment with durable guest Symbols.
 pub fn create_guest_symbols_compartment(
     group: &mut impl StoreGroup,

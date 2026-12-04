@@ -310,13 +310,13 @@ impl Layout {
         }
     }
 
-    fn require_object_enumeration(self) -> Result<(), StoreError> {
+    fn require_packed_set_layout(self) -> Result<(), StoreError> {
         if matches!(self, Self::PackedSet) {
             Ok(())
         } else {
             Err(problem(
                 StoreErrorKind::UnsupportedFormat,
-                "Object enumeration checkpoints require SQLite layout 3",
+                "This native development profile requires SQLite layout 3",
             ))
         }
     }
@@ -569,6 +569,7 @@ fn validate_format(version: &str) -> Result<(), StoreError> {
         | JSON_FORMAT
         | PROXY_FORMAT
         | OBJECT_ENUMERATION_FORMAT
+        | crate::store::REGEXP_MODIFIERS_FORMAT
         | GUEST_SYMBOLS_FORMAT
         | REFLECTION_KEYS_FORMAT
         | FOR_IN_FORMAT
@@ -738,11 +739,13 @@ impl SqliteStore {
             }
             check_schema(transaction, "pigiron_outbox", OUTBOX)?;
             let layout = Layout::check(transaction, inventory_locator_fixture)?;
-            if head
-                .as_ref()
-                .is_some_and(|head| head.format_version == OBJECT_ENUMERATION_FORMAT)
-            {
-                layout.require_object_enumeration()?;
+            if head.as_ref().is_some_and(|head| {
+                matches!(
+                    head.format_version.as_str(),
+                    OBJECT_ENUMERATION_FORMAT | crate::store::REGEXP_MODIFIERS_FORMAT
+                )
+            }) {
+                layout.require_packed_set_layout()?;
             }
             Ok(layout)
         })?;
@@ -2024,8 +2027,13 @@ impl StoreGroup for SqliteGroup<'_> {
     }
 
     fn enable_object_enumeration_format(&mut self) -> Result<(), StoreError> {
-        self.store.layout.require_object_enumeration()?;
+        self.store.layout.require_packed_set_layout()?;
         self.select_format(OBJECT_ENUMERATION_FORMAT)
+    }
+
+    fn enable_regexp_modifiers_format(&mut self) -> Result<(), StoreError> {
+        self.store.layout.require_packed_set_layout()?;
+        self.select_format(crate::store::REGEXP_MODIFIERS_FORMAT)
     }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {

@@ -3820,9 +3820,11 @@ dependencies = [
  "pigiron-regexp-case-data",
  "pigiron-regexp-frontend",
  "pigiron-regexp-frontend-lookahead-v2",
+ "pigiron-regexp-frontend-modifiers-v4",
  "pigiron-regexp-frontend-properties-v3",
  "pigiron-regexp-matcher",
  "pigiron-regexp-matcher-lookahead-v2",
+ "pigiron-regexp-matcher-modifiers-v4",
  "pigiron-regexp-matcher-properties-v3",
  "pigiron-strong-mark",
  "pigiron-switch-plan",
@@ -4121,6 +4123,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigiron-regexp-frontend-modifiers-v4"
+version = "0.0.0"
+dependencies = [
+ "pigiron-regexp-frontend-properties-v3",
+ "pigiron-regexp-matcher-modifiers-v4",
+ "pigiron-regexp-matcher-properties-v3",
+ "pigiron-regexp-modifier-prefix",
+ "pigiron-regexp-property-data",
+]
+
+[[package]]
 name = "pigiron-regexp-frontend-properties-v3"
 version = "0.0.0"
 dependencies = [
@@ -4141,12 +4154,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "pigiron-regexp-matcher-modifiers-v4"
+version = "0.0.0"
+dependencies = [
+ "pigiron-regexp-matcher-properties-v3",
+ "pigiron-regexp-modifier-prefix",
+ "pigiron-regexp-property-data",
+]
+
+[[package]]
 name = "pigiron-regexp-matcher-properties-v3"
 version = "0.0.0"
 dependencies = [
  "pigiron-regexp-matcher-lookahead-v2",
  "pigiron-regexp-property-data",
 ]
+
+[[package]]
+name = "pigiron-regexp-modifier-prefix"
+version = "0.0.0"
 
 [[package]]
 name = "pigiron-regexp-property-data"

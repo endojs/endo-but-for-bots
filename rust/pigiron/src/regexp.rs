@@ -2,9 +2,11 @@
 
 use pigiron_regexp_frontend as frontend;
 use pigiron_regexp_frontend_lookahead_v2 as lookahead_frontend;
+use pigiron_regexp_frontend_modifiers_v4 as scoped_frontend;
 use pigiron_regexp_frontend_properties_v3 as property_frontend;
 use pigiron_regexp_matcher as matcher;
 use pigiron_regexp_matcher_lookahead_v2 as lookahead_matcher;
+use pigiron_regexp_matcher_modifiers_v4 as scoped_matcher;
 use pigiron_regexp_matcher_properties_v3 as property_matcher;
 
 use crate::{
@@ -36,16 +38,24 @@ impl property_frontend::IdentifierContinue16 for IdentifierContinue {
     }
 }
 
+impl scoped_frontend::IdentifierContinue16 for IdentifierContinue {
+    fn id_continue(&self, cp: u32) -> bool {
+        frontend::IdentifierContinue16::id_continue(self, cp)
+    }
+}
+
 pub(crate) enum Program {
     Core(matcher::Program),
     Lookahead(lookahead_matcher::Program),
     Properties(property_matcher::Program),
+    Scoped(scoped_matcher::Program),
 }
 
 pub(crate) enum FrontendMeter {
     Core(frontend::Meter<'static>),
     Lookahead(lookahead_frontend::Meter<'static>),
     Properties(property_frontend::Meter<'static>),
+    Scoped(scoped_frontend::Meter<'static>),
 }
 
 impl FrontendMeter {
@@ -76,6 +86,10 @@ impl FrontendMeter {
             | ScriptProfile::ObjectEnumeration63 => {
                 Self::Properties(property_frontend::Meter::new(fuel, None))
             }
+            // req: REGUESTSCOPE-SELECT-1, REGUESTSCOPE-WORK-1
+            ScriptProfile::RegExpModifiers64 => {
+                Self::Scoped(scoped_frontend::Meter::new(fuel, None))
+            }
             _ => unreachable!("RegExp frontend requires a RegExp profile"),
         }
     }
@@ -85,6 +99,7 @@ impl FrontendMeter {
             Self::Core(meter) => meter.spent(),
             Self::Lookahead(meter) => meter.spent(),
             Self::Properties(meter) => meter.spent(),
+            Self::Scoped(meter) => meter.spent(),
         }
     }
 
@@ -128,6 +143,8 @@ impl FrontendMeter {
             )?),
             Self::Lookahead(meter) => scan!(lookahead_frontend, meter),
             Self::Properties(meter) => scan!(property_frontend, meter),
+            // req: REGUESTSCOPE-LITERAL-1
+            Self::Scoped(meter) => scan!(scoped_frontend, meter),
         }
     }
 }
@@ -164,6 +181,7 @@ macro_rules! frontend_error {
 frontend_error!(frontend);
 frontend_error!(lookahead_frontend);
 frontend_error!(property_frontend);
+frontend_error!(scoped_frontend);
 
 impl From<matcher::Error> for CompileError {
     fn from(error: matcher::Error) -> Self {
@@ -223,6 +241,8 @@ pub(crate) fn compile_pattern_metered(
         FrontendMeter::Properties(parser) => {
             compile!(parser, property_frontend, property_matcher, Properties)
         }
+        // req: REGUESTSCOPE-SELECT-1, REGUESTSCOPE-WORK-1
+        FrontendMeter::Scoped(parser) => compile!(parser, scoped_frontend, scoped_matcher, Scoped),
     }
 }
 

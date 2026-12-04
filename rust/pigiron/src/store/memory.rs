@@ -1032,6 +1032,10 @@ impl StoreGroup for MemoryGroup<'_> {
     fn enable_object_enumeration_format(&mut self) -> Result<(), StoreError> {
         self.select_format(super::OBJECT_ENUMERATION_FORMAT)
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn enable_regexp_modifiers_format(&mut self) -> Result<(), StoreError> {
+        self.select_format(super::REGEXP_MODIFIERS_FORMAT)
+    }
 
     fn enable_guest_symbols_format(&mut self) -> Result<(), StoreError> {
         self.select_format(GUEST_SYMBOLS_FORMAT)
@@ -1327,10 +1331,13 @@ impl MemoryStore {
                 "source has no committed checkpoint",
             )
         })?;
-        if head.format_version == super::OBJECT_ENUMERATION_FORMAT {
+        if matches!(
+            head.format_version.as_str(),
+            super::OBJECT_ENUMERATION_FORMAT | super::REGEXP_MODIFIERS_FORMAT
+        ) {
             return Err(problem(
                 StoreErrorKind::UnsupportedFormat,
-                "Object enumeration checkpoints do not support transfer",
+                "This native development profile does not support transfer",
             ));
         }
         let checkpoint = super::transfer::LogicalCheckpoint {

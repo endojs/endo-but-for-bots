@@ -87,6 +87,7 @@ pub enum ScriptProfile {
     Json61 = 61,
     Proxy62 = 62,
     ObjectEnumeration63 = 63,
+    RegExpModifiers64 = 64,
 }
 
 impl ScriptProfile {
@@ -156,6 +157,8 @@ impl ScriptProfile {
             62 => Self::Proxy62,
             #[cfg(not(target_arch = "wasm32"))]
             63 => Self::ObjectEnumeration63,
+            #[cfg(not(target_arch = "wasm32"))]
+            64 => Self::RegExpModifiers64,
             _ => return None,
         })
     }
@@ -500,6 +503,7 @@ impl ScriptProfile {
             Self::Json61 => "pigiron-script-work-61",
             Self::Proxy62 => "pigiron-script-work-62",
             Self::ObjectEnumeration63 => "pigiron-script-work-63",
+            Self::RegExpModifiers64 => "pigiron-script-work-64",
         }
     }
 }

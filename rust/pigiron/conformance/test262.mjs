@@ -176,6 +176,15 @@ const developmentShard = (name, cases) => {
       )
       .map(entry => `${entry.path}#${entry.variant}`);
   }
+  if (name === 'regexp-modifiers-development') {
+    return cases
+      .filter(
+        entry =>
+          entry.outcome === 'unexecuted' &&
+          entry.features?.includes('regexp-modifiers'),
+      )
+      .map(entry => `${entry.path}#${entry.variant}`);
+  }
   if (name === 'regexp-unicode-properties-development') {
     return cases
       .filter(
@@ -987,6 +996,7 @@ const main = async () => {
     '61',
     '62',
     '63',
+    '64',
   ];
   const { values } = parseArgs({
     options: {
@@ -1022,7 +1032,7 @@ const main = async () => {
   if (scriptProfile !== undefined && !scriptProfiles.includes(scriptProfile))
     throw Error(`Script profile must be one of ${scriptProfiles.join(', ')}`);
   if (
-    ['44', '45', '46', '47', '48', '49', '51', '59', '60', '61', '63'].includes(
+    ['44', '45', '46', '47', '48', '49', '51', '59', '60', '61', '63', '64'].includes(
       scriptProfile ?? '',
     ) &&
     values.target !== 'native'
