@@ -7,6 +7,7 @@ use crate::vm::native::argument;
 pub(super) enum ProxyOwnRead {
     Method,
     Invariant,
+    BulkDescriptor(usize),
     ReflectList(Option<usize>),
 }
 
@@ -265,22 +266,32 @@ impl<G: StoreGroup> Vm<'_, G> {
         key: &PropertyKey,
         mode: ProxyOwnRead,
     ) -> VmResult<Option<OwnProperty>> {
-        if matches!(mode, ProxyOwnRead::Invariant) && self.profile.has_proxy() {
+        if matches!(
+            mode,
+            ProxyOwnRead::Invariant | ProxyOwnRead::BulkDescriptor(_)
+        ) && self.profile.has_proxy()
+        {
             if let Value::Object(id) = object {
                 if self.heap.proxy_brand(*id)? == Some(ObjectKind::Proxy) {
-                    return self.proxy_get_own_property(*id, key);
+                    return self.proxy_get_own_property(*id, key, mode);
                 }
             }
         }
         let limit = self.remaining_proxy_scratch();
         let (read, meter_strings, list_limit) = match mode {
             ProxyOwnRead::Invariant => (DescriptorValueRead::Complete(limit), false, None),
+            ProxyOwnRead::BulkDescriptor(bytes) => {
+                (DescriptorValueRead::Complete(limit.min(bytes)), true, None)
+            }
             ProxyOwnRead::Method => (DescriptorValueRead::Get(Some(limit)), false, None),
             ProxyOwnRead::ReflectList(list_limit) => {
                 (DescriptorValueRead::Get(Some(limit)), true, list_limit)
             }
         };
         self.read_bounded_property(object, key, read, meter_strings, |width| {
+            if let ProxyOwnRead::BulkDescriptor(bytes) = mode {
+                Self::descriptor_width_fits(width, Some(bytes))?;
+            }
             if list_limit.is_some_and(|limit| width > limit) {
                 Err(Stop::Resource("reflect-list-bytes"))
             } else if width > limit {

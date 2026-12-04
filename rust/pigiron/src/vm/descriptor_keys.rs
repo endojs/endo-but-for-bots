@@ -42,7 +42,35 @@ impl<G: StoreGroup> Vm<'_, G> {
     ) -> VmResult<T> {
         let surrounding = self.descriptor_keys;
         let (max_keys, max_units) = surrounding.snapshot_limits();
-        let (keys, units) = self.bounded_all_key_snapshot(source, max_keys, max_units)?;
+        if self.is_guest_proxy(source)? {
+            return self.with_guest_own_keys(source, |vm, keys| {
+                if keys.len() > max_keys {
+                    return Err(super::Stop::Resource("own-key-result-count"));
+                }
+                let units = keys
+                    .iter()
+                    .map(|key| match key {
+                        PropertyKey::String(name) => name.len(),
+                        _ => 0,
+                    })
+                    .sum::<usize>();
+                if units > max_units {
+                    return Err(super::Stop::Resource("own-key-result-code-units"));
+                }
+                vm.visit_descriptor_keys(keys, units, visit)
+            });
+        }
+        let (keys, units) = self.ordinary_bounded_all_key_snapshot(source, max_keys, max_units)?;
+        self.visit_descriptor_keys(keys, units, visit)
+    }
+
+    fn visit_descriptor_keys<T>(
+        &mut self,
+        keys: Vec<PropertyKey>,
+        units: usize,
+        visit: impl FnOnce(&mut Self, Vec<PropertyKey>) -> VmResult<T>,
+    ) -> VmResult<T> {
+        let surrounding = self.descriptor_keys;
         self.descriptor_keys.count += keys.len();
         self.descriptor_keys.units += units;
         let result = visit(self, keys);

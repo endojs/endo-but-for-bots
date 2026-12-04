@@ -206,12 +206,13 @@ impl<G: StoreGroup> Vm<'_, G> {
         &mut self,
         id: ObjectId,
         key: &PropertyKey,
+        mode: proxy::ProxyOwnRead,
     ) -> VmResult<Option<OwnProperty>> {
         self.with_proxy_activation(id, |vm, target, handler| {
             let trap = vm.proxy_get_method(&handler, "getOwnPropertyDescriptor")?;
             vm.charge(1)?;
             let Some(trap) = trap else {
-                return vm.proxy_observed_own_property(&target, key, true);
+                return vm.read_proxy_property(&target, key, mode);
             };
 
             let (target, result) = vm.with_proxy_scratch_scope(|vm| {
@@ -265,6 +266,9 @@ impl<G: StoreGroup> Vm<'_, G> {
                 })
             {
                 return Err(Stop::TYPE_ERROR);
+            }
+            if let proxy::ProxyOwnRead::BulkDescriptor(bytes) = mode {
+                Self::descriptor_width_fits(reported.retained_width(), Some(bytes))?;
             }
             Ok(Some(reported.into_complete_property()))
         })

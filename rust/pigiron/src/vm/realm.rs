@@ -434,6 +434,13 @@ impl<G: StoreGroup> Vm<'_, G> {
         remaining_bytes: usize,
     ) -> VmResult<Option<OwnProperty>> {
         self.validate_dynamic_key(key)?;
+        if self.is_guest_proxy(receiver)? {
+            return self.read_proxy_property(
+                receiver,
+                key,
+                proxy::ProxyOwnRead::BulkDescriptor(remaining_bytes),
+            );
+        }
         self.bulk_property_value(
             receiver,
             key,
