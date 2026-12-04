@@ -251,10 +251,7 @@ impl<G: StoreGroup> Heap<'_, G> {
             return Err(corrupt("invalid Symbol wrapper allocation"));
         }
         self.allocate_object_with(Object::SymbolWrapper, |id| {
-            vec![Change::Put(
-                symbol_wrapper_key(id),
-                encode_value(&value),
-            )]
+            vec![Change::Put(symbol_wrapper_key(id), encode_value(&value))]
         })
     }
 
@@ -632,10 +629,7 @@ mod tests {
         group.begin_delivery().unwrap();
         let id = DynamicSymbolId::new(1).unwrap();
         group
-            .stage(
-                &[Change::Put(symbol_text_key(id), vec![])],
-                &[],
-            )
+            .stage(&[Change::Put(symbol_text_key(id), vec![])], &[])
             .unwrap();
         let mut heap = Heap::new(&mut group);
         assert_eq!(heap.symbol_next_id().unwrap(), Some(id));

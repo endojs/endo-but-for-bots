@@ -1,5 +1,6 @@
 //! Profile 67 dirty weak entries and their typed references.
 
+mod callable;
 #[cfg(test)]
 mod callable_tests;
 
@@ -33,6 +34,7 @@ pub(crate) enum DirtyPoint {
     },
     Symbol(DynamicSymbolId),
     CollectionCursor,
+    CallableCompanion(ObjectId, callable::Companion),
     ScalarCompanion(ObjectId, ScalarCompanion),
     Edges(Vec<Reference>),
 }
@@ -51,6 +53,7 @@ pub(crate) enum ScalarCompanion {
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) enum Reference {
     Object(ObjectId),
+    Scope(ObjectId),
     Symbol(DynamicSymbolId),
     ByteOut(ObjectId, u32),
 }
@@ -85,6 +88,9 @@ pub(crate) fn summarize(
         return None;
     }
     if key.space == Space::Execution {
+        if let Some(point) = callable::summarize(profile, key, record) {
+            return Some(point);
+        }
         if let Some(owner) = key
             .key
             .strip_prefix(bigint_wrapper::WRAPPER_PREFIX)
@@ -216,6 +222,9 @@ struct Proof<'a, R, L> {
     length: L,
     dirty_objects: BTreeSet<ObjectId>,
     dirty_symbols: BTreeSet<DynamicSymbolId>,
+    dirty_closures: BTreeSet<ObjectId>,
+    scope_bindings: BTreeMap<ObjectId, Vec<&'a Result<Reference, StoreError>>>,
+    promise_frontier: Option<u64>,
     edges: BTreeMap<ObjectId, Vec<&'a DirtyPoint>>,
     collection_cursors: BTreeMap<ObjectId, BTreeSet<u8>>,
     scalar_companions: BTreeMap<ObjectId, Vec<&'a ScalarCompanion>>,
@@ -491,6 +500,19 @@ where
         Ok(bytes)
     }
 
+    fn enroll_dirty_edges(&mut self, id: ObjectId) -> Result<(), StoreError> {
+        if let Some(edges) = self.edges.remove(&id) {
+            for point in edges {
+                match point {
+                    DirtyPoint::Edges(edges) => self.pending.extend(edges),
+                    DirtyPoint::Invalid(error) => return Err(error.clone()),
+                    _ => unreachable!("indexed object edges"),
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn close(&mut self) -> Result<(), StoreError> {
         while let Some(reference) = self.pending.pop() {
             if !self.checked.insert(reference) {
@@ -499,7 +521,9 @@ where
             match reference {
                 Reference::Object(id) => {
                     if self.dirty_objects.contains(&id) {
-                        match self.header(id)? {
+                        let object = self.header(id)?;
+                        self.callable_companions(id, object)?;
+                        match object {
                             Object::DerivedScope => {
                                 return Err(corrupt("private scope in weak collection reference"));
                             }
@@ -542,15 +566,19 @@ where
                         // existence check. No earlier endpoint body is reopened.
                         self.object_exists(id)?;
                     }
+                    if self.dirty_closures.remove(&id) && !self.dirty_objects.contains(&id) {
+                        let object = self.header(id)?;
+                        self.closure_companion(id, object)?;
+                    }
                     self.collection_cursor(id)?;
                     self.scalar_companions(id)?;
-                    if let Some(edges) = self.edges.remove(&id) {
-                        for point in edges {
-                            match point {
-                                DirtyPoint::Edges(edges) => self.pending.extend(edges),
-                                DirtyPoint::Invalid(error) => return Err(error.clone()),
-                                _ => unreachable!("indexed object edges"),
-                            }
+                    self.enroll_dirty_edges(id)?;
+                }
+                Reference::Scope(id) => {
+                    self.closure_scope(id)?;
+                    if let Some(bindings) = self.scope_bindings.remove(&id) {
+                        for binding in bindings {
+                            self.pending.push(*binding.as_ref().map_err(Clone::clone)?);
                         }
                     }
                 }
@@ -599,6 +627,9 @@ pub(crate) fn validate<'a>(
         length,
         dirty_objects: BTreeSet::new(),
         dirty_symbols: BTreeSet::new(),
+        dirty_closures: BTreeSet::new(),
+        scope_bindings: BTreeMap::new(),
+        promise_frontier: None,
         edges: BTreeMap::new(),
         collection_cursors: BTreeMap::new(),
         scalar_companions: BTreeMap::new(),
@@ -613,6 +644,21 @@ pub(crate) fn validate<'a>(
     for (key, point) in delta {
         if let DirtyPoint::Symbol(id) = point {
             proof.dirty_symbols.insert(*id);
+            continue;
+        }
+        if let DirtyPoint::CallableCompanion(owner, companion) = point {
+            match companion {
+                callable::Companion::Closure => {
+                    proof.dirty_closures.insert(*owner);
+                }
+                callable::Companion::Binding(binding) => {
+                    proof
+                        .scope_bindings
+                        .entry(*owner)
+                        .or_default()
+                        .push(binding);
+                }
+            }
             continue;
         }
         if let DirtyPoint::ScalarCompanion(owner, companion) = point {

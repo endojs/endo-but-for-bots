@@ -428,6 +428,61 @@ mod sqlite_replay {
     }
 
     // check: WEAK-STATE-1, WEAK67-DURABLE-1
+    // check: WEAK67-DURABLE-1, WEAK-STATE-1
+    #[test]
+    fn reopened_weak_values_resume_captured_async_state_with_identical_fuel() {
+        const SETUP: &str = r#"
+            const weak = new WeakMap();
+            const promiseKey = {}, resumeKey = {}, closureKey = {};
+            let seen = 0;
+            (function () {
+                const captured = { base: 17 };
+                weak.set(closureKey, function (n) { return captured.base + n; });
+                const pending = new Promise(resolve => weak.set(resumeKey, resolve));
+                async function observe() {
+                    const n = await pending;
+                    seen = weak.get(closureKey)(n);
+                    return seen;
+                }
+                weak.set(promiseKey, observe());
+            })();
+            seen === 0;
+        "#;
+        const RESUME: &str = r#"
+            const saved = weak.get(promiseKey);
+            saved.then(n => { if (n === seen) seen++; });
+            weak.get(resumeKey)(24);
+            saved === weak.get(promiseKey);
+        "#;
+        const OBSERVE: &str = "seen === 42 && weak.get(closureKey)(1) === 18;";
+        let mut reference = None;
+        for reopen in [false, true] {
+            let fixture = cold::Fixture::new();
+            let path = fixture.path();
+            let store = SqliteStore::open_weak_collections(&path).unwrap();
+            let mut group = store.begin(None).unwrap();
+            create_weak_collections_compartment(&mut group, 1, &[]).unwrap();
+            for source in [SETUP, RESUME, OBSERVE] {
+                install(&mut group, source);
+            }
+            complete(&mut group, SETUP, BUDGET);
+            publish(group, "pending");
+            let store = if reopen {
+                drop(store);
+                SqliteStore::open(path).unwrap()
+            } else {
+                store
+            };
+            let mut group = store.begin(Some("pending")).unwrap();
+            let costs = [
+                complete(&mut group, RESUME, BUDGET),
+                complete(&mut group, OBSERVE, BUDGET),
+            ];
+            publish(group, "settled");
+            assert_eq!(*reference.get_or_insert(costs), costs);
+        }
+    }
+
     #[test]
     fn fresh_process_rollback_and_exact_replay_keep_value_identity_and_output_order() {
         let fixture = cold::Fixture::new();

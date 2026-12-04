@@ -147,7 +147,7 @@ impl Handler {
     }
 }
 
-fn handler_key(id: ObjectId) -> PointKey {
+pub(super) fn handler_key(id: ObjectId) -> PointKey {
     PointKey {
         space: Space::Execution,
         key: [PREFIX, &id.to_bytes()].concat(),

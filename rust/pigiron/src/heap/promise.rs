@@ -17,7 +17,7 @@ pub(crate) const MAX_PROMISE_REACTIONS: u64 = 1_024;
 pub(crate) const MAX_PROMISE_JOBS: u64 = 1_024;
 // Each maximal Then action is an action tag, a present optional handler, and a capability.
 const MAX_THEN_ACTION_BYTES: usize = 1 + (1 + 8) + 8;
-const MAX_REACTION_BYTES: usize = 2 * (8 + MAX_THEN_ACTION_BYTES);
+pub(super) const MAX_REACTION_BYTES: usize = 2 * (8 + MAX_THEN_ACTION_BYTES);
 const MAX_JOB_BYTES: usize = 1 + 8 + (1 + 8) + MAX_THEN_ACTION_BYTES + (1 + 8);
 const QUEUE_BYTES: usize = 16;
 pub(crate) const MAX_VALUE_BYTES: usize = 1 + 2 * 65_536;
@@ -761,7 +761,7 @@ pub(super) fn nonzero_word(bytes: &[u8]) -> Result<u64, StoreError> {
     require_nonzero(u64_record(bytes)?)
 }
 
-fn execution(key: impl Into<Vec<u8>>) -> PointKey {
+pub(super) fn execution(key: impl Into<Vec<u8>>) -> PointKey {
     PointKey {
         space: Space::Execution,
         key: key.into(),
@@ -824,7 +824,7 @@ pub(crate) fn allocation_key() -> PointKey {
     }
 }
 
-fn capability_key(id: CapabilityId) -> PointKey {
+pub(super) fn capability_key(id: CapabilityId) -> PointKey {
     script_point(CAPABILITY_PREFIX, id.0.to_be_bytes())
 }
 

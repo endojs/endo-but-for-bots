@@ -65,7 +65,7 @@ fn encode_capture(value: &Value) -> Vec<u8> {
     }
 }
 
-fn point(id: ObjectId, slot: u8, index: Option<u32>) -> PointKey {
+pub(super) fn point(id: ObjectId, slot: u8, index: Option<u32>) -> PointKey {
     let mut key = Vec::with_capacity(KEY_PREFIX.len() + 13);
     key.extend_from_slice(KEY_PREFIX);
     key.extend_from_slice(&id.to_bytes());

@@ -537,7 +537,7 @@ impl FrameLayout {
     }
 }
 
-fn async_header_size(profile: crate::compiler::ScriptProfile) -> usize {
+pub(super) fn async_header_size(profile: crate::compiler::ScriptProfile) -> usize {
     if profile.has_object_rest_spread() {
         OBJECT_LITERAL_HEADER_BYTES
     } else if profile.has_spread() {
@@ -555,7 +555,7 @@ fn async_header_size(profile: crate::compiler::ScriptProfile) -> usize {
     }
 }
 
-fn decode_async_header(
+pub(super) fn decode_async_header(
     record: &[u8],
     profile: crate::compiler::ScriptProfile,
 ) -> Result<SuspendedHeader, StoreError> {
@@ -1510,7 +1510,7 @@ fn decode_binding_reference(
     }
 }
 
-fn decode_scope(record: &[u8]) -> Result<Option<ObjectId>, StoreError> {
+pub(super) fn decode_scope(record: &[u8]) -> Result<Option<ObjectId>, StoreError> {
     match record {
         [0] => Ok(None),
         [1, bytes @ ..] => Ok(Some(ObjectId::read(bytes)?)),
@@ -1518,7 +1518,7 @@ fn decode_scope(record: &[u8]) -> Result<Option<ObjectId>, StoreError> {
     }
 }
 
-fn optional_frame_payload(record: &[u8]) -> Result<Option<&[u8]>, StoreError> {
+pub(super) fn optional_frame_payload(record: &[u8]) -> Result<Option<&[u8]>, StoreError> {
     match record {
         [0] => Ok(None),
         [1, bytes @ ..] => Ok(Some(bytes)),
@@ -1789,7 +1789,7 @@ fn slot_point(prefix: &[u8], id: ContinuationId, index: u32) -> PointKey {
 
 const ASYNC_ROOT_PREFIX: &[u8] = b"script-async/";
 
-fn root_key(id: ContinuationId) -> PointKey {
+pub(super) fn root_key(id: ContinuationId) -> PointKey {
     frame_point(Space::Root, ASYNC_ROOT_PREFIX, id)
 }
 
@@ -1827,7 +1827,7 @@ const OBJECT_LITERAL_OWNER_PREFIX: &[u8] = b"script-object-literal-owner/";
 const SCOPE_SUFFIX: &[u8] = b"scope/";
 const ASYNC_FRAME_PREFIX: &[u8] = b"script-async-frame/";
 
-fn frame_key(id: ContinuationId) -> PointKey {
+pub(super) fn frame_key(id: ContinuationId) -> PointKey {
     frame_point(Space::Execution, ASYNC_FRAME_PREFIX, id)
 }
 
@@ -2074,7 +2074,7 @@ pub(crate) fn value_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
     suspension_slot(VALUE_SUFFIX, id.into(), index)
 }
 
-fn scope_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
+pub(super) fn scope_key(id: impl Into<SuspensionId>, index: u32) -> PointKey {
     suspension_slot(SCOPE_SUFFIX, id.into(), index)
 }
 
