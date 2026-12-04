@@ -25,6 +25,7 @@ pub(crate) const ACTIVE_CELL: u8 = 0x20;
 pub(crate) const HELD: u8 = 0x21;
 pub(crate) const TOKEN_INDEX: u8 = 0x22;
 pub(crate) const TOKEN_INDEX_MARKER: [u8; 1] = [1];
+pub(crate) const ALLOCATION_KEY: &[u8] = b"finalization-cell";
 
 const VERSION: u8 = 1;
 const OWNER_HEADER_BYTES: usize = 1 + 8 + 4;
@@ -37,7 +38,7 @@ pub(crate) const MAX_TOKEN_INDEX_KEY_BYTES: usize = TOKEN_HEADER_BYTES + MAX_REF
 pub(crate) fn allocation_key() -> PointKey {
     PointKey {
         space: Space::Allocation,
-        key: b"finalization-cell".to_vec(),
+        key: ALLOCATION_KEY.to_vec(),
     }
 }
 
@@ -86,6 +87,22 @@ pub(crate) fn decode_cell_key(
         return Err(corrupt("invalid finalization cell key"));
     }
     Ok((ObjectId::read(&bytes[1..9])?, decode_cell_id(&bytes[9..])?))
+}
+
+pub(crate) fn decode_token_index_key(
+    bytes: &[u8],
+) -> Result<(ObjectId, &[u8], NonZeroU64), StoreError> {
+    if bytes.first() != Some(&TOKEN_INDEX) {
+        return Err(corrupt("invalid finalization token index key"));
+    }
+    let (owner, suffix) = weak::address(bytes)?;
+    let (&width, rest) = suffix
+        .split_first()
+        .ok_or_else(|| corrupt("short finalization token index"))?;
+    let (token, ordinal) = rest
+        .split_at_checked(usize::from(width))
+        .ok_or_else(|| corrupt("short finalization token identity"))?;
+    Ok((owner, token, decode_cell_id(ordinal)?))
 }
 
 fn callback_width(width: usize) -> Result<u32, StoreError> {

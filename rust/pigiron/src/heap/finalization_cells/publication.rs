@@ -9,46 +9,17 @@ pub(in crate::heap) fn validate_point(
     if profile != ScriptProfile::FinalizationRegistry68 {
         return Ok(());
     }
-    match (key.space, key.key.first()) {
-        (Space::Allocation, _) if key.key == b"finalization-cell" => {
-            decode_cell_id(record)?;
-        }
-        (Space::Heap, Some(&OWNER_STATE)) => {
-            decode_owner_state_key(&key.key)?;
-            let (_, callback) = decode_owner_state(record)?;
-            match weak::canonical_payload(profile, callback)? {
-                Value::Object(id) if id.nonzero().is_some() => (),
-                Value::Native(native) if native.is_callable(profile) => (),
-                _ => return Err(corrupt("non-callable finalization registry callback")),
-            }
-        }
-        (Space::Heap, Some(&ACTIVE_CELL)) => {
-            decode_cell_key(&key.key, ACTIVE_CELL)?;
-            let frame = CellFrame::decode(record)?;
-            weak::decode_key(profile, frame.target)?;
-            if let Some(token) = frame.token {
-                weak::decode_key(profile, token)?;
-            }
-        }
-        (Space::Heap, Some(&HELD)) => {
-            decode_cell_key(&key.key, HELD)?;
-            weak::canonical_payload(profile, record)?;
-        }
-        (Space::Heap, Some(&TOKEN_INDEX)) => {
-            let (_, suffix) = weak::address(&key.key)?;
-            let (&width, rest) = suffix
-                .split_first()
-                .ok_or_else(|| corrupt("short finalization token index"))?;
-            let (token, ordinal) = rest
-                .split_at_checked(usize::from(width))
-                .ok_or_else(|| corrupt("short finalization token identity"))?;
-            weak::decode_key(profile, token)?;
-            decode_cell_id(ordinal)?;
-            if record != TOKEN_INDEX_MARKER {
-                return Err(corrupt("invalid finalization token marker"));
-            }
-        }
-        _ => (),
+    // Keep historical publication admission scoped to this record family.
+    // The inventory uses the same decoder to extract strong and weak roles.
+    if (key.space == Space::Allocation && key.key == ALLOCATION_KEY)
+        || (key.space == Space::Heap
+            && matches!(
+                key.key.first(),
+                Some(&OWNER_STATE | &ACTIVE_CELL | &HELD | &TOKEN_INDEX)
+            ))
+    {
+        crate::heap::finalization_reachability::decode_point(key, record)?
+            .ok_or_else(|| corrupt("unclassified finalization registration record"))?;
     }
     Ok(())
 }

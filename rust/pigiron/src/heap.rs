@@ -18,6 +18,7 @@ pub(crate) mod derived;
 #[cfg(feature = "checkpoint-transfer")]
 mod expression_transfer;
 pub(crate) mod finalization_cells;
+pub(crate) mod finalization_reachability;
 pub(crate) mod for_in;
 #[cfg(feature = "checkpoint-transfer")]
 pub(crate) mod generator_transfer;
