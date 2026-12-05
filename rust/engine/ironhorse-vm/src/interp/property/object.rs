@@ -65,8 +65,10 @@ impl Interp {
 
     /// `? Get(O, ToString(i))` for the array-like seam, index-safe.
     ///
-    /// The name is minted only when some chain level can actually answer the
-    /// index — the shared probe's contract. `Array.from({length: 70000})`
+    /// No name is minted: an index no chain level can answer reads
+    /// `undefined` without one, and one that some level can answer is read by
+    /// index, or by its name when the key table already holds it — the shared
+    /// probe's contract. `Array.from({length: 70000})`
     /// reads 70,000 indices that no level answers; interning each one walked
     /// the `u16` id space into the saturation guard that poisons the machine,
     /// which made a one-line call a denial of service on the engine.
@@ -77,7 +79,7 @@ impl Interp {
         i: u64,
         receiver: Slot,
     ) -> Result<Slot, Step> {
-        match self.array_generic_index_read_key(inst, i)? {
+        match self.array_generic_index_read_key(inst, i) {
             Some(key) => self.mop_get_read(code, inst, key, receiver),
             None => Ok(Slot::undefined()),
         }
@@ -302,17 +304,23 @@ impl Interp {
     }
 
     /// `Object.prototype.hasOwnProperty(V)` (ECMA-262 20.1.3.2). Matches XS's
-    /// `fx_Object_prototype_hasOwnProperty`: coerce the receiver first (so a
-    /// `null`/`undefined` `this` throws a TypeError before the key is
-    /// stringified), then `? ToPropertyKey(V)`, then whether the resulting
-    /// object has `P` as an OWN property — `O.[[GetOwnProperty]](P) is not
-    /// undefined`, never consulting the prototype chain.
+    /// `fx_Object_prototype_hasOwnProperty`: `? ToPropertyKey(V)` first (so a
+    /// throwing key coercion wins over a `null`/`undefined` `this`), then
+    /// `? ToObject(this)`, then whether the resulting object has `P` as an
+    /// OWN property — `O.[[GetOwnProperty]](P) is not undefined`, never
+    /// consulting the prototype chain.
     pub(in crate::interp) fn object_has_own_property(
         &mut self,
         code: &[u8],
         this: Slot,
         arg0: Slot,
     ) -> Result<Slot, Step> {
+        // `? ToPropertyKey(V)` (XS's `fxAt`): a symbol resolves to its stable
+        // key id; a non-index string interns as a name; any other primitive
+        // coerces through ToPrimitive → ToString first (a number key renders
+        // and meters its result chunk). A canonical index stays an index and
+        // mints nothing — an own-property PROBE creates no property.
+        let key = self.to_read_key(code, arg0)?;
         // `? ToObject(this)`: `null`/`undefined` throw (XS's `fxToInstance`); a
         // primitive boxes to its wrapper, whose own-property set is computed
         // directly below without materializing the wrapper.
@@ -326,12 +334,6 @@ impl Interp {
                 .into(),
             ));
         }
-        // `? ToPropertyKey(V)` (XS's `fxAt`): a symbol resolves to its stable
-        // key id; a non-index string interns as a name; any other primitive
-        // coerces through ToPrimitive → ToString first (a number key renders
-        // and meters its result chunk). A canonical index stays an index and
-        // mints nothing — an own-property PROBE creates no property.
-        let key = self.to_read_key(code, arg0)?;
         // The `mxBehaviorGetOwnProperty` probe native-body residual, metered
         // once per call exactly as the pre-existing string-key path did.
         self.meter.tick_raw(METHOD_HAS_OWN_PROPERTY_METERING);
@@ -339,6 +341,7 @@ impl Interp {
             Payload::Reference(o) if this.kind == Kind::Reference => match key {
                 ReadKey::Id(id) => self.object_own_property_present(code, o, id)?,
                 ReadKey::Index(index) => self.uninterned_index_own_present(code, o, index)?,
+                ReadKey::WideIndex(index) => self.wide_index_own_present(code, o, index)?,
             },
             // A String primitive's boxed wrapper exposes its canonical integer
             // indices `[0, length)` and `length` as own properties (the
@@ -352,6 +355,8 @@ impl Interp {
                         self.string_exotic_has_own(len, name.as_deref(), index)
                     }
                     ReadKey::Index(index) => self.string_exotic_has_own(len, None, Some(index)),
+                    // Past every String's length, and not `length`.
+                    ReadKey::WideIndex(_) => false,
                 }
             }
             // Every other primitive (Number/Boolean/Symbol/BigInt) boxes to a
@@ -486,10 +491,11 @@ impl Interp {
                 let keys = self.mop_own_keys(code, proxy)?;
                 let result = self.slots.alloc(Slot::instance(self.object_proto));
                 for key in keys {
-                    let id = self.to_property_id(code, key)?;
-                    if let Some(d) = self.mop_get_own_property(code, proxy, id)? {
+                    // As the ordinary path: an index mints no name.
+                    let key = self.to_read_key(code, key)?;
+                    if let Some(d) = self.mop_get_own_property_read(code, proxy, key)? {
                         let desc = self.descriptor_object(d);
-                        self.define_descriptor_field_slot(result, key, desc);
+                        self.define_descriptors_entry(result, key, desc)?;
                     }
                 }
                 Ok(Slot::of(Kind::Reference, Payload::Reference(result)))
