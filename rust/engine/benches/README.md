@@ -211,6 +211,270 @@ Allocation churn is not a direct measurement of collection pauses or heap footpr
 The report always marks the full stage-8 envelope unavailable until its remaining
 daemon and comparable heap-footprint measurements exist.
 
+## Hardened closure objects
+
+The characteristic object of hardened JavaScript is a maker's result: a frozen record of
+methods, each a fresh closure over the instance's own state.
+
+```js
+const makeCounter = (id, start) => {
+  let count = start;
+  let total = 0;
+  const self = harden({
+    getId() { return id; },
+    getCount() { return count; },
+    // ... five more, one calling another of `self`'s methods, one taking another counter
+  });
+  return self;
+};
+```
+
+Every instance has the same method names in the same order, every method value comes from the
+same function code as its counterpart on every other instance, and only the captured state
+differs.
+An engine that recognized that shape could share one layout and one set of code pointers
+across instances and keep only the captured cells per instance, much as hidden classes share
+layouts across objects.
+This benchmark measures that pattern so such a change shows up as a large win here, and a
+change that does nothing for the pattern does not.
+It is a yardstick, not a gate: it is outside `run.py`'s roster and `baseline.json`.
+
+Run it serially in release mode (it takes about ten minutes on a 32-core host, most of it
+XS at 100,000 instances):
+
+```sh
+CARGO_INCREMENTAL=0 RUST_MIN_STACK=33554432 cargo test --manifest-path rust/engine/Cargo.toml \
+  --locked --release -p ironhorse-262 --test hardened_closures_bench \
+  -- --ignored --nocapture --test-threads=1
+```
+
+`HARDENED_CLOSURES_ONLY=<prefix>` keeps the cases whose `variant/phase/size/` starts with the
+prefix, such as `record`, `closures/calls` or `closures/construct/1000/` (the trailing slash
+excludes 10,000).
+The test lives in `ironhorse-262` because that crate links the XS oracle.
+It needs the `c/moddable` submodule, like the other XS comparisons.
+
+### The workload
+
+[`hardened-closures/workload.js`](hardened-closures/workload.js) is the only source.
+The driver prepends `VARIANT`, `PHASE` and `SIZE`, compiles the program once, and runs it on
+a fresh machine per sample on each engine.
+There are three kinds of instance (counter, account and gauge) with the same seven methods
+(`getId`, `getCount`, `getTotal`, `increment`, `reset`, `bump`, `absorb`) in the same order,
+each kind with its own method code.
+`bump` calls two of the same object's methods; `absorb` takes another instance of the same
+kind.
+
+| Phase | Work | What dominates |
+|---|---|---|
+| `empty` | nothing | the fixed cost of a run, subtracted from the others |
+| `construct` | make `SIZE` counters and keep them | minting a frozen object with seven fresh closures |
+| `calls` | `construct`, then four rounds of six calls on every instance at one call site | property lookup on a frozen object and the call through a closure, at a site that sees one kind |
+| `poly` | the same with the three kinds interleaved at one site | the same, at a site that sees three kinds with the same method names |
+| `churn` | make `SIZE` counters, exercise each, keep only the last batch of 16 | allocating closures and their contexts that die young |
+
+Each run returns `variant:phase:size:digest`, where the digest folds every call's result.
+The driver takes XS's result as the expectation, asserts that Iron Horse returns the same
+string, and asserts that the string names the case it ran.
+All four variants of a phase and size return the same digest, which shows the controls do the
+same work.
+
+The subject variant is `closures`, at 1,000, 10,000 and 100,000 instances.
+Three controls run every phase at 10,000:
+
+- `unfrozen`: the same makers without `harden`;
+- `class`: hardened classes with private fields and methods on the prototype;
+- `record`: one hardened methods record per kind, with the state passed explicitly as a plain
+  record (`state.methods.increment(state, delta)`), the shape a fixed-shape optimization
+  would approach.
+
+### Reading the output
+
+Each case prints one `HARDENED_CLOSURES` line: the median execution time of seven samples
+after one warmup on each engine, alternating which engine runs first; the ratio of Iron Horse
+to XS; both engines' computrons; and footprint.
+Times include Iron Horse's intrinsic linking and XS's script preparation, and exclude
+compilation and machine creation, as in the XS microbenchmark comparison.
+`HARDENED_CLOSURES_SAMPLES` lines keep the samples.
+`HARDENED_CLOSURES_RATIO` lines give the headline: the closure workload's time over each
+control's, both net of their `empty` runs, at 10,000 instances.
+
+Footprint comes from one more untimed Iron Horse run per case: the live slots and chunk bytes
+the run adds to a freshly linked machine, and those slots by kind (`instance`, `closure`,
+`reference`, `property`, `scalar` and `other`).
+Iron Horse collects nothing within a run, so for `churn` these count every instance made.
+For XS the line gives `currentHeapCount` and `currentChunksSize` at the end of the run, after
+whatever collections XS made during it.
+Neither engine reports allocations by object, closure and environment record separately;
+the Iron Horse census by slot kind is the closest measure.
+
+Iron Horse runs with its slot ceiling raised to `CONSENSUS_MAX_SLOT_CEILING`.
+The default ceiling of one million slots holds about 14,000 of these objects, so the
+100,000 sizes halt with `HeapExhausted` under the default profile.
+XS's time grows quadratically with the number of retained closure objects, so above 10,000
+instances its oracle run is its only sample.
+
+### Results at `458bfc565`
+
+[`results/hardened-closures-458bfc565.txt`](results/hardened-closures-458bfc565.txt) keeps the
+full output of one run on a shared 32-core Linux x86_64 host.
+Absolute times from that host are not CI's; read the ratios.
+All 28 cases returned the same digest on both engines.
+
+Times in milliseconds, net of the variant's `empty` run (Iron Horse about 1.0, XS about 0.1).
+"Calls only" subtracts the same size's `construct` run.
+
+| `closures` | Iron Horse | XS | Iron Horse / XS |
+|---|---|---|---|
+| construct 1,000 | 29.1 | 6.05 | 4.8 |
+| construct 10,000 | 300 | 613 | 0.49 |
+| construct 100,000 | 3,185 | 132,274 (one sample) | 0.02 |
+| calls only 1,000 | 18.5 | 2.6 | 7.1 |
+| calls only 10,000 | 313 | (noise; see below) | |
+| poly calls only 1,000 | 18.2 | 2.8 | 6.5 |
+| poly calls only 10,000 | 328 | | |
+| churn 1,000 | 35.3 | 2.75 | 12.8 |
+| churn 10,000 | 432 | 37.6 | 11.5 |
+| churn 100,000 | 3,695 | 259 (one sample) | 14.3 |
+
+| 10,000 instances | `closures` | `unfrozen` | `class` | `record` |
+|---|---|---|---|---|
+| Iron Horse construct | 300 | 85.8 | 29.4 | 20.7 |
+| Iron Horse calls only | 313 | 237 | 234 | 220 |
+| Iron Horse poly calls only | 328 | 235 | 252 | 216 |
+| Iron Horse churn | 432 | 142 | 99.0 | 86.6 |
+| XS construct | 613 | 194 | 5.64 | 3.18 |
+| XS calls only | | 34.0 | 25.6 | 27.3 |
+| XS churn | 37.6 | 15.8 | 9.84 | 8.29 |
+
+The printed headline ratios (`closures` over each control, net of `empty`, Iron Horse):
+construct 3.5x `unfrozen`, 10.2x `class`, 14.5x `record`;
+calls including construction 1.9x, 2.3x and 2.6x;
+poly likewise 2.0x, 2.2x and 2.6x;
+churn 3.0x, 4.4x and 5.0x.
+
+Footprint per instance, from `construct` at 10,000 net of `empty` (the same at every size):
+
+| | Iron Horse slots | Iron Horse chunk bytes | Iron Horse bytes (24 per slot) | XS slots | XS chunk bytes | XS bytes (32 per slot) |
+|---|---|---|---|---|---|---|
+| `closures` | 69 | 774 | 2,430 | 68.8 | 352 | 2,553 |
+| `unfrozen` | 55 | 146 | 1,466 | 68.7 | 352 | 2,551 |
+| `class` | 1 | 0 | 24 | 4.9 | 58 | 215 |
+| `record` | 5 | 0 | 120 | 4.7 | 58 | 209 |
+
+Iron Horse's 69 slots for a hardened instance are, by kind, 22 `instance`, 17 `scalar`,
+15 `reference`, 8 `closure` and 7 `other`; the unfrozen instance has the same except 10
+`scalar` and no `other`.
+So `harden` adds 14 slots and 628 chunk bytes to every instance, about 960 bytes, where XS's
+`harden` adds nothing (it sets flags).
+The `class` row undercounts: Iron Horse keeps private fields outside the slot and chunk
+arenas, which this census does not see.
+Computrons per instance agree with XS within 8% in every case, so the two meters charge this
+workload alike.
+
+Where the time goes on Iron Horse:
+
+- Construction is mostly `harden`: 300 ms hardened against 86 ms unfrozen, so about
+  21 microseconds of the 30 per instance freeze one object and its seven methods.
+- A call on a hardened closure object costs 1.3x to 1.4x a call on any control, and the
+  unfrozen closure object calls as fast as the class and record controls.
+  Since the unfrozen object makes the same closure calls, the difference points at the
+  lookup of own methods on a frozen object rather than at the call.
+- The three-kind site costs about the same as the one-kind site on every variant (within
+  8%), so today nothing at a call site depends on seeing one kind.
+- Churn costs more per instance than construction (43 against 30 microseconds), and it
+  retains all of it: about 2.4 KB per instance made, until the run ends.
+
+XS's construction time grows quadratically with the number of retained closure objects,
+hardened or not (6 ms, 613 ms and 132 s for 1,000, 10,000 and 100,000), while its `class`
+and `record` controls and its churn stay linear.
+At 10,000 and above that cost swamps everything else in XS's time, so the XS calls-only
+difference at those sizes is noise, and Iron Horse / XS below 1 there says nothing about
+Iron Horse.
+At 1,000, where XS is linear, Iron Horse takes 4.8x XS to construct, 7x to call and 13x to
+churn.
+
+### Pull request #1346
+
+Pull request #1346 (exploit frozen ordinary objects) is the kind of change this benchmark
+should reward, so it was measured against its parent, #1303's head, with this benchmark's
+files copied into both (two passes, alternating which revision runs first;
+[`results/hardened-closures-pr1346.txt`](results/hardened-closures-pr1346.txt)).
+Iron Horse means of the two passes, in milliseconds:
+
+| `closures` | parent | #1346 | ratio |
+|---|---|---|---|
+| construct 1,000 | 33.0 | 27.8 | 0.84 |
+| construct 10,000 | 312 | 271 | 0.87 |
+| calls 10,000 | 576 | 530 | 0.92 |
+| poly 10,000 | 540 | 536 | 0.99 |
+| churn 10,000 | 366 | 321 | 0.88 |
+| `unfrozen` calls 10,000 | 300 | 331 | 1.10 |
+| `record` calls 10,000 | 273 | 285 | 1.05 |
+
+Digests, computrons and live slots are identical on both revisions.
+#1346 cuts the chunk bytes a hardened instance adds from 656 to 420 and construction time by
+about 14%, and leaves the 69 slots per instance and the per-call cost (calls minus construct:
+265 against 260 ms) where they were.
+So it moves the first item below (hardening a fresh object), not yet the second (the lookup)
+or the third (the per-instance slots).
+The controls' 5% and 10% slowdowns are within this host's run-to-run noise (two passes);
+a decision on #1346 would need its own milestone-grade measurement.
+
+### What an optimization has to change to win
+
+A change wins here when it moves `closures` toward `record` without moving the controls.
+The numbers say where the room is:
+
+1. **Hardening a fresh object of a known shape.**
+   Seven tenths of construction time, and 14 slots and 628 bytes per instance, are
+   `harden`'s.
+   If makers' results were recognized as instances of one shape (the same property names in
+   the same order, each a function from the same code), the 14 slots and the integrity
+   work could come from the shape rather than be rebuilt per instance.
+   (This run did not attribute those slots to particular properties.)
+2. **Property lookup on frozen objects.**
+   Calls on frozen closure objects are 1.3x to 1.4x slower than on unfrozen ones.
+   A frozen object's layout never changes, so a lookup can be resolved once per shape.
+   That is the kind of change pull request #1346 makes for frozen ordinary objects.
+3. **Per-instance closure records.**
+   An unfrozen instance still costs 55 slots and 146 bytes against the record control's 5
+   slots.
+   A shape that shares the code pointers, function metadata and method table, and keeps
+   only one context of captured cells per instance, would approach the `record` row:
+   about 2.3 KB per instance saved at 10,000 instances, and the same for every churned
+   instance.
+
+A change that only speeds up the call itself would move every variant alike and leave the
+ratios where they are.
+
+### An Iron Horse divergence this workload found
+
+At `458bfc565`, an array element or integer-keyed property that Iron Horse creates from the
+value of a `const` binding is read-only.
+In strict mode a later write to it throws `TypeError: set ?: not writable`; in sloppy mode
+the write is silently dropped.
+XS and the specification make the element writable.
+
+```js
+'use strict';
+const value = 7;
+const array = [];
+array.push(value);
+array[0] = 8; // Iron Horse: TypeError. XS: array[0] === 8.
+```
+
+The `const` can be one step removed: a maker that ends `return self;` with `const self`
+produces values whose array elements are read-only once pushed.
+A value read from a `const` binding appears to carry the binding's read-only slot flag, and
+the paths that create elements keep it: for example, the `None` arm of `ordinary_index_set` in
+`ironhorse-vm/src/interp/property/indexed.rs` stores the incoming value's flags unchanged.
+Both `array[index] = value` and `push` show the fault; named properties do not.
+The first version of `churn` overwrote a ring of 16 instances in place and diverged from XS
+from its 33rd instance.
+`churn` now replaces whole batches instead, so the benchmark measures what it is for; the bug
+is left for its own fix.
+
 ## Code size (F106/F122)
 
 The envelope's other footprint clause — "code size within 2x of `libxs.a`" —
