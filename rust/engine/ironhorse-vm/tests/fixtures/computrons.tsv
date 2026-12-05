@@ -1,4 +1,4 @@
-# ironhorse-meter-10 runtime cost corpus: label, source, halt, result, raw, computrons
+# ironhorse-meter-11 runtime cost corpus: label, source, halt, result, raw, computrons
 dispatch	1+2*3	return	7	804120	12
 slots	var a={x:1,y:2}; a.x+a.y	return	3	2247776	34
 default-key	var a={}; a.length=3; a.length	return	3	1886512	28
@@ -79,3 +79,4 @@ generic-splice-proxy	Array.prototype.splice.call(new Proxy([1,2],{}),0,2).join()
 proxy-wide-index	Array.prototype.indexOf.call(new Proxy({length:2**32+3},{}),1,2**32)	return	-1	3295536	50
 split-captures	'a,b'.split(/(,)/).length	return	3	5059000	77
 gopds-index-keys	Reflect.ownKeys(Object.getOwnPropertyDescriptors(new Uint8Array(4))).length	return	4	2438192	37
+new-eval	function f(a){var x=a;try{new eval('x')}catch(e){return e instanceof TypeError?x:0}} f(7)	return	7	5888536	89
