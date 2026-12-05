@@ -12,12 +12,11 @@ import {
 } from '../src/drivers/child-process.js';
 
 /**
- * `killProcessGroup` aims a signal at a negative pid, so it is the one
- * helper in the driver layer that can reach a process the sandbox does
- * not own: Node leaves `child.pid` populated after the child is reaped,
- * and the kernel is free to reissue that pgid to an unrelated process
- * group belonging to the same user.  These tests pin the guard that
- * keeps the signal on the live-child path.
+ * `killProcessGroup` aims a signal at a negative pid: the whole process
+ * group a detached child leads, including the members that outlive the
+ * leader.  These tests pin that the signal reaches a live group whether or
+ * not Node has already reaped the leader, and that a group that is gone
+ * is accepted silently.
  */
 
 /**
@@ -78,28 +77,52 @@ test('killProcessGroup tolerates an already-exited child', async t => {
   t.notThrows(() => killProcessGroup(child, 'SIGKILL'));
 });
 
-test('killProcessGroup does not signal a reused pgid', async t => {
+/**
+ * Whether any process in the group `pgid` still exists.
+ *
+ * @param {number} pgid
+ */
+const groupAlive = pgid => {
+  try {
+    process.kill(-pgid, 0);
+    return true;
+  } catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code === 'ESRCH') return false;
+    throw e;
+  }
+};
+
+test('killProcessGroup signals the members an exited leader left behind', async t => {
   t.timeout(20_000);
-  // Stand in for the dangerous shape: a reaped child whose recorded pid
-  // now names somebody else's process group.  The bystander here is a
-  // live group we own, so an unguarded `process.kill(-pid, …)` would
-  // destroy it and fail this test.
-  const bystander = spawnDetachedSleeper(t);
-  const bystanderExited = whenExited(bystander);
-  const reaped = /** @type {import('child_process').ChildProcess} */ (
-    /** @type {unknown} */ ({
-      pid: bystander.pid,
-      exitCode: 0,
-      signalCode: null,
-    })
-  );
-  killProcessGroup(reaped, 'SIGKILL');
-  const survived = await Promise.race([
-    bystanderExited.then(() => false),
-    new Promise(resolve => setTimeout(() => resolve(true), 250)),
-  ]);
-  t.true(survived, 'the unrelated process group must be untouched');
-  t.is(bystander.exitCode, null);
+  // The leader forks a member into its group and exits at once, so Node
+  // reaps the leader while the member lives on with the leader's pid as
+  // its pgid. That is the shape bwrap leaves when its outer process dies
+  // before the namespace init has bound its lifetime to it, and the one
+  // the supervisor's SIGKILL escalation exists for.
+  const leader = spawn('/bin/sh', ['-c', 'sleep 60 & exit 0'], {
+    detached: true,
+    stdio: 'ignore',
+  });
+  leader.unref();
+  const pgid = /** @type {number} */ (leader.pid);
+  t.teardown(() => {
+    try {
+      process.kill(-pgid, 'SIGKILL');
+    } catch {
+      // Already gone.
+    }
+  });
+  await whenExited(leader);
+  t.is(leader.exitCode, 0);
+  t.true(groupAlive(pgid), 'the member keeps the group alive');
+
+  killProcessGroup(leader, 'SIGKILL');
+  const deadline = Date.now() + 5000;
+  while (groupAlive(pgid) && Date.now() < deadline) {
+    // eslint-disable-next-line no-await-in-loop
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  t.false(groupAlive(pgid), 'the group must be gone after SIGKILL');
 });
 
 test('killProcessGroup ignores a child that never spawned', t => {

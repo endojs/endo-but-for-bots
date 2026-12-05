@@ -1154,6 +1154,71 @@ test.serial(
   },
 );
 
+test.serial(
+  'bwrap timeouts across startup leave no orphaned namespace init',
+  async t => {
+    t.timeout(60_000);
+    // eslint-disable-next-line @jessie.js/safe-await-separator
+    if (!(await bwrapCheck(t))) return;
+    const driver = makeBwrapDriver({ env: {} });
+    const { powers, tmpdirs } = makeStubScratchProvider();
+    const factory = makeSandboxFactory({
+      drivers: harden([driver]),
+      scratchProvider: powers,
+    });
+    const handle = await E(factory).make(
+      harden({ rootfs: { kind: 'host-bind' }, network: 'none' }),
+    );
+    t.teardown(async () => {
+      await E(handle).dispose();
+      for (const dir of tmpdirs)
+        nodeFs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    // A SIGTERM that lands while bwrap is still setting up kills the outer
+    // bwrap, which has no handler for it, but not the namespace init it has
+    // already cloned: a pid namespace's init takes no signal from the host
+    // but SIGKILL and SIGSTOP, and until it has bound its lifetime to the
+    // outer bwrap with --die-with-parent, the outer's death leaves it
+    // sleeping, reparented to pid 1, in the slice's process group. Where in
+    // that window a timeout lands depends on the host's load, so a spread
+    // of timeouts around bwrap's startup time is swept. Each must leave the
+    // group gone, whichever member exited first.
+    /**
+     * @param {number} timeoutMs
+     * @returns {Promise<boolean>} whether the timeout fired after admission
+     */
+    const sweep = async timeoutMs => {
+      /** @type {Error | undefined} */
+      let admissionError;
+      const timed = await E(handle)
+        .spawn(
+          harden(['/bin/sh', '-c', 'trap "" TERM; while :; do sleep 60; done']),
+          harden({ timeoutMs, captureStdout: false, captureStderr: false }),
+        )
+        .catch(e => {
+          admissionError = /** @type {Error} */ (e);
+          return undefined;
+        });
+      if (timed === undefined) {
+        t.regex(/** @type {Error} */ (admissionError).message, /timed out/);
+        return false;
+      }
+      const pid = await E(timed).pid();
+      await t.throwsAsync(() => E(timed).wait(), { message: /timed out/ });
+      await waitForProcessGroupGone(pid);
+      return true;
+    };
+    const timeouts = [5, 10, 15, 20, 25, 30, 40];
+    let admitted = 0;
+    for (const timeoutMs of timeouts) {
+      // eslint-disable-next-line no-await-in-loop
+      if (await sweep(timeoutMs)) admitted += 1;
+    }
+    t.log(`${admitted} of ${timeouts.length} timeouts fired after admission`);
+  },
+);
+
 test.serial('bwrap parent death leaves no owned process group', async t => {
   t.timeout(20_000);
   // eslint-disable-next-line @jessie.js/safe-await-separator

@@ -195,37 +195,38 @@ harden(readableToAsyncIterable);
  * gone, which is the success case for a termination path; anything else
  * is a live failure the supervisor must see.
  *
- * Signalling a group only happens while the child is demonstrably live.
- * Node leaves `child.pid` populated after the child has been reaped, so
- * an unguarded `process.kill(-pid, …)` on an exited child aims a signal
- * at a pgid the kernel is free to have handed to somebody else — the
- * one failure mode where this function kills a process it does not own.
- * `child.pid` is also `undefined` when the spawn itself failed, and
- * exactly one of `exitCode` / `signalCode` becomes non-null once Node
- * reaps the child, while both are null for a live one.
+ * The group is signaled whether or not its leader is still alive. A
+ * process group outlives its leader: it exists until its last member
+ * exits, and the kernel keeps the pgid reserved for exactly that long, so
+ * a signal aimed at the group of a reaped leader reaches the members the
+ * leader left behind and nothing else. Those orphans are what this
+ * function is for. bwrap leaves one when its outer process dies on
+ * SIGTERM before the namespace init has bound its lifetime to it with
+ * `--die-with-parent`: a pid namespace's init takes no signal from the
+ * host but SIGKILL and SIGSTOP, so the init sleeps on, reparented to pid
+ * 1, with the leader's pid as its pgid, until the group is killed.
  *
- * Declining to signal returns normally rather than throwing: the
- * caller's desired end state — that process group is gone — already
- * holds, which is the same reason `ESRCH` is swallowed below. The
- * supervisor treats any error out of a driver kill as a live backend
- * failure, so reporting here would manufacture a cleanup error out of
- * an ordinary already-exited process.
+ * An earlier version declined to signal once Node had reaped the leader,
+ * so that a pgid the kernel had since handed to an unrelated group could
+ * not be hit. That made every escalation past a dead leader a no-op,
+ * which is how the orphans above survived. The reuse it guarded against
+ * needs the group to be empty already, the pid space to wrap around
+ * within the one grace period the supervisor allows after the leader's
+ * exit, and the new holder of the pid to have made itself a group leader
+ * (a pid that leads no group answers `ESRCH`). The supervisor's bounded
+ * reap wait is what keeps that window short.
  *
- * The check remains a narrow TOCTOU: the child can exit between the
- * guard and the signal. It cannot be closed from here, because the pid
- * only becomes reusable once Node reaps the child, and that is the very
- * transition being observed. The guard removes the window that stays
- * open indefinitely — an already-reaped child — and leaves the residual
- * one, which is bounded by a single turn.
+ * `child.pid` is `undefined` when the spawn itself failed; there is no
+ * group to signal then, and returning normally matches `ESRCH`: the
+ * caller's desired end state already holds.
  *
  * @param {import('child_process').ChildProcess} child
  * @param {NodeJS.Signals | number} signal
  * @returns {void}
  */
 export const killProcessGroup = (child, signal) => {
-  const { pid, exitCode, signalCode } = child;
+  const { pid } = child;
   if (pid === undefined) return;
-  if (exitCode !== null || signalCode !== null) return;
   try {
     process.kill(-pid, signal);
   } catch (e) {
