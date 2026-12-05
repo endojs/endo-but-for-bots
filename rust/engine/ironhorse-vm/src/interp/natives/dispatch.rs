@@ -1503,6 +1503,14 @@ impl Interp {
                         // coercion the spec allows (`SymbolDescriptiveString`):
                         // `Symbol(<description>)`. (Implicit coercion still
                         // throws — that path stays in [`Self::run`].)
+                        // `new String(sym)` is not that call: with a
+                        // NewTarget, step 2 is ToString(value), which
+                        // throws for a Symbol (ECMA-262 22.1.1.1).
+                        Kind::Symbol if has_target => {
+                            return Err(self.catchable_type_error_msg(
+                                "cannot coerce symbol to string".into(),
+                            ));
+                        }
                         Kind::Symbol => {
                             let units = self.symbol_descriptive_units(a);
                             let off = self.chunks.alloc(&units_to_be16(&units));
@@ -2382,7 +2390,9 @@ impl Interp {
             | NativeMethod::GeneratorNext
             | NativeMethod::GeneratorReturn
             | NativeMethod::GeneratorThrow
-            | NativeMethod::AsyncIteratorIdentity => {
+            | NativeMethod::AsyncIteratorIdentity
+            | NativeMethod::IteratorDispose
+            | NativeMethod::AsyncIteratorAsyncDispose => {
                 self.native_method_iterator(m, base, argc, code, this, arg0)?
             }
             NativeMethod::MapSizeGetter
@@ -2509,6 +2519,8 @@ impl Interp {
             | NativeMethod::AsyncDisposableStackDefer
             | NativeMethod::AsyncDisposableStackMove
             | NativeMethod::AsyncDisposableStackDisposeAsync
+            | NativeMethod::DisposableStackDisposedGetter
+            | NativeMethod::AsyncDisposableStackDisposedGetter
             | NativeMethod::ProxyRevocable
             | NativeMethod::ProxyRevoke
             | NativeMethod::ObjectGetPrototypeOf
@@ -5600,6 +5612,10 @@ impl Interp {
                 self.resume_generator(code, gen, arg0, GenStatus::Throw)?
             }
             NativeMethod::AsyncIteratorIdentity => this,
+            NativeMethod::IteratorDispose => self.iterator_dispose(code, this)?,
+            NativeMethod::AsyncIteratorAsyncDispose => {
+                self.async_iterator_async_dispose(code, this)?
+            }
             _ => unreachable!("not one of the iterator and generator methods"),
         };
         Ok(NativeResult::Value(result))
@@ -6359,7 +6375,9 @@ impl Interp {
             | NativeMethod::AsyncDisposableStackAdopt
             | NativeMethod::AsyncDisposableStackDefer
             | NativeMethod::AsyncDisposableStackMove
-            | NativeMethod::AsyncDisposableStackDisposeAsync => {
+            | NativeMethod::AsyncDisposableStackDisposeAsync
+            | NativeMethod::DisposableStackDisposedGetter
+            | NativeMethod::AsyncDisposableStackDisposedGetter => {
                 self.explicit_resource_method(m, this, base, argc, code)?
             }
             // `Proxy.revocable(target, handler)` (`fx_Proxy_revocable`): a fresh
