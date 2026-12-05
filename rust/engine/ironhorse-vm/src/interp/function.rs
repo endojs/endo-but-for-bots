@@ -54,8 +54,29 @@ impl Interp {
                 value: Payload::Reference(prototype),
                 ..
             } => prototype,
-            _ => fallback,
+            _ => {
+                self.function_realm_check(constructor)?;
+                fallback
+            }
         })
+    }
+
+    /// The abrupt half of `GetFunctionRealm(constructor)` (ECMA-262 7.3.24),
+    /// which `GetPrototypeFromConstructor` consults for the fallback
+    /// prototype: Ironhorse has one realm, so the only observable outcome is
+    /// the `TypeError` for a revoked Proxy. Like XS's
+    /// `fxGetPrototypeFromConstructor` (xsFunction.c), only the constructor's
+    /// own layer is checked, with XS's message.
+    pub(super) fn function_realm_check(
+        &mut self,
+        constructor: crate::value::SlotIndex,
+    ) -> Result<(), Step> {
+        match self.proxies.get(&constructor) {
+            Some(data) if data.revoked => {
+                Err(self.catchable_type_error_msg("(proxy).prototype: no handler".into()))
+            }
+            _ => Ok(()),
+        }
     }
 
     /// The `[[Prototype]]` of a derived class's prototype object
@@ -136,7 +157,10 @@ impl Interp {
                 value: Payload::Reference(prototype),
                 ..
             } => Some(prototype),
-            _ => None,
+            _ => {
+                self.function_realm_check(target)?;
+                None
+            }
         })
     }
 
@@ -630,39 +654,75 @@ impl Interp {
     }
 
     pub(super) fn slot_is_constructor(&self, r: crate::value::SlotIndex) -> bool {
-        // Follow proxy and bound-function targets in a loop: both chains are
-        // acyclic (each wrapper's target already exists when the wrapper is
-        // minted) but a guest can make them a million links long.
+        self.wrapped_capability(r, XS_CAN_CONSTRUCT_FLAG)
+    }
+
+    /// Whether `r` has `[[Call]]` (`capability` is `XS_CAN_CALL_FLAG`) or
+    /// `[[Construct]]` (`XS_CAN_CONSTRUCT_FLAG`): for `[[Construct]]`, a
+    /// bound function answers for its target. A Proxy answers with what it
+    /// was created with (ECMA-262 10.5.14 ProxyCreate steps 6-7): a revoked
+    /// one from its flag bits, as XS does, a live one from its
+    /// [`ProxyData`]. A live Proxy that does not know yet (one restored from
+    /// a snapshot) learns it here, with every unknown Proxy on the way down,
+    /// so a chain is walked at most once rather than once per question. The
+    /// walk is a loop: wrapper chains are acyclic (each wrapper's target
+    /// already exists when the wrapper is minted) but a guest can make them a
+    /// million links long.
+    fn wrapped_capability(&self, r: crate::value::SlotIndex, capability: u8) -> bool {
+        let known = |data: &ProxyData| {
+            if capability == XS_CAN_CALL_FLAG {
+                data.call.get()
+            } else {
+                data.construct.get()
+            }
+        };
+        let mut unknown = Vec::new();
         let mut r = r;
-        loop {
+        let answer = loop {
             if let Some(data) = self.proxies.get(&r) {
                 if data.revoked {
-                    return false;
+                    break self.slots.get(r).flag & capability != 0;
                 }
+                if let Some(answer) = known(data) {
+                    break answer;
+                }
+                unknown.push(r);
                 r = data.target;
                 continue;
+            }
+            if capability == XS_CAN_CALL_FLAG {
+                break self.functions.contains_key(&r);
             }
             if let Some(data) = self.bound_functions.get(&r) {
                 r = data.target;
                 continue;
             }
-            break;
-        }
-        match self.functions.get(&r) {
-            Some(fi) if fi.method.is_some() => false,
-            Some(fi) if fi.native.is_some() => {
-                !matches!(fi.native, Some(Native::Host | Native::Eval))
+            break match self.functions.get(&r) {
+                Some(fi) if fi.method.is_some() => false,
+                Some(fi) if fi.native.is_some() => {
+                    !matches!(fi.native, Some(Native::Host | Native::Eval))
+                }
+                Some(fi) => !fi.is_generator && self.ctor_prototype.contains_key(&r),
+                None => false,
+            };
+        };
+        for proxy in unknown {
+            if let Some(data) = self.proxies.get(&proxy) {
+                if capability == XS_CAN_CALL_FLAG {
+                    data.call.set(Some(answer));
+                } else {
+                    data.construct.set(Some(answer));
+                }
             }
-            Some(fi) => !fi.is_generator && self.ctor_prototype.contains_key(&r),
-            None => false,
         }
+        answer
     }
 
     /// Whether a heap instance has `[[Call]]`: a function instance, or a live
     /// proxy whose target is (recursively) callable (ECMA-262 10.5.12 gates
     /// `[[Call]]` on the target being callable).
     pub(super) fn slot_is_callable(&self, r: crate::value::SlotIndex) -> bool {
-        // Follow proxy targets in a loop (see `slot_is_constructor`).
+        // Follow proxy targets in a loop (see `wrapped_capability`).
         let mut r = r;
         loop {
             if self.functions.contains_key(&r) {
@@ -673,6 +733,16 @@ impl Interp {
                 _ => return false,
             }
         }
+    }
+
+    /// Whether a heap instance has `[[Call]]` for `typeof` and ProxyCreate:
+    /// [`Self::slot_is_callable`], except that a revoked Proxy keeps the
+    /// `[[Call]]` it was created with (ECMA-262 10.5.14 step 6), read from its
+    /// `XS_CAN_CALL_FLAG` as XS's `typeof` does. The `call`/`apply`/`bind`
+    /// checks keep [`Self::slot_is_callable`], which, like XS's
+    /// `fxIsFunction`, follows the Proxy's target and so refuses a revoked one.
+    pub(super) fn slot_has_call(&self, r: crate::value::SlotIndex) -> bool {
+        self.wrapped_capability(r, XS_CAN_CALL_FLAG)
     }
 
     /// [[Get]] of a property whose own descriptor is `own`: its value, or

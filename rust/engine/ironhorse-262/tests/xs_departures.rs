@@ -731,13 +731,6 @@ const GAPS: &[Row] = &[
         why: "%StringIteratorPrototype% is its own object, tagged `String Iterator`, and %ArrayIteratorPrototype% is tagged `Array Iterator`; Ironhorse shares one untagged prototype",
     },
     Row {
-        program: "var r = Proxy.revocable(() => 1, {}); r.revoke(); try { new r.proxy(); 'constructed' } catch (e) { e.message }",
-        ironhorse: "(proxy).construct: no handler",
-        xs: "new: proxy is not a constructor",
-        v8: "r.proxy is not a constructor",
-        why: "a Proxy keeps [[Construct]] from its target through revocation; Ironhorse drops the target on revocation and throws the revocation error",
-    },
-    Row {
         program: "var log = []; var src = {next: function () { return {done: false, value: 1}; }, return: function () { try { it.return(); log.push('no throw'); } catch (e) { log.push(e.name); } return {}; }}; Object.setPrototypeOf(src, Iterator.prototype); var it = src.map(function (x) { return x; }); it.next(); it.return(); log.join()",
         ironhorse: "no throw",
         xs: "TypeError",

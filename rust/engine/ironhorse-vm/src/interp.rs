@@ -476,6 +476,14 @@ pub const XS_DONT_MARSHALL_FLAG: u8 = 64;
 /// `fxNewEnvironmentInstance` stamps it so the instance is never mistaken for an
 /// ordinary object; ironhorse's `with`-environment head carries it for fidelity.
 pub const XS_EXOTIC_FLAG: u8 = 1;
+/// XS instance-slot flag bits (`xsAll.h` `XS_CAN_CALL_FLAG = 2`,
+/// `XS_CAN_CONSTRUCT_FLAG = 4`): `fx_Proxy` stamps them on a Proxy's head slot
+/// from its target when it creates the Proxy, so the Proxy keeps `[[Call]]` and
+/// `[[Construct]]` after revocation drops the target (ECMA-262 10.5.14
+/// ProxyCreate steps 6-7). Ironhorse reads them only for a revoked Proxy; a
+/// live one answers from its [`ProxyData`].
+pub const XS_CAN_CALL_FLAG: u8 = 2;
+pub const XS_CAN_CONSTRUCT_FLAG: u8 = 4;
 /// XS property-slot flag bit (`xsAll.h` `XS_INTERNAL_FLAG = 1`): an instance's
 /// internal (non-JS-visible) slot. The environment behavior slot carries it.
 pub const XS_INTERNAL_FLAG: u8 = 1;
@@ -695,6 +703,15 @@ struct ProxyData {
     target: crate::value::SlotIndex,
     handler: crate::value::SlotIndex,
     revoked: bool,
+    /// Whether this live Proxy has `[[Call]]` and `[[Construct]]`, which
+    /// ProxyCreate fixes from its target (ECMA-262 10.5.14 steps 6-7), so the
+    /// question costs one step rather than a walk to the end of the chain.
+    /// `make_proxy` fills both; a Proxy restored from a snapshot starts
+    /// unknown and learns them the first time it is asked
+    /// (`Interp::wrapped_capability`). Derived from the target, so neither
+    /// is persisted.
+    call: std::cell::Cell<Option<bool>>,
+    construct: std::cell::Cell<Option<bool>>,
 }
 
 /// How a `[[Get]]` that may cross Proxy layers is metered, carried as one
@@ -3234,9 +3251,8 @@ impl Interp {
         // ordinary object with a null prototype (neither `toString` nor
         // `valueOf`, so `ToPrimitive` fails instead of producing the
         // generic reference stub). A Proxy keeps its target out of its
-        // own prototype slot, so it is not such an object: `String(proxy)`
-        // reaches the target's `toString` through the default traps.
-        // Record the harness's `TypeError`
+        // own prototype slot, so it is judged by its live target chain
+        // (`completion_coercion_fails`). Record the harness's `TypeError`
         // here, without rewriting the engine's verdict: the differential
         // harness folds it into an abort through `RunOutcome::host_coerced`
         // and an embedder keeps the completion. The throw is post-run in
@@ -3247,12 +3263,8 @@ impl Interp {
         } else if completion.kind == Kind::Symbol {
             Some("TypeError: cannot coerce symbol to string".to_string())
         } else if let Payload::Reference(object) = completion.value {
-            (completion.kind == Kind::Reference
-                && self.instance_prototype(object).is_null()
-                && !self.arrays.contains_key(&object)
-                && !self.proxies.contains_key(&object)
-                && self.native_of(object).is_none())
-            .then(|| "TypeError: cannot coerce object to string".to_string())
+            (completion.kind == Kind::Reference && self.completion_coercion_fails(object))
+                .then(|| "TypeError: cannot coerce object to string".to_string())
         } else {
             None
         };
@@ -3765,3 +3777,24 @@ mod string_decode_instrumentation {
 }
 
 mod reused_boot_native_tests;
+
+impl Interp {
+    /// Whether the oracle shim's post-run `String(result)` of the object
+    /// completion `object` throws, decided without running guest code: a bare
+    /// ordinary object with a null prototype has neither `toString` nor
+    /// `valueOf`. A Proxy instance carries no prototype of its own, so it is
+    /// judged by the object its live targets lead to (a trap-less proxy over
+    /// `{}` renders `[object Object]`); a revoked layer makes `[[Get]]` throw.
+    fn completion_coercion_fails(&self, object: crate::value::SlotIndex) -> bool {
+        let mut object = object;
+        while let Some(data) = self.proxies.get(&object) {
+            if data.revoked {
+                return true;
+            }
+            object = data.target;
+        }
+        self.instance_prototype(object).is_null()
+            && !self.arrays.contains_key(&object)
+            && self.native_of(object).is_none()
+    }
+}

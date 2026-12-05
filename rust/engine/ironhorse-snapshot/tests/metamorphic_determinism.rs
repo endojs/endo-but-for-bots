@@ -163,8 +163,6 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
     // Images record `ironhorse-meter-10`, a byte longer than the name
     // before it: the three format markers and both blob arms move, each arm
     // measured under its own provider. The heap and the geometry do not.
-    // `ironhorse-meter-11` moves the same five the same way; the meter-4 and
-    // meter-5 markers, which name their own release, hold.
     let mut previous = session.machine().snapshot_image(&sig).unwrap().into_image();
     // Historical hashes describe the platform profile. Normalize only SIGN.
     let mut platform_signature = sig.encode();
@@ -176,13 +174,13 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
     assert_eq!(
         hex_sha256(&ironhorse_snapshot::write_machine_unchecked(&previous)),
         // F189 reserves MAX for environments; symbol IDs now start at MAX-1.
-        "ee9934a0afe948a7ef3b9d7aa7cb33aa5bee609258f3b57e9fed0b600503cebe"
+        "d8cb72ebe0164a0db169e35d019d0802862df24b0663e3ae232dfabf16c593c1"
     );
     previous.meter.cost_table_version = "ironhorse-meter-5".into();
     assert_eq!(
         hex_sha256(&ironhorse_snapshot::write_machine_unchecked(&previous)),
         // F189 reserves MAX for environments; symbol IDs now start at MAX-1.
-        "4ae5db1571c7cfb3f48fc3230ce4ea31e4dc5c763182de411889f2b1950138e6"
+        "ab44062b0219a88e61e5ffc7d5b15abebbae1ae627973f5f2ef94a34d6b76670"
     );
 
     let mut format19 = session.machine().snapshot_image(&sig).unwrap().into_image();
@@ -190,7 +188,7 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
     format19.version.format_version = 19;
     assert_eq!(
         hex_sha256(&ironhorse_snapshot::write_machine_unchecked(&format19)),
-        "22d831458cae2d0a3f75b00a9c79744c6eade7919f57d98b8352730b69eb7d5b"
+        "c2b0e044a6969dae43e08c449d4d44a7c92b1e4176328d0d1b4a6c2cc7a26893"
     );
 
     let mut format20 = session.machine().snapshot_image(&sig).unwrap().into_image();
@@ -198,7 +196,7 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
     format20.version.format_version = 20;
     assert_eq!(
         hex_sha256(&ironhorse_snapshot::write_machine_unchecked(&format20)),
-        "140c8e5798f22ca5d2977c7cf440cf1daebb61da97f5c01358dd3e2931a6f42e"
+        "3a23ecb8182773a852648d1ffb119692290d7a268ad4c86646321ad487fe3d86"
     );
 
     let mut format21 = session.machine().snapshot_image(&sig).unwrap().into_image();
@@ -206,7 +204,7 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
     format21.version.format_version = 21;
     assert_eq!(
         hex_sha256(&ironhorse_snapshot::write_machine_unchecked(&format21)),
-        "6b34679ad613f6728650555f5aea28c96dfcf5226e4fff128936547abad2a335"
+        "cb3a470654b1cdee248e2245c441ea65074543f557a86d265e3550b9af658246"
     );
 
     let blob = session
@@ -461,7 +459,7 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
             // (`FNRG`). This fixture holds neither, so the atoms are absent
             // and only the VERS payload moves; the manifest's schema below
             // moves with it.
-            "538a63c68facfe2fea7bb93118b1caf22ffef31cb0a100a172211c2aae77a82b"
+            "1c6e29a4effd72f7a53c9915415c9bba0cc0baee482c0654d3c4ae132d12c7c4"
         } else {
             // F189 reserved IDs, with the deterministic provider SIGN.
             // Re-pinned for format version 23 alongside the platform pin,
@@ -481,7 +479,7 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
             // `deterministic-math` is on, and the final blob (unlike the
             // markers above) is not signature-normalized. Re-pinned for
             // format version 25 / store schema 37 with the platform arm.
-            "b0fa41ed01f870edddc9b8ea635cbaad7bebf649c6ec51c3aa6e0710753af223"
+            "61610358c892d5fcebbb242d0a110711004c3b831f5254d6ec93bd8f07eb68ca"
         },
         "canonical final blob hash"
     );
@@ -533,7 +531,7 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
         ),
         // The same under both math providers: the boot heap's shape does
         // not depend on the provider, only the signature's fingerprint does.
-        (1103, 17240, 1103, 1103, 17240, 0),
+        (1109, 17378, 1109, 1109, 17378, 0),
         "epoch-3 manifest geometry"
     );
 }

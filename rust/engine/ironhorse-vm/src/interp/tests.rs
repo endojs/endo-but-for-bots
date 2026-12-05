@@ -682,6 +682,61 @@ fn restored_proxy_metadata_takes_precedence_over_a_runnable_body() {
     assert_restored_overlap_calls_target(&mut interp);
 }
 
+/// A Proxy's `[[Call]]` and `[[Construct]]` are fixed when it is created
+/// (ECMA-262 10.5.14 ProxyCreate steps 6-7), so `slot_has_call` and
+/// `slot_is_constructor` answer from the Proxy's own `ProxyData` instead of
+/// walking to the end of its chain. A walk made creating an n-layer chain
+/// cost n squared steps. Taking the innermost target's function row away
+/// shows a Proxy does not look at it. A Proxy restored from a snapshot does
+/// not know yet; the first question walks its chain once and teaches every
+/// Proxy on it.
+#[test]
+fn a_proxy_answers_call_and_construct_from_its_own_flags() {
+    let (code, symbols) = ironhorse_compile::compile_atoms(
+        "var f = function () {}; var p = f; \
+         for (var i = 0; i < 1000; i++) p = new Proxy(p, {}); \
+         var q = {}; for (var i = 0; i < 1000; i++) q = new Proxy(q, {}); 0",
+    )
+    .unwrap();
+    let mut interp = Interp::new();
+    interp.link_intrinsics(&crate::parse_symbols(&symbols));
+    assert!(interp.run(&code).completed);
+    let global = |interp: &Interp, name: &str| {
+        let id = *interp.symbol_ids.get(name).unwrap();
+        match interp
+            .boot_chain_get(interp.environment.global_obj, id)
+            .value
+        {
+            Payload::Reference(r) => r,
+            _ => panic!("{name} is an object"),
+        }
+    };
+    let (f, p, q) = (
+        global(&interp, "f"),
+        global(&interp, "p"),
+        global(&interp, "q"),
+    );
+    let forget = |interp: &Interp| {
+        for data in interp.proxies.values() {
+            data.call.set(None);
+            data.construct.set(None);
+        }
+    };
+    let middle = match interp.proxies.get(&p) {
+        Some(data) => (0..500).fold(data.target, |r, _| interp.proxies.get(&r).unwrap().target),
+        None => panic!("p is a Proxy"),
+    };
+    assert!(interp.slot_has_call(p) && interp.slot_is_constructor(p));
+    assert!(!interp.slot_has_call(q) && !interp.slot_is_constructor(q));
+    forget(&interp);
+    assert!(interp.slot_has_call(p) && interp.slot_is_constructor(p));
+    assert!(!interp.slot_has_call(q) && !interp.slot_is_constructor(q));
+    interp.functions.remove(&f);
+    assert!(!interp.slot_has_call(f) && !interp.slot_is_constructor(f));
+    assert!(interp.slot_has_call(p) && interp.slot_is_constructor(p));
+    assert!(interp.slot_has_call(middle) && interp.slot_is_constructor(middle));
+}
+
 fn callable_overlap_fixture() -> (Interp, FunctionStateSnapshot, u32, u32) {
     let (code, symbols) = ironhorse_compile::compile_atoms(
         "function candidate(){return 11;} function target(){return 22;} var handler={}; 0",

@@ -59,10 +59,12 @@ mod tests;
 impl Interp {
     pub fn new() -> Interp {
         let mut slots = SlotArena::new();
-        // The global object is a real arena instance with a null
-        // prototype (the intrinsic %Object.prototype% wiring lands with
-        // the intrinsics seam); its allocation predates metering, so it
-        // is not metered.
+        // The global object is a real arena instance. It is allocated before
+        // %Object.prototype% exists, so it starts with a null prototype;
+        // `create_intrinsics` links it to %Object.prototype% as soon as that
+        // object is allocated (SetRealmGlobalObject's
+        // `OrdinaryObjectCreate(%Object.prototype%)`, XS's `fxCreateMachine`).
+        // Its allocation predates metering, so it is not metered.
         let global_obj = slots.alloc(Slot::instance(crate::value::SlotIndex::NULL));
         // Intern the `typeof` result strings (XS's `mxUndefinedString`
         // &co. — preexisting `XS_STRING_X_KIND` slots), allocated into the
@@ -205,6 +207,14 @@ impl Interp {
             .as_bytes(),
         );
         term(format!("iterator_identity={:?}", self.iterator_identity).as_bytes());
+        term(format!("iterator_dispose_method={:?}", self.iterator_dispose_method).as_bytes());
+        term(
+            format!(
+                "async_iterator_dispose_method={:?}",
+                self.async_iterator_dispose_method
+            )
+            .as_bytes(),
+        );
         term(
             format!(
                 "segments_iterator_method={:?}",
@@ -340,6 +350,12 @@ impl Interp {
             .slots
             .alloc(Slot::instance(crate::value::SlotIndex::NULL));
         self.object_proto = object_proto;
+        // The default global inherits from %Object.prototype%, as ECMA-262
+        // SetRealmGlobalObject and XS's `fxCreateMachine` both create it:
+        // `globalThis.hasOwnProperty`, `String(globalThis)` and
+        // `globalThis instanceof Object` depend on it.
+        let global = self.environment.global_obj;
+        self.slots.get_mut(global).value = Payload::Reference(object_proto);
         self.template_cache = self.slots.alloc(Slot::instance(object_proto));
         let func_proto = self.slots.alloc(Slot::instance(object_proto));
         self.function_proto = func_proto;
@@ -1313,6 +1329,13 @@ impl Interp {
         );
         self.iterator_identity =
             self.alloc_named_method(NativeMethod::AsyncIteratorIdentity, "[Symbol.iterator]", 0);
+        self.iterator_dispose_method =
+            self.alloc_named_method(NativeMethod::IteratorDispose, "[Symbol.dispose]", 0);
+        self.async_iterator_dispose_method = self.alloc_named_method(
+            NativeMethod::AsyncIteratorAsyncDispose,
+            "[Symbol.asyncDispose]",
+            0,
+        );
         self.async_generator_function_proto = self.slots.alloc(Slot::instance(self.function_proto));
         // `%AsyncGenerator%` (the common prototype of async-generator
         // functions) exposes `%AsyncGeneratorPrototype%` through its own
@@ -1489,6 +1512,22 @@ impl Interp {
         ] {
             if let Some(&ctor) = self.intrinsics.get(native.display_name()) {
                 if let Some(proto) = self.prototype_of(ctor) {
+                    let getter = self.alloc_named_method(
+                        if native == Native::DisposableStack {
+                            NativeMethod::DisposableStackDisposedGetter
+                        } else {
+                            NativeMethod::AsyncDisposableStackDisposedGetter
+                        },
+                        "get disposed",
+                        0,
+                    );
+                    self.proto_accessors.push((
+                        proto,
+                        ProtoAccessorKey::String("disposed"),
+                        getter,
+                        None,
+                        native.display_name(),
+                    ));
                     for &(name, arity, method) in methods {
                         let function = self.alloc_named_method(method, name, arity);
                         self.proto_methods.push((proto, name, function));
