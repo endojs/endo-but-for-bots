@@ -14,6 +14,19 @@ The [admission comparison](native-recovery-admission-work.md) holds artifact siz
 while varying retained closures. Add unrelated durable names independently of the artifact
 to measure the work of relinking.
 
+## Cancellation at submission
+
+Stage a successful input before setting a cancellation flag on its successor.
+Measure work through the first signal check separately from rollback and restoration.
+Include a valid artifact introducing a spelling at a reverse-table growth boundary,
+and controls for a wrong ordinal, unknown entry, unrepresentable fuel and VM admission
+failure. Report guest dispatches, work done by the linker, the error returned, committed
+output and whether the earlier private prefix survives. Check a later funded submission.
+An optimization retaining a historical profile must preserve its admission precedence
+and rollback behavior. Exercise an already-set flag and a signal arriving during relink
+separately. The [baseline comparison](../../targets/native/evidence/m3/prelink-cancellation/README.md)
+establishes the already-set case for standalone native delivery.
+
 ## Explicit observations
 
 Publish seeds with the same bindings read by the measured script, then vary unrelated

@@ -17,7 +17,7 @@ Use the [specification](spec/nodes/native-uint8array-harden.md) for the pilot co
 | M1 | Operational for the pilot | [Trace](targets/native/evidence/impact-integrity.json) connects owned paths, requirements and tests. The gate rejects stale, empty and misidentified runs. Independent qualification is open. |
 | M2 | [Experimental U1 pilot passes](targets/native/evidence/native-hardening.md) | Both 100 MiB shapes publish and reopen. M3 adds consumer rollback. Complete scratch and resumed work accounting and independent qualification remain open. |
 | M3 | [126 native delivery checks verified](targets/native/evidence/m3/positional-relink/README.md) | The tested consumer preserves a staged prefix, publishes heap and outbox together, and detects a deliberately split commit. Independent qualification of one meter and physical bounds for restore, relink and interruption remain open. |
-| M4 | [140 native Map, heap and collection checks verified](targets/native/evidence/m4/README.md#sparse-backing-on-native-wake). A [17-case M4R1 experiment](targets/native/evidence/m4/README.md#marking-the-mutable-map-after-publication) traced current edges and skipped an unreachable indexed owner after cold reopen. | Qualify startup and physical reads, additional key types and exact collection with slot reuse on the admitted mutable format. |
+| M4 | [144 native Map, heap and collection checks verified](targets/native/evidence/m7/combined/README.md). A [17-case M4R1 experiment](targets/native/evidence/m4/README.md#marking-the-mutable-map-after-publication) traced current edges and skipped an unreachable indexed owner after cold reopen. | Qualify startup and physical reads, additional key types and exact collection with slot reuse on the admitted mutable format. |
 | M5 | [Compiler-free literal trial](targets/native/evidence/m5/README.md) passed 81 frozen admission cases. [Native restart control](targets/native/evidence/m5/README.md#native-delivery-baseline-for-guest-compartments) reproduced same-compartment closures and pending await; guest child construction still refuses. | Verify portable code admission and resume compartments, shared captures, pending promises and async frames with identical behavior and fuel. |
 | M6 | Logical collection and separately requested finalizers publish on memory and SQLite. [Optional SQLite reclamation](targets/native/evidence/m6/README.md#physical-reclamation-on-sqlite) preserves guest receipts and quota decisions in paired histories. | Qualify logical collection on larger heaps, publication write limits and complete maintenance cost on the release configuration. |
 | M7 | [Combined native history exercised](targets/native/evidence/m7/combined/README.md) on memory and SQLite | Full-scale collection, verified artifact admission, retained child compartments and browser restart remain open. |
@@ -122,6 +122,10 @@ Nineteen histories retained their receipts and output, including rollback and pr
 Growing the lookup table still rehashes historical names.
 Cold restore and dirty name-section publication remain separate costs under the
 [extension requirements](spec/registries/native-recovery-relink-work.md#extending-a-positional-table).
+An [already-cancelled input](targets/native/evidence/m3/prelink-cancellation/README.md)
+still grew a name table from 896 to 897 before the first guest dispatch.
+Moving the signal check ahead of VM admission changed which failure the caller received
+and whether an earlier private delivery survived.
 The [Promise reaction price check](targets/native/evidence/m3/README.md#independent-promise-reaction-prices)
 reproduces independently calculated absolute fuel through a script throw, one
 job and its settlement, including one-short rollback and replay on both stores.

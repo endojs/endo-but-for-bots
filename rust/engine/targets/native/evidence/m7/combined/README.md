@@ -7,6 +7,8 @@ It runs through the existing native delivery API.
 The small history has eight Map entries and uses one locked compartment.
 The two release builds independently compiled the engine and adapter at `d319452f9` and
 `3a46b3410`. Their [observed results](release-summary.txt) agree.
+At `ab4f208f3`, the [native gate archive](native-gates.tar.xz) records and verifies all
+144 Map, collection and reclamation checks, including the four combined checks.
 
 ## What the guest observes
 
