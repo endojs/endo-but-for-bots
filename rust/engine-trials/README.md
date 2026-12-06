@@ -1,5 +1,9 @@
 # Choosing a foundation for a persistent JavaScript engine
 
+> These measurements used IronHorse `017ebfbe42`.
+> The [implementation roadmap](ROADMAP.md) checks the newer `llm` source at `372e6adc08`
+> and requires a fresh baseline before applying the comparison to that revision.
+
 **I would now put the next engineering effort into IronHorse.**
 Keep PigIron as the reference for selective storage, grouped rollback and hardening byte views.
 Keep both engines paused until deciding where to invest.
