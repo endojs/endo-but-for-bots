@@ -598,7 +598,11 @@ mod tests {
                 "duplicate allocator segment"
             )))
         ));
-        batch.free_segs = vec![(1, 2_u32.to_be_bytes().to_vec())];
+        // This helper guards its absolute allocator segment range. The
+        // shared checkpoint verifier checks the candidate's smaller range.
+        let first_out_of_range =
+            crate::store::free_seg_count(crate::store::ALLOCATOR_PUBLICATION_MAX_FREE_ENTRIES);
+        batch.free_segs = vec![(first_out_of_range, 2_u32.to_be_bytes().to_vec())];
         assert!(matches!(
             check_allocator_projection(&batch, 0, true),
             Err(StoreError::Snapshot(SnapshotError::Corrupt(

@@ -1717,7 +1717,7 @@ def tracked_inputs():
         "rust/engine/targets/native", "rust/engine/targets/rust",
         ".github/workflows/ironhorse-spec.yml",
         ":(glob)rust/engine/ironhorse-*/tests/**", "rust/engine/xs-oracle/tests", SQLITE,
-        ":(glob)rust/endo/tests/ironhorse_*.rs", "rust/endo/tests/ironhorse_delivery",
+        ":(glob)rust/endo/tests/ironhorse_*.rs", ":(glob)rust/endo/tests/ironhorse_*/**",
     ])
     return {path for path in inputs.rstrip("\0").split("\0")
             if "__pycache__" not in Path(path).parts

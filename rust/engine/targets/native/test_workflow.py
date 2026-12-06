@@ -310,8 +310,9 @@ class InventoryTests(unittest.TestCase):
             self.assertTrue(set(witness.get("helpers", [])) <= paths)
         for witness in self.recipe["delivery"].values():
             self.assertTrue(workflow.witness_paths(witness) <= paths | self.current)
-        for witness in self.recipe["map_controls"].values():
-            self.assertTrue(workflow.witness_paths(witness) <= paths | self.current)
+        for name, witness in self.recipe["map_controls"].items():
+            with self.subTest(case=name):
+                self.assertEqual(workflow.witness_paths(witness) - (paths | self.current), set())
 
     def test_missing_pilot_witness(self):
         recipe = copy.deepcopy(self.recipe)
