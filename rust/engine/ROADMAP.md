@@ -17,9 +17,9 @@ Use the [specification](spec/nodes/native-uint8array-harden.md) for the pilot co
 | M1 | Operational for the pilot | [Trace](targets/native/evidence/impact-integrity.json) connects owned paths, requirements and tests. The gate rejects stale, empty and misidentified runs. Independent qualification is open. |
 | M2 | [Experimental U1 pilot passes](targets/native/evidence/native-hardening.md) | Both 100 MiB shapes publish and reopen. M3 adds consumer rollback. Complete scratch and resumed work accounting and independent qualification remain open. |
 | M3 | [99 native delivery checks verified](targets/native/evidence/m3/README.md#validation-of-repeated-function-bodies) | The tested consumer preserves a staged prefix, publishes heap and outbox together, and detects a deliberately split commit. Independent qualification of one meter and physical bounds for restore, relink and interruption remain open. |
-| M4 | 106 native Map checks verified. A [17-case M4R1 experiment](targets/native/evidence/m4/README.md#marking-the-mutable-map-after-publication) traced current edges and skipped an unreachable indexed owner after cold reopen. | Qualify startup and physical reads, additional key types and exact collection with slot reuse on the admitted mutable format. |
+| M4 | 115 native Map and collection checks verified. A [17-case M4R1 experiment](targets/native/evidence/m4/README.md#marking-the-mutable-map-after-publication) traced current edges and skipped an unreachable indexed owner after cold reopen. | Qualify startup and physical reads, additional key types and exact collection with slot reuse on the admitted mutable format. |
 | M5 | [Compiler-free literal trial](targets/native/evidence/m5/README.md) passed 81 frozen admission cases | Verify portable code admission and resume compartments, shared captures, pending promises and async frames with identical behavior and fuel. |
-| M6 | [First collection and publication contract](spec/registries/native-collection-publication.md) written. The M4 experiment supplies initial exact-mark evidence. | Publish logical GC atomically, deliver cleanup only on request and show that optional physical reclamation preserves fuel, admission and reachability. |
+| M6 | [Native logical collection trial](targets/native/evidence/m6/README.md) publishes weak transitions and owner retirement on memory and SQLite. The consumer schedules finalizer notification separately. | Qualify larger heaps and show that optional physical reclamation preserves fuel, admission and reachability. |
 | M7 | Pending | Qualify one native memory and SQLite configuration, then verify browser restart independently. |
 
 The graph starts with a single behavior and its restart dependency.
@@ -156,9 +156,11 @@ The [M4T1 collection test](targets/native/evidence/m4/README.md#exact-collection
 shows that the reopened collector visits the current row and preserves both live objects.
 On the later M4R1 format, the [clean mark experiment](targets/native/evidence/m4/README.md#marking-the-mutable-map-after-publication)
 verified the expected identities with and without the indexed Map root on both stores.
-Next exercise a real logical collection as an ordered consumer input and publish its
-weak transitions and any owner retirement. Check reuse of the retired owner's slot
-after reopen and notification on a later, explicit input.
+The [M6G1 publication trial](targets/native/evidence/m6/README.md) checks actual reuse
+of the retired owner's slot after reopen and within a group whose commit reply was lost.
+It checks weak transitions, later notification and the ordered output of callback jobs.
+The first trial retains physical index rows.
+Compare admission at the retained-history quota before enabling their removal.
 The original wake limits remain open.
 Keep earlier readers available.
 Track the upstream global Proxy setter failure separately in the
