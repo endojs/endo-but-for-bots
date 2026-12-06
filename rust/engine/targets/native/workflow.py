@@ -391,6 +391,7 @@ MAP_CONTROL_SUITES = {
         "a_second_attachment_or_equal_token_copy_cannot_share_a_live_session",
         "same_value_zero_and_identity_survive_cold_resume",
         "collector_refuses_unpublished_indexed_replacement",
+        "collector_traces_current_indexed_edges_after_cold_reopen",
         "replacement_append_and_iterator_progress_commit_together_or_rewind",
         "a_corrupt_selected_marker_refuses_instead_of_becoming_a_miss",
     },

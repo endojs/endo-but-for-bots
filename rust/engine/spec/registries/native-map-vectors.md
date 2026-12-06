@@ -216,8 +216,9 @@ of staged edits; stage-only collection is deferred.
 
 Start with the M4T1 replacement and cold-resume control on a disposable SQLite history.
 Root a Map whose only entry retains an object key and an object value.
+Give the old and replacement values the same shape and properties.
 Keep weak observers and register the old value and its replacement with distinct primitive
-held values in one registry.
+held values in one registry whose callback appends the marker to a guest global string.
 Drop temporary strong references, checkpoint the replacement, and reopen at a clean boundary.
 The finite graph predicts that the key and current value survive and the old value dies.
 Compare with the resident collector at the same boundary.

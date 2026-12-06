@@ -201,6 +201,7 @@
     "IH-MAP-TRACE-1": {
       "map_controls": [
         "collector_refuses_unpublished_indexed_replacement",
+        "collector_traces_current_indexed_edges_after_cold_reopen",
         "interp::tests::indexed_map_marks_only_current_entries_of_live_owners",
         "retiring_last_owner_survives_close_and_commit_failure"
       ]
@@ -299,6 +300,20 @@
     },
     "collector_refuses_unpublished_indexed_replacement": {
       "case": "collector_refuses_unpublished_indexed_replacement",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/tests/trial_map_session.rs",
+      "suite": "trial_map_session"
+    },
+    "collector_traces_current_indexed_edges_after_cold_reopen": {
+      "case": "collector_traces_current_indexed_edges_after_cold_reopen",
       "features": [
         "ironhorse-vm/consensus"
       ],

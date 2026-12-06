@@ -19,20 +19,26 @@ use ironhorse_vm::{parse_symbols, Interp};
 type Backing = Rc<RefCell<SqliteHeapStore>>;
 
 fn seed(path: &Path) {
-    let sig = Signature::new("m4-session-seed");
-    let (code, names) = compile_atoms_goal(
+    let vm = initialize(
         "lockdown(); var k = { id: 1 }, alias = { marker: 77 }, m = new Map();
          m.set(k, alias); m.set(NaN, 4); m.set(-0, undefined);
          for (let i = 1; i <= 1024; ++i) m.set(i, { marker: i });
          m.set(globalThis, globalThis);",
-        Goal::Script,
-        true,
-    )
-    .unwrap();
+    );
+    seed_trial(path, vm, 1028);
+}
+
+fn initialize(source: &str) -> Interp {
+    let (code, names) = compile_atoms_goal(source, Goal::Script, true).unwrap();
     let mut vm = Interp::new();
     vm.link_intrinsics(&parse_symbols(&names));
     let out = vm.run(&code);
     assert!(out.completed, "{:?}", out.halt);
+    vm
+}
+
+fn seed_trial(path: &Path, vm: Interp, entries: usize) {
+    let sig = Signature::new("m4-session-seed");
     let mut store = SqliteHeapStore::open(path).unwrap();
     drop(
         begin_store_session(vm, &sig, &mut store)
@@ -41,7 +47,7 @@ fn seed(path: &Path) {
     );
     store.close().unwrap();
     let mut store = SqliteHeapStore::open(path).unwrap();
-    assert_eq!(store.convert_trial_maps(&sig).unwrap(), 1028);
+    assert_eq!(store.convert_trial_maps(&sig).unwrap(), entries);
     store.close().unwrap();
 }
 
@@ -54,10 +60,16 @@ fn open(path: &Path) -> (Backing, StoreSession) {
 }
 
 fn run(session: &mut StoreSession, source: &str, expected: &str) {
-    let (code, names) =
-        compile_atoms_goal(&format!("var m, k, alias; {source}"), Goal::Script, true).unwrap();
+    run_machine(
+        session.machine_mut(),
+        &format!("var m, k, alias; {source}"),
+        expected,
+    );
+}
+
+fn run_machine(vm: &mut Interp, source: &str, expected: &str) {
+    let (code, names) = compile_atoms_goal(source, Goal::Script, true).unwrap();
     let out = catch_store_fault(|| {
-        let vm = session.machine_mut();
         let linked = vm.relink_crank(&code, &parse_symbols(&names)).unwrap();
         Ok(vm.run(&linked))
     })
@@ -136,6 +148,61 @@ fn collector_refuses_unpublished_indexed_replacement() {
     drop(session);
     let mut session = resume_from_store_lazy(store, &trial_signature()).unwrap();
     run(&mut session, "m.get(NaN)", "4");
+}
+
+#[test]
+fn collector_traces_current_indexed_edges_after_cold_reopen() {
+    const INITIAL: &str = "
+        lockdown();
+        var m = new Map(), k = { id: 1 }, old = { marker: 77 };
+        var log = '', keyRef = new WeakRef(k), oldRef = new WeakRef(old), currentRef;
+        var registry = new FinalizationRegistry(held => { log += held; });
+        registry.register(old, 'old');
+        m.set(k, old);
+        old = undefined;
+    ";
+    const REPLACE: &str = "
+        var m, k, registry, currentRef;
+        {
+            let value = { marker: 77 };
+            currentRef = new WeakRef(value);
+            registry.register(value, 'current');
+            m.set(k, value);
+        }
+        k = undefined;
+        m.size
+    ";
+    const PROBE: &str = "
+        var m, keyRef, oldRef, currentRef, log;
+        const [key, value] = m.entries().next().value;
+        [oldRef.deref() === undefined, keyRef.deref() === key, key.id,
+         currentRef.deref() === value, value.marker, log].join(':')
+    ";
+
+    let dir = common::TempDir::new("m4-collect-current");
+    let path = dir.join("indexed");
+    seed_trial(&path, initialize(INITIAL), 1);
+    {
+        let (store, mut session) = open(&path);
+        run_machine(session.machine_mut(), REPLACE, "1");
+        checkpoint(&store, &mut session).unwrap();
+    }
+    let (store, mut session) = open(&path);
+    let mut resident = initialize(INITIAL);
+    run_machine(&mut resident, REPLACE, "1");
+
+    assert_eq!(store.borrow().trial_read_counts().trace_rows, 0);
+    catch_store_fault(|| full_collect(&mut session, &*store.borrow())).unwrap();
+    assert_eq!(store.borrow().trial_read_counts().trace_rows, 1);
+    resident.collect_garbage().unwrap();
+    for machine in [session.machine_mut(), &mut resident] {
+        assert!(machine.finalization_cleanup_pending());
+        assert_eq!(machine.global_string("log").as_deref(), Some(""));
+        let outcome = machine.notify_finalizations();
+        assert!(outcome.completed, "{:?}", outcome.halt);
+        assert!(!machine.finalization_cleanup_pending());
+        run_machine(machine, PROBE, "true:true:1:true:77:old");
+    }
 }
 
 #[test]
