@@ -721,6 +721,12 @@ fn consumer_transaction_crash() {
     boundary::exercise()
 }
 
+#[cfg(feature = "publication-test-hooks")]
+#[test]
+fn consumer_split_publication_crash() {
+    boundary::exercise_split_publication()
+}
+
 #[test]
 fn unexpected_batch_at_the_selected_revision_keeps_attempt_unresolved() {
     for disposing in [false, true] {
