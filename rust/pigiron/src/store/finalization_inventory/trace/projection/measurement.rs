@@ -71,14 +71,22 @@ fn prepare(
             }
         }
         let mut scan = Projection::with_fuel(source, fuel.clone(), history)?;
+        let mut inventory = initial_inventory_grant()?;
         loop {
             let phase = scan.phase;
             boundary(phase, budget - fuel.remaining());
             if phase == ProjectionProgress::Complete {
                 break;
             }
-            let grant = advancing_grant(&scan)?;
-            if scan.advance(grant).outcome? == ProjectionProgress::Deferred {
+            if phase == ProjectionProgress::Inventory {
+                // A wider key in another partition can require a larger seek
+                // before we even know which point will win. Keep the cursor,
+                // scheduler boundary and fuel unchanged across private retries.
+                while scan.advance(inventory).outcome? == ProjectionProgress::Deferred {
+                    inventory = wider(inventory)?;
+                }
+            } else if scan.advance(advancing_grant(&scan)?).outcome? == ProjectionProgress::Deferred
+            {
                 return Err(corrupt("insufficient internal collection grant"));
             }
         }
@@ -114,23 +122,35 @@ fn prepare(
     }
 }
 
-// Bound each step by one visible point, one verified relationship or one
-// marker transition. During inventory the next point's width is unknown.
-// Its full logical payload must fit the fuel balance before the adapter
-// copies it. A byte grant is an allowance, never a buffer allocation.
-fn advancing_grant(scan: &Projection<'_>) -> Result<Budget, StoreError> {
-    let plus_control = |base: Budget| Budget {
+// Neither the largest key in the merged partitions nor the next body's
+// width is known before inventory. One fixed operation grant covers all
+// adapters. The byte grant is a ceiling, never a buffer allocation.
+fn initial_inventory_grant() -> Result<Budget, StoreError> {
+    let minimum = directory_budget(0, 0).ok_or_else(|| corrupt("missing directory bound"))?;
+    Ok(plus_control(minimum))
+}
+
+fn wider(grant: Budget) -> Result<Budget, StoreError> {
+    let logical_bytes = grant.logical_bytes.saturating_mul(2);
+    if logical_bytes <= grant.logical_bytes {
+        return Err(corrupt("inventory step exceeds representable I/O grant"));
+    }
+    Ok(Budget {
+        logical_bytes,
+        ..grant
+    })
+}
+
+// Only used with the fixed marker and minimum directory bounds.
+fn plus_control(base: Budget) -> Budget {
+    Budget {
         record_operations: base.record_operations + 1,
         logical_bytes: base.logical_bytes + 1,
-    };
+    }
+}
+
+fn advancing_grant(scan: &Projection<'_>) -> Result<Budget, StoreError> {
     match scan.phase {
-        ProjectionProgress::Inventory => {
-            let bound = directory_budget(0, 0).ok_or_else(|| corrupt("missing directory bound"))?;
-            Ok(Budget {
-                record_operations: bound.record_operations + 1,
-                logical_bytes: u64::MAX,
-            })
-        }
         ProjectionProgress::Checking => {
             let bounds = &scan.verification.grant;
             Projection::advancing_budget(bounds.max_key, bounds.max_value)

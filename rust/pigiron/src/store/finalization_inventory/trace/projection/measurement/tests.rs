@@ -1,3 +1,5 @@
+mod width;
+
 use super::*;
 use crate::{
     program_wire::{compile_artifact_for_profile, install_for_profile},
@@ -209,4 +211,21 @@ fn cached_code_pays_the_same_probe_and_atomic_width_as_cold_code() {
     assert!(cached_code(&mut cache, &directory, &reads, code.identity()).is_err());
     assert!(fuel.exhausted());
     assert_eq!(fuel.remaining(), width - 1);
+}
+
+#[test]
+fn inventory_grants_grow_only_in_bytes_and_stop_at_the_counter_limit() {
+    let mut grant = initial_inventory_grant().unwrap();
+    let first = grant;
+    for _ in 0..u64::BITS {
+        if grant.logical_bytes == u64::MAX {
+            break;
+        }
+        let next = wider(grant).unwrap();
+        assert_eq!(next.record_operations, first.record_operations);
+        assert!(next.logical_bytes > grant.logical_bytes);
+        grant = next;
+    }
+    assert_eq!(grant.logical_bytes, u64::MAX);
+    assert!(wider(grant).is_err());
 }

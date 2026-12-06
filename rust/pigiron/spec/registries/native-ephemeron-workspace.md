@@ -383,6 +383,15 @@ before a refused debit.
 If the I/O grant instead defers a probe, discard its provisional debits along
 with the unaccepted result, even after a body read or a terminal miss.
 Count the actual I/O work on each attempt.
+At inventory start use the directory bound for zero key and body widths plus
+the projection phase check.
+This covers the fixed probe count and minimum packing overhead.
+For an unknown width, double only the byte allowance on a deferred inventory
+step and retain the larger allowance for later inventory steps on this view.
+Stop if the work counter has no larger representable grant.
+Do not retry a failed debit, malformed point, or operational error.
+A logical phase boundary occurs once per accepted step or terminal failure,
+regardless of the number of private reads needed to establish widths.
 Compare a direct read with a deferred read followed by an advancing grant at
 exact fuel and one unit short, including packed points and the terminal cursor update.
 Charge one logical installation for each projected fact and for each changed
