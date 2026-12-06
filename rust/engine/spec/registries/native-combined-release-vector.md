@@ -137,6 +137,31 @@ reads through close.
 This witness qualifies collection at these sizes for the retained closure and indexed
 Map shape.
 
+### Grouped delivery while the Map remains live
+
+Keep the 1,024- and 1,000,000-entry Maps populated across A, the refusal of B, the funded
+retry, publication, explicit collection and the two separate notification inputs.
+Verify the number of distinct stored values before and after the group outside the
+measured VM path. Retain the selected child closure through both the Map and a guest
+alias, and register a separate target with no strong path from a current Map entry.
+Check the overlapping views and captured state using independently specified guest bytes.
+
+Run the same A and B once with sufficient fuel as a control. In the retry arm stage A
+and exhaust B late enough to exercise rollback of private guest work.
+Record the observed debit and the preserved staged frontier and effects.
+An independent reader must see the predecessor until the group publishes.
+Retry only B. Compare the two-input frontier, output order, A's non-idempotent change,
+B's reaction jobs and their successful receipts with the funded control.
+Report whether the control held the same live VM or reopened between publications.
+
+Fork an identical SQLite predecessor and terminate the writer immediately before and
+after the group commit. Verify the first copy can replay the group and the second can
+recover its entire output without reexecuting either input.
+After recovery, collect with all entries live, then explicitly notify and notify again.
+Compare the selected guest identity, finalizer output and continuation with MemoryStore.
+Count work on a cold point separately from the intentional complete trace during collection.
+Record any geometry, staged replay or compatibility boundary at the operation that hits it.
+
 ### Physical pruning with a retained child
 
 Publish a delivery that keeps a reference to the selected guest closure, clears a
