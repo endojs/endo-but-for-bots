@@ -1,7 +1,7 @@
 ---
 id: retained-traceability
 kind: constraint
-scope: [native-uint8array-harden, native-uint8array-harden-resume]
+scope: [native-uint8array-harden, native-uint8array-harden-resume, native-delivery-accounting, native-delivery, native-publication]
 targets: [rust]
 ---
 

@@ -2,7 +2,7 @@
 id: retained-code-qualification
 kind: decision
 status: decided
-affects: [IH-U8H-SEM-1, IH-U8H-WORK-1, IH-U8H-RESUME-1]
+affects: [IH-U8H-SEM-1, IH-U8H-WORK-1, IH-U8H-RESUME-1, native-delivery-accounting, native-delivery, native-publication]
 sources: [specgraph, ironhorse-baseline]
 ---
 

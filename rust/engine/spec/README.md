@@ -8,6 +8,9 @@ rust/engine/spec/specgraph status
 rust/engine/spec/specgraph trace IH-U8H-SEM-1
 rust/engine/spec/specgraph trace rust/engine/ironhorse-vm/src/interp/property/integrity.rs
 rust/engine/spec/specgraph impact IH-U8H-WORK-1 --json
+rust/engine/spec/specgraph trace IH-DLV-ROLLBACK-1
+rust/engine/spec/specgraph impact IH-ACC-RECEIPT-1 --json
+rust/engine/spec/specgraph holes --owner
 rust/engine/spec/specgraph holes --all
 ```
 
@@ -25,11 +28,24 @@ inherited witnesses shown by text trace.
 The resume node depends on the hardening node, so a work requirement impact includes the
 resume node as a dependant.
 
-The pilot uses the [retained-code decision](decisions/retained-code-qualification.md).
-Graph status will show two missing generated units while the retained engine code remains in
-its existing crates.
-An explicit `check` for either unit reports its absent generation and exits unsuccessfully.
-Use the native target's integration gate for the retained evidence.
+## M3 delivery and publication
+
+Read [accounting](nodes/native-delivery-accounting.md), [delivery](nodes/native-delivery.md)
+and [publication](nodes/native-publication.md) in dependency order.
+The accounting experiment selects the hardening pilot's U1 behavior.
+An accounting change therefore affects both execution and recovery.
+Use the [failure vectors](registries/native-delivery-vectors.md) for the expected outcomes
+and the [review ledger](registries/native-delivery-review.md) for the proposed ownership,
+existing controls and missing evidence.
+The native executable recipe currently covers only the hardening pilot.
+
+## Reading status
+
+The graph uses the [retained-code decision](decisions/retained-code-qualification.md).
+Status shows five missing generated units, two for the retained hardening pilot and three
+for the unimplemented delivery and publication contracts.
+An explicit `check` for a unit without a generation exits unsuccessfully.
+Use the native target's integration gate only for the evidence its recipe names.
 The graph records open independent witness gaps even when an inherited smoke passes.
 Generated-unit freshness and qualification for an executed native configuration are
 separate claims.

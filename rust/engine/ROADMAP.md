@@ -16,7 +16,7 @@ Use the [specification](spec/nodes/native-uint8array-harden.md) for the pilot co
 | M0 | Upstream baseline recorded | [Native evidence](targets/native/evidence/README.md) covers the paired workloads, rollback, Map, strict Script and application results. Full-profile ratchets and idle-machine limits remain open. |
 | M1 | Operational for the pilot | [Trace](targets/native/evidence/impact-integrity.json) connects owned paths, requirements and tests. The gate rejects stale, empty and misidentified runs. Independent qualification is open. |
 | M2 | [Experimental U1 pilot passes](targets/native/evidence/native-hardening.md) | Both 100 MiB shapes publish and reopen. Complete scratch and resumed work accounting, independent adjudication and consumer-level rollback remain open. |
-| M3 | Pending | Run to quiescence, preserve the successful prefix when B fails and let the consumer publish the heap, input frontier and ordered outputs atomically. |
+| M3 | [Contract and vectors reviewed](spec/registries/native-delivery-review.md), implementation paused | Prove B-only retry, quiescence and atomic publication of the heap, input frontier and ordered outputs. |
 | M4 | Pending | Read one marker in a million-entry Map without decoding unrelated bodies. Verify edits, live iteration, pins and exact tracing across restart. |
 | M5 | Pending | Verify portable code admission and resume compartments, shared captures, pending promises and async frames with identical behavior and fuel. |
 | M6 | Pending | Complete logical GC before explicit consumer-requested cleanup. Keep fuel and reachability invariant under optional physical reclamation. |
@@ -32,7 +32,12 @@ Escalate a forced migration or a change that requires replacing an engine subsys
 
 ## Next change
 
-Draft and review the M3 contract and failure vectors before editing the consumer.
+M3 covers [accounting](spec/nodes/native-delivery-accounting.md),
+[delivery](spec/nodes/native-delivery.md) and [publication](spec/nodes/native-publication.md).
+The [test packet](spec/registries/native-delivery-vectors.md) describes expected outcomes.
+No M3 checks have run.
+When implementation resumes, extend the existing gate to cover the Endo adapter and M3
+requirements, then freeze the trial configuration and obtain independent checks.
 Start from the [grouped rollback failure](targets/native/evidence/paired/README.md).
 Have A stage an edit and output, exhaust B, then retry only B.
 Require the same state, ordered outputs and input frontier as uninterrupted execution.
