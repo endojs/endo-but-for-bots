@@ -91,6 +91,21 @@ owner when the affected item is first consumed, and for rejected head metadata o
 open. Keep an older store readable through its declared reader. Record the actual
 profile and layout before comparing results.
 
+Use a fresh SQLite layout and publish its array index in the same transaction as the
+heap, input frontier and ordered outputs. Check the index generation against the store
+head before use. A header lookup takes an owner identity. A populated item lookup
+takes that owner and its numeric index, preserves the complete value and descriptor
+flags, and distinguishes an absent array, a hole and an index past the length.
+Store the item count independently of sparse length. Truncation or reuse of an owner
+must make stale populated positions inaccessible on reopen. Under rollback all readers
+must see the previous header and items.
+
+For the first compatibility comparison, retain the canonical array section as the
+authority and derive the index from admitted publications. A keyed storage read qualifies
+only the storage path. Record separately whether VM attachment still loads the canonical
+section and whether a write rebuilds unrelated rows. The normal guest-path release gate
+requires bounded work at attachment, point access and publication.
+
 ## Cold catalog control
 
 The retained frame uses the `child` artifact. The separately mapped `homeProbe`

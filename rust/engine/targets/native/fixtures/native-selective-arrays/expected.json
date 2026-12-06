@@ -1,0 +1,180 @@
+{
+  "arrayObserve_fields": [
+    "length",
+    "own0",
+    "own1",
+    "missing1",
+    "own2",
+    "inherited2",
+    "own4",
+    "alias0And4",
+    "marker0",
+    "own7",
+    "alias0And7"
+  ],
+  "arrayTail_fields": [
+    "length",
+    "own6",
+    "marker6OrZero"
+  ],
+  "seed": {
+    "length": 8,
+    "indices": [
+      0,
+      4,
+      6
+    ]
+  },
+  "steps": [
+    {
+      "name": "arrayObserve",
+      "effects": [
+        [
+          8,
+          1,
+          0,
+          1,
+          0,
+          17,
+          1,
+          1,
+          41,
+          0,
+          0
+        ]
+      ],
+      "length": 8,
+      "indices": [
+        0,
+        4,
+        6
+      ]
+    },
+    {
+      "name": "arrayTail",
+      "effects": [
+        [
+          8,
+          1,
+          99
+        ]
+      ],
+      "length": 8,
+      "indices": [
+        0,
+        4,
+        6
+      ]
+    },
+    {
+      "name": "arrayEdit",
+      "effects": [],
+      "length": 8,
+      "indices": [
+        0,
+        4,
+        6,
+        7
+      ]
+    },
+    {
+      "name": "arrayObserve",
+      "effects": [
+        [
+          8,
+          1,
+          0,
+          1,
+          0,
+          17,
+          1,
+          0,
+          42,
+          1,
+          1
+        ]
+      ],
+      "length": 8,
+      "indices": [
+        0,
+        4,
+        6,
+        7
+      ]
+    },
+    {
+      "name": "arrayTruncate",
+      "effects": [],
+      "length": 3,
+      "indices": [
+        0
+      ]
+    },
+    {
+      "name": "arrayObserve",
+      "effects": [
+        [
+          3,
+          1,
+          0,
+          1,
+          0,
+          17,
+          0,
+          0,
+          42,
+          0,
+          0
+        ]
+      ],
+      "length": 3,
+      "indices": [
+        0
+      ]
+    },
+    {
+      "name": "arrayGrow",
+      "effects": [],
+      "length": 8,
+      "indices": [
+        0
+      ]
+    },
+    {
+      "name": "arrayTail",
+      "effects": [
+        [
+          8,
+          0,
+          0
+        ]
+      ],
+      "length": 8,
+      "indices": [
+        0
+      ]
+    },
+    {
+      "name": "arrayObserve",
+      "effects": [
+        [
+          8,
+          1,
+          0,
+          1,
+          0,
+          17,
+          0,
+          0,
+          42,
+          0,
+          0
+        ]
+      ],
+      "length": 8,
+      "indices": [
+        0
+      ]
+    }
+  ]
+}

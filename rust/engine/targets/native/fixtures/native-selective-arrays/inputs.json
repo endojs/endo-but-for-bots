@@ -1,0 +1,26 @@
+{
+  "arraySeed": {
+    "source": "globalThis.selected = { marker: 41 };\nglobalThis.sparse = [];\nsparse.length = 8;\nsparse[0] = selected;\nsparse[4] = selected;\nsparse[6] = { marker: 99 };\nglobalThis.arrayParent = {};\narrayParent[2] = 17;\nObject.setPrototypeOf(sparse, arrayParent);\nglobalThis.kept = new Map();\nkept.set(1, 41);\n0;\n",
+    "artifact_sha256": "12c0fc8cadbe5dbda97e3187c5c24b64248196edf3f79872a1c87f11d9339ae2"
+  },
+  "arrayObserve": {
+    "source": "const first = Reflect.get(sparse, 0);\nconst middle = Reflect.get(sparse, 4);\nconst high = Reflect.get(sparse, 7);\nemit(new Uint8Array([\n  sparse.length,\n  Object.hasOwn(sparse, \"0\") ? 1 : 0,\n  Object.hasOwn(sparse, \"1\") ? 1 : 0,\n  Reflect.get(sparse, 1) === undefined ? 1 : 0,\n  Object.hasOwn(sparse, \"2\") ? 1 : 0,\n  Reflect.get(sparse, 2),\n  Object.hasOwn(sparse, \"4\") ? 1 : 0,\n  first === middle ? 1 : 0,\n  first.marker,\n  Object.hasOwn(sparse, \"7\") ? 1 : 0,\n  first === high ? 1 : 0\n]));\n",
+    "artifact_sha256": "80323421575675b85c75328ac62cd22d7c9e7f62b171b625563126606880aff3"
+  },
+  "arrayTail": {
+    "source": "const tail = Reflect.get(sparse, 6);\nemit(new Uint8Array([\n  sparse.length, Object.hasOwn(sparse, \"6\") ? 1 : 0,\n  tail === undefined ? 0 : tail.marker\n]));\n",
+    "artifact_sha256": "086631aeed3a8592a6aa933b43aebc462c413e0cdd4ca18935824c194756e5db"
+  },
+  "arrayEdit": {
+    "source": "selected.marker = 42;\nsparse[4] = { marker: 55 };\nsparse[7] = selected;\n0;\n",
+    "artifact_sha256": "23952508cf39595951c5f66fd5e71ff616b70868b3cacd6b74f6cd00e92b2e4d"
+  },
+  "arrayTruncate": {
+    "source": "sparse.length = 3;\n0;\n",
+    "artifact_sha256": "1bb29eaa578f4ec2ca671f776f4ffe56fe995a2668d30b2000bb3b7b9dbec4d6"
+  },
+  "arrayGrow": {
+    "source": "sparse.length = 8;\n0;\n",
+    "artifact_sha256": "6e5d652cb90850471687bf514a290246cc2ba02d4bdba9158dfafcbb0f8c0904"
+  }
+}

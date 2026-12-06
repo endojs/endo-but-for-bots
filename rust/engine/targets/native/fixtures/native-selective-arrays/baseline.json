@@ -1,0 +1,220 @@
+{
+  "layout": "M6P1",
+  "schema": 39,
+  "container": 27,
+  "command": "python3 rust/engine/targets/native/fixtures/native-selective-arrays/run.py --layouts resident indexed",
+  "measurements": [
+    {
+      "begin": 0,
+      "end": 0,
+      "attach": {
+        "frontier": 0,
+        "cold_owner_records": 1,
+        "cold_property_records": 0,
+        "cold_pages": 0,
+        "array_bytes": 88,
+        "slot_records": 3195,
+        "slot_pages": 0,
+        "logical_bytes": 266155
+      }
+    },
+    {
+      "begin": 0,
+      "end": 1,
+      "attach": {
+        "frontier": 0,
+        "cold_owner_records": 1,
+        "cold_property_records": 0,
+        "cold_pages": 0,
+        "array_bytes": 88,
+        "slot_records": 3195,
+        "slot_pages": 0,
+        "logical_bytes": 266155
+      },
+      "delivery": {
+        "name": "arrayObserve",
+        "raw": 14768184,
+        "whole": 225,
+        "remaining": 999775,
+        "dispatches": 198,
+        "frontier": 1
+      }
+    },
+    {
+      "begin": 1,
+      "end": 2,
+      "attach": {
+        "frontier": 1,
+        "cold_owner_records": 1,
+        "cold_property_records": 0,
+        "cold_pages": 0,
+        "array_bytes": 364,
+        "slot_records": 3198,
+        "slot_pages": 0,
+        "logical_bytes": 266698
+      },
+      "delivery": {
+        "name": "arrayTail",
+        "raw": 5197672,
+        "whole": 79,
+        "remaining": 999921,
+        "dispatches": 67,
+        "frontier": 2
+      }
+    },
+    {
+      "begin": 2,
+      "end": 3,
+      "attach": {
+        "frontier": 2,
+        "cold_owner_records": 1,
+        "cold_property_records": 0,
+        "cold_pages": 0,
+        "array_bytes": 448,
+        "slot_records": 3201,
+        "slot_pages": 0,
+        "logical_bytes": 266918
+      },
+      "delivery": {
+        "name": "arrayEdit",
+        "raw": 2279616,
+        "whole": 34,
+        "remaining": 999966,
+        "dispatches": 31,
+        "frontier": 3
+      }
+    },
+    {
+      "begin": 3,
+      "end": 4,
+      "attach": {
+        "frontier": 3,
+        "cold_owner_records": 1,
+        "cold_property_records": 0,
+        "cold_pages": 0,
+        "array_bytes": 472,
+        "slot_records": 3202,
+        "slot_pages": 0,
+        "logical_bytes": 266962
+      },
+      "delivery": {
+        "name": "arrayObserve",
+        "raw": 14833720,
+        "whole": 226,
+        "remaining": 999774,
+        "dispatches": 199,
+        "frontier": 4
+      }
+    },
+    {
+      "begin": 4,
+      "end": 5,
+      "attach": {
+        "frontier": 4,
+        "cold_owner_records": 1,
+        "cold_property_records": 0,
+        "cold_pages": 0,
+        "array_bytes": 748,
+        "slot_records": 3205,
+        "slot_pages": 0,
+        "logical_bytes": 267478
+      },
+      "delivery": {
+        "name": "arrayTruncate",
+        "raw": 804120,
+        "whole": 12,
+        "remaining": 999988,
+        "dispatches": 9,
+        "frontier": 5
+      }
+    },
+    {
+      "begin": 5,
+      "end": 6,
+      "attach": {
+        "frontier": 5,
+        "cold_owner_records": 0,
+        "cold_property_records": 0,
+        "cold_pages": 0,
+        "array_bytes": 676,
+        "slot_records": 3203,
+        "slot_pages": 0,
+        "logical_bytes": 267366
+      },
+      "delivery": {
+        "name": "arrayObserve",
+        "raw": 14637112,
+        "whole": 223,
+        "remaining": 999777,
+        "dispatches": 196,
+        "frontier": 6
+      }
+    },
+    {
+      "begin": 6,
+      "end": 7,
+      "attach": {
+        "frontier": 6,
+        "cold_owner_records": 0,
+        "cold_property_records": 0,
+        "cold_pages": 0,
+        "array_bytes": 952,
+        "slot_records": 3206,
+        "slot_pages": 0,
+        "logical_bytes": 267882
+      },
+      "delivery": {
+        "name": "arrayGrow",
+        "raw": 804120,
+        "whole": 12,
+        "remaining": 999988,
+        "dispatches": 9,
+        "frontier": 7
+      }
+    },
+    {
+      "begin": 7,
+      "end": 8,
+      "attach": {
+        "frontier": 7,
+        "cold_owner_records": 0,
+        "cold_property_records": 0,
+        "cold_pages": 0,
+        "array_bytes": 952,
+        "slot_records": 3206,
+        "slot_pages": 0,
+        "logical_bytes": 267882
+      },
+      "delivery": {
+        "name": "arrayTail",
+        "raw": 5132136,
+        "whole": 78,
+        "remaining": 999922,
+        "dispatches": 66,
+        "frontier": 8
+      }
+    },
+    {
+      "begin": 8,
+      "end": 9,
+      "attach": {
+        "frontier": 8,
+        "cold_owner_records": 0,
+        "cold_property_records": 0,
+        "cold_pages": 0,
+        "array_bytes": 1036,
+        "slot_records": 3209,
+        "slot_pages": 0,
+        "logical_bytes": 268094
+      },
+      "delivery": {
+        "name": "arrayObserve",
+        "raw": 14637112,
+        "whole": 223,
+        "remaining": 999777,
+        "dispatches": 196,
+        "frontier": 9
+      }
+    }
+  ]
+}
