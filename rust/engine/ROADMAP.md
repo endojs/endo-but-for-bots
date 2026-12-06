@@ -16,7 +16,7 @@ Use the [specification](spec/nodes/native-uint8array-harden.md) for the pilot co
 | M0 | [Native whole-tree Test262 baseline](targets/native/evidence/README.md#native-whole-tree-test262-ratchet) and [300-file locked property-key comparison](targets/native/evidence/strict-computed-keys/README.md) recorded | The whole-tree run covers 51,976 files with SES disabled. Full hardened release qualification and idle-machine limits remain open. |
 | M1 | Operational for the pilot | [Trace](targets/native/evidence/impact-integrity.json) connects owned paths, requirements and tests. The gate rejects stale, empty and misidentified runs. Independent qualification is open. |
 | M2 | [Experimental U1 pilot passes](targets/native/evidence/native-hardening.md) | Both 100 MiB shapes publish and reopen. M3 adds consumer rollback. Complete scratch and resumed work accounting and independent qualification remain open. |
-| M3 | [122 native delivery checks verified](targets/native/evidence/m3/computed-key-install/native.md) | The tested consumer preserves a staged prefix, publishes heap and outbox together, and detects a deliberately split commit. Independent qualification of one meter and physical bounds for restore, relink and interruption remain open. |
+| M3 | [126 native delivery checks verified](targets/native/evidence/m3/positional-relink/README.md) | The tested consumer preserves a staged prefix, publishes heap and outbox together, and detects a deliberately split commit. Independent qualification of one meter and physical bounds for restore, relink and interruption remain open. |
 | M4 | [140 native Map, heap and collection checks verified](targets/native/evidence/m4/README.md#sparse-backing-on-native-wake). A [17-case M4R1 experiment](targets/native/evidence/m4/README.md#marking-the-mutable-map-after-publication) traced current edges and skipped an unreachable indexed owner after cold reopen. | Qualify startup and physical reads, additional key types and exact collection with slot reuse on the admitted mutable format. |
 | M5 | [Compiler-free literal trial](targets/native/evidence/m5/README.md) passed 81 frozen admission cases. [Native restart control](targets/native/evidence/m5/README.md#native-delivery-baseline-for-guest-compartments) reproduced same-compartment closures and pending await; guest child construction still refuses. | Verify portable code admission and resume compartments, shared captures, pending promises and async frames with identical behavior and fuel. |
 | M6 | Logical collection and separately requested finalizers publish on memory and SQLite. [Optional SQLite reclamation](targets/native/evidence/m6/README.md#physical-reclamation-on-sqlite) preserves guest receipts and quota decisions in paired histories. | Qualify logical collection on larger heaps, publication write limits and complete maintenance cost on the release configuration. |
@@ -115,9 +115,13 @@ With 512 distinct bodies, both versions made 3,072 visits and the new pass kept 
 temporary tree entries in addition to its first inline key.
 Compare selective reconstruction against the eager reader separately and measure physical
 store reads.
-Adding one new artifact name during relink still copies the historical name table and
-performs a full rebind. The [extension requirements](spec/registries/native-recovery-relink-work.md#extending-a-positional-table)
-cover first-use costs, name order, special interpreter caches and recovery.
+In the [native relink comparison](targets/native/evidence/m3/positional-relink/README.md),
+adding one 13-byte spelling to 4,568 positional names reduced copied spelling bytes from
+3,375,957 to 39 on memory and reopened SQLite.
+Nineteen histories retained their receipts and output, including rollback and private replay.
+Growing the lookup table still rehashes historical names.
+Cold restore and dirty name-section publication remain separate costs under the
+[extension requirements](spec/registries/native-recovery-relink-work.md#extending-a-positional-table).
 The [Promise reaction price check](targets/native/evidence/m3/README.md#independent-promise-reaction-prices)
 reproduces independently calculated absolute fuel through a script throw, one
 job and its settlement, including one-short rollback and replay on both stores.
