@@ -3716,6 +3716,9 @@ fn to_boolean(s: &Slot) -> bool {
 // The child carries its test-only cfg for both rustc and the source locks.
 mod tests;
 
+#[cfg(test)]
+pub(crate) mod view_work;
+
 /// Render a sign/magnitude BigInt in radix 2 through 36.
 fn bi_to_radix(
     vm: &mut Interp,

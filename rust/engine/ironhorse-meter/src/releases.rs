@@ -65,4 +65,10 @@ pub const PINNED: &[(&str, &str)] = &[
         "ironhorse-meter-10",
         "4d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
     ),
+    // Experimental, with the same weights. The fixed Uint8Array hardening
+    // walk charges for ordinary properties without enumerating view indices.
+    (
+        "ironhorse-meter-U1",
+        "4d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+    ),
 ];

@@ -2314,6 +2314,8 @@ impl ChunkArena {
     /// first on a lazy arena.
     #[inline]
     fn view(&self, start: usize, end: usize) -> ChunkSlice<'_> {
+        #[cfg(test)]
+        crate::interp::view_work::backing_read(start, end);
         match &self.bytes {
             ChunkBytes::Plain(v) => ChunkSlice::Plain(&v[start..end]),
             ChunkBytes::Lazy { cell, .. } => {

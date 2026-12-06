@@ -72,6 +72,15 @@ class InventoryTests(unittest.TestCase):
         paths = workflow.tracked_inputs()
         self.assertTrue({witness["source"] for witness in self.recipe["smoke"].values()} <= paths)
         self.assertIn("rust/endo/ironhorse-store-sqlite/tests/common/mod.rs", paths)
+        for witness in self.recipe["pilot"].values():
+            self.assertIn(witness["source"], paths | self.current)
+            self.assertTrue(set(witness.get("helpers", [])) <= paths)
+
+    def test_missing_pilot_witness(self):
+        recipe = copy.deepcopy(self.recipe)
+        del recipe["pilot"]["sqlite-large"]
+        with self.assertRaisesRegex(workflow.GateError, "required pilot controls missing"):
+            workflow.audit_recipe(recipe, self.inventory["owned_paths"])
 
 
 class SmokeTests(unittest.TestCase):
@@ -93,6 +102,35 @@ class SmokeTests(unittest.TestCase):
         output = "running 1 test\ntest different_name ... ok"
         with self.assertRaisesRegex(workflow.GateError, "passing test verdict missing"):
             workflow.verdict(self.witness, output, 0)
+
+    def test_pilot_library_artifact_requires_test_profile(self):
+        witness = self.recipe["pilot"]["vm-work"]
+        args = workflow.cargo_test(witness)
+        self.assertIn("--lib", args)
+        self.assertIn("--release", args)
+        self.assertEqual(args[-3:], ["--exact", "--ignored", "--show-output"])
+        with tempfile.TemporaryDirectory() as temp:
+            executable = Path(temp) / "ironhorse_vm"
+            executable.write_bytes(b"test executable")
+            artifact = {
+                "reason": "compiler-artifact",
+                "package_id": "ironhorse-vm",
+                "executable": str(executable),
+                "features": witness["features"],
+                "profile": {"test": True},
+                "target": {
+                    "kind": ["lib"],
+                    "name": witness["suite"],
+                    "src_path": str(workflow.ROOT / witness["target_source"]),
+                },
+            }
+            result = (f"\nrunning 1 test\ntest {witness['case']} ... ok\n"
+                      "test result: ok. 1 passed; 0 failed; 0 ignored;")
+            observed = workflow.verdict(witness, json.dumps(artifact) + result, 0)
+            self.assertEqual(observed["executable_sha256"], workflow.digest(executable))
+            artifact["profile"]["test"] = False
+            with self.assertRaisesRegex(workflow.GateError, "exact Cargo test artifact"):
+                workflow.verdict(witness, json.dumps(artifact) + result, 0)
 
     def test_changed_input_digest(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -55,3 +55,5 @@ deterministic-math = ["dep:libm"]
 # Validate counted bulk roots against a full walk before partial collection,
 # including release builds. The worker enables this integrity boundary.
 store-integrity = []
+# Experimental schedule and native Uint8Array hardening admission.
+native-view-harden = ["ironhorse-meter/native-view-harden"]

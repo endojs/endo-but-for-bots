@@ -9,5 +9,8 @@ status: open
 
 # Native Uint8Array hardening witness for IH-U8H-RESUME-1
 
-The inherited SQLite lifecycle test covers a smaller case.
-Fresh-process restart, one-short rollback and exact replay of this pilot are pending.
+The eager SQLite pilot observes an unchanged head on host refusal, a separate VM abort
+during traversal and one successor after exact retry.
+The test adapter withholds the checkpoint when the completed receipt exceeds the limit.
+Repeat through the M3 consumer path with receipt enforcement, ordered outputs, a staged
+prefix and the same work counters as the uninterrupted control.
