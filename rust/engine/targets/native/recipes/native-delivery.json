@@ -219,6 +219,21 @@
       "suite": "ironhorse_delivery_boundaries",
       "target_source": "rust/endo/tests/ironhorse_delivery_boundaries.rs"
     },
+    "consumer_split_publication_crash": {
+      "case": "consumer_split_publication_crash",
+      "features": [
+        "native-delivery",
+        "publication-test-hooks"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery/boundary.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery_boundaries.rs",
+      "suite": "ironhorse_delivery_boundaries"
+    },
     "consumer_transaction_crash": {
       "case": "consumer_transaction_crash",
       "features": [
@@ -1951,6 +1966,7 @@
         "interruptions_discard_the_group",
         "harden_with_prefix",
         "consumer_transaction_crash",
+        "consumer_split_publication_crash",
         "sqlite_late_failure_then_lost_publication_and_disposition_replies",
         "process_exits_after_sqlite_commit_before_delivery_adapter_reply",
         "sqlite_silent_publication_reconciles_without_retiring_an_older_batch",
@@ -1970,6 +1986,7 @@
         "publication::tests::publication_faults_and_disposition",
         "ambiguous_submission",
         "consumer_transaction_crash",
+        "consumer_split_publication_crash",
         "sqlite_late_failure_then_lost_publication_and_disposition_replies",
         "reject_commit_proof_with_missing_batch",
         "unexpected_batch_at_the_selected_revision_keeps_attempt_unresolved",

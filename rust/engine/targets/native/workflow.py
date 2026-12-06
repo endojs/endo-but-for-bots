@@ -198,7 +198,9 @@ TYPED_SORT_REQUIREMENTS = {
 }
 TYPED_SORT_CASES = set().union(*TYPED_SORT_REQUIREMENTS.values())
 TYPED_SORT_BOUNDARY_CASES = TYPED_SORT_CASES - TYPED_SORT_UNIT_SOURCES.keys()
+TRANSACTION_CRASH_CASES = {"consumer_transaction_crash", "consumer_split_publication_crash"}
 BOUNDARY_CASES = ARRAY_SOURCE_BOUNDARY_CASES | TYPED_SORT_BOUNDARY_CASES | COMBINED_BOUNDARY_CASES | {
+    *TRANSACTION_CRASH_CASES,
     *REACTION_PACKETS,
     RELINK_CONSUMER,
     "array_attributes::assignment_survives_publication",
@@ -209,7 +211,6 @@ BOUNDARY_CASES = ARRAY_SOURCE_BOUNDARY_CASES | TYPED_SORT_BOUNDARY_CASES | COMBI
     "recovery_read_failure_preserves_both_causes",
     "sqlite_silent_publication_reconciles_without_retiring_an_older_batch",
     "unexpected_batch_at_the_selected_revision_keeps_attempt_unresolved",
-    "consumer_transaction_crash",
     "sqlite_late_failure_then_lost_publication_and_disposition_replies",
     "process_exits_after_sqlite_commit_before_delivery_adapter_reply",
     "reject_commit_proof_with_missing_batch",
@@ -620,6 +621,12 @@ def audit_recipe(recipe, owned, witness_modes=MODES, review=None):
     for case, expected_requirements in RESTORE_RESERVE_REQUIREMENTS.items():
         require({req for req, cases in delivery.items() if case in cases} == expected_requirements,
                 f"incorrect recovery reserve witness mapping: {case}")
+    for case in TRANSACTION_CRASH_CASES:
+        expected_requirements = {"IH-PUB-ATOMIC-1", "IH-PUB-OUTBOX-1"}
+        if case == "consumer_transaction_crash":
+            expected_requirements.add("IH-PUB-RECONCILE-1")
+        require({req for req, cases in delivery.items() if case in cases} == expected_requirements,
+                f"incorrect publication crash witness mapping: {case}")
     for case in HOST_ADMISSION_CASES:
         require({req for req, cases in delivery.items() if case in cases} == {
             "IH-DLV-STAGE-1", "IH-DLV-WORK-1",
@@ -782,7 +789,7 @@ def audit_witnesses(recipe, mode):
                     "lock": "Cargo.lock", "manifest": "Cargo.toml", "package": "endo",
                     "suite": "ironhorse_delivery_boundaries",
                 }
-                if name == "consumer_transaction_crash":
+                if name in TRANSACTION_CRASH_CASES:
                     expected.update(features=["native-delivery", "publication-test-hooks"],
                                     helpers=["rust/endo/tests/ironhorse_delivery/boundary.rs"])
                 if "::" in name:

@@ -322,6 +322,7 @@ class InventoryTests(unittest.TestCase):
         for req, name, label in (
             ("IH-DLV-ROLLBACK-1", workflow.COMBINED_MIXED_CASE, "combined discovery"),
             ("IH-DLV-IDENTITY-1", "ordinary_restore_checks_final_manifest", "recovery reserve"),
+            ("IH-PUB-ATOMIC-1", "consumer_split_publication_crash", "publication crash"),
             ("IH-DLV-IDENTITY-1", sorted(workflow.INTRINSIC_RESTORE_CASES)[0],
              "intrinsic identity"),
         ):
@@ -436,10 +437,10 @@ class InventoryTests(unittest.TestCase):
                         workflow.audit_recipe(recipe, self.inventory["owned_paths"])
                     delivery.append(case)
 
-    def test_crash_hook_only_in_the_transaction_boundary_case(self):
-        for name in ("consumer_transaction_crash", "reject_commit_proof_with_missing_batch"):
+    def test_crash_hooks_in_transaction_boundary_cases(self):
+        for name in (*workflow.TRANSACTION_CRASH_CASES, "reject_commit_proof_with_missing_batch"):
             witness = copy.deepcopy(self.recipe["delivery"][name])
-            if name == "consumer_transaction_crash":
+            if name in workflow.TRANSACTION_CRASH_CASES:
                 witness["features"].remove("publication-test-hooks")
             else:
                 witness["features"].append("publication-test-hooks")
