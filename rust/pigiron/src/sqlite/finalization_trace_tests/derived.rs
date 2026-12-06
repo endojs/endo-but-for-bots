@@ -215,3 +215,88 @@ fn rejects_crossed_derived_capture_private_receiver_and_nonconstructor_target() 
         b.discard().unwrap();
     }
 }
+
+#[test]
+fn cleanup_collection_rejects_a_derived_scope_in_a_guest_root_value() {
+    use crate::{
+        heap::{encode_value, Heap},
+        program_wire::CompiledArtifact,
+        store::finalization_eligibility::history::History,
+        vm::{lexical_key, provision_cleanup_trial, Cell},
+    };
+
+    const CLEANUP: ScriptProfile = ScriptProfile::FinalizationRegistry69;
+    fn seed_cleanup(writer: &mut impl StoreGroup, code: &CompiledArtifact, source: &str) {
+        provision_cleanup_trial(writer, COMPARTMENT, &[]).unwrap();
+        install_for_profile(writer, COMPARTMENT, code, CLEANUP).unwrap();
+        run(writer, source);
+    }
+    fn prepare(
+        source: &impl InventoryReader,
+        history: &History,
+    ) -> Result<DeliveryProgress, crate::store::StoreError> {
+        trace::prepare_collection(source, history, FUEL).map(|(progress, _)| progress)
+    }
+
+    let source = format!("{ESCAPED}\nlet probe = {{}};");
+    let code = compile_artifact_for_profile(&source, CLEANUP).unwrap();
+    let fixture = layout_tests::Fixture::new();
+    let memory = MemoryStore::new();
+    let sqlite = SqliteStore::open_cleanup_trial(fixture.database()).unwrap();
+
+    for named in [false, true] {
+        let mut a = memory.begin(None).unwrap();
+        let mut b = sqlite.begin(None).unwrap();
+        a.select_cleanup_trial().unwrap();
+        b.select_cleanup_trial().unwrap();
+        seed_cleanup(&mut a, &code, &source);
+        seed_cleanup(&mut b, &code, &source);
+        let lexical = lexical_key(COMPARTMENT, "probe");
+        let initial = a.read_bounded(&lexical, 10).unwrap().unwrap();
+        let Some(ordinary @ Value::Object(_)) = Cell::decode(&initial, CLEANUP).unwrap().value
+        else {
+            panic!("expected an ordinary object in probe");
+        };
+        if named {
+            Heap::for_initialization(&mut a)
+                .set_root("probe", &ordinary)
+                .unwrap();
+            Heap::for_initialization(&mut b)
+                .set_root("probe", &ordinary)
+                .unwrap();
+        }
+        let history = History::default();
+        let progress_a = prepare(&a.registration_inventory().unwrap(), &history).unwrap();
+        let progress_b = prepare(&b.registration_inventory().unwrap(), &history).unwrap();
+        assert_eq!(progress_a, progress_b);
+        assert!(matches!(progress_a, DeliveryProgress::Quiescent { .. }));
+
+        let recorded = captures(&a.registration_inventory().unwrap());
+        assert_eq!(captures(&b.registration_inventory().unwrap()), recorded);
+        let (&scope, _) = recorded.first_key_value().unwrap();
+        let value = Value::Object(scope);
+        if named {
+            Heap::for_initialization(&mut a)
+                .set_root("probe", &value)
+                .unwrap();
+            Heap::for_initialization(&mut b)
+                .set_root("probe", &value)
+                .unwrap();
+        } else {
+            let mut record = vec![initial[0]];
+            record.extend(encode_value(&value));
+            let mutation = Change::Put(lexical, record);
+            a.stage_group(std::slice::from_ref(&mutation)).unwrap();
+            b.stage_group(&[mutation]).unwrap();
+        }
+        for error in [
+            prepare(&a.registration_inventory().unwrap(), &history).unwrap_err(),
+            prepare(&b.registration_inventory().unwrap(), &history).unwrap_err(),
+        ] {
+            assert_eq!(error.kind, StoreErrorKind::Corrupt, "{error}");
+            assert!(error.diagnostic.contains("derived scope"), "{error}");
+        }
+        a.discard().unwrap();
+        b.discard().unwrap();
+    }
+}

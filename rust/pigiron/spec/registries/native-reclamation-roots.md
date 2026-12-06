@@ -1258,6 +1258,13 @@ metadata or header and allocation frontier, including weak and unmarked endpoint
 Private handlers and derived constructor scopes cannot satisfy an ordinary guest
 object reference.
 A derived scope may still be reached through its verified activation.
+Retain the guest role of objects in named roots and global lexical bindings until
+the authority check, even if another edge reaches the same object as a private scope.
+Check each distinct such object once, independently of how many names refer to it.
+Check each declaring compartment once for lexical and global name records,
+including uninitialized and primitive bindings with no outgoing edge.
+Use the ordinary authority successor and validation charges for these obligations.
+A failed check prevents freezing the graph.
 Check the guest role even for an Array Iterator receiver, active Map keys and
 values, Set members, WeakMap values and holdings of active or cleared cells.
 A dead key or an unmarked owner does not excuse a malformed value.

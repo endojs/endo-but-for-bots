@@ -514,3 +514,69 @@ fn weak_objects_and_registry_callbacks_require_their_exact_runtime_roles() {
         "missing compartment global",
     );
 }
+
+// FINREACH-COVERAGE-1. A declaration still belongs to a compartment when
+// there is no object edge that could force a later endpoint check.
+#[test]
+fn every_declaration_requires_a_home_even_without_an_object_value() {
+    use crate::{
+        heap::{encode_value, Value},
+        vm::lexical_key,
+    };
+    let home = 7_u64;
+    let declaration = PointKey {
+        space: Space::Execution,
+        key: [
+            b"script-function-name/".as_slice(),
+            &home.to_be_bytes(),
+            b"f",
+        ]
+        .concat(),
+    };
+    let primitive = [vec![3], encode_value(&Value::Undefined)].concat();
+    let bindings = [
+        (lexical_key(home, "x"), vec![1]),
+        (lexical_key(home, "y"), primitive),
+        (declaration, vec![1]),
+    ];
+    for binding in &bindings {
+        assert_corrupt(
+            check_all(&image([binding.clone()])),
+            "missing compartment global",
+        );
+    }
+    let joined = image(host(home, id(1)).into_iter().chain(bindings));
+    let checks = check_all(&joined).unwrap();
+    assert_eq!(checks.len(), 3); // global, identity marker and shared home
+}
+
+#[test]
+fn root_and_lexical_aliases_share_one_guest_role_check() {
+    use crate::{
+        heap::{encode_value, root_key, Value},
+        vm::lexical_key,
+    };
+    let object = id(2);
+    let value = encode_value(&Value::Object(object));
+    let mut projection = image([
+        (root_key("saved"), value.clone()),
+        (lexical_key(0, "alias"), [vec![2], value].concat()),
+    ]);
+    assert_corrupt(
+        projection.verify(Key::GuestRootObject(object)),
+        "missing guest object header",
+    );
+    for (key, body) in host(0, id(1)).into_iter().chain([
+        (object_key(object, 1), vec![1]),
+        (
+            PointKey {
+                space: Space::Allocation,
+                key: OBJECT_ALLOCATION_KEY.to_vec(),
+            },
+            object.to_bytes().to_vec(),
+        ),
+    ]) {
+        projection.observe(&key, &body).unwrap();
+    }
+    assert_eq!(check_all(&projection).unwrap().len(), 4);
+}

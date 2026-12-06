@@ -7,7 +7,7 @@
 use core::ops::Bound;
 use std::collections::{btree_map::Entry, BTreeMap};
 
-use super::{references::LocalNode, roots, RegistrationProfile, PROFILE};
+use super::{references::LocalNode, roots, Identity, RegistrationProfile, PROFILE};
 use crate::{
     heap::{
         async_from_sync, async_generators, corrupt, decode_admitted_object, u64_record, Native,
@@ -19,6 +19,8 @@ use crate::{
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) enum Key {
     GuestAllocationFrontier,
+    DeclarationHome(u64),
+    GuestRootObject(ObjectId),
     Global(u64),
     Guest(u64),
     GlobalMarker(ObjectId),
@@ -225,12 +227,40 @@ impl Image {
                 },
                 Row::Endowment(compartment),
             ),
-            Role::NamedRoot { .. }
-            | Role::LexicalBinding { .. }
-            | Role::DeclaredGlobalName { .. } => return Ok(false),
+            // The graph stores object names without their source roles. Keep
+            // the guest-value obligation even if this same object also has a
+            // private activation edge. Several bindings can share a check.
+            Role::NamedRoot { value, .. } => {
+                return Ok(self.observe_guest_root(value));
+            }
+            Role::LexicalBinding {
+                compartment, value, ..
+            } => {
+                self.rows
+                    .entry(Key::DeclarationHome(compartment))
+                    .or_insert(Row::Marker);
+                self.observe_guest_root(value);
+                return Ok(true);
+            }
+            Role::DeclaredGlobalName { compartment, .. } => {
+                self.rows
+                    .entry(Key::DeclarationHome(compartment))
+                    .or_insert(Row::Marker);
+                return Ok(true);
+            }
         };
         install(&mut self.rows, key, row, "duplicate authority record")?;
         Ok(true)
+    }
+
+    fn observe_guest_root(&mut self, value: Option<Identity>) -> bool {
+        let Some(Identity::Object(id)) = value else {
+            return false;
+        };
+        self.rows
+            .entry(Key::GuestRootObject(id))
+            .or_insert(Row::Marker);
+        true
     }
 
     /// Strict successor for one bounded verification quantum after staging.
@@ -418,6 +448,14 @@ impl Image {
                     return Err(corrupt("guest frontier has no matching registration"));
                 }
                 self.require_compartment(*last)?;
+                Ok(Joined::NoEdges)
+            }
+            (Key::DeclarationHome(home), Row::Marker) => {
+                self.require_compartment(home)?;
+                Ok(Joined::NoEdges)
+            }
+            (Key::GuestRootObject(id), Row::Marker) => {
+                self.require_guest_object(id)?;
                 Ok(Joined::NoEdges)
             }
             (Key::Global(home), Row::Global(_)) => {
