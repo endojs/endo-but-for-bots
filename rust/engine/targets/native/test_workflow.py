@@ -29,15 +29,18 @@ class InventoryTests(unittest.TestCase):
 
     def test_prospective_source_requires_production_ownership(self):
         path = "rust/engine/ironhorse-vm/src/trial_map.rs"
-        self.assertEqual(self.inventory["review_paths"][path]["scope"], "prospective-source")
+        stale = copy.deepcopy(self.inventory)
+        self.assertIn(path, stale["owned_paths"])
+        stale["review_paths"][path] = dict(stale["owned_paths"].pop(path), scope="prospective-source")
         with self.assertRaisesRegex(workflow.GateError, "unowned paths"):
-            workflow.audit_inventory(self.inventory, self.current | {path})
+            workflow.audit_inventory(stale, self.current)
 
-    def test_numeric_map_plan_has_no_executable_witnesses(self):
+    def test_numeric_map_plan_keeps_the_matrix_separate(self):
         for requirement in workflow.MAP_PILOT_REQUIREMENTS:
             obligation = self.recipe["requirements"][requirement]
             self.assertEqual(obligation["map_plan"]["status"], "planned")
-            self.assertTrue(set(workflow.MODES).isdisjoint(obligation))
+            self.assertTrue({"smoke", "pilot", "delivery"}.isdisjoint(obligation))
+            self.assertEqual(obligation["map_plan"]["manual_matrix"]["status"], "known-red")
         self.assertEqual(self.recipe["requirements"]["IH-MAP-EDIT-1"]["map_plan"]["status"],
                          "deferred")
 
@@ -62,8 +65,23 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(point["map_plan"]["status"], "planned")
         self.assertEqual(point["pilot_witness"], {})
         self.assertIn(path, point["owned_paths"])
+        self.assertIn("value::dirty_tests::point_slot_fault_isolates_reads_from_neighbor_records",
+                      point["map_controls"])
         prospective = "rust/engine/ironhorse-vm/src/trial_map.rs"
-        self.assertEqual(point["review_paths"][prospective]["scope"], "prospective-source")
+        self.assertIn(prospective, point["owned_paths"])
+
+    def test_map_controls_refuse_missing_case(self):
+        recipe = copy.deepcopy(self.recipe)
+        del recipe["map_controls"]["conversion_is_explicit_and_records_are_addressable"]
+        with self.assertRaisesRegex(workflow.GateError, "required Map controls missing"):
+            workflow.audit_recipe(recipe, self.inventory["owned_paths"])
+
+    def test_map_controls_refuse_feature_drift(self):
+        name = "conversion_is_explicit_and_records_are_addressable"
+        control = copy.deepcopy(self.recipe["map_controls"][name])
+        control["features"] = []
+        with self.assertRaisesRegex(workflow.GateError, "Map control configuration changed"):
+            workflow.audit_witnesses({"map_controls": {name: control}}, "map_controls")
 
     def test_removed_adapter_from_scan(self):
         missing = "rust/endo/src/ironhorse_engine.rs"
@@ -127,6 +145,8 @@ class InventoryTests(unittest.TestCase):
             self.assertIn(witness["source"], paths | self.current)
             self.assertTrue(set(witness.get("helpers", [])) <= paths)
         for witness in self.recipe["delivery"].values():
+            self.assertTrue(workflow.witness_paths(witness) <= paths | self.current)
+        for witness in self.recipe["map_controls"].values():
             self.assertTrue(workflow.witness_paths(witness) <= paths | self.current)
 
     def test_missing_pilot_witness(self):

@@ -570,6 +570,11 @@ macro_rules! gc_slot_row {
         $emit! {
             // Full tracing keeps weak entries only through ephemerons. The partial
             // collector conservatively pins their pages through SideRefCounts.
+            if $full {
+                if let Some(indexed) = &$row.trial {
+                    indexed.visit_references(&mut *$visit);
+                }
+            }
             if !$full || matches!($row.kind, CollKind::Map | CollKind::Set) {
                 for (k, v) in $row.live_entries() {
                     k.each_ref_slot(&mut *$visit);

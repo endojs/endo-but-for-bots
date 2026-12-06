@@ -26,12 +26,14 @@ pub enum GcAdmissionError {
     NotQuiescent,
     /// A previous collector failure permanently disqualified this machine.
     PreviousCollectionFailed,
+    TrialMapUnsupported,
 }
 
 impl std::fmt::Display for GcAdmissionError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::NotQuiescent => "collection requires a quiescent machine",
+            Self::TrialMapUnsupported => "trial map collection is outside the profile",
             Self::PreviousCollectionFailed => "collection after failed garbage collection",
         })
     }

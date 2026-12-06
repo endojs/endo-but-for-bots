@@ -4711,21 +4711,23 @@ macro_rules! define_bounds_tables {
         $($rest:tt)*
     })*) => {
         pub(crate) struct BoundsTables<'a> {
+            pub trial_maps: &'a [ironhorse_vm::trial_map::TrialMapHeader],
             $($(pub $bounds_field: &'a $ty,)?) *
         }
         impl MachineImage {
             pub(crate) fn bounds_tables(&self) -> BoundsTables<'_> {
-                BoundsTables { $($($bounds_field: &self.$bounds_field,)?) * }
+                BoundsTables { trial_maps: &[], $($($bounds_field: &self.$bounds_field,)?) * }
             }
         }
         impl crate::store::SmallState {
             pub(crate) fn bounds_tables(&self) -> BoundsTables<'_> {
-                BoundsTables { $($($bounds_field: &self.$bounds_field,)?) * }
+                BoundsTables { trial_maps: &[], $($($bounds_field: &self.$bounds_field,)?) * }
             }
         }
         #[cfg(test)]
         impl BoundsTables<'_> {
             pub(crate) const EMPTY: BoundsTables<'static> = BoundsTables {
+                trial_maps: &[],
                 $($($bounds_field: $empty,)?) *
             };
         }
@@ -4984,11 +4986,22 @@ pub(crate) fn check_small_state_bounds(
     slot_count: u32,
     chunk_len: usize,
 ) -> Result<(), SnapshotError> {
+    check_small_state_bounds_with_trial_maps(small, slot_count, chunk_len, &[])
+}
+
+pub(crate) fn check_small_state_bounds_with_trial_maps(
+    small: &crate::store::SmallState,
+    slot_count: u32,
+    chunk_len: usize,
+    trial_maps: &[ironhorse_vm::trial_map::TrialMapHeader],
+) -> Result<(), SnapshotError> {
     use crate::stored_slots::VisitSlots;
+    let mut tables = small.bounds_tables();
+    tables.trial_maps = trial_maps;
     check_stored_bounds(
         &[],
         |f| small.visit(f),
-        &small.bounds_tables(),
+        &tables,
         small.names.len(),
         &small.symbols,
         slot_count,
@@ -5061,7 +5074,8 @@ fn check_stored_bounds(
     const OOB: SnapshotError = SnapshotError::Corrupt("slot index out of arena bounds");
     const OOC: SnapshotError = SnapshotError::Corrupt("chunk offset out of arena bounds");
     const FREE: SnapshotError = SnapshotError::Corrupt("side table names a free slot");
-    // The free set, as a bitmap. The container decode range-checks and
+    // A lazy open checks just the supplied rows. A dense image can
+    // amortize the bitmap against its full heap walk. Container decode checks and
     // deduplicates the entries first; the store paths build their arenas,
     // which refuse a bad free list, after this runs, so here an entry out
     // of range is ignored and a duplicate marks once. The free set cuts
@@ -5074,13 +5088,25 @@ fn check_stored_bounds(
     // crafted: the sweep drops rows keyed by every index it frees, so
     // restoring one would attach exotic state to a free slot for an
     // unrelated later allocation to inherit.
-    let mut free_marks = vec![false; slot_count as usize];
-    for &f in free {
-        if let Some(m) = free_marks.get_mut(f as usize) {
-            *m = true;
+    let mut sparse = std::collections::BTreeSet::new();
+    let mut dense = Vec::new();
+    if heap.is_empty() {
+        sparse.extend(free.iter().copied().filter(|&index| index < slot_count));
+    } else {
+        dense.resize(slot_count as usize, false);
+        for &f in free {
+            if let Some(m) = dense.get_mut(f as usize) {
+                *m = true;
+            }
         }
     }
-    let is_free = |i: u32| free_marks.get(i as usize).copied().unwrap_or(false);
+    let is_free = |i: u32| {
+        if heap.is_empty() {
+            sparse.contains(&i)
+        } else {
+            dense.get(i as usize).copied().unwrap_or(false)
+        }
+    };
     let owned = |o: u32| -> Result<(), SnapshotError> {
         if o >= slot_count {
             return Err(OOB);
@@ -5109,6 +5135,9 @@ fn check_stored_bounds(
         }
         Ok(())
     };
+    for header in tables.trial_maps {
+        owned(header.owner)?;
+    }
     crate::stored_slots::check_slots(visit, &check)?;
     check_rostered_bounds!(
         Arrays, tables, owned, check, names_len, slot_count, chunk_len, symbols, OOB, OOC, heap

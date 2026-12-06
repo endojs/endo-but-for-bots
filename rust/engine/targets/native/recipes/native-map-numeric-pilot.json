@@ -26,7 +26,7 @@
     "stock_coll": "targets/native/evidence/unpatched-map.txt",
     "indexed_co_resident_page": "targets/native/evidence/map-witnesses.txt.gz"
   },
-  "registration": "Bind the actual build, source, exact executable, named cases and digests after the independent harness exists. The gate reports planned impact only.",
+  "registration": "Bind the independent matrix build, source, executable and case digests before reporting qualification. Matrix execution and review remain separate from the exact Rust controls.",
   "deferred_requirements": {
     "IH-WAKE-QUIET-1": {
       "node": "native-selective-wake",
@@ -60,5 +60,15 @@
       "node": "native-durable-map",
       "pending": "Observe supported formats and deterministic refusal of corrupt or mismatched layouts."
     }
+  },
+  "manual_matrix": {
+    "status": "known-red",
+    "runner": "targets/native/map/run.py",
+    "checker": "targets/native/map/pilot.py",
+    "instructions": "targets/native/map/RUN.md",
+    "checker_args": [
+      "check",
+      "--matrix"
+    ]
   }
 }

@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! [`SqliteHeapStore`]: the daemon-side SQLite backend of the Ironhorse
 //! snapshot store seam (design
 //! `designs/ironhorse-snapshot-store-seam.md` § SQLite schema and
@@ -31,9 +32,11 @@
 //! layout); SQLite's C is the same bundled `rusqlite` the daemon
 //! already compiles.
 
+use std::cell::{Cell, RefCell};
 use std::path::Path;
 
 mod publication;
+pub mod trial_map;
 
 use ironhorse_snapshot::publication::{
     PublicationCommit, PublicationHead, PublicationMetadata, PublicationProfile,
@@ -235,7 +238,11 @@ fn write_section_updates(conn: &Connection, updates: &[SectionUpdate]) -> Result
 /// here: under the store-seam design's trust model the rows are the state,
 /// and the digests are change detection only (`validate_store_content`
 /// re-derives them).
-fn read_sectioned_state(conn: &Connection, schema: u32) -> Result<Vec<u8>, StoreError> {
+fn read_sectioned_state(
+    conn: &Connection,
+    schema: u32,
+    mut observe: impl FnMut(u32, usize),
+) -> Result<Vec<u8>, StoreError> {
     let mut stmt = conn
         .prepare("SELECT id, bytes FROM small_sections ORDER BY id")
         .map_err(sql_err)?;
@@ -250,7 +257,9 @@ fn read_sectioned_state(conn: &Connection, schema: u32) -> Result<Vec<u8>, Store
         if found != id as i64 {
             return Err(StoreError::MissingRow("small section", id as u32));
         }
-        payloads.push(row.get(1).map_err(sql_err)?);
+        let bytes: Vec<u8> = row.get(1).map_err(sql_err)?;
+        observe(id as u32, bytes.len());
+        payloads.push(bytes);
     }
     if rows.next().map_err(sql_err)?.is_some() {
         return Err(StoreError::Io("sqlite: extra small sections".into()));
@@ -266,6 +275,11 @@ fn read_sectioned_state(conn: &Connection, schema: u32) -> Result<Vec<u8>, Store
 pub struct SqliteHeapStore {
     conn: Connection,
     publication_profile: Option<PublicationProfile>,
+    trial_maps: bool,
+    trial_slot_count: u32,
+    trial_counts: Cell<trial_map::TrialReadCounts>,
+    trial_accesses: RefCell<Option<Vec<trial_map::TrialReadAccess>>>,
+    trial_lease: RefCell<std::sync::Weak<()>>,
 }
 
 impl SqliteHeapStore {
@@ -274,14 +288,14 @@ impl SqliteHeapStore {
     /// schema. A file that is not a SQLite database fails closed here.
     pub fn open(path: impl AsRef<Path>) -> Result<SqliteHeapStore, StoreError> {
         let conn = Connection::open(path).map_err(sql_err)?;
-        Self::init(conn, false, None)
+        Self::init(conn, false, None, false)
     }
 
     /// An in-memory store for tests and ephemeral use. Same schema and
     /// semantics; nothing durable.
     pub fn open_in_memory() -> Result<SqliteHeapStore, StoreError> {
         let conn = Connection::open_in_memory().map_err(sql_err)?;
-        Self::init(conn, true, None)
+        Self::init(conn, true, None, false)
     }
 
     /// Open an opt-in trial history. WAL readers may observe the previous
@@ -291,7 +305,14 @@ impl SqliteHeapStore {
         profile: PublicationProfile,
     ) -> Result<Self, StoreError> {
         let conn = Connection::open(path).map_err(sql_err)?;
-        Self::init(conn, false, Some(profile))
+        Self::init(conn, false, Some(profile), false)
+    }
+
+    /// Open an already-converted, writer-exclusive pilot snapshot.
+    pub fn open_trial_maps(path: impl AsRef<Path>) -> Result<Self, StoreError> {
+        let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)
+            .map_err(sql_err)?;
+        Self::init(conn, false, None, true)
     }
 
     /// The `PRAGMA application_id` stamp: `IRON` as a big-endian u32 —
@@ -304,10 +325,13 @@ impl SqliteHeapStore {
     // refuse the file before it can overlook the native publication rows.
     const PUBLICATION_FIXTURE_ID: i32 = i32::from_be_bytes(*b"M3T1");
 
+    const TRIAL_MAP_ID: i32 = i32::from_be_bytes(*b"M4T1");
+
     fn init(
         conn: Connection,
         in_memory: bool,
         publication_profile: Option<PublicationProfile>,
+        trial_maps: bool,
     ) -> Result<SqliteHeapStore, StoreError> {
         // A read-only database (a write-protected file, or a `mode=ro`
         // URI) cannot take the exclusive lock below: SQLite runs BEGIN
@@ -329,11 +353,16 @@ impl SqliteHeapStore {
         let app_id: i32 = conn
             .query_row("PRAGMA application_id", [], |r| r.get(0))
             .map_err(sql_err)?;
-        let expected_app_id = if publication_profile.is_some() {
+        let expected_app_id = if trial_maps {
+            Self::TRIAL_MAP_ID
+        } else if publication_profile.is_some() {
             Self::PUBLICATION_FIXTURE_ID
         } else {
             Self::APPLICATION_ID
         };
+        if (trial_maps || app_id == Self::TRIAL_MAP_ID) && app_id != expected_app_id {
+            return Err(StoreError::Unsupported("incompatible native Map open mode"));
+        }
         if app_id == 0 {
             // Unstamped: acceptable only for a genuinely fresh database
             // (no tables at all) — an unstamped populated database is
@@ -363,6 +392,13 @@ impl SqliteHeapStore {
             return Err(StoreError::Snapshot(SnapshotError::Corrupt(
                 "sqlite: foreign database (application_id)",
             )));
+        }
+
+        if trial_maps {
+            let manifest = Self::stored_manifest(&conn)?.ok_or(StoreError::Empty)?;
+            trial_map::check_format(&conn, &manifest)?;
+        } else if trial_map::has_layout(&conn)? {
+            return Err(StoreError::Unsupported("legacy open of native Map fixture"));
         }
 
         // WAL + foreign keys per the daemon defaults
@@ -434,6 +470,28 @@ impl SqliteHeapStore {
             return Err(StoreError::Io(format!(
                 "sqlite: synchronous=FULL refused (got {sync})"
             )));
+        }
+        if trial_maps {
+            // Recheck the admission tuple under the lifetime writer lock.
+            let actual: i32 = conn
+                .query_row("PRAGMA application_id", [], |r| r.get(0))
+                .map_err(sql_err)?;
+            if actual != expected_app_id {
+                return Err(StoreError::Unsupported("incompatible native Map open mode"));
+            }
+            let manifest = Self::stored_manifest(&conn)?.ok_or(StoreError::Empty)?;
+            trial_map::check_format(&conn, &manifest)?;
+            conn.execute_batch("PRAGMA foreign_keys=ON")
+                .map_err(sql_err)?;
+            return Ok(SqliteHeapStore {
+                conn,
+                publication_profile,
+                trial_maps,
+                trial_slot_count: manifest.slot_count,
+                trial_counts: Cell::default(),
+                trial_accesses: RefCell::default(),
+                trial_lease: RefCell::default(),
+            });
         }
         conn.execute_batch(
             "PRAGMA foreign_keys=ON;
@@ -545,6 +603,11 @@ impl SqliteHeapStore {
         Ok(SqliteHeapStore {
             conn,
             publication_profile,
+            trial_maps,
+            trial_slot_count: 0,
+            trial_counts: Cell::default(),
+            trial_accesses: RefCell::default(),
+            trial_lease: RefCell::default(),
         })
     }
 
@@ -718,6 +781,87 @@ impl SqliteHeapStore {
 }
 
 impl HeapStore for SqliteHeapStore {
+    fn trial_map_headers(
+        &self,
+    ) -> Result<Vec<ironhorse_vm::trial_map::TrialMapHeader>, StoreError> {
+        if self.trial_maps {
+            trial_map::headers(self)
+        } else {
+            Ok(Vec::new())
+        }
+    }
+
+    fn trial_map_by_key(
+        &self,
+        owner: u32,
+        key: ironhorse_vm::trial_map::TrialMapKey,
+    ) -> Result<Option<ironhorse_vm::trial_map::TrialMapRow>, StoreError> {
+        self.require_trial_maps()?;
+        trial_map::read_row(self, owner, Some(key), 0)
+    }
+
+    fn trial_map_order_block(
+        &self,
+        owner: u32,
+        first: u32,
+        count: u32,
+    ) -> Result<Vec<ironhorse_vm::trial_map::TrialMapRow>, StoreError> {
+        self.require_trial_maps()?;
+        trial_map::order_block(self, owner, first, count)
+    }
+
+    fn visit_trial_map_order(
+        &self,
+        owner: u32,
+        visit: &mut dyn FnMut(ironhorse_vm::trial_map::TrialMapRow),
+    ) -> Result<(), StoreError> {
+        self.require_trial_maps()?;
+        trial_map::visit_order(self, owner, visit)
+    }
+
+    fn trial_map_by_ordinal(
+        &self,
+        owner: u32,
+        ordinal: u32,
+    ) -> Result<ironhorse_vm::trial_map::TrialMapRow, StoreError> {
+        self.require_trial_maps()?;
+        trial_map::read_row(self, owner, None, ordinal)?
+            .ok_or(StoreError::MissingRow("trial map order", ordinal))
+    }
+
+    fn acquire_record_lease(&self) -> Result<std::sync::Arc<()>, StoreError> {
+        self.require_trial_maps()?;
+        let mut current = self.trial_lease.borrow_mut();
+        if current.upgrade().is_some() {
+            return Err(StoreError::Unsupported("indexed store is already attached"));
+        }
+        let lease = std::sync::Arc::new(());
+        *current = std::sync::Arc::downgrade(&lease);
+        Ok(lease)
+    }
+
+    fn supports_slot_records(&self) -> bool {
+        self.trial_maps
+    }
+
+    fn indexed_slot_projections(
+        &self,
+        page: u32,
+        slot_count: usize,
+    ) -> Result<(Vec<u32>, Vec<Vec<u32>>), StoreError> {
+        self.require_trial_maps()?;
+        trial_map::indexed_slot_projections(self, page, slot_count)
+    }
+
+    fn read_slot_record(&self, index: u32) -> Result<Vec<u8>, StoreError> {
+        self.require_trial_maps()?;
+        trial_map::read_slot_record(self, index)
+    }
+
+    fn slot_page_byte_len(&self, page: u32) -> Result<usize, StoreError> {
+        trial_map::slot_page_byte_len(self, page)
+    }
+
     fn manifest(&self) -> Result<StoreManifest, StoreError> {
         Self::stored_manifest(&self.conn)?.ok_or(StoreError::Empty)
     }
@@ -740,6 +884,9 @@ impl HeapStore for SqliteHeapStore {
             .conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(sql_err)?;
+        if self.trial_maps {
+            return Err(StoreError::Unsupported("migration of a native Map fixture"));
+        }
         if self.publication_profile.is_some() {
             return Err(StoreError::Unsupported(
                 "migration of a native publication store",
@@ -1000,7 +1147,14 @@ impl HeapStore for SqliteHeapStore {
     fn read_small_state(&self) -> Result<Vec<u8>, StoreError> {
         let manifest = Self::stored_manifest(&self.conn)?.ok_or(StoreError::Empty)?;
         if manifest.store_schema >= SECTIONED_SCHEMA {
-            return read_sectioned_state(&self.conn, manifest.store_schema);
+            return read_sectioned_state(&self.conn, manifest.store_schema, |id, bytes| {
+                if self.trial_maps {
+                    self.record_trial_access(trial_map::TrialReadAccess::SmallSection {
+                        id,
+                        bytes,
+                    });
+                }
+            });
         }
         self.conn
             .query_row(
@@ -1044,6 +1198,14 @@ impl HeapStore for SqliteHeapStore {
             .optional()
             .map_err(sql_err)?
             .ok_or(StoreError::MissingRow("slot page", page))
+            .inspect(|bytes: &Vec<u8>| {
+                if self.trial_maps {
+                    self.record_trial_access(trial_map::TrialReadAccess::SlotPage {
+                        page,
+                        bytes: bytes.len(),
+                    });
+                }
+            })
     }
 
     fn read_chunk_extent(&self, ext: u32) -> Result<Vec<u8>, StoreError> {
@@ -1059,6 +1221,14 @@ impl HeapStore for SqliteHeapStore {
             .optional()
             .map_err(sql_err)?
             .ok_or(StoreError::MissingRow("chunk extent", ext))
+            .inspect(|bytes: &Vec<u8>| {
+                if self.trial_maps {
+                    self.record_trial_access(trial_map::TrialReadAccess::ChunkExtent {
+                        extent: ext,
+                        bytes: bytes.len(),
+                    });
+                }
+            })
     }
 
     fn inventory(&self) -> Result<(Vec<usize>, Vec<usize>), StoreError> {
@@ -1267,9 +1437,46 @@ impl SqliteHeapStore {
             .conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(sql_err)?;
+        let mut next_trial_slot_count = self.trial_slot_count;
         let result = (|| {
             let stored = Self::stored_manifest(&tx)?;
-            let batch = verify(stored.as_ref())?.batch();
+            let admitted = verify(stored.as_ref())?;
+            let (updates, retired) = admitted.trial_map_changes();
+            let indexed_slots = admitted.indexed_slot_changes();
+            let batch = admitted.batch();
+            if self.trial_maps {
+                ironhorse_snapshot::store::check_open_gates(
+                    &batch.manifest,
+                    &trial_map::trial_signature(),
+                )?;
+                let indexed_slots = indexed_slots.ok_or(StoreError::Unsupported(
+                    "native Map fixture requires an attached indexed checkpoint",
+                ))?;
+                let mut counts = self.trial_counts.get();
+                counts.slot_record_update_attempts += indexed_slots.len() as u64;
+                self.trial_counts.set(counts);
+                trial_map::record_write_attempt(&self.trial_counts, updates, retired);
+                trial_map::retire(&tx, retired)?;
+                trial_map::update(&tx, updates)?;
+                trial_map::sync_slot_records(
+                    &tx,
+                    indexed_slots,
+                    stored.as_ref().map_or(0, |manifest| manifest.slot_count),
+                    batch.manifest.slot_count,
+                )?;
+                trial_map::sync_free_slots(
+                    &tx,
+                    &batch.free_segs,
+                    stored.as_ref().map_or(0, |manifest| manifest.free_len),
+                    batch.manifest.free_len,
+                    batch.manifest.slot_count,
+                )?;
+                next_trial_slot_count = batch.manifest.slot_count;
+            } else if indexed_slots.is_some() || !updates.is_empty() || !retired.is_empty() {
+                return Err(StoreError::Unsupported(
+                    "indexed Map changes on legacy store",
+                ));
+            }
             let plan = if let Some(publication) = publication {
                 let metadata = publication::read_metadata(&tx)?;
                 match (publication, stored.as_ref()) {
@@ -1445,7 +1652,9 @@ impl SqliteHeapStore {
             finish_publication_transaction(tx, result)
         } else {
             result?;
-            tx.commit().map_err(sql_err)
+            tx.commit().map_err(sql_err)?;
+            self.trial_slot_count = next_trial_slot_count;
+            Ok(())
         }
     }
 }

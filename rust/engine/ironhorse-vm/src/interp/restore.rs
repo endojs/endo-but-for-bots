@@ -30,6 +30,7 @@ const RESTORE_ROWS: &[&str] = &[
     "iterators",
     "symbol_key_table",
     "bulk_side_tables",
+    "trial_maps",
 ];
 const _: () = assert!(RESTORE_ROWS.len() <= u32::BITS as usize);
 
@@ -69,11 +70,12 @@ impl RestoreSession {
         if let Some(error) = self.failed {
             return Err(error);
         }
-        // Every row set is explicit, including empty tables. The installed
-        // name floor alone is optional for legacy snapshots.
+        // Ordinary row sets are explicit, including empty tables. The
+        // experimental trial rows are supplied only by the bound store.
         let required = (u32::MAX >> (u32::BITS as usize - RESTORE_ROWS.len()))
             & !restore_row_bit("installed_names_floor")
-            & !restore_row_bit("shared_machine");
+            & !restore_row_bit("shared_machine")
+            & !restore_row_bit("trial_maps");
         if self.seen & required != required {
             return Err(RestoreError {
                 row: "session",
@@ -585,6 +587,57 @@ impl RestoreSession {
         self.failed = result.err();
         result
     }
+    /// Attach independently admitted Map headers after the ordinary bulk rows.
+    pub fn restore_trial_maps(
+        &mut self,
+        headers: &[crate::trial_map::TrialMapHeader],
+        source: std::rc::Rc<dyn crate::trial_map::TrialMapSource>,
+    ) -> Result<(), RestoreError> {
+        self.admit("trial_maps")?;
+        let result = self.restore_trial_map_headers(headers, source);
+        self.failed = result.err();
+        result
+    }
+
+    fn restore_trial_map_headers(
+        &mut self,
+        headers: &[crate::trial_map::TrialMapHeader],
+        source: std::rc::Rc<dyn crate::trial_map::TrialMapSource>,
+    ) -> Result<(), RestoreError> {
+        const ROW: &str = "trial_maps";
+        if self.seen & restore_row_bit("bulk_side_tables") == 0 {
+            return Err(RestoreError {
+                row: ROW,
+                reason: "bulk side tables must precede trial Maps",
+            });
+        }
+        self.interp
+            .validate_restore_owners(headers.iter().map(|row| row.owner), ROW)?;
+        for &header in headers {
+            const TABLE_MAX: u32 = 1024 * 1024;
+            let owner = crate::SlotIndex(header.owner);
+            let length = header.table_length;
+            let high = (length >> 1) + (length >> 2);
+            if !length.is_power_of_two()
+                || length > TABLE_MAX
+                || (length < TABLE_MAX && header.count > high)
+                || self.interp.collections.contains_key(&owner)
+            {
+                return Err(RestoreError {
+                    row: ROW,
+                    reason: "malformed trial header",
+                });
+            }
+        }
+        for &header in headers {
+            let owner = crate::SlotIndex(header.owner);
+            let data = crate::bulk::CollectionData::from_trial(header, source.clone());
+            self.interp.collections.insert(owner, data);
+        }
+        self.interp.rederive_side_reserved();
+        Ok(())
+    }
+
     pub fn restore_bulk_side_tables(
         &mut self,
         arrays: Vec<ArraySnapshot>,

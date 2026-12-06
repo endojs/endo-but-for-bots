@@ -1,0 +1,973 @@
+//! Writer-exclusive SQLite layout for the opt-in native Map pilot.
+
+use ironhorse_snapshot::store::{
+    encoded_slot_targets, free_seg_count, validate_store_content, CommitTokenSource,
+    IndexedSlotChange, RandomTokens,
+};
+use ironhorse_snapshot::store_sections::{section_hash, SmallSection};
+use ironhorse_snapshot::{
+    decode_slot, encode_slot, HeapStore, Signature, SmallState, StoreError, StoreManifest,
+    SLOTS_PER_PAGE, SLOT_RECORD_BYTES,
+};
+use ironhorse_vm::trial_map::{
+    trial_map_key, trial_map_value_allowed, TrialMapHeader, TrialMapKey, TrialMapRow,
+    TrialMapUpdate,
+};
+use ironhorse_vm::{Kind, Payload};
+use rusqlite::{params, Connection, OptionalExtension, StatementStatus};
+
+use super::{sql_err, SqliteHeapStore, META_MANIFEST};
+
+pub fn trial_signature() -> Signature {
+    Signature::new("ironhorse-m4-map-v1")
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct TrialReadCounts {
+    pub key_reads: u64,
+    pub order_reads: u64,
+    pub rows: u64,
+    /// VM instructions for Map seeks/order, header enumeration, and indexed slot queries.
+    pub vm_steps: u64,
+    /// SQLite full-scan steps in the same statement scope as `vm_steps`.
+    pub full_scan_steps: u64,
+    pub trace_rows: u64,
+    pub header_rows: u64,
+    pub slot_records: u64,
+    pub slot_pages: u64,
+    pub slot_projection_rows: u64,
+    pub slot_record_update_attempts: u64,
+    pub chunk_extents: u64,
+    pub header_update_attempts: u64,
+    pub entry_update_attempts: u64,
+    pub owner_retire_attempts: u64,
+    pub logical_bytes: u64,
+}
+
+/// Rows transferred to Rust. Widths describe logical column bytes, excluding
+/// SQLite record framing, pager reads, and WAL traffic.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrialReadAccess {
+    SmallSection {
+        id: u32,
+        bytes: usize,
+    },
+    Header {
+        owner: u32,
+        bytes: usize,
+    },
+    MapRow {
+        owner: u32,
+        ordinal: u32,
+        bytes: usize,
+    },
+    SlotKind {
+        index: u32,
+    },
+    SlotRecord {
+        index: u32,
+        bytes: usize,
+    },
+    SlotPage {
+        page: u32,
+        bytes: usize,
+    },
+    SlotProjections {
+        page: u32,
+        rows: usize,
+        bytes: usize,
+    },
+    SlotPageLength {
+        page: u32,
+    },
+    ChunkExtent {
+        extent: u32,
+        bytes: usize,
+    },
+}
+
+pub(crate) fn has_layout(conn: &Connection) -> Result<bool, StoreError> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema
+         WHERE name IN ('trial_map_header', 'trial_map_row', 'trial_slot_record', 'trial_free_slot'))",
+        [],
+        |row| row.get(0),
+    )
+    .map_err(sql_err)
+}
+
+pub(crate) fn check_format(conn: &Connection, manifest: &StoreManifest) -> Result<(), StoreError> {
+    ironhorse_snapshot::store::check_open_gates(manifest, &trial_signature())?;
+    if manifest.store_schema != 38 {
+        return Err(StoreError::Unsupported(
+            "unexpected native Map fixture envelope",
+        ));
+    }
+    let table_count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table'
+         AND name IN ('trial_map_header', 'trial_map_row', 'trial_slot_record', 'trial_free_slot')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(sql_err)?;
+    if table_count != 4 || super::publication::exists(conn)? {
+        return Err(StoreError::Unsupported(
+            "incomplete or mixed native Map fixture",
+        ));
+    }
+    // Preparing the forced lookup checks its index without inspecting entries.
+    conn.prepare(
+        "SELECT ordinal FROM trial_map_row INDEXED BY trial_map_by_key
+         WHERE owner = ?1 AND key = ?2",
+    )
+    .map_err(sql_err)?;
+    conn.prepare("SELECT slot, kind, bytes, page_targets FROM trial_slot_record WHERE slot = ?1")
+        .map_err(|_| StoreError::Unsupported("incomplete native Map slot index"))?;
+    conn.prepare(
+        "SELECT slot FROM trial_free_slot INDEXED BY trial_free_by_segment WHERE seg = ?1",
+    )
+    .map_err(sql_err)?;
+    conn.prepare("SELECT target FROM edge_pairs INDEXED BY edge_pairs_by_page WHERE page = ?1")
+        .map_err(sql_err)?;
+    conn.prepare("SELECT page, targets FROM page_edges WHERE page = ?1")
+        .map_err(sql_err)?;
+    if !super::edge_pairs_current(conn, manifest.epoch)? {
+        return Err(StoreError::Unsupported(
+            "native Map fixture edge index is stale",
+        ));
+    }
+    Ok(())
+}
+
+fn record_status(store: &SqliteHeapStore, statement: &rusqlite::Statement<'_>) {
+    let mut measured = store.trial_counts.get();
+    measured.vm_steps += statement.reset_status(StatementStatus::VmStep) as u64;
+    measured.full_scan_steps += statement.reset_status(StatementStatus::FullscanStep) as u64;
+    store.trial_counts.set(measured);
+}
+
+pub(crate) fn headers(store: &SqliteHeapStore) -> Result<Vec<TrialMapHeader>, StoreError> {
+    let mut statement = store
+        .conn
+        .prepare("SELECT owner, entry_count, table_length FROM trial_map_header ORDER BY owner")
+        .map_err(sql_err)?;
+    let mut headers = Vec::new();
+    {
+        let mut rows = statement.query([]).map_err(sql_err)?;
+        while let Some(row) = rows.next().map_err(sql_err)? {
+            let header = TrialMapHeader {
+                owner: row.get(0).map_err(sql_err)?,
+                count: row.get(1).map_err(sql_err)?,
+                table_length: row.get(2).map_err(sql_err)?,
+            };
+            observe_header(store, header)?;
+            headers.push(header);
+        }
+    }
+    // Header enumeration is separate from Map-entry probes. Count its VM
+    // work and full scans so an open cannot hide a directory sweep.
+    record_status(store, &statement);
+    Ok(headers)
+}
+
+fn observe_header(store: &SqliteHeapStore, header: TrialMapHeader) -> Result<(), StoreError> {
+    store.record_trial_access(TrialReadAccess::Header {
+        owner: header.owner,
+        bytes: 12,
+    });
+    if header.owner == 0 || header.owner >= store.trial_slot_count {
+        return Err(bad_row());
+    }
+    Ok(())
+}
+
+fn read_header(store: &SqliteHeapStore, owner: u32) -> Result<TrialMapHeader, StoreError> {
+    let mut statement = store
+        .conn
+        .prepare_cached("SELECT entry_count, table_length FROM trial_map_header WHERE owner = ?1")
+        .map_err(sql_err)?;
+    let result = statement
+        .query_row(params![owner], |row| {
+            Ok(TrialMapHeader {
+                owner,
+                count: row.get(0)?,
+                table_length: row.get(1)?,
+            })
+        })
+        .optional();
+    record_status(store, &statement);
+    let header = result
+        .map_err(sql_err)?
+        .ok_or(StoreError::MissingRow("trial map header", owner))?;
+    observe_header(store, header)?;
+    Ok(header)
+}
+
+pub(crate) fn read_slot_record(store: &SqliteHeapStore, index: u32) -> Result<Vec<u8>, StoreError> {
+    let mut statement = store
+        .conn
+        .prepare_cached("SELECT bytes FROM trial_slot_record WHERE slot = ?1")
+        .map_err(sql_err)?;
+    let result: Option<Vec<u8>> = statement
+        .query_row(params![index], |row| row.get(0))
+        .optional()
+        .map_err(sql_err)?;
+    record_status(store, &statement);
+    let bytes = result.ok_or(StoreError::MissingRow("slot record", index))?;
+    store.record_trial_access(TrialReadAccess::SlotRecord {
+        index,
+        bytes: bytes.len(),
+    });
+    if bytes.len() != SLOT_RECORD_BYTES {
+        return Err(StoreError::Snapshot(
+            ironhorse_snapshot::SnapshotError::Corrupt(
+                "sqlite: invalid native Map slot record length",
+            ),
+        ));
+    }
+    Ok(bytes)
+}
+
+pub(crate) fn slot_page_byte_len(store: &SqliteHeapStore, page: u32) -> Result<usize, StoreError> {
+    if !store.trial_maps {
+        store.manifest()?;
+    }
+    let mut statement = store
+        .conn
+        .prepare_cached("SELECT length(bytes) FROM slot_pages WHERE page = ?1")
+        .map_err(sql_err)?;
+    let result = statement
+        .query_row(params![page], |row| row.get(0))
+        .optional()
+        .map_err(sql_err)?;
+    if store.trial_maps {
+        record_status(store, &statement);
+        if result.is_some() {
+            store.record_trial_access(TrialReadAccess::SlotPageLength { page });
+        }
+    }
+    result.ok_or(StoreError::MissingRow("slot page", page))
+}
+
+pub(crate) fn indexed_slot_projections(
+    store: &SqliteHeapStore,
+    page: u32,
+    record_count: usize,
+) -> Result<(Vec<u32>, Vec<Vec<u32>>), StoreError> {
+    let mut summary = store
+        .conn
+        .prepare_cached("SELECT targets FROM page_edges WHERE page = ?1")
+        .map_err(sql_err)?;
+    let targets: Vec<u8> = summary
+        .query_row(params![page], |row| row.get(0))
+        .optional()
+        .map_err(sql_err)?
+        .ok_or(StoreError::MissingRow("page edges", page))?;
+    record_status(store, &summary);
+    let mut bytes = targets.len();
+    let targets = decode_targets(page, &targets)?;
+
+    let mut statement = store
+        .conn
+        .prepare_cached(
+            "SELECT slot, page_targets FROM trial_slot_record
+             WHERE slot >= ?1 AND slot < ?2 ORDER BY slot",
+        )
+        .map_err(sql_err)?;
+    let start = u64::from(page) * u64::from(SLOTS_PER_PAGE);
+    let mut query = statement
+        .query(params![start, start + record_count as u64])
+        .map_err(sql_err)?;
+    let mut projections = Vec::with_capacity(record_count);
+    while let Some(row) = query.next().map_err(sql_err)? {
+        let slot: u32 = row.get(0).map_err(sql_err)?;
+        let expected = start + projections.len() as u64;
+        if u64::from(slot) != expected {
+            return Err(StoreError::MissingRow("slot projection", expected as u32));
+        }
+        let raw = row
+            .get_ref(1)
+            .map_err(sql_err)?
+            .as_blob()
+            .map_err(|_| bad_row())?;
+        // A Slot projects at most its next link and one reference payload.
+        if raw.len() > 8 {
+            return Err(StoreError::SummaryMismatch { page });
+        }
+        bytes += 4 + raw.len();
+        projections.push(decode_targets(page, raw)?);
+    }
+    drop(query);
+    record_status(store, &statement);
+    store.record_trial_access(TrialReadAccess::SlotProjections {
+        page,
+        rows: projections.len(),
+        bytes,
+    });
+    Ok((targets, projections))
+}
+
+fn decode_targets(page: u32, bytes: &[u8]) -> Result<Vec<u32>, StoreError> {
+    if bytes.len() % 4 != 0 {
+        return Err(StoreError::SummaryMismatch { page });
+    }
+    Ok(bytes
+        .chunks_exact(4)
+        .map(|chunk| u32::from_be_bytes(chunk.try_into().expect("four-byte target")))
+        .collect())
+}
+
+pub(crate) fn sync_slot_records(
+    conn: &Connection,
+    changes: &[IndexedSlotChange],
+    previous_slot_count: u32,
+    slot_count: u32,
+) -> Result<(), StoreError> {
+    if !changes.is_empty() {
+        let mut put = conn
+            .prepare_cached(
+                "INSERT INTO trial_slot_record (slot, kind, bytes, page_targets) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(slot) DO UPDATE SET kind = excluded.kind, bytes = excluded.bytes,
+                                                 page_targets = excluded.page_targets",
+            )
+            .map_err(sql_err)?;
+        for change in changes {
+            put_slot_record(
+                &mut put,
+                u64::from(change.index),
+                &change.bytes,
+                &change.targets,
+            )?;
+        }
+    }
+    if slot_count < previous_slot_count {
+        conn.execute(
+            "DELETE FROM trial_slot_record WHERE slot >= ?1",
+            params![slot_count],
+        )
+        .map_err(sql_err)?;
+    }
+    Ok(())
+}
+
+fn put_slot_record(
+    put: &mut rusqlite::Statement<'_>,
+    slot: u64,
+    bytes: &[u8],
+    targets: &[u32],
+) -> Result<(), StoreError> {
+    let targets: Vec<u8> = targets.iter().flat_map(|p| p.to_be_bytes()).collect();
+    put.execute(params![slot, bytes[0], bytes, targets])
+        .map_err(sql_err)?;
+    Ok(())
+}
+
+fn put_slot_page(
+    put: &mut rusqlite::Statement<'_>,
+    page: u32,
+    bytes: &[u8],
+) -> Result<(), StoreError> {
+    if bytes.len() % SLOT_RECORD_BYTES != 0 {
+        return Err(StoreError::Snapshot(
+            ironhorse_snapshot::SnapshotError::Corrupt("sqlite: malformed native Map slot page"),
+        ));
+    }
+    let start = u64::from(page) * u64::from(SLOTS_PER_PAGE);
+    for (offset, bytes) in bytes.chunks_exact(SLOT_RECORD_BYTES).enumerate() {
+        let targets = encoded_slot_targets(page, bytes)?;
+        put_slot_record(put, start + offset as u64, bytes, &targets)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn sync_free_slots(
+    conn: &Connection,
+    segments: &[(u32, Vec<u8>)],
+    old_free_len: u32,
+    free_len: u32,
+    slot_count: u32,
+) -> Result<(), StoreError> {
+    let segment_count = free_seg_count(free_len);
+    if segment_count < free_seg_count(old_free_len) {
+        conn.execute(
+            "DELETE FROM trial_free_slot INDEXED BY trial_free_by_segment WHERE seg >= ?1",
+            params![segment_count],
+        )
+        .map_err(sql_err)?;
+    }
+    if !segments.is_empty() {
+        // Remove every replaced segment first. A free index can move
+        // between segments as the free directory shrinks or compacts.
+        let mut remove = conn
+            .prepare_cached(
+                "DELETE FROM trial_free_slot INDEXED BY trial_free_by_segment WHERE seg = ?1",
+            )
+            .map_err(sql_err)?;
+        for (seg, _) in segments {
+            remove.execute(params![seg]).map_err(sql_err)?;
+        }
+        let mut put = conn
+            .prepare_cached("INSERT INTO trial_free_slot (slot, seg) VALUES (?1, ?2)")
+            .map_err(sql_err)?;
+        for (seg, bytes) in segments {
+            put_free_segment(&mut put, *seg, bytes, slot_count)?;
+        }
+    }
+    Ok(())
+}
+
+fn put_free_segment(
+    put: &mut rusqlite::Statement<'_>,
+    seg: u32,
+    bytes: &[u8],
+    slot_count: u32,
+) -> Result<(), StoreError> {
+    let entries = bytes.chunks_exact(4);
+    if !entries.remainder().is_empty() {
+        return Err(bad_row());
+    }
+    for entry in entries {
+        let slot = u32::from_be_bytes(entry.try_into().map_err(|_| bad_row())?);
+        if slot == 0 || slot >= slot_count {
+            return Err(bad_row());
+        }
+        put.execute(params![slot, seg]).map_err(sql_err)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn record_write_attempt(
+    counts: &std::cell::Cell<TrialReadCounts>,
+    updates: &[TrialMapUpdate],
+    retired: &[u32],
+) {
+    let mut measured = counts.get();
+    measured.header_update_attempts += updates.len() as u64;
+    measured.entry_update_attempts += updates
+        .iter()
+        .map(|update| update.rows.len() as u64)
+        .sum::<u64>();
+    measured.owner_retire_attempts += retired.len() as u64;
+    counts.set(measured);
+}
+
+fn bad_row() -> StoreError {
+    StoreError::Snapshot(ironhorse_snapshot::SnapshotError::Corrupt(
+        "sqlite: invalid native Map row",
+    ))
+}
+
+fn decoded_row(
+    store: &SqliteHeapStore,
+    header: TrialMapHeader,
+    row: &rusqlite::Row<'_>,
+) -> Result<TrialMapRow, StoreError> {
+    let ordinal = row.get(0).map_err(sql_err)?;
+    let canonical = blob(row, 1)?;
+    let key = blob(row, 2)?;
+    let value = blob(row, 3)?;
+    store.record_trial_access(TrialReadAccess::MapRow {
+        owner: header.owner,
+        ordinal,
+        bytes: 4 + canonical.len() + key.len() + value.len(),
+    });
+    if ordinal >= header.count || key.len() != SLOT_RECORD_BYTES || value.len() != SLOT_RECORD_BYTES
+    {
+        return Err(bad_row());
+    }
+    let key = decode_slot(key).map_err(|_| bad_row())?;
+    let value = decode_slot(value).map_err(|_| bad_row())?;
+    let fixed_key: TrialMapKey = canonical.try_into().map_err(|_| bad_row())?;
+    if trial_map_key(key) != Some(fixed_key) || !trial_map_value_allowed(value) {
+        return Err(bad_row());
+    }
+    for slot in [key, value] {
+        if !slot.next.is_null() {
+            return Err(bad_row());
+        }
+        if let Payload::Reference(index) = slot.value {
+            check_reference_kind(store, index.0)?;
+        }
+    }
+    Ok(TrialMapRow {
+        ordinal,
+        key,
+        value,
+    })
+}
+
+fn blob<'a>(row: &'a rusqlite::Row<'_>, column: usize) -> Result<&'a [u8], StoreError> {
+    row.get_ref(column)
+        .map_err(sql_err)?
+        .as_blob()
+        .map_err(|_| bad_row())
+}
+
+fn check_reference_kind(store: &SqliteHeapStore, index: u32) -> Result<(), StoreError> {
+    // The root global is a valid identity at slot zero. SlotIndex::NULL
+    // is u32::MAX and the ordinary geometry check already rejects it.
+    if index >= store.trial_slot_count {
+        return Err(bad_row());
+    }
+    let mut statement = store
+        .conn
+        .prepare_cached(
+            "SELECT kind, EXISTS(SELECT 1 FROM trial_free_slot f WHERE f.slot = s.slot)
+             FROM trial_slot_record s WHERE s.slot = ?1",
+        )
+        .map_err(sql_err)?;
+    let kind: Result<Option<(u8, bool)>, _> = statement
+        .query_row(params![index], |row| Ok((row.get(0)?, row.get(1)?)))
+        .optional();
+    record_status(store, &statement);
+    let (kind, free) = kind
+        .map_err(sql_err)?
+        .ok_or(StoreError::MissingRow("trial map reference", index))?;
+    store.record_trial_access(TrialReadAccess::SlotKind { index });
+    if free || kind != Kind::Instance as u8 {
+        return Err(bad_row());
+    }
+    Ok(())
+}
+
+pub(crate) fn read_row(
+    store: &SqliteHeapStore,
+    owner: u32,
+    key: Option<TrialMapKey>,
+    ordinal: u32,
+) -> Result<Option<TrialMapRow>, StoreError> {
+    let header = read_header(store, owner)?;
+    let (sql, address): (_, &dyn rusqlite::ToSql) = match &key {
+        Some(key) => (
+            "SELECT ordinal, key, key_slot, value_slot
+             FROM trial_map_row INDEXED BY trial_map_by_key WHERE owner = ?1 AND key = ?2",
+            key,
+        ),
+        None => (
+            "SELECT ordinal, key, key_slot, value_slot
+             FROM trial_map_row WHERE owner = ?1 AND ordinal = ?2",
+            &ordinal,
+        ),
+    };
+    let mut statement = store.conn.prepare_cached(sql).map_err(sql_err)?;
+    let result = (|| {
+        let mut rows = statement.query(params![owner, address]).map_err(sql_err)?;
+        let raw = rows.next().map_err(sql_err)?;
+        let mut measured = store.trial_counts.get();
+        measured.rows += u64::from(raw.is_some());
+        store.trial_counts.set(measured);
+        raw.map(|row| decoded_row(store, header, row)).transpose()
+    })();
+    let mut measured = store.trial_counts.get();
+    measured.key_reads += u64::from(key.is_some());
+    measured.order_reads += u64::from(key.is_none());
+    store.trial_counts.set(measured);
+    record_status(store, &statement);
+    result
+}
+
+pub(crate) fn order_block(
+    store: &SqliteHeapStore,
+    owner: u32,
+    first: u32,
+    count: u32,
+) -> Result<Vec<TrialMapRow>, StoreError> {
+    let header = read_header(store, owner)?;
+    let expected = count.min(header.count.saturating_sub(first));
+    let reaches_end = count > 0 && first + expected >= header.count;
+    let limit = u64::from(expected) + u64::from(reaches_end);
+    let mut statement = store
+        .conn
+        .prepare_cached(
+            "SELECT ordinal, key, key_slot, value_slot FROM trial_map_row
+         WHERE owner = ?1 AND ordinal >= ?2 ORDER BY ordinal LIMIT ?3",
+        )
+        .map_err(sql_err)?;
+    let result = (|| {
+        let mut output = Vec::new();
+        let mut rows = statement
+            .query(params![owner, first, limit])
+            .map_err(sql_err)?;
+        for ordinal in first..first + expected {
+            let row = rows
+                .next()
+                .map_err(sql_err)?
+                .ok_or(StoreError::MissingRow("trial map order", ordinal))?;
+            let mut measured = store.trial_counts.get();
+            measured.rows += 1;
+            store.trial_counts.set(measured);
+            let row = decoded_row(store, header, row)?;
+            if row.ordinal != ordinal {
+                return Err(StoreError::MissingRow("trial map order", ordinal));
+            }
+            output.push(row);
+        }
+        if reaches_end {
+            if let Some(row) = rows.next().map_err(sql_err)? {
+                decoded_row(store, header, row)?;
+                return Err(bad_row());
+            }
+        }
+        Ok(output)
+    })();
+    let mut measured = store.trial_counts.get();
+    measured.order_reads += 1;
+    store.trial_counts.set(measured);
+    record_status(store, &statement);
+    result
+}
+
+pub(crate) fn visit_order(
+    store: &SqliteHeapStore,
+    owner: u32,
+    visit: &mut dyn FnMut(TrialMapRow),
+) -> Result<(), StoreError> {
+    let header = read_header(store, owner)?;
+    let mut statement = store.conn.prepare_cached(
+        "SELECT ordinal, key, key_slot, value_slot FROM trial_map_row WHERE owner = ?1 ORDER BY ordinal",
+    ).map_err(sql_err)?;
+    let result = (|| {
+        let mut rows = statement.query(params![owner]).map_err(sql_err)?;
+        for ordinal in 0..header.count {
+            let row = rows
+                .next()
+                .map_err(sql_err)?
+                .ok_or(StoreError::MissingRow("trial map order", ordinal))?;
+            let mut measured = store.trial_counts.get();
+            measured.trace_rows += 1;
+            store.trial_counts.set(measured);
+            let row = decoded_row(store, header, row)?;
+            if row.ordinal != ordinal {
+                return Err(StoreError::MissingRow("trial map order", ordinal));
+            }
+            visit(row);
+        }
+        if let Some(row) = rows.next().map_err(sql_err)? {
+            // Record the extra row, then reject its ordinal before tracing it.
+            decoded_row(store, header, row)?;
+            return Err(bad_row());
+        }
+        Ok(())
+    })();
+    record_status(store, &statement);
+    result
+}
+
+pub(crate) fn retire(conn: &Connection, owners: &[u32]) -> Result<(), StoreError> {
+    if owners.is_empty() {
+        return Ok(());
+    }
+    let mut rows = conn
+        .prepare_cached("DELETE FROM trial_map_row WHERE owner = ?1")
+        .map_err(sql_err)?;
+    let mut header = conn
+        .prepare_cached("DELETE FROM trial_map_header WHERE owner = ?1")
+        .map_err(sql_err)?;
+    for owner in owners {
+        rows.execute(params![owner]).map_err(sql_err)?;
+        if header.execute(params![owner]).map_err(sql_err)? != 1 {
+            return Err(bad_row());
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn update(conn: &Connection, batch: &[TrialMapUpdate]) -> Result<(), StoreError> {
+    if batch.is_empty() {
+        return Ok(());
+    }
+    let mut header_write = conn
+        .prepare_cached(
+            "UPDATE trial_map_header SET entry_count = ?2, table_length = ?3 WHERE owner = ?1",
+        )
+        .map_err(sql_err)?;
+    let mut submit = conn
+        .prepare_cached(
+            "INSERT INTO trial_map_row (owner, ordinal, key, key_slot, value_slot)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(owner, ordinal) DO UPDATE SET value_slot = excluded.value_slot
+         WHERE key = excluded.key",
+        )
+        .map_err(sql_err)?;
+    let mut key_slot = Vec::with_capacity(SLOT_RECORD_BYTES);
+    let mut value_slot = Vec::with_capacity(SLOT_RECORD_BYTES);
+    for update in batch {
+        let header = update.header;
+        if header_write
+            .execute(params![header.owner, header.count, header.table_length])
+            .map_err(sql_err)?
+            != 1
+        {
+            return Err(bad_row());
+        }
+        for row in &update.rows {
+            if row.ordinal >= header.count
+                || !row.key.next.is_null()
+                || !row.value.next.is_null()
+                || !trial_map_value_allowed(row.value)
+            {
+                return Err(bad_row());
+            }
+            let key = trial_map_key(row.key).ok_or_else(bad_row)?;
+            key_slot.clear();
+            value_slot.clear();
+            encode_slot(&row.key, &mut key_slot);
+            encode_slot(&row.value, &mut value_slot);
+            if submit
+                .execute(params![
+                    header.owner,
+                    row.ordinal,
+                    key,
+                    key_slot,
+                    value_slot
+                ])
+                .map_err(sql_err)?
+                != 1
+            {
+                return Err(bad_row());
+            }
+        }
+    }
+    Ok(())
+}
+
+impl SqliteHeapStore {
+    pub fn arm_trial_commit_failure(&self) -> Result<(), StoreError> {
+        self.require_trial_maps()?;
+        self.conn
+            .execute_batch(
+                "CREATE TEMP TRIGGER fail_trial_manifest BEFORE UPDATE OF value ON meta
+             WHEN new.key = 'manifest'
+             BEGIN SELECT RAISE(ABORT, 'trial forced failure before commit'); END",
+            )
+            .map_err(sql_err)
+    }
+
+    pub fn disarm_trial_commit_failure(&self) -> Result<(), StoreError> {
+        self.require_trial_maps()?;
+        self.conn
+            .execute_batch("DROP TRIGGER fail_trial_manifest")
+            .map_err(sql_err)
+    }
+
+    pub fn trial_read_counts(&self) -> TrialReadCounts {
+        self.trial_counts.get()
+    }
+
+    pub(crate) fn require_trial_maps(&self) -> Result<(), StoreError> {
+        if !self.trial_maps {
+            return Err(StoreError::Unsupported(
+                "operation requires a native Map fixture",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Enable per-row attribution for this run. Each transferred row,
+    /// including repeated reads, appends an event until the trace is taken.
+    pub fn start_trial_read_trace(&self) {
+        self.trial_accesses.replace(Some(Vec::new()));
+    }
+
+    pub fn take_trial_read_trace(&self) -> Vec<TrialReadAccess> {
+        self.trial_accesses.take().unwrap_or_default()
+    }
+
+    pub(crate) fn record_trial_access(&self, access: TrialReadAccess) {
+        let mut measured = self.trial_counts.get();
+        measured.logical_bytes += match access {
+            TrialReadAccess::Header { bytes, .. } => {
+                measured.header_rows += 1;
+                bytes as u64
+            }
+            TrialReadAccess::SlotRecord { bytes, .. } => {
+                measured.slot_records += 1;
+                bytes as u64
+            }
+            TrialReadAccess::SlotPage { bytes, .. } => {
+                measured.slot_pages += 1;
+                bytes as u64
+            }
+            TrialReadAccess::ChunkExtent { bytes, .. } => {
+                measured.chunk_extents += 1;
+                bytes as u64
+            }
+            TrialReadAccess::SmallSection { bytes, .. } | TrialReadAccess::MapRow { bytes, .. } => {
+                bytes as u64
+            }
+            TrialReadAccess::SlotProjections { rows, bytes, .. } => {
+                measured.slot_projection_rows += rows as u64;
+                bytes as u64
+            }
+            TrialReadAccess::SlotPageLength { .. } => 0,
+            TrialReadAccess::SlotKind { .. } => 2,
+        };
+        self.trial_counts.set(measured);
+        if let Some(events) = self.trial_accesses.borrow_mut().as_mut() {
+            events.push(access);
+        }
+    }
+
+    /// One-time conversion of a closed ordinary v38 fixture on a
+    /// disposable copy. Reopen it with `open_trial_maps` after conversion.
+    pub fn convert_trial_maps(&mut self, expected: &Signature) -> Result<usize, StoreError> {
+        if self.trial_maps || self.publication_profile.is_some() {
+            return Err(StoreError::Unsupported(
+                "conversion requires an ordinary v38 fixture",
+            ));
+        }
+        let mut manifest = self.manifest()?;
+        if manifest.store_schema != 38 {
+            return Err(StoreError::Unsupported(
+                "conversion requires an ordinary v38 fixture",
+            ));
+        }
+        validate_store_content(self, expected)?;
+        if !super::edge_pairs_current(&self.conn, manifest.epoch)? {
+            return Err(StoreError::Unsupported("fixture edge index is stale"));
+        }
+        let mut state = SmallState::decode(&self.read_small_state()?)?;
+        // Collection cursor rows can outlive their iterable. Without a
+        // live kind witness, either Map or Set history could have produced
+        // them, so reject the entire historical collection-cursor family.
+        if state
+            .iterators
+            .iter()
+            .any(|row| (5..=7).contains(&row.kind))
+        {
+            return Err(StoreError::Unsupported(
+                "historical collection cursor in native Map fixture",
+            ));
+        }
+        let maps = std::mem::take(&mut state.collections);
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(sql_err)?;
+        if Self::stored_manifest(&tx)?.as_ref() != Some(&manifest) {
+            return Err(StoreError::Unsupported(
+                "trial map conversion requires sole ownership",
+            ));
+        }
+        tx.execute_batch(
+            "CREATE TABLE trial_map_header (
+               owner INTEGER PRIMARY KEY, entry_count INTEGER NOT NULL, table_length INTEGER NOT NULL
+             );
+             CREATE TABLE trial_map_row (
+               owner INTEGER NOT NULL REFERENCES trial_map_header(owner),
+               ordinal INTEGER NOT NULL, key BLOB NOT NULL CHECK (length(key) = 9),
+               key_slot BLOB NOT NULL CHECK (length(key_slot) = 20),
+               value_slot BLOB NOT NULL CHECK (length(value_slot) = 20),
+               PRIMARY KEY (owner, ordinal)
+             ) WITHOUT ROWID;
+             CREATE UNIQUE INDEX trial_map_by_key ON trial_map_row (owner, key);
+             CREATE TABLE trial_slot_record (
+               slot INTEGER PRIMARY KEY,
+               kind INTEGER NOT NULL CHECK (kind BETWEEN 0 AND 255),
+               bytes BLOB NOT NULL CHECK (length(bytes) = 20),
+               page_targets BLOB NOT NULL CHECK (length(page_targets) IN (0, 4, 8))
+             );
+             CREATE TABLE trial_free_slot (slot INTEGER PRIMARY KEY, seg INTEGER NOT NULL);
+             CREATE INDEX trial_free_by_segment ON trial_free_slot (seg);",
+        ).map_err(sql_err)?;
+        let mut count = 0;
+        {
+            let mut put_header = tx.prepare(
+                "INSERT INTO trial_map_header (owner, entry_count, table_length) VALUES (?1, ?2, ?3)",
+            ).map_err(sql_err)?;
+            let mut put_row = tx
+                .prepare(
+                    "INSERT INTO trial_map_row (owner, ordinal, key, key_slot, value_slot)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                )
+                .map_err(sql_err)?;
+            let mut key_slot = Vec::with_capacity(SLOT_RECORD_BYTES);
+            let mut value_slot = Vec::with_capacity(SLOT_RECORD_BYTES);
+            for map in maps {
+                // The ordinary COLL section still holds unrelated maps/sets.
+                if map.kind != 0 || map.entries.is_empty() {
+                    state.collections.push(map);
+                    continue;
+                }
+                put_header
+                    .execute(params![map.owner, map.entries.len(), map.table_length])
+                    .map_err(sql_err)?;
+                for (ordinal, (key, value)) in map.entries.into_iter().enumerate() {
+                    let canonical = trial_map_key(key).ok_or_else(bad_row)?;
+                    if !key.next.is_null()
+                        || !value.next.is_null()
+                        || !trial_map_value_allowed(value)
+                    {
+                        return Err(bad_row());
+                    }
+                    key_slot.clear();
+                    value_slot.clear();
+                    encode_slot(&key, &mut key_slot);
+                    encode_slot(&value, &mut value_slot);
+                    put_row
+                        .execute(params![map.owner, ordinal, canonical, key_slot, value_slot])
+                        .map_err(sql_err)?;
+                    count += 1;
+                }
+            }
+        }
+        if count == 0 {
+            return Err(StoreError::Unsupported(
+                "fixture contains no indexable strong Map",
+            ));
+        }
+        {
+            let mut get = tx
+                .prepare("SELECT page, bytes FROM slot_pages ORDER BY page")
+                .map_err(sql_err)?;
+            let mut put = tx
+                .prepare("INSERT INTO trial_slot_record (slot, kind, bytes, page_targets) VALUES (?1, ?2, ?3, ?4)")
+                .map_err(sql_err)?;
+            let mut rows = get.query([]).map_err(sql_err)?;
+            while let Some(row) = rows.next().map_err(sql_err)? {
+                let page = row.get(0).map_err(sql_err)?;
+                let bytes = row
+                    .get_ref(1)
+                    .map_err(sql_err)?
+                    .as_blob()
+                    .map_err(|_| bad_row())?;
+                put_slot_page(&mut put, page, bytes)?;
+            }
+        }
+        {
+            let mut get = tx
+                .prepare("SELECT seg, bytes FROM free_segs ORDER BY seg")
+                .map_err(sql_err)?;
+            let mut put = tx
+                .prepare("INSERT INTO trial_free_slot (slot, seg) VALUES (?1, ?2)")
+                .map_err(sql_err)?;
+            let mut rows = get.query([]).map_err(sql_err)?;
+            while let Some(row) = rows.next().map_err(sql_err)? {
+                let seg = row.get(0).map_err(sql_err)?;
+                put_free_segment(&mut put, seg, blob(row, 1)?, manifest.slot_count)?;
+            }
+        }
+        let section = SmallSection::Collections;
+        let bytes = state.encode_section(section);
+        let hash = section_hash(section, &bytes);
+        tx.execute(
+            "UPDATE small_sections SET bytes = ?2, hash = ?3 WHERE id = ?1",
+            params![section.id(), bytes, &hash[..]],
+        )
+        .map_err(sql_err)?;
+        manifest.signature = trial_signature();
+        manifest.token = RandomTokens.next_token()?;
+        tx.execute(
+            "UPDATE meta SET value = ?2 WHERE key = ?1",
+            params![META_MANIFEST, manifest.encode()],
+        )
+        .map_err(sql_err)?;
+        tx.pragma_update(None, "application_id", Self::TRIAL_MAP_ID)
+            .map_err(sql_err)?;
+        tx.commit().map_err(sql_err)?;
+        self.trial_maps = true;
+        self.trial_slot_count = manifest.slot_count;
+        Ok(count)
+    }
+}

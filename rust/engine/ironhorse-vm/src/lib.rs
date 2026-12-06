@@ -40,6 +40,7 @@ pub mod diagnostics;
 pub mod gc;
 pub mod halt_labels;
 mod interp;
+pub mod trial_map;
 pub use interp::delivery::{
     delivery_copy_debit, DeliveryCompletion, DeliveryControl, DeliveryError, DeliveryLimits,
     DeliveryOutcome, DeliveryOutput, DeliveryQuota, DeliveryReceipt,

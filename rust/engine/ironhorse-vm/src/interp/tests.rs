@@ -4591,3 +4591,104 @@ fn binary16_conversions_round_trip_and_round_ties_to_even() {
         assert_eq!(f64_to_f16_bits(-middle), even | 0x8000, "-{bits:#06x}");
     }
 }
+
+#[test]
+fn indexed_map_marks_only_current_entries_of_live_owners() {
+    use crate::trial_map::{
+        trial_map_key, TrialMapHeader, TrialMapKey, TrialMapRow, TrialMapSource,
+    };
+
+    struct Source {
+        row: TrialMapRow,
+        point_reads: std::cell::Cell<u32>,
+        scans: std::cell::Cell<u32>,
+    }
+
+    impl TrialMapSource for Source {
+        fn by_key(&self, _: u32, key: TrialMapKey) -> Option<TrialMapRow> {
+            self.point_reads.set(self.point_reads.get() + 1);
+            (trial_map_key(self.row.key) == Some(key)).then_some(self.row)
+        }
+
+        fn by_ordinal(&self, _: u32, _: u32) -> TrialMapRow {
+            panic!("the point result already carries the row");
+        }
+
+        fn order_block(&self, _: u32, _: u32, _: u32) -> Vec<TrialMapRow> {
+            panic!("there is no ordered block access on this path");
+        }
+
+        fn visit_order(&self, _: u32, visit: &mut dyn FnMut(TrialMapRow)) {
+            self.scans.set(self.scans.get() + 1);
+            visit(self.row);
+        }
+    }
+
+    let mut vm = Interp::new();
+    let new_object = |vm: &mut Interp| vm.slots.alloc(Slot::instance(vm.object_proto));
+    let owner = new_object(&mut vm);
+    let key = new_object(&mut vm);
+    let former = new_object(&mut vm);
+    let replacement = new_object(&mut vm);
+    let appended = new_object(&mut vm);
+    let reference = |index| Slot::of(Kind::Reference, Payload::Reference(index));
+    let source = Rc::new(Source {
+        row: TrialMapRow {
+            ordinal: 0,
+            key: reference(key),
+            value: reference(former),
+        },
+        point_reads: std::cell::Cell::new(0),
+        scans: std::cell::Cell::new(0),
+    });
+    let root = vm.intern_static_key_unmetered("pilotRoot");
+    let root = vm.create_global_property(root, (Kind::Reference, Payload::Reference(owner)));
+    let mut map = CollectionData::from_trial(
+        TrialMapHeader {
+            owner: owner.0,
+            count: 1,
+            table_length: 4,
+        },
+        source.clone(),
+    );
+    assert_eq!(vm.slots.get(key), vm.slots.get(former));
+    {
+        let trial = map.trial.as_ref().unwrap();
+        assert_eq!(trial.find(reference(former)), None);
+        assert_eq!(trial.find(reference(key)), Some(0));
+        assert_eq!(map.value_at(0), reference(former));
+    }
+    assert_eq!(source.point_reads.get(), 2);
+    assert_eq!(source.scans.get(), 0);
+    map.set_entry_value(0, reference(replacement), &mut vm.side_refs);
+    map.push_entry(
+        Slot::integer(33),
+        reference(appended),
+        &mut vm.side_refs,
+        &mut vm.chunks,
+    );
+    vm.collections.insert(owner, map);
+    let updates = vm.trial_map_updates();
+    assert_eq!(updates.len(), 1);
+    assert_eq!(updates[0].header.count, 2);
+    assert_eq!(updates[0].rows[0].value, reference(replacement));
+    assert_eq!(updates[0].rows[1].value, reference(appended));
+    assert!(vm.stored_unpersistable_row().is_some());
+
+    vm.collect_garbage().unwrap();
+    assert_eq!(source.scans.get(), 1);
+    assert!(vm.slots.is_free_index(former));
+    for live in [owner, key, replacement, appended] {
+        assert!(!vm.slots.is_free_index(live));
+    }
+
+    let root = vm.slots.get_mut(root);
+    root.kind = Kind::Undefined;
+    root.value = Payload::None;
+    vm.collect_garbage().unwrap();
+    assert_eq!(source.scans.get(), 1);
+    for dead in [owner, key, replacement, appended] {
+        assert!(vm.slots.is_free_index(dead));
+    }
+    assert!(vm.trial_map_owners().is_empty());
+}

@@ -93,10 +93,11 @@ These controls produce provisional integration observations.
 The [review inventory](../../spec/registries/native-delivery-review.md) still governs packet
 isolation, independent evidence and qualification.
 
-## Plan the numeric Map pilot
+## Record native Map controls
 
-The [numeric pilot recipe](recipes/native-map-numeric-pilot.json) plans a two-scale,
-fresh-process Number lookup through built-in Map dispatch on memory and native SQLite.
+The [M4 controls recipe](recipes/native-map-controls.json) registers 15 exact VM and SQLite
+cases for record isolation, staged edits and retry, compatibility and retained-edge tracing.
+The gate fingerprints the checked inputs, build configuration, executable digests and logs.
 Use the [pilot observation interface](../../spec/registries/native-map-pilot-harness.md)
 for independent checks and the [M4 review ledger](../../spec/registries/native-map-review.md)
 for the affected surfaces and retained controls.
@@ -107,10 +108,26 @@ Promote a prospective source to production ownership when adding it.
 python3 "$gate" impact IH-WAKE-POINT-1
 python3 "$gate" impact rust/engine/ironhorse-vm/src/value.rs
 rust/engine/spec/specgraph trace IH-WAKE-POINT-1
+out=$(mktemp -d)
+python3 "$gate" run "$out/map-controls" --m4
+python3 "$gate" verify "$out/map-controls" --m4
 ```
 
-Audit and impact read the plan. Executing a numeric pilot requires an independent driver,
-exact case registration and an execution fingerprint.
+## Run the independent numeric matrix
+
+The [numeric pilot recipe](recipes/native-map-numeric-pilot.json) tracks the separate two-scale,
+fresh-process Number lookup through built-in Map dispatch.
+Follow the [runner instructions](map/RUN.md) to build the native fixture driver, supply the
+private oracle key and create or reuse the fixed seeds.
+Run [the probe runner](map/run.py), then submit the traces to [the independent checker](map/pilot.py).
+
+```sh
+native=rust/engine/targets/native
+python3 -B "$native/map/run.py" "$exe" "$matrix_out" --seeds "$seeds" --secret "$oracle_key"
+python3 -B "$native/map/pilot.py" check --matrix "$oracle_key" "$matrix_out"/trace-*.jsonl
+```
+
+The numeric matrix remains red and the exact Rust controls record provisional observations.
 The complete [selective wake contract](../../spec/nodes/native-selective-wake.md) also requires
 consumer-routed identity keys, a committed marker and authorized reference recovery.
 [Durable Map](../../spec/nodes/native-durable-map.md) has separate edit, iteration, publication,

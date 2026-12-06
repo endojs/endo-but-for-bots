@@ -454,10 +454,12 @@ impl Interp {
     /// as live-entry ORDINALS — [`Self::iterators_snapshot`] performs
     /// the matching translation, so a resumed cursor addresses exactly
     /// the entries this compaction keeps.
+    /// Indexed rows are emitted separately through the bound store.
     pub fn collections_snapshot(&self) -> Vec<CollectionSnapshot> {
         let mut out: Vec<CollectionSnapshot> = self
             .collections
             .iter()
+            .filter(|(_, c)| c.trial.is_none())
             .map(|(owner, c)| {
                 (
                     owner.0,
@@ -555,7 +557,59 @@ impl Interp {
     /// `non_persisting_functions`; free-listed owners are skipped.
     /// `pending_row_gates.rs` and `persist_gates.rs` exercise these refusals.
     pub fn stored_unpersistable_row(&self) -> Option<&'static str> {
+        if self.has_trial_maps() {
+            return Some("indexed trial maps require the bound store");
+        }
         self.stored_unpersistable_row_inner(false)
+    }
+
+    pub fn has_trial_maps(&self) -> bool {
+        self.collections.values().any(|map| map.trial.is_some())
+    }
+
+    /// Logical point searches on currently live indexed owners since attachment.
+    pub fn trial_map_searches(&self) -> u64 {
+        self.collections
+            .values()
+            .filter_map(|map| map.trial.as_ref())
+            .fold(0u64, |sum, map| sum.saturating_add(map.searches.get()))
+    }
+
+    pub fn trial_map_owners(&self) -> std::collections::BTreeSet<u32> {
+        self.collections
+            .iter()
+            .filter_map(|(owner, map)| map.trial.as_ref().map(|_| owner.0))
+            .collect()
+    }
+
+    pub fn trial_map_updates(&self) -> Vec<crate::trial_map::TrialMapUpdate> {
+        let mut results: Vec<_> = self
+            .collections
+            .values()
+            .filter_map(|map| map.trial.as_ref()?.update(map.live_len(), map.table_length))
+            .collect();
+        results.sort_unstable_by_key(|update| update.header.owner);
+        results
+    }
+
+    pub fn has_trial_map_edits(&self) -> bool {
+        self.collections.values().any(|map| {
+            map.trial
+                .as_ref()
+                .is_some_and(crate::trial_map::TrialMap::has_edits)
+        })
+    }
+
+    pub fn acknowledge_trial_maps(&mut self) {
+        if self.has_trial_map_edits() {
+            for map in self.collections.values_mut() {
+                let count = map.live_len();
+                if let Some(trial) = &mut map.trial {
+                    trial
+                        .acknowledge(u32::try_from(count).expect("trial Map capacity was checked"));
+                }
+            }
+        }
     }
 
     /// The checkpoint form: identical, except the heap walk covers only
@@ -728,8 +782,18 @@ impl Interp {
 
         // The heap itself, which carries every ordinary property, every
         // global, and every closure capture.
+        let dirty_records = if dirty_heap_only {
+            self.slots.dirty_record_indices()
+        } else {
+            None
+        };
         let mut page_hit = false;
-        if dirty_heap_only {
+        if let Some(indices) = dirty_records {
+            page_hit = indices.into_iter().any(|i| {
+                let idx = crate::value::SlotIndex(i);
+                !self.slots.is_free_index(idx) && names(&self.slots.get(idx))
+            });
+        } else if dirty_heap_only {
             for page in self.slots.dirty_pages() {
                 let start = page.saturating_mul(crate::value::SLOTS_PER_PAGE);
                 let end = start

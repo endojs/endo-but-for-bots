@@ -291,6 +291,16 @@
         "IH-PUB-RECONCILE-1"
       ]
     },
+    "rust/endo/ironhorse-store-sqlite/src/trial_map.rs": {
+      "owner": "ironhorse-store-sqlite",
+      "requirements": [
+        "IH-MAP-FORMAT-1",
+        "IH-MAP-PUBLISH-1",
+        "IH-WAKE-ACCOUNTING-1",
+        "IH-WAKE-POINT-1",
+        "IH-WAKE-QUIET-1"
+      ]
+    },
     "rust/endo/src/ironhorse_delivery.rs": {
       "owner": "Endo IronHorse adapter",
       "requirements": [
@@ -1049,7 +1059,9 @@
       "owner": "ironhorse-vm",
       "requirements": [
         "IH-DLV-QUIESCENCE-1",
-        "IH-DLV-ROLLBACK-1"
+        "IH-DLV-ROLLBACK-1",
+        "IH-MAP-TRACE-1",
+        "IH-MAP-EDIT-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/interp/view_work.rs": {
@@ -1097,6 +1109,20 @@
         "IH-WAKE-QUIET-1"
       ]
     },
+    "rust/engine/ironhorse-vm/src/trial_map.rs": {
+      "owner": "ironhorse-vm",
+      "requirements": [
+        "IH-MAP-EDIT-1",
+        "IH-MAP-FORMAT-1",
+        "IH-MAP-ITER-1",
+        "IH-MAP-KEY-1",
+        "IH-MAP-PUBLISH-1",
+        "IH-MAP-TRACE-1",
+        "IH-WAKE-ACCOUNTING-1",
+        "IH-WAKE-POINT-1",
+        "IH-WAKE-QUIET-1"
+      ]
+    },
     "rust/engine/ironhorse-vm/src/value.rs": {
       "baseline_blob": "627a1bb03eabe78cdf02d915f10f0067b73aff10",
       "owner": "ironhorse-vm",
@@ -1115,15 +1141,13 @@
     }
   },
   "review_paths": {
-    "rust/endo/ironhorse-store-sqlite/src/trial_map.rs": {
-      "scope": "prospective-source",
+    "rust/endo/ironhorse-store-sqlite/examples/m4_point.rs": {
+      "scope": "retained-review",
       "owner": "ironhorse-store-sqlite",
       "requirements": [
-        "IH-MAP-FORMAT-1",
-        "IH-MAP-PUBLISH-1",
         "IH-WAKE-ACCOUNTING-1",
-        "IH-WAKE-POINT-1",
-        "IH-WAKE-QUIET-1"
+        "IH-WAKE-FIXTURE-1",
+        "IH-WAKE-POINT-1"
       ]
     },
     "rust/endo/ironhorse-store-sqlite/tests/engine_lifecycle.rs": {
@@ -1147,6 +1171,27 @@
       "owner": "ironhorse-store-sqlite",
       "requirements": [
         "IH-MAP-FORMAT-1"
+      ]
+    },
+    "rust/endo/ironhorse-store-sqlite/tests/trial_map_format.rs": {
+      "scope": "retained-review",
+      "owner": "ironhorse-store-sqlite",
+      "requirements": [
+        "IH-MAP-FORMAT-1",
+        "IH-MAP-PUBLISH-1",
+        "IH-WAKE-POINT-1"
+      ]
+    },
+    "rust/endo/ironhorse-store-sqlite/tests/trial_map_session.rs": {
+      "scope": "retained-review",
+      "owner": "ironhorse-store-sqlite",
+      "requirements": [
+        "IH-MAP-EDIT-1",
+        "IH-MAP-ITER-1",
+        "IH-MAP-KEY-1",
+        "IH-MAP-PUBLISH-1",
+        "IH-MAP-TRACE-1",
+        "IH-WAKE-POINT-1"
       ]
     },
     "rust/endo/ironhorse-store-sqlite/tests/writer_exclusion.rs": {
@@ -1194,12 +1239,38 @@
         "IH-MAP-TRACE-1"
       ]
     },
+    "rust/engine/ironhorse-snapshot/tests/indexed_restore_refusals.rs": {
+      "scope": "retained-review",
+      "owner": "ironhorse-snapshot",
+      "requirements": [
+        "IH-MAP-FORMAT-1",
+        "IH-MAP-PUBLISH-1",
+        "IH-WAKE-POINT-1"
+      ]
+    },
     "rust/engine/ironhorse-snapshot/tests/iterator_carry.rs": {
       "scope": "retained-review",
       "owner": "ironhorse-snapshot",
       "requirements": [
         "IH-MAP-FORMAT-1",
         "IH-MAP-ITER-1"
+      ]
+    },
+    "rust/engine/ironhorse-snapshot/tests/native_publication.rs": {
+      "scope": "retained-review",
+      "owner": "ironhorse-snapshot",
+      "requirements": [
+        "IH-PUB-ATOMIC-1",
+        "IH-PUB-OUTBOX-1",
+        "IH-PUB-RECONCILE-1"
+      ]
+    },
+    "rust/engine/ironhorse-snapshot/tests/refusal_registry.rs": {
+      "scope": "retained-review",
+      "owner": "ironhorse-snapshot",
+      "requirements": [
+        "IH-MAP-FORMAT-1",
+        "IH-PUB-ATOMIC-1"
       ]
     },
     "rust/engine/ironhorse-snapshot/tests/state_golden.rs": {
@@ -1226,19 +1297,31 @@
         "IH-MAP-FORMAT-1"
       ]
     },
-    "rust/engine/ironhorse-vm/src/trial_map.rs": {
-      "scope": "prospective-source",
-      "owner": "ironhorse-vm",
+    "rust/engine/targets/native/map/budgets.json": {
+      "scope": "retained-review",
+      "owner": "native workflow",
       "requirements": [
-        "IH-MAP-EDIT-1",
-        "IH-MAP-FORMAT-1",
-        "IH-MAP-ITER-1",
-        "IH-MAP-KEY-1",
-        "IH-MAP-PUBLISH-1",
-        "IH-MAP-TRACE-1",
         "IH-WAKE-ACCOUNTING-1",
-        "IH-WAKE-POINT-1",
-        "IH-WAKE-QUIET-1"
+        "IH-WAKE-FIXTURE-1",
+        "IH-WAKE-POINT-1"
+      ]
+    },
+    "rust/engine/targets/native/map/pilot.py": {
+      "scope": "retained-review",
+      "owner": "native workflow",
+      "requirements": [
+        "IH-WAKE-ACCOUNTING-1",
+        "IH-WAKE-FIXTURE-1",
+        "IH-WAKE-POINT-1"
+      ]
+    },
+    "rust/engine/targets/native/map/run.py": {
+      "scope": "retained-review",
+      "owner": "native workflow",
+      "requirements": [
+        "IH-WAKE-ACCOUNTING-1",
+        "IH-WAKE-FIXTURE-1",
+        "IH-WAKE-POINT-1"
       ]
     },
     "rust/engine/targets/native/test_workflow.py": {

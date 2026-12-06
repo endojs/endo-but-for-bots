@@ -516,7 +516,7 @@ macro_rules! define_payload_visitors {
 
         impl VisitSlots for crate::image::BoundsTables<'_> {
             fn visit(&self, f: &mut dyn FnMut(&Slot)) {
-                let Self { $($($bounds_field,)?) * } = self;
+                let Self { trial_maps: _, $($($bounds_field,)?) * } = self;
                 $($(visit_payload!($visit, *$bounds_field, f);)?) *
             }
         }

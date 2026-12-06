@@ -1249,6 +1249,9 @@ impl Machine {
             .map_err(|_| Halt::MachineBusy)?;
         machine.prepare_collection()?;
         let stats = machine.collect_garbage().map_err(|error| match error {
+            crate::gc::GcAdmissionError::TrialMapUnsupported => {
+                Halt::EngineInvariant("gc:trial-map")
+            }
             crate::gc::GcAdmissionError::NotQuiescent => Halt::MachineBusy,
             crate::gc::GcAdmissionError::PreviousCollectionFailed => {
                 Halt::EngineInvariant("gc:previous-collection-failed")

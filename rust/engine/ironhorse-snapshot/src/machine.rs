@@ -431,7 +431,15 @@ macro_rules! define_restore_chain {
         #[deny(unused_variables)]
         fn restore_side_tables(
             interp: &mut RestoreSession,
+            tables: SideTableImages,
+        ) -> Result<(), crate::format::SnapshotError> {
+            restore_with_indexed_maps(interp, tables, |_| Ok(()))
+        }
+
+        fn restore_with_indexed_maps(
+            interp: &mut RestoreSession,
             mut tables: SideTableImages,
+            after_bulk: impl FnOnce(&mut RestoreSession) -> Result<(), crate::format::SnapshotError>,
         ) -> Result<(), crate::format::SnapshotError> {
             use crate::format::SnapshotError;
             // Prune collected boot-native metadata before runtime function
@@ -444,6 +452,12 @@ macro_rules! define_restore_chain {
                 ));
             }
             interp.restore_shared_machine(shared).map_err(|_| SnapshotError::Corrupt("invalid shared machine state"))?;
+            // Arrays restores ordinary collections. Install the distinct
+            // indexed owners immediately afterwards, before iterator restore.
+            macro_rules! after_step {
+                (Arrays) => { after_bulk(interp)?; };
+                ($d other:ident) => {};
+            }
             macro_rules! restore_step {
                 $(( $section, $d current_interp:ident, $d current_tables:ident) => {{
                     $(let $field = $d current_tables.$field;)+
@@ -451,6 +465,7 @@ macro_rules! define_restore_chain {
                         let $interp = &mut *$d current_interp;
                         $body
                     }
+                    after_step!($section);
                     restore_step!($next, $d current_interp, $d current_tables);
                 }};)*
                 (End, $d current_interp:ident, $d current_tables:ident) => {};
@@ -720,6 +735,9 @@ impl Drop for StoreTracking {
 }
 
 struct StoreTracking {
+    // Only indexed sessions retain an owner set. A collected owner is
+    // retired before a later incarnation can reuse its stored rows.
+    durable_trial_maps: std::collections::BTreeSet<u32>,
     backing_authority: Option<ironhorse_vm::BackingCommitAuthority>,
     snapshot_baseline: ironhorse_vm::SnapshotBaseline,
     epoch: u64,
@@ -1039,6 +1057,7 @@ fn begin_store_core(
         (0..crate::store::slot_page_count(batch.manifest.slot_count)).collect();
     let snapshot_baseline = interp.acknowledge_snapshot();
     Ok(StoreTracking {
+        durable_trial_maps: Default::default(),
         snapshot_baseline,
         gen_dirty,
         epoch: 1,
@@ -1184,26 +1203,58 @@ fn checkpoint_to_store_core(
     // the geometry today (slot space never shrinks), so it is the
     // same belt-and-braces, an unindexable panic traded for a row the
     // commit's row-index check would refuse.
-    let page_count = slot_page_count(manifest.slot_count);
-    let mut page_edges: Vec<(u32, Vec<u32>)> = Vec::new();
-    let slot_pages: Vec<(u32, Vec<u8>)> = interp
-        .slots()
-        .dirty_pages()
-        .into_iter()
-        .filter(|&p| p < page_count)
-        .map(|page| {
-            let records = interp.slots().page_records(page);
-            // The page-edge summary falls out of the records
-            // already in hand — a pure function of page content.
-            page_edges.push((page, derive_page_edges(page, &records)));
-            let mut bytes =
-                Vec::with_capacity(records.len() * crate::slot_codec::SLOT_RECORD_BYTES);
-            for slot in &records {
-                crate::slot_codec::encode_slot(slot, &mut bytes);
+    let (slot_pages, page_edges, indexed_slots) =
+        if let Some(indices) = interp.slots().dirty_record_indices() {
+            let committed: *const dyn HeapStore = &*store;
+            if !tracking
+                .pin
+                .as_ref()
+                .is_some_and(|pin| committed.cast::<()>() == pin.store_addr)
+            {
+                return Err(StoreError::Unsupported(
+                    "indexed Maps require the original backing",
+                ));
             }
-            (page, bytes)
-        })
-        .collect();
+            let dirty: Vec<_> = indices
+                .into_iter()
+                .map(|index| {
+                    interp
+                        .slots()
+                        .slot_record_for_checkpoint(index)
+                        .map(|slot| (index, slot))
+                        .ok_or(StoreError::MissingRow("resident dirty slot record", index))
+                })
+                .collect::<Result<_, _>>()?;
+            let (pages, edges, changes) = crate::store::prepare_indexed_slot_pages(
+                store,
+                stored.slot_count,
+                manifest.slot_count,
+                dirty.into_iter(),
+            )?;
+            (pages, edges, Some(changes))
+        } else {
+            let page_count = slot_page_count(manifest.slot_count);
+            let mut page_edges: Vec<(u32, Vec<u32>)> = Vec::new();
+            let slot_pages: Vec<(u32, Vec<u8>)> = interp
+                .slots()
+                .dirty_pages()
+                .into_iter()
+                .filter(|&p| p < page_count)
+                .map(|page| {
+                    let records = interp.slots().page_records(page);
+                    // The page-edge summary falls out of the records
+                    // already in hand — a pure function of page content.
+                    page_edges.push((page, derive_page_edges(page, &records)));
+                    let mut bytes =
+                        Vec::with_capacity(records.len() * crate::slot_codec::SLOT_RECORD_BYTES);
+                    for slot in &records {
+                        crate::slot_codec::encode_slot(slot, &mut bytes);
+                    }
+                    (page, bytes)
+                })
+                .collect();
+            (slot_pages, page_edges, None)
+        };
     // The chunk bitmap tracks the current geometry (compaction resizes
     // it), so every dirty extent is in range by construction; the
     // guard is belt-and-braces against a future bitmap bug.
@@ -1244,9 +1295,29 @@ fn checkpoint_to_store_core(
         free_segs,
         page_edges,
     };
-    match publication {
-        Some(publication) => store.commit_publication(&batch, publication)?,
-        None => store.commit(&batch)?,
+    if let Some(indexed_slots) = indexed_slots {
+        let owners = interp.trial_map_owners();
+        let retired: Vec<_> = tracking
+            .durable_trial_maps
+            .difference(&owners)
+            .copied()
+            .collect();
+        let updates = interp.trial_map_updates();
+        crate::store::commit_indexed(
+            store,
+            &batch,
+            &updates,
+            &retired,
+            &indexed_slots,
+            publication,
+        )?;
+        interp.acknowledge_trial_maps();
+        tracking.durable_trial_maps = owners;
+    } else {
+        match publication {
+            Some(publication) => store.commit_publication(&batch, publication)?,
+            None => store.commit(&batch)?,
+        }
     }
     tracking.section_digests = Some(next_sections);
     tracking.free_ack = interp.acknowledge_free_list();
@@ -1434,6 +1505,7 @@ fn resume_store_core(
     Ok(StoreSession {
         interp,
         tracking: StoreTracking {
+            durable_trial_maps: Default::default(),
             snapshot_baseline,
             gen_dirty: std::collections::BTreeSet::new(),
             epoch: manifest.epoch,
@@ -1468,6 +1540,7 @@ fn resume_store_core(
 /// does not decode panics with a named message, the crashed-crank path
 /// the [`ironhorse_vm::PageSource`] contract describes.
 struct StorePageSource<S: HeapStore> {
+    record_lease: Option<std::sync::Arc<()>>,
     store: std::rc::Rc<std::cell::RefCell<S>>,
     /// [`LazyPin::unbound`]: the states an unbound machine's faults check
     /// the store against.
@@ -1518,7 +1591,77 @@ impl<S: HeapStore> StorePageSource<S> {
     }
 }
 
+impl<S: HeapStore> ironhorse_vm::trial_map::TrialMapSource for StorePageSource<S> {
+    fn by_key(
+        &self,
+        owner: u32,
+        key: ironhorse_vm::trial_map::TrialMapKey,
+    ) -> Option<ironhorse_vm::trial_map::TrialMapRow> {
+        self.store()
+            .trial_map_by_key(owner, key)
+            .unwrap_or_else(|error| raise_store_fault(error))
+    }
+
+    fn order_block(
+        &self,
+        owner: u32,
+        first: u32,
+        count: u32,
+    ) -> Vec<ironhorse_vm::trial_map::TrialMapRow> {
+        self.store()
+            .trial_map_order_block(owner, first, count)
+            .unwrap_or_else(|error| raise_store_fault(error))
+    }
+
+    fn visit_order(&self, owner: u32, visit: &mut dyn FnMut(ironhorse_vm::trial_map::TrialMapRow)) {
+        self.store()
+            .visit_trial_map_order(owner, visit)
+            .unwrap_or_else(|error| raise_store_fault(error));
+    }
+
+    fn by_ordinal(&self, owner: u32, ordinal: u32) -> ironhorse_vm::trial_map::TrialMapRow {
+        self.store()
+            .trial_map_by_ordinal(owner, ordinal)
+            .unwrap_or_else(|error| raise_store_fault(error))
+    }
+}
+
 impl<S: HeapStore> ironhorse_vm::PageSource for StorePageSource<S> {
+    fn supports_slot_records(&self) -> bool {
+        self.store().supports_slot_records()
+    }
+
+    fn invalid_slot_record(&self, index: u32, reason: &'static str) -> ! {
+        if self.record_lease.is_none() {
+            // Preserve the historical lazy page fault classification.
+            panic!(
+                "lazy heap fault: slot page {} {reason}",
+                index / ironhorse_vm::SLOTS_PER_PAGE
+            );
+        }
+        raise_store_fault(StoreError::Snapshot(SnapshotError::Corrupt(reason)))
+    }
+
+    fn slot_record(&self, index: u32) -> ironhorse_vm::Slot {
+        let bytes = self
+            .store()
+            .read_slot_record(index)
+            .unwrap_or_else(|e| raise_store_fault(e));
+        if bytes.len() != crate::slot_codec::SLOT_RECORD_BYTES {
+            raise_store_fault(StoreError::RowLength {
+                kind: "slot record",
+                index,
+                expected: crate::slot_codec::SLOT_RECORD_BYTES,
+                found: bytes.len(),
+            });
+        }
+        crate::slot_codec::decode_slot(&bytes).unwrap_or_else(|_| {
+            raise_store_fault(StoreError::Snapshot(SnapshotError::Corrupt(
+                "invalid indexed slot",
+            )))
+        })
+    }
+
     fn slot_page(&self, page: u32) -> Vec<ironhorse_vm::Slot> {
         let bytes = match self.store().read_slot_page(page) {
             Ok(bytes) => bytes,
@@ -1563,14 +1706,36 @@ pub fn resume_from_store_lazy<S: HeapStore + 'static>(
     refuse_trial_restore(&*store.borrow())?;
     let crate::store::OpenedStore { manifest, small } =
         crate::store::open_store(&*store.borrow(), expected_sig)?;
+    let record_lease = if store.borrow().supports_slot_records() {
+        Some(store.borrow().acquire_record_lease()?)
+    } else {
+        None
+    };
+    let trial_maps = store.borrow().trial_map_headers()?;
+    if !trial_maps.is_empty() && record_lease.is_none() {
+        return Err(StoreError::Unsupported(
+            "indexed Maps require exclusive record access",
+        ));
+    }
+    if trial_maps.iter().any(|header| {
+        small
+            .collections
+            .binary_search_by_key(&header.owner, |collection| collection.owner)
+            .is_ok()
+    }) {
+        return Err(StoreError::Snapshot(SnapshotError::Corrupt(
+            "trial map also present in COLL",
+        )));
+    }
     // The small state's semantic bounds against the manifest's geometry,
     // the gate the eager path runs inside `store_to_image`: a side-table
     // reference out of range, or owned by a free slot, is refused before
     // anything is restored. Heap records are checked as they fault.
-    crate::image::check_small_state_bounds(
+    crate::image::check_small_state_bounds_with_trial_maps(
         &small,
         manifest.slot_count,
         manifest.chunk_len as usize,
+        &trial_maps,
     )
     .map_err(StoreError::Snapshot)?;
     let unbound = std::rc::Rc::new(std::cell::Cell::new(None));
@@ -1582,14 +1747,18 @@ pub fn resume_from_store_lazy<S: HeapStore + 'static>(
         // `&mut dyn HeapStore` carries into [`checkpoint_to_store`].
         store_addr: store.as_ptr().cast::<()>().cast_const(),
     };
-    let source = std::rc::Rc::new(StorePageSource { store, unbound });
+    let source = std::rc::Rc::new(StorePageSource {
+        store,
+        unbound,
+        record_lease,
+    });
     let (interp, backing_authority) = catch_store_fault(|| {
         let (slots, chunks, backing_authority) = ironhorse_vm::BackingCommitAuthority::lazy_arenas(
             manifest.slot_count,
             small.slot_free.clone(),
             manifest.slot_live,
             manifest.chunk_len as usize,
-            source,
+            source.clone(),
         )
         .map_err(|_| StoreError::Snapshot(SnapshotError::Corrupt("invalid lazy arena metadata")))?;
         let mut interp = Interp::begin_restore();
@@ -1624,7 +1793,15 @@ pub fn resume_from_store_lazy<S: HeapStore + 'static>(
         // The ledger side tables ride the small state, so a LAZY resume
         // restores them eagerly like everything else small — only arena
         // rows fault on demand.
-        restore_side_tables(&mut interp, side_tables_from!(small)).map_err(StoreError::Snapshot)?;
+        restore_with_indexed_maps(&mut interp, side_tables_from!(small), |session| {
+            if !trial_maps.is_empty() {
+                session
+                    .restore_trial_maps(&trial_maps, source)
+                    .map_err(|_| SnapshotError::Corrupt("invalid indexed Map header"))?;
+            }
+            Ok(())
+        })
+        .map_err(StoreError::Snapshot)?;
         let interp = finish_restore(interp).map_err(StoreError::Snapshot)?;
         Ok((interp, backing_authority))
     })?;
@@ -1639,6 +1816,7 @@ pub fn resume_from_store_lazy<S: HeapStore + 'static>(
     Ok(StoreSession {
         interp,
         tracking: StoreTracking {
+            durable_trial_maps: trial_maps.iter().map(|header| header.owner).collect(),
             snapshot_baseline,
             gen_dirty: std::collections::BTreeSet::new(),
             epoch: manifest.epoch,
@@ -1692,6 +1870,24 @@ fn full_collect_core(
 ) -> Result<ironhorse_vm::gc::GcStats, StoreError> {
     if !interp.is_quiescent() {
         return Err(StoreError::MachineNotQuiescent);
+    }
+    if interp.slots().slot_record_residency().is_some() {
+        let supplied: *const dyn HeapStore = store;
+        if !tracking
+            .pin
+            .as_ref()
+            .is_some_and(|pin| supplied.cast::<()>() == pin.store_addr)
+        {
+            return Err(StoreError::Unsupported(
+                "indexed collection requires the original backing",
+            ));
+        }
+        if interp.has_trial_map_edits() || interp.trial_map_owners() != tracking.durable_trial_maps
+        {
+            return Err(StoreError::Unsupported(
+                "checkpoint indexed edits before collection",
+            ));
+        }
     }
     assert!(
         interp.slots().dirty_pages().is_empty() && interp.chunks().dirty_extents().is_empty(),
@@ -1760,6 +1956,11 @@ fn partial_collect_core(
     tracking: &mut StoreTracking,
     store: &dyn HeapStore,
 ) -> Result<u32, StoreError> {
+    if !tracking.durable_trial_maps.is_empty() {
+        return Err(StoreError::Unsupported(
+            "indexed Maps require exact collection",
+        ));
+    }
     if !interp.is_quiescent() {
         return Err(StoreError::MachineNotQuiescent);
     }
@@ -1870,6 +2071,11 @@ fn generational_collect_core(
     tracking: &mut StoreTracking,
     store: &dyn HeapStore,
 ) -> Result<u32, StoreError> {
+    if !tracking.durable_trial_maps.is_empty() {
+        return Err(StoreError::Unsupported(
+            "indexed Maps require exact collection",
+        ));
+    }
     if !interp.is_quiescent() {
         return Err(StoreError::MachineNotQuiescent);
     }

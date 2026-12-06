@@ -1067,14 +1067,23 @@ fn reject_batch(e: StoreError) -> StoreError {
 ///    fault reads it.
 /// 4. Summary coupling (v5): page-edge summaries travel for EXACTLY
 ///    the traveling page rows, and in debug builds each is re-derived
-///    from the row beside it ([`derive_page_edges`]); the full
-///    validator re-derives every stored summary.
+///    from the row beside it ([`derive_page_edges`]). Indexed checkpoints
+///    check the proof assembled from the committed projection and changed
+///    records. The full validator re-derives every stored summary.
 ///
 /// The prior geometry is the stored manifest's. The section payloads are
 /// validated by [`check_succession`], once per commit.
 pub fn check_batch(
     prior: Option<&StoreManifest>,
     batch: &CheckpointBatch,
+) -> Result<(), StoreError> {
+    check_batch_with_slot_projections(prior, batch, None)
+}
+
+fn check_batch_with_slot_projections(
+    prior: Option<&StoreManifest>,
+    batch: &CheckpointBatch,
+    indexed: Option<&IndexedSlotChanges>,
 ) -> Result<(), StoreError> {
     check_chunk_len(batch.manifest.chunk_len)?;
     let n_pages = slot_page_count(batch.manifest.slot_count) as usize;
@@ -1248,7 +1257,9 @@ pub fn check_batch(
     // own derivation, which the checkpoint runs on the records in hand;
     // debug builds keep it, and `validate_store_content` re-derives every
     // stored summary.
-    if cfg!(debug_assertions) {
+    if let Some(indexed) = indexed {
+        indexed.verify(batch)?;
+    } else if cfg!(debug_assertions) {
         let rows_by_page: std::collections::HashMap<u32, &Vec<u8>> =
             batch.slot_pages.iter().map(|(p, b)| (*p, b)).collect();
         for (i, targets) in &batch.page_edges {
@@ -1402,14 +1413,182 @@ pub struct CheckpointBatch {
     pub page_edges: Vec<(u32, Vec<u32>)>,
 }
 
+/// One changed record and its outgoing page projection, admitted alongside
+/// the canonical page containing it.
+pub struct IndexedSlotChange {
+    pub index: u32,
+    pub bytes: [u8; SLOT_RECORD_BYTES],
+    pub targets: Vec<u32>,
+}
+
+pub(crate) struct IndexedSlotChanges {
+    changes: Vec<IndexedSlotChange>,
+    summaries: Vec<(u32, Vec<u32>)>,
+}
+
+impl IndexedSlotChanges {
+    fn verify(&self, batch: &CheckpointBatch) -> Result<(), StoreError> {
+        if self.summaries != batch.page_edges {
+            return Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                "indexed slot page summaries disagree with the batch",
+            )));
+        }
+        let mut pages = batch.slot_pages.iter().peekable();
+        for change in &self.changes {
+            let page = change.index / SLOTS_PER_PAGE;
+            while pages.peek().is_some_and(|(p, _)| *p < page) {
+                pages.next();
+            }
+            let offset = (change.index % SLOTS_PER_PAGE) as usize * SLOT_RECORD_BYTES;
+            if !pages.peek().is_some_and(|(p, bytes)| {
+                *p == page && bytes.get(offset..offset + SLOT_RECORD_BYTES) == Some(&change.bytes)
+            }) {
+                return Err(StoreError::SummaryMismatch { page });
+            }
+            if encoded_slot_targets(page, &change.bytes)? != change.targets {
+                return Err(StoreError::SummaryMismatch { page });
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Derive point metadata using the same projection as the full-page gate.
+pub fn encoded_slot_targets(page: u32, bytes: &[u8]) -> Result<Vec<u32>, StoreError> {
+    if bytes.len() != SLOT_RECORD_BYTES {
+        return Err(StoreError::Snapshot(SnapshotError::Corrupt(
+            "store slot page record length",
+        )));
+    }
+    let slot = crate::slot_codec::decode_slot(bytes)
+        .map_err(|_| StoreError::Snapshot(SnapshotError::Corrupt("store slot page record")))?;
+    Ok(derive_page_edges(page, &[slot]))
+}
+
+type SlotPageRows = Vec<(u32, Vec<u8>)>;
+type SlotPageSummaries = Vec<(u32, Vec<u32>)>;
+
+/// Compose canonical page replacements from opaque committed bytes, updating
+/// the projection only at dirty indices. The resulting proof stays private
+/// to the engine. The checked commit pairs it with this committed baseline.
+pub(crate) fn prepare_indexed_slot_pages(
+    store: &dyn HeapStore,
+    prior_count: u32,
+    slot_count: u32,
+    dirty: impl Iterator<Item = (u32, Slot)>,
+) -> Result<(SlotPageRows, SlotPageSummaries, IndexedSlotChanges), StoreError> {
+    let mut pages = Vec::new();
+    let mut summaries = Vec::new();
+    let mut changes = Vec::new();
+    let mut dirty = dirty.peekable();
+    let mut encoded = Vec::with_capacity(SLOT_RECORD_BYTES);
+    while let Some(&(first, _)) = dirty.peek() {
+        let page = first / SLOTS_PER_PAGE;
+        let start = page * SLOTS_PER_PAGE;
+        let new_len = slot_page_len(slot_count, page);
+        let old_len = slot_page_len(prior_count, page);
+        let mut bytes = Vec::new();
+        let mut projections = Vec::new();
+        if old_len != 0 {
+            bytes = store.read_slot_page(page)?;
+            let expected = old_len * SLOT_RECORD_BYTES;
+            if bytes.len() != expected {
+                return Err(StoreError::RowLength {
+                    kind: "slot page",
+                    index: page,
+                    expected,
+                    found: bytes.len(),
+                });
+            }
+            let (prior_targets, prior_projections) =
+                store.indexed_slot_projections(page, old_len)?;
+            if prior_projections.len() != old_len
+                || prior_projections.iter().any(|targets| {
+                    targets.contains(&page) || targets.windows(2).any(|p| p[0] >= p[1])
+                })
+                || union_slot_projections(&prior_projections) != prior_targets
+            {
+                return Err(StoreError::SummaryMismatch { page });
+            }
+            projections = prior_projections;
+        }
+        bytes.resize(new_len * SLOT_RECORD_BYTES, 0);
+        projections.resize_with(new_len, Vec::new);
+        let mut appended = old_len;
+        while let Some(&(index, _)) = dirty.peek() {
+            if index / SLOTS_PER_PAGE != page {
+                break;
+            }
+            let (_, slot) = dirty.next().expect("peeked a dirty record");
+            let offset = (index - start) as usize;
+            if offset >= new_len || (offset >= old_len && offset != appended) {
+                return Err(StoreError::MissingRow("slot record", index));
+            }
+            let record = &mut bytes[offset * SLOT_RECORD_BYTES..(offset + 1) * SLOT_RECORD_BYTES];
+            if offset >= old_len {
+                appended += 1;
+            } else if encoded_slot_targets(page, record)? != projections[offset] {
+                return Err(StoreError::SummaryMismatch { page });
+            }
+            encoded.clear();
+            encode_slot(&slot, &mut encoded);
+            record.copy_from_slice(&encoded);
+            let targets = derive_page_edges(page, &[slot]);
+            projections[offset] = targets.clone();
+            changes.push(IndexedSlotChange {
+                index,
+                bytes: record.try_into().expect("canonical slot length"),
+                targets,
+            });
+        }
+        if appended < new_len {
+            return Err(StoreError::MissingRow(
+                "slot record",
+                start + appended as u32,
+            ));
+        }
+        pages.push((page, bytes));
+        summaries.push((page, union_slot_projections(&projections)));
+    }
+    Ok((
+        pages,
+        summaries.clone(),
+        IndexedSlotChanges { changes, summaries },
+    ))
+}
+
+fn union_slot_projections(projections: &[Vec<u32>]) -> Vec<u32> {
+    projections
+        .iter()
+        .flatten()
+        .copied()
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
 /// An admitted batch. Only the shared commit gate can construct this
 /// token; backend hooks receive no batch until succession, geometry and
 /// summary coupling have passed.
 pub struct VerifiedCommit<'a> {
     batch: &'a CheckpointBatch,
+    maps: &'a [ironhorse_vm::trial_map::TrialMapUpdate],
+    retired: &'a [u32],
+    slots: Option<&'a [IndexedSlotChange]>,
 }
 
 impl<'a> VerifiedCommit<'a> {
+    /// The optional indexed delta shares this batch's baseline and transaction.
+    pub fn trial_map_changes(&self) -> (&'a [ironhorse_vm::trial_map::TrialMapUpdate], &'a [u32]) {
+        (self.maps, self.retired)
+    }
+
+    /// Sparse indexed writes. Ordinary commits may derive the complete index
+    /// rows from the canonical page replacements.
+    pub fn indexed_slot_changes(&self) -> Option<&'a [IndexedSlotChange]> {
+        self.slots
+    }
+
     /// Consume admission, yielding the immutable batch.
     pub fn batch(self) -> &'a CheckpointBatch {
         self.batch
@@ -1434,7 +1613,12 @@ pub trait HeapStoreCommit: HeapStore {
         self.commit_verified(&mut |stored| {
             check_succession(stored, batch)?;
             check_batch(stored, batch).map_err(reject_batch)?;
-            Ok(VerifiedCommit { batch })
+            Ok(VerifiedCommit {
+                batch,
+                maps: &[],
+                retired: &[],
+                slots: None,
+            })
         })
     }
 
@@ -1446,12 +1630,46 @@ pub trait HeapStoreCommit: HeapStore {
         self.commit_publication_verified(publication, &mut |stored| {
             check_succession(stored, batch)?;
             check_batch(stored, batch).map_err(reject_batch)?;
-            Ok(VerifiedCommit { batch })
+            Ok(VerifiedCommit {
+                batch,
+                maps: &[],
+                retired: &[],
+                slots: None,
+            })
         })
     }
 }
 
 impl<S: HeapStore + ?Sized> HeapStoreCommit for S {}
+
+/// Only the paired session can supply changes to its indexed owners.
+/// Keep the ordinary public batch and its equality contract unchanged.
+pub(crate) fn commit_indexed(
+    store: &mut dyn HeapStore,
+    batch: &CheckpointBatch,
+    maps: &[ironhorse_vm::trial_map::TrialMapUpdate],
+    retired: &[u32],
+    slots: &IndexedSlotChanges,
+    publication: Option<&crate::publication::PublicationCommit<'_>>,
+) -> Result<(), StoreError> {
+    if !store.supports_slot_records() {
+        return Err(StoreError::Unsupported("indexed Map backing required"));
+    }
+    let mut verify = |stored: Option<&StoreManifest>| {
+        check_succession(stored, batch)?;
+        check_batch_with_slot_projections(stored, batch, Some(slots)).map_err(reject_batch)?;
+        Ok(VerifiedCommit {
+            batch,
+            maps,
+            retired,
+            slots: Some(&slots.changes),
+        })
+    };
+    match publication {
+        Some(request) => store.commit_publication_verified(request, &mut verify),
+        None => store.commit_verified(&mut verify),
+    }
+}
 
 /// The keyed snapshot store: point reads by page/extent index and one
 /// atomic batch commit. Implementations: [`MemoryStore`] (tests and
@@ -1516,6 +1734,71 @@ pub trait HeapStore {
         )
         .hashes())
     }
+    /// A successor store can serve one independently addressable record.
+    /// Legacy stores retain their original page and admission paths.
+    fn supports_slot_records(&self) -> bool {
+        false
+    }
+
+    /// Keep an indexed attachment exclusive even when callers clone the
+    /// same store handle. The source holds this lease until its last drop.
+    fn acquire_record_lease(&self) -> Result<std::sync::Arc<()>, StoreError> {
+        Err(StoreError::Unsupported("exclusive record attachment"))
+    }
+
+    /// Committed page summary and outgoing targets by slot offset. A point
+    /// checkpoint consumes this metadata without reading sibling bodies.
+    fn indexed_slot_projections(
+        &self,
+        _page: u32,
+        _slot_count: usize,
+    ) -> Result<(Vec<u32>, Vec<Vec<u32>>), StoreError> {
+        Err(StoreError::Unsupported("indexed slot projections"))
+    }
+
+    fn read_slot_record(&self, _index: u32) -> Result<Vec<u8>, StoreError> {
+        Err(StoreError::Unsupported("indexed slot record"))
+    }
+
+    fn slot_page_byte_len(&self, page: u32) -> Result<usize, StoreError> {
+        Ok(self.read_slot_page(page)?.len())
+    }
+
+    fn trial_map_headers(
+        &self,
+    ) -> Result<Vec<ironhorse_vm::trial_map::TrialMapHeader>, StoreError> {
+        Ok(Vec::new())
+    }
+    fn trial_map_by_key(
+        &self,
+        _owner: u32,
+        _key: ironhorse_vm::trial_map::TrialMapKey,
+    ) -> Result<Option<ironhorse_vm::trial_map::TrialMapRow>, StoreError> {
+        Err(StoreError::Unsupported("trial map storage"))
+    }
+    fn trial_map_order_block(
+        &self,
+        _owner: u32,
+        _first: u32,
+        _count: u32,
+    ) -> Result<Vec<ironhorse_vm::trial_map::TrialMapRow>, StoreError> {
+        Err(StoreError::Unsupported("trial map storage"))
+    }
+    fn visit_trial_map_order(
+        &self,
+        _owner: u32,
+        _visit: &mut dyn FnMut(ironhorse_vm::trial_map::TrialMapRow),
+    ) -> Result<(), StoreError> {
+        Err(StoreError::Unsupported("trial map storage"))
+    }
+    fn trial_map_by_ordinal(
+        &self,
+        _owner: u32,
+        _ordinal: u32,
+    ) -> Result<ironhorse_vm::trial_map::TrialMapRow, StoreError> {
+        Err(StoreError::Unsupported("trial map storage"))
+    }
+
     /// The raw bytes of slot page `page`.
     fn read_slot_page(&self, page: u32) -> Result<Vec<u8>, StoreError>;
     /// The raw bytes of chunk extent `ext`.
@@ -2283,7 +2566,7 @@ fn check_accounting(manifest: &StoreManifest) -> Result<(), StoreError> {
 /// more rows than the store holds fails here, on its tail row.
 fn check_tail_rows(store: &dyn HeapStore, manifest: &StoreManifest) -> Result<(), StoreError> {
     if let Some(page) = slot_page_count(manifest.slot_count).checked_sub(1) {
-        let found = store.read_slot_page(page)?.len();
+        let found = store.slot_page_byte_len(page)?;
         let expected = slot_page_len(manifest.slot_count, page) * SLOT_RECORD_BYTES;
         if found != expected {
             return Err(StoreError::RowLength {
@@ -2357,6 +2640,11 @@ pub(crate) fn store_to_image_at(
     store: &dyn HeapStore,
     manifest: &StoreManifest,
 ) -> Result<MachineImage, StoreError> {
+    if store.supports_slot_records() && !store.trial_map_headers()?.is_empty() {
+        return Err(StoreError::Unsupported(
+            "indexed Maps require bound lazy restore",
+        ));
+    }
     // Schema gate first: an older store needs migrating, and its small
     // state would not decode under the current section layout.
     // `root_hash` and `export_to_container` ride this path, so they must
@@ -3065,6 +3353,32 @@ mod tests {
     use crate::image::{encode_strings, read_machine};
     use crate::machine::MachineSnapshot;
     use ironhorse_vm::Interp;
+
+    #[test]
+    fn indexed_slot_summary_must_match_the_admitted_batch() {
+        let batch = image_to_batch_unchecked(&ran_image(), 1, CommitToken::ZERO);
+        let (page, records) = &batch.slot_pages[0];
+        let bytes: [u8; SLOT_RECORD_BYTES] = records[..SLOT_RECORD_BYTES].try_into().unwrap();
+        let mut changes = IndexedSlotChanges {
+            changes: vec![IndexedSlotChange {
+                index: page * SLOTS_PER_PAGE,
+                bytes,
+                targets: encoded_slot_targets(*page, &bytes).unwrap(),
+            }],
+            summaries: batch.page_edges.clone(),
+        };
+        assert_eq!(
+            check_batch_with_slot_projections(None, &batch, Some(&changes)),
+            Ok(())
+        );
+        changes.summaries.pop();
+        assert_eq!(
+            check_batch_with_slot_projections(None, &batch, Some(&changes)),
+            Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                "indexed slot page summaries disagree with the batch"
+            )))
+        );
+    }
 
     #[test]
     fn name_floor_section_has_exact_width() {

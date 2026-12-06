@@ -5,7 +5,7 @@ import type { FileAnalysis } from '../../.specgraph/workflow/tools/target-api.ts
 
 type OwningEntry = { owner: string; requirements: string[] };
 type ReviewEntry = OwningEntry & { scope: 'retained-review' | 'prospective-source' };
-type WitnessMode = 'smoke' | 'pilot' | 'delivery';
+type WitnessMode = 'smoke' | 'pilot' | 'delivery' | 'map_controls';
 type Witness = {
   package: string;
   suite: string;
@@ -23,12 +23,14 @@ const witnessNotes = {
   smoke: 'inherited native smoke witness',
   pilot: 'provisional native pilot witness',
   delivery: 'provisional native delivery witness',
+  map_controls: 'provisional native Map control',
 } as const;
 
 const recipePaths = [
   'targets/native/recipes/uint8array-harden.json',
   'targets/native/recipes/native-delivery.json',
   'targets/native/recipes/native-map-numeric-pilot.json',
+  'targets/native/recipes/native-map-controls.json',
 ];
 
 function readJson<T>(file: string): T | undefined {
@@ -53,7 +55,7 @@ function recipes(root: string) {
 }
 
 function witnesses(native: NativeRecipe) {
-  return (['smoke', 'pilot', 'delivery'] as const).flatMap(mode =>
+  return (['smoke', 'pilot', 'delivery', 'map_controls'] as const).flatMap(mode =>
     Object.entries(native[mode] ?? {}).map(([key, check]) => ({
       check,
       note: witnessNotes[mode],

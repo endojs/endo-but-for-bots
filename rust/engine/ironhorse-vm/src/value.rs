@@ -180,6 +180,7 @@ pub const SLOTS_PER_PAGE: u32 = 256;
 pub const CHUNK_EXTENT_BYTES: u32 = 64 * 1024;
 
 use std::cell::{Cell, Ref, RefCell};
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 /// A source of snapshot pages for **lazy reification** (store seam
@@ -200,6 +201,24 @@ pub trait PageSource {
     /// The records of slot page `page`, exactly the page's snapshot
     /// length (a partial last page returns its remainder).
     fn slot_page(&self, page: u32) -> Vec<Slot>;
+
+    /// Opt in to independent record faults. Queried once at attachment.
+    fn supports_slot_records(&self) -> bool {
+        false
+    }
+
+    /// Read one committed slot without inspecting its neighbors.
+    /// A missing or invalid row must fail through the source's fault path.
+    fn slot_record(&self, index: u32) -> Slot {
+        panic!("page source does not support slot record {index}")
+    }
+
+    /// Report a malformed live edge before the record becomes resident.
+    /// Snapshot adapters can translate the fault into a typed store error.
+    fn invalid_slot_record(&self, index: u32, reason: &'static str) -> ! {
+        panic!("lazy heap fault: slot record {index} {reason}")
+    }
+
     /// The raw bytes of chunk extent `ext`, exactly the extent's
     /// snapshot length.
     fn chunk_extent(&self, ext: u32) -> Vec<u8>;
@@ -263,12 +282,116 @@ pub struct FreeListAck {
     identity: Rc<()>,
 }
 
+/// Measurements for a slot source with independent records.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SlotRecordResidency {
+    pub source_read_attempts: u64,
+    pub cache_reads: u64,
+    pub resident_records: usize,
+    pub dirty_records: usize,
+    /// Allocated vector storage, including the ordered free list.
+    pub dense_bookkeeping_bytes: usize,
+    /// Key and value storage occupied by live sparse entries. Tree nodes,
+    /// spare capacity and allocator overhead are excluded from this count.
+    pub sparse_entry_bytes: usize,
+}
+
+#[derive(Default)]
+struct SlotRecordBacking {
+    records: RefCell<BTreeMap<u32, Slot>>,
+    dirty: BTreeSet<u32>,
+    unbacked: BTreeSet<u32>,
+    abandoned: bool,
+    source_read_attempts: Cell<u64>,
+    cache_reads: Cell<u64>,
+}
+
+impl SlotRecordBacking {
+    fn entry_bytes(&self) -> usize {
+        self.records.borrow().len() * std::mem::size_of::<(u32, Slot)>()
+            + (self.dirty.len() + self.unbacked.len()) * std::mem::size_of::<u32>()
+    }
+}
+
+enum SlotMarks {
+    Dense(Vec<bool>),
+    Sparse(BTreeSet<u32>),
+}
+
+impl SlotMarks {
+    fn new(count: usize, sparse: bool) -> Self {
+        if sparse {
+            Self::Sparse(BTreeSet::new())
+        } else {
+            Self::Dense(vec![false; count])
+        }
+    }
+
+    fn contains(&self, index: u32) -> bool {
+        match self {
+            Self::Dense(bits) => bits.get(index as usize).copied().unwrap_or(false),
+            Self::Sparse(indices) => indices.contains(&index),
+        }
+    }
+
+    fn insert(&mut self, index: u32) -> bool {
+        match self {
+            Self::Dense(bits) => !std::mem::replace(&mut bits[index as usize], true),
+            Self::Sparse(indices) => indices.insert(index),
+        }
+    }
+
+    fn remove(&mut self, index: u32) {
+        match self {
+            Self::Dense(bits) => bits[index as usize] = false,
+            Self::Sparse(indices) => {
+                indices.remove(&index);
+            }
+        }
+    }
+
+    fn clear(&mut self) {
+        match self {
+            Self::Dense(bits) => bits.fill(false),
+            Self::Sparse(indices) => indices.clear(),
+        }
+    }
+
+    fn try_grow(&mut self) -> bool {
+        match self {
+            Self::Dense(bits) => bits.try_reserve(1).is_ok(),
+            Self::Sparse(_) => true,
+        }
+    }
+
+    fn grow(&mut self) {
+        if let Self::Dense(bits) = self {
+            bits.push(false);
+        }
+    }
+
+    fn dense_bytes(&self) -> usize {
+        match self {
+            Self::Dense(bits) => bits.capacity() * std::mem::size_of::<bool>(),
+            Self::Sparse(_) => 0,
+        }
+    }
+
+    fn sparse_entry_bytes(&self) -> usize {
+        match self {
+            Self::Dense(_) => 0,
+            Self::Sparse(indices) => indices.len() * std::mem::size_of::<u32>(),
+        }
+    }
+}
+
 /// The lazy backing of a [`SlotArena`]: the page source plus one
 /// residency bit per attach-time page. `Cell` residency bits let the
 /// by-value read path fault through `&self`; pages past the
 /// attach-time count are locally allocated and implicitly resident.
 struct SlotBacking {
     source: Rc<dyn PageSource>,
+    point: Option<SlotRecordBacking>,
     commit_identity: Option<Rc<()>>,
     resident: Vec<Cell<bool>>,
     /// The committed record count (the attach-time count, advanced by
@@ -318,7 +441,7 @@ impl SlotBacking {
     /// to a slot free in the store that a crank has reused since, and one
     /// out of range when its row was committed that a later commit's
     /// growth has brought into range.
-    fn validate_records(&self, page: u32, records: &[Slot], free_marks: &[bool]) {
+    fn validate_records(&self, page: u32, records: &[Slot], free_marks: &SlotMarks) {
         let start = page as usize * SLOTS_PER_PAGE as usize;
         // Exact length, both directions: a short row would silently
         // leave placeholder records marked resident; a long row would overrun.
@@ -330,53 +453,51 @@ impl SlotBacking {
             "page source returned {} records for page {page}, expected {expected} (corrupt or torn store row)",
             records.len(),
         );
-        // A reference out of range would send the collector out of the
-        // arena (an anonymous release panic), so it is refused AT THE
-        // FAULT, named. The chunk-offset bound rides the backing
-        // (`chunk_bound`, the committed chunk length), mirroring the eager
-        // gate's rule: a payload offset sits above its 4-byte header and
-        // inside the arena.
-        let capacity = self.snapshot_count;
-        for (k, s) in records.iter().enumerate() {
-            // A record on the free list is OPAQUE dead bytes: the sweep
-            // does not scrub it and chunk compaction remaps MARKED
-            // slots only, so an honest post-GC store legitimately
-            // holds freed records whose stale references and chunk
-            // offsets sit outside the current arenas. Nothing reads
-            // them before `alloc` overwrites (and re-faults) the page,
-            // so validating them here refuses honest stores. The eager
-            // gate in snapshot's `check_stored_bounds` skips the same records.
-            if free_marks[start + k] {
-                continue;
+        for (k, slot) in records.iter().enumerate() {
+            self.validate_record((start + k) as u32, slot, free_marks);
+        }
+    }
+
+    fn validate_record(&self, index: u32, s: &Slot, free_marks: &SlotMarks) {
+        // Freed records keep stale edges and offsets after compaction. Their
+        // bytes are preserved for exact export and never interpreted.
+        if free_marks.contains(index) {
+            return;
+        }
+        s.each_ref_slot(|r| {
+            if !r.is_null() {
+                if r.0 >= self.snapshot_count {
+                    self.source
+                        .invalid_slot_record(index, "holds an out-of-arena reference");
+                }
+                if free_marks.contains(r.0) {
+                    self.source
+                        .invalid_slot_record(index, "references a free slot");
+                }
             }
-            s.each_ref_slot(|r| {
-                assert!(
-                    r.is_null() || r.0 < capacity,
-                    "lazy heap fault: slot page {page} holds an out-of-arena                      reference ({} past {capacity}) — corrupt store",
-                    r.0,
-                );
-                assert!(
-                    r.is_null() || !free_marks[r.0 as usize],
-                    "lazy heap fault: slot page {page} references a free slot ({}) — corrupt store",
-                    r.0,
-                );
-            });
-            assert!(
-                s.next.is_null() || s.next.0 < capacity,
-                "lazy heap fault: slot page {page} holds an out-of-arena                  next link ({} past {capacity}) — corrupt store",
-                s.next.0,
-            );
-            if let Some(off) = s.chunk_ref() {
-                let o = off.0 as u64;
-                assert!(
-                    off.is_null()
-                        || (o >= CHUNK_HEADER as u64 && o <= self.chunk_bound),
-                    "lazy heap fault: slot page {page} holds an out-of-arena chunk offset ({o} outside {}..={}) — corrupt store",
-                    CHUNK_HEADER,
-                    self.chunk_bound,
-                );
+        });
+        if let Some(off) = s.chunk_ref() {
+            let offset = u64::from(off.0);
+            if !off.is_null() && !(CHUNK_HEADER as u64..=self.chunk_bound).contains(&offset) {
+                self.source
+                    .invalid_slot_record(index, "holds an out-of-arena chunk offset");
             }
         }
+    }
+
+    fn get_record(&self, point: &SlotRecordBacking, index: u32, free_marks: &SlotMarks) -> Slot {
+        if let Some(slot) = point.records.borrow().get(&index).copied() {
+            point.cache_reads.set(point.cache_reads.get() + 1);
+            return slot;
+        }
+        assert!(index < self.snapshot_count, "unbacked slot record {index}");
+        point
+            .source_read_attempts
+            .set(point.source_read_attempts.get() + 1);
+        let slot = self.source.slot_record(index);
+        self.validate_record(index, &slot, free_marks);
+        point.records.borrow_mut().insert(index, slot);
+        slot
     }
 
     #[inline]
@@ -409,6 +530,13 @@ impl SlotBacking {
             i < self.count.get() as usize,
             "slot index {i} out of bounds"
         );
+        if let Some(point) = &mut self.point {
+            return point
+                .records
+                .get_mut()
+                .get_mut(&(i as u32))
+                .expect("resident record");
+        }
         let pages = self.pages.get_mut();
         pages[i / SLOTS_PER_PAGE as usize].get_or_insert_with(materialized_page)
             [i % SLOTS_PER_PAGE as usize]
@@ -868,12 +996,12 @@ pub struct SlotArena {
     /// scan the free `Vec` per record — O(records x free-list length),
     /// quadratic on exactly the large-free-list heaps the segmented
     /// free list (store seam phase 9) exists to support.
-    free_marks: Vec<bool>,
+    free_marks: SlotMarks,
     /// One mark bit per slot, used by the mark-sweep collector. A slot
     /// is never both free and marked; the collector clears all marks
     /// before a collection and sweeps the unmarked-and-not-already-free
     /// slots onto the free list.
-    marks: Vec<bool>,
+    marks: SlotMarks,
     /// Count of live (non-free) slots, mirroring `currentHeapCount`.
     live: u32,
     /// One dirty bit per [`SLOTS_PER_PAGE`]-record page, set by the
@@ -934,17 +1062,17 @@ impl SlotArena {
         slot_count: usize,
         free: &[u32],
         live: u32,
-    ) -> Result<Vec<bool>, SlotArenaImageError> {
+        sparse: bool,
+    ) -> Result<SlotMarks, SlotArenaImageError> {
         let count = u32::try_from(slot_count).map_err(|_| SlotArenaImageError::TooManySlots)?;
-        let mut marks = vec![false; slot_count];
+        let mut marks = SlotMarks::new(slot_count, sparse);
         for &index in free {
-            let mark = marks
-                .get_mut(index as usize)
-                .ok_or(SlotArenaImageError::FreeIndexOutOfRange)?;
-            if *mark {
+            if index >= count {
+                return Err(SlotArenaImageError::FreeIndexOutOfRange);
+            }
+            if !marks.insert(index) {
                 return Err(SlotArenaImageError::DuplicateFreeIndex);
             }
-            *mark = true;
         }
         if free.len() as u64 + u64::from(live) != u64::from(count) {
             return Err(SlotArenaImageError::LiveFreeAccounting);
@@ -961,8 +1089,8 @@ impl SlotArena {
             free: Vec::new(),
             free_low: 0,
             free_ack: Rc::default(),
-            free_marks: Vec::new(),
-            marks: Vec::new(),
+            free_marks: SlotMarks::new(0, false),
+            marks: SlotMarks::new(0, false),
             live: 0,
             dirty: Vec::new(),
             unbacked: Vec::new(),
@@ -996,8 +1124,14 @@ impl SlotArena {
         source: Rc<dyn PageSource>,
         chunk_bound: u64,
     ) -> Result<SlotArena, SlotArenaImageError> {
-        let free_marks = Self::image_free_marks(slot_count as usize, &free, live)?;
-        let pages = slot_count.div_ceil(SLOTS_PER_PAGE) as usize;
+        let sparse = source.supports_slot_records();
+        let free_marks = Self::image_free_marks(slot_count as usize, &free, live, sparse)?;
+        let point = sparse.then(SlotRecordBacking::default);
+        let pages = if point.is_some() {
+            0
+        } else {
+            slot_count.div_ceil(SLOTS_PER_PAGE) as usize
+        };
         Ok(SlotArena {
             ceiling: DEFAULT_SLOT_CEILING,
             snapshot_dirt: Rc::default(),
@@ -1007,7 +1141,7 @@ impl SlotArena {
             free,
             free_ack: Rc::default(),
             free_marks,
-            marks: vec![false; slot_count as usize],
+            marks: SlotMarks::new(slot_count as usize, sparse),
             live,
             dirty: vec![false; pages],
             // Every backed page starts holding exactly what the source
@@ -1015,6 +1149,7 @@ impl SlotArena {
             unbacked: vec![false; pages],
             lazy: Some(SlotBacking {
                 source,
+                point,
                 commit_identity: None,
                 resident: (0..pages).map(|_| Cell::new(false)).collect(),
                 snapshot_count: slot_count,
@@ -1040,6 +1175,16 @@ impl SlotArena {
     #[inline(never)]
     fn ensure_page_resident(&self, page: u32) {
         let Some(backing) = &self.lazy else { return };
+        if let Some(point) = &backing.point {
+            let start = page.saturating_mul(SLOTS_PER_PAGE);
+            let end = start.saturating_add(SLOTS_PER_PAGE).min(self.capacity());
+            for index in start..end {
+                if !point.records.borrow().contains_key(&index) {
+                    backing.get_record(point, index, &self.free_marks);
+                }
+            }
+            return;
+        }
         let Some(bit) = backing.resident.get(page as usize) else {
             // Past the attach-time page count: locally allocated,
             // implicitly resident.
@@ -1068,11 +1213,32 @@ impl SlotArena {
     /// With the sparse backing (H1) an evict also DROPS the page's
     /// materialized records, so eviction now returns the RAM the
     /// phase-8 note promised it would once sparse storage landed.
+    /// An independent-record source can also evict a partially resident page.
     #[must_use = "a false return means the page was NOT evicted (dirty, unbacked, or non-resident)"]
     pub fn evict_page(&self, page: u32) -> bool {
         let Some(backing) = &self.lazy else {
             return false;
         };
+        if let Some(point) = &backing.point {
+            let start = page.saturating_mul(SLOTS_PER_PAGE);
+            let end = start
+                .saturating_add(SLOTS_PER_PAGE)
+                .min(backing.snapshot_count);
+            if start >= end
+                || point.abandoned
+                || point.dirty.range(start..end).next().is_some()
+                || point.unbacked.range(start..end).next().is_some()
+            {
+                return false;
+            }
+            let mut records = point.records.borrow_mut();
+            let mut evicted = false;
+            while let Some((&index, _)) = records.range(start..end).next() {
+                records.remove(&index);
+                evicted = true;
+            }
+            return evicted;
+        }
         let Some(bit) = backing.resident.get(page as usize) else {
             return false;
         };
@@ -1146,6 +1312,9 @@ impl SlotArena {
         if let Some(backing) = &mut self.lazy {
             backing.snapshot_count = count;
             backing.chunk_bound = chunk_bound;
+            if backing.point.is_some() {
+                return;
+            }
             while backing.resident.len() < pages {
                 backing.resident.push(Cell::new(true));
             }
@@ -1163,7 +1332,12 @@ impl SlotArena {
     /// arena without a `&mut` ripple through the snapshot surface.
     pub fn ensure_all_resident(&self) {
         if let Some(backing) = &self.lazy {
-            for page in 0..backing.resident.len() as u32 {
+            let pages = if backing.point.is_some() {
+                self.capacity().div_ceil(SLOTS_PER_PAGE)
+            } else {
+                backing.resident.len() as u32
+            };
+            for page in 0..pages {
                 self.ensure_page_resident(page);
             }
         }
@@ -1175,6 +1349,10 @@ impl SlotArena {
     pub fn abandon_backing(&mut self) {
         if self.lazy.is_some() {
             self.ensure_all_resident();
+            if let Some(point) = self.lazy.as_mut().and_then(|b| b.point.as_mut()) {
+                point.abandoned = true;
+                return;
+            }
             let pages =
                 (self.capacity().div_ceil(SLOTS_PER_PAGE) as usize).max(self.unbacked.len());
             self.unbacked.clear();
@@ -1187,7 +1365,10 @@ impl SlotArena {
     pub fn is_fully_resident(&self) -> bool {
         match &self.lazy {
             None => true,
-            Some(b) => b.resident.iter().all(|c| c.get()),
+            Some(b) => match &b.point {
+                Some(point) => point.records.borrow().len() == self.capacity() as usize,
+                None => b.resident.iter().all(|c| c.get()),
+            },
         }
     }
 
@@ -1197,7 +1378,26 @@ impl SlotArena {
     pub fn resident_page_count(&self) -> u32 {
         match &self.lazy {
             None => self.slots.len().div_ceil(SLOTS_PER_PAGE as usize) as u32,
-            Some(b) => b.resident.iter().filter(|c| c.get()).count() as u32,
+            Some(b) => match &b.point {
+                Some(point) => {
+                    point
+                        .records
+                        .borrow()
+                        .keys()
+                        .fold((0, 0, 0), |(current, mut count, mut pages), index| {
+                            let page = index / SLOTS_PER_PAGE;
+                            count = if page == current { count + 1 } else { 1 };
+                            let slots =
+                                (self.capacity() - page * SLOTS_PER_PAGE).min(SLOTS_PER_PAGE);
+                            if count == slots {
+                                pages += 1;
+                            }
+                            (page, count, pages)
+                        })
+                        .2
+                }
+                None => b.resident.iter().filter(|c| c.get()).count() as u32,
+            },
         }
     }
 
@@ -1205,6 +1405,10 @@ impl SlotArena {
     /// bitmap on first touch of a new page.
     #[inline]
     fn mark_dirty_slot(&mut self, i: u32) {
+        if let Some(point) = self.lazy.as_mut().and_then(|b| b.point.as_mut()) {
+            point.dirty.insert(i);
+            return;
+        }
         let page = (i / SLOTS_PER_PAGE) as usize;
         if page >= self.dirty.len() {
             self.dirty.resize(page + 1, false);
@@ -1245,8 +1449,8 @@ impl SlotArena {
         // vectors now is the host allocator's.
         if self.free.is_empty()
             && ((self.lazy.is_none() && self.slots.try_reserve(1).is_err())
-                || self.free_marks.try_reserve(1).is_err()
-                || self.marks.try_reserve(1).is_err())
+                || !self.free_marks.try_grow()
+                || !self.marks.try_grow())
         {
             host_allocation_failed();
         }
@@ -1260,26 +1464,41 @@ impl SlotArena {
             // non-resident page and then marking nothing would let a
             // later fault clobber this fresh allocation with store
             // bytes.
-            self.ensure_page_resident(i / SLOTS_PER_PAGE);
             match &self.lazy {
-                Some(b) => b.set(i as usize, slot),
+                Some(b) => match &b.point {
+                    Some(point) => {
+                        point.records.borrow_mut().insert(i, slot);
+                    }
+                    None => {
+                        self.ensure_page_resident(i / SLOTS_PER_PAGE);
+                        b.set(i as usize, slot);
+                    }
+                },
                 None => self.slots[i as usize].set(slot),
             }
-            self.free_marks[i as usize] = false;
-            self.marks[i as usize] = false;
+            self.free_marks.remove(i);
+            self.marks.remove(i);
             self.mark_dirty_slot(i);
             SlotIndex(i)
         } else {
             let i = self.capacity();
             // A partial attach-time tail page must be faulted before
             // records are appended beside its stored ones.
-            self.ensure_page_resident(i / SLOTS_PER_PAGE);
+            if self.lazy.as_ref().is_some_and(|b| b.point.is_none()) {
+                self.ensure_page_resident(i / SLOTS_PER_PAGE);
+            }
             match &mut self.lazy {
-                Some(b) => b.push(slot),
+                Some(b) => match &mut b.point {
+                    Some(point) => {
+                        point.records.get_mut().insert(i, slot);
+                        b.count.set(i + 1);
+                    }
+                    None => b.push(slot),
+                },
                 None => self.slots.push(Cell::new(slot)),
             }
-            self.free_marks.push(false);
-            self.marks.push(false);
+            self.free_marks.grow();
+            self.marks.grow();
             self.mark_dirty_slot(i);
             SlotIndex(i)
         }
@@ -1296,18 +1515,19 @@ impl SlotArena {
         self.snapshot_dirt.liveness();
         self.property_index.get_mut().free(index);
         self.free.push(index.0);
-        self.free_marks[index.0 as usize] = true;
+        self.free_marks.insert(index.0);
         self.live = live;
     }
 
-    /// Read a record by value (`Slot` is `Copy`; after inlining only
-    /// the touched fields load). Faults the record's page in when a
-    /// lazy backing is attached; detached, the backing check is one
-    /// always-false branch.
+    /// Read a record by value. A lazy source faults either the record
+    /// alone or its page, according to its attachment mode.
     #[inline]
     pub fn get(&self, index: SlotIndex) -> Slot {
         debug_assert!(!self.is_free(index.0), "access to free slot");
         if let Some(b) = &self.lazy {
+            if let Some(point) = &b.point {
+                return b.get_record(point, index.0, &self.free_marks);
+            }
             self.ensure_page_resident(index.0 / SLOTS_PER_PAGE);
             return b.get(index.0 as usize);
         }
@@ -1320,8 +1540,17 @@ impl SlotArena {
         self.property_index.get_mut().will_mutate(index);
         // Fault before handing out `&mut`: a partial overwrite of a
         // non-resident page must not be clobbered by a later fault.
-        if self.lazy.is_some() {
-            self.ensure_page_resident(index.0 / SLOTS_PER_PAGE);
+        if let Some(b) = &self.lazy {
+            match &b.point {
+                Some(point) => {
+                    if point.records.borrow().contains_key(&index.0) {
+                        point.cache_reads.set(point.cache_reads.get() + 1);
+                    } else {
+                        b.get_record(point, index.0, &self.free_marks);
+                    }
+                }
+                None => self.ensure_page_resident(index.0 / SLOTS_PER_PAGE),
+            }
         }
         // A `&mut` record may be written through, so its page is
         // conservatively dirty (a read-only `get_mut` over-marks, which
@@ -1378,9 +1607,7 @@ impl SlotArena {
 
     /// Clear every mark bit. Called at the start of a collection.
     pub fn clear_marks(&mut self) {
-        for m in self.marks.iter_mut() {
-            *m = false;
-        }
+        self.marks.clear();
     }
 
     /// Mark a slot reachable. Returns `true` if it was not already
@@ -1393,18 +1620,16 @@ impl SlotArena {
         }
         assert!(index.0 < self.capacity(), "mark of out-of-arena slot");
         assert!(!self.is_free(index.0), "mark of free slot");
-        let i = index.0 as usize;
-        if self.marks[i] {
-            false
-        } else {
-            self.marks[i] = true;
-            true
-        }
+        self.marks.insert(index.0)
     }
 
     #[inline]
     pub fn is_marked(&self, index: SlotIndex) -> bool {
-        !index.is_null() && self.marks[index.0 as usize]
+        if index.is_null() {
+            return false;
+        }
+        assert!(index.0 < self.capacity(), "mark check of out-of-arena slot");
+        self.marks.contains(index.0)
     }
 
     /// Whether `idx` is on the free list — the liveness query the
@@ -1414,11 +1639,10 @@ impl SlotArena {
     }
 
     /// Whether `i` currently sits on the free list (a swept or
-    /// never-live record). O(1) via the `free_marks` twin bitmap — the
-    /// sweep and the partial collector ask this once per record, so a
-    /// free-`Vec` scan here would be quadratic in the free-list length.
+    /// never-live record). The separate membership index avoids walking
+    /// the ordered free list, which the collector queries once per record.
     fn is_free(&self, i: u32) -> bool {
-        self.free_marks.get(i as usize).copied().unwrap_or(false)
+        self.free_marks.contains(i)
     }
 
     /// Sweep: every allocated slot that is not marked and not already
@@ -1434,11 +1658,11 @@ impl SlotArena {
     pub fn sweep_each(&mut self, swept: &mut dyn FnMut(SlotIndex)) -> u32 {
         let mut reclaimed = 0u32;
         for i in 0..self.capacity() {
-            if !self.marks[i as usize] && !self.is_free(i) {
+            if !self.marks.contains(i) && !self.is_free(i) {
                 self.property_index.get_mut().free(SlotIndex(i));
                 self.snapshot_dirt.liveness();
                 self.free.push(i);
-                self.free_marks[i as usize] = true;
+                self.free_marks.insert(i);
                 self.live -= 1;
                 reclaimed += 1;
                 swept(SlotIndex(i));
@@ -1481,7 +1705,9 @@ impl SlotArena {
     /// A lazily attached arena
     /// holds its records page-sparse in the backing rather than in
     /// `slots`, so the record term follows the vector that is actually
-    /// populated rather than the capacity.
+    /// populated rather than the capacity. For an independent-record
+    /// source, this reports the sum of dense buffer bytes and sparse
+    /// entry bytes, as defined by [`SlotRecordResidency`].
     ///
     /// Still not the whole machine: the chunk arena
     /// ([`ChunkArena::byte_size`]) and the side tables are separate terms,
@@ -1499,6 +1725,9 @@ impl SlotArena {
             // the SAME number before and after faulting every page — the one
             // number that should move was the only one that did not.
             Some(backing) => {
+                if let Some(point) = &backing.point {
+                    return self.sparse_slot_bytes(point) + self.slot_bookkeeping_bytes();
+                }
                 let pages = backing.pages.borrow();
                 let materialized: usize = pages
                     .iter()
@@ -1513,12 +1742,19 @@ impl SlotArena {
                     + backing.resident.capacity()
             }
         };
-        records
-            + self.free.capacity() * size_of::<u32>()
-            + self.free_marks.capacity()
-            + self.marks.capacity()
+        records + self.slot_bookkeeping_bytes()
+    }
+
+    fn slot_bookkeeping_bytes(&self) -> usize {
+        self.free.capacity() * std::mem::size_of::<u32>()
+            + self.free_marks.dense_bytes()
+            + self.marks.dense_bytes()
             + self.dirty.capacity()
             + self.unbacked.capacity()
+    }
+
+    fn sparse_slot_bytes(&self, point: &SlotRecordBacking) -> usize {
+        point.entry_bytes() + self.free_marks.sparse_entry_bytes() + self.marks.sparse_entry_bytes()
     }
 
     // --- snapshot support (see `ironhorse-snapshot`) ---
@@ -1562,15 +1798,18 @@ impl SlotArena {
     #[inline]
     fn read(&self, i: usize) -> Slot {
         match &self.lazy {
-            Some(b) => b.get(i),
+            Some(b) => match &b.point {
+                Some(point) => b.get_record(point, i as u32, &self.free_marks),
+                None => b.get(i),
+            },
             None => self.slots[i].get(),
         }
     }
 
     /// The records of one page (the incremental checkpoint's unit).
-    /// Dirty pages are resident by construction (every dirtying path
-    /// faults first), so this never reads the source for them; it
-    /// still faults defensively for arbitrary callers.
+    /// Legacy dirty pages are already resident. On a point source
+    /// this bulk operation fills any missing siblings individually.
+    /// Use `dirty_record_indices` for an independent-record checkpoint.
     pub fn page_records(&self, page: u32) -> Vec<Slot> {
         // A page past the arena's geometry is a caller bug, not an empty
         // page. Returning `[]` would let a checkpoint write a zero-length
@@ -1584,6 +1823,38 @@ impl SlotArena {
         self.ensure_page_resident(page);
         let end = (start + SLOTS_PER_PAGE as usize).min(self.capacity() as usize);
         (start..end).map(|i| self.read(i)).collect()
+    }
+
+    /// Independent slot records changed by the current crank, in index order.
+    /// The inherited checkpoint path reports changes by page instead.
+    pub fn dirty_record_indices(&self) -> Option<Vec<u32>> {
+        let point = self.lazy.as_ref()?.point.as_ref()?;
+        Some(point.dirty.iter().copied().collect())
+    }
+
+    /// Read a resident checkpoint record, including opaque free-list records.
+    /// Dirty independent records are always resident. Never fault here: the
+    /// checkpoint may already hold an exclusive borrow of the backing store.
+    pub fn slot_record_for_checkpoint(&self, index: u32) -> Option<Slot> {
+        let point = self.lazy.as_ref()?.point.as_ref()?;
+        let record = point.records.borrow().get(&index).copied();
+        if record.is_some() {
+            point.cache_reads.set(point.cache_reads.get() + 1);
+        }
+        record
+    }
+
+    /// Report point-fault and residency counts without scanning the heap.
+    pub fn slot_record_residency(&self) -> Option<SlotRecordResidency> {
+        let point = self.lazy.as_ref()?.point.as_ref()?;
+        Some(SlotRecordResidency {
+            source_read_attempts: point.source_read_attempts.get(),
+            cache_reads: point.cache_reads.get(),
+            resident_records: point.records.borrow().len(),
+            dirty_records: point.dirty.len(),
+            dense_bookkeeping_bytes: self.slot_bookkeeping_bytes(),
+            sparse_entry_bytes: self.sparse_slot_bytes(point),
+        })
     }
 
     /// The free list (indices returned to the arena, LIFO reuse order), so a
@@ -1644,8 +1915,8 @@ impl SlotArena {
         free: Vec<u32>,
         live: u32,
     ) -> Result<SlotArena, SlotArenaImageError> {
-        let free_marks = Self::image_free_marks(slots.len(), &free, live)?;
-        let marks = vec![false; slots.len()];
+        let free_marks = Self::image_free_marks(slots.len(), &free, live, false)?;
+        let marks = SlotMarks::new(slots.len(), false);
         let dirty = vec![false; slots.len().div_ceil(SLOTS_PER_PAGE as usize)];
         let unbacked = vec![false; dirty.len()];
         Ok(SlotArena {
@@ -1672,6 +1943,16 @@ impl SlotArena {
     /// clears the bits only after its store commit succeeds, so a failed
     /// commit forgets nothing.
     pub fn dirty_pages(&self) -> Vec<u32> {
+        if let Some(point) = self.lazy.as_ref().and_then(|b| b.point.as_ref()) {
+            let mut pages = Vec::new();
+            for index in &point.dirty {
+                let page = index / SLOTS_PER_PAGE;
+                if pages.last() != Some(&page) {
+                    pages.push(page);
+                }
+            }
+            return pages;
+        }
         self.dirty
             .iter()
             .enumerate()
@@ -1709,6 +1990,16 @@ impl SlotArena {
     /// ships only its own dirty pages, so the backing is genuinely
     /// still behind on this one.
     pub fn clear_dirty_after_commit(&mut self, landed_in_backing: bool) {
+        if let Some(point) = self.lazy.as_mut().and_then(|b| b.point.as_mut()) {
+            for index in std::mem::take(&mut point.dirty) {
+                if landed_in_backing {
+                    point.unbacked.remove(&index);
+                } else {
+                    point.unbacked.insert(index);
+                }
+            }
+            return;
+        }
         if self.unbacked.len() < self.dirty.len() {
             self.unbacked.resize(self.dirty.len(), false);
         }
@@ -3142,6 +3433,133 @@ mod dirty_tests {
     //! possibly smaller, extent range.
 
     use super::*;
+
+    struct PointSource {
+        records: RefCell<Vec<Slot>>,
+        reads: RefCell<Vec<u32>>,
+    }
+
+    impl PageSource for PointSource {
+        fn slot_page(&self, _: u32) -> Vec<Slot> {
+            panic!("a point source must never expand a slot page");
+        }
+
+        fn supports_slot_records(&self) -> bool {
+            true
+        }
+
+        fn slot_record(&self, index: u32) -> Slot {
+            self.reads.borrow_mut().push(index);
+            self.records.borrow()[index as usize]
+        }
+
+        fn chunk_extent(&self, _: u32) -> Vec<u8> {
+            unreachable!()
+        }
+    }
+
+    #[test]
+    fn point_slot_fault_isolates_reads_from_neighbor_records() {
+        let poison = Slot::of(Kind::Reference, Payload::Reference(SlotIndex(3)));
+        let source = Rc::new(PointSource {
+            records: RefCell::new(vec![poison, Slot::integer(27), poison]),
+            reads: RefCell::default(),
+        });
+        let arena = SlotArena::lazy_from_parts(3, vec![], 3, source.clone(), 64);
+        assert_eq!(
+            arena.slot_record_residency(),
+            Some(SlotRecordResidency::default())
+        );
+        assert_eq!(arena.get(SlotIndex(1)).value, Payload::Integer(27));
+        assert_eq!(arena.get(SlotIndex(1)).value, Payload::Integer(27));
+        assert_eq!(&*source.reads.borrow(), &[1]);
+        let stats = arena.slot_record_residency().unwrap();
+        assert_eq!(stats.source_read_attempts, 1);
+        assert_eq!(stats.cache_reads, 1);
+        assert_eq!(stats.resident_records, 1);
+        assert_eq!(stats.dirty_records, 0);
+        assert_eq!(stats.dense_bookkeeping_bytes, 0);
+        assert_eq!(arena.resident_page_count(), 0);
+
+        for _ in 0..2 {
+            let panic =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| arena.get(SlotIndex(0))))
+                    .expect_err("a corrupted selected record must fail on every fault");
+            let message = panic.downcast_ref::<String>().expect("named fault");
+            assert!(message.contains("out-of-arena"), "{message}");
+        }
+        assert_eq!(&*source.reads.borrow(), &[1, 0, 0]);
+        assert_eq!(arena.slot_record_residency().unwrap().resident_records, 1);
+        assert!(arena.evict_page(0));
+        assert!(!arena.evict_page(0));
+        assert_eq!(arena.get(SlotIndex(1)).value, Payload::Integer(27));
+        assert_eq!(&*source.reads.borrow(), &[1, 0, 0, 1]);
+    }
+
+    #[test]
+    fn point_slot_writes_preserve_cold_tail_and_exact_export() {
+        let source = Rc::new(PointSource {
+            records: RefCell::new(vec![
+                Slot::integer(10),
+                Slot::integer(11),
+                Slot::integer(12),
+            ]),
+            reads: RefCell::default(),
+        });
+        let mut arena = SlotArena::lazy_from_parts(3, vec![1], 2, source.clone(), 64);
+        assert_eq!(arena.alloc(Slot::integer(21)), SlotIndex(1));
+        assert_eq!(arena.alloc(Slot::integer(23)), SlotIndex(3));
+        assert!(source.reads.borrow().is_empty());
+        *arena.get_mut(SlotIndex(2)) = Slot::integer(22);
+        assert_eq!(&*source.reads.borrow(), &[2]);
+        assert_eq!(arena.dirty_record_indices(), Some(vec![1, 2, 3]));
+        assert_eq!(arena.dirty_pages(), vec![0]);
+        assert_eq!(
+            arena.slot_record_for_checkpoint(3).unwrap().value,
+            Payload::Integer(23)
+        );
+        assert!(!arena.evict_page(0));
+
+        // A twin commit does not make these records evictable from this backing.
+        arena.clear_dirty();
+        assert!(!arena.evict_page(0));
+        assert_eq!(arena.dirty_record_indices(), Some(vec![]));
+        assert_eq!(
+            arena
+                .records()
+                .into_iter()
+                .map(|s| s.value)
+                .collect::<Vec<_>>(),
+            vec![
+                Payload::Integer(10),
+                Payload::Integer(21),
+                Payload::Integer(22),
+                Payload::Integer(23)
+            ],
+        );
+        assert_eq!(&*source.reads.borrow(), &[2, 0]);
+        assert!(arena.is_fully_resident());
+        assert_eq!(arena.resident_page_count(), 1);
+    }
+
+    #[test]
+    fn point_slot_eviction_waits_for_the_authoritative_checkpoint() {
+        let source = Rc::new(PointSource {
+            records: RefCell::new(vec![Slot::integer(10)]),
+            reads: RefCell::default(),
+        });
+        let mut arena = SlotArena::lazy_from_parts(1, vec![], 1, source.clone(), 64);
+        let appended = arena.alloc(Slot::integer(11));
+        assert!(!arena.evict_page(0));
+
+        // The pinned store now contains the independent record delta.
+        source.records.borrow_mut().push(Slot::integer(11));
+        arena.advance_backing(64);
+        arena.clear_dirty_after_commit(true);
+        assert!(arena.evict_page(0));
+        assert_eq!(arena.get(appended).value, Payload::Integer(11));
+        assert_eq!(&*source.reads.borrow(), &[appended.0]);
+    }
 
     /// A fault checks a row's references against the LIVE free map. While
     /// the target is free, a live record referencing it is refused; once a

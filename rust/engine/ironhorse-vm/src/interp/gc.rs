@@ -323,6 +323,9 @@ impl Interp {
     /// Requires quiescence in addition to the caller's reachability proof.
     /// Admission refusal occurs before any mutation, including dirty flags.
     pub fn free_pages(&mut self, pages: &[u32]) -> Result<u32, crate::gc::GcAdmissionError> {
+        if self.has_trial_maps() {
+            return Err(crate::gc::GcAdmissionError::TrialMapUnsupported);
+        }
         use crate::value::{SlotIndex, SLOTS_PER_PAGE};
         self.admit_collection()?;
         self.gc_failed = true;
@@ -373,6 +376,11 @@ impl Interp {
     pub fn side_table_ref_slots(&self) -> Vec<crate::value::SlotIndex> {
         let mut out: Vec<crate::value::SlotIndex> = Vec::new();
         self.each_side_table_ref(&mut |r| out.push(r));
+        for map in self.collections.values() {
+            if let Some(trial) = &map.trial {
+                trial.visit_references(&mut |r| out.push(r));
+            }
+        }
         out.sort_unstable_by_key(|r| r.0);
         out.dedup();
         out
@@ -425,6 +433,10 @@ impl Interp {
     /// outside the bitmap and are skipped.
     pub fn side_table_ref_page_bits(&self) -> Vec<bool> {
         let pages = self.slots.capacity().div_ceil(crate::value::SLOTS_PER_PAGE) as usize;
+        // The indexed pilot deliberately has no page-summary collector.
+        if self.has_trial_maps() {
+            return vec![true; pages];
+        }
         let mut bits = vec![false; pages];
         // The TAIL tables (functions, promises, iterators, …) stay an
         // O(small) walk; the BULK tables (array items, ordinary index properties,

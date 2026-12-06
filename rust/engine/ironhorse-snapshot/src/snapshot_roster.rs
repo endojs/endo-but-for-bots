@@ -1263,7 +1263,9 @@ macro_rules! snapshot_payloads {
                                 .binary_search_by_key(&r.iterable, |c| c.owner);
                             let covered = match row {
                                 Ok(k) => r.index as usize <= tables.collections[k].entries.len(),
-                                Err(_) => false,
+                                Err(_) => tables.trial_maps.binary_search_by_key(
+                                    &r.iterable, |header| header.owner,
+                                ).is_ok_and(|at| r.index <= tables.trial_maps[at].count),
                             };
                             if !covered {
                                 return Err(SnapshotError::Corrupt(

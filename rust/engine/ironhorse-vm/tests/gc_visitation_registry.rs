@@ -869,6 +869,10 @@ const EXTERNAL_TYPES: &[(&str, &str)] = &[
         "trait object: byte-page backing, holds no slot",
     ),
     (
+        "TrialMapSource",
+        "trait object: indexed backing; its stored edges are reported by the collection row walk",
+    ),
+    (
         "SourceCompiler",
         "trait object: compiles source to bytecode, holds no slot",
     ),

@@ -13,8 +13,9 @@ Use the [pilot observation interface](native-map-pilot-harness.md) for the scope
 See the [source crosswalk](native-map-sources.md) for pinned provenance and the
 [eager control](../../targets/native/evidence/m4/red/README.md) for the first failure.
 Native audit and impact track the reviewed inventory and the planned pilot recipe.
-The independent numeric driver still needs execution and verification coverage.
-No numeric pilot qualification is recorded.
+The [numeric observations](../../targets/native/evidence/m4/README.md) fail the fixed root
+budgets and lack the required adverse arms.
+The separate `--m4` recipe checks exact Rust cases only.
 
 | Requirement | Owner | Surfaces | Vectors |
 | --- | --- | --- | --- |
@@ -98,8 +99,8 @@ Freeze exact paths and case identities in the recipe after reviewing the affecte
   reports a stock million-object Map hit reading 40,000,017 bytes of COLL and
   80,024,800 slot bytes during attachment, and guest charge of 27 computrons.
   This is a failure witness for selective cold wake. Preserve the stock control.
-- The proposed SQLite `../endo/ironhorse-store-sqlite/src/trial_map.rs` must replace
-  the fixture-only adapter and separate its storage identity.
+- The isolated SQLite pilot in `../endo/ironhorse-store-sqlite/src/trial_map.rs`
+  uses a separate storage identity and an offline fixture conversion.
   The archived indexed trial at `017ebfbe42` is a positive control for one-row point
   access, publication deltas and an explicit exact-GC traversal. Interleaved reruns
   agreed on 175 results and receipts. A million-object hit read one indexed row and a

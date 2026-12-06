@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[4]
 NATIVE = Path(__file__).resolve().parent
 ENGINE = ROOT / "rust/engine"
 SQLITE = "rust/endo/ironhorse-store-sqlite"
+VM = "rust/engine/ironhorse-vm"
 DELIVERY_TEST = "rust/endo/tests/ironhorse_delivery.rs"
 DELIVERY_GENERATED = {
     f"rust/endo/xsnap/src/{name}.js" for name in (
@@ -47,7 +48,31 @@ DELIVERY_CASES = {
     "publication::tests::publication_crash_before_and_after_commit",
     "publication::tests::publication_faults_and_disposition",
 }
-MODES = ("smoke", "pilot", "delivery")
+MAP_CONTROL_SUITES = {
+    "trial_map_format": {
+        "conversion_is_explicit_and_records_are_addressable",
+        "conversion_refuses_a_historical_map_cursor",
+        "corrupt_references_and_order_fail_at_the_adapter",
+        "retiring_last_owner_survives_close_and_commit_failure",
+        "successor_checkpoint_rejects_another_boot_compatible_signature",
+        "dirty_checkpoint_retries_without_faulting_a_cold_sibling",
+    },
+    "trial_map_session": {
+        "a_second_attachment_or_equal_token_copy_cannot_share_a_live_session",
+        "same_value_zero_and_identity_survive_cold_resume",
+        "collector_refuses_unpublished_indexed_replacement",
+        "replacement_append_and_iterator_progress_commit_together_or_rewind",
+        "a_corrupt_selected_marker_refuses_instead_of_becoming_a_miss",
+    },
+    "value.rs": {
+        "value::dirty_tests::point_slot_fault_isolates_reads_from_neighbor_records",
+        "value::dirty_tests::point_slot_writes_preserve_cold_tail_and_exact_export",
+        "value::dirty_tests::point_slot_eviction_waits_for_the_authoritative_checkpoint",
+    },
+    "interp/tests.rs": {"interp::tests::indexed_map_marks_only_current_entries_of_live_owners"},
+}
+MAP_CONTROL_RECIPE = "recipes/native-map-controls.json"
+MODES = ("smoke", "pilot", "delivery", "map_controls")
 MAP_PLAN = "recipes/native-map-numeric-pilot.json"
 MAP_PILOT_REQUIREMENTS = {
     "IH-WAKE-FIXTURE-1", "IH-WAKE-POINT-1", "IH-WAKE-ACCOUNTING-1",
@@ -192,6 +217,14 @@ def audit_recipe(recipe, owned, witness_modes=MODES, review=None):
     named = {name for names in delivery.values() for name in names}
     require(named == recipe["delivery"].keys() == DELIVERY_CASES and
             all(delivery.values()), "required delivery controls missing or mapped differently")
+    map_controls = [
+        obligation["map_controls"] for obligation in requirements.values()
+        if "map_controls" in obligation
+    ]
+    map_cases = set().union(*MAP_CONTROL_SUITES.values())
+    require({name for names in map_controls for name in names} ==
+            recipe["map_controls"].keys() == map_cases and all(map_controls),
+            "required Map controls missing or mapped differently")
     mappings = {**owned, **(review or {})}
     for path, mapping in mappings.items():
         ids = mapping["requirements"]
@@ -213,8 +246,29 @@ def witness_paths(witness):
     return {witness["source"], *witness.get("helpers", [])}
 
 
+def audit_map_control(name, witness):
+    suite = next(suite for suite, cases in MAP_CONTROL_SUITES.items() if name in cases)
+    if suite.endswith(".rs"):
+        expected = {
+            "case": name, "cwd": "rust/engine", "features": ["consensus"], "kind": "lib",
+            "lock": "rust/engine/Cargo.lock", "manifest": "rust/engine/Cargo.toml",
+            "package": "ironhorse-vm", "source": f"{VM}/src/{suite}",
+            "suite": "ironhorse_vm", "target_source": f"{VM}/src/lib.rs",
+        }
+    else:
+        expected = {
+            "case": name, "features": ["ironhorse-vm/consensus"],
+            "helpers": [f"{SQLITE}/tests/common/mod.rs"], "lock": "Cargo.lock",
+            "manifest": "Cargo.toml", "package": "ironhorse-store-sqlite",
+            "source": f"{SQLITE}/tests/{suite}.rs", "suite": suite,
+        }
+    require(witness == expected, f"{name}: Map control configuration changed")
+
+
 def audit_witnesses(recipe, mode):
     for name, witness in recipe[mode].items():
+        if mode == "map_controls":
+            audit_map_control(name, witness)
         if mode == "delivery":
             require(name == witness["case"], f"{name}: delivery case changed")
             if name.startswith("ironhorse_delivery::"):
@@ -270,7 +324,7 @@ def native_recipe():
     plan = read_json(NATIVE / MAP_PLAN)
     require(plan.keys() == {
         "id", "state", "activation", "scope", "observation_packet", "requirements",
-        "deferred_requirements", "historical_controls", "registration",
+        "deferred_requirements", "historical_controls", "registration", "manual_matrix",
     } and plan["id"] == "native-map-numeric-pilot"
         and plan["state"] == "provisional" and plan["activation"] == "planned",
         "native Map recipe must remain a planning recipe until executable registration")
@@ -286,9 +340,22 @@ def native_recipe():
                     f"{req}: native Map planning requirement cannot register a witness")
             requirements[req] = {
                 **obligation,
-                "map_plan": {"recipe": f"targets/native/{MAP_PLAN}", "status": status},
+                "map_plan": {
+                    "recipe": f"targets/native/{MAP_PLAN}", "status": status,
+                    **({"manual_matrix": plan["manual_matrix"]} if status == "planned" else {}),
+                },
             }
-    return {**hardening, "delivery": delivery["delivery"], "requirements": requirements}
+    controls = read_json(NATIVE / MAP_CONTROL_RECIPE)
+    require(controls["state"] == "provisional" and controls["id"] == "native-map-controls"
+            and controls["requirements"].keys() <= pilot.keys() | deferred.keys(),
+            "invalid Map controls recipe")
+    for req, obligation in controls["requirements"].items():
+        require(obligation.keys() == {"map_controls"}, f"{req}: invalid Map control mapping")
+        requirements[req].update(obligation)
+    return {
+        **hardening, "delivery": delivery["delivery"], "map_controls": controls["map_controls"],
+        "requirements": requirements,
+    }
 
 
 def load(witness_modes=MODES):
@@ -521,6 +588,12 @@ def impact(query, inventory, recipe):
                 "pending_witness": requirements[req]["pending"],
                 **({
                     "map_plan": requirements[req]["map_plan"],
+                    "map_controls": {
+                        name: {"cwd": recipe["map_controls"][name].get("cwd", "."),
+                               "command": cargo_test(recipe["map_controls"][name]),
+                               "paths": sorted(witness_paths(recipe["map_controls"][name]))}
+                        for name in requirements[req].get("map_controls", [])
+                    },
                     "review_paths": {
                         path: {"owner": mapping["owner"], "scope": mapping["scope"]}
                         for path, mapping in review.items() if req in mapping["requirements"]
@@ -543,6 +616,7 @@ def main():
         modes = observation.add_mutually_exclusive_group()
         modes.add_argument("--pilot", dest="mode", action="store_const", const="pilot")
         modes.add_argument("--m3", dest="mode", action="store_const", const="delivery")
+        modes.add_argument("--m4", dest="mode", action="store_const", const="map_controls")
         observation.set_defaults(mode="smoke")
     args = parser.parse_args()
     try:

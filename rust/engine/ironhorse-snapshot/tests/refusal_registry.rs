@@ -278,12 +278,26 @@ fn roster_labels_reject_dynamic_or_disconnected_wiring() {
     }
 }
 
+// The backing-commit error shares a literal between two result variants.
+// Recognize this local flow only while the binding and use stay connected.
+fn backing_commit_label(prefix: &[Token]) -> Option<&str> {
+    let before = lex("let message =");
+    let after = lex("; if publication.is_some() { StoreError::PublicationUncertain(message.into()) } else { StoreError::Snapshot(SnapshotError::");
+    let start = prefix.len().checked_sub(before.len() + 1 + after.len())?;
+    if prefix[start..].starts_with(&before) && prefix.ends_with(&after) {
+        if let Token::String(label) = &prefix[start + before.len()] {
+            return Some(label);
+        }
+    }
+    None
+}
+
 fn inventory(tokens: &[Token]) -> (BTreeSet<String>, BTreeMap<String, usize>) {
     inventory_in(tokens, false)
 }
 fn inventory_in(
     tokens: &[Token],
-    section_module: bool,
+    has_corrupt_wrapper: bool,
 ) -> (BTreeSet<String>, BTreeMap<String, usize>) {
     let mut names = BTreeSet::new();
     let mut forwarded = BTreeMap::new();
@@ -291,6 +305,7 @@ fn inventory_in(
         let direct = word(&tokens[i], "Corrupt");
         let wrapper = [
             "file_corrupt",
+            "invalid_slot_record",
             "read_small_section",
             "ascending",
             "present_and_non_empty",
@@ -301,7 +316,7 @@ fn inventory_in(
         ]
         .iter()
         .any(|w| word(&tokens[i], w))
-            || (section_module && word(&tokens[i], "corrupt"));
+            || (has_corrupt_wrapper && word(&tokens[i], "corrupt"));
         let cursor = i >= 3 && tokens[i - 3..=i] == lex("Cursor::new");
         assert!(
             !direct || tokens[i + 1] == Token::Punct('('),
@@ -347,9 +362,14 @@ fn inventory_in(
         }
         let all_args = arguments(&tokens[i + 2..end]);
         let label_index = if cursor
-            || ["present_and_non_empty", "read_block", "row_len"]
-                .iter()
-                .any(|w| word(&tokens[i], w))
+            || [
+                "invalid_slot_record",
+                "present_and_non_empty",
+                "read_block",
+                "row_len",
+            ]
+            .iter()
+            .any(|w| word(&tokens[i], w))
         {
             1
         } else if ["ascending", "read_or_corrupt", "skip_leaves"]
@@ -365,13 +385,25 @@ fn inventory_in(
             .expect("missing refusal label argument");
         if let Some(literals) = literal_labels(args) {
             names.extend(literals);
+        } else if let Some(label) = (direct && args == lex("message"))
+            .then(|| backing_commit_label(&tokens[..i]))
+            .flatten()
+        {
+            names.insert(label.to_owned());
         } else {
             // These are the complete, audited forwarding expressions. Adding
             // another expression must extend this registry's data-flow model.
             let dynamic = if direct {
-                ["self.what", "what", "name", "message", "&'static str"]
-                    .iter()
-                    .any(|s| args == lex(s))
+                [
+                    "self.what",
+                    "what",
+                    "name",
+                    "message",
+                    "reason",
+                    "&'static str",
+                ]
+                .iter()
+                .any(|s| args == lex(s))
             } else {
                 ["file_corrupt", "read_or_corrupt"]
                     .iter()
@@ -463,6 +495,9 @@ fn every_named_corruption_is_asserted_or_explicitly_allowlisted() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
     source_files(&root.join("src"), &mut files);
+    // StorePageSource::invalid_slot_record forwards the VM arena’s literal
+    // fault labels into SnapshotError::Corrupt for indexed attachments.
+    files.push(root.join("../ironhorse-vm/src/value.rs"));
     let mut names = BTreeSet::new();
     let mut coverage = BTreeSet::new();
     for path in files {
@@ -474,13 +509,17 @@ fn every_named_corruption_is_asserted_or_explicitly_allowlisted() {
         };
         let (found, forwarded) = inventory_in(
             &production,
-            path.file_name().unwrap() == "store_sections.rs",
+            matches!(
+                path.file_name().unwrap().to_str(),
+                Some("publication.rs" | "store_sections.rs")
+            ),
         );
         let expected: &[(&str, &str, usize)] = match path.file_name().unwrap().to_str().unwrap() {
+            "machine.rs" => &[("Corrupt", "reason", 1)],
             "image.rs" => &[("Corrupt", "self.what", 7), ("Corrupt", "what", 2)],
             "store.rs" => &[("Corrupt", "name", 2)],
             "snapshot_roster.rs" => &[("Corrupt", "name", 2)],
-            "store_sections.rs" => &[("Corrupt", "message", 1)],
+            "publication.rs" | "store_sections.rs" => &[("Corrupt", "message", 1)],
             "store_file.rs" => &[
                 ("Corrupt", "what", 1),
                 ("file_corrupt", "what", 4),
@@ -611,7 +650,7 @@ fn negative_assertions_and_wrapper_aliases_do_not_count() {
 }
 
 #[test]
-fn section_wrapper_literal_labels_are_inventoried() {
+fn corrupt_wrapper_literal_labels_are_inventoried() {
     assert_eq!(
         inventory_in(&lex("corrupt(\"section refusal\")"), true).0,
         BTreeSet::from(["section refusal".into()])
@@ -619,12 +658,29 @@ fn section_wrapper_literal_labels_are_inventoried() {
 }
 
 #[test]
-fn section_wrapper_dynamic_labels_and_aliases_are_rejected() {
+fn corrupt_wrapper_dynamic_labels_and_aliases_are_rejected() {
     for source in [
         "corrupt(dynamic_name)",
         "corrupt(message)",
         "let fail = corrupt; fail(\"x\")",
     ] {
         assert!(std::panic::catch_unwind(|| inventory_in(&lex(source), true)).is_err());
+    }
+}
+
+#[test]
+fn indexed_record_wrappers_inventory_literal_labels_and_reject_unknown_paths() {
+    assert_eq!(
+        inventory(&lex(
+            r#"self.source.invalid_slot_record(index, "invalid reference")"#
+        ))
+        .0,
+        BTreeSet::from(["invalid reference".into()])
+    );
+    for source in [
+        "self.source.invalid_slot_record(index, reason)",
+        "let wrapper = PageSource::invalid_slot_record;",
+    ] {
+        assert!(std::panic::catch_unwind(|| inventory(&lex(source))).is_err());
     }
 }

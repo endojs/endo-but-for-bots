@@ -80,6 +80,17 @@ impl Interp {
         {
             return Err(self.collection_brand_error(expected_kind, true));
         }
+        let trial = self.collections[&inst].trial.is_some();
+        if trial && m == NativeMethod::MapDelete {
+            return Err(Step::Host(Halt::EngineInvariant(
+                "trial map: delete is outside the profile",
+            )));
+        }
+        if trial && crate::trial_map::trial_map_key(arg0).is_none() {
+            return Err(Step::Host(Halt::EngineInvariant(
+                "trial map: unsupported key",
+            )));
+        }
         let weak = matches!(kind, CollKind::WeakMap | CollKind::WeakSet);
         match m {
             NativeMethod::MapSet | NativeMethod::WeakMapSet => {
@@ -92,6 +103,11 @@ impl Interp {
                 if weak && key.kind != Kind::Reference {
                     return Err(self.catchable_type_error_msg("key: not an object".into()));
                 }
+                if trial && !crate::trial_map::trial_map_value_allowed(val) {
+                    return Err(Step::Host(Halt::EngineInvariant(
+                        "trial map: unsupported value",
+                    )));
+                }
                 match self.collection_find(inst, &key) {
                     Some(p) => {
                         self.collections.get_mut(&inst).unwrap().set_entry_value(
@@ -101,6 +117,11 @@ impl Interp {
                         );
                     }
                     None => {
+                        if trial && self.collections[&inst].live_len() == u32::MAX as usize {
+                            return Err(Step::Host(Halt::EngineInvariant(
+                                "trial map: entry capacity exceeded",
+                            )));
+                        }
                         // `fxSetEntry`/`fxSetWeakEntry` new key: three slots
                         // (Map: key + value + entry; WeakMap: keyEntry +
                         // listEntry + closure).
@@ -2594,6 +2615,11 @@ impl Interp {
         if self.slots.get(inst).flag & XS_DONT_MODIFY_FLAG != 0 {
             return Err(self.collection_brand_error(expected_kind, true));
         }
+        if self.collections[&inst].trial.is_some() {
+            return Err(Step::Host(Halt::EngineInvariant(
+                "trial map: getOrInsert is outside the profile",
+            )));
+        }
         let key_arg = self
             .stack
             .get(base + 4)
@@ -3118,6 +3144,9 @@ impl Interp {
     /// The index of `key` among `inst`'s entries by SameValueZero, or `None`.
     fn collection_find(&self, inst: crate::value::SlotIndex, key: &Slot) -> Option<usize> {
         let data = self.collections.get(&inst)?;
+        if let Some(trial) = &data.trial {
+            return trial.find(*key);
+        }
         data.find(
             &self.coll_index_key(key),
             |stored| self.coll_index_key(stored),

@@ -7,7 +7,7 @@ use ironhorse_snapshot::machine::{
 };
 use ironhorse_snapshot::publication::{Effect, PublicationRequest, Reconciliation};
 use ironhorse_snapshot::store::{HeapStore, MemoryStore, StoreError};
-use ironhorse_snapshot::Signature;
+use ironhorse_snapshot::{CommitToken, Signature, SnapshotError};
 use ironhorse_vm::Interp;
 
 const PROFILE: [u8; 32] = [7; 32];
@@ -30,6 +30,19 @@ fn publication_binds_heap_frontier_proof_and_pending_batches() {
     assert_eq!(seed.transaction, b"cursor:0");
     assert!(seed.last_proof.is_none());
     assert!(seed.pending.is_empty());
+    assert_eq!(seed.check_checkpoint(seed.head.heap, 0), Ok(()));
+    assert_eq!(
+        seed.check_checkpoint(CommitToken::ZERO, 0),
+        Err(StoreError::Snapshot(SnapshotError::Corrupt(
+            "native publication head differs from heap"
+        )))
+    );
+    assert_eq!(
+        seed.check_checkpoint(seed.head.heap, 1),
+        Err(StoreError::Snapshot(SnapshotError::Corrupt(
+            "native publication frontier differs from heap crank count"
+        )))
+    );
     assert!(store.read_publication([0; 32]).is_err());
     assert!(resume_from_store(&store, &signature).is_err());
     assert!(checkpoint_to_store(&mut session, &signature, &mut store).is_err());
@@ -55,7 +68,14 @@ fn publication_binds_heap_frontier_proof_and_pending_batches() {
     assert_eq!(seed.reconcile(&request, false), Reconciliation::Unresolved);
     assert_eq!(seed.reconcile(&request, true), Reconciliation::Absent);
     let mismatch = checkpoint_publication_to_store(&mut session, &signature, &mut store, &request);
-    assert!(matches!(mismatch, Err(StoreError::BatchRejected(_))));
+    assert_eq!(
+        mismatch,
+        Err(StoreError::BatchRejected(Box::new(StoreError::Snapshot(
+            SnapshotError::Corrupt(
+                "native publication frontier differs from checkpoint crank count"
+            )
+        ))))
+    );
     assert_eq!(store.read_publication(PROFILE).unwrap(), seed);
     session.set_cranks(2);
     checkpoint_publication_to_store(&mut session, &signature, &mut store, &request).unwrap();

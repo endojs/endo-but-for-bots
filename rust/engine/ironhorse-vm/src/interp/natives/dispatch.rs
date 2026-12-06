@@ -5774,6 +5774,11 @@ impl Interp {
                     if self.slots.get(inst).flag & XS_DONT_MODIFY_FLAG != 0 {
                         return Err(self.collection_brand_error(expected, true));
                     }
+                    if self.collections[&inst].trial.is_some() {
+                        return Err(Step::Host(Halt::EngineInvariant(
+                            "trial map: clear is outside the profile",
+                        )));
+                    }
                     self.meter.tick_raw(COLLECTION_CLEAR_FRAME_METERING);
                     self.collections
                         .get_mut(&inst)

@@ -1,0 +1,286 @@
+{
+  "id": "native-map-controls",
+  "state": "provisional",
+  "scope": "Exact Rust unit and integration controls for the trial Map and slot paths. The independent numeric matrix is run separately.",
+  "requirements": {
+    "IH-WAKE-POINT-1": {
+      "map_controls": [
+        "a_corrupt_selected_marker_refuses_instead_of_becoming_a_miss",
+        "conversion_is_explicit_and_records_are_addressable",
+        "corrupt_references_and_order_fail_at_the_adapter",
+        "dirty_checkpoint_retries_without_faulting_a_cold_sibling",
+        "value::dirty_tests::point_slot_fault_isolates_reads_from_neighbor_records"
+      ]
+    },
+    "IH-WAKE-ACCOUNTING-1": {
+      "map_controls": [
+        "conversion_is_explicit_and_records_are_addressable",
+        "same_value_zero_and_identity_survive_cold_resume",
+        "value::dirty_tests::point_slot_fault_isolates_reads_from_neighbor_records"
+      ]
+    },
+    "IH-WAKE-QUIET-1": {
+      "map_controls": [
+        "dirty_checkpoint_retries_without_faulting_a_cold_sibling",
+        "value::dirty_tests::point_slot_eviction_waits_for_the_authoritative_checkpoint",
+        "value::dirty_tests::point_slot_writes_preserve_cold_tail_and_exact_export"
+      ]
+    },
+    "IH-MAP-KEY-1": {
+      "map_controls": [
+        "same_value_zero_and_identity_survive_cold_resume"
+      ]
+    },
+    "IH-MAP-EDIT-1": {
+      "map_controls": [
+        "replacement_append_and_iterator_progress_commit_together_or_rewind",
+        "retiring_last_owner_survives_close_and_commit_failure"
+      ]
+    },
+    "IH-MAP-ITER-1": {
+      "map_controls": [
+        "conversion_refuses_a_historical_map_cursor",
+        "replacement_append_and_iterator_progress_commit_together_or_rewind"
+      ]
+    },
+    "IH-MAP-PUBLISH-1": {
+      "map_controls": [
+        "a_second_attachment_or_equal_token_copy_cannot_share_a_live_session",
+        "dirty_checkpoint_retries_without_faulting_a_cold_sibling",
+        "replacement_append_and_iterator_progress_commit_together_or_rewind",
+        "retiring_last_owner_survives_close_and_commit_failure",
+        "value::dirty_tests::point_slot_eviction_waits_for_the_authoritative_checkpoint"
+      ]
+    },
+    "IH-MAP-TRACE-1": {
+      "map_controls": [
+        "collector_refuses_unpublished_indexed_replacement",
+        "interp::tests::indexed_map_marks_only_current_entries_of_live_owners",
+        "retiring_last_owner_survives_close_and_commit_failure"
+      ]
+    },
+    "IH-MAP-FORMAT-1": {
+      "map_controls": [
+        "a_corrupt_selected_marker_refuses_instead_of_becoming_a_miss",
+        "a_second_attachment_or_equal_token_copy_cannot_share_a_live_session",
+        "conversion_is_explicit_and_records_are_addressable",
+        "conversion_refuses_a_historical_map_cursor",
+        "corrupt_references_and_order_fail_at_the_adapter",
+        "successor_checkpoint_rejects_another_boot_compatible_signature",
+        "value::dirty_tests::point_slot_writes_preserve_cold_tail_and_exact_export"
+      ]
+    }
+  },
+  "map_controls": {
+    "a_corrupt_selected_marker_refuses_instead_of_becoming_a_miss": {
+      "case": "a_corrupt_selected_marker_refuses_instead_of_becoming_a_miss",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/tests/trial_map_session.rs",
+      "suite": "trial_map_session"
+    },
+    "a_second_attachment_or_equal_token_copy_cannot_share_a_live_session": {
+      "case": "a_second_attachment_or_equal_token_copy_cannot_share_a_live_session",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/tests/trial_map_session.rs",
+      "suite": "trial_map_session"
+    },
+    "collector_refuses_unpublished_indexed_replacement": {
+      "case": "collector_refuses_unpublished_indexed_replacement",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/tests/trial_map_session.rs",
+      "suite": "trial_map_session"
+    },
+    "conversion_is_explicit_and_records_are_addressable": {
+      "case": "conversion_is_explicit_and_records_are_addressable",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/tests/trial_map_format.rs",
+      "suite": "trial_map_format"
+    },
+    "conversion_refuses_a_historical_map_cursor": {
+      "case": "conversion_refuses_a_historical_map_cursor",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/tests/trial_map_format.rs",
+      "suite": "trial_map_format"
+    },
+    "corrupt_references_and_order_fail_at_the_adapter": {
+      "case": "corrupt_references_and_order_fail_at_the_adapter",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/tests/trial_map_format.rs",
+      "suite": "trial_map_format"
+    },
+    "dirty_checkpoint_retries_without_faulting_a_cold_sibling": {
+      "case": "dirty_checkpoint_retries_without_faulting_a_cold_sibling",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/tests/trial_map_format.rs",
+      "suite": "trial_map_format"
+    },
+    "interp::tests::indexed_map_marks_only_current_entries_of_live_owners": {
+      "case": "interp::tests::indexed_map_marks_only_current_entries_of_live_owners",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/interp/tests.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "replacement_append_and_iterator_progress_commit_together_or_rewind": {
+      "case": "replacement_append_and_iterator_progress_commit_together_or_rewind",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/tests/trial_map_session.rs",
+      "suite": "trial_map_session"
+    },
+    "retiring_last_owner_survives_close_and_commit_failure": {
+      "case": "retiring_last_owner_survives_close_and_commit_failure",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/tests/trial_map_format.rs",
+      "suite": "trial_map_format"
+    },
+    "same_value_zero_and_identity_survive_cold_resume": {
+      "case": "same_value_zero_and_identity_survive_cold_resume",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/tests/trial_map_session.rs",
+      "suite": "trial_map_session"
+    },
+    "successor_checkpoint_rejects_another_boot_compatible_signature": {
+      "case": "successor_checkpoint_rejects_another_boot_compatible_signature",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/tests/trial_map_format.rs",
+      "suite": "trial_map_format"
+    },
+    "value::dirty_tests::point_slot_eviction_waits_for_the_authoritative_checkpoint": {
+      "case": "value::dirty_tests::point_slot_eviction_waits_for_the_authoritative_checkpoint",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/value.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "value::dirty_tests::point_slot_fault_isolates_reads_from_neighbor_records": {
+      "case": "value::dirty_tests::point_slot_fault_isolates_reads_from_neighbor_records",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/value.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "value::dirty_tests::point_slot_writes_preserve_cold_tail_and_exact_export": {
+      "case": "value::dirty_tests::point_slot_writes_preserve_cold_tail_and_exact_export",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/value.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    }
+  }
+}

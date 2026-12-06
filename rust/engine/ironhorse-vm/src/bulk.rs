@@ -524,6 +524,7 @@ pub(crate) struct CollCursor {
 pub(crate) struct CollectionData {
     pub(crate) kind: CollKind,
     entries: Vec<CollEntry>,
+    pub(crate) trial: Option<crate::trial_map::TrialMap>,
     live_count: usize,
     /// The sequence number the next appended entry takes.
     next_seq: u64,
@@ -548,12 +549,24 @@ impl CollectionData {
         CollectionData {
             kind,
             entries: Vec::new(),
+            trial: None,
             live_count: 0,
             next_seq: 0,
             index: std::cell::RefCell::default(),
             table_length,
             generation: 0,
         }
+    }
+
+    pub(crate) fn from_trial(
+        header: crate::trial_map::TrialMapHeader,
+        source: std::rc::Rc<dyn crate::trial_map::TrialMapSource>,
+    ) -> Self {
+        let mut map = Self::new(CollKind::Map, header.table_length);
+        map.live_count = header.count as usize;
+        map.next_seq = u64::from(header.count);
+        map.trial = Some(crate::trial_map::TrialMap::new(header, source));
+        map
     }
 
     /// The clear-generation a cursor captures at creation; see the
@@ -564,7 +577,9 @@ impl CollectionData {
 
     /// The physical list length, tombstones included.
     pub(crate) fn physical_len(&self) -> usize {
-        self.entries.len()
+        self.trial
+            .as_ref()
+            .map_or(self.entries.len(), |_| self.live_count)
     }
 
     /// The live entries in insertion order (what `size`, `forEach`,
@@ -586,6 +601,9 @@ impl CollectionData {
     /// The value half of the live entry at physical index `at`, which the
     /// caller found with [`Self::find`].
     pub(crate) fn value_at(&self, at: usize) -> Slot {
+        if let Some(trial) = &self.trial {
+            return trial.at(at as u32).value;
+        }
         self.entries[at].kv.expect("value_at on tombstone").1
     }
 
@@ -606,6 +624,15 @@ impl CollectionData {
     /// The next live entry at or after `cursor`, advancing it past that
     /// entry; `None` (with the cursor past every current entry) at the end.
     pub(crate) fn next_live(&self, cursor: &mut CollCursor) -> Option<(Slot, Slot)> {
+        if let Some(trial) = &self.trial {
+            if cursor.seq >= self.next_seq {
+                return None;
+            }
+            let row = trial.at(cursor.seq as u32);
+            cursor.seq += 1;
+            cursor.hint = cursor.seq as u32;
+            return Some((row.key, row.value));
+        }
         let mut at = self.cursor_position(cursor);
         while let Some(entry) = self.entries.get(at) {
             if let Some(kv) = entry.kv {
@@ -623,6 +650,9 @@ impl CollectionData {
     /// How many live entries precede `cursor`: its position in the
     /// compacted list a snapshot writes.
     pub(crate) fn live_ordinal(&self, cursor: &CollCursor) -> u32 {
+        if self.trial.is_some() {
+            return cursor.seq as u32;
+        }
         let end = self.cursor_position(cursor);
         self.entries[..end]
             .iter()
@@ -699,6 +729,16 @@ impl CollectionData {
             0
         };
         chunks.reserve_side(growth);
+        if let Some(trial) = &mut self.trial {
+            trial.write(crate::trial_map::TrialMapRow {
+                ordinal: self.next_seq as u32,
+                key,
+                value,
+            });
+            self.next_seq += 1;
+            self.live_count += 1;
+            return;
+        }
         if !self.grow_for_push() {
             chunks.release_side(growth);
             crate::value::host_allocation_failed();
@@ -730,6 +770,13 @@ impl CollectionData {
     /// `at`. The caller found `at` via the key index, so a
     /// tombstone here is a logic error.
     pub(crate) fn set_entry_value(&mut self, at: usize, value: Slot, refs: &mut SideRefCounts) {
+        if let Some(trial) = &mut self.trial {
+            trial.write(crate::trial_map::TrialMapRow {
+                value,
+                ..trial.at(at as u32)
+            });
+            return;
+        }
         refs.add_slot(&value);
         let entry = self.entries[at]
             .kv
@@ -1256,7 +1303,9 @@ mod tests {
         for n in 0..4u32 {
             a.insert_item(n, Slot::integer(0), &mut refs, &mut chunks);
         }
-        chunks.set_ceiling(chunks.byte_size() + chunks.side_reserved() as usize);
+        chunks
+            .set_ceiling(chunks.byte_size() + chunks.side_reserved() as usize)
+            .unwrap();
         let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             a.insert_item(4, Slot::integer(0), &mut refs, &mut chunks);
         }));
