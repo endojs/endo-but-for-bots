@@ -35,15 +35,17 @@ and [publication](nodes/native-publication.md) in dependency order.
 The accounting experiment selects the hardening pilot's U1 behavior.
 An accounting change therefore affects both execution and recovery.
 Use the [failure vectors](registries/native-delivery-vectors.md) for the expected outcomes
-and the [review ledger](registries/native-delivery-review.md) for the proposed ownership,
+and the [review ledger](registries/native-delivery-review.md) for ownership,
 existing controls and missing evidence.
-The native executable recipe currently covers only the hardening pilot.
+The [delivery recipe](../targets/native/recipes/native-delivery.json) selects named native
+controls through the [integration gate](../targets/native/README.md).
+See the [trial evidence](../targets/native/evidence/m3/README.md) for the supported scope.
 
 ## Reading status
 
 The graph uses the [retained-code decision](decisions/retained-code-qualification.md).
-Status shows five missing generated units, two for the retained hardening pilot and three
-for the unimplemented delivery and publication contracts.
+The retained hardening, delivery and publication nodes have no generated Rust units.
+The CLI reports them as missing, including when their integration tests pass.
 An explicit `check` for a unit without a generation exits unsuccessfully.
 Use the native target's integration gate only for the evidence its recipe names.
 The graph records open independent witness gaps even when an inherited smoke passes.

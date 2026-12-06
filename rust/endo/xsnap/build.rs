@@ -12,10 +12,20 @@ fn main() {
     // the prebuilt/ directory (checked in for environments that lack
     // the full SDK).
     if xs_sources.join("xsAll.c").exists() {
+        // Cargo treats a missing watched file as stale on every build.
+        // Watch the selected inputs so repeated exact tests use one binary.
+        for dir in ["sources", "includes", "platforms"] {
+            println!("cargo:rerun-if-changed=../../../c/moddable/xs/{dir}");
+        }
+        println!("cargo:rerun-if-changed=xsnap-platform.c");
         compile_xs(&manifest_dir, &moddable_dir);
     } else {
         let prebuilt = manifest_dir.join("prebuilt/libxs.a");
         if prebuilt.exists() {
+            println!("cargo:rerun-if-changed=prebuilt/libxs.a");
+            if moddable_dir.is_dir() {
+                println!("cargo:rerun-if-changed=../../../c/moddable");
+            }
             let dest = out_dir.join("libxs.a");
             std::fs::copy(&prebuilt, &dest).expect("copy prebuilt libxs.a");
             println!(
@@ -45,7 +55,6 @@ fn main() {
 
     println!("cargo:rerun-if-changed=xsnap-platform.h");
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=prebuilt/libxs.a");
     // Link math and pthread
     println!("cargo:rustc-link-lib=m");
     // Android's bionic provides pthread symbols in libc, without libpthread.
