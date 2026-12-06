@@ -63,21 +63,50 @@ impl Fuel {
     }
 
     pub(crate) fn payload(&self, width: u64) -> Result<(), StoreError> {
-        let Some(state) = self.0.as_ref() else {
+        let mut probe = self.probe();
+        probe.debit(width)?;
+        probe.commit();
+        Ok(())
+    }
+
+    pub(super) fn probe(&self) -> Probe<'_> {
+        Probe {
+            state: self.0.as_deref(),
+            remaining: self.remaining(),
+        }
+    }
+}
+
+/// A single serial directory operation may defer after reading its point.
+/// Check every debit before doing the work, keeping the debits local until
+/// the operation accepts its result or fails. No other handle spends fuel
+/// during this operation. A deferred read drops its uncommitted balance.
+pub(super) struct Probe<'a> {
+    state: Option<&'a Balance>,
+    remaining: u64,
+}
+
+impl Probe<'_> {
+    pub(super) fn debit(&mut self, width: u64) -> Result<(), StoreError> {
+        let Some(state) = self.state else {
             return Ok(());
         };
-        let mut remaining = state.remaining.load(Relaxed);
-        if state.exhausted.load(Relaxed) || !pigiron_fuel_balance::debit(&mut remaining, width) {
+        if state.exhausted.load(Relaxed) || !pigiron_fuel_balance::debit(&mut self.remaining, width)
+        {
             state.exhausted.store(true, Relaxed);
-            // Unwind the existing fallible store traversal. Only the private
-            // exhaustion bit identifies fuel failure to the outer driver.
+            // Only this private flag identifies exhaustion to the driver.
             return Err(problem(
                 StoreErrorKind::Conflict,
                 "collection fuel exhausted",
             ));
         }
-        state.remaining.store(remaining, Relaxed);
         Ok(())
+    }
+
+    pub(super) fn commit(self) {
+        if let Some(state) = self.state {
+            state.remaining.store(self.remaining, Relaxed);
+        }
     }
 }
 

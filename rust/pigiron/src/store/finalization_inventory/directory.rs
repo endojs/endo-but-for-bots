@@ -4,8 +4,10 @@
 use std::collections::BTreeMap;
 
 use super::{
-    advancing_budget, corrupt, fuel::Fuel, next_point_with, Budget, InventoryCursor,
-    InventoryReader, InventoryResult, PointKey, StoreError, Work,
+    advancing_budget, corrupt,
+    fuel::{Fuel, Probe},
+    next_point_with, Budget, InventoryCursor, InventoryReader, InventoryResult, PointKey,
+    StoreError, Work,
 };
 
 #[cfg(feature = "native-sqlite")]
@@ -115,15 +117,23 @@ impl Allowance {
     }
 }
 
-fn measured<T>(
+fn measured<T: PartialEq>(
     budget: Budget,
-    run: impl FnOnce(&mut Allowance) -> Result<T, StoreError>,
+    fuel: &Fuel,
+    deferred: T,
+    run: impl FnOnce(&mut Allowance, &mut Probe<'_>) -> Result<T, StoreError>,
 ) -> DirectoryStep<T> {
     let mut meter = Allowance {
         remaining: budget,
         work: Work::default(),
     };
-    let outcome = run(&mut meter);
+    let mut probe = fuel.probe();
+    let outcome = run(&mut meter, &mut probe);
+    // Failed calls retain all debits preceding the error. Only a deferred
+    // I/O attempt can retry the same logical read without charging twice.
+    if !matches!(&outcome, Ok(progress) if progress == &deferred) {
+        probe.commit();
+    }
     DirectoryStep {
         outcome,
         work: meter.work,
@@ -168,42 +178,36 @@ impl<'a> InventoryDirectory<'a> {
         }
     }
 
-    /// Only the private collection driver supplies a fuel balance. Its
-    /// internal I/O grants must advance every funded attempt.
     pub(super) fn registration_profile(
         &self,
     ) -> crate::heap::finalization_reachability::RegistrationProfile {
         self.source.registration_profile()
     }
 
+    /// Only the private collection driver supplies a fuel balance.
     pub(crate) fn set_fuel(&mut self, fuel: Fuel) {
         self.fuel = fuel;
     }
 
     pub(super) fn ready(&self) -> Result<(), StoreError> {
-        self.source.check_current()?;
-        #[cfg(feature = "native-sqlite")]
-        if let Index::Sqlite(scratch) = &self.index {
-            scratch.available()?;
-        }
-        Ok(())
+        self.index.ready(self.source)
     }
 
     /// Return one logical point after committing its locator and cursor to
     /// scratch. A deferred attempt may have paid for a source read.
     pub fn advance(&mut self, budget: Budget) -> DirectoryStep<DirectoryProgress> {
         use DirectoryProgress::*;
-        measured(budget, |meter| {
+        measured(budget, &self.fuel, Deferred, |meter, probe| {
             if !meter.take(1, 1) {
                 return Ok(Deferred);
             }
-            self.ready()?;
+            self.index.ready(self.source)?;
             if self.complete {
                 return Ok(Exhausted);
             }
-            self.fuel.unit()?;
+            probe.debit(1)?;
             let next = meter.next(self.source, self.after.as_ref(), &mut |_, width| {
-                self.fuel.payload(width)
+                probe.debit(width)
             })?;
             let after = self.after.as_ref().map(InventoryCursor::key);
             let prior = after.map_or(0, |key| key.key.len() as u64);
@@ -230,7 +234,7 @@ impl<'a> InventoryDirectory<'a> {
                     if !charge.is_some_and(|bytes| meter.take(2, bytes)) {
                         return Ok(Deferred);
                     }
-                    self.fuel.unit()?;
+                    probe.debit(1)?;
                     self.index.install(after, Some((key, value.len() as u64)))?;
                     let key = key.clone();
                     self.after = Some(cursor);
@@ -249,7 +253,7 @@ impl<'a> InventoryDirectory<'a> {
         budget: Budget,
     ) -> DirectoryStep<LookupProgress> {
         use LookupProgress::*;
-        measured(budget, |meter| {
+        measured(budget, &self.fuel, Deferred, |meter, probe| {
             if !meter.take(1, 1) {
                 return Ok(Deferred);
             }
@@ -260,7 +264,7 @@ impl<'a> InventoryDirectory<'a> {
             if !meter.take(1, LOCATOR + key.key.len() as u64) {
                 return Ok(Deferred);
             }
-            self.fuel.unit()?;
+            probe.debit(1)?;
             let locator = match self.index.get(key, meter.remaining.logical_bytes)? {
                 Lookup::Deferred => return Ok(Deferred),
                 Lookup::Absent => return Ok(Absent),
@@ -283,7 +287,7 @@ impl<'a> InventoryDirectory<'a> {
                 if selected != key || width != locator.value_bytes {
                     return Err(corrupt("inventory point no longer matches directory"));
                 }
-                self.fuel.payload(width)
+                probe.debit(width)
             })? {
                 InventoryResult::Deferred => Ok(Deferred),
                 InventoryResult::Point { cursor, value }
@@ -298,6 +302,15 @@ impl<'a> InventoryDirectory<'a> {
 }
 
 impl Index {
+    fn ready(&self, source: &dyn InventoryReader) -> Result<(), StoreError> {
+        source.check_current()?;
+        #[cfg(feature = "native-sqlite")]
+        if let Self::Sqlite(scratch) = self {
+            scratch.available()?;
+        }
+        Ok(())
+    }
+
     fn install(
         &mut self,
         after: Option<&PointKey>,
@@ -348,5 +361,5 @@ impl Index {
     }
 }
 
-#[cfg(all(test, feature = "native-sqlite"))]
+#[cfg(test)]
 mod fuel_tests;

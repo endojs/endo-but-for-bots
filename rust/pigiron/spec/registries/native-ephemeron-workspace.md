@@ -377,6 +377,14 @@ Each continuation step for a capture, prototype walk or class plan pays one unit
 Charge each typed graph fact once on submission, independently of its fan-out
 to backend indexes.
 A length-only probe pays for the probe alone.
+Reserve each directory debit in order, before its corresponding work.
+Commit those debits on success or failure, preserving the balance immediately
+before a refused debit.
+If the I/O grant instead defers a probe, discard its provisional debits along
+with the unaccepted result, even after a body read or a terminal miss.
+Count the actual I/O work on each attempt.
+Compare a direct read with a deferred read followed by an advancing grant at
+exact fuel and one unit short, including packed points and the terminal cursor update.
 Charge one logical installation for each projected fact and for each changed
 clearing or eligibility row, even when several changes form one atomic edit.
 The input debit includes the collection ordinal edit.
