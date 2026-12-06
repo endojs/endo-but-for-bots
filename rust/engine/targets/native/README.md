@@ -95,6 +95,9 @@ The checker binds the original [witness packet](fixtures/native-sort-s1/README.m
 and the independently submitted module.
 Three VM tests inspect native prices, work and scratch occupancy, and four consumer checks
 cover prices, coercions, catalog mismatch and private replay.
+The [T1 TypedArray trial](evidence/m3/typed-sort/t1.md) adds five consumer
+checks, five direct VM checks, and a lazy extent write check.
+The checker pins the independent sort oracle and the trial schedule.
 Use the archived revision of this workflow when rechecking historical evidence.
 
 The delivery input fingerprint includes the four generated XS bundles linked by Endo.
