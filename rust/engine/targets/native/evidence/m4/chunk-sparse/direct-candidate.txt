@@ -1,0 +1,12 @@
+running 10 tests
+test value::sparse_chunks::tests::span_lookup_refuses_an_out_of_range_extent_without_overflow ... ok
+test value::sparse_chunks::tests::final_partial_extent_joins_and_evicts_without_dense_top_address_storage ... ok
+test value::sparse_chunks::tests::evicting_a_joined_span_only_splits_its_neighbors_once ... ok
+test value::sparse_chunk_ranges_tests::simultaneous_sparse_ranges_survive_overlap_and_a_disjoint_cold_fault ... ok
+test value::sparse_chunk_ranges_tests::split_chunk_header_resolves_only_its_rows_and_selected_range ... ok
+test value::sparse_chunks::tests::small_appends_keep_one_tail_and_reserve_geometrically ... ok
+test value::sparse_chunk_ranges_tests::cross_extent_write_fault_preserves_both_rows_and_dirty_state ... ok
+test value::sparse_chunk_ranges_tests::hundred_mib_suffix_faults_only_header_and_touched_rows ... ok
+test value::sparse_chunks::tests::repeated_resident_reads_reuse_the_active_pin_storage ... ok
+test value::sparse_chunks::tests::regional_row_install_preserves_joined_storage_in_place ... ok
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 394 filtered out; finished in 0.01s

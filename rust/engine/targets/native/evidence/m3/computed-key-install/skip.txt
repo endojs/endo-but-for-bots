@@ -1,0 +1,6 @@
+case unlocked computed=false phase=delivery
+result unlocked computed=false floor=91->91 raw=6183688 whole=94 dispatched=71 output=[7]
+case unlocked computed=true phase=delivery
+key site=resolve_at_key armed=true id=90
+result unlocked computed=true floor=91->91 raw=6380296 whole=97 dispatched=74 output=[7]
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.01s

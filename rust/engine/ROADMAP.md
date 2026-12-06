@@ -16,8 +16,8 @@ Use the [specification](spec/nodes/native-uint8array-harden.md) for the pilot co
 | M0 | Upstream baseline recorded and [native whole-tree Test262 expectations verified](targets/native/evidence/README.md#native-whole-tree-test262-ratchet) | The native run covers 51,976 test files with SES disabled. Hardened release qualification and idle-machine limits remain open. |
 | M1 | Operational for the pilot | [Trace](targets/native/evidence/impact-integrity.json) connects owned paths, requirements and tests. The gate rejects stale, empty and misidentified runs. Independent qualification is open. |
 | M2 | [Experimental U1 pilot passes](targets/native/evidence/native-hardening.md) | Both 100 MiB shapes publish and reopen. M3 adds consumer rollback. Complete scratch and resumed work accounting and independent qualification remain open. |
-| M3 | [116 native delivery checks verified](targets/native/evidence/m3/evaluator-restore/README.md) | The tested consumer preserves a staged prefix, publishes heap and outbox together, and detects a deliberately split commit. Independent qualification of one meter and physical bounds for restore, relink and interruption remain open. |
-| M4 | [129 native Map, collection and reclamation checks verified](targets/native/evidence/m4/README.md#cold-allocation-and-sparse-dirty-export). A [17-case M4R1 experiment](targets/native/evidence/m4/README.md#marking-the-mutable-map-after-publication) traced current edges and skipped an unreachable indexed owner after cold reopen. | Qualify startup and physical reads, additional key types and exact collection with slot reuse on the admitted mutable format. |
+| M3 | [118 native delivery checks verified](targets/native/evidence/m4/chunk-sparse/qualification.md) | The tested consumer preserves a staged prefix, publishes heap and outbox together, and detects a deliberately split commit. Independent qualification of one meter and physical bounds for restore, relink and interruption remain open. |
+| M4 | [140 native Map, heap and collection checks verified](targets/native/evidence/m4/README.md#sparse-backing-on-native-wake). A [17-case M4R1 experiment](targets/native/evidence/m4/README.md#marking-the-mutable-map-after-publication) traced current edges and skipped an unreachable indexed owner after cold reopen. | Qualify startup and physical reads, additional key types and exact collection with slot reuse on the admitted mutable format. |
 | M5 | [Compiler-free literal trial](targets/native/evidence/m5/README.md) passed 81 frozen admission cases. [Native restart control](targets/native/evidence/m5/README.md#native-delivery-baseline-for-guest-compartments) reproduced same-compartment closures and pending await; guest child construction still refuses. | Verify portable code admission and resume compartments, shared captures, pending promises and async frames with identical behavior and fuel. |
 | M6 | Logical collection and separately requested finalizers publish on memory and SQLite. [Optional SQLite reclamation](targets/native/evidence/m6/README.md#physical-reclamation-on-sqlite) preserves guest receipts and quota decisions in paired histories. | Qualify logical collection on larger heaps, publication write limits and complete maintenance cost on the release configuration. |
 | M7 | Pending | Qualify one native memory and SQLite configuration, then verify browser restart independently. |
@@ -72,6 +72,12 @@ eliminated one temporary shared-machine construction per such restore.
 Nonempty evaluator tables still reconstruct and validate their recipes.
 The remaining work includes pricing and interrupting the ordered fallback, and bounding
 restore work when a single delivery follows a cold attachment.
+The [computed-key baseline](targets/native/evidence/m3/computed-key-install/README.md)
+also found 822 surface visits and 140 global visits during an ordinary computed property
+read after one new JSON name. A static read at the same point made zero such visits.
+On an unlocked machine, skipping the installer changed the emitted byte from 31 to 7.
+The next trial can reuse the proven fast path at this call site and measure the original
+fallback separately.
 See the [readiness requirements](spec/registries/native-iterator-ready-surface.md).
 
 ### M3 measurements
@@ -175,7 +181,6 @@ reusable spans. On a cold SQLite delivery with 64 historical string extents, a m
 summary reduced logical chunk reads from 68 to four at the same guest receipt.
 In the [128 MiB arena comparison](targets/native/evidence/m4/chunk-history/aligned-append/README.md),
 a certified aligned append read zero backing extents, and clean dirty export visited zero.
-The lazy arena still reserves space for the full prior chunk length.
 With a single reusable span in a dense 128 MiB history, preflight still
 [reads all 2,048 extents](targets/native/evidence/m4/chunk-free-spans/README.md).
 The [next storage trial](spec/registries/native-chunk-free-spans.md) must find the same
@@ -185,12 +190,19 @@ a prefix directory used 239 VM instructions for a constrained hit over 8,192 com
 size groups. The per-size SQL table took 24,605 for that case and was cheaper on simpler
 lookups and split updates. Qualifying either representation requires atomic maintenance
 with the chunk rows and the same view of free space throughout a staged delivery.
-On the [128 MiB SQLite wake](targets/native/evidence/m4/chunk-residency/README.md),
-cold attachment occupied 128.92 MiB in the process allocator with 14.50 MiB resident.
-A 12-byte append doubled the backing vector's capacity on this machine.
-The [sparse storage criteria](spec/registries/native-sparse-chunk-storage.md)
-cover selected ranges, aliases and overlapping writes, failed publication, and
-hardening views over 100 MiB backings.
+On the [dense SQLite baseline](targets/native/evidence/m4/chunk-residency/README.md),
+128 MiB of prior history occupied 128.92 MiB in the cold process allocator.
+A 12-byte append doubled the backing vector's capacity.
+The [sparse arena](targets/native/evidence/m4/chunk-sparse/README.md) at `29a8e179f`
+retained 65,536 usable chunk bytes on cold attachment and 196,608 after that append
+at all three history sizes, from 1 to 128 MiB.
+The [published short-view check](targets/native/evidence/m4/chunk-sparse/publication.md)
+hardens an eight-byte view, writes through its aliases, replays after a refusal and
+reopens on memory and SQLite at 1 and 100 MiB.
+SQLite fetched zero intervening buffer rows at either size.
+At 100 MiB the dense baseline exceeded the publication write-set limit.
+The [sparse storage criteria](spec/registries/native-sparse-chunk-storage.md) also
+cover full-range operations, compaction, faults and real device I/O.
 IronHorse preserves guest object identity across restart and traces references from the
 durable guest roots. For example, if two retained Maps refer to the same object before
 publication, both must resolve to that same object after reopen.

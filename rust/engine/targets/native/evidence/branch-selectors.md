@@ -314,3 +314,11 @@ empty chunk free-list summary. A matching summary is consumed at attachment unde
 exclusive lease. Missing metadata or a mismatched generation keeps checked discovery.
 This adds no store constructor, format migration, or operator switch.
 [Store qualification](m4/chunk-summary/README.md)
+
+At `29a8e179f` every lazy chunk arena stores faulted rows sparsely.
+Existing Rust callers can still dereference `ChunkSlice::Guard` to `[u8]`.
+Callers that explicitly named its former `std::cell::Ref<[u8]>` payload need to adapt
+to the new guard type.
+The change uses the existing store format and selection, including the adapter's
+source-bound reader identity.
+[Short-view publication](m4/chunk-sparse/publication.md)

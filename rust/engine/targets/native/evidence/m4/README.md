@@ -534,3 +534,17 @@ run of the million-entry reference Map at `61e0af390`.
 Each hit selected one Map row and only the requested instance and marker at both scales.
 A miss visited zero value bodies and took 1,046 direct slot reads at either scale.
 The idle control still took 1,041 direct slot reads.
+
+## Sparse backing on native wake
+
+At `29a8e179f` the same small append used 196,608 allocator-reported chunk bytes at
+1, 16 and 128 MiB of prior history.
+The measured bound includes a separate allowance for transient work and metadata.
+The [physical comparison](chunk-sparse/README.md) gives the frozen limits, dense control,
+allocator measurements, refault and eviction results.
+The [published buffer fixture](chunk-sparse/publication.md) covers an eight-byte update,
+rollback, private replay and reopen on both stores.
+The 100 MiB case completes within the existing publication quota.
+The million-entry object Map matrix still selects one Map row per hit, with 1,041 direct
+slot reads for idle attachment.
+Selecting a reusable chunk in a nonempty free list remains a separate startup cost.

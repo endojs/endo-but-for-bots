@@ -1,0 +1,50 @@
+result locked site=static count=0 raw=3461240 whole=52 replay_raw=3461240 replay_gross=3461240 replay_dispatches=43 output=[7]
+result locked site=static count=1 raw=3855024 whole=58 replay_raw=3855024 replay_gross=3855024 replay_dispatches=43 output=[7]
+result locked site=static count=128 raw=60731416 whole=926 replay_raw=60731416 replay_gross=60731416 replay_dispatches=43 output=[7]
+result locked site=computed-read count=0 raw=3657848 whole=55 replay_raw=3657848 replay_gross=3657848 replay_dispatches=46 output=[7]
+result locked site=computed-read count=1 raw=4051632 whole=61 replay_raw=4051632 replay_gross=4051632 replay_dispatches=46 output=[7]
+result locked site=computed-read count=128 raw=60928024 whole=929 replay_raw=60928024 replay_gross=60928024 replay_dispatches=46 output=[7]
+result locked site=computed-write count=0 raw=3919992 whole=59 replay_raw=3919992 replay_gross=3919992 replay_dispatches=50 output=[7]
+result locked site=computed-write count=1 raw=4313776 whole=65 replay_raw=4313776 replay_gross=4313776 replay_dispatches=50 output=[7]
+result locked site=computed-write count=128 raw=61190168 whole=933 replay_raw=61190168 replay_gross=61190168 replay_dispatches=50 output=[7]
+result unlocked computed=false floor=91->91 raw=6183688 whole=94 dispatched=71 output=[7]
+result unlocked computed=true floor=91->93 raw=6380320 whole=97 dispatched=74 output=[31]
+case	phase	sites	armed_surface	armed_globals	unarmed_surface	unarmed_globals	installer_raw	installer_gross	installer_polls
+locked site=static count=0	prepare	-	0	0	51786	8680	0	0	0
+locked site=static count=0	restore	-	0	0	0	0	0	0	0
+locked site=static count=0	delivery	-	0	0	822	140	0	0	0
+locked site=static count=0	recovery	-	0	0	822	140	0	0	0
+locked site=static count=1	prepare	-	0	0	51786	8680	0	0	0
+locked site=static count=1	restore	-	0	0	0	0	0	0	0
+locked site=static count=1	delivery	-	0	0	822	140	0	0	0
+locked site=static count=1	recovery	-	0	0	1644	280	0	0	0
+locked site=static count=128	prepare	-	0	0	51786	8680	0	0	0
+locked site=static count=128	restore	-	0	0	0	0	0	0	0
+locked site=static count=128	delivery	-	0	0	822	140	0	0	0
+locked site=static count=128	recovery	-	0	0	1644	280	0	0	0
+locked site=computed-read count=0	prepare	-	0	0	51786	8680	0	0	0
+locked site=computed-read count=0	restore	-	0	0	0	0	0	0	0
+locked site=computed-read count=0	delivery	resolve_at_key:1	0	0	822	140	0	0	0
+locked site=computed-read count=0	recovery	resolve_at_key:1	0	0	822	140	0	0	0
+locked site=computed-read count=1	prepare	-	0	0	51786	8680	0	0	0
+locked site=computed-read count=1	restore	-	0	0	0	0	0	0	0
+locked site=computed-read count=1	delivery	resolve_at_key:1	822	140	822	140	0	0	0
+locked site=computed-read count=1	recovery	resolve_at_key:1	822	140	822	140	0	0	0
+locked site=computed-read count=128	prepare	-	0	0	51786	8680	0	0	0
+locked site=computed-read count=128	restore	-	0	0	0	0	0	0	0
+locked site=computed-read count=128	delivery	resolve_at_key:1	822	140	822	140	0	0	0
+locked site=computed-read count=128	recovery	resolve_at_key:1	822	140	822	140	0	0	0
+locked site=computed-write count=0	prepare	-	0	0	51786	8680	0	0	0
+locked site=computed-write count=0	restore	-	0	0	0	0	0	0	0
+locked site=computed-write count=0	delivery	resolve_at_key:1	0	0	822	140	0	0	0
+locked site=computed-write count=0	recovery	resolve_at_key:1	0	0	822	140	0	0	0
+locked site=computed-write count=1	prepare	-	0	0	51786	8680	0	0	0
+locked site=computed-write count=1	restore	-	0	0	0	0	0	0	0
+locked site=computed-write count=1	delivery	resolve_at_key:1	822	140	822	140	0	0	0
+locked site=computed-write count=1	recovery	resolve_at_key:1	822	140	822	140	0	0	0
+locked site=computed-write count=128	prepare	-	0	0	51786	8680	0	0	0
+locked site=computed-write count=128	restore	-	0	0	0	0	0	0	0
+locked site=computed-write count=128	delivery	resolve_at_key:1	822	140	822	140	0	0	0
+locked site=computed-write count=128	recovery	resolve_at_key:1	822	140	1644	280	0	0	0
+unlocked computed=false	delivery	-	0	0	822	140	0	0	0
+unlocked computed=true	delivery	resolve_at_key:1	822	140	0	0	0	0	0

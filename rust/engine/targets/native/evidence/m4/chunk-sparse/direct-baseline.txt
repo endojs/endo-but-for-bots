@@ -1,0 +1,7 @@
+running 4 tests
+test value::sparse_chunk_ranges_tests::simultaneous_sparse_ranges_survive_overlap_and_a_disjoint_cold_fault ... FAILED
+test value::sparse_chunk_ranges_tests::split_chunk_header_resolves_only_its_rows_and_selected_range ... ok
+test value::sparse_chunk_ranges_tests::cross_extent_write_fault_preserves_both_rows_and_dirty_state ... ok
+test value::sparse_chunk_ranges_tests::hundred_mib_suffix_faults_only_header_and_touched_rows ... ok
+RefCell already borrowed
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 392 filtered out; finished in 0.01s

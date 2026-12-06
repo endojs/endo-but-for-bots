@@ -90,3 +90,27 @@ The native adapter also fingerprints VM source to bind each store history to its
 Build fresh paired histories, test cross-profile refusal and retain the historical reader.
 Equal fuel on the fixtures alone cannot qualify a migration or cross-version resume.
 A common fast path still leaves the price and interruption bounds of the fallback open.
+
+## Computed property keys
+
+The [native computed-key baseline](../../targets/native/evidence/m3/computed-key-install/README.md)
+finds a second caller with pending ordinary names during locked execution.
+The non-index string arm of `resolve_at_key` invokes the ordered installer on an ordinary
+computed property read or write. The static-key control does no installer work during that
+guest operation.
+At this call site a valid proof may advance the floor under the same completeness and
+invalidation conditions as the iterator caller. An unproved state needs the ordered visit
+before the key reaches subsequent property operations.
+The unlocked pending-method control distinguishes these paths by the emitted byte.
+
+Compare static reads, computed reads and computed writes after 0, 1 and 128 fresh names.
+Run on a fresh locked machine, after cold reopen, and during private replay of a staged
+prefix after a refusal. Exercise both memory and SQLite.
+Require identical output, floor, name and binding order, raw and gross fuel, exact and
+one-short boundaries, and subsequent access to the affected property.
+Count calls, roster entries, installed properties and polling separately for restore,
+pre-execution relink, execution and replay.
+On a proved locked state with pending ordinary names require zero execution-time roster
+visits at the selected site. Use an unlocked pending relevant name and accepted restored
+duplicate-name or incomplete-floor layouts as controls for necessary work.
+Other computed-key helpers, reflection and Promise operations have their own call sites.
