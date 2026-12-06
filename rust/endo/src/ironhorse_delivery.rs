@@ -22,7 +22,8 @@ use ironhorse_snapshot::store::{
 use ironhorse_snapshot::{Signature, Version};
 use ironhorse_vm::{
     cost_table, parse_symbols, DeliveryCompletion, DeliveryControl, DeliveryError, DeliveryLimits,
-    DeliveryOutcome, DeliveryQuota, DeliveryReceipt, Halt, Interp, MATH_PROVIDER,
+    DeliveryOutcome, DeliveryQuota, DeliveryReceipt, Halt, Interp, NativeCollectionGeometry,
+    MATH_PROVIDER,
 };
 use sha2::{Digest, Sha256};
 use std::cell::RefCell;
@@ -124,6 +125,7 @@ enum Initializer {
     Cursor(Entry),
     Reference(Entry),
     Collection(Entry),
+    LargeCollection(Entry),
 }
 
 impl Initializer {
@@ -133,19 +135,37 @@ impl Initializer {
             | Self::Mutable(entry)
             | Self::Cursor(entry)
             | Self::Reference(entry)
-            | Self::Collection(entry) => entry,
+            | Self::Collection(entry)
+            | Self::LargeCollection(entry) => entry,
         }
     }
 
     fn cursor(&self) -> bool {
         matches!(
             self,
-            Self::Cursor(_) | Self::Reference(_) | Self::Collection(_)
+            Self::Cursor(_) | Self::Reference(_) | Self::Collection(_) | Self::LargeCollection(_)
         )
     }
 
     fn mutable(&self) -> bool {
         self.cursor() || matches!(self, Self::Mutable(_))
+    }
+
+    fn collection_geometry(&self) -> Option<NativeCollectionGeometry> {
+        match self {
+            Self::Collection(_) => Some(NativeCollectionGeometry::Trial),
+            Self::LargeCollection(_) => Some(NativeCollectionGeometry::Large),
+            _ => None,
+        }
+    }
+
+    fn storage_domain(&self) -> &'static str {
+        if matches!(self, Self::LargeCollection(_)) {
+            // M6G2 changes the catalog identity, using the M6G1 SQLite format.
+            "IH-M6G-1"
+        } else {
+            self.domain()
+        }
     }
 
     fn domain(&self) -> &'static str {
@@ -155,6 +175,7 @@ impl Initializer {
             Self::Cursor(_) => "IH-M4C-1",
             Self::Reference(_) => "IH-M4R-1",
             Self::Collection(_) => "IH-M6G-1",
+            Self::LargeCollection(_) => "IH-M6G-2",
         }
     }
 }
@@ -163,6 +184,39 @@ impl Initializer {
 // delta. Each replayed dispatch may additionally select a point record.
 const MUTABLE_GROUP_WORK: u128 = 4 * 1024 * 1024 + 96 * 1024;
 const MUTABLE_POINT_WORK: u128 = 512;
+
+fn collection_recovery_work(geometry: NativeCollectionGeometry) -> u128 {
+    let limits = geometry.limits(0);
+    let slots = u128::from(limits.max_slots);
+    let rows = u128::from(limits.max_rows);
+    let small = INDEXED_PUBLICATION_MAX_SMALL_BYTES as u128;
+    let slot_bytes = u128::from(Version::current().slot_width);
+    let scan = small + limits.max_chunk_bytes as u128 + slots * slot_bytes;
+    let row_probe = 5 * MUTABLE_POINT_WORK;
+    match geometry {
+        NativeCollectionGeometry::Trial => (slots + 1) * (scan + rows * row_probe),
+        NativeCollectionGeometry::Large => {
+            // One productive ephemeron round adds at least one new mark.
+            // Keep the old scan bound for weak tables, symbols and heap bytes.
+            let repeated_scan = (slots + 1) * scan;
+
+            // The indexed owner expands only on its first mark. Include the terminal
+            // lookup or the first extra row of a corrupt ordering. Five point-work
+            // units model the row and its key/value reference validation as before.
+            let queried_rows = rows + 1;
+            let indexed_reads = queried_rows * row_probe;
+
+            // Cover two references per queried row and conservatively allow one
+            // ordinary outgoing edge per allocated slot and per small-state byte.
+            let owner_edges = 2 * (u64::from(limits.max_rows) + 1)
+                + u64::from(limits.max_slots)
+                + INDEXED_PUBLICATION_MAX_SMALL_BYTES as u64;
+            repeated_scan
+                + indexed_reads
+                + NativeCollectionGeometry::large_indexed_order_work(owner_edges)
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 enum StandaloneSchedule {
@@ -327,15 +381,33 @@ impl Program {
         )
     }
 
+    /// Compile a fresh M6G2 history with million-row indexed collection.
+    pub fn compile_large_collection(
+        scripts: &[(&str, &str)],
+        tag: u32,
+        initializer: &str,
+    ) -> Result<Self, Error> {
+        Self::compile_profile(
+            scripts,
+            tag,
+            env!("IH_M3_SCHEDULE"),
+            Some(Initializer::LargeCollection(Entry::compile(initializer)?)),
+            StandaloneSchedule::Baseline,
+        )
+    }
+
+    fn collection_geometry(&self) -> Option<NativeCollectionGeometry> {
+        self.initializer
+            .as_ref()
+            .and_then(Initializer::collection_geometry)
+    }
+
     fn is_collection(&self) -> bool {
-        matches!(self.initializer, Some(Initializer::Collection(_)))
+        self.collection_geometry().is_some()
     }
 
     fn is_reference(&self) -> bool {
-        matches!(
-            self.initializer,
-            Some(Initializer::Reference(_) | Initializer::Collection(_))
-        )
+        self.is_collection() || matches!(self.initializer, Some(Initializer::Reference(_)))
     }
 
     fn is_cursor(&self) -> bool {
@@ -379,7 +451,7 @@ impl Program {
         }
         if let Some(seed) = &initializer {
             hash.update(seed.domain().as_bytes());
-            if matches!(seed, Initializer::Collection(_)) {
+            if let Some(geometry) = seed.collection_geometry() {
                 field(
                     &mut hash,
                     include_bytes!("../../engine/spec/registries/native-collection-trial.md"),
@@ -388,8 +460,19 @@ impl Program {
                     &mut hash,
                     include_bytes!("../../engine/spec/registries/native-collection-publication.md"),
                 );
+                if geometry == NativeCollectionGeometry::Large {
+                    field(
+                        &mut hash,
+                        include_bytes!("../../engine/spec/registries/native-large-collection.md"),
+                    );
+                    let limits = geometry.limits(0);
+                    hash.update(limits.max_slots.to_be_bytes());
+                    hash.update(limits.max_rows.to_be_bytes());
+                    hash.update((limits.max_chunk_bytes as u64).to_be_bytes());
+                    hash.update(collection_recovery_work(geometry).to_be_bytes());
+                }
             }
-            if matches!(seed, Initializer::Reference(_) | Initializer::Collection(_)) {
+            if matches!(seed, Initializer::Reference(_)) || seed.collection_geometry().is_some() {
                 field(
                     &mut hash,
                     include_bytes!(
@@ -502,7 +585,7 @@ impl Program {
         } else {
             self.initializer
                 .as_ref()
-                .map_or("IH-M3-1", Initializer::domain)
+                .map_or("IH-M3-1", Initializer::storage_domain)
         };
         Signature::new(format!("{domain}/{}", hex::encode(profile)))
     }
@@ -1094,7 +1177,16 @@ impl<S: HeapStore> DeliveryMachine<S> {
                 );
             }
             Input::Collect => {
-                session.run_indexed_collection(&*self.store.borrow(), self.head, limits)
+                let geometry = self
+                    .program
+                    .collection_geometry()
+                    .ok_or(ExecuteError::UnchangedAdmission)?;
+                session.run_indexed_collection_with_geometry(
+                    &*self.store.borrow(),
+                    self.head,
+                    limits,
+                    geometry,
+                )
             }
             Input::Notify => session.run_indexed_notification(limits, control),
         };
@@ -1232,14 +1324,11 @@ impl<S: HeapStore> DeliveryMachine<S> {
             return Err(Error::Capacity("recovery work"));
         }
         if matches!(input, Input::Collect) {
-            // Model at most one newly live ephemeron value per fixpoint pass.
-            // Reserve a full scan of the admitted sections, slots, chunks and row probes per pass.
-            let slots = u128::from(ironhorse_vm::NATIVE_COLLECTION_MAX_SLOTS);
-            let scan = INDEXED_PUBLICATION_MAX_SMALL_BYTES as u128
-                + ironhorse_vm::NATIVE_COLLECTION_MAX_CHUNK_BYTES as u128
-                + slots * u128::from(Version::current().slot_width)
-                + u128::from(ironhorse_vm::NATIVE_COLLECTION_MAX_ROWS) * 5 * MUTABLE_POINT_WORK;
-            next.recovery_reserve += (slots + 1) * scan;
+            let geometry = self
+                .program
+                .collection_geometry()
+                .expect("admitted collection catalog");
+            next.recovery_reserve += collection_recovery_work(geometry);
             if next.recovery_reserve > self.limits.max_recovery_work - next.recovery_spent {
                 return Err(Error::Capacity("collection replay work"));
             }
@@ -1478,6 +1567,17 @@ impl<S: HeapStore> DeliveryMachine<S> {
 mod tests {
     use super::*;
     use ironhorse_snapshot::store::MemoryStore;
+
+    #[test]
+    fn collection_recovery_reserves_match_catalog_geometry() {
+        assert_eq!(
+            collection_recovery_work(NativeCollectionGeometry::Trial),
+            1_116_708_536_320,
+        );
+        let large = collection_recovery_work(NativeCollectionGeometry::Large);
+        assert_eq!(large, 373_837_906_318_696);
+        assert!(large < Limits::default().max_recovery_work);
+    }
 
     #[test]
     fn changed_charging_points_refuse_restore_with_identical_weights() {

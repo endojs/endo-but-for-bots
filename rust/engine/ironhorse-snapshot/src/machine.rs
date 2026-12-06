@@ -914,10 +914,25 @@ impl StoreSession {
         limits: ironhorse_vm::DeliveryLimits,
     ) -> Result<Result<ironhorse_vm::DeliveryOutcome, ironhorse_vm::DeliveryError>, StoreError>
     {
+        self.run_indexed_collection_with_geometry(
+            store,
+            expected,
+            limits,
+            ironhorse_vm::NativeCollectionGeometry::Trial,
+        )
+    }
+
+    /// Stage exact collection using the geometry selected by the trusted catalog.
+    pub fn run_indexed_collection_with_geometry(
+        &mut self,
+        store: &dyn HeapStore,
+        expected: PublicationHead,
+        limits: ironhorse_vm::DeliveryLimits,
+        geometry: ironhorse_vm::NativeCollectionGeometry,
+    ) -> Result<Result<ironhorse_vm::DeliveryOutcome, ironhorse_vm::DeliveryError>, StoreError>
+    {
         use ironhorse_vm::{
             DeliveryCompletion, DeliveryError, DeliveryOutcome, NativeCollectionError,
-            NativeCollectionLimits, NATIVE_COLLECTION_MAX_CHUNK_BYTES, NATIVE_COLLECTION_MAX_ROWS,
-            NATIVE_COLLECTION_MAX_SLOTS,
         };
 
         let (Some(profile), Some(authority)) = (
@@ -974,15 +989,11 @@ impl StoreSession {
             .checked_add(1)
             .ok_or(StoreError::Unsupported("collection count exhausted"))?;
         let result = catch_store_fault(|| {
-            Ok(self.interp.collect_native_indexed(
+            Ok(self.interp.collect_native_indexed_with_geometry(
                 authority,
                 manifest.epoch,
-                NativeCollectionLimits {
-                    fuel: limits.fuel,
-                    max_slots: NATIVE_COLLECTION_MAX_SLOTS,
-                    max_rows: NATIVE_COLLECTION_MAX_ROWS,
-                    max_chunk_bytes: NATIVE_COLLECTION_MAX_CHUNK_BYTES,
-                },
+                geometry.limits(limits.fuel),
+                geometry,
             ))
         })?;
         let outcome = match result {

@@ -314,6 +314,7 @@ DELIVERY_CASES = {
     "interp::natives::array::sort_s1_tests::native_prices",
     "interp::natives::array::sort_s1_tests::scratch_lifetime",
     "ironhorse_delivery::tests::failed_authoritative_restore_blocks_work",
+    "ironhorse_delivery::tests::collection_recovery_reserves_match_catalog_geometry",
     "interp::delivery::q1::q1_publication_refuses_each_in_flight_boundary",
     "ironhorse_delivery::tests::changed_charging_points_refuse_restore_with_identical_weights",
     "native_relink_slot_refusal_is_admission_before_guest_execution",
@@ -398,13 +399,34 @@ COMBINED_HISTORY_SUITE = "ironhorse_combined_history"
 COMBINED_HISTORY_SMALL = "combined_histories_memory_and_sqlite"
 COMBINED_HISTORY_LOST_REPLY = "combined_reopens_after_lost_sqlite_publish_reply"
 COMBINED_HISTORY_LARGE = "combined_million_entry_point_then_geometry_refusal"
+LARGE_COLLECTION_REPLAY = "large_collection_4097_profiles_replay_and_separate_notification"
+LARGE_COLLECTION_WRITE_LIMIT = "large_collection_wide_death_refuses_publication_atomically"
+LARGE_COLLECTION_MILLION = "large_collection_million_replays_publishes_and_notifies"
+LARGE_COLLECTION_MEMORY = "large_collection_million_memory_uninterrupted"
+LARGE_COLLECTION_CHUNK_LIMIT = "large_collection_chunk_geometry_refuses_before_collection"
+LARGE_COLLECTION_SIGNATURE = "large_collection_identical_catalog_cross_open_refuses"
+LARGE_COLLECTION_RESERVE = "large_collection_exact_host_recovery_admission"
+LARGE_COLLECTION_EPHEMERON = "large_collection_ephemeron_late_owner_then_retirement"
+LARGE_COLLECTION_CASES = {
+    LARGE_COLLECTION_REPLAY, LARGE_COLLECTION_WRITE_LIMIT, LARGE_COLLECTION_MILLION,
+    LARGE_COLLECTION_CHUNK_LIMIT, LARGE_COLLECTION_MEMORY, LARGE_COLLECTION_SIGNATURE,
+    LARGE_COLLECTION_RESERVE, LARGE_COLLECTION_EPHEMERON,
+}
 COMBINED_HISTORY_GEOMETRY = {
     "combined_geometry_refuses_row_4097_and_keeps_predecessor", COMBINED_HISTORY_LARGE,
 }
 COMBINED_HISTORY_REQUIREMENTS = {
-    "IH-MAP-TRACE-1": {COMBINED_HISTORY_SMALL},
-    "IH-RECLAIM-EQUIVALENCE-1": {COMBINED_HISTORY_SMALL},
-    "IH-MAP-PUBLISH-1": {COMBINED_HISTORY_LOST_REPLY},
+    "IH-MAP-TRACE-1": {
+        COMBINED_HISTORY_SMALL, LARGE_COLLECTION_REPLAY, LARGE_COLLECTION_MILLION,
+        LARGE_COLLECTION_MEMORY, LARGE_COLLECTION_EPHEMERON,
+    },
+    "IH-RECLAIM-EQUIVALENCE-1": {COMBINED_HISTORY_SMALL, LARGE_COLLECTION_MILLION},
+    "IH-MAP-PUBLISH-1": {
+        COMBINED_HISTORY_LOST_REPLY, LARGE_COLLECTION_REPLAY, LARGE_COLLECTION_WRITE_LIMIT,
+        LARGE_COLLECTION_MILLION, LARGE_COLLECTION_CHUNK_LIMIT, LARGE_COLLECTION_MEMORY,
+        LARGE_COLLECTION_RESERVE,
+    },
+    "IH-MAP-FORMAT-1": {LARGE_COLLECTION_SIGNATURE},
     "IH-WAKE-POINT-1": COMBINED_HISTORY_GEOMETRY,
     "IH-WAKE-ACCOUNTING-1": COMBINED_HISTORY_GEOMETRY,
 }
@@ -412,6 +434,12 @@ COMBINED_HISTORY_HELPERS = [
     "rust/endo/src/ironhorse_delivery.rs",
     "rust/engine/spec/registries/native-combined-release-vector.md",
 ]
+LARGE_COLLECTION_CONTRACT = "rust/engine/spec/registries/native-large-collection.md"
+LARGE_GC_FIXTURES = {
+    "gc::indexed_owner_order_tests::indexed_owner_radix_matches_historical_slot_order": "order",
+    "interp::gc::native_collection_tests::collection_indexed_owner_expands_once_even_after_ephemerons": "geometry",
+    "interp::gc::native_collection_tests::collection_indexed_header_and_first_extra_row_limits": "geometry",
+}
 
 RECLAMATION_CASES = {
     "IH-RECLAIM-ATOMIC-1": {
@@ -419,7 +447,7 @@ RECLAMATION_CASES = {
         "maintenance_process_exit_preserves_publication_and_recovers_whole_slices",
     },
     "IH-RECLAIM-EQUIVALENCE-1": {
-        COMBINED_HISTORY_SMALL,
+        COMBINED_HISTORY_SMALL, LARGE_COLLECTION_MILLION,
         "production_history_quota_fixture_preserves_refusal_and_delete_credit",
         "prune_schedules_preserve_collection_and_notification_after_owner_slot_reuse",
     },
@@ -430,8 +458,10 @@ RECLAMATION_CASES = {
 }
 MAP_CONTROL_SUITES = {
     COMBINED_HISTORY_SUITE: set().union(*COMBINED_HISTORY_REQUIREMENTS.values()),
+    "gc.rs": {name for name, fixture in LARGE_GC_FIXTURES.items() if fixture == "order"},
     "interp/gc.rs": {
         "interp::gc::native_collection_tests::short_mark_leaves_attached_state_unchanged_and_notification_is_explicit",
+        *(name for name, fixture in LARGE_GC_FIXTURES.items() if fixture == "geometry"),
     },
     "interp/restore.rs": {
         "interp::restore::tests::successor_cursor_restore_checks_issuer_owner_and_live_fence_without_seeking",
@@ -454,7 +484,7 @@ MAP_CONTROL_SUITES = {
         "store::tests::resident_checkpoint_removes_only_rows_beyond_shrunken_geometry",
         "mutable_map::tests::seed_entries_use_canonical_point_slots",
     },
-    "ironhorse_reclamation": RECLAMATION_CASES["IH-RECLAIM-EQUIVALENCE-1"] - {COMBINED_HISTORY_SMALL},
+    "ironhorse_reclamation": RECLAMATION_CASES["IH-RECLAIM-EQUIVALENCE-1"] - COMBINED_HISTORY_REQUIREMENTS["IH-RECLAIM-EQUIVALENCE-1"],
     "ironhorse_reclamation_crash": {
         "maintenance_process_exit_preserves_publication_and_recovers_whole_slices",
     },
@@ -921,9 +951,11 @@ def audit_map_control(name, witness):
             "lock": "Cargo.lock", "manifest": "Cargo.toml", "package": "endo",
             "source": f"rust/endo/tests/{suite}.rs", "suite": suite,
         }
-        if name == COMBINED_HISTORY_LOST_REPLY:
+        if name in LARGE_COLLECTION_CASES:
+            expected["helpers"] = [*COMBINED_HISTORY_HELPERS, LARGE_COLLECTION_CONTRACT]
+        if name in (COMBINED_HISTORY_LOST_REPLY, LARGE_COLLECTION_MILLION):
             expected["features"].append("publication-test-hooks")
-        if name == COMBINED_HISTORY_LARGE:
+        if name in (COMBINED_HISTORY_LARGE, LARGE_COLLECTION_MILLION, LARGE_COLLECTION_MEMORY):
             expected.update(ignored=True, release=True)
     elif suite == CHUNK_SUMMARY_SUITE:
         expected = {
@@ -1016,7 +1048,10 @@ def audit_map_control(name, witness):
             "package": "ironhorse-vm", "source": f"{VM}/src/{suite}",
             "suite": "ironhorse_vm", "target_source": f"{VM}/src/lib.rs",
         }
-        if name in CHUNK_SUMMARY_UNITS:
+        if name in LARGE_GC_FIXTURES:
+            expected["source"] = f"{VM}/tests/fixtures/native_collection_{LARGE_GC_FIXTURES[name]}.rs"
+            expected["helpers"] = [f"{VM}/src/{suite}", LARGE_COLLECTION_CONTRACT]
+        elif name in CHUNK_SUMMARY_UNITS:
             expected["helpers"] = [f"{VM}/src/value.rs", CHUNK_SUMMARY_CONTRACT]
         elif name in SPARSE_RANGE_UNITS:
             expected["helpers"] = SPARSE_CHUNK_HELPERS

@@ -36,6 +36,28 @@ The upper bound must apply before any mark or row read, including to corrupt inp
 that stop at the first unexpected extra row. Verify arithmetic at both geometry limits.
 Keep guest fuel, the modeled host recovery allowance and measured physical work distinct.
 
+For the retained slot width of 20 bytes and the existing 1 MiB small-state bound, use
+the following independent upper-bound components for one attempted large collection.
+The slot and row caps are `S` and `R`, and `B` and `C` are the small-state and chunk
+byte caps. Use wide exact arithmetic.
+
+| Component | Model | Work units at the stated caps |
+| --- | --- | ---: |
+| Nonindexed scans, including weak-key passes | `(S + 1) × (B + C + 20 × S)` | 373,834,042,572,800 |
+| Ordered row lookup and key/value checks | `(R + 1) × 5 × 512` | 2,560,002,560 |
+| Ordering the indexed owner's edges | `4 × E + 4 × (44 × E + 24 × 256)` | 1,303,743,336 |
+
+For edge ordering allow `E = 2 × (R + 1) + S + B` entries, including ordinary outgoing
+edges in the owner's list. The final bounded traversal orders all four bytes of each
+unsigned slot ID, keeping the same ascending order as the earlier exact collector.
+The ordering term models four bytes to initialize each scratch entry. Each of four
+byte passes counts and scatters every entry, and initializes and prefixes 256 counters
+using eight-byte counter units even on a smaller host.
+The existing point-work unit of 512 covers one modeled projection or row operation.
+The resulting collection component is 373,837,906,318,696 work units. The live group's
+reserve also covers attachment and staging. Check the last allowance that refuses and
+the first that succeeds, and compare the reserve spent on replay against a funded control.
+
 ## Acceptance through the consumer
 
 On both native stores exercise a population newly admitted above 4,096 rows and verify

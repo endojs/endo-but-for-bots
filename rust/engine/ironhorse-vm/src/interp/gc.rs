@@ -2,6 +2,7 @@
 
 use super::{gc_tables, is_promise_resolving_guard, Interp, PromiseJob, ReactionKind};
 
+use crate::gc::EdgeOrder;
 use crate::trial_map::successor;
 use crate::{BackingCommitAuthority, DeliveryReceipt, GcStats, Payload, SlotArena, SlotIndex};
 use std::{cell::Cell, convert::Infallible};
@@ -10,7 +11,34 @@ pub const NATIVE_COLLECTION_MAX_SLOTS: u32 = 65_536;
 pub const NATIVE_COLLECTION_MAX_ROWS: u32 = 4_096;
 pub const NATIVE_COLLECTION_MAX_CHUNK_BYTES: usize = 4 * 1024 * 1024;
 
-/// Caller limits, bounded by the fixed geometry of the native collection trial.
+/// Geometry selected by a trusted collection catalog.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeCollectionGeometry {
+    Trial,
+    Large,
+}
+
+impl NativeCollectionGeometry {
+    /// Logical recovery work for ordering the large indexed owner's edges.
+    pub fn large_indexed_order_work(max_edges: u64) -> u128 {
+        crate::gc::indexed_owner_order_work(max_edges)
+    }
+
+    pub const fn limits(self, fuel: u64) -> NativeCollectionLimits {
+        let (max_slots, max_rows) = match self {
+            Self::Trial => (NATIVE_COLLECTION_MAX_SLOTS, NATIVE_COLLECTION_MAX_ROWS),
+            Self::Large => (4_194_304, 1_000_000),
+        };
+        NativeCollectionLimits {
+            fuel,
+            max_slots,
+            max_rows,
+            max_chunk_bytes: NATIVE_COLLECTION_MAX_CHUNK_BYTES,
+        }
+    }
+}
+
+/// Caller limits, bounded by the selected native collection geometry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NativeCollectionLimits {
     pub fuel: u64,
@@ -132,6 +160,22 @@ impl Interp {
         epoch: u64,
         limits: NativeCollectionLimits,
     ) -> Result<NativeCollectionOutcome, NativeCollectionError> {
+        self.collect_native_indexed_with_geometry(
+            authority,
+            epoch,
+            limits,
+            NativeCollectionGeometry::Trial,
+        )
+    }
+
+    /// Run the same exact collector with a trusted catalog's geometry.
+    pub fn collect_native_indexed_with_geometry(
+        &mut self,
+        authority: &BackingCommitAuthority,
+        epoch: u64,
+        limits: NativeCollectionLimits,
+        geometry: NativeCollectionGeometry,
+    ) -> Result<NativeCollectionOutcome, NativeCollectionError> {
         use NativeCollectionError as Error;
 
         if self.gc_failed || self.shared_compartments || !self.is_publication_quiescent() {
@@ -147,12 +191,10 @@ impl Interp {
             .clean_collection_base(epoch)
             .ok_or(Error::Attachment)?;
         let header = base.map(|base| base.header);
-        if self.slots.capacity() > limits.max_slots.min(NATIVE_COLLECTION_MAX_SLOTS)
-            || self.chunks.byte_size()
-                > limits
-                    .max_chunk_bytes
-                    .min(NATIVE_COLLECTION_MAX_CHUNK_BYTES)
-            || header.is_some_and(|h| h.count > limits.max_rows.min(NATIVE_COLLECTION_MAX_ROWS))
+        let ceiling = geometry.limits(limits.fuel);
+        if self.slots.capacity() > limits.max_slots.min(ceiling.max_slots)
+            || self.chunks.byte_size() > limits.max_chunk_bytes.min(ceiling.max_chunk_bytes)
+            || header.is_some_and(|h| h.count > limits.max_rows.min(ceiling.max_rows))
             || limits.fuel > (u64::MAX >> 16)
         {
             return Err(Error::Geometry);
@@ -172,13 +214,19 @@ impl Interp {
         };
         meter.debit(1)?;
         let roots = self.gc_roots();
+        let ordering = match (geometry, header) {
+            (NativeCollectionGeometry::Large, Some(header)) => {
+                EdgeOrder::IndexedRadix(SlotIndex(header.owner))
+            }
+            _ => EdgeOrder::SlotIndex,
+        };
         let hooks = gc_tables!(borrow_gc_tables, self);
         let marked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             crate::gc::mark_full(
                 &mut self.slots,
                 &roots,
                 &hooks,
-                true,
+                ordering,
                 |slots, owner, edges| {
                     if let Some(header) = header.filter(|h| h.owner == owner.0) {
                         meter.debit(u64::from(header.count))?;
@@ -688,6 +736,11 @@ impl Interp {
 
 #[cfg(all(test, feature = "deterministic-math"))]
 mod native_collection_tests {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/native_collection_geometry.rs"
+    ));
+
     use super::*;
     use crate::value::{CHUNK_EXTENT_BYTES, SLOTS_PER_PAGE};
     use crate::{DeliveryCompletion, DeliveryControl, DeliveryLimits, PageSource, Slot};

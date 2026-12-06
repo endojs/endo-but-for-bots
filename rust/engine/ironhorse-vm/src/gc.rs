@@ -173,8 +173,76 @@ pub fn collect_full(
     hooks: &mut dyn GcHooks,
 ) -> GcStats {
     let unmetered = || Ok::<_, std::convert::Infallible>(());
-    mark_full(slots, roots, hooks, false, |_, _, _| unmetered(), unmetered).unwrap();
+    mark_full(
+        slots,
+        roots,
+        hooks,
+        EdgeOrder::Traversal,
+        |_, _, _| unmetered(),
+        unmetered,
+    )
+    .unwrap();
     sweep_full(slots, chunks, hooks)
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum EdgeOrder {
+    Traversal,
+    SlotIndex,
+    IndexedRadix(SlotIndex),
+}
+
+const EDGE_RADIX_PASSES: u128 = 4;
+const EDGE_RADIX_BUCKETS: usize = 256;
+
+/// Logical recovery work for creating, counting and scattering four-byte edges
+/// with the native indexed owner's fixed radix passes.
+pub(crate) fn indexed_owner_order_work(edges: u64) -> u128 {
+    let edges = u128::from(edges);
+    // Four bytes initialize each scratch edge. Counting reads a four-byte
+    // edge and reads and writes an eight-byte bucket (20 units). Scatter
+    // reads and writes the edge and reads and writes the eight-byte offset
+    // (24 units). Also reserve initialization, count read and offset write
+    // for every bucket. These are logical byte-work units, not timing bounds.
+    4 * edges + EDGE_RADIX_PASSES * (44 * edges + 24 * EDGE_RADIX_BUCKETS as u128)
+}
+
+fn order_indexed_owner_edges(edges: &mut Vec<SlotIndex>) {
+    let mut scratch = vec![SlotIndex::NULL; edges.len()];
+    for pass in 0..EDGE_RADIX_PASSES as u32 {
+        let shift = 8 * pass;
+        let bucket = |index: SlotIndex| ((index.0 >> shift) as u8) as usize;
+        let mut offsets = [0usize; EDGE_RADIX_BUCKETS];
+        for &edge in edges.iter() {
+            offsets[bucket(edge)] += 1;
+        }
+        let mut start = 0;
+        for offset in &mut offsets {
+            let count = *offset;
+            *offset = start;
+            start += count;
+        }
+        for &edge in edges.iter() {
+            let offset = &mut offsets[bucket(edge)];
+            scratch[*offset] = edge;
+            *offset += 1;
+        }
+        std::mem::swap(edges, &mut scratch);
+    }
+}
+
+#[cfg(all(test, feature = "deterministic-math"))]
+thread_local! {
+    pub(crate) static OBSERVED_COLLECTION_ROUNDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+mod indexed_owner_order_tests {
+    use super::*;
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/native_collection_order.rs"
+    ));
 }
 
 /// Run the exact strong and ephemeron trace with optional checked indexed edges.
@@ -182,7 +250,7 @@ pub(crate) fn mark_full<E>(
     slots: &mut SlotArena,
     roots: &[SlotIndex],
     hooks: &dyn GcHooks,
-    stable_order: bool,
+    ordering: EdgeOrder,
     mut extra_edges: impl FnMut(&SlotArena, SlotIndex, &mut Vec<SlotIndex>) -> Result<(), E>,
     mut newly_marked: impl FnMut() -> Result<(), E>,
 ) -> Result<(), E> {
@@ -202,8 +270,14 @@ pub(crate) fn mark_full<E>(
             slots.get(idx).each_ref_slot(|e| edges.push(e));
             hooks.extra_edges(idx, &mut |e| edges.push(e));
             extra_edges(&*slots, idx, &mut edges)?;
-            if stable_order {
-                edges.sort_unstable_by_key(|edge| edge.0);
+            match ordering {
+                EdgeOrder::Traversal => {}
+                EdgeOrder::IndexedRadix(owner) if owner == idx => {
+                    order_indexed_owner_edges(&mut edges)
+                }
+                EdgeOrder::SlotIndex | EdgeOrder::IndexedRadix(_) => {
+                    edges.sort_unstable_by_key(|edge| edge.0)
+                }
             }
             for e in edges {
                 if slots.mark(e) {
@@ -218,8 +292,10 @@ pub(crate) fn mark_full<E>(
         // productive round marks at least one new slot, and marks
         // only grow.
         let mut newly: Vec<SlotIndex> = Vec::new();
+        #[cfg(all(test, feature = "deterministic-math"))]
+        OBSERVED_COLLECTION_ROUNDS.set(OBSERVED_COLLECTION_ROUNDS.get() + 1);
         hooks.ephemeron_edges(&*slots, &mut |e| newly.push(e));
-        if stable_order {
+        if !matches!(ordering, EdgeOrder::Traversal) {
             newly.sort_unstable_by_key(|edge| edge.0);
         }
         let mut progressed = false;

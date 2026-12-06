@@ -6,6 +6,7 @@ use ironhorse_snapshot::publication::{
     PublicationHead, PublicationRequest, PublicationSnapshot, Reconciliation,
 };
 use ironhorse_snapshot::store::{HeapStore, MemoryStore, StoreError};
+use ironhorse_snapshot::SnapshotError;
 use ironhorse_store_sqlite::SqliteHeapStore;
 use ironhorse_vm::{DeliveryCompletion, DeliveryReceipt, Payload};
 use sha2::{Digest, Sha256};
@@ -33,6 +34,17 @@ const EXPECTED_RECEIPTS: &[(u64, u64)] = &[
     (1_721_737, 26),
     (7_540_865, 115),
     (378_136, 5),
+];
+
+// Absolute receipts frozen from qualified SQLite with one million live rows.
+const LARGE_MILLION_RECEIPTS: &[(u64, u64)] = &[
+    (6_311_889, 96),
+    (8_704_721, 132),
+    (18_067_746, 275),
+    (327_892_402_176, 5_003_241),
+    (7_540_865, 115),
+    (8_544_168, 130),
+    (0, 0),
 ];
 
 const SCRIPTS: &[(&str, &str)] = &[
@@ -79,6 +91,14 @@ const SCRIPTS: &[(&str, &str)] = &[
 ];
 
 fn program(size: usize) -> Program {
+    collection_program(size, false)
+}
+
+fn large_program(size: usize) -> Program {
+    collection_program(size, true)
+}
+
+fn collection_program(size: usize, large: bool) -> Program {
     let init = format!(
         r#"
         globalThis.population = {size};
@@ -124,7 +144,25 @@ fn program(size: usize) -> Program {
         0;
     "#
     );
-    Program::compile_collection(SCRIPTS, TAG, &init).unwrap()
+    if large {
+        let init = init
+            .replace(
+                "emit(new Uint8Array([5, held]));",
+                "if (held !== expectedHold) throw 96; emit(new Uint8Array([5, held.tag]));",
+            )
+            .replace("held + 1", "held.tag + 1")
+            .replace(
+                "registry.register(target, 91);",
+                "globalThis.expectedHold = { tag: 91 }; registry.register(target, expectedHold);
+\
+                      registry.register(selectedValue, { tag: 151 });",
+            );
+        let mut scripts = SCRIPTS.to_vec();
+        scripts.push(("grow", "m.set(-1, 255); 0;"));
+        Program::compile_large_collection(&scripts, TAG, &init).unwrap()
+    } else {
+        Program::compile_collection(SCRIPTS, TAG, &init).unwrap()
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -137,16 +175,13 @@ struct Observation {
 
 fn turn<S: HeapStore + 'static>(
     machine: DeliveryMachine<S>,
-    size: usize,
+    catalog: &impl Fn() -> Program,
     reopen: &impl Fn(S) -> S,
 ) -> DeliveryMachine<S> {
     let before = machine.committed().unwrap();
-    let restored = DeliveryMachine::resume_indexed(
-        reopen(machine.into_store()),
-        program(size),
-        Limits::default(),
-    )
-    .expect("reopen committed state");
+    let restored =
+        DeliveryMachine::resume_indexed(reopen(machine.into_store()), catalog(), Limits::default())
+            .expect("reopen committed state");
     assert_eq!(restored.committed().unwrap(), before);
     restored
 }
@@ -228,28 +263,28 @@ fn normal_ab<S: HeapStore + 'static>(mut machine: DeliveryMachine<S>) -> Deliver
     machine
 }
 
-fn history<S: HeapStore + 'static>(
+fn history_until_notification<S: HeapStore + 'static>(
     store: S,
-    reopen: impl Fn(S) -> S,
+    reopen: &impl Fn(S) -> S,
     cold: bool,
     label: &str,
+    size: usize,
+    catalog: impl Fn() -> Program,
+    collect_fuel: u64,
     b: DeliveryReceipt,
     publish_ab: impl FnOnce(DeliveryMachine<S>) -> DeliveryMachine<S>,
-    maintain: impl FnOnce(S, PublicationHead) -> S,
-) -> Observation {
-    let size = SEED_SIZE;
-    let catalog = program(size);
+) -> (DeliveryMachine<S>, Vec<DeliveryReceipt>, Error, Error) {
     println!(
         "history backend={label} reopen={cold} profile={:?} limits={:?} size={size}",
-        catalog.profile(),
+        catalog().profile(),
         Limits::default()
     );
     let mut machine =
-        DeliveryMachine::create_indexed(store, catalog, Limits::default(), b"combined seed")
+        DeliveryMachine::create_indexed(store, catalog(), Limits::default(), b"combined seed")
             .unwrap_or_else(|e| panic!("create {label}: {e:?}"));
     assert_eq!(effects(&machine), Vec::<Vec<u8>>::new());
     if cold {
-        machine = turn(machine, size, &reopen);
+        machine = turn(machine, &catalog, reopen);
     }
     println!("stage backend={label} point");
     let point = machine
@@ -257,7 +292,7 @@ fn history<S: HeapStore + 'static>(
         .expect("point while await pending");
     publish(&mut machine, 1, 1, &[BEFORE]);
     if cold {
-        machine = turn(machine, size, &reopen);
+        machine = turn(machine, &catalog, reopen);
     }
     let predecessor = machine.committed().unwrap();
     println!("stage backend={label} A");
@@ -287,12 +322,12 @@ fn history<S: HeapStore + 'static>(
     );
     machine = publish_ab(machine);
     if cold {
-        machine = turn(machine, size, &reopen);
+        machine = turn(machine, &catalog, reopen);
     }
 
     let predecessor = machine.committed().unwrap();
     println!("stage backend={label} collect");
-    let collect = machine.collect(4, FUEL).expect("collect");
+    let collect = machine.collect(4, collect_fuel).expect("collect");
     assert_eq!(machine.usage().output_records, 0);
     machine.abort().expect("abort calibrated collection");
     let collection_short = machine.collect(4, collect.whole - 1).unwrap_err();
@@ -305,9 +340,21 @@ fn history<S: HeapStore + 'static>(
         (collect.raw, 0)
     );
     assert_eq!(machine.usage().output_records, 0);
+    if size >= 4_097 {
+        assert!(matches!(
+            machine.deliver(5, "after", 0),
+            Err(Error::Fuel { .. })
+        ));
+        let replay = machine.usage();
+        assert_eq!(replay.inputs, 1);
+        assert_eq!(replay.replay_executions, 1);
+        assert_eq!(replay.replay_raw, u128::from(exact_collect.raw));
+        assert_eq!(replay.output_records, 0);
+        assert_eq!(machine.committed().unwrap(), predecessor);
+    }
     publish(&mut machine, 3, 4, &[BEFORE, A, B, AWAIT, REACTION]);
     if cold {
-        machine = turn(machine, size, &reopen);
+        machine = turn(machine, &catalog, reopen);
     }
     println!("stage backend={label} after and notify");
     let after = machine
@@ -327,13 +374,52 @@ fn history<S: HeapStore + 'static>(
     ];
     publish(&mut machine, 5, 6, &final_effects);
     if cold {
-        machine = turn(machine, size, &reopen);
+        machine = turn(machine, &catalog, reopen);
     }
     let duplicate = machine
         .notify_finalizations(7, 100_001)
         .expect("second notify");
     assert_eq!(machine.usage().output_records, 0);
     publish(&mut machine, 6, 7, &final_effects);
+    (
+        machine,
+        vec![point, a, b_exact, exact_collect, after, notify, duplicate],
+        b_short,
+        collection_short,
+    )
+}
+
+fn history<S: HeapStore + 'static>(
+    store: S,
+    reopen: impl Fn(S) -> S,
+    cold: bool,
+    label: &str,
+    b: DeliveryReceipt,
+    publish_ab: impl FnOnce(DeliveryMachine<S>) -> DeliveryMachine<S>,
+    maintain: impl FnOnce(S, PublicationHead) -> S,
+) -> Observation {
+    let (mut machine, mut receipts, b_short, collection_short) = history_until_notification(
+        store,
+        &reopen,
+        cold,
+        label,
+        SEED_SIZE,
+        || program(SEED_SIZE),
+        FUEL,
+        b,
+        publish_ab,
+    );
+    let size = SEED_SIZE;
+    let final_effects = [
+        BEFORE,
+        A,
+        B,
+        AWAIT,
+        REACTION,
+        AFTER,
+        FINALIZER,
+        FINALIZER_REACTION,
+    ];
     let retire = machine
         .deliver(8, "retire", 100_003)
         .expect("retire Map generation");
@@ -380,18 +466,7 @@ fn history<S: HeapStore + 'static>(
         };
         assert_eq!(snapshot.reconcile(&request, true), expected);
     }
-    let receipts = vec![
-        point,
-        a,
-        b_exact,
-        exact_collect,
-        after,
-        notify,
-        duplicate,
-        retire,
-        post_maintenance,
-        thrown,
-    ];
+    receipts.extend([retire, post_maintenance, thrown]);
     assert_eq!(
         receipts
             .iter()
@@ -500,8 +575,11 @@ fn combined_histories_memory_and_sqlite() {
 }
 
 #[cfg(feature = "publication-test-hooks")]
-#[test]
-fn combined_reopens_after_lost_sqlite_publish_reply() {
+fn lost_ab_reply(
+    mut machine: DeliveryMachine<SqliteHeapStore>,
+    reopen: &impl Fn(SqliteHeapStore) -> SqliteHeapStore,
+    catalog: impl Fn() -> Program,
+) -> DeliveryMachine<SqliteHeapStore> {
     use ironhorse_store_sqlite::set_publication_test_hook;
     thread_local! {
         static INJECT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -514,6 +592,31 @@ fn combined_reopens_after_lost_sqlite_publish_reply() {
         }
         Ok(())
     }
+    let predecessor = machine.committed_metadata().unwrap().head;
+    set_publication_test_hook(discover_after_commit);
+    INJECT.set(true);
+    assert!(matches!(
+        machine.publish([2; 16], &[2]),
+        Err(Error::Unresolved)
+    ));
+    assert!(!INJECT.get());
+    assert!(matches!(machine.committed(), Err(Error::Unresolved)));
+    let machine =
+        DeliveryMachine::resume_indexed(reopen(machine.into_store()), catalog(), Limits::default())
+            .unwrap();
+    let committed = machine.committed().unwrap();
+    assert_ab_batch(&committed, predecessor);
+    assert_eq!(effects(&machine), &[BEFORE, A, B, AWAIT, REACTION]);
+    println!(
+        "lost committed SQLite publish reply; authoritative reopened frontier={}",
+        committed.frontier
+    );
+    machine
+}
+
+#[cfg(feature = "publication-test-hooks")]
+#[test]
+fn combined_reopens_after_lost_sqlite_publish_reply() {
     let b = calibrate();
     let control = history(
         MemoryStore::new_collection_publication(),
@@ -537,31 +640,7 @@ fn combined_reopens_after_lost_sqlite_publish_reply() {
         true,
         "sqlite lost reply",
         b,
-        |mut machine| {
-            let predecessor = machine.committed_metadata().unwrap().head;
-            set_publication_test_hook(discover_after_commit);
-            INJECT.set(true);
-            assert!(matches!(
-                machine.publish([2; 16], &[2]),
-                Err(Error::Unresolved)
-            ));
-            assert!(!INJECT.get());
-            assert!(matches!(machine.committed(), Err(Error::Unresolved)));
-            let machine = DeliveryMachine::resume_indexed(
-                reopen(machine.into_store()),
-                program(SEED_SIZE),
-                Limits::default(),
-            )
-            .unwrap();
-            let committed = machine.committed().unwrap();
-            assert_ab_batch(&committed, predecessor);
-            assert_eq!(effects(&machine), &[BEFORE, A, B, AWAIT, REACTION]);
-            println!(
-                "lost committed SQLite publish reply; authoritative reopened frontier={}",
-                committed.frontier
-            );
-            machine
-        },
+        |machine| lost_ab_reply(machine, &reopen, || program(SEED_SIZE)),
         |store, _| store,
     );
     assert_eq!(recovered, control);
@@ -739,4 +818,549 @@ fn combined_geometry_refuses_row_4097_and_keeps_predecessor() {
 #[ignore = "explicit million-entry SQLite diagnostic, use a release build"]
 fn combined_million_entry_point_then_geometry_refusal() {
     sqlite_geometry(1_000_000);
+}
+
+fn receipt_prices(receipts: &[DeliveryReceipt]) -> Vec<(u64, u64)> {
+    receipts
+        .iter()
+        .map(|receipt| (receipt.raw, receipt.whole))
+        .collect()
+}
+
+fn assert_large_combined_receipts(receipts: &[DeliveryReceipt]) {
+    assert_eq!(receipts.len(), 7);
+    for index in [0, 1, 2, 4, 6] {
+        assert_eq!(
+            (receipts[index].raw, receipts[index].whole),
+            EXPECTED_RECEIPTS[index]
+        );
+    }
+    assert!(
+        receipts[5].whole > 0,
+        "qualified callback and continuation run"
+    );
+    let collection = &receipts[3];
+    assert_eq!(collection.raw, collection.whole << 16);
+    assert_eq!(collection.remaining, 0);
+}
+
+#[test]
+fn large_collection_4097_profiles_replay_and_separate_notification() {
+    let size = 4_097;
+    let old = program(size).profile();
+    let new = large_program(size).profile();
+    assert_ne!(old, new);
+
+    let b = calibrate();
+    let (machine, memory, _, _) = history_until_notification(
+        MemoryStore::new_collection_publication(),
+        &|store| store,
+        true,
+        "large collection memory",
+        size,
+        || large_program(size),
+        FUEL,
+        b,
+        normal_ab,
+    );
+    assert_large_combined_receipts(&memory);
+    assert_eq!(machine.committed().unwrap().frontier, 7);
+
+    let dir = tempfile::tempdir().unwrap();
+    let old_path = dir.path().join("small.db");
+    let new_path = dir.path().join("large.db");
+    let old_machine = DeliveryMachine::create_indexed(
+        SqliteHeapStore::create_collection_publication(&old_path, old).unwrap(),
+        program(size),
+        Limits::default(),
+        b"old profile",
+    )
+    .unwrap();
+    old_machine.into_store().close().unwrap();
+    assert!(matches!(
+        SqliteHeapStore::open_collection_publication(&old_path, new),
+        Err(StoreError::Snapshot(
+            SnapshotError::SignatureMismatch { .. }
+        ))
+    ));
+    let mut old_machine = DeliveryMachine::resume_indexed(
+        SqliteHeapStore::open_collection_publication(&old_path, old).unwrap(),
+        program(size),
+        Limits::default(),
+    )
+    .unwrap();
+    assert_geometry_refusal(&mut old_machine, 1);
+    old_machine.deliver(1, "point", FUEL).unwrap();
+    publish(&mut old_machine, 1, 1, &[BEFORE]);
+
+    let (sqlite_machine, sqlite, _, _) = history_until_notification(
+        SqliteHeapStore::create_collection_publication(&new_path, new).unwrap(),
+        &|store| {
+            store.close().unwrap();
+            SqliteHeapStore::open_collection_publication(&new_path, new).unwrap()
+        },
+        true,
+        "large collection SQLite",
+        size,
+        || large_program(size),
+        FUEL,
+        b,
+        normal_ab,
+    );
+    assert_eq!(memory, sqlite);
+    let before = sqlite_machine.committed().unwrap();
+    sqlite_machine.into_store().close().unwrap();
+    assert!(matches!(
+        SqliteHeapStore::open_collection_publication(&new_path, old),
+        Err(StoreError::Snapshot(
+            SnapshotError::SignatureMismatch { .. }
+        ))
+    ));
+    let reopened = DeliveryMachine::resume_indexed(
+        SqliteHeapStore::open_collection_publication(&new_path, new).unwrap(),
+        large_program(size),
+        Limits::default(),
+    )
+    .unwrap();
+    assert_eq!(reopened.committed().unwrap(), before);
+}
+
+#[test]
+fn large_collection_wide_death_refuses_publication_atomically() {
+    let size = 4_097;
+    let profile = large_program(size).profile();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("wide-death.db");
+    let mut machine = DeliveryMachine::create_indexed(
+        SqliteHeapStore::create_collection_publication(&path, profile).unwrap(),
+        large_program(size),
+        Limits::default(),
+        b"wide death",
+    )
+    .unwrap();
+    machine.deliver(1, "retire", FUEL).unwrap();
+    publish(&mut machine, 1, 1, &[]);
+    let predecessor = machine.committed().unwrap();
+
+    machine.collect(2, FUEL).expect("stage wide death");
+    assert_eq!(machine.usage().output_records, 0);
+    assert!(matches!(
+        machine.publish([2; 16], &[2]),
+        Err(Error::Store(StoreError::Unsupported(
+            "mutable publication control or geometry limit"
+        )))
+    ));
+    assert_eq!(machine.committed().unwrap(), predecessor);
+    machine.into_store().close().unwrap();
+    let mut machine = DeliveryMachine::resume_indexed(
+        SqliteHeapStore::open_collection_publication(&path, profile).unwrap(),
+        large_program(size),
+        Limits::default(),
+    )
+    .unwrap();
+    assert_eq!(machine.committed().unwrap(), predecessor);
+    machine.deliver(2, "retire", FUEL).unwrap();
+    publish(&mut machine, 2, 2, &[]);
+}
+
+fn copy_closed_sqlite(source: &std::path::Path, target: &std::path::Path) {
+    let mut wal = source.as_os_str().to_os_string();
+    wal.push("-wal");
+    let wal = std::path::PathBuf::from(wal);
+    assert!(!wal.exists() || std::fs::metadata(&wal).unwrap().len() == 0);
+    std::fs::copy(source, target).unwrap();
+}
+
+#[test]
+#[ignore = "explicit million-entry SQLite collection diagnostic, use a release build"]
+fn large_collection_million_replays_publishes_and_notifies() {
+    let size = 1_000_000;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("large.db");
+    let profile = large_program(size).profile();
+    let open = || SqliteHeapStore::open_reclaiming_collection_publication(&path, profile).unwrap();
+    let closes = std::cell::Cell::new(0);
+    let reopen = |store: SqliteHeapStore| {
+        let close = closes.get();
+        closes.set(close + 1);
+        let counts = store.trial_read_counts();
+        if close == 1 {
+            assert_eq!(counts.rows, 1, "cold point selected one Map body");
+        }
+        println!("million SQLite before close {close}: {counts:?}");
+        store.close().unwrap();
+        open()
+    };
+    let (machine, receipts, _, _) = history_until_notification(
+        SqliteHeapStore::create_reclaiming_collection_publication(&path, profile).unwrap(),
+        &reopen,
+        true,
+        "million live rows",
+        size,
+        || large_program(size),
+        6_000_000,
+        calibrate(),
+        |machine| {
+            #[cfg(feature = "publication-test-hooks")]
+            return lost_ab_reply(machine, &reopen, || large_program(size));
+            #[cfg(not(feature = "publication-test-hooks"))]
+            normal_ab(machine)
+        },
+    );
+    assert_eq!(receipt_prices(&receipts), LARGE_MILLION_RECEIPTS);
+    assert!(
+        receipts[3].whole > size as u64,
+        "admission, one per indexed row, and marked slots"
+    );
+    println!("million collection receipts {receipts:?}");
+    let final_effects = [
+        BEFORE,
+        A,
+        B,
+        AWAIT,
+        REACTION,
+        AFTER,
+        FINALIZER,
+        FINALIZER_REACTION,
+    ];
+    let predecessor = machine.committed().unwrap();
+    assert_eq!(predecessor.frontier, 7);
+    machine.into_store().close().unwrap();
+
+    // This fork adds exactly one row without repeating the large initializer.
+    {
+        let fork = tempfile::tempdir_in(dir.path()).unwrap();
+        let over_path = fork.path().join("over-limit.db");
+        copy_closed_sqlite(&path, &over_path);
+        let open_over = || {
+            SqliteHeapStore::open_reclaiming_collection_publication(&over_path, profile).unwrap()
+        };
+        let mut over =
+            DeliveryMachine::resume_indexed(open_over(), large_program(size), Limits::default())
+                .unwrap();
+        assert_eq!(over.committed().unwrap(), predecessor);
+        over.deliver(8, "grow", FUEL).unwrap();
+        publish(&mut over, 7, 8, &final_effects);
+        let store = over.into_store();
+        assert_eq!(store.mutable_map_directory().unwrap().0[0].count, 1_000_001);
+        let manifest = store.manifest().unwrap();
+        assert!(manifest.slot_count < 4_194_304);
+        assert!(manifest.chunk_len <= 4 * 1024 * 1024);
+        store.close().unwrap();
+        let mut over =
+            DeliveryMachine::resume_indexed(open_over(), large_program(size), Limits::default())
+                .unwrap();
+        assert_geometry_refusal(&mut over, 9);
+        let store = over.into_store();
+        assert_eq!(store.trial_read_counts().rows, 0);
+        store.close().unwrap();
+        let mut over =
+            DeliveryMachine::resume_indexed(open_over(), large_program(size), Limits::default())
+                .unwrap();
+        assert_eq!(
+            over.deliver(9, "after", 100_002).unwrap().raw,
+            EXPECTED_RECEIPTS[8].0
+        );
+        let expected = [final_effects.as_slice(), &[AFTER]].concat();
+        publish(&mut over, 8, 9, &expected);
+    }
+    let mut machine =
+        DeliveryMachine::resume_indexed(open(), large_program(size), Limits::default()).unwrap();
+    assert_eq!(machine.committed().unwrap(), predecessor);
+
+    // Retire the million-row generation after qualifying its live collection.
+    // Fork the same closed checkpoint, apply one bounded prune slice to one
+    // copy, and prove that the ordinary consumer outcome is the same.
+    machine.deliver(8, "retire", 100_003).unwrap();
+    publish(&mut machine, 7, 8, &final_effects);
+    let retired = machine.committed().unwrap();
+    let directory_before = machine.into_store();
+    assert_eq!(
+        directory_before.mutable_map_directory().unwrap().0[0].count,
+        1
+    );
+    directory_before.close().unwrap();
+    let pruned_path = dir.path().join("pruned.db");
+    copy_closed_sqlite(&path, &pruned_path);
+    let mut ordinary = Vec::new();
+    for (path, prune) in [(&path, false), (&pruned_path, true)] {
+        let mut store =
+            SqliteHeapStore::open_reclaiming_collection_publication(path, profile).unwrap();
+        let manifest = store.manifest().unwrap();
+        let directory = store.mutable_map_directory().unwrap();
+        assert_eq!(store.read_publication(profile).unwrap(), retired);
+        if prune {
+            assert_eq!(
+                store
+                    .prune_retired_map_rows(profile, retired.head, 1_024)
+                    .unwrap(),
+                1_024
+            );
+        }
+        assert_eq!(store.manifest().unwrap(), manifest);
+        assert_eq!(store.mutable_map_directory().unwrap(), directory);
+        let mut resumed =
+            DeliveryMachine::resume_indexed(store, large_program(size), Limits::default()).unwrap();
+        assert_eq!(resumed.committed().unwrap(), retired);
+        ordinary.push(resumed.deliver(9, "after", 100_002).unwrap());
+        let expected = [final_effects.as_slice(), &[AFTER]].concat();
+        publish(&mut resumed, 8, 9, &expected);
+    }
+    assert_eq!(ordinary[0], ordinary[1]);
+    assert_eq!((ordinary[0].raw, ordinary[0].whole), EXPECTED_RECEIPTS[8]);
+}
+
+#[test]
+fn large_collection_chunk_geometry_refuses_before_collection() {
+    let catalog = || {
+        Program::compile_large_collection(
+            &[(
+                "point",
+                "emit(new Uint8Array([large.byteLength === 4194304, m.get(1)]));",
+            )],
+            TAG,
+            "globalThis.m = new Map([[1, 7]]); globalThis.large = new ArrayBuffer(4194304);",
+        )
+        .unwrap()
+    };
+    let store = MemoryStore::new_collection_publication();
+    let mut machine =
+        DeliveryMachine::create_indexed(store, catalog(), Limits::default(), b"chunk limit")
+            .unwrap();
+    let store = machine.into_store();
+    let manifest = store.manifest().unwrap();
+    assert!(manifest.chunk_len > ironhorse_vm::NATIVE_COLLECTION_MAX_CHUNK_BYTES as u64);
+    assert!(manifest.slot_count < 65_536);
+    let mut machine = DeliveryMachine::resume_indexed(store, catalog(), Limits::default()).unwrap();
+    assert_geometry_refusal(&mut machine, 1);
+    machine.deliver(1, "point", FUEL).unwrap();
+    publish(&mut machine, 1, 1, &[&[1, 7]]);
+}
+
+fn minimal_collection_catalog(large: bool) -> Program {
+    let scripts = &[("point", "emit(new Uint8Array([m.get(1)]));")];
+    let initializer = "globalThis.m = new Map([[1, 7]]);";
+    if large {
+        Program::compile_large_collection(scripts, TAG, initializer).unwrap()
+    } else {
+        Program::compile_collection(scripts, TAG, initializer).unwrap()
+    }
+}
+
+#[test]
+fn large_collection_identical_catalog_cross_open_refuses() {
+    let old = minimal_collection_catalog(false).profile();
+    let new = minimal_collection_catalog(true).profile();
+    assert_ne!(
+        old, new,
+        "identical bytecode and input limits have separate profiles"
+    );
+    let dir = tempfile::tempdir().unwrap();
+    for (large, profile, other) in [(false, old, new), (true, new, old)] {
+        let catalog = || minimal_collection_catalog(large);
+        let mut machine = DeliveryMachine::create_indexed(
+            MemoryStore::new_collection_publication(),
+            catalog(),
+            Limits::default(),
+            b"identity",
+        )
+        .unwrap();
+        machine.deliver(1, "point", FUEL).unwrap();
+        publish(&mut machine, 1, 1, &[&[7]]);
+        assert!(matches!(
+            DeliveryMachine::resume_indexed(
+                machine.into_store(),
+                minimal_collection_catalog(!large),
+                Limits::default(),
+            ),
+            Err(Error::Store(StoreError::Unsupported(
+                "incompatible native publication profile"
+            )))
+        ));
+
+        let path = dir.path().join(if large { "large.db" } else { "small.db" });
+        let mut machine = DeliveryMachine::create_indexed(
+            SqliteHeapStore::create_collection_publication(&path, profile).unwrap(),
+            catalog(),
+            Limits::default(),
+            b"identity",
+        )
+        .unwrap();
+        machine.deliver(1, "point", FUEL).unwrap();
+        publish(&mut machine, 1, 1, &[&[7]]);
+        let expected = machine.committed().unwrap();
+        machine.into_store().close().unwrap();
+        assert!(matches!(
+            SqliteHeapStore::open_collection_publication(&path, other),
+            Err(StoreError::Snapshot(
+                SnapshotError::SignatureMismatch { .. }
+            ))
+        ));
+        let machine = DeliveryMachine::resume_indexed(
+            SqliteHeapStore::open_collection_publication(&path, profile).unwrap(),
+            catalog(),
+            Limits::default(),
+        )
+        .unwrap();
+        assert_eq!(machine.committed().unwrap(), expected);
+    }
+}
+
+#[test]
+fn large_collection_exact_host_recovery_admission() {
+    for (large, component) in [(false, 1_116_708_536_320), (true, 373_837_906_318_696)] {
+        let fresh = |max_recovery_work| {
+            DeliveryMachine::create_indexed(
+                MemoryStore::new_collection_publication(),
+                minimal_collection_catalog(large),
+                Limits {
+                    max_recovery_work,
+                    ..Limits::default()
+                },
+                b"host work boundary",
+            )
+            .unwrap()
+        };
+        let mut reference = fresh(Limits::default().max_recovery_work);
+        let pre_collection = reference.usage().recovery_reserve + component;
+        let receipt = reference.collect(1, FUEL).unwrap();
+        let complete = reference.usage().recovery_reserve;
+        assert!(complete > pre_collection);
+        for (budget, expected) in [
+            (pre_collection - 1, "collection replay work"),
+            (pre_collection, "extended recovery work"),
+            (complete - 1, "extended recovery work"),
+        ] {
+            let mut limited = fresh(budget);
+            let predecessor = limited.committed().unwrap();
+            assert!(
+                matches!(
+                    limited.collect(1, FUEL),
+                    Err(Error::Capacity(reason)) if reason == expected
+                ),
+                "catalog large={large} work={budget}, expected {expected}"
+            );
+            assert_eq!(limited.committed().unwrap(), predecessor);
+            assert_eq!(limited.usage().inputs, 0);
+            let mut resumed = DeliveryMachine::resume_indexed(
+                limited.into_store(),
+                minimal_collection_catalog(large),
+                Limits {
+                    max_recovery_work: budget,
+                    ..Limits::default()
+                },
+            )
+            .unwrap();
+            assert_eq!(resumed.committed().unwrap(), predecessor);
+            resumed.deliver(1, "point", FUEL).unwrap();
+            publish(&mut resumed, 1, 1, &[&[7]]);
+        }
+
+        let mut exact = fresh(complete);
+        assert_eq!(exact.collect(1, FUEL).unwrap(), receipt);
+        assert_eq!(exact.usage().recovery_reserve, complete);
+        assert_eq!(exact.usage().output_records, 0);
+        publish(&mut exact, 1, 1, &[]);
+        exact.deliver(2, "point", FUEL).unwrap();
+        publish(&mut exact, 2, 2, &[&[7]]);
+        println!("catalog large={large}: collection-only={component} pre-stage={pre_collection} complete={complete} receipt={receipt:?}");
+    }
+}
+
+#[test]
+#[ignore = "explicit million-entry uninterrupted memory control, use a release build"]
+fn large_collection_million_memory_uninterrupted() {
+    let mut machine = DeliveryMachine::create_indexed(
+        MemoryStore::new_collection_publication(),
+        large_program(1_000_000),
+        Limits::default(),
+        b"combined seed",
+    )
+    .unwrap();
+    assert!(effects(&machine).is_empty());
+    let point = machine.deliver(1, "point", 10_000).unwrap();
+    publish(&mut machine, 1, 1, &[BEFORE]);
+    let a = machine.deliver(2, "A", 12_000).unwrap();
+    let b = machine.deliver(3, "B", 50_000).unwrap();
+    machine = normal_ab(machine);
+    let collected = machine.collect(4, 6_000_000).unwrap();
+    assert_eq!(machine.usage().output_records, 0);
+    let ab_effects = [BEFORE, A, B, AWAIT, REACTION];
+    publish(&mut machine, 3, 4, &ab_effects);
+    let after = machine.deliver(5, "after", 50_000).unwrap();
+    publish(&mut machine, 4, 5, &[BEFORE, A, B, AWAIT, REACTION, AFTER]);
+    let final_effects = [
+        BEFORE,
+        A,
+        B,
+        AWAIT,
+        REACTION,
+        AFTER,
+        FINALIZER,
+        FINALIZER_REACTION,
+    ];
+    let notify = machine.notify_finalizations(6, 100_000).unwrap();
+    publish(&mut machine, 5, 6, &final_effects);
+    let duplicate = machine.notify_finalizations(7, 100_001).unwrap();
+    publish(&mut machine, 6, 7, &final_effects);
+    let receipts = [point, a, b, collected, after, notify, duplicate];
+    assert_eq!(receipt_prices(&receipts), LARGE_MILLION_RECEIPTS);
+    println!("million uninterrupted MemoryStore receipts {receipts:?}");
+
+    machine.deliver(8, "retire", 100_003).unwrap();
+    publish(&mut machine, 7, 8, &final_effects);
+    let after_retire = machine.deliver(9, "after", 100_002).unwrap();
+    assert_eq!((after_retire.raw, after_retire.whole), EXPECTED_RECEIPTS[8]);
+    let expected = [final_effects.as_slice(), &[AFTER]].concat();
+    publish(&mut machine, 8, 9, &expected);
+}
+
+#[test]
+fn large_collection_ephemeron_late_owner_then_retirement() {
+    let catalog = || {
+        Program::compile_large_collection(
+            &[
+                ("live", "const value = weakValue.deref(); const owner = box.get(boxKey); emit(new Uint8Array([value === owner.get(mapKey), value.tag]));"),
+                ("drop", "globalThis.boxKey = null; 0;"),
+                ("dead", "emit(new Uint8Array([weakValue.deref() === undefined]));"),
+            ],
+            TAG,
+            r#"
+                globalThis.box = new WeakMap();
+                globalThis.boxKey = {};
+                (() => {
+                    const owner = new Map();
+                    globalThis.mapKey = {};
+                    const value = {tag: 93};
+                    owner.set(mapKey, value);
+                    globalThis.weakValue = new WeakRef(value);
+                    box.set(boxKey, owner);
+                })();
+            "#,
+        ).unwrap()
+    };
+    let mut machine = DeliveryMachine::create_indexed(
+        MemoryStore::new_collection_publication(),
+        catalog(),
+        Limits::default(),
+        b"ephemeron",
+    )
+    .unwrap();
+    let live = machine.collect(1, FUEL).unwrap();
+    publish(&mut machine, 1, 1, &[]);
+    let store = machine.into_store();
+    assert_eq!(store.mutable_map_directory().unwrap().0[0].count, 1);
+    let mut machine = DeliveryMachine::resume_indexed(store, catalog(), Limits::default()).unwrap();
+    machine.deliver(2, "live", FUEL).unwrap();
+    machine.deliver(3, "drop", FUEL).unwrap();
+    publish(&mut machine, 2, 3, &[&[1, 93]]);
+
+    let dead = machine.collect(4, FUEL).unwrap();
+    assert!(dead.raw < live.raw);
+    publish(&mut machine, 3, 4, &[&[1, 93]]);
+    let store = machine.into_store();
+    assert!(store.mutable_map_directory().unwrap().0.is_empty());
+    let mut machine = DeliveryMachine::resume_indexed(store, catalog(), Limits::default()).unwrap();
+    machine.deliver(5, "dead", FUEL).unwrap();
+    publish(&mut machine, 4, 5, &[&[1, 93], &[1]]);
 }

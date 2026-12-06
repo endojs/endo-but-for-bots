@@ -2271,6 +2271,19 @@
       "source": "rust/engine/ironhorse-vm/tests/fixtures/delivery_relink.rs",
       "suite": "ironhorse_vm",
       "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "ironhorse_delivery::tests::collection_recovery_reserves_match_catalog_geometry": {
+      "case": "ironhorse_delivery::tests::collection_recovery_reserves_match_catalog_geometry",
+      "features": [
+        "native-delivery"
+      ],
+      "kind": "lib",
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/src/ironhorse_delivery.rs",
+      "suite": "endo",
+      "target_source": "rust/endo/src/lib.rs"
     }
   },
   "id": "native-delivery",
@@ -2532,7 +2545,8 @@
         "interp::link::prepared_iterator_tests::native_relink_prepares_only_certified_suffixes",
         "interp::link::prepared_iterator_tests::native_relink_installs_pending_method_before_guest_dispatch",
         "interp::link::prepared_iterator_tests::positional_relink_repairs_special_ids_and_keeps_template_order",
-        "interp::tests::delivery_relink::generic_crank_keeps_positional_relink_receipts"
+        "interp::tests::delivery_relink::generic_crank_keeps_positional_relink_receipts",
+        "ironhorse_delivery::tests::collection_recovery_reserves_match_catalog_geometry"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -2621,7 +2635,8 @@
         "interp::link::prepared_iterator_tests::native_relink_prepares_only_certified_suffixes",
         "interp::link::prepared_iterator_tests::native_relink_installs_pending_method_before_guest_dispatch",
         "interp::link::prepared_iterator_tests::positional_relink_repairs_special_ids_and_keeps_template_order",
-        "interp::tests::delivery_relink::generic_crank_keeps_positional_relink_receipts"
+        "interp::tests::delivery_relink::generic_crank_keeps_positional_relink_receipts",
+        "ironhorse_delivery::tests::collection_recovery_reserves_match_catalog_geometry"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."

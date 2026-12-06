@@ -243,7 +243,13 @@
         "collection_that_exceeds_the_page_write_limit_keeps_the_predecessor",
         "collection_format_retires_directory_without_rewriting_inventory",
         "indexed_row_read_failure_leaves_collection_unpublished",
-        "empty_chunk_summary_survives_reference_publication_replay"
+        "empty_chunk_summary_survives_reference_publication_replay",
+        "large_collection_4097_profiles_replay_and_separate_notification",
+        "large_collection_wide_death_refuses_publication_atomically",
+        "large_collection_million_replays_publishes_and_notifies",
+        "large_collection_chunk_geometry_refuses_before_collection",
+        "large_collection_million_memory_uninterrupted",
+        "large_collection_exact_host_recovery_admission"
       ]
     },
     "IH-MAP-TRACE-1": {
@@ -258,7 +264,14 @@
         "interp::gc::native_collection_tests::short_mark_leaves_attached_state_unchanged_and_notification_is_explicit",
         "collection_format_retires_directory_without_rewriting_inventory",
         "indexed_row_read_failure_leaves_collection_unpublished",
-        "store::tests::collection_refuses_a_reached_header_that_overstates_remaining_rows"
+        "store::tests::collection_refuses_a_reached_header_that_overstates_remaining_rows",
+        "large_collection_4097_profiles_replay_and_separate_notification",
+        "large_collection_million_replays_publishes_and_notifies",
+        "large_collection_million_memory_uninterrupted",
+        "gc::indexed_owner_order_tests::indexed_owner_radix_matches_historical_slot_order",
+        "interp::gc::native_collection_tests::collection_indexed_owner_expands_once_even_after_ephemerons",
+        "interp::gc::native_collection_tests::collection_indexed_header_and_first_extra_row_limits",
+        "large_collection_ephemeron_late_owner_then_retirement"
       ]
     },
     "IH-MAP-FORMAT-1": {
@@ -297,7 +310,8 @@
         "value::dirty_tests::point_slot_writes_preserve_cold_tail_and_exact_export",
         "collection_requires_its_own_program_and_store_profile",
         "collection_format_retires_directory_without_rewriting_inventory",
-        "reclaiming_collection_requires_its_own_format_and_no_attached_vm"
+        "reclaiming_collection_requires_its_own_format_and_no_attached_vm",
+        "large_collection_identical_catalog_cross_open_refuses"
       ]
     },
     "IH-WAKE-RELEASE-1": {
@@ -328,7 +342,8 @@
       "map_controls": [
         "combined_histories_memory_and_sqlite",
         "production_history_quota_fixture_preserves_refusal_and_delete_credit",
-        "prune_schedules_preserve_collection_and_notification_after_owner_slot_reuse"
+        "prune_schedules_preserve_collection_and_notification_after_owner_slot_reuse",
+        "large_collection_million_replays_publishes_and_notifies"
       ]
     },
     "IH-RECLAIM-SLICE-1": {
@@ -2465,6 +2480,193 @@
         "rust/engine/ironhorse-vm/src/interp/natives/buffer.rs",
         "rust/engine/ironhorse-vm/src/interp/natives/base64.rs"
       ]
+    },
+    "large_collection_4097_profiles_replay_and_separate_notification": {
+      "case": "large_collection_4097_profiles_replay_and_separate_notification",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/spec/registries/native-combined-release-vector.md",
+        "rust/engine/spec/registries/native-large-collection.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_combined_history.rs",
+      "suite": "ironhorse_combined_history"
+    },
+    "large_collection_wide_death_refuses_publication_atomically": {
+      "case": "large_collection_wide_death_refuses_publication_atomically",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/spec/registries/native-combined-release-vector.md",
+        "rust/engine/spec/registries/native-large-collection.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_combined_history.rs",
+      "suite": "ironhorse_combined_history"
+    },
+    "large_collection_million_replays_publishes_and_notifies": {
+      "case": "large_collection_million_replays_publishes_and_notifies",
+      "features": [
+        "native-delivery",
+        "publication-test-hooks"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/spec/registries/native-combined-release-vector.md",
+        "rust/engine/spec/registries/native-large-collection.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_combined_history.rs",
+      "suite": "ironhorse_combined_history",
+      "ignored": true,
+      "release": true
+    },
+    "large_collection_chunk_geometry_refuses_before_collection": {
+      "case": "large_collection_chunk_geometry_refuses_before_collection",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/spec/registries/native-combined-release-vector.md",
+        "rust/engine/spec/registries/native-large-collection.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_combined_history.rs",
+      "suite": "ironhorse_combined_history"
+    },
+    "large_collection_million_memory_uninterrupted": {
+      "case": "large_collection_million_memory_uninterrupted",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/spec/registries/native-combined-release-vector.md",
+        "rust/engine/spec/registries/native-large-collection.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_combined_history.rs",
+      "suite": "ironhorse_combined_history",
+      "ignored": true,
+      "release": true
+    },
+    "large_collection_exact_host_recovery_admission": {
+      "case": "large_collection_exact_host_recovery_admission",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/spec/registries/native-combined-release-vector.md",
+        "rust/engine/spec/registries/native-large-collection.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_combined_history.rs",
+      "suite": "ironhorse_combined_history"
+    },
+    "large_collection_identical_catalog_cross_open_refuses": {
+      "case": "large_collection_identical_catalog_cross_open_refuses",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/spec/registries/native-combined-release-vector.md",
+        "rust/engine/spec/registries/native-large-collection.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_combined_history.rs",
+      "suite": "ironhorse_combined_history"
+    },
+    "gc::indexed_owner_order_tests::indexed_owner_radix_matches_historical_slot_order": {
+      "case": "gc::indexed_owner_order_tests::indexed_owner_radix_matches_historical_slot_order",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/fixtures/native_collection_order.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs",
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/gc.rs",
+        "rust/engine/spec/registries/native-large-collection.md"
+      ]
+    },
+    "interp::gc::native_collection_tests::collection_indexed_owner_expands_once_even_after_ephemerons": {
+      "case": "interp::gc::native_collection_tests::collection_indexed_owner_expands_once_even_after_ephemerons",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/fixtures/native_collection_geometry.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs",
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/gc.rs",
+        "rust/engine/spec/registries/native-large-collection.md"
+      ]
+    },
+    "interp::gc::native_collection_tests::collection_indexed_header_and_first_extra_row_limits": {
+      "case": "interp::gc::native_collection_tests::collection_indexed_header_and_first_extra_row_limits",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/fixtures/native_collection_geometry.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs",
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/gc.rs",
+        "rust/engine/spec/registries/native-large-collection.md"
+      ]
+    },
+    "large_collection_ephemeron_late_owner_then_retirement": {
+      "case": "large_collection_ephemeron_late_owner_then_retirement",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/spec/registries/native-combined-release-vector.md",
+        "rust/engine/spec/registries/native-large-collection.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_combined_history.rs",
+      "suite": "ironhorse_combined_history"
     }
   }
 }
