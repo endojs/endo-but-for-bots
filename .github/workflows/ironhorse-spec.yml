@@ -11,7 +11,18 @@ on:
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
       - 'rust/engine/**'
+      - 'rust/endo/Cargo.toml'
+      - 'rust/endo/build.rs'
+      - 'rust/endo/src/**'
+      - 'rust/endo/tests/ironhorse_*'
+      - 'rust/endo/tests/ironhorse_delivery/**'
       - 'rust/endo/ironhorse-store-sqlite/**'
+      - 'rust/endo/xsnap/**'
+      - 'rust/endo_iroh/**'
+      - 'packages/daemon/**'
+      - 'package.json'
+      - 'yarn.lock'
+      - '.yarnrc.yml'
 
 permissions:
   contents: read
@@ -19,7 +30,7 @@ permissions:
 jobs:
   native:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       RUST_MIN_STACK: '33554432'
       PYTHONDONTWRITEBYTECODE: '1'
@@ -41,6 +52,12 @@ jobs:
           python3 "$GATE" audit
           python3 "$GATE" impact IH-U8H-WORK-1
           python3 "$GATE" impact rust/engine/ironhorse-vm/src/interp/property/integrity.rs
+          python3 "$GATE" impact IH-DLV-WORK-1
+          python3 "$GATE" impact rust/endo/src/ironhorse_delivery.rs
+          python3 "$GATE" impact rust/endo/tests/ironhorse_delivery/checks.rs
+          "$GRAPH" trace IH-PUB-ATOMIC-1
+          "$GRAPH" trace rust/endo/src/ironhorse_delivery.rs
+          "$GRAPH" trace rust/endo/tests/ironhorse_delivery/checks.rs
           python3 -m unittest discover -s rust/engine/targets/native -p 'test_*.py'
       - name: Record and verify inherited native smoke tests
         run: |
@@ -50,6 +67,16 @@ jobs:
         run: |
           python3 "$GATE" run "$RUNNER_TEMP/native-pilot" --pilot
           python3 "$GATE" verify "$RUNNER_TEMP/native-pilot" --pilot
+      - name: Generate the XS bundles required to link Endo
+        run: |
+          corepack yarn install --immutable
+          for gen in bundle-bus-worker-xs bundle-bus-worker-xs-ses-boot bundle-archive-text-endowments-xs bundle-bus-daemon-rust-xs; do
+            node "packages/daemon/scripts/$gen.mjs"
+          done
+      - name: Record and verify the provisional native delivery controls
+        run: |
+          python3 "$GATE" run "$RUNNER_TEMP/native-delivery" --m3
+          python3 "$GATE" verify "$RUNNER_TEMP/native-delivery" --m3
       - name: Preserve native observations
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -58,4 +85,5 @@ jobs:
           path: |
             ${{ runner.temp }}/native-smoke
             ${{ runner.temp }}/native-pilot
+            ${{ runner.temp }}/native-delivery
           if-no-files-found: warn

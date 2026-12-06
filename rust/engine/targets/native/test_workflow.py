@@ -1,4 +1,4 @@
-"""Negative controls for the native inventory and smoke observer."""
+"""Negative controls for the native inventory and evidence observer."""
 
 import copy
 import json
@@ -14,13 +14,24 @@ class InventoryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.inventory = workflow.read_json(workflow.NATIVE / "ownership.json")
-        cls.recipe = workflow.read_json(workflow.NATIVE / "recipes/uint8array-harden.json")
+        cls.recipe = workflow.native_recipe()
         cls.current = workflow.current_sources()
 
     def test_unowned_source(self):
         current = self.current | {"rust/engine/ironhorse-vm/src/unowned.rs"}
         with self.assertRaisesRegex(workflow.GateError, "unowned paths"):
             workflow.audit_inventory(self.inventory, current)
+
+    def test_unowned_adapter_source(self):
+        current = self.current | {"rust/endo/src/ironhorse_unowned.rs"}
+        with self.assertRaisesRegex(workflow.GateError, "unowned paths"):
+            workflow.audit_inventory(self.inventory, current)
+
+    def test_removed_adapter_from_scan(self):
+        missing = "rust/endo/src/ironhorse_engine.rs"
+        self.assertIn(missing, self.current)
+        with self.assertRaisesRegex(workflow.GateError, "baseline production paths missing"):
+            workflow.audit_inventory(self.inventory, self.current - {missing})
 
     def test_missing_owned_source(self):
         owned = next(iter(self.inventory["owned_paths"]))
@@ -49,6 +60,7 @@ class InventoryTests(unittest.TestCase):
         inventory = copy.deepcopy(self.inventory)
         inventory["inherited_unmapped"].update({
             path: mapping["baseline_blob"] for path, mapping in inventory["owned_paths"].items()
+            if mapping.get("baseline_blob") is not None
         })
         inventory["owned_paths"].clear()
         with self.assertRaisesRegex(workflow.GateError, "ownership mapping disagree"):
@@ -58,7 +70,8 @@ class InventoryTests(unittest.TestCase):
         recipe = copy.deepcopy(self.recipe)
         recipe["smoke"].clear()
         for obligation in recipe["requirements"].values():
-            obligation["smoke"].clear()
+            if "smoke" in obligation:
+                obligation["smoke"].clear()
         with self.assertRaisesRegex(workflow.GateError, "required inherited smoke"):
             workflow.audit_recipe(recipe, self.inventory["owned_paths"])
 
@@ -75,12 +88,42 @@ class InventoryTests(unittest.TestCase):
         for witness in self.recipe["pilot"].values():
             self.assertIn(witness["source"], paths | self.current)
             self.assertTrue(set(witness.get("helpers", [])) <= paths)
+        for witness in self.recipe["delivery"].values():
+            self.assertTrue(workflow.witness_paths(witness) <= paths | self.current)
 
     def test_missing_pilot_witness(self):
         recipe = copy.deepcopy(self.recipe)
         del recipe["pilot"]["sqlite-large"]
         with self.assertRaisesRegex(workflow.GateError, "required pilot controls missing"):
             workflow.audit_recipe(recipe, self.inventory["owned_paths"])
+
+    def test_missing_delivery_witness(self):
+        recipe = copy.deepcopy(self.recipe)
+        del recipe["delivery"]["prefix_rollback"]
+        with self.assertRaisesRegex(workflow.GateError, "required delivery controls missing"):
+            workflow.audit_recipe(recipe, self.inventory["owned_paths"])
+
+    def test_delivery_feature_drift(self):
+        recipe = {"delivery": {"prefix_rollback":
+                  copy.deepcopy(self.recipe["delivery"]["prefix_rollback"])}}
+        recipe["delivery"]["prefix_rollback"]["features"] = []
+        with self.assertRaisesRegex(workflow.GateError, "Endo delivery configuration changed"):
+            workflow.audit_witnesses(recipe, "delivery")
+
+    def test_delivery_witness_is_reported_in_both_directions(self):
+        requirement = "IH-DLV-WORK-1"
+        helper = "rust/endo/tests/ironhorse_delivery/checks.rs"
+        forward = workflow.impact(requirement, self.inventory, self.recipe)
+        paths = forward["requirements"][requirement]["delivery_witness"]["prefix_rollback"]["paths"]
+        self.assertIn(helper, paths)
+        reverse = workflow.impact(helper, self.inventory, self.recipe)
+        self.assertIn(requirement, reverse["direct"])
+
+    def test_shared_resume_requirement_retains_inherited_controls(self):
+        resume = self.recipe["requirements"]["IH-U8H-RESUME-1"]
+        self.assertEqual(resume["smoke"], ["sqlite-lifecycle"])
+        self.assertEqual(resume["pilot"], ["sqlite-small", "sqlite-large"])
+        self.assertEqual(resume["delivery"], ["harden_with_prefix"])
 
 
 class SmokeTests(unittest.TestCase):
@@ -139,6 +182,14 @@ class SmokeTests(unittest.TestCase):
             with patch.object(workflow, "fingerprint", return_value="changed"):
                 with self.assertRaisesRegex(workflow.GateError, "observation inputs changed"):
                     workflow.verify(output, self.recipe)
+
+    def test_delivery_missing_verdicts(self):
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp)
+            (output / "observation.json").write_text(json.dumps({"inputs": "same"}))
+            with patch.object(workflow, "fingerprint", return_value="same"):
+                with self.assertRaisesRegex(workflow.GateError, "delivery verdicts missing"):
+                    workflow.verify(output, workflow.native_recipe(), "delivery")
 
 
 if __name__ == "__main__":

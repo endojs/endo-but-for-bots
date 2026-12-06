@@ -2,7 +2,7 @@
 
 The [ownership inventory](ownership.json) covers workspace and toolchain files, production
 `src/` and `csrc/` trees, `Cargo.toml` files and build scripts for IronHorse's engine crates,
-XS oracle and SQLite adapter.
+XS oracle and SQLite adapter, plus the Endo adapter and its crate wiring.
 It records each inherited production file at `372e6adc087e4ca66700caa6380001a5b6cffc73`.
 An owned path names the responsible component and the requirements to review.
 The audit checks the canonical baseline digest and fails for removed paths, unowned additions,
@@ -68,3 +68,27 @@ python3 "$gate" verify "$out/pilot" --pilot
 
 These runs record provisional pilot observations.
 Independent review and the other open obligations still govern acceptance.
+
+## Record native delivery controls
+
+The [delivery recipe](recipes/native-delivery.json) maps the accounting, delivery and
+publication requirements to candidate Endo, VM, memory-store and SQLite tests.
+The evidence verifier checks the same source, toolchain, features, logs and executables
+used during each test.
+The delivery input fingerprint includes the four generated XS bundles linked by Endo.
+Generate those bundles using the commands from the [CI workflow](../../../../.github/workflows/ironhorse-spec.yml).
+
+```sh
+out=$(mktemp -d)
+python3 "$gate" impact IH-DLV-WORK-1
+python3 "$gate" impact rust/endo/src/ironhorse_delivery.rs
+python3 "$gate" impact rust/endo/tests/ironhorse_delivery/checks.rs
+rust/engine/spec/specgraph trace IH-PUB-ATOMIC-1
+rust/engine/spec/specgraph trace rust/endo/tests/ironhorse_delivery/checks.rs
+python3 "$gate" run "$out/delivery" --m3
+python3 "$gate" verify "$out/delivery" --m3
+```
+
+These controls produce provisional integration observations.
+The [review inventory](../../spec/registries/native-delivery-review.md) still governs packet
+isolation, independent evidence and qualification.

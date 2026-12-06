@@ -1,0 +1,576 @@
+{
+  "delivery": {
+    "a_throw_from_a_jobs_custom_capability_does_not_stop_later_jobs": {
+      "case": "a_throw_from_a_jobs_custom_capability_does_not_stop_later_jobs",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/native_delivery.rs",
+      "suite": "native_delivery"
+    },
+    "accounting_and_identity": {
+      "case": "accounting_and_identity",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery/checks.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery.rs",
+      "suite": "ironhorse_delivery"
+    },
+    "ambiguous_submission": {
+      "case": "ambiguous_submission",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery/checks.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery.rs",
+      "suite": "ironhorse_delivery"
+    },
+    "byte_quota_and_fuel_both_refuse_before_copy": {
+      "case": "byte_quota_and_fuel_both_refuse_before_copy",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/native_delivery.rs",
+      "suite": "native_delivery"
+    },
+    "crash_recovery": {
+      "case": "crash_recovery",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery/checks.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery.rs",
+      "suite": "ironhorse_delivery"
+    },
+    "disposition": {
+      "case": "disposition",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery/checks.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery.rs",
+      "suite": "ironhorse_delivery"
+    },
+    "empty_views_consume_record_quota_and_invalid_views_do_not": {
+      "case": "empty_views_consume_record_quota_and_invalid_views_do_not",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/native_delivery.rs",
+      "suite": "native_delivery"
+    },
+    "fuel_counts_script_and_jobs_with_a_final_settled_check": {
+      "case": "fuel_counts_script_and_jobs_with_a_final_settled_check",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/native_delivery.rs",
+      "suite": "native_delivery"
+    },
+    "fuel_interrupts_regexp_work_before_the_match_completes": {
+      "case": "fuel_interrupts_regexp_work_before_the_match_completes",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/native_delivery.rs",
+      "suite": "native_delivery"
+    },
+    "harden_with_prefix": {
+      "case": "harden_with_prefix",
+      "features": [
+        "native-delivery"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "show_output": true,
+      "source": "rust/endo/tests/ironhorse_delivery.rs",
+      "suite": "ironhorse_delivery"
+    },
+    "input_admission_and_operational_stops_leave_the_machine_untouched": {
+      "case": "input_admission_and_operational_stops_leave_the_machine_untouched",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/native_delivery.rs",
+      "suite": "native_delivery"
+    },
+    "interp::delivery::tests::provisional_credit_settles_once_before_comparing_whole_fuel": {
+      "case": "interp::delivery::tests::provisional_credit_settles_once_before_comparing_whole_fuel",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "interp::delivery::tests::unrepresentable_delivery_debit_keeps_the_last_settled_total": {
+      "case": "interp::delivery::tests::unrepresentable_delivery_debit_keeps_the_last_settled_total",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "interruptions_discard_the_group": {
+      "case": "interruptions_discard_the_group",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery/checks.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery.rs",
+      "suite": "ironhorse_delivery"
+    },
+    "ironhorse_delivery::tests::changed_charging_points_refuse_restore_with_identical_weights": {
+      "case": "ironhorse_delivery::tests::changed_charging_points_refuse_restore_with_identical_weights",
+      "features": [
+        "native-delivery"
+      ],
+      "kind": "lib",
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/src/ironhorse_delivery.rs",
+      "suite": "endo",
+      "target_source": "rust/endo/src/lib.rs"
+    },
+    "ironhorse_delivery::tests::replay_detects_a_changed_receipt_or_effect": {
+      "case": "ironhorse_delivery::tests::replay_detects_a_changed_receipt_or_effect",
+      "features": [
+        "native-delivery"
+      ],
+      "kind": "lib",
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/src/ironhorse_delivery.rs",
+      "suite": "endo",
+      "target_source": "rust/endo/src/lib.rs"
+    },
+    "jobs_and_effects": {
+      "case": "jobs_and_effects",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery/checks.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery.rs",
+      "suite": "ironhorse_delivery"
+    },
+    "legacy_credit_paths_keep_the_same_settled_bill": {
+      "case": "legacy_credit_paths_keep_the_same_settled_bill",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/native_delivery.rs",
+      "suite": "native_delivery"
+    },
+    "native_relink_slot_refusal_is_admission_before_guest_execution": {
+      "case": "native_relink_slot_refusal_is_admission_before_guest_execution",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/native_delivery.rs",
+      "suite": "native_delivery"
+    },
+    "outbound_copy_prices_only_the_current_length": {
+      "case": "outbound_copy_prices_only_the_current_length",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/native_delivery.rs",
+      "suite": "native_delivery"
+    },
+    "outbound_validation_rejects_shared_detached_and_out_of_bounds_views": {
+      "case": "outbound_validation_rejects_shared_detached_and_out_of_bounds_views",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/native_delivery.rs",
+      "suite": "native_delivery"
+    },
+    "periodic_and_recovery_dispatch_checks_start_at_the_current_delivery": {
+      "case": "periodic_and_recovery_dispatch_checks_start_at_the_current_delivery",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/native_delivery.rs",
+      "suite": "native_delivery"
+    },
+    "prefix_rollback": {
+      "case": "prefix_rollback",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery/checks.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery.rs",
+      "suite": "ironhorse_delivery"
+    },
+    "publication::tests::publication_crash_before_and_after_commit": {
+      "case": "publication::tests::publication_crash_before_and_after_commit",
+      "features": [],
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/src/publication.rs",
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "kind": "lib",
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/src/publication/tests.rs",
+      "suite": "ironhorse_store_sqlite",
+      "target_source": "rust/endo/ironhorse-store-sqlite/src/lib.rs"
+    },
+    "publication::tests::publication_faults_and_disposition": {
+      "case": "publication::tests::publication_faults_and_disposition",
+      "features": [],
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/src/publication.rs",
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "kind": "lib",
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/src/publication/tests.rs",
+      "suite": "ironhorse_store_sqlite",
+      "target_source": "rust/endo/ironhorse-store-sqlite/src/lib.rs"
+    },
+    "publication_binds_heap_frontier_proof_and_pending_batches": {
+      "case": "publication_binds_heap_frontier_proof_and_pending_batches",
+      "cwd": "rust/engine",
+      "features": [],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-snapshot",
+      "source": "rust/engine/ironhorse-snapshot/tests/native_publication.rs",
+      "suite": "native_publication"
+    },
+    "recovery_capacity": {
+      "case": "recovery_capacity",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery/checks.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "show_output": true,
+      "source": "rust/endo/tests/ironhorse_delivery.rs",
+      "suite": "ironhorse_delivery"
+    },
+    "silent_finalizers_and_pending_await_are_quiescent": {
+      "case": "silent_finalizers_and_pending_await_are_quiescent",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/native_delivery.rs",
+      "suite": "native_delivery"
+    },
+    "slot_exhaustion_uses_the_slot_limit_and_bypasses_guest_handlers": {
+      "case": "slot_exhaustion_uses_the_slot_limit_and_bypasses_guest_handlers",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/native_delivery.rs",
+      "suite": "native_delivery"
+    },
+    "throw_drains_fifo_and_current_view_bytes_are_copied": {
+      "case": "throw_drains_fifo_and_current_view_bytes_are_copied",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/native_delivery.rs",
+      "suite": "native_delivery"
+    }
+  },
+  "id": "native-delivery",
+  "requirements": {
+    "IH-ACC-COPY-1": {
+      "delivery": [
+        "accounting_and_identity",
+        "jobs_and_effects",
+        "throw_drains_fifo_and_current_view_bytes_are_copied",
+        "empty_views_consume_record_quota_and_invalid_views_do_not",
+        "byte_quota_and_fuel_both_refuse_before_copy",
+        "outbound_copy_prices_only_the_current_length"
+      ],
+      "node": "native-delivery-accounting",
+      "pending": "Independently execute and review the frozen controls and complete vector observations."
+    },
+    "IH-ACC-PROFILE-1": {
+      "delivery": [
+        "accounting_and_identity",
+        "input_admission_and_operational_stops_leave_the_machine_untouched",
+        "native_relink_slot_refusal_is_admission_before_guest_execution",
+        "ironhorse_delivery::tests::changed_charging_points_refuse_restore_with_identical_weights"
+      ],
+      "node": "native-delivery-accounting",
+      "pending": "Independently execute and review the frozen controls and complete vector observations."
+    },
+    "IH-ACC-RECEIPT-1": {
+      "delivery": [
+        "accounting_and_identity",
+        "jobs_and_effects",
+        "fuel_counts_script_and_jobs_with_a_final_settled_check",
+        "legacy_credit_paths_keep_the_same_settled_bill",
+        "fuel_interrupts_regexp_work_before_the_match_completes",
+        "interp::delivery::tests::provisional_credit_settles_once_before_comparing_whole_fuel",
+        "interp::delivery::tests::unrepresentable_delivery_debit_keeps_the_last_settled_total",
+        "slot_exhaustion_uses_the_slot_limit_and_bypasses_guest_handlers"
+      ],
+      "node": "native-delivery-accounting",
+      "pending": "Independently execute and review the frozen controls and complete vector observations."
+    },
+    "IH-DLV-EFFECT-1": {
+      "delivery": [
+        "prefix_rollback",
+        "jobs_and_effects",
+        "throw_drains_fifo_and_current_view_bytes_are_copied",
+        "empty_views_consume_record_quota_and_invalid_views_do_not",
+        "outbound_validation_rejects_shared_detached_and_out_of_bounds_views"
+      ],
+      "node": "native-delivery",
+      "pending": "Independently execute and review the frozen controls and complete vector observations."
+    },
+    "IH-DLV-IDENTITY-1": {
+      "delivery": [
+        "accounting_and_identity",
+        "prefix_rollback",
+        "recovery_capacity",
+        "crash_recovery",
+        "disposition",
+        "publication::tests::publication_crash_before_and_after_commit",
+        "ambiguous_submission",
+        "input_admission_and_operational_stops_leave_the_machine_untouched",
+        "ironhorse_delivery::tests::replay_detects_a_changed_receipt_or_effect",
+        "ironhorse_delivery::tests::changed_charging_points_refuse_restore_with_identical_weights"
+      ],
+      "node": "native-delivery",
+      "pending": "Independently execute and review the frozen controls and complete vector observations."
+    },
+    "IH-DLV-ORDER-1": {
+      "delivery": [
+        "jobs_and_effects",
+        "throw_drains_fifo_and_current_view_bytes_are_copied",
+        "silent_finalizers_and_pending_await_are_quiescent",
+        "a_throw_from_a_jobs_custom_capability_does_not_stop_later_jobs"
+      ],
+      "node": "native-delivery",
+      "pending": "Independently execute and review the frozen controls and complete vector observations."
+    },
+    "IH-DLV-QUIESCENCE-1": {
+      "delivery": [
+        "jobs_and_effects",
+        "throw_drains_fifo_and_current_view_bytes_are_copied",
+        "silent_finalizers_and_pending_await_are_quiescent",
+        "a_throw_from_a_jobs_custom_capability_does_not_stop_later_jobs"
+      ],
+      "node": "native-delivery",
+      "pending": "Independently execute and review the frozen controls and complete vector observations."
+    },
+    "IH-DLV-ROLLBACK-1": {
+      "delivery": [
+        "prefix_rollback",
+        "jobs_and_effects",
+        "recovery_capacity",
+        "interruptions_discard_the_group",
+        "harden_with_prefix",
+        "ironhorse_delivery::tests::replay_detects_a_changed_receipt_or_effect",
+        "slot_exhaustion_uses_the_slot_limit_and_bypasses_guest_handlers",
+        "native_relink_slot_refusal_is_admission_before_guest_execution"
+      ],
+      "node": "native-delivery",
+      "pending": "Independently execute and review the frozen controls and complete vector observations."
+    },
+    "IH-DLV-STAGE-1": {
+      "delivery": [
+        "prefix_rollback",
+        "jobs_and_effects",
+        "recovery_capacity",
+        "periodic_and_recovery_dispatch_checks_start_at_the_current_delivery"
+      ],
+      "node": "native-delivery",
+      "pending": "Independently execute and review the frozen controls and complete vector observations."
+    },
+    "IH-DLV-WORK-1": {
+      "delivery": [
+        "accounting_and_identity",
+        "prefix_rollback",
+        "jobs_and_effects",
+        "recovery_capacity",
+        "fuel_counts_script_and_jobs_with_a_final_settled_check",
+        "harden_with_prefix",
+        "byte_quota_and_fuel_both_refuse_before_copy",
+        "fuel_interrupts_regexp_work_before_the_match_completes",
+        "periodic_and_recovery_dispatch_checks_start_at_the_current_delivery"
+      ],
+      "node": "native-delivery",
+      "pending": "Independently execute and review the frozen controls and complete vector observations."
+    },
+    "IH-PUB-ATOMIC-1": {
+      "delivery": [
+        "prefix_rollback",
+        "crash_recovery",
+        "publication_binds_heap_frontier_proof_and_pending_batches",
+        "publication::tests::publication_crash_before_and_after_commit",
+        "publication::tests::publication_faults_and_disposition",
+        "interruptions_discard_the_group",
+        "harden_with_prefix"
+      ],
+      "node": "native-publication",
+      "pending": "Independently execute and review the frozen controls and complete vector observations."
+    },
+    "IH-PUB-OUTBOX-1": {
+      "delivery": [
+        "crash_recovery",
+        "disposition",
+        "publication_binds_heap_frontier_proof_and_pending_batches",
+        "publication::tests::publication_faults_and_disposition",
+        "ambiguous_submission"
+      ],
+      "node": "native-publication",
+      "pending": "Independently execute and review the frozen controls and complete vector observations."
+    },
+    "IH-PUB-RECONCILE-1": {
+      "delivery": [
+        "crash_recovery",
+        "disposition",
+        "publication_binds_heap_frontier_proof_and_pending_batches",
+        "publication::tests::publication_crash_before_and_after_commit",
+        "publication::tests::publication_faults_and_disposition",
+        "ambiguous_submission"
+      ],
+      "node": "native-publication",
+      "pending": "Independently execute and review the frozen controls and complete vector observations."
+    },
+    "IH-U8H-RESUME-1": {
+      "delivery": [
+        "harden_with_prefix"
+      ],
+      "node": "native-uint8array-harden-resume",
+      "pending": "Compare the hardening consumer receipt against an independently derived total."
+    }
+  },
+  "state": "provisional"
+}

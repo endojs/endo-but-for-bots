@@ -1,11 +1,13 @@
 # M3 review and change impact
 
-This is a planning inventory at `e345b18dbfaa8e780fe7bfd1fdfbb3db5b6c4541`.
+The original planning inventory used `e345b18dbfaa8e780fe7bfd1fdfbb3db5b6c4541`.
 Only the [accounting](../nodes/native-delivery-accounting.md),
 [delivery](../nodes/native-delivery.md) and [publication](../nodes/native-publication.md)
 nodes state M3 behavior.
 Their [vector packet](native-delivery-vectors.md) specifies the observations.
-No M3 implementation or independent execution verdict exists yet.
+The [opt-in implementation and evidence](../../targets/native/evidence/m3/README.md)
+cover the native experiment.
+The retained-code qualification and production release verdicts remain open.
 
 ## Review outcome
 
@@ -72,17 +74,18 @@ Review both the named component and the affected rows above whenever a surface c
   The continuing-meter compartment entry already owns the execution context.
   The legacy pump drains only after a return and also runs eligible finalizers.
   Its shared boundary can admit pending jobs.
-  M3 needs an explicit promise-only drain and both activation and queue checks.
+  The M3 path in `interp/delivery.rs` uses a separate promise-only drain and activation checks.
   Preserve `ironhorse-snapshot/tests/persist_gates.rs` controls
   `a_pending_await_is_now_carried` and `a_meter_aborted_crank_refuses_every_persist_verb`.
 - **C. Effects.** Inspect `ironhorse-vm/src/compartment.rs`, `interp/host.rs` and
   `interp/natives/base64.rs` under the same VM source directory.
-  Existing host registration and reattachment are candidates for reuse.
+  The standalone path admits a single persistent internal binding.
   A byte-view brand check alone says nothing about detachment, current bounds or sharing.
   Preserve `ironhorse-vm/tests/host_callables.rs` cases
   `guest_throw_and_promise_jobs_share_dispatch` and
   `ignored_meter_stop_is_terminal_and_siblings_recover`.
-- **D. Consumer.** Review `../endo/src/ironhorse_engine.rs` and the legacy controls in
+- **D. Consumer.** Compare `../endo/src/ironhorse_delivery.rs` with the inherited
+  `../endo/src/ironhorse_engine.rs` and the legacy controls in
   `../endo/tests/ironhorse_store_worker.rs` and `../endo/tests/ironhorse_meter_bounds.rs`.
   The existing worker applies a cadence, treats a throw as rewind and can flush on close.
   Preserve `cadence_policy_defers_flushes_and_schedules_collections` and
@@ -109,10 +112,11 @@ The [hardening experiment](../../targets/native/evidence/native-hardening.md) wi
 publication in a test adapter on short receipt.
 It did not establish consumer enforcement or preservation of a staged prefix.
 
-The existing machine-readable inventory and Python gate cover the hardening pilot only.
-They do not yet cover the Endo adapter or execute these M3 vectors.
-Before editing production behavior extend the inventory, recipe, impact and negative controls
-for all affected paths, including the adapter, supporting manifests and tests.
+The [delivery recipe](../../targets/native/recipes/native-delivery.json) now joins the
+production inventory, bidirectional impact report and named test gate.
+It includes the Endo adapter, its build inputs, VM and store controls.
+The packet and first check submission preceded production integration.
+Gate implementation and execution continued alongside implementation.
 Keep the old gate's stale-input and zero-test rejection.
 Take the candidate artifact, checkpoint, meter, root inventory and writer transaction through
 one integration review before assigning any production identity.
