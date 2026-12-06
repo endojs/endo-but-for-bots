@@ -1940,6 +1940,98 @@
       "source": "rust/engine/ironhorse-vm/src/interp/tests/repeated_pending_names.rs",
       "suite": "ironhorse_vm",
       "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "interp::link::prepared_iterator_tests::certified_suffix_updates_the_same_floor_and_global_cache_without_installer_lookup": {
+      "case": "interp::link::prepared_iterator_tests::certified_suffix_updates_the_same_floor_and_global_cache_without_installer_lookup",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/realm.rs",
+        "rust/engine/ironhorse-vm/src/interp/restore.rs",
+        "rust/engine/ironhorse-vm/src/interp/persist.rs",
+        "rust/engine/ironhorse-vm/src/interp/iterable.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/array.rs",
+        "rust/engine/spec/registries/native-iterator-ready-surface.md"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/interp/link.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "interp::link::prepared_iterator_tests::append_only_relink_retains_certificate_but_general_binding_invalidates_it": {
+      "case": "interp::link::prepared_iterator_tests::append_only_relink_retains_certificate_but_general_binding_invalidates_it",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/realm.rs",
+        "rust/engine/ironhorse-vm/src/interp/restore.rs",
+        "rust/engine/ironhorse-vm/src/interp/persist.rs",
+        "rust/engine/ironhorse-vm/src/interp/iterable.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/array.rs",
+        "rust/engine/spec/registries/native-iterator-ready-surface.md"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/interp/link.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "interp::link::prepared_iterator_tests::iterator_surface_rechecks_cached_ids_and_allows_legacy_repairs": {
+      "case": "interp::link::prepared_iterator_tests::iterator_surface_rechecks_cached_ids_and_allows_legacy_repairs",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/realm.rs",
+        "rust/engine/ironhorse-vm/src/interp/restore.rs",
+        "rust/engine/ironhorse-vm/src/interp/persist.rs",
+        "rust/engine/ironhorse-vm/src/interp/iterable.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/array.rs",
+        "rust/engine/spec/registries/native-iterator-ready-surface.md"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/interp/link.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "interp::link::prepared_iterator_tests::shared_reference_machine_skips_standalone_iterator_preparation": {
+      "case": "interp::link::prepared_iterator_tests::shared_reference_machine_skips_standalone_iterator_preparation",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/realm.rs",
+        "rust/engine/ironhorse-vm/src/interp/restore.rs",
+        "rust/engine/ironhorse-vm/src/interp/persist.rs",
+        "rust/engine/ironhorse-vm/src/interp/iterable.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/array.rs",
+        "rust/engine/spec/registries/native-iterator-ready-surface.md"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/interp/link.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
     }
   },
   "id": "native-delivery",
@@ -2056,7 +2148,11 @@
         "static_typed_array_from_keeps_its_combined_price",
         "interp::link::pending_dependency_tests::dependency_vocabulary_fits_the_byte_limit_and_has_one_group_per_name",
         "interp::link::pending_dependency_tests::repeated_suffix_that_exhausts_during_expansion_preserves_legacy_installation",
-        "interp::tests::repeated_pending_names::repeated_pending_names_match_legacy_positional_installation"
+        "interp::tests::repeated_pending_names::repeated_pending_names_match_legacy_positional_installation",
+        "interp::link::prepared_iterator_tests::certified_suffix_updates_the_same_floor_and_global_cache_without_installer_lookup",
+        "interp::link::prepared_iterator_tests::append_only_relink_retains_certificate_but_general_binding_invalidates_it",
+        "interp::link::prepared_iterator_tests::iterator_surface_rechecks_cached_ids_and_allows_legacy_repairs",
+        "interp::link::prepared_iterator_tests::shared_reference_machine_skips_standalone_iterator_preparation"
       ],
       "node": "native-array-item-attributes",
       "pending": "Independently verify push, indexed reads, sparse source admission and the cost of observable iteration."
@@ -2253,7 +2349,11 @@
         "static_typed_array_from_keeps_its_combined_price",
         "interp::link::pending_dependency_tests::dependency_vocabulary_fits_the_byte_limit_and_has_one_group_per_name",
         "interp::link::pending_dependency_tests::repeated_suffix_that_exhausts_during_expansion_preserves_legacy_installation",
-        "interp::tests::repeated_pending_names::repeated_pending_names_match_legacy_positional_installation"
+        "interp::tests::repeated_pending_names::repeated_pending_names_match_legacy_positional_installation",
+        "interp::link::prepared_iterator_tests::certified_suffix_updates_the_same_floor_and_global_cache_without_installer_lookup",
+        "interp::link::prepared_iterator_tests::append_only_relink_retains_certificate_but_general_binding_invalidates_it",
+        "interp::link::prepared_iterator_tests::iterator_surface_rechecks_cached_ids_and_allows_legacy_repairs",
+        "interp::link::prepared_iterator_tests::shared_reference_machine_skips_standalone_iterator_preparation"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."

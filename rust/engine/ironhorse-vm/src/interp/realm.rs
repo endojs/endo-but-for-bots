@@ -251,7 +251,7 @@ impl Interp {
         // run and put the real evaluator back -- see
         // [`Self::reassert_function_constructors`].
         self.reassert_function_constructors(&minted);
-        self.mark_lockdown_complete();
+        self.finish_lockdown();
         Ok(())
     }
 
@@ -413,7 +413,7 @@ impl Interp {
         // Re-assert step 2 after step 5, which can have run guest code
         // through a Proxy trap -- see `reassert_function_constructors`.
         self.reassert_function_constructors(&minted);
-        self.mark_lockdown_complete();
+        self.finish_lockdown();
         Ok(Slot::undefined())
     }
 
@@ -552,6 +552,10 @@ impl Interp {
     fn mark_lockdown_complete(&mut self) {
         self.slots.get_mut(self.lockdown_complete).value = Payload::Boolean(true);
         self.realm.intrinsics().locked_down.set(true);
+    }
+
+    fn finish_lockdown(&mut self) {
+        self.mark_lockdown_complete();
         if self.meter.delivery.is_none() {
             self.derive_prepared_iterator_surface();
         }
@@ -852,6 +856,8 @@ impl Interp {
                     .do_harden(&[], Slot::of(Kind::Reference, Payload::Reference(root)))
                     .expect("pristine intrinsic graph must admit transitive freezing");
             }
+            // This machine is being constructed for a shared realm. Its
+            // standalone iterator proof would be discarded on restore.
             machine.mark_lockdown_complete();
         }
         machine.realm = std::rc::Rc::new(Realm {

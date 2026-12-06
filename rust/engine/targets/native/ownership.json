@@ -1372,7 +1372,8 @@
         "IH-U8H-RESUME-1",
         "IH-WAKE-ACCOUNTING-1",
         "IH-WAKE-POINT-1",
-        "IH-WAKE-QUIET-1"
+        "IH-WAKE-QUIET-1",
+        "IH-ARR-SOURCE-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/interp/persistence.rs": {
@@ -1494,7 +1495,9 @@
         "IH-U8H-RESUME-1",
         "IH-WAKE-ACCOUNTING-1",
         "IH-WAKE-POINT-1",
-        "IH-WAKE-QUIET-1"
+        "IH-WAKE-QUIET-1",
+        "IH-ARR-SOURCE-1",
+        "IH-DLV-WORK-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/interp/roots.rs": {

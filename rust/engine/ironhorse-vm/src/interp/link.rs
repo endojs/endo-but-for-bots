@@ -239,6 +239,16 @@ mod prepared_iterator_tests {
     }
 
     #[test]
+    fn shared_reference_machine_skips_standalone_iterator_preparation() {
+        let machine = Interp::new_shared_realm_machine();
+        assert!(machine.realm.intrinsics().is_locked_down());
+        assert!(machine
+            .intrinsic_link_slots
+            .prepared_iterator_surface
+            .is_none());
+    }
+
+    #[test]
     fn append_only_relink_retains_certificate_but_general_binding_invalidates_it() {
         let mut vm = locked_machine();
         let (code, names) = ironhorse_compile::compile_atoms("readySurfaceRelink;").unwrap();

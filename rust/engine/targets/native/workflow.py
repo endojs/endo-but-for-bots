@@ -77,6 +77,15 @@ PENDING_NAME_CASES = {
     "interp::tests::restored_duplicate_trigger_still_installs_its_implicit_dependency",
     "interp::tests::pending_names_repair_omitted_history_for_an_existing_ordinary_global",
 }
+PREPARED_ITERATOR_CASES = {"interp::link::prepared_iterator_tests::" + case for case in (
+    "shared_reference_machine_skips_standalone_iterator_preparation",
+    "certified_suffix_updates_the_same_floor_and_global_cache_without_installer_lookup",
+    "append_only_relink_retains_certificate_but_general_binding_invalidates_it",
+    "iterator_surface_rechecks_cached_ids_and_allows_legacy_repairs",
+)}
+PREPARED_ITERATOR_HELPERS = [f"{VM}/src/interp/{path}" for path in (
+    "realm.rs", "restore.rs", "persist.rs", "iterable.rs", "natives/array.rs",
+)] + ["rust/engine/spec/registries/native-iterator-ready-surface.md"]
 PENDING_NAME_HELPERS = [f"{VM}/src/{path}" for path in (
     "interp/link.rs", "interp/realm.rs", "interp/shared_persist.rs", "symbols.rs",
 )]
@@ -201,7 +210,7 @@ ITERATOR_LOOKUP_HELPERS = ["rust/engine/spec/registries/native-iterator-lookup-t
 ]
 ARRAY_SOURCE_CASES = (
     ARRAY_SOURCE_BOUNDARY_CASES | PENDING_NAME_CASES | INTRINSIC_CASES | ITERATOR_LOOKUP_WORK
-    | COMBINED_REQUIREMENTS["IH-ARR-SOURCE-1"] | {ARRAY_INDEX_CASE}
+    | PREPARED_ITERATOR_CASES | COMBINED_REQUIREMENTS["IH-ARR-SOURCE-1"] | {ARRAY_INDEX_CASE}
 )
 TYPED_SORT_EXTENTS = "value::dirty_tests::typed_sort_subrange_loads_and_dirties_only_covering_extents"
 TYPED_SORT_UNIT_PREFIX = "interp::natives::buffer::typed_sort_t1::typed_sort_t1_tests::"
@@ -257,7 +266,7 @@ BOUNDARY_CASES = ARRAY_SOURCE_BOUNDARY_CASES | TYPED_SORT_BOUNDARY_CASES | COMBI
     "relink_admission::a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation",
 }
 DELIVERY_CASES = {
-    *ITERATOR_LOOKUP_WORK, ITERATOR_LOOKUP_PROFILE,
+    *ITERATOR_LOOKUP_WORK, ITERATOR_LOOKUP_PROFILE, *PREPARED_ITERATOR_CASES,
     *RESTORE_RESERVE_REQUIREMENTS, *RELINK_CASES, *HOST_ADMISSION_CASES,
     *BOUNDARY_CASES, *TYPED_SORT_CASES, *PENDING_NAME_CASES, *INTRINSIC_CASES,
     *COMBINED_VM_CASES, *FUNCTION_RESTORE_CASES,
@@ -995,10 +1004,13 @@ def audit_witnesses(recipe, mode):
                     "package": "ironhorse-vm", "features": ["consensus", "native-view-harden"],
                     "suite": "ironhorse_vm",
                 }, f"{name}: intrinsic/discovery unit configuration changed")
-            if name == ARRAY_INDEX_CASE or name in PENDING_NAME_CASES:
+            if name == ARRAY_INDEX_CASE or name in PENDING_NAME_CASES or name in PREPARED_ITERATOR_CASES:
                 helpers = PENDING_NAME_HELPERS if name in PENDING_NAME_CASES else [f"{VM}/src/interp/property.rs"]
                 source = DUPLICATE_NAME_SOURCES.get(name, f"{VM}/src/interp/tests.rs")
-                if name in DUPLICATE_NAME_SOURCES:
+                if name in PREPARED_ITERATOR_CASES:
+                    source = f"{VM}/src/interp/link.rs"
+                    helpers = PREPARED_ITERATOR_HELPERS
+                elif name in DUPLICATE_NAME_SOURCES:
                     helpers = [path for path in helpers if path != source]
                     helpers += [f"{VM}/src/interp/tests.rs",
                                 "rust/engine/spec/registries/native-combined-source-work.md"]
