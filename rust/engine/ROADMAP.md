@@ -13,9 +13,9 @@ Use the [specification](spec/nodes/native-uint8array-harden.md) for the pilot co
 
 | Step | State | Exit condition |
 | --- | --- | --- |
-| M0 | Measuring the upstream baseline | [Native evidence](targets/native/evidence/README.md) identifies the exact builds, observations and gaps. |
-| M1 | Graph, inventory and inherited smoke checks in place | Trace a requirement to owned paths and executable checks in both directions. Reject stale and empty evidence. Keep inherited tests distinct from independent qualification. |
-| M2 | Baseline failure reproduced | Pass both 100 MiB hardening shapes, work counters and fresh-process rollback under a separate schedule while preserving historical behavior. |
+| M0 | Upstream baseline recorded | [Native evidence](targets/native/evidence/README.md) covers the paired workloads, rollback, Map, strict Script and application results. Full-profile ratchets and idle-machine limits remain open. |
+| M1 | Operational for the pilot | [Trace](targets/native/evidence/impact-integrity.json) connects owned paths, requirements and tests. The gate rejects stale, empty and misidentified runs. Independent qualification is open. |
+| M2 | [Experimental U1 pilot passes](targets/native/evidence/native-hardening.md) | Both 100 MiB shapes publish and reopen. Complete scratch and resumed work accounting, independent adjudication and consumer-level rollback remain open. |
 | M3 | Pending | Run to quiescence, preserve the successful prefix when B fails and let the consumer publish the heap, input frontier and ordered outputs atomically. |
 | M4 | Pending | Read one marker in a million-entry Map without decoding unrelated bodies. Verify edits, live iteration, pins and exact tracing across restart. |
 | M5 | Pending | Verify portable code admission and resume compartments, shared captures, pending promises and async frames with identical behavior and fuel. |
@@ -29,6 +29,17 @@ Add a contract, vectors, an ownership mapping and failed or missing evidence bef
 another behavior.
 Version incompatible changes and retain the corresponding legacy behavior.
 Escalate a forced migration or a change that requires replacing an engine subsystem.
+
+## Next change
+
+Draft and review the M3 contract and failure vectors before editing the consumer.
+Start from the [grouped rollback failure](targets/native/evidence/paired/README.md).
+Have A stage an edit and output, exhaust B, then retry only B.
+Require the same state, ordered outputs and input frontier as uninterrupted execution.
+Crash on both sides of publication and open a fresh process to determine what is visible.
+Keep receipt enforcement distinct from the VM's periodic meter check.
+Track the upstream global Proxy setter failure separately in the
+[language baseline](targets/native/evidence/README.md#review-of-lost-passes).
 
 ## First checks
 
@@ -48,6 +59,8 @@ python3 -m unittest discover -s rust/engine/targets/native -p 'test_*.py'
 out=$(mktemp -d)
 python3 "$gate" run "$out/observation"
 python3 "$gate" verify "$out/observation"
+python3 "$gate" run "$out/pilot" --pilot
+python3 "$gate" verify "$out/pilot" --pilot
 ```
 
 The upstream graph reports generation status.

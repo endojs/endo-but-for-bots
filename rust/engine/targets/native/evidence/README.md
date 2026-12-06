@@ -107,3 +107,69 @@ and forwards commits without inspecting the consuming admission token.
 Only the scratch driver changes.
 Write counters unavailable in that arm remain unreported.
 The paired experiment uses the original driver with the revision substitution above.
+
+## Strict Script and application comparisons
+
+I compared the historical IronHorse `017ebfbe424fdb575b5e151d6496b8ef79774171`
+with the unmodified upstream base above.
+Both runs use PigIron `efcc278d14db35747edaa42bb299a534eaf45c01` and Test262
+`380d42b73e4b386bdd4364655ca130b03c3ba735`.
+All 38,181 path, variant, original source, executed body and harness digest tuples matched.
+The profile 69 inventory also selects 26 raw variants outside this strict run.
+It excludes 64,944 variants and leaves 568 unclassified.
+The exclusion ledger remains unreviewed.
+
+| Passes out of 38,181 | Historical | Current baseline | New passes | Lost passes |
+| --- | ---: | ---: | ---: | ---: |
+| PigIron, original helpers under lockdown | 3,524 | 3,524 | 0 | 0 |
+| IronHorse, original helpers under lockdown | 3,929 | 3,929 | 0 | 0 |
+| PigIron, own-method helper diagnostic | 24,943 | 24,943 | 0 | 0 |
+| IronHorse, own-method helper diagnostic | 33,485 | 33,540 | 69 | 14 |
+| IronHorse, unlocked control | 36,666 | 36,759 | 94 | 1 |
+
+Original locked helpers hit 34,172 IronHorse harness errors.
+The diagnostic defines methods directly on the helper prototypes.
+It leaves guest assignment to inherited frozen properties unchanged.
+In that diagnostic, 24,660 pass both, 8,880 pass only IronHorse, 283 pass only PigIron
+and 4,358 pass neither.
+IronHorse has 505 resource outcomes and one timeout in each of the last two arms.
+The aggregate improvement includes losses that need individual review.
+This comparison uses PigIron's selection and the native meter-10 baseline.
+IronHorse's own full-profile ratchets, the experimental schedule and release qualification
+remain separate work.
+
+See the [verdict matrix](verdicts.tsv.gz), [all 296 outcome changes](verdict-changes.tsv)
+and [category counts and binary digests](strict-summary.json).
+The [38 application observations](application-results.jsonl) matched the historical output
+byte for byte, including negative results.
+That comparison deliberately reuses the historical bundles, so it measures changes to the
+engine while holding application inputs fixed.
+
+Follow the [trial reproduction][language] using the two source pins above and four workers
+in `paired.py`.
+The engine archive must also contain `rust/endo/xsnap` and the pinned Moddable tree.
+Select the entire strict inventory with `--per-stratum 0`.
+Run `summarize.py` with the inventory and matrix arguments to verify coverage.
+Join the two matrices on path and variant and compare each arm separately.
+Preserve the original JSONL outputs to compare source and harness hashes.
+
+[language]: https://github.com/endojs/endo-but-for-bots/blob/43958514e62f8bb16cd5cbc5ce27d8340d445b54/rust/engine-trials/conformance.md#reproduction
+
+### Review of lost passes
+
+Thirteen locked diagnostic losses raise TypeError at deliberate writes to frozen intrinsics.
+Eleven still pass unlocked.
+Two default-derived-constructor tests also fail unlocked on both revisions when they replace
+the Array iterator.
+Keep that pre-existing constructor issue separate from the lockdown failures.
+
+The remaining loss, `test/staging/sm/Proxy/global-receiver.js`, occurs in both arms.
+A rerun with labelled assertions confirmed zero calls to the prototype Proxy's setter
+for a bare-name assignment.
+The global assignment path in `ironhorse-vm/src/interp/dispatch/environment.rs` can create
+an own property before dispatching the write.
+Investigate this upstream issue separately from hardening.
+Commit `f396147cf` changed the default global prototype.
+A null-prototype control passes through the test's catch fallback, which sets counters
+without exercising the Proxy.
+This could explain the historical pass, but the historical binary was not rerun for that probe.
