@@ -1,0 +1,25 @@
+Independent indexed publication checks
+
+Include checks.rs as a sibling of the existing M3 checks module. Register the
+entries from scripts() before fixture execution and give each exported check a
+fresh backend. Run against the same-profile resident oracle and disposable
+successor histories at each declared scale. Bootstrap the two specified Number
+keys with their original marker objects. The interior miss 1099511627778 must
+be absent, including in larger fixtures.
+
+map_pub_wake commits an endian-sensitive hit and an interior miss, with a
+reopen between them. map_pub_emit checks exact subview bytes, invalid view
+branding, successful return, mutation after emit and FIFO jobs after throw.
+map_pub_rollback checks one-short failure, publication of A alone, exact-budget
+retry of B and both durable replacement rows. map_pub_rollback_inspect uses a
+separate fresh history to examine the recovered private prefix after failure
+with half of B's measured budget. map_pub_abort tests explicit abort and
+reopen with A unpublished. map_pub_backlog checks cumulative undisposed A
+then B and original occurrence identities across reopen.
+
+The harness exposes settled receipts, frontier, consumer bytes and pending
+occurrences. The host-side runner owns independent frozen price derivation,
+phase tracing to locate fuel exhaustion, attach/write budgets, digest and
+head/token checks, faults, acknowledgement loss and disposition. Reopening
+checks observable durable state through the harness. Any required independent
+process observer and counter boundaries must be supplied by its runner.

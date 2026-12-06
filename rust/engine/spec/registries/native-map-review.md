@@ -122,3 +122,19 @@ Freeze exact paths and case identities in the recipe after reviewing the affecte
   release and pin witness. The staged gate remains independently adjudicated.
   Stop at mapped or observed if the required evidence is missing. A successful
   fixed-width numeric pilot supports the selection seam and access traces only.
+
+## Indexed publication
+
+The [successor decision](../decisions/native-indexed-publication.md) and
+[its vectors](native-indexed-publication-vectors.md) extend C, E and F.
+The isolated pilot cannot publish through the M3 consumer.
+At `2ad2e7657` the adapter has no M4P1 mode and native delivery refuses attached backing.
+The [eager failure](../../targets/native/evidence/m4/red/README.md) applies to open and replay.
+An independent Sol author received the reviewed vector draft and M3 harness packet
+in a fresh context on the shared filesystem.
+The [six checks](../../targets/native/fixtures/native-indexed-publication/checks.rs)
+cover the first small guest fixture.
+Use fresh histories with keys 1099511627776 and 1099511627780 on global Map `m` and
+markers 305419896 and 123 respectively.
+Execute the same checks against resident and reopened storage.
+Budget, scale, interruption and mixed-tuple controls remain separate obligations.

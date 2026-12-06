@@ -1297,6 +1297,16 @@
         "IH-MAP-FORMAT-1"
       ]
     },
+    "rust/engine/targets/native/fixtures/native-indexed-publication/checks.rs": {
+      "scope": "retained-review",
+      "owner": "native workflow",
+      "requirements": [
+        "IH-DLV-ROLLBACK-1",
+        "IH-MAP-PUBLISH-1",
+        "IH-PUB-OUTBOX-1",
+        "IH-WAKE-RELEASE-1"
+      ]
+    },
     "rust/engine/targets/native/map/budgets.json": {
       "scope": "retained-review",
       "owner": "native workflow",
