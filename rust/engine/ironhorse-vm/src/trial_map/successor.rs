@@ -1,4 +1,4 @@
-//! Bounded, staged Number Map edits over an immutable, scoped source.
+//! Bounded, staged Map edits over an immutable, scoped source.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
@@ -62,6 +62,11 @@ pub enum SourceFault {
     Corrupt,
 }
 
+/// Selects immutable base rows and their ordinal neighbors.
+///
+/// A source for reference publication validates each reference position in a
+/// selected row against its committed heap before returning the row. Neighbor
+/// seeks return orders alone and do not validate or load entry payloads.
 pub trait Source {
     fn by_key(&self, base: Base, key: TrialMapKey) -> Result<Option<Row>, SourceFault>;
     fn at_or_after(&self, base: Base, q: u64) -> Result<Option<Row>, SourceFault>;
@@ -305,18 +310,21 @@ struct Plan {
     debit: u64,
 }
 
-fn number_key(slot: Slot) -> Result<TrialMapKey, Refusal> {
+/// Canonical tagged Number or non-null object identity for reference publication.
+pub fn reference_key(slot: Slot) -> Option<TrialMapKey> {
+    if matches!(slot.value, Payload::Reference(index) if index.is_null()) {
+        return None;
+    }
     trial_map_key(slot)
-        .filter(|key| key[0] == 0)
-        .ok_or(Refusal::Key)
 }
 
-/// Fixed-width guest values admitted by the durable point-only profile.
+/// Fixed-width guest values admitted by the durable primitive profiles.
 pub fn primitive_value_allowed(slot: Slot) -> bool {
     trial_map_value_allowed(slot) && slot.kind != crate::Kind::Reference
 }
 
-fn value_allowed(slot: Slot) -> bool {
+/// Fixed-width guest values admitted by reference publication.
+pub fn reference_value_allowed(slot: Slot) -> bool {
     trial_map_value_allowed(slot)
         && !matches!(slot.value, Payload::Reference(index) if index.is_null())
 }
@@ -340,11 +348,11 @@ enum Input {
 }
 
 impl Input {
-    fn validate(edit: Edit) -> Result<Self, Refusal> {
+    fn validate(edit: Edit, mode: Mode) -> Result<Self, Refusal> {
         match edit {
             Edit::Set { key, value } => {
-                let canonical = number_key(key)?;
-                if !value_allowed(value) {
+                let canonical = mode.key(key)?;
+                if !reference_value_allowed(value) {
                     return Err(Refusal::Value);
                 }
                 let key = match key.value {
@@ -357,7 +365,7 @@ impl Input {
                     value: Slot::of(value.kind, value.value),
                 })
             }
-            Edit::Delete { key } => Ok(Self::Delete(number_key(key)?)),
+            Edit::Delete { key } => Ok(Self::Delete(mode.key(key)?)),
             Edit::Clear => Ok(Self::Clear),
         }
     }
@@ -381,9 +389,9 @@ impl Owner {
             || !canonical_entry(row.key)
             || matches!(row.key.value, Payload::Number(n) if n.to_bits() == (-0.0_f64).to_bits())
             || !canonical_entry(row.value)
-            || number_key(row.key) != Ok(row.canonical_key)
-            || !value_allowed(row.value)
-            || (mode.primitive_only() && !primitive_value_allowed(row.value))
+            || mode.key(row.key) != Ok(row.canonical_key)
+            || !reference_value_allowed(row.value)
+            || (mode.primitive_values_only() && !primitive_value_allowed(row.value))
             || (mode != Mode::Point && self.roots.mask_end(row.order.ordinal).is_some())
         {
             return Err(SourceFault::Corrupt);
@@ -663,11 +671,22 @@ enum Mode {
     Experimental,
     Point,
     Cursor,
+    Reference,
 }
 
 impl Mode {
-    fn primitive_only(self) -> bool {
+    fn durable(self) -> bool {
         self != Self::Experimental
+    }
+
+    fn primitive_values_only(self) -> bool {
+        matches!(self, Self::Point | Self::Cursor)
+    }
+
+    fn key(self, slot: Slot) -> Result<TrialMapKey, Refusal> {
+        reference_key(slot)
+            .filter(|key| key[0] == 0 || self == Self::Reference)
+            .ok_or(Refusal::Key)
     }
 }
 
@@ -712,6 +731,16 @@ impl Group {
         Self::with_mode(source, epoch, headers, inventory, Mode::Cursor)
     }
 
+    /// Attach the durable reference profile with live successor cursors.
+    pub fn new_reference(
+        source: Rc<dyn Source>,
+        epoch: u64,
+        headers: &[Header],
+        inventory: Inventory,
+    ) -> Result<Self, Error<Infallible>> {
+        Self::with_mode(source, epoch, headers, inventory, Mode::Reference)
+    }
+
     fn with_mode(
         source: Rc<dyn Source>,
         epoch: u64,
@@ -719,7 +748,7 @@ impl Group {
         inventory: Inventory,
         mode: Mode,
     ) -> Result<Self, Error<Infallible>> {
-        if !(1..=2).contains(&headers.len()) || (mode.primitive_only() && headers.len() != 1) {
+        if !(1..=2).contains(&headers.len()) || (mode.durable() && headers.len() != 1) {
             return Err(Refusal::Header.into());
         }
         let mut owners = BTreeMap::<u32, Owner>::new();
@@ -765,11 +794,11 @@ impl Group {
     }
 
     pub(crate) fn admits_map_cursors(&self) -> bool {
-        self.mode == Mode::Cursor
+        matches!(self.mode, Mode::Cursor | Mode::Reference)
     }
 
     pub(crate) fn matches_durable_header(&self, header: Header) -> bool {
-        self.mode.primitive_only()
+        self.mode.durable()
             && self
                 .owners
                 .get(&header.owner)
@@ -803,7 +832,7 @@ impl Group {
     pub fn point(&self, owner: u32, key: Slot) -> Result<Option<Row>, Error<Infallible>> {
         let owner = self.owner(owner)?;
         Ok(owner
-            .select(self.source.as_ref(), number_key(key)?, self.mode)?
+            .select(self.source.as_ref(), self.mode.key(key)?, self.mode)?
             .map(Selected::row))
     }
 
@@ -828,12 +857,12 @@ impl Group {
         if !self.owners.contains_key(&owner) {
             return Err(Refusal::Owner.into());
         }
-        if self.mode.primitive_only()
+        if self.mode.primitive_values_only()
             && matches!(edit, Edit::Set { value, .. } if !primitive_value_allowed(value))
         {
             return Err(Refusal::Value.into());
         }
-        let input = Input::validate(edit)?;
+        let input = Input::validate(edit, self.mode)?;
         if self.calls == CALL_CAP {
             return Err(Refusal::Calls.into());
         }

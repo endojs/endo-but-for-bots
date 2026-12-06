@@ -53,6 +53,7 @@ struct Fixture {
     fault: Cell<Option<Fault>>,
     reference_checks: Cell<u32>,
     live_reference: Cell<Option<SlotIndex>>,
+    live_key_reference: Cell<Option<SlotIndex>>,
 }
 
 impl Fixture {
@@ -81,6 +82,7 @@ impl Fixture {
             fault: Cell::new(None),
             reference_checks: Cell::new(0),
             live_reference: Cell::new(None),
+            live_key_reference: Cell::new(None),
         })
     }
 
@@ -107,6 +109,12 @@ impl Fixture {
         let Some(mut row) = row.copied() else {
             return Ok(None);
         };
+        if let Payload::Reference(index) = row.key.value {
+            self.reference_checks.set(self.reference_checks.get() + 1);
+            if self.live_key_reference.get() != Some(index) {
+                return Err(SourceFault::Corrupt);
+            }
+        }
         if let Payload::Reference(index) = row.value.value {
             self.reference_checks.set(self.reference_checks.get() + 1);
             if self.live_reference.get() != Some(index) {
@@ -944,4 +952,170 @@ fn durable_cursor_preserves_primitive_gate_and_sparse_successor() {
         Group::new_cursor(source, EPOCH, &[one, two], inventory(2)),
         Err(Error::Refused(Refusal::Header))
     ));
+}
+
+fn reference(index: u32) -> Slot {
+    Slot::of(Kind::Reference, Payload::Reference(SlotIndex(index)))
+}
+
+fn object_key(index: u32) -> TrialMapKey {
+    let mut key = [1; 9];
+    key[1..].copy_from_slice(&u64::from(index).to_be_bytes());
+    key
+}
+
+#[test]
+fn reference_mode_preserves_identity_and_cursors() {
+    let h = header(7, 2, 2);
+    let key = reference(0);
+    let shared = reference(42);
+    let object_row = Row {
+        key,
+        canonical_key: object_key(0),
+        ..row(h, 0, 0, shared)
+    };
+    let source = Fixture::new(&[h], vec![object_row, row(h, 1, 0, shared)]);
+    source.live_key_reference.set(Some(SlotIndex(0)));
+    source.live_reference.set(Some(SlotIndex(42)));
+    let mut group = Group::new_reference(source.clone(), EPOCH, &[h], inventory(2)).unwrap();
+    assert!(source.take_seeks().is_empty());
+    assert_eq!(group.point(7, key).unwrap(), Some(object_row));
+    assert_eq!(
+        group.point(7, Slot::number(-0.0)).unwrap().unwrap().value,
+        shared
+    );
+    let mut fresh = reference(43);
+    assert_eq!(group.point(7, fresh).unwrap(), None);
+    assert_eq!(source.take_seeks(), [Seek::Point; 3]);
+    assert_eq!(source.reference_checks.get(), 3);
+
+    fresh.next = SlotIndex(8);
+    fresh.id = 12;
+    fresh.flag = 1;
+    assert_eq!(
+        apply(
+            &mut group,
+            7,
+            Edit::Set {
+                key: fresh,
+                value: fresh
+            },
+            49_201
+        ),
+        Effect::Inserted
+    );
+    let appended = group.point(7, fresh).unwrap().unwrap();
+    assert_eq!(appended.key, reference(43));
+    assert_eq!(appended.value, reference(43));
+    assert_eq!(appended.order.ordinal, 2);
+    assert_eq!(source.take_seeks(), [Seek::Point]);
+    assert_eq!(group.next(7, 0).unwrap(), Some(object_row));
+    apply(&mut group, 7, Edit::Delete { key }, 32_777);
+    assert_eq!(group.next(7, 0).unwrap().unwrap().order.ordinal, 1);
+    apply(&mut group, 7, Edit::Clear, 16_400);
+    assert_eq!(group.next(7, 2).unwrap(), None);
+    let mut nan = Slot::number(f64::NAN);
+    nan.value = Payload::Number(f64::from_bits(0x7ff8_0000_0000_0010));
+    for (key, canonical) in [(Slot::number(-0.0), 0.0), (nan, f64::NAN)] {
+        let value = Slot::number(-0.0);
+        assert_eq!(
+            apply(&mut group, 7, Edit::Set { key, value }, 49_201),
+            Effect::Inserted
+        );
+        let row = group.point(7, Slot::number(canonical)).unwrap().unwrap();
+        assert_eq!(row.canonical_key, number_key(canonical));
+        assert!(matches!(row.key.value, Payload::Number(n) if n.to_bits() == canonical.to_bits()));
+        assert!(
+            matches!(row.value.value, Payload::Number(n) if n.to_bits() == (-0.0_f64).to_bits())
+        );
+    }
+
+    let second = header(8, 0, 0);
+    assert!(matches!(
+        Group::new_reference(source.clone(), EPOCH, &[h, second], inventory(2)),
+        Err(Error::Refused(Refusal::Header))
+    ));
+    for old_group in [
+        Group::new(source.clone(), EPOCH, &[h], inventory(2)),
+        Group::new_cursor(source.clone(), EPOCH, &[h], inventory(2)),
+        Group::new_point_only(source.clone(), EPOCH, &[h], inventory(2)),
+    ] {
+        assert_eq!(
+            old_group.unwrap().point(7, key),
+            Err(Error::Refused(Refusal::Key))
+        );
+    }
+}
+
+#[test]
+fn reference_mode_rejects_invalid_selected_rows() {
+    let h = header(7, 1, 1);
+    let key = reference(0);
+    let good = Row {
+        key,
+        canonical_key: object_key(0),
+        ..row(h, 0, 0, reference(42))
+    };
+    for (live_key, live_value, fault) in [
+        (None, Some(SlotIndex(42)), None),
+        (Some(SlotIndex(0)), None, None),
+        (
+            Some(SlotIndex(0)),
+            Some(SlotIndex(42)),
+            Some(Fault::WrongKey),
+        ),
+        (
+            Some(SlotIndex(0)),
+            Some(SlotIndex(42)),
+            Some(Fault::WrongScope),
+        ),
+        (
+            Some(SlotIndex(0)),
+            Some(SlotIndex(42)),
+            Some(Fault::LinkedValue),
+        ),
+    ] {
+        let source = Fixture::new(&[h], vec![good]);
+        source.live_key_reference.set(live_key);
+        source.live_reference.set(live_value);
+        source.fault.set(fault);
+        let mut group = Group::new_reference(source.clone(), EPOCH, &[h], inventory(1)).unwrap();
+        assert_eq!(
+            group.point(7, key),
+            Err(Error::Source(SourceFault::Corrupt))
+        );
+        assert_eq!(group.next(7, 0), Err(Error::Source(SourceFault::Corrupt)));
+        for edit in [
+            Edit::Delete { key },
+            Edit::Set {
+                key,
+                value: Slot::undefined(),
+            },
+        ] {
+            assert_eq!(
+                group.edit(7, edit, |_| -> Result<(), Infallible> {
+                    panic!("invalid base row admitted")
+                }),
+                Err(Error::Source(SourceFault::Corrupt))
+            );
+        }
+        assert_eq!(
+            source.take_seeks(),
+            [Seek::Point, Seek::Lower(0), Seek::Point, Seek::Point]
+        );
+        assert!(group.deltas().is_empty());
+    }
+    let source = Fixture::new(&[h], vec![good]);
+    let mut group = Group::new_reference(source.clone(), EPOCH, &[h], inventory(1)).unwrap();
+    let null = reference(SlotIndex::NULL.0);
+    assert_eq!(group.point(7, null), Err(Error::Refused(Refusal::Key)));
+    assert_eq!(
+        group.edit(
+            7,
+            Edit::Set { key, value: null },
+            |_| -> Result<(), Infallible> { panic!("null reference admitted") }
+        ),
+        Err(Error::Refused(Refusal::Value))
+    );
+    assert!(source.take_seeks().is_empty());
 }
