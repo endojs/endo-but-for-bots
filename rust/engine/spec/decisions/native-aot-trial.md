@@ -17,6 +17,8 @@ Rebuild executable linked buffers from verified bytes.
 Use immutable trusted pregrants and a loader-only binary.
 Preserve retained readers and use independent reversible scratch histories for the new tuple.
 Qualify literal, closure, suspension and the M4 combined fixture in order.
+Use the [native portable closure contract](../registries/native-aot-closure-trial.md)
+and its independently derived metadata for the closure step.
 
 ## Alternatives
 

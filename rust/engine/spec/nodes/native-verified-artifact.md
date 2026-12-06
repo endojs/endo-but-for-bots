@@ -55,6 +55,10 @@ Legacy entry points retain their source compilation behavior.
 
 ## Vectors
 
+The [portable closure trial](../registries/native-aot-closure-trial.md) checks
+ordinary inline entries and shared mutable cells in a compiler-free loader,
+then checks those callable references through a separately rooted checkpoint.
+
 [A1 and A2](../registries/native-code-restart-vectors.md) cover canonical bytes, verifier limits
 and compartment grants. R1 and F1 carry the verified identities through restore.
 

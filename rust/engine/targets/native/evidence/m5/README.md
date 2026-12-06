@@ -70,3 +70,20 @@ The next trial can use these cases to check a bounded validator that follows inl
 function entries, tracks lexical cells and verifies that sibling captures share a cell.
 Executing the resulting artifact in a fresh compiler-free loader is the first check.
 Restoring both callable entries and their shared cell from a checkpoint is a later check.
+
+## Executing captured code without the compiler
+
+At `e8242a1f0`, a separate native VM executable ran the archived code and symbol
+atoms and two additional ordinary closures. An offline producer supplied the same
+trusted lockdown program. The VM binary's locked Cargo build contained neither
+the compiler nor the runtime package. The original five results, fuel receipts
+and dispatch counts matched the archive. A program with two distinct cells starting
+at 4 returned 5566 in 70 dispatches (4,971,656 raw fuel). A symbol-free arrow
+evaluating `17 * 3 + 2` returned 53 in 18 dispatches (1,461,792 raw fuel).
+
+The [execution and metadata packet](closure-execution.tar.xz) contains both executables'
+sources, commands, dependency lists, bytecode and results at `b1cf002be` and
+`e8242a1f0`. A separate bytecode walk derives expected metadata for 18 entry
+ranges and reproduces the seven dispatch totals. Only the existing literal packet
+has verified artifact admission. The observed raw-byte execution establishes a runtime
+baseline for the [portable closure trial](../../../../spec/registries/native-aot-closure-trial.md).
