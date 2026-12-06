@@ -34,6 +34,7 @@ BOUNDARY_CASES = {
     "relink_admission::a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation",
 }
 DELIVERY_CASES = BOUNDARY_CASES | {
+    "interp::delivery::q1::q1_publication_refuses_each_in_flight_boundary",
     "ironhorse_delivery::tests::changed_charging_points_refuse_restore_with_identical_weights",
     "native_relink_slot_refusal_is_admission_before_guest_execution",
     "slot_exhaustion_uses_the_slot_limit_and_bypasses_guest_handlers",

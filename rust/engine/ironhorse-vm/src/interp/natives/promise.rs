@@ -917,6 +917,8 @@ impl Interp {
             if self.id_space_exhausted {
                 return Err(Step::Host(Halt::Refused("property-key:id-space-exhausted")));
             }
+            #[cfg(all(test, feature = "deterministic-math"))]
+            crate::interp::delivery::q1::observe_between_jobs(self);
             let Some(job) = self.promise_jobs.pop_front() else {
                 return Ok(());
             };

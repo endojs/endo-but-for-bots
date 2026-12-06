@@ -1208,7 +1208,12 @@ fn checkpoint_to_store_core(
     // here: a live machine's stored ids come only from minting, and the
     // audit exists for bytes crossing into or out of a store, which
     // begin, import and publication run it on.
-    if !interp.is_quiescent() || (publication.is_some() && interp.has_pending_jobs()) {
+    let quiescent = if publication.is_some() {
+        interp.is_publication_quiescent()
+    } else {
+        interp.is_quiescent()
+    };
+    if !quiescent {
         return Err(StoreError::MachineNotQuiescent);
     }
     if let Some(row) = interp.stored_unpersistable_row_at_checkpoint() {
