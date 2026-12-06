@@ -49,7 +49,7 @@ The ordinary Program retains its thread-sharing traits.
 A changed child grant is rejected when reopening a history.
 The [populated fulfillment test](authorized-consumer-scale.md) exercises guest object keys
 at 1,024 and one million live values through the same adapter.
-The [consumer vector](../../../spec/registries/native-authorized-child-consumer.md) also
+The [consumer vector](../../../../spec/registries/native-authorized-child-consumer.md) also
 calls for explicit throw admission and execution on physically pruned histories.
 The [existing pruning comparison](live-staged-recovery.md) exercises the underlying engine
 and store directly.
@@ -74,7 +74,7 @@ allocator manifest fields other than pairing tokens and small-state hashes.
 
 A separate control retained the general literal `throw 93;` refusal during profile-5
 admission, both alone and in the original prethrow-write and FIFO-job source.
-The [admission proposal](../../../spec/registries/native-authorized-child-consumer.md#explicit-root-throw-admission)
+The [admission proposal](../../../../spec/registries/native-authorized-child-consumer.md#explicit-root-throw-admission)
 records the distinction and remaining controls.
 
 ## Admission and replay capacity
