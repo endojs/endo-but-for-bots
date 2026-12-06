@@ -201,6 +201,25 @@ impl ProjectionImage {
         self.graph.add_strong(owner, target)
     }
 
+    fn check_collections(&mut self, index: collections::Key) -> Result<(), StoreError> {
+        match self.collections.verify(index)? {
+            collections::Joined::Entry { owner, key, value } => {
+                for target in key.into_iter().chain(value) {
+                    self.require_guest_value(target)?;
+                    self.edge(Object(owner), target)?;
+                }
+            }
+            collections::Joined::Iterator {
+                owner,
+                source: Some(source),
+            } => {
+                self.edge(Object(owner), Object(source))?;
+            }
+            collections::Joined::Iterator { source: None, .. } | collections::Joined::NoEdges => {}
+        }
+        Ok(())
+    }
+
     fn observe(&mut self, key: &PointKey, value: &[u8]) -> Result<(), StoreError> {
         let adapter_point = self.bridge.observe(key, value)?;
         let drain_point = self.drains.observe(key, value)?;
@@ -316,9 +335,22 @@ impl ProjectionImage {
         Ok(())
     }
 
+    // The final endpoint sweep also sees internal activation edges. Check
+    // guest roles at the join, before that distinction is lost.
+    fn require_guest_value(&self, node: LocalNode) -> Result<(), StoreError> {
+        match node {
+            Object(id) => self.authority.require_guest_object(id),
+            LocalNode::DynamicSymbol(_)
+            | LocalNode::WellKnownSymbol(_)
+            | LocalNode::Intrinsic(_)
+            | LocalNode::ByteOut { .. } => Ok(()),
+            _ => Err(corrupt("private identity in guest value")),
+        }
+    }
+
     fn weak_endpoint(&mut self, node: LocalNode) -> Result<(), StoreError> {
         match node {
-            Object(id) => self.authority.require_weak_object(id)?,
+            Object(id) => self.authority.require_guest_object(id)?,
             LocalNode::DynamicSymbol(id) => self.scalars.require_weak_symbol(id)?,
             LocalNode::ByteOut {
                 authority,
@@ -345,6 +377,7 @@ impl ProjectionImage {
                 .add_weak_locator(token, WeakLocator::Token(owner, cell))?;
         }
         if let Some(held) = held {
+            self.require_guest_value(held)?;
             self.edge(Object(owner), held)?;
         }
         Ok(())
@@ -399,6 +432,7 @@ impl ProjectionImage {
                 self.weak_endpoint(key)?;
                 self.graph.add_weak_locator(key, WeakLocator::Map(owner))?;
                 if let Some(value) = value {
+                    self.require_guest_value(value)?;
                     self.node(value)?;
                     self.graph.add_ephemeron(Object(owner), key, value)?;
                 }
@@ -508,7 +542,7 @@ impl Verification<'_> {
             Phase::Collections(after) => match self.image.collections.next_key(after) {
                 Some(index) => {
                     self.grant.fuel.unit()?;
-                    self.check_collections(index)?;
+                    self.image.check_collections(index)?;
                     Phase::Collections(Some(index))
                 }
                 None => Phase::Scheduler(None),
@@ -881,25 +915,6 @@ impl Verification<'_> {
         Ok(())
     }
 
-    fn check_collections(&mut self, index: collections::Key) -> Result<(), StoreError> {
-        let image = &mut self.image;
-        match image.collections.verify(index)? {
-            collections::Joined::Entry { owner, key, value } => {
-                for target in key.into_iter().chain(value) {
-                    image.edge(Object(owner), target)?;
-                }
-            }
-            collections::Joined::Iterator {
-                owner,
-                source: Some(source),
-            } => {
-                image.edge(Object(owner), Object(source))?;
-            }
-            collections::Joined::Iterator { source: None, .. } | collections::Joined::NoEdges => {}
-        }
-        Ok(())
-    }
-
     fn check_scheduler(&mut self, index: promise_relationships::Key) -> Result<(), StoreError> {
         let image = &mut self.image;
         // The test observes these edges on known guest records. The cross-
@@ -1163,6 +1178,61 @@ pub(crate) use projection::witnesses;
 pub(crate) use projection::{measure, subsequent_edits};
 
 #[test]
+fn derived_scopes_cannot_supply_weak_map_values_or_registry_holdings() {
+    use crate::heap::{derived::DERIVED_SCOPE_TAG, object_key, ObjectId, OBJECT_ALLOCATION_KEY};
+    use core::num::NonZeroU64;
+
+    let owner = ObjectId::from_bytes(1u64.to_be_bytes());
+    let scope = ObjectId::from_bytes(2u64.to_be_bytes());
+    let payload = Some(Object(scope));
+    let target = LocalNode::Intrinsic("Map");
+    let cell = NonZeroU64::MIN;
+    for role in [
+        Joined::WeakMap {
+            owner,
+            key: target,
+            value: payload,
+        },
+        Joined::Cell {
+            owner,
+            cell,
+            target,
+            token: None,
+            held: payload,
+        },
+        Joined::Cleared {
+            owner,
+            cell,
+            collection: cell,
+            token: None,
+            held: payload,
+        },
+    ] {
+        let mut image = ProjectionImage::new(GraphBuilder::default(), RegistrationProfile::Cleanup);
+        image
+            .observe(
+                &PointKey {
+                    space: Space::Allocation,
+                    key: OBJECT_ALLOCATION_KEY.to_vec(),
+                },
+                &scope.to_bytes(),
+            )
+            .unwrap();
+        image
+            .observe(&object_key(scope, 1), &[DERIVED_SCOPE_TAG])
+            .unwrap();
+        image.authority.require_object(scope).unwrap();
+        image.node(Object(owner)).unwrap();
+        let error = image.join(role).unwrap_err();
+        assert_eq!(error.kind, StoreErrorKind::Corrupt);
+        assert!(
+            error.diagnostic.contains("derived scope"),
+            "{role:?}: {error:?}"
+        );
+    }
+}
+
+#[test]
 fn an_unknown_address_never_becomes_an_empty_edge_list() {
     let key = PointKey {
         space: crate::store::Space::Execution,
@@ -1190,4 +1260,70 @@ fn an_issued_scheduler_id_cannot_be_reused_for_another_record_family() {
         StoreErrorKind::Corrupt
     );
     image.claim_scheduler_id(2).unwrap();
+}
+
+#[test]
+fn active_strong_collection_memberships_require_guest_object_endpoints() {
+    use crate::{
+        heap::{derived::DERIVED_SCOPE_TAG, object_key, Heap, ObjectKind, Value},
+        store::{
+            finalization_inventory::{
+                advancing_budget, FinalizationInventorySource, InventoryResult,
+            },
+            MemoryStore, Store, StoreGroup,
+        },
+    };
+
+    let store = MemoryStore::new();
+    let mut group = store.begin(None).unwrap();
+    group.enable_finalization_cells_format().unwrap();
+    group.begin_delivery().unwrap();
+    let mut heap = Heap::new(&mut group);
+    let key = heap.allocate(ObjectKind::Ordinary).unwrap();
+    let value = heap.allocate(ObjectKind::Ordinary).unwrap();
+    let member = heap.allocate(ObjectKind::Ordinary).unwrap();
+    let map = heap.allocate(ObjectKind::Map).unwrap();
+    let set = heap.allocate(ObjectKind::Set).unwrap();
+    heap.map_set(map, &Value::Object(key), &Value::Object(value))
+        .unwrap();
+    heap.set_add(set, &Value::Object(member)).unwrap();
+    group.finish_delivery().unwrap();
+
+    let source = group.finalization_inventory().unwrap();
+    let budget = advancing_budget(64, 64).unwrap();
+    for substituted in [None, Some(key), Some(value), Some(member)] {
+        let header = substituted.map(|id| object_key(id, 1));
+        let mut image = ProjectionImage::new(GraphBuilder::default(), RegistrationProfile::Active);
+        let mut after = None;
+        loop {
+            match source.next_point(after.as_ref(), budget).outcome.unwrap() {
+                InventoryResult::Point { cursor, value } => {
+                    let record = if header.as_ref() == Some(cursor.key()) {
+                        &[DERIVED_SCOPE_TAG]
+                    } else {
+                        value.as_slice()
+                    };
+                    image.observe(cursor.key(), record).unwrap();
+                    after = Some(cursor);
+                }
+                InventoryResult::Exhausted => break,
+                InventoryResult::Deferred => panic!("small collection record deferred"),
+            }
+        }
+        let mut after = None;
+        let result = loop {
+            let Some(key) = image.collections.next_key(after) else {
+                break Ok(());
+            };
+            if let Err(error) = image.check_collections(key) {
+                break Err(error);
+            }
+            after = Some(key);
+        };
+        if substituted.is_some() {
+            assert_eq!(result.unwrap_err().kind, StoreErrorKind::Corrupt);
+        } else {
+            result.unwrap();
+        }
+    }
 }

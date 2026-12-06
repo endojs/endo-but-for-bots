@@ -351,6 +351,8 @@ and one unit before a membership check or validation probe.
 For a selected inventory point charge the logical value width in a single debit
 before copying its payload, including a logical packed Set mask.
 Charge the same logical width for an exact payload reread.
+For an active or previously cleared registration, charge a separate validation
+unit before checking the reread frame against the verified relationship.
 A verified Code cache hit discharges the same probe and payload debits as a miss.
 One relationship-family successor locates the next validation obligation.
 A hit pays a separate unit for validating it.

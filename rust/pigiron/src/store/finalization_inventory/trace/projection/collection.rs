@@ -273,8 +273,11 @@ impl Projection<'_> {
             )
             .outcome?
         else {
-            return Err(corrupt("missing or oversized active cell"));
+            return Err(corrupt("missing or oversized registration frame"));
         };
+        // Checking the reread frame against its verified role is a separate
+        // validation from locating the point and paying for its payload.
+        self.fuel.unit()?;
         Ok(bytes)
     }
 
@@ -311,7 +314,6 @@ impl Projection<'_> {
     ) -> Result<Vec<Change>, StoreError> {
         let current = &self.verification;
         let bytes = self.read_frame(owner, cell)?;
-        self.fuel.unit()?;
         let frame = CellFrame::decode(&bytes)?;
         let Joined::Cell { token, .. } = current.image.weak.verify(Key::Cell(cell))? else {
             return Err(corrupt("expected verified registration"));
@@ -407,6 +409,73 @@ pub(crate) fn subsequent_edits(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prior_eligibility_reread_pays_for_validation_before_companions() {
+        use crate::{
+            compiler::ScriptProfile,
+            program_wire::{compile_artifact_for_profile, install_for_profile},
+            store::{finalization_inventory::fuel::Fuel, MemoryStore, Store, StoreGroup},
+            vm::{provision_cleanup_trial, run_delivery, DeliveryProgress},
+        };
+
+        let store = MemoryStore::new();
+        let mut group = store.begin(None).unwrap();
+        group.select_cleanup_trial().unwrap();
+        provision_cleanup_trial(&mut group, 1, &[]).unwrap();
+        let profile = ScriptProfile::FinalizationRegistry69;
+        let script =
+            "const registry = new FinalizationRegistry(() => {}); registry.register({}, 7);";
+        let code = compile_artifact_for_profile(script, profile).unwrap();
+        install_for_profile(&mut group, 1, &code, profile).unwrap();
+        assert!(matches!(
+            run_delivery(&mut group, 1, script, 1_000_000).unwrap(),
+            DeliveryProgress::Quiescent { .. }
+        ));
+
+        let grant = super::super::directory_budget(256, 1 << 20).unwrap();
+        let mut history = History::default();
+        let first = {
+            let source = group.registration_inventory().unwrap();
+            let scan = Projection::with_fuel(&source, Fuel::default(), Some(&history)).unwrap();
+            let scan = super::super::finish_scan(scan, grant).unwrap();
+            scan.prepare_edits()
+                .unwrap()
+                .unwrap()
+                .iter()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap()
+        };
+        history.apply_collection(first.iter().cloned()).unwrap();
+        group.stage_group(&first).unwrap();
+
+        let source = group.registration_inventory().unwrap();
+        let scan = Projection::with_fuel(&source, Fuel::default(), Some(&history)).unwrap();
+        let mut scan = super::super::finish_scan(scan, grant).unwrap();
+        let prior = scan.verification.image.weak.next_eligible(None).unwrap();
+        let owner = ObjectId::from_bytes(prior.owner.get().to_be_bytes());
+        let width = scan.read_frame(owner, prior.order.ordinal).unwrap().len() as u64;
+        let collection = checked_ordinal(Some(prior.order.clearing_input)).unwrap();
+
+        // The eligibility join and frame point probe precede the atomic
+        // payload debit. Then pay for frame validation, the held metadata
+        // probe, and the owner's membership, in that order.
+        for (budget, remaining) in [(width + 1, width - 1), (width + 4, 0), (width + 5, 0)] {
+            let fuel = Fuel::new(budget);
+            scan.fuel = fuel.clone();
+            scan.verification.directory.set_fuel(fuel.clone());
+            let result = scan.pending(scan.graph.as_ref().unwrap(), prior, collection);
+            if budget == width + 5 {
+                assert!(result.unwrap().is_empty());
+                assert!(!fuel.exhausted());
+            } else {
+                assert!(result.is_err());
+                assert!(fuel.exhausted());
+            }
+            assert_eq!(fuel.remaining(), remaining, "budget {budget}");
+        }
+        group.discard().unwrap();
+    }
 
     #[test]
     fn ordinal_issuance_never_wraps() {

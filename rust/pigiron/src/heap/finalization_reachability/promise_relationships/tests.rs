@@ -107,10 +107,11 @@ fn guest_scheduler_points_join_across_pending_then_and_resume_reactions() {
     let store = MemoryStore::new();
     let mut group = store.begin(None).unwrap();
     create_finalization_cells_compartment(&mut group, 1, &[]).unwrap();
+    create_finalization_cells_compartment(&mut group, 2, &[]).unwrap();
     let script = r#"
         globalThis.pending = new Promise(resolve => { globalThis.resolve = resolve; });
         globalThis.handler = Proxy.revocable(value => value, {});
-        globalThis.next = pending.then(handler.proxy);
+        globalThis.next = pending.then(handler.proxy, value => value);
         handler.revoke();
         async function awaiting() { return await pending; }
         globalThis.awaited = awaiting();
@@ -172,6 +173,26 @@ fn guest_scheduler_points_join_across_pending_then_and_resume_reactions() {
     assert_eq!(then_count, 1);
     assert_eq!(resume_count, 1);
     assert!(gate_count >= 4);
+
+    let (&(promise, index), reaction) = image
+        .reactions
+        .iter_mut()
+        .find(|(_, reaction)| matches!(reaction, PendingReaction::Then { .. }))
+        .unwrap();
+    let PendingReaction::Then {
+        fulfilled,
+        rejected,
+    } = reaction
+    else {
+        unreachable!();
+    };
+    assert!(matches!(fulfilled.handler, Some(Handler::Stored(_))));
+    assert!(matches!(rejected.handler, Some(Handler::Stored(_))));
+    fulfilled.home = CompartmentId(2);
+    rejected.home = CompartmentId(2);
+    let error = image.verify(Key::Reaction(promise, index)).unwrap_err();
+    assert_eq!(error.kind, StoreErrorKind::Corrupt);
+    assert!(error.diagnostic.contains("registration home"));
 }
 
 #[test]

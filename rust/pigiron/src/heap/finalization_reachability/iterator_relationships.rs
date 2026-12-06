@@ -184,6 +184,11 @@ impl Image {
             }
             let owner = ObjectId::read(&key.key[1..])?;
             let raw = decode_admitted_object(record, PROFILE)?;
+            // Derived scopes belong to activations, so no guest can pass one
+            // to Array.prototype.values, keys or entries.
+            if matches!(raw, Object::DerivedScope) {
+                return Ok(false);
+            }
             let brand = match raw {
                 Object::ArrayIterator(_) => Some(Brand::ArrayIterator),
                 Object::StringIterator => Some(Brand::StringIterator),

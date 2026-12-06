@@ -1029,6 +1029,10 @@ Neither a selector nor a reverse owner creates another strong edge.
 
 Apply the [execution inventory's Promise relationships](native-reclamation-execution-61.md)
 to the corresponding format-68 records, using the profile-68 Value codec and grants.
+Both branches of a pending then reaction retain the registration compartment.
+For an intrinsic result capability, check this compartment against the result
+Promise's home even when both handlers are callable.
+The home used to run a stored handler is resolved when the job is queued.
 Resolve finally wrappers through their callback and constructor cells and continuations
 through their saved result or reason.
 Keep the Promise.all controller distinct from allSettled and any controllers.
@@ -1251,6 +1255,11 @@ These scalar details establish consistency without retaining past receivers.
 
 Check all referenced dynamic Symbols and guest objects against the matching typed
 metadata or header and allocation frontier, including weak and unmarked endpoints.
-Private handlers cannot satisfy an ordinary guest object reference.
+Private handlers and derived constructor scopes cannot satisfy an ordinary guest
+object reference.
+A derived scope may still be reached through its verified activation.
+Check the guest role even for an Array Iterator receiver, active Map keys and
+values, Set members, WeakMap values and holdings of active or cleared cells.
+A dead key or an unmarked owner does not excuse a malformed value.
 A registered Symbol is live by its verified reciprocal registry entry.
 A matching description alone gives a fresh Symbol no such path.

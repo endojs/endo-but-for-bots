@@ -541,11 +541,7 @@ impl Image {
         Ok(())
     }
 
-    fn verify_branch(
-        &self,
-        branch: Branch,
-        capability_home: Option<u64>,
-    ) -> Result<Option<InternalHandler>, StoreError> {
+    fn verify_branch(&self, branch: Branch) -> Result<Option<InternalHandler>, StoreError> {
         match branch.handler {
             Some(Handler::Internal(owner)) => Ok(Some(InternalHandler {
                 owner,
@@ -556,14 +552,7 @@ impl Image {
                 self.verify_callable(id.0)?;
                 Ok(None)
             }
-            None => {
-                if capability_home.is_some_and(|home| home != branch.home.0) {
-                    return Err(corrupt(
-                        "Promise propagation home disagrees with capability",
-                    ));
-                }
-                Ok(None)
-            }
+            None => Ok(None),
         }
     }
 
@@ -585,17 +574,22 @@ impl Image {
                         "inconsistent pending Promise branch capability or home",
                     ));
                 }
-                // In native 68 the persisted home is the registration
-                // fallback. Stored callbacks recompute GetFunctionRealm
-                // when the job is queued.
+                // The persisted home is the registration fallback, also
+                // used to create an intrinsic result capability. Stored
+                // callbacks recompute GetFunctionRealm when the job queues.
                 self.require_home(fulfilled.home.0)?;
                 let capability_home = fulfilled
                     .result
                     .map(|id| self.verify_capability(id.0))
                     .transpose()?
                     .flatten();
-                let fulfilled = self.verify_branch(fulfilled, capability_home)?;
-                let rejected = self.verify_branch(rejected, capability_home)?;
+                if capability_home.is_some_and(|home| home != fulfilled.home.0) {
+                    return Err(corrupt(
+                        "Promise reaction registration home disagrees with capability",
+                    ));
+                }
+                let fulfilled = self.verify_branch(fulfilled)?;
+                let rejected = self.verify_branch(rejected)?;
                 Ok(if fulfilled.is_some() || rejected.is_some() {
                     Joined::NeedsInternalHandlers {
                         promise,

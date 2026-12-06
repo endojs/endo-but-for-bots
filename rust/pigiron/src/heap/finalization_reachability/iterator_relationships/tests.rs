@@ -252,6 +252,24 @@ fn array_join_checks_owner_and_public_receiver_in_both_directions() {
 }
 
 #[test]
+fn array_join_rejects_derived_scope_receiver() {
+    let mut image = Image::default();
+    let scope = object(1);
+    let owner = object(2);
+    image
+        .observe(&object_key(scope, 1), &Object::DerivedScope.encode())
+        .unwrap();
+    image.observe(&object_key(owner, 1), &[10, 1]).unwrap();
+    image
+        .observe(
+            &object_key(owner, array_iterator::CURSOR_PREFIX),
+            &array_cursor(scope),
+        )
+        .unwrap();
+    reject(&image, Key::Owner(owner));
+}
+
+#[test]
 fn indexed_string_extents_reject_holes_wrong_widths_and_stale_chunks() {
     let mut image = Image::default();
     let wrapper = object(1);

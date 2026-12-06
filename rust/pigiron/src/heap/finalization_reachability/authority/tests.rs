@@ -471,10 +471,10 @@ fn weak_objects_and_registry_callbacks_require_their_exact_runtime_roles() {
         ),
     ]));
 
-    image.require_weak_object(revoked_noncallable).unwrap();
-    image.require_weak_object(inactive_revoker).unwrap();
+    image.require_guest_object(revoked_noncallable).unwrap();
+    image.require_guest_object(inactive_revoker).unwrap();
     image.require_object(scope).unwrap();
-    assert_corrupt(image.require_weak_object(scope), "derived scope");
+    assert_corrupt(image.require_guest_object(scope), "derived scope");
 
     for callback in [
         LocalNode::Object(callback),

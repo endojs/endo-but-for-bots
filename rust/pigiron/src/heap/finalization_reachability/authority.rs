@@ -242,7 +242,7 @@ impl Image {
             .map(|(&key, _)| key)
     }
 
-    /// Verify an ordinary guest-namespace endpoint using the observed header
+    /// Verify an object-space endpoint, including an internal scope, by header
     /// and allocation frontier. Specialized joins still check exact brands.
     pub(crate) fn require_object(&self, object: ObjectId) -> Result<(), StoreError> {
         if !self.brands.contains_key(&object) {
@@ -257,12 +257,12 @@ impl Image {
         Ok(())
     }
 
-    /// Weak targets and tokens may name guest objects, with no access to
+    /// Guest values may name public objects, with no access to
     /// activation-only derived scopes or private scheduler handlers.
-    pub(crate) fn require_weak_object(&self, object: ObjectId) -> Result<(), StoreError> {
+    pub(crate) fn require_guest_object(&self, object: ObjectId) -> Result<(), StoreError> {
         self.require_object(object)?;
         if self.brands.get(&object) == Some(&Brand::DerivedScope) {
-            return Err(corrupt("derived scope cannot be a weak object endpoint"));
+            return Err(corrupt("derived scope cannot be a guest object endpoint"));
         }
         Ok(())
     }

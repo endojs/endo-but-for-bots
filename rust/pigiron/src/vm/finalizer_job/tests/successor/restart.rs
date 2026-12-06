@@ -278,3 +278,36 @@ fn token_loss_preserves_earlier_clearing_order_and_the_shared_held_value() {
         &[21, 12],
     );
 }
+
+#[test]
+fn held_closure_can_reach_a_derived_receiver_through_its_private_scope() {
+    let create = r#"
+        const values = new WeakMap();
+        const registry = new FinalizationRegistry(read => {
+            const receiver = read();
+            if (values.get(receiver) !== read) throw "lost receiver or closure";
+            out(new Uint8Array([receiver.answer]));
+        });
+        class Base { constructor() { this.answer = 42; } }
+        class Derived extends Base {
+            constructor() {
+                const read = () => this;
+                super();
+                values.set(this, read);
+                registry.register({}, read);
+            }
+        }
+    "#;
+    let register = "new Derived();";
+    compare(
+        &[
+            &[Create(create, register)],
+            &[Script(register)],
+            &[Collect],
+            &[Collect],
+            &[Cleanup(1)],
+            &[Collect, Cleanup(1)],
+        ],
+        &[42],
+    );
+}
