@@ -77,27 +77,51 @@
         "closure"
       ],
       "baseline": "missing"
+    },
+    "C2-rooted-closure-restart": {
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1"
+      ],
+      "areas": [
+        "rooted_restart"
+      ],
+      "baseline": "missing"
     }
   },
   "reverse_requirements": {
     "IH-AOT-AUTHORITY-1": [
       "A2-loader-only",
-      "C1-numeric-closure-execution"
+      "C1-numeric-closure-execution",
+      "C2-rooted-closure-restart"
     ],
     "IH-AOT-IDENTITY-1": [
       "A0-literal-wire",
       "A1-opts-and-early-error",
-      "C1-numeric-closure-execution"
+      "C1-numeric-closure-execution",
+      "C2-rooted-closure-restart"
     ],
     "IH-AOT-RESTORE-1": [
       "A1-frame-shapes",
-      "A2-loader-only"
+      "A2-loader-only",
+      "C2-rooted-closure-restart"
     ],
     "IH-AOT-VERIFY-1": [
       "A0-literal-wire",
       "A1-opts-and-early-error",
       "A1-frame-shapes",
-      "C1-numeric-closure-execution"
+      "C1-numeric-closure-execution",
+      "C2-rooted-closure-restart"
+    ],
+    "IH-RSM-FUEL-1": [
+      "C2-rooted-closure-restart"
+    ],
+    "IH-RSM-HOME-1": [
+      "C2-rooted-closure-restart"
     ]
   },
   "areas": {
@@ -180,6 +204,14 @@
       "targets/native/fixtures/native-aot-closure/holdout.sha256",
       "targets/native/fixtures/native-aot-closure/ordinary.rs",
       "targets/native/fixtures/native-aot-closure/run.py"
+    ],
+    "rooted_restart": [
+      "../endo/tests/native_aot_rooted_ordinary.rs",
+      "spec/registries/native-aot-closure-restart.md",
+      "spec/registries/native-aot-rooted-entries.md",
+      "targets/native/fixtures/native-aot-closure-restart/ordinary-invoke.js",
+      "targets/native/fixtures/native-aot-closure-restart/ordinary-seed.js",
+      "targets/native/fixtures/native-aot-closure-restart/ordinary.md"
     ]
   },
   "reverse_areas": {
@@ -214,6 +246,9 @@
     ],
     "closure": [
       "C1-numeric-closure-execution"
+    ],
+    "rooted_restart": [
+      "C2-rooted-closure-restart"
     ]
   },
   "activation_inputs": [

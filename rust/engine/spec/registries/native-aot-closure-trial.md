@@ -113,3 +113,6 @@ the restored program and use the same trusted boot and catalog. Verify any retai
 linked representation against its artifact and restored symbol map. Exercise a missing
 artifact, mismatched entry and capture layout. Child compartments and suspended async
 frames join the combined restart witness after the same-environment gate passes.
+
+The [restart criteria](native-aot-closure-restart.md) specify how to reconstruct linked
+code, check retained entry and capture bindings, and compare the rooted guest histories.

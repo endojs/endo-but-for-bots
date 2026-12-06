@@ -2206,6 +2206,18 @@
         "IH-WAKE-RELEASE-1"
       ]
     },
+    "rust/endo/tests/native_aot_rooted_ordinary.rs": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1"
+      ],
+      "scope": "retained-review"
+    },
     "rust/engine/ironhorse-runtime/tests/runtime_compile_meter.rs": {
       "owner": "IronHorse M5 review",
       "requirements": [
@@ -2530,6 +2542,30 @@
       ],
       "scope": "retained-review"
     },
+    "rust/engine/spec/registries/native-aot-closure-restart.md": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/spec/registries/native-aot-rooted-entries.md": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1"
+      ],
+      "scope": "retained-review"
+    },
     "rust/engine/spec/registries/native-aot-trial-packet.md": {
       "owner": "IronHorse M5 review",
       "requirements": [
@@ -2634,6 +2670,42 @@
         "IH-ACC-RECEIPT-1",
         "IH-DLV-WORK-1"
       ]
+    },
+    "rust/engine/targets/native/fixtures/native-aot-closure-restart/ordinary-invoke.js": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/fixtures/native-aot-closure-restart/ordinary-seed.js": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/fixtures/native-aot-closure-restart/ordinary.md": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1"
+      ],
+      "scope": "retained-review"
     },
     "rust/engine/targets/native/fixtures/native-aot-closure/README.md": {
       "owner": "IronHorse M5 review",
@@ -3077,7 +3149,9 @@
         "IH-AOT-AUTHORITY-1",
         "IH-AOT-IDENTITY-1",
         "IH-AOT-RESTORE-1",
-        "IH-AOT-VERIFY-1"
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1"
       ],
       "scope": "retained-review"
     },

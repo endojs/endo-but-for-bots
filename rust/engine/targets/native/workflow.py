@@ -679,6 +679,7 @@ M5_PLANS = {
     "native-aot-trial": {
         "A0-literal-wire", "A1-opts-and-early-error", "A1-frame-shapes", "A2-loader-only",
         "C1-numeric-closure-execution",
+        "C2-rooted-closure-restart",
     },
     "native-compartment-restart-trial": {
         "R3-pending-finally", "R3-verified-bytes", "R3-cold-body", "R2-proxy-and-adoption",
