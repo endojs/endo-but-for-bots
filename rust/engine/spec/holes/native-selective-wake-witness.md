@@ -26,3 +26,5 @@ Measure packed rows, membership queries, decoded allocator bytes, peak scratch, 
 backend page reads from cold open through detach. Include an arithmetic-only delivery, a
 small allocation crossing a segment boundary, rollback/replay and a later full collection.
 Require identical guest receipts and next slot choices at each size.
+The [selective free-inventory trial](../registries/native-selective-free-inventory.md)
+specifies the evidence for trusting an untouched prefix and the reference comparisons.
