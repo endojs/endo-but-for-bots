@@ -91,7 +91,7 @@ fn encode(slot: Slot) -> Vec<u8> {
     bytes
 }
 
-fn seed_fixture() -> (IndexedFixture, TrialMapHeader, u32, u32) {
+fn seed_fixture(index_map: bool) -> (IndexedFixture, TrialMapHeader, u32, u32) {
     let (code, names) = guest_compile::compile("globalThis.savedMap = new Map();");
     let mut machine = Interp::new();
     machine.link_intrinsics(&names);
@@ -103,6 +103,9 @@ fn seed_fixture() -> (IndexedFixture, TrialMapHeader, u32, u32) {
         count: collection.entries.len() as u32,
         table_length: collection.table_length,
     };
+    if index_map {
+        image.collections.remove(0);
+    }
     // Unrooted fixture records are first touched explicitly after attachment.
     let record = image.slots.len() as u32;
     let free = record + 1;
@@ -115,7 +118,7 @@ fn seed_fixture() -> (IndexedFixture, TrialMapHeader, u32, u32) {
     (
         IndexedFixture {
             backing,
-            headers: Vec::new(),
+            headers: if index_map { vec![header] } else { vec![] },
             record_override: None,
         },
         header,
@@ -130,10 +133,10 @@ fn attach(store: IndexedFixture) -> Result<StoreSession, StoreError> {
 
 #[test]
 fn indexed_headers_must_be_valid_and_absent_from_coll() {
-    let (fixture, _, _, _) = seed_fixture();
+    let (fixture, _, _, _) = seed_fixture(true);
     assert!(attach(fixture).is_ok());
 
-    let (mut fixture, header, _, _) = seed_fixture();
+    let (mut fixture, header, _, _) = seed_fixture(false);
     fixture.headers.push(header);
     assert!(matches!(
         attach(fixture),
@@ -142,10 +145,8 @@ fn indexed_headers_must_be_valid_and_absent_from_coll() {
         )))
     ));
 
-    let (mut fixture, mut header, record, _) = seed_fixture();
-    header.owner = record;
-    header.table_length = 3;
-    fixture.headers.push(header);
+    let (mut fixture, _, _, _) = seed_fixture(true);
+    fixture.headers[0].table_length = 3;
     assert!(matches!(
         attach(fixture),
         Err(StoreError::Snapshot(SnapshotError::Corrupt(
@@ -157,7 +158,7 @@ fn indexed_headers_must_be_valid_and_absent_from_coll() {
 #[test]
 fn indexed_slot_faults_refuse_malformed_bytes_and_out_of_bounds_edges() {
     let probe = |override_bytes: &dyn Fn(u32, u32) -> Vec<u8>| {
-        let (mut fixture, _, index, free) = seed_fixture();
+        let (mut fixture, _, index, free) = seed_fixture(false);
         fixture.record_override = Some((index, override_bytes(index, free)));
         let session = attach(fixture).expect("unrooted record is cold on attach");
         catch_store_fault(|| Ok(session.machine().slots().get(SlotIndex(index))))

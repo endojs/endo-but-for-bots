@@ -282,7 +282,9 @@ fn roster_labels_reject_dynamic_or_disconnected_wiring() {
 // Recognize this local flow only while the binding and use stay connected.
 fn backing_commit_label(prefix: &[Token]) -> Option<&str> {
     let before = lex("let message =");
-    let after = lex("; if publication.is_some() { StoreError::PublicationUncertain(message.into()) } else { StoreError::Snapshot(SnapshotError::");
+    let after = lex("; if publication.is_some() { \
+         StoreError::PublicationUncertain(message.into()) \
+         } else { StoreError::Snapshot(SnapshotError::");
     let start = prefix.len().checked_sub(before.len() + 1 + after.len())?;
     if prefix[start..].starts_with(&before) && prefix.ends_with(&after) {
         if let Token::String(label) = &prefix[start + before.len()] {
