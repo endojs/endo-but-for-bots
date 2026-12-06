@@ -1,0 +1,114 @@
+[
+  {
+    "prototype": false,
+    "compact": false,
+    "count": 0,
+    "units": 120,
+    "raw": 33856704
+  },
+  {
+    "prototype": false,
+    "compact": false,
+    "count": 32,
+    "units": 216,
+    "raw": 35429568
+  },
+  {
+    "prototype": false,
+    "compact": false,
+    "count": 128,
+    "units": 504,
+    "raw": 40148160
+  },
+  {
+    "prototype": false,
+    "compact": false,
+    "count": 512,
+    "units": 1656,
+    "raw": 59022528
+  },
+  {
+    "prototype": false,
+    "compact": true,
+    "count": 0,
+    "units": 13,
+    "raw": 32103616
+  },
+  {
+    "prototype": false,
+    "compact": true,
+    "count": 32,
+    "units": 45,
+    "raw": 32627904
+  },
+  {
+    "prototype": false,
+    "compact": true,
+    "count": 128,
+    "units": 141,
+    "raw": 34200768
+  },
+  {
+    "prototype": false,
+    "compact": true,
+    "count": 512,
+    "units": 525,
+    "raw": 40492224
+  },
+  {
+    "prototype": true,
+    "compact": false,
+    "count": 0,
+    "units": 123,
+    "raw": 33905856
+  },
+  {
+    "prototype": true,
+    "compact": false,
+    "count": 32,
+    "units": 219,
+    "raw": 35478720
+  },
+  {
+    "prototype": true,
+    "compact": false,
+    "count": 128,
+    "units": 507,
+    "raw": 40197312
+  },
+  {
+    "prototype": true,
+    "compact": false,
+    "count": 512,
+    "units": 1659,
+    "raw": 59071680
+  },
+  {
+    "prototype": true,
+    "compact": true,
+    "count": 0,
+    "units": 14,
+    "raw": 32120000
+  },
+  {
+    "prototype": true,
+    "compact": true,
+    "count": 32,
+    "units": 46,
+    "raw": 32644288
+  },
+  {
+    "prototype": true,
+    "compact": true,
+    "count": 128,
+    "units": 142,
+    "raw": 34217152
+  },
+  {
+    "prototype": true,
+    "compact": true,
+    "count": 512,
+    "units": 526,
+    "raw": 40508608
+  }
+]
