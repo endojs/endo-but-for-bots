@@ -322,6 +322,15 @@ the child's catalog to the corresponding StoreSession methods.
 Both methods use the existing indexed publication format.
 [Shared-child evidence](m7/shared-child-collection.md)
 
+At `6568bab6e` the `pruning-closure` native fixture uses the existing M6A1 allocator publication
+profile to publish a wide sweep after `Map.clear()`.
+Its `prune` and `drain` arguments issue detached maintenance calls at an exact SQLite head.
+The ordinary SQLite and allocator APIs retain their existing selections.
+In a `publication-test-hooks` build, `IH_CLOSURE_COLLECTION_FUEL` sets the collector
+budget for exact and one-short runs.
+A store created for this fixture binds its seed and maintenance scripts and guest limits.
+[Paired pruning evidence](m7/shared-child-pruning.md)
+
 Use `projected-closure` to repeat the temporary-Array Map construction on M4A1.
 The sparse Array fixture selects `resident-arrays`, `indexed-arrays`, or `projection-arrays`.
 The last mode opens M4A1 and accepts `guest-only` to omit diagnostic lookups after delivery.

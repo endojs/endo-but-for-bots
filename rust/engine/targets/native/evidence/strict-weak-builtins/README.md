@@ -16,6 +16,15 @@ dispatch counts and output counts for the 296 runs that produced a receipt.
 
 Of the 87 throws, 60 subjects passed when rerun without lockdown.
 Four of the other 27 used the unavailable Test262 host method `$262.createRealm`.
+The remaining 23 throws and five engine refusals exercise symbols in weak positions.
+One narrower difference also reproduces with a registered symbol, which is invalid
+as a weak key under both profiles.
+On native consensus revision `5a4f8dd9d`, after running the trusted harness and locking down,
+`new WeakMap([[Symbol.for('registered'), 1]])` and `new WeakSet([Symbol.for('registered')])`
+stop the delivery before it produces a receipt.
+The corresponding generic iterable constructors and direct `set` or `add` calls throw
+a guest-catchable TypeError, run the `finally` block and continue after it.
+This diagnostic uses a separate delivery and leaves the table's pass count unchanged.
 The roster contained no async or negative tests and required no mode exclusions.
 The FinalizationRegistry files exercised construction, registration and unregistration.
 Explicit collection and subsequent consumer-requested notification have their own

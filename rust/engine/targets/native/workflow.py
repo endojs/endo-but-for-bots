@@ -440,6 +440,8 @@ COMBINED_HISTORY_HELPERS = [
     "rust/engine/spec/registries/native-combined-release-vector.md",
 ]
 SHARED_CHILD_COLLECTION = "shared_child_survives_indexed_collection_and_reopen"
+SHARED_CHILD_ALLOCATOR = "allocator_checkpoint_serializes_async_state_with_lazy_free_inventory"
+SHARED_CHILD_PRUNING = "shared_child_collection_matches_after_pruning_retired_rows"
 SHARED_CHILD_COLLECTION_HELPERS = [
     f"{SQLITE}/tests/common/mod.rs",
     "rust/engine/ironhorse-snapshot/src/machine.rs",
@@ -490,12 +492,13 @@ RECLAMATION_CASES = {
         "maintenance_process_exit_preserves_publication_and_recovers_whole_slices",
     },
     "IH-RECLAIM-EQUIVALENCE-1": {
-        COMBINED_HISTORY_SMALL, LARGE_COLLECTION_MILLION,
+        COMBINED_HISTORY_SMALL, LARGE_COLLECTION_MILLION, SHARED_CHILD_PRUNING,
         "policy::pruning_keeps_allocator_order_and_following_guest_receipts",
         "production_history_quota_fixture_preserves_refusal_and_delete_credit",
         "prune_schedules_preserve_collection_and_notification_after_owner_slot_reuse",
     },
     "IH-RECLAIM-SLICE-1": {
+        SHARED_CHILD_PRUNING,
         "mutable_map::tests::reclamation_seeks_bound_work_even_with_a_large_live_generation",
         "prune_schedules_preserve_collection_and_notification_after_owner_slot_reuse",
     },
@@ -549,7 +552,10 @@ MAP_CONTROL_SUITES = {
         "store::tests::resident_checkpoint_removes_only_rows_beyond_shrunken_geometry",
         "mutable_map::tests::seed_entries_use_canonical_point_slots",
     },
-    "ironhorse_reclamation": RECLAMATION_CASES["IH-RECLAIM-EQUIVALENCE-1"] - COMBINED_HISTORY_REQUIREMENTS["IH-RECLAIM-EQUIVALENCE-1"] - ALLOCATOR_POLICY_CASES,
+    "ironhorse_reclamation": {
+        "production_history_quota_fixture_preserves_refusal_and_delete_credit",
+        "prune_schedules_preserve_collection_and_notification_after_owner_slot_reuse",
+    },
     "ironhorse_reclamation_crash": {
         "maintenance_process_exit_preserves_publication_and_recovers_whole_slices",
     },
@@ -627,7 +633,7 @@ MAP_CONTROL_SUITES = {
         "incompatible_modes_and_damaged_index_admission_leave_clean_files_unchanged",
         "exclusive_owner_publishes_map_and_outbox_then_reopens_the_same_tuple",
     },
-    "native_aot_indexed_child": {SHARED_CHILD_COLLECTION},
+    "native_aot_indexed_child": {SHARED_CHILD_COLLECTION, SHARED_CHILD_PRUNING, SHARED_CHILD_ALLOCATOR},
     "ironhorse_delivery": {
         "reference::reused_property_slot_and_proxy_identity",
         "reference::selected_locator_fault_preserves_cursor",
@@ -725,7 +731,7 @@ M5_PLANS = {
         "F1-inverse-compatibility", "F1-crash-matrix", "F1-resume-job-short", "F1-grouped-profile-5",
         "F1-local-group-commit", "R3-indexed-child", "R3-indexed-closure", "R3-selective-arrays",
         "R3-closure-recovery", "R3-array-construction-scale", "R3-shared-child-collection",
-        "R3-shared-child-collection-scale",
+        "R3-shared-child-collection-scale", "R3-shared-child-pruning", "R3-shared-child-pruning-scale",
     },
 }
 M5_SUFFIXES = {
@@ -1121,10 +1127,20 @@ def audit_map_control(name, witness):
     elif suite == "native_aot_indexed_child":
         expected = {
             "case": name, "features": ["ironhorse-vm/consensus", "ironhorse-vm/native-view-harden"],
-            "helpers": SHARED_CHILD_COLLECTION_HELPERS, "lock": "Cargo.lock",
+            "helpers": SHARED_CHILD_COLLECTION_HELPERS.copy(), "lock": "Cargo.lock",
             "manifest": "Cargo.toml", "package": "ironhorse-store-sqlite",
             "source": f"{SQLITE}/tests/{suite}.rs", "suite": suite,
         }
+        if name == SHARED_CHILD_PRUNING:
+            expected["helpers"].extend([
+                f"{SQLITE}/src/mutable_map.rs", f"{SQLITE}/src/lib.rs",
+                "rust/engine/spec/registries/native-retired-map-reclamation.md",
+            ])
+        if name == SHARED_CHILD_ALLOCATOR:
+            expected["helpers"].extend([
+                f"{VM}/src/interp/persist.rs", f"{VM}/src/value.rs",
+                "rust/engine/ironhorse-snapshot/src/snapshot_roster.rs", SELECTIVE_FREE_CONTRACT,
+            ])
     elif suite in ("ironhorse_mutable", "ironhorse_collection",
                    "ironhorse_reclamation", "ironhorse_reclamation_crash"):
         expected = {

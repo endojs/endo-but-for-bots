@@ -316,6 +316,40 @@
         "witness": "targets/native/fixtures/native-aot-indexed-closure-objects/collection.py",
         "evidence": "targets/native/evidence/m7/shared-child-collection.md"
       }
+    },
+    "R3-shared-child-pruning": {
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "areas": [
+        "shared_child_pruning"
+      ],
+      "baseline": "missing",
+      "observation": {
+        "witness": "../endo/ironhorse-store-sqlite/tests/native_aot_indexed_child.rs",
+        "evidence": "targets/native/evidence/m7/shared-child-pruning.md"
+      }
+    },
+    "R3-shared-child-pruning-scale": {
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "areas": [
+        "shared_child_pruning_scale"
+      ],
+      "baseline": "missing",
+      "observation": {
+        "witness": "targets/native/fixtures/native-aot-indexed-closure-objects/pruning.py",
+        "evidence": "targets/native/evidence/m7/shared-child-pruning.md"
+      }
     }
   },
   "reverse_requirements": {
@@ -332,7 +366,9 @@
       "R3-closure-recovery",
       "R3-array-construction-scale",
       "R3-shared-child-collection",
-      "R3-shared-child-collection-scale"
+      "R3-shared-child-collection-scale",
+      "R3-shared-child-pruning",
+      "R3-shared-child-pruning-scale"
     ],
     "IH-RSM-FRAME-1": [
       "R3-pending-finally",
@@ -346,7 +382,9 @@
       "R3-indexed-child",
       "R3-indexed-closure",
       "R3-shared-child-collection",
-      "R3-shared-child-collection-scale"
+      "R3-shared-child-collection-scale",
+      "R3-shared-child-pruning",
+      "R3-shared-child-pruning-scale"
     ],
     "IH-RSM-FUEL-1": [
       "R2-proxy-and-adoption",
@@ -361,7 +399,9 @@
       "R3-closure-recovery",
       "R3-array-construction-scale",
       "R3-shared-child-collection",
-      "R3-shared-child-collection-scale"
+      "R3-shared-child-collection-scale",
+      "R3-shared-child-pruning",
+      "R3-shared-child-pruning-scale"
     ],
     "IH-RSM-HOME-1": [
       "R3-pending-finally",
@@ -371,7 +411,9 @@
       "R3-indexed-child",
       "R3-indexed-closure",
       "R3-shared-child-collection",
-      "R3-shared-child-collection-scale"
+      "R3-shared-child-collection-scale",
+      "R3-shared-child-pruning",
+      "R3-shared-child-pruning-scale"
     ],
     "IH-RSM-JOBS-1": [
       "R3-pending-finally",
@@ -381,7 +423,9 @@
       "R3-ordinary-control",
       "F1-grouped-profile-5",
       "F1-local-group-commit",
-      "R3-shared-child-collection"
+      "R3-shared-child-collection",
+      "R3-shared-child-pruning",
+      "R3-shared-child-pruning-scale"
     ],
     "IH-RSM-PROXY-1": [
       "R2-proxy-and-adoption"
@@ -753,6 +797,49 @@
       "targets/native/fixtures/native-aot-indexed-closure-objects/expected.json",
       "targets/native/fixtures/native-aot-indexed-closure-objects/inputs.json",
       "targets/native/fixtures/native-aot-indexed-closure-objects/store_shape.py"
+    ],
+    "shared_child_pruning": [
+      "../endo/ironhorse-store-sqlite/src/lib.rs",
+      "../endo/ironhorse-store-sqlite/src/mutable_map.rs",
+      "../endo/ironhorse-store-sqlite/tests/native_aot_indexed_child.rs",
+      "ironhorse-snapshot/src/machine.rs",
+      "ironhorse-vm/src/interp/delivery.rs",
+      "ironhorse-vm/src/interp/gc.rs",
+      "ironhorse-vm/src/interp/roots.rs",
+      "spec/registries/native-combined-release-vector.md",
+      "spec/registries/native-retired-map-reclamation.md",
+      "targets/native/evidence/m7/shared-child-pruning.md"
+    ],
+    "shared_child_pruning_scale": [
+      "../endo/ironhorse-store-sqlite/src/bin/ih_aot_combined_restart.rs",
+      "../endo/ironhorse-store-sqlite/src/bin/ih_aot_combined_restart/closure.rs",
+      "../endo/ironhorse-store-sqlite/src/bin/ih_aot_combined_restart/closure/pruning.rs",
+      "../endo/ironhorse-store-sqlite/src/bin/ih_aot_combined_restart/scale_seed.rs",
+      "../endo/ironhorse-store-sqlite/src/lib.rs",
+      "../endo/ironhorse-store-sqlite/src/mutable_map.rs",
+      "../endo/ironhorse-store-sqlite/tests/native_aot_indexed_child.rs",
+      "ironhorse-snapshot/src/image.rs",
+      "ironhorse-snapshot/src/machine.rs",
+      "ironhorse-snapshot/src/snapshot_roster.rs",
+      "ironhorse-vm/src/interp/delivery.rs",
+      "ironhorse-vm/src/interp/gc.rs",
+      "ironhorse-vm/src/interp/persist.rs",
+      "ironhorse-vm/src/value.rs",
+      "spec/registries/native-combined-release-vector.md",
+      "spec/registries/native-retired-map-reclamation.md",
+      "spec/registries/native-selective-free-inventory.md",
+      "targets/native/evidence/m7/shared-child-pruning.md",
+      "targets/native/fixtures/native-aot-combined-restart/grouped.py",
+      "targets/native/fixtures/native-aot-combined-restart/run.py",
+      "targets/native/fixtures/native-aot-indexed-closure-objects/bindings.sha256",
+      "targets/native/fixtures/native-aot-indexed-closure-objects/collection.py",
+      "targets/native/fixtures/native-aot-indexed-closure-objects/expected.json",
+      "targets/native/fixtures/native-aot-indexed-closure-objects/inputs.json",
+      "targets/native/fixtures/native-aot-indexed-closure-objects/pruning.py",
+      "targets/native/fixtures/native-aot-indexed-closure-objects/store_shape.py",
+      "targets/native/fixtures/native-aot-indexed-closure-pruning/bindings.sha256",
+      "targets/native/fixtures/native-aot-indexed-closure-pruning/inputs.json",
+      "targets/native/fixtures/native-aot-indexed-closure/run.py"
     ]
   },
   "reverse_areas": {
@@ -842,6 +929,12 @@
     ],
     "shared_child_collection_scale": [
       "R3-shared-child-collection-scale"
+    ],
+    "shared_child_pruning": [
+      "R3-shared-child-pruning"
+    ],
+    "shared_child_pruning_scale": [
+      "R3-shared-child-pruning-scale"
     ]
   },
   "activation_inputs": [

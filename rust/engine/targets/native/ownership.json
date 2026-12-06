@@ -333,6 +333,7 @@
       "owner": "ironhorse-store-sqlite",
       "requirements": [
         "IH-ACC-PROFILE-1",
+        "IH-AOT-RESTORE-1",
         "IH-DLV-ROLLBACK-1",
         "IH-MAP-EDIT-1",
         "IH-MAP-FORMAT-1",
@@ -344,6 +345,10 @@
         "IH-PUB-RECONCILE-1",
         "IH-RECLAIM-EQUIVALENCE-1",
         "IH-RECLAIM-SLICE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1",
         "IH-WAKE-ACCOUNTING-1",
         "IH-WAKE-POINT-1"
       ]
@@ -727,12 +732,15 @@
         "IH-DLV-ROLLBACK-1",
         "IH-MAP-FORMAT-1",
         "IH-MAP-ITER-1",
+        "IH-MAP-PUBLISH-1",
         "IH-MAP-TRACE-1",
         "IH-PUB-ATOMIC-1",
         "IH-PUB-OUTBOX-1",
         "IH-PUB-RECONCILE-1",
+        "IH-RSM-FRAME-1",
         "IH-RSM-FUEL-1",
         "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1",
         "IH-U8H-RESUME-1",
         "IH-WAKE-POINT-1"
       ]
@@ -895,11 +903,17 @@
       "baseline_blob": "52936320ac57e5fc1c055cc06e0c5cee21be62b7",
       "owner": "ironhorse-snapshot",
       "requirements": [
+        "IH-AOT-RESTORE-1",
         "IH-DLV-IDENTITY-1",
         "IH-DLV-WORK-1",
         "IH-MAP-FORMAT-1",
         "IH-MAP-ITER-1",
+        "IH-MAP-PUBLISH-1",
         "IH-MAP-TRACE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1",
         "IH-WAKE-POINT-1",
         "IH-WAKE-QUIET-1"
       ]
@@ -2055,13 +2069,19 @@
       "requirements": [
         "IH-ACC-COPY-1",
         "IH-ACC-PROFILE-1",
+        "IH-AOT-RESTORE-1",
         "IH-DLV-IDENTITY-1",
         "IH-DLV-ROLLBACK-1",
         "IH-DLV-WORK-1",
         "IH-MAP-EDIT-1",
         "IH-MAP-FORMAT-1",
         "IH-MAP-KEY-1",
+        "IH-MAP-PUBLISH-1",
         "IH-MAP-TRACE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1",
         "IH-U8H-WORK-1",
         "IH-WAKE-ACCOUNTING-1",
         "IH-WAKE-POINT-1",
@@ -2105,7 +2125,8 @@
         "IH-AOT-RESTORE-1",
         "IH-RSM-FRAME-1",
         "IH-RSM-FUEL-1",
-        "IH-RSM-HOME-1"
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
       ]
     },
     "rust/endo/ironhorse-store-sqlite/src/bin/ih_aot_combined_restart/scale_seed.rs": {
@@ -2114,7 +2135,8 @@
         "IH-AOT-RESTORE-1",
         "IH-RSM-FRAME-1",
         "IH-RSM-FUEL-1",
-        "IH-RSM-HOME-1"
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
       ]
     },
     "rust/endo/ironhorse-store-sqlite/src/array_projection.rs": {
@@ -2168,6 +2190,18 @@
         "IH-RSM-FUEL-1"
       ],
       "baseline_blob": "235e3c8b64509266c03f46eab0f818f506b839fe"
+    },
+    "rust/endo/ironhorse-store-sqlite/src/bin/ih_aot_combined_restart/closure/pruning.rs": {
+      "owner": "IronHorse M7 review",
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RECLAIM-EQUIVALENCE-1",
+        "IH-RECLAIM-SLICE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
+      ]
     }
   },
   "review_paths": {
@@ -2256,6 +2290,8 @@
         "IH-AOT-RESTORE-1",
         "IH-MAP-PUBLISH-1",
         "IH-MAP-TRACE-1",
+        "IH-RECLAIM-EQUIVALENCE-1",
+        "IH-RECLAIM-SLICE-1",
         "IH-RSM-FRAME-1",
         "IH-RSM-FUEL-1",
         "IH-RSM-HOME-1",
@@ -3612,6 +3648,7 @@
         "IH-AOT-RESTORE-1",
         "IH-RSM-FRAME-1",
         "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
         "IH-RSM-JOBS-1"
       ],
       "scope": "retained-review"
@@ -4307,7 +4344,8 @@
         "IH-AOT-RESTORE-1",
         "IH-RSM-FRAME-1",
         "IH-RSM-FUEL-1",
-        "IH-RSM-HOME-1"
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
       ],
       "scope": "retained-review"
     },
@@ -4317,7 +4355,8 @@
         "IH-AOT-RESTORE-1",
         "IH-RSM-FRAME-1",
         "IH-RSM-FUEL-1",
-        "IH-RSM-HOME-1"
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
       ],
       "scope": "retained-review"
     },
@@ -4327,7 +4366,8 @@
         "IH-AOT-RESTORE-1",
         "IH-RSM-FRAME-1",
         "IH-RSM-FUEL-1",
-        "IH-RSM-HOME-1"
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
       ],
       "scope": "retained-review"
     },
@@ -4357,7 +4397,8 @@
         "IH-AOT-RESTORE-1",
         "IH-RSM-FRAME-1",
         "IH-RSM-FUEL-1",
-        "IH-RSM-HOME-1"
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
       ],
       "scope": "retained-review"
     },
@@ -4367,7 +4408,8 @@
         "IH-AOT-RESTORE-1",
         "IH-RSM-FRAME-1",
         "IH-RSM-FUEL-1",
-        "IH-RSM-HOME-1"
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
       ],
       "scope": "retained-review"
     },
@@ -4511,7 +4553,8 @@
         "IH-MAP-TRACE-1",
         "IH-RSM-FRAME-1",
         "IH-RSM-FUEL-1",
-        "IH-RSM-HOME-1"
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
       ],
       "scope": "retained-review"
     },
@@ -4542,6 +4585,81 @@
       "requirements": [
         "IH-MAP-FORMAT-1"
       ]
+    },
+    "rust/engine/spec/registries/native-retired-map-reclamation.md": {
+      "owner": "IronHorse M7 review",
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RECLAIM-EQUIVALENCE-1",
+        "IH-RECLAIM-SLICE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/evidence/m7/shared-child-pruning.md": {
+      "owner": "IronHorse M7 review",
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RECLAIM-ATOMIC-1",
+        "IH-RECLAIM-EQUIVALENCE-1",
+        "IH-RECLAIM-SLICE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/fixtures/native-aot-indexed-closure-objects/pruning.py": {
+      "owner": "IronHorse M7 review",
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RECLAIM-ATOMIC-1",
+        "IH-RECLAIM-EQUIVALENCE-1",
+        "IH-RECLAIM-SLICE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/fixtures/native-aot-indexed-closure-pruning/bindings.sha256": {
+      "owner": "IronHorse M7 review",
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/fixtures/native-aot-indexed-closure-pruning/inputs.json": {
+      "owner": "IronHorse M7 review",
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/spec/registries/native-selective-free-inventory.md": {
+      "owner": "IronHorse M7 review",
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-MAP-PUBLISH-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "scope": "retained-review"
     }
   }
 }

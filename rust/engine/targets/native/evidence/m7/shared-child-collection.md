@@ -81,8 +81,9 @@ Each point performed one key lookup and transferred its selected row at 107 logi
 Through close, the store recorded zero individual filler-object or filler-property slot reads.
 One full slot page transferred 45 filler objects on each observation at both scales.
 The fixture retains the mapped closure and suspended activation.
-Weak cleanup, async settlement, and aliased chunk writes at these scales still require
-the combined release history.
+The [paired pruning trial](shared-child-pruning.md) checks weak cleanup, async settlement
+and aliased writes after clearing the original Map and reinserting the selected closure.
+Exercising those operations together with a million *live* Map values remains a release gate.
 
 Run from the repository root.
 
