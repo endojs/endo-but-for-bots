@@ -50,5 +50,8 @@ input. The selective profile must be able to defer that read until the first use
 The schema 38 offline conversion fixture retains its original reader at `c3475cbfc`.
 Its two six-case suites passed with that reader. The current reader rejects a genuine
 schema 38 source and converted copy without changing their bytes.
-The historic suites still construct current-format seeds when invoked directly from
-the current checkout, so those twelve cases require separate test routing.
+The current checkout exercises both refusals on
+[archived SQLite files](../../../../../endo/ironhorse-store-sqlite/tests/fixtures/m4t1-v38/README.md)
+created by that writer.
+The schema 38 conversion and session controls use the pinned revision in the native Map
+workflow and carry a separate build identity.

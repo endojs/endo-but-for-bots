@@ -7,8 +7,13 @@ import json
 import os
 import platform
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
+import tomllib
+from contextlib import nullcontext
+from functools import cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -612,7 +617,12 @@ MAP_CONTROL_SUITES = {
         "indexed_array::tests::discard_and_commit_keep_sparse_items_and_owner_summaries_atomic",
         "indexed_array::tests::canonical_delta_writes_only_changed_slot_records",
     },
+    "current-v38-reader": {
+        "historical_m4t1_checkpoint_requires_migration_before_attach",
+        "historical_ordinary_checkpoint_requires_migration_before_m4t1_conversion",
+    },
     "indexed_publication": {
+        "historical_converter_refuses_a_fresh_ordinary_store_without_writing",
         "only_explicit_creation_initializes_a_fresh_private_file",
         "incompatible_modes_and_damaged_index_admission_leave_clean_files_unchanged",
         "exclusive_owner_publishes_map_and_outbox_then_reopens_the_same_tuple",
@@ -688,6 +698,15 @@ MAP_CONTROL_SUITES = {
     "ironhorse_sparse_view": {SPARSE_PUBLICATION_CASE},
     "interp/tests.rs": {"interp::tests::indexed_map_marks_only_current_entries_of_live_owners"},
 }
+V38_REVISION = "c3475cbfc9c656295c4b435eaec533dd2cc6f82f"
+V38_TOOLCHAIN = "1.91.1"
+V38_SUITES = {"trial_map_format", "trial_map_session"}
+V38_READER_CONTROLS = {
+    "historical_m4t1_checkpoint_requires_migration_before_attach": "trial_map_session",
+    "historical_ordinary_checkpoint_requires_migration_before_m4t1_conversion": "trial_map_format",
+}
+V38_FIXTURES = f"{SQLITE}/tests/fixtures/m4t1-v38"
+V38_ARCHIVE_INPUTS = ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "rust")
 MAP_CONTROL_RECIPE = "recipes/native-map-controls.json"
 MODES = ("smoke", "pilot", "delivery", "map_controls")
 MAP_PLAN = "recipes/native-map-numeric-pilot.json"
@@ -1183,6 +1202,18 @@ def audit_map_control(name, witness):
                                    if path != expected["source"]]
         elif name in CHUNK_DIRTY_CASES:
             expected["helpers"] = [CHUNK_SUMMARY_CONTRACT]
+    elif suite == "current-v38-reader":
+        target = V38_READER_CONTROLS[name]
+        fixture = "converted.sqlite" if target == "trial_map_session" else "ordinary.sqlite"
+        expected = {
+            "case": name, "features": ["ironhorse-vm/consensus"],
+            "helpers": [f"{SQLITE}/tests/common/mod.rs",
+                        f"{V38_FIXTURES}/README.md", f"{V38_FIXTURES}/generate.rs",
+                        f"{V38_FIXTURES}/{fixture}"],
+            "lock": "Cargo.lock", "manifest": "Cargo.toml",
+            "package": "ironhorse-store-sqlite",
+            "source": f"{SQLITE}/tests/{target}.rs", "suite": target,
+        }
     else:
         expected = {
             "case": name, "features": ["ironhorse-vm/consensus"],
@@ -1190,13 +1221,22 @@ def audit_map_control(name, witness):
             "manifest": "Cargo.toml", "package": "ironhorse-store-sqlite",
             "source": f"{SQLITE}/tests/{suite}.rs", "suite": suite,
         }
+    if suite in V38_SUITES:
+        expected["revision"] = V38_REVISION
     require(witness == expected, f"{name}: Map control configuration changed")
+
+
+@cache
+def historical_blob(revision, path):
+    return subprocess.check_output(["git", "show", f"{revision}:{path}"], cwd=ROOT)
 
 
 def audit_witnesses(recipe, mode):
     for name, witness in recipe[mode].items():
         if mode == "map_controls":
             audit_map_control(name, witness)
+        else:
+            require("revision" not in witness, f"{name}: unexpected historical revision")
         if mode == "delivery":
             require(name == witness["case"], f"{name}: delivery case changed")
             if name.startswith("ironhorse_delivery::"):
@@ -1383,11 +1423,14 @@ def audit_witnesses(recipe, mode):
             if witness["package"] == "ironhorse-vm":
                 require(witness["features"] == ["consensus", "native-view-harden"],
                         f"{name}: VM delivery configuration changed")
-        for field in ("manifest", "lock", "source"):
-            require((ROOT / witness[field]).is_file(), f"{name}: missing {field}: {witness[field]}")
-        for path in sorted(witness_paths(witness) - {witness["source"]}):
-            require((ROOT / path).is_file(), f"{name}: missing helper {path}")
-        source = (ROOT / witness["source"]).read_text()
+        paths = witness_paths(witness) | {witness["manifest"], witness["lock"]}
+        if witness.get("revision"):
+            blobs = {path: historical_blob(witness["revision"], path) for path in sorted(paths)}
+            source = blobs[witness["source"]].decode()
+        else:
+            for path in sorted(paths):
+                require((ROOT / path).is_file(), f"{name}: missing input {path}")
+            source = (ROOT / witness["source"]).read_text()
         case = witness["case"].split("::")[-1]
         declaration = rf"\bfn\s+{re.escape(case)}\s*\("
         if mode in ("delivery", "map_controls") and witness["suite"] == "ironhorse_delivery":
@@ -1588,8 +1631,10 @@ def load(witness_modes=MODES):
 def cargo_test(witness):
     cwd = Path(witness.get("cwd", "."))
     manifest = Path(witness["manifest"]).relative_to(cwd)
+    historical = witness.get("revision")
+    cargo = ["cargo", f"+{V38_TOOLCHAIN}"] if historical else ["cargo"]
     args = [
-        "cargo", "test", "--locked", "--manifest-path", str(manifest),
+        *cargo, "test", "--locked", "--manifest-path", str(manifest),
         "--color", "never", "--message-format=json", "-p", witness["package"],
     ]
     if witness.get("release"):
@@ -1729,7 +1774,7 @@ def require_cursor_matrix(output):
                 f"{name}: cursor charge or direct slot count changed across scales")
 
 
-def verdict(witness, output, status):
+def verdict(witness, output, status, source_root=ROOT, retained=None, retain=False):
     case = witness["case"]
     require(status == 0, f"{case}: Cargo exited {status}")
     require(re.findall(r"^running (\d+) tests?$", output, re.MULTILINE) == ["1"],
@@ -1749,6 +1794,7 @@ def verdict(witness, output, status):
         require_cursor_matrix(output)
     artifacts = []
     features = {}
+    legacy_vm_features = set()
     kind = witness.get("kind", "test")
     target_source = witness.get("target_source", witness["source"])
     for line in output.splitlines():
@@ -1760,23 +1806,46 @@ def verdict(witness, output, status):
         package = item["package_id"]
         features.setdefault(package, set()).add(tuple(item["features"]))
         target = item["target"]
+        if (witness.get("revision")
+                and item["manifest_path"] == str(source_root / VM / "Cargo.toml")):
+            legacy_vm_features.add(tuple(sorted(item["features"])))
         if (
             item["executable"]
             and target["kind"] == [kind]
             and item["profile"]["test"]
             and target["name"] == witness["suite"]
-            and Path(target["src_path"]).resolve() == ROOT / target_source
+            and Path(target["src_path"]).resolve() == source_root / target_source
         ):
+            if witness.get("revision"):
+                require(item["manifest_path"] == str(source_root / SQLITE / "Cargo.toml")
+                        and item["profile"]["opt_level"] == "0"
+                        and item["profile"]["debug_assertions"] and item["profile"]["overflow_checks"]
+                        and not item["features"],
+                        f"{case}: historical SQLite test build profile changed")
             artifacts.append(Path(item["executable"]))
     require(len(artifacts) == 1, f"{case}: exact Cargo test artifact missing or ambiguous")
     executable = artifacts[0]
-    require(executable.is_file(), f"{case}: Cargo test executable missing: {executable}")
+    if witness.get("revision"):
+        require(legacy_vm_features == {("consensus", "default", "deterministic-math")},
+                f"{case}: historical VM feature profile changed")
+        require(retained is not None and executable.is_relative_to(source_root / "target"),
+                f"{case}: historical Cargo test artifact outside the isolated build")
+        if retain:
+            require(executable.is_file(), f"{case}: historical test executable missing")
+            retained.parent.mkdir(exist_ok=True)
+            if not retained.exists():
+                shutil.copy2(executable, retained)
+            require(digest(executable) == digest(retained),
+                    f"{case}: historical suite executable changed across cases")
+    artifact = retained if retained is not None else executable
+    require(artifact.is_file(), f"{case}: Cargo test executable missing: {artifact}")
     return {
         "case": case,
         "result": "ok",
         "executable": str(executable),
-        "executable_sha256": digest(executable),
+        "executable_sha256": digest(artifact),
         "cargo_artifact_features": {key: sorted(value) for key, value in features.items()},
+        **({"retained_executable": str(retained)} if retained is not None else {}),
     }
 
 
@@ -1832,26 +1901,83 @@ def fingerprint(output, mode="smoke"):
     }
 
 
+def historical_identity(witnesses):
+    selected = [witness for witness in witnesses if witness.get("revision")]
+    if not selected:
+        return None
+    require(all(witness["revision"] == V38_REVISION for witness in selected),
+            "unrecognized historical checkout")
+    paths = {*V38_ARCHIVE_INPUTS[:-1], f"{SQLITE}/Cargo.toml", f"{VM}/Cargo.toml"}
+    for witness in selected:
+        paths |= witness_paths(witness) | {witness["manifest"], witness["lock"]}
+    rust_toolchain = tomllib.loads(historical_blob(V38_REVISION, "rust-toolchain.toml").decode())
+    require(rust_toolchain["toolchain"]["channel"] == V38_TOOLCHAIN,
+            "historical Rust toolchain pin changed")
+    return {
+        "revision": V38_REVISION,
+        "tree": command(["git", "rev-parse", f"{V38_REVISION}^{{tree}}"]),
+        "cargo": command(["cargo", f"+{V38_TOOLCHAIN}", "-vV"]),
+        "rustc": command(["rustc", f"+{V38_TOOLCHAIN}", "-vV"]),
+        "files": {path: hashlib.sha256(historical_blob(V38_REVISION, path)).hexdigest()
+                  for path in sorted(paths)},
+    }
+
+
+def materialize_historical(root, identity):
+    with tempfile.TemporaryFile() as archive:
+        subprocess.run(["git", "archive", "--format=tar", identity["revision"],
+                        *V38_ARCHIVE_INPUTS], cwd=ROOT, stdout=archive, check=True)
+        archive.seek(0)
+        subprocess.run(["tar", "-xf", "-", "-C", str(root)], stdin=archive, check=True)
+    require(all(digest(root / path) == expected for path, expected in identity["files"].items()),
+            "historical checkout differs from pinned source")
+
+
+def observation_for(witness, log, status, source_root, output, retain=False):
+    retained = (output / "historical-executables" / witness["suite"]
+                if witness.get("revision") else None)
+    return {
+        **verdict(witness, log.read_text(errors="replace"), status, source_root, retained, retain),
+        "command": cargo_test(witness), "cwd": witness.get("cwd", "."), "exit": status,
+        "log_sha256": digest(log),
+        **({"revision": witness["revision"]} if witness.get("revision") else {}),
+    }
+
+
 def run(output, recipe, mode="smoke"):
     require(not output.is_relative_to(ROOT), "place observations outside the repository")
     inputs = fingerprint(output, mode)
     output.mkdir()
     observations = {}
-    for name, witness in recipe[mode].items():
-        args = cargo_test(witness)
-        cwd = witness.get("cwd", ".")
-        print(f"Running {mode} witness {name}", flush=True)
-        process = subprocess.run(args, cwd=ROOT / cwd, stdout=subprocess.PIPE,
-                                 stderr=subprocess.STDOUT, check=False)
-        log = output / f"{name}.log"
-        log.write_bytes(process.stdout)
-        observation = verdict(witness, log.read_text(errors="replace"), process.returncode)
-        observations[name] = {
-            **observation, "command": args, "cwd": cwd, "exit": process.returncode,
-            "log_sha256": digest(log),
-        }
+    historical = historical_identity(recipe[mode].values())
+    checkout = tempfile.TemporaryDirectory(prefix="ironhorse-v38-") if historical else nullcontext(ROOT)
+    with checkout as workspace:
+        historical_root = Path(workspace).resolve()
+        if historical:
+            materialize_historical(historical_root, historical)
+            historical["source_root"] = str(historical_root)
+        for name, witness in recipe[mode].items():
+            source_root = historical_root if witness.get("revision") else ROOT
+            env = (dict(os.environ, CARGO_TARGET_DIR=str(source_root / "target"))
+                   if witness.get("revision") else None)
+            legacy = f" from {witness['revision']}" if witness.get("revision") else ""
+            print(f"Running {mode} witness {name}{legacy}", flush=True)
+            process = subprocess.run(cargo_test(witness), cwd=source_root / witness.get("cwd", "."),
+                                     env=env, stdout=subprocess.PIPE,
+                                     stderr=subprocess.STDOUT, check=False)
+            log = output / f"{name}.log"
+            log.write_bytes(process.stdout)
+            observations[name] = observation_for(
+                witness, log, process.returncode, source_root, output, retain=True)
+        if historical:
+            require(all(digest(historical_root / path) == expected
+                        for path, expected in historical["files"].items()),
+                    "historical inputs changed during run")
     require(inputs == fingerprint(output, mode), f"inputs changed during {mode} run")
-    write_json(output / "observation.json", {"inputs": inputs, mode: observations})
+    record = {"inputs": inputs, mode: observations}
+    if historical:
+        record["historical"] = historical
+    write_json(output / "observation.json", record)
     print(f"Recorded {len(observations)} {mode} verdicts in {output}")
 
 
@@ -1859,16 +1985,24 @@ def verify(output, recipe, mode="smoke"):
     record = read_json(output / "observation.json")
     require(record["inputs"] == fingerprint(output, mode), "observation inputs changed")
     require(record.get(mode, {}).keys() == recipe[mode].keys(), f"{mode} verdicts missing or extra")
+    historical = historical_identity(recipe[mode].values())
+    observed_history = record.get("historical")
+    if historical:
+        require(isinstance(observed_history, dict)
+                and observed_history.keys() == historical.keys() | {"source_root"}
+                and all(observed_history[key] == value for key, value in historical.items()),
+                "historical source identity changed")
+        historical_root = Path(observed_history["source_root"])
+        require(historical_root.is_absolute() and not historical_root.is_relative_to(ROOT),
+                "invalid historical source root")
+    else:
+        require(observed_history is None, "unexpected historical source identity")
     for name, observation in record[mode].items():
         witness = recipe[mode][name]
+        source_root = historical_root if witness.get("revision") else ROOT
         log = output / f"{name}.log"
         require(observation["log_sha256"] == digest(log), f"{name}: log digest changed")
-        replayed = {
-            **verdict(witness, log.read_text(errors="replace"), observation["exit"]),
-            "command": cargo_test(witness), "cwd": witness.get("cwd", "."),
-            "exit": observation["exit"],
-            "log_sha256": digest(log),
-        }
+        replayed = observation_for(witness, log, observation["exit"], source_root, output)
         # JSON normalizes tuples in Cargo feature sets.
         require(observation == json.loads(json.dumps(replayed)), f"{name}: observation changed")
     print(f"Verified {len(record[mode])} {mode} verdicts")
@@ -1962,7 +2096,9 @@ def impact(query, inventory, recipe):
                     "map_controls": {
                         name: {"cwd": recipe["map_controls"][name].get("cwd", "."),
                                "command": cargo_test(recipe["map_controls"][name]),
-                               "paths": sorted(witness_paths(recipe["map_controls"][name]))}
+                               "paths": sorted(witness_paths(recipe["map_controls"][name])),
+                               **({"revision": recipe["map_controls"][name]["revision"]}
+                                  if "revision" in recipe["map_controls"][name] else {})}
                         for name in requirements[req].get("map_controls", [])
                     },
                 } if {"map_plan", "map_controls"} & requirements[req].keys() else {}),

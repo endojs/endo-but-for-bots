@@ -2284,6 +2284,7 @@
       "owner": "ironhorse-store-sqlite",
       "requirements": [
         "IH-MAP-EDIT-1",
+        "IH-MAP-FORMAT-1",
         "IH-MAP-ITER-1",
         "IH-MAP-KEY-1",
         "IH-MAP-PUBLISH-1",
@@ -4513,6 +4514,34 @@
         "IH-RSM-HOME-1"
       ],
       "scope": "retained-review"
+    },
+    "rust/endo/ironhorse-store-sqlite/tests/fixtures/m4t1-v38/README.md": {
+      "scope": "retained-review",
+      "owner": "ironhorse-store-sqlite",
+      "requirements": [
+        "IH-MAP-FORMAT-1"
+      ]
+    },
+    "rust/endo/ironhorse-store-sqlite/tests/fixtures/m4t1-v38/generate.rs": {
+      "scope": "retained-review",
+      "owner": "ironhorse-store-sqlite",
+      "requirements": [
+        "IH-MAP-FORMAT-1"
+      ]
+    },
+    "rust/endo/ironhorse-store-sqlite/tests/fixtures/m4t1-v38/ordinary.sqlite": {
+      "scope": "retained-review",
+      "owner": "ironhorse-store-sqlite",
+      "requirements": [
+        "IH-MAP-FORMAT-1"
+      ]
+    },
+    "rust/endo/ironhorse-store-sqlite/tests/fixtures/m4t1-v38/converted.sqlite": {
+      "scope": "retained-review",
+      "owner": "ironhorse-store-sqlite",
+      "requirements": [
+        "IH-MAP-FORMAT-1"
+      ]
     }
   }
 }

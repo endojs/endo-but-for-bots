@@ -361,7 +361,7 @@ record all 105 Map checks, 99 delivery checks and three hardening checks passing
 
 ## Exact collection on a reopened M4T1 Map
 
-The [SQLite control](../../../../../endo/ironhorse-store-sqlite/tests/trial_map_session.rs)
+The [historical SQLite control](https://github.com/endojs/endo-but-for-bots/blob/c3475cbfc9c656295c4b435eaec533dd2cc6f82f/rust/endo/ironhorse-store-sqlite/tests/trial_map_session.rs)
 at `7825a3c57` gives a Map one object key and replaces its object value with another
 having the same properties.
 Only the Map retains the key and replacement strongly.

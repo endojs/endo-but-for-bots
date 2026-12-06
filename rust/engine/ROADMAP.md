@@ -292,6 +292,11 @@ Track the upstream global Proxy setter failure separately in the
 From the repository root, use Node 22.18 or later, Python 3.11 or later and the pinned Rust
 toolchains.
 The smoke cases also use the pinned XS submodule.
+The native Map gate executes twelve historical controls against schema 38 and tests the
+current reader separately with two archived SQLite files.
+The graph audit needs the schema 38 commit in the local Git object store.
+For a shallow checkout, fetch `c3475cbfc9c656295c4b435eaec533dd2cc6f82f` from
+the branch remote before running the commands below.
 
 ```sh
 git submodule update --init c/moddable

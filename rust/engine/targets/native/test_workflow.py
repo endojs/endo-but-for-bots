@@ -263,6 +263,25 @@ class InventoryTests(unittest.TestCase):
         with self.assertRaisesRegex(workflow.GateError, "Map control configuration changed"):
             workflow.audit_witnesses({"map_controls": {name: control}}, "map_controls")
 
+    def test_historical_map_controls_are_pinned(self):
+        name = "conversion_is_explicit_and_records_are_addressable"
+        witness = self.recipe["map_controls"][name]
+        self.assertEqual(witness["revision"], workflow.V38_REVISION)
+        self.assertEqual(workflow.cargo_test(witness)[:5],
+                         ["cargo", "+1.91.1", "test", "--locked", "--manifest-path"])
+        for revision in (None, workflow.BASELINE):
+            with self.subTest(revision=revision):
+                altered = dict(witness)
+                if revision is None:
+                    del altered["revision"]
+                else:
+                    altered["revision"] = revision
+                with self.assertRaisesRegex(workflow.GateError, "Map control configuration changed"):
+                    workflow.audit_witnesses({"map_controls": {name: altered}}, "map_controls")
+        for name in workflow.V38_READER_CONTROLS:
+            with self.subTest(name=name):
+                self.assertNotIn("revision", self.recipe["map_controls"][name])
+
     def test_removed_adapter_from_scan(self):
         missing = "rust/endo/src/ironhorse_engine.rs"
         self.assertIn(missing, self.current)
@@ -546,6 +565,58 @@ class SmokeTests(unittest.TestCase):
             artifact["profile"]["test"] = False
             with self.assertRaisesRegex(workflow.GateError, "exact Cargo test artifact"):
                 workflow.verdict(witness, json.dumps(artifact) + result, 0)
+
+    def test_historical_verdict_binds_source_profile_and_retained_executable(self):
+        name = "conversion_is_explicit_and_records_are_addressable"
+        witness = workflow.native_recipe()["map_controls"][name]
+        with tempfile.TemporaryDirectory() as temp:
+            source_root = Path(temp).resolve() / "legacy"
+            executable = source_root / "target/debug/trial_map_format"
+            executable.parent.mkdir(parents=True)
+            executable.write_bytes(b"historical test executable")
+            retained = source_root.parent / "retained" / witness["suite"]
+            vm_artifact = {
+                "reason": "compiler-artifact", "package_id": "ironhorse-vm",
+                "manifest_path": str(source_root / workflow.VM / "Cargo.toml"),
+                "features": ["consensus", "default", "deterministic-math"],
+                "target": {"name": "ironhorse_vm", "kind": ["lib"]}, "executable": None,
+            }
+            test_artifact = {
+                "reason": "compiler-artifact", "package_id": witness["package"],
+                "manifest_path": str(source_root / workflow.SQLITE / "Cargo.toml"),
+                "executable": str(executable), "features": [],
+                "profile": {
+                    "test": True, "opt_level": "0", "debug_assertions": True,
+                    "overflow_checks": True,
+                },
+                "target": {
+                    "kind": ["test"], "name": witness["suite"],
+                    "src_path": str(source_root / witness["source"]),
+                },
+            }
+
+            def output(vm=vm_artifact, test=test_artifact):
+                return "\n".join([json.dumps(vm), json.dumps(test), "running 1 test",
+                                  f"test {name} ... ok",
+                                  "test result: ok. 1 passed; 0 failed; 0 ignored;"])
+
+            original = workflow.verdict(witness, output(), 0, source_root, retained, retain=True)
+            executable.unlink()
+            self.assertEqual(original, workflow.verdict(
+                witness, output(), 0, source_root, retained))
+            altered = dict(test_artifact, target=dict(
+                test_artifact["target"], src_path=str(workflow.ROOT / witness["source"])))
+            with self.assertRaisesRegex(workflow.GateError, "exact Cargo test artifact"):
+                workflow.verdict(witness, output(test=altered), 0, source_root, retained)
+            altered = dict(test_artifact, profile=dict(test_artifact["profile"], opt_level="3"))
+            with self.assertRaisesRegex(workflow.GateError, "historical SQLite test build profile"):
+                workflow.verdict(witness, output(test=altered), 0, source_root, retained)
+            wrong_vm = dict(vm_artifact, features=["default", "deterministic-math"])
+            with self.assertRaisesRegex(workflow.GateError, "historical VM feature profile"):
+                workflow.verdict(witness, output(vm=wrong_vm), 0, source_root, retained)
+            retained.write_bytes(b"replaced executable")
+            changed = workflow.verdict(witness, output(), 0, source_root, retained)
+            self.assertNotEqual(original["executable_sha256"], changed["executable_sha256"])
 
     def test_changed_input_digest(self):
         with tempfile.TemporaryDirectory() as temp:
