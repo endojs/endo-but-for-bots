@@ -1,7 +1,53 @@
 //! Program names, intrinsic installation, and crank relinking.
 use super::*;
+use crate::value::SlotIndex;
+
+/// Coordinates allocated by fresh boot, including when restoring a snapshot.
+/// These do not keep their targets alive. Linking checks the live metadata
+/// because restore can prune it and a guest function can occupy the slot.
+pub(super) struct IntrinsicLinkSlots {
+    pub(super) typed_array_ctor: SlotIndex,
+    pub(super) typed_array_tag_getter: SlotIndex,
+    pub(super) promise_species_getter: SlotIndex,
+    pub(super) regexp_species_getter: SlotIndex,
+    pub(super) array_buffer_species_getter: SlotIndex,
+    #[cfg(test)]
+    pub(super) lookup_requests: std::cell::Cell<usize>,
+}
+
+impl Default for IntrinsicLinkSlots {
+    fn default() -> Self {
+        Self {
+            typed_array_ctor: SlotIndex::NULL,
+            typed_array_tag_getter: SlotIndex::NULL,
+            promise_species_getter: SlotIndex::NULL,
+            regexp_species_getter: SlotIndex::NULL,
+            array_buffer_species_getter: SlotIndex::NULL,
+            #[cfg(test)]
+            lookup_requests: std::cell::Cell::new(0),
+        }
+    }
+}
 
 impl Interp {
+    fn link_function_info(&self, function: SlotIndex) -> Option<&FuncInfo> {
+        #[cfg(test)]
+        {
+            let requests = &self.intrinsic_link_slots.lookup_requests;
+            requests.set(requests.get() + 1);
+        }
+        self.functions.get(&function)
+    }
+
+    pub(super) fn linked_typed_array_ctor(&self) -> Option<SlotIndex> {
+        let ctor = self.intrinsic_link_slots.typed_array_ctor;
+        (self.link_function_info(ctor)?.native == Some(Native::TypedArrayBase)).then_some(ctor)
+    }
+
+    fn link_getter(&self, getter: SlotIndex, expected: NativeMethod) -> Option<SlotIndex> {
+        (self.link_function_info(getter)?.method == Some(expected)).then_some(getter)
+    }
+
     /// Derive the program-symbol tables and every name-keyed lookup-id cache
     /// from `names` (the decoded `SYMB` atom, `names[k]` = the name of id
     /// `k + 1`): the forward `symbol_names`, the inverse `symbol_ids`, the
@@ -582,9 +628,7 @@ impl Interp {
         // Install the native prototype methods whose names this program
         // references, as own properties of their prototype (unmetered — an
         // inherited intrinsic method, present before the guest runs).
-        let typed_array_ctor = self.functions.iter().find_map(|(&function, info)| {
-            (info.native == Some(Native::TypedArrayBase)).then_some(function)
-        });
+        let typed_array_ctor = self.linked_typed_array_ctor();
         let typed_array_proto =
             typed_array_ctor.and_then(|constructor| self.ctor_prototype.get(&constructor).copied());
         let names_typed_array = TYPED_ARRAY_TYPES.iter().any(|ty| is_named(self, ty.name));
@@ -900,14 +944,13 @@ impl Interp {
         // specified tag and a non-string guest override falls back to the
         // ordinary builtin tag.
         if let Some(tag_id) = self.well_known_symbol_property_id("toStringTag") {
-            let typed_array_proto = self.functions.iter().find_map(|(&function, info)| {
-                (info.native == Some(Native::TypedArrayBase))
-                    .then(|| self.ctor_prototype.get(&function).copied())
-                    .flatten()
-            });
-            let typed_array_tag_getter = self.functions.iter().find_map(|(&function, info)| {
-                (info.method == Some(NativeMethod::TypedArrayToStringTagGetter)).then_some(function)
-            });
+            let typed_array_proto = self
+                .linked_typed_array_ctor()
+                .and_then(|ctor| self.ctor_prototype.get(&ctor).copied());
+            let typed_array_tag_getter = self.link_getter(
+                self.intrinsic_link_slots.typed_array_tag_getter,
+                NativeMethod::TypedArrayToStringTagGetter,
+            );
             if let (Some(proto), Some(getter)) = (typed_array_proto, typed_array_tag_getter) {
                 self.set_own_accessor_unmetered(
                     proto,
@@ -1040,9 +1083,10 @@ impl Interp {
             self.well_known_symbol_property_id("species"),
             self.intrinsics.get("Promise"),
         ) {
-            if let Some(getter) = self.functions.iter().find_map(|(&function, info)| {
-                (info.method == Some(NativeMethod::PromiseSpeciesGetter)).then_some(function)
-            }) {
+            if let Some(getter) = self.link_getter(
+                self.intrinsic_link_slots.promise_species_getter,
+                NativeMethod::PromiseSpeciesGetter,
+            ) {
                 self.set_own_accessor_unmetered(
                     promise_ctor,
                     species_id,
@@ -1057,9 +1101,10 @@ impl Interp {
             self.well_known_symbol_property_id("species"),
             self.intrinsics.get("RegExp"),
         ) {
-            if let Some(getter) = self.functions.iter().find_map(|(&function, info)| {
-                (info.method == Some(NativeMethod::RegExpSpeciesGetter)).then_some(function)
-            }) {
+            if let Some(getter) = self.link_getter(
+                self.intrinsic_link_slots.regexp_species_getter,
+                NativeMethod::RegExpSpeciesGetter,
+            ) {
                 self.set_own_accessor_unmetered(
                     regexp_ctor,
                     species_id,
@@ -1074,9 +1119,10 @@ impl Interp {
             self.well_known_symbol_property_id("species"),
             self.intrinsics.get("ArrayBuffer"),
         ) {
-            if let Some(getter) = self.functions.iter().find_map(|(&function, info)| {
-                (info.method == Some(NativeMethod::ArrayBufferSpeciesGetter)).then_some(function)
-            }) {
+            if let Some(getter) = self.link_getter(
+                self.intrinsic_link_slots.array_buffer_species_getter,
+                NativeMethod::ArrayBufferSpeciesGetter,
+            ) {
                 self.set_own_accessor_unmetered(
                     array_buffer_ctor,
                     species_id,

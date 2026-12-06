@@ -117,6 +117,7 @@ const FRESH_ORDER: &[&str] = &[
     "ctor_prototype",
     "private_values",
     "private_accessors",
+    "intrinsic_link_slots",
     "proto_methods",
     "proto_data",
     "proto_accessors",

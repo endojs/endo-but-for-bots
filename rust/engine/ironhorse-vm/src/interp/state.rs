@@ -1403,6 +1403,18 @@ pub struct Interp {
     private_accessors: Tracked<
         std::collections::HashMap<(crate::value::SlotIndex, crate::value::SlotIndex), AccessorData>,
     >,
+    #[boot_new(Default::default())]
+    #[gc_root(none)]
+    #[quiescent(retained)]
+    #[persist_refs(none)]
+    #[runtime_keys(none)]
+    #[gc_hook(unborrowed, direct)]
+    #[gc_chunk(none)]
+    #[gc_slots(none, none)]
+    #[gc_weak(none)]
+    #[snapshot_table(none)]
+    /// Fixed boot coordinates used to probe live function metadata at link time.
+    intrinsic_link_slots: link::IntrinsicLinkSlots,
     #[boot_new(Vec::new())]
     #[gc_root(proto_methods)]
     #[quiescent(retained)]

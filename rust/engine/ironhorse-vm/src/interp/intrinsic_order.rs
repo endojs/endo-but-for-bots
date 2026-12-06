@@ -1240,9 +1240,7 @@ impl Interp {
         };
         let mut parts = path.split('.');
         let mut holder = match parts.next()? {
-            "%TypedArray%" => self.functions.iter().find_map(|(&function, info)| {
-                (info.native == Some(Native::TypedArrayBase)).then_some(function)
-            })?,
+            "%TypedArray%" => self.linked_typed_array_ctor()?,
             "%ArrayIteratorPrototype%" => self.array_iterator_proto,
             "%MapIteratorPrototype%" => self.map_iterator_proto,
             "%SetIteratorPrototype%" => self.set_iterator_proto,

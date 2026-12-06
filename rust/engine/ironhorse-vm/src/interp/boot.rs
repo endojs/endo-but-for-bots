@@ -377,6 +377,7 @@ impl Interp {
         // family. `Object.getPrototypeOf(Int8Array)` exposes the constructor;
         // `Object.getPrototypeOf(Int8Array.prototype)` exposes the prototype.
         let typed_array_ctor = self.slots.alloc(Slot::instance(func_proto));
+        self.intrinsic_link_slots.typed_array_ctor = typed_array_ctor;
         let typed_array_name = self.alloc_str_text("TypedArray");
         self.functions.insert(
             typed_array_ctor,
@@ -840,7 +841,7 @@ impl Interp {
         }
         // Allocated now and installed under the well-known symbol key during
         // intrinsic linking, once that realm-local key id is available.
-        let _ = self.alloc_named_method(
+        self.intrinsic_link_slots.typed_array_tag_getter = self.alloc_named_method(
             NativeMethod::TypedArrayToStringTagGetter,
             "get [Symbol.toStringTag]",
             0,
@@ -1203,7 +1204,7 @@ impl Interp {
             self.proto_methods.push((ab_ctor, "isView", is_view));
             // Installed under the well-known symbol key during the full
             // intrinsic-link pass, once that realm-local key id is available.
-            let _ = self.alloc_named_method(
+            self.intrinsic_link_slots.array_buffer_species_getter = self.alloc_named_method(
                 NativeMethod::ArrayBufferSpeciesGetter,
                 "get [Symbol.species]",
                 0,
@@ -1444,7 +1445,7 @@ impl Interp {
             self.proto_methods.push((promise_ctor, "try", promise_try));
             // Installed under the well-known symbol key during the full
             // intrinsic-link pass, once that realm-local key id is available.
-            let _ = self.alloc_named_method(
+            self.intrinsic_link_slots.promise_species_getter = self.alloc_named_method(
                 NativeMethod::PromiseSpeciesGetter,
                 "get [Symbol.species]",
                 0,
@@ -1478,7 +1479,7 @@ impl Interp {
             self.alloc_named_method(NativeMethod::RegExpSearch, "[Symbol.search]", 1);
         self.regexp_split_method =
             self.alloc_named_method(NativeMethod::RegExpSplit, "[Symbol.split]", 2);
-        let _ =
+        self.intrinsic_link_slots.regexp_species_getter =
             self.alloc_named_method(NativeMethod::RegExpSpeciesGetter, "get [Symbol.species]", 0);
         if let Some(&regexp_ctor) = self.intrinsics.get("RegExp") {
             let escape = self.alloc_named_method(NativeMethod::RegExpEscape, "escape", 1);
@@ -1856,7 +1857,7 @@ impl Interp {
         self.create_intl();
         self.create_temporal();
         self.create_hardened_globals();
-        self.create_species_accessors();
+        self.create_species_accessors(typed_array_ctor);
         // The test262 `$262` host object is NOT part of the boot: a hardened
         // realm's global surface must be auditable, and a host object
         // carrying an ArrayBuffer-detach primitive is exactly what lockdown
@@ -2338,14 +2339,11 @@ impl Interp {
     /// and `%TypedArray%` (ES2024 23.1.2.5, 24.1.2.3, 24.2.2.2, 25.2.4.3,
     /// 23.2.2.4): a configurable accessor with no setter, a distinct getter
     /// per constructor. The full link installs them under the well-known key.
-    fn create_species_accessors(&mut self) {
-        let typed_array = self.functions.iter().find_map(|(&function, info)| {
-            (info.native == Some(Native::TypedArrayBase)).then_some(function)
-        });
+    fn create_species_accessors(&mut self, typed_array_ctor: crate::value::SlotIndex) {
         let constructors = ["Array", "Map", "Set", "SharedArrayBuffer"]
             .map(|name| (self.intrinsics.get(name).copied(), name))
             .into_iter()
-            .chain([(typed_array, "TypedArray")]);
+            .chain([(Some(typed_array_ctor), "TypedArray")]);
         for (constructor, guard) in constructors {
             let Some(constructor) = constructor else {
                 continue;

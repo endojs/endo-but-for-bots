@@ -2,6 +2,7 @@
 
 mod gc_chunk_roster;
 mod gc_consumer_schedules;
+mod intrinsic_identity;
 
 use super::*;
 use crate::gc::GcAdmissionError::{NotQuiescent, PreviousCollectionFailed};
