@@ -17,7 +17,7 @@ Use the [specification](spec/nodes/native-uint8array-harden.md) for the pilot co
 | M1 | Operational for the pilot | [Trace](targets/native/evidence/impact-integrity.json) connects owned paths, requirements and tests. The gate rejects stale, empty and misidentified runs. Independent qualification is open. |
 | M2 | [Experimental U1 pilot passes](targets/native/evidence/native-hardening.md) | Both 100 MiB shapes publish and reopen. M3 adds consumer rollback. Complete scratch and resumed work accounting and independent qualification remain open. |
 | M3 | [Opt-in native integration passes](targets/native/evidence/m3/README.md) | 45 checks verified, including B-only retry with two awaits, failed recovery after cancellation or a write error, process kills inside publication and disposition, and retained output validation. Independent qualification and full recovery and interruption bounds remain open. |
-| M4 | [Live Number Map iterators](targets/native/evidence/m4/README.md#live-number-map-iterators) pass 83 controls, including 14 read, 10 edit and 14 cursor probes in fresh processes | Resolve startup and physical accounting, extend the primitive profile to reference values and identity keys, and verify pin recovery and exact tracing through publication. |
+| M4 | [Object keys and values](targets/native/evidence/m4/README.md#object-keys-and-values) pass 103 checks, including 16 object probes and 38 Number probes in fresh processes | Resolve startup and physical accounting, then verify typed pin recovery and exact tracing through publication. |
 | M5 | [Compiler-free literal trial](targets/native/evidence/m5/README.md) passed 81 frozen admission cases | Verify portable code admission and resume compartments, shared captures, pending promises and async frames with identical behavior and fuel. |
 | M6 | Pending | Complete logical GC before explicit consumer-requested cleanup. Keep fuel and reachability invariant under optional physical reclamation. |
 | M7 | Pending | Qualify one native memory and SQLite configuration, then verify browser restart independently. |
@@ -44,8 +44,13 @@ The [live cursor packet](spec/registries/native-map-cursor-publication.md) and
 [seven guest controls](targets/native/fixtures/native-map-cursor/README.md)
 now pass on both stores.
 The committed 512-row gap took one indexed read at both fixture sizes.
-Extend the cold matrix to identity keys, committed pins and exact tracing
-while keeping the older readers available.
+The [reference profile](spec/registries/native-map-reference-publication.md) also passed
+on both stores.
+With a million distinct object keys and values, each measured hit selected one Map
+row and decoded only the requested value and marker.
+The idle arithmetic control still read 1,041 slots.
+The next work is typed pin recovery with a consumer-authorized handle, exact tracing
+and the unresolved wake limits. Keep earlier readers available.
 Track the upstream global Proxy setter failure separately in the
 [language baseline](targets/native/evidence/README.md#review-of-lost-passes).
 

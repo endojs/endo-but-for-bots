@@ -280,5 +280,56 @@ Raw receipts matched across sizes except for eight additional raw units per extr
 live entry at clear. The 512 deletions leave the same size difference as at seed.
 A single row returned by SQLite does not bound physical page reads, WAL traffic,
 startup allocations or total work.
-Independent qualification, identity keys, reference values, forEach, upsert, pins,
-exact tracing and reclamation remain open.
+This cursor profile excludes identity keys and reference values.
+Independent qualification, forEach, upsert, pins, exact tracing and reclamation remain open.
+
+## Object keys and values
+
+The [reference profile](../../../../spec/registries/native-map-reference-publication.md)
+adds object keys and values to the selected Map without changing the historical readers.
+The [six independent guest cases](../../fixtures/native-map-reference/README.md)
+matched across the resident and SQLite histories, including the underfunded second
+delivery and its exact retry.
+A separate Node run reproduced the uninterrupted guest sequences and the read after
+omitting the aborted input. That check covers only the JavaScript expectations.
+
+The [provisional archive](reference-evidence.tar.gz) captures the gates at
+`fea9bf163aa2afa2838b3fcb6c7dc74557c7fecd`.
+It contains the verified 45 delivery, 103 Map and 81 literal admission checks,
+their source and executable digests, raw logs and 37 workflow tests.
+Use the [native instructions](../../README.md) at that revision to rerun them.
+The Map gate includes 20 additional controls.
+One confirms that a new object reused a slot that had held a deleted property.
+It tests a Proxy, its target and the global object as distinct keys through rollback,
+publication and reopen.
+Another damages the kind projection for a selected value.
+The failed delivery leaves the durable cursor unchanged.
+Repairing the projection lets the retry select the same entry.
+
+The [release fixture](../../../../../endo/tests/ironhorse_reference_wake.rs) seeded each
+Map with distinct ordinary keys and values. Each key had the same property and value.
+The parent audited the closed database and mapped every slot to its entry and role.
+Each probe ran in a fresh writer process.
+The edit changed a marker through the Map. A separate process read that marker via
+a saved ordinary alias without searching the Map.
+Both scales produced the same direct counts and guest charges.
+
+| Probe at 1,024 and 1,000,000 entries | Map rows | Kind checks | Direct slot reads | Raw charge |
+| --- | ---: | ---: | ---: | ---: |
+| First, middle, last or sample | 1 | 2 | 1,048 | 5,836,753 |
+| Fresh same-shaped key | 0 | 0 | 1,046 | 3,953,049 |
+| Idle arithmetic | 0 | 0 | 1,041 | 607,512 |
+| Change selected marker | 1 | 2 | 1,048 | 6,426,577 |
+| Read updated marker through alias | 0 | 0 | 1,051 | 5,427,144 |
+
+Each hit read the selected instance and its marker property.
+No probe decoded an unrelated entry body or recorded a Map write, trace or full-scan step.
+A publication that appended slots also transferred a partial tail page.
+Editing the marker transferred its 5,120-byte page as well.
+The fixture checks the page numbers, lengths and reference projections separately.
+
+The access trace starts after SQLite open.
+The idle probe still exceeds the original startup limits.
+These results leave physical reads, WAL, allocations, peak memory, adverse histories,
+typed pin recovery and exact collection open.
+The profile excludes collection and reuse of collected instance identities.
