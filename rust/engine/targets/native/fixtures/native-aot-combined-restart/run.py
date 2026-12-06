@@ -10,7 +10,10 @@ import runpy
 import sqlite3
 import struct
 import subprocess
+import sys
 import tempfile
+
+from grouped import check_grouped, inspect_refusal
 
 FIXTURE = Path(__file__).resolve().parent
 TRIAL = FIXTURE.parent / "native-aot-trial"
@@ -82,14 +85,17 @@ def state(database):
         )
 
 
-def consume(consumer, db, atoms, branch, begin, end, binding, exact=None):
-    args = [consumer, db, atoms, branch, str(begin), str(end), binding]
+def consume(
+    consumer, db, atoms, branch, begin, end, binding, exact=None, *, mode=(), inspect=None,
+):
+    args = [consumer, db, atoms, branch, str(begin), str(end), binding, *mode]
     if exact is not None:
         args.append(str(exact))
-    result = subprocess.run(
-        args, text=True, capture_output=True,
-        env={**os.environ, "RUST_MIN_STACK": "33554432"},
-    )
+    env = {**os.environ, "RUST_MIN_STACK": "33554432"}
+    if inspect is None:
+        result = subprocess.run(args, text=True, capture_output=True, env=env)
+    else:
+        result = inspect_refusal(args, env, inspect)
     print(f"{branch} {db} {begin}..{end}", flush=True)
     print(result.stdout + result.stderr, end="", flush=True)
     result.check_returncode()
@@ -118,12 +124,12 @@ def consume(consumer, db, atoms, branch, begin, end, binding, exact=None):
         assert attempted_raw == deliveries[0]["raw"]
         assert attempted_whole == exact and last_settled_raw < attempted_raw
         assert deliveries[0]["remaining"] == 0
-    return deliveries
+    return deliveries, result.stdout
 
 
 def check_branch(consumer, directory, atoms, branch, binding, expected):
     def run(db, begin, end, *, exact=None):
-        return consume(consumer, db, atoms, branch, begin, end, binding, exact)
+        return consume(consumer, db, atoms, branch, begin, end, binding, exact)[0]
 
     uninterrupted = directory / f"{branch}-uninterrupted.sqlite"
     restarted = directory / f"{branch}-restarted.sqlite"
@@ -144,12 +150,21 @@ def check_branch(consumer, directory, atoms, branch, binding, expected):
     retry_reference = [{**reference[2], "remaining": 0}, *reference[3:]]
     assert run(retried, 2, 6, exact=exact) == retry_reference
     assert state(retried) == state(uninterrupted)
+    return reference
 
 
 def main():
     COMMON["check_consumer_dependencies"]()
     inputs = frozen_json("combined-inputs.json")
     expected = frozen_json("combined-expected.json")
+    worksheet = FIXTURE.parent / "native-aot-interior-meter"
+    for entry in (worksheet / "SHA256SUMS").read_text().splitlines():
+        checksum, name = entry.split()
+        assert hashlib.sha256((worksheet / name).read_bytes()).hexdigest() == checksum, name
+    predictions = json.loads((worksheet / "corrected.json").read_text())
+    recomputed = subprocess.check_output([sys.executable, "-B", worksheet / "corrected.py"])
+    assert json.loads(recomputed) == predictions
+    interior = [predictions["first_run_reconstruction"], predictions["holdout_prediction"]]
     subprocess.run(
         ["cargo", "test", "--offline", "--locked", "-p", SQLITE, "--test",
          "native_aot_combined_ordinary", "--", "--nocapture"],
@@ -162,8 +177,12 @@ def main():
         atoms = directory / "atoms"
         atoms.mkdir()
         binding = prepare(atoms, producer, inputs)
-        for branch in ("fulfill", "reject"):
-            check_branch(consumer, directory, atoms, branch, binding, expected)
+        for branch in ("reject", "fulfill"):
+            ordinary = check_branch(consumer, directory, atoms, branch, binding, expected)
+            check_grouped(
+                consume, consumer, directory, atoms, branch, binding, expected, ordinary,
+                interior if branch == "fulfill" else [],
+            )
 
 
 if __name__ == "__main__":

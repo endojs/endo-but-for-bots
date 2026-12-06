@@ -3175,6 +3175,16 @@
       ],
       "scope": "retained-review"
     },
+    "rust/engine/targets/native/evidence/m5/grouped-restart.md": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "scope": "retained-review"
+    },
     "rust/engine/targets/native/fixtures/native-aot-child-delivery/SHA256SUMS": {
       "owner": "IronHorse M5 review",
       "requirements": [
@@ -3429,6 +3439,25 @@
       ],
       "scope": "retained-review"
     },
+    "rust/engine/targets/native/fixtures/native-aot-combined-restart/crash.py": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/fixtures/native-aot-combined-restart/grouped.py": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "scope": "retained-review"
+    },
     "rust/engine/targets/native/fixtures/native-aot-combined-restart/run.py": {
       "owner": "IronHorse M5 review",
       "requirements": [
@@ -3460,6 +3489,24 @@
       "scope": "retained-review"
     },
     "rust/engine/targets/native/fixtures/native-aot-interior-meter/child.disasm": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/fixtures/native-aot-interior-meter/corrected.json": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/fixtures/native-aot-interior-meter/corrected.py": {
       "owner": "IronHorse M5 review",
       "requirements": [
         "IH-RSM-FRAME-1",

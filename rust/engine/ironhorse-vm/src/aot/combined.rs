@@ -82,7 +82,18 @@ impl AuthorizedCombinedScript<'_, '_> {
         limits: crate::DeliveryLimits,
         catalog: std::rc::Rc<super::NativeChildCatalog>,
     ) -> Result<crate::DeliveryOutcome, crate::DeliveryError> {
-        self.deliver_to_child_history(vm, limits, catalog)
+        self.run_child_delivery_controlled(vm, limits, crate::DeliveryControl::default(), catalog)
+    }
+
+    /// Replay an authorized Script under its original fuel and a host dispatch ceiling.
+    pub fn run_child_delivery_controlled(
+        &self,
+        vm: &mut crate::Interp,
+        limits: crate::DeliveryLimits,
+        control: crate::DeliveryControl,
+        catalog: std::rc::Rc<super::NativeChildCatalog>,
+    ) -> Result<crate::DeliveryOutcome, crate::DeliveryError> {
+        self.deliver_to_child_history(vm, limits, control, catalog)
     }
 }
 

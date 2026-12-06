@@ -2687,7 +2687,9 @@ impl Interp {
         self.dispatch_count()
     }
 
-    pub(crate) fn dispatch_count(&self) -> u64 {
+    /// Count bytecode dispatches on this interpreter. Subtract samples immediately
+    /// before and after a single delivery to measure its work, including on refusal.
+    pub fn dispatch_count(&self) -> u64 {
         self.n_dispatched
     }
 

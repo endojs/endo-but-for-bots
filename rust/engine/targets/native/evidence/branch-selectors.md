@@ -287,6 +287,12 @@ The `ih_aot_combined_restart` witness selects publication domain
 Ordinary execution continues to use its existing compiler and checkpoint rules.
 [Async restart controls](m5/combined-restart.md)
 
+The same trial accepts `grouped` and `staged` fixture modes to publish a two-input
+group and to replay its prefix after a fuel refusal.
+The commit-boundary runner enables the existing SQLite `publication-test-hooks` feature
+only on its disposable writer. Both modes use the profile 5 meter and store identity.
+[Grouped restart and process exits](m5/grouped-restart.md)
+
 ## Observation and build tooling
 
 - `668b5b173`, `d9c6162f3`, `6a52af6b3` and `a6b0e7d0e` establish

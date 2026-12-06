@@ -92,3 +92,33 @@ It predicts an exact 589,824-raw gap from PC 112 to PC 518.
 
 Run `python3 oracle.py` and `python3 holdout.py` from this directory to reproduce the
 predictions without running the compiler or VM.
+
+## Exact correction before the second run
+
+A disposable dispatch trace of the first budget located the two-count discrepancy.
+At fulfill PC 63 and child PC 384, `NEW_PROPERTY_AT` consumes the following two bytes
+as part of its instruction.
+The frozen generic disassembly displays those bytes at PC 64 and PC 385 as an apparent
+`INTEGER 0`.
+The interpreter's `exec_new_property_at` reads the flag at `pc + 2` and advances the PC
+by three.
+Those displayed rows therefore add neither a dispatch nor a raw debit.
+The original Script, first callback, resumed child prelude and `inc` body contribute
+40, 26, 51 and 10 dispatches respectively, for 127 before the first condition at PC 481.
+
+An independent source review priced the previously unitemized charges at exactly
+33,400 raw, giving a steady residual of 5,717,400 raw above dispatch.
+The source review found no additional prefix charges for anonymous function names,
+runtime `NEW_LOCAL`, empty declarative lookups, or property overwrites.
+`NEW_LOCAL` at child PC 471 adds its dispatch during fulfillment.
+Its allocation residual was charged when the async function was defined in the seed.
+
+`corrected.py` reproduces `corrected.json`.
+The first case in that file reconstructs a run already performed.
+The second case freezes an exact prediction before the second budget runs.
+It uses the first trial's PC diagnostic to correct the disassembly interpretation and
+uses the source-priced residual to compute the raw amounts.
+The exact holdout target is PC 518 at delivery dispatch 45,653, with 2,997,632,408 raw
+attempted and 2,997,042,584 raw last settled, at a whole budget of 45,735.
+The [two backend runs](../../evidence/m5/grouped-restart.md) matched the prediction
+committed at `2da3e984d`.

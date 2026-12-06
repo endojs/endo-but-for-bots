@@ -183,7 +183,11 @@
       "areas": [
         "staged_resume"
       ],
-      "baseline": "missing"
+      "baseline": "missing",
+      "observation": {
+        "witness": "targets/native/fixtures/native-aot-combined-restart/run.py",
+        "evidence": "targets/native/evidence/m5/grouped-restart.md"
+      }
     },
     "F1-local-group-commit": {
       "requirements": [
@@ -194,7 +198,11 @@
       "areas": [
         "group_commit"
       ],
-      "baseline": "missing"
+      "baseline": "missing",
+      "observation": {
+        "witness": "targets/native/fixtures/native-aot-combined-restart/crash.py",
+        "evidence": "targets/native/evidence/m5/grouped-restart.md"
+      }
     }
   },
   "reverse_requirements": {
@@ -456,10 +464,14 @@
       "ironhorse-vm/src/interp.rs",
       "ironhorse-vm/src/interp/delivery.rs",
       "spec/registries/native-aot-staged-resume.md",
+      "targets/native/evidence/m5/grouped-restart.md",
+      "targets/native/fixtures/native-aot-combined-restart/grouped.py",
       "targets/native/fixtures/native-aot-combined-restart/run.py",
       "targets/native/fixtures/native-aot-interior-meter/README.md",
       "targets/native/fixtures/native-aot-interior-meter/SHA256SUMS",
       "targets/native/fixtures/native-aot-interior-meter/child.disasm",
+      "targets/native/fixtures/native-aot-interior-meter/corrected.json",
+      "targets/native/fixtures/native-aot-interior-meter/corrected.py",
       "targets/native/fixtures/native-aot-interior-meter/disasm.rs",
       "targets/native/fixtures/native-aot-interior-meter/expected.json",
       "targets/native/fixtures/native-aot-interior-meter/fulfill.disasm",
@@ -472,6 +484,9 @@
       "../endo/ironhorse-store-sqlite/src/lib.rs",
       "../endo/ironhorse-store-sqlite/src/publication.rs",
       "spec/registries/native-aot-group-crash.md",
+      "targets/native/evidence/m5/grouped-restart.md",
+      "targets/native/fixtures/native-aot-combined-restart/crash.py",
+      "targets/native/fixtures/native-aot-combined-restart/grouped.py",
       "targets/native/fixtures/native-aot-combined-restart/run.py"
     ]
   },

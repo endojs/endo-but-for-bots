@@ -537,17 +537,13 @@ impl<'verified, 'wire, P> AuthorizedScript<'verified, 'wire, P> {
         &self,
         vm: &mut Interp,
         limits: crate::DeliveryLimits,
+        control: crate::DeliveryControl,
         catalog: std::rc::Rc<NativeChildCatalog>,
     ) -> Result<crate::DeliveryOutcome, crate::DeliveryError> {
         vm.validate_native_child_history(&catalog)
             .map_err(crate::DeliveryError::UnchangedAdmission)?;
         let linked = self.linked(vm)?;
-        vm.run_native_child_delivery_controlled(
-            linked.into(),
-            limits,
-            crate::DeliveryControl::default(),
-            catalog,
-        )
+        vm.run_native_child_delivery_controlled(linked.into(), limits, control, catalog)
     }
 
     fn linked(&self, vm: &mut Interp) -> Result<Vec<u8>, crate::DeliveryError> {
@@ -576,7 +572,7 @@ impl AuthorizedRootDriver<'_, '_> {
         limits: crate::DeliveryLimits,
         catalog: std::rc::Rc<NativeChildCatalog>,
     ) -> Result<crate::DeliveryOutcome, crate::DeliveryError> {
-        self.deliver_to_child_history(vm, limits, catalog)
+        self.deliver_to_child_history(vm, limits, crate::DeliveryControl::default(), catalog)
     }
 }
 
@@ -588,7 +584,7 @@ impl AuthorizedRootedScript<'_, '_> {
         limits: crate::DeliveryLimits,
         catalog: std::rc::Rc<NativeChildCatalog>,
     ) -> Result<crate::DeliveryOutcome, crate::DeliveryError> {
-        self.deliver_to_child_history(vm, limits, catalog)
+        self.deliver_to_child_history(vm, limits, crate::DeliveryControl::default(), catalog)
     }
 
     /// Execute through the ordinary native delivery boundary, including its job queue

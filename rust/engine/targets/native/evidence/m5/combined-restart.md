@@ -25,8 +25,8 @@ and small-section hashes across the three histories.
 It compares seven guest and allocator tables between independently created SQLite stores.
 A separate retry exhausts a budget one unit short after the prefix has committed.
 Reopening the prefix and replaying the settlement with the exact budget leaves zero fuel.
-These costs are cross-run comparisons. The independent interior resumed-job fuel oracle
-and retry with an unpublished staged prefix remain open.
+These costs are cross-run comparisons. The [grouped trial](grouped-restart.md) exercises
+retry from an unpublished prefix and process exit on both sides of the SQLite commit.
 
 The [ordinary control](combined-ordinary.md) exercises the inherited compiler and compares
 guest behavior. The ordinary snapshot path refuses the live guest Compartment in the seed
