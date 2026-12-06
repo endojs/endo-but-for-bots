@@ -428,4 +428,181 @@ mod tests {
         assert_eq!(nan.key, Slot::number(f64::NAN));
         assert_eq!(nan.value, Slot::number(f64::NAN));
     }
+
+    fn resident_baseline() -> (ResidentMap, Delta, Row) {
+        let header = Header {
+            owner: 1,
+            scope: Scope {
+                namespace: 1,
+                generation: 0,
+            },
+            count: 1,
+            next_ordinal: 1,
+        };
+        let key = Slot::number(1.0);
+        let row = Row {
+            order: Order {
+                scope: header.scope,
+                ordinal: 0,
+            },
+            canonical_key: trial_map_key(key).unwrap(),
+            key,
+            value: Slot::number(11.0),
+        };
+        let mut map = ResidentMap::default();
+        map.apply(
+            Some(&MutableMapSeed {
+                header,
+                rows: vec![row],
+            }),
+            &[],
+            0,
+        );
+        let delta = Delta {
+            base: Base { epoch: 1, header },
+            header,
+            deletes: Vec::new(),
+            puts: Vec::new(),
+        };
+        (map, delta, row)
+    }
+
+    #[test]
+    fn unseeded_resident_map_refuses_header_read() {
+        assert!(matches!(
+            ResidentMap::default().header(),
+            Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                "missing mutable Map header"
+            )))
+        ));
+    }
+
+    #[test]
+    fn resident_map_refuses_duplicate_deletion_and_put() {
+        let (map, baseline, row) = resident_baseline();
+        let mut deletion = baseline.clone();
+        deletion.header.count = 0;
+        deletion.deletes.push(row.order);
+        assert_eq!(
+            map.check_changes(std::slice::from_ref(&deletion), 1)
+                .unwrap(),
+            0
+        );
+        deletion.deletes.push(row.order);
+        assert!(matches!(
+            map.check_changes(&[deletion], 1),
+            Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                "invalid resident Map deletion"
+            )))
+        ));
+
+        let mut put = baseline;
+        put.puts.push(row);
+        assert_eq!(
+            map.check_changes(std::slice::from_ref(&put), 1).unwrap(),
+            1
+        );
+        put.puts.push(row);
+        assert!(matches!(
+            map.check_changes(&[put], 1),
+            Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                "duplicate resident Map put"
+            )))
+        ));
+    }
+
+    #[test]
+    fn resident_map_refuses_replacement_with_a_different_key() {
+        let (map, mut delta, row) = resident_baseline();
+        let key = Slot::number(2.0);
+        delta.puts.push(Row {
+            key,
+            canonical_key: trial_map_key(key).unwrap(),
+            ..row
+        });
+        assert!(matches!(
+            map.check_changes(&[delta], 1),
+            Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                "invalid resident Map replacement"
+            )))
+        ));
+    }
+
+    #[test]
+    fn resident_map_refuses_appending_an_already_live_key() {
+        let (map, mut delta, mut row) = resident_baseline();
+        row.order.ordinal = delta.header.next_ordinal;
+        delta.header.next_ordinal += 1;
+        delta.header.count += 1;
+        delta.puts.push(row);
+        assert!(matches!(
+            map.check_changes(&[delta], 1),
+            Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                "resident Map repeated key"
+            )))
+        ));
+    }
+
+    #[test]
+    fn resident_map_refuses_a_count_that_disagrees_with_row_actions() {
+        let (map, mut delta, row) = resident_baseline();
+        delta.deletes.push(row.order);
+        assert!(matches!(
+            map.check_changes(&[delta], 1),
+            Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                "resident Map count mismatch"
+            )))
+        ));
+    }
+
+    #[test]
+    fn write_admission_refuses_a_put_outside_the_next_ordinal() {
+        use crate::publication::{PublicationHead, PublicationRequest};
+        use crate::store::{prepare_indexed_slot_pages, MemoryStore};
+
+        let (_, mut delta, mut row) = resident_baseline();
+        let profile = [7; 32];
+        let signature = signature(&profile, false);
+        let image = Interp::new().snapshot_image(&signature).unwrap();
+        let batch = image_to_batch(&image, 2, CommitToken::ZERO);
+        let store = MemoryStore::new_mutable_publication();
+        let (_, _, slots) = prepare_indexed_slot_pages(
+            &store,
+            batch.manifest.slot_count,
+            batch.manifest.slot_count,
+            std::iter::empty(),
+        )
+        .unwrap();
+        let request = PublicationRequest {
+            expected: PublicationHead {
+                heap: CommitToken::ZERO,
+                revision: 1,
+            },
+            profile,
+            id: [0; 16],
+            input_count: 0,
+            input_digest: [0; 32],
+            effects: Vec::new(),
+            transaction: Vec::new(),
+        };
+        let publication = PublicationCommit::Publish(&request);
+        check_write_set(
+            &batch,
+            None,
+            std::slice::from_ref(&delta),
+            Some(&slots),
+            &publication,
+            false,
+        )
+        .unwrap();
+
+        row.order.ordinal = delta.header.next_ordinal;
+        delta.puts.push(row);
+        assert!(matches!(
+            check_write_set(&batch, None, &[delta], Some(&slots), &publication, false),
+            Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                "mutable publication delta shape"
+            )))
+        ));
+    }
 }

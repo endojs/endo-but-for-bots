@@ -513,11 +513,11 @@ fn every_named_corruption_is_asserted_or_explicitly_allowlisted() {
             &production,
             matches!(
                 path.file_name().unwrap().to_str(),
-                Some("publication.rs" | "store_sections.rs")
+                Some("mutable_map.rs" | "publication.rs" | "store_sections.rs")
             ),
         );
         let expected: &[(&str, &str, usize)] = match path.file_name().unwrap().to_str().unwrap() {
-            "machine.rs" => &[("Corrupt", "reason", 1)],
+            "machine.rs" | "mutable_map.rs" => &[("Corrupt", "reason", 1)],
             "image.rs" => &[("Corrupt", "self.what", 7), ("Corrupt", "what", 2)],
             "store.rs" => &[("Corrupt", "name", 2)],
             "snapshot_roster.rs" => &[("Corrupt", "name", 2)],

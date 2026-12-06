@@ -3770,6 +3770,67 @@ mod tests {
     use ironhorse_vm::Interp;
 
     #[test]
+    fn mutable_restore_refuses_bad_directory_geometry_and_non_instance_owner() {
+        use crate::machine::{bootstrap_mutable_publication, resume_indexed_publication_at};
+        use ironhorse_vm::{parse_symbols, Kind, SlotIndex};
+        use std::{cell::RefCell, rc::Rc};
+
+        let profile = [7; 32];
+        let signature = crate::mutable_map::signature(&profile, false);
+        let mut vm = Interp::new();
+        let (code, names) =
+            ironhorse_compile::compile_atoms("var m = new Map([[1, 11]]);").unwrap();
+        let code = vm.relink_crank(&code, &parse_symbols(&names)).unwrap();
+        assert!(vm.run(&code).completed);
+        let bad_owner = (1..vm.slots().capacity())
+            .map(SlotIndex)
+            .find(|&i| !vm.slots().is_free_index(i) && vm.slots().get(i).kind != Kind::Instance)
+            .unwrap()
+            .0;
+        let mut store = MemoryStore::new_mutable_publication();
+        bootstrap_mutable_publication(vm, &signature, &mut store, profile, b"").unwrap();
+        let metadata = store.read_publication_metadata(profile).unwrap();
+        let original = store.mutable_map_directory().unwrap().0[0];
+        let store = Rc::new(RefCell::new(store));
+        let attach = |header| {
+            store.borrow_mut().mutable_map.as_mut().unwrap().apply(
+                Some(&MutableMapSeed {
+                    header,
+                    rows: vec![],
+                }),
+                &[],
+                0,
+            );
+            resume_indexed_publication_at(store.clone(), &signature, &metadata)
+        };
+        let mut invalid = original;
+        invalid.owner = u32::MAX;
+        assert!(matches!(
+            attach(invalid),
+            Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                "invalid mutable Map directory"
+            )))
+        ));
+        invalid = original;
+        invalid.scope.namespace = 0;
+        assert!(matches!(
+            attach(invalid),
+            Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                "invalid mutable Map group baseline"
+            )))
+        ));
+        invalid = original;
+        invalid.owner = bad_owner;
+        assert!(matches!(
+            attach(invalid),
+            Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                "invalid mutable Map header"
+            )))
+        ));
+        assert!(attach(original).is_ok());
+    }
+
+    #[test]
     fn sparse_publication_preserves_unchanged_edge_allocations() {
         use crate::publication::{PublicationCommit, PublicationRequest};
 

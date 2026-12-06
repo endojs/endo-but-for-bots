@@ -1884,6 +1884,14 @@
         "IH-MAP-ITER-1"
       ]
     },
+    "rust/engine/ironhorse-snapshot/tests/mutable_map_refusals.rs": {
+      "scope": "retained-review",
+      "owner": "Mutable Map restore",
+      "requirements": [
+        "IH-MAP-FORMAT-1",
+        "IH-MAP-PUBLISH-1"
+      ]
+    },
     "rust/engine/ironhorse-snapshot/tests/native_publication.rs": {
       "scope": "retained-review",
       "owner": "ironhorse-snapshot",
