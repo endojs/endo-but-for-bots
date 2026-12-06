@@ -1,0 +1,90 @@
+{
+  "roots": {
+    "authority": {
+      "utf16le": {
+        "bytes": 2180,
+        "sha256": "7ebad05a41880b886044fb4fc2c8a1478efda24aa224e28fb78a185ed689ba30"
+      },
+      "code": {
+        "bytes": 812,
+        "sha256": "3d740631e2fcd93a587b6fc4f1f81a2867815fa5a411d36c425ca33c82be08ee"
+      },
+      "symbols": {
+        "bytes": 151,
+        "sha256": "61937276c65e23ec5ab9a626d1833c6580259b182fd1af28ab50c430f885e60c"
+      },
+      "rooted_profile_3": "Incompatible",
+      "transcript": "authority raw=38990640 whole=594 dispatches=558 effects=[(7, [1, 1, 1, 7, 1, 1, 1, 1, 2, 1, 3])]"
+    },
+    "seed": {
+      "utf16le": {
+        "bytes": 2604,
+        "sha256": "6310e65f5dfaaa1c882dc41cddc98e9ba1223a9df41d62d0514dcbe7efcafab2"
+      },
+      "code": {
+        "bytes": 909,
+        "sha256": "eccf38ae1a1f84bd83936ff66ff0d0a56ce0cc60f1f0642be40a4f0149ed2a88"
+      },
+      "symbols": {
+        "bytes": 231,
+        "sha256": "0cfaae25b892e6e02e125f6dd3c6afe78521f1d1343303c3892a36f4067acd2d"
+      },
+      "rooted_profile_3": "Incompatible",
+      "transcript": "seed raw=27509528 whole=419 dispatches=378 effects=[(7, [7, 1, 1, 1, 12, 90, 40, 1])]"
+    },
+    "invoke": {
+      "utf16le": {
+        "bytes": 2010,
+        "sha256": "62436686295168bd6cf3cbf6789f3d7f90dd63cfc2c44cd772d30e9d0f2c48f1"
+      },
+      "code": {
+        "bytes": 643,
+        "sha256": "84c24c477edf6e72e7f1d7d3ac39e09348c118d397186c7a8176bf277836eb44"
+      },
+      "symbols": {
+        "bytes": 159,
+        "sha256": "da7413ab987524454a204bfb64060a3853453eb1779d7f441c681345caace77d"
+      },
+      "rooted_profile_3": "Incompatible",
+      "transcript": "invoke raw=24684648 whole=376 dispatches=347 effects=[(7, [1, 1, 1, 1]), (7, [7, 14, 14, 8, 15, 14, 8, 13, 90, 40, 1])]"
+    },
+    "refusals": {
+      "utf16le": {
+        "bytes": 2152,
+        "sha256": "f79b9d317b159de68f640db7ff3c5894977166e0465bff9bd3f9052a3a000965"
+      },
+      "code": {
+        "bytes": 835,
+        "sha256": "ed298a2c5b446bccf0376445bc70f81431d705bc9f9d20a57002dabcc3a50c17"
+      },
+      "symbols": {
+        "bytes": 139,
+        "sha256": "008fe5673307d74d5ed17e4baf91cfd883663535e0c00c3951365daa5a522465"
+      },
+      "rooted_profile_3": "Incompatible",
+      "transcript": "refusals raw=26593336 whole=405 dispatches=382 effects=[(7, [1, 2, 1, 2, 1, 1, 1, 0, 3])]"
+    },
+    "second": {
+      "utf16le": {
+        "bytes": 642,
+        "sha256": "be00d918e0b85b186adf3890c7fb82c8cb09e6ecd8c9b21ce74cea07b251a403"
+      },
+      "code": {
+        "bytes": 218,
+        "sha256": "eb7d4191e62786bd12d324aca13d857a95dd259a3a542e45aba7dc02319a8713"
+      },
+      "symbols": {
+        "bytes": 91,
+        "sha256": "7c582ee05e25c38834b4d79ce8efe5e1432af453bb1c8d070b93b46b316ba36c"
+      },
+      "rooted_profile_3": "accepted",
+      "transcript": "second raw=8013216 whole=122 dispatches=104 effects=[(7, [7, 90])]"
+    }
+  },
+  "sqlite_state": {
+    "predecessor": "421814a69a32dd42a88f465668c451285f339cee09456c599e1f0496b7da1357",
+    "successor": "563caccbedad3abe1ef1415ca460a15521619157ac8992516037460fdccc9ec5",
+    "separate": "72845828369a30e3b99f06a0b372f4dc238e93a04b4bf5efed1df7b788378287"
+  },
+  "short_delivery": "short delivery refused Err(Fuel { attempted_raw: Some(24684648), attempted_whole: Some(376), last_settled_raw: 24553576 })"
+}

@@ -124,6 +124,18 @@
         "witness": "targets/native/fixtures/native-aot-child-delivery/run.py",
         "evidence": "targets/native/evidence/m5/child-restart.md"
       }
+    },
+    "A3-verified-root-drivers": {
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FUEL-1"
+      ],
+      "areas": [
+        "root_drivers"
+      ],
+      "baseline": "missing"
     }
   },
   "reverse_requirements": {
@@ -143,7 +155,8 @@
       "R2-proxy-and-adoption",
       "F1-crash-matrix",
       "F1-resume-job-short",
-      "A2-child-delivery"
+      "A2-child-delivery",
+      "A3-verified-root-drivers"
     ],
     "IH-RSM-HOME-1": [
       "R3-pending-finally",
@@ -160,7 +173,14 @@
       "R2-proxy-and-adoption"
     ],
     "IH-AOT-AUTHORITY-1": [
-      "A2-child-delivery"
+      "A2-child-delivery",
+      "A3-verified-root-drivers"
+    ],
+    "IH-AOT-IDENTITY-1": [
+      "A3-verified-root-drivers"
+    ],
+    "IH-AOT-VERIFY-1": [
+      "A3-verified-root-drivers"
     ]
   },
   "areas": {
@@ -283,6 +303,16 @@
       "targets/native/fixtures/native-aot-child-delivery/second.js",
       "targets/native/fixtures/native-aot-child-delivery/seed.js",
       "targets/native/fixtures/native-aot-closure-restart/run.py"
+    ],
+    "root_drivers": [
+      "../endo/ironhorse-store-sqlite/src/bin/ih_aot_child_restart.rs",
+      "ironhorse-runtime/src/bin/ih_aot_rooted_compile.rs",
+      "ironhorse-vm/src/aot.rs",
+      "ironhorse-vm/src/aot/catalog.rs",
+      "ironhorse-vm/src/aot/rooted.rs",
+      "spec/registries/native-aot-root-drivers.md",
+      "targets/native/fixtures/native-aot-child-delivery/ordinary.json",
+      "targets/native/fixtures/native-aot-child-delivery/run.py"
     ]
   },
   "reverse_areas": {
@@ -331,6 +361,9 @@
     ],
     "child_delivery": [
       "A2-child-delivery"
+    ],
+    "root_drivers": [
+      "A3-verified-root-drivers"
     ]
   },
   "activation_inputs": [
