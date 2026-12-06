@@ -23,7 +23,9 @@ DELIVERY_GENERATED = {
     )
 }
 SORT_ORACLE = "rust/engine/targets/native/fixtures/native-sort-s1/oracle.rs"
+ARRAY_ORACLE = "rust/engine/targets/native/fixtures/native-array-item-attributes/oracle.rs"
 BOUNDARY_CASES = {
+    "array_attributes::assignment_survives_publication",
     "sort_s1::price_matrix", "sort_s1::observable_coercions",
     "sort_s1::profile_isolation", "sort_s1::staged_sort_replay",
     "interruption_and_restore_failures",
@@ -272,15 +274,23 @@ def digest(path):
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
-def audit_sort_packet():
-    directory = (ROOT / SORT_ORACLE).parent
+def audit_packet(oracle, contract, label):
+    directory = (ROOT / oracle).parent
     for manifest, paths in (
-        ("packet.sha256", ["interface.md", "../../../../spec/registries/native-sort-s1.md"]),
+        ("packet.sha256", ["interface.md", f"../../../../spec/{contract}.md"]),
         ("submission.sha256", ["oracle.rs"]),
     ):
         expected = [f"{digest(directory / path)}  {path}" for path in paths]
         require((directory / manifest).read_text().splitlines() == expected,
-                f"S1 frozen input changed: {manifest}")
+                f"{label} frozen input changed: {manifest}")
+
+
+def audit_sort_packet():
+    audit_packet(SORT_ORACLE, "registries/native-sort-s1", "S1")
+
+
+def audit_array_packet():
+    audit_packet(ARRAY_ORACLE, "nodes/native-array-item-attributes", "Array")
 
 
 def current_sources():
@@ -380,6 +390,9 @@ def audit_recipe(recipe, owned, witness_modes=MODES, review=None):
     named = {name for names in delivery.values() for name in names}
     require(named == recipe["delivery"].keys() == DELIVERY_CASES and
             all(delivery.values()), "required delivery controls missing or mapped differently")
+    require(delivery.get("IH-ARR-ATTR-1") ==
+            ["array_attributes::assignment_survives_publication"],
+            "incorrect Array attribute witness mapping")
     map_controls = [
         obligation["map_controls"] for obligation in requirements.values()
         if "map_controls" in obligation
@@ -532,6 +545,8 @@ def audit_witnesses(recipe, mode):
                                     source=f"rust/endo/tests/ironhorse_delivery/{module}.rs")
                     if module == "sort_s1":
                         expected["helpers"].append(SORT_ORACLE)
+                    if module == "array_attributes":
+                        expected["helpers"].append(ARRAY_ORACLE)
                 require(witness == expected, f"{name}: delivery boundary configuration changed")
             elif witness["package"] == "endo":
                 helpers = [] if name == "harden_with_prefix" else [
@@ -733,6 +748,7 @@ def native_recipe():
 
 def load(witness_modes=MODES):
     audit_sort_packet()
+    audit_array_packet()
     inventory = read_json(NATIVE / "ownership.json")
     recipe = native_recipe()
     audit_inventory(inventory, current_sources())

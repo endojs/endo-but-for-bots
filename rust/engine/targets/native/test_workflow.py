@@ -317,8 +317,9 @@ class InventoryTests(unittest.TestCase):
         with self.assertRaisesRegex(workflow.GateError, "Endo delivery configuration changed"):
             workflow.audit_witnesses(recipe, "delivery")
 
-    def test_sort_witness_retains_independent_and_runtime_inputs(self):
-        for name in ("sort_s1::price_matrix",
+    def test_boundary_witness_retains_independent_and_runtime_inputs(self):
+        for name in ("array_attributes::assignment_survives_publication",
+                     "sort_s1::price_matrix",
                      "interp::natives::array::sort_s1_tests::scratch_lifetime"):
             witness = copy.deepcopy(self.recipe["delivery"][name])
             witness["helpers"].pop()
@@ -333,6 +334,24 @@ class InventoryTests(unittest.TestCase):
                 workflow, "digest", lambda path: "changed" if path.name == name else original(path)
             ), self.assertRaisesRegex(workflow.GateError, "S1 frozen input changed"):
                 workflow.audit_sort_packet()
+
+    def test_array_packet_detects_drift(self):
+        workflow.audit_array_packet()
+        original = workflow.digest
+        for name in ("interface.md", "native-array-item-attributes.md", "oracle.rs"):
+            with self.subTest(name=name), patch.object(
+                workflow, "digest", lambda path: "changed" if path.name == name else original(path)
+            ), self.assertRaisesRegex(workflow.GateError, "Array frozen input changed"):
+                workflow.audit_array_packet()
+
+    def test_array_case_must_belong_to_its_requirement(self):
+        recipe = copy.deepcopy(self.recipe)
+        requirements = recipe["requirements"]
+        requirements["IH-DLV-ORDER-1"]["delivery"].extend(
+            requirements["IH-ARR-ATTR-1"].pop("delivery")
+        )
+        with self.assertRaisesRegex(workflow.GateError, "incorrect Array attribute witness"):
+            workflow.audit_recipe(recipe, self.inventory["owned_paths"])
 
     def test_crash_hook_only_in_the_transaction_boundary_case(self):
         for name in ("consumer_transaction_crash", "reject_commit_proof_with_missing_batch"):

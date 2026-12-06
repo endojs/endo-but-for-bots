@@ -41,6 +41,22 @@
       "source": "rust/endo/tests/ironhorse_delivery.rs",
       "suite": "ironhorse_delivery"
     },
+    "array_attributes::assignment_survives_publication": {
+      "case": "array_attributes::assignment_survives_publication",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery_boundaries.rs",
+        "rust/engine/targets/native/fixtures/native-array-item-attributes/oracle.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/array_attributes.rs",
+      "suite": "ironhorse_delivery_boundaries",
+      "target_source": "rust/endo/tests/ironhorse_delivery_boundaries.rs"
+    },
     "byte_quota_and_fuel_both_refuse_before_copy": {
       "case": "byte_quota_and_fuel_both_refuse_before_copy",
       "cwd": "rust/engine",
@@ -777,6 +793,9 @@
       "pending": "Independently execute and review the frozen controls and complete vector observations."
     },
     "IH-ARR-ATTR-1": {
+      "delivery": [
+        "array_attributes::assignment_survives_publication"
+      ],
       "node": "native-array-item-attributes",
       "pending": "Verify creation and replacement across publication and reopen with independent observations and adverse controls."
     },
