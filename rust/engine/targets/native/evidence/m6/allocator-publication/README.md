@@ -33,8 +33,22 @@ This is a remaining selective-wake cost. WAL file length includes SQLite framing
 can reflect file reuse. It measures neither physical device writes nor peak transaction
 scratch. Guest fuel prices the logical collection schedule independently of storage work.
 
+On cold attach, the snapshot reader decodes the ordered free list, validates live
+references against it and rebuilds the VM's membership marks. SQLite already answers
+a point membership query for a selected Map reference. The next experiment should
+measure whether the VM can use that index for root and reference validation and fetch
+the tail of the ordered list on allocation. Compare the next slots allocated after
+reopen and rollback with those from an uninterrupted VM. The
+[selective-wake witness](../../../../../spec/holes/native-selective-wake-witness.md)
+defines the read and memory measurements.
+
 The [pinned release archive](native-release.tar.xz) includes per-phase counters, the
 source and executable digests, exact Cargo features and an independent result checker.
+The [native qualification archive](native-gates.tar.xz) records 172 Map, heap and
+collection checks, 127 delivery checks and three pilot checks at revision `cbfd36c89`.
+It includes their source fingerprints and per-case logs. The snapshot suite passed
+757 tests with 22 ignored, SQLite passed 162 with seven ignored, and all 50 native
+workflow tests passed. The registered checks explicitly ran the million-entry fixtures.
 
 The [process-crash fixture](../../../../../../endo/tests/ironhorse_allocator_crash.rs)
 uses a second guest with separate object keys and values. A child exits immediately
@@ -42,6 +56,13 @@ before or after SQLite commit, skipping normal rollback, shutdown and reply hand
 Both branches verify the recovered heap, frontier, output, packed order and every
 SQLite membership row, and finish with the same separate finalization receipt.
 The million-entry case published 4,000,005 free IDs. A notification consumed three.
+
+The [policy controls](../../../../../../endo/tests/ironhorse_allocator_collection/policy.rs)
+check rejection at one unit below the host recovery allowance and acceptance at the
+exact allowance. They reopen a store with the matching catalog after a mismatched open
+fails. A separate test prunes 4,097 retired SQLite rows from one copy of a checkpoint
+and keeps them in a second copy. The next point lookup and finalization delivery
+produce identical receipts and output on both copies.
 
 ## Why the foreground limit changed
 
