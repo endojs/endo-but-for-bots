@@ -1,5 +1,7 @@
 //! Writer-exclusive SQLite layout for the opt-in native Map pilot.
 
+use std::cell::{Cell, RefCell};
+
 use ironhorse_snapshot::store::{
     encoded_slot_targets, free_seg_count, validate_store_content, CommitTokenSource,
     IndexedSlotChange, RandomTokens,
@@ -38,6 +40,10 @@ pub struct TrialReadCounts {
     pub slot_records: u64,
     pub slot_pages: u64,
     pub slot_projection_rows: u64,
+    /// Attempted reference locator checks, including invalid geometry and failed SQL.
+    pub slot_kind_reads: u64,
+    /// Returned kind/free projections, separate from complete slot records.
+    pub slot_kind_projections: u64,
     pub slot_record_update_attempts: u64,
     pub chunk_extents: u64,
     pub header_update_attempts: u64,
@@ -292,10 +298,7 @@ pub(crate) fn seed_slot_pages(
 }
 
 pub(crate) fn record_status(store: &SqliteHeapStore, statement: &rusqlite::Statement<'_>) {
-    let mut measured = store.trial_counts.get();
-    measured.vm_steps += statement.reset_status(StatementStatus::VmStep) as u64;
-    measured.full_scan_steps += statement.reset_status(StatementStatus::FullscanStep) as u64;
-    store.trial_counts.set(measured);
+    store.trial_diagnostics().record_status(statement);
 }
 
 pub(crate) fn headers(store: &SqliteHeapStore) -> Result<Vec<TrialMapHeader>, StoreError> {
@@ -638,7 +641,14 @@ fn decoded_row(
             return Err(bad_row());
         }
         if let Payload::Reference(index) = slot.value {
-            check_reference_kind(store, index.0)?;
+            if !check_reference_kind(
+                &store.conn,
+                store.trial_slot_count.get(),
+                index.0,
+                Some(store.trial_diagnostics()),
+            )? {
+                return Err(bad_row());
+            }
         }
     }
     Ok(TrialMapRow {
@@ -655,14 +665,23 @@ pub(crate) fn blob<'a>(row: &'a rusqlite::Row<'_>, column: usize) -> Result<&'a 
         .map_err(|_| bad_row())
 }
 
-fn check_reference_kind(store: &SqliteHeapStore, index: u32) -> Result<(), StoreError> {
+pub(crate) fn check_reference_kind(
+    conn: &Connection,
+    slot_count: u32,
+    index: u32,
+    diagnostics: Option<TrialDiagnostics<'_>>,
+) -> Result<bool, StoreError> {
+    if let Some(diagnostics) = diagnostics {
+        let mut measured = diagnostics.counts.get();
+        measured.slot_kind_reads += 1;
+        diagnostics.counts.set(measured);
+    }
     // The root global is a valid identity at slot zero. SlotIndex::NULL
     // is u32::MAX and the ordinary geometry check already rejects it.
-    if index >= store.trial_slot_count.get() {
-        return Err(bad_row());
+    if index >= slot_count {
+        return Ok(false);
     }
-    let mut statement = store
-        .conn
+    let mut statement = conn
         .prepare_cached(
             "SELECT kind, EXISTS(SELECT 1 FROM trial_free_slot f WHERE f.slot = s.slot)
              FROM trial_slot_record s WHERE s.slot = ?1",
@@ -671,15 +690,19 @@ fn check_reference_kind(store: &SqliteHeapStore, index: u32) -> Result<(), Store
     let kind: Result<Option<(u8, bool)>, _> = statement
         .query_row(params![index], |row| Ok((row.get(0)?, row.get(1)?)))
         .optional();
-    record_status(store, &statement);
+    if let Some(diagnostics) = diagnostics {
+        diagnostics.record_status(&statement);
+    } else {
+        statement.reset_status(StatementStatus::VmStep);
+        statement.reset_status(StatementStatus::FullscanStep);
+    }
     let (kind, free) = kind
         .map_err(sql_err)?
         .ok_or(StoreError::MissingRow("trial map reference", index))?;
-    store.record_trial_access(TrialReadAccess::SlotKind { index });
-    if free || kind != Kind::Instance as u8 {
-        return Err(bad_row());
+    if let Some(diagnostics) = diagnostics {
+        diagnostics.record_access(TrialReadAccess::SlotKind { index });
     }
-    Ok(())
+    Ok(!free && kind == Kind::Instance as u8)
 }
 
 pub(crate) fn read_row(
@@ -926,7 +949,33 @@ impl SqliteHeapStore {
     }
 
     pub(crate) fn record_trial_access(&self, access: TrialReadAccess) {
-        let mut measured = self.trial_counts.get();
+        self.trial_diagnostics().record_access(access);
+    }
+
+    pub(crate) fn trial_diagnostics(&self) -> TrialDiagnostics<'_> {
+        TrialDiagnostics {
+            counts: &self.trial_counts,
+            accesses: &self.trial_accesses,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct TrialDiagnostics<'a> {
+    pub(crate) counts: &'a Cell<TrialReadCounts>,
+    pub(crate) accesses: &'a RefCell<Option<Vec<TrialReadAccess>>>,
+}
+
+impl TrialDiagnostics<'_> {
+    fn record_status(self, statement: &rusqlite::Statement<'_>) {
+        let mut measured = self.counts.get();
+        measured.vm_steps += statement.reset_status(StatementStatus::VmStep) as u64;
+        measured.full_scan_steps += statement.reset_status(StatementStatus::FullscanStep) as u64;
+        self.counts.set(measured);
+    }
+
+    fn record_access(self, access: TrialReadAccess) {
+        let mut measured = self.counts.get();
         measured.logical_bytes += match access {
             TrialReadAccess::Header { bytes, .. } => {
                 measured.header_rows += 1;
@@ -956,14 +1005,19 @@ impl SqliteHeapStore {
                 bytes as u64
             }
             TrialReadAccess::SlotPageLength { .. } => 0,
-            TrialReadAccess::SlotKind { .. } => 2,
+            TrialReadAccess::SlotKind { .. } => {
+                measured.slot_kind_projections += 1;
+                2
+            }
         };
-        self.trial_counts.set(measured);
-        if let Some(events) = self.trial_accesses.borrow_mut().as_mut() {
+        self.counts.set(measured);
+        if let Some(events) = self.accesses.borrow_mut().as_mut() {
             events.push(access);
         }
     }
+}
 
+impl SqliteHeapStore {
     /// One-time conversion of a closed ordinary v38 fixture on a
     /// disposable copy. Reopen it with `open_trial_maps` after conversion.
     pub fn convert_trial_maps(&mut self, expected: &Signature) -> Result<usize, StoreError> {

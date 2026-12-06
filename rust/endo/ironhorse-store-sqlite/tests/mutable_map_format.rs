@@ -1,4 +1,4 @@
-//! Storage-specific coverage for the M4P2 and M4C1 tuples and bounded SQL projections.
+//! Storage-specific coverage for mutable publication tuples and bounded SQL projections.
 #![forbid(unsafe_code)]
 
 mod common;
@@ -7,24 +7,25 @@ use std::path::Path;
 
 use ironhorse_compile::{compile_atoms_goal, Goal};
 use ironhorse_snapshot::machine::{bootstrap_mutable_publication, resume_indexed_publication_at};
+use ironhorse_snapshot::store::StoreFailure;
 use ironhorse_snapshot::{HeapStore, Signature, StoreError};
+use ironhorse_store_sqlite::trial_map::TrialReadAccess;
 use ironhorse_store_sqlite::{
     cursor_publication_signature, indexed_publication_signature, mutable_publication_signature,
-    SqliteHeapStore,
+    reference_publication_signature, SqliteHeapStore,
 };
 use ironhorse_vm::trial_map::successor::Base;
 use ironhorse_vm::trial_map::trial_map_key;
-use ironhorse_vm::{parse_symbols, Interp, Slot};
+use ironhorse_vm::{parse_symbols, Interp, Kind, Payload, Slot, SlotIndex};
 
 const PROFILE: [u8; 32] = [0xa5; 32];
 
 fn seed_vm() -> Interp {
-    let (code, names) = compile_atoms_goal(
-        "lockdown(); var m = new Map(); m.set(1, 41); m.set(2, 42); m.set(3, 43);",
-        Goal::Script,
-        true,
-    )
-    .unwrap();
+    initializer("lockdown(); var m = new Map(); m.set(1, 41); m.set(2, 42); m.set(3, 43);")
+}
+
+fn initializer(source: &str) -> Interp {
+    let (code, names) = compile_atoms_goal(source, Goal::Script, true).unwrap();
     let mut vm = Interp::new();
     vm.set_slot_ceiling(16_000_000).unwrap();
     vm.set_chunk_ceiling(512 * 1024 * 1024).unwrap();
@@ -32,6 +33,410 @@ fn seed_vm() -> Interp {
     let out = vm.run(&code);
     assert!(out.completed, "{:?}", out.halt);
     vm
+}
+
+fn seed_reference(path: &Path, vm: Interp) {
+    let mut store = SqliteHeapStore::create_reference_publication(path, PROFILE).unwrap();
+    bootstrap_mutable_publication(
+        vm,
+        &reference_publication_signature(PROFILE),
+        &mut store,
+        PROFILE,
+        b"seed",
+    )
+    .unwrap();
+    store.close().unwrap();
+}
+
+#[test]
+fn reference_format_fences_hold_with_scalar_rows() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let dir = common::TempDir::new("reference-format");
+    let path = dir.join("reference");
+    let cursor = dir.join("cursor");
+    let signature = reference_publication_signature(PROFILE);
+    assert_eq!(
+        signature,
+        Signature::new(format!("IH-M4R-1/{}", "a5".repeat(32)))
+    );
+    assert!(SqliteHeapStore::open_reference_publication(&path, PROFILE).is_err());
+    assert!(!path.exists());
+    let mut reference_store =
+        SqliteHeapStore::create_reference_publication(dir.join("reserved-reference"), PROFILE)
+            .unwrap();
+    let mut cursor_store =
+        SqliteHeapStore::create_cursor_publication(dir.join("reserved-cursor"), PROFILE).unwrap();
+    for (store, wrong_signature) in [
+        (&mut reference_store, cursor_publication_signature(PROFILE)),
+        (&mut cursor_store, signature.clone()),
+    ] {
+        assert!(bootstrap_mutable_publication(
+            seed_vm(),
+            &wrong_signature,
+            store,
+            PROFILE,
+            b"cross-mode",
+        )
+        .is_err());
+        assert!(matches!(store.manifest(), Err(StoreError::Empty)));
+    }
+    seed_reference(&path, seed_vm());
+    seed_cursor(&cursor);
+    let before = std::fs::read(&path).unwrap();
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let application_id: i32 = conn
+        .query_row("PRAGMA application_id", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(application_id, i32::from_be_bytes(*b"M4R1"));
+    conn.close().unwrap();
+    assert!(SqliteHeapStore::open_reference_publication(&path, [0; 32]).is_err());
+    assert!(SqliteHeapStore::open_reference_publication(&cursor, PROFILE).is_err());
+    assert!(SqliteHeapStore::create_reference_publication(&cursor, PROFILE).is_err());
+    assert!(SqliteHeapStore::open_cursor_publication(&path, PROFILE).is_err());
+    assert!(SqliteHeapStore::open_mutable_publication(&path, PROFILE).is_err());
+    assert!(SqliteHeapStore::open_indexed_publication(&path, PROFILE).is_err());
+    assert!(SqliteHeapStore::open_trial_maps(&path).is_err());
+    assert!(SqliteHeapStore::open_publication(&path, PROFILE).is_err());
+    assert!(SqliteHeapStore::open(&path).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+
+    let store = Rc::new(RefCell::new(
+        SqliteHeapStore::open_reference_publication(&path, PROFILE).unwrap(),
+    ));
+    assert!(store.borrow().supports_reference_publication());
+    assert!(store.borrow().supports_cursor_publication());
+    assert!(store.borrow().supports_mutable_publication());
+    assert!(store.borrow().supports_slot_records());
+    assert_eq!(store.borrow().manifest().unwrap().store_schema, 38);
+    let metadata = store.borrow().read_publication_metadata(PROFILE).unwrap();
+    assert!(resume_indexed_publication_at(
+        store.clone(),
+        &cursor_publication_signature(PROFILE),
+        &metadata
+    )
+    .is_err());
+    resume_indexed_publication_at(store.clone(), &signature, &metadata).unwrap();
+    assert_eq!(store.borrow().trial_read_counts().slot_kind_reads, 0);
+}
+
+fn reference_index(slot: Slot) -> u32 {
+    let Payload::Reference(index) = slot.value else {
+        panic!("expected reference slot, got {slot:?}");
+    };
+    index.0
+}
+
+fn base(store: &SqliteHeapStore) -> Base {
+    Base {
+        epoch: store.manifest().unwrap().epoch,
+        header: store.mutable_map_directory().unwrap().0[0],
+    }
+}
+
+#[test]
+fn reference_seeks_validate_selected_locators_without_bodies() {
+    let dir = common::TempDir::new("reference-projections");
+    let path = dir.join("reference");
+    seed_reference(
+        &path,
+        initializer("lockdown(); var k = {}; var m = new Map([[globalThis, k], [k, {}]]);"),
+    );
+    let store = SqliteHeapStore::open_reference_publication(&path, PROFILE).unwrap();
+    let base_row = base(&store);
+    let global_key =
+        trial_map_key(Slot::of(Kind::Reference, Payload::Reference(SlotIndex(0)))).unwrap();
+    for (tag, bits) in [
+        (0, (-0.0f64).to_bits()),
+        (0, 0x7ff8_0000_0000_0001),
+        (1, u64::from(u32::MAX)),
+        (1, 1 << 32),
+        (2, 0),
+    ] {
+        let mut key = [tag; 9];
+        key[1..].copy_from_slice(&bits.to_be_bytes());
+        assert!(store.mutable_map_by_key(base_row, key).is_err(), "{key:?}");
+    }
+    // A canonical unregistered object identity is comparable without probing
+    // its locator. The caller owns liveness of its lookup operand.
+    let fresh_key = trial_map_key(Slot::of(
+        Kind::Reference,
+        Payload::Reference(SlotIndex(store.manifest().unwrap().slot_count)),
+    ))
+    .unwrap();
+    assert_eq!(store.mutable_map_by_key(base_row, fresh_key).unwrap(), None);
+    assert_eq!(store.trial_read_counts().slot_kind_reads, 0);
+    store.start_trial_read_trace();
+    let row = store
+        .mutable_map_by_key(base_row, global_key)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        row,
+        store.mutable_map_at_or_after(base_row, 0).unwrap().unwrap()
+    );
+    assert_eq!(reference_index(row.key), 0);
+    let value = reference_index(row.value);
+    let counts = store.trial_read_counts();
+    assert_eq!(
+        (counts.slot_kind_reads, counts.slot_kind_projections),
+        (4, 4)
+    );
+    assert_eq!(
+        (counts.slot_records, counts.rows, counts.full_scan_steps),
+        (0, 2, 0)
+    );
+    let mut trace = store.take_trial_read_trace();
+    assert!(!trace
+        .iter()
+        .any(|event| matches!(event, TrialReadAccess::SlotRecord { .. })));
+    trace.retain(|event| matches!(event, TrialReadAccess::SlotKind { .. }));
+    assert_eq!(
+        trace,
+        [
+            TrialReadAccess::SlotKind { index: 0 },
+            TrialReadAccess::SlotKind { index: value }
+        ]
+        .repeat(2)
+    );
+    store.close().unwrap();
+
+    for (name, damage, attempts, projections) in [
+        (
+            "free-value",
+            format!("INSERT INTO trial_free_slot VALUES ({value}, 0)"),
+            2,
+            2,
+        ),
+        (
+            "wrong-kind-key",
+            format!(
+                "UPDATE trial_slot_record SET kind = {} WHERE slot = 0",
+                Kind::Integer as u8
+            ),
+            1,
+            1,
+        ),
+        (
+            "missing-value",
+            format!("DELETE FROM trial_slot_record WHERE slot = {value}"),
+            2,
+            1,
+        ),
+        (
+            "wide-key",
+            "UPDATE mutable_map_row SET key = x'010000000100000000' WHERE ordinal = 0".to_string(),
+            0,
+            0,
+        ),
+        (
+            "mismatched-key",
+            "UPDATE mutable_map_row SET key = x'010000000000000001' WHERE ordinal = 0".to_string(),
+            0,
+            0,
+        ),
+    ] {
+        let copy = dir.join(name);
+        std::fs::copy(&path, &copy).unwrap();
+        let conn = rusqlite::Connection::open(&copy).unwrap();
+        conn.execute_batch(&damage).unwrap();
+        conn.close().unwrap();
+        let store = SqliteHeapStore::open_reference_publication(&copy, PROFILE).unwrap();
+        let base_row = base(&store);
+        assert_eq!(
+            store
+                .mutable_map_at_or_after(base_row, 0)
+                .unwrap_err()
+                .classify(),
+            StoreFailure::Poisoned,
+            "{name}"
+        );
+        if projections > 0 {
+            let error = store.mutable_map_by_key(base_row, global_key).unwrap_err();
+            assert_eq!(error.classify(), StoreFailure::Poisoned, "{name}");
+            if name == "missing-value" {
+                assert!(
+                    matches!(error, StoreError::MissingRow("trial map reference", index) if index == value)
+                );
+            }
+        }
+        let multiplier = if projections > 0 { 2 } else { 1 };
+        let counts = store.trial_read_counts();
+        assert_eq!(counts.slot_kind_reads, attempts * multiplier, "{name}");
+        assert_eq!(
+            counts.slot_kind_projections,
+            projections * multiplier,
+            "{name}"
+        );
+        assert_eq!(
+            (counts.slot_records, counts.full_scan_steps),
+            (0, 0),
+            "{name}"
+        );
+        store.close().unwrap();
+    }
+}
+
+#[test]
+fn reference_puts_validate_synchronized_slots_and_rollback() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use ironhorse_snapshot::machine::checkpoint_publication_to_store;
+    use ironhorse_snapshot::publication::{PublicationRequest, Reconciliation};
+
+    let dir = common::TempDir::new("reference-candidate");
+    let wrong_kind = format!(
+        "UPDATE trial_slot_record SET kind = {} WHERE slot = NEW.slot",
+        Kind::Integer as u8
+    );
+    for (name, fault, expected_class, checks, projections) in [
+        ("valid", None, None, 2, 2),
+        (
+            "invalid",
+            Some(wrong_kind.as_str()),
+            Some(StoreFailure::Refused),
+            1,
+            1,
+        ),
+        (
+            "missing",
+            Some("DELETE FROM trial_slot_record WHERE slot = NEW.slot"),
+            Some(StoreFailure::Poisoned),
+            1,
+            0,
+        ),
+    ] {
+        let path = dir.join(name);
+        seed_reference(&path, seed_vm());
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        let free_before: Vec<u32> = conn
+            .prepare("SELECT slot FROM trial_free_slot ORDER BY slot")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        if let Some(fault) = fault {
+            // Induce a candidate validation fault after projection sync, for
+            // either growth at the tail or reuse of a previously free slot.
+            for action in ["INSERT", "UPDATE"] {
+                conn.execute_batch(&format!(
+                    "CREATE TRIGGER poison_after_{action} AFTER {action} ON trial_slot_record
+                     WHEN NEW.kind = {}
+                     BEGIN
+                       {fault};
+                     END;",
+                    Kind::Instance as u8,
+                ))
+                .unwrap();
+            }
+        }
+        conn.close().unwrap();
+
+        let store = Rc::new(RefCell::new(
+            SqliteHeapStore::open_reference_publication(&path, PROFILE).unwrap(),
+        ));
+        let signature = reference_publication_signature(PROFILE);
+        let before = store.borrow().read_publication_metadata(PROFILE).unwrap();
+        let manifest_before = store.borrow().manifest().unwrap();
+        let base_before = base(&store.borrow());
+        let mut session =
+            resume_indexed_publication_at(store.clone(), &signature, &before).unwrap();
+        let (code, names) = compile_atoms_goal(
+            "var m; m.set({}, {marker: 73}); m.size;",
+            Goal::Script,
+            true,
+        )
+        .unwrap();
+        let vm = session.machine_mut();
+        let code = vm.relink_crank(&code, &parse_symbols(&names)).unwrap();
+        let result = vm.run(&code);
+        assert!(result.completed, "{:?}", result.halt);
+        assert_eq!(result.result, "4");
+        session.set_cranks(1);
+        let request = PublicationRequest {
+            expected: before.head,
+            profile: PROFILE,
+            id: [9; 16],
+            input_count: 1,
+            input_digest: [43; 32],
+            effects: vec![],
+            transaction: b"fresh-reference".to_vec(),
+        };
+        let counts_before = store.borrow().trial_read_counts();
+        let result = checkpoint_publication_to_store(
+            &mut session,
+            &signature,
+            &mut *store.borrow_mut(),
+            &request,
+        );
+        let counts_after = store.borrow().trial_read_counts();
+        assert_eq!(
+            counts_after.slot_kind_reads - counts_before.slot_kind_reads,
+            checks
+        );
+        assert_eq!(
+            counts_after.slot_kind_projections - counts_before.slot_kind_projections,
+            projections
+        );
+        assert_eq!(counts_after.full_scan_steps, counts_before.full_scan_steps);
+        assert_eq!(counts_after.slot_records, counts_before.slot_records);
+        if let Some(expected_class) = expected_class {
+            let error = result.unwrap_err();
+            assert_eq!(error.classify(), expected_class);
+            if expected_class == StoreFailure::Refused {
+                assert!(matches!(error, StoreError::BatchRejected(_)));
+            } else {
+                assert!(matches!(
+                    error,
+                    StoreError::MissingRow("trial map reference", _)
+                ));
+            }
+            assert_eq!(store.borrow().manifest().unwrap(), manifest_before);
+            assert_eq!(base(&store.borrow()), base_before);
+        } else {
+            result.unwrap();
+        }
+        drop(session);
+        Rc::try_unwrap(store).unwrap().into_inner().close().unwrap();
+
+        let store = SqliteHeapStore::open_reference_publication(&path, PROFILE).unwrap();
+        let snapshot = store.read_publication(PROFILE).unwrap();
+        if fault.is_some() {
+            assert_eq!(snapshot.reconcile(&request, true), Reconciliation::Absent);
+            assert_eq!(base(&store), base_before);
+            assert_eq!(store.manifest().unwrap(), manifest_before);
+            assert_eq!(store.mutable_map_at_or_after(base_before, 3).unwrap(), None);
+        } else {
+            assert_eq!(
+                snapshot.reconcile(&request, true),
+                Reconciliation::Committed
+            );
+            let base_after = base(&store);
+            let row = store
+                .mutable_map_at_or_after(base_after, 3)
+                .unwrap()
+                .unwrap();
+            for slot in [row.key, row.value] {
+                let index = reference_index(slot);
+                assert!(
+                    index >= manifest_before.slot_count
+                        || free_before.binary_search(&index).is_ok(),
+                    "fresh instance {index} was live in the old geometry"
+                );
+            }
+            assert_eq!(
+                store
+                    .mutable_map_by_key(base_after, row.canonical_key)
+                    .unwrap(),
+                Some(row)
+            );
+            assert!(store.mutable_map_at_or_after(base_before, 3).is_err());
+        }
+        store.close().unwrap();
+    }
 }
 
 fn seed(path: &Path) {

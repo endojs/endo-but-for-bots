@@ -1,17 +1,19 @@
-//! Generation-qualified Number Map rows for the exclusive mutable publication profiles.
+//! Generation-qualified Map rows for the exclusive mutable publication profiles.
 
-use std::cell::Cell;
-
-use ironhorse_snapshot::store::MutableMapSeed;
+use ironhorse_snapshot::store::{HeapStore, MutableMapSeed};
 use ironhorse_snapshot::{decode_slot, encode_slot, SnapshotError, StoreError, StoreManifest};
-use ironhorse_vm::trial_map::successor::{Base, Delta, Header, Inventory, Order, Row, Scope};
-use ironhorse_vm::trial_map::{trial_map_key, trial_map_value_allowed, TrialMapKey};
+use ironhorse_vm::trial_map::successor::{
+    primitive_value_allowed, reference_key, reference_value_allowed, Base, Delta, Header,
+    Inventory, Order, Row, Scope,
+};
+use ironhorse_vm::trial_map::{trial_map_key, TrialMapKey};
 use ironhorse_vm::value::canonicalize_nan;
-use ironhorse_vm::{Kind, Payload, Slot};
+use ironhorse_vm::{Payload, Slot};
 use rusqlite::{params, Connection, OptionalExtension};
 
 use super::trial_map::{
-    blob, check_index_definition, record_status, TrialReadAccess, TrialReadCounts,
+    blob, check_index_definition, check_reference_kind, record_status, TrialDiagnostics,
+    TrialReadAccess,
 };
 use super::{sql_err, SqliteHeapStore};
 
@@ -240,17 +242,59 @@ fn clean_slot(slot: Slot) -> bool {
         && !matches!(slot.value, Payload::Number(n) if n.to_bits() != canonicalize_nan(n).to_bits())
 }
 
-fn check_row(header: Header, row: Row) -> Result<(), StoreError> {
+fn key_allowed(key: TrialMapKey, reference: bool) -> bool {
+    match key[0] {
+        0 if reference => {
+            let n = f64::from_be_bytes(key[1..].try_into().expect("eight key payload bytes"));
+            reference_key(Slot::number(n)) == Some(key)
+        }
+        0 => true,
+        1 if reference => key[1..5] == [0; 4] && key[5..] != [0xff; 4],
+        _ => false,
+    }
+}
+
+fn check_row(header: Header, row: Row, reference: bool) -> Result<(), StoreError> {
     check_order(header, row.order)?;
+    let (canonical_key, value_allowed) = if reference {
+        (reference_key(row.key), reference_value_allowed(row.value))
+    } else {
+        (trial_map_key(row.key), primitive_value_allowed(row.value))
+    };
     if !clean_slot(row.key)
         || !clean_slot(row.value)
-        || row.canonical_key[0] != 0
-        || trial_map_key(row.key) != Some(row.canonical_key)
+        || !key_allowed(row.canonical_key, reference)
+        || canonical_key != Some(row.canonical_key)
         || matches!(row.key.value, Payload::Number(n) if n.to_bits() == (-0.0_f64).to_bits())
-        || !trial_map_value_allowed(row.value)
-        || row.value.kind == Kind::Reference
+        || !value_allowed
     {
         return Err(corrupt());
+    }
+    Ok(())
+}
+
+fn check_row_references(
+    conn: &Connection,
+    slots: u32,
+    row: Row,
+    diagnostics: Option<TrialDiagnostics<'_>>,
+    candidate: bool,
+) -> Result<(), StoreError> {
+    for slot in [row.key, row.value] {
+        if let Payload::Reference(index) = slot.value {
+            if !check_reference_kind(conn, slots, index.0, diagnostics)? {
+                let error = StoreError::Snapshot(SnapshotError::Corrupt(
+                    "sqlite: invalid mutable Map reference locator",
+                ));
+                // A candidate can name a non-instance in an otherwise sound
+                // heap. Preserve lookup errors such as a missing SQL row.
+                return Err(if candidate {
+                    StoreError::BatchRejected(Box::new(error))
+                } else {
+                    error
+                });
+            }
+        }
     }
     Ok(())
 }
@@ -266,14 +310,19 @@ fn decode_entry(bytes: &[u8]) -> Result<Slot, StoreError> {
     Ok(slot)
 }
 
-fn decode_row(raw: &rusqlite::Row<'_>, order: Order, header: Header) -> Result<Row, StoreError> {
+fn decode_row(
+    raw: &rusqlite::Row<'_>,
+    order: Order,
+    header: Header,
+    reference: bool,
+) -> Result<Row, StoreError> {
     let row = Row {
         order,
         canonical_key: blob(raw, 3)?.try_into().map_err(|_| corrupt())?,
         key: decode_entry(blob(raw, 4)?)?,
         value: decode_entry(blob(raw, 5)?)?,
     };
-    check_row(header, row)?;
+    check_row(header, row, reference)?;
     Ok(row)
 }
 
@@ -295,7 +344,8 @@ pub(crate) fn select(
     q: u64,
 ) -> Result<Option<Row>, StoreError> {
     check_base(store, base)?;
-    if q > TERMINAL || key.is_some_and(|key| key[0] != 0) {
+    let reference = store.supports_reference_publication();
+    if q > TERMINAL || key.is_some_and(|key| !key_allowed(key, reference)) {
         return Err(corrupt());
     }
     let (sql, bound): (_, &dyn rusqlite::ToSql) = match &key {
@@ -320,9 +370,18 @@ pub(crate) fn select(
             ordinal: order.ordinal,
             bytes: ORDER_BYTES + blob(raw, 3)?.len() + blob(raw, 4)?.len() + blob(raw, 5)?.len(),
         });
-        let row = decode_row(raw, order, base.header)?;
+        let row = decode_row(raw, order, base.header, reference)?;
         if key.is_some_and(|key| key != row.canonical_key) || row.order.ordinal < q {
             return Err(corrupt());
+        }
+        if reference {
+            check_row_references(
+                &store.conn,
+                store.trial_slot_count.get(),
+                row,
+                Some(store.trial_diagnostics()),
+                false,
+            )?;
         }
         Ok(Some(row))
     })();
@@ -392,7 +451,12 @@ fn insert_row(put: &mut rusqlite::Statement<'_>, row: Row) -> Result<(), StoreEr
 const INSERT_ROW: &str = "INSERT INTO mutable_map_row
     (namespace, generation, ordinal, key, key_slot, value_slot) VALUES (?1, ?2, ?3, ?4, ?5, ?6)";
 
-pub(crate) fn seed(conn: &Connection, seed: &MutableMapSeed, slots: u32) -> Result<(), StoreError> {
+pub(crate) fn seed(
+    conn: &Connection,
+    seed: &MutableMapSeed,
+    slots: u32,
+    reference: bool,
+) -> Result<(), StoreError> {
     let h = seed.header;
     if !valid_header(h, slots)
         || h.scope.namespace != 1
@@ -423,9 +487,12 @@ pub(crate) fn seed(conn: &Connection, seed: &MutableMapSeed, slots: u32) -> Resu
     .map_err(sql_err)?;
     let mut put = conn.prepare_cached(INSERT_ROW).map_err(sql_err)?;
     for (ordinal, &row) in (0..h.next_ordinal).zip(&seed.rows) {
-        check_row(h, row)?;
+        check_row(h, row, reference)?;
         if row.order.ordinal != ordinal {
             return Err(corrupt());
+        }
+        if reference {
+            check_row_references(conn, slots, row, None, true)?;
         }
         insert_row(&mut put, row)?;
     }
@@ -438,6 +505,7 @@ fn validate_delta(
     h: Header,
     delta: &Delta,
     inventory: Inventory,
+    reference: bool,
 ) -> Result<Inventory, StoreError> {
     let next = delta.header;
     let deletes = delta.deletes.len();
@@ -474,7 +542,7 @@ fn validate_delta(
     }
     let mut appends = 0;
     for &row in &delta.puts {
-        check_row(next, row)?;
+        check_row(next, row, reference)?;
         if row.order.ordinal >= h.next_ordinal {
             appends += 1;
         } else if advanced {
@@ -506,7 +574,8 @@ pub(crate) fn update(
     old: &StoreManifest,
     new: &StoreManifest,
     changes: &[Delta],
-    diagnostics: &Cell<TrialReadCounts>,
+    reference: bool,
+    diagnostics: TrialDiagnostics<'_>,
 ) -> Result<(), StoreError> {
     let (h, inventory) = read_directory(conn, old.slot_count, None)?;
     let delta = match changes {
@@ -514,8 +583,16 @@ pub(crate) fn update(
         [] if valid_header(h, new.slot_count) => return Ok(()),
         _ => return Err(corrupt()),
     };
-    let projected = validate_delta(old, new, h, delta, inventory)?;
+    let projected = validate_delta(old, new, h, delta, inventory, reference)?;
     let next = delta.header;
+    // The caller has synchronized the dirty slots and free segments in this
+    // transaction. Probe only puts, including puts after a generation clear.
+    if reference {
+        for &row in &delta.puts {
+            check_row_references(conn, new.slot_count, row, Some(diagnostics), true)?;
+        }
+    }
+    let diagnostics = diagnostics.counts;
 
     let mut remove = conn
         .prepare_cached(

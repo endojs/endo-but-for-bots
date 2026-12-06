@@ -304,16 +304,22 @@ pub fn cursor_publication_signature(profile: PublicationProfile) -> Signature {
     IndexedFormat::Cursor.signature(profile)
 }
 
+/// Storage signature for the exclusive reference Map cursor profile.
+pub fn reference_publication_signature(profile: PublicationProfile) -> Signature {
+    IndexedFormat::Reference.signature(profile)
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum IndexedFormat {
     Original,
     Mutable,
     Cursor,
+    Reference,
 }
 
 impl IndexedFormat {
     fn supports_mutable_maps(self) -> bool {
-        matches!(self, Self::Mutable | Self::Cursor)
+        matches!(self, Self::Mutable | Self::Cursor | Self::Reference)
     }
 
     fn signature(self, profile: PublicationProfile) -> Signature {
@@ -321,6 +327,7 @@ impl IndexedFormat {
             Self::Original => "IH-M4P-1/",
             Self::Mutable => "IH-M4P-2/",
             Self::Cursor => "IH-M4C-1/",
+            Self::Reference => "IH-M4R-1/",
         };
         use std::fmt::Write as _;
         let mut signature = String::from(prefix);
@@ -335,6 +342,7 @@ impl IndexedFormat {
             Self::Original => SqliteHeapStore::INDEXED_PUBLICATION_ID,
             Self::Mutable => SqliteHeapStore::MUTABLE_PUBLICATION_ID,
             Self::Cursor => SqliteHeapStore::CURSOR_PUBLICATION_ID,
+            Self::Reference => SqliteHeapStore::REFERENCE_PUBLICATION_ID,
         }
     }
 }
@@ -414,6 +422,14 @@ impl SqliteHeapStore {
         Self::create_indexed(path.as_ref(), profile, IndexedFormat::Cursor)
     }
 
+    /// Reserve a fresh history for a private reference Map cursor bootstrap.
+    pub fn create_reference_publication(
+        path: impl AsRef<Path>,
+        profile: PublicationProfile,
+    ) -> Result<Self, StoreError> {
+        Self::create_indexed(path.as_ref(), profile, IndexedFormat::Reference)
+    }
+
     fn create_indexed(
         path: &Path,
         profile: PublicationProfile,
@@ -455,6 +471,14 @@ impl SqliteHeapStore {
         profile: PublicationProfile,
     ) -> Result<Self, StoreError> {
         Self::open_indexed(path.as_ref(), profile, IndexedFormat::Cursor)
+    }
+
+    /// Open an initialized reference Map history with exclusive writer ownership.
+    pub fn open_reference_publication(
+        path: impl AsRef<Path>,
+        profile: PublicationProfile,
+    ) -> Result<Self, StoreError> {
+        Self::open_indexed(path.as_ref(), profile, IndexedFormat::Reference)
     }
 
     fn open_indexed(
@@ -541,7 +565,7 @@ impl SqliteHeapStore {
                 }
                 trial_map::check_format(&read, &manifest, &format.signature(profile), true)?;
             }
-            IndexedFormat::Mutable | IndexedFormat::Cursor => {
+            IndexedFormat::Mutable | IndexedFormat::Cursor | IndexedFormat::Reference => {
                 mutable_map::check_format(&read, &manifest)?;
             }
         }
@@ -689,6 +713,8 @@ impl SqliteHeapStore {
 
     const CURSOR_PUBLICATION_ID: i32 = i32::from_be_bytes(*b"M4C1");
 
+    const REFERENCE_PUBLICATION_ID: i32 = i32::from_be_bytes(*b"M4R1");
+
     const TRIAL_MAP_ID: i32 = i32::from_be_bytes(*b"M4T1");
 
     fn init(
@@ -731,6 +757,7 @@ impl SqliteHeapStore {
                     | Self::INDEXED_PUBLICATION_ID
                     | Self::MUTABLE_PUBLICATION_ID
                     | Self::CURSOR_PUBLICATION_ID
+                    | Self::REFERENCE_PUBLICATION_ID
             ))
             && app_id != expected_app_id
         {
@@ -1240,7 +1267,14 @@ impl HeapStore for SqliteHeapStore {
     }
 
     fn supports_cursor_publication(&self) -> bool {
-        self.indexed_format == Some(IndexedFormat::Cursor)
+        matches!(
+            self.indexed_format,
+            Some(IndexedFormat::Cursor | IndexedFormat::Reference)
+        )
+    }
+
+    fn supports_reference_publication(&self) -> bool {
+        self.indexed_format == Some(IndexedFormat::Reference)
     }
 
     fn mutable_map_directory(&self) -> Result<(Vec<MutableHeader>, MutableInventory), StoreError> {
@@ -2048,6 +2082,11 @@ impl SqliteHeapStore {
         let indexed_bootstrap = indexed_profile.is_some()
             && matches!(publication, Some(PublicationCommit::Bootstrap { .. }));
         let mutable = self.supports_mutable_publication();
+        let reference = self.supports_reference_publication();
+        let diagnostics = trial_map::TrialDiagnostics {
+            counts: &self.trial_counts,
+            accesses: &self.trial_accesses,
+        };
         // IMMEDIATE: take the writer lock up front so a concurrent
         // commit serializes under busy_timeout instead of surfacing
         // SQLITE_BUSY_SNAPSHOT on the mid-transaction read-to-write
@@ -2144,10 +2183,9 @@ impl SqliteHeapStore {
                     });
                 }
                 Self::create_heap_layout(&tx)?;
-                if let Some(seed) = mutable_seed {
+                if mutable_seed.is_some() {
                     trial_map::create_projection_layout(&tx)?;
                     mutable_map::create_layout(&tx)?;
-                    mutable_map::seed(&tx, seed, batch.manifest.slot_count)?;
                 } else {
                     trial_map::create_layout(&tx)?;
                 }
@@ -2160,6 +2198,9 @@ impl SqliteHeapStore {
                     batch.manifest.free_len,
                     batch.manifest.slot_count,
                 )?;
+                if let Some(seed) = mutable_seed {
+                    mutable_map::seed(&tx, seed, batch.manifest.slot_count, reference)?;
+                }
                 next_trial_slot_count = batch.manifest.slot_count;
             } else if self.trial_maps {
                 let signature = match (indexed_profile, self.indexed_format) {
@@ -2180,16 +2221,6 @@ impl SqliteHeapStore {
                 if !updates.is_empty() {
                     trial_map::update(&tx, updates)?;
                 }
-                if mutable {
-                    let base = stored.as_ref().ok_or(StoreError::Empty)?;
-                    mutable_map::update(
-                        &tx,
-                        base,
-                        &batch.manifest,
-                        mutable_changes,
-                        &self.trial_counts,
-                    )?;
-                }
                 trial_map::sync_slot_records(
                     &tx,
                     indexed_slots,
@@ -2203,6 +2234,17 @@ impl SqliteHeapStore {
                     batch.manifest.free_len,
                     batch.manifest.slot_count,
                 )?;
+                if mutable {
+                    let base = stored.as_ref().ok_or(StoreError::Empty)?;
+                    mutable_map::update(
+                        &tx,
+                        base,
+                        &batch.manifest,
+                        mutable_changes,
+                        reference,
+                        diagnostics,
+                    )?;
+                }
                 next_trial_slot_count = batch.manifest.slot_count;
             } else if indexed_slots.is_some() || !updates.is_empty() || !retired.is_empty() {
                 return Err(StoreError::Unsupported(
