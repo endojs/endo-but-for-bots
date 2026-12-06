@@ -77,7 +77,8 @@
         "trial_map::free_membership_tests::sqlite_free_inventory_audit_rejects_membership_outside_segment_geometry",
         "machine::tests::invalid_free_inventory_faults_keep_their_corruption_labels",
         "machine::tests::selective_free_inventory_streams_full_container_identically",
-        "machine::extraction_counts::indexed_resume_reuses_admitted_array_section_length"
+        "machine::extraction_counts::indexed_resume_reuses_admitted_array_section_length",
+        "machine::tests::attachment_membership_caches_exact_answers_with_bounded_fallback"
       ]
     },
     "IH-WAKE-QUIET-1": {
@@ -115,7 +116,8 @@
         "value::dirty_tests::ordered_free_stages_cross_segment_pops_and_appends_locally",
         "selective::selective_free_inventory_rejects_damaged_tail_and_free_owner",
         "selective::selective_free_inventory_fresh_process_small",
-        "selective::selective_free_inventory_fresh_process_million"
+        "selective::selective_free_inventory_fresh_process_million",
+        "machine::tests::attachment_membership_caches_exact_answers_with_bounded_fallback"
       ]
     },
     "IH-MAP-KEY-1": {
@@ -3371,6 +3373,21 @@
       "package": "ironhorse-store-sqlite",
       "source": "rust/endo/ironhorse-store-sqlite/tests/native_aot_indexed_child.rs",
       "suite": "native_aot_indexed_child"
+    },
+    "machine::tests::attachment_membership_caches_exact_answers_with_bounded_fallback": {
+      "case": "machine::tests::attachment_membership_caches_exact_answers_with_bounded_fallback",
+      "cwd": "rust/engine",
+      "features": [],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-snapshot",
+      "source": "rust/engine/ironhorse-snapshot/src/machine.rs",
+      "suite": "ironhorse_snapshot",
+      "target_source": "rust/engine/ironhorse-snapshot/src/lib.rs",
+      "helpers": [
+        "rust/engine/spec/registries/native-selective-free-inventory.md"
+      ]
     }
   }
 }

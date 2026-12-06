@@ -539,6 +539,7 @@ SHARED_CHILD_COLLECTION_HELPERS = [
 LARGE_COLLECTION_CONTRACT = "rust/engine/spec/registries/native-large-collection.md"
 ALLOCATOR_CONTRACT = "rust/engine/spec/registries/native-allocator-collection-trial.md"
 SELECTIVE_FREE_CONTRACT = "rust/engine/spec/registries/native-selective-free-inventory.md"
+ATTACHMENT_MEMBERSHIP_CASE = "machine::tests::attachment_membership_caches_exact_answers_with_bounded_fallback"
 SELECTIVE_FREE_CASES = {
     "selective::selective_free_inventory_fresh_process_small",
     "selective::selective_free_inventory_fresh_process_million",
@@ -619,6 +620,7 @@ MAP_CONTROL_SUITES = {
         "interp::delivery::tests::map_cursor_native_debits_are_checked_before_effects",
     },
     "snapshot-unit": {
+        ATTACHMENT_MEMBERSHIP_CASE,
         "machine::tests::indexed_array_restore_respects_default_and_persisted_array_prototype",
         "machine::extraction_counts::indexed_resume_reuses_admitted_array_section_length",
         "machine::tests::selective_free_inventory_streams_full_container_identically",
@@ -1106,6 +1108,10 @@ def audit_recipe(recipe, owned, witness_modes=MODES, review=None):
         if combined_cases.intersection(obligation.get("map_controls", []))
     } == COMBINED_HISTORY_REQUIREMENTS, "incorrect combined history witness mapping")
     require({req for req, obligation in requirements.items()
+             if ATTACHMENT_MEMBERSHIP_CASE in obligation.get("map_controls", [])}
+            == {"IH-WAKE-ACCOUNTING-1", "IH-WAKE-QUIET-1"},
+            "incorrect attachment membership witness mapping")
+    require({req for req, obligation in requirements.items()
              if SHARED_CHILD_COLLECTION in obligation.get("map_controls", [])}
             == {"IH-MAP-PUBLISH-1", "IH-MAP-TRACE-1"},
             "incorrect shared child collection witness mapping")
@@ -1208,6 +1214,8 @@ def audit_map_control(name, witness):
             "source": f"rust/engine/ironhorse-snapshot/src/{module}.rs",
             "target_source": "rust/engine/ironhorse-snapshot/src/lib.rs",
         }
+        if name == ATTACHMENT_MEMBERSHIP_CASE:
+            expected["helpers"] = [SELECTIVE_FREE_CONTRACT]
     elif suite == "native_publication":
         expected = {
             "case": name, "cwd": "rust/engine", "features": [],

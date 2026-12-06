@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare debug and release SQLite free-membership queries on the same history."""
+"""Compare SQLite free-membership queries on the same closed history."""
 
 import argparse
 import hashlib
@@ -24,32 +24,56 @@ def compare_size(pruning, directory, size, binaries, atoms, bindings):
         return trial["consume"](binary, database, atoms, "fulfill", begin, end, combined, mode=mode)
 
     seed = directory / f"seed-{size}.sqlite"
-    assert deliver(binaries["debug"], seed, 0, 0)[0] == []
+    first, second = binaries
+    assert deliver(binaries[first], seed, 0, 0)[0] == []
     with pruning["reader"](seed) as conn:
         assert pruning["header"](conn)[3:] == (size, size)
     predecessor, _ = pruning["checkpoint"](seed, 0, [], [])
     rows_by_build = {}
+    traces_by_build = {}
+    transactions_by_build = {}
+    direct_path = None
     for label, binary in binaries.items():
         working = directory / f"working-{size}-{label}.sqlite"
         pruning["copy_closed"](seed, working)
         chain, effects, receipts = [predecessor], [], []
+        traces = {}
+        transactions = []
         for frontier in range(1, 7):
             print(f"population={size} build={label} frontier={frontier}", flush=True)
             rows, report = deliver(binary, working, frontier - 1, frontier)
             row, = rows
             receipts.append(row)
             effects.append(row["effects"])
-            head, _ = pruning["checkpoint"](working, frontier, chain, effects)
+            head, transaction = pruning["checkpoint"](working, frontier, chain, effects)
             chain.append(head)
+            transactions.append(transaction)
             if frontier in (3, 5):
                 trace = pruning["ALLOCATOR_TRACE"].findall(report)
                 assert [match[1] for match in trace] == ["attach", "guest", "publish", "cold"]
                 assert all(int(match[0]) == frontier for match in trace)
                 assert [int(match[4]) for match in trace] == [0, 1, 0, 1]
+                traces[frontier] = trace
         rows_by_build[label] = receipts
+        traces_by_build[label] = traces
+        transactions_by_build[label] = transactions
+        if label == "direct-release":
+            direct_path = working
+            direct_head = head
+            continue
+        if direct_path is not None:
+            pruning["compare_tables"](direct_path, working, paired_heads=(direct_head, head))
+            direct_path.unlink()
         working.unlink()
-    assert rows_by_build["debug"] == rows_by_build["release"]
-    assert [row["name"] for row in rows_by_build["debug"]] == [
+    assert rows_by_build[first] == rows_by_build[second]
+    if first == "direct-release":
+        assert transactions_by_build[first] == transactions_by_build[second]
+        for frontier, direct in traces_by_build[first].items():
+            memo = traces_by_build[second][frontier]
+            assert int(direct[0][2]) > int(memo[0][2])
+            assert memo[0][3:] == direct[0][3:]
+            assert memo[1:3] == direct[1:3]
+    assert [row["name"] for row in rows_by_build[first]] == [
         "closureClear", "closurePruneCollect", "closurePruneObserve", "closurePruneNotify",
         "closurePruneReobserve", "closurePruneNotify",
     ]
@@ -62,6 +86,8 @@ def main():
     parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[7])
     parser.add_argument("--sizes", nargs="+", type=int, choices=(1024, 1_000_000),
                         default=(1024, 1_000_000))
+    parser.add_argument("--release-baseline", type=Path,
+                        help="Compare this direct-query release executable to a release build of --repo")
     args = parser.parse_args()
     repo = args.repo.resolve()
     fixtures = repo / "rust/engine/targets/native/fixtures"
@@ -75,10 +101,17 @@ def main():
     common["check_consumer_dependencies"]()
     producer = common["build"](trial["ENGINE"], "ironhorse-runtime", "ih_aot_rooted_compile")
     features = trial["NATIVE_FEATURE"] + ",publication-test-hooks"
-    binaries = {
-        label: common["build"](repo, trial["SQLITE"], "ih_aot_combined_restart", features, *profile)
-        for label, profile in (("debug", ()), ("release", ("--release",)))
-    }
+
+    def build(*options):
+        return common["build"](repo, trial["SQLITE"], "ih_aot_combined_restart", features, *options)
+
+    if args.release_baseline is None:
+        binaries = {"debug": build(), "release": build("--release")}
+    else:
+        binaries = {
+            "direct-release": args.release_baseline.resolve(),
+            "memo-release": build("--release"),
+        }
     for label, binary in {"producer": producer, **binaries}.items():
         print(f"{label} sha256={fingerprint(Path(binary))}", flush=True)
     with tempfile.TemporaryDirectory(prefix="ih-allocator-membership-builds-") as temp:

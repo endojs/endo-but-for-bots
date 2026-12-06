@@ -21,9 +21,12 @@
 //! See `rust/engine/ARCHITECTURE.md` and the carry/persist-gate tests.
 
 use crate::store::HeapStoreCommit;
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{self, Write};
 use std::path::Path;
+use std::rc::{Rc, Weak};
 
 use crate::format::{Signature, SnapshotError};
 use crate::image::{
@@ -2233,6 +2236,7 @@ fn resume_store_core(
 /// the [`ironhorse_vm::PageSource`] contract describes.
 struct StorePageSource<S: HeapStore> {
     empty_chunk_free_list: bool,
+    attachment_membership: Weak<AttachmentMembership>,
     record_lease: Option<std::sync::Arc<()>>,
     indexed_chunk_len: Option<std::rc::Rc<std::cell::Cell<u64>>>,
     store: std::rc::Rc<std::cell::RefCell<S>>,
@@ -2242,6 +2246,32 @@ struct StorePageSource<S: HeapStore> {
     /// [`LazyPin::unbound`]: the states an unbound machine's faults check
     /// the store against.
     unbound: std::rc::Rc<std::cell::Cell<Option<UnboundPairing>>>,
+}
+
+// Covers the distinct membership probes of the retained-child cold wake
+// fixture. A dispersed attachment keeps its first answers and consults the
+// store for every other slot after the cap.
+const ATTACHMENT_MEMBERSHIP_CAPACITY: usize = 4096;
+
+#[derive(Default)]
+struct AttachmentMembership(RefCell<BTreeMap<u32, bool>>);
+
+impl AttachmentMembership {
+    fn get(
+        &self,
+        index: u32,
+        load: impl FnOnce() -> Result<bool, StoreError>,
+    ) -> Result<bool, StoreError> {
+        if let Some(&answer) = self.0.borrow().get(&index) {
+            return Ok(answer);
+        }
+        let answer = load()?;
+        let mut answers = self.0.borrow_mut();
+        if answers.len() < ATTACHMENT_MEMBERSHIP_CAPACITY {
+            answers.insert(index, answer);
+        }
+        Ok(answer)
+    }
 }
 
 /// Unwind out of a fault with the store's own error; see [`StoreFault`].
@@ -2458,9 +2488,13 @@ impl<S: HeapStore> ironhorse_vm::PageSource for StorePageSource<S> {
     }
 
     fn is_committed_slot_free(&self, index: u32) -> bool {
-        self.allocator_store()
-            .committed_slot_is_free(index)
-            .unwrap_or_else(|error| raise_store_fault(error))
+        let store = self.allocator_store();
+        let load = || store.committed_slot_is_free(index);
+        let answer = match self.attachment_membership.upgrade() {
+            Some(memo) => memo.get(index, load),
+            None => load(),
+        };
+        answer.unwrap_or_else(|error| raise_store_fault(error))
     }
 
     fn invalid_free_slot_segment(&self, _segment: u32, reason: &'static str) -> ! {
@@ -2688,14 +2722,18 @@ fn attach_lazy_store<S: HeapStore + 'static>(
     }
     // Refuse bad side-table references before reifying any arena. The
     // verified membership projection and the ordered source share the
-    // generation held by the record lease.
+    // generation held by the record lease. Admission and lazy restore
+    // share this memo. The page source retains only a weak reference, so
+    // failed attachment or later execution cannot reuse the answers.
+    let attachment_membership = (verified_free_inventory && manifest.free_len != 0)
+        .then(|| Rc::new(AttachmentMembership::default()));
     catch_store_fault(|| {
         let store = store.borrow();
         let committed_is_free = |index| {
-            manifest.free_len != 0
-                && store
-                    .committed_slot_is_free(index)
+            attachment_membership.as_ref().is_some_and(|memo| {
+                memo.get(index, || store.committed_slot_is_free(index))
                     .unwrap_or_else(|e| raise_store_fault(e))
+            })
         };
         let owner_is_free = |index| {
             if verified_free_inventory {
@@ -2775,8 +2813,11 @@ fn attach_lazy_store<S: HeapStore + 'static>(
     let empty_chunk_free_list = indexed_publication
         && record_lease.is_some()
         && store.borrow().has_no_reusable_chunks(&manifest)?;
-    let source = std::rc::Rc::new(StorePageSource {
+    let source = Rc::new(StorePageSource {
         empty_chunk_free_list,
+        attachment_membership: attachment_membership
+            .as_ref()
+            .map_or_else(Weak::new, Rc::downgrade),
         store,
         unbound,
         record_lease,
@@ -2872,6 +2913,7 @@ fn attach_lazy_store<S: HeapStore + 'static>(
         let interp = finish_restore(interp).map_err(StoreError::Snapshot)?;
         Ok((interp, backing_authority))
     })?;
+    drop(attachment_membership);
     // Restore can normalize older payloads; preserve that dirt until committed.
     let snapshot_baseline = interp.snapshot_baseline();
     // The list was built from the stored one; keep what restore itself
@@ -3831,6 +3873,7 @@ mod tests {
 
         let source = StorePageSource {
             empty_chunk_free_list: false,
+            attachment_membership: Weak::new(),
             record_lease: None,
             indexed_chunk_len: None,
             store: Rc::new(RefCell::new(RestoreProbeStore {
@@ -4107,6 +4150,59 @@ mod tests {
         assert_eq!(session.token(), chosen);
     }
 
+    #[test]
+    fn attachment_membership_caches_exact_answers_with_bounded_fallback() {
+        use ironhorse_vm::PageSource;
+        use std::cell::Cell;
+
+        let memo = Rc::new(AttachmentMembership::default());
+        let cap = ATTACHMENT_MEMBERSHIP_CAPACITY as u32;
+        let queries = Cell::new(0);
+        let read = |index| {
+            memo.get(index, || {
+                queries.set(queries.get() + 1);
+                Ok(index % 2 == 0)
+            })
+            .unwrap()
+        };
+        assert!(matches!(
+            memo.get(0, || Err(StoreError::Io("injected membership fault".into()))),
+            Err(StoreError::Io(message)) if message == "injected membership fault"
+        ));
+        for index in 0..cap {
+            assert_eq!(read(index), index % 2 == 0);
+        }
+        assert_eq!(queries.get(), cap);
+        for index in 0..cap {
+            assert_eq!(read(index), index % 2 == 0);
+        }
+        assert_eq!(queries.get(), cap);
+        for _ in 0..2 {
+            assert!(read(cap));
+            assert!(!read(cap + 1));
+        }
+        assert_eq!(queries.get(), cap + 4);
+        assert_eq!(memo.0.borrow().len(), ATTACHMENT_MEMBERSHIP_CAPACITY);
+
+        let source = StorePageSource {
+            empty_chunk_free_list: false,
+            attachment_membership: Rc::downgrade(&memo),
+            record_lease: None,
+            indexed_chunk_len: None,
+            store: Rc::new(RefCell::new(crate::store::MemoryStore::default())),
+            unbound: Rc::new(Cell::new(None)),
+            indexed_arrays: Default::default(),
+        };
+        assert!(source.is_committed_slot_free(0));
+        assert!(!source.is_committed_slot_free(1));
+        // MemoryStore's default reports unsupported selective membership.
+        // This miss must see that fault both when full and after attachment.
+        let get = |index| catch_store_fault(|| Ok(source.is_committed_slot_free(index)));
+        assert!(matches!(get(cap), Err(StoreError::Unsupported(_))));
+        drop(memo);
+        assert!(matches!(get(0), Err(StoreError::Unsupported(_))));
+    }
+
     /// The free-list rows a checkpoint ships, across segment boundaries:
     /// none while the list is the stored one or has only shrunk to a
     /// boundary (the shorter `free_len` drops the rest), the rows from the
@@ -4118,6 +4214,7 @@ mod tests {
         use ironhorse_vm::PageSource;
         let source = StorePageSource {
             empty_chunk_free_list: false,
+            attachment_membership: Weak::new(),
             record_lease: None,
             indexed_chunk_len: None,
             store: std::rc::Rc::new(std::cell::RefCell::new(crate::store::MemoryStore::default())),
