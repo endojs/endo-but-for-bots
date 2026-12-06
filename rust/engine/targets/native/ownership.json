@@ -1326,6 +1326,8 @@
       "baseline_blob": "f5ea24b403808937a524ece890445131b1aa5867",
       "owner": "ironhorse-vm",
       "requirements": [
+        "IH-ARR-SOURCE-1",
+        "IH-DLV-WORK-1",
         "IH-U8H-SEM-1",
         "IH-U8H-WORK-1"
       ]
@@ -1497,6 +1499,8 @@
       "baseline_blob": "9c993d2ccfc4d06403c3606d4a36c92e921cd322",
       "owner": "ironhorse-vm",
       "requirements": [
+        "IH-ARR-SOURCE-1",
+        "IH-DLV-WORK-1",
         "IH-DLV-QUIESCENCE-1",
         "IH-DLV-ROLLBACK-1",
         "IH-MAP-TRACE-1",

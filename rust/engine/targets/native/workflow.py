@@ -36,11 +36,13 @@ REACTION_DIGESTS = {
     "setup-false.js": "89f03d50faef805251db2cc7d3a81580eac6d4dc0943ff88fdd83dc91d476f58",
     "setup-true.js": "078ed31c0e7344d864c1d3075090c5a797d280ab9612cab99e4dda2e1c818210",
 }
-ARRAY_SOURCE_CASES = {
+ARRAY_INDEX_CASE = "interp::tests::canonical_array_index_key_ids_use_agreeing_symbol_tables"
+ARRAY_SOURCE_BOUNDARY_CASES = {
     "array_sources::inherited_data_preserves_sparse_admission",
     "array_sources::constructor_reads_every_index",
     "array_sources::push_creates_ordinary_items",
 }
+ARRAY_SOURCE_CASES = ARRAY_SOURCE_BOUNDARY_CASES | {ARRAY_INDEX_CASE}
 TYPED_SORT_EXTENTS = "value::dirty_tests::typed_sort_subrange_loads_and_dirties_only_covering_extents"
 TYPED_SORT_UNIT_PREFIX = "interp::natives::buffer::typed_sort_t1::typed_sort_t1_tests::"
 TYPED_SORT_UNIT_CASES = {
@@ -74,7 +76,7 @@ TYPED_SORT_REQUIREMENTS = {
 }
 TYPED_SORT_CASES = set().union(*TYPED_SORT_REQUIREMENTS.values())
 TYPED_SORT_BOUNDARY_CASES = TYPED_SORT_CASES - TYPED_SORT_UNIT_SOURCES.keys()
-BOUNDARY_CASES = ARRAY_SOURCE_CASES | TYPED_SORT_BOUNDARY_CASES | {
+BOUNDARY_CASES = ARRAY_SOURCE_BOUNDARY_CASES | TYPED_SORT_BOUNDARY_CASES | {
     REACTION_CASE,
     "array_attributes::assignment_survives_publication",
     "sort_s1::price_matrix", "sort_s1::observable_coercions",
@@ -93,6 +95,7 @@ BOUNDARY_CASES = ARRAY_SOURCE_CASES | TYPED_SORT_BOUNDARY_CASES | {
     "relink_admission::a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation",
 }
 DELIVERY_CASES = BOUNDARY_CASES | TYPED_SORT_CASES | {
+    ARRAY_INDEX_CASE,
     "interp::natives::array::sort_s1_tests::interruption_points",
     "interp::natives::array::sort_s1_tests::native_prices",
     "interp::natives::array::sort_s1_tests::scratch_lifetime",
@@ -660,6 +663,15 @@ def audit_witnesses(recipe, mode):
                 if name in TYPED_SORT_UNIT_CASES:
                     expected["helpers"] = TYPED_SORT_UNIT_HELPERS
                 require(witness == expected, f"{name}: T1 unit configuration changed")
+            if name == ARRAY_INDEX_CASE:
+                require(witness == {
+                    "case": name, "kind": "lib", "cwd": "rust/engine",
+                    "source": f"{VM}/src/interp/tests.rs",
+                    "helpers": [f"{VM}/src/interp/property.rs"],
+                    "target_source": f"{VM}/src/lib.rs", "manifest": "rust/engine/Cargo.toml",
+                    "lock": "rust/engine/Cargo.lock", "package": "ironhorse-vm",
+                    "features": ["consensus", "native-view-harden"], "suite": "ironhorse_vm",
+                }, f"{name}: Array index classification configuration changed")
             if witness["package"] == "ironhorse-vm":
                 require(witness["features"] == ["consensus", "native-view-harden"],
                         f"{name}: VM delivery configuration changed")

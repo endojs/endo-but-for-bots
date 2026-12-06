@@ -4695,3 +4695,84 @@ fn indexed_map_marks_only_current_entries_of_live_owners() {
     }
     assert!(vm.trial_map_owners().is_empty());
 }
+
+#[test]
+fn canonical_array_index_key_ids_use_agreeing_symbol_tables() {
+    let mut machine = Interp::new();
+    let texts = [
+        ("", None),
+        ("0", Some(0)),
+        ("00", None),
+        ("01", None),
+        ("4294967295", None),
+        ("4294967296", None),
+        ("10000000000", None),
+        ("+1", None),
+        ("-0", None),
+        ("1e0", None),
+        ("1.0", None),
+        (" 1", None),
+        ("١", None),
+        ("１", None),
+        ("1é", None),
+        ("1\0", None),
+        ("😀", None),
+    ];
+    let one = machine.append_name_key("1");
+    let max_index = machine.append_name_key("4294967294");
+    let mut cases = texts
+        .into_iter()
+        .map(|(text, expected)| (machine.append_name_key(text), expected))
+        .collect::<Vec<_>>();
+    let long = "1234567890".to_owned() + &"x".repeat(32_768);
+    cases.push((machine.append_name_key(long.as_str()), None));
+    cases.push((machine.append_name_key("١".repeat(4096)), None));
+    cases.push((one, Some(1)));
+    cases.push((max_index, Some(u32::MAX - 1)));
+    cases.push((
+        machine.append_name_key(SymbolName::from_units(&[0xd800])),
+        None,
+    ));
+    cases.push((
+        machine.well_known_symbol_property_id("iterator").unwrap(),
+        None,
+    ));
+    cases.push((0, None));
+
+    let owner = machine.new_object();
+    let mut head = machine.slots.get(owner).next;
+    for i in 0..41 {
+        // Link directly to keep the derived cache cold during setup.
+        let mut slot = Slot::integer(i);
+        slot.id = machine.append_name_key(format!("cacheDecoration{i}"));
+        slot.next = head;
+        head = machine.slots.alloc(slot);
+    }
+    machine.slots.get_mut(owner).next = head;
+    cases.push((machine.symbol_names.len() as u16 + 1, None));
+
+    let check = |machine: &Interp| {
+        for &(id, expected) in &cases {
+            assert_eq!(machine.key_id_index(id), expected, "key id {id}");
+        }
+    };
+    check(&machine);
+    // A miss walks the named chain and primes its derived property index.
+    assert_eq!(machine.slots.find_property(owner, u16::MAX), None);
+    check(&machine);
+
+    // A forward-table decimal spelling is insufficient by itself.
+    let old_id = machine.symbol_ids.insert("4294967294", one);
+    assert_eq!(old_id, Some(max_index));
+    assert_eq!(machine.key_id_index(max_index), None);
+    assert_eq!(machine.key_id_index(one), Some(1));
+
+    // Restoration rebuilds the reverse table from the carried NAME layout.
+    let names = machine.symbol_names.to_vec();
+    let meter = machine.meter_state();
+    let mut restored = Interp::new();
+    restored
+        .restore_snapshot_state(machine.slots, machine.chunks, vec![], names, meter)
+        .unwrap();
+    check(&restored);
+}

@@ -327,6 +327,7 @@ class InventoryTests(unittest.TestCase):
 
     def test_boundary_witness_retains_independent_and_runtime_inputs(self):
         for name in ("array_attributes::assignment_survives_publication",
+                     workflow.ARRAY_INDEX_CASE,
                      "sort_s1::price_matrix",
                      "typed_sort::price_and_fuel_matrix",
                      workflow.REACTION_CASE,
@@ -387,11 +388,17 @@ class InventoryTests(unittest.TestCase):
         with self.assertRaisesRegex(workflow.GateError, "incorrect Array attribute witness"):
             workflow.audit_recipe(recipe, self.inventory["owned_paths"])
 
-    def test_array_source_requires_both_observations(self):
+    def test_array_source_requires_all_observations(self):
         recipe = copy.deepcopy(self.recipe)
-        recipe["requirements"]["IH-ARR-SOURCE-1"]["delivery"].pop()
-        with self.assertRaisesRegex(workflow.GateError, "incorrect Array source witness"):
-            workflow.audit_recipe(recipe, self.inventory["owned_paths"])
+        for requirement in ("IH-ARR-SOURCE-1", "IH-DLV-WORK-1"):
+            for case in sorted(workflow.ARRAY_SOURCE_CASES):
+                with self.subTest(requirement=requirement, case=case):
+                    delivery = recipe["requirements"][requirement]["delivery"]
+                    delivery.remove(case)
+                    with self.assertRaisesRegex(workflow.GateError,
+                                                "incorrect Array source witness"):
+                        workflow.audit_recipe(recipe, self.inventory["owned_paths"])
+                    delivery.append(case)
 
     def test_crash_hook_only_in_the_transaction_boundary_case(self):
         for name in ("consumer_transaction_crash", "reject_commit_proof_with_missing_batch"):

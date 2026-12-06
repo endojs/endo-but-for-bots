@@ -2428,16 +2428,16 @@ impl Interp {
     /// The canonical array index a key id spells, or `None` for any other
     /// string key and for every symbol key.
     pub(super) fn key_id_index(&self, id: u16) -> Option<u32> {
-        // Read in place: an index name is ASCII, which CESU-8 spells as
-        // itself, and every own-key walk asks this of each key. The tables
-        // must agree, as in [`Self::scalar_key_text`].
         let name = self.symbol_names.get((id as usize).checked_sub(1)?)?;
-        if self.symbol_ids.get(name) != Some(&id) {
+        let bytes = name.as_bytes();
+        // An Array index fits in ten ASCII bytes. Reject oversized names
+        // before UTF-8 validation or hashing their CESU-8 encoding.
+        if bytes.len() > 10 {
             return None;
         }
-        std::str::from_utf8(name.as_bytes())
-            .ok()
-            .and_then(string_to_index)
+        let index = string_to_index(std::str::from_utf8(bytes).ok()?)?;
+        // The two tables must agree, as in Self::scalar_key_text.
+        (self.symbol_ids.get(name) == Some(&id)).then_some(index)
     }
 
     /// Every array-index key `inst` owns, ascending: the index store merged

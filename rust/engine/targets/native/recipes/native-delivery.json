@@ -444,6 +444,24 @@
       "suite": "ironhorse_vm",
       "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
     },
+    "interp::tests::canonical_array_index_key_ids_use_agreeing_symbol_tables": {
+      "case": "interp::tests::canonical_array_index_key_ids_use_agreeing_symbol_tables",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/property.rs"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/interp/tests.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
     "interruption_and_restore_failures": {
       "case": "interruption_and_restore_failures",
       "features": [
@@ -1079,7 +1097,8 @@
       "delivery": [
         "array_sources::constructor_reads_every_index",
         "array_sources::push_creates_ordinary_items",
-        "array_sources::inherited_data_preserves_sparse_admission"
+        "array_sources::inherited_data_preserves_sparse_admission",
+        "interp::tests::canonical_array_index_key_ids_use_agreeing_symbol_tables"
       ],
       "node": "native-array-item-attributes",
       "pending": "Independently verify push, indexed reads, sparse source admission and the cost of observable iteration."
@@ -1217,7 +1236,8 @@
         "typed_sort::element_bytes_views_and_aliases",
         "typed_sort::price_and_fuel_matrix",
         "typed_sort::staged_replay_commit_and_abort",
-        "value::dirty_tests::typed_sort_subrange_loads_and_dirties_only_covering_extents"
+        "value::dirty_tests::typed_sort_subrange_loads_and_dirties_only_covering_extents",
+        "interp::tests::canonical_array_index_key_ids_use_agreeing_symbol_tables"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
