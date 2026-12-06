@@ -1307,6 +1307,36 @@ pub(crate) fn decode_index_props(p: &[u8]) -> Result<Vec<IndexPropsImage>, Snaps
     Ok(out)
 }
 
+/// Compare all persisted fields using the numeric representation of the slot codec.
+pub fn same_stored_array_item(a: &Slot, b: &Slot) -> bool {
+    a.kind == b.kind
+        && a.flag == b.flag
+        && a.id == b.id
+        && a.next == b.next
+        && match (a.value, b.value) {
+            // Numeric equality loses signed zero and regards a canonical
+            // NaN as unequal to itself. Use the slot codec's normalization.
+            (Payload::Number(a), Payload::Number(b)) => {
+                canonicalize_nan(a).to_bits() == canonicalize_nan(b).to_bits()
+            }
+            _ => a.value == b.value,
+        }
+}
+
+/// Decode the ordinary Array rows for a derived store index. The ARRY section
+/// also contains arguments-object data, identified separately by its brand.
+pub fn decode_ordinary_array_rows(
+    arrays: &[u8],
+    arguments_brands: &[u8],
+) -> Result<Vec<ArrayImage>, SnapshotError> {
+    let mut rows = decode_arrays(arrays)?;
+    if !arguments_brands.is_empty() {
+        let arguments = decode_arguments_brands(arguments_brands)?;
+        rows.retain(|row| arguments.binary_search(&row.owner).is_err());
+    }
+    Ok(rows)
+}
+
 pub(crate) fn decode_arrays(p: &[u8]) -> Result<Vec<ArrayImage>, SnapshotError> {
     let mut c = Cursor::new(p, "arrays side table");
     let count = c.u32()? as usize;

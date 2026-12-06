@@ -2102,6 +2102,9 @@ struct StorePageSource<S: HeapStore> {
     record_lease: Option<std::sync::Arc<()>>,
     indexed_chunk_len: Option<std::rc::Rc<std::cell::Cell<u64>>>,
     store: std::rc::Rc<std::cell::RefCell<S>>,
+    /// The admitted canonical copy of side-loaded array rows. Checkpointing
+    /// can serialize it while holding the paired store's writer borrow.
+    indexed_arrays: std::collections::BTreeMap<u32, crate::image::ArrayImage>,
     /// [`LazyPin::unbound`]: the states an unbound machine's faults check
     /// the store against.
     unbound: std::rc::Rc<std::cell::Cell<Option<UnboundPairing>>>,
@@ -2168,6 +2171,67 @@ impl<S: HeapStore> StorePageSource<S> {
             }
         }
         store
+    }
+
+    fn canonical_array(&self, owner: u32) -> &crate::image::ArrayImage {
+        self.indexed_arrays.get(&owner).unwrap_or_else(|| {
+            raise_store_fault(StoreError::Snapshot(SnapshotError::Corrupt(
+                "array source is missing an admitted owner",
+            )))
+        })
+    }
+}
+
+impl<S: HeapStore> ironhorse_vm::indexed_array::IndexedArraySource for StorePageSource<S> {
+    fn item(&self, owner: u32, index: u32) -> Option<ironhorse_vm::Slot> {
+        use crate::store::StoredArrayPoint;
+        let canonical = self.canonical_array(owner);
+        let expected = canonical
+            .items
+            .binary_search_by_key(&index, |&(item_index, _)| item_index)
+            .ok()
+            .map(|offset| &canonical.items[offset].1);
+        let found = self
+            .store()
+            .indexed_array_point(owner, index)
+            .unwrap_or_else(|error| raise_store_fault(error));
+        match (expected, found) {
+            (Some(expected), StoredArrayPoint::Present(slot))
+                if crate::image::same_stored_array_item(expected, &slot) =>
+            {
+                Some(slot)
+            }
+            (None, StoredArrayPoint::Hole) if index < canonical.length => None,
+            (None, StoredArrayPoint::OutsideLength) if index >= canonical.length => None,
+            _ => self.corrupt(owner, "indexed array point disagrees with ARRY"),
+        }
+    }
+
+    fn items(&self, owner: u32) -> Vec<(u32, ironhorse_vm::Slot)> {
+        let canonical = self.canonical_array(owner);
+        let found = self
+            .store()
+            .indexed_array_items(owner)
+            .unwrap_or_else(|error| raise_store_fault(error));
+        if found.len() != canonical.items.len()
+            || !found
+                .iter()
+                .zip(&canonical.items)
+                .all(|((index, slot), (expected, value))| {
+                    index == expected && crate::image::same_stored_array_item(slot, value)
+                })
+        {
+            self.corrupt(owner, "indexed array row disagrees with ARRY");
+        }
+        found
+    }
+
+    fn snapshot_items(&self, owner: u32) -> Vec<(u32, ironhorse_vm::Slot)> {
+        self.canonical_array(owner).items.clone()
+    }
+
+    fn corrupt(&self, _owner: u32, reason: &'static str) -> ! {
+        raise_store_fault(StoreError::Snapshot(SnapshotError::Corrupt(reason)))
     }
 }
 
@@ -2366,11 +2430,58 @@ pub fn resume_from_store_lazy<S: HeapStore + 'static>(
     attach_lazy_store(store, opened, None)
 }
 
+fn partition_indexed_arrays(
+    small: &mut crate::store::SmallState,
+    headers: &[ironhorse_vm::indexed_array::IndexedArrayHeader],
+) -> Result<std::collections::BTreeMap<u32, crate::image::ArrayImage>, StoreError> {
+    let corrupt = || {
+        StoreError::Snapshot(SnapshotError::Corrupt(
+            "indexed array directory disagrees with ARRY",
+        ))
+    };
+    let mut eager = Vec::new();
+    let mut indexed = std::collections::BTreeMap::new();
+    let mut headers = headers.iter();
+    for row in std::mem::take(&mut small.arrays) {
+        if small.arguments_brands.binary_search(&row.owner).is_ok() {
+            eager.push(row);
+            continue;
+        }
+        let header = headers.next().ok_or_else(corrupt)?;
+        let mut refs = std::collections::BTreeMap::<u32, u32>::new();
+        let mut attributed = 0;
+        for &(_, slot) in &row.items {
+            attributed += u32::from(slot.flag != 0);
+            slot.each_ref_slot(|index| {
+                if !index.is_null() {
+                    *refs
+                        .entry(index.0 / ironhorse_vm::SLOTS_PER_PAGE)
+                        .or_default() += 1;
+                }
+            });
+        }
+        if header.owner != row.owner
+            || header.length != row.length
+            || header.item_count as usize != row.items.len()
+            || header.attributed_count != attributed
+            || !refs.into_iter().eq(header.refs_by_page.iter().copied())
+        {
+            return Err(corrupt());
+        }
+        indexed.insert(row.owner, row);
+    }
+    if headers.next().is_some() {
+        return Err(corrupt());
+    }
+    small.arrays = eager;
+    Ok(indexed)
+}
+
 fn attach_lazy_store<S: HeapStore + 'static>(
     store: std::rc::Rc<std::cell::RefCell<S>>,
     crate::store::OpenedStore {
         manifest,
-        small,
+        mut small,
         verified_free_inventory,
     }: crate::store::OpenedStore,
     publication_lease: Option<std::sync::Arc<()>>,
@@ -2507,6 +2618,18 @@ fn attach_lazy_store<S: HeapStore + 'static>(
         }
         Ok(())
     })?;
+    let (array_headers, indexed_arrays) = if store.borrow().supports_array_publication() {
+        if !indexed_publication || record_lease.is_none() {
+            return Err(StoreError::Unsupported(
+                "indexed arrays require indexed publication",
+            ));
+        }
+        let headers = store.borrow().indexed_array_headers()?;
+        let rows = partition_indexed_arrays(&mut small, &headers)?;
+        (headers, rows)
+    } else {
+        (Vec::new(), Default::default())
+    };
     let unbound = std::rc::Rc::new(std::cell::Cell::new(None));
     let indexed_chunk_len =
         indexed_publication.then(|| std::rc::Rc::new(std::cell::Cell::new(manifest.chunk_len)));
@@ -2529,6 +2652,7 @@ fn attach_lazy_store<S: HeapStore + 'static>(
         unbound,
         record_lease,
         indexed_chunk_len,
+        indexed_arrays,
     });
     let (interp, backing_authority) = catch_store_fault(|| {
         let arenas = if verified_free_inventory {
@@ -2584,10 +2708,15 @@ fn attach_lazy_store<S: HeapStore + 'static>(
                 "symbol-key table does not restore",
             )));
         }
-        // The ledger side tables ride the small state, so a LAZY resume
-        // restores them eagerly like everything else small — only arena
-        // rows fault on demand.
+        // Ordinary side tables are restored eagerly. The indexed array
+        // profile retains canonical ARRY but installs its admitted ordinary
+        // rows as cold before dependent iterator and Promise records.
         restore_with_indexed_maps(&mut interp, side_tables_from!(small), |session| {
+            if !array_headers.is_empty() {
+                session
+                    .restore_indexed_arrays(array_headers, source.clone())
+                    .map_err(|_| SnapshotError::Corrupt("invalid indexed array header"))?;
+            }
             if let Some((headers, inventory)) = mutable_maps {
                 use ironhorse_vm::trial_map::successor::Group;
                 let group = if collection_publication {
@@ -2981,7 +3110,12 @@ mod tests {
         let mut image = Interp::new_native_child_delivery()
             .snapshot_image_for_testing(&sig())
             .unwrap();
-        image.function_state.shared.as_mut().unwrap().native_children = Some(NativeChildSnapshot {
+        image
+            .function_state
+            .shared
+            .as_mut()
+            .unwrap()
+            .native_children = Some(NativeChildSnapshot {
             root: 0,
             catalog_digest: [1; 32],
             next_child: 1,
@@ -3653,6 +3787,7 @@ mod tests {
             indexed_chunk_len: None,
             store: std::rc::Rc::new(std::cell::RefCell::new(crate::store::MemoryStore::default())),
             unbound: std::rc::Rc::new(std::cell::Cell::new(None)),
+            indexed_arrays: Default::default(),
         };
         let fault =
             |reason| catch_store_fault::<()>(|| source.invalid_free_slot_segment(0, reason));

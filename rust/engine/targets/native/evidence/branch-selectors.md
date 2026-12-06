@@ -206,6 +206,7 @@ rows, pages or slots remains separate from that contract.
 | `compile_large_collection` (M6G2), `b1cf002be` | Uses the same logical collector and collection stores. The [catalog](../../../spec/registries/native-large-collection.md) binds the million-row ceiling, slot ceiling and host replay allowance. The original constructor selects G1. The Cargo feature set and store constructors are the same. |
 | `compile_allocator_collection`, `new_allocator_collection_publication`, SQLite `create/open_allocator_collection_publication` (M6A1), `8df1be818` | A fresh catalog and matching M6A1 SQLite application ID admit wide allocator updates and bounded pruning. The physical tables are shared with the prior design. The [trial contract](../../../spec/registries/native-allocator-collection-trial.md) binds the group limits. The [release fixtures](m6/allocator-publication/README.md) measure the cold allocator reads that still prevent default promotion. |
 | `create/open_reclaiming_collection_publication` (M6P1) | A fresh SQLite format with consumer-requested removal of retired Map rows. G1 and G2 can each use this format with their own catalog digest. See the [physical maintenance contract](../../../spec/nodes/native-physical-reclamation.md). |
+| `create/open_array_publication` (M4A1) | Fresh SQLite store with an ordinary Array item index. The directory and item rows commit with the canonical heap. Each reader checks its own store identity. See the [Array trial](m4/selective-arrays.md). |
 
 At `8ac12a59b` the A1 delivery consumer uses paired selective attachment automatically
 when its SQLite history carries a current ordered-inventory marker. Verified bootstrap
@@ -306,6 +307,12 @@ limits and shape. The object fixture uses a three-million-slot ceiling so its mi
 entries can each own a property slot. The indexed SQLite format already accepts up to
 sixteen million slots. These are test driver selections for freshly seeded stores.
 [Closure-valued point criteria](../../../spec/registries/native-aot-indexed-child.md#closure-valued-point)
+
+Use `projected-closure` to repeat the temporary-Array Map construction on M4A1.
+The sparse Array fixture selects `resident-arrays`, `indexed-arrays`, or `projection-arrays`.
+The last mode opens M4A1 and accepts `guest-only` to omit diagnostic lookups after delivery.
+These selectors are native witness arguments for comparing stores made by their paired writers.
+[Selective Array contract](../../../spec/registries/native-selective-arrays.md)
 
 ## Observation and build tooling
 

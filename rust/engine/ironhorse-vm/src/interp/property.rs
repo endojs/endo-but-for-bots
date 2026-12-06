@@ -186,11 +186,7 @@ impl Interp {
         if id == crate::value::XS_NO_ID {
             // An index key. (A TypedArray receiver is handled by the
             // integer-indexed exotic `[[Get]]` above and never reaches here.)
-            if let Some(item) = self
-                .arrays
-                .get(&inst)
-                .and_then(|a| a.items().get(&index).copied())
-            {
+            if let Some(item) = self.arrays.get(&inst).and_then(|a| a.point_item(index)) {
                 return Ok(self.array_item_value(inst, item));
             }
             match self.index_read_key_id(index) {
@@ -882,7 +878,7 @@ impl Interp {
             }
             Ok(())
         };
-        if let Some(item) = self.arrays[&inst].items().get(&index) {
+        if let Some(item) = self.arrays[&inst].point_item(index) {
             if item.flag & XS_DONT_SET_FLAG != 0 {
                 return reject(self, "not writable");
             }
@@ -919,8 +915,8 @@ impl Interp {
             return Ok(());
         }
         let a = &self.arrays[&inst];
-        if a.items().contains_key(&index) {
-            if a.items()[&index].flag & XS_DONT_SET_FLAG != 0 {
+        if let Some(item) = a.point_item(index) {
+            if item.flag & XS_DONT_SET_FLAG != 0 {
                 return reject(self, "not writable");
             }
         } else if !self.instance_extensible(inst)
@@ -1190,7 +1186,7 @@ impl Interp {
                 );
             }
             if let Some(idx) = index {
-                if a.items().contains_key(&idx) {
+                if a.point_item(idx).is_some() {
                     return Ok(true);
                 }
             }
@@ -2247,7 +2243,7 @@ impl Interp {
                 return Ok(false);
             }
             if let Some(index) = name.as_deref().and_then(string_to_index) {
-                if let Some(item) = self.arrays[&inst].items().get(&index) {
+                if let Some(item) = self.arrays[&inst].point_item(index) {
                     if item.flag & XS_DONT_DELETE_FLAG != 0 {
                         return Ok(false);
                     }

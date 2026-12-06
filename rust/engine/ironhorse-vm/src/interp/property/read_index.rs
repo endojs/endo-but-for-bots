@@ -103,11 +103,7 @@ impl Interp {
                     self.ta_indexed_element_get(ta, f64::from(index)),
                 ));
             }
-            if let Some(item) = self
-                .arrays
-                .get(&cur)
-                .and_then(|a| a.items().get(&index).copied())
-            {
+            if let Some(item) = self.arrays.get(&cur).and_then(|a| a.point_item(index)) {
                 return Ok(IndexLevels::Answered(self.array_item_value(cur, item)));
             }
             if let Some(Slot {
@@ -212,7 +208,7 @@ impl Interp {
             return Ok(self.ta_valid_index(ta, f64::from(index)).is_some());
         }
         if let Some(a) = self.arrays.get(&o) {
-            return Ok(a.items().contains_key(&index));
+            return Ok(a.point_item(index).is_some());
         }
         if let Some(Slot {
             kind: Kind::String,
@@ -318,11 +314,7 @@ impl Interp {
         inst: crate::value::SlotIndex,
         index: u32,
     ) -> Option<OrdinaryDescriptor> {
-        if let Some(item) = self
-            .arrays
-            .get(&inst)
-            .and_then(|a| a.items().get(&index).copied())
-        {
+        if let Some(item) = self.arrays.get(&inst).and_then(|a| a.point_item(index)) {
             let value = self.array_item_value(inst, item);
             return Some(OrdinaryDescriptor {
                 value: Some(value),
@@ -371,7 +363,7 @@ impl Interp {
                 return Ok(vm.ta_valid_index(ta, f64::from(index)).is_none());
             }
             if vm.arrays.contains_key(&inst) {
-                if let Some(item) = vm.arrays[&inst].items().get(&index).copied() {
+                if let Some(item) = vm.arrays[&inst].point_item(index) {
                     if item.flag & XS_DONT_DELETE_FLAG != 0 {
                         return Ok(false);
                     }

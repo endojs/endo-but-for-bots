@@ -137,7 +137,7 @@ def filler_bitmaps(database):
     )
 
 
-def run_fill(directory, producer, consumer, array_fill):
+def run_fill(directory, producer, consumer, array_fill, *, projection=False):
     directory.mkdir()
     combined = trial["prepare"](
         directory, producer, trial["frozen_json"]("combined-inputs.json"),
@@ -162,7 +162,8 @@ def run_fill(directory, producer, consumer, array_fill):
         )
 
     database = directory / "point.sqlite"
-    mode = ("indexed-closure", trusted, "1024", "objects", object_trust)
+    reader = "projected-closure" if projection else "indexed-closure"
+    mode = (reader, trusted, "1024", "objects", object_trust)
     trial["consume"](consumer, database, directory, "fulfill", 0, 0, combined, mode=mode)
     rows, output = trial["consume"](
         consumer, database, directory, "fulfill", 0, 1, combined, mode=mode,
@@ -192,6 +193,7 @@ def main():
         sequential = run_variant(root / "sequential-sets", producer, consumer, inputs, True)
         direct_fill = run_fill(root / "direct-fill", producer, consumer, False)
         array_fill = run_fill(root / "array-fill", producer, consumer, True)
+        projected = run_fill(root / "projected-array-fill", producer, consumer, True, projection=True)
     a, a_setup, a_point, a_logical = paired
     b, b_setup, b_point, b_logical = sequential
     assert a[:2] == (3, 184) and b == (0, 4, {})
@@ -210,6 +212,9 @@ def main():
     assert array_fill[2] - direct_fill[2] == 1150
     assert direct_fill[3:] == (0, (0, 0, 126))
     assert array_fill[3:] == (1022, (1022, 0, 59))
+    assert projected[0] == array_fill[0] and projected[1] == array_fill[1]
+    assert projected[3] == 1022
+    assert projected[4][:2] == (0, 0), projected
 
 
 if __name__ == "__main__":

@@ -561,13 +561,7 @@ impl Interp {
             .filter(|(owner, a)| {
                 **owner != self.array_proto || a.length != 0 || !a.items().is_empty()
             })
-            .map(|(owner, a)| {
-                (
-                    owner.0,
-                    a.length,
-                    a.items().iter().map(|(i, s)| (*i, *s)).collect(),
-                )
-            })
+            .map(|(owner, a)| (owner.0, a.length, a.snapshot_items()))
             .collect();
         out.sort_unstable_by_key(|(owner, _, _)| *owner);
         out

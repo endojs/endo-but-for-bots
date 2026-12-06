@@ -40,7 +40,7 @@ impl Interp {
         if let Some(item) = self
             .arrays
             .get(&inst)
-            .and_then(|array| array.items().get(&(i as u32)).copied())
+            .and_then(|array| array.point_item(i as u32))
         {
             return Ok(self.array_item_value(inst, item));
         }

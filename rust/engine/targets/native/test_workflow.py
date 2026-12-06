@@ -118,6 +118,24 @@ class InventoryTests(unittest.TestCase):
                 self.assertIn("R3-verified-bytes", result["planned_cases"][restart])
                 self.assertNotIn("R3-pending-finally", result["planned_cases"][restart])
 
+    def test_selective_array_restore_and_sqlite_controls_are_mapped(self):
+        restart = "native-compartment-restart-trial"
+        sqlite = "rust/endo/ironhorse-store-sqlite/src"
+        result = workflow.impact(f"{sqlite}/array_projection.rs", self.inventory, self.recipe)
+        self.assertIn("IH-AOT-RESTORE-1", result["direct"])
+        observation = result["observed_cases"][restart]["R3-selective-arrays"]
+        self.assertEqual(observation, {
+            "witness": "targets/native/fixtures/native-selective-arrays/run.py",
+            "evidence": "targets/native/evidence/m4/selective-arrays.md",
+        })
+        result = workflow.impact(f"{sqlite}/indexed_array.rs", self.inventory, self.recipe)
+        self.assertIn("IH-WAKE-POINT-1", result["direct"])
+        self.assertIn("IH-MAP-PUBLISH-1", result["direct"])
+        for name in workflow.MAP_CONTROL_SUITES["indexed-array-unit"]:
+            witness = self.recipe["map_controls"][name]
+            self.assertEqual(witness["source"], f"{sqlite}/indexed_array.rs")
+            self.assertEqual(workflow.cargo_test(witness)[-4:], ["--lib", name, "--", "--exact"])
+
     def test_indexed_matrix_refuses_incomplete_or_scale_dependent_reports(self):
         rows = [dict(case=case, size=size, raw=41, slotReads=8)
                 for size in (1024, 1_000_000)

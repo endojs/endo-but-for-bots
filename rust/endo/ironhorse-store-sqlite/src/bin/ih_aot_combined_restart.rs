@@ -31,6 +31,8 @@ use std::{
     rc::Rc,
 };
 
+#[path = "ih_aot_combined_restart/arrays.rs"]
+mod arrays;
 #[path = "ih_aot_combined_restart/closure.rs"]
 mod closure;
 #[path = "ih_aot_combined_restart/indexed.rs"]
@@ -49,7 +51,7 @@ const DRIVERS: [&str; 7] = [
     "mappedReopen",
 ];
 const PROFILE: &str = "IH-AOT-NATIVE-COMBINED-SQLITE-1";
-const USAGE: &str = "usage: ih_aot_combined_restart DB ATOMS BRANCH BEGIN END BINDING_SHA [EXACT_FUEL|grouped|staged SHORT_FUEL [EXACT_FUEL]|indexed BINDING_SHA [EXACT_FUEL]|indexed-closure BINDING_SHA SIZE [objects FILL_BINDING_SHA]]";
+const USAGE: &str = "usage: ih_aot_combined_restart DB ATOMS BRANCH BEGIN END BINDING_SHA [EXACT_FUEL|grouped|staged SHORT_FUEL [EXACT_FUEL]|indexed BINDING_SHA [EXACT_FUEL]|(indexed-closure|projected-closure) BINDING_SHA SIZE [objects FILL_BINDING_SHA]|resident-arrays BINDING_SHA|indexed-arrays BINDING_SHA|projection-arrays BINDING_SHA [guest-only]]";
 const RECORDS: usize = 5;
 const BYTES: usize = 64;
 
@@ -675,14 +677,31 @@ fn run(db: &Path, directory: &Path, rest: &[OsString]) {
     let [branch, begin, end, trust, retry @ ..] = rest else {
         panic!("{USAGE}");
     };
+    let array = match retry {
+        [mode, binding, tail @ ..] => mode.to_str().and_then(arrays::Layout::parse).map(|layout| {
+            let probe = match tail {
+                [] => true,
+                [option] if mode == "projection-arrays" && option == "guest-only" => false,
+                _ => panic!("{USAGE}"),
+            };
+            (layout, binding.to_str().unwrap(), probe)
+        }),
+        _ => None,
+    };
+    let retry = if array.is_some() { &[][..] } else { retry };
     let (closure, retry) = match retry {
-        [mode, binding, size, options @ ..] if mode == "indexed-closure" => {
+        [mode, binding, size, options @ ..]
+            if mode == "indexed-closure" || mode == "projected-closure" =>
+        {
             let object_trust = match options {
                 [] => None,
                 [shape, trust] if shape == "objects" => Some(trust.to_str().unwrap()),
                 _ => panic!("{USAGE}"),
             };
-            (Some((binding, size, object_trust)), &[][..])
+            (
+                Some((binding, size, object_trust, mode == "projected-closure")),
+                &[][..],
+            )
         }
         _ => (None, retry),
     };
@@ -698,7 +717,9 @@ fn run(db: &Path, directory: &Path, rest: &[OsString]) {
     };
     let begin: usize = begin.to_str().unwrap().parse().unwrap();
     let end: usize = end.to_str().unwrap().parse().unwrap();
-    let limit = if closure.is_some() {
+    let limit = if array.is_some() {
+        arrays::END
+    } else if closure.is_some() {
         closure::END
     } else if indexed.is_some() {
         indexed::END
@@ -775,6 +796,23 @@ fn run(db: &Path, directory: &Path, rest: &[OsString]) {
         NativeChildCatalog::new_combined_with_budget(&mapped, &grants, &mut budget)
             .expect("verify combined child catalog"),
     );
+    if let Some((layout, trust, probe)) = array {
+        arrays::run(
+            arrays::Run {
+                db,
+                directory,
+                trust,
+                layout,
+                probe,
+                begin,
+                end,
+            },
+            &mut remaining,
+            budget,
+            catalog,
+        );
+        return;
+    }
     let verified: Vec<_> = roots
         .iter()
         .zip(DRIVERS)
@@ -785,7 +823,7 @@ fn run(db: &Path, directory: &Path, rest: &[OsString]) {
         })
         .collect();
     let drivers = authorize_roots(&verified, root_sources);
-    if let Some((trust, size, object_trust)) = closure {
+    if let Some((trust, size, object_trust, array_projection)) = closure {
         println!(
             "closure mapped-artifact eager={} bytes={}",
             MAPPED[1],
@@ -797,6 +835,7 @@ fn run(db: &Path, directory: &Path, rest: &[OsString]) {
                 directory,
                 trust: trust.to_str().unwrap(),
                 object_trust,
+                array_projection,
                 size: size.to_str().unwrap().parse().unwrap(),
                 begin,
                 end,

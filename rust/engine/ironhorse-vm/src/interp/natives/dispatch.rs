@@ -4326,8 +4326,8 @@ impl Interp {
                 let mut found = -1i32;
                 for i in from..length {
                     self.charge_and_check(ARRAY_INDEXOF_PER_STEP)?;
-                    if let Some(item) = self.arrays[&inst].items().get(&i) {
-                        if self.strict_equal(item, &target) {
+                    if let Some(item) = self.arrays[&inst].point_item(i) {
+                        if self.strict_equal(&item, &target) {
                             found = i as i32;
                             break;
                         }
@@ -4357,9 +4357,7 @@ impl Interp {
                 for i in from..length {
                     self.charge_and_check(ARRAY_INCLUDES_PER_STEP)?;
                     let item = self.arrays[&inst]
-                        .items()
-                        .get(&i)
-                        .copied()
+                        .point_item(i)
                         .unwrap_or_else(Slot::undefined);
                     if self.same_value_zero(&item, &target) {
                         found = true;
@@ -4391,8 +4389,8 @@ impl Interp {
                 let mut found = -1i32;
                 for i in (0..scanned).rev() {
                     self.charge_and_check(ARRAY_LASTINDEXOF_PER_STEP)?;
-                    if let Some(item) = self.arrays[&inst].items().get(&i) {
-                        if self.strict_equal(item, &target) {
+                    if let Some(item) = self.arrays[&inst].point_item(i) {
+                        if self.strict_equal(&item, &target) {
                             found = i as i32;
                             break;
                         }
@@ -4574,7 +4572,7 @@ impl Interp {
                                                 && !self.arguments_objects.contains(&inst) =>
                                         {
                                             let array = &self.arrays[&inst];
-                                            array.items().len() as u32 == array.length
+                                            array.item_count() as u32 == array.length
                                         }
                                         _ => true,
                                     }
@@ -4622,7 +4620,7 @@ impl Interp {
                         // path).
                         let (len, dense) = {
                             let a = &self.arrays[&r];
-                            (a.length, a.items().len() as u32 == a.length)
+                            (a.length, a.item_count() as u32 == a.length)
                         };
                         if !dense {
                             return Err(Step::Host(Halt::NotImplemented("concat:sparse-arg")));
@@ -4692,7 +4690,7 @@ impl Interp {
                     self.meter.tick_raw(ARRAY_AT_READ_METERING);
                     self.arrays
                         .get(&inst)
-                        .and_then(|a| a.items().get(&(idx as u32)).copied())
+                        .and_then(|a| a.point_item(idx as u32))
                         .map(|s| Slot::of(s.kind, s.value))
                         .unwrap_or_else(Slot::undefined)
                 } else {
@@ -7187,7 +7185,7 @@ impl Interp {
                 for (index, key) in keys.into_iter().enumerate() {
                     data.insert_item(index as u32, key, &mut self.side_refs, &mut self.chunks);
                 }
-                data.length = data.items().len() as u32;
+                data.length = data.item_count() as u32;
                 self.arrays.insert(result, data);
                 Slot::of(Kind::Reference, Payload::Reference(result))
             }

@@ -1,0 +1,894 @@
+//! Transaction-scoped sparse Array rows for the indexed publication trial.
+//!
+//! Callers select the format and own the publication transaction. The array
+//! layout has no open-time inventory or implicit schema conversion.
+
+use std::{cmp::Ordering, collections::BTreeMap};
+
+use ironhorse_snapshot::image::{same_stored_array_item, ArrayImage};
+use ironhorse_snapshot::store::{StoredArrayHeader as Header, StoredArrayPoint as Point};
+use ironhorse_snapshot::{decode_slot, encode_slot, SnapshotError, StoreError, SLOT_RECORD_BYTES};
+use ironhorse_vm::{
+    indexed_array::IndexedArrayHeader, value::SLOTS_PER_PAGE, Kind, Payload, Slot, SlotIndex,
+};
+use rusqlite::{params, types::ValueRef, Connection, OptionalExtension, Transaction};
+
+use super::sql_err;
+
+const VERSION_KEY: &str = "native-publication:indexed-arrays:version";
+const VERSION: &[u8] = &[1];
+const _: () = assert!(SLOT_RECORD_BYTES == 20 && SLOTS_PER_PAGE == 256);
+const HEADERS: &str = "CREATE TABLE indexed_array_header (
+    owner INTEGER PRIMARY KEY CHECK(owner >= 0 AND owner < 4294967295),
+    length INTEGER NOT NULL CHECK(length BETWEEN 0 AND 4294967295),
+    item_count INTEGER NOT NULL CHECK(item_count BETWEEN 0 AND length),
+    attributed_count INTEGER NOT NULL CHECK(attributed_count BETWEEN 0 AND item_count)
+)";
+const ITEMS: &str = "CREATE TABLE indexed_array_item (
+    owner INTEGER NOT NULL REFERENCES indexed_array_header(owner),
+    idx INTEGER NOT NULL CHECK(idx >= 0 AND idx < 4294967295),
+    record BLOB NOT NULL CHECK(typeof(record) = 'blob' AND length(record) = 20),
+    attributed INTEGER NOT NULL CHECK(attributed IN (0, 1)),
+    target_page INTEGER CHECK(target_page >= 0 AND target_page < 16777216),
+    PRIMARY KEY(owner, idx)
+) WITHOUT ROWID";
+const TARGETS: &str = "CREATE TABLE indexed_array_ref (
+    owner INTEGER NOT NULL REFERENCES indexed_array_header(owner),
+    target_page INTEGER NOT NULL CHECK(target_page >= 0 AND target_page < 16777216),
+    refs INTEGER NOT NULL CHECK(refs BETWEEN 1 AND 4294967295),
+    PRIMARY KEY(owner, target_page)
+) WITHOUT ROWID";
+
+fn corrupt(reason: &'static str) -> StoreError {
+    StoreError::Snapshot(SnapshotError::Corrupt(reason))
+}
+
+pub(crate) fn install(tx: &Transaction<'_>) -> Result<(), StoreError> {
+    tx.execute_batch(&format!("{HEADERS}; {ITEMS}; {TARGETS};"))
+        .map_err(sql_err)?;
+    tx.execute(
+        "INSERT INTO meta (key, value) VALUES (?1, ?2)",
+        params![VERSION_KEY, VERSION],
+    )
+    .map_err(sql_err)?;
+    Ok(())
+}
+
+pub(crate) fn check_layout(conn: &Connection) -> Result<(), StoreError> {
+    let version_ok: bool = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM meta WHERE key = ?1 AND value = ?2)",
+            params![VERSION_KEY, VERSION],
+            |row| row.get(0),
+        )
+        .map_err(sql_err)?;
+    if !version_ok {
+        return Err(StoreError::Unsupported("indexed Array version"));
+    }
+    for (name, sql) in [
+        ("indexed_array_header", HEADERS),
+        ("indexed_array_item", ITEMS),
+        ("indexed_array_ref", TARGETS),
+    ] {
+        let exists: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name = ?1 AND sql = ?2)",
+                params![name, sql],
+                |row| row.get(0),
+            )
+            .map_err(sql_err)?;
+        if !exists {
+            return Err(StoreError::Unsupported("indexed Array layout"));
+        }
+    }
+    Ok(())
+}
+
+/// Maintain the projection from an admitted canonical ARRY transition.
+/// The caller excludes arguments-object owners and owns the transaction.
+pub(crate) fn apply_delta(
+    tx: &Transaction<'_>,
+    previous: &[ArrayImage],
+    next: &[ArrayImage],
+) -> Result<(), StoreError> {
+    check_order(previous)?;
+    check_order(next)?;
+
+    let (mut old, mut new) = (previous.iter().peekable(), next.iter().peekable());
+    while let (Some(before), Some(after)) = (old.peek(), new.peek()) {
+        match before.owner.cmp(&after.owner) {
+            Ordering::Less => delete_owner(tx, old.next().unwrap().owner)?,
+            Ordering::Greater => insert_array(tx, new.next().unwrap())?,
+            Ordering::Equal => update_array(tx, old.next().unwrap(), new.next().unwrap())?,
+        }
+    }
+    for before in old {
+        delete_owner(tx, before.owner)?;
+    }
+    for after in new {
+        insert_array(tx, after)?;
+    }
+    Ok(())
+}
+
+fn check_order(arrays: &[ArrayImage]) -> Result<(), StoreError> {
+    if arrays.windows(2).any(|pair| pair[0].owner >= pair[1].owner) {
+        return Err(corrupt("indexed Array owner order"));
+    }
+    for array in arrays {
+        if array.items.windows(2).any(|pair| pair[0].0 >= pair[1].0) {
+            return Err(corrupt("indexed Array item order"));
+        }
+        if array
+            .items
+            .last()
+            .is_some_and(|(index, _)| *index >= array.length)
+        {
+            return Err(corrupt("indexed Array item index"));
+        }
+    }
+    Ok(())
+}
+
+fn insert_array(tx: &Transaction<'_>, array: &ArrayImage) -> Result<(), StoreError> {
+    insert_owner(tx, array.owner, array.length)?;
+    for &(index, slot) in &array.items {
+        put_item(tx, array.owner, index, slot)?;
+    }
+    Ok(())
+}
+
+fn update_array(
+    tx: &Transaction<'_>,
+    previous: &ArrayImage,
+    next: &ArrayImage,
+) -> Result<(), StoreError> {
+    let owner = next.owner;
+    if previous.length != next.length {
+        resize(tx, owner, next.length)?;
+    }
+    let previous = previous
+        .items
+        .iter()
+        .take_while(|(idx, _)| *idx < next.length);
+    let (mut old, mut new) = (previous.peekable(), next.items.iter().peekable());
+    while let (Some((before_index, before)), Some((after_index, after))) = (old.peek(), new.peek())
+    {
+        match before_index.cmp(after_index) {
+            Ordering::Less => {
+                delete_item(tx, owner, *before_index)?;
+                old.next();
+            }
+            Ordering::Greater => {
+                put_item(tx, owner, *after_index, *after)?;
+                new.next();
+            }
+            Ordering::Equal => {
+                if !same_stored_array_item(before, after) {
+                    put_item(tx, owner, *after_index, *after)?;
+                }
+                old.next();
+                new.next();
+            }
+        }
+    }
+    for &(index, _) in old {
+        delete_item(tx, owner, index)?;
+    }
+    for &(index, slot) in new {
+        put_item(tx, owner, index, slot)?;
+    }
+    Ok(())
+}
+
+/// Fixed-width scalar lookup. The variable-size GC summary is separate.
+pub(crate) fn read_header(conn: &Connection, owner: u32) -> Result<Option<Header>, StoreError> {
+    let mut statement = conn.prepare_cached(HEADER_QUERY).map_err(sql_err)?;
+    query_header(&mut statement, owner)
+}
+
+const HEADER_QUERY: &str =
+    "SELECT length, item_count, attributed_count FROM indexed_array_header WHERE owner = ?1";
+
+fn query_header(
+    statement: &mut rusqlite::Statement<'_>,
+    owner: u32,
+) -> Result<Option<Header>, StoreError> {
+    statement
+        .query_row([owner], |row| {
+            Ok(Header {
+                owner,
+                length: row.get(0)?,
+                item_count: row.get(1)?,
+                attributed_count: row.get(2)?,
+            })
+        })
+        .optional()
+        .map_err(sql_err)
+}
+
+const POINT_QUERY: &str = "SELECT h.length, i.record
+    FROM indexed_array_header h
+    LEFT JOIN indexed_array_item i ON i.owner = h.owner AND i.idx = ?2 AND i.idx < h.length
+    WHERE h.owner = ?1";
+
+pub(crate) fn read_point(conn: &Connection, owner: u32, index: u32) -> Result<Point, StoreError> {
+    let mut statement = conn.prepare_cached(POINT_QUERY).map_err(sql_err)?;
+    query_point(&mut statement, owner, index)
+}
+
+fn query_point(
+    statement: &mut rusqlite::Statement<'_>,
+    owner: u32,
+    index: u32,
+) -> Result<Point, StoreError> {
+    let mut rows = statement.query(params![owner, index]).map_err(sql_err)?;
+    let Some(row) = rows.next().map_err(sql_err)? else {
+        return Ok(Point::AbsentOwner);
+    };
+    let length: u32 = row.get(0).map_err(sql_err)?;
+    if index >= length {
+        return Ok(Point::OutsideLength);
+    }
+    match row.get_ref(1).map_err(sql_err)? {
+        ValueRef::Null => Ok(Point::Hole),
+        value => Ok(Point::Present(decode_record(value)?)),
+    }
+}
+
+fn decode_record(value: ValueRef<'_>) -> Result<Slot, StoreError> {
+    let bytes = value.as_blob().map_err(|_| corrupt("indexed Array item"))?;
+    if bytes.len() != SLOT_RECORD_BYTES {
+        return Err(corrupt("indexed Array item width"));
+    }
+    let slot = decode_slot(bytes).map_err(|_| corrupt("indexed Array item"))?;
+    validate_item(slot)?;
+    Ok(slot)
+}
+
+fn validate_item(slot: Slot) -> Result<(), StoreError> {
+    let value_shape = match (slot.kind, slot.value) {
+        (Kind::Undefined | Kind::Null, Payload::None)
+        | (Kind::Boolean, Payload::Boolean(_))
+        | (Kind::Integer, Payload::Integer(_))
+        | (Kind::Number, Payload::Number(_))
+        | (Kind::String, Payload::String(_))
+        | (Kind::BigInt, Payload::BigInt(_)) => true,
+        (Kind::Reference | Kind::Symbol, Payload::Reference(target)) => target != SlotIndex::NULL,
+        _ => false,
+    };
+    if !value_shape || slot.id != 0 || slot.next != SlotIndex::NULL {
+        return Err(corrupt("indexed Array compact item shape"));
+    }
+    Ok(())
+}
+
+pub(crate) fn read_items(
+    conn: &Connection,
+    owner: u32,
+) -> Result<Option<Vec<(u32, Slot)>>, StoreError> {
+    let Some(header) = read_header(conn, owner)? else {
+        return Ok(None);
+    };
+    let mut statement = conn
+        .prepare_cached("SELECT idx, record FROM indexed_array_item WHERE owner = ?1 ORDER BY idx")
+        .map_err(sql_err)?;
+    let mut rows = statement.query([owner]).map_err(sql_err)?;
+    let mut items = Vec::new();
+    let mut attributed_count = 0;
+    let mut refs_by_page = BTreeMap::<u32, u32>::new();
+    while let Some(row) = rows.next().map_err(sql_err)? {
+        let index: u32 = row.get(0).map_err(sql_err)?;
+        if index >= header.length || items.len() == header.item_count as usize {
+            return Err(corrupt("indexed Array inventory"));
+        }
+        let slot = decode_record(row.get_ref(1).map_err(sql_err)?)?;
+        attributed_count += u32::from(slot.flag != 0);
+        if let Some(page) = reference_page(slot) {
+            *refs_by_page.entry(page).or_default() += 1;
+        }
+        items.push((index, slot));
+    }
+    if items.len() != header.item_count as usize || attributed_count != header.attributed_count {
+        return Err(corrupt("indexed Array inventory"));
+    }
+    if refs_by_page.into_iter().ne(read_refs_by_page(conn, owner)?) {
+        return Err(corrupt("indexed Array reference summary"));
+    }
+    Ok(Some(items))
+}
+
+pub(crate) fn read_refs_by_page(
+    conn: &Connection,
+    owner: u32,
+) -> Result<Vec<(u32, u32)>, StoreError> {
+    let mut statement = conn
+        .prepare_cached(
+            "SELECT target_page, refs FROM indexed_array_ref
+             WHERE owner = ?1 ORDER BY target_page",
+        )
+        .map_err(sql_err)?;
+    let targets = statement
+        .query_map([owner], |row| Ok((row.get(0)?, row.get(1)?)))
+        .map_err(sql_err)?
+        .collect::<Result<_, _>>()
+        .map_err(sql_err)?;
+    Ok(targets)
+}
+
+/// Restore the VM's current owner directory with two ordered metadata scans.
+/// The scalar point path does not call this or visit any other owner.
+pub(crate) fn restore_headers(conn: &Connection) -> Result<Vec<IndexedArrayHeader>, StoreError> {
+    let mut headers = conn
+        .prepare_cached(
+            "SELECT owner, length, item_count, attributed_count
+             FROM indexed_array_header ORDER BY owner",
+        )
+        .map_err(sql_err)?;
+    let mut references = conn
+        .prepare_cached(
+            "SELECT owner, target_page, refs FROM indexed_array_ref ORDER BY owner, target_page",
+        )
+        .map_err(sql_err)?;
+    let mut headers = headers.query([]).map_err(sql_err)?;
+    let mut references = references.query([]).map_err(sql_err)?;
+    let mut next_reference = || -> Result<Option<(u32, u32, u32)>, StoreError> {
+        let Some(row) = references.next().map_err(sql_err)? else {
+            return Ok(None);
+        };
+        Ok(Some((
+            row.get(0).map_err(sql_err)?,
+            row.get(1).map_err(sql_err)?,
+            row.get(2).map_err(sql_err)?,
+        )))
+    };
+    let mut reference = next_reference()?;
+    let mut result = Vec::new();
+    while let Some(row) = headers.next().map_err(sql_err)? {
+        let owner = row.get(0).map_err(sql_err)?;
+        let length = row.get(1).map_err(sql_err)?;
+        let item_count = row.get(2).map_err(sql_err)?;
+        let attributed_count = row.get(3).map_err(sql_err)?;
+        let mut refs_by_page = Vec::new();
+        let mut ref_count = 0_u32;
+        while let Some((edge_owner, page, count)) = reference {
+            match edge_owner.cmp(&owner) {
+                Ordering::Less => return Err(corrupt("indexed Array reference owner")),
+                Ordering::Equal => {
+                    ref_count = ref_count
+                        .checked_add(count)
+                        .filter(|&total| total <= item_count)
+                        .ok_or_else(|| corrupt("indexed Array reference count"))?;
+                    refs_by_page.push((page, count));
+                    reference = next_reference()?;
+                }
+                Ordering::Greater => break,
+            }
+        }
+        result.push(IndexedArrayHeader {
+            owner,
+            length,
+            item_count,
+            attributed_count,
+            refs_by_page,
+        });
+    }
+    if reference.is_some() {
+        return Err(corrupt("indexed Array reference owner"));
+    }
+    Ok(result)
+}
+
+pub(crate) fn insert_owner(
+    tx: &Transaction<'_>,
+    owner: u32,
+    length: u32,
+) -> Result<(), StoreError> {
+    tx.execute(
+        "INSERT INTO indexed_array_header (owner, length, item_count, attributed_count)
+         VALUES (?1, ?2, 0, 0)",
+        params![owner, length],
+    )
+    .map_err(sql_err)?;
+    Ok(())
+}
+
+pub(crate) fn put_item(
+    tx: &Transaction<'_>,
+    owner: u32,
+    index: u32,
+    slot: Slot,
+) -> Result<(), StoreError> {
+    validate_item(slot)?;
+    let previous = match read_point(tx, owner, index)? {
+        Point::Present(old) => Some(old),
+        Point::Hole => None,
+        Point::AbsentOwner => return Err(StoreError::MissingRow("indexed Array owner", owner)),
+        Point::OutsideLength => return Err(corrupt("indexed Array item index")),
+    };
+    let mut bytes = Vec::with_capacity(SLOT_RECORD_BYTES);
+    encode_slot(&slot, &mut bytes);
+    let target = reference_page(slot);
+    let attributed = i32::from(slot.flag != 0);
+    tx.execute(
+        "INSERT INTO indexed_array_item (owner, idx, record, attributed, target_page)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(owner, idx) DO UPDATE SET
+           record = excluded.record, attributed = excluded.attributed,
+           target_page = excluded.target_page",
+        params![owner, index, bytes, attributed, target],
+    )
+    .map_err(sql_err)?;
+    change_counts(
+        tx,
+        owner,
+        i64::from(previous.is_none()),
+        i64::from(attributed) - i64::from(previous.is_some_and(|old| old.flag != 0)),
+    )?;
+    let previous_target = previous.and_then(reference_page);
+    if previous_target != target {
+        if let Some(page) = previous_target {
+            remove_refs(tx, owner, page, 1)?;
+        }
+        if let Some(page) = target {
+            tx.execute(
+                "INSERT INTO indexed_array_ref (owner, target_page, refs) VALUES (?1, ?2, 1)
+                 ON CONFLICT(owner, target_page) DO UPDATE SET refs = refs + 1",
+                params![owner, page],
+            )
+            .map_err(sql_err)?;
+        }
+    }
+    Ok(())
+}
+
+/// Incremental mutation, available to a publication write set.
+pub(crate) fn delete_item(tx: &Transaction<'_>, owner: u32, index: u32) -> Result<(), StoreError> {
+    let previous = match read_point(tx, owner, index)? {
+        Point::Present(old) => old,
+        Point::Hole | Point::OutsideLength => return Ok(()),
+        Point::AbsentOwner => return Err(StoreError::MissingRow("indexed Array owner", owner)),
+    };
+    tx.execute(
+        "DELETE FROM indexed_array_item WHERE owner = ?1 AND idx = ?2",
+        params![owner, index],
+    )
+    .map_err(sql_err)?;
+    change_counts(tx, owner, -1, -i64::from(previous.flag != 0))?;
+    if let Some(page) = reference_page(previous) {
+        remove_refs(tx, owner, page, 1)?;
+    }
+    Ok(())
+}
+
+fn reference_page(slot: Slot) -> Option<u32> {
+    let mut page = None;
+    slot.each_ref_slot(|reference| page = Some(reference.0 / SLOTS_PER_PAGE));
+    page
+}
+
+fn remove_refs(tx: &Transaction<'_>, owner: u32, page: u32, count: u32) -> Result<(), StoreError> {
+    if tx
+        .execute(
+            "UPDATE indexed_array_ref SET refs = refs - ?3
+             WHERE owner = ?1 AND target_page = ?2 AND refs > ?3",
+            params![owner, page, count],
+        )
+        .map_err(sql_err)?
+        == 0
+        && tx
+            .execute(
+                "DELETE FROM indexed_array_ref
+                 WHERE owner = ?1 AND target_page = ?2 AND refs = ?3",
+                params![owner, page, count],
+            )
+            .map_err(sql_err)?
+            == 0
+    {
+        return Err(corrupt("indexed Array reference count"));
+    }
+    Ok(())
+}
+
+fn change_counts(
+    tx: &Transaction<'_>,
+    owner: u32,
+    item_delta: i64,
+    attributed_delta: i64,
+) -> Result<(), StoreError> {
+    if item_delta == 0 && attributed_delta == 0 {
+        return Ok(());
+    }
+    tx.execute(
+        "UPDATE indexed_array_header SET
+           item_count = item_count + ?2, attributed_count = attributed_count + ?3
+         WHERE owner = ?1",
+        params![owner, item_delta, attributed_delta],
+    )
+    .map_err(sql_err)?;
+    Ok(())
+}
+
+/// Apply an admitted length change. JS descriptor checks belong to the
+/// caller's verifier; all discarded sparse rows are removed in its transaction.
+pub(crate) fn resize(tx: &Transaction<'_>, owner: u32, length: u32) -> Result<(), StoreError> {
+    let old =
+        read_header(tx, owner)?.ok_or(StoreError::MissingRow("indexed Array owner", owner))?;
+    let (removed, attributed) = if length < old.length {
+        let counts: (i64, i64) = tx
+            .query_row(
+                "SELECT count(*), coalesce(sum(attributed), 0) FROM indexed_array_item
+                 WHERE owner = ?1 AND idx >= ?2",
+                params![owner, length],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .map_err(sql_err)?;
+        {
+            let mut statement = tx
+                .prepare_cached(
+                    "SELECT target_page, count(*) FROM indexed_array_item
+                     WHERE owner = ?1 AND idx >= ?2 AND target_page IS NOT NULL
+                     GROUP BY target_page",
+                )
+                .map_err(sql_err)?;
+            let targets = statement
+                .query_map(params![owner, length], |row| Ok((row.get(0)?, row.get(1)?)))
+                .map_err(sql_err)?;
+            for target in targets {
+                let (page, count) = target.map_err(sql_err)?;
+                remove_refs(tx, owner, page, count)?;
+            }
+        }
+        tx.execute(
+            "DELETE FROM indexed_array_item WHERE owner = ?1 AND idx >= ?2",
+            params![owner, length],
+        )
+        .map_err(sql_err)?;
+        counts
+    } else {
+        (0, 0)
+    };
+    tx.execute(
+        "UPDATE indexed_array_header SET length = ?2,
+           item_count = item_count - ?3, attributed_count = attributed_count - ?4
+         WHERE owner = ?1",
+        params![owner, length, removed, attributed],
+    )
+    .map_err(sql_err)?;
+    Ok(())
+}
+
+/// Remove an admitted owner and all of its sparse state atomically.
+pub(crate) fn delete_owner(tx: &Transaction<'_>, owner: u32) -> Result<(), StoreError> {
+    tx.execute("DELETE FROM indexed_array_item WHERE owner = ?1", [owner])
+        .map_err(sql_err)?;
+    tx.execute("DELETE FROM indexed_array_ref WHERE owner = ?1", [owner])
+        .map_err(sql_err)?;
+    tx.execute("DELETE FROM indexed_array_header WHERE owner = ?1", [owner])
+        .map_err(sql_err)?;
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "../tests/common/mod.rs"]
+mod common;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rusqlite::StatementStatus;
+
+    fn connection(path: &std::path::Path) -> Connection {
+        let conn = Connection::open(path).unwrap();
+        conn.execute_batch("PRAGMA foreign_keys=ON;").unwrap();
+        conn
+    }
+
+    fn fresh(path: &std::path::Path) -> Connection {
+        let mut conn = connection(path);
+        let tx = conn.transaction().unwrap();
+        crate::SqliteHeapStore::create_heap_layout(&tx).unwrap();
+        install(&tx).unwrap();
+        tx.commit().unwrap();
+        conn
+    }
+
+    fn reference(index: u32) -> Slot {
+        Slot::of(Kind::Reference, Payload::Reference(SlotIndex(index)))
+    }
+
+    #[test]
+    fn sparse_reads_and_layout_gate_are_independent_of_other_owners() {
+        let scratch = common::TempDir::new("indexed-array-point");
+        let path = scratch.join("heap.sqlite");
+        let mut conn = fresh(&path);
+        const OWNER: u32 = u32::MAX - 1;
+        const LAST: u32 = u32::MAX - 1;
+        const SELECTED: i32 = 41;
+        const WRONG: u32 = 2;
+        {
+            let tx = conn.transaction().unwrap();
+            apply_delta(
+                &tx,
+                &[],
+                &[ArrayImage {
+                    owner: OWNER,
+                    length: u32::MAX,
+                    items: vec![(0, Slot::undefined()), (LAST, Slot::integer(SELECTED))],
+                }],
+            )
+            .unwrap();
+            tx.commit().unwrap();
+        }
+
+        fn measures(conn: &Connection) -> [i32; 2] {
+            check_layout(conn).unwrap();
+            let mut header = conn.prepare(HEADER_QUERY).unwrap();
+            let mut point = conn.prepare(POINT_QUERY).unwrap();
+            assert_eq!(
+                query_header(&mut header, OWNER).unwrap(),
+                Some(Header {
+                    owner: OWNER,
+                    length: u32::MAX,
+                    item_count: 2,
+                    attributed_count: 0,
+                }),
+            );
+            assert_eq!(
+                query_point(&mut point, OWNER, LAST).unwrap(),
+                Point::Present(Slot::integer(SELECTED)),
+            );
+            assert_eq!(header.get_status(StatementStatus::FullscanStep), 0);
+            assert_eq!(point.get_status(StatementStatus::FullscanStep), 0);
+            assert_eq!(point.get_status(StatementStatus::Sort), 0);
+            [
+                header.get_status(StatementStatus::VmStep),
+                point.get_status(StatementStatus::VmStep),
+            ]
+        }
+
+        let small = measures(&conn);
+        let tx = conn.transaction().unwrap();
+        tx.execute_batch(
+            "WITH RECURSIVE owners(id) AS (
+               SELECT 1 UNION ALL SELECT id + 1 FROM owners WHERE id < 50000
+             ) INSERT INTO indexed_array_header SELECT id, 1, 1, 0 FROM owners;
+             INSERT INTO indexed_array_item
+               SELECT owner, 0, zeroblob(20), 0, NULL FROM indexed_array_header
+               WHERE owner <= 50000;",
+        )
+        .unwrap();
+        // Many distinct summary pages on the selected owner must not make a
+        // scalar header or item query do accounting work.
+        tx.execute_batch(
+            "WITH RECURSIVE pages(id) AS (
+               SELECT 0 UNION ALL SELECT id + 1 FROM pages WHERE id < 4095
+             ) INSERT INTO indexed_array_ref SELECT 4294967294, id, 1 FROM pages;",
+        )
+        .unwrap();
+        tx.commit().unwrap();
+        conn.close().unwrap();
+
+        let conn = connection(&path);
+        let large = measures(&conn);
+        assert_eq!(large, small);
+        assert!(large.iter().all(|steps| (1..100).contains(steps)));
+        let plan: Vec<String> = conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {POINT_QUERY}"))
+            .unwrap()
+            .query_map(params![OWNER, LAST], |row| row.get(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(plan.len(), 2, "{plan:?}");
+        assert!(
+            plan[0].contains("SEARCH h USING INTEGER PRIMARY KEY"),
+            "{plan:?}"
+        );
+        assert!(plan[1].contains("SEARCH i USING PRIMARY KEY"), "{plan:?}");
+        assert_eq!(
+            read_point(&conn, OWNER, 0).unwrap(),
+            Point::Present(Slot::undefined())
+        );
+        assert_eq!(read_point(&conn, OWNER, 1).unwrap(), Point::Hole);
+        assert_eq!(
+            read_point(&conn, OWNER, u32::MAX).unwrap(),
+            Point::OutsideLength
+        );
+        assert_eq!(read_point(&conn, 0, 0).unwrap(), Point::AbsentOwner);
+        assert!(matches!(
+            read_point(&conn, WRONG, 0),
+            Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                "indexed Array compact item shape"
+            )))
+        ));
+        assert_eq!(read_refs_by_page(&conn, OWNER).unwrap().len(), 4096);
+        assert!(matches!(
+            read_items(&conn, OWNER),
+            Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                "indexed Array reference summary"
+            )))
+        ));
+        conn.execute(
+            "UPDATE meta SET value = X'02' WHERE key = ?1",
+            [VERSION_KEY],
+        )
+        .unwrap();
+        assert_eq!(
+            check_layout(&conn),
+            Err(StoreError::Unsupported("indexed Array version"))
+        );
+        assert_eq!(
+            conn.query_row(
+                "SELECT value FROM meta WHERE key = ?1",
+                [VERSION_KEY],
+                |row| row.get::<_, Vec<u8>>(0)
+            )
+            .unwrap(),
+            [2],
+        );
+    }
+
+    #[test]
+    fn discard_and_commit_keep_sparse_items_and_owner_summaries_atomic() {
+        let scratch = common::TempDir::new("indexed-array-atomic");
+        let path = scratch.join("heap.sqlite");
+        let mut conn = fresh(&path);
+        let mut attributed = reference(777);
+        attributed.flag = 1;
+        let tx = conn.transaction().unwrap();
+        apply_delta(
+            &tx,
+            &[],
+            &[
+                ArrayImage {
+                    owner: 10,
+                    length: 99,
+                    items: vec![(2, reference(771)), (81, attributed)],
+                },
+                ArrayImage {
+                    owner: 11,
+                    length: 3,
+                    items: vec![(1, Slot::integer(91))],
+                },
+            ],
+        )
+        .unwrap();
+        tx.commit().unwrap();
+
+        fn read(conn: &Connection) -> (Header, Vec<(u32, Slot)>, Vec<(u32, u32)>) {
+            (
+                read_header(conn, 10).unwrap().unwrap(),
+                read_items(conn, 10).unwrap().unwrap(),
+                read_refs_by_page(conn, 10).unwrap(),
+            )
+        }
+        let before = read(&conn);
+        assert_eq!(before.0.attributed_count, 1);
+        assert_eq!(before.2, vec![(3, 2)]);
+
+        let refused = (|| {
+            let tx = conn.transaction().map_err(sql_err)?;
+            put_item(&tx, 10, 2, Slot::integer(13))?;
+            resize(&tx, 10, 3)?;
+            delete_owner(&tx, 11)?;
+            tx.execute("INSERT INTO meta VALUES ('test-publication', X'01')", [])
+                .map_err(sql_err)?;
+            put_item(&tx, 10, 3, reference(1024))?;
+            tx.commit().map_err(sql_err)
+        })();
+        assert_eq!(refused, Err(corrupt("indexed Array item index")));
+        assert_eq!(read(&conn), before);
+        assert_eq!(
+            read_point(&conn, 11, 1).unwrap(),
+            Point::Present(Slot::integer(91))
+        );
+        assert!(!conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM meta WHERE key = 'test-publication')",
+                [],
+                |row| row.get::<_, bool>(0)
+            )
+            .unwrap());
+
+        let tx = conn.transaction().unwrap();
+        put_item(&tx, 10, 2, reference(1024)).unwrap();
+        resize(&tx, 10, 3).unwrap();
+        resize(&tx, 10, 99).unwrap();
+        put_item(&tx, 10, 5, reference(1026)).unwrap();
+        delete_item(&tx, 10, 2).unwrap();
+        delete_owner(&tx, 11).unwrap();
+        insert_owner(&tx, 11, 2).unwrap();
+        tx.execute("INSERT INTO meta VALUES ('test-publication', X'02')", [])
+            .unwrap();
+        tx.commit().unwrap();
+        conn.close().unwrap();
+
+        let conn = connection(&path);
+        check_layout(&conn).unwrap();
+        let (header, items, targets) = read(&conn);
+        assert_eq!(
+            (header.length, header.item_count, header.attributed_count),
+            (99, 1, 0)
+        );
+        assert_eq!(items, vec![(5, reference(1026))]);
+        assert_eq!(targets, vec![(4, 1)]);
+        let directory = restore_headers(&conn).unwrap();
+        assert_eq!(
+            directory,
+            [
+                IndexedArrayHeader {
+                    owner: 10,
+                    length: 99,
+                    item_count: 1,
+                    attributed_count: 0,
+                    refs_by_page: vec![(4, 1)],
+                },
+                IndexedArrayHeader {
+                    owner: 11,
+                    length: 2,
+                    item_count: 0,
+                    attributed_count: 0,
+                    refs_by_page: vec![],
+                },
+            ],
+        );
+        assert_eq!(read_point(&conn, 10, 81).unwrap(), Point::Hole);
+        assert_eq!(read_point(&conn, 11, 1).unwrap(), Point::Hole);
+        assert_eq!(
+            conn.query_row(
+                "SELECT value FROM meta WHERE key = 'test-publication'",
+                [],
+                |row| row.get::<_, Vec<u8>>(0)
+            )
+            .unwrap(),
+            [2],
+        );
+    }
+
+    #[test]
+    fn canonical_delta_writes_only_changed_slot_records() {
+        let scratch = common::TempDir::new("indexed-array-delta");
+        let path = scratch.join("heap.sqlite");
+        let mut conn = fresh(&path);
+        let before = [
+            ArrayImage {
+                owner: 11,
+                length: 3,
+                items: vec![(0, Slot::number(-0.0)), (2, Slot::number(f64::NAN))],
+            },
+            ArrayImage {
+                owner: 12,
+                length: 5,
+                items: vec![(3, reference(777))],
+            },
+        ];
+        let mut after = before.clone();
+        after[0].items[0].1 = Slot::number(0.0);
+        let tx = conn.transaction().unwrap();
+        apply_delta(&tx, &[], &before).unwrap();
+        tx.commit().unwrap();
+
+        let total_changes = |conn: &Connection| {
+            conn.query_row("SELECT total_changes()", [], |row| row.get::<_, i64>(0))
+                .unwrap()
+        };
+        let changes = total_changes(&conn);
+        let tx = conn.transaction().unwrap();
+        apply_delta(&tx, &before, &after).unwrap();
+        tx.commit().unwrap();
+        assert_eq!(total_changes(&conn) - changes, 1);
+        let Point::Present(zero) = read_point(&conn, 11, 0).unwrap() else {
+            panic!("expected changed zero value")
+        };
+        let Payload::Number(zero) = zero.value else {
+            panic!("expected number")
+        };
+        assert_eq!(zero.to_bits(), 0);
+        let Point::Present(nan) = read_point(&conn, 11, 2).unwrap() else {
+            panic!("expected unchanged NaN value")
+        };
+        assert!(nan.as_number().unwrap().is_nan());
+        assert_eq!(read_refs_by_page(&conn, 12).unwrap(), [(3, 1)]);
+    }
+}

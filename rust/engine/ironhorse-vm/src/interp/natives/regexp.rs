@@ -1932,7 +1932,7 @@ impl Interp {
             Payload::Reference(r) => r,
             _ => return None,
         };
-        let item = self.arrays.get(&r)?.items().get(&(idx as u32)).copied()?;
+        let item = self.arrays.get(&r)?.point_item(idx as u32)?;
         match item.value {
             Payload::String(off) if item.kind == Kind::String => Some(self.str_units(off)),
             _ => None,
@@ -2371,8 +2371,8 @@ impl Interp {
     pub(in crate::interp) fn array_index_slot(&self, arr: Slot, i: u32) -> Slot {
         if let Payload::Reference(r) = arr.value {
             if let Some(a) = self.arrays.get(&r) {
-                if let Some(s) = a.items().get(&i) {
-                    return *s;
+                if let Some(s) = a.point_item(i) {
+                    return s;
                 }
             }
         }
@@ -2400,7 +2400,7 @@ impl Interp {
     pub(in crate::interp) fn regexp_whole_match_len(&self, result: Slot) -> usize {
         if let Payload::Reference(r) = result.value {
             if let Some(a) = self.arrays.get(&r) {
-                if let Some(s) = a.items().get(&0) {
+                if let Some(s) = a.point_item(0) {
                     if let Payload::String(off) = s.value {
                         return self.str_len(off);
                     }

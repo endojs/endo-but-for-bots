@@ -44,7 +44,7 @@ impl Interp {
         let Some(array) = self.arrays.get(&inst) else {
             return false;
         };
-        match array.items().get(&index) {
+        match array.point_item(index) {
             Some(item) => item.flag == 0 || self.arguments_objects.contains(&inst),
             None => {
                 self.instance_extensible(inst)
@@ -69,7 +69,7 @@ impl Interp {
                 kind: Kind::Closure,
                 value: Payload::Reference(cell),
                 ..
-            }) = self.arrays[&inst].items().get(&index).copied()
+            }) = self.arrays[&inst].point_item(index)
             {
                 let target = self.slots.get_mut(cell);
                 target.kind = value.kind;
@@ -83,10 +83,10 @@ impl Interp {
         let is_new = !self
             .arrays
             .get(&inst)
-            .map(|a| a.items().contains_key(&index))
+            .map(|a| a.point_item(index).is_some())
             .unwrap_or(false);
         if is_new {
-            let present = self.arrays[&inst].items().len() as u64;
+            let present = self.arrays[&inst].item_count() as u64;
             self.meter.tick_raw(self.array_item_grow_metering(present));
         }
         if define {
@@ -99,7 +99,7 @@ impl Interp {
             // New items are writable, enumerable, and configurable.
             // Replacements keep the destination's attributes, including
             // non-configurability on a sealed array.
-            v.flag = a.items().get(&index).map_or(0, |item| item.flag);
+            v.flag = a.point_item(index).map_or(0, |item| item.flag);
             a.insert_item(index, v, &mut self.side_refs, &mut self.chunks);
             if index + 1 > a.length {
                 a.length = index + 1;
@@ -219,6 +219,9 @@ impl Interp {
         if new_len != old_len && !self.array_length_writable(inst) {
             return false;
         }
+        if new_len != old_len {
+            self.arrays.get_mut(&inst).unwrap().hydrate_for_mutation();
+        }
         if new_len < old_len {
             let mut indices: Vec<(u32, Option<u16>)> = self
                 .own_property_slots(inst)
@@ -241,7 +244,7 @@ impl Interp {
             for (index, ordinary_id) in indices {
                 if let Some(id) = ordinary_id {
                     if !self.delete_own_property(inst, id) {
-                        self.arrays.get_mut(&inst).unwrap().length = index + 1;
+                        self.arrays.get_mut(&inst).unwrap().set_length(index + 1);
                         return false;
                     }
                 } else {
@@ -255,7 +258,7 @@ impl Interp {
                     // `Object.seal(a); a.length = 1` silently truncated a
                     // sealed array.
                     if self.arrays[&inst].items()[&index].flag & XS_DONT_DELETE_FLAG != 0 {
-                        self.arrays.get_mut(&inst).unwrap().length = index + 1;
+                        self.arrays.get_mut(&inst).unwrap().set_length(index + 1);
                         return false;
                     }
                     self.arrays.get_mut(&inst).unwrap().remove_item(
@@ -266,7 +269,7 @@ impl Interp {
                 }
             }
         }
-        self.arrays.get_mut(&inst).unwrap().length = new_len;
+        self.arrays.get_mut(&inst).unwrap().set_length(new_len);
         true
     }
 
@@ -388,13 +391,13 @@ impl Interp {
                 }
                 let accepted = self.ordinary_define_own_property(inst, id, descriptor);
                 if accepted && index >= old_len {
-                    self.arrays.get_mut(&inst).unwrap().length = index + 1;
+                    self.arrays.get_mut(&inst).unwrap().set_length(index + 1);
                 }
                 return Ok(accepted);
             }
         }
 
-        if let Some(value) = self.arrays[&inst].items().get(&index).copied() {
+        if let Some(value) = self.arrays[&inst].point_item(index) {
             let observable_value = self.array_item_value(inst, value);
             let current = OrdinaryDescriptor {
                 value: Some(observable_value),
@@ -549,7 +552,7 @@ impl Interp {
         let id = self.array_index_promotion_id(id, index)?;
         let accepted = self.ordinary_define_own_property(inst, id, descriptor);
         if accepted && index >= old_len {
-            self.arrays.get_mut(&inst).unwrap().length = index + 1;
+            self.arrays.get_mut(&inst).unwrap().set_length(index + 1);
         }
         Ok(accepted)
     }
@@ -632,7 +635,7 @@ impl Interp {
         // Replacing an item in place resizes nothing.
         if self.index_prop_item(inst, index).is_none() {
             let props = self.index_props.get(&inst);
-            let present = props.map_or(0, |props| props.items().len() as u64);
+            let present = props.map_or(0, |props| props.item_count() as u64);
             if props.is_none() {
                 self.meter.tick_slot_alloc();
             }
@@ -1098,7 +1101,7 @@ impl Interp {
             });
         }
         let idx = self.scalar_key_text(id).and_then(|n| string_to_index(&n))?;
-        let s = a.items().get(&idx).copied()?;
+        let s = a.point_item(idx)?;
         let value = self.array_item_value(inst, s);
         Some(OrdinaryDescriptor {
             value: Some(value),

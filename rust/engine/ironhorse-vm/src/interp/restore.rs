@@ -156,6 +156,15 @@ impl RestoreSession {
             .iter()
             .chain(self.interp.index_props.iter())
         {
+            if data.is_indexed() {
+                if self.interp.arguments_objects.contains(owner) {
+                    return Err(RestoreError {
+                        row: "ArgumentsBrands",
+                        reason: "indexed array cannot be an arguments owner",
+                    });
+                }
+                continue;
+            }
             if data
                 .items()
                 .values()
@@ -759,6 +768,80 @@ impl RestoreSession {
         Ok(())
     }
 
+    /// Install admitted ordinary-array headers after the bounded bulk rows.
+    /// The checked store retains source authority and exact side-reference
+    /// projections. Registering headers never reads array item records.
+    #[doc(hidden)]
+    pub fn restore_indexed_arrays(
+        &mut self,
+        headers: Vec<crate::indexed_array::IndexedArrayHeader>,
+        source: std::rc::Rc<dyn crate::indexed_array::IndexedArraySource>,
+    ) -> Result<(), RestoreError> {
+        if let Some(error) = self.failed {
+            return Err(error);
+        }
+        self.failed = Some(RestoreError {
+            row: "IndexedArrays",
+            reason: "indexed array restore did not complete",
+        });
+        let result = self.install_indexed_arrays(headers, source);
+        self.failed = result.err();
+        result
+    }
+
+    fn install_indexed_arrays(
+        &mut self,
+        headers: Vec<crate::indexed_array::IndexedArrayHeader>,
+        source: std::rc::Rc<dyn crate::indexed_array::IndexedArraySource>,
+    ) -> Result<(), RestoreError> {
+        const ROW: &str = "IndexedArrays";
+        let refuse = |reason| RestoreError { row: ROW, reason };
+        if !self.publication || self.seen & restore_row_bit("bulk_side_tables") == 0 {
+            return Err(refuse("indexed publication bulk rows required"));
+        }
+        self.interp
+            .validate_restore_owners(headers.iter().map(|header| header.owner), ROW)?;
+        let page_count = self
+            .interp
+            .slots
+            .capacity()
+            .div_ceil(crate::value::SLOTS_PER_PAGE);
+        for header in &headers {
+            let owner = crate::SlotIndex(header.owner);
+            let reference_count: u64 = header
+                .refs_by_page
+                .iter()
+                .map(|&(_, count)| u64::from(count))
+                .sum();
+            if self.interp.arrays.contains_key(&owner)
+                || header.item_count > header.length
+                || header.attributed_count > header.item_count
+                || header
+                    .refs_by_page
+                    .windows(2)
+                    .any(|pair| pair[0].0 >= pair[1].0)
+                || header
+                    .refs_by_page
+                    .iter()
+                    .any(|&(page, count)| page >= page_count || count == 0)
+                || reference_count > 2 * u64::from(header.item_count)
+            {
+                return Err(refuse("invalid indexed array header"));
+            }
+        }
+        for header in headers {
+            let owner = crate::SlotIndex(header.owner);
+            let data = crate::bulk::ArrayData::from_indexed(
+                header,
+                source.clone(),
+                &mut self.interp.side_refs,
+            );
+            self.interp.arrays.insert(owner, data);
+        }
+        self.interp.rederive_side_reserved();
+        Ok(())
+    }
+
     pub fn restore_bulk_side_tables(
         &mut self,
         arrays: Vec<ArraySnapshot>,
@@ -778,6 +861,329 @@ impl RestoreSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct ArrayProbe {
+        owner: u32,
+        rows: Vec<(u32, Slot)>,
+        points: std::cell::RefCell<Vec<u32>>,
+        materializations: std::cell::Cell<u32>,
+    }
+
+    impl crate::indexed_array::IndexedArraySource for ArrayProbe {
+        fn item(&self, owner: u32, index: u32) -> Option<Slot> {
+            assert_eq!(owner, self.owner);
+            self.points.borrow_mut().push(index);
+            self.rows
+                .iter()
+                .find(|(key, _)| *key == index)
+                .map(|(_, value)| *value)
+        }
+
+        fn items(&self, owner: u32) -> Vec<(u32, Slot)> {
+            assert_eq!(owner, self.owner);
+            self.materializations.set(self.materializations.get() + 1);
+            self.rows.clone()
+        }
+
+        fn snapshot_items(&self, owner: u32) -> Vec<(u32, Slot)> {
+            assert_eq!(owner, self.owner);
+            self.rows.clone()
+        }
+
+        fn corrupt(&self, owner: u32, reason: &'static str) -> ! {
+            panic!("array {owner}: {reason}")
+        }
+    }
+
+    #[test]
+    fn indexed_array_property_read_then_edit_preserves_holes_and_side_refs() {
+        let mut session = Interp::begin_publication_restore();
+        session.seen |= restore_row_bit("bulk_side_tables");
+        let owner = session.interp.new_array_unmetered();
+        session.interp.arrays.remove(&owner).unwrap();
+        let target = session
+            .interp
+            .slots
+            .alloc(Slot::instance(crate::SlotIndex::NULL));
+        let mut reference = Slot::of(Kind::Reference, crate::Payload::Reference(target));
+        reference.flag = XS_DONT_SET_FLAG;
+        let source = std::rc::Rc::new(ArrayProbe {
+            owner: owner.0,
+            rows: vec![(0, reference), (6, Slot::integer(99))],
+            points: Default::default(),
+            materializations: Default::default(),
+        });
+        session
+            .restore_indexed_arrays(
+                vec![crate::indexed_array::IndexedArrayHeader {
+                    owner: owner.0,
+                    length: 8,
+                    item_count: 2,
+                    attributed_count: 1,
+                    refs_by_page: vec![(target.0 / crate::value::SLOTS_PER_PAGE, 1)],
+                }],
+                source.clone(),
+            )
+            .unwrap();
+        session.validate_mapped_arguments().unwrap();
+        assert_eq!(&*source.points.borrow(), &[]);
+        assert_eq!(source.materializations.get(), 0);
+        assert_eq!(
+            session.interp.arrays_snapshot(),
+            vec![(owner.0, 8, source.rows.clone())],
+        );
+        assert_eq!(source.materializations.get(), 0);
+        let receiver = Slot::of(Kind::Reference, crate::Payload::Reference(owner));
+        let key = Slot::of(Kind::At, crate::Payload::At(crate::value::XS_NO_ID, 0));
+        let vm = &mut session.interp;
+        assert_eq!(
+            vm.property_at_get(&[], receiver, key).unwrap().value,
+            reference.value
+        );
+        assert!(!vm.uninterned_index_has(&[], owner, 1).unwrap().0);
+        let named = vm.intern_static_key("0");
+        assert!(vm.mop_has(&[], owner, named).unwrap());
+        let descriptor = vm.array_own_descriptor(owner, named).unwrap();
+        assert_eq!(descriptor.value.unwrap().value, reference.value);
+        assert_eq!(descriptor.writable, Some(false));
+        assert!(!vm
+            .mop_set(&[], owner, named, Slot::integer(22), receiver)
+            .unwrap());
+        let named_reads = source.points.borrow().clone();
+        assert_eq!(&named_reads[..2], &[0, 1]);
+        assert!(named_reads[2..].iter().all(|&index| index == 0));
+        assert!(named_reads.len() >= 5);
+        assert_eq!(source.materializations.get(), 0);
+        assert_eq!(vm.arrays[&owner].length, 8);
+
+        assert!(vm.array_set_length(owner, Slot::integer(4)));
+        assert_eq!(source.materializations.get(), 1);
+        assert_eq!(vm.arrays[&owner].length, 4);
+        assert!(vm.arrays[&owner].point_item(6).is_none());
+        assert_eq!(
+            vm.property_at_get(&[], receiver, key).unwrap().value,
+            reference.value
+        );
+        assert_eq!(*source.points.borrow(), named_reads);
+        vm.side_ref_parity().unwrap();
+        let (accounted, derived) = vm.side_storage_parity();
+        assert_eq!(accounted, derived);
+    }
+
+    #[test]
+    fn indexed_array_rejects_bad_selected_item_without_guest_dispatch() {
+        let mut session = Interp::begin_publication_restore();
+        session.seen |= restore_row_bit("bulk_side_tables");
+        let owner = session.interp.new_array_unmetered();
+        session.interp.arrays.remove(&owner).unwrap();
+        let source = std::rc::Rc::new(ArrayProbe {
+            owner: owner.0,
+            rows: vec![(0, Slot::of(Kind::Closure, crate::Payload::Reference(owner)))],
+            points: Default::default(),
+            materializations: Default::default(),
+        });
+        session
+            .restore_indexed_arrays(
+                vec![crate::indexed_array::IndexedArrayHeader {
+                    owner: owner.0,
+                    length: 2,
+                    item_count: 1,
+                    attributed_count: 0,
+                    refs_by_page: vec![(owner.0 / crate::value::SLOTS_PER_PAGE, 1)],
+                }],
+                source.clone(),
+            )
+            .unwrap();
+        assert!(source.points.borrow().is_empty());
+        let receiver = Slot::of(Kind::Reference, crate::Payload::Reference(owner));
+        let key = Slot::of(Kind::At, crate::Payload::At(crate::value::XS_NO_ID, 0));
+        let vm = &mut session.interp;
+        let dispatch = vm.dispatch_count();
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            vm.property_at_get(&[], receiver, key)
+        }));
+        assert!(result.is_err());
+        assert_eq!(vm.dispatch_count(), dispatch);
+        assert_eq!(&*source.points.borrow(), &[0]);
+        assert_eq!(source.materializations.get(), 0);
+    }
+
+    #[test]
+    fn indexed_array_collection_drops_cold_row_without_reading_items() {
+        let mut session = Interp::begin_publication_restore();
+        session.seen |= restore_row_bit("bulk_side_tables");
+        let owner = session.interp.new_array_unmetered();
+        session.interp.arrays.remove(&owner).unwrap();
+        let target = session
+            .interp
+            .slots
+            .alloc(Slot::instance(crate::SlotIndex::NULL));
+        let source = std::rc::Rc::new(ArrayProbe {
+            owner: owner.0,
+            rows: vec![(
+                0,
+                Slot::of(Kind::Reference, crate::Payload::Reference(target)),
+            )],
+            points: Default::default(),
+            materializations: Default::default(),
+        });
+        session
+            .restore_indexed_arrays(
+                vec![crate::indexed_array::IndexedArrayHeader {
+                    owner: owner.0,
+                    length: 1,
+                    item_count: 1,
+                    attributed_count: 0,
+                    refs_by_page: vec![(target.0 / crate::value::SLOTS_PER_PAGE, 1)],
+                }],
+                source.clone(),
+            )
+            .unwrap();
+        let vm = &mut session.interp;
+        vm.collect_garbage().unwrap();
+        assert!(!vm.arrays.contains_key(&owner));
+        assert!(vm.slots.is_free_index(owner));
+        assert!(vm.slots.is_free_index(target));
+        assert!(source.points.borrow().is_empty());
+        assert_eq!(source.materializations.get(), 0);
+        vm.side_ref_parity().unwrap();
+        let (accounted, derived) = vm.side_storage_parity();
+        assert_eq!(accounted, derived);
+    }
+
+    #[test]
+    fn indexed_dense_array_builtin_reads_only_the_requested_index() {
+        let mut session = Interp::begin_publication_restore();
+        session.seen |= restore_row_bit("bulk_side_tables");
+        let owner = session.interp.new_array_unmetered();
+        session.interp.arrays.remove(&owner).unwrap();
+        let source = std::rc::Rc::new(ArrayProbe {
+            owner: owner.0,
+            rows: vec![(0, Slot::integer(41)), (1, Slot::integer(99))],
+            points: Default::default(),
+            materializations: Default::default(),
+        });
+        session
+            .restore_indexed_arrays(
+                vec![crate::indexed_array::IndexedArrayHeader {
+                    owner: owner.0,
+                    length: 2,
+                    item_count: 2,
+                    attributed_count: 0,
+                    refs_by_page: Vec::new(),
+                }],
+                source.clone(),
+            )
+            .unwrap();
+        let receiver = Slot::of(Kind::Reference, crate::Payload::Reference(owner));
+        let invoke = |vm: &mut Interp, method, argument| {
+            let base = vm.stack.len();
+            vm.stack.extend_from_slice(&[
+                receiver,
+                Slot::undefined(),
+                Slot::undefined(),
+                Slot::undefined(),
+                Slot::integer(argument),
+            ]);
+            vm.call_native_method_inner(method, base, 1, &[]).unwrap();
+            vm.stack.pop().unwrap()
+        };
+        let vm = &mut session.interp;
+        assert_eq!(invoke(vm, NativeMethod::ArrayAt, 3).kind, Kind::Undefined);
+        assert!(source.points.borrow().is_empty());
+        assert_eq!(invoke(vm, NativeMethod::ArrayAt, 0), Slot::integer(41));
+        assert_eq!(invoke(vm, NativeMethod::ArrayIndexOf, 41), Slot::integer(0));
+        assert_eq!(&*source.points.borrow(), &[0, 0]);
+        assert_eq!(source.materializations.get(), 0);
+        assert!(vm
+            .array_define_index(
+                owner,
+                None,
+                9,
+                OrdinaryDescriptor {
+                    get: Some(Slot::undefined()),
+                    ..OrdinaryDescriptor::default()
+                }
+            )
+            .unwrap());
+        assert_eq!(vm.arrays[&owner].length, 10);
+        assert!(!vm.arrays[&owner].is_indexed());
+        assert_eq!(source.materializations.get(), 1);
+        assert_eq!(invoke(vm, NativeMethod::ArrayAt, 5).kind, Kind::Undefined);
+        assert_eq!(&*source.points.borrow(), &[0, 0]);
+    }
+
+    #[test]
+    fn indexed_array_iterator_keys_do_not_read_values() {
+        let mut session = Interp::begin_publication_restore();
+        session.seen |= restore_row_bit("bulk_side_tables");
+        let owner = session.interp.new_array_unmetered();
+        session.interp.arrays.remove(&owner).unwrap();
+        let source = std::rc::Rc::new(ArrayProbe {
+            owner: owner.0,
+            rows: vec![(0, Slot::integer(41)), (2, Slot::integer(99))],
+            points: Default::default(),
+            materializations: Default::default(),
+        });
+        session
+            .restore_indexed_arrays(
+                vec![crate::indexed_array::IndexedArrayHeader {
+                    owner: owner.0,
+                    length: 3,
+                    item_count: 2,
+                    attributed_count: 0,
+                    refs_by_page: Vec::new(),
+                }],
+                source.clone(),
+            )
+            .unwrap();
+        let vm = &mut session.interp;
+        let make_iterator = |vm: &mut Interp, kind| {
+            let Payload::Reference(iter) = vm.make_array_iterator(owner, kind).value else {
+                panic!("expected an iterator reference");
+            };
+            iter
+        };
+        let next = |vm: &mut Interp, iter| {
+            let Payload::Reference(result) = vm.array_iterator_next(&[], iter).unwrap().value
+            else {
+                panic!("expected an iterator result");
+            };
+            let value = vm.snapshot_own_data_property(result, "value").unwrap();
+            let done = vm.snapshot_own_data_property(result, "done").unwrap();
+            (value.value, done.value)
+        };
+
+        let keys = make_iterator(vm, 1);
+        for index in 0..3 {
+            assert_eq!(
+                next(vm, keys),
+                (Payload::Integer(index), Payload::Boolean(false))
+            );
+        }
+        assert_eq!(next(vm, keys), (Payload::None, Payload::Boolean(true)));
+        assert!(source.points.borrow().is_empty());
+        assert_eq!(source.materializations.get(), 0);
+
+        let values = make_iterator(vm, 0);
+        assert_eq!(
+            next(vm, values),
+            (Payload::Integer(41), Payload::Boolean(false))
+        );
+        assert_eq!(&*source.points.borrow(), &[0]);
+
+        let entries = make_iterator(vm, 2);
+        vm.iterators.get_mut(&entries).unwrap().index = 2;
+        let (pair, done) = next(vm, entries);
+        assert_eq!(done, Payload::Boolean(false));
+        let Payload::Reference(pair) = pair else {
+            panic!("expected an entry pair");
+        };
+        assert_eq!(vm.arrays[&pair].point_item(0), Some(Slot::integer(2)));
+        assert_eq!(vm.arrays[&pair].point_item(1), Some(Slot::integer(99)));
+        assert_eq!(&*source.points.borrow(), &[0, 2]);
+        assert_eq!(source.materializations.get(), 0);
+    }
 
     #[test]
     fn rows_cannot_precede_arenas_and_a_refusal_is_sticky() {

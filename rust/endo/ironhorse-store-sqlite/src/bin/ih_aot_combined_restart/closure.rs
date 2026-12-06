@@ -51,6 +51,7 @@ pub(super) struct Run<'a> {
     pub directory: &'a Path,
     pub trust: &'a str,
     pub object_trust: Option<&'a str>,
+    pub array_projection: bool,
     pub size: u32,
     pub begin: usize,
     pub end: usize,
@@ -68,6 +69,7 @@ pub(super) fn run(
         directory,
         trust,
         object_trust,
+        array_projection,
         size,
         begin,
         end,
@@ -128,6 +130,9 @@ pub(super) fn run(
     };
     let fill = ScaleSeed::new(size as usize, &fill_drivers[0], &fill_drivers[1]);
     let mut profile = base_profile(domain, &catalog);
+    if array_projection {
+        profile.update(b"M4A1");
+    }
     profile.update(POINT_ENCODING);
     profile.update(&Version::current().encode());
     profile.update(&STORE_SCHEMA_VERSION.to_be_bytes());
@@ -144,7 +149,11 @@ pub(super) fn run(
     println!("closure profile size={size} digest={}", hex(&profile));
     let history = History {
         profile,
-        signature: collection_publication_signature(profile),
+        signature: if array_projection {
+            ironhorse_store_sqlite::array_publication_signature(profile)
+        } else {
+            collection_publication_signature(profile)
+        },
         catalog,
         child,
         seed: &authorized[0],
@@ -160,15 +169,17 @@ pub(super) fn run(
     );
     if db == Path::new(":memory:") {
         assert_eq!(begin, 0);
+        assert!(!array_projection, "M4A1 measures the native SQLite layout");
         let store = Rc::new(RefCell::new(MemoryStore::new_collection_publication()));
         history.execute(store, None, true, begin, end, |_, _, _| {});
         return;
     }
     let create = begin == 0 && !db.exists();
-    let store = if create {
-        SqliteHeapStore::create_reclaiming_collection_publication(db, profile)
-    } else {
-        SqliteHeapStore::open_reclaiming_collection_publication(db, profile)
+    let store = match (array_projection, create) {
+        (true, true) => SqliteHeapStore::create_array_publication(db, profile),
+        (true, false) => SqliteHeapStore::open_array_publication(db, profile),
+        (false, true) => SqliteHeapStore::create_reclaiming_collection_publication(db, profile),
+        (false, false) => SqliteHeapStore::open_reclaiming_collection_publication(db, profile),
     }
     .unwrap_or_else(|error| panic!("open indexed closure frontier {begin}: {error:?}"));
     let opened = store.trial_read_counts();

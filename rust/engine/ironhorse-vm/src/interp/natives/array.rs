@@ -259,7 +259,7 @@ impl Interp {
             // A name the table never held cannot key an ordinary shadow slot,
             // so its absence is the answer without a lookup.
             let ordinary = id.and_then(|id| self.ordinary_get_own_descriptor(target, id));
-            let compact = self.arrays[&target].items().get(&index).copied();
+            let compact = self.arrays[&target].point_item(index);
             let compact_is_default = compact.is_some_and(|item| {
                 item.flag & (XS_DONT_SET_FLAG | XS_DONT_ENUM_FLAG | XS_DONT_DELETE_FLAG) == 0
             });
@@ -1385,7 +1385,7 @@ impl Interp {
         let data = self.arrays.get_mut(&inst).unwrap();
         // Overwriting an item replaces its VALUE, never its attributes. See
         // `array_item_set` for why dropping them is a seal bypass.
-        v.flag = data.items().get(&i).map_or(v.flag, |item| item.flag);
+        v.flag = data.point_item(i).map_or(v.flag, |item| item.flag);
         data.insert_item(i, v, &mut self.side_refs, &mut self.chunks);
         if i + 1 > data.length {
             data.length = i + 1;
@@ -1552,10 +1552,10 @@ impl Interp {
                         self.typed_array_element_get(typed_array, st.index)
                             .expect("numeric TypedArray iterator element decodes")
                     })
-                } else if !self.arguments_objects.contains(&st.iterable) {
+                } else if st.kind != 1 && !self.arguments_objects.contains(&st.iterable) {
                     self.arrays
                         .get(&st.iterable)
-                        .and_then(|array| array.items().get(&st.index).copied())
+                        .and_then(|array| array.point_item(st.index))
                         .map(|value| Slot::of(value.kind, value.value))
                 } else {
                     None
@@ -1634,7 +1634,7 @@ impl Interp {
         // accident: `array_define_index` PROMOTED such an element out of the
         // item map, which broke the density test below. Stamping it in place
         // removed the accident, so the requirement is stated directly.
-        if a.items().len() as u32 == a.length && !a.has_attributed_items() {
+        if a.item_count() as u32 == a.length && !a.has_attributed_items() {
             Some(inst)
         } else {
             None
@@ -2071,7 +2071,7 @@ impl Interp {
         let Some(array) = self.arrays.get(&source) else {
             return false;
         };
-        array.items().len() as u32 == array.length
+        array.item_count() as u32 == array.length
     }
 
     /// Whether `IsConcatSpreadable(value)` is guaranteed to use its default
@@ -2348,7 +2348,7 @@ impl Interp {
             }
             if k <= u32::MAX as u64 {
                 if let Some(array) = self.arrays.get(&level) {
-                    if array.items().contains_key(&(k as u32)) {
+                    if array.point_item(k as u32).is_some() {
                         return true;
                     }
                 }
@@ -3230,7 +3230,7 @@ impl Interp {
         }
         let array = &self.arrays[&inst];
         let length = array.length;
-        let mut own_count = array.items().len() as u32;
+        let mut own_count = array.item_count() as u32;
         if own_count == length {
             return Ok(true);
         }
@@ -3243,7 +3243,7 @@ impl Interp {
             let Some(index) = self.array_source_named_index(slot) else {
                 continue;
             };
-            if index < length && !self.arrays[&inst].items().contains_key(&index) {
+            if index < length && self.arrays[&inst].point_item(index).is_none() {
                 if slot.flag & (XS_GETTER_FLAG | XS_SETTER_FLAG) != 0 {
                     return Ok(false);
                 }
@@ -3286,7 +3286,7 @@ impl Interp {
                     if self
                         .arrays
                         .get(&owner)
-                        .is_some_and(|data| data.items().contains_key(&index))
+                        .is_some_and(|data| data.point_item(index).is_some())
                         || self.index_prop_item(owner, index).is_some()
                         || if combined {
                             self.array_source_own_named_slot(owner, slot.id)?.is_some()
@@ -3356,7 +3356,7 @@ impl Interp {
         inst: crate::value::SlotIndex,
         index: u32,
     ) -> Result<Option<Slot>, Step> {
-        if let Some(item) = self.arrays[&inst].items().get(&index).copied() {
+        if let Some(item) = self.arrays[&inst].point_item(index) {
             return Ok(Some(item));
         }
         if !self.array_generic_has(code, inst, u64::from(index))? {
@@ -3374,7 +3374,7 @@ impl Interp {
         inst: crate::value::SlotIndex,
         index: u32,
     ) -> Result<Slot, Step> {
-        match self.arrays[&inst].items().get(&index).copied() {
+        match self.arrays[&inst].point_item(index) {
             Some(item) => Ok(item),
             None => self.array_generic_get(code, inst, u64::from(index)),
         }
@@ -3498,7 +3498,7 @@ impl Interp {
             let ordinary = self
                 .index_read_key_id(index)
                 .and_then(|id| self.ordinary_get_own_descriptor(target, id));
-            let compact = self.arrays[&target].items().get(&index).copied();
+            let compact = self.arrays[&target].point_item(index);
             let compact_is_default = compact.is_some_and(|item| {
                 item.flag & (XS_DONT_SET_FLAG | XS_DONT_ENUM_FLAG | XS_DONT_DELETE_FLAG) == 0
             });
@@ -5196,11 +5196,7 @@ impl Interp {
                 continue;
             }
             top.2 += 1;
-            let item = match self
-                .arrays
-                .get(&src)
-                .and_then(|a| a.items().get(&index).copied())
-            {
+            let item = match self.arrays.get(&src).and_then(|a| a.point_item(index)) {
                 Some(it) => it,
                 None => continue, // a hole is skipped (fxHasIndex false)
             };

@@ -1860,6 +1860,24 @@ pub(crate) fn commit_mutable_with_retirement(
     })
 }
 
+/// Fixed-size Array metadata. The length includes holes; the counts cover present own items.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct StoredArrayHeader {
+    pub owner: u32,
+    pub length: u32,
+    pub item_count: u32,
+    pub attributed_count: u32,
+}
+
+/// The result of looking up a single own index in the committed Array projection.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum StoredArrayPoint {
+    AbsentOwner,
+    OutsideLength,
+    Hole,
+    Present(ironhorse_vm::Slot),
+}
+
 /// The keyed snapshot store: point reads by page/extent index and one
 /// atomic batch commit. Implementations: [`MemoryStore`] (tests and
 /// reference), [`crate::store_file::FileStore`] (single-file reference,
@@ -1977,6 +1995,41 @@ pub trait HeapStore {
     /// This store opts in to the fresh-history allocator collection policy.
     fn supports_allocator_publication(&self) -> bool {
         false
+    }
+
+    /// The current publication maintains independently addressable ordinary Array rows.
+    fn supports_array_publication(&self) -> bool {
+        false
+    }
+
+    /// Read scalar metadata without fetching any elements or referenced objects.
+    fn indexed_array_header(&self, _owner: u32) -> Result<Option<StoredArrayHeader>, StoreError> {
+        Err(StoreError::Unsupported("indexed Array storage required"))
+    }
+
+    /// Read one own index. Prototype lookup remains an interpreter operation.
+    fn indexed_array_point(
+        &self,
+        _owner: u32,
+        _index: u32,
+    ) -> Result<StoredArrayPoint, StoreError> {
+        Err(StoreError::Unsupported("indexed Array storage required"))
+    }
+
+    /// Restore the owner directory and its counted page references.
+    /// This compatibility path still visits each stored Array header.
+    fn indexed_array_headers(
+        &self,
+    ) -> Result<Vec<ironhorse_vm::indexed_array::IndexedArrayHeader>, StoreError> {
+        Err(StoreError::Unsupported("indexed Array storage required"))
+    }
+
+    /// Materialize the complete selected owner for operations that require all its items.
+    fn indexed_array_items(
+        &self,
+        _owner: u32,
+    ) -> Result<Vec<(u32, ironhorse_vm::Slot)>, StoreError> {
+        Err(StoreError::Unsupported("indexed Array storage required"))
     }
 
     /// This backend uses the reference Map rules (M4R1 and M6G1).

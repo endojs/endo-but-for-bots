@@ -594,6 +594,11 @@ MAP_CONTROL_SUITES = {
         "publication::indexed_tests::indexed_bootstrap_stamp_and_seed_cross_commit_together",
         "publication::indexed_tests::mutable_reattachment_refreshes_geometry_after_an_uncertain_commit",
     },
+    "indexed-array-unit": {
+        "indexed_array::tests::sparse_reads_and_layout_gate_are_independent_of_other_owners",
+        "indexed_array::tests::discard_and_commit_keep_sparse_items_and_owner_summaries_atomic",
+        "indexed_array::tests::canonical_delta_writes_only_changed_slot_records",
+    },
     "indexed_publication": {
         "only_explicit_creation_initializes_a_fresh_private_file",
         "incompatible_modes_and_damaged_index_admission_leave_clean_files_unchanged",
@@ -685,7 +690,7 @@ M5_PLANS = {
         "A2-child-delivery", "A3-verified-root-drivers", "R3-ordinary-control", "R3-combined-admission",
         "R3-pending-finally", "R3-verified-bytes", "R3-cold-body", "R2-proxy-and-adoption",
         "F1-inverse-compatibility", "F1-crash-matrix", "F1-resume-job-short", "F1-grouped-profile-5",
-        "F1-local-group-commit", "R3-indexed-child", "R3-indexed-closure",
+        "F1-local-group-commit", "R3-indexed-child", "R3-indexed-closure", "R3-selective-arrays",
     },
 }
 M5_SUFFIXES = {
@@ -1093,8 +1098,12 @@ def audit_map_control(name, witness):
         }
         if name != GUEST_ROOT_SMALL:
             expected.update(ignored=True, release=True)
-    elif suite in ("publication-unit", "mutable-unit"):
-        module = "publication" if suite == "publication-unit" else "mutable_map"
+    elif suite in ("publication-unit", "mutable-unit", "indexed-array-unit"):
+        module = {
+            "publication-unit": "publication",
+            "mutable-unit": "mutable_map",
+            "indexed-array-unit": "indexed_array",
+        }[suite]
         expected = {
             "case": name, "features": ["ironhorse-vm/consensus"], "kind": "lib",
             "helpers": [f"{SQLITE}/tests/common/mod.rs"], "lock": "Cargo.lock",

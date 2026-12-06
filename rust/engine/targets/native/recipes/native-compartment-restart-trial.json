@@ -239,6 +239,20 @@
         "witness": "targets/native/fixtures/native-aot-indexed-closure-objects/run.py",
         "evidence": "targets/native/evidence/m5/indexed-closure.md"
       }
+    },
+    "R3-selective-arrays": {
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FUEL-1"
+      ],
+      "areas": [
+        "selective_arrays"
+      ],
+      "baseline": "missing",
+      "observation": {
+        "witness": "targets/native/fixtures/native-selective-arrays/run.py",
+        "evidence": "targets/native/evidence/m4/selective-arrays.md"
+      }
     }
   },
   "reverse_requirements": {
@@ -250,7 +264,8 @@
       "R3-combined-admission",
       "F1-local-group-commit",
       "R3-indexed-child",
-      "R3-indexed-closure"
+      "R3-indexed-closure",
+      "R3-selective-arrays"
     ],
     "IH-RSM-FRAME-1": [
       "R3-pending-finally",
@@ -272,7 +287,8 @@
       "A3-verified-root-drivers",
       "R3-combined-admission",
       "F1-grouped-profile-5",
-      "R3-indexed-child"
+      "R3-indexed-child",
+      "R3-selective-arrays"
     ],
     "IH-RSM-HOME-1": [
       "R3-pending-finally",
@@ -575,6 +591,43 @@
       "targets/native/fixtures/native-aot-indexed-closure/expected.json",
       "targets/native/fixtures/native-aot-indexed-closure/inputs.json",
       "targets/native/fixtures/native-aot-indexed-closure/run.py"
+    ],
+    "selective_arrays": [
+      "../endo/ironhorse-store-sqlite/src/array_projection.rs",
+      "../endo/ironhorse-store-sqlite/src/bin/ih_aot_combined_restart.rs",
+      "../endo/ironhorse-store-sqlite/src/bin/ih_aot_combined_restart/arrays.rs",
+      "../endo/ironhorse-store-sqlite/src/indexed_array.rs",
+      "../endo/ironhorse-store-sqlite/src/lib.rs",
+      "ironhorse-snapshot/src/image.rs",
+      "ironhorse-snapshot/src/machine.rs",
+      "ironhorse-snapshot/src/mutable_map.rs",
+      "ironhorse-snapshot/src/store.rs",
+      "ironhorse-vm/src/bulk.rs",
+      "ironhorse-vm/src/indexed_array.rs",
+      "ironhorse-vm/src/interp/dispatch/property_write.rs",
+      "ironhorse-vm/src/interp/natives/array.rs",
+      "ironhorse-vm/src/interp/natives/dispatch.rs",
+      "ironhorse-vm/src/interp/natives/regexp.rs",
+      "ironhorse-vm/src/interp/persist.rs",
+      "ironhorse-vm/src/interp/property.rs",
+      "ironhorse-vm/src/interp/property/indexed.rs",
+      "ironhorse-vm/src/interp/property/object.rs",
+      "ironhorse-vm/src/interp/property/read_index.rs",
+      "ironhorse-vm/src/interp/restore.rs",
+      "ironhorse-vm/src/lib.rs",
+      "spec/registries/native-selective-arrays.md",
+      "targets/native/evidence/m4/selective-arrays.md",
+      "targets/native/fixtures/native-aot-closure-restart/run.py",
+      "targets/native/fixtures/native-aot-combined-restart/bindings.sha256",
+      "targets/native/fixtures/native-aot-combined-restart/grouped.py",
+      "targets/native/fixtures/native-aot-combined-restart/run.py",
+      "targets/native/fixtures/native-aot-indexed-closure/run.py",
+      "targets/native/fixtures/native-selective-arrays/baseline.json",
+      "targets/native/fixtures/native-selective-arrays/bindings.sha256",
+      "targets/native/fixtures/native-selective-arrays/expected.json",
+      "targets/native/fixtures/native-selective-arrays/inputs.json",
+      "targets/native/fixtures/native-selective-arrays/publication.py",
+      "targets/native/fixtures/native-selective-arrays/run.py"
     ]
   },
   "reverse_areas": {
@@ -647,6 +700,9 @@
     ],
     "indexed_closure": [
       "R3-indexed-closure"
+    ],
+    "selective_arrays": [
+      "R3-selective-arrays"
     ]
   },
   "activation_inputs": [

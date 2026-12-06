@@ -40,6 +40,7 @@ pub mod default_keys;
 pub mod diagnostics;
 pub mod gc;
 pub mod halt_labels;
+pub mod indexed_array;
 mod interp;
 pub mod trial_map;
 pub use interp::delivery::{

@@ -277,7 +277,7 @@ impl Interp {
                 } else if let Some(index) =
                     numeric_index.filter(|_| self.arrays.contains_key(&inst))
                 {
-                    if let Some(item) = self.arrays[&inst].items().get(&index) {
+                    if let Some(item) = self.arrays[&inst].point_item(index) {
                         if item.flag & XS_DONT_DELETE_FLAG != 0 {
                             false
                         } else {

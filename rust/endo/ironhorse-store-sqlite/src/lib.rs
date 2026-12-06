@@ -35,6 +35,8 @@
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 
+mod array_projection;
+mod indexed_array;
 mod mutable_map;
 mod publication;
 
@@ -345,6 +347,11 @@ pub fn collection_publication_signature(profile: PublicationProfile) -> Signatur
     IndexedFormat::Collection.signature(profile)
 }
 
+/// Storage signature for an M4A1 publication with keyed ordinary Array reads.
+pub fn array_publication_signature(profile: PublicationProfile) -> Signature {
+    IndexedFormat::ArrayCollection.signature(profile)
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum IndexedFormat {
     Original,
@@ -354,6 +361,7 @@ enum IndexedFormat {
     Collection,
     ReclaimingCollection,
     AllocatorCollection,
+    ArrayCollection,
 }
 
 impl IndexedFormat {
@@ -366,13 +374,17 @@ impl IndexedFormat {
                 | Self::Collection
                 | Self::ReclaimingCollection
                 | Self::AllocatorCollection
+                | Self::ArrayCollection
         )
     }
 
     fn supports_collection(self) -> bool {
         matches!(
             self,
-            Self::Collection | Self::ReclaimingCollection | Self::AllocatorCollection
+            Self::Collection
+                | Self::ReclaimingCollection
+                | Self::AllocatorCollection
+                | Self::ArrayCollection
         )
     }
 
@@ -384,6 +396,7 @@ impl IndexedFormat {
             Self::Reference => "IH-M4R-1/",
             Self::Collection | Self::ReclaimingCollection => "IH-M6G-1/",
             Self::AllocatorCollection => "IH-M6A-1/",
+            Self::ArrayCollection => "IH-M4A-1/",
         };
         use std::fmt::Write as _;
         let mut signature = String::from(prefix);
@@ -402,6 +415,7 @@ impl IndexedFormat {
             Self::Collection => SqliteHeapStore::COLLECTION_PUBLICATION_ID,
             Self::ReclaimingCollection => SqliteHeapStore::RECLAIMING_COLLECTION_PUBLICATION_ID,
             Self::AllocatorCollection => SqliteHeapStore::ALLOCATOR_COLLECTION_PUBLICATION_ID,
+            Self::ArrayCollection => SqliteHeapStore::ARRAY_PUBLICATION_ID,
         }
     }
 }
@@ -513,6 +527,14 @@ impl SqliteHeapStore {
         Self::create_indexed(path.as_ref(), profile, IndexedFormat::ReclaimingCollection)
     }
 
+    /// Reserve a fresh M4A1 file. Array rows are published with the canonical snapshot.
+    pub fn create_array_publication(
+        path: impl AsRef<Path>,
+        profile: PublicationProfile,
+    ) -> Result<Self, StoreError> {
+        Self::create_indexed(path.as_ref(), profile, IndexedFormat::ArrayCollection)
+    }
+
     fn create_indexed(
         path: &Path,
         profile: PublicationProfile,
@@ -588,6 +610,14 @@ impl SqliteHeapStore {
         Self::open_indexed(path.as_ref(), profile, IndexedFormat::ReclaimingCollection)
     }
 
+    /// Open an initialized M4A1 file at a verified publication head.
+    pub fn open_array_publication(
+        path: impl AsRef<Path>,
+        profile: PublicationProfile,
+    ) -> Result<Self, StoreError> {
+        Self::open_indexed(path.as_ref(), profile, IndexedFormat::ArrayCollection)
+    }
+
     /// Remove up to `limit` retired physical Map rows at the exact published head.
     ///
     /// The M6P1 store must have no attached VM. The limit is 1 through 1,024.
@@ -600,7 +630,9 @@ impl SqliteHeapStore {
     ) -> Result<u32, StoreError> {
         let format = match self.indexed_format {
             Some(
-                format @ (IndexedFormat::ReclaimingCollection | IndexedFormat::AllocatorCollection),
+                format @ (IndexedFormat::ReclaimingCollection
+                | IndexedFormat::AllocatorCollection
+                | IndexedFormat::ArrayCollection),
             ) => format,
             _ => {
                 return Err(StoreError::Unsupported(
@@ -735,9 +767,14 @@ impl SqliteHeapStore {
             | IndexedFormat::Reference
             | IndexedFormat::Collection
             | IndexedFormat::ReclaimingCollection
-            | IndexedFormat::AllocatorCollection => {
+            | IndexedFormat::AllocatorCollection
+            | IndexedFormat::ArrayCollection => {
                 mutable_map::check_format(&read, &manifest, format.supports_collection())?;
             }
+        }
+        if format == IndexedFormat::ArrayCollection {
+            indexed_array::check_layout(&read)?;
+            array_projection::check_generation(&read, &manifest)?;
         }
         Self::check_indexed_generation(&read, &manifest)?;
         Self::check_indexed_layout(&read, format)?;
@@ -889,6 +926,7 @@ impl SqliteHeapStore {
     const COLLECTION_PUBLICATION_ID: i32 = i32::from_be_bytes(*b"M6G1");
 
     const RECLAIMING_COLLECTION_PUBLICATION_ID: i32 = i32::from_be_bytes(*b"M6P1");
+    const ARRAY_PUBLICATION_ID: i32 = i32::from_be_bytes(*b"M4A1");
     const ALLOCATOR_COLLECTION_PUBLICATION_ID: i32 = i32::from_be_bytes(*b"M6A1");
 
     const TRIAL_MAP_ID: i32 = i32::from_be_bytes(*b"M4T1");
@@ -937,6 +975,7 @@ impl SqliteHeapStore {
                     | Self::COLLECTION_PUBLICATION_ID
                     | Self::RECLAIMING_COLLECTION_PUBLICATION_ID
                     | Self::ALLOCATOR_COLLECTION_PUBLICATION_ID
+                    | Self::ARRAY_PUBLICATION_ID
             ))
             && app_id != expected_app_id
         {
@@ -1456,6 +1495,60 @@ impl HeapStore for SqliteHeapStore {
 
     fn supports_allocator_publication(&self) -> bool {
         self.indexed_format == Some(IndexedFormat::AllocatorCollection)
+    }
+
+    fn supports_array_publication(&self) -> bool {
+        self.indexed_format == Some(IndexedFormat::ArrayCollection)
+    }
+
+    fn indexed_array_header(
+        &self,
+        owner: u32,
+    ) -> Result<Option<ironhorse_snapshot::store::StoredArrayHeader>, StoreError> {
+        if !self.supports_array_publication() {
+            return Err(StoreError::Unsupported("indexed Array storage required"));
+        }
+        indexed_array::read_header(&self.conn, owner)
+    }
+
+    fn indexed_array_point(
+        &self,
+        owner: u32,
+        index: u32,
+    ) -> Result<ironhorse_snapshot::store::StoredArrayPoint, StoreError> {
+        if !self.supports_array_publication() {
+            return Err(StoreError::Unsupported("indexed Array storage required"));
+        }
+        let point = indexed_array::read_point(&self.conn, owner, index)?;
+        if let ironhorse_snapshot::store::StoredArrayPoint::Present(value) = point {
+            array_projection::check_value(self, &self.manifest()?, value)?;
+        }
+        Ok(point)
+    }
+
+    fn indexed_array_headers(
+        &self,
+    ) -> Result<Vec<ironhorse_vm::indexed_array::IndexedArrayHeader>, StoreError> {
+        if !self.supports_array_publication() {
+            return Err(StoreError::Unsupported("indexed Array storage required"));
+        }
+        indexed_array::restore_headers(&self.conn)
+    }
+
+    fn indexed_array_items(
+        &self,
+        owner: u32,
+    ) -> Result<Vec<(u32, ironhorse_vm::Slot)>, StoreError> {
+        if !self.supports_array_publication() {
+            return Err(StoreError::Unsupported("indexed Array storage required"));
+        }
+        let items = indexed_array::read_items(&self.conn, owner)?
+            .ok_or(StoreError::MissingRow("indexed Array owner", owner))?;
+        let manifest = self.manifest()?;
+        for &(_, value) in &items {
+            array_projection::check_value(self, &manifest, value)?;
+        }
+        Ok(items)
     }
 
     fn supports_reference_publication(&self) -> bool {
@@ -2349,6 +2442,7 @@ impl SqliteHeapStore {
         let mutable = self.supports_mutable_publication();
         let reference = self.supports_reference_publication();
         let collection = self.supports_collection_publication();
+        let array_index = self.supports_array_publication();
         let diagnostics = trial_map::TrialDiagnostics {
             counts: &self.trial_counts,
             accesses: &self.trial_accesses,
@@ -2655,7 +2749,13 @@ impl SqliteHeapStore {
                 write_edge_pairs_epoch(&tx, batch.manifest.epoch)?;
             }
 
-            if stored.is_none() {
+            if let Some(previous) = stored.as_ref() {
+                let updates = ironhorse_snapshot::store_sections::batch_updates(batch)?;
+                if array_index {
+                    array_projection::update(&tx, &updates, previous, &batch.manifest)?;
+                }
+                write_section_updates(&tx, &updates)?;
+            } else {
                 // Initial sparse writes require all sections, so framing here is
                 // bounded by the initial full snapshot, never a warmed checkpoint.
                 let mut small = ironhorse_snapshot::store_sections::merge_framed(None, batch)?;
@@ -2665,9 +2765,9 @@ impl SqliteHeapStore {
                     small = state.encode();
                 }
                 write_small_state(&tx, batch.manifest.store_schema, &small)?;
-            } else {
-                let updates = ironhorse_snapshot::store_sections::batch_updates(batch)?;
-                write_section_updates(&tx, &updates)?;
+                if array_index {
+                    array_projection::bootstrap(&tx, &small, &batch.manifest)?;
+                }
             }
             tx.execute(
                 "INSERT INTO meta (key, value) VALUES (?1, ?2)

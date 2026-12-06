@@ -120,6 +120,29 @@ impl SideRefCounts {
         });
     }
 
+    fn add_pages(&mut self, pages: &[(u32, u32)]) {
+        for &(page, count) in pages {
+            let n = self.counts.entry(page).or_default();
+            if let Some(total) = n.checked_add(count) {
+                *n = total;
+            } else {
+                self.poison();
+            }
+        }
+    }
+
+    fn remove_pages(&mut self, pages: &[(u32, u32)]) {
+        for &(page, count) in pages {
+            match self.counts.get_mut(&page) {
+                Some(n) if *n > count => *n -= count,
+                Some(n) if *n == count => {
+                    self.counts.remove(&page);
+                }
+                _ => self.poison(),
+            }
+        }
+    }
+
     pub(crate) fn poison(&self) {
         self.poisoned.set(true);
     }
@@ -156,6 +179,72 @@ impl SideRefCounts {
 /// the 128 inserts between two pre-flights stay well inside their block.
 const ITEM_GROWTH_BOUND: usize = 512;
 
+struct IndexedArrayItems {
+    header: crate::indexed_array::IndexedArrayHeader,
+    source: std::rc::Rc<dyn crate::indexed_array::IndexedArraySource>,
+    hydrated: std::cell::OnceCell<std::collections::BTreeMap<u32, Slot>>,
+}
+
+impl std::fmt::Debug for IndexedArrayItems {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("IndexedArrayItems")
+            .field("header", &self.header)
+            .field("resident", &self.hydrated.get().is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl IndexedArrayItems {
+    fn admit_item(&self, value: Slot) -> Slot {
+        if value.kind == crate::Kind::Closure {
+            self.source
+                .corrupt(self.header.owner, "mapped argument in ordinary array");
+        }
+        value
+    }
+
+    fn load(&self) -> std::collections::BTreeMap<u32, Slot> {
+        let rows = self.source.items(self.header.owner);
+        if rows.len() != self.header.item_count as usize
+            || rows.windows(2).any(|pair| pair[0].0 >= pair[1].0)
+            || rows
+                .last()
+                .is_some_and(|(index, _)| *index >= self.header.length)
+        {
+            self.source
+                .corrupt(self.header.owner, "array item geometry");
+        }
+        let mut refs = std::collections::BTreeMap::<u32, u32>::new();
+        let mut attributed = 0;
+        let items = rows
+            .into_iter()
+            .map(|(index, slot)| {
+                let slot = self.admit_item(slot);
+                attributed += u32::from(slot.flag != 0);
+                slot.each_ref_slot(|reference| {
+                    if let Some(page) = SideRefCounts::page_of(reference) {
+                        let count = refs.entry(page).or_default();
+                        *count = count.checked_add(1).unwrap_or_else(|| {
+                            self.source
+                                .corrupt(self.header.owner, "array reference count overflow")
+                        });
+                    }
+                });
+                (index, slot)
+            })
+            .collect();
+        if attributed != self.header.attributed_count
+            || !refs
+                .into_iter()
+                .eq(self.header.refs_by_page.iter().copied())
+        {
+            self.source
+                .corrupt(self.header.owner, "array item projection mismatch");
+        }
+        items
+    }
+}
+
 /// An Array instance's internal state (kept in `Interp::arrays`): the
 /// spec `length` and the sparse item map. Item indices are u32 (a
 /// hole). A `BTreeMap` keeps the indices ordered so `for-in`
@@ -173,6 +262,7 @@ const ITEM_GROWTH_BOUND: usize = 512;
 pub(crate) struct ArrayData {
     pub(crate) length: u32,
     items: std::collections::BTreeMap<u32, Slot>,
+    indexed: Option<IndexedArrayItems>,
     /// How many items carry a non-default descriptor flag — a sealed,
     /// frozen, non-enumerable or non-writable element.
     ///
@@ -185,14 +275,91 @@ pub(crate) struct ArrayData {
 }
 
 impl ArrayData {
-    /// Read-only view of the item map.
+    pub(crate) fn from_indexed(
+        header: crate::indexed_array::IndexedArrayHeader,
+        source: std::rc::Rc<dyn crate::indexed_array::IndexedArraySource>,
+        refs: &mut SideRefCounts,
+    ) -> Self {
+        let length = header.length;
+        let attributed = header.attributed_count;
+        refs.add_pages(&header.refs_by_page);
+        Self {
+            length,
+            attributed,
+            items: Default::default(),
+            indexed: Some(IndexedArrayItems {
+                header,
+                source,
+                hydrated: Default::default(),
+            }),
+        }
+    }
+
+    pub(crate) fn is_indexed(&self) -> bool {
+        self.indexed.is_some()
+    }
+
+    /// Read only the requested compact item when an owner is cold.
+    pub(crate) fn point_item(&self, index: u32) -> Option<Slot> {
+        if let Some(indexed) = &self.indexed {
+            if index >= self.length || index >= indexed.header.length {
+                return None;
+            }
+            return match indexed.hydrated.get() {
+                Some(items) => items.get(&index).copied(),
+                None => indexed
+                    .source
+                    .item(indexed.header.owner, index)
+                    .map(|slot| indexed.admit_item(slot)),
+            };
+        }
+        self.items.get(&index).copied()
+    }
+
+    /// Read-only view for operations which enumerate the entire owner.
     pub(crate) fn items(&self) -> &std::collections::BTreeMap<u32, Slot> {
-        &self.items
+        match &self.indexed {
+            Some(indexed) => indexed.hydrated.get_or_init(|| indexed.load()),
+            None => &self.items,
+        }
+    }
+
+    pub(crate) fn snapshot_items(&self) -> Vec<(u32, Slot)> {
+        match &self.indexed {
+            Some(indexed) => indexed.source.snapshot_items(indexed.header.owner),
+            None => self
+                .items
+                .iter()
+                .map(|(&index, &slot)| (index, slot))
+                .collect(),
+        }
+    }
+
+    pub(crate) fn hydrate_for_mutation(&mut self) {
+        if self.indexed.is_some() {
+            // Finish the fallible read before replacing the admitted row.
+            let _ = self.items();
+            self.items = self.indexed.take().unwrap().hydrated.into_inner().unwrap();
+        }
+    }
+
+    pub(crate) fn set_length(&mut self, length: u32) {
+        if self.length != length {
+            self.hydrate_for_mutation();
+            self.length = length;
+        }
+    }
+
+    /// Count present items using only the admitted header of a cold array.
+    pub(crate) fn item_count(&self) -> usize {
+        self.indexed.as_ref().map_or(self.items.len(), |indexed| {
+            indexed.header.item_count as usize
+        })
     }
 
     /// The side storage this row is charged against the chunk ceiling.
     pub(crate) fn side_charge(&self) -> u64 {
-        side_storage::array_items_charge(self.items.len() as u64)
+        side_storage::array_items_charge(self.item_count() as u64)
     }
 
     /// Whether any element carries a non-default descriptor flag.
@@ -225,6 +392,7 @@ impl ArrayData {
     /// Set one item's descriptor flags, keeping the attributed count in step.
     /// Returns false when there is no item at `index`.
     pub(crate) fn set_item_flag(&mut self, index: u32, flag: u8) -> bool {
+        self.hydrate_for_mutation();
         let Some(item) = self.items.get_mut(&index) else {
             return false;
         };
@@ -244,6 +412,7 @@ impl ArrayData {
         if mask == 0 {
             return;
         }
+        self.hydrate_for_mutation();
         for item in self.items.values_mut() {
             if item.flag == 0 {
                 self.attributed += 1;
@@ -262,6 +431,7 @@ impl ArrayData {
         refs: &mut SideRefCounts,
         chunks: &mut ChunkArena,
     ) -> Option<Slot> {
+        self.hydrate_for_mutation();
         let present = self.items.len() as u64;
         if side_storage::at_class_boundary(present) && !self.items.contains_key(&index) {
             chunks.reserve_side(
@@ -285,6 +455,7 @@ impl ArrayData {
     }
 
     fn store_item(&mut self, index: u32, value: Slot, refs: &mut SideRefCounts) -> Option<Slot> {
+        self.hydrate_for_mutation();
         // A `BTreeMap` insert allocates nodes infallibly, so pre-flight the
         // host allocator instead, before any mutation of the map.
         crate::value::preflight_host_growth(ITEM_GROWTH_BOUND);
@@ -305,6 +476,7 @@ impl ArrayData {
         refs: &mut SideRefCounts,
         chunks: &mut ChunkArena,
     ) -> Option<Slot> {
+        self.hydrate_for_mutation();
         let removed = self.items.remove(index);
         if let Some(old) = &removed {
             refs.remove_slot(old);
@@ -320,10 +492,9 @@ impl ArrayData {
     }
 
     pub(crate) fn clear_items(&mut self, refs: &mut SideRefCounts, chunks: &mut ChunkArena) {
-        for s in self.items.values() {
-            refs.remove_slot(s);
-        }
+        self.drop_refs(refs);
         chunks.release_side(self.side_charge());
+        self.indexed = None;
         self.items.clear();
         self.attributed = 0;
     }
@@ -333,6 +504,10 @@ impl ArrayData {
     /// itself afterwards). O(items dropped), amortized like the sweep.
     /// The collectors re-derive the side-storage ledger once they finish.
     pub(crate) fn drop_refs(&self, refs: &mut SideRefCounts) {
+        if let Some(indexed) = &self.indexed {
+            refs.remove_pages(&indexed.header.refs_by_page);
+            return;
+        }
         for s in self.items.values() {
             refs.remove_slot(s);
         }
@@ -355,9 +530,8 @@ impl ArrayData {
         } else {
             chunks.release_side(before - after);
         }
-        for s in self.items.values() {
-            refs.remove_slot(s);
-        }
+        self.drop_refs(refs);
+        self.indexed = None;
         self.attributed = 0;
         for s in new_items.values() {
             refs.add_slot(s);
@@ -376,6 +550,7 @@ impl ArrayData {
     /// attributed count is not maintained here, so the callback must not
     /// change any item's `flag`.
     pub(crate) fn for_each_value_mut_chunk_remap(&mut self, mut f: impl FnMut(&mut Slot)) {
+        self.hydrate_for_mutation();
         for s in self.items.values_mut() {
             f(s);
         }
