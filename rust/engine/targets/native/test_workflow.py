@@ -320,6 +320,7 @@ class InventoryTests(unittest.TestCase):
     def test_boundary_witness_retains_independent_and_runtime_inputs(self):
         for name in ("array_attributes::assignment_survives_publication",
                      "sort_s1::price_matrix",
+                     workflow.REACTION_CASE,
                      "interp::natives::array::sort_s1_tests::scratch_lifetime"):
             witness = copy.deepcopy(self.recipe["delivery"][name])
             witness["helpers"].pop()
@@ -343,6 +344,21 @@ class InventoryTests(unittest.TestCase):
                 workflow, "digest", lambda path: "changed" if path.name == name else original(path)
             ), self.assertRaisesRegex(workflow.GateError, "Array frozen input changed"):
                 workflow.audit_array_packet()
+
+    def test_reaction_packet_detects_drift(self):
+        workflow.audit_reaction_packet()
+        original = workflow.digest
+        for name in workflow.REACTION_DIGESTS:
+            with self.subTest(name=name), patch.object(
+                workflow, "digest", lambda path: "changed" if path.name == name else original(path)
+            ), self.assertRaisesRegex(workflow.GateError, "Promise reaction frozen input changed"):
+                workflow.audit_reaction_packet()
+
+    def test_reaction_case_must_belong_to_its_requirements(self):
+        recipe = copy.deepcopy(self.recipe)
+        recipe["requirements"]["IH-DLV-WORK-1"]["delivery"].remove(workflow.REACTION_CASE)
+        with self.assertRaisesRegex(workflow.GateError, "incorrect Promise reaction witness"):
+            workflow.audit_recipe(recipe, self.inventory["owned_paths"])
 
     def test_array_case_must_belong_to_its_requirement(self):
         recipe = copy.deepcopy(self.recipe)

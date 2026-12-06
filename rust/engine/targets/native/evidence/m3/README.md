@@ -483,3 +483,31 @@ The archive includes the seed programs, phase counters and logs for
 ordinary data, inherited accessors, coercion order and early size refusal.
 To check the archived observations, extract it and run
 `python3 -B verify.py logs` from its directory.
+
+## Independent Promise reaction prices
+
+The [worksheet](../../fixtures/native-reaction-work/worksheet.md) was frozen
+at `ca7967870` before a separate author ran the VM.
+It prices a strict script that attaches a reaction to a fulfilled Promise
+and then throws.
+The published seed controls a Boolean inside the reaction.
+The three-entry catalog executes the same measured artifact on both seeds.
+
+| Published Boolean | Raw at top-level throw | Raw used by reaction | Total raw | Exact whole budget |
+| --- | ---: | ---: | ---: | ---: |
+| false | 1,717,576 | 1,147,136 | 2,864,712 | 43 |
+| true | 1,717,576 | 1,278,208 | 2,995,784 | 45 |
+
+Both stores matched the predicted raw totals with a resident machine and
+after reopen.
+The true branch executed two additional instructions.
+At one unit short each delivery reported the predicted final debit, with
+1,717,576 raw units at the previous successful check.
+At its exact budget each reached quiescence with zero fuel remaining and no
+outbound effects.
+An underfunded successor triggered one private replay at the original price.
+The committed frontier remained at the seed until publication.
+The [native run and phase traces](reaction-price.tar.gz) also show the reaction
+frame cost 393,752 raw units and Promise settlement cost 32,488 in both arms.
+Nested reactions and resumption of a suspended await still need independent
+absolute price calculations.

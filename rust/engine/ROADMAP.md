@@ -46,6 +46,10 @@ reproduce every comparison and shift during private replay.
 At length 16, ascending and descending inputs incurred equal fuel despite taking
 15 and 120 comparisons respectively.
 The recovery checks reconcile logical reserve and spend, including failed replays.
+The [Promise reaction price check](targets/native/evidence/m3/README.md#independent-promise-reaction-prices)
+reproduces independently calculated absolute fuel through a script throw, one
+job and its settlement, including one-short rollback and replay on both stores.
+Extend the calculation to nested jobs and a later input that resumes an await.
 For the next opt-in sort trial, price comparisons, shifts and placements before
 they run, and measure the cost of those checks on ordered and reversed inputs.
 The trial can retain insertion sort while the comparison covers funded execution

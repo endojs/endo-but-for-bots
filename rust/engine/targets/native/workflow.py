@@ -24,12 +24,22 @@ DELIVERY_GENERATED = {
 }
 SORT_ORACLE = "rust/engine/targets/native/fixtures/native-sort-s1/oracle.rs"
 ARRAY_ORACLE = "rust/engine/targets/native/fixtures/native-array-item-attributes/oracle.rs"
+REACTION_CASE = "reaction_work::frozen_promise_reaction_price_survives_replay_and_reopen"
+REACTION_FIXTURES = "rust/engine/targets/native/fixtures/native-reaction-work"
+# Executed source and independent prices frozen at ca7967870.
+REACTION_DIGESTS = {
+    "expected.json": "9f842ff1f7a1a250d10589e94e9f2a5b23b79324823a19b310e774fb1c5c3b18",
+    "input.js": "b3486b324eddfc9380fbb43f19143696df971608393343b267a56754b1e31a94",
+    "setup-false.js": "89f03d50faef805251db2cc7d3a81580eac6d4dc0943ff88fdd83dc91d476f58",
+    "setup-true.js": "078ed31c0e7344d864c1d3075090c5a797d280ab9612cab99e4dda2e1c818210",
+}
 ARRAY_SOURCE_CASES = {
     "array_sources::inherited_data_preserves_sparse_admission",
     "array_sources::constructor_reads_every_index",
     "array_sources::push_creates_ordinary_items",
 }
 BOUNDARY_CASES = ARRAY_SOURCE_CASES | {
+    REACTION_CASE,
     "array_attributes::assignment_survives_publication",
     "sort_s1::price_matrix", "sort_s1::observable_coercions",
     "sort_s1::profile_isolation", "sort_s1::staged_sort_replay",
@@ -298,6 +308,13 @@ def audit_array_packet():
     audit_packet(ARRAY_ORACLE, "nodes/native-array-item-attributes", "Array")
 
 
+def audit_reaction_packet():
+    for name, expected in REACTION_DIGESTS.items():
+        path = ROOT / REACTION_FIXTURES / name
+        require(path.is_file() and digest(path) == expected,
+                f"Promise reaction frozen input changed: {name}")
+
+
 def current_sources():
     """Scan source directories directly, including source ignored by Git."""
     paths = set()
@@ -401,6 +418,9 @@ def audit_recipe(recipe, owned, witness_modes=MODES, review=None):
     require(set(delivery.get("IH-ARR-SOURCE-1", [])) == ARRAY_SOURCE_CASES and
             ARRAY_SOURCE_CASES <= set(delivery["IH-DLV-WORK-1"]),
             "incorrect Array source witness mapping")
+    require({req for req, cases in delivery.items() if REACTION_CASE in cases} == {
+        "IH-ACC-RECEIPT-1", "IH-DLV-QUIESCENCE-1", "IH-DLV-ROLLBACK-1", "IH-DLV-WORK-1",
+    }, "incorrect Promise reaction witness mapping")
     map_controls = [
         obligation["map_controls"] for obligation in requirements.values()
         if "map_controls" in obligation
@@ -555,6 +575,10 @@ def audit_witnesses(recipe, mode):
                         expected["helpers"].append(SORT_ORACLE)
                     if module == "array_attributes":
                         expected["helpers"].append(ARRAY_ORACLE)
+                    if name == REACTION_CASE:
+                        expected["helpers"].extend(
+                            f"{REACTION_FIXTURES}/{file}" for file in sorted(REACTION_DIGESTS)
+                        )
                 require(witness == expected, f"{name}: delivery boundary configuration changed")
             elif witness["package"] == "endo":
                 helpers = [] if name == "harden_with_prefix" else [
@@ -757,6 +781,7 @@ def native_recipe():
 def load(witness_modes=MODES):
     audit_sort_packet()
     audit_array_packet()
+    audit_reaction_packet()
     inventory = read_json(NATIVE / "ownership.json")
     recipe = native_recipe()
     audit_inventory(inventory, current_sources())

@@ -587,6 +587,25 @@
       "source": "rust/endo/tests/ironhorse_delivery.rs",
       "suite": "ironhorse_delivery"
     },
+    "reaction_work::frozen_promise_reaction_price_survives_replay_and_reopen": {
+      "case": "reaction_work::frozen_promise_reaction_price_survives_replay_and_reopen",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery_boundaries.rs",
+        "rust/engine/targets/native/fixtures/native-reaction-work/expected.json",
+        "rust/engine/targets/native/fixtures/native-reaction-work/input.js",
+        "rust/engine/targets/native/fixtures/native-reaction-work/setup-false.js",
+        "rust/engine/targets/native/fixtures/native-reaction-work/setup-true.js"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/reaction_work.rs",
+      "suite": "ironhorse_delivery_boundaries",
+      "target_source": "rust/endo/tests/ironhorse_delivery_boundaries.rs"
+    },
     "recovery_capacity": {
       "case": "recovery_capacity",
       "features": [
@@ -828,6 +847,7 @@
         "matched_emit::matched_emit_margins_survive_memory_resume",
         "matched_emit::matched_emit_margins_survive_sqlite_reopen",
         "q1_unpublished_replay",
+        "reaction_work::frozen_promise_reaction_price_survives_replay_and_reopen",
         "sort_s1::price_matrix",
         "sort_s1::observable_coercions",
         "interp::natives::array::sort_s1_tests::interruption_points",
@@ -904,7 +924,8 @@
         "silent_finalizers_and_pending_await_are_quiescent",
         "a_throw_from_a_jobs_custom_capability_does_not_stop_later_jobs",
         "interp::delivery::q1::q1_publication_refuses_each_in_flight_boundary",
-        "q1_unpublished_replay"
+        "q1_unpublished_replay",
+        "reaction_work::frozen_promise_reaction_price_survives_replay_and_reopen"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -921,6 +942,7 @@
         "native_relink_slot_refusal_is_admission_before_guest_execution",
         "relink_admission::a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation",
         "q1_unpublished_replay",
+        "reaction_work::frozen_promise_reaction_price_survives_replay_and_reopen",
         "crash_recovery",
         "recovery_read_failure_preserves_both_causes",
         "ironhorse_delivery::tests::failed_authoritative_restore_blocks_work",
@@ -961,6 +983,7 @@
         "periodic_and_recovery_dispatch_checks_start_at_the_current_delivery",
         "relink_admission::a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation",
         "q1_unpublished_replay",
+        "reaction_work::frozen_promise_reaction_price_survives_replay_and_reopen",
         "crash_recovery",
         "recovery_read_failure_preserves_both_causes",
         "ironhorse_delivery::tests::failed_authoritative_restore_blocks_work",

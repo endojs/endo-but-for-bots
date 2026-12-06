@@ -75,7 +75,7 @@ The [delivery recipe](recipes/native-delivery.json) maps the accounting, deliver
 publication requirements to candidate Endo, VM, memory-store and SQLite tests.
 The evidence verifier checks the same source, toolchain, features, logs and executables
 used during each test.
-Among the 52 delivery controls, only the consumer transaction crash test enables
+Among the 53 delivery controls, only the consumer transaction crash test enables
 `publication-test-hooks`.
 It suspends a child on either side of a real SQLite commit and the parent kills it.
 Ordinary delivery builds omit the hook.
@@ -83,6 +83,12 @@ The Map recipe enables it for the mutable writer fault and the cursor and refere
 reply-loss controls.
 The paired guest controls compare each input position, name, allowance and result between
 memory and SQLite, including after closing and reopening the database.
+
+The [Promise reaction vector](fixtures/native-reaction-work/worksheet.md) compares the
+frozen raw and whole prices for one reaction after a script throws.
+The test checks the exact and one-short budgets, silent publication and private replay
+on both stores, including resume from the published seed and reopen after publication.
+The checker binds the three strict scripts and the independent price predictions.
 
 Seven checks cover the separate [S1 trial](../../spec/registries/native-sort-s1.md).
 The checker binds the original [witness packet](fixtures/native-sort-s1/README.md)

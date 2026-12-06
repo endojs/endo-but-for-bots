@@ -3,7 +3,7 @@ id: native-reaction-work
 kind: registry
 target: rust
 depends: [native-delivery-accounting, native-delivery]
-affects: [IH-ACC-RECEIPT-1, IH-DLV-QUIESCENCE-1, IH-DLV-ROLLBACK-1]
+affects: [IH-ACC-RECEIPT-1, IH-DLV-QUIESCENCE-1, IH-DLV-ROLLBACK-1, IH-DLV-WORK-1]
 ---
 
 # Price one Promise reaction after a script throws

@@ -698,6 +698,8 @@ mod array_attributes;
 mod array_sources;
 #[path = "ironhorse_delivery/matched_emit.rs"]
 mod matched_emit;
+#[path = "ironhorse_delivery/reaction_work.rs"]
+mod reaction_work;
 #[path = "ironhorse_delivery/relink_admission.rs"]
 mod relink_admission;
 #[path = "ironhorse_delivery/sort_s1.rs"]
