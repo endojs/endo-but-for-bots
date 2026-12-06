@@ -162,6 +162,16 @@ Compare the selected guest identity, finalizer output and continuation with Memo
 Count work on a cold point separately from the intentional complete trace during collection.
 Record any geometry, staged replay or compatibility boundary at the operation that hits it.
 
+For the physical comparison, create at least one genuine retired generation before A
+while keeping the complete live population identical across both arms.
+Use an admitted initialization and ordinary publications to reach the fork point.
+Record preparation inputs, publications, write limits and costs separately from A and B.
+Fork a closed checkpoint. Leave its old generation intact in one copy and invoke
+bounded store maintenance to exhaustion on the other before running the same group.
+Independently verify retired and current row counts. Require the committed input frontier,
+guest effects, fuel, finalizer and post-restart observations to agree.
+A maintenance call that found no removable rows cannot establish this comparison.
+
 ### Physical pruning with a retained child
 
 Publish a delivery that keeps a reference to the selected guest closure, clears a
