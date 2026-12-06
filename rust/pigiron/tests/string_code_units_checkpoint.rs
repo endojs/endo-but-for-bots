@@ -28,6 +28,10 @@ use serde_json::{json, Value as Json};
 #[path = "support/cold.rs"]
 mod cold;
 
+#[allow(dead_code)]
+#[path = "support/checkpoint_points.rs"]
+mod checkpoint_points;
+
 const PROFILE: ScriptProfile = ScriptProfile::StringCodeUnits45;
 const LINEAGE: Lineage = Lineage::new([45; 32]);
 const LINEAGE_HEX: &str = "2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d";
@@ -537,4 +541,108 @@ fn metered_hooks_roll_back_and_replay_exactly_after_cold_transfer() {
     }
     child(&cold.path(), &file, "exact", exact);
     assert_image(&SqliteStore::open(cold.path()).unwrap(), &final_image);
+}
+
+#[test]
+fn slice_result_debit_rolls_back_staged_coercion_hooks() {
+    const SETUP: &str = r#"
+        let trace = '';
+        const text = '12345678901234567890123456789012345678901234567890123456789012345';
+        function record(letter, byte) {
+            trace += letter;
+            out(new Uint8Array([byte]));
+        }
+        const receiver = {};
+        receiver[Symbol.toPrimitive] = function () { record('R', 82); return text; };
+        const start = { valueOf() { record('S', 83); return 0; } };
+        const end = { valueOf() { record('E', 69); return 65; } };
+    "#;
+    const SLICE: &str = "String.prototype.slice.call(receiver, start, end);";
+    const BEFORE: &str = "trace === ''";
+    const AFTER: &str = "trace === 'RSE'";
+    let fixture = cold::Fixture::new();
+    let store = SqliteStore::open(fixture.path()).unwrap();
+    let mut group = store.begin(None).unwrap();
+    create_string_code_units_compartment(
+        &mut group,
+        1,
+        &[Endowment {
+            name: "out".into(),
+            tag: 1,
+        }],
+    )
+    .unwrap();
+    for source in [SETUP, SLICE, BEFORE, AFTER] {
+        install(&mut group, PROFILE, source);
+    }
+    assert!(matches!(
+        run_delivery(&mut group, 1, SETUP, BUDGET).unwrap(),
+        DeliveryProgress::Quiescent { .. }
+    ));
+    publish(group, "before");
+    let head = store.snapshot().unwrap().unwrap();
+    let parked = checkpoint_points::points(&fixture.path());
+
+    let expected = Value::String(
+        "12345678901234567890123456789012345678901234567890123456789012345"
+            .encode_utf16()
+            .collect(),
+    );
+    let exact = {
+        let mut group = cold::Observed::new(store.begin(Some(&head.revision)).unwrap());
+        let (DeliveryProgress::Quiescent { fuel }, Some(Evaluation::Completed(value))) =
+            evaluate(&mut group, 1, SLICE, BUDGET).unwrap()
+        else {
+            panic!("unbounded slice delivery failed");
+        };
+        assert_eq!(value, expected);
+        assert_eq!(group.trace.outputs, b"RSE");
+        group.discard().unwrap();
+        fuel.consumed
+    };
+    // Copying 65 units costs two credits, followed by SetCompletion and
+    // ReturnScript. Stop with zero or one credit available for the copy.
+    let before_copy = exact - 4;
+    for budget in [before_copy, before_copy + 1, exact - 1] {
+        let mut group = cold::Observed::new(store.begin(Some(&head.revision)).unwrap());
+        let (DeliveryProgress::FuelExhausted { fuel }, None) =
+            evaluate(&mut group, 1, SLICE, budget).unwrap()
+        else {
+            panic!("slice delivered with {budget} credits");
+        };
+        assert_eq!(fuel.initial, budget);
+        let consumed = if budget < exact - 2 {
+            before_copy
+        } else {
+            budget
+        };
+        assert_eq!(fuel.consumed, consumed);
+        assert_eq!(fuel.remaining, budget - consumed);
+        assert_eq!(group.trace.outputs, b"RSE");
+        check(&mut group, PROFILE, BEFORE);
+        group.discard().unwrap();
+        assert_eq!(store.snapshot().unwrap(), Some(head.clone()));
+        assert!(store.batch(&head, "after").unwrap().is_none());
+        assert_eq!(checkpoint_points::points(&fixture.path()), parked);
+    }
+
+    let mut group = store.begin(Some(&head.revision)).unwrap();
+    let (DeliveryProgress::Quiescent { fuel }, Some(Evaluation::Completed(value))) =
+        evaluate(&mut group, 1, SLICE, exact).unwrap()
+    else {
+        panic!("exact-budget slice replay failed");
+    };
+    assert_eq!(value, expected);
+    assert_eq!((fuel.consumed, fuel.remaining), (exact, 0));
+    publish(group, "after");
+    let head = store.snapshot().unwrap().unwrap();
+    let batch = store.batch(&head, "after").unwrap().unwrap();
+    assert_eq!(batch.len(), 3);
+    for (ordinal, (record, byte)) in batch.iter().zip(b"RSE").enumerate() {
+        assert_eq!((record.ordinal, record.tag), (ordinal as u64, 1));
+        assert_eq!(record.payload, [*byte]);
+    }
+    let mut group = store.begin(Some(&head.revision)).unwrap();
+    check(&mut group, PROFILE, AFTER);
+    group.discard().unwrap();
 }
