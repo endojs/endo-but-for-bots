@@ -59,6 +59,8 @@ Report whether the closure and await use the same compartment or a retained chil
 Native artifact admission, child-home restoration and actual browser-worker restart also
 require their own evidence. A combined control on the currently admitted native profile
 can establish interaction behavior before those release requirements are qualified.
+The [authorized child consumer vector](native-authorized-child-consumer.md)
+tracks qualification through a normal consumer API separately from the fixture driver.
 
 ## Shared-child collection baseline
 
