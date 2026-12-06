@@ -163,7 +163,7 @@ ignored, and 31 Python workflow tests.
 
 ## Number edit model
 
-The [combined native run](../m3/README.md#current-native-integration-run) verified 41
+The [combined native run](../m3/README.md#earlier-native-integration-run) verified 41
 Map controls at `f1d1e936c`.
 The same 14 cold probes still cover selective Number reads through M4P1 publication.
 Nine additional checks exercise the

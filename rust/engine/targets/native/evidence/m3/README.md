@@ -1,6 +1,49 @@
 # Native delivery controls
 
-## Current native integration run
+## Reconstruction follow-up
+
+The [verified run](replay-evidence.tar.gz) at
+`9595e6752e0e1dd740790d46ec97e5feefcbd2b6` covers 43 delivery, 57 Map and 81
+compiler-free literal cases. All 35 Python workflow tests passed.
+The archive contains the three input manifests, test logs, feature configurations,
+recorded command lines and binary digests.
+Use the [native commands](../../README.md) at the recorded revision to recreate executables.
+
+The [new controls](../../../../spec/registries/native-reconstruction-failure.md)
+address two gaps in the earlier M3 review.
+They keep the existing strict catalog, single-writer assumption and opt-in feature.
+No dependency or durable schema changes.
+The disposable catalog binds its build digest. Use the matching binary and store together.
+
+1. A corrupted receipt or effect and a displaced SQLite head originally left the
+   [invalidated group counted as staged](recovery-before.txt).
+   Now the adapter reports the failure and restores a readable authoritative head.
+   It never reruns the old prefix against a different history.
+   A fresh input can then publish at the next durable ordinal.
+   A private replay that refuses its original allowance also reports an engine error.
+   The latest failed group's work is available from `last_failed_recovery()`.
+   Its budget and staged counts do not carry into the next group.
+   If reattachment fails, `Error::Recovery` retains both failures and further guest
+   execution and publication stay blocked until a fresh resume.
+2. A separate Sol 6.2 author received the graph requirements, harness and existing
+   frozen checks, with instructions to avoid the implementation and prior results.
+   The [supplement](../../../../../endo/tests/ironhorse_delivery/q1_replay.rs) retained
+   first-submission SHA-256
+   `91437b5fd0abc7de48f2fb4d7709f4cfa086f932a31988bd5a4ad3a2146313e0`.
+   A shared lexical value and two awaits survived a one-short second input, private
+   reconstruction, B-only retry, publication and SQLite close and reopen.
+   The two backends matched on input names, ordinals, allowances, results and receipts.
+   A second resolution had no additional effect.
+   This case already passed before the reconstruction fix.
+   The harness observes the final state and effects. It does not identify the exact
+   instruction interrupted by fuel exhaustion.
+
+This remains an opt-in integration result.
+The authors shared a filesystem and the fuel thresholds used funded probes.
+Absolute guest prices, general recovery and interruption bounds, and independent
+qualification remain open.
+
+## Earlier native integration run
 
 The [archived run](native-integration.tar.gz) at
 `f1d1e936cfa23003694d321ff9646900f6de7ac5` includes separate input manifests, exact

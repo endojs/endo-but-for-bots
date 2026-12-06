@@ -16,7 +16,7 @@ Use the [specification](spec/nodes/native-uint8array-harden.md) for the pilot co
 | M0 | Upstream baseline recorded | [Native evidence](targets/native/evidence/README.md) covers the paired workloads, rollback, Map, strict Script and application results. Full-profile ratchets and idle-machine limits remain open. |
 | M1 | Operational for the pilot | [Trace](targets/native/evidence/impact-integrity.json) connects owned paths, requirements and tests. The gate rejects stale, empty and misidentified runs. Independent qualification is open. |
 | M2 | [Experimental U1 pilot passes](targets/native/evidence/native-hardening.md) | Both 100 MiB shapes publish and reopen. M3 adds consumer rollback. Complete scratch and resumed work accounting and independent qualification remain open. |
-| M3 | [Opt-in native integration passes](targets/native/evidence/m3/README.md) | 40 checks verified, including B-only retry, quiescence, process kills inside publication and disposition, and retained output validation. Independent qualification and full recovery and interruption bounds remain open. |
+| M3 | [Opt-in native integration passes](targets/native/evidence/m3/README.md) | 43 checks verified, including B-only retry with two awaits, private replay failure, process kills inside publication and disposition, and retained output validation. Independent qualification and full recovery and interruption bounds remain open. |
 | M4 | [Mutable Number publication](targets/native/evidence/m4/README.md#mutable-number-publication) passes 57 controls, including 14 read and 10 edit probes in fresh processes | Resolve startup and physical accounting, extend the primitive profile to live iteration, and verify pin recovery and exact tracing through publication. |
 | M5 | [Compiler-free literal trial](targets/native/evidence/m5/README.md) passed 81 frozen admission cases | Verify portable code admission and resume compartments, shared captures, pending promises and async frames with identical behavior and fuel. |
 | M6 | Pending | Complete logical GC before explicit consumer-requested cleanup. Keep fuel and reachability invariant under optional physical reclamation. |
@@ -38,9 +38,10 @@ The two-scale Number test covers lookup through publication and close.
 The original fixed startup limits and the complete physical work budget remain open.
 The [primitive edit profile](spec/registries/native-map-point-publication.md) now covers
 publication, rollback and reattachment on the memory and SQLite backends.
-Check M3 recovery when a replay itself fails and when A holds a suspended continuation.
-Then extend the cold matrix to live iterators, identity keys, committed pins and exact
-tracing while keeping the older readers available.
+The [recovery controls](targets/native/evidence/m3/README.md#reconstruction-follow-up)
+cover replay failure and A's suspended continuation.
+Extend the cold matrix to live iterators, identity keys, committed pins and exact tracing
+while keeping the older readers available.
 Track the upstream global Proxy setter failure separately in the
 [language baseline](targets/native/evidence/README.md#review-of-lost-passes).
 
