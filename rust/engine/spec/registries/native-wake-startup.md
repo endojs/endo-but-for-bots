@@ -40,6 +40,29 @@ Account for SQLite pager and WAL work independently of logical row reads.
 A fast clock reading, a single SQL result or an unchanged resident memory reading
 does not establish a bound.
 
+### SQLite pager observation
+
+Use the locked SQLite build and both M4R1 fixture sizes.
+Run the original guest probes on fresh attachments in both ordinary and observed builds.
+Match the selected markers, receipts, committed output and original Map counters before
+comparing storage work.
+Keep the seed writer, offline oracle and measured writer distinguishable.
+The alias case must inherit the committed edit made by its own build.
+
+Record the scope and units of each SQLite counter.
+Report connection cache hits, misses, writes and spills separately from reads and
+writes requested of the SQLite virtual file system.
+For file requests, distinguish the main database, WAL and other observed files.
+Include last-connection close and its checkpoint in the observation interval.
+Identify any interval or operation outside the probes, including memory-mapped reads.
+A request served by the operating system cache still counts at the file interface.
+Actual storage-device traffic requires independent evidence.
+
+Retain raw observations and derive the published totals from them.
+Check phase attribution and complete runs at both fixture sizes.
+Whole-connection cache totals alone cannot attribute costs to a phase or file.
+These observations supplement the per-row traces and preserve the frozen wake limits.
+
 ### Observer boundary
 
 Keep the original M4R1 report. Use a separately versioned observation stream.

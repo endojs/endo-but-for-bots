@@ -214,6 +214,22 @@ controls. Measure logical edges, reads and body faults separately from retained 
 and storage bytes. Check no-op publication does not trace edges. Run committed effects
 of staged edits; stage-only collection is deferred.
 
+Start with the M4T1 replacement and cold-resume control on a disposable SQLite history.
+Root a Map whose only entry retains an object key and an object value.
+Keep weak observers and register the old value and its replacement with distinct primitive
+held values in one registry.
+Drop temporary strong references, checkpoint the replacement, and reopen at a clean boundary.
+The finite graph predicts that the key and current value survive and the old value dies.
+Compare with the resident collector at the same boundary.
+Immediately after collection, observe pending cleanup and an empty callback log through host
+inspection before any guest crank can drain jobs.
+Then have the consumer explicitly request notification.
+Use a guest probe to check that the old weak target has cleared, each surviving weak target
+is strictly identical to the corresponding current entry, and the log contains the old value's
+held marker exactly once.
+Keep the collection result on the disposable session for this control.
+The successor's durable maintenance and retired-generation cases have separate admission.
+
 Run ordinary IRON v38 and M3T1 readers independently. Convert only eligible ordinary
 IRON v38 without Map-iterator records and prove the eligibility check offline.
 Reject IRON v38 fixtures with Map-iterator records, including ambiguous completed
