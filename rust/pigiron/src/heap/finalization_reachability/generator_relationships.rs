@@ -303,6 +303,7 @@ impl Image {
                     return Ok(());
                 };
                 let program = program.ok_or_else(|| corrupt("missing generator Code"))?;
+                sites.check_code(layout.artifact, program)?;
                 let frame = self
                     .frames
                     .get_mut(&id)
@@ -365,7 +366,7 @@ impl Image {
                             bytes[..selector.len()].copy_from_slice(&selector);
                             async_frame_site(
                                 program,
-                                PROFILE,
+                                sites.script_profile(),
                                 function,
                                 offset | ASYNC_CLOSE_BIT,
                                 Some(&bytes),

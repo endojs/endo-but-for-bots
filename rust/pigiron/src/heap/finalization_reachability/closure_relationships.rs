@@ -7,7 +7,7 @@ use std::{
     rc::Rc,
 };
 
-use super::{authority, closures, references::LocalNode, Identity, PROFILE};
+use super::{authority, closures, references::LocalNode, Identity, RegistrationProfile, PROFILE};
 use crate::{
     compiler::{ClassRole, ScriptProgram},
     heap::{
@@ -120,6 +120,7 @@ struct Derived {
 
 #[derive(Default)]
 pub(crate) struct Image {
+    profile: RegistrationProfile,
     keys: BTreeSet<Key>,
     headers: BTreeMap<ObjectId, Object>,
     callable: BTreeMap<ObjectId, Callable>,
@@ -155,6 +156,13 @@ fn put<T>(slot: &mut Option<T>, value: T) -> Result<(), StoreError> {
 }
 
 impl Image {
+    pub(crate) fn for_profile(profile: RegistrationProfile) -> Self {
+        Self {
+            profile,
+            ..Self::default()
+        }
+    }
+
     /// Stage a local role. Supporting headers and other family's markers are
     /// indexed for verification while their original classifier owns them.
     pub(crate) fn observe(&mut self, key: &PointKey, record: &[u8]) -> Result<bool, StoreError> {
@@ -723,12 +731,23 @@ impl Image {
         Ok(Joined::values(owner, [Some(target), receiver]))
     }
 
+    fn check_code(&self, site: CodeSite, program: &ScriptProgram) -> Result<(), StoreError> {
+        if program.profile() != self.profile.script()
+            || program.identity() != Some(site.artifact)
+            || program.source_digest() != Some(site.source)
+        {
+            return Err(corrupt("wrong verified Code for closure site"));
+        }
+        Ok(())
+    }
+
     /// Start only after verify_site bound this program and entry to the closure.
     pub(crate) fn captured_scopes(
         &self,
         site: CodeSite,
         program: &ScriptProgram,
     ) -> Result<Option<Capture>, StoreError> {
+        self.check_code(site, program)?;
         let closure = self
             .callable
             .get(&site.owner)
@@ -753,6 +772,7 @@ impl Image {
         cursor: Capture,
         program: &ScriptProgram,
     ) -> Result<Option<Capture>, StoreError> {
+        self.check_code(cursor.site, program)?;
         let (parent, position, declarations) = program
             .capture_path_link(cursor.link)
             .ok_or_else(|| corrupt("missing verified capture link"))?;
@@ -807,12 +827,7 @@ impl Image {
         site: CodeSite,
         program: &ScriptProgram,
     ) -> Result<SiteObligations, StoreError> {
-        if program.profile() != PROFILE
-            || program.identity() != Some(site.artifact)
-            || program.source_digest() != Some(site.source)
-        {
-            return Err(corrupt("wrong verified Code for closure site"));
-        }
+        self.check_code(site, program)?;
         let group = self
             .callable
             .get(&site.owner)

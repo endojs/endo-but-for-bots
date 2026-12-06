@@ -25,6 +25,16 @@ impl Index {
         group.check_disposable_eligibility(&self.binding)
     }
 
+    pub(super) fn script(
+        &mut self,
+        group: &mut MemoryGroup<'_>,
+        compartment: u64,
+        source: &str,
+        budget: u64,
+    ) -> Result<DeliveryProgress, StoreError> {
+        self.attempt(|private| run_script(group, private, compartment, source, budget))
+    }
+
     pub(super) fn collect(
         &mut self,
         group: &mut MemoryGroup<'_>,
@@ -35,7 +45,7 @@ impl Index {
         let mut state = self.binding.borrow_mut();
         let GroupEligibility { history, undo } = &mut *state;
         let (progress, prepared) = {
-            let inventory = group.finalization_inventory()?;
+            let inventory = group.registration_inventory()?;
             prepare_collection(&inventory, history, budget)?
         };
         let Some(prepared) = prepared else {
@@ -64,6 +74,7 @@ impl Index {
 }
 
 pub(super) struct Attempt<'a> {
+    binding: &'a EligibilityBinding,
     removals: Removals<'a>,
     owner_seeks: u64,
 }
@@ -76,6 +87,7 @@ impl Index {
         let mut state = self.binding.borrow_mut();
         let GroupEligibility { history, undo } = &mut *state;
         let mut attempt = Attempt {
+            binding: &self.binding,
             removals: Removals::begin(history),
             owner_seeks: self.owner_seeks,
         };
@@ -88,12 +100,20 @@ impl Index {
     }
 }
 
-impl<G: StoreGroup> CurrentIndex<G> for Attempt<'_> {
-    fn collection(&mut self, _: &mut G) -> Result<Option<NonZeroU64>, StoreError> {
+impl CurrentIndex<MemoryGroup<'_>> for Attempt<'_> {
+    fn check_entry(&self, group: &MemoryGroup<'_>) -> Result<(), StoreError> {
+        group.check_disposable_eligibility(self.binding)
+    }
+
+    fn collection(&mut self, _: &mut MemoryGroup<'_>) -> Result<Option<NonZeroU64>, StoreError> {
         Ok(self.removals.current().collection())
     }
 
-    fn first(&mut self, _: &mut G, through: Order) -> Result<Option<Cell>, StoreError> {
+    fn first(
+        &mut self,
+        _: &mut MemoryGroup<'_>,
+        through: Order,
+    ) -> Result<Option<Cell>, StoreError> {
         Ok(self
             .removals
             .current()
@@ -101,12 +121,16 @@ impl<G: StoreGroup> CurrentIndex<G> for Attempt<'_> {
             .filter(|cell| cell.order <= through))
     }
 
-    fn next(&mut self, _: &mut G, range: OwnerRange) -> Result<Option<Cell>, StoreError> {
+    fn next(
+        &mut self,
+        _: &mut MemoryGroup<'_>,
+        range: OwnerRange,
+    ) -> Result<Option<Cell>, StoreError> {
         self.owner_seeks += 1;
         Ok(self.removals.current().next_owner(range))
     }
 
-    fn consumed(&mut self, _: &mut G, cell: Cell) -> Result<(), StoreError> {
+    fn consumed(&mut self, _: &mut MemoryGroup<'_>, cell: Cell) -> Result<(), StoreError> {
         self.removals.remove(cell)
     }
 }

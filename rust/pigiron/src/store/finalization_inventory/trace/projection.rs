@@ -151,11 +151,22 @@ fn control(grant: Budget, work: &mut Work) -> Option<Budget> {
 
 impl<'a> Projection<'a> {
     pub(crate) fn new(source: &'a impl InventoryReader) -> Result<Self, StoreError> {
-        Self::with_fuel(source, Fuel::default())
+        Self::with_fuel(source, Fuel::default(), None)
     }
 
-    fn with_fuel(source: &'a impl InventoryReader, fuel: Fuel) -> Result<Self, StoreError> {
+    fn with_fuel(
+        source: &'a impl InventoryReader,
+        fuel: Fuel,
+        history: Option<&'a dyn crate::store::finalization_eligibility::history::HistoryView>,
+    ) -> Result<Self, StoreError> {
+        let profile = source.registration_profile();
+        if profile == super::RegistrationProfile::Cleanup && history.is_none() {
+            return Err(corrupt("missing independent cleanup history"));
+        }
         let mut directory = source.open_directory()?;
+        if directory.registration_profile() != profile {
+            return Err(corrupt("registration directory changed Script profile"));
+        }
         directory.set_fuel(fuel.clone());
         let mut graph = directory.projection_builder(PRIVATE)?;
         graph.set_fuel(fuel.clone());
@@ -164,8 +175,8 @@ impl<'a> Projection<'a> {
         Ok(Self {
             verification: Box::new(Verification {
                 directory,
-                history: None,
-                image: ProjectionImage::new(graph),
+                history,
+                image: ProjectionImage::new(graph, profile),
                 current_code: None,
                 phase: Phase::Authority(None),
                 grant: Reads {

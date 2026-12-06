@@ -927,6 +927,24 @@ pub fn create_finalization_cells_compartment(
     )
 }
 
+/// Provision a compartment inside a preselected disposable cleanup writer.
+#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+pub(crate) fn provision_cleanup_trial(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    if group.checkpoint_format() != crate::store::FINALIZATION_CLEANUP_FORMAT {
+        return Err(crate::store::incompatible_format());
+    }
+    provision_compartment(
+        group,
+        compartment,
+        endowments,
+        ScriptProfile::FinalizationRegistry69,
+    )
+}
+
 /// Provision a compartment with durable guest Symbols.
 pub fn create_guest_symbols_compartment(
     group: &mut impl StoreGroup,
@@ -1027,7 +1045,12 @@ fn provision_compartment(
     initialize_profile(group, profile)?;
     let mut heap = Heap::for_initialization(group);
     if promises {
-        if previous_profile != profile {
+        let initialize_queue = previous_profile != profile;
+        // A preselected trial can already have the right profile before the
+        // first compartment creates its Promise queue.
+        #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+        let initialize_queue = initialize_queue || profile == ScriptProfile::FinalizationRegistry69;
+        if initialize_queue {
             heap.initialize_promise_queue()?;
         } else if heap.promise_queue()?.count != 0 {
             return Err(corrupt(
@@ -1145,19 +1168,20 @@ fn evaluate_delivery(
     // A caller may present an unenrolled consumer handle. Reject that at the
     // API boundary, before the engine takes responsibility for the group.
     let profile = execution_profile(group)?;
-    let result = execute_granted_delivery(group, compartment, source, budget, profile);
+    let result = execute_granted_delivery(group, compartment, source, budget, profile, Heap::new);
     if result.is_err() {
         group.fail_group();
     }
     result
 }
 
-fn execute_granted_delivery<G: StoreGroup>(
-    group: &mut G,
+fn execute_granted_delivery<'a, G: StoreGroup + 'a>(
+    group: &'a mut G,
     compartment: u64,
     source: &str,
     budget: u64,
     profile: ScriptProfile,
+    make_heap: impl FnOnce(&'a mut G) -> Heap<'a, G>,
 ) -> Result<(DeliveryProgress, Option<Result<Value, GuestAbrupt>>), StoreError> {
     let Some(global) = compartment_global(group, compartment)? else {
         return Ok((DeliveryProgress::Rejected, None));
@@ -1200,7 +1224,7 @@ fn execute_granted_delivery<G: StoreGroup>(
     let promises = profile.has_promises();
     group.begin_delivery()?;
     let mut vm = Vm {
-        heap: Heap::new(group),
+        heap: make_heap(group),
         frame: Frame::new(
             compartment,
             global,

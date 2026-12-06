@@ -98,6 +98,7 @@ pub(crate) struct InventoryStep {
 }
 
 pub(crate) trait InventoryReader {
+    fn registration_profile(&self) -> crate::heap::finalization_reachability::RegistrationProfile;
     fn identity(&self) -> &Rc<()>;
     fn check_current(&self) -> Result<(), StoreError>;
     fn open_directory(&self) -> Result<InventoryDirectory<'_>, StoreError>;

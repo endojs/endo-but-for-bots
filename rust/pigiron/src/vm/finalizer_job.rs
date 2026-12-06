@@ -133,7 +133,6 @@ fn run(
     limit: NonZeroU64,
     budget: u64,
 ) -> Result<DeliveryProgress, StoreError> {
-    index.check_group(group)?;
     index.attempt(|private| {
         run_attempt(
             group,
@@ -146,12 +145,46 @@ fn run(
     })
 }
 
+// Ordinary Script execution uses its normal grant, fuel and FIFO drain.
+// Unregister must see the same pending cells as the next cleanup call.
+fn run_script<G: StoreGroup>(
+    group: &mut G,
+    index: &mut impl CurrentIndex<G>,
+    compartment: u64,
+    source: &str,
+    budget: u64,
+) -> Result<DeliveryProgress, StoreError> {
+    index.check_entry(group)?;
+    let profile = crate::program_wire::execution_profile(group)?;
+    if profile != ScriptProfile::FinalizationRegistry69 {
+        return Err(crate::store::incompatible_format());
+    }
+    let result =
+        super::execute_granted_delivery(group, compartment, source, budget, profile, |group| {
+            let mut heap = Heap::new(group);
+            heap.cleanup_index = Some(index);
+            heap
+        });
+    if result.is_err() {
+        group.fail_group();
+    }
+    result.map(|(progress, _)| progress)
+}
+
 fn run_attempt<G: StoreGroup>(
     group: &mut G,
     index: &mut impl CurrentIndex<G>,
     input: super::CleanupDeliveryInput,
     budget: u64,
 ) -> Result<DeliveryProgress, StoreError> {
+    index.check_entry(group)?;
+    let profile = crate::program_wire::execution_profile(group)?;
+    if !matches!(
+        profile,
+        ScriptProfile::FinalizationRegistry68 | ScriptProfile::FinalizationRegistry69
+    ) {
+        return Err(crate::store::incompatible_format());
+    }
     let Some(limit) = input.limit() else {
         return Ok(DeliveryProgress::Rejected);
     };
@@ -162,13 +195,7 @@ fn run_attempt<G: StoreGroup>(
         remaining: budget,
     };
     group.begin_delivery()?;
-    let result = execute(
-        group,
-        index,
-        limit,
-        &mut fuel,
-        ScriptProfile::FinalizationRegistry68,
-    );
+    let result = execute(group, index, limit, &mut fuel, profile);
     let (progress, _) = complete_delivery(group, fuel, result.map(|()| None), true)?;
     Ok(progress)
 }

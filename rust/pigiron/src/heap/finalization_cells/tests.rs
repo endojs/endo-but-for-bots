@@ -280,6 +280,10 @@ fn cleared_token_deletion_requires_cleanup_and_exact_companions() {
         pending: Option<Cell>,
     }
     impl<G: StoreGroup> CurrentIndex<G> for Index {
+        fn check_entry(&self, _: &G) -> Result<(), StoreError> {
+            unreachable!("the point fixture does not open a delivery")
+        }
+
         fn collection(&mut self, _: &mut G) -> Result<Option<NonZeroU64>, StoreError> {
             Ok(Some(cell_id(1)))
         }

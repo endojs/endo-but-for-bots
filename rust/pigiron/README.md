@@ -774,6 +774,14 @@ without walking all pending entries.
 The [memory history tests](src/store/finalization_eligibility/history/tests.rs)
 check that group rollback restores the prior clock and locators using only changed
 registrations.
+The [successor guest tests](src/vm/finalizer_job/tests/successor.rs) install
+actual profile 69 artifacts on disposable writers and run ordinary scripts,
+GC and separate finalizer calls.
+They compare logical points, fuel and ordered outputs across memory and layout 6.
+They also exercise a failed ordinary input that unregisters both synchronously
+and from a Promise reaction, followed by exact replay.
+The writer selects the Code profile for all joins, including suspended functions,
+generators, class plans, closures and templates.
 Guest publication and restart on profile 69 remain open.
 
 The [paired native diagnostics](src/sqlite/finalization_trace_tests.rs) exercise closures,

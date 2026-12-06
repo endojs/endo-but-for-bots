@@ -1,4 +1,4 @@
-//! Bounded traversal of the native-68 relationships supported by this
+//! Bounded traversal of the native registration relationships supported by this
 //! projection. Only a positive path report is exposed. This module cannot
 //! authenticate absence, edit the writer or dispatch a cleanup job.
 mod projection;
@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub use weak_paths::{PathCounts, WeakReferenceCounts};
 
 use super::{
-    corrupt, local_references,
+    corrupt,
     marker::{self, GraphBuilder, WeakLocator},
     problem, InventoryDirectory, LocalFact, LocalNode, LookupProgress, PointKey, StoreError,
     StoreErrorKind,
@@ -25,15 +25,15 @@ use crate::heap::finalization_reachability::{
     enumerations::joined as enumerations,
     finally, generator_relationships as generators, iterator_relationships as iterators,
     promise_relationships, property_relationships as properties, proxy_relationships as proxies,
-    references::finally_edges,
+    references::{finally_edges, local_references_for},
     relationships::{Image, Joined},
     scalar_relationships as scalars,
     spreads::joined as spreads,
-    templates, verified_slots, Identity,
+    templates, verified_slots, Identity, RegistrationProfile,
 };
 use crate::store::finalization_eligibility::{history::HistoryView, Order};
 use crate::{
-    compiler::{ScriptProfile, ScriptProgram},
+    compiler::ScriptProgram,
     program_wire::{code_key, load_for_profile, MAX_BYTES},
     store::Space,
 };
@@ -73,7 +73,7 @@ fn read_code(
 ) -> Result<VerifiedCode, StoreError> {
     let value = reread(directory, grant, &code_key(&artifact), MAX_BYTES)?
         .ok_or_else(|| corrupt("missing suspension Code"))?;
-    let program = load_for_profile(&value, ScriptProfile::FinalizationRegistry68)
+    let program = load_for_profile(&value, directory.registration_profile().script())
         .map_err(|_| corrupt("invalid suspension Code"))?;
     if program.identity() != Some(artifact) {
         return Err(corrupt("wrong suspension Code identity"));
@@ -92,10 +92,10 @@ fn cached_code<'a>(
     grant: &Reads,
     artifact: [u8; 32],
 ) -> Result<&'a ScriptProgram, StoreError> {
-    if let Some(hit) = cache
-        .as_ref()
-        .filter(|hit| hit.program.identity() == Some(artifact))
-    {
+    if let Some(hit) = cache.as_ref().filter(|hit| {
+        hit.program.profile() == directory.registration_profile().script()
+            && hit.program.identity() == Some(artifact)
+    }) {
         // A verified cache hit discharges the same logical point and payload
         // as a cold reread. No private I/O grant is consumed by a hit.
         grant.fuel.unit()?;
@@ -110,6 +110,7 @@ fn cached_code<'a>(
 }
 
 struct ProjectionImage {
+    profile: RegistrationProfile,
     weak: Image,
     authority: authority::Image,
     generators: generators::Image,
@@ -143,16 +144,17 @@ struct ProjectionImage {
 }
 
 impl ProjectionImage {
-    fn new(graph: GraphBuilder) -> Self {
+    fn new(graph: GraphBuilder, profile: RegistrationProfile) -> Self {
         Self {
+            profile,
             weak: Default::default(),
-            authority: Default::default(),
+            authority: authority::Image::for_profile(profile),
             generators: Default::default(),
             binary: Default::default(),
-            templates: Default::default(),
+            templates: templates::Image::for_profile(profile),
             proxies: Default::default(),
-            closures: Default::default(),
-            classes: Default::default(),
+            closures: closures::Image::for_profile(profile),
+            classes: classes::Image::for_profile(profile),
             parked: Default::default(),
             iterators: Default::default(),
             scalars: Default::default(),
@@ -162,7 +164,7 @@ impl ProjectionImage {
             prototypes: Default::default(),
             frames: Default::default(),
             slot_contexts: Default::default(),
-            sites: Default::default(),
+            sites: async_sites::Image::for_profile(profile),
             scheduler: Default::default(),
             external_ids: Default::default(),
             bridge: Default::default(),
@@ -212,7 +214,7 @@ impl ProjectionImage {
                 )
             )
         {
-            let Some(facts) = local_references(key, value)? else {
+            let Some(facts) = local_references_for(self.profile, key, value)? else {
                 return Err(corrupt("unknown internal handler header"));
             };
             let [LocalFact::InternalHandlerHeader { owner, generator }] = facts.as_slice() else {
@@ -269,7 +271,7 @@ impl ProjectionImage {
         if self.collections.observe(key, value)? {
             return Ok(());
         }
-        let facts = local_references(key, value)?.ok_or_else(|| {
+        let facts = local_references_for(self.profile, key, value)?.ok_or_else(|| {
             problem(
                 StoreErrorKind::UnsupportedFormat,
                 format!("unclassified projection key {key:?}"),
@@ -1166,7 +1168,7 @@ fn an_unknown_address_never_becomes_an_empty_edge_list() {
         space: crate::store::Space::Execution,
         key: b"unknown-saved-value/".to_vec(),
     };
-    let mut image = ProjectionImage::new(GraphBuilder::default());
+    let mut image = ProjectionImage::new(GraphBuilder::default(), RegistrationProfile::Active);
     assert_eq!(
         image.observe(&key, &[0]).unwrap_err().kind,
         StoreErrorKind::UnsupportedFormat
@@ -1175,7 +1177,7 @@ fn an_unknown_address_never_becomes_an_empty_edge_list() {
 
 #[test]
 fn an_issued_scheduler_id_cannot_be_reused_for_another_record_family() {
-    let mut image = ProjectionImage::new(GraphBuilder::default());
+    let mut image = ProjectionImage::new(GraphBuilder::default(), RegistrationProfile::Active);
     let key = crate::heap::promise::allocation_key();
     image.observe(&key, &2u64.to_be_bytes()).unwrap();
     image.claim_scheduler_id(1).unwrap();

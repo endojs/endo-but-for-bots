@@ -1,4 +1,4 @@
-//! Local profile-68 roles for roots, enrollment and executable artifacts.
+//! Local roles for roots, enrollment and executable artifacts.
 //!
 //! Registration indexes, markers, and grants carry verification data. A later
 //! graph pass checks their companions before they can establish reachability.
@@ -10,7 +10,7 @@ use crate::{
     vm::Cell,
 };
 
-use super::{Identity, PROFILE};
+use super::{Identity, RegistrationProfile, PROFILE};
 use crate::heap::{
     compartment, corrupt, decode_value_for_profile, promise::MAX_VALUE_BYTES, u32_record,
     u64_record, ObjectId, NAMED_ROOT_PREFIX,
@@ -219,10 +219,14 @@ fn execution(key: &[u8], record: &[u8]) -> Result<Option<Role>, StoreError> {
     Ok(None)
 }
 
-fn code(key: &[u8], record: &[u8]) -> Result<Role, StoreError> {
+fn code(profile: RegistrationProfile, key: &[u8], record: &[u8]) -> Result<Role, StoreError> {
     let identity = digest(key)?;
-    let program =
-        load_for_profile(record, PROFILE).map_err(|_| corrupt("invalid profile-68 artifact"))?;
+    let program = load_for_profile(record, profile.script()).map_err(|_| {
+        corrupt(match profile {
+            RegistrationProfile::Active => "invalid profile-68 artifact",
+            RegistrationProfile::Cleanup => "invalid profile-69 artifact",
+        })
+    })?;
     if program.identity() != Some(identity) {
         return Err(corrupt("code artifact digest disagrees with its key"));
     }
@@ -238,11 +242,19 @@ fn code(key: &[u8], record: &[u8]) -> Result<Role, StoreError> {
 // FINREACH-COVERAGE-1: decode only this tranche's local roles. Unknown points
 // remain unclassified, even when a known family shares their key in another space.
 pub(super) fn decode_point(key: &PointKey, record: &[u8]) -> Result<Option<Role>, StoreError> {
+    decode_point_for(RegistrationProfile::Active, key, record)
+}
+
+pub(super) fn decode_point_for(
+    profile: RegistrationProfile,
+    key: &PointKey,
+    record: &[u8],
+) -> Result<Option<Role>, StoreError> {
     match key.space {
         Space::Root => root(&key.key, record),
         Space::Heap => compartment_metadata(&key.key, record),
         Space::Execution => execution(&key.key, record),
-        Space::Code => code(&key.key, record).map(Some),
+        Space::Code => code(profile, &key.key, record).map(Some),
         Space::Allocation if key.key == b"script-compartment" => {
             Ok(Some(Role::GuestAllocationFrontier {
                 last: nonzero_guest(record)?,

@@ -6,17 +6,29 @@ use crate::{
         finalization_inventory::{Budget, FinalizationInventorySource, InventoryResult},
         MemoryStore, Store, StoreErrorKind,
     },
-    vm::{create_finalization_cells_compartment, run_delivery, DeliveryProgress},
+    vm::{
+        create_finalization_cells_compartment, provision_cleanup_trial, run_delivery,
+        DeliveryProgress,
+    },
 };
 
 use super::*;
 
 type Rows = Vec<(PointKey, Vec<u8>)>;
 
-fn guest_rows() -> Rows {
+fn guest_rows(registration_profile: RegistrationProfile) -> Rows {
     let store = MemoryStore::new();
     let mut group = store.begin(None).unwrap();
-    create_finalization_cells_compartment(&mut group, 0, &[]).unwrap();
+    match registration_profile {
+        RegistrationProfile::Active => {
+            create_finalization_cells_compartment(&mut group, 0, &[]).unwrap();
+        }
+        RegistrationProfile::Cleanup => {
+            group.select_cleanup_trial().unwrap();
+            provision_cleanup_trial(&mut group, 0, &[]).unwrap();
+        }
+    }
+    let profile = registration_profile.script();
     let script = r#"
         const waiting = new Promise(() => {});
         const kept = {};
@@ -39,15 +51,15 @@ fn guest_rows() -> Rows {
         }
         close();
     "#;
-    let artifact = compile_artifact_for_profile(script, PROFILE).unwrap();
-    install_for_profile(&mut group, 0, &artifact, PROFILE).unwrap();
+    let artifact = compile_artifact_for_profile(script, profile).unwrap();
+    install_for_profile(&mut group, 0, &artifact, profile).unwrap();
     let result = run_delivery(&mut group, 0, script, 300_000).unwrap();
     assert!(
         matches!(result, DeliveryProgress::Quiescent { .. }),
         "{result:?}"
     );
 
-    let source = group.finalization_inventory().unwrap();
+    let source = group.registration_inventory().unwrap();
     let budget = Budget {
         record_operations: 32,
         logical_bytes: 1_048_640,
@@ -80,12 +92,12 @@ fn frame_headers(rows: &Rows) -> Vec<(u64, SuspendedHeader)> {
         .collect()
 }
 
-fn program(rows: &Rows, header: SuspendedHeader) -> ScriptProgram {
+fn program(rows: &Rows, header: SuspendedHeader, profile: RegistrationProfile) -> ScriptProgram {
     let (_, bytes) = rows
         .iter()
         .find(|(key, _)| key.space == Space::Code && key.key == header.artifact)
         .unwrap();
-    load_for_profile(bytes, PROFILE).unwrap()
+    load_for_profile(bytes, profile.script()).unwrap()
 }
 
 fn assert_corrupt(result: Result<VerifiedSite<'_>, StoreError>) {
@@ -94,10 +106,19 @@ fn assert_corrupt(result: Result<VerifiedSite<'_>, StoreError>) {
 
 #[test]
 fn guest_plain_arrow_class_method_and_iterator_close_match_verified_sites() {
-    let rows = guest_rows();
+    assert_guest_sites(RegistrationProfile::Active);
+}
+
+#[test]
+fn cleanup_guest_plain_arrow_class_method_and_iterator_close_match_verified_sites() {
+    assert_guest_sites(RegistrationProfile::Cleanup);
+}
+
+fn assert_guest_sites(profile: RegistrationProfile) {
+    let rows = guest_rows(profile);
     let frames = frame_headers(&rows);
     assert_eq!(frames.len(), 4);
-    let mut image = Image::default();
+    let mut image = Image::for_profile(profile);
     for (key, record) in &rows {
         image.observe(key, record).unwrap();
     }
@@ -107,7 +128,7 @@ fn guest_plain_arrow_class_method_and_iterator_close_match_verified_sites() {
     let mut class_methods = 0;
     let mut closes = 0;
     for (continuation, header) in frames {
-        let code = program(&rows, header);
+        let code = program(&rows, header, profile);
         let verified = image.verify(continuation, header, &code).unwrap();
         let entry = &code.functions()[header.function as usize - 1];
         assert_eq!(verified.site.operand_count, header.operand_count as usize);
@@ -129,14 +150,14 @@ fn guest_plain_arrow_class_method_and_iterator_close_match_verified_sites() {
 
 #[test]
 fn wrong_code_scope_coordinates_dimensions_or_close_selector_fail() {
-    let rows = guest_rows();
+    let rows = guest_rows(RegistrationProfile::Active);
     let frames = frame_headers(&rows);
     let (continuation, header) = frames
         .iter()
         .copied()
         .find(|(_, header)| header.await_offset >> 31 != 0)
         .unwrap();
-    let code = program(&rows, header);
+    let code = program(&rows, header, RegistrationProfile::Active);
     let mut complete = Image::default();
     let mut missing_close = Image::default();
     let mut wrong_close = Image::default();
@@ -206,4 +227,35 @@ fn wrong_code_scope_coordinates_dimensions_or_close_selector_fail() {
     ] {
         assert_corrupt(complete.verify(continuation, changed, &code));
     }
+}
+
+#[test]
+fn cleanup_sites_require_both_the_cleanup_tuple_and_the_frame_artifact() {
+    let cleanup = RegistrationProfile::Cleanup;
+    let script = "async function wait() { await 1; }";
+    let cleanup_artifact = compile_artifact_for_profile(script, cleanup.script()).unwrap();
+    let cleanup_code = load_for_profile(cleanup_artifact.bytes(), cleanup.script()).unwrap();
+    let active_artifact = compile_artifact_for_profile(script, PROFILE).unwrap();
+    let active_code = load_for_profile(active_artifact.bytes(), PROFILE).unwrap();
+
+    let image = Image::for_profile(cleanup);
+    image
+        .check_code(cleanup_artifact.identity(), &cleanup_code)
+        .unwrap();
+    for (artifact, program) in [
+        (active_artifact.identity(), &active_code),
+        (active_artifact.identity(), &cleanup_code),
+    ] {
+        assert_eq!(
+            image.check_code(artifact, program).unwrap_err().kind,
+            StoreErrorKind::Corrupt
+        );
+    }
+    assert_eq!(
+        Image::default()
+            .check_code(cleanup_artifact.identity(), &cleanup_code)
+            .unwrap_err()
+            .kind,
+        StoreErrorKind::Corrupt
+    );
 }

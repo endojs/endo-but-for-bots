@@ -302,12 +302,30 @@ pub(crate) fn validated_token_cell<G: StoreGroup>(
     Ok((cell, keys))
 }
 
+pub(super) fn admits_registry(profile: ScriptProfile) -> bool {
+    match profile {
+        ScriptProfile::FinalizationRegistry68 => true,
+        #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+        ScriptProfile::FinalizationRegistry69 => true,
+        _ => false,
+    }
+}
+
+fn registry_profile(format: &str) -> Option<ScriptProfile> {
+    match format {
+        crate::store::FINALIZATION_CELLS_FORMAT => Some(ScriptProfile::FinalizationRegistry68),
+        #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+        crate::store::FINALIZATION_CLEANUP_FORMAT => Some(ScriptProfile::FinalizationRegistry69),
+        _ => None,
+    }
+}
+
 fn read_token_cell<G: StoreGroup>(
     group: &mut G,
     range: &TokenRange,
     hit: FinalizationTokenIndexHit,
 ) -> Result<(NonZeroU64, [PointKey; 3], Vec<u8>), StoreError> {
-    if group.checkpoint_format() != crate::store::FINALIZATION_CELLS_FORMAT {
+    if registry_profile(group.checkpoint_format()).is_none() {
         return Err(crate::store::incompatible_format());
     }
     let issued = group
@@ -350,9 +368,8 @@ impl<G: StoreGroup> Heap<'_, G> {
         held: &Value,
         charged_width: usize,
     ) -> Result<(), StoreError> {
-        if self.group.checkpoint_format() != crate::store::FINALIZATION_CELLS_FORMAT {
-            return Err(crate::store::incompatible_format());
-        }
+        let profile = registry_profile(self.group.checkpoint_format())
+            .ok_or_else(crate::store::incompatible_format)?;
         let scope = token
             .map(|token| self.finalization_token_range(owner, token))
             .transpose()?;
@@ -361,7 +378,7 @@ impl<G: StoreGroup> Heap<'_, G> {
             token.map(weak::WeakKey::as_bytes),
             charged_width,
         )?;
-        let held = weak::encode_payload(ScriptProfile::FinalizationRegistry68, held)?;
+        let held = weak::encode_payload(profile, held)?;
         decode_held(&held, charged_width)?;
         let allocator = allocation_key();
         let last = self.group.read_bounded(&allocator, size_of::<u64>())?;
@@ -403,7 +420,7 @@ impl<G: StoreGroup> Heap<'_, G> {
     ) -> Result<NonZeroU64, StoreError> {
         #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
         if self.cleanup_index.is_some() {
-            return self.delete_during_cleanup(range, hit);
+            return self.delete_with_history(range, hit);
         }
         let (cell, keys) = validated_token_cell(self.group, range, hit)?;
         self.stage(&keys.map(Change::Delete))?;
@@ -411,7 +428,7 @@ impl<G: StoreGroup> Heap<'_, G> {
     }
 
     #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
-    fn delete_during_cleanup(
+    fn delete_with_history(
         &mut self,
         range: &TokenRange,
         hit: FinalizationTokenIndexHit,

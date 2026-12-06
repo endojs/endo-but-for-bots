@@ -93,6 +93,49 @@ fn assert_corrupt<T: core::fmt::Debug>(result: Result<T, StoreError>, reason: &s
     assert!(error.diagnostic.contains(reason), "{}", error.diagnostic);
 }
 
+// FINREACH-COVERAGE-1, CLEANUP69-TUPLE-1
+#[test]
+fn unreferenced_code_must_match_the_registration_profile() {
+    use super::super::references::{local_references, local_references_for};
+
+    let active = RegistrationProfile::Active;
+    let cleanup = RegistrationProfile::Cleanup;
+    for (profile, crossed) in [(active, cleanup), (cleanup, active)] {
+        let artifact = compile_artifact_for_profile("() => 1;", profile.script()).unwrap();
+        let (key, bytes) = code(&artifact);
+
+        let mut image = Image::for_profile(profile);
+        assert!(image.observe(&key, &bytes).unwrap());
+        assert_eq!(check_all(&image).unwrap(), vec![Joined::NoEdges]);
+        assert_eq!(
+            image.artifact(artifact.identity()).unwrap(),
+            Artifact {
+                source: load_for_profile(&bytes, profile.script())
+                    .unwrap()
+                    .source_digest()
+                    .unwrap(),
+                functions: 1,
+            }
+        );
+        assert_eq!(
+            local_references_for(profile, &key, &bytes).unwrap(),
+            Some(vec![])
+        );
+
+        let mut crossed_image = Image::for_profile(crossed);
+        assert_corrupt(crossed_image.observe(&key, &bytes), "artifact");
+        assert_eq!(crossed_image.next_key(None), None);
+        assert_corrupt(local_references_for(crossed, &key, &bytes), "artifact");
+        if profile == active {
+            assert!(Image::default().observe(&key, &bytes).unwrap());
+            assert_eq!(local_references(&key, &bytes).unwrap(), Some(vec![]));
+        } else {
+            assert_corrupt(Image::default().observe(&key, &bytes), "profile-68");
+            assert_corrupt(local_references(&key, &bytes), "profile-68");
+        }
+    }
+}
+
 #[test]
 fn verified_code_and_numeric_grants_can_be_unused_but_executables_need_an_exact_home_grant() {
     let artifact = compile_artifact_for_profile("() => 1;", PROFILE).unwrap();

@@ -91,6 +91,14 @@ pub(crate) type EligibilityBinding = Rc<RefCell<GroupEligibility>>;
 
 type Delta = BTreeMap<PointKey, Option<Vec<u8>>>;
 
+fn registration_format(format: &str) -> bool {
+    #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+    if format == super::FINALIZATION_CLEANUP_FORMAT {
+        return true;
+    }
+    format == super::FINALIZATION_CELLS_FORMAT
+}
+
 fn is_finalization_token(key: &PointKey) -> bool {
     key.space == super::Space::Heap && key.key.first() == Some(&TOKEN_INDEX)
 }
@@ -458,7 +466,7 @@ impl MemoryGroup<'_> {
 
     #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
     fn check_eligibility_writer(&self) -> Result<(), StoreError> {
-        if self.format != super::FINALIZATION_CELLS_FORMAT {
+        if !registration_format(self.format) {
             return Err(incompatible_format());
         }
         if !self.live || self.delivery.is_some() || self.store.image.borrow().pending.is_some() {
@@ -516,7 +524,17 @@ impl MemoryGroup<'_> {
     /// Heap operations and Script admission require their own authenticated tuple.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn select_finalization_cells_format(&mut self) -> Result<(), StoreError> {
-        self.select_format(super::FINALIZATION_CELLS_FORMAT)?;
+        self.select_registration_format(super::FINALIZATION_CELLS_FORMAT)
+    }
+
+    #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+    pub(crate) fn select_cleanup_trial(&mut self) -> Result<(), StoreError> {
+        self.select_registration_format(super::FINALIZATION_CLEANUP_FORMAT)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn select_registration_format(&mut self, format: &'static str) -> Result<(), StoreError> {
+        self.select_format(format)?;
         self.store
             .image
             .borrow_mut()
@@ -549,7 +567,7 @@ impl MemoryGroup<'_> {
     fn abort(&mut self) {
         if self.live {
             let mut image = self.store.image.borrow_mut();
-            if self.format == super::FINALIZATION_CELLS_FORMAT {
+            if registration_format(self.format) {
                 for key in self.sealed.keys() {
                     image.restore_finalization_token(key);
                 }
@@ -577,7 +595,7 @@ impl MemoryGroup<'_> {
             };
             let present = value.is_some();
             delta.insert(key.clone(), value);
-            if format == super::FINALIZATION_CELLS_FORMAT && is_finalization_token(key) {
+            if registration_format(format) && is_finalization_token(key) {
                 store
                     .image
                     .borrow_mut()
@@ -651,7 +669,7 @@ impl StoreGroup for MemoryGroup<'_> {
         self.select_format(COALESCING_FORMAT)
     }
     fn supports_consumer_message_delivery(&self) -> bool {
-        self.format != super::FINALIZATION_CELLS_FORMAT
+        !registration_format(self.format)
     }
 
     fn fail_group(&mut self) {
@@ -1364,7 +1382,7 @@ impl StoreGroup for MemoryGroup<'_> {
         assert!(self.delivery.is_none(), "delivery is active");
         let result = Self::stage_records(self.store, self.format, &mut self.sealed, changes);
         #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
-        if result.is_ok() && self.format == super::FINALIZATION_CELLS_FORMAT {
+        if result.is_ok() && registration_format(self.format) {
             let image = self.store.image.borrow();
             for change in changes {
                 let (key, present) = match change {
@@ -1464,7 +1482,7 @@ impl StoreGroup for MemoryGroup<'_> {
         after: Option<core::num::NonZeroU64>,
     ) -> Result<Option<super::FinalizationTokenIndexHit>, StoreError> {
         self.assert_open();
-        if self.format != super::FINALIZATION_CELLS_FORMAT || cfg!(target_arch = "wasm32") {
+        if !registration_format(self.format) || cfg!(target_arch = "wasm32") {
             return Err(incompatible_format());
         }
         let after = after.map(|cell| range.index_key(cell));
@@ -1514,7 +1532,7 @@ impl StoreGroup for MemoryGroup<'_> {
 
     fn read_finalization_held_len(&mut self, key: &PointKey) -> Result<Option<usize>, StoreError> {
         self.assert_open();
-        if self.format != super::FINALIZATION_CELLS_FORMAT || cfg!(target_arch = "wasm32") {
+        if !registration_format(self.format) || cfg!(target_arch = "wasm32") {
             return Err(incompatible_format());
         }
         if key.space != super::Space::Heap || decode_cell_key(&key.key, HELD).is_err() {
@@ -1610,7 +1628,7 @@ impl StoreGroup for MemoryGroup<'_> {
         let delivery = self.delivery.take().expect("no active delivery");
         self.completed = completed;
         #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
-        if self.format == super::FINALIZATION_CELLS_FORMAT {
+        if registration_format(self.format) {
             let image = self.store.image.borrow();
             for (key, value) in &delivery.records {
                 self.inventory.edit(&image.records, key, value.is_some());
@@ -1623,7 +1641,7 @@ impl StoreGroup for MemoryGroup<'_> {
     fn discard_delivery(&mut self) -> Result<(), StoreError> {
         self.assert_open();
         let delivery = self.delivery.take().expect("no active delivery");
-        if self.format == super::FINALIZATION_CELLS_FORMAT {
+        if registration_format(self.format) {
             let mut image = self.store.image.borrow_mut();
             for key in delivery
                 .records
@@ -1647,7 +1665,9 @@ impl StoreGroup for MemoryGroup<'_> {
     fn commit(mut self, next: NextHead, retire: &[String]) -> Publication {
         self.assert_open();
         #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
-        if self.disposable_eligibility.is_some() {
+        if self.disposable_eligibility.is_some()
+            || self.format == super::FINALIZATION_CLEANUP_FORMAT
+        {
             return Publication::Failed(incompatible_format());
         }
         assert!(self.delivery.is_none(), "delivery is active");

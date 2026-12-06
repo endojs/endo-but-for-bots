@@ -1,6 +1,6 @@
-//! Local graph roles for the format-68 diagnostic inventory.
+//! Local graph roles for native registration inventories.
 //!
-//! The caller supplies records from an admitted native-68 view. Decoding one
+//! The caller supplies records from one bound registration view. Decoding one
 //! point does not validate its owner, endpoints, issuer, or companions, and
 //! never establishes that the view or a mark is complete.
 
@@ -18,7 +18,25 @@ use super::{
     weak, DynamicSymbolId, Native, Object, ObjectId, Value, FINALIZATION_REGISTRY_TAG,
 };
 
+// The two tuples share v34 value encodings. Code and its dependent joins
+// must use the exact writer profile instead of this common codec selection.
 const PROFILE: ScriptProfile = ScriptProfile::FinalizationRegistry68;
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum RegistrationProfile {
+    #[default]
+    Active,
+    Cleanup,
+}
+
+impl RegistrationProfile {
+    pub(crate) fn script(self) -> ScriptProfile {
+        match self {
+            Self::Active => ScriptProfile::FinalizationRegistry68,
+            Self::Cleanup => ScriptProfile::FinalizationRegistry69,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Identity {

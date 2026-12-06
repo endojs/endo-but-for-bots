@@ -1,4 +1,4 @@
-//! Local reference inspection on native format 68. These facts are
+//! Local reference inspection on native logical records. These facts are
 //! provisional until the complete source and all companions have been checked.
 
 use core::num::NonZeroU64;
@@ -10,7 +10,7 @@ pub use builders::{EnumerationName, SpreadPart};
 
 use super::{
     async_frames, async_from_sync, closures, combinators, finally, iterators, maps, objects,
-    promises, properties, roots, sets, Identity, PointRole,
+    promises, properties, roots, sets, Identity, PointRole, RegistrationProfile,
 };
 pub use super::{async_frames::ValueEncoding as AsyncValueEncoding, objects::Allocator};
 pub use crate::heap::continuation::PendingKind as AsyncCompletion;
@@ -811,6 +811,14 @@ pub fn local_references(
     key: &PointKey,
     record: &[u8],
 ) -> Result<Option<Vec<LocalFact>>, StoreError> {
+    local_references_for(RegistrationProfile::Active, key, record)
+}
+
+pub(crate) fn local_references_for(
+    profile: RegistrationProfile,
+    key: &PointKey,
+    record: &[u8],
+) -> Result<Option<Vec<LocalFact>>, StoreError> {
     let mut facts = Vec::new();
     if generators::decode(&mut facts, key, record)? {
         return Ok(Some(facts));
@@ -852,7 +860,7 @@ pub fn local_references(
         }
     } else if let Some(role) = objects::decode_point(key, record)? {
         object(&mut facts, role);
-    } else if let Some(role) = roots::decode_point(key, record)? {
+    } else if let Some(role) = roots::decode_point_for(profile, key, record)? {
         root(&mut facts, role);
     } else if let Some(role) = properties::decode_point(key, record)? {
         property(&mut facts, role);

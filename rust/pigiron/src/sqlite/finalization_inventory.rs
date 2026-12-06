@@ -32,7 +32,7 @@ impl SqliteGroup<'_> {
         self.registration_inventory()
     }
 
-    pub(super) fn registration_inventory(
+    pub(crate) fn registration_inventory(
         &self,
     ) -> Result<SqliteFinalizationInventory<'_>, StoreError> {
         if !matches!(
@@ -79,6 +79,15 @@ impl SqliteFinalizationInventory<'_> {
 }
 
 impl InventoryReader for SqliteFinalizationInventory<'_> {
+    fn registration_profile(&self) -> crate::heap::finalization_reachability::RegistrationProfile {
+        use crate::heap::finalization_reachability::RegistrationProfile;
+        match self.layout {
+            Layout::FinalizationCells => RegistrationProfile::Active,
+            Layout::FinalizationCleanup => RegistrationProfile::Cleanup,
+            _ => unreachable!("checked registration layout"),
+        }
+    }
+
     fn identity(&self) -> &Rc<()> {
         &self.identity
     }

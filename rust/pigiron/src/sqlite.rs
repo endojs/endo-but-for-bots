@@ -39,7 +39,8 @@ use crate::store::{
     COALESCING_FORMAT, CONSUMER_MESSAGE_DELIVERY_FORMAT,
     DERIVED_CLASSES_CONSUMER_MESSAGE_DELIVERY_FORMAT, DERIVED_CLASSES_FORMAT,
     DURABLE_SET_CONSUMER_MESSAGE_DELIVERY_FORMAT, DURABLE_SET_FORMAT, EXACT_MATH_FORMAT,
-    EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FINALIZATION_CELLS_FORMAT, FORMAT, FOR_IN_FORMAT,
+    EXCEPTION_FORMAT, EXPONENTIATION_FORMAT, FINALIZATION_CELLS_FORMAT,
+    FINALIZATION_CLEANUP_FORMAT, FORMAT, FOR_IN_FORMAT,
     GENERATORS_CONSUMER_MESSAGE_DELIVERY_FORMAT, GENERATORS_FORMAT, GUEST_SYMBOLS_FORMAT,
     ITERATORS_FORMAT, JSON_CONSUMER_MESSAGE_DELIVERY_FORMAT, JSON_FORMAT,
     LARGE_BYTE_VIEWS_CONSUMER_MESSAGE_DELIVERY_FORMAT, LARGE_BYTE_VIEWS_FORMAT,
@@ -135,7 +136,6 @@ const PACKED_SET_LAYOUT: i64 = 3;
 const WEAK_COLLECTIONS_LAYOUT: i64 = 4;
 const FINALIZATION_CELLS_LAYOUT: i64 = 5;
 const FINALIZATION_CLEANUP_LAYOUT: i64 = 6;
-const FINALIZATION_CLEANUP_FORMAT: &str = "69";
 #[cfg(all(test, feature = "gc-queries"))]
 mod cleanup_layout_tests;
 
@@ -904,6 +904,11 @@ impl SqliteStore {
         Self::open_layout(path.as_ref(), Some(FINALIZATION_CELLS_LAYOUT))
     }
 
+    #[cfg(all(test, feature = "gc-queries"))]
+    pub(crate) fn open_cleanup_trial(path: impl AsRef<Path>) -> Result<Self, StoreError> {
+        Self::open_layout(path.as_ref(), Some(FINALIZATION_CLEANUP_LAYOUT))
+    }
+
     fn open_layout(path: &Path, required_layout: Option<i64>) -> Result<Self, StoreError> {
         let path = std::path::absolute(path)
             .map_err(|error| problem(StoreErrorKind::Storage, error.to_string()))?;
@@ -1475,6 +1480,11 @@ impl SqliteStore {
 }
 
 impl SqliteGroup<'_> {
+    #[cfg(all(test, feature = "gc-queries"))]
+    pub(crate) fn select_cleanup_trial(&mut self) -> Result<(), StoreError> {
+        self.select_format(FINALIZATION_CLEANUP_FORMAT)
+    }
+
     fn select_format(&mut self, format: &'static str) -> Result<(), StoreError> {
         assert!(self.delivery.is_none(), "delivery is active");
         self.store.layout.check_profile(format)?;
@@ -1673,7 +1683,9 @@ impl SqliteGroup<'_> {
 
     pub fn commit(mut self, next: NextHead, retire: &[String]) -> Publication {
         #[cfg(all(test, feature = "gc-queries"))]
-        if self.cleanup_fixture.is_some() {
+        if self.cleanup_fixture.is_some()
+            || matches!(self.store.layout, Layout::FinalizationCleanup)
+        {
             return known_failure(problem(
                 StoreErrorKind::UnsupportedFormat,
                 "unpublished SQLite cleanup fixture cannot commit",

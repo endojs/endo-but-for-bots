@@ -431,3 +431,34 @@ consumed by cleanup after a successful collection.
 Keep the undo record proportional to changed registrations.
 Exercise these boundaries independently of VM activation or any public admission
 of profile 69.
+
+### Binding saved Code to the registration writer
+
+For FINREACH-COVERAGE-1 and CLEANUP69-TUPLE-1 derive the exact Script profile
+from the borrowed registration writer before projecting any point.
+The active format uses profile 68 and the cleanup successor uses profile 69.
+Both share the v34 value and intrinsic encodings.
+Code bytes, artifact identities and source digests are profile-specific.
+Check even unreferenced Code in the inventory under the selected profile.
+Carry that selection through grant joins, class plans, closure sites, templates,
+suspended async functions and generators, including cached Code rereads.
+Reject the other profile even when its source, manifest and instruction stream
+would otherwise agree.
+Require an independent history when preparing collection on the successor.
+Never select a profile from an artifact or from the mere presence of a history.
+
+Before activating the public tuple, exercise newly compiled successor programs
+on fresh private memory and layout 6 writers.
+Verify identical collection fuel and logical edits, with separate controls for
+crossed Code and prior format interpretation.
+Refuse publication through these private entry points.
+
+### Ordinary unregister between collection and cleanup
+
+For CLEANUP69-HISTORY-1 bind ordinary Script delivery and its FIFO reactions
+to the same current eligibility history used for cleanup.
+An unregister may remove both active and pending registrations for one token.
+A failed delivery must restore all of them and discard its own queued outputs.
+An exact replay must leave earlier sealed inputs intact, remove both order rows
+for each affected pending registration and leave unrelated pending cells eligible.
+Check both scopes against the next GC and the next separate finalizer call.

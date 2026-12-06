@@ -1,4 +1,4 @@
-//! Exact token access in the private format-68 writer view.
+//! Exact token access in private finalization writer views.
 
 mod image;
 #[cfg(feature = "gc-queries")]
@@ -37,6 +37,12 @@ const SEEK_AFTER: &str = token_seek!(">");
 
 impl SqliteGroup<'_> {
     fn check_finalization_view(&self) -> Result<(), StoreError> {
+        #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+        if self.format == FINALIZATION_CLEANUP_FORMAT
+            && matches!(self.store.layout, Layout::FinalizationCleanup)
+        {
+            return Ok(());
+        }
         if self.format != FINALIZATION_CELLS_FORMAT
             || !matches!(self.store.layout, Layout::FinalizationCells)
         {

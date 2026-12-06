@@ -170,6 +170,12 @@ impl<'a> InventoryDirectory<'a> {
 
     /// Only the private collection driver supplies a fuel balance. Its
     /// internal I/O grants must advance every funded attempt.
+    pub(super) fn registration_profile(
+        &self,
+    ) -> crate::heap::finalization_reachability::RegistrationProfile {
+        self.source.registration_profile()
+    }
+
     pub(crate) fn set_fuel(&mut self, fuel: Fuel) {
         self.fuel = fuel;
     }

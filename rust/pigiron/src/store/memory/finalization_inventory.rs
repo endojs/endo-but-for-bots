@@ -7,6 +7,7 @@ use std::{
 };
 
 use super::MemoryGroup;
+use crate::heap::finalization_reachability::RegistrationProfile;
 use crate::store::{
     finalization_inventory::{
         Budget, InventoryDirectory, InventoryProgress, InventoryReader, InventoryStep, Work,
@@ -103,6 +104,15 @@ impl MemoryGroup<'_> {
         if self.format != FINALIZATION_CELLS_FORMAT {
             return Err(incompatible_format());
         }
+        self.registration_inventory()
+    }
+
+    pub(crate) fn registration_inventory(
+        &self,
+    ) -> Result<MemoryFinalizationInventory<'_>, StoreError> {
+        if !super::registration_format(self.format) {
+            return Err(incompatible_format());
+        }
         if !self.live || self.delivery.is_some() {
             return Err(stale());
         }
@@ -130,6 +140,14 @@ impl MemoryFinalizationInventory<'_> {
 }
 
 impl InventoryReader for MemoryFinalizationInventory<'_> {
+    fn registration_profile(&self) -> RegistrationProfile {
+        match self.group.format {
+            FINALIZATION_CELLS_FORMAT => RegistrationProfile::Active,
+            crate::store::FINALIZATION_CLEANUP_FORMAT => RegistrationProfile::Cleanup,
+            _ => unreachable!("checked memory registration format"),
+        }
+    }
+
     fn identity(&self) -> &Rc<()> {
         &self.identity
     }

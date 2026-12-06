@@ -281,9 +281,7 @@ impl Object {
             [1] => Ok(Self::Ordinary),
             [weak::MAP_TAG] if profile.has_weak_collections() => Ok(Self::WeakMap),
             [weak::SET_TAG] if profile.has_weak_collections() => Ok(Self::WeakSet),
-            [FINALIZATION_REGISTRY_TAG]
-                if profile == crate::compiler::ScriptProfile::FinalizationRegistry68 =>
-            {
+            [FINALIZATION_REGISTRY_TAG] if finalization_cells::admits_registry(profile) => {
                 Ok(Self::FinalizationRegistry)
             }
             [pigiron_proxy_record::PROXY_TAG | pigiron_proxy_record::REVOKER_TAG, ..]
@@ -737,7 +735,7 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
         prototype: Option<&Value>,
     ) -> Result<ObjectId, StoreError> {
         let profile = self.script_profile();
-        if profile != crate::compiler::ScriptProfile::FinalizationRegistry68 {
+        if !finalization_cells::admits_registry(profile) {
             return Err(crate::store::incompatible_format());
         }
         let callback = weak::encode_payload(profile, callback)?;
@@ -786,7 +784,7 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
     }
 
     fn script_profile(&self) -> crate::compiler::ScriptProfile {
-        crate::program_wire::profile_for_format(self.group.checkpoint_format())
+        crate::program_wire::execution_profile_for_format(self.group.checkpoint_format())
             .unwrap_or(crate::compiler::ScriptProfile::Core)
     }
 

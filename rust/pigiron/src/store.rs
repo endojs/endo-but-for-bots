@@ -277,6 +277,11 @@ pub const WEAK_COLLECTIONS_FORMAT: &str = "67";
 
 /// Checkpoint format reserved for the native finalization-cell trial.
 pub const FINALIZATION_CELLS_FORMAT: &str = "68";
+#[cfg(any(
+    feature = "native-sqlite",
+    all(feature = "gc-queries", not(target_arch = "wasm32"))
+))]
+pub(crate) const FINALIZATION_CLEANUP_FORMAT: &str = "69";
 /// Number exponentiation with retained consumer invocation.
 pub const CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "21+consumer-invoke-1";
 /// Number bitwise operators with retained consumer invocation.

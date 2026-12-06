@@ -27,6 +27,7 @@ pub(crate) use locator::{inspect_with, GroupReader};
 /// and guest unregister. No pending state is supplied by the guest.
 #[cfg(test)]
 pub(crate) trait CurrentIndex<G> {
+    fn check_entry(&self, group: &G) -> Result<(), super::StoreError>;
     fn collection(
         &mut self,
         group: &mut G,

@@ -37,9 +37,12 @@ pub(crate) struct CleanupIndex {
 
 impl CleanupIndex {
     pub(crate) fn bind(group: &mut SqliteGroup<'_>) -> Result<Self, StoreError> {
-        if group.format != FINALIZATION_CELLS_FORMAT {
-            return Err(incompatible_format());
-        }
+        group.store.layout.check_profile(group.format)?;
+        let fresh = match group.format {
+            FINALIZATION_CELLS_FORMAT => true,
+            crate::store::FINALIZATION_CLEANUP_FORMAT => false,
+            _ => return Err(incompatible_format()),
+        };
         if group.connection.is_none() || group.delivery.is_some() || group.cleanup_fixture.is_some()
         {
             return Err(problem(
@@ -51,7 +54,11 @@ impl CleanupIndex {
         // Mark the writer disposable before staging anything, including on
         // the path that only installs the collection ordinal.
         group.cleanup_fixture = Some(Rc::clone(&writer));
-        group.apply(create)?;
+        if fresh {
+            group.apply(create)?;
+        } else {
+            group.apply(super::check_schema)?;
+        }
         Ok(Self {
             writer,
             owner_seeks: 0,
@@ -64,9 +71,9 @@ impl CleanupIndex {
         _: CollectionInput,
         budget: u64,
     ) -> Result<DeliveryProgress, StoreError> {
-        self.check(group)?;
+        self.check_entry(group)?;
         let (progress, edits) = {
-            let inventory = group.finalization_inventory()?;
+            let inventory = group.registration_inventory()?;
             let history = WriterHistory(group.connection.as_ref().expect("checked writer"));
             prepare_collection(&inventory, &history, budget)?
         };
@@ -157,6 +164,17 @@ impl CleanupIndex {
 }
 
 impl CurrentIndex<SqliteGroup<'_>> for CleanupIndex {
+    fn check_entry(&self, group: &SqliteGroup<'_>) -> Result<(), StoreError> {
+        self.check(group)?;
+        if group.delivery.is_some() || group.completed == u64::MAX {
+            return Err(problem(
+                StoreErrorKind::Conflict,
+                "SQLite input slot is unavailable",
+            ));
+        }
+        Ok(())
+    }
+
     fn collection(
         &mut self,
         group: &mut SqliteGroup<'_>,

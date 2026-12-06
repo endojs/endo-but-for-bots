@@ -10,7 +10,7 @@ use super::{
     closure_relationships::{CodeSite, SiteObligations},
     closures,
     references::LocalNode,
-    Identity, PROFILE,
+    Identity, RegistrationProfile, PROFILE,
 };
 use crate::{
     compiler::{ClassElementPlan, ClassRole, Op, ScriptProgram},
@@ -100,6 +100,7 @@ struct Parked {
 
 #[derive(Default)]
 pub(crate) struct Image {
+    profile: RegistrationProfile,
     keys: BTreeSet<Key>,
     classes: BTreeMap<ObjectId, ClassConstructor>,
     owned_objects: BTreeSet<ObjectId>,
@@ -151,6 +152,13 @@ fn kind_of(declaration: &crate::compiler::PrivateDeclaration) -> PrivateSlot {
 }
 
 impl Image {
+    pub(crate) fn for_profile(profile: RegistrationProfile) -> Self {
+        Self {
+            profile,
+            ..Self::default()
+        }
+    }
+
     /// True means the class join owns the candidate record's graph edges.
     pub(crate) fn observe(&mut self, key: &PointKey, record: &[u8]) -> Result<bool, StoreError> {
         let Some(role) = classes::decode_point(key, record)? else {
@@ -443,7 +451,7 @@ impl Image {
     }
 
     fn check_code(&self, constructor: ObjectId, program: &ScriptProgram) -> Result<(), StoreError> {
-        if program.profile() != PROFILE
+        if program.profile() != self.profile.script()
             || program.identity() != Some(self.closure(constructor)?.code)
         {
             return Err(corrupt("wrong verified Code for class plan"));
@@ -1084,7 +1092,7 @@ impl Image {
             || closure.compartment != site.home
             || closure.global != site.global
             || program.identity() != Some(site.artifact)
-            || program.profile() != PROFILE
+            || program.profile() != self.profile.script()
         {
             return Err(corrupt("wrong verified Code for closure class obligation"));
         }

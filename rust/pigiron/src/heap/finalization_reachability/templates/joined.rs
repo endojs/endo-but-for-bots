@@ -10,7 +10,7 @@ use crate::{
     compiler::{ScriptProgram, TemplateSegment},
     heap::{
         corrupt, decode_admitted_object,
-        finalization_reachability::PROFILE,
+        finalization_reachability::{RegistrationProfile, PROFILE},
         object_key,
         promise::{nonzero_word, MAX_VALUE_BYTES},
         property::{self, OwnProperty, ARRAY_LENGTH_PREFIX, EXTENSIBILITY_PREFIX},
@@ -58,6 +58,7 @@ struct EntryState {
 
 #[derive(Default)]
 pub(crate) struct Image {
+    profile: RegistrationProfile,
     sites: BTreeMap<Site, EntryState>,
     owned_points: BTreeMap<ObjectId, u64>,
     claimed_arrays: BTreeSet<ObjectId>,
@@ -75,6 +76,13 @@ fn heap_owner(key: &PointKey) -> Option<ObjectId> {
 }
 
 impl Image {
+    pub(crate) fn for_profile(profile: RegistrationProfile) -> Self {
+        Self {
+            profile,
+            ..Self::default()
+        }
+    }
+
     /// Count present native Heap points by object owner on the same inventory
     /// pass that supplies the site records. Native template arrays require an
     /// exact set of points, including absence of a prototype override.
@@ -170,7 +178,8 @@ impl Image {
         program: &ScriptProgram,
         mut read: impl FnMut(&PointKey, usize) -> Result<Option<Vec<u8>>, StoreError>,
     ) -> Result<Joined, StoreError> {
-        if program.profile() != PROFILE || program.identity() != Some(key.artifact()) {
+        if program.profile() != self.profile.script() || program.identity() != Some(key.artifact())
+        {
             return Err(corrupt("wrong Code identity or profile for template site"));
         }
         let segments = program

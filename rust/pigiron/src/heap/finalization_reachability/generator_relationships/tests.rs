@@ -1,21 +1,35 @@
 use crate::{
-    heap::finalization_reachability::{drain_relationships, promise_relationships},
+    heap::finalization_reachability::{
+        drain_relationships, promise_relationships, RegistrationProfile,
+    },
     program_wire::{compile_artifact_for_profile, install_for_profile, load_for_profile},
     store::{
         finalization_inventory::{Budget, FinalizationInventorySource, InventoryResult},
         MemoryStore, Store, StoreErrorKind,
     },
-    vm::{create_finalization_cells_compartment, run_delivery, DeliveryProgress},
+    vm::{
+        create_finalization_cells_compartment, provision_cleanup_trial, run_delivery,
+        DeliveryProgress,
+    },
 };
 
 use super::*;
 
 type Rows = Vec<(PointKey, Vec<u8>)>;
 
-fn guest_rows() -> Rows {
+fn guest_rows(registration_profile: RegistrationProfile) -> Rows {
     let store = MemoryStore::new();
     let mut group = store.begin(None).unwrap();
-    create_finalization_cells_compartment(&mut group, 0, &[]).unwrap();
+    match registration_profile {
+        RegistrationProfile::Active => {
+            create_finalization_cells_compartment(&mut group, 0, &[]).unwrap();
+        }
+        RegistrationProfile::Cleanup => {
+            group.select_cleanup_trial().unwrap();
+            provision_cleanup_trial(&mut group, 0, &[]).unwrap();
+        }
+    }
+    let profile = registration_profile.script();
     let script = r#"
         const kept = {};
         const waiting = new Promise(() => {});
@@ -32,16 +46,26 @@ fn guest_rows() -> Rows {
         async function* parked() { yield 1; }
         const c = parked();
         c.next();
+        async function* closing() {
+            const stream = {
+                [Symbol.asyncIterator]() { return this; },
+                next() { return { done: false, value: 1 }; },
+                return() { return waiting; }
+            };
+            for await (const value of stream) break;
+        }
+        const d = closing();
+        d.next();
     "#;
-    let artifact = compile_artifact_for_profile(script, PROFILE).unwrap();
-    install_for_profile(&mut group, 0, &artifact, PROFILE).unwrap();
+    let artifact = compile_artifact_for_profile(script, profile).unwrap();
+    install_for_profile(&mut group, 0, &artifact, profile).unwrap();
     let progress = run_delivery(&mut group, 0, script, 250_000).unwrap();
     assert!(
         matches!(progress, DeliveryProgress::Quiescent { .. }),
         "{progress:?}"
     );
 
-    let source = group.finalization_inventory().unwrap();
+    let source = group.registration_inventory().unwrap();
     let allowance = Budget {
         record_operations: 32,
         logical_bytes: 1_048_640,
@@ -67,9 +91,9 @@ fn guest_rows() -> Rows {
     }
 }
 
-fn observe(rows: &Rows) -> (Image, async_sites::Image) {
+fn observe(rows: &Rows, profile: RegistrationProfile) -> (Image, async_sites::Image) {
     let mut frame = Image::default();
-    let mut site = async_sites::Image::default();
+    let mut site = async_sites::Image::for_profile(profile);
     for (key, record) in rows {
         frame.observe(key, record).unwrap();
         site.observe(key, record).unwrap();
@@ -137,7 +161,7 @@ fn verify(
             .1
             .as_slice()
     });
-    let program = bytes.map(|code| load_for_profile(code, PROFILE).unwrap());
+    let program = bytes.map(|code| load_for_profile(code, sites.script_profile()).unwrap());
     image.verify(key, program.as_ref(), sites)
 }
 
@@ -150,9 +174,18 @@ fn expect_corrupt(result: Result<(), StoreError>) {
 }
 
 #[test]
-fn guest_sync_literal_async_delegate_and_parked_generator_all_join() {
-    let rows = guest_rows();
-    let (mut image, sites) = observe(&rows);
+fn guest_sync_literal_async_delegate_parked_and_closing_generators_all_join() {
+    assert_generator_sites(RegistrationProfile::Active);
+}
+
+#[test]
+fn cleanup_guest_sync_literal_async_delegate_parked_and_closing_generators_all_join() {
+    assert_generator_sites(RegistrationProfile::Cleanup);
+}
+
+fn assert_generator_sites(profile: RegistrationProfile) {
+    let rows = guest_rows(profile);
+    let (mut image, sites) = observe(&rows, profile);
     attested_owners(&rows, &mut image, true);
     let reverse = rows
         .iter()
@@ -175,7 +208,7 @@ fn guest_sync_literal_async_delegate_and_parked_generator_all_join() {
         reverses += usize::from(matches!(key, Key::Reverse(_)));
         cursor = Some(key);
     }
-    assert_eq!(frames.len(), 3);
+    assert_eq!(frames.len(), 4);
     assert_eq!(
         frames
             .iter()
@@ -188,14 +221,14 @@ fn guest_sync_literal_async_delegate_and_parked_generator_all_join() {
             .iter()
             .filter(|id| matches!(id, LocalNode::Continuation(_)))
             .count(),
-        2
+        3
     );
     assert_eq!(reverses, 1);
 }
 
 #[test]
 fn async_delegate_offset_must_match_the_verified_frame_site() {
-    let rows = guest_rows();
+    let rows = guest_rows(RegistrationProfile::Active);
     let mut changed = rows.clone();
     let (key, delegate) = changed
         .iter_mut()
@@ -208,7 +241,7 @@ fn async_delegate_offset_must_match_the_verified_frame_site() {
     let offset = u32::from_be_bytes(delegate[..4].try_into().unwrap());
     delegate[..4].copy_from_slice(&(offset ^ 1).to_be_bytes());
 
-    let (mut image, sites) = observe(&changed);
+    let (mut image, sites) = observe(&changed, RegistrationProfile::Active);
     attested_owners(&rows, &mut image, true);
     expect_corrupt(verify(
         &rows,
@@ -220,7 +253,7 @@ fn async_delegate_offset_must_match_the_verified_frame_site() {
 
 #[test]
 fn stale_completed_sync_brand_and_crossed_literal_reverse_fail() {
-    let rows = guest_rows();
+    let rows = guest_rows(RegistrationProfile::Active);
     let mut stale = rows.clone();
     let (reverse_key, _) = rows
         .iter()
@@ -250,7 +283,7 @@ fn stale_completed_sync_brand_and_crossed_literal_reverse_fail() {
         .find(|(key, _)| *key == object_key)
         .unwrap();
     *brand = Object::Generator(GeneratorStatus::Completed).encode();
-    let (mut image, sites) = observe(&stale);
+    let (mut image, sites) = observe(&stale, RegistrationProfile::Active);
     attested_owners(&rows, &mut image, true);
     expect_corrupt(verify(
         &rows,
@@ -266,7 +299,7 @@ fn stale_completed_sync_brand_and_crossed_literal_reverse_fail() {
         .unwrap();
     let index = u32::from_be_bytes(record[9..].try_into().unwrap());
     record[9..].copy_from_slice(&(index + 1).to_be_bytes());
-    let (mut image, sites) = observe(&crossed);
+    let (mut image, sites) = observe(&crossed, RegistrationProfile::Active);
     attested_owners(&rows, &mut image, true);
     verify(
         &rows,
@@ -291,7 +324,7 @@ fn stale_completed_sync_brand_and_crossed_literal_reverse_fail() {
 
 #[test]
 fn executing_generator_needs_its_exact_pending_reaction_and_parked_one_cannot_own_it() {
-    let rows = guest_rows();
+    let rows = guest_rows(RegistrationProfile::Active);
     let (await_key, await_record) = rows
         .iter()
         .find(|(key, _)| {
@@ -309,7 +342,7 @@ fn executing_generator_needs_its_exact_pending_reaction_and_parked_one_cannot_ow
         })
         .unwrap();
 
-    let (mut missing, sites) = observe(&rows);
+    let (mut missing, sites) = observe(&rows, RegistrationProfile::Active);
     attested_owners(&rows, &mut missing, false);
     expect_corrupt(verify(
         &rows,
@@ -322,7 +355,7 @@ fn executing_generator_needs_its_exact_pending_reaction_and_parked_one_cannot_ow
     let ResumeOwner::PendingReaction(index) = awaited.owner else {
         panic!("non-quiescent fixture")
     };
-    let (mut stale, sites) = observe(&rows);
+    let (mut stale, sites) = observe(&rows, RegistrationProfile::Active);
     attested_owners(&rows, &mut stale, true);
     stale
         .accept_resume(parked, awaited.awaited.0, index, 0)

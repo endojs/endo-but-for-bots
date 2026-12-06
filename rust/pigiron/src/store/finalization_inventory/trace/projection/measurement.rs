@@ -70,8 +70,7 @@ fn prepare(
                 return Ok(None);
             }
         }
-        let mut scan = Projection::with_fuel(source, fuel.clone())?;
-        scan.verification.history = history;
+        let mut scan = Projection::with_fuel(source, fuel.clone(), history)?;
         loop {
             let phase = scan.phase;
             boundary(phase, budget - fuel.remaining());

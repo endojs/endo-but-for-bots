@@ -75,6 +75,10 @@ impl Candidate {
 }
 
 impl InventoryReader for Candidate {
+    fn registration_profile(&self) -> crate::heap::finalization_reachability::RegistrationProfile {
+        crate::heap::finalization_reachability::RegistrationProfile::Active
+    }
+
     fn identity(&self) -> &Rc<()> {
         &self.identity
     }
@@ -436,6 +440,12 @@ fn exhausted_collection_ordinal_precedes_inventory_and_eligibility_work() {
         }
     }
     impl InventoryReader for Exhausted {
+        fn registration_profile(
+            &self,
+        ) -> crate::heap::finalization_reachability::RegistrationProfile {
+            crate::heap::finalization_reachability::RegistrationProfile::Active
+        }
+
         fn identity(&self) -> &Rc<()> {
             panic!("opened exhausted source")
         }

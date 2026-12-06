@@ -8,9 +8,9 @@
 
 use std::collections::{btree_map::Entry, BTreeMap};
 
-use super::{closures, roots, PROFILE};
+use super::{closures, roots, RegistrationProfile, PROFILE};
 use crate::{
-    compiler::{AwaitSite, ClassRole, LoopKind, Phase, ScriptProgram},
+    compiler::{AwaitSite, ClassRole, LoopKind, Phase, ScriptProfile, ScriptProgram},
     heap::{
         continuation::{
             async_frame_site, close_selector, FrameLayout, ResumeOwner, SuspendedHeader,
@@ -48,6 +48,7 @@ const CLOSE_SELECTOR_BYTES: usize = PENDING_PREFIX_BYTES + 1;
 
 #[derive(Default)]
 pub(crate) struct Image {
+    profile: RegistrationProfile,
     closures: BTreeMap<ObjectId, Closure>,
     brands: BTreeMap<ObjectId, Brand>,
     globals: BTreeMap<u64, ObjectId>,
@@ -72,6 +73,30 @@ fn insert<K: Ord, V>(map: &mut BTreeMap<K, V>, key: K, value: V) -> Result<(), S
 }
 
 impl Image {
+    pub(crate) fn for_profile(profile: RegistrationProfile) -> Self {
+        Self {
+            profile,
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn script_profile(&self) -> ScriptProfile {
+        self.profile.script()
+    }
+
+    pub(super) fn check_code(
+        &self,
+        artifact: [u8; 32],
+        program: &ScriptProgram,
+    ) -> Result<(), StoreError> {
+        if program.profile() != self.script_profile() || program.identity() != Some(artifact) {
+            return Err(corrupt(
+                "async site Code disagrees with frame tuple or identity",
+            ));
+        }
+        Ok(())
+    }
+
     pub(crate) fn observe(&mut self, key: &PointKey, record: &[u8]) -> Result<bool, StoreError> {
         let address = key.key.as_slice();
         match key.space {
@@ -157,7 +182,7 @@ impl Image {
         // its completion coordinates. The graph join needs the selected site.
         let (site, _mode) = async_frame_site(
             program,
-            PROFILE,
+            self.script_profile(),
             function_index,
             header.await_offset,
             close.as_ref().map(|bytes| bytes.as_slice()),
@@ -189,11 +214,7 @@ impl Image {
         asynchronous: bool,
         generator: bool,
     ) -> Result<&Closure, StoreError> {
-        if program.profile() != PROFILE || program.identity() != Some(header.artifact) {
-            return Err(corrupt(
-                "async site Code disagrees with frame tuple or identity",
-            ));
-        }
+        self.check_code(header.artifact, program)?;
         let function_index = header.function as usize;
         let function = function_index
             .checked_sub(1)

@@ -1,4 +1,4 @@
-//! Native-68 authority joins over one caller-owned logical view.
+//! Authority joins over one caller-owned native logical view.
 //!
 //! Code bodies are authenticated by the local decoder before this image stages
 //! their fixed-size metadata. The checker issues no execution authority and
@@ -7,7 +7,7 @@
 use core::ops::Bound;
 use std::collections::{btree_map::Entry, BTreeMap};
 
-use super::{references::LocalNode, roots, PROFILE};
+use super::{references::LocalNode, roots, RegistrationProfile, PROFILE};
 use crate::{
     heap::{
         async_from_sync, async_generators, corrupt, decode_admitted_object, u64_record, Native,
@@ -87,6 +87,7 @@ enum Brand {
 
 #[derive(Default)]
 pub(crate) struct Image {
+    profile: RegistrationProfile,
     rows: BTreeMap<Key, Row>,
     globals: BTreeMap<ObjectId, u64>,
     brands: BTreeMap<ObjectId, Brand>,
@@ -109,6 +110,13 @@ fn install<K: Ord, V>(
 }
 
 impl Image {
+    pub(crate) fn for_profile(profile: RegistrationProfile) -> Self {
+        Self {
+            profile,
+            ..Self::default()
+        }
+    }
+
     /// Stage one role for authority verification. True denotes an authority
     /// row or a retained header brand used to verify an authority row.
     pub(crate) fn observe(&mut self, key: &PointKey, record: &[u8]) -> Result<bool, StoreError> {
@@ -148,7 +156,7 @@ impl Image {
             return Ok(true);
         }
 
-        let Some(role) = roots::decode_point(key, record)? else {
+        let Some(role) = roots::decode_point_for(self.profile, key, record)? else {
             return Ok(false);
         };
         use roots::Role;

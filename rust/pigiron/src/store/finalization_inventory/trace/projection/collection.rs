@@ -399,8 +399,7 @@ pub(crate) fn subsequent_edits(
     history: &dyn crate::store::finalization_eligibility::history::HistoryView,
 ) -> Result<Vec<Change>, StoreError> {
     checked_ordinal(history.last_collection()?)?;
-    let mut scan = Projection::new(source)?;
-    scan.verification.history = Some(history);
+    let scan = Projection::with_fuel(source, super::Fuel::default(), Some(history))?;
     let scan = super::finish_scan(scan, grant)?;
     scan.prepare_edits()?.unwrap().iter().collect()
 }
