@@ -23,6 +23,8 @@ DELIVERY_GENERATED = {
     )
 }
 BOUNDARY_CASES = {
+    "interruption_and_restore_failures",
+    "write_and_restore_failures",
     "recovery_read_failure_preserves_both_causes",
     "sqlite_silent_publication_reconciles_without_retiring_an_older_batch",
     "unexpected_batch_at_the_selected_revision_keeps_attempt_unresolved",

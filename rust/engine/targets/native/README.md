@@ -75,7 +75,7 @@ The [delivery recipe](recipes/native-delivery.json) maps the accounting, deliver
 publication requirements to candidate Endo, VM, memory-store and SQLite tests.
 The evidence verifier checks the same source, toolchain, features, logs and executables
 used during each test.
-Among the 43 delivery controls, only the consumer transaction crash test enables
+Among the 45 delivery controls, only the consumer transaction crash test enables
 `publication-test-hooks`.
 It suspends a child on either side of a real SQLite commit and the parent kills it.
 Ordinary delivery builds omit the hook.

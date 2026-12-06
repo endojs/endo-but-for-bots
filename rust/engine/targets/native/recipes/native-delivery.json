@@ -213,6 +213,17 @@
       "suite": "ironhorse_vm",
       "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
     },
+    "interruption_and_restore_failures": {
+      "case": "interruption_and_restore_failures",
+      "features": [
+        "native-delivery"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery_boundaries.rs",
+      "suite": "ironhorse_delivery_boundaries"
+    },
     "interruptions_discard_the_group": {
       "case": "interruptions_discard_the_group",
       "features": [
@@ -578,6 +589,17 @@
       "package": "endo",
       "source": "rust/endo/tests/ironhorse_delivery_boundaries.rs",
       "suite": "ironhorse_delivery_boundaries"
+    },
+    "write_and_restore_failures": {
+      "case": "write_and_restore_failures",
+      "features": [
+        "native-delivery"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery_boundaries.rs",
+      "suite": "ironhorse_delivery_boundaries"
     }
   },
   "id": "native-delivery",
@@ -692,7 +714,9 @@
         "q1_unpublished_replay",
         "crash_recovery",
         "recovery_read_failure_preserves_both_causes",
-        "ironhorse_delivery::tests::failed_authoritative_restore_blocks_work"
+        "ironhorse_delivery::tests::failed_authoritative_restore_blocks_work",
+        "interruption_and_restore_failures",
+        "write_and_restore_failures"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -706,7 +730,8 @@
         "q1_unpublished_replay",
         "crash_recovery",
         "recovery_read_failure_preserves_both_causes",
-        "ironhorse_delivery::tests::failed_authoritative_restore_blocks_work"
+        "ironhorse_delivery::tests::failed_authoritative_restore_blocks_work",
+        "interruption_and_restore_failures"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -746,7 +771,8 @@
         "sqlite_silent_publication_reconciles_without_retiring_an_older_batch",
         "interp::delivery::q1::q1_publication_refuses_each_in_flight_boundary",
         "q1_unpublished_replay",
-        "recovery_read_failure_preserves_both_causes"
+        "recovery_read_failure_preserves_both_causes",
+        "write_and_restore_failures"
       ],
       "node": "native-publication",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -762,7 +788,8 @@
         "sqlite_late_failure_then_lost_publication_and_disposition_replies",
         "reject_commit_proof_with_missing_batch",
         "unexpected_batch_at_the_selected_revision_keeps_attempt_unresolved",
-        "sqlite_silent_publication_reconciles_without_retiring_an_older_batch"
+        "sqlite_silent_publication_reconciles_without_retiring_an_older_batch",
+        "write_and_restore_failures"
       ],
       "node": "native-publication",
       "pending": "Independently execute and review the frozen controls and complete vector observations."

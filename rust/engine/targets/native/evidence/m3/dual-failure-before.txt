@@ -1,0 +1,20 @@
+running 2 tests
+
+thread 'interruption_and_restore_failures' (129024505) panicked at rust/endo/tests/ironhorse_delivery_boundaries.rs:304:9:
+expected both recovery errors, got Store(Io("fixture restore metadata unavailable"))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test interruption_and_restore_failures ... FAILED
+
+thread 'write_and_restore_failures' (129024506) panicked at rust/endo/tests/ironhorse_delivery_boundaries.rs:304:9:
+expected both recovery errors, got Store(Io("fixture restore metadata unavailable"))
+test write_and_restore_failures ... FAILED
+
+failures:
+
+failures:
+    interruption_and_restore_failures
+    write_and_restore_failures
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.29s
+
+error: test failed, to rerun pass `-p endo --test ironhorse_delivery_boundaries`

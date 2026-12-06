@@ -8,10 +8,13 @@ use ironhorse_snapshot::publication::{
 };
 use ironhorse_snapshot::store::{CommitVerifier, HeapStore, StoreError, StoreManifest};
 use ironhorse_store_sqlite::SqliteHeapStore;
+use ironhorse_vm::DeliveryControl;
 use rusqlite::{Connection, OpenFlags};
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::{atomic::AtomicBool, Arc};
+use std::time::Instant;
 
 const FUEL: u64 = 1_000_000_000;
 
@@ -283,6 +286,176 @@ fn recovery_read_failure_preserves_both_causes() {
                 bytes: vec![8],
             }]
         );
+    }
+}
+
+fn seed_with_output(path: &Path, capture: Rc<Capture>) -> DeliveryMachine<Treatment> {
+    let mut machine = seed(path, capture);
+    machine.deliver(2, "a", FUEL).unwrap();
+    machine.publish([2; 16], b"source/2").unwrap();
+    machine
+}
+
+fn reset_cause(error: Error, fail_restore: bool) -> Error {
+    if !fail_restore {
+        return error;
+    }
+    let Error::Recovery { cause, restore } = error else {
+        panic!("expected both recovery errors, got {error:?}");
+    };
+    assert!(matches!(
+        *restore,
+        Error::Store(StoreError::Io(message)) if message == "fixture restore metadata unavailable"
+    ));
+    *cause
+}
+
+fn check_reset(
+    mut machine: DeliveryMachine<Treatment>,
+    path: &Path,
+    committed: &PublicationSnapshot,
+    fail_restore: bool,
+) {
+    assert_eq!(machine.usage().inputs, 0);
+    assert_eq!(machine.usage().recovery_attempts, 0);
+    assert_eq!(machine.usage().recovery_spent, 0);
+    assert_eq!(machine.usage().replay_executions, 0);
+    assert!(machine.last_failed_recovery().is_none());
+    assert_eq!(observe(path), *committed);
+    if fail_restore {
+        assert!(matches!(
+            machine.committed(),
+            Err(Error::Engine("resume required"))
+        ));
+        assert!(matches!(
+            machine.deliver(3, "next", FUEL),
+            Err(Error::Engine("resume required"))
+        ));
+        assert!(matches!(
+            machine.publish([3; 16], b"unattached"),
+            Err(Error::Engine("resume required"))
+        ));
+        drop(machine);
+        let program = program();
+        let store = Treatment::open(path, program.profile(), Rc::new(Capture::default()));
+        machine = DeliveryMachine::resume(store, program, Limits::default()).unwrap();
+    }
+
+    let restored = machine.committed().unwrap();
+    assert_eq!(restored, *committed);
+    let retained = &committed.pending[0];
+    let occurrence = retained.occurrence_id(0).unwrap();
+    assert_eq!(restored.pending[0].occurrence_id(0), Some(occurrence));
+    assert!(matches!(
+        machine.publish([3; 16], b"empty"),
+        Err(Error::Rejected("empty group"))
+    ));
+    machine.deliver(3, "next", FUEL).unwrap();
+    machine.publish([4; 16], b"source/3").unwrap();
+    let next = machine.committed().unwrap();
+    assert_eq!(next.frontier, 3);
+    assert_eq!(next.pending.len(), 2);
+    assert_eq!(&next.pending[0], retained);
+    assert_eq!(next.pending[0].occurrence_id(0), Some(occurrence));
+    assert_eq!(
+        next.pending[1].effects,
+        [Effect {
+            tag: 7,
+            bytes: vec![42]
+        }]
+    );
+}
+
+#[test]
+fn interruption_and_restore_failures() {
+    for cancel in [true, false] {
+        for fail_restore in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("machine.db");
+            let capture = Rc::new(Capture::default());
+            let mut machine = seed_with_output(&path, capture.clone());
+            let committed = machine.committed().unwrap();
+            machine.deliver(3, "next", FUEL).unwrap();
+            let control = if cancel {
+                DeliveryControl {
+                    cancellation: Some(Arc::new(AtomicBool::new(true))),
+                    ..DeliveryControl::default()
+                }
+            } else {
+                DeliveryControl {
+                    deadline: Some(Instant::now()),
+                    ..DeliveryControl::default()
+                }
+            };
+            if fail_restore {
+                capture.metadata_read.set(MetadataRead::Unavailable);
+            }
+            let error = machine
+                .deliver_controlled(4, "next", FUEL, control)
+                .unwrap_err();
+            let cause = reset_cause(error, fail_restore);
+            assert!(
+                matches!(
+                    (cancel, &cause),
+                    (true, Error::Cancelled) | (false, Error::TimedOut)
+                ),
+                "unexpected interruption cause: {cause:?}"
+            );
+            check_reset(machine, &path, &committed, fail_restore);
+        }
+    }
+}
+
+#[test]
+fn write_and_restore_failures() {
+    for disposing in [false, true] {
+        for fail_restore in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("machine.db");
+            let capture = Rc::new(Capture::default());
+            let mut machine = seed_with_output(&path, capture.clone());
+            let committed = machine.committed().unwrap();
+            let old_rows = pending_rows(&path);
+            let (pending_at_failure, message) = if disposing {
+                (0, "fixture failure after batch removal")
+            } else {
+                machine.deliver(3, "next", FUEL).unwrap();
+                (2, "fixture failure after batch write")
+            };
+            let injector = Connection::open(&path).unwrap();
+            injector
+                .execute_batch(&format!(
+                    "CREATE TRIGGER fixture_fail_write BEFORE UPDATE ON meta
+         WHEN OLD.key = 'native-publication:fixture-v1:state'
+         BEGIN
+           SELECT CASE WHEN (
+             SELECT COUNT(*) FROM meta WHERE key LIKE 'native-publication:fixture-v1:batch:%'
+           ) = {pending_at_failure} THEN RAISE(ABORT, '{message}')
+             ELSE RAISE(ABORT, 'fixture failed before modifying batches') END;
+         END;"
+                ))
+                .unwrap();
+            if fail_restore {
+                capture.metadata_read.set(MetadataRead::Unavailable);
+            }
+            let error = if disposing {
+                machine.dispose(committed.pending[0].proof.committed, b"source/2+ack/2")
+            } else {
+                machine.publish([3; 16], b"source/3")
+            }
+            .unwrap_err();
+            let cause = reset_cause(error, fail_restore);
+            let Error::Store(error) = cause else {
+                panic!("unexpected write cause: {cause:?}");
+            };
+            assert!(error.to_string().contains(message), "{error}");
+            assert_eq!(pending_rows(&path), old_rows);
+            injector
+                .execute_batch("DROP TRIGGER fixture_fail_write;")
+                .unwrap();
+            drop(injector);
+            check_reset(machine, &path, &committed, fail_restore);
+        }
     }
 }
 
