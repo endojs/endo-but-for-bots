@@ -1,19 +1,18 @@
-//! Private cleanup against the real SQLite writer and its delivery savepoint.
+//! Private cleanup against the SQLite writer and its delivery savepoint.
 
 use std::{num::NonZeroU64, rc::Rc};
 
 use rusqlite::{Connection, OptionalExtension};
 
-use super::{
-    apply_collection, collection, create, database_error, decode, next, next_owner, remove,
-};
+use super::{apply_collection, collection, database_error, decode, next, next_owner, remove};
+#[cfg(test)]
+use crate::store::{incompatible_format, Output, FINALIZATION_CELLS_FORMAT};
 use crate::{
     sqlite::SqliteGroup,
     store::{
         finalization_eligibility::{history::HistoryView, Cell, CurrentIndex, Order, OwnerRange},
         finalization_inventory::trace::prepare_collection,
-        incompatible_format, problem, Output, StoreError, StoreErrorKind,
-        FINALIZATION_CELLS_FORMAT,
+        problem, StoreError, StoreErrorKind,
     },
     vm::{CollectionInput, DeliveryProgress},
 };
@@ -32,22 +31,28 @@ impl HistoryView for WriterHistory<'_> {
 
 pub(crate) struct CleanupIndex {
     writer: Rc<()>,
+    #[cfg(test)]
     pub(crate) owner_seeks: u64,
 }
 
 impl CleanupIndex {
     pub(crate) fn current(group: &mut SqliteGroup<'_>) -> Result<Self, StoreError> {
-        let Some(writer) = group.cleanup_fixture.clone() else {
+        let Some(writer) = group.cleanup_history.clone() else {
+            #[cfg(test)]
             return Self::bind(group);
+            #[cfg(not(test))]
+            return Err(crate::store::incompatible_format());
         };
         let index = Self {
             writer,
+            #[cfg(test)]
             owner_seeks: 0,
         };
         index.check_entry(group)?;
         Ok(index)
     }
 
+    #[cfg(test)]
     pub(crate) fn bind(group: &mut SqliteGroup<'_>) -> Result<Self, StoreError> {
         group.store.layout.check_profile(group.format)?;
         let fresh = match group.format {
@@ -55,29 +60,21 @@ impl CleanupIndex {
             crate::store::FINALIZATION_CLEANUP_FORMAT => false,
             _ => return Err(incompatible_format()),
         };
-        if group.connection.is_none() || group.delivery.is_some() || group.cleanup_fixture.is_some()
+        if group.connection.is_none() || group.delivery.is_some() || group.cleanup_history.is_some()
         {
             return Err(problem(
                 StoreErrorKind::Conflict,
                 "cleanup fixture requires an unprepared quiescent SQLite group",
             ));
         }
-        let writer = Rc::new(());
-        // Bind the exact writer before creating or reattaching to history.
-        // The ordinary publication entry refuses every bound writer.
-        group.cleanup_fixture = Some(Rc::clone(&writer));
         if fresh {
-            group.apply(create)?;
+            group.apply(super::create)?;
+            group.cleanup_history = Some(Rc::new(()));
         } else {
-            let store = group.store;
-            group.apply(|db| {
-                super::check_schema(db)?;
-                store.check_cleanup_clock(db)?;
-                super::track_pending_edits(db)
-            })?;
+            group.bind_cleanup_history()?;
         }
         Ok(Self {
-            writer,
+            writer: group.cleanup_history.clone().expect("bound writer"),
             owner_seeks: 0,
         })
     }
@@ -136,6 +133,7 @@ impl CleanupIndex {
         Ok(progress)
     }
 
+    #[cfg(test)]
     pub(crate) fn completed(group: &SqliteGroup<'_>) -> u64 {
         group.completed
     }
@@ -143,7 +141,7 @@ impl CleanupIndex {
     fn check(&self, group: &SqliteGroup<'_>) -> Result<(), StoreError> {
         if group.connection.is_none()
             || !group
-                .cleanup_fixture
+                .cleanup_history
                 .as_ref()
                 .is_some_and(|writer| Rc::ptr_eq(writer, &self.writer))
         {
@@ -155,10 +153,11 @@ impl CleanupIndex {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(crate) fn outputs(group: &mut SqliteGroup<'_>) -> Result<Vec<Output>, StoreError> {
         if group.connection.is_none()
             || group.delivery.is_some()
-            || (group.cleanup_fixture.is_none()
+            || (group.cleanup_history.is_none()
                 && group.format != crate::store::FINALIZATION_CLEANUP_FORMAT)
         {
             return Err(problem(
@@ -229,7 +228,10 @@ impl CurrentIndex<SqliteGroup<'_>> for CleanupIndex {
         range: OwnerRange,
     ) -> Result<Option<Cell>, StoreError> {
         self.check(group)?;
-        self.owner_seeks += 1;
+        #[cfg(test)]
+        {
+            self.owner_seeks += 1;
+        }
         group.apply(|connection| next_owner(connection, range))
     }
 

@@ -81,20 +81,32 @@ mod cleanup_publication_tests;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod finalization_tests;
 
-#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+#[cfg(all(
+    any(test, feature = "native-finalization"),
+    feature = "gc-queries",
+    not(target_arch = "wasm32")
+))]
 #[derive(Default)]
 pub(crate) struct GroupEligibility {
     pub(crate) history: super::finalization_eligibility::history::History,
     pub(crate) undo: super::finalization_eligibility::history::Undo,
 }
 
-#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+#[cfg(all(
+    any(test, feature = "native-finalization"),
+    feature = "gc-queries",
+    not(target_arch = "wasm32")
+))]
 pub(crate) type EligibilityBinding = Rc<RefCell<GroupEligibility>>;
 
 type Delta = BTreeMap<PointKey, Option<Vec<u8>>>;
 
 fn registration_format(format: &str) -> bool {
-    #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+    #[cfg(all(
+        any(test, feature = "native-finalization"),
+        feature = "gc-queries",
+        not(target_arch = "wasm32")
+    ))]
     if format == super::FINALIZATION_CLEANUP_FORMAT {
         return true;
     }
@@ -129,17 +141,23 @@ struct Image {
     #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
     publication: Rc<()>,
     records: BTreeMap<PointKey, Vec<u8>>,
-    // Only the private format-68 writer reads this index. Committed snapshot
-    // reads continue to see records. Each edit keeps the writer index current
-    // so a successor never has to traverse masked keys.
+    // Registration writers use this index for successors. Each edit updates
+    // the writer index so successors never traverse masked keys.
     finalization_tokens: Option<BTreeSet<PointKey>>,
     batches: BTreeMap<String, Vec<OutboundRecord>>,
     revisions: BTreeSet<String>,
     #[cfg(feature = "checkpoint-transfer")]
     history: BTreeMap<String, super::transfer::HistoryEntry>,
-    #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+    #[cfg(all(
+        any(test, feature = "native-finalization"),
+        feature = "gc-queries",
+        not(target_arch = "wasm32")
+    ))]
     // A bound group or pending publication temporarily owns this history.
     eligibility: Option<super::finalization_eligibility::history::History>,
+    #[cfg(all(feature = "native-finalization", not(target_arch = "wasm32")))]
+    // Admission is published with the checkpoint and its history.
+    native_finalization: bool,
     writer: bool,
     fault: Option<MemoryFault>,
     #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
@@ -152,8 +170,14 @@ struct Prepared {
     records: Delta,
     outputs: Vec<Output>,
     retire: Vec<String>,
-    #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+    #[cfg(all(
+        any(test, feature = "native-finalization"),
+        feature = "gc-queries",
+        not(target_arch = "wasm32")
+    ))]
     eligibility: Option<GroupEligibility>,
+    #[cfg(all(feature = "native-finalization", not(target_arch = "wasm32")))]
+    native_finalization: bool,
 }
 
 pub struct MemoryGroup<'a> {
@@ -167,8 +191,14 @@ pub struct MemoryGroup<'a> {
     delivery: Option<Delivery>,
     outputs: Vec<Output>,
     completed: u64,
-    #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+    #[cfg(all(
+        any(test, feature = "native-finalization"),
+        feature = "gc-queries",
+        not(target_arch = "wasm32")
+    ))]
     trial_eligibility: Option<EligibilityBinding>,
+    #[cfg(all(feature = "native-finalization", not(target_arch = "wasm32")))]
+    native_finalization: bool,
     live: bool,
 }
 
@@ -226,7 +256,11 @@ impl MemoryStore {
                     image.restore_finalization_token(key);
                 }
             }
-            #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+            #[cfg(all(
+                any(test, feature = "native-finalization"),
+                feature = "gc-queries",
+                not(target_arch = "wasm32")
+            ))]
             if let Some(mut state) = prepared.eligibility {
                 state.undo.rollback(&mut state.history);
                 image.restore_eligibility(state.history);
@@ -290,7 +324,11 @@ fn verify_finalization_records<'a>(
 }
 
 impl Image {
-    #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+    #[cfg(all(
+        any(test, feature = "native-finalization"),
+        feature = "gc-queries",
+        not(target_arch = "wasm32")
+    ))]
     fn restore_eligibility(&mut self, history: super::finalization_eligibility::history::History) {
         if self
             .head
@@ -334,10 +372,24 @@ impl Image {
             records,
             outputs,
             retire,
-            #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+            #[cfg(all(
+                any(test, feature = "native-finalization"),
+                feature = "gc-queries",
+                not(target_arch = "wasm32")
+            ))]
             eligibility,
+            #[cfg(all(feature = "native-finalization", not(target_arch = "wasm32")))]
+            native_finalization,
         } = prepared;
-        #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+        #[cfg(all(feature = "native-finalization", not(target_arch = "wasm32")))]
+        {
+            self.native_finalization = native_finalization;
+        }
+        #[cfg(all(
+            any(test, feature = "native-finalization"),
+            feature = "gc-queries",
+            not(target_arch = "wasm32")
+        ))]
         if let Some(state) = eligibility {
             self.eligibility = Some(state.history);
         }
@@ -430,10 +482,27 @@ impl Store for MemoryStore {
         {
             return Err(incompatible_format());
         }
-        #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+        #[cfg(all(
+            any(test, feature = "native-finalization"),
+            feature = "gc-queries",
+            not(target_arch = "wasm32")
+        ))]
         if format == super::FINALIZATION_CLEANUP_FORMAT && image.eligibility.is_none() {
             return Err(incompatible_format());
         }
+        #[cfg(all(feature = "native-finalization", not(target_arch = "wasm32")))]
+        let trial_eligibility = if image.native_finalization {
+            if format != super::FINALIZATION_CLEANUP_FORMAT {
+                return Err(incompatible_format());
+            }
+            let history = image.eligibility.take().ok_or_else(incompatible_format)?;
+            Some(Rc::new(RefCell::new(GroupEligibility {
+                history,
+                undo: Default::default(),
+            })))
+        } else {
+            None
+        };
         image.writer = true;
         Ok(MemoryGroup {
             store: self,
@@ -446,8 +515,17 @@ impl Store for MemoryStore {
             delivery: None,
             outputs: Vec::new(),
             completed: 0,
-            #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+            #[cfg(all(feature = "native-finalization", not(target_arch = "wasm32")))]
+            trial_eligibility,
+            #[cfg(all(
+                test,
+                feature = "gc-queries",
+                not(feature = "native-finalization"),
+                not(target_arch = "wasm32")
+            ))]
             trial_eligibility: None,
+            #[cfg(all(feature = "native-finalization", not(target_arch = "wasm32")))]
+            native_finalization: image.native_finalization,
             live: true,
         })
     }
@@ -461,7 +539,11 @@ impl Store for MemoryStore {
 }
 
 impl MemoryGroup<'_> {
-    #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+    #[cfg(all(
+        any(test, feature = "native-finalization"),
+        feature = "gc-queries",
+        not(target_arch = "wasm32")
+    ))]
     pub(crate) fn current_trial_eligibility(&mut self) -> Result<EligibilityBinding, StoreError> {
         if let Some(binding) = self.trial_eligibility.as_ref() {
             self.check_trial_eligibility(binding)?;
@@ -476,7 +558,11 @@ impl MemoryGroup<'_> {
         self.completed
     }
 
-    #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+    #[cfg(all(
+        any(test, feature = "native-finalization"),
+        feature = "gc-queries",
+        not(target_arch = "wasm32")
+    ))]
     pub(crate) fn bind_trial_eligibility(&mut self) -> Result<EligibilityBinding, StoreError> {
         self.check_eligibility_writer()?;
         if self.trial_eligibility.is_some() {
@@ -500,7 +586,11 @@ impl MemoryGroup<'_> {
         Ok(binding)
     }
 
-    #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+    #[cfg(all(
+        any(test, feature = "native-finalization"),
+        feature = "gc-queries",
+        not(target_arch = "wasm32")
+    ))]
     pub(crate) fn check_trial_eligibility(
         &self,
         binding: &EligibilityBinding,
@@ -525,7 +615,11 @@ impl MemoryGroup<'_> {
         Ok(())
     }
 
-    #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+    #[cfg(all(
+        any(test, feature = "native-finalization"),
+        feature = "gc-queries",
+        not(target_arch = "wasm32")
+    ))]
     fn check_eligibility_writer(&self) -> Result<(), StoreError> {
         if !registration_format(self.format) {
             return Err(incompatible_format());
@@ -539,7 +633,11 @@ impl MemoryGroup<'_> {
         Ok(())
     }
 
-    #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+    #[cfg(all(
+        any(test, feature = "native-finalization"),
+        feature = "gc-queries",
+        not(target_arch = "wasm32")
+    ))]
     pub(crate) fn begin_trial_collection(
         &mut self,
         binding: &EligibilityBinding,
@@ -548,7 +646,11 @@ impl MemoryGroup<'_> {
         self.begin_delivery()
     }
 
-    #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+    #[cfg(all(
+        any(test, feature = "native-finalization"),
+        feature = "gc-queries",
+        not(target_arch = "wasm32")
+    ))]
     pub(crate) fn stage_trial_collection(&mut self, change: &Change) -> Result<(), StoreError> {
         let delivery = self
             .delivery
@@ -562,16 +664,19 @@ impl MemoryGroup<'_> {
             &mut delivery.records,
             std::slice::from_ref(change),
         )?;
-        let key = match change {
-            Change::Put(key, _) | Change::Delete(key) => key,
-        };
-        let mut image = self.store.image.borrow_mut();
-        if image.collection_fault.as_ref() == Some(key) {
-            image.collection_fault = None;
-            return Err(problem(
-                StoreErrorKind::Storage,
-                "injected collection staging failure",
-            ));
+        #[cfg(test)]
+        {
+            let key = match change {
+                Change::Put(key, _) | Change::Delete(key) => key,
+            };
+            let mut image = self.store.image.borrow_mut();
+            if image.collection_fault.as_ref() == Some(key) {
+                image.collection_fault = None;
+                return Err(problem(
+                    StoreErrorKind::Storage,
+                    "injected collection staging failure",
+                ));
+            }
         }
         Ok(())
     }
@@ -610,7 +715,11 @@ impl MemoryGroup<'_> {
         self.check_trial_points_in(&self.store.image.borrow())
     }
 
-    #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+    #[cfg(all(
+        any(test, feature = "native-finalization"),
+        feature = "gc-queries",
+        not(target_arch = "wasm32")
+    ))]
     fn check_trial_points_in(&self, image: &Image) -> Result<(), StoreError> {
         self.validate_profile_points(image)?;
         let state = self
@@ -712,7 +821,11 @@ impl MemoryGroup<'_> {
 
     #[cfg(not(target_arch = "wasm32"))]
     fn validate_candidate_points(&self, image: &Image) -> Result<(), StoreError> {
-        #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+        #[cfg(all(
+            any(test, feature = "native-finalization"),
+            feature = "gc-queries",
+            not(target_arch = "wasm32")
+        ))]
         if self.format == super::FINALIZATION_CLEANUP_FORMAT {
             return self.check_trial_points_in(image);
         }
@@ -776,7 +889,11 @@ impl MemoryGroup<'_> {
                     }
                 }
             }
-            #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+            #[cfg(all(
+                any(test, feature = "native-finalization"),
+                feature = "gc-queries",
+                not(target_arch = "wasm32")
+            ))]
             if self.format == super::FINALIZATION_CLEANUP_FORMAT && self.trial_eligibility.is_some()
             {
                 // An attempt can invalidate the group while still borrowing
@@ -818,7 +935,11 @@ impl Drop for MemoryGroup<'_> {
     fn drop(&mut self) {
         // No call can be borrowing this group during destruction. A failed
         // call may already have closed the writer while unwinding its edits.
-        #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+        #[cfg(all(
+            any(test, feature = "native-finalization"),
+            feature = "gc-queries",
+            not(target_arch = "wasm32")
+        ))]
         if let Some(binding) = self.trial_eligibility.take() {
             let mut state = binding.borrow_mut();
             std::mem::take(&mut state.undo).rollback(&mut state.history);
@@ -837,6 +958,42 @@ impl Drop for MemoryGroup<'_> {
 impl StoreGroup for MemoryGroup<'_> {
     fn checkpoint_format(&self) -> &str {
         self.format
+    }
+
+    #[cfg(all(feature = "native-finalization", not(target_arch = "wasm32")))]
+    fn enable_finalization_registry_format(&mut self) -> Result<(), StoreError> {
+        if !self.live || self.delivery.is_some() {
+            return Err(problem(
+                StoreErrorKind::Conflict,
+                "finalization format selection requires a quiescent writer",
+            ));
+        }
+        if self.format != FORMAT || self.trial_eligibility.is_some() {
+            return Err(incompatible_format());
+        }
+        self.select_registration_format(super::FINALIZATION_CLEANUP_FORMAT)?;
+        self.bind_trial_eligibility()?;
+        self.native_finalization = true;
+        // Even a directly selected empty lineage must reopen with a quiescent queue.
+        crate::heap::Heap::for_initialization(self).initialize_promise_queue()?;
+        Ok(())
+    }
+
+    #[cfg(all(feature = "native-finalization", not(target_arch = "wasm32")))]
+    fn native_finalization_enabled(&self) -> bool {
+        self.native_finalization
+    }
+
+    #[cfg(all(feature = "native-finalization", not(target_arch = "wasm32")))]
+    fn run_finalization_input(
+        &mut self,
+        input: crate::vm::FinalizationInput<'_>,
+        budget: u64,
+    ) -> Result<crate::vm::DeliveryProgress, StoreError> {
+        if !self.native_finalization {
+            return Err(incompatible_format());
+        }
+        crate::vm::dispatch_finalization(self, input, budget)
     }
 
     fn enable_promise_format(&mut self) -> Result<(), StoreError> {
@@ -1882,8 +2039,20 @@ impl StoreGroup for MemoryGroup<'_> {
     }
 
     fn commit(self, next: NextHead, retire: &[String]) -> Publication {
+        #[cfg(all(feature = "native-finalization", not(target_arch = "wasm32")))]
+        if self.native_finalization {
+            if !self.live || self.delivery.is_some() || self.store.image.borrow().pending.is_some()
+            {
+                return Publication::Conflict;
+            }
+            return self.commit_candidate(next, retire);
+        }
         self.assert_open();
-        #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+        #[cfg(all(
+            any(test, feature = "native-finalization"),
+            feature = "gc-queries",
+            not(target_arch = "wasm32")
+        ))]
         if self.trial_eligibility.is_some() || self.format == super::FINALIZATION_CLEANUP_FORMAT {
             return Publication::Failed(incompatible_format());
         }
@@ -1966,11 +2135,17 @@ impl MemoryGroup<'_> {
             records: std::mem::take(&mut self.sealed),
             outputs: std::mem::take(&mut self.outputs),
             retire: retire.to_vec(),
-            #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+            #[cfg(all(
+                any(test, feature = "native-finalization"),
+                feature = "gc-queries",
+                not(target_arch = "wasm32")
+            ))]
             eligibility: self
                 .trial_eligibility
                 .take()
                 .map(|binding| std::mem::take(&mut *binding.borrow_mut())),
+            #[cfg(all(feature = "native-finalization", not(target_arch = "wasm32")))]
+            native_finalization: self.native_finalization,
         };
         if image.take_fault(MemoryFault::PendingPublication) {
             image.pending = Some(prepared);

@@ -2,13 +2,13 @@
 //! The caller binds this history to a writer and authenticates the edits and
 //! the candidate image. These indexes convey no source or selection authority.
 
-#[cfg(test)]
+#[cfg(any(test, feature = "native-finalization"))]
 mod indexed;
 
 use core::{num::NonZeroU64, ops::Bound};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[cfg(test)]
+#[cfg(any(test, feature = "native-finalization"))]
 use super::OwnerRange;
 use super::{collection_key, records, Cell, Order};
 use crate::store::{problem, Change, PointKey, Space, StoreError, StoreErrorKind};
@@ -60,7 +60,7 @@ impl Undo {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "native-finalization"))]
     pub(crate) fn changed_cells<'a>(
         &'a self,
         history: &'a History,
@@ -70,7 +70,7 @@ impl Undo {
             .filter_map(|(&ordinal, &prior)| prior.or_else(|| history.pending(ordinal)))
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "native-finalization"))]
     pub(crate) fn rollback(self, history: &mut History) {
         for (ordinal, prior) in self.prior {
             if let Some(&current) = history.by_ordinal.get(&ordinal) {
@@ -107,7 +107,7 @@ struct Pair {
 }
 
 impl History {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "native-finalization"))]
     pub(crate) fn pending(&self, ordinal: NonZeroU64) -> Option<Cell> {
         self.by_ordinal.get(&ordinal).copied()
     }
@@ -124,7 +124,7 @@ impl History {
             .map(|(&order, &owner)| Cell { owner, order })
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "native-finalization"))]
     pub(crate) fn next_owner(&self, range: OwnerRange) -> Option<Cell> {
         let OwnerRange {
             owner,
@@ -271,7 +271,7 @@ impl History {
         Ok(())
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "native-finalization"))]
     fn remove(&mut self, cell: Cell) -> Result<(), StoreError> {
         self.require(cell)?;
         self.delete(cell);
@@ -317,13 +317,13 @@ fn corrupt(reason: &'static str) -> StoreError {
 
 /// Cleanup cannot issue a collection or add eligible cells. Exclusive access
 /// therefore makes the removed locators a complete undo log for this attempt.
-#[cfg(test)]
+#[cfg(any(test, feature = "native-finalization"))]
 pub(crate) struct Removals<'a> {
     history: &'a mut History,
     removed: Vec<Cell>,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "native-finalization"))]
 impl<'a> Removals<'a> {
     pub(crate) fn begin(history: &'a mut History) -> Self {
         Self {
@@ -342,6 +342,7 @@ impl<'a> Removals<'a> {
         Ok(())
     }
 
+    #[cfg(test)]
     fn seal(mut self) {
         self.removed.clear();
     }
@@ -353,7 +354,7 @@ impl<'a> Removals<'a> {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "native-finalization"))]
 impl Drop for Removals<'_> {
     fn drop(&mut self) {
         for cell in self.removed.drain(..) {

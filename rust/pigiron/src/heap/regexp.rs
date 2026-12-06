@@ -233,6 +233,7 @@ pub(crate) fn decode_frontier(frontier: &[u8]) -> Result<ObjectId, StoreError> {
     ObjectId::read(frontier)
 }
 
+#[cfg(any(feature = "checkpoint-transfer", test))]
 pub(crate) fn validate_owner(
     id: ObjectId,
     frontier: ObjectId,

@@ -37,7 +37,7 @@ const SEEK_AFTER: &str = token_seek!(">");
 
 impl SqliteGroup<'_> {
     fn check_finalization_view(&self) -> Result<(), StoreError> {
-        #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+        #[cfg(all(any(test, feature = "native-finalization"), feature = "gc-queries"))]
         if self.format == FINALIZATION_CLEANUP_FORMAT
             && matches!(self.store.layout, Layout::FinalizationCleanup)
         {

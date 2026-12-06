@@ -2,7 +2,8 @@
 //! independently of public admission. Native trials bind the current index
 //! to the exclusive writer and its independent eligibility history.
 mod fixture;
-mod native;
+pub(crate) mod native;
+#[cfg(test)]
 mod tests;
 
 use super::{
@@ -131,6 +132,7 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 }
 
+#[cfg(test)]
 fn run(
     group: &mut crate::store::memory::MemoryGroup<'_>,
     index: &mut fixture::Index,
@@ -158,6 +160,19 @@ fn run_script<G: StoreGroup>(
     source: &str,
     budget: u64,
 ) -> Result<DeliveryProgress, StoreError> {
+    run_script_observed(group, index, compartment, source, budget, |_| {})
+}
+
+// The conformance adapter observes the same attempt, including its history
+// rollback and FIFO drain. Consumer deliveries discard the Script completion.
+fn run_script_observed<G: StoreGroup>(
+    group: &mut G,
+    index: &mut impl CurrentIndex<G>,
+    compartment: u64,
+    source: &str,
+    budget: u64,
+    observe: impl FnOnce(Option<Result<Value, super::GuestAbrupt>>),
+) -> Result<DeliveryProgress, StoreError> {
     index.check_entry(group)?;
     let profile = crate::program_wire::execution_profile(group)?;
     if profile != ScriptProfile::FinalizationRegistry69 {
@@ -172,7 +187,10 @@ fn run_script<G: StoreGroup>(
     if result.is_err() {
         group.fail_group();
     }
-    result.map(|(progress, _)| progress)
+    result.map(|(progress, completion)| {
+        observe(completion);
+        progress
+    })
 }
 
 fn run_attempt<G: StoreGroup>(

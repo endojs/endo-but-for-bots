@@ -26,12 +26,12 @@ pub(super) struct PublicationChecks {
 }
 
 impl PublicationChecks {
-    #[cfg(all(test, feature = "gc-queries"))]
+    #[cfg(all(any(test, feature = "native-finalization"), feature = "gc-queries"))]
     pub(super) fn changed_keys(&self) -> impl Iterator<Item = &PointKey> {
         self.pending.keys()
     }
 
-    #[cfg(all(test, feature = "gc-queries"))]
+    #[cfg(all(any(test, feature = "native-finalization"), feature = "gc-queries"))]
     pub(super) fn changed(&self, key: &PointKey) -> bool {
         self.pending.contains_key(key)
     }

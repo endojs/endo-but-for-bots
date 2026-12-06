@@ -660,3 +660,18 @@ Calling GC first must retire it without guest execution.
 Exercise process loss immediately before publication and after the transaction
 commits but before acknowledgement.
 Reconcile the chosen revision before replaying any input or releasing its batch.
+
+### Opt-in native writer qualification
+
+With `native-finalization`, repeat the durable checks through ordinary group publication
+and the consumer-facing [native calls](../nodes/finalization-native69-cleanup.md).
+Exercise both stores from outside the crate so test-only selection and index helpers
+cannot satisfy the public contract.
+Use a separate SQLite connection after publication and compare exact fuel with memory.
+Require the original output ordinals after an aborted cleanup and a successful retry.
+Try selecting a fresh lineage and publishing before provisioning the first compartment.
+Reopen, check empty cleanup, then provision multiple compartments and collect.
+An unclassified root must stop collection without advancing its clock or input position.
+Remove the unsupported point and retry with the earlier sealed delivery still present.
+Refuse the historical active-only layout and keep its original head unchanged.
+Run process-loss checks with both the explicit development feature and queries alone.

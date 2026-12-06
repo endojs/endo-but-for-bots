@@ -7,7 +7,7 @@ use crate::store::finalization_inventory::fuel::Fuel;
 pub(crate) use collection::{projected_edits, subsequent_edits};
 #[cfg(all(test, feature = "native-sqlite"))]
 pub(crate) use measurement::measure;
-#[cfg(test)]
+#[cfg(any(test, feature = "native-finalization"))]
 pub(crate) use measurement::prepare_collection;
 use std::cell::Cell;
 

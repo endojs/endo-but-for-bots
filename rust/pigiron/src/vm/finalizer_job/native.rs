@@ -9,13 +9,23 @@ use crate::{
 
 type Outcome = Result<DeliveryProgress, StoreError>;
 
-pub(super) enum Input<'a> {
-    Script { compartment: u64, source: &'a str },
+/// Internal StoreGroup dispatch for an admitted native writer.
+pub enum Input<'a> {
+    Script {
+        compartment: u64,
+        source: &'a str,
+    },
+    #[cfg(all(feature = "native-finalization", feature = "conformance-cli"))]
+    Evaluate {
+        compartment: u64,
+        source: &'a str,
+        completion: &'a mut Option<crate::vm::Evaluation>,
+    },
     Collect(CollectionInput),
     Cleanup(CleanupDeliveryInput),
 }
 
-pub(super) trait NativeWriter: StoreGroup {
+pub(crate) trait NativeWriter: StoreGroup {
     fn execute_input(&mut self, input: Input<'_>, budget: u64) -> Outcome;
 }
 
@@ -27,6 +37,16 @@ impl NativeWriter for MemoryGroup<'_> {
                 compartment,
                 source,
             } => index.script(self, compartment, source, budget),
+            #[cfg(all(feature = "native-finalization", feature = "conformance-cli"))]
+            Input::Evaluate {
+                compartment,
+                source,
+                completion,
+            } => index.attempt(|view| {
+                super::run_script_observed(self, view, compartment, source, budget, |result| {
+                    *completion = result.map(crate::vm::evaluation);
+                })
+            }),
             Input::Collect(request) => index.collect(self, request, budget),
             Input::Cleanup(request) => {
                 index.attempt(|view| run_attempt(self, view, request, budget))
@@ -44,13 +64,28 @@ impl NativeWriter for crate::sqlite::SqliteGroup<'_> {
                 compartment,
                 source,
             } => super::run_script(self, &mut index, compartment, source, budget),
+            #[cfg(all(feature = "native-finalization", feature = "conformance-cli"))]
+            Input::Evaluate {
+                compartment,
+                source,
+                completion,
+            } => super::run_script_observed(
+                self,
+                &mut index,
+                compartment,
+                source,
+                budget,
+                |result| {
+                    *completion = result.map(crate::vm::evaluation);
+                },
+            ),
             Input::Collect(request) => index.collect(self, request, budget),
             Input::Cleanup(request) => run_attempt(self, &mut index, request, budget),
         }
     }
 }
 
-fn dispatch(group: &mut impl NativeWriter, input: Input<'_>, budget: u64) -> Outcome {
+pub(crate) fn dispatch(group: &mut impl NativeWriter, input: Input<'_>, budget: u64) -> Outcome {
     // Binding a historical writer for a disposable diagnostic changes its
     // publication rights. Reject it before even looking up a binding.
     if crate::program_wire::execution_profile(group)? != ScriptProfile::FinalizationRegistry69 {
@@ -65,6 +100,7 @@ fn dispatch(group: &mut impl NativeWriter, input: Input<'_>, budget: u64) -> Out
     })
 }
 
+#[cfg(test)]
 pub(super) fn run_collection(
     group: &mut impl NativeWriter,
     input: CollectionInput,
@@ -73,6 +109,7 @@ pub(super) fn run_collection(
     dispatch(group, Input::Collect(input), budget)
 }
 
+#[cfg(test)]
 pub(super) fn run_cleanup_delivery(
     group: &mut impl NativeWriter,
     input: CleanupDeliveryInput,
@@ -81,6 +118,7 @@ pub(super) fn run_cleanup_delivery(
     dispatch(group, Input::Cleanup(input), budget)
 }
 
+#[cfg(test)]
 pub(super) fn run_script_delivery(
     group: &mut impl NativeWriter,
     compartment: u64,

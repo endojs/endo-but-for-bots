@@ -20,12 +20,12 @@ pub use locator::{collection_key, inspect_locator, LocatorCompanions};
 pub(crate) mod history;
 pub(crate) mod transition;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "native-finalization"))]
 pub(crate) use locator::{inspect_admission, inspect_with, GroupReader};
 
 /// The delivery's pending locators, shared by owner selection, consumption
 /// and guest unregister. No pending state is supplied by the guest.
-#[cfg(test)]
+#[cfg(any(test, feature = "native-finalization"))]
 pub(crate) trait CurrentIndex<G> {
     fn check_entry(&self, group: &G) -> Result<(), super::StoreError>;
     fn collection(

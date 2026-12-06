@@ -2,7 +2,7 @@
 //! projection. Only a positive path report is exposed. This module cannot
 //! authenticate absence, edit the writer or dispatch a cleanup job.
 mod projection;
-#[cfg(test)]
+#[cfg(any(test, feature = "native-finalization"))]
 pub(crate) use projection::prepare_collection;
 mod weak_paths;
 use projection::Reads;

@@ -64,8 +64,17 @@ pub use consumer_pins::{
 mod finalization_input;
 #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
 pub use finalization_input::{CleanupDeliveryInput, CollectionInput, FinalizationPayloadError};
-#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+#[cfg(all(
+    any(test, feature = "native-finalization"),
+    feature = "gc-queries",
+    not(target_arch = "wasm32")
+))]
 mod finalizer_job;
+#[cfg(all(feature = "native-finalization", not(target_arch = "wasm32")))]
+pub(crate) use finalizer_job::native::dispatch as dispatch_finalization;
+#[cfg(all(feature = "native-finalization", not(target_arch = "wasm32")))]
+#[doc(hidden)]
+pub use finalizer_job::native::Input as FinalizationInput;
 mod for_await;
 mod for_in;
 mod for_of;
@@ -927,6 +936,26 @@ pub fn create_finalization_cells_compartment(
     )
 }
 
+/// Provision a native compartment with logical GC and separately submitted finalizers.
+#[cfg(all(feature = "native-finalization", not(target_arch = "wasm32")))]
+pub fn create_finalization_registry_compartment(
+    group: &mut impl StoreGroup,
+    compartment: u64,
+    endowments: &[Endowment],
+) -> Result<(), StoreError> {
+    match execution_profile(group)? {
+        ScriptProfile::Core => (),
+        ScriptProfile::FinalizationRegistry69 if group.native_finalization_enabled() => (),
+        _ => return Err(crate::store::incompatible_format()),
+    }
+    provision_compartment(
+        group,
+        compartment,
+        endowments,
+        ScriptProfile::FinalizationRegistry69,
+    )
+}
+
 /// Provision a compartment inside a preselected native cleanup trial writer.
 #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) fn provision_cleanup_trial(
@@ -1046,8 +1075,7 @@ fn provision_compartment(
     let mut heap = Heap::for_initialization(group);
     if promises {
         let initialize_queue = previous_profile != profile;
-        // A preselected trial can already have the right profile before the
-        // first compartment creates its Promise queue.
+        // Private trial writers can select the tuple without its queue.
         #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
         let initialize_queue = initialize_queue || profile == ScriptProfile::FinalizationRegistry69;
         if initialize_queue {
@@ -1108,6 +1136,40 @@ pub fn compartment_global(
     Ok(global)
 }
 
+/// Complete logical collection without invoking the guest. Publication is caller-owned.
+#[cfg(all(feature = "native-finalization", not(target_arch = "wasm32")))]
+pub fn run_collection(
+    group: &mut impl StoreGroup,
+    input: CollectionInput,
+    budget: u64,
+) -> Result<DeliveryProgress, StoreError> {
+    run_native_input(group, FinalizationInput::Collect(input), budget)
+}
+
+/// Invoke eligible finalizers and drain their jobs to quiescence in one delivery.
+#[cfg(all(feature = "native-finalization", not(target_arch = "wasm32")))]
+pub fn run_cleanup_delivery(
+    group: &mut impl StoreGroup,
+    input: CleanupDeliveryInput,
+    budget: u64,
+) -> Result<DeliveryProgress, StoreError> {
+    run_native_input(group, FinalizationInput::Cleanup(input), budget)
+}
+
+#[cfg(all(feature = "native-finalization", not(target_arch = "wasm32")))]
+fn run_native_input(
+    group: &mut impl StoreGroup,
+    input: FinalizationInput<'_>,
+    budget: u64,
+) -> Result<DeliveryProgress, StoreError> {
+    if group.checkpoint_format() != crate::store::FINALIZATION_CLEANUP_FORMAT
+        || !group.native_finalization_enabled()
+    {
+        return Err(crate::store::incompatible_format());
+    }
+    group.run_finalization_input(input, budget)
+}
+
 /// Run one Script input. A storage or engine failure closes the unpublished group.
 /// The caller owns publication. JavaScript completion stays inside the VM.
 pub fn run_delivery(
@@ -1116,6 +1178,17 @@ pub fn run_delivery(
     source: &str,
     budget: u64,
 ) -> Result<DeliveryProgress, StoreError> {
+    #[cfg(all(feature = "native-finalization", not(target_arch = "wasm32")))]
+    if group.native_finalization_enabled() {
+        return run_native_input(
+            group,
+            FinalizationInput::Script {
+                compartment,
+                source,
+            },
+            budget,
+        );
+    }
     evaluate_delivery(group, compartment, source, budget).map(|(progress, _)| progress)
 }
 
@@ -1144,13 +1217,31 @@ pub fn evaluate(
     source: &str,
     budget: u64,
 ) -> Result<(DeliveryProgress, Option<Evaluation>), StoreError> {
+    #[cfg(all(feature = "native-finalization", not(target_arch = "wasm32")))]
+    if group.native_finalization_enabled() {
+        let mut completion = None;
+        let progress = run_native_input(
+            group,
+            FinalizationInput::Evaluate {
+                compartment,
+                source,
+                completion: &mut completion,
+            },
+            budget,
+        )?;
+        return Ok((progress, completion));
+    }
     let (progress, completion) = evaluate_delivery(group, compartment, source, budget)?;
-    let completion = completion.map(|value| match value {
+    Ok((progress, completion.map(evaluation)))
+}
+
+#[cfg(feature = "conformance-cli")]
+fn evaluation(value: Result<Value, GuestAbrupt>) -> Evaluation {
+    match value {
         Ok(value) => Evaluation::Completed(value),
         Err(GuestAbrupt::Error(error)) => Evaluation::Abrupt(error),
         Err(GuestAbrupt::Throw(value)) => Evaluation::Thrown(value),
-    });
-    Ok((progress, completion))
+    }
 }
 
 #[cfg_attr(not(feature = "conformance-cli"), allow(dead_code))]
@@ -1168,6 +1259,12 @@ fn evaluate_delivery(
     // A caller may present an unenrolled consumer handle. Reject that at the
     // API boundary, before the engine takes responsibility for the group.
     let profile = execution_profile(group)?;
+    #[cfg(all(feature = "native-finalization", not(target_arch = "wasm32")))]
+    if profile == ScriptProfile::FinalizationRegistry69
+        && (!cfg!(test) || group.native_finalization_enabled())
+    {
+        return Err(crate::store::incompatible_format());
+    }
     let result = execute_granted_delivery(group, compartment, source, budget, profile, Heap::new);
     if result.is_err() {
         group.fail_group();

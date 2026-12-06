@@ -1,15 +1,16 @@
-//! CLEANUP69-FUEL-1 and CLEANUP69-ROLLBACK-1 on durable native trial heads.
+//! CLEANUP69-FUEL-1 and CLEANUP69-ROLLBACK-1 on durable native heads.
 use super::*;
+#[cfg(not(feature = "native-finalization"))]
+use crate::vm::finalizer_job::native::{run_cleanup_delivery, run_collection, run_script_delivery};
+#[cfg(feature = "native-finalization")]
+use crate::vm::{run_cleanup_delivery, run_collection, run_delivery as run_script_delivery};
 use crate::{
     sqlite::{layout_tests::Fixture, CleanupIndex, SqliteGroup, SqliteStore},
     store::{
         finalization_eligibility::collection_key, Checkpoint, OutboundRecord, Output,
         Reconciliation,
     },
-    vm::{
-        finalizer_job::native::{run_cleanup_delivery, run_collection, run_script_delivery},
-        CleanupDeliveryInput,
-    },
+    vm::CleanupDeliveryInput,
 };
 use std::{env, path::Path, process};
 
@@ -29,21 +30,50 @@ const SEED: &str = r#"
 const UNROOT: &str = "target = undefined;";
 const CALL: CleanupDeliveryInput = CleanupDeliveryInput { callback_limit: 1 };
 
+// Run the same process-loss assertions through the public API when enabled
+// and through the diagnostic writer in a queries-only build.
+fn open_store(path: impl AsRef<Path>) -> Result<SqliteStore, crate::store::StoreError> {
+    #[cfg(feature = "native-finalization")]
+    return SqliteStore::open_finalization_registry(path);
+    #[cfg(not(feature = "native-finalization"))]
+    SqliteStore::open_cleanup_trial(path)
+}
+
 fn publish(writer: SqliteGroup<'_>, revision: &str) {
-    let result = writer.commit_cleanup_trial(
-        NextHead {
-            revision: revision.into(),
-            format_version: FINALIZATION_CLEANUP_FORMAT.into(),
-            consumer: vec![],
-        },
-        &[],
-    );
+    let head = NextHead {
+        revision: revision.into(),
+        format_version: FINALIZATION_CLEANUP_FORMAT.into(),
+        consumer: vec![],
+    };
+    #[cfg(feature = "native-finalization")]
+    let result = writer.commit(head, &[]);
+    #[cfg(not(feature = "native-finalization"))]
+    let result = writer.commit_cleanup_trial(head, &[]);
     assert!(matches!(result, Publication::Committed(_)), "{result:?}");
 }
 
 fn seed_trial(writer: &mut SqliteGroup<'_>, create: &str, edit: &str) {
-    writer.select_cleanup_trial().unwrap();
-    provision(writer, create, edit);
+    #[cfg(not(feature = "native-finalization"))]
+    {
+        writer.select_cleanup_trial().unwrap();
+        provision(writer, create, edit);
+    }
+    #[cfg(feature = "native-finalization")]
+    {
+        crate::vm::create_finalization_registry_compartment(
+            writer,
+            COMPARTMENT,
+            &[Endowment {
+                name: "out".into(),
+                tag: 69,
+            }],
+        )
+        .unwrap();
+        for source in [create, edit] {
+            let code = compile_artifact_for_profile(source, PROFILE_69).unwrap();
+            install_for_profile(writer, COMPARTMENT, &code, PROFILE_69).unwrap();
+        }
+    }
     let progress = run_script_delivery(writer, COMPARTMENT, create, BUDGET).unwrap();
     assert!(
         matches!(progress, DeliveryProgress::Quiescent { fuel } if fuel.schedule == PROFILE_69.schedule()),
@@ -112,7 +142,7 @@ fn child(path: &Path, mode: &str, exact: u64, code: i32) {
 #[test]
 fn precommit_loss_replays_and_postcommit_loss_recovers_the_batch() {
     if let Some(path) = env::var_os(DATABASE) {
-        let store = SqliteStore::open_cleanup_trial(path).unwrap();
+        let store = open_store(path).unwrap();
         let writer = replay(&store, env::var(FUEL).unwrap().parse().unwrap());
         match env::var(MODE).unwrap().as_str() {
             "precommit" => process::exit(71),
@@ -128,7 +158,7 @@ fn precommit_loss_replays_and_postcommit_loss_recovers_the_batch() {
     let fixture = Fixture::new();
     let path = fixture.database();
     let (base, active, exact) = {
-        let store = SqliteStore::open_cleanup_trial(&path).unwrap();
+        let store = open_store(&path).unwrap();
         let mut seed = store.begin(None).unwrap();
         seed_trial(&mut seed, SEED, UNROOT);
         let active = rows(&seed.registration_inventory().unwrap());
@@ -146,7 +176,7 @@ fn precommit_loss_replays_and_postcommit_loss_recovers_the_batch() {
 
     child(&path, "precommit", exact, 71);
     {
-        let store = SqliteStore::open_cleanup_trial(&path).unwrap();
+        let store = open_store(&path).unwrap();
         assert_eq!(
             store.reconcile(Some(BASE), ATTEMPT, true),
             Reconciliation::Unpublished
@@ -162,7 +192,7 @@ fn precommit_loss_replays_and_postcommit_loss_recovers_the_batch() {
     }
 
     child(&path, "postcommit", exact, 72);
-    let store = SqliteStore::open_cleanup_trial(&path).unwrap();
+    let store = open_store(&path).unwrap();
     let head = store.snapshot().unwrap().unwrap();
     assert_eq!(
         store.reconcile(Some(BASE), ATTEMPT, true),
@@ -199,7 +229,7 @@ fn published_collection_restores_pending_cells_for_unregister_and_cleanup() {
     let fixture = Fixture::new();
     let path = fixture.database();
     let (collected, eligible) = {
-        let store = SqliteStore::open_cleanup_trial(&path).unwrap();
+        let store = open_store(&path).unwrap();
         let mut seed = store.begin(None).unwrap();
         seed_trial(&mut seed, MIXED, REMOVE);
         publish(seed, BASE);
@@ -212,7 +242,7 @@ fn published_collection_restores_pending_cells_for_unregister_and_cleanup() {
     };
     assert_eq!(collected.frontier, "2");
 
-    let store = SqliteStore::open_cleanup_trial(path).unwrap();
+    let store = open_store(path).unwrap();
     assert_eq!(store.snapshot().unwrap().as_ref(), Some(&collected));
     assert_eq!(store.batch(&collected, "collected").unwrap(), None);
     for commit in [false, true] {

@@ -34,6 +34,23 @@ Neither operation exposes a pause, resume or cancellation handle.
 An operational interruption terminates the call and discards its private continuation.
 After loss of the group, the consumer replays from the committed frontier.
 
+### Native development entry
+
+Build with the opt-in `native-finalization` feature, which includes `gc-queries`.
+For SQLite also enable `native-sqlite` and use `SqliteStore::open_finalization_registry`.
+On an empty native writer call `vm::create_finalization_registry_compartment`.
+Selecting the format establishes an empty Promise queue even if the consumer publishes
+before creating the first compartment.
+Additional compartments share the existing quiescent queue.
+Use the existing profile-specific compiler and installation API with
+`ScriptProfile::FinalizationRegistry69` and the ordinary `vm::run_delivery`.
+Use `vm::run_collection` and `vm::run_cleanup_delivery` on that same writer.
+Publish with the ordinary group commit operation and the exact format 69 head.
+After reopening, reacquire the writer's own pending history before guest execution,
+logical GC, cleanup or publication.
+Neither a diagnostic view nor a borrowed eligibility index can enable these calls.
+An explicit development entry never changes a default profile or upgrades a store.
+
 ## Requirements
 
 - **CLEANUP69-TUPLE-1** — Explicitly provision Script profile 69
@@ -322,8 +339,8 @@ records the provisional tuple, input representations, lifetimes, limits and tari
 
 ## Open questions
 
-The [indexed discovery contract](finalization-indexed-discovery.md) leaves the
-physical adapter layout and proof workspace open. Format 69 activation depends on those units and on a canonical primitive
-transcript for their preparation and installation, so both adapters debit the
-tariff at the same boundaries. Format 68 to 69 conversion requires a separate
-contract.
+The [native workspace qualification](../registries/native-ephemeron-workspace.md)
+covers the current adapters and the shared sequence of logical debits.
+Alternative physical layouts and proof workspaces remain open under the
+[indexed discovery contract](finalization-indexed-discovery.md).
+Format 68 to 69 conversion requires a separate contract.

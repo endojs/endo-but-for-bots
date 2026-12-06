@@ -167,6 +167,20 @@ Use `--shard finalization-registry-development --script-profile 67` for the
 They are in the release inventory, and all 44 stop in the original harness on the
 profile 67 predecessor.
 
+Run the same shard with `--script-profile 68` for the native active-cell profile or
+with `--script-profile 69` for the opt-in native cleanup development profile.
+Build the profile 69 adapter and run the original shard with these commands.
+
+```sh
+cargo build -p pigiron --bin pigiron-test262 --features conformance-cli,native-finalization --locked
+node rust/pigiron/conformance/test262.mjs --corpus "$corpus" \
+  --engine target/debug/pigiron-test262 --shard finalization-registry-development \
+  --script-profile 69 --report /tmp/pigiron-profile69-shard.json
+```
+
+Profile 69 reports are development results.
+The shard uses the upstream harness and executes ordinary Script deliveries.
+
 Omit `--shard` to attempt all selected variants for the target.
 Use `--case 'test/language/expressions/delete/identifier-strict.js#strict'` to reproduce
 one case.

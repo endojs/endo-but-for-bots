@@ -118,13 +118,21 @@ The [release contract](spec/nodes/finalization-registry.md) separates two replay
 Logical GC runs to completion and records eligibility without invoking guest code.
 The consumer may publish and reopen before making a separate call to run finalizers.
 The consumer owns the external queue and decides when to submit either input.
-Both operations remain under development for the
-[native successor](spec/nodes/finalization-native69-cleanup.md).
-Native tools can compile and verify standalone `ScriptProfile::FinalizationRegistry69`
-artifacts with manifest v34 and a distinct source digest.
-Only the [private native trials](#native-heap-maintenance) install and execute these
-artifacts on an explicitly provisioned profile 69 lineage.
-Ordinary checkpoint entry points continue to reject them.
+To exercise [native logical GC and cleanup](spec/nodes/finalization-native69-cleanup.md),
+enable `native-finalization` and start with an empty `MemoryStore`.
+For SQLite also enable `native-sqlite` and use `SqliteStore::open_finalization_registry`.
+Call `vm::create_finalization_registry_compartment`, compile and install for
+`ScriptProfile::FinalizationRegistry69`, then use `vm::run_delivery` for ordinary scripts.
+On the same writer, call `vm::run_collection` with `CollectionInput` and a fuel budget.
+Call `vm::run_cleanup_delivery` separately with a positive `callback_limit` and its own budget.
+Both calls return `DeliveryProgress`.
+If fuel runs out, earlier successful inputs stay staged and the failed input can be replayed.
+Commit a quiescent group with `FINALIZATION_CLEANUP_FORMAT` at the consumer's chosen boundary.
+A fresh writer recovers pending finalizers without running them.
+The feature leaves default execution and historical stores unchanged.
+Format 69 has no browser, checkpoint transfer or consumer invocation entry point.
+The [Test262 results](spec/registries/finalization-registry-qualification.md)
+separate the original harness from the own-method diagnostic.
 With `gc-queries` enabled, the native `vm::CollectionInput` and
 `vm::CleanupDeliveryInput` codecs handle the two separate payloads.
 The consumer supplies the enclosing message type and controls its log.
@@ -815,8 +823,9 @@ writer before commit and after commit without acknowledging the result to its pa
 Reconciliation distinguishes replay from recovery of the already committed batch.
 The [memory tests](src/store/memory/cleanup_publication_tests.rs) exercise settlement
 in both directions with the eligibility history and its undo record.
-Public profile 69 provisioning and ordinary publication remain disabled pending
-complete source and metering checks.
+The [public API tests](tests/native_finalization.rs) exercise ordinary publication,
+reopen, exact fuel replay, unsupported roots and historical format rejection on both stores.
+With `native-finalization` the process tests use the public writer and ordinary commit.
 The [post-mark cursor](src/store/finalization_inventory/trace/projection/collection/steps.rs)
 checks record and byte limits before each discovery, prior eligibility and ordered edit step.
 The [paired tests](src/store/finalization_inventory/trace/projection/collection/steps_tests.rs)
@@ -827,7 +836,9 @@ The consumer still sees a single collection call that runs to completion or roll
 Run the native restart and recovery tests from the repository root.
 
 ```sh
-cargo test --offline --locked -p pigiron --features native-sqlite,gc-queries \
+cargo test --offline --locked -p pigiron --features native-sqlite,native-finalization \
+  --test native_finalization
+cargo test --offline --locked -p pigiron --features native-sqlite,native-finalization \
   --lib finalizer_job::tests::successor
 ```
 

@@ -44,6 +44,7 @@ fn grant_source(key: &PointKey) -> Option<&[u8]> {
         .or_else(|| key.key.strip_prefix(GUEST_GRANT))
 }
 
+#[cfg(feature = "native-sqlite")]
 pub(crate) fn is_grant(key: &PointKey) -> bool {
     grant_source(key).is_some()
 }

@@ -1,7 +1,7 @@
 //! CLEANUP69-RECORDS-1: local consistency of one prospective locator.
 
 use super::{records, Cell};
-#[cfg(test)]
+#[cfg(any(test, feature = "native-finalization"))]
 use crate::store::Change;
 use crate::{
     heap::{
@@ -29,7 +29,7 @@ pub struct LocatorCompanions {
     pub owner_index: PointKey,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "native-finalization"))]
 impl LocatorCompanions {
     /// Prepare the exact companion deletes for the caller's atomic stage.
     pub(crate) fn into_deletions(self) -> Vec<Change> {
@@ -48,10 +48,10 @@ pub(crate) trait LocatorReader {
     fn length(&mut self, key: &PointKey) -> Result<Option<usize>, StoreError>;
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "native-finalization"))]
 pub(crate) struct GroupReader<'a, G>(pub(crate) &'a mut G);
 
-#[cfg(test)]
+#[cfg(any(test, feature = "native-finalization"))]
 impl<G: crate::store::StoreGroup> LocatorReader for GroupReader<'_, G> {
     fn read(&mut self, key: &PointKey, max: usize) -> Result<Option<Vec<u8>>, StoreError> {
         self.0.read_bounded(key, max)
@@ -111,7 +111,7 @@ pub(crate) fn inspect_with(
 }
 
 /// Validate the first vat hit without probing its held companion.
-#[cfg(test)]
+#[cfg(any(test, feature = "native-finalization"))]
 pub(crate) fn inspect_admission(
     cell: Cell,
     reader: &mut impl LocatorReader,

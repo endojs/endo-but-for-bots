@@ -78,7 +78,7 @@ pub use crate::heap::inventory::{
 pub(crate) mod collection_edits;
 #[cfg(feature = "gc-queries")]
 pub(crate) mod eligibility_history;
-#[cfg(all(test, feature = "gc-queries"))]
+#[cfg(all(feature = "gc-queries", any(test, feature = "native-finalization")))]
 pub(crate) use eligibility_history::CleanupIndex;
 #[cfg(feature = "gc-queries")]
 pub mod ephemeron;
@@ -607,6 +607,8 @@ pub struct SqliteStore {
     reader: Connection,
     layout: Layout,
     inventory_locator_fixture: bool,
+    #[cfg(feature = "native-finalization")]
+    finalization_registry: bool,
     work: Cell<SqliteWork>,
     regexp_schema_work: Cell<SqliteRegexpSchemaWork>,
 }
@@ -625,8 +627,8 @@ pub struct SqliteGroup<'a> {
     output_bytes: u64,
     mask_cache: mask_pack::Cache,
     profile_checks: profile_publication::PublicationChecks,
-    #[cfg(all(test, feature = "gc-queries"))]
-    cleanup_fixture: Option<std::rc::Rc<()>>,
+    #[cfg(all(feature = "gc-queries", any(test, feature = "native-finalization")))]
+    cleanup_history: Option<std::rc::Rc<()>>,
 }
 
 struct Delivery {
@@ -732,7 +734,7 @@ fn uninitialized(connection: &Connection) -> Result<bool, StoreError> {
 
 // STORE-COMPATIBILITY-1: id and version are the stable format discriminator.
 // Read them before making any assumptions about the remainder of the schema.
-fn check_format(connection: &Connection, cleanup_trial: bool) -> Result<(), StoreError> {
+fn check_format(connection: &Connection, allow_cleanup: bool) -> Result<(), StoreError> {
     let version: String = connection
         .query_row("SELECT version FROM pigiron_meta WHERE id = 1", [], |row| {
             row.get(0)
@@ -748,7 +750,7 @@ fn check_format(connection: &Connection, cleanup_trial: bool) -> Result<(), Stor
             }
             _ => database_error(error),
         })?;
-    if version == FINALIZATION_CLEANUP_FORMAT && !cleanup_trial {
+    if version == FINALIZATION_CLEANUP_FORMAT && !allow_cleanup {
         return Err(incompatible_format());
     }
     validate_format(&version)
@@ -824,7 +826,7 @@ fn validate_format(version: &str) -> Result<(), StoreError> {
         | PROMISE_METHODS_FORMAT
         | STRING_ITERATORS_FORMAT
         | BINDING_PATTERNS_FORMAT => Ok(()),
-        #[cfg(all(test, feature = "gc-queries"))]
+        #[cfg(all(feature = "gc-queries", any(test, feature = "native-finalization")))]
         FINALIZATION_CLEANUP_FORMAT => Ok(()),
         "" => Err(problem(StoreErrorKind::Corrupt, "empty format version")),
         version if consumer_format(version).is_some() => Ok(()),
@@ -907,6 +909,15 @@ impl SqliteStore {
     /// Guest execution requires explicit provisioning of the matching native profile.
     pub fn open_finalization_cells(path: impl AsRef<Path>) -> Result<Self, StoreError> {
         Self::open_layout(path.as_ref(), Some(FINALIZATION_CELLS_LAYOUT))
+    }
+
+    /// Open or initialize the opt-in native finalization registry layout.
+    /// Use the matching VM provisioning entry point on an empty database.
+    #[cfg(feature = "native-finalization")]
+    pub fn open_finalization_registry(path: impl AsRef<Path>) -> Result<Self, StoreError> {
+        let mut store = Self::open_layout(path.as_ref(), Some(FINALIZATION_CLEANUP_LAYOUT))?;
+        store.finalization_registry = true;
+        Ok(store)
     }
 
     #[cfg(all(test, feature = "gc-queries"))]
@@ -1028,6 +1039,8 @@ impl SqliteStore {
             reader: connection,
             layout: Layout::Shared,
             inventory_locator_fixture,
+            #[cfg(feature = "native-finalization")]
+            finalization_registry: false,
             work: Cell::default(),
             regexp_schema_work: Cell::default(),
         };
@@ -1058,7 +1071,7 @@ impl SqliteStore {
             let head = store.read_head_unchecked(transaction)?;
             if let Some(head) = &head {
                 layout.check_profile(&head.format_version)?;
-                #[cfg(all(test, feature = "gc-queries"))]
+                #[cfg(all(feature = "gc-queries", any(test, feature = "native-finalization")))]
                 if matches!(layout, Layout::FinalizationCleanup) {
                     store.check_cleanup_clock(transaction)?;
                 }
@@ -1110,7 +1123,7 @@ impl SqliteStore {
         Ok(store)
     }
 
-    #[cfg(all(test, feature = "gc-queries"))]
+    #[cfg(all(feature = "gc-queries", any(test, feature = "native-finalization")))]
     fn check_cleanup_clock(&self, connection: &Connection) -> Result<(), StoreError> {
         // Allocation points use the record table in every supported layout.
         let clock = self.read_plain_bounded_record(
@@ -1242,7 +1255,7 @@ impl SqliteStore {
                 "begin expected a different checkpoint",
             ));
         }
-        Ok(SqliteGroup {
+        let group = SqliteGroup {
             connection: Some(connection),
             store: self,
             format: selected_format(head.as_ref()),
@@ -1255,9 +1268,18 @@ impl SqliteStore {
             output_bytes: 0,
             mask_cache: mask_pack::Cache::default(),
             profile_checks: profile_publication::PublicationChecks::default(),
-            #[cfg(all(test, feature = "gc-queries"))]
-            cleanup_fixture: None,
-        })
+            #[cfg(all(feature = "gc-queries", any(test, feature = "native-finalization")))]
+            cleanup_history: None,
+        };
+        #[cfg(feature = "native-finalization")]
+        let group = {
+            let mut group = group;
+            if self.finalization_registry && group.expected.is_some() {
+                group.bind_cleanup_history()?;
+            }
+            group
+        };
+        Ok(group)
     }
 
     /// A synchronous commit has closed its writer when this method is called.
@@ -1522,6 +1544,21 @@ impl SqliteGroup<'_> {
         self.select_format(FINALIZATION_CLEANUP_FORMAT)
     }
 
+    #[cfg(all(feature = "gc-queries", any(test, feature = "native-finalization")))]
+    fn bind_cleanup_history(&mut self) -> Result<(), StoreError> {
+        let store = self.store;
+        self.apply(|connection| {
+            if physical_version(connection)? != FINALIZATION_CLEANUP_LAYOUT {
+                return Err(incompatible_format());
+            }
+            eligibility_history::check_schema(connection)?;
+            store.check_cleanup_clock(connection)?;
+            eligibility_history::track_pending_edits(connection)
+        })?;
+        self.cleanup_history = Some(std::rc::Rc::new(()));
+        Ok(())
+    }
+
     fn select_format(&mut self, format: &'static str) -> Result<(), StoreError> {
         assert!(self.delivery.is_none(), "delivery is active");
         self.store.layout.check_profile(format)?;
@@ -1719,8 +1756,18 @@ impl SqliteGroup<'_> {
     }
 
     pub fn commit(self, next: NextHead, retire: &[String]) -> Publication {
-        #[cfg(all(test, feature = "gc-queries"))]
-        if self.cleanup_fixture.is_some()
+        #[cfg(feature = "native-finalization")]
+        if self.store.finalization_registry {
+            if !self.native_finalization_enabled() {
+                return known_failure(incompatible_format());
+            }
+            if self.connection.is_none() || self.delivery.is_some() {
+                return Publication::Conflict;
+            }
+            return self.commit_group(next, retire);
+        }
+        #[cfg(all(feature = "gc-queries", any(test, feature = "native-finalization")))]
+        if self.cleanup_history.is_some()
             || matches!(self.store.layout, Layout::FinalizationCleanup)
         {
             return known_failure(problem(
@@ -1735,7 +1782,7 @@ impl SqliteGroup<'_> {
     pub(crate) fn commit_cleanup_trial(self, next: NextHead, retire: &[String]) -> Publication {
         if !matches!(self.store.layout, Layout::FinalizationCleanup)
             || self.format != FINALIZATION_CLEANUP_FORMAT
-            || self.cleanup_fixture.is_none()
+            || self.cleanup_history.is_none()
         {
             return known_failure(incompatible_format());
         }
@@ -1775,11 +1822,11 @@ impl SqliteGroup<'_> {
         }
     }
 
-    #[cfg(all(test, feature = "gc-queries"))]
+    #[cfg(all(feature = "gc-queries", any(test, feature = "native-finalization")))]
     pub(crate) fn check_trial_points(&self) -> Result<(), StoreError> {
         assert_eq!(self.format, FINALIZATION_CLEANUP_FORMAT);
         assert!(self.delivery.is_none());
-        if self.cleanup_fixture.is_none() {
+        if self.cleanup_history.is_none() {
             return Err(incompatible_format());
         }
         let connection = self.connection.as_ref().expect("live trial writer");
@@ -1840,13 +1887,13 @@ impl SqliteGroup<'_> {
             ));
         }
         self.store.layout.check_profile(self.format)?;
-        #[cfg(all(test, feature = "gc-queries"))]
+        #[cfg(all(feature = "gc-queries", any(test, feature = "native-finalization")))]
         if self.format == FINALIZATION_CLEANUP_FORMAT {
             self.check_trial_points()?;
         } else {
             self.validate_profile_points(connection)?;
         }
-        #[cfg(not(all(test, feature = "gc-queries")))]
+        #[cfg(not(all(feature = "gc-queries", any(test, feature = "native-finalization"))))]
         self.validate_profile_points(connection)?;
         if let Some(profile) = regexp::profile(&next.format_version) {
             self.store
@@ -2549,6 +2596,45 @@ impl StoreGroup for SqliteGroup<'_> {
 
     fn enable_weak_collections_format(&mut self) -> Result<(), StoreError> {
         self.select_format(WEAK_COLLECTIONS_FORMAT)
+    }
+
+    #[cfg(feature = "native-finalization")]
+    fn enable_finalization_registry_format(&mut self) -> Result<(), StoreError> {
+        if !self.store.finalization_registry || self.expected.is_some() {
+            return Err(incompatible_format());
+        }
+        if self.connection.is_none() || self.delivery.is_some() {
+            return Err(problem(
+                StoreErrorKind::Conflict,
+                "SQLite writer is unavailable",
+            ));
+        }
+        self.select_format(FINALIZATION_CLEANUP_FORMAT)?;
+        if self.cleanup_history.is_none() {
+            self.bind_cleanup_history()?;
+        }
+        // Even a directly selected empty lineage must reopen with a quiescent queue.
+        crate::heap::Heap::for_initialization(self).initialize_promise_queue()?;
+        Ok(())
+    }
+
+    #[cfg(feature = "native-finalization")]
+    fn native_finalization_enabled(&self) -> bool {
+        self.store.finalization_registry
+            && self.format == FINALIZATION_CLEANUP_FORMAT
+            && self.cleanup_history.is_some()
+    }
+
+    #[cfg(feature = "native-finalization")]
+    fn run_finalization_input(
+        &mut self,
+        input: crate::vm::FinalizationInput<'_>,
+        budget: u64,
+    ) -> Result<crate::vm::DeliveryProgress, StoreError> {
+        if !self.native_finalization_enabled() {
+            return Err(incompatible_format());
+        }
+        crate::vm::dispatch_finalization(self, input, budget)
     }
 
     fn enable_finalization_cells_format(&mut self) -> Result<(), StoreError> {

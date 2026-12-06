@@ -186,8 +186,9 @@ Release admission requires the complete guest surface and cleanup path.
 
 ## Open questions
 
-The [native successor](finalization-native69-cleanup.md) reserves development entry points
-and tariffs. Release qualification and cleared-state storage remain open.
+The [native successor](finalization-native69-cleanup.md) defines opt-in development
+entry points, cleared-state storage and tariffs.
+Release qualification and migration from active-only checkpoints remain open.
 
 [registry]: https://262.ecma-international.org/16.0/#sec-finalization-registry-objects
 [weak-key]: https://262.ecma-international.org/16.0/#sec-canbeheldweakly

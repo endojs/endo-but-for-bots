@@ -281,7 +281,8 @@ pub const FINALIZATION_CELLS_FORMAT: &str = "68";
     feature = "native-sqlite",
     all(feature = "gc-queries", not(target_arch = "wasm32"))
 ))]
-pub(crate) const FINALIZATION_CLEANUP_FORMAT: &str = "69";
+/// Native logical collection and consumer-submitted cleanup.
+pub const FINALIZATION_CLEANUP_FORMAT: &str = "69";
 /// Number exponentiation with retained consumer invocation.
 pub const CONSUMER_MESSAGE_DELIVERY_FORMAT: &str = "21+consumer-invoke-1";
 /// Number bitwise operators with retained consumer invocation.
@@ -734,7 +735,11 @@ pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
         Some(NUMERIC_GLOBALS_FORMAT) => NUMERIC_GLOBALS_FORMAT,
         Some(WEAK_COLLECTIONS_FORMAT) => WEAK_COLLECTIONS_FORMAT,
         Some(FINALIZATION_CELLS_FORMAT) => FINALIZATION_CELLS_FORMAT,
-        #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+        #[cfg(all(
+            any(test, feature = "native-finalization"),
+            feature = "gc-queries",
+            not(target_arch = "wasm32")
+        ))]
         Some(FINALIZATION_CLEANUP_FORMAT) => FINALIZATION_CLEANUP_FORMAT,
         Some(EXPONENTIATION_FORMAT) => EXPONENTIATION_FORMAT,
         Some(EXACT_MATH_FORMAT) => EXACT_MATH_FORMAT,
@@ -1157,6 +1162,29 @@ pub trait StoreGroup {
 
     /// Select weak collections on a fresh native base store.
     fn enable_weak_collections_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+
+    /// Select logical collection and cleanup on an empty native lineage.
+    #[cfg(all(feature = "native-finalization", not(target_arch = "wasm32")))]
+    fn enable_finalization_registry_format(&mut self) -> Result<(), StoreError> {
+        Err(incompatible_format())
+    }
+
+    /// Only an exclusive writer with its own bound eligibility history is admitted.
+    #[cfg(all(feature = "native-finalization", not(target_arch = "wasm32")))]
+    #[doc(hidden)]
+    fn native_finalization_enabled(&self) -> bool {
+        false
+    }
+
+    #[cfg(all(feature = "native-finalization", not(target_arch = "wasm32")))]
+    #[doc(hidden)]
+    fn run_finalization_input(
+        &mut self,
+        _input: crate::vm::FinalizationInput<'_>,
+        _budget: u64,
+    ) -> Result<crate::vm::DeliveryProgress, StoreError> {
         Err(incompatible_format())
     }
 

@@ -73,7 +73,7 @@ pub(crate) struct PreparedEdits {
 impl PreparedEdits {
     /// The memory writer can seek exact companions in the frozen index
     /// without copying the proposed stream into a second pairing table.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "native-finalization"))]
     pub(crate) fn install_memory(
         self,
         history: &mut History,
@@ -101,7 +101,7 @@ impl PreparedEdits {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, all(feature = "native-finalization", feature = "native-sqlite")))]
     pub(crate) fn iter(&self) -> impl Iterator<Item = Result<Change, StoreError>> + '_ {
         let mut after = None;
         let mut done = false;

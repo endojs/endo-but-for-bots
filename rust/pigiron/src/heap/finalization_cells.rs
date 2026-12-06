@@ -105,7 +105,11 @@ pub(crate) fn decode_token_index_key(
     Ok((owner, token, decode_cell_id(ordinal)?))
 }
 
-#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+#[cfg(all(
+    any(test, feature = "native-finalization"),
+    feature = "gc-queries",
+    not(target_arch = "wasm32")
+))]
 pub(crate) fn callback_width_from_frame(length: usize) -> Result<u32, StoreError> {
     let width = length
         .checked_sub(OWNER_HEADER_BYTES)
@@ -313,7 +317,11 @@ pub(crate) fn validated_token_cell<G: StoreGroup>(
 pub(super) fn admits_registry(profile: ScriptProfile) -> bool {
     match profile {
         ScriptProfile::FinalizationRegistry68 => true,
-        #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+        #[cfg(all(
+            any(test, feature = "native-finalization"),
+            feature = "gc-queries",
+            not(target_arch = "wasm32")
+        ))]
         ScriptProfile::FinalizationRegistry69 => true,
         _ => false,
     }
@@ -322,7 +330,11 @@ pub(super) fn admits_registry(profile: ScriptProfile) -> bool {
 fn registry_profile(format: &str) -> Option<ScriptProfile> {
     match format {
         crate::store::FINALIZATION_CELLS_FORMAT => Some(ScriptProfile::FinalizationRegistry68),
-        #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+        #[cfg(all(
+            any(test, feature = "native-finalization"),
+            feature = "gc-queries",
+            not(target_arch = "wasm32")
+        ))]
         crate::store::FINALIZATION_CLEANUP_FORMAT => Some(ScriptProfile::FinalizationRegistry69),
         _ => None,
     }
@@ -426,7 +438,11 @@ impl<G: StoreGroup> Heap<'_, G> {
         range: &TokenRange,
         hit: FinalizationTokenIndexHit,
     ) -> Result<NonZeroU64, StoreError> {
-        #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+        #[cfg(all(
+            any(test, feature = "native-finalization"),
+            feature = "gc-queries",
+            not(target_arch = "wasm32")
+        ))]
         if self.cleanup_index.is_some() {
             return self.delete_with_history(range, hit);
         }
@@ -435,7 +451,11 @@ impl<G: StoreGroup> Heap<'_, G> {
         Ok(cell)
     }
 
-    #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+    #[cfg(all(
+        any(test, feature = "native-finalization"),
+        feature = "gc-queries",
+        not(target_arch = "wasm32")
+    ))]
     fn delete_with_history(
         &mut self,
         range: &TokenRange,
@@ -483,7 +503,11 @@ impl<G: StoreGroup> Heap<'_, G> {
 #[cfg(test)]
 mod tests;
 
-#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+#[cfg(all(
+    any(test, feature = "native-finalization"),
+    feature = "gc-queries",
+    not(target_arch = "wasm32")
+))]
 mod cleanup {
     use super::*;
     use crate::store::finalization_eligibility::{Cell, OwnerRange};

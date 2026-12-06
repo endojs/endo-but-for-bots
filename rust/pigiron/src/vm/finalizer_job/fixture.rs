@@ -1,13 +1,15 @@
 //! Isolate the memory writer’s eligibility history for each attempt. A failed
 //! guest call cannot consume a cell in a later delivery.
+#[cfg(test)]
 mod late_install;
 
 use super::*;
+#[cfg(test)]
+use crate::store::StoreErrorKind;
 use crate::store::{
     finalization_eligibility::{history::Removals, Cell, OwnerRange},
     finalization_inventory::trace::prepare_collection,
     memory::{EligibilityBinding, GroupEligibility, MemoryGroup},
-    StoreErrorKind,
 };
 
 pub(super) struct Index {
@@ -23,6 +25,7 @@ impl Index {
         })
     }
 
+    #[cfg(test)]
     pub(super) fn bind(group: &mut MemoryGroup<'_>) -> Result<Self, StoreError> {
         Ok(Self {
             binding: group.bind_trial_eligibility()?,

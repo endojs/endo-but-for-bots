@@ -165,6 +165,37 @@ node rust/pigiron/conformance/test262.mjs --corpus "$corpus" --script-profile 68
   --timeout 30000 --diagnose-own-method --report /tmp/pigiron-fr68-diagnostic.json
 ```
 
+## Native profile 69 development shard
+
+The opt-in native adapter ran the same 44 strict originals on profile 69.
+All 44 stopped at the original harness assignment in `sta.js`.
+The own-method diagnostic passed 31, stopped in `propertyHelper.js` for 12 and
+reached one body failure in `FinalizationRegistry/proto.js`.
+The diagnostic still lacks the global `Function` binding used in those 13 cases.
+The complete case records, including replies, matched the profile 68 records in each run.
+The [profile 68 ledger](finalization-native68-cases.tsv) therefore also gives the
+per-case outcomes and first blockers on profile 69.
+Neither run changes the lockdown policy or establishes release conformance.
+
+Reproduce with the [profile 69 adapter commands](../../conformance/README.md).
+For the second run add `--diagnose-own-method` and give the report a different path.
+These runs used the pinned corpus above, Darwin arm64, Rust 1.91.1, Node.js 22.23.4,
+the Cargo dev profile with debug information and incremental compilation disabled,
+one million credits per script and a 30-second per-case wall limit.
+
+| Input or output | SHA-256 |
+| --- | --- |
+| Runner and selector | `842cb6af1b69484f61dbaa61f50914e195cbb1d3d1457c02a551937274e6ffec` |
+| Native profile 69 adapter | `78421c2386a839ce8f356227b447d0a58e09f6dba6c327879a5a8b78e78203d8` |
+| Official profile 69 report | `589e94137e7f3fb870380f4a5ac8b0f52d54af042970c27efbad2bca0a476387` |
+| Own-method diagnostic report | `4b0b3f6c1fb7701f411bb79781c5a042626f986d15617a044d7fc02451e07fcb` |
+
+The [public native tests](../../tests/native_finalization.rs) separately exercise the
+consumer's collection and cleanup inputs on memory and SQLite.
+The [process-loss tests](../../src/vm/finalizer_job/tests/successor/process.rs) check
+unpublished replay and recovery of an acknowledged or unacknowledged commit.
+Test262 guest scripts cannot initiate those host operations.
+
 ## Release evidence
 
 Keep the existing [WeakMap and WeakSet strict replay](weak-collections-qualification.md)

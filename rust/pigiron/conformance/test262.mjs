@@ -1048,6 +1048,7 @@ const main = async () => {
     '66',
     '67',
     '68',
+    '69',
   ];
   const { values } = parseArgs({
     options: {
@@ -1114,6 +1115,7 @@ const main = async () => {
       '66',
       '67',
       '68',
+      '69',
     ].includes(scriptProfile ?? '') &&
     values.target !== 'native'
   )
@@ -1191,6 +1193,7 @@ const main = async () => {
   const targetConformant =
     !diagnoseOwnMethod &&
     scriptProfile !== '68' &&
+    scriptProfile !== '69' &&
     profile.exclusionLedgerReviewed &&
     engine &&
     !ids &&

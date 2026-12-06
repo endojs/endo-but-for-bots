@@ -150,7 +150,7 @@ where
 
 /// Cross-check a structurally valid delta with the writer's independent history.
 /// The base is already authenticated. No traversal of unchanged cells is needed.
-#[cfg(test)]
+#[cfg(any(test, feature = "native-finalization"))]
 pub(crate) fn check_history<'a>(
     keys: impl IntoIterator<Item = &'a PointKey>,
     mut read: impl FnMut(&PointKey, usize) -> Result<Option<Vec<u8>>, StoreError>,

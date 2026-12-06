@@ -38,7 +38,7 @@ pub(crate) fn measure(
     prepare(source, history, Fuel::new(budget), boundary).map(|(measurement, _)| measurement)
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "native-finalization"))]
 pub(crate) fn prepare_collection(
     source: &impl InventoryReader,
     history: &dyn HistoryView,

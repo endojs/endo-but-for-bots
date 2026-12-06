@@ -1,9 +1,9 @@
 //! Independent pending registration history. The caller owns the transaction
 //! and the binding to the candidate writer. No historical layout installs it.
 mod edits;
-#[cfg(test)]
+#[cfg(any(test, feature = "native-finalization"))]
 mod fixture;
-#[cfg(test)]
+#[cfg(any(test, feature = "native-finalization"))]
 pub(crate) use fixture::CleanupIndex;
 #[cfg(test)]
 mod tests;
@@ -18,7 +18,7 @@ use crate::store::{
     problem, StoreError, StoreErrorKind,
 };
 pub(crate) use edits::apply_collection;
-#[cfg(test)]
+#[cfg(any(test, feature = "native-finalization"))]
 use edits::remove;
 
 // The delta table is empty between calls. It pairs changes without collecting
@@ -52,10 +52,10 @@ const SCHEMA: [(&str, &str, &str); 4] = [
 
 const LAST_PENDING: &str = "SELECT ordering FROM pigiron_gc_pending ORDER BY ordering DESC LIMIT 1";
 
-#[cfg(test)]
+#[cfg(any(test, feature = "native-finalization"))]
 const ORDINAL: &str = "SELECT ordering, owner FROM pigiron_gc_pending WHERE ordinal = ?1";
 
-#[cfg(test)]
+#[cfg(any(test, feature = "native-finalization"))]
 pub(crate) fn pending(db: &Connection, ordinal: NonZeroU64) -> Result<Option<Cell>, StoreError> {
     db.prepare_cached(ORDINAL)
         .map_err(database_error)?
@@ -68,7 +68,7 @@ pub(crate) fn pending(db: &Connection, ordinal: NonZeroU64) -> Result<Option<Cel
 // CLEANUP69-HISTORY-1: the temporary journal follows the same savepoints as
 // pending history. Every history edit must have a corresponding logical frame
 // edit, even in an otherwise empty delivery. Only addresses are kept.
-#[cfg(test)]
+#[cfg(any(test, feature = "native-finalization"))]
 pub(super) fn track_pending_edits(db: &Connection) -> Result<(), StoreError> {
     db.execute_batch(
         "CREATE TEMP TABLE pigiron_gc_changed (
@@ -91,7 +91,7 @@ pub(super) fn track_pending_edits(db: &Connection) -> Result<(), StoreError> {
     .map_err(database_error)
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "native-finalization"))]
 pub(super) fn check_pending_edits(
     db: &Connection,
     has_frame_edit: impl Fn(&crate::store::PointKey) -> bool,
