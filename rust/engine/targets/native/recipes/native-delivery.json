@@ -1180,6 +1180,8 @@
         "rust/endo/src/ironhorse_delivery.rs",
         "rust/engine/ironhorse-snapshot/src/machine.rs",
         "rust/engine/ironhorse-snapshot/src/store.rs",
+        "rust/engine/ironhorse-vm/src/interp/restore.rs",
+        "rust/engine/ironhorse-vm/src/interp/shared_persist.rs",
         "rust/engine/spec/registries/native-recovery-admission-work.md",
         "rust/engine/targets/native/fixtures/native-recovery-reserve/a.js",
         "rust/engine/targets/native/fixtures/native-recovery-reserve/b.js",
@@ -1203,6 +1205,8 @@
         "rust/endo/src/ironhorse_delivery.rs",
         "rust/engine/ironhorse-snapshot/src/machine.rs",
         "rust/engine/ironhorse-snapshot/src/store.rs",
+        "rust/engine/ironhorse-vm/src/interp/restore.rs",
+        "rust/engine/ironhorse-vm/src/interp/shared_persist.rs",
         "rust/engine/spec/registries/native-recovery-admission-work.md",
         "rust/engine/targets/native/fixtures/native-recovery-reserve/a.js",
         "rust/engine/targets/native/fixtures/native-recovery-reserve/b.js",
@@ -2032,6 +2036,42 @@
       "source": "rust/engine/ironhorse-vm/src/interp/link.rs",
       "suite": "ironhorse_vm",
       "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "evaluators_bound_wrappers_and_accessors_restore_before_their_users": {
+      "case": "evaluators_bound_wrappers_and_accessors_restore_before_their_users",
+      "cwd": "rust/engine",
+      "features": [
+        "ironhorse-vm/consensus",
+        "ironhorse-vm/native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/restore.rs",
+        "rust/engine/ironhorse-vm/src/interp/shared_persist.rs",
+        "rust/engine/spec/registries/native-recovery-admission-work.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-snapshot",
+      "source": "rust/engine/ironhorse-snapshot/tests/shared_machine.rs",
+      "suite": "shared_machine"
+    },
+    "shared_admission_reports_specific_schema_and_queue_errors": {
+      "case": "shared_admission_reports_specific_schema_and_queue_errors",
+      "cwd": "rust/engine",
+      "features": [
+        "ironhorse-vm/consensus",
+        "ironhorse-vm/native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/restore.rs",
+        "rust/engine/ironhorse-vm/src/interp/shared_persist.rs",
+        "rust/engine/spec/registries/native-recovery-admission-work.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-snapshot",
+      "source": "rust/engine/ironhorse-snapshot/tests/shared_machine.rs",
+      "suite": "shared_machine"
     }
   },
   "id": "native-delivery",
@@ -2104,7 +2144,8 @@
         "relink_admission::known_and_novel_names_keep_their_prices_through_replay",
         "interp::property::tests_d2::first_matching_raw_id_wins_even_with_an_internal_flag",
         "interp::property::tests_d2::fuel_exhaustion_precedes_the_unfunded_named_record_load",
-        "ordinary_iterator_lookup_prices_and_replay"
+        "ordinary_iterator_lookup_prices_and_replay",
+        "ordinary_restore_reuses_small_state_length"
       ],
       "node": "native-delivery-accounting",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -2193,7 +2234,9 @@
         "ordinary_restore_checks_final_manifest",
         "shared_range_rows_still_validate_later_owners",
         "shared_ranges_keep_distinct_captures_and_segments_across_eager_restore",
-        "combined_lookup_rejects_cross_profile_resume"
+        "combined_lookup_rejects_cross_profile_resume",
+        "evaluators_bound_wrappers_and_accessors_restore_before_their_users",
+        "shared_admission_reports_specific_schema_and_queue_errors"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."

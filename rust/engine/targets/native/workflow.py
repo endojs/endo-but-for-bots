@@ -124,14 +124,25 @@ RELINK_HELPERS = [f"{VM}/src/interp/link.rs", f"{VM}/src/symbols.rs",
                   "rust/engine/spec/registries/native-recovery-relink-work.md"]
 RESTORE_RESERVE_SUITE = "ironhorse_recovery_reserve"
 RESTORE_RESERVE_REQUIREMENTS = {
-    "ordinary_restore_reuses_small_state_length": {"IH-DLV-ROLLBACK-1", "IH-DLV-WORK-1"},
+    "ordinary_restore_reuses_small_state_length": {
+        "IH-ACC-RECEIPT-1", "IH-DLV-ROLLBACK-1", "IH-DLV-WORK-1",
+    },
     "ordinary_restore_checks_final_manifest": {"IH-DLV-IDENTITY-1", "IH-DLV-ROLLBACK-1"},
 }
+SHARED_EVALUATOR_CASES = {
+    "evaluators_bound_wrappers_and_accessors_restore_before_their_users",
+    "shared_admission_reports_specific_schema_and_queue_errors",
+}
+SHARED_EVALUATOR_SOURCE = "rust/engine/ironhorse-snapshot/tests/shared_machine.rs"
+SHARED_EVALUATOR_HELPERS = [
+    f"{VM}/src/interp/restore.rs", f"{VM}/src/interp/shared_persist.rs",
+    "rust/engine/spec/registries/native-recovery-admission-work.md",
+]
 RESTORE_RESERVE_HELPERS = [
     "rust/endo/src/ironhorse_delivery.rs",
     "rust/engine/ironhorse-snapshot/src/machine.rs",
     "rust/engine/ironhorse-snapshot/src/store.rs",
-    "rust/engine/spec/registries/native-recovery-admission-work.md",
+    *SHARED_EVALUATOR_HELPERS,
     *(f"rust/engine/targets/native/fixtures/native-recovery-reserve/{name}.js"
       for name in ("a", "b", "probe", "seed-0", "seed-32", "seed-512")),
 ]
@@ -269,7 +280,7 @@ DELIVERY_CASES = {
     *ITERATOR_LOOKUP_WORK, ITERATOR_LOOKUP_PROFILE, *PREPARED_ITERATOR_CASES,
     *RESTORE_RESERVE_REQUIREMENTS, *RELINK_CASES, *HOST_ADMISSION_CASES,
     *BOUNDARY_CASES, *TYPED_SORT_CASES, *PENDING_NAME_CASES, *INTRINSIC_CASES,
-    *COMBINED_VM_CASES, *FUNCTION_RESTORE_CASES,
+    *COMBINED_VM_CASES, *FUNCTION_RESTORE_CASES, *SHARED_EVALUATOR_CASES,
     ARRAY_INDEX_CASE,
     "interp::natives::array::sort_s1_tests::interruption_points",
     "interp::natives::array::sort_s1_tests::native_prices",
@@ -745,7 +756,7 @@ def audit_recipe(recipe, owned, witness_modes=MODES, review=None):
     for case, expected_requirements in RESTORE_RESERVE_REQUIREMENTS.items():
         require({req for req, cases in delivery.items() if case in cases} == expected_requirements,
                 f"incorrect recovery reserve witness mapping: {case}")
-    for case in FUNCTION_RESTORE_CASES:
+    for case in FUNCTION_RESTORE_CASES | SHARED_EVALUATOR_CASES:
         require({req for req, cases in delivery.items() if case in cases} == {"IH-DLV-IDENTITY-1"},
                 f"incorrect retained function witness mapping: {case}")
     for case in TRANSACTION_CRASH_CASES:
@@ -951,6 +962,14 @@ def audit_witnesses(recipe, mode):
                     "source": "rust/engine/ironhorse-snapshot/tests/functions_carry.rs",
                     "suite": "functions_carry",
                 }, f"{name}: retained function configuration changed")
+            elif name in SHARED_EVALUATOR_CASES:
+                require(witness == {
+                    "case": name, "cwd": "rust/engine",
+                    "features": ["ironhorse-vm/consensus", "ironhorse-vm/native-view-harden"],
+                    "helpers": SHARED_EVALUATOR_HELPERS, "lock": "rust/engine/Cargo.lock",
+                    "manifest": "rust/engine/Cargo.toml", "package": "ironhorse-snapshot",
+                    "source": SHARED_EVALUATOR_SOURCE, "suite": "shared_machine",
+                }, f"{name}: shared evaluator configuration changed")
             elif name in RESTORE_RESERVE_REQUIREMENTS:
                 require(witness == {
                     "case": name, "features": ["native-delivery"], "helpers": RESTORE_RESERVE_HELPERS,

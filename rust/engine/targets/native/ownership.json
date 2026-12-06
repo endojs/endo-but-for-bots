@@ -2129,6 +2129,7 @@
       "scope": "retained-review",
       "owner": "Endo ordinary recovery reserve",
       "requirements": [
+        "IH-ACC-RECEIPT-1",
         "IH-DLV-IDENTITY-1",
         "IH-DLV-ROLLBACK-1",
         "IH-DLV-WORK-1"
@@ -3022,6 +3023,13 @@
         "IH-MAP-PUBLISH-1",
         "IH-WAKE-ACCOUNTING-1",
         "IH-WAKE-QUIET-1"
+      ]
+    },
+    "rust/engine/ironhorse-snapshot/tests/shared_machine.rs": {
+      "scope": "retained-review",
+      "owner": "Native snapshot restoration",
+      "requirements": [
+        "IH-DLV-IDENTITY-1"
       ]
     }
   }

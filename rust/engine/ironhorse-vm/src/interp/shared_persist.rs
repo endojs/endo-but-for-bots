@@ -802,6 +802,9 @@ impl Interp {
         &mut self,
         rows: &[EvaluatorRow],
     ) -> Result<(), RestoreError> {
+        if rows.is_empty() {
+            return Ok(());
+        }
         let refuse = |reason| RestoreError {
             row: "shared_machine",
             reason,
