@@ -1,0 +1,33 @@
+{
+  "script": {
+    "dispatch": 589824,
+    "program_invocation": 196608,
+    "program_environment": 17688,
+    "pending_resolver_queue_slots": 1536,
+    "pending_resolver_settlement": 32488
+  },
+  "pending_resolver_settled_raw": 707072,
+  "script_raw": 838144,
+  "job": {
+    "reaction_job_frame": 393752,
+    "async_resume_frame": 65536,
+    "dispatch": 262144,
+    "async_step_settle": 0,
+    "result_promise_settlement": 32488
+  },
+  "job_raw": 753920,
+  "raw": 1592064,
+  "whole": 24,
+  "fraction": 19200,
+  "exact_budget": 24,
+  "one_short_budget": 23,
+  "expected_one_short_attempted_raw": 1592064,
+  "expected_one_short_attempted_whole": 24,
+  "expected_one_short_prior_raw": 838144,
+  "one_short_remaining": 0,
+  "completion": "Return",
+  "effects": [],
+  "probe_bytes": [
+    7
+  ]
+}

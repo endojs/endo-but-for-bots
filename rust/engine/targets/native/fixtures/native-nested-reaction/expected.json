@@ -1,0 +1,71 @@
+{
+  "script": {
+    "dispatch": 917504,
+    "program_invocation": 196608,
+    "program_environment": 17688,
+    "outer_anonymous_function": 67816,
+    "outer_code_chunk": 72,
+    "then_frame": 278536,
+    "capability_frame": 261888,
+    "capability_callback_and_home_slots": 2048,
+    "derived_promise_slots": 1536,
+    "resolving_pair_slots": 3328,
+    "reaction_slots": 1536,
+    "job_slots": 1536,
+    "uncaught_throw_dispatch_credit": -65536,
+    "uncaught_throw_escape": 32768
+  },
+  "script_raw": 1717328,
+  "first_job": {
+    "reaction_job_frame": 393752,
+    "outer_dispatch": 983040,
+    "inner_anonymous_function": 67816,
+    "inner_code_chunk": 40,
+    "inner_one_local": 280,
+    "then_frame": 278536,
+    "capability_frame": 261888,
+    "capability_callback_and_home_slots": 2048,
+    "derived_promise_slots": 1536,
+    "resolving_pair_slots": 3328,
+    "reaction_slots": 1536,
+    "job_slots": 1536,
+    "resolve_primitive": 32488
+  },
+  "first_job_raw": 2027824,
+  "completion": "Throw",
+  "effects": [],
+  "false": {
+    "job": {
+      "reaction_job_frame": 393752,
+      "inner_dispatch": 720896,
+      "resolve_primitive": 32488
+    },
+    "job_raw": 1147136,
+    "raw": 4892288,
+    "whole": 74,
+    "fraction": 42624,
+    "exact_budget": 74,
+    "one_short_budget": 73,
+    "expected_one_short_prior_raw": 3745152,
+    "expected_one_short_prior_whole": 57,
+    "expected_one_short_attempted_raw": 4892288,
+    "expected_one_short_attempted_whole": 74
+  },
+  "true": {
+    "job": {
+      "reaction_job_frame": 393752,
+      "inner_dispatch": 851968,
+      "resolve_primitive": 32488
+    },
+    "job_raw": 1278208,
+    "raw": 5023360,
+    "whole": 76,
+    "fraction": 42624,
+    "exact_budget": 76,
+    "one_short_budget": 75,
+    "expected_one_short_prior_raw": 3745152,
+    "expected_one_short_prior_whole": 57,
+    "expected_one_short_attempted_raw": 5023360,
+    "expected_one_short_attempted_whole": 76
+  }
+}
