@@ -266,6 +266,9 @@ DELIVERY_CASES = {
 GUEST_ROOT_SMALL = "persisted_guest_root_preserves_indexed_map_identity_after_reopen"
 GUEST_ROOT_LARGE = "million_entry_guest_root_preserves_indexed_map_identity_after_reopen"
 MAP_CONTROL_SUITES = {
+    "interp/gc.rs": {
+        "interp::gc::native_collection_tests::short_mark_leaves_attached_state_unchanged_and_notification_is_explicit",
+    },
     "interp/restore.rs": {
         "interp::restore::tests::successor_cursor_restore_checks_issuer_owner_and_live_fence_without_seeking",
     },
@@ -276,6 +279,7 @@ MAP_CONTROL_SUITES = {
         "interp::delivery::tests::map_cursor_native_debits_are_checked_before_effects",
     },
     "snapshot-unit": {
+        "store::tests::collection_refuses_a_reached_header_that_overstates_remaining_rows",
         "store::tests::resident_reference_selection_rejects_invalid_locators",
         "store::tests::resident_reference_seed_and_put_validate_candidate_slots",
         "store_sections::tests::cursor_publication_small_state_requires_its_codec_for_full_and_sparse_writes",
@@ -284,6 +288,14 @@ MAP_CONTROL_SUITES = {
         "store::tests::sparse_publication_preserves_unchanged_edge_allocations",
         "store::tests::resident_checkpoint_removes_only_rows_beyond_shrunken_geometry",
         "mutable_map::tests::seed_entries_use_canonical_point_slots",
+    },
+    "ironhorse_collection": {
+        "indexed_row_read_failure_leaves_collection_unpublished",
+        "collection_reserves_reconstruction_before_admission",
+        "collection_and_notification_are_distinct_published_inputs_across_reopen",
+        "collection_requires_its_own_program_and_store_profile",
+        "collection_that_exceeds_the_page_write_limit_keeps_the_predecessor",
+        "owner_retirement_and_slot_reuse_survive_writer_failures",
     },
     "ironhorse_mutable": {
         "mutable_native_loop_replay_reserves_selected_reads",
@@ -304,6 +316,7 @@ MAP_CONTROL_SUITES = {
         "mutable_seed_partition_and_lease_are_required_for_restore",
     },
     "mutable_map_format": {
+        "collection_format_retires_directory_without_rewriting_inventory",
         "reference_format_fences_hold_with_scalar_rows",
         "reference_seeks_validate_selected_locators_without_bodies",
         "reference_puts_validate_synchronized_slots_and_rollback",
@@ -716,13 +729,14 @@ def audit_map_control(name, witness):
             "source": "rust/engine/ironhorse-snapshot/tests/native_publication.rs",
             "suite": suite,
         }
-    elif suite == "ironhorse_mutable":
+    elif suite in ("ironhorse_mutable", "ironhorse_collection"):
         expected = {
             "case": name, "features": ["native-delivery"],
             "lock": "Cargo.lock", "manifest": "Cargo.toml", "package": "endo",
-            "source": "rust/endo/tests/ironhorse_mutable.rs", "suite": suite,
+            "source": f"rust/endo/tests/{suite}.rs", "suite": suite,
         }
-        if name == "mutable_writer_failure_reply_loss_and_process_exit":
+        if name in ("mutable_writer_failure_reply_loss_and_process_exit",
+                    "owner_retirement_and_slot_reuse_survive_writer_failures"):
             expected["features"].append("publication-test-hooks")
     elif suite in ("ironhorse_indexed_wake", "ironhorse_mutable_scale", "ironhorse_reference_wake"):
         expected = {

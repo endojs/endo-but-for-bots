@@ -108,7 +108,6 @@
     "rust/engine/ironhorse-vm/src/interp/property/read_index.rs": "235e3c8b64509266c03f46eab0f818f506b839fe",
     "rust/engine/ironhorse-vm/src/interp/render.rs": "736d45af03e62b6bcc45d6738bb16da18a66a508",
     "rust/engine/ironhorse-vm/src/interp/reused_boot_native_tests.rs": "c90dcfa95e994044f1a1d90677ee6a9ae8673ffe",
-    "rust/engine/ironhorse-vm/src/interp/roots.rs": "a3b2ff968a8640dca58054c15e9431ce4a69c223",
     "rust/engine/ironhorse-vm/src/interp/side_ledger.rs": "2f012eed63eaa42b9ceef7fcc6dab6e47c334578",
     "rust/engine/ironhorse-vm/src/interp/strings.rs": "e7b2bd8746335bea1a7db5a74302f528554cf426",
     "rust/engine/ironhorse-vm/src/interp/symbol_keys.rs": "d0dfb2eb6b6fc0d66f94e445b97c611ef5488d5c",
@@ -1327,7 +1326,8 @@
         "IH-DLV-ORDER-1",
         "IH-DLV-QUIESCENCE-1",
         "IH-DLV-ROLLBACK-1",
-        "IH-DLV-WORK-1"
+        "IH-DLV-WORK-1",
+        "IH-MAP-TRACE-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/interp/persist.rs": {
@@ -1478,6 +1478,13 @@
         "IH-WAKE-QUIET-1"
       ]
     },
+    "rust/engine/ironhorse-vm/src/interp/roots.rs": {
+      "baseline_blob": "a3b2ff968a8640dca58054c15e9431ce4a69c223",
+      "owner": "ironhorse-vm",
+      "requirements": [
+        "IH-MAP-TRACE-1"
+      ]
+    },
     "rust/engine/ironhorse-vm/src/interp/shared_persist.rs": {
       "baseline_blob": "7069a2fabcfd9bccacdf82d6b719e2445d8ceccf",
       "owner": "ironhorse-snapshot",
@@ -1529,12 +1536,13 @@
       "owner": "ironhorse-vm",
       "baseline_blob": "ed170aaedfbff91254658f550a09398160cddfdb",
       "requirements": [
-        "IH-MAP-EDIT-1",
-        "IH-MAP-PUBLISH-1",
         "IH-ARR-SOURCE-1",
         "IH-DLV-IDENTITY-1",
+        "IH-DLV-STAGE-1",
         "IH-DLV-WORK-1",
-        "IH-DLV-STAGE-1"
+        "IH-MAP-EDIT-1",
+        "IH-MAP-PUBLISH-1",
+        "IH-MAP-TRACE-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/interp/suspend.rs": {
@@ -1818,6 +1826,18 @@
       "requirements": [
         "IH-MAP-PUBLISH-1"
       ]
+    },
+    "rust/endo/tests/ironhorse_collection.rs": {
+      "owner": "IronHorse native collection and publication",
+      "requirements": [
+        "IH-DLV-QUIESCENCE-1",
+        "IH-DLV-ROLLBACK-1",
+        "IH-MAP-FORMAT-1",
+        "IH-MAP-PUBLISH-1",
+        "IH-MAP-TRACE-1",
+        "IH-PUB-ATOMIC-1"
+      ],
+      "scope": "retained-review"
     },
     "rust/endo/tests/ironhorse_delivery.rs": {
       "scope": "retained-review",

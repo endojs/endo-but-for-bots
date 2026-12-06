@@ -73,8 +73,10 @@ pub use gc::{GcStats, Heap};
 pub use interp::SIDE_TABLES;
 pub use interp::{
     dtf_component_key_static, error_name_static, CompiledSource, EvalContext, Halt, Interp, Native,
-    PanicKind, RelinkError, RestoreError, RestoreSession, RunOutcome, SourceCompileError,
-    SourceCompiler, TYPED_ARRAY_TYPES, VIEW_LENGTH_TRACKING,
+    NativeCollectionError, NativeCollectionLimits, NativeCollectionOutcome, PanicKind, RelinkError,
+    RestoreError, RestoreSession, RunOutcome, SourceCompileError, SourceCompiler,
+    NATIVE_COLLECTION_MAX_CHUNK_BYTES, NATIVE_COLLECTION_MAX_ROWS, NATIVE_COLLECTION_MAX_SLOTS,
+    TYPED_ARRAY_TYPES, VIEW_LENGTH_TRACKING,
 };
 pub use interp::{CompartmentEnvironment, DecodeError, Realm};
 pub use interp::{HEAVY_FRAME_COST, LIGHT_FRAME_COST, NATIVE_DEPTH_LIMIT};

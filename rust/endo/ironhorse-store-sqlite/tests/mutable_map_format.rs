@@ -6,13 +6,16 @@ mod common;
 use std::path::Path;
 
 use ironhorse_compile::{compile_atoms_goal, Goal};
-use ironhorse_snapshot::machine::{bootstrap_mutable_publication, resume_indexed_publication_at};
+use ironhorse_snapshot::machine::{
+    bootstrap_mutable_publication, checkpoint_publication_to_store, resume_indexed_publication_at,
+};
+use ironhorse_snapshot::publication::PublicationRequest;
 use ironhorse_snapshot::store::StoreFailure;
 use ironhorse_snapshot::{HeapStore, Signature, StoreError};
 use ironhorse_store_sqlite::trial_map::TrialReadAccess;
 use ironhorse_store_sqlite::{
-    cursor_publication_signature, indexed_publication_signature, mutable_publication_signature,
-    reference_publication_signature, SqliteHeapStore,
+    collection_publication_signature, cursor_publication_signature, indexed_publication_signature,
+    mutable_publication_signature, reference_publication_signature, SqliteHeapStore,
 };
 use ironhorse_vm::trial_map::successor::Base;
 use ironhorse_vm::trial_map::trial_map_key;
@@ -119,6 +122,110 @@ fn reference_format_fences_hold_with_scalar_rows() {
     .is_err());
     resume_indexed_publication_at(store.clone(), &signature, &metadata).unwrap();
     assert_eq!(store.borrow().trial_read_counts().slot_kind_reads, 0);
+}
+
+#[test]
+fn collection_format_retires_directory_without_rewriting_inventory() {
+    use std::{cell::RefCell, rc::Rc};
+
+    let dir = common::TempDir::new("collection-format");
+    let path = dir.join("collection");
+    let reference = dir.join("reference");
+    seed_reference(&reference, seed_vm());
+    assert!(SqliteHeapStore::open_collection_publication(&reference, PROFILE).is_err());
+
+    let signature = collection_publication_signature(PROFILE);
+    assert_eq!(
+        signature,
+        Signature::new(format!("IH-M6G-1/{}", "a5".repeat(32)))
+    );
+    let mut store = SqliteHeapStore::create_collection_publication(&path, PROFILE).unwrap();
+    bootstrap_mutable_publication(
+        initializer("lockdown(); var m = new Map([[1, {}]]); m = undefined; 0;"),
+        &signature,
+        &mut store,
+        PROFILE,
+        b"seed",
+    )
+    .unwrap();
+    let retired = base(&store);
+    let inventory = store.mutable_map_directory().unwrap().1;
+    let store = Rc::new(RefCell::new(store));
+    let old = store.borrow().read_publication_metadata(PROFILE).unwrap();
+    let mut session = resume_indexed_publication_at(store.clone(), &signature, &old).unwrap();
+    let result = session
+        .run_indexed_collection(
+            &*store.borrow(),
+            old.head,
+            ironhorse_vm::DeliveryLimits {
+                fuel: 65_536,
+                max_output_records: 0,
+                max_output_bytes: 0,
+            },
+        )
+        .unwrap()
+        .unwrap();
+    assert!(result.outputs.is_empty());
+    assert_eq!(base(&store.borrow()), retired);
+    assert_eq!(
+        store.borrow().read_publication_metadata(PROFILE).unwrap(),
+        old
+    );
+
+    session.set_cranks(1);
+    checkpoint_publication_to_store(
+        &mut session,
+        &signature,
+        &mut *store.borrow_mut(),
+        &PublicationRequest {
+            expected: old.head,
+            profile: PROFILE,
+            id: [1; 16],
+            input_count: 1,
+            input_digest: [0; 32],
+            effects: vec![],
+            transaction: b"collection".to_vec(),
+        },
+    )
+    .unwrap();
+    drop(session);
+    Rc::try_unwrap(store).unwrap().into_inner().close().unwrap();
+
+    assert!(SqliteHeapStore::open_reference_publication(&path, PROFILE).is_err());
+    assert!(SqliteHeapStore::open_cursor_publication(&path, PROFILE).is_err());
+    assert!(SqliteHeapStore::open(&path).is_err());
+
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let app: i32 = conn
+        .query_row("PRAGMA application_id", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(app, i32::from_be_bytes(*b"M6G1"));
+    let retained: (Option<u32>, u64, u64) = conn
+        .query_row(
+            "SELECT owner, namespace_watermark, (SELECT count(*) FROM mutable_map_row)
+             FROM mutable_map_control WHERE id = 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(retained, (None, 1, inventory.rows));
+    conn.close().unwrap();
+
+    let store = Rc::new(RefCell::new(
+        SqliteHeapStore::open_collection_publication(&path, PROFILE).unwrap(),
+    ));
+    assert_eq!(
+        store.borrow().mutable_map_directory().unwrap(),
+        (vec![], inventory)
+    );
+    let stale = Base {
+        epoch: store.borrow().manifest().unwrap().epoch,
+        header: retired.header,
+    };
+    assert!(store.borrow().mutable_map_at_or_after(stale, 0).is_err());
+    let metadata = store.borrow().read_publication_metadata(PROFILE).unwrap();
+    assert_eq!(metadata.frontier, 1);
+    resume_indexed_publication_at(store.clone(), &signature, &metadata).unwrap();
 }
 
 fn reference_index(slot: Slot) -> u32 {

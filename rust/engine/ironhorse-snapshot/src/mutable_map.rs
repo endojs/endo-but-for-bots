@@ -36,11 +36,14 @@ pub(crate) enum Mode {
     Point,
     Cursor,
     Reference,
+    Collection,
 }
 
 impl Mode {
     pub(crate) fn for_store(store: &dyn crate::store::HeapStore) -> Self {
-        if store.supports_reference_publication() {
+        if store.supports_collection_publication() {
+            Self::Collection
+        } else if store.supports_reference_publication() {
             Self::Reference
         } else if store.supports_cursor_publication() {
             Self::Cursor
@@ -49,8 +52,12 @@ impl Mode {
         }
     }
 
+    fn reference(self) -> bool {
+        matches!(self, Self::Reference | Self::Collection)
+    }
+
     fn key(self, slot: Slot) -> Option<TrialMapKey> {
-        if self == Self::Reference {
+        if self.reference() {
             reference_key(slot)
         } else {
             trial_map_key(slot).filter(|key| key[0] == 0)
@@ -58,7 +65,7 @@ impl Mode {
     }
 
     fn value_allowed(self, slot: Slot) -> bool {
-        if self == Self::Reference {
+        if self.reference() {
             reference_value_allowed(slot)
         } else {
             primitive_value_allowed(slot)
@@ -71,6 +78,7 @@ pub(crate) fn signature(profile: &PublicationProfile, mode: Mode) -> Signature {
         Mode::Point => "IH-M4P-2",
         Mode::Cursor => "IH-M4C-1",
         Mode::Reference => "IH-M4R-1",
+        Mode::Collection => "IH-M6G-1",
     };
     let hex = profile
         .iter()
@@ -86,8 +94,10 @@ pub(crate) fn check_mode(
 ) -> Result<(), StoreError> {
     let point = *expected == signature(profile, Mode::Point);
     let cursor = *expected == signature(profile, Mode::Cursor);
-    let reference = *expected == signature(profile, Mode::Reference);
-    if store.supports_reference_publication() != reference
+    let collection = *expected == signature(profile, Mode::Collection);
+    let reference = collection || *expected == signature(profile, Mode::Reference);
+    if store.supports_collection_publication() != collection
+        || store.supports_reference_publication() != reference
         || store.supports_cursor_publication() != (cursor || reference)
         || store.supports_mutable_publication() != (point || cursor || reference)
         || (reference && !store.supports_slot_records())
@@ -264,7 +274,7 @@ pub(crate) fn check_write_set(
                     || (scope != old.scope && row.order.ordinal < old.next_ordinal)
                     || mode.key(row.key) != Some(row.canonical_key)
                     || !mode.value_allowed(row.value)
-                    || (mode == Mode::Reference && (!detached(row.key) || !detached(row.value)))
+                    || (mode.reference() && (!detached(row.key) || !detached(row.value)))
                     || matches!(row.key.value, Payload::Number(n) if n.to_bits() == (-0.0f64).to_bits())
             })
         {
@@ -342,6 +352,7 @@ type GenerationRows = (BTreeMap<u64, Row>, BTreeMap<TrialMapKey, u64>);
 #[derive(Default)]
 pub(crate) struct ResidentMap {
     header: Option<Header>,
+    namespace_watermark: u64,
     generations: BTreeMap<u64, GenerationRows>,
     physical_rows: u64,
 }
@@ -350,6 +361,14 @@ impl ResidentMap {
     pub(crate) fn header(&self) -> Result<Header, StoreError> {
         self.header
             .ok_or_else(|| corrupt("missing mutable Map header"))
+    }
+
+    pub(crate) fn live_header(&self) -> Option<Header> {
+        self.header
+    }
+
+    pub(crate) fn retire(&mut self) {
+        self.header = None;
     }
 
     pub(crate) fn inventory(&self) -> Inventory {
@@ -370,7 +389,8 @@ impl ResidentMap {
                 found: epoch,
             });
         }
-        if base.header != self.header()? {
+        if base.header != self.header()? || base.header.scope.namespace != self.namespace_watermark
+        {
             return Err(corrupt("mutable Map base header mismatch"));
         }
         Ok(self.generations.get(&base.header.scope.generation))
@@ -442,6 +462,7 @@ impl ResidentMap {
     ) {
         if let Some(seed) = seed {
             self.header = Some(seed.header);
+            self.namespace_watermark = seed.header.scope.namespace;
             let (rows, keys) = self
                 .generations
                 .entry(seed.header.scope.generation)

@@ -2,7 +2,111 @@
 
 use super::{gc_tables, is_promise_resolving_guard, Interp, PromiseJob, ReactionKind};
 
+use crate::trial_map::successor;
+use crate::{BackingCommitAuthority, DeliveryReceipt, GcStats, Payload, SlotArena, SlotIndex};
+use std::{cell::Cell, convert::Infallible};
+
+pub const NATIVE_COLLECTION_MAX_SLOTS: u32 = 65_536;
+pub const NATIVE_COLLECTION_MAX_ROWS: u32 = 4_096;
+pub const NATIVE_COLLECTION_MAX_CHUNK_BYTES: usize = 4 * 1024 * 1024;
+
+/// Caller limits, bounded by the fixed geometry of the native collection trial.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NativeCollectionLimits {
+    pub fuel: u64,
+    pub max_slots: u32,
+    pub max_rows: u32,
+    pub max_chunk_bytes: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeCollectionError {
+    Boundary,
+    Attachment,
+    Geometry,
+    Lookup(successor::Error<Infallible>),
+    InvalidGraph,
+    Budget {
+        receipt: DeliveryReceipt,
+        attempted_raw: u128,
+    },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct NativeCollectionOutcome {
+    pub stats: GcStats,
+    pub retired: Option<successor::Header>,
+    pub receipt: DeliveryReceipt,
+    pub gross_raw: u128,
+}
+
+struct CollectionMeter {
+    budget: u64,
+    spent: Cell<u64>,
+}
+
+impl CollectionMeter {
+    fn receipt(&self) -> DeliveryReceipt {
+        let whole = self.spent.get();
+        DeliveryReceipt {
+            raw: whole << 16,
+            whole,
+            remaining: self.budget - whole,
+        }
+    }
+
+    fn debit(&self, whole: u64) -> Result<(), NativeCollectionError> {
+        let attempted = self.spent.get() + whole;
+        if attempted > self.budget {
+            return Err(NativeCollectionError::Budget {
+                receipt: self.receipt(),
+                attempted_raw: u128::from(attempted) << 16,
+            });
+        }
+        self.spent.set(attempted);
+        Ok(())
+    }
+}
+
+fn indexed_edges(
+    group: &successor::Group,
+    header: successor::Header,
+    slots: &SlotArena,
+    edges: &mut Vec<SlotIndex>,
+) -> Result<(), NativeCollectionError> {
+    let mut next = 0;
+    let mut count = 0;
+    while let Some(row) = group
+        .next(header.owner, next)
+        .map_err(NativeCollectionError::Lookup)?
+    {
+        count += 1;
+        if count > header.count {
+            return Err(NativeCollectionError::InvalidGraph);
+        }
+        next = row.order.ordinal + 1;
+        for entry in [row.key, row.value] {
+            if let Payload::Reference(edge) = entry.value {
+                if edge.0 >= slots.capacity() || slots.is_free_index(edge) {
+                    return Err(NativeCollectionError::InvalidGraph);
+                }
+                edges.push(edge);
+            }
+        }
+    }
+    if count != header.count {
+        return Err(NativeCollectionError::InvalidGraph);
+    }
+    Ok(())
+}
+
 impl Interp {
+    pub(super) fn is_native_collection_profile(&self) -> bool {
+        self.mutable_maps
+            .as_ref()
+            .is_some_and(successor::Group::is_collection_reference)
+    }
+
     fn admit_collection(&self) -> Result<(), crate::gc::GcAdmissionError> {
         if self.has_mutable_maps() {
             return Err(crate::gc::GcAdmissionError::TrialMapUnsupported);
@@ -14,6 +118,111 @@ impl Interp {
             return Err(crate::gc::GcAdmissionError::NotQuiescent);
         }
         Ok(())
+    }
+
+    /// Collect one clean reference-publication group under the logical trial meter.
+    /// Charge one unit for admission, one per first mark, and the live row count
+    /// of a marked indexed owner before visiting its rows.
+    ///
+    /// The attachment owner must stage any returned directory retirement with the
+    /// sweep. After a backing fault that occurs during the sweep, rewind the session.
+    pub fn collect_native_indexed(
+        &mut self,
+        authority: &BackingCommitAuthority,
+        epoch: u64,
+        limits: NativeCollectionLimits,
+    ) -> Result<NativeCollectionOutcome, NativeCollectionError> {
+        use NativeCollectionError as Error;
+
+        if self.gc_failed || self.shared_compartments || !self.is_publication_quiescent() {
+            return Err(Error::Boundary);
+        }
+        if self.slots.slot_record_residency().is_none()
+            || self.check_backing_authority(authority).is_err()
+        {
+            return Err(Error::Attachment);
+        }
+        let group = self.mutable_maps.as_ref().ok_or(Error::Attachment)?;
+        let base = group
+            .clean_collection_base(epoch)
+            .ok_or(Error::Attachment)?;
+        let header = base.map(|base| base.header);
+        if self.slots.capacity() > limits.max_slots.min(NATIVE_COLLECTION_MAX_SLOTS)
+            || self.chunks.byte_size()
+                > limits
+                    .max_chunk_bytes
+                    .min(NATIVE_COLLECTION_MAX_CHUNK_BYTES)
+            || header.is_some_and(|h| h.count > limits.max_rows.min(NATIVE_COLLECTION_MAX_ROWS))
+            || limits.fuel > (u64::MAX >> 16)
+        {
+            return Err(Error::Geometry);
+        }
+        if self.has_trial_maps() {
+            return Err(Error::Attachment);
+        }
+        if header.is_some_and(|h| {
+            h.owner >= self.slots.capacity() || self.slots.is_free_index(SlotIndex(h.owner))
+        }) {
+            return Err(Error::InvalidGraph);
+        }
+
+        let meter = CollectionMeter {
+            budget: limits.fuel,
+            spent: Cell::new(0),
+        };
+        meter.debit(1)?;
+        let roots = self.gc_roots();
+        let hooks = gc_tables!(borrow_gc_tables, self);
+        let marked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            crate::gc::mark_full(
+                &mut self.slots,
+                &roots,
+                &hooks,
+                true,
+                |slots, owner, edges| {
+                    if let Some(header) = header.filter(|h| h.owner == owner.0) {
+                        meter.debit(u64::from(header.count))?;
+                        indexed_edges(group, header, slots, edges)?;
+                    }
+                    Ok(())
+                },
+                || meter.debit(1),
+            )
+        }));
+        drop(hooks);
+        match marked {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => {
+                self.slots.clear_marks();
+                return Err(error);
+            }
+            Err(payload) => {
+                self.slots.clear_marks();
+                std::panic::resume_unwind(payload);
+            }
+        }
+
+        let retired = header.filter(|h| !self.slots.is_marked(SlotIndex(h.owner)));
+        self.gc_failed = true;
+        self.snapshot_dirt.mark_all();
+        self.mutable_maps
+            .as_mut()
+            .expect("checked trial group")
+            .stage_collection(retired);
+        let mut hooks = gc_tables!(borrow_gc_tables, self);
+        let stats = crate::gc::sweep_full(&mut self.slots, &mut self.chunks, &mut hooks);
+        let swept = std::mem::take(&mut hooks.swept);
+        hooks.prune_late(&swept.into_iter().collect());
+        drop(hooks);
+        self.finish_full_collection();
+        let receipt = meter.receipt();
+        self.meter.commit_delivery_raw(receipt.raw);
+        Ok(NativeCollectionOutcome {
+            stats,
+            retired,
+            receipt,
+            gross_raw: u128::from(receipt.raw),
+        })
     }
 
     /// The machine's complete GC root set (registers, value stack,
@@ -124,14 +333,17 @@ impl Interp {
         let dead: std::collections::HashSet<SlotIndex> = swept.into_iter().collect();
         hooks.prune_late(&dead);
         drop(hooks);
+        self.finish_full_collection();
+        Ok(stats)
+    }
 
+    fn finish_full_collection(&mut self) {
         self.compact_code_segments();
         self.compact_reaction_arenas();
         // Dropped rows and pruned weak entries release their side storage.
         self.rederive_side_reserved();
 
         self.gc_failed = false;
-        Ok(stats)
     }
 
     /// Compact `combinators`, `from_async`, and `promise_guards`.
@@ -471,5 +683,231 @@ impl Interp {
             bits.fill(true);
         }
         bits
+    }
+}
+
+#[cfg(all(test, feature = "deterministic-math"))]
+mod native_collection_tests {
+    use super::*;
+    use crate::value::{CHUNK_EXTENT_BYTES, SLOTS_PER_PAGE};
+    use crate::{DeliveryCompletion, DeliveryControl, DeliveryLimits, PageSource, Slot};
+    use std::rc::Rc;
+
+    struct Backing {
+        slots: Vec<Slot>,
+        chunks: Vec<u8>,
+    }
+
+    impl PageSource for Backing {
+        fn slot_page(&self, page: u32) -> Vec<Slot> {
+            self.slots
+                .chunks(SLOTS_PER_PAGE as usize)
+                .nth(page as usize)
+                .unwrap()
+                .to_vec()
+        }
+
+        fn supports_slot_records(&self) -> bool {
+            true
+        }
+
+        fn slot_record(&self, index: u32) -> Slot {
+            self.slots[index as usize]
+        }
+
+        fn chunk_extent(&self, extent: u32) -> Vec<u8> {
+            self.chunks
+                .chunks(CHUNK_EXTENT_BYTES as usize)
+                .nth(extent as usize)
+                .unwrap()
+                .to_vec()
+        }
+    }
+
+    impl successor::Source for Backing {
+        fn by_key(
+            &self,
+            _: successor::Base,
+            _: crate::trial_map::TrialMapKey,
+        ) -> Result<Option<successor::Row>, successor::SourceFault> {
+            panic!("retired directory cannot read retained rows");
+        }
+
+        fn at_or_after(
+            &self,
+            _: successor::Base,
+            _: u64,
+        ) -> Result<Option<successor::Row>, successor::SourceFault> {
+            panic!("retired directory cannot read retained rows");
+        }
+
+        fn predecessor(
+            &self,
+            _: successor::Base,
+            _: u64,
+        ) -> Result<Option<successor::Order>, successor::SourceFault> {
+            panic!("retired directory cannot read retained rows");
+        }
+
+        fn successor(
+            &self,
+            _: successor::Base,
+            _: u64,
+        ) -> Result<Option<successor::Order>, successor::SourceFault> {
+            panic!("retired directory cannot read retained rows");
+        }
+    }
+
+    fn attach(vm: &mut Interp) -> BackingCommitAuthority {
+        let backing = Rc::new(Backing {
+            slots: (0..vm.slots.capacity())
+                .map(|i| vm.slots.get(SlotIndex(i)))
+                .collect(),
+            chunks: vm.chunks.raw_vec(),
+        });
+        let (slots, chunks, authority) = BackingCommitAuthority::lazy_arenas(
+            vm.slots.capacity(),
+            vm.slots.free_list().to_vec(),
+            vm.slots.live_count(),
+            vm.chunks.byte_size(),
+            backing.clone(),
+        )
+        .unwrap();
+        vm.slots = slots;
+        vm.chunks = chunks;
+        vm.mutable_maps = Some(
+            successor::Group::new_collection_reference(
+                backing,
+                7,
+                &[],
+                successor::Inventory { rows: 1, bytes: 65 },
+            )
+            .unwrap(),
+        );
+        authority
+    }
+
+    const DELIVERY_LIMITS: DeliveryLimits = DeliveryLimits {
+        fuel: 1_000_000,
+        max_output_records: 4,
+        max_output_bytes: 4,
+    };
+    const COLLECTION_LIMITS: NativeCollectionLimits = NativeCollectionLimits {
+        fuel: 1_000_000,
+        max_slots: NATIVE_COLLECTION_MAX_SLOTS,
+        max_rows: NATIVE_COLLECTION_MAX_ROWS,
+        max_chunk_bytes: NATIVE_COLLECTION_MAX_CHUNK_BYTES,
+    };
+
+    #[test]
+    fn short_mark_leaves_attached_state_unchanged_and_notification_is_explicit() {
+        let mut vm = Interp::new();
+        vm.install_native_delivery_emit(7).unwrap();
+        let (seed, names) = ironhorse_compile::compile_atoms(
+            "'use strict';
+             globalThis.token = {};
+             globalThis.registry = new FinalizationRegistry(n => emit(new Uint8Array([n])));
+             registry.register({}, 1, token);
+             globalThis.throwingRegistry = new FinalizationRegistry(n => {
+                 Promise.resolve().then(() => emit(new Uint8Array([n])));
+                 throw 1;
+             });
+             throwingRegistry.register({}, 2);
+             {
+                 const orphan = new FinalizationRegistry(n => emit(new Uint8Array([n])));
+                 orphan.register({}, { orphan });
+             }",
+        )
+        .unwrap();
+        let seed = vm
+            .relink_native_delivery(&seed, &crate::parse_symbols(&names))
+            .unwrap();
+        assert!(vm
+            .run_native_delivery(seed.into(), DELIVERY_LIMITS)
+            .unwrap()
+            .outputs
+            .is_empty());
+        let authority = attach(&mut vm);
+
+        let raw = vm.meter.raw();
+        let free = vm.slots.free_list().to_vec();
+        assert_eq!(
+            vm.collect_native_indexed(
+                &authority,
+                7,
+                NativeCollectionLimits {
+                    fuel: 1,
+                    ..COLLECTION_LIMITS
+                },
+            ),
+            Err(NativeCollectionError::Budget {
+                receipt: DeliveryReceipt {
+                    raw: 65_536,
+                    whole: 1,
+                    remaining: 0
+                },
+                attempted_raw: 131_072,
+            }),
+        );
+        assert_eq!(vm.meter.raw(), raw);
+        assert_eq!(vm.slots.free_list(), free);
+        assert!(!vm.finalization_cleanup_pending());
+
+        let first = vm
+            .collect_native_indexed(&authority, 7, COLLECTION_LIMITS)
+            .unwrap();
+        assert_eq!(first.receipt.whole, 1 + u64::from(first.stats.slots_live));
+        assert_eq!(vm.meter.raw(), raw + first.receipt.raw);
+        assert_eq!(
+            vm.collect_native_indexed(&authority, 7, COLLECTION_LIMITS),
+            Err(NativeCollectionError::Attachment)
+        );
+        assert_eq!(
+            vm.collect_garbage(),
+            Err(crate::gc::GcAdmissionError::TrialMapUnsupported)
+        );
+        assert!(vm.finalization_cleanup_pending());
+
+        let (job, names) = ironhorse_compile::compile_atoms(
+            "'use strict'; if (!registry.unregister(token)) throw 2;",
+        )
+        .unwrap();
+        let ordinary = vm
+            .run_indexed_native_delivery(
+                &authority,
+                &job,
+                &crate::parse_symbols(&names),
+                DELIVERY_LIMITS,
+                DeliveryControl::default(),
+                |_| false,
+            )
+            .unwrap();
+        assert_eq!(ordinary.completion, DeliveryCompletion::Return);
+        assert!(ordinary.outputs.is_empty());
+        let registries = vm.finalization_registries_snapshot();
+        assert_eq!(registries.len(), 2);
+        assert_eq!(registries.iter().filter(|row| row.changed).count(), 1);
+        assert!(registries
+            .iter()
+            .any(|row| !row.changed && row.cells.is_empty()));
+
+        let notification = vm
+            .run_indexed_native_notification(
+                &authority,
+                DELIVERY_LIMITS,
+                DeliveryControl::default(),
+                |_| false,
+            )
+            .unwrap();
+        assert_eq!(notification.completion, DeliveryCompletion::Throw);
+        assert_eq!(notification.outputs.len(), 1);
+        assert_eq!(notification.outputs[0].bytes, [2]);
+        assert!(notification.receipt.raw > 0);
+        assert!(!vm.finalization_cleanup_pending());
+
+        vm.acknowledge_mutable_maps(8);
+        assert!(vm
+            .collect_native_indexed(&authority, 8, COLLECTION_LIMITS)
+            .is_ok());
     }
 }

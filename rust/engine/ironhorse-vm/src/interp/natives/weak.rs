@@ -212,11 +212,16 @@ impl Interp {
                 let Some(token) = self.weakly_holdable(arg(self, 0)) else {
                     return Err(self.catchable_type_error_msg("token: not an object".into()));
                 };
+                let collection_profile = self.is_native_collection_profile();
                 let registry = self.finalization_registries.get_mut(&inst).unwrap();
                 let before = registry.cells.len();
                 registry
                     .cells
                     .retain(|cell| cell.token.is_null() || cell.token != token);
+                // Publication can checkpoint before the notification step.
+                if collection_profile && registry.changed {
+                    registry.changed = registry.cells.iter().any(|cell| cell.target.is_null());
+                }
                 Ok(Slot::boolean(registry.cells.len() != before))
             }
             _ => Err(Step::Host(Halt::EngineInvariant("weak:unexpected-method"))),
@@ -255,6 +260,7 @@ impl Interp {
             return Ok(());
         }
         changed.sort_unstable_by_key(|owner| owner.0);
+        let collection_profile = self.is_native_collection_profile();
         for owner in changed {
             loop {
                 // Re-read each turn: the callback may `register`,
@@ -269,7 +275,18 @@ impl Interp {
                 };
                 let cell = registry.cells.remove(dead);
                 let callback = registry.callback;
-                self.run_callback(code, callback, Slot::undefined(), &[cell.holdings])?;
+                if let Err(step) =
+                    self.run_callback(code, callback, Slot::undefined(), &[cell.holdings])
+                {
+                    // A callback throw can be a committed delivery completion.
+                    if collection_profile {
+                        if let Some(registry) = self.finalization_registries.get_mut(&owner) {
+                            registry.changed =
+                                registry.cells.iter().any(|cell| cell.target.is_null());
+                        }
+                    }
+                    return Err(step);
+                }
             }
         }
         Ok(())

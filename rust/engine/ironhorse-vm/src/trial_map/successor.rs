@@ -672,6 +672,7 @@ enum Mode {
     Point,
     Cursor,
     Reference,
+    CollectionReference,
 }
 
 impl Mode {
@@ -685,7 +686,9 @@ impl Mode {
 
     fn key(self, slot: Slot) -> Result<TrialMapKey, Refusal> {
         reference_key(slot)
-            .filter(|key| key[0] == 0 || self == Self::Reference)
+            .filter(|key| {
+                key[0] == 0 || matches!(self, Self::Reference | Self::CollectionReference)
+            })
             .ok_or(Refusal::Key)
     }
 }
@@ -693,6 +696,8 @@ impl Mode {
 pub struct Group {
     mode: Mode,
     source: Rc<dyn Source>,
+    epoch: u64,
+    collected: bool,
     owners: BTreeMap<u32, Owner>,
     committed: Inventory,
     projected: Inventory,
@@ -741,6 +746,16 @@ impl Group {
         Self::with_mode(source, epoch, headers, inventory, Mode::Reference)
     }
 
+    /// Attach the collection trial's reference profile, including a retired directory.
+    pub fn new_collection_reference(
+        source: Rc<dyn Source>,
+        epoch: u64,
+        headers: &[Header],
+        inventory: Inventory,
+    ) -> Result<Self, Error<Infallible>> {
+        Self::with_mode(source, epoch, headers, inventory, Mode::CollectionReference)
+    }
+
     fn with_mode(
         source: Rc<dyn Source>,
         epoch: u64,
@@ -748,7 +763,12 @@ impl Group {
         inventory: Inventory,
         mode: Mode,
     ) -> Result<Self, Error<Infallible>> {
-        if !(1..=2).contains(&headers.len()) || (mode.durable() && headers.len() != 1) {
+        let valid_count = match mode {
+            Mode::Experimental => (1..=2).contains(&headers.len()),
+            Mode::CollectionReference => headers.len() <= 1,
+            _ => headers.len() == 1,
+        };
+        if !valid_count {
             return Err(Refusal::Header.into());
         }
         let mut owners = BTreeMap::<u32, Owner>::new();
@@ -784,6 +804,8 @@ impl Group {
         Ok(Self {
             mode,
             source,
+            epoch,
+            collected: false,
             owners,
             committed: inventory,
             projected,
@@ -794,7 +816,10 @@ impl Group {
     }
 
     pub(crate) fn admits_map_cursors(&self) -> bool {
-        matches!(self.mode, Mode::Cursor | Mode::Reference)
+        matches!(
+            self.mode,
+            Mode::Cursor | Mode::Reference | Mode::CollectionReference
+        )
     }
 
     pub(crate) fn matches_durable_header(&self, header: Header) -> bool {
@@ -804,6 +829,46 @@ impl Group {
                 .get(&header.owner)
                 .is_some_and(|owner| owner.base.header == header)
             && self.calls == 0
+    }
+
+    pub(crate) fn matches_empty_collection_directory(&self) -> bool {
+        self.clean_collection_base(self.epoch) == Some(None)
+    }
+
+    pub(crate) fn is_collection_reference(&self) -> bool {
+        self.mode == Mode::CollectionReference
+    }
+
+    /// The current base, or an empty directory, if this group has no staged edits.
+    pub(crate) fn clean_collection_base(&self, epoch: u64) -> Option<Option<Base>> {
+        if !self.is_collection_reference()
+            || self.epoch != epoch
+            || self.collected
+            || self.calls != 0
+            || self.private_bytes != 0
+            || !self.retired.is_empty()
+            || self.committed != self.projected
+        {
+            return None;
+        }
+        match self.owners.values().next() {
+            Some(owner) if owner.base.epoch == epoch && owner.header == owner.base.header => {
+                Some(Some(owner.base))
+            }
+            None => Some(None),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn stage_collection(&mut self, retired: Option<Header>) {
+        if let Some(header) = retired {
+            let owner = self
+                .owners
+                .remove(&header.owner)
+                .expect("marked collection base");
+            assert_eq!(owner.header, header);
+        }
+        self.collected = true;
     }
 
     pub(crate) fn contains_owner(&self, owner: u32) -> bool {
@@ -819,6 +884,8 @@ impl Group {
             };
             owner.roots = Roots::default();
         }
+        self.epoch = epoch;
+        self.collected = false;
         self.retired.clear();
         self.calls = 0;
         self.private_bytes = 0;

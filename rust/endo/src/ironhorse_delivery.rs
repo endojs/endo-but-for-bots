@@ -123,6 +123,7 @@ enum Initializer {
     Mutable(Entry),
     Cursor(Entry),
     Reference(Entry),
+    Collection(Entry),
 }
 
 impl Initializer {
@@ -131,12 +132,16 @@ impl Initializer {
             Self::Indexed(entry)
             | Self::Mutable(entry)
             | Self::Cursor(entry)
-            | Self::Reference(entry) => entry,
+            | Self::Reference(entry)
+            | Self::Collection(entry) => entry,
         }
     }
 
     fn cursor(&self) -> bool {
-        matches!(self, Self::Cursor(_) | Self::Reference(_))
+        matches!(
+            self,
+            Self::Cursor(_) | Self::Reference(_) | Self::Collection(_)
+        )
     }
 
     fn mutable(&self) -> bool {
@@ -149,6 +154,7 @@ impl Initializer {
             Self::Mutable(_) => "IH-M4P-2",
             Self::Cursor(_) => "IH-M4C-1",
             Self::Reference(_) => "IH-M4R-1",
+            Self::Collection(_) => "IH-M6G-1",
         }
     }
 }
@@ -291,8 +297,30 @@ impl Program {
         )
     }
 
+    /// Compile a fresh M6G1 history with explicit logical collection and notification.
+    pub fn compile_collection(
+        scripts: &[(&str, &str)],
+        tag: u32,
+        initializer: &str,
+    ) -> Result<Self, Error> {
+        Self::compile_profile(
+            scripts,
+            tag,
+            env!("IH_M3_SCHEDULE"),
+            Some(Initializer::Collection(Entry::compile(initializer)?)),
+            StandaloneSchedule::Baseline,
+        )
+    }
+
+    fn is_collection(&self) -> bool {
+        matches!(self.initializer, Some(Initializer::Collection(_)))
+    }
+
     fn is_reference(&self) -> bool {
-        matches!(self.initializer, Some(Initializer::Reference(_)))
+        matches!(
+            self.initializer,
+            Some(Initializer::Reference(_) | Initializer::Collection(_))
+        )
     }
 
     fn is_cursor(&self) -> bool {
@@ -336,7 +364,17 @@ impl Program {
         }
         if let Some(seed) = &initializer {
             hash.update(seed.domain().as_bytes());
-            if matches!(seed, Initializer::Reference(_)) {
+            if matches!(seed, Initializer::Collection(_)) {
+                field(
+                    &mut hash,
+                    include_bytes!("../../engine/spec/registries/native-collection-trial.md"),
+                );
+                field(
+                    &mut hash,
+                    include_bytes!("../../engine/spec/registries/native-collection-publication.md"),
+                );
+            }
+            if matches!(seed, Initializer::Reference(_) | Initializer::Collection(_)) {
                 field(
                     &mut hash,
                     include_bytes!(
@@ -529,8 +567,35 @@ impl GroupUsage {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Input<N> {
+    Script(N),
+    Collect,
+    Notify,
+}
+
+impl<N: AsRef<str>> Input<N> {
+    fn borrowed(&self) -> Input<&str> {
+        match self {
+            Self::Script(name) => Input::Script(name.as_ref()),
+            Self::Collect => Input::Collect,
+            Self::Notify => Input::Notify,
+        }
+    }
+}
+
+impl Input<&str> {
+    fn owned(self) -> Input<String> {
+        match self {
+            Self::Script(name) => Input::Script(name.to_owned()),
+            Self::Collect => Input::Collect,
+            Self::Notify => Input::Notify,
+        }
+    }
+}
+
 struct Staged {
-    name: String,
+    input: Input<String>,
     limits: DeliveryLimits,
     outcome: DeliveryOutcome,
 }
@@ -563,7 +628,7 @@ enum ExecuteError {
     Other(Error),
 }
 
-fn execute(
+fn execute_script(
     session: &mut StoreSession,
     indexed: bool,
     standalone: StandaloneSchedule,
@@ -594,6 +659,12 @@ fn execute(
                 }
             })
     };
+    finish_execution(execution)
+}
+
+fn finish_execution(
+    execution: Result<DeliveryOutcome, DeliveryError>,
+) -> Result<DeliveryOutcome, ExecuteError> {
     match execution {
         Err(DeliveryError::DispatchLimit { .. }) => Err(Error::Engine("dispatch bound exceeded")),
         Err(DeliveryError::Cancelled) => Err(Error::Cancelled),
@@ -701,7 +772,8 @@ impl<S: HeapStore> DeliveryMachine<S> {
                 "wrong native delivery entry point for program",
             ));
         }
-        if program.is_reference() != store.supports_reference_publication()
+        if program.is_collection() != store.supports_collection_publication()
+            || program.is_reference() != store.supports_reference_publication()
             || program.is_cursor() != store.supports_cursor_publication()
             || program.is_mutable() != store.supports_mutable_publication()
             || (program.is_mutable() && !store.supports_slot_records())
@@ -980,6 +1052,37 @@ impl<S: HeapStore> DeliveryMachine<S> {
         }
     }
 
+    fn execute(
+        &self,
+        session: &mut StoreSession,
+        input: Input<&str>,
+        limits: DeliveryLimits,
+        control: DeliveryControl,
+    ) -> Result<DeliveryOutcome, ExecuteError> {
+        let result = match input {
+            Input::Script(name) => {
+                let entry = self
+                    .program
+                    .entries
+                    .get(name)
+                    .ok_or(ExecuteError::UnchangedAdmission)?;
+                return execute_script(
+                    session,
+                    self.attach.is_some(),
+                    self.program.standalone,
+                    entry,
+                    limits,
+                    control,
+                );
+            }
+            Input::Collect => {
+                session.run_indexed_collection(&*self.store.borrow(), self.head, limits)
+            }
+            Input::Notify => session.run_indexed_notification(limits, control),
+        };
+        finish_execution(result.map_err(|error| ExecuteError::Other(error.into()))?)
+    }
+
     fn replay(&mut self) -> Result<StoreSession, Error> {
         // Check the head before decoding *any* heap body. The new history
         // might be much larger than the one covered by this reservation.
@@ -995,24 +1098,23 @@ impl<S: HeapStore> DeliveryMachine<S> {
         }
         for step in &self.journal {
             self.usage.replay_executions += 1;
-            let replay = execute(
-                &mut session,
-                self.attach.is_some(),
-                self.program.standalone,
-                &self.program.entries[&step.name],
-                step.limits,
-                DeliveryControl {
-                    max_dispatches: Some(step.outcome.dispatched),
-                    ..DeliveryControl::default()
-                },
-            )
-            .map_err(|error| match error {
-                ExecuteError::UnchangedAdmission
-                | ExecuteError::Other(
-                    Error::Rejected(_) | Error::Fuel { .. } | Error::Quota { .. },
-                ) => Error::Engine("prefix replay failed"),
-                ExecuteError::Other(error) => error,
-            })?;
+            let replay = self
+                .execute(
+                    &mut session,
+                    step.input.borrowed(),
+                    step.limits,
+                    DeliveryControl {
+                        max_dispatches: Some(step.outcome.dispatched),
+                        ..DeliveryControl::default()
+                    },
+                )
+                .map_err(|error| match error {
+                    ExecuteError::UnchangedAdmission
+                    | ExecuteError::Other(
+                        Error::Rejected(_) | Error::Fuel { .. } | Error::Quota { .. },
+                    ) => Error::Engine("prefix replay failed"),
+                    ExecuteError::Other(error) => error,
+                })?;
             self.usage.replay_raw += u128::from(replay.receipt.raw);
             self.usage.replay_gross_raw += replay.gross_raw;
             self.usage.replay_dispatches += u128::from(replay.dispatched);
@@ -1040,6 +1142,30 @@ impl<S: HeapStore> DeliveryMachine<S> {
         fuel: u64,
         control: DeliveryControl,
     ) -> Result<DeliveryReceipt, Error> {
+        self.stage(ordinal, Input::Script(name), fuel, control)
+    }
+
+    /// Stage a complete logical collection at the committed head.
+    pub fn collect(&mut self, ordinal: u64, fuel: u64) -> Result<DeliveryReceipt, Error> {
+        self.stage(ordinal, Input::Collect, fuel, DeliveryControl::default())
+    }
+
+    /// Run pending registry callbacks and drain their jobs as a separate input.
+    pub fn notify_finalizations(
+        &mut self,
+        ordinal: u64,
+        fuel: u64,
+    ) -> Result<DeliveryReceipt, Error> {
+        self.stage(ordinal, Input::Notify, fuel, DeliveryControl::default())
+    }
+
+    fn stage(
+        &mut self,
+        ordinal: u64,
+        input: Input<&str>,
+        fuel: u64,
+        control: DeliveryControl,
+    ) -> Result<DeliveryReceipt, Error> {
         self.ready()?;
         if self
             .frontier
@@ -1049,11 +1175,27 @@ impl<S: HeapStore> DeliveryMachine<S> {
         {
             return Err(Error::Rejected("wrong input position"));
         }
-        let entry = self
-            .program
-            .entries
-            .get(name)
-            .ok_or(Error::Rejected("unknown entry"))?;
+        let (name_bytes, relink_work) = match input {
+            Input::Script(name) => {
+                let entry = self
+                    .program
+                    .entries
+                    .get(name)
+                    .ok_or(Error::Rejected("unknown entry"))?;
+                (
+                    name.len() as u64,
+                    2 * entry.code.len() as u128
+                        + (1 + u128::from(u16::MAX)) * entry.symbols.len() as u128,
+                )
+            }
+            Input::Collect | Input::Notify if !self.program.is_collection() => {
+                return Err(Error::Rejected("collection profile required"))
+            }
+            Input::Collect if !self.journal.is_empty() => {
+                return Err(Error::Rejected("collection requires a committed boundary"))
+            }
+            _ => (0, 0),
+        };
         if fuel > MAX_FUEL {
             return Err(Error::Rejected("unrepresentable fuel"));
         }
@@ -1064,26 +1206,35 @@ impl<S: HeapStore> DeliveryMachine<S> {
         // Logical journal encoding: name length, name, fuel, two quota remainders,
         // completion byte, raw/whole/remaining, record count, dispatch count
         // and gross raw work. Payloads live once in the outbox quota.
-        let journal = 89 + name.len() as u64;
+        let journal = 89 + name_bytes + u64::from(self.program.is_collection());
         if journal > self.limits.max_journal_bytes - next.journal_bytes {
             return Err(Error::Capacity("journal bytes"));
         }
         if next.recovery_reserve > self.limits.max_recovery_work - next.recovery_spent {
             return Err(Error::Capacity("recovery work"));
         }
+        if matches!(input, Input::Collect) {
+            // Model at most one newly live ephemeron value per fixpoint pass.
+            // Reserve a full scan of the admitted sections, slots, chunks and row probes per pass.
+            let slots = u128::from(ironhorse_vm::NATIVE_COLLECTION_MAX_SLOTS);
+            let scan = INDEXED_PUBLICATION_MAX_SMALL_BYTES as u128
+                + ironhorse_vm::NATIVE_COLLECTION_MAX_CHUNK_BYTES as u128
+                + slots * u128::from(Version::current().slot_width)
+                + u128::from(ironhorse_vm::NATIVE_COLLECTION_MAX_ROWS) * 5 * MUTABLE_POINT_WORK;
+            next.recovery_reserve += (slots + 1) * scan;
+            if next.recovery_reserve > self.limits.max_recovery_work - next.recovery_spent {
+                return Err(Error::Capacity("collection replay work"));
+            }
+        }
         let limits = DeliveryLimits {
             fuel,
             max_output_records: self.limits.max_output_records - next.output_records,
             max_output_bytes: self.limits.max_output_bytes - next.output_bytes,
         };
-        let outcome = match execute(
-            self.session.as_mut().unwrap(),
-            self.attach.is_some(),
-            self.program.standalone,
-            entry,
-            limits,
-            control,
-        ) {
+        let mut session = self.session.take().expect("ready session");
+        let result = self.execute(&mut session, input, limits, control);
+        self.session = Some(session);
+        let outcome = match result {
             Ok(outcome) => outcome,
             Err(ExecuteError::UnchangedAdmission) => {
                 return Err(Error::Rejected("VM entry refused"))
@@ -1130,8 +1281,7 @@ impl<S: HeapStore> DeliveryMachine<S> {
             + u128::from(outcome.dispatched)
             + self.program.arena_units()
             + u128::from(journal)
-            + 2 * entry.code.len() as u128
-            + (1 + u128::from(u16::MAX)) * entry.symbols.len() as u128
+            + relink_work
             + 2 * (12 * limits.max_output_records as u128 + limits.max_output_bytes as u128);
         if next.recovery_reserve > self.limits.max_recovery_work - next.recovery_spent {
             self.reconstruct()?;
@@ -1139,7 +1289,7 @@ impl<S: HeapStore> DeliveryMachine<S> {
         }
         let receipt = outcome.receipt;
         self.journal.push(Staged {
-            name: name.to_owned(),
+            input: input.owned(),
             limits,
             outcome,
         });
@@ -1163,7 +1313,16 @@ impl<S: HeapStore> DeliveryMachine<S> {
         hash.update(self.frontier.to_be_bytes());
         let mut effects = Vec::with_capacity(self.usage.output_records);
         for step in self.journal.drain(..) {
-            field(&mut hash, step.name.as_bytes());
+            match step.input {
+                Input::Script(name) => {
+                    if self.program.is_collection() {
+                        hash.update([0]);
+                    }
+                    field(&mut hash, name.as_bytes());
+                }
+                Input::Collect => hash.update([1]),
+                Input::Notify => hash.update([2]),
+            }
             hash.update(step.limits.fuel.to_be_bytes());
             hash.update(step.outcome.receipt.raw.to_be_bytes());
             hash.update([step.outcome.completion as u8]);

@@ -139,6 +139,11 @@ pub fn delivery_copy_debit(length: u64) -> Option<u64> {
         .checked_add(8_u64.checked_mul(length.div_ceil(8))?)
 }
 
+enum DeliveryEntry {
+    Script(Rc<[u8]>),
+    Notify,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum DeliverySchedule {
     Baseline,
@@ -437,7 +442,13 @@ impl Interp {
         limits: DeliveryLimits,
         control: DeliveryControl,
     ) -> Result<DeliveryOutcome, DeliveryError> {
-        self.run_native_delivery_core(code, limits, control, None, DeliverySchedule::Baseline)
+        self.run_native_delivery_core(
+            DeliveryEntry::Script(code),
+            limits,
+            control,
+            None,
+            DeliverySchedule::Baseline,
+        )
     }
 
     /// Run a standalone delivery under the experimental S1 sort schedule.
@@ -448,7 +459,13 @@ impl Interp {
         limits: DeliveryLimits,
         control: DeliveryControl,
     ) -> Result<DeliveryOutcome, DeliveryError> {
-        self.run_native_delivery_core(code, limits, control, None, DeliverySchedule::SortS1)
+        self.run_native_delivery_core(
+            DeliveryEntry::Script(code),
+            limits,
+            control,
+            None,
+            DeliverySchedule::SortS1,
+        )
     }
 
     /// Run a standalone delivery under the experimental T1 TypedArray sort schedule.
@@ -459,7 +476,13 @@ impl Interp {
         limits: DeliveryLimits,
         control: DeliveryControl,
     ) -> Result<DeliveryOutcome, DeliveryError> {
-        self.run_native_delivery_core(code, limits, control, None, DeliverySchedule::TypedSortT1)
+        self.run_native_delivery_core(
+            DeliveryEntry::Script(code),
+            limits,
+            control,
+            None,
+            DeliverySchedule::TypedSortT1,
+        )
     }
 
     /// Run a standalone delivery under S1, T1 and D1 using a single catalog.
@@ -470,7 +493,7 @@ impl Interp {
         control: DeliveryControl,
     ) -> Result<DeliveryOutcome, DeliveryError> {
         self.run_native_delivery_core(
-            code,
+            DeliveryEntry::Script(code),
             limits,
             control,
             None,
@@ -499,7 +522,33 @@ impl Interp {
         }
         let code = self.relink_native_delivery_core(bytecode, names, Some(store_fault))?;
         self.run_native_delivery_core(
-            Rc::from(code),
+            DeliveryEntry::Script(Rc::from(code)),
+            limits,
+            control,
+            Some(store_fault),
+            DeliverySchedule::Baseline,
+        )
+    }
+
+    /// Invoke pending finalization callbacks and their jobs under the native
+    /// delivery meter. The consumer owns the provisional outcome and rollback.
+    pub fn run_indexed_native_notification(
+        &mut self,
+        authority: &crate::BackingCommitAuthority,
+        limits: DeliveryLimits,
+        control: DeliveryControl,
+        store_fault: StoreFaultCheck,
+    ) -> Result<DeliveryOutcome, DeliveryError> {
+        if self.slots.slot_record_residency().is_none()
+            || self.check_backing_authority(authority).is_err()
+            || !self.is_native_collection_profile()
+        {
+            return Err(DeliveryError::UnchangedAdmission(Halt::Refused(
+                "delivery:collection-attachment",
+            )));
+        }
+        self.run_native_delivery_core(
+            DeliveryEntry::Notify,
             limits,
             control,
             Some(store_fault),
@@ -509,7 +558,7 @@ impl Interp {
 
     fn run_native_delivery_core(
         &mut self,
-        code: Rc<[u8]>,
+        entry: DeliveryEntry,
         limits: DeliveryLimits,
         control: DeliveryControl,
         store_fault: Option<StoreFaultCheck>,
@@ -543,7 +592,8 @@ impl Interp {
         }) {
             return refuse(Halt::Refused("delivery:external-host-function"));
         }
-        if code.first().copied() != Some(Opcode::XS_CODE_BEGIN_STRICT as u8) {
+        if matches!(&entry, DeliveryEntry::Script(code) if code.first().copied() != Some(Opcode::XS_CODE_BEGIN_STRICT as u8))
+        {
             return refuse(Halt::Refused("delivery:strict-entry"));
         }
         if let Some(error) = control.interruption() {
@@ -557,7 +607,7 @@ impl Interp {
         )));
         self.last_crank_completed = false;
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            self.execute_native_delivery(code)
+            self.execute_native_delivery(entry)
         }));
         let mut runtime = self.meter.delivery.take().expect("active delivery");
         let result = match result {
@@ -652,7 +702,10 @@ impl Interp {
         })
     }
 
-    fn execute_native_delivery(&mut self, code: Rc<[u8]>) -> Result<DeliveryCompletion, Halt> {
+    fn execute_native_delivery(
+        &mut self,
+        entry: DeliveryEntry,
+    ) -> Result<DeliveryCompletion, Halt> {
         if self.slots.capacity() > self.slots.ceiling() {
             crate::value::slot_heap_exhausted();
         }
@@ -660,8 +713,21 @@ impl Interp {
             return Err(Halt::HeapExhausted);
         }
         self.reset_activation();
-        self.top_level_code = Some(code.clone());
-        let completion = match self.dispatch(&code) {
+        let (step, code) = match entry {
+            DeliveryEntry::Script(code) => {
+                self.top_level_code = Some(code.clone());
+                (self.dispatch(&code), code)
+            }
+            DeliveryEntry::Notify => {
+                let code = Rc::from([]);
+                let step = match self.cleanup_finalization_registries(&code) {
+                    Ok(()) => Step::Returned,
+                    Err(step) => step,
+                };
+                (step, code)
+            }
+        };
+        let completion = match step {
             Step::Returned => DeliveryCompletion::Return,
             Step::Threw { .. } => {
                 self.reset_activation();

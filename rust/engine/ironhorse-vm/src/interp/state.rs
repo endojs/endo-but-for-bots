@@ -2009,9 +2009,10 @@ pub struct Interp {
     /// are STRONG edges from the registry; cell targets and tokens are weak,
     /// nulled by the dead-key prune (`fxMarkFinalizationRegistry`), which also
     /// flags the registry for the next job boundary's cleanup. A registry
-    /// with cells is a ROOT, as XS's `mxFinalizationRegistries` list makes
-    /// it: its callback still runs for a target that dies after the guest
-    /// drops the registry. Holdings may be chunk-bearing (a string), so the
+    /// with cells is a root in the legacy collector, as XS's
+    /// `mxFinalizationRegistries` list makes it. The native collection
+    /// profile follows only strong edges to the registry.
+    /// Holdings may be chunk-bearing (a string), so the
     /// table is an EARLY row with a chunk-remap policy. See
     /// [`FinalizationRegistryData`]. Travels as the `FNRG` atom (schema 37 /
     /// format 25): the callback, the CHANGED flag and every cell.

@@ -29,6 +29,7 @@ use crate::format::{Signature, SnapshotError};
 use crate::image::{
     read_validated_machine, GatedImage, MachineImage, MeterImage, ValidatedSnapshot,
 };
+use crate::publication::{PublicationHead, PublicationProfile};
 use crate::sha256::{hex, Sha256};
 use crate::sink::WriteSink;
 #[cfg(test)]
@@ -737,11 +738,18 @@ impl Drop for StoreTracking {
     }
 }
 
+struct StagedCollection {
+    expected: PublicationHead,
+    retired: Option<mutable_map::Header>,
+}
+
 struct StoreTracking {
     indexed_publication: bool,
     mutable_publication: bool,
     cursor_publication: bool,
     reference_publication: bool,
+    collection_profile: Option<PublicationProfile>,
+    staged_collection: Option<StagedCollection>,
     mutable_small_lengths: Option<[usize; SMALL_SECTION_COUNT]>,
     // Only indexed sessions retain an owner set. A collected owner is
     // retired before a later incarnation can reuse its stored rows.
@@ -894,6 +902,155 @@ impl StoreSession {
                 control,
                 |payload| payload.is::<StoreFault>(),
             ))
+        })
+    }
+
+    /// Stage an exact collection at the committed head of a collection trial.
+    /// The caller must discard and reattach the session after a failed collection.
+    pub fn run_indexed_collection(
+        &mut self,
+        store: &dyn HeapStore,
+        expected: PublicationHead,
+        limits: ironhorse_vm::DeliveryLimits,
+    ) -> Result<Result<ironhorse_vm::DeliveryOutcome, ironhorse_vm::DeliveryError>, StoreError>
+    {
+        use ironhorse_vm::{
+            DeliveryCompletion, DeliveryError, DeliveryOutcome, NativeCollectionError,
+            NativeCollectionLimits, NATIVE_COLLECTION_MAX_CHUNK_BYTES, NATIVE_COLLECTION_MAX_ROWS,
+            NATIVE_COLLECTION_MAX_SLOTS,
+        };
+
+        let (Some(profile), Some(authority)) = (
+            self.tracking.collection_profile,
+            self.tracking.backing_authority.as_ref(),
+        ) else {
+            return Err(StoreError::Unsupported(
+                "collection publication session required",
+            ));
+        };
+        let supplied: *const dyn HeapStore = store;
+        if !self.tracking.pin.as_ref().is_some_and(|pin| {
+            supplied.cast::<()>() == pin.store_addr
+                && pin.backed == (self.tracking.epoch, self.tracking.token)
+        }) {
+            return Err(StoreError::Unsupported(
+                "collection requires the original backing",
+            ));
+        }
+        let metadata = store.read_publication_metadata(profile)?;
+        metadata.check_head(expected)?;
+        let manifest = store.manifest()?;
+        check_pairing(&self.tracking, &manifest)?;
+        metadata.check_checkpoint(manifest.token, manifest.cranks)?;
+        if !self.interp.is_publication_quiescent()
+            || self.tracking.staged_collection.is_some()
+            || self.tracking.cranks != manifest.cranks
+            || self.tracking.collections != manifest.collections
+            || !self.interp.mutable_map_deltas().is_empty()
+            || !self.interp.slots().dirty_pages().is_empty()
+            || !self.interp.chunks().dirty_extents().is_empty()
+        {
+            return Err(StoreError::MachineNotQuiescent);
+        }
+        let prior_sections = match self.tracking.section_digests {
+            Some(digests) => digests,
+            None => store.small_section_hashes()?,
+        };
+        let dirty = self
+            .interp
+            .snapshot_dirty_sections(&self.tracking.snapshot_baseline);
+        let small = small_state_of(&self.interp, dirty);
+        for section in crate::store_sections::SmallSection::ALL {
+            if dirty.contains(section.vm_section()) {
+                let bytes = small.encode_section_for_profile(section, true);
+                let digest = crate::store_sections::section_hash(section, &bytes);
+                if digest != prior_sections[section.id() as usize] {
+                    return Err(StoreError::MachineNotQuiescent);
+                }
+            }
+        }
+        let collections = manifest
+            .collections
+            .checked_add(1)
+            .ok_or(StoreError::Unsupported("collection count exhausted"))?;
+        let result = catch_store_fault(|| {
+            Ok(self.interp.collect_native_indexed(
+                authority,
+                manifest.epoch,
+                NativeCollectionLimits {
+                    fuel: limits.fuel,
+                    max_slots: NATIVE_COLLECTION_MAX_SLOTS,
+                    max_rows: NATIVE_COLLECTION_MAX_ROWS,
+                    max_chunk_bytes: NATIVE_COLLECTION_MAX_CHUNK_BYTES,
+                },
+            ))
+        })?;
+        let outcome = match result {
+            Ok(outcome) => outcome,
+            Err(NativeCollectionError::Budget {
+                receipt,
+                attempted_raw,
+            }) => {
+                return Ok(Err(DeliveryError::Fuel {
+                    attempted_raw: u64::try_from(attempted_raw).ok(),
+                    attempted_whole: u64::try_from(attempted_raw >> 16).ok(),
+                    last_settled_raw: receipt.raw,
+                }));
+            }
+            Err(NativeCollectionError::Boundary) => return Err(StoreError::MachineNotQuiescent),
+            Err(NativeCollectionError::Attachment) => {
+                return Err(StoreError::Unsupported(
+                    "collection backing authority mismatch",
+                ));
+            }
+            Err(NativeCollectionError::Geometry) => {
+                return Err(StoreError::Unsupported("collection geometry limit"));
+            }
+            Err(NativeCollectionError::Lookup(_) | NativeCollectionError::InvalidGraph) => {
+                return Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                    "invalid indexed collection traversal",
+                )));
+            }
+        };
+        self.tracking.section_digests = Some(prior_sections);
+        self.tracking.collections = collections;
+        self.tracking.staged_collection = Some(StagedCollection {
+            expected,
+            retired: outcome.retired,
+        });
+        self.tracking.gen_dirty.clear();
+        Ok(Ok(DeliveryOutcome {
+            completion: DeliveryCompletion::Return,
+            receipt: outcome.receipt,
+            outputs: Vec::new(),
+            dispatched: 0,
+            gross_raw: outcome.gross_raw,
+        }))
+    }
+
+    /// Stage eligible finalization callbacks and the jobs they enqueue.
+    pub fn run_indexed_notification(
+        &mut self,
+        limits: ironhorse_vm::DeliveryLimits,
+        control: ironhorse_vm::DeliveryControl,
+    ) -> Result<Result<ironhorse_vm::DeliveryOutcome, ironhorse_vm::DeliveryError>, StoreError>
+    {
+        let Some(authority) = self
+            .tracking
+            .backing_authority
+            .as_ref()
+            .filter(|_| self.tracking.collection_profile.is_some())
+        else {
+            return Err(StoreError::Unsupported(
+                "collection publication session required",
+            ));
+        };
+        catch_store_fault(|| {
+            Ok(self
+                .interp
+                .run_indexed_native_notification(authority, limits, control, |payload| {
+                    payload.is::<StoreFault>()
+                }))
         })
     }
 
@@ -1153,6 +1310,8 @@ fn begin_store_core(
         mutable_publication: false,
         cursor_publication: false,
         reference_publication: false,
+        collection_profile: None,
+        staged_collection: None,
         mutable_small_lengths: None,
         durable_trial_maps: Default::default(),
         snapshot_baseline,
@@ -1230,11 +1389,21 @@ fn checkpoint_to_store_core(
         || store.supports_mutable_publication() != tracking.mutable_publication
         || store.supports_cursor_publication() != tracking.cursor_publication
         || store.supports_reference_publication() != tracking.reference_publication
+        || store.supports_collection_publication() != tracking.collection_profile.is_some()
         || (indexed_publication_store && publication.is_none())
     {
         return Err(StoreError::Unsupported(
             "indexed publication checkpoint required",
         ));
+    }
+    if let Some(collection) = &tracking.staged_collection {
+        if !matches!(publication, Some(crate::publication::PublicationCommit::Publish(request))
+            if request.expected == collection.expected)
+        {
+            return Err(StoreError::Unsupported(
+                "collection publication head mismatch",
+            ));
+        }
     }
     signature.check_boot()?;
     if let Some(authority) = &tracking.backing_authority {
@@ -1425,15 +1594,20 @@ fn checkpoint_to_store_core(
         let publication =
             publication.ok_or(StoreError::Unsupported("mutable publication required"))?;
         let deltas = interp.mutable_map_deltas();
-        crate::store::commit_mutable(
+        crate::store::commit_mutable_with_retirement(
             store,
             &batch,
             None,
             &deltas,
             indexed_slots.as_ref(),
             publication,
+            tracking
+                .staged_collection
+                .as_ref()
+                .and_then(|collection| collection.retired),
         )?;
         interp.acknowledge_mutable_maps(epoch);
+        tracking.staged_collection = None;
     } else if let Some(indexed_slots) = indexed_slots {
         let owners = interp.trial_map_owners();
         let retired: Vec<_> = tracking
@@ -1653,7 +1827,11 @@ pub fn resume_indexed_publication_at<S: HeapStore + 'static>(
         before.check_checkpoint(manifest.token, manifest.cranks)?;
         crate::store::open_indexed_publication_state(&*store, manifest, expected_sig)?
     };
-    let session = attach_lazy_store(store.clone(), opened, true)?;
+    let mut session = attach_lazy_store(store.clone(), opened, true)?;
+    if store.borrow().supports_collection_publication() {
+        session.tracking.collection_profile = Some(metadata.profile);
+    }
+
     metadata.check_checkpoint(session.token(), session.cranks())?;
     let store = store.borrow();
     let after = store.read_publication_metadata(metadata.profile)?;
@@ -1716,6 +1894,8 @@ fn resume_store_core(
             mutable_publication: false,
             cursor_publication: false,
             reference_publication: false,
+            collection_profile: None,
+            staged_collection: None,
             mutable_small_lengths: None,
             durable_trial_maps: Default::default(),
             snapshot_baseline,
@@ -1993,6 +2173,7 @@ fn attach_lazy_store<S: HeapStore + 'static>(
     let mutable_publication = store.borrow().supports_mutable_publication();
     let cursor_publication = store.borrow().supports_cursor_publication();
     let reference_publication = store.borrow().supports_reference_publication();
+    let collection_publication = store.borrow().supports_collection_publication();
     let mutable_small_lengths = mutable_publication.then(|| {
         crate::store_sections::SmallSection::ALL.map(|section| {
             small
@@ -2007,7 +2188,8 @@ fn attach_lazy_store<S: HeapStore + 'static>(
             ));
         }
         let (headers, inventory) = store.borrow().mutable_map_directory()?;
-        if headers.len() != 1
+        if headers.len() > 1
+            || (!collection_publication && headers.is_empty())
             || headers.iter().any(|header| {
                 header.owner >= manifest.slot_count
                     || small.slot_free.contains(&header.owner)
@@ -2066,7 +2248,7 @@ fn attach_lazy_store<S: HeapStore + 'static>(
         mutable_maps
             .as_ref()
             .filter(|_| cursor_publication)
-            .map(|(headers, _)| &headers[0]),
+            .and_then(|(headers, _)| headers.first()),
     )
     .map_err(StoreError::Snapshot)?;
     let unbound = std::rc::Rc::new(std::cell::Cell::new(None));
@@ -2131,7 +2313,9 @@ fn attach_lazy_store<S: HeapStore + 'static>(
         restore_with_indexed_maps(&mut interp, side_tables_from!(small), |session| {
             if let Some((headers, inventory)) = mutable_maps {
                 use ironhorse_vm::trial_map::successor::Group;
-                let group = if reference_publication {
+                let group = if collection_publication {
+                    Group::new_collection_reference(source, manifest.epoch, &headers, inventory)
+                } else if reference_publication {
                     Group::new_reference(source, manifest.epoch, &headers, inventory)
                 } else if cursor_publication {
                     Group::new_cursor(source, manifest.epoch, &headers, inventory)
@@ -2168,6 +2352,8 @@ fn attach_lazy_store<S: HeapStore + 'static>(
             mutable_publication,
             cursor_publication,
             reference_publication,
+            collection_profile: None,
+            staged_collection: None,
             mutable_small_lengths,
             durable_trial_maps: trial_maps.iter().map(|header| header.owner).collect(),
             snapshot_baseline,

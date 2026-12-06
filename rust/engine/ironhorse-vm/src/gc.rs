@@ -172,13 +172,26 @@ pub fn collect_full(
     roots: &[SlotIndex],
     hooks: &mut dyn GcHooks,
 ) -> GcStats {
-    let chunk_bytes_before = chunks.byte_size();
+    let unmetered = || Ok::<_, std::convert::Infallible>(());
+    mark_full(slots, roots, hooks, false, |_, _, _| unmetered(), unmetered).unwrap();
+    sweep_full(slots, chunks, hooks)
+}
 
+/// Run the exact strong and ephemeron trace with optional checked indexed edges.
+pub(crate) fn mark_full<E>(
+    slots: &mut SlotArena,
+    roots: &[SlotIndex],
+    hooks: &dyn GcHooks,
+    stable_order: bool,
+    mut extra_edges: impl FnMut(&SlotArena, SlotIndex, &mut Vec<SlotIndex>) -> Result<(), E>,
+    mut newly_marked: impl FnMut() -> Result<(), E>,
+) -> Result<(), E> {
     // --- mark (worklist trace, cycle-safe via the mark bit) ---
     slots.clear_marks();
     let mut worklist: Vec<SlotIndex> = Vec::new();
     for &r in roots {
         if slots.mark(r) {
+            newly_marked()?;
             worklist.push(r);
         }
     }
@@ -188,8 +201,13 @@ pub fn collect_full(
             let mut edges: Vec<SlotIndex> = Vec::new();
             slots.get(idx).each_ref_slot(|e| edges.push(e));
             hooks.extra_edges(idx, &mut |e| edges.push(e));
+            extra_edges(&*slots, idx, &mut edges)?;
+            if stable_order {
+                edges.sort_unstable_by_key(|edge| edge.0);
+            }
             for e in edges {
                 if slots.mark(e) {
+                    newly_marked()?;
                     worklist.push(e);
                 }
             }
@@ -201,9 +219,13 @@ pub fn collect_full(
         // only grow.
         let mut newly: Vec<SlotIndex> = Vec::new();
         hooks.ephemeron_edges(&*slots, &mut |e| newly.push(e));
+        if stable_order {
+            newly.sort_unstable_by_key(|edge| edge.0);
+        }
         let mut progressed = false;
         for e in newly {
             if slots.mark(e) {
+                newly_marked()?;
                 worklist.push(e);
                 progressed = true;
             }
@@ -212,6 +234,16 @@ pub fn collect_full(
             break;
         }
     }
+    Ok(())
+}
+
+/// Sweep after a successful exact mark.
+pub(crate) fn sweep_full(
+    slots: &mut SlotArena,
+    chunks: &mut ChunkArena,
+    hooks: &mut dyn GcHooks,
+) -> GcStats {
+    let chunk_bytes_before = chunks.byte_size();
     // Dead-keyed weak state goes BEFORE the sweep, so the entries are
     // gone by the time their targets are reclaimed.
     hooks.prune_dead_keyed(&*slots);

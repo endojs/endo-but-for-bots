@@ -720,6 +720,10 @@ impl RestoreSession {
         if self.seen & restore_row_bit("trial_maps") != 0 {
             return Err(refuse("mixed indexed Map representations"));
         }
+        if headers.is_empty() && group.matches_empty_collection_directory() {
+            self.interp.mutable_maps = Some(group);
+            return Ok(());
+        }
         let [header] = headers else {
             return Err(refuse("expected exactly one mutable Map header"));
         };

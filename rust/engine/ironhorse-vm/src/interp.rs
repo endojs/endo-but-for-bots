@@ -155,6 +155,10 @@ pub mod gc_tables;
 #[doc(hidden)]
 pub mod boundary;
 mod gc;
+pub use gc::{
+    NativeCollectionError, NativeCollectionLimits, NativeCollectionOutcome,
+    NATIVE_COLLECTION_MAX_CHUNK_BYTES, NATIVE_COLLECTION_MAX_ROWS, NATIVE_COLLECTION_MAX_SLOTS,
+};
 #[doc(hidden)]
 pub mod persistence;
 #[doc(hidden)]

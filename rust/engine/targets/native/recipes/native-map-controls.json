@@ -39,7 +39,8 @@
         "store::tests::sparse_publication_preserves_unchanged_edge_allocations",
         "value::dirty_tests::point_slot_fault_isolates_reads_from_neighbor_records",
         "persisted_guest_root_preserves_indexed_map_identity_after_reopen",
-        "million_entry_guest_root_preserves_indexed_map_identity_after_reopen"
+        "million_entry_guest_root_preserves_indexed_map_identity_after_reopen",
+        "collection_reserves_reconstruction_before_admission"
       ]
     },
     "IH-WAKE-QUIET-1": {
@@ -195,7 +196,12 @@
         "retiring_last_owner_survives_close_and_commit_failure",
         "store::tests::resident_checkpoint_removes_only_rows_beyond_shrunken_geometry",
         "store::tests::resident_reference_seed_and_put_validate_candidate_slots",
-        "value::dirty_tests::point_slot_eviction_waits_for_the_authoritative_checkpoint"
+        "value::dirty_tests::point_slot_eviction_waits_for_the_authoritative_checkpoint",
+        "collection_and_notification_are_distinct_published_inputs_across_reopen",
+        "owner_retirement_and_slot_reuse_survive_writer_failures",
+        "collection_that_exceeds_the_page_write_limit_keeps_the_predecessor",
+        "collection_format_retires_directory_without_rewriting_inventory",
+        "indexed_row_read_failure_leaves_collection_unpublished"
       ]
     },
     "IH-MAP-TRACE-1": {
@@ -203,7 +209,13 @@
         "collector_refuses_unpublished_indexed_replacement",
         "collector_traces_current_indexed_edges_after_cold_reopen",
         "interp::tests::indexed_map_marks_only_current_entries_of_live_owners",
-        "retiring_last_owner_survives_close_and_commit_failure"
+        "retiring_last_owner_survives_close_and_commit_failure",
+        "collection_and_notification_are_distinct_published_inputs_across_reopen",
+        "owner_retirement_and_slot_reuse_survive_writer_failures",
+        "interp::gc::native_collection_tests::short_mark_leaves_attached_state_unchanged_and_notification_is_explicit",
+        "collection_format_retires_directory_without_rewriting_inventory",
+        "indexed_row_read_failure_leaves_collection_unpublished",
+        "store::tests::collection_refuses_a_reached_header_that_overstates_remaining_rows"
       ]
     },
     "IH-MAP-FORMAT-1": {
@@ -239,7 +251,9 @@
         "selected_range_and_neighbor_queries_preserve_wide_ordinals_and_faults",
         "store_sections::tests::cursor_publication_small_state_requires_its_codec_for_full_and_sparse_writes",
         "successor_checkpoint_rejects_another_boot_compatible_signature",
-        "value::dirty_tests::point_slot_writes_preserve_cold_tail_and_exact_export"
+        "value::dirty_tests::point_slot_writes_preserve_cold_tail_and_exact_export",
+        "collection_requires_its_own_program_and_store_profile",
+        "collection_format_retires_directory_without_rewriting_inventory"
       ]
     },
     "IH-WAKE-RELEASE-1": {
@@ -1781,6 +1795,113 @@
       "source": "rust/engine/ironhorse-vm/src/value.rs",
       "suite": "ironhorse_vm",
       "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "collection_and_notification_are_distinct_published_inputs_across_reopen": {
+      "case": "collection_and_notification_are_distinct_published_inputs_across_reopen",
+      "features": [
+        "native-delivery"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_collection.rs",
+      "suite": "ironhorse_collection"
+    },
+    "collection_requires_its_own_program_and_store_profile": {
+      "case": "collection_requires_its_own_program_and_store_profile",
+      "features": [
+        "native-delivery"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_collection.rs",
+      "suite": "ironhorse_collection"
+    },
+    "owner_retirement_and_slot_reuse_survive_writer_failures": {
+      "case": "owner_retirement_and_slot_reuse_survive_writer_failures",
+      "features": [
+        "native-delivery",
+        "publication-test-hooks"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_collection.rs",
+      "suite": "ironhorse_collection"
+    },
+    "collection_that_exceeds_the_page_write_limit_keeps_the_predecessor": {
+      "case": "collection_that_exceeds_the_page_write_limit_keeps_the_predecessor",
+      "features": [
+        "native-delivery"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_collection.rs",
+      "suite": "ironhorse_collection"
+    },
+    "interp::gc::native_collection_tests::short_mark_leaves_attached_state_unchanged_and_notification_is_explicit": {
+      "case": "interp::gc::native_collection_tests::short_mark_leaves_attached_state_unchanged_and_notification_is_explicit",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/interp/gc.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "collection_format_retires_directory_without_rewriting_inventory": {
+      "case": "collection_format_retires_directory_without_rewriting_inventory",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/tests/mutable_map_format.rs",
+      "suite": "mutable_map_format"
+    },
+    "collection_reserves_reconstruction_before_admission": {
+      "case": "collection_reserves_reconstruction_before_admission",
+      "features": [
+        "native-delivery"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_collection.rs",
+      "suite": "ironhorse_collection"
+    },
+    "indexed_row_read_failure_leaves_collection_unpublished": {
+      "case": "indexed_row_read_failure_leaves_collection_unpublished",
+      "features": [
+        "native-delivery"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_collection.rs",
+      "suite": "ironhorse_collection"
+    },
+    "store::tests::collection_refuses_a_reached_header_that_overstates_remaining_rows": {
+      "case": "store::tests::collection_refuses_a_reached_header_that_overstates_remaining_rows",
+      "cwd": "rust/engine",
+      "features": [],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-snapshot",
+      "source": "rust/engine/ironhorse-snapshot/src/store.rs",
+      "suite": "ironhorse_snapshot",
+      "target_source": "rust/engine/ironhorse-snapshot/src/lib.rs"
     }
   }
 }

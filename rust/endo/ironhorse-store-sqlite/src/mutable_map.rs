@@ -48,6 +48,22 @@ const CONTROL_TABLE: &str = "CREATE TABLE mutable_map_control (
            retained_rows INTEGER NOT NULL CHECK (retained_rows >= 0),
            retained_bytes INTEGER NOT NULL CHECK (retained_bytes >= 0)
          )";
+// The watermark and retained inventory survive the lifetime of the live owner.
+const COLLECTION_CONTROL_TABLE: &str = "CREATE TABLE mutable_map_control (
+           id INTEGER PRIMARY KEY CHECK (id = 1),
+           owner INTEGER CHECK (owner > 0),
+           namespace_watermark INTEGER NOT NULL CHECK (namespace_watermark > 0),
+           retained_rows INTEGER NOT NULL CHECK (retained_rows >= 0),
+           retained_bytes INTEGER NOT NULL CHECK (retained_bytes >= 0)
+         )";
+
+fn control_table(collection: bool) -> &'static str {
+    if collection {
+        COLLECTION_CONTROL_TABLE
+    } else {
+        CONTROL_TABLE
+    }
+}
 
 fn corrupt() -> StoreError {
     StoreError::Snapshot(SnapshotError::Corrupt(
@@ -65,18 +81,23 @@ pub(crate) fn has_layout(conn: &Connection) -> Result<bool, StoreError> {
     .map_err(sql_err)
 }
 
-pub(crate) fn create_layout(conn: &Connection) -> Result<(), StoreError> {
+pub(crate) fn create_layout(conn: &Connection, collection: bool) -> Result<(), StoreError> {
     conn.execute_batch(&format!(
-        "{HEADER_TABLE}; {ROW_TABLE}; {CONTROL_TABLE}; {KEY_INDEX};"
+        "{HEADER_TABLE}; {ROW_TABLE}; {}; {KEY_INDEX};",
+        control_table(collection)
     ))
     .map_err(sql_err)
 }
 
-pub(crate) fn check_format(conn: &Connection, manifest: &StoreManifest) -> Result<(), StoreError> {
+pub(crate) fn check_format(
+    conn: &Connection,
+    manifest: &StoreManifest,
+    collection: bool,
+) -> Result<(), StoreError> {
     for (name, sql) in [
         ("mutable_map_header", HEADER_TABLE),
         ("mutable_map_row", ROW_TABLE),
-        ("mutable_map_control", CONTROL_TABLE),
+        ("mutable_map_control", control_table(collection)),
     ] {
         let matches: bool = conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?1 AND sql = ?2)",
@@ -97,7 +118,7 @@ pub(crate) fn check_format(conn: &Connection, manifest: &StoreManifest) -> Resul
     }
     check_index_definition(conn, "mutable_map_by_key", KEY_INDEX)?;
     super::trial_map::check_projection_layout(conn, manifest, true)?;
-    read_directory(conn, manifest.slot_count, None)?;
+    read_directory(conn, manifest.slot_count, None, collection)?;
     Ok(())
 }
 
@@ -122,13 +143,13 @@ fn valid_header(header: Header, slots: u32) -> bool {
         && (u64::from(header.count)..=TERMINAL).contains(&header.next_ordinal)
 }
 
-fn read_control(conn: &Connection) -> Result<(u32, u64, Inventory), StoreError> {
-    let (owner, watermark, rows, bytes): (u32, u64, u64, u64) = conn.query_row(
+fn read_control(conn: &Connection) -> Result<(Option<u32>, u64, Inventory), StoreError> {
+    let (owner, watermark, rows, bytes): (Option<u32>, u64, u64, u64) = conn.query_row(
         "SELECT owner, namespace_watermark, retained_rows, retained_bytes FROM mutable_map_control WHERE id = 1",
         [],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
     ).optional().map_err(sql_err)?.ok_or_else(corrupt)?;
-    // This profile seeds one namespace and has no online owner retirement or allocation.
+    // Both profiles allocate a single namespace at bootstrap.
     if watermark != 1 || rows > HISTORY_LIMIT || bytes != rows * ROW_BYTES as u64 {
         return Err(corrupt());
     }
@@ -139,27 +160,33 @@ fn read_directory(
     conn: &Connection,
     slots: u32,
     store: Option<&SqliteHeapStore>,
-) -> Result<(Header, Inventory), StoreError> {
+    collection: bool,
+) -> Result<(Option<Header>, Inventory), StoreError> {
     let (owner, watermark, inventory) = read_control(conn)?;
     let mut stmt = conn.prepare_cached(
         "SELECT owner, namespace, generation, entry_count, next_ordinal FROM mutable_map_header ORDER BY owner LIMIT 2",
     ).map_err(sql_err)?;
     let result = (|| {
         let mut rows = stmt.query([]).map_err(sql_err)?;
-        let header =
-            raw_header(rows.next().map_err(sql_err)?.ok_or_else(corrupt)?).map_err(sql_err)?;
+        let Some(row) = rows.next().map_err(sql_err)? else {
+            if collection && owner.is_none() {
+                return Ok((None, inventory));
+            }
+            return Err(corrupt());
+        };
+        let header = raw_header(row).map_err(sql_err)?;
         if let Some(store) = store {
             observe_header(store, header);
         }
         if rows.next().map_err(sql_err)?.is_some()
             || !valid_header(header, slots)
-            || header.owner != owner
+            || Some(header.owner) != owner
             || header.scope.namespace != watermark
             || u64::from(header.count) > inventory.rows
         {
             return Err(corrupt());
         }
-        Ok((header, inventory))
+        Ok((Some(header), inventory))
     })();
     if let Some(store) = store {
         record_status(store, &stmt);
@@ -168,9 +195,13 @@ fn read_directory(
 }
 
 pub(crate) fn directory(store: &SqliteHeapStore) -> Result<(Vec<Header>, Inventory), StoreError> {
-    let (header, inventory) =
-        read_directory(&store.conn, store.trial_slot_count.get(), Some(store))?;
-    Ok((vec![header], inventory))
+    let (header, inventory) = read_directory(
+        &store.conn,
+        store.trial_slot_count.get(),
+        Some(store),
+        store.supports_collection_publication(),
+    )?;
+    Ok((header.into_iter().collect(), inventory))
 }
 
 fn observe_header(store: &SqliteHeapStore, header: Header) {
@@ -575,9 +606,17 @@ pub(crate) fn update(
     new: &StoreManifest,
     changes: &[Delta],
     reference: bool,
+    collection: bool,
     diagnostics: TrialDiagnostics<'_>,
 ) -> Result<(), StoreError> {
-    let (h, inventory) = read_directory(conn, old.slot_count, None)?;
+    let (header, inventory) = read_directory(conn, old.slot_count, None, collection)?;
+    let Some(h) = header else {
+        return if changes.is_empty() {
+            Ok(())
+        } else {
+            Err(corrupt())
+        };
+    };
     let delta = match changes {
         [delta] => delta,
         [] if valid_header(h, new.slot_count) => return Ok(()),
@@ -686,6 +725,40 @@ pub(crate) fn update(
     Ok(())
 }
 
+pub(crate) fn retire(
+    conn: &Connection,
+    old: &StoreManifest,
+    header: Header,
+    diagnostics: TrialDiagnostics<'_>,
+) -> Result<(), StoreError> {
+    let (current, _) = read_directory(conn, old.slot_count, None, true)?;
+    if current != Some(header) {
+        return Err(corrupt());
+    }
+    let mut counts = diagnostics.counts.get();
+    counts.owner_retire_attempts += 1;
+    counts.mutable_control_update_attempts += 1;
+    diagnostics.counts.set(counts);
+    if conn
+        .execute(
+            "DELETE FROM mutable_map_header WHERE owner = ?1",
+            [header.owner],
+        )
+        .map_err(sql_err)?
+        != 1
+        || conn
+            .execute(
+                "UPDATE mutable_map_control SET owner = NULL WHERE id = 1",
+                [],
+            )
+            .map_err(sql_err)?
+            != 1
+    {
+        return Err(corrupt());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -693,7 +766,7 @@ mod tests {
     #[test]
     fn cursor_seeks_use_bounded_generation_ordinal_index_searches() {
         let conn = Connection::open_in_memory().unwrap();
-        create_layout(&conn).unwrap();
+        create_layout(&conn, false).unwrap();
         for (query, constraint) in [
             (RANGE_QUERY, "ordinal>?"),
             (PREDECESSOR_QUERY, "ordinal<?"),

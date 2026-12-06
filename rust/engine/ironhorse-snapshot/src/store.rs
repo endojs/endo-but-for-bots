@@ -1610,6 +1610,7 @@ pub struct VerifiedCommit<'a> {
     slots: Option<&'a [IndexedSlotChange]>,
     mutable_seed: Option<&'a MutableMapSeed>,
     mutable_maps: &'a [mutable_map::Delta],
+    mutable_retired: Option<mutable_map::Header>,
 }
 
 impl<'a> VerifiedCommit<'a> {
@@ -1626,6 +1627,11 @@ impl<'a> VerifiedCommit<'a> {
     /// Final M4P2 deltas under the checkpoint's expected head.
     pub fn mutable_map_changes(&self) -> &'a [mutable_map::Delta] {
         self.mutable_maps
+    }
+
+    /// The live indexed owner retired by exact collection in this publication.
+    pub fn mutable_map_retirement(&self) -> Option<mutable_map::Header> {
+        self.mutable_retired
     }
 
     /// Sparse indexed writes. Ordinary commits may derive the complete index
@@ -1665,6 +1671,7 @@ pub trait HeapStoreCommit: HeapStore {
                 slots: None,
                 mutable_seed: None,
                 mutable_maps: &[],
+                mutable_retired: None,
             })
         })
     }
@@ -1684,6 +1691,7 @@ pub trait HeapStoreCommit: HeapStore {
                 slots: None,
                 mutable_seed: None,
                 mutable_maps: &[],
+                mutable_retired: None,
             })
         })
     }
@@ -1714,6 +1722,7 @@ pub(crate) fn commit_indexed(
             slots: Some(&slots.changes),
             mutable_seed: None,
             mutable_maps: &[],
+            mutable_retired: None,
         })
     };
     match publication {
@@ -1731,6 +1740,28 @@ pub(crate) fn commit_mutable(
     slots: Option<&IndexedSlotChanges>,
     publication: &crate::publication::PublicationCommit<'_>,
 ) -> Result<(), StoreError> {
+    commit_mutable_with_retirement(store, batch, seed, maps, slots, publication, None)
+}
+
+pub(crate) fn commit_mutable_with_retirement(
+    store: &mut dyn HeapStore,
+    batch: &CheckpointBatch,
+    seed: Option<&MutableMapSeed>,
+    maps: &[mutable_map::Delta],
+    slots: Option<&IndexedSlotChanges>,
+    publication: &crate::publication::PublicationCommit<'_>,
+    retired: Option<mutable_map::Header>,
+) -> Result<(), StoreError> {
+    if retired.is_some()
+        && (!store.supports_collection_publication()
+            || !maps.is_empty()
+            || !matches!(
+                publication,
+                crate::publication::PublicationCommit::Publish(_)
+            ))
+    {
+        return Err(StoreError::Unsupported("invalid mutable Map retirement"));
+    }
     if !store.supports_mutable_publication() {
         return Err(StoreError::Unsupported(
             "mutable publication store required",
@@ -1754,6 +1785,7 @@ pub(crate) fn commit_mutable(
             slots: slots.map(|slots| slots.changes.as_slice()),
             mutable_seed: seed,
             mutable_maps: maps,
+            mutable_retired: retired,
         })
     })
 }
@@ -1861,7 +1893,12 @@ pub trait HeapStore {
         false
     }
 
-    /// This backend was explicitly opened as an M4R1 history.
+    /// This backend was explicitly opened as an M6G1 history.
+    fn supports_collection_publication(&self) -> bool {
+        false
+    }
+
+    /// This backend uses the reference Map rules (M4R1 and M6G1).
     fn supports_reference_publication(&self) -> bool {
         false
     }
@@ -3273,6 +3310,7 @@ pub fn check_migration_baseline(
 pub struct MemoryStore {
     cursor_publication: bool,
     reference_publication: bool,
+    collection_publication: bool,
     reference_free_slots: HashSet<u32>,
     mutable_map: Option<crate::mutable_map::ResidentMap>,
     record_lease: std::sync::Mutex<std::sync::Weak<()>>,
@@ -3323,6 +3361,14 @@ impl MemoryStore {
         }
     }
 
+    /// Empty M6G1 resident backend.
+    pub fn new_collection_publication() -> Self {
+        Self {
+            collection_publication: true,
+            ..Self::new_reference_publication()
+        }
+    }
+
     /// Row counts written by the most recent commit.
     pub fn last_commit_stats(&self) -> CommitStats {
         self.last_commit
@@ -3330,6 +3376,10 @@ impl MemoryStore {
 }
 
 impl HeapStore for MemoryStore {
+    fn supports_collection_publication(&self) -> bool {
+        self.collection_publication
+    }
+
     fn supports_reference_publication(&self) -> bool {
         self.reference_publication
     }
@@ -3400,7 +3450,12 @@ impl HeapStore for MemoryStore {
     ) -> Result<(Vec<mutable_map::Header>, mutable_map::Inventory), StoreError> {
         self.manifest()?;
         let map = self.mutable_map_store()?;
-        Ok((vec![map.header()?], map.inventory()))
+        let headers = if self.collection_publication {
+            map.live_header().into_iter().collect()
+        } else {
+            vec![map.header()?]
+        };
+        Ok((headers, map.inventory()))
     }
 
     fn mutable_map_by_key(
@@ -3588,6 +3643,12 @@ impl HeapStore for MemoryStore {
         let verified = verify(self.manifest.as_ref())?;
         let seed = verified.mutable_map_seed();
         let deltas = verified.mutable_map_changes();
+        let retired = verified.mutable_map_retirement();
+        if let Some(header) = retired {
+            if !self.collection_publication || self.mutable_map_store()?.header()? != header {
+                return Err(StoreError::Unsupported("invalid resident Map retirement"));
+            }
+        }
         let mutable_rows = if let Some(map) = &self.mutable_map {
             match publication {
                 PublicationCommit::Bootstrap { .. } if seed.is_some() => Some(0),
@@ -3647,6 +3708,9 @@ impl HeapStore for MemoryStore {
         }
         if let (Some(map), Some(rows)) = (&mut self.mutable_map, mutable_rows) {
             map.apply(seed, deltas, rows);
+            if retired.is_some() {
+                map.retire();
+            }
         }
         self.publication = Some(metadata);
         self.pending.extend(pending);
@@ -3968,6 +4032,59 @@ mod tests {
             )))
         ));
         assert!(attach(original).is_ok());
+    }
+
+    #[test]
+    fn collection_refuses_a_reached_header_that_overstates_remaining_rows() {
+        use crate::machine::{bootstrap_mutable_publication, resume_indexed_publication_at};
+        use ironhorse_vm::{parse_symbols, DeliveryLimits};
+        use std::{cell::RefCell, rc::Rc};
+
+        let profile = [7; 32];
+        let signature =
+            crate::mutable_map::signature(&profile, crate::mutable_map::Mode::Collection);
+        let mut vm = Interp::new();
+        let (code, names) =
+            ironhorse_compile::compile_atoms("var m = new Map([[1, 11]]); 0;").unwrap();
+        let code = vm.relink_crank(&code, &parse_symbols(&names)).unwrap();
+        assert!(vm.run(&code).completed);
+        let mut store = MemoryStore::new_collection_publication();
+        bootstrap_mutable_publication(vm, &signature, &mut store, profile, b"").unwrap();
+
+        let mut header = store.mutable_map_directory().unwrap().0[0];
+        header.count += 1;
+        header.next_ordinal += 1;
+        store.mutable_map.as_mut().unwrap().apply(
+            Some(&MutableMapSeed {
+                header,
+                rows: vec![],
+            }),
+            &[],
+            0,
+        );
+        let metadata = store.read_publication_metadata(profile).unwrap();
+        let store = Rc::new(RefCell::new(store));
+        let mut session =
+            resume_indexed_publication_at(store.clone(), &signature, &metadata).unwrap();
+        assert!(matches!(
+            session.run_indexed_collection(
+                &*store.borrow(),
+                metadata.head,
+                DeliveryLimits {
+                    fuel: 65_536,
+                    max_output_records: 0,
+                    max_output_bytes: 0,
+                },
+            ),
+            Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                "invalid indexed collection traversal"
+            )))
+        ));
+        assert_eq!(
+            store.borrow().read_publication_metadata(profile).unwrap(),
+            metadata
+        );
+        assert_eq!(session.collections(), 0);
     }
 
     fn reference_seed_fixture() -> (CheckpointBatch, MutableMapSeed, [u8; 32]) {
