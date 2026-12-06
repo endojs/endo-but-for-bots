@@ -116,6 +116,16 @@ RESTORE_RESERVE_HELPERS = [
     *(f"rust/engine/targets/native/fixtures/native-recovery-reserve/{name}.js"
       for name in ("a", "b", "probe", "seed-0", "seed-32", "seed-512")),
 ]
+FUNCTION_RESTORE_CASES = {
+    "shared_ranges_keep_distinct_captures_and_segments_across_eager_restore",
+    "shared_range_rows_still_validate_later_owners",
+}
+FUNCTION_RESTORE_HELPERS = [
+    "rust/engine/ironhorse-snapshot/tests/common/twin.rs",
+    "rust/engine/ironhorse-snapshot/src/snapshot_roster.rs",
+    f"{VM}/src/interp/persist.rs",
+    "rust/engine/spec/registries/native-recovery-admission-work.md",
+]
 COMBINED_FIXTURES = "rust/engine/targets/native/fixtures/native-combined-discovery"
 COMBINED_CONTRACT = "rust/engine/spec/registries/native-combined-discovery-trial"
 # The executed scripts and prices were frozen before D1 at 9ff1e9acf.
@@ -221,7 +231,7 @@ BOUNDARY_CASES = ARRAY_SOURCE_BOUNDARY_CASES | TYPED_SORT_BOUNDARY_CASES | COMBI
 DELIVERY_CASES = {
     *RESTORE_RESERVE_REQUIREMENTS, *RELINK_CASES, *HOST_ADMISSION_CASES,
     *BOUNDARY_CASES, *TYPED_SORT_CASES, *PENDING_NAME_CASES, *INTRINSIC_CASES,
-    *COMBINED_VM_CASES,
+    *COMBINED_VM_CASES, *FUNCTION_RESTORE_CASES,
     ARRAY_INDEX_CASE,
     "interp::natives::array::sort_s1_tests::interruption_points",
     "interp::natives::array::sort_s1_tests::native_prices",
@@ -621,6 +631,9 @@ def audit_recipe(recipe, owned, witness_modes=MODES, review=None):
     for case, expected_requirements in RESTORE_RESERVE_REQUIREMENTS.items():
         require({req for req, cases in delivery.items() if case in cases} == expected_requirements,
                 f"incorrect recovery reserve witness mapping: {case}")
+    for case in FUNCTION_RESTORE_CASES:
+        require({req for req, cases in delivery.items() if case in cases} == {"IH-DLV-IDENTITY-1"},
+                f"incorrect retained function witness mapping: {case}")
     for case in TRANSACTION_CRASH_CASES:
         expected_requirements = {"IH-PUB-ATOMIC-1", "IH-PUB-OUTBOX-1"}
         if case == "consumer_transaction_crash":
@@ -775,6 +788,15 @@ def audit_witnesses(recipe, mode):
                     "lock": "Cargo.lock", "package": "endo", "features": ["native-delivery"],
                     "suite": "endo",
                 }, f"{name}: Endo unit control changed")
+            elif name in FUNCTION_RESTORE_CASES:
+                require(witness == {
+                    "case": name, "cwd": "rust/engine",
+                    "features": ["ironhorse-vm/consensus", "ironhorse-vm/native-view-harden"],
+                    "helpers": FUNCTION_RESTORE_HELPERS, "lock": "rust/engine/Cargo.lock",
+                    "manifest": "rust/engine/Cargo.toml", "package": "ironhorse-snapshot",
+                    "source": "rust/engine/ironhorse-snapshot/tests/functions_carry.rs",
+                    "suite": "functions_carry",
+                }, f"{name}: retained function configuration changed")
             elif name in RESTORE_RESERVE_REQUIREMENTS:
                 require(witness == {
                     "case": name, "features": ["native-delivery"], "helpers": RESTORE_RESERVE_HELPERS,

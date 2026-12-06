@@ -1425,6 +1425,44 @@
       "suite": "ironhorse_delivery_boundaries",
       "target_source": "rust/endo/tests/ironhorse_delivery_boundaries.rs"
     },
+    "shared_range_rows_still_validate_later_owners": {
+      "case": "shared_range_rows_still_validate_later_owners",
+      "cwd": "rust/engine",
+      "features": [
+        "ironhorse-vm/consensus",
+        "ironhorse-vm/native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-snapshot/tests/common/twin.rs",
+        "rust/engine/ironhorse-snapshot/src/snapshot_roster.rs",
+        "rust/engine/ironhorse-vm/src/interp/persist.rs",
+        "rust/engine/spec/registries/native-recovery-admission-work.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-snapshot",
+      "source": "rust/engine/ironhorse-snapshot/tests/functions_carry.rs",
+      "suite": "functions_carry"
+    },
+    "shared_ranges_keep_distinct_captures_and_segments_across_eager_restore": {
+      "case": "shared_ranges_keep_distinct_captures_and_segments_across_eager_restore",
+      "cwd": "rust/engine",
+      "features": [
+        "ironhorse-vm/consensus",
+        "ironhorse-vm/native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-snapshot/tests/common/twin.rs",
+        "rust/engine/ironhorse-snapshot/src/snapshot_roster.rs",
+        "rust/engine/ironhorse-vm/src/interp/persist.rs",
+        "rust/engine/spec/registries/native-recovery-admission-work.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-snapshot",
+      "source": "rust/engine/ironhorse-snapshot/tests/functions_carry.rs",
+      "suite": "functions_carry"
+    },
     "silent_finalizers_and_pending_await_are_quiescent": {
       "case": "silent_finalizers_and_pending_await_are_quiescent",
       "cwd": "rust/engine",
@@ -1806,7 +1844,9 @@
         "interp::tests::intrinsic_identity::intrinsic_identity_restore_rejects_pruned_or_reused_metadata",
         "interp::tests::delivery_relink::relink_preserves_positional_ids_and_preflight_refusals",
         "interp::tests::delivery_relink::relink_work_is_independent_of_retained_names_for_known_artifacts",
-        "ordinary_restore_checks_final_manifest"
+        "ordinary_restore_checks_final_manifest",
+        "shared_range_rows_still_validate_later_owners",
+        "shared_ranges_keep_distinct_captures_and_segments_across_eager_restore"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."

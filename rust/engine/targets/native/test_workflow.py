@@ -353,6 +353,7 @@ class InventoryTests(unittest.TestCase):
                      *workflow.HOST_ADMISSION_CASES,
                      *workflow.RELINK_CASES, workflow.RELINK_CONSUMER,
                      *workflow.RESTORE_RESERVE_REQUIREMENTS,
+                     *workflow.FUNCTION_RESTORE_CASES,
                      "interp::natives::array::sort_s1_tests::scratch_lifetime"):
             witness = copy.deepcopy(self.recipe["delivery"][name])
             witness["helpers"].pop()

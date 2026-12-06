@@ -757,6 +757,8 @@
       "baseline_blob": "52936320ac57e5fc1c055cc06e0c5cee21be62b7",
       "owner": "ironhorse-snapshot",
       "requirements": [
+        "IH-DLV-IDENTITY-1",
+        "IH-DLV-WORK-1",
         "IH-MAP-FORMAT-1",
         "IH-MAP-ITER-1",
         "IH-MAP-TRACE-1",
@@ -1339,6 +1341,7 @@
         "IH-DLV-ORDER-1",
         "IH-DLV-QUIESCENCE-1",
         "IH-DLV-ROLLBACK-1",
+        "IH-DLV-WORK-1",
         "IH-MAP-EDIT-1",
         "IH-MAP-FORMAT-1",
         "IH-MAP-ITER-1",
@@ -2074,6 +2077,13 @@
       "owner": "ironhorse-snapshot",
       "requirements": [
         "IH-MAP-TRACE-1"
+      ]
+    },
+    "rust/engine/ironhorse-snapshot/tests/functions_carry.rs": {
+      "scope": "retained-review",
+      "owner": "Native snapshot restoration",
+      "requirements": [
+        "IH-DLV-IDENTITY-1"
       ]
     },
     "rust/engine/ironhorse-snapshot/tests/gc_fail_closed.rs": {
