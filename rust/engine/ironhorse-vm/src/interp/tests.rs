@@ -1549,7 +1549,8 @@ fn a_failed_pending_global_install_remains_retryable() {
         interp.intern_key_reserved(map_name.clone());
     }))
     .expect_err("runtime global materialization reaches the slot ceiling");
-    assert!(failure.is::<crate::value::HeapExhausted>());
+    assert!(failure.is::<crate::value::SlotHeapExhausted>());
+    assert_eq!(resource_halt(&*failure), Some(Halt::HeapExhausted));
     assert_eq!(interp.installed_names_len, floor);
     assert!(!interp.environment.binding_names.contains(&map_id));
     assert!(!interp.environment.global_props.contains_key(&map_id));
@@ -1574,7 +1575,7 @@ fn a_failed_pending_surface_install_retains_its_roster_for_retry() {
         interp.install_pending_intrinsics();
     }))
     .expect_err("the pending prototype allocation reaches the slot ceiling");
-    assert!(failure.is::<crate::value::HeapExhausted>());
+    assert!(failure.is::<crate::value::SlotHeapExhausted>());
     assert_eq!(interp.installed_names_len, floor);
     assert!(interp
         .ordinary_get_own_descriptor(interp.array_proto, map_id)

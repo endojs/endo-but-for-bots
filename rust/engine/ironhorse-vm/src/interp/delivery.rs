@@ -584,6 +584,32 @@ mod tests {
     }
 
     #[test]
+    fn delivery_error_in_meter_is_outside_collection_and_snapshot() {
+        use crate::gc::GcAdmissionError::NotQuiescent;
+
+        let mut vm = Interp::new();
+        let counters = vm.meter_state();
+        let value = Slot::of(Kind::Reference, Payload::Reference(vm.object_proto));
+        let failure = DeliveryError::Operational(Halt::Throw {
+            value,
+            rendered: "test delivery error".to_string(),
+        });
+        let mut runtime = zero_budget();
+        runtime.error = Some(failure.clone());
+        vm.meter.delivery = Some(Box::new(runtime));
+        vm.last_crank_completed = false;
+
+        assert!(!vm.is_quiescent());
+        assert_eq!(vm.collect_garbage(), Err(NotQuiescent));
+        assert_eq!(vm.free_pages(&[]), Err(NotQuiescent));
+        assert_eq!(vm.meter_state(), counters);
+        assert_eq!(vm.meter.delivery.take().unwrap().error, Some(failure));
+
+        vm.last_crank_completed = true;
+        assert!(vm.collect_garbage().is_ok());
+    }
+
+    #[test]
     fn provisional_credit_settles_once_before_comparing_whole_fuel() {
         for refund in [true, false] {
             let mut runtime = zero_budget();
