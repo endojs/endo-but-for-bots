@@ -75,6 +75,8 @@ MAP_CONTROL_SUITES = {
         "interp::delivery::tests::map_cursor_native_debits_are_checked_before_effects",
     },
     "snapshot-unit": {
+        "store::tests::resident_reference_selection_rejects_invalid_locators",
+        "store::tests::resident_reference_seed_and_put_validate_candidate_slots",
         "store_sections::tests::cursor_publication_small_state_requires_its_codec_for_full_and_sparse_writes",
         "image::tests::cursor_publication_iterator_bounds_follow_the_selected_header",
         "image::tests::cursor_publication_iterator_wire_is_profile_scoped",
@@ -96,10 +98,14 @@ MAP_CONTROL_SUITES = {
         "cursor_matrix",
     },
     "native_publication": {
+        "reference_publication_requires_matching_mode_even_without_iterator_rows",
         "cursor_publication_requires_matching_mode_even_without_iterator_rows",
         "mutable_seed_partition_and_lease_are_required_for_restore",
     },
     "mutable_map_format": {
+        "reference_format_fences_hold_with_scalar_rows",
+        "reference_seeks_validate_selected_locators_without_bodies",
+        "reference_puts_validate_synchronized_slots_and_rollback",
         "cursor_seeks_have_constant_sql_work_over_sparse_and_retired_histories",
         "cursor_format_fences_hold_without_cursor_records",
         "format_gates_refuse_mixed_tuples_without_rewriting_the_file",
@@ -108,6 +114,8 @@ MAP_CONTROL_SUITES = {
     },
 
     "number_overlay": {
+        "reference_mode_preserves_identity_and_cursors",
+        "reference_mode_rejects_invalid_selected_rows",
         "durable_cursor_preserves_primitive_gate_and_sparse_successor",
         "malformed_stored_numbers_and_short_inventory_fail_closed",
         "rejected_clear_keeps_the_other_owner_and_replay_matches",
@@ -120,6 +128,7 @@ MAP_CONTROL_SUITES = {
         "retained_history_ceiling_and_capacity_are_checked_before_debit",
     },
     "ironhorse_indexed_wake": {"indexed_wake_matrix"},
+    "ironhorse_reference_wake": {"reference_wake_matrix"},
     "publication-unit": {
         "publication::indexed_tests::indexed_bootstrap_stamp_and_seed_cross_commit_together",
         "publication::indexed_tests::mutable_reattachment_refreshes_geometry_after_an_uncertain_commit",
@@ -130,6 +139,17 @@ MAP_CONTROL_SUITES = {
         "exclusive_owner_publishes_map_and_outbox_then_reopens_the_same_tuple",
     },
     "ironhorse_delivery": {
+        "reference::reused_property_slot_and_proxy_identity",
+        "reference::selected_locator_fault_preserves_cursor",
+        "reference::identity_and_presence",
+        "reference::cycles_and_fresh_objects",
+        "reference::ordered_reference_edits",
+        "reference::no_key_coercion",
+        "reference::failed_suffix_retry",
+        "reference::aborted_references",
+        "reference::reject_wrong_mode",
+        "reference::lost_ack_keeps_identity_and_batch",
+        "reference::recovery_projection_boundary",
         "cursor::dropping_private_prefix_leaves_the_original_head",
         "cursor::helper_close_and_job_leave_the_underlying_cursor_live",
         "cursor::brand_survives_a_guest_prototype_change",
@@ -407,7 +427,7 @@ def audit_map_control(name, witness):
         }
         if name == "mutable_writer_failure_reply_loss_and_process_exit":
             expected["features"].append("publication-test-hooks")
-    elif suite in ("ironhorse_indexed_wake", "ironhorse_mutable_scale"):
+    elif suite in ("ironhorse_indexed_wake", "ironhorse_mutable_scale", "ironhorse_reference_wake"):
         expected = {
             "case": name, "features": ["native-delivery"],
             "lock": "Cargo.lock", "manifest": "Cargo.toml", "package": "endo",
@@ -432,6 +452,13 @@ def audit_map_control(name, witness):
             "source": "rust/endo/tests/ironhorse_delivery/indexed.rs",
             "suite": suite, "target_source": DELIVERY_TEST,
         }
+        if name.startswith("reference::"):
+            expected["source"] = "rust/endo/tests/ironhorse_delivery/reference.rs"
+            expected["helpers"][-1] = (
+                "rust/engine/targets/native/fixtures/native-map-reference/checks.rs"
+            )
+            if name == "reference::lost_ack_keeps_identity_and_batch":
+                expected["features"].append("publication-test-hooks")
         if name.startswith("cursor::"):
             expected["source"] = "rust/endo/tests/ironhorse_delivery/cursor.rs"
             expected["helpers"][-1] = (
@@ -720,6 +747,54 @@ def require_indexed_matrix(output):
                 f"{case}: direct slot count or raw receipt changed across scales")
 
 
+def reference_marker(index):
+    # Advance the independent marker stream by composing powers of the affine step.
+    a, b, x = 1664525, 1013904223, 0x57ab376d
+    steps = index + 1
+    while steps:
+        if steps & 1:
+            x = (a * x + b) & 0xffffffff
+        a, b = (a * a) & 0xffffffff, (a * b + b) & 0xffffffff
+        steps >>= 1
+    return x
+
+
+def require_reference_matrix(output):
+    cases = ("first", "middle", "last", "sample", "miss", "plain", "edit", "alias")
+    expected = {(size, case) for size in (1024, 1_000_000) for case in cases}
+    rows = [json.loads(line[5:]) for line in output.splitlines() if line.startswith("M4R1 ")]
+    by_case = {(row.get("size"), row.get("case")): row for row in rows}
+    require(len(rows) == len(expected) and by_case.keys() == expected,
+            "reference publication requires all sixteen distinct child cases")
+    for case in cases:
+        small, large = (by_case[size, case] for size in (1024, 1_000_000))
+        for row in (small, large):
+            size = row["size"]
+            index = {"first": 0, "middle": size // 2, "last": size - 1}.get(case, 0x57461 % size)
+            value = case not in ("miss", "plain")
+            hit = value and case != "alias"
+            counts = dict(keys=int(case not in ("plain", "alias")), rows=int(hit),
+                          kindReads=2 * int(hit), kindRows=2 * int(hit), order=0, scans=0,
+                          headerWrites=0, entryWrites=0, retire=0, trace=0, puts=0,
+                          deletes=0, mapBytes=0, controlWrites=0)
+            require(all(type(row.get(k)) is int and row[k] == v for k, v in counts.items())
+                    and all(type(row.get(k)) is int and row[k] > 0
+                            for k in ("raw", "slotReads", "steps", "logicalBytes")),
+                    f"{case}: unexpected reference footprint")
+            marker = [0] if case == "miss" else []
+            if value:
+                n = (reference_marker(index) + int(case in ("edit", "alias"))) & 0xffffffff
+                marker = list(n.to_bytes(4, "little"))
+            observations = dict(marker=marker, selected=[index] if hit else [],
+                                referenceKinds=[4 * index, 4 * index + 2] if hit else [],
+                                bodies=[4 * index + 2, 4 * index + 3] if value else [])
+            require(all(row.get(k) == v and all(type(i) is int for i in row[k])
+                        for k, v in observations.items()),
+                    f"{case}: incorrect marker or unrelated reference access")
+        require(small["raw"] == large["raw"] and small["slotReads"] == large["slotReads"],
+                f"{case}: reference charge or direct slot count changed across scales")
+
+
 def require_mutable_matrix(output):
     cases = ("replace", "delete", "insert", "clear", "reuse")
     expected = {(size, case) for size in (1024, 1_000_000) for case in cases}
@@ -793,6 +868,8 @@ def verdict(witness, output, status):
         require_indexed_matrix(output)
     if case == "mutable_point_matrix":
         require_mutable_matrix(output)
+    if case == "reference_wake_matrix":
+        require_reference_matrix(output)
     if case == "cursor_matrix":
         require_cursor_matrix(output)
     artifacts = []

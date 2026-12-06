@@ -122,13 +122,25 @@ enum Initializer {
     Indexed(Entry),
     Mutable(Entry),
     Cursor(Entry),
+    Reference(Entry),
 }
 
 impl Initializer {
     fn entry(&self) -> &Entry {
         match self {
-            Self::Indexed(entry) | Self::Mutable(entry) | Self::Cursor(entry) => entry,
+            Self::Indexed(entry)
+            | Self::Mutable(entry)
+            | Self::Cursor(entry)
+            | Self::Reference(entry) => entry,
         }
+    }
+
+    fn cursor(&self) -> bool {
+        matches!(self, Self::Cursor(_) | Self::Reference(_))
+    }
+
+    fn mutable(&self) -> bool {
+        self.cursor() || matches!(self, Self::Mutable(_))
     }
 
     fn domain(&self) -> &'static str {
@@ -136,6 +148,7 @@ impl Initializer {
             Self::Indexed(_) => "IH-M4P-1",
             Self::Mutable(_) => "IH-M4P-2",
             Self::Cursor(_) => "IH-M4C-1",
+            Self::Reference(_) => "IH-M4R-1",
         }
     }
 }
@@ -202,15 +215,31 @@ impl Program {
         )
     }
 
+    /// Compile an M4R1 catalog with live Map iterators and stable object keys and values.
+    /// This trial requires a fresh reference publication store and excludes collection.
+    pub fn compile_reference(
+        scripts: &[(&str, &str)],
+        tag: u32,
+        initializer: &str,
+    ) -> Result<Self, Error> {
+        Self::compile_profile(
+            scripts,
+            tag,
+            env!("IH_M3_SCHEDULE"),
+            Some(Initializer::Reference(Entry::compile(initializer)?)),
+        )
+    }
+
+    fn is_reference(&self) -> bool {
+        matches!(self.initializer, Some(Initializer::Reference(_)))
+    }
+
     fn is_cursor(&self) -> bool {
-        matches!(self.initializer, Some(Initializer::Cursor(_)))
+        self.initializer.as_ref().is_some_and(Initializer::cursor)
     }
 
     fn is_mutable(&self) -> bool {
-        matches!(
-            self.initializer,
-            Some(Initializer::Mutable(_) | Initializer::Cursor(_))
-        )
+        self.initializer.as_ref().is_some_and(Initializer::mutable)
     }
 
     fn compile_for_schedule(
@@ -239,13 +268,21 @@ impl Program {
         hash.update(b"IH-M3-1/strict-Script/lockdown/no-compiler/emit-u32/16.16-floor");
         if let Some(seed) = &initializer {
             hash.update(seed.domain().as_bytes());
-            if matches!(seed, Initializer::Cursor(_)) {
+            if matches!(seed, Initializer::Reference(_)) {
+                field(
+                    &mut hash,
+                    include_bytes!(
+                        "../../engine/spec/registries/native-map-reference-publication.md"
+                    ),
+                );
+            }
+            if seed.cursor() {
                 field(
                     &mut hash,
                     include_bytes!("../../engine/spec/registries/native-map-cursor-publication.md"),
                 );
             }
-            if matches!(seed, Initializer::Mutable(_) | Initializer::Cursor(_)) {
+            if seed.mutable() {
                 field(
                     &mut hash,
                     include_bytes!("../../engine/spec/registries/native-map-point-publication.md"),
@@ -578,7 +615,8 @@ impl<S: HeapStore> DeliveryMachine<S> {
                 "wrong native delivery entry point for program",
             ));
         }
-        if program.is_cursor() != store.supports_cursor_publication()
+        if program.is_reference() != store.supports_reference_publication()
+            || program.is_cursor() != store.supports_cursor_publication()
             || program.is_mutable() != store.supports_mutable_publication()
             || (program.is_mutable() && !store.supports_slot_records())
         {
@@ -967,7 +1005,14 @@ impl<S: HeapStore> DeliveryMachine<S> {
             // Each admitted lookup cost at least 16,384 raw before refunds.
             let probes = u128::from(outcome.dispatched).max(outcome.gross_raw.div_ceil(16_384));
             // Cursor-mode deletes can also read two neighboring ordinals.
-            let projections = if self.program.is_cursor() { 3 } else { 1 };
+            // An object key and value each require a thin kind/free check.
+            let projections = if self.program.is_reference() {
+                5
+            } else if self.program.is_cursor() {
+                3
+            } else {
+                1
+            };
             next.recovery_reserve += projections * MUTABLE_POINT_WORK * probes;
         }
         // Gross work includes temporary charges that net guest fuel

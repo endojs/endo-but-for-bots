@@ -181,6 +181,42 @@ class InventoryTests(unittest.TestCase):
             with self.assertRaises(workflow.GateError):
                 check(altered)
 
+    def test_reference_matrix_checks_bodies_and_alias_only_reopen(self):
+        rows = []
+        for size in (1024, 1_000_000):
+            sample = 0x57461 % size
+            for case, index in (("first", 0), ("middle", size // 2), ("last", size - 1),
+                                ("sample", sample), ("miss", None), ("plain", None),
+                                ("edit", sample), ("alias", sample)):
+                hit = index is not None and case != "alias"
+                marker = [0] if case == "miss" else []
+                if index is not None:
+                    n = workflow.reference_marker(index) + int(case in ("edit", "alias"))
+                    marker = list((n & 0xffffffff).to_bytes(4, "little"))
+                rows.append(dict(size=size, case=case, raw=30, slotReads=80, steps=200,
+                                 logicalBytes=2000, keys=int(hit or case == "miss"),
+                                 rows=int(hit), kindReads=2 * int(hit), kindRows=2 * int(hit),
+                                 order=0, scans=0, headerWrites=0, entryWrites=0, retire=0,
+                                 trace=0, puts=0, deletes=0, mapBytes=0, controlWrites=0,
+                                 marker=marker,
+                                 selected=[index] if hit else [],
+                                 referenceKinds=[4 * index, 4 * index + 2] if hit else [],
+                                 bodies=[] if index is None else [4 * index + 2, 4 * index + 3]))
+
+        def check(reports):
+            workflow.require_reference_matrix("\n".join("M4R1 " + json.dumps(r) for r in reports))
+
+        check(rows)
+        for altered in (rows[:-1], rows + rows[:1], rows[:-1] + rows[:1],
+                        [dict(rows[0], kindReads=3), *rows[1:]],
+                        [dict(rows[0], bodies=[0, 2, 3]), *rows[1:]],
+                        [dict(rows[0], referenceKinds=[False, 2]), *rows[1:]],
+                        [*rows[:-1], dict(rows[-1], keys=1)],
+                        [*rows[:-1], dict(rows[-1], marker=rows[11]["marker"])],
+                        [*rows[:-1], dict(rows[-1], slotReads=1000000)]):
+            with self.assertRaises(workflow.GateError):
+                check(altered)
+
     def test_map_controls_refuse_missing_case(self):
         recipe = copy.deepcopy(self.recipe)
         del recipe["map_controls"]["conversion_is_explicit_and_records_are_addressable"]

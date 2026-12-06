@@ -1,7 +1,7 @@
 {
   "id": "native-map-controls",
   "state": "provisional",
-  "scope": "Exact Rust controls for the indexed slot, Map and delivery paths, including three fresh-process matrices.",
+  "scope": "Exact Rust controls for the indexed slot, Map and delivery paths, including four fresh-process matrices.",
   "requirements": {
     "IH-WAKE-POINT-1": {
       "map_controls": [
@@ -15,6 +15,9 @@
         "indexed_wake_matrix",
         "mutable_map::tests::cursor_seeks_use_bounded_generation_ordinal_index_searches",
         "mutable_point_matrix",
+        "reference_seeks_validate_selected_locators_without_bodies",
+        "reference_wake_matrix",
+        "store::tests::resident_reference_selection_rejects_invalid_locators",
         "value::dirty_tests::point_slot_fault_isolates_reads_from_neighbor_records"
       ]
     },
@@ -29,6 +32,9 @@
         "mutable_matched_entries_charge_logical_differences",
         "mutable_native_loop_replay_reserves_selected_reads",
         "mutable_point_matrix",
+        "reference::recovery_projection_boundary",
+        "reference_seeks_validate_selected_locators_without_bodies",
+        "reference_wake_matrix",
         "same_value_zero_and_identity_survive_cold_resume",
         "store::tests::sparse_publication_preserves_unchanged_edge_allocations",
         "value::dirty_tests::point_slot_fault_isolates_reads_from_neighbor_records"
@@ -39,6 +45,7 @@
         "dirty_checkpoint_retries_without_faulting_a_cold_sibling",
         "indexed_wake_matrix",
         "mutable_point_matrix",
+        "reference_wake_matrix",
         "store::tests::sparse_publication_preserves_unchanged_edge_allocations",
         "value::dirty_tests::point_slot_eviction_waits_for_the_authoritative_checkpoint",
         "value::dirty_tests::point_slot_writes_preserve_cold_tail_and_exact_export"
@@ -52,9 +59,19 @@
         "mutable_native_loop_replay_reserves_selected_reads",
         "mutable_primitive_keys_jobs_and_unsupported_paths",
         "number_keys_undefined_and_reference_projection",
+        "reference::cycles_and_fresh_objects",
+        "reference::identity_and_presence",
+        "reference::no_key_coercion",
+        "reference::reused_property_slot_and_proxy_identity",
+        "reference::selected_locator_fault_preserves_cursor",
+        "reference_mode_preserves_identity_and_cursors",
+        "reference_mode_rejects_invalid_selected_rows",
+        "reference_seeks_validate_selected_locators_without_bodies",
+        "reference_wake_matrix",
         "same_value_zero_and_identity_survive_cold_resume",
         "selected_corruption_and_source_faults_preserve_state",
-        "selected_range_and_neighbor_queries_preserve_wide_ordinals_and_faults"
+        "selected_range_and_neighbor_queries_preserve_wide_ordinals_and_faults",
+        "store::tests::resident_reference_selection_rejects_invalid_locators"
       ]
     },
     "IH-MAP-EDIT-1": {
@@ -76,12 +93,19 @@
         "mutable_primitive_keys_jobs_and_unsupported_paths",
         "mutable_writer_failure_reply_loss_and_process_exit",
         "number_keys_undefined_and_reference_projection",
+        "reference::aborted_references",
+        "reference::cycles_and_fresh_objects",
+        "reference::ordered_reference_edits",
+        "reference::reused_property_slot_and_proxy_identity",
+        "reference_puts_validate_synchronized_slots_and_rollback",
+        "reference_wake_matrix",
         "rejected_clear_keeps_the_other_owner_and_replay_matches",
         "replacement_append_and_iterator_progress_commit_together_or_rewind",
         "retained_history_ceiling_and_capacity_are_checked_before_debit",
         "retiring_last_owner_survives_close_and_commit_failure",
         "selected_corruption_and_source_faults_preserve_state",
         "sparse_masks_deltas_and_fresh_group_match_an_ordered_model",
+        "store::tests::resident_reference_seed_and_put_validate_candidate_slots",
         "terminal_cursor_and_counter_boundaries"
       ]
     },
@@ -114,6 +138,10 @@
         "interp::delivery::tests::map_cursor_native_debits_are_checked_before_effects",
         "interp::restore::tests::successor_cursor_restore_checks_issuer_owner_and_live_fence_without_seeking",
         "mutable_map::tests::cursor_seeks_use_bounded_generation_ordinal_index_searches",
+        "reference::failed_suffix_retry",
+        "reference::ordered_reference_edits",
+        "reference::selected_locator_fault_preserves_cursor",
+        "reference_mode_preserves_identity_and_cursors",
         "rejected_clear_keeps_the_other_owner_and_replay_matches",
         "replacement_append_and_iterator_progress_commit_together_or_rewind",
         "selected_corruption_and_source_faults_preserve_state",
@@ -152,9 +180,17 @@
         "mutable_writer_failure_reply_loss_and_process_exit",
         "publication::indexed_tests::indexed_bootstrap_stamp_and_seed_cross_commit_together",
         "publication::indexed_tests::mutable_reattachment_refreshes_geometry_after_an_uncertain_commit",
+        "reference::aborted_references",
+        "reference::failed_suffix_retry",
+        "reference::lost_ack_keeps_identity_and_batch",
+        "reference::reused_property_slot_and_proxy_identity",
+        "reference::selected_locator_fault_preserves_cursor",
+        "reference_puts_validate_synchronized_slots_and_rollback",
+        "reference_wake_matrix",
         "replacement_append_and_iterator_progress_commit_together_or_rewind",
         "retiring_last_owner_survives_close_and_commit_failure",
         "store::tests::resident_checkpoint_removes_only_rows_beyond_shrunken_geometry",
+        "store::tests::resident_reference_seed_and_put_validate_candidate_slots",
         "value::dirty_tests::point_slot_eviction_waits_for_the_authoritative_checkpoint"
       ]
     },
@@ -191,6 +227,10 @@
         "only_explicit_creation_initializes_a_fresh_private_file",
         "publication::indexed_tests::indexed_bootstrap_stamp_and_seed_cross_commit_together",
         "publication::indexed_tests::mutable_reattachment_refreshes_geometry_after_an_uncertain_commit",
+        "reference::reject_wrong_mode",
+        "reference_format_fences_hold_with_scalar_rows",
+        "reference_mode_rejects_invalid_selected_rows",
+        "reference_publication_requires_matching_mode_even_without_iterator_rows",
         "selected_range_and_neighbor_queries_preserve_wide_ordinals_and_faults",
         "store_sections::tests::cursor_publication_small_state_requires_its_codec_for_full_and_sparse_writes",
         "successor_checkpoint_rejects_another_boot_compatible_signature",
@@ -1188,6 +1228,283 @@
       "suite": "ironhorse_store_sqlite",
       "target_source": "rust/endo/ironhorse-store-sqlite/src/lib.rs"
     },
+    "reference::aborted_references": {
+      "case": "reference::aborted_references",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery.rs",
+        "rust/endo/tests/ironhorse_delivery/checks.rs",
+        "rust/engine/targets/native/fixtures/native-map-reference/checks.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/reference.rs",
+      "suite": "ironhorse_delivery",
+      "target_source": "rust/endo/tests/ironhorse_delivery.rs"
+    },
+    "reference::cycles_and_fresh_objects": {
+      "case": "reference::cycles_and_fresh_objects",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery.rs",
+        "rust/endo/tests/ironhorse_delivery/checks.rs",
+        "rust/engine/targets/native/fixtures/native-map-reference/checks.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/reference.rs",
+      "suite": "ironhorse_delivery",
+      "target_source": "rust/endo/tests/ironhorse_delivery.rs"
+    },
+    "reference::failed_suffix_retry": {
+      "case": "reference::failed_suffix_retry",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery.rs",
+        "rust/endo/tests/ironhorse_delivery/checks.rs",
+        "rust/engine/targets/native/fixtures/native-map-reference/checks.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/reference.rs",
+      "suite": "ironhorse_delivery",
+      "target_source": "rust/endo/tests/ironhorse_delivery.rs"
+    },
+    "reference::identity_and_presence": {
+      "case": "reference::identity_and_presence",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery.rs",
+        "rust/endo/tests/ironhorse_delivery/checks.rs",
+        "rust/engine/targets/native/fixtures/native-map-reference/checks.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/reference.rs",
+      "suite": "ironhorse_delivery",
+      "target_source": "rust/endo/tests/ironhorse_delivery.rs"
+    },
+    "reference::lost_ack_keeps_identity_and_batch": {
+      "case": "reference::lost_ack_keeps_identity_and_batch",
+      "features": [
+        "native-delivery",
+        "publication-test-hooks"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery.rs",
+        "rust/endo/tests/ironhorse_delivery/checks.rs",
+        "rust/engine/targets/native/fixtures/native-map-reference/checks.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/reference.rs",
+      "suite": "ironhorse_delivery",
+      "target_source": "rust/endo/tests/ironhorse_delivery.rs"
+    },
+    "reference::no_key_coercion": {
+      "case": "reference::no_key_coercion",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery.rs",
+        "rust/endo/tests/ironhorse_delivery/checks.rs",
+        "rust/engine/targets/native/fixtures/native-map-reference/checks.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/reference.rs",
+      "suite": "ironhorse_delivery",
+      "target_source": "rust/endo/tests/ironhorse_delivery.rs"
+    },
+    "reference::ordered_reference_edits": {
+      "case": "reference::ordered_reference_edits",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery.rs",
+        "rust/endo/tests/ironhorse_delivery/checks.rs",
+        "rust/engine/targets/native/fixtures/native-map-reference/checks.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/reference.rs",
+      "suite": "ironhorse_delivery",
+      "target_source": "rust/endo/tests/ironhorse_delivery.rs"
+    },
+    "reference::recovery_projection_boundary": {
+      "case": "reference::recovery_projection_boundary",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery.rs",
+        "rust/endo/tests/ironhorse_delivery/checks.rs",
+        "rust/engine/targets/native/fixtures/native-map-reference/checks.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/reference.rs",
+      "suite": "ironhorse_delivery",
+      "target_source": "rust/endo/tests/ironhorse_delivery.rs"
+    },
+    "reference::reject_wrong_mode": {
+      "case": "reference::reject_wrong_mode",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery.rs",
+        "rust/endo/tests/ironhorse_delivery/checks.rs",
+        "rust/engine/targets/native/fixtures/native-map-reference/checks.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/reference.rs",
+      "suite": "ironhorse_delivery",
+      "target_source": "rust/endo/tests/ironhorse_delivery.rs"
+    },
+    "reference::reused_property_slot_and_proxy_identity": {
+      "case": "reference::reused_property_slot_and_proxy_identity",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery.rs",
+        "rust/endo/tests/ironhorse_delivery/checks.rs",
+        "rust/engine/targets/native/fixtures/native-map-reference/checks.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/reference.rs",
+      "suite": "ironhorse_delivery",
+      "target_source": "rust/endo/tests/ironhorse_delivery.rs"
+    },
+    "reference::selected_locator_fault_preserves_cursor": {
+      "case": "reference::selected_locator_fault_preserves_cursor",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery.rs",
+        "rust/endo/tests/ironhorse_delivery/checks.rs",
+        "rust/engine/targets/native/fixtures/native-map-reference/checks.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/reference.rs",
+      "suite": "ironhorse_delivery",
+      "target_source": "rust/endo/tests/ironhorse_delivery.rs"
+    },
+    "reference_format_fences_hold_with_scalar_rows": {
+      "case": "reference_format_fences_hold_with_scalar_rows",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/tests/mutable_map_format.rs",
+      "suite": "mutable_map_format"
+    },
+    "reference_mode_preserves_identity_and_cursors": {
+      "case": "reference_mode_preserves_identity_and_cursors",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/number_overlay.rs",
+      "suite": "number_overlay"
+    },
+    "reference_mode_rejects_invalid_selected_rows": {
+      "case": "reference_mode_rejects_invalid_selected_rows",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/number_overlay.rs",
+      "suite": "number_overlay"
+    },
+    "reference_publication_requires_matching_mode_even_without_iterator_rows": {
+      "case": "reference_publication_requires_matching_mode_even_without_iterator_rows",
+      "cwd": "rust/engine",
+      "features": [],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-snapshot",
+      "source": "rust/engine/ironhorse-snapshot/tests/native_publication.rs",
+      "suite": "native_publication"
+    },
+    "reference_puts_validate_synchronized_slots_and_rollback": {
+      "case": "reference_puts_validate_synchronized_slots_and_rollback",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/tests/mutable_map_format.rs",
+      "suite": "mutable_map_format"
+    },
+    "reference_seeks_validate_selected_locators_without_bodies": {
+      "case": "reference_seeks_validate_selected_locators_without_bodies",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/tests/mutable_map_format.rs",
+      "suite": "mutable_map_format"
+    },
+    "reference_wake_matrix": {
+      "features": [
+        "native-delivery"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_reference_wake.rs",
+      "suite": "ironhorse_reference_wake",
+      "ignored": true,
+      "release": true,
+      "case": "reference_wake_matrix"
+    },
     "rejected_clear_keeps_the_other_owner_and_replay_matches": {
       "case": "rejected_clear_keeps_the_other_owner_and_replay_matches",
       "cwd": "rust/engine",
@@ -1294,6 +1611,30 @@
     },
     "store::tests::resident_checkpoint_removes_only_rows_beyond_shrunken_geometry": {
       "case": "store::tests::resident_checkpoint_removes_only_rows_beyond_shrunken_geometry",
+      "cwd": "rust/engine",
+      "features": [],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-snapshot",
+      "source": "rust/engine/ironhorse-snapshot/src/store.rs",
+      "suite": "ironhorse_snapshot",
+      "target_source": "rust/engine/ironhorse-snapshot/src/lib.rs"
+    },
+    "store::tests::resident_reference_seed_and_put_validate_candidate_slots": {
+      "case": "store::tests::resident_reference_seed_and_put_validate_candidate_slots",
+      "cwd": "rust/engine",
+      "features": [],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-snapshot",
+      "source": "rust/engine/ironhorse-snapshot/src/store.rs",
+      "suite": "ironhorse_snapshot",
+      "target_source": "rust/engine/ironhorse-snapshot/src/lib.rs"
+    },
+    "store::tests::resident_reference_selection_rejects_invalid_locators": {
+      "case": "store::tests::resident_reference_selection_rejects_invalid_locators",
       "cwd": "rust/engine",
       "features": [],
       "kind": "lib",

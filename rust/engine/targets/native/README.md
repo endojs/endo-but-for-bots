@@ -79,7 +79,8 @@ Among the 45 delivery controls, only the consumer transaction crash test enables
 `publication-test-hooks`.
 It suspends a child on either side of a real SQLite commit and the parent kills it.
 Ordinary delivery builds omit the hook.
-The Map recipe enables it for the mutable writer fault and cursor reply-loss controls.
+The Map recipe enables it for the mutable writer fault and the cursor and reference
+reply-loss controls.
 The paired guest controls compare each input position, name, allowance and result between
 memory and SQLite, including after closing and reopening the database.
 The delivery input fingerprint includes the four generated XS bundles linked by Endo.
@@ -102,8 +103,13 @@ isolation, independent evidence and qualification.
 
 ## Record native Map controls
 
-The [M4 controls recipe](recipes/native-map-controls.json) registers 83 exact VM, SQLite and
+The [M4 controls recipe](recipes/native-map-controls.json) registers 103 exact VM, SQLite and
 Endo cases for record isolation, staged edits and retry, compatibility and retained-edge tracing.
+The object Map extension adds 20 cases, including six [paired guest checks][refs].
+The sixteen fresh-process probes compare reads, edits and alias-only reopen on
+1,024 and 1,000,000 entries with distinct object keys and values.
+The parent audits the closed seed and independently checks each process's returned marker,
+body reads, kind projections and checkpoint pages.
 The cursor extension adds 26 cases to the earlier 57.
 Seven paired guest checks use a [frozen packet](fixtures/native-map-cursor/README.md).
 The release matrix runs fourteen fresh processes across two scales.
@@ -119,6 +125,8 @@ and a release-mode matrix with fourteen fresh probe processes.
 The matrix checks cross-scale slot counts, fuel and selected records through publication.
 It cannot certify the independent startup, SQLite pager or allocation budgets.
 Generate the same four XS bundles as for the delivery gate before running this recipe.
+
+[refs]: fixtures/native-map-reference/README.md
 The gate fingerprints the checked inputs, build configuration, executable digests and logs.
 Use the [pilot observation interface](../../spec/registries/native-map-pilot-harness.md)
 for independent checks and the [M4 review ledger](../../spec/registries/native-map-review.md)

@@ -848,3 +848,8 @@ mod indexed;
 mod indexed_checks;
 #[path = "ironhorse_delivery/indexed_reconcile.rs"]
 mod indexed_reconcile;
+
+#[path = "ironhorse_delivery/reference.rs"]
+mod reference;
+#[path = "../../engine/targets/native/fixtures/native-map-reference/checks.rs"]
+mod reference_checks;
