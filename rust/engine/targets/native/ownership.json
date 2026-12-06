@@ -1008,6 +1008,7 @@
         "IH-AOT-IDENTITY-1",
         "IH-AOT-RESTORE-1",
         "IH-AOT-VERIFY-1",
+        "IH-RSM-FRAME-1",
         "IH-RSM-FUEL-1",
         "IH-RSM-HOME-1"
       ]
@@ -1027,6 +1028,7 @@
         "IH-AOT-IDENTITY-1",
         "IH-AOT-RESTORE-1",
         "IH-AOT-VERIFY-1",
+        "IH-RSM-FRAME-1",
         "IH-RSM-FUEL-1",
         "IH-RSM-HOME-1"
       ]
@@ -2887,11 +2889,25 @@
       ],
       "scope": "retained-review"
     },
+    "rust/engine/spec/registries/native-aot-suspended-admission.md": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1"
+      ],
+      "scope": "retained-review"
+    },
     "rust/engine/spec/registries/native-aot-suspended-baseline.md": {
       "owner": "IronHorse M5 review",
       "requirements": [
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
         "IH-AOT-VERIFY-1",
         "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
         "IH-RSM-HOME-1",
         "IH-RSM-JOBS-1"
       ],
@@ -3427,8 +3443,11 @@
     "rust/engine/targets/native/fixtures/native-aot-trial/probe_combined.py": {
       "owner": "IronHorse M5 review",
       "requirements": [
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
         "IH-AOT-VERIFY-1",
         "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
         "IH-RSM-HOME-1",
         "IH-RSM-JOBS-1"
       ],
