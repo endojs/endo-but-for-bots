@@ -43,3 +43,30 @@ cold object and artifact, and measure actual body accesses at both M4 fixture si
 The [integrated trace criteria](native-code-restart-harness.md#m4-integration-and-trace)
 also require independent code body loading. The initial Map setup and numeric point give
 no evidence about the cost of loading code or about a million-entry lookup.
+
+## Closure-valued point
+
+Seed key 1 with the first child's increment closure and key 2 with an unrelated guest
+object. Record a count of two entries for the graph witness, and compare point operations
+on Maps containing 1,024 and 1,000,000 entries, including both distinguished keys.
+Bind the count and seed program to the selected profile.
+Keep the child's suspended async frame and a second alias of its increment closure.
+The initializer invokes the closure once. On two successive inputs, fetch key 1 once
+per input and call the fetched value. Check the updated shared capture, the untouched
+isolated capture, the child home, and strict identity with the prior alias.
+Expected output bytes are `[2,2,0,7,1]` and then `[3,3,0,7,1]`.
+Repeat across a real process boundary and compare with uninterrupted execution.
+Measure from open through close as well as within the guest point operation.
+Distinguish a Map row lookup, a direct object record read, an encompassing page read
+and a read of unrelated code. A single matching key lookup proves only the row access.
+
+## Cold catalog control
+
+The retained frame uses the `child` artifact. The separately mapped `homeProbe`
+artifact has a valid grant in child 1 and is first requested by a later input.
+From a published checkpoint with the frame suspended, reopen without a delivery.
+In disposable copies, remove the probe body or replace it with a different existing
+artifact while retaining the trusted binding. Observe where the consumer first refuses.
+Restore the body and execute the later probe, which must still report child home 7.
+Record the local store contents across each refused open.
+The release criterion places refusal at the first admission of that cold artifact.

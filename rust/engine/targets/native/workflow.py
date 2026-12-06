@@ -685,7 +685,7 @@ M5_PLANS = {
         "A2-child-delivery", "A3-verified-root-drivers", "R3-ordinary-control", "R3-combined-admission",
         "R3-pending-finally", "R3-verified-bytes", "R3-cold-body", "R2-proxy-and-adoption",
         "F1-inverse-compatibility", "F1-crash-matrix", "F1-resume-job-short", "F1-grouped-profile-5",
-        "F1-local-group-commit", "R3-indexed-child",
+        "F1-local-group-commit", "R3-indexed-child", "R3-indexed-closure",
     },
 }
 M5_SUFFIXES = {

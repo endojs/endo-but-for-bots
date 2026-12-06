@@ -3529,6 +3529,15 @@
       ],
       "scope": "retained-review"
     },
+    "rust/engine/targets/native/fixtures/native-aot-indexed-child/cold_catalog.py": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-HOME-1"
+      ],
+      "scope": "retained-review"
+    },
     "rust/engine/targets/native/fixtures/native-aot-indexed-child/inputs.json": {
       "owner": "IronHorse M5 review",
       "requirements": [
@@ -3545,6 +3554,33 @@
         "IH-AOT-RESTORE-1",
         "IH-RSM-FRAME-1",
         "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/fixtures/native-aot-indexed-closure/bindings.sha256": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-HOME-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/fixtures/native-aot-indexed-closure/expected.json": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-HOME-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/fixtures/native-aot-indexed-closure/inputs.json": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FRAME-1",
         "IH-RSM-HOME-1"
       ],
       "scope": "retained-review"

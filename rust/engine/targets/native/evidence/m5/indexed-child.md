@@ -34,6 +34,19 @@ The fixture uses one numeric row. Release qualification still requires a selecte
 holding the retained closure, a cold unrelated artifact, and both M4 fixture sizes.
 The thousands of slot records read on attachment remain a separate wake cost.
 
+### Cold artifact dependency
+
+The [empty-reopen control](../../fixtures/native-aot-indexed-child/cold_catalog.py)
+uses the separate `homeProbe.aot` file granted to child 1. At frontier 1 the pending
+frame belongs to the `child` artifact and the next probe call is five inputs away.
+On the indexed consumer from `c9a2e55ea`, removing the probe file refused the empty
+reopen at file open. Substituting the valid `child.aot` bytes for the probe failed at
+the check against the trusted artifact digest. Both refusals preceded attachment and
+preserved every SQLite table and its schema. Restoring the original body allowed an
+empty reopen and the subsequent mapped call emitted `[7,1]`.
+The loader currently requires the granted probe body even when the VM executes no
+input. The selective profile must be able to defer that read until the first use.
+
 The schema 38 offline conversion fixture retains its original reader at `c3475cbfc`.
 Its two six-case suites passed with that reader. The current reader rejects a genuine
 schema 38 source and converted copy without changing their bytes.

@@ -53,9 +53,14 @@
         "continuation",
         "transactions",
         "harness",
-        "durable_map"
+        "durable_map",
+        "cold_catalog_observation"
       ],
-      "baseline": "missing"
+      "baseline": "missing",
+      "observation": {
+        "witness": "targets/native/fixtures/native-aot-indexed-child/cold_catalog.py",
+        "evidence": "targets/native/evidence/m5/indexed-child.md"
+      }
     },
     "R2-proxy-and-adoption": {
       "requirements": [
@@ -219,6 +224,17 @@
         "witness": "targets/native/fixtures/native-aot-indexed-child/run.py",
         "evidence": "targets/native/evidence/m5/indexed-child.md"
       }
+    },
+    "R3-indexed-closure": {
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-FRAME-1"
+      ],
+      "areas": [
+        "indexed_closure"
+      ],
+      "baseline": "missing"
     }
   },
   "reverse_requirements": {
@@ -229,7 +245,8 @@
       "A2-child-delivery",
       "R3-combined-admission",
       "F1-local-group-commit",
-      "R3-indexed-child"
+      "R3-indexed-child",
+      "R3-indexed-closure"
     ],
     "IH-RSM-FRAME-1": [
       "R3-pending-finally",
@@ -240,7 +257,8 @@
       "R3-combined-admission",
       "F1-grouped-profile-5",
       "F1-local-group-commit",
-      "R3-indexed-child"
+      "R3-indexed-child",
+      "R3-indexed-closure"
     ],
     "IH-RSM-FUEL-1": [
       "R2-proxy-and-adoption",
@@ -257,7 +275,8 @@
       "R3-cold-body",
       "A2-child-delivery",
       "R3-ordinary-control",
-      "R3-indexed-child"
+      "R3-indexed-child",
+      "R3-indexed-closure"
     ],
     "IH-RSM-JOBS-1": [
       "R3-pending-finally",
@@ -528,6 +547,18 @@
       "targets/native/fixtures/native-aot-combined-restart/run.py",
       "targets/native/fixtures/native-aot-indexed-child/inputs.json",
       "targets/native/fixtures/native-aot-indexed-child/run.py"
+    ],
+    "cold_catalog_observation": [
+      "spec/registries/native-aot-indexed-child.md",
+      "targets/native/evidence/m5/indexed-child.md",
+      "targets/native/fixtures/native-aot-indexed-child/cold_catalog.py",
+      "targets/native/fixtures/native-aot-indexed-child/run.py"
+    ],
+    "indexed_closure": [
+      "spec/registries/native-aot-indexed-child.md",
+      "targets/native/fixtures/native-aot-indexed-closure/bindings.sha256",
+      "targets/native/fixtures/native-aot-indexed-closure/expected.json",
+      "targets/native/fixtures/native-aot-indexed-closure/inputs.json"
     ]
   },
   "reverse_areas": {
@@ -594,6 +625,12 @@
     ],
     "indexed_child": [
       "R3-indexed-child"
+    ],
+    "cold_catalog_observation": [
+      "R3-cold-body"
+    ],
+    "indexed_closure": [
+      "R3-indexed-closure"
     ]
   },
   "activation_inputs": [

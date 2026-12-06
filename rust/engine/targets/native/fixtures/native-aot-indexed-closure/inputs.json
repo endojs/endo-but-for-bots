@@ -1,0 +1,14 @@
+{
+  "closureSeed": {
+    "source": "\"use strict\";\nglobalThis.home = 90;\nglobalThis.first = new Compartment({ __options__: true, globals: { home: 7, emit } });\nglobalThis.second = new Compartment({ __options__: true, globals: { home: 8, emit } });\nglobalThis.saved = first.evaluate(\"// @ts-check\\n\\\"use strict\\\";\\n\\nfunction counter() {\\n  let cell = 0;\\n  return {\\n    inc() {\\n      cell += 1;\\n      return cell;\\n    },\\n    read() {\\n      return cell;\\n    },\\n    home() {\\n      return globalThis.home;\\n    },\\n  };\\n}\\n\\nconst shared = counter();\\nconst isolated = counter();\\nlet fulfill;\\nlet reject;\\nlet finish;\\nconst gate = new Promise((resolve, fail) => {\\n  fulfill = resolve;\\n  reject = fail;\\n});\\nconst pause = new Promise(resolve => {\\n  finish = resolve;\\n});\\nconst result = (async function () {\\n  try {\\n    await gate;\\n    shared.inc();\\n    emit(new Uint8Array([11]));\\n    Promise.resolve().then(() => emit(new Uint8Array([14])));\\n    for (let i = 0; i < 4096; i += 1) {\\n      globalThis.witness = shared.read();\\n    }\\n    return 21;\\n  } catch (error) {\\n    shared.inc();\\n    emit(new Uint8Array([12]));\\n    Promise.resolve().then(() => emit(new Uint8Array([14])));\\n    throw error;\\n  } finally {\\n    emit(new Uint8Array([13]));\\n    await pause;\\n    emit(new Uint8Array([15]));\\n  }\\n})();\\nresult.then(\\n  value => emit(new Uint8Array([value])),\\n  reason => emit(new Uint8Array([reason])),\\n);\\n({ shared, incAlias: shared.inc, isolated, fulfill, reject, finish, result, resultAlias: result });\\n\");\nglobalThis.kept = new Map([[1, saved.shared.inc], [2, { unrelated: 99 }]]);\nkept.get(1)();\n",
+    "artifact_sha256": "c0e755509f396d45156ab858fbda20479f9ba70416c528ddea7ab35a7fea641b"
+  },
+  "closureObserve": {
+    "source": "const selected = kept.get(1);\nemit(new Uint8Array([selected(), saved.shared.read(), saved.isolated.read(),\n  saved.shared.home(), selected === saved.incAlias ? 1 : 0]));\n",
+    "artifact_sha256": "68e65f4882a4cadb6852865ea2a7ce7be402da844bc89d19fd5461d5fbdee205"
+  },
+  "closureCold": {
+    "source": "globalThis.coldWitness = 173;\n",
+    "artifact_sha256": "21aa1f5c5b6eff8305396861657f8c9f69f9acd4b4ab8e1b06e5645fe3b21d2d"
+  }
+}
