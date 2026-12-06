@@ -49,3 +49,34 @@ Verify bounds for committed inventory, changed packed bytes, membership operatio
 and transaction space before adopting a wider policy. Changing a historical catalog's
 admission results or requiring an existing store to migrate is a release decision.
 The trial can use a fresh history and preserve old readers while those costs are measured.
+
+## Complete SQLite open on paired live Maps
+
+Measure the allocator publication store's normal cold connection open separately from
+VM attachment and the selected guest operation.
+Start observation before the first schema or publication query on that connection.
+Include both validation passes and the intervening locking checks.
+Use closed disposable copies of same-schema histories with 1,024 and 1,000,000 current
+object-valued entries and independently check the directory and stored frontier.
+
+Use test-only SQLite statement tracing and a progress callback to count approximate
+virtual-machine work.
+Check the source of every executed statement and exclude Map row bodies, slot record
+and page bodies, chunk extents, free-list segments and other heap inventories.
+Distinguish preparation of the existing projection point queries from their execution.
+Forbid unexpected access during the open even if a query could bypass the virtual-machine
+work comparison through a specialized SQLite opcode.
+For this pair, expect fewer than 4,096 progress callbacks per open and at most 128
+additional callbacks at one million entries.
+As a negative control, force a non-short-circuit aggregate over the same Map body table.
+The million-row control must exceed the small control by at least a factor of 500.
+Also test the authorization boundary with a direct row count and the body-reading
+aggregate.
+
+This measurement describes SQLite connection-cold logical work.
+Copying or inspecting the fixtures may warm the operating system cache.
+Device I/O, pager reads internal to SQLite instructions, and recovery of a nonempty WAL
+require separate measurements.
+
+The [paired cold-open evidence](../../targets/native/evidence/m7/sqlite-cold-open.md)
+records the measured SQLite statements, callback bounds and body-scan control.

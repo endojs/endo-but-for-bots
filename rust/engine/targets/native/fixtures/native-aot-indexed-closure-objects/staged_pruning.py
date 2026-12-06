@@ -216,7 +216,7 @@ def check_size(directory, writer, atoms, bindings, size, *, prepare_only, prepar
         flush=True,
     )
     if prepare_only:
-        return
+        return prepared
 
     fork_start = time.monotonic()
     copy_closed(prepared, deferred)
@@ -333,10 +333,19 @@ def main():
     parser.add_argument("--sizes", type=int, nargs="+", default=SIZES)
     parser.add_argument("--prepare-only", action="store_true")
     parser.add_argument(
+        "--save-prepared", type=Path,
+        help="Save the closed checkpoint to a new file after one preparation.",
+    )
+    parser.add_argument(
         "--prepared", type=Path, nargs=2, metavar=("DATABASE", "LOG"),
         help="Reuse one closed prepared checkpoint and its driver log for the selected size.",
     )
     args = parser.parse_args()
+    if args.save_prepared:
+        if not args.prepare_only or len(args.sizes) != 1 or args.prepared:
+            parser.error("--save-prepared requires --prepare-only and one new size")
+        if args.save_prepared.exists():
+            parser.error("--save-prepared requires a new path")
     if args.prepared and len(args.sizes) != 1:
         parser.error("--prepared requires a single size")
     if any(size < 512 or size > 1_000_000 or size % 64 for size in args.sizes):
@@ -370,11 +379,16 @@ def main():
             binding_file="indexed-closure-live-history-bindings.bin",
         )
         for size in dict.fromkeys(args.sizes):
-            check_size(
+            prepared = check_size(
                 directory / str(size), writer, atoms,
                 (combined, binding, objects, maintenance, live, prep), size,
                 prepare_only=args.prepare_only, preparation_source=args.prepared,
             )
+            if args.save_prepared:
+                wal = prepared.with_name(prepared.name + "-wal")
+                assert not wal.exists() or wal.stat().st_size == 0, wal
+                with prepared.open("rb") as source, args.save_prepared.open("xb") as target:
+                    shutil.copyfileobj(source, target)
 
 
 if __name__ == "__main__":

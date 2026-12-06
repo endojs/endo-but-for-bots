@@ -23,6 +23,7 @@ ironhorse-snapshot = { path = "../../engine/ironhorse-snapshot" }
 ironhorse-vm = { path = "../../engine/ironhorse-vm" }
 
 [dev-dependencies]
+rusqlite = { version = "0.31", features = ["hooks", "trace"] }
 ironhorse-runtime = { path = "../../engine/ironhorse-runtime" }
 serde_json = "1"
 ironhorse-compile = { path = "../../engine/ironhorse-compile" }

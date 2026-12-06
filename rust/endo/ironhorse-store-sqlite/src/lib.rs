@@ -40,6 +40,9 @@ mod indexed_array;
 mod mutable_map;
 mod publication;
 
+#[cfg(test)]
+mod cold_open_tests;
+
 #[cfg(feature = "publication-test-hooks")]
 #[doc(hidden)]
 pub use publication::set_publication_test_hook;
@@ -696,6 +699,8 @@ impl SqliteHeapStore {
         // take an ordinary filesystem path.
         let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)
             .map_err(sql_err)?;
+        #[cfg(test)]
+        let conn = cold_open_tests::instrument(conn);
         if conn
             .is_readonly(rusqlite::DatabaseName::Main)
             .map_err(sql_err)?

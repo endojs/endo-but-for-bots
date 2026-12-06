@@ -2257,6 +2257,16 @@
         "IH-RSM-JOBS-1",
         "IH-WAKE-POINT-1"
       ]
+    },
+    "rust/endo/ironhorse-store-sqlite/src/cold_open_tests.rs": {
+      "scope": "retained-review",
+      "owner": "IronHorse SQLite cold-open qualification",
+      "requirements": [
+        "IH-MAP-FORMAT-1",
+        "IH-MAP-PUBLISH-1",
+        "IH-MAP-TRACE-1",
+        "IH-PUB-ATOMIC-1"
+      ]
     }
   },
   "review_paths": {
