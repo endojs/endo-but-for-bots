@@ -8,14 +8,16 @@ affects: [IH-AOT-IDENTITY-1, IH-AOT-VERIFY-1, IH-AOT-AUTHORITY-1, IH-AOT-RESTORE
 
 # Rooted strict Script trial profile
 
-Use envelope version 1, profile 3, goal 1 and trusted root context 2 from the
+Use envelope version 1, profile 3, goal 1 and the source context from the
 [trial packet](native-aot-trial-packet.md).
 Apply the canonical source and artifact identities, symbol atom, record encoding and
 resource ceilings from that packet.
 Profile 2 retains its straight-line numeric closure rules.
 Profile 3 admits the ordinary compiler's rooted seed and invocation family for the
 [closure restart gate](native-aot-closure-restart.md).
-The source binding and trusted catalog authorize the root Script.
+Trusted root Scripts use context 2.
+Child-mapped Scripts use context 1 and the pregrants in the [child delivery registry](native-aot-child-delivery.md).
+The source digest includes the context in both cases.
 The verifier establishes executable structure, including legal use of internal stack values.
 It permits ordinary runtime errors for unknown guest values and runtime authority remains
 with the locked compiler-free root.
@@ -27,7 +29,11 @@ The verifier assigns no static execution count to a dynamically selected callee.
 
 Every entry begins with BEGIN_STRICT.
 Its byte operand is the declared arity, zero for Script entry zero.
-A single RESERVE_1 immediately after BEGIN_STRICT bounds the combined live scope.
+RESERVE_1 immediately after BEGIN_STRICT bounds the live scope.
+An optional Script-level EVAL_ENVIRONMENT hoists the initialized locals, clears the scope,
+and permits a new RESERVE_1 immediately afterward.
+Require an empty operand stack, no open branch, at least one initialized local,
+and no previous hoist or established result.
 Without RESERVE_1 the scope capacity is zero.
 Script ends with RETURN and an arrow body ends with END_ARROW, exactly at its entry end.
 Each normal exit has an empty operand stack and a result established by SET_RESULT.
@@ -87,11 +93,13 @@ separate categories that cannot escape as guest values.
 | INCREMENT | 1 | Replace ordinary top with its ordinary result |
 | POP, DUB, SET_RESULT | 1 | Discard, copy, or set result from ordinary top, except for the construction POP above |
 | EVAL_REFERENCE, GET_VARIABLE, GET_THIS_VARIABLE | 3 | Nonzero symbol ID, produce a private tagged reference, then consume it with the same ID to load an ordinary value |
+| EVAL_ENVIRONMENT | 1 | Hoist initialized Script locals and clear the scope |
+| SET_VARIABLE | 3 | Consume an ordinary value and the matching private reference, push the assigned value |
 | GET_PROPERTY | 3 | Nonzero symbol ID, consume base and push ordinary value |
 | SET_PROPERTY | 3 | Nonzero symbol ID, consume base and value and push the assigned value |
 | AT_2 | 1 | Replace ordinary key between base and value with an internal property key |
 | SET_PROPERTY_AT | 1 | Consume ordinary base, internal key and ordinary value, push assigned value |
-| NEW_PROPERTY | 5 | Nonzero symbol ID, INTEGER_1 marker byte and zero flags, consume base and value |
+| NEW_PROPERTY | 5 | Nonzero symbol ID, INTEGER_1 marker byte and either zero flags or the function-name inference flag, consume base and value |
 | CALL | 1 | Require ordinary receiver and function, append result and frame markers |
 | NEW | 1 | Replace ordinary constructor with construct receiver, constructor, result and frame markers |
 | RUN_1 | 2 | Consume the frame quartet and the stated count of ordinary arguments, push ordinary result |
@@ -100,7 +108,9 @@ separate categories that cannot escape as guest values.
 Scope indices are one-based and address live slots.
 Require the appropriate kind for every read, initialization and update.
 Before using compact symbol operands validate against the atom.
-EVAL_REFERENCE must be paired immediately with its matching load.
+A binding load immediately follows EVAL_REFERENCE.
+An assignment may evaluate its right-hand side above a private reference before SET_VARIABLE.
+The target symbol must match in both cases.
 Before GET_THIS_VARIABLE the operand beneath the private reference must be an ordinary
 receiver, which the VM can revise when resolving a call binding.
 Only a complete call quartet can be consumed by RUN_1.
