@@ -6,10 +6,11 @@ import sqlite3
 import struct
 
 
-def check_store(database, size):
+def check_store(database, size, *, point_frontiers=(1, 2)):
     uri = database.resolve().as_uri() + "?mode=ro"
     observations = []
-    for begin, end in ((0, 1), (1, 2)):
+    for end in point_frontiers:
+        begin = end - 1
         records = database.with_suffix(f".{begin}-{end}.reads").read_bytes()
         pages = database.with_suffix(f".{begin}-{end}.pages").read_bytes()
         assert len(records) == (3_000_000 + 7) // 8

@@ -51,7 +51,7 @@ const DRIVERS: [&str; 7] = [
     "mappedReopen",
 ];
 const PROFILE: &str = "IH-AOT-NATIVE-COMBINED-SQLITE-1";
-const USAGE: &str = "usage: ih_aot_combined_restart DB ATOMS BRANCH BEGIN END BINDING_SHA [EXACT_FUEL|grouped|staged SHORT_FUEL [EXACT_FUEL]|indexed BINDING_SHA [EXACT_FUEL]|(indexed-closure|projected-closure) BINDING_SHA SIZE [objects FILL_BINDING_SHA]|resident-arrays BINDING_SHA|indexed-arrays BINDING_SHA|projection-arrays BINDING_SHA [guest-only]]";
+const USAGE: &str = "usage: ih_aot_combined_restart DB ATOMS BRANCH BEGIN END BINDING_SHA [EXACT_FUEL|grouped|staged SHORT_FUEL [EXACT_FUEL]|indexed BINDING_SHA [EXACT_FUEL]|(indexed-closure|projected-closure|collect-closure) BINDING_SHA SIZE [objects FILL_BINDING_SHA]|resident-arrays BINDING_SHA|indexed-arrays BINDING_SHA|projection-arrays BINDING_SHA [guest-only]]";
 const RECORDS: usize = 5;
 const BYTES: usize = 64;
 
@@ -693,22 +693,20 @@ fn run(db: &Path, directory: &Path, rest: &[OsString]) {
         _ => None,
     };
     let retry = if array.is_some() { &[][..] } else { retry };
-    let (closure, retry) = match retry {
-        [mode, binding, size, options @ ..]
-            if mode == "indexed-closure" || mode == "projected-closure" =>
-        {
-            let object_trust = match options {
-                [] => None,
-                [shape, trust] if shape == "objects" => Some(trust.to_str().unwrap()),
-                _ => panic!("{USAGE}"),
-            };
-            (
-                Some((binding, size, object_trust, mode == "projected-closure")),
-                &[][..],
-            )
+    let closure = match retry {
+        [mode, binding, size, options @ ..] => {
+            mode.to_str().and_then(closure::Mode::parse).map(|mode| {
+                let object_trust = match options {
+                    [] => None,
+                    [shape, trust] if shape == "objects" => Some(trust.to_str().unwrap()),
+                    _ => panic!("{USAGE}"),
+                };
+                (binding, size, object_trust, mode)
+            })
         }
-        _ => (None, retry),
+        _ => None,
     };
+    let retry = if closure.is_some() { &[][..] } else { retry };
     let (indexed, retry) = match retry {
         [mode, binding, exact @ ..] if mode == "indexed" => (Some((binding, exact)), &[][..]),
         _ => (None, retry),
@@ -723,8 +721,8 @@ fn run(db: &Path, directory: &Path, rest: &[OsString]) {
     let end: usize = end.to_str().unwrap().parse().unwrap();
     let limit = if array.is_some() {
         arrays::END
-    } else if closure.is_some() {
-        closure::END
+    } else if let Some((_, _, _, mode)) = closure {
+        closure::END + usize::from(mode == closure::Mode::Collect)
     } else if indexed.is_some() {
         indexed::END
     } else {
@@ -827,7 +825,7 @@ fn run(db: &Path, directory: &Path, rest: &[OsString]) {
         })
         .collect();
     let drivers = authorize_roots(&verified, root_sources);
-    if let Some((trust, size, object_trust, array_projection)) = closure {
+    if let Some((trust, size, object_trust, mode)) = closure {
         println!(
             "closure mapped-artifact eager={} bytes={}",
             MAPPED[1],
@@ -839,7 +837,7 @@ fn run(db: &Path, directory: &Path, rest: &[OsString]) {
                 directory,
                 trust: trust.to_str().unwrap(),
                 object_trust,
-                array_projection,
+                mode,
                 size: size.to_str().unwrap().parse().unwrap(),
                 begin,
                 end,

@@ -46,15 +46,39 @@ const OBJECT_DRIVERS: [&str; 2] = ["closureObjectFill62", "closureObjectFill64"]
 const OBJECT_SLOTS: u32 = 3_000_000;
 // Include the first refused Array-filled batch in the small-state boundary fixture.
 const ARRAY_SCALE_MAX: u32 = 40_320;
+// One admission and one unit per first mark and per live Map entry in this geometry.
+const GC_GEOMETRY: ironhorse_vm::NativeCollectionGeometry =
+    ironhorse_vm::NativeCollectionGeometry::Large;
+const GC_LIMITS: ironhorse_vm::NativeCollectionLimits = GC_GEOMETRY.limits(0);
+const GC_BUDGET: u64 = 1 + GC_LIMITS.max_slots as u64 + GC_LIMITS.max_rows as u64;
+const GC_INPUT: &[u8] = b"IH-AOT-CLOSURE-COLLECT-LARGE-1";
 const POINT_ENCODING: &[u8] = b"IH-MAP-POINT-1";
 pub(super) const END: usize = 2;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Mode {
+    Indexed,
+    Projected,
+    Collect,
+}
+
+impl Mode {
+    pub(super) fn parse(name: &str) -> Option<Self> {
+        match name {
+            "indexed-closure" => Some(Self::Indexed),
+            "projected-closure" => Some(Self::Projected),
+            "collect-closure" => Some(Self::Collect),
+            _ => None,
+        }
+    }
+}
 
 pub(super) struct Run<'a> {
     pub db: &'a Path,
     pub directory: &'a Path,
     pub trust: &'a str,
     pub object_trust: Option<&'a str>,
-    pub array_projection: bool,
+    pub mode: Mode,
     pub size: u32,
     pub begin: usize,
     pub end: usize,
@@ -72,11 +96,13 @@ pub(super) fn run(
         directory,
         trust,
         object_trust,
-        array_projection,
+        mode,
         size,
         begin,
         end,
     } = options;
+    let array_projection = mode == Mode::Projected;
+    let collection_first = mode == Mode::Collect;
     assert!(
         matches!(size, 2 | 1024 | 1_000_000)
             || (array_projection
@@ -140,6 +166,17 @@ pub(super) fn run(
     if array_projection {
         profile.update(b"M4A1");
     }
+    if collection_first {
+        assert!(
+            object_trust.is_some(),
+            "collection control requires object-valued Map"
+        );
+        profile.update(GC_INPUT);
+        profile.update(&GC_BUDGET.to_be_bytes());
+        profile.update(&GC_LIMITS.max_slots.to_be_bytes());
+        profile.update(&GC_LIMITS.max_rows.to_be_bytes());
+        profile.update(&(GC_LIMITS.max_chunk_bytes as u64).to_be_bytes());
+    }
     profile.update(POINT_ENCODING);
     profile.update(&Version::current().encode());
     profile.update(&STORE_SCHEMA_VERSION.to_be_bytes());
@@ -168,6 +205,7 @@ pub(super) fn run(
         fill,
         size,
         objects: object_trust.is_some(),
+        collection_first,
     };
     println!(
         "closure artifact eager={} bytes={}",
@@ -178,7 +216,13 @@ pub(super) fn run(
         assert_eq!(begin, 0);
         assert!(!array_projection, "M4A1 measures the native SQLite layout");
         let store = Rc::new(RefCell::new(MemoryStore::new_collection_publication()));
-        history.execute(store, None, true, begin, end, |_, _, _| {});
+        if collection_first && end > 0 {
+            history.bootstrap(&mut *store.borrow_mut());
+            history.collect(store.clone(), None);
+            history.execute(store, None, false, 1, end, |_, _, _| {});
+        } else {
+            history.execute(store, None, true, begin, end, |_, _, _| {});
+        }
         return;
     }
     let create = begin == 0 && !db.exists();
@@ -189,9 +233,20 @@ pub(super) fn run(
         (false, false) => SqliteHeapStore::open_reclaiming_collection_publication(db, profile),
     }
     .unwrap_or_else(|error| panic!("open indexed closure frontier {begin}: {error:?}"));
-    let opened = store.trial_read_counts();
-    store.start_trial_read_trace();
     let store = Rc::new(RefCell::new(store));
+    let (begin, create) = if collection_first && begin == 0 && end > 0 {
+        if create {
+            history.bootstrap(&mut *store.borrow_mut());
+        }
+        // GC legitimately visits every live row. Collect aggregate counts without
+        // allocating a detailed trace for millions of reads.
+        history.collect(store.clone(), Some(SqliteHeapStore::trial_read_counts));
+        (1, false)
+    } else {
+        (begin, create)
+    };
+    let opened = store.borrow().trial_read_counts();
+    store.borrow().start_trial_read_trace();
     let mut totals = Accesses::default();
     let mut bitmaps = object_trust.map(|_| ReadBitmaps::new());
     let witness = history.execute(
@@ -418,6 +473,7 @@ struct History<'a, 'v, 'w> {
     fill: ScaleSeed<'a, 'v, 'w>,
     size: u32,
     objects: bool,
+    collection_first: bool,
 }
 
 impl History<'_, '_, '_> {
@@ -487,6 +543,66 @@ impl History<'_, '_, '_> {
             .unwrap_or_else(|error| {
                 panic!("bootstrap closure point size {}: {error:?}", self.size)
             });
+    }
+
+    fn collect<S: HeapStore + 'static>(
+        &self,
+        store: Rc<RefCell<S>>,
+        counts: Option<fn(&S) -> TrialReadCounts>,
+    ) {
+        let before = store.borrow().read_publication(self.profile).unwrap();
+        assert_eq!(before.frontier, 0);
+        let base = store.borrow().manifest().unwrap();
+        let witness = PointWitness::from_transaction(&before.transaction);
+        let mut session =
+            resume_paired_indexed_publication_at(store.clone(), &self.signature, &before.metadata)
+                .expect("attach indexed closure before collection");
+        assert_eq!(
+            witness.transaction(session.machine(), self.child),
+            before.transaction
+        );
+        let start = counts.map(|count| count(&store.borrow()));
+        let collection = session
+            .run_indexed_child_collection_with_geometry(
+                &*store.borrow(),
+                before.head,
+                delivery_limits(GC_BUDGET),
+                GC_GEOMETRY,
+                &self.catalog,
+            )
+            .expect("stage indexed child collection")
+            .expect("collect indexed child");
+        assert!(collection.outputs.is_empty());
+        assert_eq!(collection.dispatched, 0);
+        if let (Some(start), Some(count)) = (start, counts) {
+            let finish = count(&store.borrow());
+            report_reads("collect", 1, start, finish);
+            assert_eq!(finish.rows - start.rows, u64::from(self.size));
+        }
+        assert_eq!(store.borrow().manifest().unwrap(), base);
+        let operation = super::digest(GC_INPUT);
+        let deliveries = [("closureCollect", &operation, &collection)];
+        let transaction = witness.transaction(session.machine(), self.child);
+        let request = publication_request(&before, self.profile, 1, &deliveries, transaction);
+        session.set_cranks(1);
+        let mut durable = store.borrow_mut();
+        checkpoint_publication_to_store(&mut session, &self.signature, &mut *durable, &request)
+            .expect("publish indexed child collection");
+        let after = durable.read_publication(self.profile).unwrap();
+        report_publication(&*durable, &before, &after, &request, 1, &deliveries);
+        let committed = durable.manifest().unwrap();
+        assert_eq!(committed.collections, base.collections + 1);
+        assert_eq!(committed.slot_count, base.slot_count);
+        assert_eq!(committed.cranks, 1);
+        println!(
+            "closure collected size={} collections={} slots={} live={} free={} chunks={}",
+            self.size,
+            committed.collections,
+            committed.slot_count,
+            committed.slot_live,
+            committed.free_len,
+            committed.chunk_len
+        );
     }
 
     fn execute<S: HeapStore + 'static>(
@@ -576,7 +692,7 @@ impl History<'_, '_, '_> {
             let [output] = outcome.outputs.as_slice() else {
                 panic!("expected one indexed closure observation");
             };
-            let count = u8::try_from(frontier + 1).unwrap();
+            let count = u8::try_from(frontier + 1 - usize::from(self.collection_first)).unwrap();
             assert_eq!(output.bytes, [count, count, 0, 7, 1]);
             let transaction = witness.transaction(session.machine(), self.child);
             trace("validate-point", frontier, witness);
