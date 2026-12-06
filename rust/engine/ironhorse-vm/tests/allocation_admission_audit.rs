@@ -699,11 +699,33 @@ fn replacement_output_growth_uses_admission() {
 fn named_allocation_paths_keep_the_shared_admission_seam() {
     for (name, seam) in [
         ("alloc_array_buffer", "charge_and_check"),
-        ("array_sort", "reserve_scratch"),
-        ("typed_array_sort", "reserve_work_scratch"),
         ("json_reserve_output", "reserve_units_growth"),
     ] {
         assert!(method(name).contains(seam), "{name} lost {seam}");
+    }
+
+    let sort_sources = concat!(
+        include_str!("../src/interp/natives/array.rs"),
+        include_str!("../src/interp/natives/buffer.rs"),
+        include_str!("../src/interp/natives/typed_sort_t1.rs")
+    );
+    for (caller, callee) in [
+        ("array_sort", "array_sort_inner"),
+        ("array_sort_inner", "reserve_scratch"),
+        ("array_sort_inner", "sort_s1_reserve"),
+        ("array_sort_inner", "array_stable_sort"),
+        ("array_stable_sort", "sort_s1_reserve"),
+        ("sort_s1_reserve", "reserve_sort_scratch"),
+        ("typed_array_sort", "reserve_work_scratch"),
+        ("typed_array_sort", "typed_sort_t1"),
+        ("typed_sort_t1", "reserve_sort_scratch"),
+    ] {
+        let body = method_in(sort_sources, caller);
+        let call = format!("self.{callee}(");
+        assert!(
+            !token_positions(&tokens(&body), &call).is_empty(),
+            "{caller} lost {callee}"
+        );
     }
 }
 
