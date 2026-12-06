@@ -1,0 +1,42 @@
+{
+  "raw_per_work": 16384,
+  "mixed": {
+    "ordinary_raw_at_frozen_control": 29154496,
+    "s1_increment_raw": 1572864,
+    "t1_increment_raw": 1163264,
+    "output_tag": 7,
+    "output_hex": "010101010202020200010203040506070700",
+    "decorations": [0, 32, 128, 512],
+    "added_raw_same_topology": {
+      "sparse": [0, 1572864, 6291456, 25165824],
+      "compact": [0, 524288, 2097152, 8388608]
+    },
+    "intermediate_owner_added_raw_same_decoration_count": {
+      "sparse": 49152,
+      "compact": 16384
+    }
+  },
+  "capture_control": {
+    "length": 4,
+    "receiver_compact": [[2, 20]],
+    "receiver_named_in_chain_order": [[2, 200], [0, 0]],
+    "prototype_named_in_chain_order": [[0, 100]],
+    "prototype_compact": [[1, 10]],
+    "prototype_ordinary_indexed": [[3, 30]],
+    "sorted_result": [[0, 0], [1, 10], [2, 20], [3, 30]],
+    "units_by_kind": {
+      "owner": 2,
+      "compact_or_ordinary_indexed": 3,
+      "named_slot": 3,
+      "binary_search_probe": 8,
+      "growth_move": 3,
+      "suffix_shift": 2,
+      "write": 4
+    },
+    "capture_raw": 409600,
+    "settlements_including_zero_debit": 29,
+    "peak_requested_bytes": 192,
+    "held_requested_bytes": 128,
+    "released_requested_bytes": 0
+  }
+}
