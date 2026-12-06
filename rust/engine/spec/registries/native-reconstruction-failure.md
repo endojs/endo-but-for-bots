@@ -43,3 +43,19 @@ After publication and reopen observe 89, resolve twice and require [46,89], [45,
 and [47,100]. The completion flag checks the suffix reached its final iteration.
 Keep these black-box observations separate from direct proof of the failed instruction
 and independent absolute price qualification.
+
+## Operational failure followed by a failed restore
+
+Extend IH-DLV-ROLLBACK-1 and IH-PUB-ATOMIC-1 to distinguish two failures at the same
+boundary. Start with a durable head and a private prefix. Cancel a further delivery
+or supply an elapsed deadline. In each case make the subsequent attempt to read the
+authoritative head fail. Report the original cancellation or timeout as the cause and
+the metadata failure separately as the restore error. Discard the entire private
+group. Do not count a reset as a private replay.
+Repeat with a known failed publication and with a known failed disposition of a
+pending batch. Preserve the original write error as the cause in both cases.
+If reset succeeds, report only the original failure.
+While unattached, refuse execution and publication. A fresh attachment must observe
+the old durable head, including any retained output and its original occurrence ID.
+Keep an uncertain commit on the existing reconciliation path.
+It cannot be treated as a known failure or reset before determining its outcome.
