@@ -547,6 +547,77 @@ before reaching the same check.
 The combined profile must account for reachable installation work as well
 as the two walks over the source and its prototypes.
 
+### Bounded queries for pending names
+
+The [paired native runs](pending-name-queries.tar.gz) execute the same inputs at
+`5e026e852` and `cb701f749`.
+For the ordinary M3 symbol layout, the revised installer queries the fixed
+dependency and standard-global spellings by ID.
+The four JSON cases below ran after both MemoryStore reconstruction and SQLite reopen.
+
+| New JSON keys | Previous name copies | Previous dependency visits | Revised name copies and suffix visits | Fixed dependency queries | Fixed global queries |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 0 | 0 | 0 | 0 | 0 |
+| 1 | 1 | 18 | 0 | 18 | 140 |
+| 32 | 32 | 576 | 0 | 18 | 140 |
+| 128 | 128 | 2,304 | 0 | 18 | 140 |
+
+For each nonempty batch, 70 global queries select incremental candidates and 70
+check for missing globals in the active environment.
+The earlier implementation also performed the environment check.
+These counts measure work inside name selection.
+All 22 cases preserved the complete receipt, emitted bytes, iterator choice and
+installation floor.
+The measured installation still charged zero raw fuel.
+Extract the archive and run `python3 -B differential.py .` to verify the logs.
+
+Two accepted snapshot layouts retain the positional lookup.
+A duplicate spelling beyond the installation floor can activate a dependency even
+when the first occurrence lies below it.
+A shared environment can also carry an
+existing global property with missing binding history.
+The [VM cases](../../../../ironhorse-vm/src/interp/tests.rs) exercise both restores.
+The [delivery regression](../../../../../endo/tests/ironhorse_delivery/array_sources.rs)
+uses the four original raw receipts to verify rollback at one unit short and
+publication at the exact budget on both stores.
+A separate mixed-name fixture introduced a short key, 65,536 ASCII characters,
+32,768 non-ASCII characters, or one unpaired surrogate.
+Each key appeared before or after the names `all` and `map` in the JSON record.
+Guest key readback succeeded and all 16 store/case receipts and outputs matched
+the earlier revision.
+
+The standard native Test262 runner compared `JSON.parse`, `Promise.all`,
+`Set.prototype.union` and `TypedArray.from` with XS on corpus
+`380d42b73e4b386bdd4364655ca130b03c3ba735`.
+Of the 225 strict cases, 224 passed and one produced a nonprimitive completion
+that the comparison runner skips.
+This run used the ordinary unlocked language environment.
+The [native validation archive](pending-name-validation.tar.xz) includes those
+per-case results, the mixed-name scripts and both verified gate manifests at
+`5cba1da7f`. All 73 M3 and 103 M4 checks passed.
+The allocation audit now follows the ordinary, S1 and T1 sort dispatches to the
+actual scratch reservations. All 28 checks in that suite passed.
+
+### Baseline for the combined catalog
+
+The [mixed control](mixed-source-control.tar.gz) runs one unchanged entry under
+the ordinary, S1 and T1 catalogs at `cb701f749`.
+It sorts eight alternating strings and eight descending Uint32 values, converts
+a retained sparse or compact Array, and publishes one 18-byte effect.
+Every expected byte and receipt matched across 16 reconstructed memory seeds and
+eight reopened SQLite seeds for each catalog.
+
+| Catalog | Whole-delivery raw receipt | Increase over ordinary |
+| --- | ---: | ---: |
+| Ordinary | 29,154,496 | 0 |
+| S1 | 30,727,360 | 1,572,864 |
+| T1 | 30,317,760 | 1,163,264 |
+
+The T1 sort itself costs 1,294,336 raw units, including 131,072 already charged
+for collection in the ordinary catalog.
+These controls give the next trial a separately checked sort subtotal. The proposed integrated trial must also price sparse discovery
+and reproduce the mixed receipt during private replay.
+
 ## Independent Promise reaction prices
 
 The [worksheet](../../fixtures/native-reaction-work/worksheet.md) was frozen

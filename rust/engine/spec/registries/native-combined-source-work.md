@@ -136,6 +136,56 @@ physical visits independently of fuel:
   Compare the next unrelated and relevant names after recovery to detect
   a changed floor or allocation order.
 
+## Mixed delivery and replay control
+
+Use the [frozen mixed input](../../targets/native/evidence/m3/mixed-source-control.tar.gz)
+as a control for the integrated schedule.
+The seed stages eight alternating one-unit strings, eight descending Uint32
+values and a two-element Array.
+Place 0, 32, 128 or 512 unrelated names on its receiver or on an intermediate
+prototype, and pair each sparse source with a compact source.
+Keep the measured entry identical across seeds.
+The entry sorts both staged inputs and converts the retained source.
+It emits four bytes of value 1, four of value 2, the values 0 through 7,
+then 7 and 0.
+
+The S1 increment is 1,572,864 raw units for 32 moves, 16 comparison dispatches,
+32 decoded units and 16 prepaid pairs.
+T1 charges 1,294,336 raw units for eight collects, 28 comparisons, 28 shifts,
+seven placements and eight writes. Ordinary execution already charges 131,072
+raw units for collection on that input. Its T1 increment is therefore 1,163,264.
+Both increments together add 2,736,128 raw units before any new discovery charges.
+A combined-catalog receipt must add the independently calculated discovery
+charges to those increments and to the ordinary delivery debit.
+
+Check the ordered discovery work against a manifest of owners, indexed data and
+named slots. Keep installed names and prototype visibility identical between
+cold and warm runs, and verify the actual lookup activity in both.
+Exercise a fully funded mixed delivery, an exact budget, the first refusal and
+private replay on both stores. A control that removes payment for a visited
+owner must still produce the expected bytes at high fuel and fail the work check.
+
+## Intrinsic lookup and readiness
+
+The current installer searches function metadata for the abstract TypedArray
+constructor even when the pending names are ordinary JSON keys.
+The full link also searches for the TypedArray tag getter and three species
+getters. Function-table capacity and live guest function count must not
+determine the number of metadata lookup requests in the integrated profile.
+Measure the requests with the same inputs and different numbers of unrelated
+retained closures. Check identity and presence in the restored metadata before
+using a cached boot coordinate. Include the case where the metadata is absent.
+Preserve the canonical Array and TypedArray iterator aliases and full-link
+accessor attributes, including in a program that never spells `values`.
+Check partial linking after deletion and replacement.
+
+Count property lookup, cache construction, creation and property placement
+separately from intrinsic identity selection.
+Cursor traversal must charge the same logical visits across cache states,
+including short-circuited misses, early hits and nearer-owner shadow checks.
+Record which path handles duplicate spellings and incomplete global histories.
+Include its work in the integrated profile's accounting for admitted images.
+
 ## Remaining qualification work
 
 Compare authoritative lookup work with the cold cost of cache construction.

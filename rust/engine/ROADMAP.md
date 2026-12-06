@@ -16,7 +16,7 @@ Use the [specification](spec/nodes/native-uint8array-harden.md) for the pilot co
 | M0 | Upstream baseline recorded | [Native evidence](targets/native/evidence/README.md) covers the paired workloads, rollback, Map, strict Script and application results. Full-profile ratchets and idle-machine limits remain open. |
 | M1 | Operational for the pilot | [Trace](targets/native/evidence/impact-integrity.json) connects owned paths, requirements and tests. The gate rejects stale, empty and misidentified runs. Independent qualification is open. |
 | M2 | [Experimental U1 pilot passes](targets/native/evidence/native-hardening.md) | Both 100 MiB shapes publish and reopen. M3 adds consumer rollback. Complete scratch and resumed work accounting and independent qualification remain open. |
-| M3 | [Opt-in native integration passes](targets/native/evidence/m3/README.md) | [69 checks verified](targets/native/evidence/m3/README.md#bound-the-work-for-each-property-name), including B-only retry with two awaits, failed recovery, process kills inside publication and disposition, retained output validation and the [Array attribute and conversion checks](targets/native/evidence/m3/README.md#array-item-attributes-and-conversion) and [S1 sort trial](targets/native/evidence/m3/README.md#opt-in-sort-accounting). The [matcher interval](targets/native/evidence/m3/README.md#matcher-interruption) passed three adverse controls. Independent qualification and wider recovery and interruption bounds remain open. |
+| M3 | [Opt-in native integration passes](targets/native/evidence/m3/README.md) | [73 checks verified](targets/native/evidence/m3/README.md#bounded-queries-for-pending-names), including B-only retry with two awaits, failed recovery, process kills inside publication and disposition, retained output validation and the [Array attribute and conversion checks](targets/native/evidence/m3/README.md#array-item-attributes-and-conversion) and [S1 sort trial](targets/native/evidence/m3/README.md#opt-in-sort-accounting). The [matcher interval](targets/native/evidence/m3/README.md#matcher-interruption) passed three adverse controls. Independent qualification and wider recovery and interruption bounds remain open. |
 | M4 | [Object keys and values](targets/native/evidence/m4/README.md#object-keys-and-values) pass 103 checks, including 16 object probes and 38 Number probes in fresh processes | Resolve startup and physical accounting, then verify typed pin recovery and exact tracing through publication. |
 | M5 | [Compiler-free literal trial](targets/native/evidence/m5/README.md) passed 81 frozen admission cases | Verify portable code admission and resume compartments, shared captures, pending promises and async frames with identical behavior and fuel. |
 | M6 | Pending | Complete logical GC before explicit consumer-requested cleanup. Keep fuel and reachability invariant under optional physical reclamation. |
@@ -55,8 +55,10 @@ default TypedArray sort loop with pre-work fuel and interruption checks.
 At 1,025 descending Uint32 values, a fully funded native sort used 263,183 whole
 units. With a budget of 500, the same input stopped at 501 attempted units.
 The 48 focused strict Test262 cases have identical outcomes in T1 and ordinary M3.
-Qualify a single catalog covering S1, T1 and sparse discovery together before
-assigning an integrated schedule identity for release.
+The [mixed control](targets/native/evidence/m3/README.md#baseline-for-the-combined-catalog)
+now fixes both sort increments and the emitted bytes for a single delivery.
+Qualify one catalog that also prices sparse discovery and preserves the mixed
+receipt on replay.
 The [sparse Array measurements](targets/native/evidence/m3/README.md#sparse-array-conversion-work)
 isolate two uncharged walks that each visit every unrelated property on a
 two-element source, plus an independently measured iterator lookup.
@@ -64,9 +66,13 @@ The [index-name fix](targets/native/evidence/m3/README.md#bound-the-work-for-eac
 now rejects overlength spellings before hashing or UTF-8 validation.
 The [combined source requirements](spec/registries/native-combined-source-work.md)
 cover the remaining walks, cold iterator lookup, pending intrinsic installation
-and sparse scratch. The [pending-name experiment](targets/native/evidence/m3/README.md#intrinsic-installation-during-a-sparse-conversion)
-found 2,304 uncharged dependency-record visits after JSON introduced 128 names
-in one delivery. Include that path in the next meter and interruption checks.
+and sparse scratch.
+The [revised pending-name lookup](targets/native/evidence/m3/README.md#bounded-queries-for-pending-names)
+removed 2,304 dependency visits for 128 new JSON names in the ordinary layout.
+It now queries 18 fixed dependency names and 140 fixed global names on both stores.
+The complete guard still includes intrinsic surface installation and prototype lookup.
+Remove the search through live functions during intrinsic selection, then price the
+remaining lookup and property walks in the combined catalog.
 Continue independent meter qualification and measurement of recovery and interruption bounds.
 
 The M4P1 consumer uses an exclusive SQLite connection and indexed restore on open,
