@@ -49,8 +49,13 @@ on both stores.
 With a million distinct object keys and values, each measured hit selected one Map
 row and decoded only the requested value and marker.
 The idle arithmetic control still read 1,041 slots.
-The next work is typed pin recovery with a consumer-authorized handle, exact tracing
-and the unresolved wake limits. Keep earlier readers available.
+The [startup investigation](spec/registries/native-wake-startup.md) separates
+attachment work from guest execution and publication.
+The [proposed handle trial](spec/registries/native-map-pin-publication.md) needs a
+[recovery decision](spec/decisions/native-pin-recovery.md) about how much the consumer
+retains to compare a result after a crash.
+Typed pin recovery, exact tracing and the original wake limits remain open.
+Keep earlier readers available.
 Track the upstream global Proxy setter failure separately in the
 [language baseline](targets/native/evidence/README.md#review-of-lost-passes).
 

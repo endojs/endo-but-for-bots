@@ -329,3 +329,21 @@ paths against the [observed idle baseline](../../targets/native/evidence/m4/READ
 The [startup vectors](native-wake-startup.md) separate acquisition, attachment,
 delivery, publication, close and deferred work.
 Retain the original budgets. Their qualification remains open.
+
+## Proposed handle trial
+
+The [M4R1 probe](../../targets/native/evidence/m4/red/pin-before.rs)
+[returned the marker](../../targets/native/evidence/m4/red/pin-before.txt) and
+confirmed that no guest handle service was present before or after reopen.
+It used Rust 1.91.1 and the library artifacts of the
+`reference::identity_and_presence` witness at `fea9bf163`.
+Keep that behavior for the existing reader.
+
+Separate Sol reviewers examined delivery and storage.
+A third reviewed recovery after loss of private state.
+The [handle draft](native-map-pin-publication.md) uses a single typed binding as
+the durable strong root. A normal guest alias cannot witness that root.
+Distinguish a current proof used to resolve a lost reply from the immutable origin
+of an older binding. Retain the consumer's existing exclusive writer discipline.
+The [handoff decision](../decisions/native-pin-recovery.md) describes the two
+levels of result comparison after a crash.
