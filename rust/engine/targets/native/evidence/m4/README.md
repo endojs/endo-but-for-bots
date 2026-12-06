@@ -228,3 +228,57 @@ Use a fresh history when changing profiles. There is no migration or dependency 
 The new consumer checks share the implementation workspace and remain provisional.
 Complete physical accounting, independent prices, startup budgets, live iterators,
 reference lifetime, pin recovery, reclamation and exact collection remain open.
+
+## Live Number Map iterators
+
+The [M4C1 packet](../../../../spec/registries/native-map-cursor-publication.md)
+and [seven paired guest checks](../../fixtures/native-map-cursor/README.md)
+were recorded at `16f34d332`.
+The implementation at `a766d71de` uses the same indexed delivery boundary, with a
+distinct catalog profile, store signature and SQLite application ID.
+The [verified run](cursor-evidence.tar.gz) at
+`1c7bc2baa5120639bd31e63a2f8c91b4731f98e9` includes 43 M3 delivery,
+83 M4 Map and 81 M5 literal checks, plus 36 Python workflow tests.
+It includes logs, input and executable digests, commands and observed build features.
+Reproduce each gate at that revision using the [native instructions](../../README.md).
+The supplemental logs record 745 passing snapshot tests and 22 ignored, 380 passing VM
+checks and one ignored, and 54 passing Endo checks. The last two runs preceded the
+snapshot-only test follow-up. They overlap the named gate cases.
+The snapshot error inventory now recognizes the existing mutable Map error helper.
+All eleven previously uncovered labels have direct tests, with no new exceptions.
+
+The new native path supports keys, values, entries, default iteration and implicit
+iteration over one selected Map with Number keys and primitive values.
+Held results and entry pairs retain identity across close and reopen.
+The paired tests matched all submitted inputs and receipts, including a one-short
+second input, private reconstruction and retry of that input alone.
+Other checks cover helper closure in a promise job, a storage fault, a lost publication
+reply, private writer loss, an ordinal above 32 bits and a guest-changed prototype.
+The [first prototype run](red/cursor-prototype.txt) reproduced a valid committed
+iterator that the reader rejected. The restore check now uses typed internal state
+and rejects owners with incompatible built-in state.
+The shared row schema, portable format and prior release fingerprints are unchanged.
+Legacy readers reject the new trial, even on a history with no iterator rows.
+
+Each cell below reports the same counts for 1,024 and 1,000,000 initial entries.
+The release test opened a new writer process for each step at each size.
+Counts include resume, publication and the proof read.
+
+| Step | Key queries | Ordered queries | Full Map rows read | Entries written | Direct slot reads |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Create two iterators | 0 | 0 | 0 | 0 | 1,041 |
+| First step on each | 0 | 2 | 2 | 0 | 1,051 |
+| Delete 512 entries and advance one iterator | 512 | 1,025 | 513 | 512 | 1,054 |
+| Advance the other across the committed gap | 0 | 1 | 1 | 0 | 1,057 |
+| Clear and insert one entry | 0 | 0 | 0 | 1 | 1,057 |
+| Advance after clear and observe exhaustion | 0 | 1 | 1 | 0 | 1,063 |
+| Observe done twice more | 0 | 0 | 0 | 0 | 1,066 |
+
+The 1,025 ordered queries include two ordinal-only projections per deletion.
+No instrumented query recorded a full-scan step.
+Raw receipts matched across sizes except for eight additional raw units per extra
+live entry at clear. The 512 deletions leave the same size difference as at seed.
+A single row returned by SQLite does not bound physical page reads, WAL traffic,
+startup allocations or total work.
+Independent qualification, identity keys, reference values, forEach, upsert, pins,
+exact tracing and reclamation remain open.
