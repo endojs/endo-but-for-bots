@@ -19,19 +19,28 @@ struct Layout {
     raw: u64,
 }
 
-fn publish_seed<S: HeapStore>(store: S, catalog: Program) -> S {
+fn publish_seed<S: HeapStore>(store: S, catalog: Program) -> DeliveryMachine<S> {
     let mut machine = DeliveryMachine::create(store, catalog, Limits::default(), b"").unwrap();
     machine.deliver(1, "seed", FUEL).unwrap();
     machine.publish([1; 16], b"seed").unwrap();
-    machine.into_store()
+    machine
 }
 
-fn run<S: HeapStore>(store: S, catalog: Program, layout: &Layout) {
-    let mut machine = DeliveryMachine::resume(store, catalog, Limits::default()).unwrap();
+fn run<S: HeapStore>(mut machine: DeliveryMachine<S>, layout: &Layout) -> (u64, u64) {
     let seed = machine.committed().unwrap();
     let whole = layout.raw >> 16;
     let err = machine.deliver(2, "mixed", whole - 1).unwrap_err();
-    assert!(matches!(err, Error::Fuel { .. }), "{layout:?}: {err:?}");
+    let Error::Fuel {
+        attempted_raw: Some(attempted),
+        attempted_whole: Some(attempted_whole),
+        last_settled_raw: settled,
+        remaining: 0,
+    } = err
+    else {
+        panic!("{layout:?}: {err:?}")
+    };
+    assert_eq!(attempted_whole, whole);
+    assert!(settled >> 16 < whole && attempted <= layout.raw);
     assert_eq!(machine.committed().unwrap(), seed);
     let receipt = machine.deliver(2, "mixed", whole).unwrap();
     assert_eq!(
@@ -57,6 +66,7 @@ fn run<S: HeapStore>(store: S, catalog: Program, layout: &Layout) {
     assert_eq!(effects.len(), 1);
     assert_eq!(effects[0].tag, 7);
     assert_eq!(effects[0].bytes, OUTPUT);
+    (settled, attempted)
 }
 
 #[test]
@@ -73,17 +83,19 @@ fn mixed_prices_rollback_and_replay() {
             );
         let entries = [("seed", seed.as_str()), ("mixed", MIXED), ("next", "0;")];
         let program = || Program::compile_combined(&entries, 7).unwrap();
-        run(
-            publish_seed(MemoryStore::new(), program()),
-            program(),
-            layout,
-        );
+        let memory = publish_seed(MemoryStore::new(), program()).into_store();
+        let resume = |store| DeliveryMachine::resume(store, program(), Limits::default()).unwrap();
+        let refusal = run(resume(memory), layout);
         let dir = tempfile::tempdir().unwrap();
-        let db = dir.path().join("d1.sqlite");
         let profile = program().profile();
+        let resident =
+            SqliteHeapStore::open_publication(dir.path().join("live.sqlite"), profile).unwrap();
+        assert_eq!(run(publish_seed(resident, program()), layout), refusal);
+        let db = dir.path().join("d1.sqlite");
         let open = || SqliteHeapStore::open_publication(&db, profile).unwrap();
         drop(publish_seed(open(), program()));
-        run(open(), program(), layout);
+        let reopened = DeliveryMachine::resume(open(), program(), Limits::default()).unwrap();
+        assert_eq!(run(reopened, layout), refusal);
     }
 }
 

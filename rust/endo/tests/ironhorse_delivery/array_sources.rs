@@ -202,20 +202,21 @@ fn pending_json_names_preserve_conversion_receipts() {
     use ironhorse_store_sqlite::SqliteHeapStore;
     use ironhorse_vm::DeliveryReceipt;
 
-    fn seed<S: HeapStore>(store: S, program: Program) -> S {
+    fn seed<S: HeapStore>(store: S, program: Program) -> DeliveryMachine<S> {
         let mut machine = DeliveryMachine::create(store, program, Limits::default(), b"").unwrap();
         machine.deliver(1, "seed", FUEL).unwrap();
         machine.publish([1; 16], b"seed").unwrap();
-        machine.into_store()
+        machine
     }
 
-    fn check(store: impl HeapStore, program: Program, raw: u64) {
-        let mut machine = DeliveryMachine::resume(store, program, Limits::default()).unwrap();
-        let seed = machine.committed().unwrap();
+    fn check(mut machine: DeliveryMachine<impl HeapStore>, raw: u64, check_refusal: bool) {
         let whole = raw >> 16;
-        let err = machine.deliver(2, "copy", whole - 1).unwrap_err();
-        assert!(matches!(err, Error::Fuel { .. }), "{err:?}");
-        assert_eq!(machine.committed().unwrap(), seed);
+        if check_refusal {
+            let seed = machine.committed().unwrap();
+            let err = machine.deliver(2, "copy", whole - 1).unwrap_err();
+            assert!(matches!(err, Error::Fuel { .. }), "{err:?}");
+            assert_eq!(machine.committed().unwrap(), seed);
+        }
         let exact = machine.deliver(2, "copy", whole).unwrap();
         assert_eq!(
             exact,
@@ -237,6 +238,23 @@ fn pending_json_names_preserve_conversion_receipts() {
         );
     }
 
+    let compare_stores = |setup: &str, copy: &str, raw, live| {
+        let program = || Program::compile(&[("seed", setup), ("copy", copy)], TAG).unwrap();
+        if live {
+            check(seed(MemoryStore::new(), program()), raw, false);
+        }
+        let store = seed(MemoryStore::new(), program()).into_store();
+        let memory = DeliveryMachine::resume(store, program(), Limits::default()).unwrap();
+        check(memory, raw, true);
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("pending.sqlite");
+        let profile = program().profile();
+        let open = || SqliteHeapStore::open_publication(&db, profile).unwrap();
+        drop(seed(open(), program()));
+        let sqlite = DeliveryMachine::resume(open(), program(), Limits::default()).unwrap();
+        check(sqlite, raw, true);
+    };
+
     // Raw receipts from the ordinary M3 pending-intrinsics experiment at d6eed5c0b.
     for (count, raw) in [
         (0, 3_100_560),
@@ -251,13 +269,27 @@ fn pending_json_names_preserve_conversion_receipts() {
         let source = format!(
             "const source = new Array(2); source[0] = 7; JSON.parse('{{{fields}}}'); emit(new Uint8Array(source));"
         );
-        let program = || Program::compile(&[("seed", "0;"), ("copy", &source)], TAG).unwrap();
-        check(seed(MemoryStore::new(), program()), program(), raw);
-        let dir = tempfile::tempdir().unwrap();
-        let db = dir.path().join("pending.sqlite");
-        let profile = program().profile();
-        let open = || SqliteHeapStore::open_publication(&db, profile).unwrap();
-        drop(seed(open(), program()));
-        check(open(), program(), raw);
+        compare_stores("0;", &source, raw, false);
+    }
+
+    // Keep the measured input and its prototype depth identical. The
+    // previous delivery retains distinct guest functions on another Array.
+    const COPY: &str = r#""use strict";
+        JSON.parse('{"closureMatrixPending":0}');
+        emit(new Uint8Array(source));
+    "#;
+    // Baseline at 9ff1e9acf, measured independently at each closure count.
+    const RAW: u64 = 2_674_624;
+    for count in [0, 32, 512] {
+        let setup = format!(
+            r#""use strict";
+            globalThis.retained = [];
+            globalThis.source = new Array(2);
+            source[0] = 7;
+            const near = Object.create(Array.prototype);
+            Object.setPrototypeOf(source, near);
+            for (let i = 0; i < {count}; i++) retained[i] = () => i;"#
+        );
+        compare_stores(&setup, COPY, RAW, true);
     }
 }

@@ -318,6 +318,18 @@ class InventoryTests(unittest.TestCase):
         with self.assertRaisesRegex(workflow.GateError, "incorrect TypedArray sort witness mapping"):
             workflow.audit_recipe(recipe, self.inventory["owned_paths"])
 
+    def test_combined_and_intrinsic_witnesses_require_the_correct_obligations(self):
+        for req, name, label in (
+            ("IH-DLV-ROLLBACK-1", workflow.COMBINED_MIXED_CASE, "combined discovery"),
+            ("IH-DLV-IDENTITY-1", sorted(workflow.INTRINSIC_RESTORE_CASES)[0],
+             "intrinsic identity"),
+        ):
+            with self.subTest(name=name):
+                recipe = copy.deepcopy(self.recipe)
+                recipe["requirements"][req]["delivery"].remove(name)
+                with self.assertRaisesRegex(workflow.GateError, f"incorrect {label} witness mapping"):
+                    workflow.audit_recipe(recipe, self.inventory["owned_paths"])
+
     def test_delivery_feature_drift(self):
         recipe = {"delivery": {"prefix_rollback":
                   copy.deepcopy(self.recipe["delivery"]["prefix_rollback"])}}
@@ -328,6 +340,11 @@ class InventoryTests(unittest.TestCase):
     def test_boundary_witness_retains_independent_and_runtime_inputs(self):
         for name in ("array_attributes::assignment_survives_publication",
                      workflow.ARRAY_INDEX_CASE,
+                     workflow.PENDING_JSON_CASE,
+                     workflow.COMBINED_MIXED_CASE,
+                     sorted(workflow.COMBINED_CAPTURE_CASES)[0],
+                     sorted(workflow.COMBINED_GUARD_CASES)[0],
+                     sorted(workflow.INTRINSIC_CASES)[0],
                      "sort_s1::price_matrix",
                      "typed_sort::price_and_fuel_matrix",
                      workflow.REACTION_CASE,
@@ -354,6 +371,16 @@ class InventoryTests(unittest.TestCase):
                 workflow, "digest", lambda path: "changed" if path.name == name else original(path)
             ), self.assertRaisesRegex(workflow.GateError, "T1 frozen input changed"):
                 workflow.audit_typed_sort_packet()
+
+    def test_combined_packet_detects_drift(self):
+        workflow.audit_combined_packet()
+        original = workflow.digest
+        for name in workflow.COMBINED_DIGESTS:
+            with self.subTest(name=name), patch.object(
+                workflow, "digest",
+                lambda path: "changed" if path == workflow.ROOT / name else original(path)
+            ), self.assertRaisesRegex(workflow.GateError, "D1 frozen input changed"):
+                workflow.audit_combined_packet()
 
     def test_array_packet_detects_drift(self):
         workflow.audit_array_packet()

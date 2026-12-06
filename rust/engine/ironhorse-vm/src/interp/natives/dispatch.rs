@@ -1093,6 +1093,10 @@ impl Interp {
                 Ok(Slot::of(Kind::Reference, Payload::Reference(inst)))
             }));
             self.restore_sort_scratch(mark);
+            #[cfg(test)]
+            super::array_source_capture::observe_release(
+                self.meter.delivery.as_ref().unwrap().sort_scratch,
+            );
             return match result {
                 Ok(converted) => converted,
                 Err(unwind) => std::panic::resume_unwind(unwind),

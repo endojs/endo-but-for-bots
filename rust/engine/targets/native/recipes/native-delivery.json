@@ -93,7 +93,10 @@
         "native-delivery"
       ],
       "helpers": [
-        "rust/endo/tests/ironhorse_delivery_boundaries.rs"
+        "rust/endo/tests/ironhorse_delivery_boundaries.rs",
+        "rust/engine/ironhorse-vm/src/interp/boot.rs",
+        "rust/engine/ironhorse-vm/src/interp/link.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/array.rs"
       ],
       "lock": "Cargo.lock",
       "manifest": "Cargo.toml",
@@ -129,6 +132,54 @@
       "package": "ironhorse-vm",
       "source": "rust/engine/ironhorse-vm/tests/native_delivery.rs",
       "suite": "native_delivery"
+    },
+    "combined_discovery::combined_catalog_isolation": {
+      "case": "combined_discovery::combined_catalog_isolation",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery_boundaries.rs",
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+        "rust/engine/spec/registries/native-combined-discovery-trial.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/combined_discovery.rs",
+      "suite": "ironhorse_delivery_boundaries",
+      "target_source": "rust/endo/tests/ironhorse_delivery_boundaries.rs"
+    },
+    "combined_discovery::mixed_prices_rollback_and_replay": {
+      "case": "combined_discovery::mixed_prices_rollback_and_replay",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery_boundaries.rs",
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/ironhorse-vm/src/interp/admission.rs",
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/array.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/dispatch.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/mod.rs",
+        "rust/engine/ironhorse-vm/src/interp/property/indexed.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/array_source_capture.rs",
+        "rust/engine/targets/native/fixtures/native-sort-s1/oracle.rs",
+        "rust/engine/targets/native/fixtures/native-typed-sort-t1/oracle.rs",
+        "rust/engine/spec/registries/native-combined-discovery-trial.json",
+        "rust/engine/spec/registries/native-combined-discovery-trial.md",
+        "rust/engine/targets/native/fixtures/native-combined-discovery/mixed.js",
+        "rust/engine/targets/native/fixtures/native-combined-discovery/receipts.json",
+        "rust/engine/targets/native/fixtures/native-combined-discovery/seed.js"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/combined_discovery.rs",
+      "suite": "ironhorse_delivery_boundaries",
+      "target_source": "rust/endo/tests/ironhorse_delivery_boundaries.rs"
     },
     "consumer_transaction_crash": {
       "case": "consumer_transaction_crash",
@@ -289,6 +340,81 @@
       "suite": "ironhorse_vm",
       "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
     },
+    "interp::natives::array::array_discovery_d1_tests::d1_guard_counts_shadow_searches_with_cold_and_warm_property_lookup": {
+      "case": "interp::natives::array::array_discovery_d1_tests::d1_guard_counts_shadow_searches_with_cold_and_warm_property_lookup",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/admission.rs",
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/array.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/dispatch.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/mod.rs",
+        "rust/engine/ironhorse-vm/src/interp/property/indexed.rs",
+        "rust/engine/ironhorse-vm/src/property_index.rs",
+        "rust/engine/spec/registries/native-combined-discovery-trial.md"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/fixtures/array_discovery_d1.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "interp::natives::array::array_discovery_d1_tests::d1_guard_short_circuits_on_a_next_accessor_and_checks_each_visit": {
+      "case": "interp::natives::array::array_discovery_d1_tests::d1_guard_short_circuits_on_a_next_accessor_and_checks_each_visit",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/admission.rs",
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/array.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/dispatch.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/mod.rs",
+        "rust/engine/ironhorse-vm/src/interp/property/indexed.rs",
+        "rust/engine/ironhorse-vm/src/property_index.rs",
+        "rust/engine/spec/registries/native-combined-discovery-trial.md"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/fixtures/array_discovery_d1.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "interp::natives::array::array_discovery_d1_tests::d1_iteration_observes_the_getter_result_and_receiver_mutation": {
+      "case": "interp::natives::array::array_discovery_d1_tests::d1_iteration_observes_the_getter_result_and_receiver_mutation",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/admission.rs",
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/array.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/dispatch.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/mod.rs",
+        "rust/engine/ironhorse-vm/src/interp/property/indexed.rs",
+        "rust/engine/ironhorse-vm/src/property_index.rs",
+        "rust/engine/spec/registries/native-combined-discovery-trial.md"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/fixtures/array_discovery_d1.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
     "interp::natives::array::sort_s1_tests::interruption_points": {
       "case": "interp::natives::array::sort_s1_tests::interruption_points",
       "cwd": "rust/engine",
@@ -346,6 +472,136 @@
       "manifest": "rust/engine/Cargo.toml",
       "package": "ironhorse-vm",
       "source": "rust/engine/ironhorse-vm/tests/fixtures/sort_s1.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "interp::natives::array_source_capture::tests::capture_and_sorts_share_nested_scratch": {
+      "case": "interp::natives::array_source_capture::tests::capture_and_sorts_share_nested_scratch",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/admission.rs",
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/array.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/dispatch.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/mod.rs",
+        "rust/engine/ironhorse-vm/src/interp/property/indexed.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/typed_sort_t1.rs",
+        "rust/engine/spec/registries/native-combined-discovery-trial.md",
+        "rust/engine/spec/registries/native-combined-discovery-trial.json"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/interp/natives/array_source_capture.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "interp::natives::array_source_capture::tests::capture_cancellation_between_move_blocks_releases_scratch": {
+      "case": "interp::natives::array_source_capture::tests::capture_cancellation_between_move_blocks_releases_scratch",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/admission.rs",
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/array.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/dispatch.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/mod.rs",
+        "rust/engine/ironhorse-vm/src/interp/property/indexed.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/typed_sort_t1.rs",
+        "rust/engine/spec/registries/native-combined-discovery-trial.md",
+        "rust/engine/spec/registries/native-combined-discovery-trial.json"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/interp/natives/array_source_capture.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "interp::natives::array_source_capture::tests::capture_growth_admits_old_and_new_capacity_together": {
+      "case": "interp::natives::array_source_capture::tests::capture_growth_admits_old_and_new_capacity_together",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/admission.rs",
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/array.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/dispatch.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/mod.rs",
+        "rust/engine/ironhorse-vm/src/interp/property/indexed.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/typed_sort_t1.rs",
+        "rust/engine/spec/registries/native-combined-discovery-trial.md",
+        "rust/engine/spec/registries/native-combined-discovery-trial.json"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/interp/natives/array_source_capture.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "interp::natives::array_source_capture::tests::capture_starts_only_after_backing_admission": {
+      "case": "interp::natives::array_source_capture::tests::capture_starts_only_after_backing_admission",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/admission.rs",
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/array.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/dispatch.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/mod.rs",
+        "rust/engine/ironhorse-vm/src/interp/property/indexed.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/typed_sort_t1.rs",
+        "rust/engine/spec/registries/native-combined-discovery-trial.md",
+        "rust/engine/spec/registries/native-combined-discovery-trial.json"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/interp/natives/array_source_capture.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "interp::natives::array_source_capture::tests::capture_work_keeps_first_values_and_charges_sorted_insertions": {
+      "case": "interp::natives::array_source_capture::tests::capture_work_keeps_first_values_and_charges_sorted_insertions",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/admission.rs",
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/array.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/dispatch.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/mod.rs",
+        "rust/engine/ironhorse-vm/src/interp/property/indexed.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/typed_sort_t1.rs",
+        "rust/engine/spec/registries/native-combined-discovery-trial.md",
+        "rust/engine/spec/registries/native-combined-discovery-trial.json"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/interp/natives/array_source_capture.rs",
       "suite": "ironhorse_vm",
       "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
     },
@@ -474,6 +730,106 @@
       "manifest": "rust/engine/Cargo.toml",
       "package": "ironhorse-vm",
       "source": "rust/engine/ironhorse-vm/src/interp/tests.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "interp::tests::intrinsic_identity::intrinsic_identity_boot_tags_are_unique_and_have_a_live_relation": {
+      "case": "interp::tests::intrinsic_identity::intrinsic_identity_boot_tags_are_unique_and_have_a_live_relation",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/tests.rs",
+        "rust/engine/ironhorse-vm/src/interp/boot.rs",
+        "rust/engine/ironhorse-vm/src/interp/intrinsic_order.rs",
+        "rust/engine/ironhorse-vm/src/interp/link.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/array.rs",
+        "rust/engine/ironhorse-vm/src/interp/persist.rs",
+        "rust/engine/ironhorse-vm/src/interp/roots.rs",
+        "rust/engine/ironhorse-vm/src/interp/state.rs"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/interp/tests/intrinsic_identity.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "interp::tests::intrinsic_identity::intrinsic_identity_full_link_aliases_and_accessors_survive_restore_and_partial_edits": {
+      "case": "interp::tests::intrinsic_identity::intrinsic_identity_full_link_aliases_and_accessors_survive_restore_and_partial_edits",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/tests.rs",
+        "rust/engine/ironhorse-vm/src/interp/boot.rs",
+        "rust/engine/ironhorse-vm/src/interp/intrinsic_order.rs",
+        "rust/engine/ironhorse-vm/src/interp/link.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/array.rs",
+        "rust/engine/ironhorse-vm/src/interp/persist.rs",
+        "rust/engine/ironhorse-vm/src/interp/roots.rs",
+        "rust/engine/ironhorse-vm/src/interp/state.rs"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/interp/tests/intrinsic_identity.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "interp::tests::intrinsic_identity::intrinsic_identity_lookup_requests_bound_full_and_sparse_pending_paths": {
+      "case": "interp::tests::intrinsic_identity::intrinsic_identity_lookup_requests_bound_full_and_sparse_pending_paths",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/tests.rs",
+        "rust/engine/ironhorse-vm/src/interp/boot.rs",
+        "rust/engine/ironhorse-vm/src/interp/intrinsic_order.rs",
+        "rust/engine/ironhorse-vm/src/interp/link.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/array.rs",
+        "rust/engine/ironhorse-vm/src/interp/persist.rs",
+        "rust/engine/ironhorse-vm/src/interp/roots.rs",
+        "rust/engine/ironhorse-vm/src/interp/state.rs"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/interp/tests/intrinsic_identity.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "interp::tests::intrinsic_identity::intrinsic_identity_restore_rejects_pruned_or_reused_metadata": {
+      "case": "interp::tests::intrinsic_identity::intrinsic_identity_restore_rejects_pruned_or_reused_metadata",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/tests.rs",
+        "rust/engine/ironhorse-vm/src/interp/boot.rs",
+        "rust/engine/ironhorse-vm/src/interp/intrinsic_order.rs",
+        "rust/engine/ironhorse-vm/src/interp/link.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/array.rs",
+        "rust/engine/ironhorse-vm/src/interp/persist.rs",
+        "rust/engine/ironhorse-vm/src/interp/roots.rs",
+        "rust/engine/ironhorse-vm/src/interp/state.rs"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/interp/tests/intrinsic_identity.rs",
       "suite": "ironhorse_vm",
       "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
     },
@@ -1131,7 +1487,8 @@
         "native_relink_slot_refusal_is_admission_before_guest_execution",
         "ironhorse_delivery::tests::changed_charging_points_refuse_restore_with_identical_weights",
         "sort_s1::profile_isolation",
-        "typed_sort::profile_isolation"
+        "typed_sort::profile_isolation",
+        "combined_discovery::combined_catalog_isolation"
       ],
       "node": "native-delivery-accounting",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -1159,7 +1516,17 @@
         "interp::natives::buffer::typed_sort_t1::typed_sort_t1_tests::scheduled_work",
         "interp::natives::buffer::typed_sort_t1::typed_sort_t1_tests::scratch_ceiling_after_fuel",
         "typed_sort::callable_comparator_control",
-        "typed_sort::price_and_fuel_matrix"
+        "typed_sort::price_and_fuel_matrix",
+        "array_sources::pending_json_names_preserve_conversion_receipts",
+        "combined_discovery::mixed_prices_rollback_and_replay",
+        "interp::natives::array::array_discovery_d1_tests::d1_guard_counts_shadow_searches_with_cold_and_warm_property_lookup",
+        "interp::natives::array::array_discovery_d1_tests::d1_guard_short_circuits_on_a_next_accessor_and_checks_each_visit",
+        "interp::natives::array::array_discovery_d1_tests::d1_iteration_observes_the_getter_result_and_receiver_mutation",
+        "interp::natives::array_source_capture::tests::capture_and_sorts_share_nested_scratch",
+        "interp::natives::array_source_capture::tests::capture_cancellation_between_move_blocks_releases_scratch",
+        "interp::natives::array_source_capture::tests::capture_growth_admits_old_and_new_capacity_together",
+        "interp::natives::array_source_capture::tests::capture_starts_only_after_backing_admission",
+        "interp::natives::array_source_capture::tests::capture_work_keeps_first_values_and_charges_sorted_insertions"
       ],
       "node": "native-delivery-accounting",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -1180,7 +1547,20 @@
         "interp::tests::canonical_array_index_key_ids_use_agreeing_symbol_tables",
         "interp::tests::pending_names_install_the_same_descriptors_as_a_full_link",
         "interp::tests::restored_duplicate_trigger_still_installs_its_implicit_dependency",
-        "interp::tests::pending_names_repair_omitted_history_for_an_existing_ordinary_global"
+        "interp::tests::pending_names_repair_omitted_history_for_an_existing_ordinary_global",
+        "combined_discovery::mixed_prices_rollback_and_replay",
+        "interp::natives::array::array_discovery_d1_tests::d1_guard_counts_shadow_searches_with_cold_and_warm_property_lookup",
+        "interp::natives::array::array_discovery_d1_tests::d1_guard_short_circuits_on_a_next_accessor_and_checks_each_visit",
+        "interp::natives::array::array_discovery_d1_tests::d1_iteration_observes_the_getter_result_and_receiver_mutation",
+        "interp::natives::array_source_capture::tests::capture_and_sorts_share_nested_scratch",
+        "interp::natives::array_source_capture::tests::capture_cancellation_between_move_blocks_releases_scratch",
+        "interp::natives::array_source_capture::tests::capture_growth_admits_old_and_new_capacity_together",
+        "interp::natives::array_source_capture::tests::capture_starts_only_after_backing_admission",
+        "interp::natives::array_source_capture::tests::capture_work_keeps_first_values_and_charges_sorted_insertions",
+        "interp::tests::intrinsic_identity::intrinsic_identity_boot_tags_are_unique_and_have_a_live_relation",
+        "interp::tests::intrinsic_identity::intrinsic_identity_full_link_aliases_and_accessors_survive_restore_and_partial_edits",
+        "interp::tests::intrinsic_identity::intrinsic_identity_lookup_requests_bound_full_and_sparse_pending_paths",
+        "interp::tests::intrinsic_identity::intrinsic_identity_restore_rejects_pruned_or_reused_metadata"
       ],
       "node": "native-array-item-attributes",
       "pending": "Independently verify push, indexed reads, sparse source admission and the cost of observable iteration."
@@ -1212,7 +1592,10 @@
         "ironhorse_delivery::tests::replay_detects_a_changed_receipt_or_effect",
         "ironhorse_delivery::tests::changed_charging_points_refuse_restore_with_identical_weights",
         "sort_s1::profile_isolation",
-        "typed_sort::profile_isolation"
+        "typed_sort::profile_isolation",
+        "combined_discovery::combined_catalog_isolation",
+        "interp::tests::intrinsic_identity::intrinsic_identity_full_link_aliases_and_accessors_survive_restore_and_partial_edits",
+        "interp::tests::intrinsic_identity::intrinsic_identity_restore_rejects_pruned_or_reused_metadata"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -1263,7 +1646,8 @@
         "write_and_restore_failures",
         "sort_s1::price_matrix",
         "sort_s1::staged_sort_replay",
-        "typed_sort::staged_replay_commit_and_abort"
+        "typed_sort::staged_replay_commit_and_abort",
+        "combined_discovery::mixed_prices_rollback_and_replay"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -1323,7 +1707,20 @@
         "interp::tests::canonical_array_index_key_ids_use_agreeing_symbol_tables",
         "interp::tests::pending_names_install_the_same_descriptors_as_a_full_link",
         "interp::tests::restored_duplicate_trigger_still_installs_its_implicit_dependency",
-        "interp::tests::pending_names_repair_omitted_history_for_an_existing_ordinary_global"
+        "interp::tests::pending_names_repair_omitted_history_for_an_existing_ordinary_global",
+        "combined_discovery::mixed_prices_rollback_and_replay",
+        "interp::natives::array::array_discovery_d1_tests::d1_guard_counts_shadow_searches_with_cold_and_warm_property_lookup",
+        "interp::natives::array::array_discovery_d1_tests::d1_guard_short_circuits_on_a_next_accessor_and_checks_each_visit",
+        "interp::natives::array::array_discovery_d1_tests::d1_iteration_observes_the_getter_result_and_receiver_mutation",
+        "interp::natives::array_source_capture::tests::capture_and_sorts_share_nested_scratch",
+        "interp::natives::array_source_capture::tests::capture_cancellation_between_move_blocks_releases_scratch",
+        "interp::natives::array_source_capture::tests::capture_growth_admits_old_and_new_capacity_together",
+        "interp::natives::array_source_capture::tests::capture_starts_only_after_backing_admission",
+        "interp::natives::array_source_capture::tests::capture_work_keeps_first_values_and_charges_sorted_insertions",
+        "interp::tests::intrinsic_identity::intrinsic_identity_boot_tags_are_unique_and_have_a_live_relation",
+        "interp::tests::intrinsic_identity::intrinsic_identity_full_link_aliases_and_accessors_survive_restore_and_partial_edits",
+        "interp::tests::intrinsic_identity::intrinsic_identity_lookup_requests_bound_full_and_sparse_pending_paths",
+        "interp::tests::intrinsic_identity::intrinsic_identity_restore_rejects_pruned_or_reused_metadata"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."

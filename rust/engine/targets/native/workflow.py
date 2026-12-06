@@ -37,9 +37,10 @@ REACTION_DIGESTS = {
     "setup-true.js": "078ed31c0e7344d864c1d3075090c5a797d280ab9612cab99e4dda2e1c818210",
 }
 ARRAY_INDEX_CASE = "interp::tests::canonical_array_index_key_ids_use_agreeing_symbol_tables"
+PENDING_JSON_CASE = "array_sources::pending_json_names_preserve_conversion_receipts"
 ARRAY_SOURCE_BOUNDARY_CASES = {
     "array_sources::inherited_data_preserves_sparse_admission",
-    "array_sources::pending_json_names_preserve_conversion_receipts",
+    PENDING_JSON_CASE,
     "array_sources::constructor_reads_every_index",
     "array_sources::push_creates_ordinary_items",
 }
@@ -51,7 +52,68 @@ PENDING_NAME_CASES = {
 PENDING_NAME_HELPERS = [f"{VM}/src/{path}" for path in (
     "interp/link.rs", "interp/realm.rs", "interp/shared_persist.rs", "symbols.rs",
 )]
-ARRAY_SOURCE_CASES = ARRAY_SOURCE_BOUNDARY_CASES | PENDING_NAME_CASES | {ARRAY_INDEX_CASE}
+INTRINSIC_PREFIX = "interp::tests::intrinsic_identity::intrinsic_identity_"
+INTRINSIC_RESTORE_CASES = {
+    INTRINSIC_PREFIX + "full_link_aliases_and_accessors_survive_restore_and_partial_edits",
+    INTRINSIC_PREFIX + "restore_rejects_pruned_or_reused_metadata",
+}
+INTRINSIC_CASES = INTRINSIC_RESTORE_CASES | {
+    INTRINSIC_PREFIX + "boot_tags_are_unique_and_have_a_live_relation",
+    INTRINSIC_PREFIX + "lookup_requests_bound_full_and_sparse_pending_paths",
+}
+INTRINSIC_HELPERS = [f"{VM}/src/interp/{path}" for path in (
+    "tests.rs", "boot.rs", "intrinsic_order.rs", "link.rs", "natives/array.rs",
+    "persist.rs", "roots.rs", "state.rs",
+)]
+COMBINED_FIXTURES = "rust/engine/targets/native/fixtures/native-combined-discovery"
+COMBINED_CONTRACT = "rust/engine/spec/registries/native-combined-discovery-trial"
+# The executed scripts and prices were frozen before D1 at 9ff1e9acf.
+COMBINED_DIGESTS = {
+    f"{COMBINED_FIXTURES}/mixed.js": "673ba4216319ef989efd32714266034703108d861e498fba8f9157293bc2717a",
+    f"{COMBINED_FIXTURES}/receipts.json": "159cebdb1363bec351a4a2963e3fb99dc76a94b9f15c2464dd79fc1e21525ad8",
+    f"{COMBINED_FIXTURES}/seed.js": "537bd6c31c7cbcc62a5bd213a5e4c20c908c5766faf32af5f1a2b111146440a0",
+    f"{COMBINED_CONTRACT}.json": "d575c6af3c356ce90270a190efbafe05452a408477cc1c2785f9e8f34e93fc3d",
+    f"{COMBINED_CONTRACT}.md": "87dead7af07b9c2c7716879214fdc32018eac03d18b6e42ab06d42658894a9ff",
+}
+COMBINED_GUARD_PREFIX = "interp::natives::array::array_discovery_d1_tests::"
+COMBINED_CAPTURE_PREFIX = "interp::natives::array_source_capture::tests::"
+COMBINED_GUARD_CASES = {
+    COMBINED_GUARD_PREFIX + case for case in (
+        "d1_guard_counts_shadow_searches_with_cold_and_warm_property_lookup",
+        "d1_guard_short_circuits_on_a_next_accessor_and_checks_each_visit",
+        "d1_iteration_observes_the_getter_result_and_receiver_mutation",
+    )
+}
+COMBINED_CAPTURE_CASES = {
+    COMBINED_CAPTURE_PREFIX + case for case in (
+        "capture_work_keeps_first_values_and_charges_sorted_insertions",
+        "capture_growth_admits_old_and_new_capacity_together",
+        "capture_cancellation_between_move_blocks_releases_scratch",
+        "capture_starts_only_after_backing_admission",
+        "capture_and_sorts_share_nested_scratch",
+    )
+}
+COMBINED_VM_CASES = COMBINED_GUARD_CASES | COMBINED_CAPTURE_CASES
+COMBINED_RUNTIME_HELPERS = [f"{VM}/src/interp/{path}" for path in (
+    "admission.rs", "delivery.rs", "natives/array.rs", "natives/dispatch.rs", "natives/mod.rs",
+    "property/indexed.rs",
+)]
+COMBINED_CAPTURE_SOURCE = f"{VM}/src/interp/natives/array_source_capture.rs"
+COMBINED_MIXED_CASE = "combined_discovery::mixed_prices_rollback_and_replay"
+COMBINED_CATALOG_CASE = "combined_discovery::combined_catalog_isolation"
+COMBINED_BOUNDARY_CASES = {COMBINED_MIXED_CASE, COMBINED_CATALOG_CASE}
+COMBINED_REQUIREMENTS = {
+    "IH-ACC-PROFILE-1": {COMBINED_CATALOG_CASE},
+    "IH-ACC-RECEIPT-1": COMBINED_VM_CASES | {COMBINED_MIXED_CASE},
+    "IH-ARR-SOURCE-1": COMBINED_VM_CASES | {COMBINED_MIXED_CASE},
+    "IH-DLV-IDENTITY-1": {COMBINED_CATALOG_CASE},
+    "IH-DLV-ROLLBACK-1": {COMBINED_MIXED_CASE},
+    "IH-DLV-WORK-1": COMBINED_VM_CASES | {COMBINED_MIXED_CASE},
+}
+ARRAY_SOURCE_CASES = (
+    ARRAY_SOURCE_BOUNDARY_CASES | PENDING_NAME_CASES | INTRINSIC_CASES
+    | COMBINED_REQUIREMENTS["IH-ARR-SOURCE-1"] | {ARRAY_INDEX_CASE}
+)
 TYPED_SORT_EXTENTS = "value::dirty_tests::typed_sort_subrange_loads_and_dirties_only_covering_extents"
 TYPED_SORT_UNIT_PREFIX = "interp::natives::buffer::typed_sort_t1::typed_sort_t1_tests::"
 TYPED_SORT_UNIT_CASES = {
@@ -85,7 +147,7 @@ TYPED_SORT_REQUIREMENTS = {
 }
 TYPED_SORT_CASES = set().union(*TYPED_SORT_REQUIREMENTS.values())
 TYPED_SORT_BOUNDARY_CASES = TYPED_SORT_CASES - TYPED_SORT_UNIT_SOURCES.keys()
-BOUNDARY_CASES = ARRAY_SOURCE_BOUNDARY_CASES | TYPED_SORT_BOUNDARY_CASES | {
+BOUNDARY_CASES = ARRAY_SOURCE_BOUNDARY_CASES | TYPED_SORT_BOUNDARY_CASES | COMBINED_BOUNDARY_CASES | {
     REACTION_CASE,
     "array_attributes::assignment_survives_publication",
     "sort_s1::price_matrix", "sort_s1::observable_coercions",
@@ -103,7 +165,7 @@ BOUNDARY_CASES = ARRAY_SOURCE_BOUNDARY_CASES | TYPED_SORT_BOUNDARY_CASES | {
     "matched_emit::matched_emit_margins_survive_sqlite_reopen",
     "relink_admission::a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation",
 }
-DELIVERY_CASES = BOUNDARY_CASES | TYPED_SORT_CASES | PENDING_NAME_CASES | {
+DELIVERY_CASES = BOUNDARY_CASES | TYPED_SORT_CASES | PENDING_NAME_CASES | INTRINSIC_CASES | COMBINED_VM_CASES | {
     ARRAY_INDEX_CASE,
     "interp::natives::array::sort_s1_tests::interruption_points",
     "interp::natives::array::sort_s1_tests::native_prices",
@@ -367,6 +429,13 @@ def audit_reaction_packet():
                 f"Promise reaction frozen input changed: {name}")
 
 
+def audit_combined_packet():
+    for name, expected in COMBINED_DIGESTS.items():
+        path = ROOT / name
+        require(path.is_file() and digest(path) == expected,
+                f"D1 frozen input changed: {name}")
+
+
 def current_sources():
     """Scan source directories directly, including source ignored by Git."""
     paths = set()
@@ -470,6 +539,19 @@ def audit_recipe(recipe, owned, witness_modes=MODES, review=None):
     require(set(delivery.get("IH-ARR-SOURCE-1", [])) == ARRAY_SOURCE_CASES and
             ARRAY_SOURCE_CASES <= set(delivery["IH-DLV-WORK-1"]),
             "incorrect Array source witness mapping")
+    require({
+        req: set(cases) & INTRINSIC_CASES
+        for req, cases in delivery.items() if INTRINSIC_CASES.intersection(cases)
+    } == {
+        "IH-ARR-SOURCE-1": INTRINSIC_CASES,
+        "IH-DLV-IDENTITY-1": INTRINSIC_RESTORE_CASES,
+        "IH-DLV-WORK-1": INTRINSIC_CASES,
+    }, "incorrect intrinsic identity witness mapping")
+    combined_cases = COMBINED_VM_CASES | COMBINED_BOUNDARY_CASES
+    require({
+        req: set(cases) & combined_cases
+        for req, cases in delivery.items() if combined_cases.intersection(cases)
+    } == COMBINED_REQUIREMENTS, "incorrect combined discovery witness mapping")
     require({req for req, cases in delivery.items() if REACTION_CASE in cases} == {
         "IH-ACC-RECEIPT-1", "IH-DLV-QUIESCENCE-1", "IH-DLV-ROLLBACK-1", "IH-DLV-WORK-1",
     }, "incorrect Promise reaction witness mapping")
@@ -633,6 +715,19 @@ def audit_witnesses(recipe, mode):
                         expected["helpers"].append(TYPED_SORT_ORACLE)
                     if module == "array_attributes":
                         expected["helpers"].append(ARRAY_ORACLE)
+                    if name == PENDING_JSON_CASE:
+                        expected["helpers"].extend(f"{VM}/src/interp/{path}" for path in
+                                                   ("boot.rs", "link.rs", "natives/array.rs"))
+                    if module == "combined_discovery":
+                        expected["helpers"].append("rust/endo/src/ironhorse_delivery.rs")
+                        if name == COMBINED_MIXED_CASE:
+                            expected["helpers"].extend([
+                                *COMBINED_RUNTIME_HELPERS, COMBINED_CAPTURE_SOURCE,
+                                SORT_ORACLE, TYPED_SORT_ORACLE, *sorted(COMBINED_DIGESTS),
+                            ])
+                        else:
+                            expected["helpers"].append(f"{VM}/src/interp/delivery.rs")
+                            expected["helpers"].append(f"{COMBINED_CONTRACT}.md")
                     if name == REACTION_CASE:
                         expected["helpers"].extend(
                             f"{REACTION_FIXTURES}/{file}" for file in sorted(REACTION_DIGESTS)
@@ -672,6 +767,29 @@ def audit_witnesses(recipe, mode):
                 if name in TYPED_SORT_UNIT_CASES:
                     expected["helpers"] = TYPED_SORT_UNIT_HELPERS
                 require(witness == expected, f"{name}: T1 unit configuration changed")
+            if name in INTRINSIC_CASES or name in COMBINED_VM_CASES:
+                if name in INTRINSIC_CASES:
+                    source = f"{VM}/src/interp/tests/intrinsic_identity.rs"
+                    helpers = INTRINSIC_HELPERS
+                elif name in COMBINED_GUARD_CASES:
+                    source = f"{VM}/tests/fixtures/array_discovery_d1.rs"
+                    helpers = [
+                        *COMBINED_RUNTIME_HELPERS, f"{VM}/src/property_index.rs",
+                        f"{COMBINED_CONTRACT}.md",
+                    ]
+                else:
+                    source = COMBINED_CAPTURE_SOURCE
+                    helpers = [
+                        *COMBINED_RUNTIME_HELPERS, f"{VM}/src/interp/natives/typed_sort_t1.rs",
+                        f"{COMBINED_CONTRACT}.md", f"{COMBINED_CONTRACT}.json",
+                    ]
+                require(witness == {
+                    "case": name, "kind": "lib", "cwd": "rust/engine", "source": source,
+                    "helpers": helpers, "target_source": f"{VM}/src/lib.rs",
+                    "manifest": "rust/engine/Cargo.toml", "lock": "rust/engine/Cargo.lock",
+                    "package": "ironhorse-vm", "features": ["consensus", "native-view-harden"],
+                    "suite": "ironhorse_vm",
+                }, f"{name}: intrinsic/discovery unit configuration changed")
             if name == ARRAY_INDEX_CASE or name in PENDING_NAME_CASES:
                 helpers = PENDING_NAME_HELPERS if name in PENDING_NAME_CASES else [f"{VM}/src/interp/property.rs"]
                 require(witness == {
@@ -862,6 +980,7 @@ def load(witness_modes=MODES):
     audit_typed_sort_packet()
     audit_array_packet()
     audit_reaction_packet()
+    audit_combined_packet()
     inventory = read_json(NATIVE / "ownership.json")
     recipe = native_recipe()
     audit_inventory(inventory, current_sources())
