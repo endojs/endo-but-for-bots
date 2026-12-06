@@ -2390,6 +2390,17 @@
         "IH-MAP-PUBLISH-1"
       ]
     },
+    "rust/engine/targets/native/fixtures/native-map-reference/checks.rs": {
+      "scope": "retained-review",
+      "owner": "Native Map checks",
+      "requirements": [
+        "IH-DLV-ROLLBACK-1",
+        "IH-MAP-EDIT-1",
+        "IH-MAP-ITER-1",
+        "IH-MAP-KEY-1",
+        "IH-MAP-PUBLISH-1"
+      ]
+    },
     "rust/engine/targets/native/map/budgets.json": {
       "scope": "retained-review",
       "owner": "native workflow",
