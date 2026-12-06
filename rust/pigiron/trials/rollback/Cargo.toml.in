@@ -1,0 +1,20 @@
+[package]
+name = "paired-rollback"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+pigiron = { path = "PIGIRON_ROOT/rust/pigiron", features = ["native-sqlite", "native-finalization"] }
+ironhorse-store-sqlite = { path = "IRONHORSE_ROOT/rust/endo/ironhorse-store-sqlite" }
+ironhorse-vm = { path = "IRONHORSE_ROOT/rust/engine/ironhorse-vm", features = ["consensus", "store-integrity"] }
+ironhorse-compile = { path = "IRONHORSE_ROOT/rust/engine/ironhorse-compile" }
+ironhorse-snapshot = { path = "IRONHORSE_ROOT/rust/engine/ironhorse-snapshot" }
+rusqlite = { version = "0.31", features = ["bundled"] }
+ironhorse-runtime = { path = "IRONHORSE_ROOT/rust/engine/ironhorse-runtime" }
+
+[features]
+default = ["ironhorse-engine"]
+ironhorse-engine = []
