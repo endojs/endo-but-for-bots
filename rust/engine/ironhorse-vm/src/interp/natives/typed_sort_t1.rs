@@ -100,7 +100,8 @@ impl Interp {
             raw: self.meter.delivery.as_ref().unwrap().raw,
             passed: result.is_ok(),
         });
-        result
+        result?;
+        Ok(())
     }
 
     pub(super) fn typed_sort_t1(

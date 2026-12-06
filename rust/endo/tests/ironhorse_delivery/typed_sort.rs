@@ -463,6 +463,18 @@ fn callable_comparator_control() {
             }} catch (error) {{
                 emit(new Uint8Array([error]));
             }}
+            const operation = Uint8Array.prototype.{method};
+            function rejectedAs(receiver, comparator) {{
+                try {{ operation.call(receiver, comparator); }}
+                catch (error) {{ if (error instanceof TypeError) return error.message; }}
+                return null;
+            }}
+            const receiverError = rejectedAs({{}}, undefined);
+            const comparatorError = rejectedAs(input, 0);
+            const both = rejectedAs({{}}, 0);
+            emit(new Uint8Array([receiverError !== null && comparatorError !== null &&
+                receiverError !== comparatorError && both ===
+                    ("{method}" === "sort" ? receiverError : comparatorError) ? 1 : 0]));
         }}"#
         );
         let entries = [("case", script.as_str())];
@@ -485,7 +497,8 @@ fn callable_comparator_control() {
                 &[2, 1],
                 &[2],
                 final_bytes,
-                &[41]
+                &[41],
+                &[1]
             ],
             "{method}"
         );
