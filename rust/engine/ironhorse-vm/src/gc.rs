@@ -255,6 +255,7 @@ pub(crate) fn mark_full<E>(
     mut newly_marked: impl FnMut() -> Result<(), E>,
 ) -> Result<(), E> {
     // --- mark (worklist trace, cycle-safe via the mark bit) ---
+    slots.hydrate_free_list();
     slots.clear_marks();
     let mut worklist: Vec<SlotIndex> = Vec::new();
     for &r in roots {

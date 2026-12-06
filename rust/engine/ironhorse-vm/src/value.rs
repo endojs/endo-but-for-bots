@@ -175,11 +175,14 @@ pub const XS_NO_ID: u16 = 0;
 /// version bump.
 pub const SLOTS_PER_PAGE: u32 = 256;
 
+/// Ordered free slot IDs per packed snapshot segment.
+pub const FREE_SLOTS_PER_SEGMENT: usize = 4096;
+
 /// Chunk-arena bytes per dirty-tracking extent (same ownership and
 /// versioning discipline as [`SLOTS_PER_PAGE`]).
 pub const CHUNK_EXTENT_BYTES: u32 = 64 * 1024;
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
@@ -219,6 +222,23 @@ pub trait PageSource {
         panic!("lazy heap fault: slot record {index} {reason}")
     }
 
+    /// Read a segment from the generation that owns the committed free
+    /// inventory. The source must establish that its packed order and
+    /// membership projection describe the same inventory.
+    fn free_slot_segment(&self, segment: u32, _entries: usize) -> Vec<u32> {
+        panic!("page source does not support free slot segment {segment}")
+    }
+
+    /// Query that same generation's free membership, independently of order.
+    fn is_committed_slot_free(&self, index: u32) -> bool {
+        panic!("page source does not support free slot membership for {index}")
+    }
+
+    /// Report malformed allocator data on the source's ordinary fault path.
+    fn invalid_free_slot_segment(&self, segment: u32, reason: &'static str) -> ! {
+        panic!("lazy heap fault: free slot segment {segment} {reason}")
+    }
+
     /// Whether this pinned backing certifies a complete, empty chunk free list.
     /// An unknown or unindexed layout retains ordinary header discovery.
     fn has_no_reusable_chunks(&self) -> bool {
@@ -247,13 +267,50 @@ impl BackingCommitAuthority {
         chunk_len: usize,
         source: Rc<dyn PageSource>,
     ) -> Result<(SlotArena, ChunkArena, Self), SlotArenaImageError> {
-        let mut slots = SlotArena::try_lazy_from_parts(
+        let slots = SlotArena::try_lazy_from_parts(
             slot_count,
             free,
             live,
             source.clone(),
             chunk_len as u64,
         )?;
+        Ok(Self::pair_arenas(slots, chunk_len, source))
+    }
+
+    /// Establish an indexed backing whose source certifies the packed free
+    /// order and membership for its current generation. The source must keep
+    /// answering for that generation until this authority acknowledges the
+    /// next paired commit. No allocator data is read during construction.
+    pub fn lazy_arenas_with_ordered_free(
+        slot_count: u32,
+        free_len: usize,
+        live: u32,
+        chunk_len: usize,
+        source: Rc<dyn PageSource>,
+    ) -> Result<(SlotArena, ChunkArena, Self), SlotArenaImageError> {
+        if !source.supports_slot_records() {
+            return Err(SlotArenaImageError::OrderedFreeRequiresSlotRecords);
+        }
+        if slot_count.checked_sub(live).map(|count| count as usize) != Some(free_len) {
+            return Err(SlotArenaImageError::LiveFreeAccounting);
+        }
+        let slots = SlotArena::build_lazy(
+            slot_count,
+            Vec::new(),
+            Some(OrderedFree::new(free_len)),
+            SlotMarks::new(0, true),
+            live,
+            source.clone(),
+            chunk_len as u64,
+        );
+        Ok(Self::pair_arenas(slots, chunk_len, source))
+    }
+
+    fn pair_arenas(
+        mut slots: SlotArena,
+        chunk_len: usize,
+        source: Rc<dyn PageSource>,
+    ) -> (SlotArena, ChunkArena, Self) {
         let mut chunks = ChunkArena::lazy_from_parts(chunk_len, source);
         let identity = Rc::new(());
         slots
@@ -262,7 +319,7 @@ impl BackingCommitAuthority {
             .expect("fresh lazy arena")
             .commit_identity = Some(identity.clone());
         chunks.commit_identity = Some(identity.clone());
-        Ok((slots, chunks, Self { identity }))
+        (slots, chunks, Self { identity })
     }
 
     pub(crate) fn authorizes(&self, slots: &SlotArena, chunks: &ChunkArena) -> bool {
@@ -438,7 +495,7 @@ struct SlotBacking {
 impl SlotBacking {
     /// Check a faulted row against the arena before installing it: its
     /// exact length, and every live record's references against the
-    /// committed geometry and the LIVE free map (`free_marks`). This is a
+    /// committed geometry and the LIVE free membership. This is a
     /// guard against engine bugs, not a check on the store, which the
     /// store-seam design's trust model trusts: in a correct engine no
     /// live record references a free slot, so a stored row that does
@@ -447,7 +504,7 @@ impl SlotBacking {
     /// to a slot free in the store that a crank has reused since, and one
     /// out of range when its row was committed that a later commit's
     /// growth has brought into range.
-    fn validate_records(&self, page: u32, records: &[Slot], free_marks: &SlotMarks) {
+    fn validate_records(&self, page: u32, records: &[Slot], is_free: impl Fn(u32) -> bool + Copy) {
         let start = page as usize * SLOTS_PER_PAGE as usize;
         // Exact length, both directions: a short row would silently
         // leave placeholder records marked resident; a long row would overrun.
@@ -460,14 +517,14 @@ impl SlotBacking {
             records.len(),
         );
         for (k, slot) in records.iter().enumerate() {
-            self.validate_record((start + k) as u32, slot, free_marks);
+            self.validate_record((start + k) as u32, slot, is_free);
         }
     }
 
-    fn validate_record(&self, index: u32, s: &Slot, free_marks: &SlotMarks) {
+    fn validate_record(&self, index: u32, s: &Slot, is_free: impl Fn(u32) -> bool + Copy) {
         // Freed records keep stale edges and offsets after compaction. Their
         // bytes are preserved for exact export and never interpreted.
-        if free_marks.contains(index) {
+        if is_free(index) {
             return;
         }
         s.each_ref_slot(|r| {
@@ -476,7 +533,7 @@ impl SlotBacking {
                     self.source
                         .invalid_slot_record(index, "holds an out-of-arena reference");
                 }
-                if free_marks.contains(r.0) {
+                if is_free(r.0) {
                     self.source
                         .invalid_slot_record(index, "references a free slot");
                 }
@@ -491,7 +548,12 @@ impl SlotBacking {
         }
     }
 
-    fn get_record(&self, point: &SlotRecordBacking, index: u32, free_marks: &SlotMarks) -> Slot {
+    fn get_record(
+        &self,
+        point: &SlotRecordBacking,
+        index: u32,
+        is_free: impl Fn(u32) -> bool + Copy,
+    ) -> Slot {
         if let Some(slot) = point.records.borrow().get(&index).copied() {
             point.cache_reads.set(point.cache_reads.get() + 1);
             return slot;
@@ -501,7 +563,7 @@ impl SlotBacking {
             .source_read_attempts
             .set(point.source_read_attempts.get() + 1);
         let slot = self.source.slot_record(index);
-        self.validate_record(index, &slot, free_marks);
+        self.validate_record(index, &slot, is_free);
         point.records.borrow_mut().insert(index, slot);
         slot
     }
@@ -983,7 +1045,10 @@ pub struct SlotArena {
     /// dispatches on `lazy`, which the detached hot path already
     /// branched on, so eager machines keep their exact pre-H1 path.
     slots: Vec<Cell<Slot>>,
+    /// Entire free list for eager arenas, or the local suffix of an ordered
+    /// backed inventory.
     free: Vec<u32>,
+    ordered_free: Option<OrderedFree>,
     /// The free list's low-water mark: the shortest the list has been
     /// since the last [`SlotArena::acknowledge_free_list`], or since the
     /// arena was built, when it starts at the list's length. The list
@@ -995,13 +1060,8 @@ pub struct SlotArena {
     /// The identity the current [`FreeListAck`] carries, replaced by each
     /// acknowledgement. A new arena's is carried by none.
     free_ack: Rc<()>,
-    /// Twin of `free` as one bit per record, kept in exact sync by
-    /// every free-list writer: `free` keeps the LIFO reuse order the
-    /// snapshot serializes; this bitmap answers "is `i` free?" in O(1).
-    /// Without it the sweep and the page-granular partial collector
-    /// scan the free `Vec` per record — O(records x free-list length),
-    /// quadratic on exactly the large-free-list heaps the segmented
-    /// free list (store seam phase 9) exists to support.
+    /// Whole-list membership for eager arenas and hydrated collections.
+    /// An ordered backed inventory consults its overlay and source instead.
     free_marks: SlotMarks,
     /// One mark bit per slot, used by the mark-sweep collector. A slot
     /// is never both free and marked; the collector clears all marks
@@ -1040,6 +1100,34 @@ pub struct SlotArena {
     lazy: Option<SlotBacking>,
 }
 
+struct OrderedFree {
+    /// The length in the paired committed generation, needed for the exact
+    /// width of its last segment even after local changes.
+    committed: usize,
+    /// The leading entries still served by the source. Either the original
+    /// length or segment aligned. The arena's vector holds the rest.
+    prefix: usize,
+    /// Membership after local pops and pushes. Both states must shadow the
+    /// committed projection, including a live slot reused from the prefix.
+    overrides: BTreeMap<u32, bool>,
+    /// Collection moves the full inventory into the arena's vector and marks.
+    hydrated: bool,
+    /// Whole-image readers borrow the list without changing checkpoint dirt.
+    full: OnceCell<(Vec<u32>, SlotMarks)>,
+}
+
+impl OrderedFree {
+    fn new(len: usize) -> Self {
+        Self {
+            committed: len,
+            prefix: len,
+            overrides: BTreeMap::new(),
+            hydrated: false,
+            full: OnceCell::new(),
+        }
+    }
+}
+
 impl Default for SlotArena {
     fn default() -> Self {
         Self::new()
@@ -1053,6 +1141,7 @@ pub enum SlotArenaImageError {
     FreeIndexOutOfRange,
     DuplicateFreeIndex,
     LiveFreeAccounting,
+    OrderedFreeRequiresSlotRecords,
 }
 
 impl std::fmt::Display for SlotArenaImageError {
@@ -1093,6 +1182,7 @@ impl SlotArena {
             property_index: RefCell::default(),
             slots: Vec::new(),
             free: Vec::new(),
+            ordered_free: None,
             free_low: 0,
             free_ack: Rc::default(),
             free_marks: SlotMarks::new(0, false),
@@ -1132,19 +1222,43 @@ impl SlotArena {
     ) -> Result<SlotArena, SlotArenaImageError> {
         let sparse = source.supports_slot_records();
         let free_marks = Self::image_free_marks(slot_count as usize, &free, live, sparse)?;
+        Ok(Self::build_lazy(
+            slot_count,
+            free,
+            None,
+            free_marks,
+            live,
+            source,
+            chunk_bound,
+        ))
+    }
+
+    fn build_lazy(
+        slot_count: u32,
+        free: Vec<u32>,
+        ordered_free: Option<OrderedFree>,
+        free_marks: SlotMarks,
+        live: u32,
+        source: Rc<dyn PageSource>,
+        chunk_bound: u64,
+    ) -> SlotArena {
+        let sparse = matches!(free_marks, SlotMarks::Sparse(_));
         let point = sparse.then(SlotRecordBacking::default);
         let pages = if point.is_some() {
             0
         } else {
             slot_count.div_ceil(SLOTS_PER_PAGE) as usize
         };
-        Ok(SlotArena {
+        SlotArena {
             ceiling: DEFAULT_SLOT_CEILING,
             snapshot_dirt: Rc::default(),
             property_index: RefCell::default(),
             slots: Vec::new(),
-            free_low: free.len(),
+            free_low: ordered_free
+                .as_ref()
+                .map_or(free.len(), |order| order.prefix),
             free,
+            ordered_free,
             free_ack: Rc::default(),
             free_marks,
             marks: SlotMarks::new(slot_count as usize, sparse),
@@ -1163,7 +1277,7 @@ impl SlotArena {
                 pages: RefCell::new((0..pages).map(|_| None).collect()),
                 count: Cell::new(slot_count),
             }),
-        })
+        }
     }
 
     /// Fault page `page` in if a backing is attached and the page is
@@ -1186,7 +1300,7 @@ impl SlotArena {
             let end = start.saturating_add(SLOTS_PER_PAGE).min(self.capacity());
             for index in start..end {
                 if !point.records.borrow().contains_key(&index) {
-                    backing.get_record(point, index, &self.free_marks);
+                    backing.get_record(point, index, |i| self.is_free(i));
                 }
             }
             return;
@@ -1200,7 +1314,7 @@ impl SlotArena {
             return;
         }
         let records = backing.source.slot_page(page);
-        backing.validate_records(page, &records, &self.free_marks);
+        backing.validate_records(page, &records, |i| self.is_free(i));
         let start = page as usize * SLOTS_PER_PAGE as usize;
         for (k, s) in records.into_iter().enumerate() {
             backing.set(start + k, s);
@@ -1338,6 +1452,13 @@ impl SlotArena {
     /// arena without a `&mut` ripple through the snapshot surface.
     pub fn ensure_all_resident(&self) {
         if let Some(backing) = &self.lazy {
+            if self
+                .ordered_free
+                .as_ref()
+                .is_some_and(|order| !order.hydrated)
+            {
+                self.free_list();
+            }
             let pages = if backing.point.is_some() {
                 self.capacity().div_ceil(SLOTS_PER_PAGE)
             } else {
@@ -1354,6 +1475,7 @@ impl SlotArena {
     /// faults from the backing again. No-op on a detached arena.
     pub fn abandon_backing(&mut self) {
         if self.lazy.is_some() {
+            self.hydrate_free_list();
             self.ensure_all_resident();
             if let Some(point) = self.lazy.as_mut().and_then(|b| b.point.as_mut()) {
                 point.abandoned = true;
@@ -1446,25 +1568,27 @@ impl SlotArena {
 
     /// Allocate a slot, reusing the free list first (XS semantics).
     pub fn alloc(&mut self, slot: Slot) -> SlotIndex {
-        if self.capacity() > self.ceiling
-            || (self.free.is_empty() && self.capacity() >= self.ceiling)
-        {
+        let reuse = self.free_list_len() != 0;
+        if self.capacity() > self.ceiling || (!reuse && self.capacity() >= self.ceiling) {
             slot_heap_exhausted();
         }
         // The ceiling admitted the slot; a failure to grow the record
         // vectors now is the host allocator's.
-        if self.free.is_empty()
+        if !reuse
             && ((self.lazy.is_none() && self.slots.try_reserve(1).is_err())
                 || !self.free_marks.try_grow()
                 || !self.marks.try_grow())
         {
             host_allocation_failed();
         }
+        if reuse && self.free.is_empty() {
+            self.load_free_tail();
+        }
         self.snapshot_dirt.content();
         self.snapshot_dirt.liveness();
         self.live += 1;
         if let Some(i) = self.free.pop() {
-            self.free_low = self.free_low.min(self.free.len());
+            self.free_low = self.free_low.min(self.free_list_len());
             self.property_index.get_mut().free(SlotIndex(i));
             // Fault the page first: overwriting one record of a
             // non-resident page and then marking nothing would let a
@@ -1482,7 +1606,7 @@ impl SlotArena {
                 },
                 None => self.slots[i as usize].set(slot),
             }
-            self.free_marks.remove(i);
+            self.set_free(i, false);
             self.marks.remove(i);
             self.mark_dirty_slot(i);
             SlotIndex(i)
@@ -1518,10 +1642,17 @@ impl SlotArena {
         );
         assert!(!self.is_free(index.0), "double free of slot");
         let live = self.live.checked_sub(1).expect("slot live count underflow");
+        if self
+            .ordered_free
+            .as_ref()
+            .is_some_and(|order| order.prefix % FREE_SLOTS_PER_SEGMENT != 0)
+        {
+            self.load_free_tail();
+        }
         self.snapshot_dirt.liveness();
         self.property_index.get_mut().free(index);
         self.free.push(index.0);
-        self.free_marks.insert(index.0);
+        self.set_free(index.0, true);
         self.live = live;
     }
 
@@ -1532,7 +1663,7 @@ impl SlotArena {
         debug_assert!(!self.is_free(index.0), "access to free slot");
         if let Some(b) = &self.lazy {
             if let Some(point) = &b.point {
-                return b.get_record(point, index.0, &self.free_marks);
+                return b.get_record(point, index.0, |i| self.is_free(i));
             }
             self.ensure_page_resident(index.0 / SLOTS_PER_PAGE);
             return b.get(index.0 as usize);
@@ -1552,7 +1683,7 @@ impl SlotArena {
                     if point.records.borrow().contains_key(&index.0) {
                         point.cache_reads.set(point.cache_reads.get() + 1);
                     } else {
-                        b.get_record(point, index.0, &self.free_marks);
+                        b.get_record(point, index.0, |i| self.is_free(i));
                     }
                 }
                 None => self.ensure_page_resident(index.0 / SLOTS_PER_PAGE),
@@ -1648,7 +1779,37 @@ impl SlotArena {
     /// never-live record). The separate membership index avoids walking
     /// the ordered free list, which the collector queries once per record.
     fn is_free(&self, i: u32) -> bool {
+        if let Some(order) = &self.ordered_free {
+            if !order.hydrated {
+                if let Some((_, marks)) = order.full.get() {
+                    return marks.contains(i);
+                }
+                if let Some(&free) = order.overrides.get(&i) {
+                    return free;
+                }
+                if order.committed == 0 {
+                    return false;
+                }
+                let backing = self.lazy.as_ref().expect("ordered free backing");
+                return i < backing.snapshot_count && backing.source.is_committed_slot_free(i);
+            }
+        }
         self.free_marks.contains(i)
+    }
+
+    fn set_free(&mut self, index: u32, free: bool) {
+        if let Some(order) = &mut self.ordered_free {
+            order.full.take();
+            if !order.hydrated {
+                order.overrides.insert(index, free);
+                return;
+            }
+        }
+        if free {
+            self.free_marks.insert(index);
+        } else {
+            self.free_marks.remove(index);
+        }
     }
 
     /// Sweep: every allocated slot that is not marked and not already
@@ -1662,6 +1823,7 @@ impl SlotArena {
     /// side-table entries keyed by it (the GC side-table liveness
     /// contract) — same deterministic index order as [`Self::sweep`].
     pub fn sweep_each(&mut self, swept: &mut dyn FnMut(SlotIndex)) -> u32 {
+        self.hydrate_free_list();
         let mut reclaimed = 0u32;
         for i in 0..self.capacity() {
             if !self.marks.contains(i) && !self.is_free(i) {
@@ -1752,7 +1914,15 @@ impl SlotArena {
     }
 
     fn slot_bookkeeping_bytes(&self) -> usize {
-        self.free.capacity() * std::mem::size_of::<u32>()
+        let inspection = self
+            .ordered_free
+            .as_ref()
+            .and_then(|order| order.full.get())
+            .map_or(0, |(free, marks)| {
+                free.capacity() * std::mem::size_of::<u32>() + marks.dense_bytes()
+            });
+        inspection
+            + self.free.capacity() * std::mem::size_of::<u32>()
             + self.free_marks.dense_bytes()
             + self.marks.dense_bytes()
             + self.dirty.capacity()
@@ -1760,7 +1930,14 @@ impl SlotArena {
     }
 
     fn sparse_slot_bytes(&self, point: &SlotRecordBacking) -> usize {
-        point.entry_bytes() + self.free_marks.sparse_entry_bytes() + self.marks.sparse_entry_bytes()
+        let overrides = self
+            .ordered_free
+            .as_ref()
+            .map_or(0, |order| order.overrides.len());
+        point.entry_bytes()
+            + self.free_marks.sparse_entry_bytes()
+            + self.marks.sparse_entry_bytes()
+            + overrides * std::mem::size_of::<(u32, bool)>()
     }
 
     // --- snapshot support (see `ironhorse-snapshot`) ---
@@ -1805,7 +1982,7 @@ impl SlotArena {
     fn read(&self, i: usize) -> Slot {
         match &self.lazy {
             Some(b) => match &b.point {
-                Some(point) => b.get_record(point, i as u32, &self.free_marks),
+                Some(point) => b.get_record(point, i as u32, |i| self.is_free(i)),
                 None => b.get(i),
             },
             None => self.slots[i].get(),
@@ -1868,7 +2045,116 @@ impl SlotArena {
     /// original would have — keeping post-restore allocation deterministic.
     #[inline]
     pub fn free_list(&self) -> &[u32] {
-        &self.free
+        match &self.ordered_free {
+            Some(order) if !order.hydrated => &self.full_ordered_free(order).0,
+            _ => &self.free,
+        }
+    }
+
+    /// Length of the ordered inventory without loading any segment.
+    #[inline]
+    pub fn free_list_len(&self) -> usize {
+        self.free.len() + self.ordered_free.as_ref().map_or(0, |order| order.prefix)
+    }
+
+    /// Copy one logical segment of the free list. Surviving segments
+    /// affected by a pop or push are already local, so a paired checkpoint
+    /// can serialize those segments while it holds the store borrow.
+    pub fn free_list_segment(&self, segment: u32) -> Vec<u32> {
+        let Some(start) = (segment as usize).checked_mul(FREE_SLOTS_PER_SEGMENT) else {
+            return Vec::new();
+        };
+        let end = start
+            .saturating_add(FREE_SLOTS_PER_SEGMENT)
+            .min(self.free_list_len());
+        if start >= end {
+            return Vec::new();
+        }
+        if let Some(order) = &self.ordered_free {
+            if start < order.prefix {
+                if let Some((free, _)) = order.full.get() {
+                    return free[start..end].to_vec();
+                }
+                return self.committed_free_segment(order, segment);
+            }
+            return self.free[start - order.prefix..end - order.prefix].to_vec();
+        }
+        self.free[start..end].to_vec()
+    }
+
+    fn committed_free_segment(&self, order: &OrderedFree, segment: u32) -> Vec<u32> {
+        let start = segment as usize * FREE_SLOTS_PER_SEGMENT;
+        let expected = (order.committed - start).min(FREE_SLOTS_PER_SEGMENT);
+        let backing = self.lazy.as_ref().expect("ordered free backing");
+        let source = &backing.source;
+        let free = source.free_slot_segment(segment, expected);
+        if free.len() != expected {
+            source.invalid_free_slot_segment(segment, "has the wrong number of entries");
+        }
+        if free.iter().any(|&i| i >= backing.snapshot_count) {
+            source.invalid_free_slot_segment(segment, "contains an out-of-arena index");
+        }
+        free
+    }
+
+    /// Move the last committed segment to the front of the local tail.
+    /// Called with an empty tail, either to pop or to extend a partial
+    /// segment. A failed fault leaves the prefix and tail untouched.
+    fn load_free_tail(&mut self) {
+        let order = self.ordered_free.as_ref().expect("ordered free backing");
+        debug_assert!(self.free.is_empty());
+        let segment = (order.prefix - 1) / FREE_SLOTS_PER_SEGMENT;
+        self.free = self.free_list_segment(segment as u32);
+        self.ordered_free
+            .as_mut()
+            .expect("ordered free backing")
+            .prefix = segment * FREE_SLOTS_PER_SEGMENT;
+    }
+
+    fn full_ordered_free<'a>(&self, order: &'a OrderedFree) -> &'a (Vec<u32>, SlotMarks) {
+        order.full.get_or_init(|| {
+            let mut free = Vec::with_capacity(self.free_list_len());
+            for segment in 0..order.prefix.div_ceil(FREE_SLOTS_PER_SEGMENT) {
+                free.extend(self.committed_free_segment(order, segment as u32));
+            }
+            free.extend_from_slice(&self.free);
+            let marks = Self::image_free_marks(self.capacity() as usize, &free, self.live, false)
+                .unwrap_or_else(|_| {
+                    self.lazy
+                        .as_ref()
+                        .expect("ordered free backing")
+                        .source
+                        .invalid_free_slot_segment(0, "does not form a valid inventory")
+                });
+            (free, marks)
+        })
+    }
+
+    /// Establish full liveness before a capacity-wide walk. The native
+    /// collection calls this only after its admission checks.
+    pub(crate) fn hydrate_free_list(&mut self) {
+        if self
+            .ordered_free
+            .as_ref()
+            .is_none_or(|order| order.hydrated)
+        {
+            return;
+        }
+        self.free_list();
+        let order = self.ordered_free.as_mut().expect("ordered free backing");
+        (self.free, self.free_marks) = order.full.take().expect("inspected ordered free list");
+        order.prefix = 0;
+        order.overrides.clear();
+        order.hydrated = true;
+    }
+
+    pub(crate) fn advance_ordered_free(&mut self) {
+        let len = self.free_list_len();
+        if let Some(order) = &mut self.ordered_free {
+            *order = OrderedFree::new(len);
+            self.free = Vec::new();
+            self.free_marks = SlotMarks::new(0, true);
+        }
     }
 
     /// Acknowledge the free list as the store now holds it, after a
@@ -1877,7 +2163,7 @@ impl SlotArena {
     /// restored from the store is adopted with
     /// [`SlotArena::free_list_baseline`] instead.
     pub fn acknowledge_free_list(&mut self) -> FreeListAck {
-        self.free_low = self.free.len();
+        self.free_low = self.free_list_len();
         self.free_ack = Rc::new(());
         FreeListAck {
             identity: self.free_ack.clone(),
@@ -1932,6 +2218,7 @@ impl SlotArena {
             slots: slots.into_iter().map(Cell::new).collect(),
             free_low: free.len(),
             free,
+            ordered_free: None,
             free_ack: Rc::default(),
             free_marks,
             marks,
@@ -3714,6 +4001,122 @@ mod dirty_tests {
         assert_eq!(arena.resident_extent_count(), 0);
         assert!(arena.dirty_extents().is_empty());
         assert!(arena.unbacked.is_empty());
+    }
+
+    #[test]
+    fn ordered_free_stages_cross_segment_pops_and_appends_locally() {
+        struct FreeSource {
+            free: RefCell<Vec<u32>>,
+            segments: RefCell<Vec<u32>>,
+            bad_width: Cell<bool>,
+        }
+
+        impl PageSource for FreeSource {
+            fn supports_slot_records(&self) -> bool {
+                true
+            }
+
+            fn slot_page(&self, _: u32) -> Vec<Slot> {
+                panic!("unexpected slot page");
+            }
+
+            fn chunk_extent(&self, _: u32) -> Vec<u8> {
+                panic!("unexpected chunk extent");
+            }
+
+            fn free_slot_segment(&self, segment: u32, entries: usize) -> Vec<u32> {
+                self.segments.borrow_mut().push(segment);
+                if self.bad_width.get() {
+                    return Vec::new();
+                }
+                let start = segment as usize * FREE_SLOTS_PER_SEGMENT;
+                self.free.borrow()[start..start + entries].to_vec()
+            }
+
+            fn is_committed_slot_free(&self, index: u32) -> bool {
+                let free = self.free.borrow();
+                assert!(!free.is_empty(), "known empty inventory needs no probe");
+                free.contains(&index)
+            }
+        }
+
+        let boundary = FREE_SLOTS_PER_SEGMENT as u32;
+        let source = Rc::new(FreeSource {
+            free: RefCell::new((0..=2 * boundary).collect()),
+            segments: RefCell::default(),
+            bad_width: Cell::new(false),
+        });
+        let (mut arena, _, _) = BackingCommitAuthority::lazy_arenas_with_ordered_free(
+            2 * boundary + 2,
+            2 * FREE_SLOTS_PER_SEGMENT + 1,
+            1,
+            0,
+            source.clone(),
+        )
+        .unwrap();
+        let ack = arena.free_list_baseline();
+        let live = SlotIndex(2 * boundary + 1);
+        assert!(!arena.is_free_index(live));
+        assert!(source.segments.borrow().is_empty());
+
+        // The allocation faults before changing guest-visible allocator state.
+        source.bad_width.set(true);
+        assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            arena.alloc(Slot::integer(1))
+        }))
+        .is_err());
+        assert_eq!(arena.live_count(), 1);
+        assert_eq!(
+            arena.free_list_unchanged_prefix(&ack),
+            Some(2 * FREE_SLOTS_PER_SEGMENT + 1)
+        );
+        source.bad_width.set(false);
+        source.segments.borrow_mut().clear();
+
+        assert_eq!(arena.alloc(Slot::integer(1)), SlotIndex(2 * boundary));
+        assert_eq!(arena.alloc(Slot::integer(2)), SlotIndex(2 * boundary - 1));
+        assert!(!arena.is_free_index(SlotIndex(2 * boundary)));
+        arena.free(live);
+        assert!(arena.is_free_index(live));
+        assert_eq!(
+            arena.free_list_unchanged_prefix(&ack),
+            Some(2 * FREE_SLOTS_PER_SEGMENT - 1)
+        );
+        let dirty = arena.free_list_segment(1);
+        assert_eq!(dirty.last(), Some(&live.0));
+        assert!(arena.free_list_segment(2).is_empty());
+        assert_eq!(&*source.segments.borrow(), &[2, 1]);
+
+        // A paired successor owns the revised order and projection. The next
+        // allocation should read its tail and ignore the predecessor overlay.
+        source.free.borrow_mut().truncate(FREE_SLOTS_PER_SEGMENT);
+        source.free.borrow_mut().extend(dirty);
+        arena.acknowledge_free_list();
+        arena.advance_ordered_free();
+        assert_eq!(arena.alloc(Slot::integer(3)), live);
+        assert_eq!(&*source.segments.borrow(), &[2, 1, 1]);
+        arena.hydrate_free_list();
+        assert_eq!(&*source.segments.borrow(), &[2, 1, 1, 0]);
+        assert_eq!(arena.free_list().last(), Some(&(2 * boundary - 2)));
+
+        source.free.borrow_mut().pop();
+        arena.acknowledge_free_list();
+        arena.advance_ordered_free();
+        arena.free(live);
+        assert_eq!(arena.free_list_segment(1).last(), Some(&live.0));
+        assert!(arena.free_list_segment(u32::MAX).is_empty());
+        assert_eq!(&*source.segments.borrow(), &[2, 1, 1, 0, 1]);
+
+        source.free.borrow_mut().clear();
+        let (mut empty, _, _) =
+            BackingCommitAuthority::lazy_arenas_with_ordered_free(1, 0, 1, 0, source.clone())
+                .unwrap();
+        assert!(!empty.is_free_index(SlotIndex(0)));
+        empty.free(SlotIndex(0));
+        assert!(empty.is_free_index(SlotIndex(0)));
+        assert_eq!(empty.alloc(Slot::integer(4)), SlotIndex(0));
+        assert!(!empty.is_free_index(SlotIndex(0)));
+        assert_eq!(&*source.segments.borrow(), &[2, 1, 1, 0, 1]);
     }
 
     /// The free-list low-water mark: pops lower it, pushes (a free, a

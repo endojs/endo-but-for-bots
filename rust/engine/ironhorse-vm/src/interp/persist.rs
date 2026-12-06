@@ -4764,6 +4764,7 @@ impl Interp {
         self.slots.clear_dirty_after_commit(true);
         self.chunks.clear_dirty_after_commit(true);
         self.slots.advance_backing(self.chunks.byte_size() as u64);
+        self.slots.advance_ordered_free();
         self.chunks.advance_backing();
         Ok(())
     }

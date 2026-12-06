@@ -93,7 +93,8 @@ pub use symbols::{parse_symbols, parse_symbols_checked, SymbolName};
 pub use value::{
     BackingCommitAuthority, CeilingRefused, ChunkArena, ChunkOffset, ChunkSlice, FreeListAck, Kind,
     PageSource, Payload, Slot, SlotArena, SlotIndex, CHUNK_EXTENT_BYTES,
-    CONSENSUS_MAX_CHUNK_CEILING, CONSENSUS_MAX_SLOT_CEILING, SLOTS_PER_PAGE,
+    CONSENSUS_MAX_CHUNK_CEILING, CONSENSUS_MAX_SLOT_CEILING, FREE_SLOTS_PER_SEGMENT,
+    SLOTS_PER_PAGE,
 };
 
 /// The native (thread) stack, in bytes, the engine requires for its
