@@ -29,7 +29,7 @@ use crate::heap::finalization_reachability::{
     spreads::joined as spreads,
     templates, verified_slots, Identity,
 };
-use crate::store::finalization_eligibility::{history::History, Order};
+use crate::store::finalization_eligibility::{history::HistoryView, Order};
 use crate::{
     compiler::{ScriptProfile, ScriptProgram},
     program_wire::{code_key, load_for_profile, MAX_BYTES},
@@ -430,7 +430,7 @@ struct Verification<'a> {
     directory: InventoryDirectory<'a>,
     // A private successor view needs an independent record of prior edits.
     // Public format-68 inventories never enter the successor decoder.
-    history: Option<&'a History>,
+    history: Option<&'a dyn HistoryView>,
     grant: Reads,
     current_code: Option<ScriptProgram>,
     image: ProjectionImage,
@@ -460,8 +460,8 @@ impl Verification<'_> {
                     .history
                     .ok_or_else(|| corrupt("missing collection history"))?;
                 let observed = self.image.weak.next_eligible(after);
-                if history.collection() != self.image.weak.collection()
-                    || history.next(after) != observed
+                if history.last_collection()? != self.image.weak.collection()
+                    || history.next_pending(after)? != observed
                 {
                     return Err(corrupt(
                         "eligibility inventory disagrees with collection history",

@@ -10,6 +10,23 @@ use super::OwnerRange;
 use super::{collection_key, records, Cell, Order};
 use crate::store::{problem, Change, PointKey, Space, StoreError, StoreErrorKind};
 
+/// Each handle reads a single, stable history throughout verification.
+/// SQLite borrows the caller's transaction for the lifetime of the scan.
+pub(crate) trait HistoryView {
+    fn last_collection(&self) -> Result<Option<NonZeroU64>, StoreError>;
+    fn next_pending(&self, after: Option<Order>) -> Result<Option<Cell>, StoreError>;
+}
+
+impl HistoryView for History {
+    fn last_collection(&self) -> Result<Option<NonZeroU64>, StoreError> {
+        Ok(self.collection())
+    }
+
+    fn next_pending(&self, after: Option<Order>) -> Result<Option<Cell>, StoreError> {
+        Ok(self.next(after))
+    }
+}
+
 #[derive(Default)]
 #[cfg_attr(test, derive(Clone))]
 pub(crate) struct History {

@@ -69,6 +69,38 @@ impl Scratch {
         result
     }
 
+    /// Exercise the first history update on the same private database as the
+    /// proposed edits. The ordered cursor holds only one bounded row at a time.
+    pub(crate) fn freeze_first(mut self) -> Result<Frozen, StoreError> {
+        use super::eligibility_history as history;
+        use crate::store::finalization_eligibility::OwnerRange;
+        self.available()?;
+        let tx = self.connection.transaction().map_err(database_error)?;
+        history::create(&tx)?;
+        let mut after = None;
+        let stream = std::iter::from_fn(|| {
+            let edit = read_next(&tx, after.as_ref()).transpose()?;
+            if let Ok(Change::Put(key, _) | Change::Delete(key)) = &edit {
+                after = Some(key.clone());
+            }
+            Some(edit)
+        });
+        history::apply_collection(&tx, stream)?;
+        // The earliest vat locator must also be first in its owner's range.
+        if let Some(first) = history::next(&tx, None)? {
+            let range = OwnerRange {
+                owner: first.owner,
+                after: None,
+                through: first.order,
+            };
+            if history::next_owner(&tx, range)? != Some(first) {
+                return Err(corrupt("inconsistent first eligibility locator"));
+            }
+        }
+        tx.commit().map_err(database_error)?;
+        self.freeze()
+    }
+
     pub(crate) fn freeze(self) -> Result<Frozen, StoreError> {
         self.available()?;
         self.connection
@@ -138,36 +170,37 @@ pub(crate) struct Frozen {
 
 impl Frozen {
     pub(crate) fn next(&self, after: Option<&PointKey>) -> Result<Option<Change>, StoreError> {
-        let (space, key) = after.map_or((-1, &[][..]), |point| {
-            (point.space as i64, point.key.as_slice())
-        });
-        if key.len() > MAX_TOKEN_INDEX_KEY_BYTES {
-            return Err(corrupt("oversized collection edit seek address"));
-        }
-        let mut seek = self
-            .connection
-            .prepare_cached(NEXT)
-            .map_err(database_error)?;
-        seek.query_row(
-            params![
-                space,
-                key,
-                MAX_TOKEN_INDEX_KEY_BYTES,
-                ORDINAL_BYTES,
-                MAX_ACTIVE_CELL_BYTES
-            ],
-            |row| {
-                let space: i64 = row.get(0)?;
-                let deleted: bool = row.get(1)?;
-                let key: Option<Vec<u8>> = row.get(2)?;
-                let body: Option<Vec<u8>> = row.get(3)?;
-                Ok(decode(space, deleted, key, body))
-            },
-        )
-        .optional()
-        .map_err(database_error)?
-        .transpose()
+        read_next(&self.connection, after)
     }
+}
+
+fn read_next(db: &Connection, after: Option<&PointKey>) -> Result<Option<Change>, StoreError> {
+    let (space, key) = after.map_or((-1, &[][..]), |point| {
+        (point.space as i64, point.key.as_slice())
+    });
+    if key.len() > MAX_TOKEN_INDEX_KEY_BYTES {
+        return Err(corrupt("oversized collection edit seek address"));
+    }
+    let mut seek = db.prepare_cached(NEXT).map_err(database_error)?;
+    seek.query_row(
+        params![
+            space,
+            key,
+            MAX_TOKEN_INDEX_KEY_BYTES,
+            ORDINAL_BYTES,
+            MAX_ACTIVE_CELL_BYTES
+        ],
+        |row| {
+            let space: i64 = row.get(0)?;
+            let deleted: bool = row.get(1)?;
+            let key: Option<Vec<u8>> = row.get(2)?;
+            let body: Option<Vec<u8>> = row.get(3)?;
+            Ok(decode(space, deleted, key, body))
+        },
+    )
+    .optional()
+    .map_err(database_error)?
+    .transpose()
 }
 
 fn decode(

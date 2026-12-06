@@ -29,6 +29,17 @@ fn next_collection(previous: Option<NonZeroU64>) -> Option<NonZeroU64> {
     previous.map_or(Some(NonZeroU64::MIN), |last| last.checked_add(1))
 }
 
+// This host diagnostic reports a store conflict. A provisioned collection
+// entry must translate exhaustion to the delivery's named resource limit.
+fn checked_ordinal(previous: Option<NonZeroU64>) -> Result<NonZeroU64, StoreError> {
+    next_collection(previous).ok_or_else(|| {
+        crate::store::problem(
+            crate::store::StoreErrorKind::Conflict,
+            "finalization-collection-ordinal exhausted",
+        )
+    })
+}
+
 fn key(change: &Change) -> &PointKey {
     match change {
         Change::Put(key, _) | Change::Delete(key) => key,
@@ -87,7 +98,11 @@ impl Scratch {
             }
             #[cfg(feature = "native-sqlite")]
             Self::Sqlite(rows) => {
-                let frozen = rows.freeze()?;
+                let frozen = if first {
+                    rows.freeze_first()?
+                } else {
+                    rows.freeze()?
+                };
                 check_order(expected, |after| frozen.next(after), visit)
             }
         }
@@ -137,12 +152,7 @@ impl Projection<'_> {
             .as_ref()
             .ok_or_else(|| corrupt("missing collection graph"))?;
         let previous = self.verification.image.weak.collection();
-        let collection = next_collection(previous).ok_or_else(|| {
-            crate::store::problem(
-                crate::store::StoreErrorKind::Conflict,
-                "finalization-collection-ordinal exhausted",
-            )
-        })?;
+        let collection = checked_ordinal(previous)?;
         let memory = || Scratch::Memory(BTreeMap::new());
         #[cfg(feature = "native-sqlite")]
         let mut scratch = if self.verification.directory.sqlite_scratch() {
@@ -342,8 +352,9 @@ pub(crate) fn projected_edits(
 pub(crate) fn subsequent_edits(
     source: &impl super::InventoryReader,
     grant: super::Budget,
-    history: &History,
+    history: &dyn crate::store::finalization_eligibility::history::HistoryView,
 ) -> Result<Vec<Change>, StoreError> {
+    checked_ordinal(history.last_collection()?)?;
     let mut scan = Projection::new(source)?;
     scan.verification.history = Some(history);
     let scan = super::finish_scan(scan, grant)?;

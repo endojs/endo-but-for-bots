@@ -733,6 +733,13 @@ This unmetered host diagnostic runs synchronously and returns false for an incom
 It cannot publish, run callbacks or affect the consumer's message queue.
 The [paired edit tests](src/sqlite/finalization_trace_tests/collection.rs) compare
 the exact proposed changes across memory and SQLite before and after reopening.
+The [later collection tests](src/sqlite/finalization_trace_tests/later.rs) use a
+private candidate heap and reopen the SQLite eligibility history between collections.
+They check that held values retain their referents, token loss preserves clearing order
+and retirement removes the registration from both indexes.
+The [SQLite history tests](src/sqlite/eligibility_history/tests.rs) also exercise
+rollback and retry within an outer transaction.
+These tables remain separate from existing format-68 checkpoints.
 
 The [paired native diagnostics](src/sqlite/finalization_trace_tests.rs) exercise closures,
 weak cycles, registry holdings, Promise captures, suspended functions and generators,

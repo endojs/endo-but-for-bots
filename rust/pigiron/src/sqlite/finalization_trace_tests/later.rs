@@ -12,7 +12,7 @@ use crate::{
     store::{
         finalization_eligibility::{
             collection_key,
-            history::History,
+            history::{History, HistoryView},
             records::{owner_record, vat_record, ClearedFrame},
             Cell, Order,
         },
@@ -220,7 +220,7 @@ fn expected_second(ordinary: &Rows, mixed: &Rows) -> Delta {
     ])
 }
 
-fn reject(rows: Rows, sqlite_scratch: bool, history: &History) -> StoreError {
+fn reject(rows: Rows, sqlite_scratch: bool, history: &dyn HistoryView) -> StoreError {
     let error = trace::subsequent_edits(
         &Candidate::new(rows, sqlite_scratch),
         directory_grant(),
@@ -231,9 +231,53 @@ fn reject(rows: Rows, sqlite_scratch: bool, history: &History) -> StoreError {
     error
 }
 
+// Only the reserved history tables are written to this file. The guest
+// checkpoint remains on its original layout. Reopen each time so a cached
+// in-memory index cannot answer a subsequent scan for the SQLite case.
+enum CheckpointHistory {
+    Memory(History),
+    Sqlite(layout_tests::Fixture),
+}
+
+impl CheckpointHistory {
+    fn new(sqlite: bool) -> Self {
+        if !sqlite {
+            return Self::Memory(History::default());
+        }
+        let fixture = layout_tests::Fixture::new();
+        let mut db = rusqlite::Connection::open(fixture.database()).unwrap();
+        let tx = db.transaction().unwrap();
+        crate::sqlite::eligibility_history::create(&tx).unwrap();
+        tx.commit().unwrap();
+        Self::Sqlite(fixture)
+    }
+
+    fn apply_then<T>(&mut self, edits: &[Change], verify: impl FnOnce(&dyn HistoryView) -> T) -> T {
+        match self {
+            Self::Memory(history) => {
+                history.apply_collection(edits.iter().cloned()).unwrap();
+                verify(history)
+            }
+            Self::Sqlite(fixture) => {
+                let mut db = rusqlite::Connection::open(fixture.database()).unwrap();
+                let tx = db.transaction().unwrap();
+                crate::sqlite::eligibility_history::apply_collection(
+                    &tx,
+                    edits.iter().cloned().map(Ok),
+                )
+                .unwrap();
+                tx.commit().unwrap();
+                db.close().unwrap();
+                let mut reopened = rusqlite::Connection::open(fixture.database()).unwrap();
+                let read = reopened.transaction().unwrap();
+                verify(&read)
+            }
+        }
+    }
+}
+
 fn exercise(source: &impl InventoryReader, first: &[Change], sqlite_scratch: bool) -> Delta {
-    let mut history = History::default();
-    history.apply_collection(first.to_vec()).unwrap();
+    let mut store = CheckpointHistory::new(sqlite_scratch);
     let ordinary = rows(source);
     let mut mixed = ordinary.clone();
     apply(&mut mixed, &delta(first.to_vec()));
@@ -244,89 +288,93 @@ fn exercise(source: &impl InventoryReader, first: &[Change], sqlite_scratch: boo
         trace::projected_edits(&candidate, directory_grant()).is_err(),
         "format 68 accepted a private successor frame"
     );
-    let second = trace::subsequent_edits(&candidate, directory_grant(), &history).unwrap();
-    assert_eq!(delta(second.clone()), expected);
+    let second = store.apply_then(first, |history| {
+        let second = trace::subsequent_edits(&candidate, directory_grant(), history).unwrap();
+        assert_eq!(delta(second.clone()), expected);
 
-    let mut missing = candidate.rows.clone();
-    assert!(missing.remove(&address(0x23, &[1, 2])).is_some());
-    reject(missing, sqlite_scratch, &history);
+        let mut missing = candidate.rows.clone();
+        assert!(missing.remove(&address(0x23, &[1, 2])).is_some());
+        reject(missing, sqlite_scratch, history);
 
-    let mut crossed = candidate.rows.clone();
-    let keeper = crossed[&address(0x23, &[1, 1])].clone();
-    assert_ne!(
-        crossed.insert(address(0x23, &[1, 2]), keeper.clone()),
-        Some(keeper)
-    );
-    reject(crossed, sqlite_scratch, &history);
+        let mut crossed = candidate.rows.clone();
+        let keeper = crossed[&address(0x23, &[1, 1])].clone();
+        assert_ne!(
+            crossed.insert(address(0x23, &[1, 2]), keeper.clone()),
+            Some(keeper)
+        );
+        reject(crossed, sqlite_scratch, history);
 
-    let mut omitted = candidate.rows;
-    let owner = u64::from_be_bytes(
-        omitted[&address(0x23, &[1, 2])]
-            .as_slice()
-            .try_into()
-            .unwrap(),
-    );
-    for point in [
-        address(0x20, &[owner, 2]),
-        address(0x21, &[owner, 2]),
-        address(0x23, &[1, 2]),
-        address(0x24, &[owner, 1, 2]),
-    ] {
-        assert!(omitted.remove(&point).is_some());
-    }
-    reject(omitted, sqlite_scratch, &history);
+        let mut omitted = candidate.rows;
+        let owner = u64::from_be_bytes(
+            omitted[&address(0x23, &[1, 2])]
+                .as_slice()
+                .try_into()
+                .unwrap(),
+        );
+        for point in [
+            address(0x20, &[owner, 2]),
+            address(0x21, &[owner, 2]),
+            address(0x23, &[1, 2]),
+            address(0x24, &[owner, 1, 2]),
+        ] {
+            assert!(omitted.remove(&point).is_some());
+        }
+        reject(omitted, sqlite_scratch, history);
+        second
+    });
 
     let mut later = ordinary;
     apply(&mut later, &delta(first.to_vec()));
     apply(&mut later, &expected);
-    history.apply_collection(second).unwrap();
-    let no_change = trace::subsequent_edits(
-        &Candidate::new(later.clone(), sqlite_scratch),
-        directory_grant(),
-        &history,
-    )
-    .unwrap();
-    assert_eq!(
-        no_change,
-        [Change::Put(collection_key(), 3u64.to_be_bytes().to_vec())]
-    );
-    let owner = NonZeroU64::new(u64::from_be_bytes(
-        later[&address(0x23, &[1, 1])]
-            .as_slice()
-            .try_into()
-            .unwrap(),
-    ))
-    .unwrap();
-    let prior = Cell {
-        owner,
-        order: Order {
-            ordinal: NonZeroU64::MIN,
-            clearing_input: NonZeroU64::MIN,
-        },
-    };
-    let replaced = Cell {
-        order: Order {
-            clearing_input: NonZeroU64::new(2).unwrap(),
-            ..prior.order
-        },
-        ..prior
-    };
-    let frame = address(0x20, &[owner.get(), 1]);
-    let old = ClearedFrame::decode(&later[&frame]).unwrap();
-    let relocated = ClearedFrame {
-        collection: replaced.order.clearing_input,
-        ..old
-    }
-    .encode()
-    .unwrap();
-    later.insert(frame, relocated);
-    for point in [vat_record(prior).0, owner_record(prior).0] {
-        assert!(later.remove(&point).is_some());
-    }
-    for (key, value) in [vat_record(replaced), owner_record(replaced)] {
-        assert!(later.insert(key, value).is_none());
-    }
-    reject(later, sqlite_scratch, &history);
+    store.apply_then(&second, |history| {
+        let no_change = trace::subsequent_edits(
+            &Candidate::new(later.clone(), sqlite_scratch),
+            directory_grant(),
+            history,
+        )
+        .unwrap();
+        assert_eq!(
+            no_change,
+            [Change::Put(collection_key(), 3u64.to_be_bytes().to_vec())]
+        );
+        let owner = NonZeroU64::new(u64::from_be_bytes(
+            later[&address(0x23, &[1, 1])]
+                .as_slice()
+                .try_into()
+                .unwrap(),
+        ))
+        .unwrap();
+        let prior = Cell {
+            owner,
+            order: Order {
+                ordinal: NonZeroU64::MIN,
+                clearing_input: NonZeroU64::MIN,
+            },
+        };
+        let replaced = Cell {
+            order: Order {
+                clearing_input: NonZeroU64::new(2).unwrap(),
+                ..prior.order
+            },
+            ..prior
+        };
+        let frame = address(0x20, &[owner.get(), 1]);
+        let old = ClearedFrame::decode(&later[&frame]).unwrap();
+        let relocated = ClearedFrame {
+            collection: replaced.order.clearing_input,
+            ..old
+        }
+        .encode()
+        .unwrap();
+        later.insert(frame, relocated);
+        for point in [vat_record(prior).0, owner_record(prior).0] {
+            assert!(later.remove(&point).is_some());
+        }
+        for (key, value) in [vat_record(replaced), owner_record(replaced)] {
+            assert!(later.insert(key, value).is_none());
+        }
+        reject(later, sqlite_scratch, history);
+    });
     expected
 }
 
@@ -354,4 +402,33 @@ fn later_collection_rechecks_both_active_and_pending_roles_against_prior_history
     );
     a.discard().unwrap();
     b.discard().unwrap();
+}
+
+#[test]
+fn exhausted_collection_ordinal_precedes_inventory_and_eligibility_work() {
+    struct Exhausted;
+    impl HistoryView for Exhausted {
+        fn last_collection(&self) -> Result<Option<NonZeroU64>, StoreError> {
+            Ok(Some(NonZeroU64::MAX))
+        }
+        fn next_pending(&self, _: Option<Order>) -> Result<Option<Cell>, StoreError> {
+            panic!("traversed eligibility after collection ordinal exhaustion")
+        }
+    }
+    impl InventoryReader for Exhausted {
+        fn identity(&self) -> &Rc<()> {
+            panic!("opened exhausted source")
+        }
+        fn check_current(&self) -> Result<(), StoreError> {
+            panic!("checked exhausted source")
+        }
+        fn open_directory(&self) -> Result<InventoryDirectory<'_>, StoreError> {
+            panic!("opened directory after collection ordinal exhaustion")
+        }
+        fn read_after(&self, _: Option<&PointKey>, _: Budget) -> InventoryStep {
+            panic!("read exhausted source")
+        }
+    }
+    let error = trace::subsequent_edits(&Exhausted, directory_grant(), &Exhausted).unwrap_err();
+    assert!(error.diagnostic.contains("finalization-collection-ordinal"));
 }
