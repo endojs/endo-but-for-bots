@@ -992,3 +992,7 @@ All 391 enabled consensus VM library tests, 754 snapshot tests and 160 SQLite te
 The focused strict Test262 run repeated 46 normal completions and the 13 previously
 classified throws on both delivery schedules.
 The archive includes the release million-entry Map observations.
+
+The [evaluator restore follow-up](evaluator-restore/README.md) brought the delivery
+gate to 116 checks. In a separate paired native run, all 24 empty tables skipped the
+temporary reference machine, while nine nonempty tables retained their reference builds.

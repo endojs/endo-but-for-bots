@@ -23,8 +23,11 @@ Choose the smallest eligible span and the lowest admissible address at that
 size.
 Preserve the existing exclusive address-space limit and inclusive host
 ceiling for the allocation end.
-A split that leaves a remainder shorter than an encoded free marker writes
-the existing ordinary dead-block representation.
+A remainder of one to three bytes disqualifies the span.
+A remainder of four to seven bytes becomes an ordinary dead block.
+Larger remainders retain the encoded free marker.
+A lowered ceiling applies to the allocation end, so the old span or remainder
+may extend beyond it.
 An exact fit removes the marker.
 A failed fit still takes the original append or refusal path.
 

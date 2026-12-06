@@ -16,7 +16,7 @@ Use the [specification](spec/nodes/native-uint8array-harden.md) for the pilot co
 | M0 | Upstream baseline recorded and [native whole-tree Test262 expectations verified](targets/native/evidence/README.md#native-whole-tree-test262-ratchet) | The native run covers 51,976 test files with SES disabled. Hardened release qualification and idle-machine limits remain open. |
 | M1 | Operational for the pilot | [Trace](targets/native/evidence/impact-integrity.json) connects owned paths, requirements and tests. The gate rejects stale, empty and misidentified runs. Independent qualification is open. |
 | M2 | [Experimental U1 pilot passes](targets/native/evidence/native-hardening.md) | Both 100 MiB shapes publish and reopen. M3 adds consumer rollback. Complete scratch and resumed work accounting and independent qualification remain open. |
-| M3 | [114 native delivery checks verified](targets/native/evidence/m3/README.md#prepared-iterator-construction) | The tested consumer preserves a staged prefix, publishes heap and outbox together, and detects a deliberately split commit. Independent qualification of one meter and physical bounds for restore, relink and interruption remain open. |
+| M3 | [116 native delivery checks verified](targets/native/evidence/m3/evaluator-restore/README.md) | The tested consumer preserves a staged prefix, publishes heap and outbox together, and detects a deliberately split commit. Independent qualification of one meter and physical bounds for restore, relink and interruption remain open. |
 | M4 | [129 native Map, collection and reclamation checks verified](targets/native/evidence/m4/README.md#cold-allocation-and-sparse-dirty-export). A [17-case M4R1 experiment](targets/native/evidence/m4/README.md#marking-the-mutable-map-after-publication) traced current edges and skipped an unreachable indexed owner after cold reopen. | Qualify startup and physical reads, additional key types and exact collection with slot reuse on the admitted mutable format. |
 | M5 | [Compiler-free literal trial](targets/native/evidence/m5/README.md) passed 81 frozen admission cases. [Native restart control](targets/native/evidence/m5/README.md#native-delivery-baseline-for-guest-compartments) reproduced same-compartment closures and pending await; guest child construction still refuses. | Verify portable code admission and resume compartments, shared captures, pending promises and async frames with identical behavior and fuel. |
 | M6 | Logical collection and separately requested finalizers publish on memory and SQLite. [Optional SQLite reclamation](targets/native/evidence/m6/README.md#physical-reclamation-on-sqlite) preserves guest receipts and quota decisions in paired histories. | Qualify logical collection on larger heaps, publication write limits and complete maintenance cost on the release configuration. |
@@ -66,6 +66,10 @@ On the [qualified standalone path](targets/native/evidence/m3/ready-qualificatio
 the two iterator-using conversions removed 822 roster visits and 140 global-name queries
 from each nonempty delivery. Cold attachment and private replay each derive the proof once
 with 1,024 name queries and 70 binding-history probes.
+A standalone attachment with an emitter also carried an empty evaluator table.
+The [evaluator restore trial](targets/native/evidence/m3/evaluator-restore/README.md)
+eliminated one temporary shared-machine construction per such restore.
+Nonempty evaluator tables still reconstruct and validate their recipes.
 The remaining work includes pricing and interrupting the ordered fallback, and bounding
 restore work when a single delivery follows a cold attachment.
 See the [readiness requirements](spec/registries/native-iterator-ready-surface.md).
@@ -179,6 +183,9 @@ span as the resident allocator and bound work even for a miss.
 On the [128 MiB SQLite wake](targets/native/evidence/m4/chunk-residency/README.md),
 cold attachment occupied 128.92 MiB in the process allocator with 14.50 MiB resident.
 A 12-byte append doubled the backing vector's capacity on this machine.
+The [sparse storage criteria](spec/registries/native-sparse-chunk-storage.md)
+cover selected ranges, aliases and overlapping writes, failed publication, and
+hardening views over 100 MiB backings.
 IronHorse preserves guest object identity across restart and traces references from the
 durable guest roots. For example, if two retained Maps refer to the same object before
 publication, both must resolve to that same object after reopen.

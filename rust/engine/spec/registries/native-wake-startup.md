@@ -191,3 +191,5 @@ For nonempty allocator state, the [lookup qualification](native-chunk-free-spans
 defines the admitted selection, transaction and recovery checks.
 The [cold process observations](../../targets/native/evidence/m4/chunk-residency/README.md)
 measure the owned allocation and resident cost of the current contiguous backing.
+The [sparse storage qualification](native-sparse-chunk-storage.md) sets acceptance
+criteria for bounding that allocation while preserving contiguous guest view behavior.

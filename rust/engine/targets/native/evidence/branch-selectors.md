@@ -298,3 +298,19 @@ There is no existing-history migration for this artifact path.
 
 This audit establishes source defaults, admission boundaries and recorded qualification status.
 Traffic and store inventories for downstream users of the Rust interfaces remain unknown.
+
+## Cold attachment follow-ups
+
+Prepared iterator construction at `541e3efac` is automatic when the VM can establish
+the standalone iterator surface. Other histories enter the ordered installer.
+At `f588cc8bf` empty evaluator tables also skip reference-machine construction
+automatically. These changes add no build flag or catalog selection.
+The adapter still binds histories to the VM source fingerprint.
+[Iterator comparison](m3/ready-qualification/README.md) ·
+[Evaluator restore comparison](m3/evaluator-restore/README.md)
+
+At `61e0af390` the existing indexed publication path can carry a generation-bound
+empty chunk free-list summary. A matching summary is consumed at attachment under the
+exclusive lease. Missing metadata or a mismatched generation keeps checked discovery.
+This adds no store constructor, format migration, or operator switch.
+[Store qualification](m4/chunk-summary/README.md)

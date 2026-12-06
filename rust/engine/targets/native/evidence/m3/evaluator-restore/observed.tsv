@@ -1,0 +1,23 @@
+case	phase	evaluator_rows	tables	prior_builds	current_builds
+memory blocks=1 summary=valid	initial-attachment	0	1	1	0
+memory blocks=1 summary=valid	cold-funded	0	1	1	0
+memory blocks=1 summary=valid	abort-and-cold-exact	0	2	2	0
+memory blocks=1 summary=valid	private-prefix-replay	0	1	1	0
+memory blocks=1 summary=valid	publish-and-reopen	0	1	1	0
+memory blocks=64 summary=valid	initial-attachment	0	1	1	0
+memory blocks=64 summary=valid	cold-funded	0	1	1	0
+memory blocks=64 summary=valid	abort-and-cold-exact	0	2	2	0
+memory blocks=64 summary=valid	private-prefix-replay	0	1	1	0
+memory blocks=64 summary=valid	publish-and-reopen	0	1	1	0
+sqlite blocks=1 summary=valid	initial-attachment	0	1	1	0
+sqlite blocks=1 summary=valid	cold-funded	0	1	1	0
+sqlite blocks=1 summary=valid	abort-and-cold-exact	0	2	2	0
+sqlite blocks=1 summary=valid	private-prefix-replay	0	1	1	0
+sqlite blocks=1 summary=valid	publish-and-reopen	0	1	1	0
+sqlite blocks=64 summary=valid	initial-attachment	0	1	1	0
+sqlite blocks=64 summary=valid	cold-funded	0	1	1	0
+sqlite blocks=64 summary=valid	abort-and-cold-exact	0	2	2	0
+sqlite blocks=64 summary=valid	private-prefix-replay	0	1	1	0
+sqlite blocks=64 summary=valid	publish-and-reopen	0	1	1	0
+evaluators_bound_wrappers_and_accessors_restore_before_their_users	shared-restore	6	2	2	2
+malformed_contexts_and_cyclic_queued_callables_refuse_restore	shared-restore	3	7	7	7
