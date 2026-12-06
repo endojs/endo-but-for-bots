@@ -1,0 +1,41 @@
+{
+  "id": "uint8array-harden",
+  "state": "provisional",
+  "requirements": {
+    "IH-U8H-SEM-1": {
+      "node": "native-uint8array-harden",
+      "smoke": ["native-semantics"],
+      "pending": "Independent fixed attached Uint8Array identity, overlapping writes, descriptors and descendants at all declared scales."
+    },
+    "IH-U8H-WORK-1": {
+      "node": "native-uint8array-harden",
+      "smoke": [],
+      "pending": "Independent size, indexed operation and meter counters for short/full views and fixed expando graphs, plus adverse index scan."
+    },
+    "IH-U8H-RESUME-1": {
+      "node": "native-uint8array-harden-resume",
+      "smoke": ["sqlite-lifecycle"],
+      "pending": "Independent fresh-process SQLite reopen with insufficient-budget rollback, exact replay and uninterrupted parity."
+    }
+  },
+  "smoke": {
+    "native-semantics": {
+      "manifest": "rust/engine/Cargo.toml",
+      "lock": "rust/engine/Cargo.lock",
+      "package": "ironhorse-262",
+      "suite": "harden_exotics",
+      "case": "harden_skips_typed_array_elements_but_freezes_expandos",
+      "source": "rust/engine/ironhorse-262/tests/harden_exotics.rs",
+      "features": []
+    },
+    "sqlite-lifecycle": {
+      "manifest": "Cargo.toml",
+      "lock": "Cargo.lock",
+      "package": "ironhorse-store-sqlite",
+      "suite": "engine_lifecycle",
+      "case": "harden_and_petrify_survive_sqlite_sleep_cycles",
+      "source": "rust/endo/ironhorse-store-sqlite/tests/engine_lifecycle.rs",
+      "features": []
+    }
+  }
+}
