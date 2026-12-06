@@ -60,6 +60,15 @@ DELIVERY_CASES = BOUNDARY_CASES | {
     "publication::tests::publication_faults_and_disposition",
 }
 MAP_CONTROL_SUITES = {
+    "number_overlay": {
+        "sparse_masks_deltas_and_fresh_group_match_an_ordered_model",
+        "selected_corruption_and_source_faults_preserve_state",
+        "number_keys_undefined_and_reference_projection",
+        "terminal_cursor_and_counter_boundaries",
+        "aggregate_call_and_delta_byte_caps_and_header_only_update",
+        "delta_action_cap_and_long_mask_have_independent_bounds",
+        "retained_history_ceiling_and_capacity_are_checked_before_debit",
+    },
     "ironhorse_indexed_wake": {"indexed_wake_matrix"},
     "publication-unit": {"publication::indexed_tests::indexed_bootstrap_stamp_and_seed_cross_commit_together"},
     "indexed_publication": {
@@ -298,7 +307,14 @@ def witness_paths(witness):
 
 def audit_map_control(name, witness):
     suite = next(suite for suite, cases in MAP_CONTROL_SUITES.items() if name in cases)
-    if suite == "ironhorse_indexed_wake":
+    if suite == "number_overlay":
+        expected = {
+            "case": name, "cwd": "rust/engine", "features": ["consensus"],
+            "lock": "rust/engine/Cargo.lock", "manifest": "rust/engine/Cargo.toml",
+            "package": "ironhorse-vm", "source": f"{VM}/tests/number_overlay.rs",
+            "suite": suite,
+        }
+    elif suite == "ironhorse_indexed_wake":
         expected = {
             "case": name, "features": ["native-delivery"],
             "lock": "Cargo.lock", "manifest": "Cargo.toml", "package": "endo",

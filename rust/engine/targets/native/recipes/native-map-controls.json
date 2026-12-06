@@ -33,22 +33,35 @@
     },
     "IH-MAP-KEY-1": {
       "map_controls": [
-        "same_value_zero_and_identity_survive_cold_resume"
+        "number_keys_undefined_and_reference_projection",
+        "same_value_zero_and_identity_survive_cold_resume",
+        "selected_corruption_and_source_faults_preserve_state"
       ]
     },
     "IH-MAP-EDIT-1": {
       "map_controls": [
+        "aggregate_call_and_delta_byte_caps_and_header_only_update",
+        "delta_action_cap_and_long_mask_have_independent_bounds",
         "indexed::exit_around_publish_preserves_map_and_occurrence",
         "indexed::map_pub_rollback",
         "indexed::map_pub_rollback_inspect",
+        "number_keys_undefined_and_reference_projection",
         "replacement_append_and_iterator_progress_commit_together_or_rewind",
-        "retiring_last_owner_survives_close_and_commit_failure"
+        "retained_history_ceiling_and_capacity_are_checked_before_debit",
+        "retiring_last_owner_survives_close_and_commit_failure",
+        "selected_corruption_and_source_faults_preserve_state",
+        "sparse_masks_deltas_and_fresh_group_match_an_ordered_model",
+        "terminal_cursor_and_counter_boundaries"
       ]
     },
     "IH-MAP-ITER-1": {
       "map_controls": [
         "conversion_refuses_a_historical_map_cursor",
-        "replacement_append_and_iterator_progress_commit_together_or_rewind"
+        "delta_action_cap_and_long_mask_have_independent_bounds",
+        "replacement_append_and_iterator_progress_commit_together_or_rewind",
+        "selected_corruption_and_source_faults_preserve_state",
+        "sparse_masks_deltas_and_fresh_group_match_an_ordered_model",
+        "terminal_cursor_and_counter_boundaries"
       ]
     },
     "IH-MAP-PUBLISH-1": {
@@ -135,6 +148,18 @@
       "source": "rust/endo/ironhorse-store-sqlite/tests/trial_map_session.rs",
       "suite": "trial_map_session"
     },
+    "aggregate_call_and_delta_byte_caps_and_header_only_update": {
+      "case": "aggregate_call_and_delta_byte_caps_and_header_only_update",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/number_overlay.rs",
+      "suite": "number_overlay"
+    },
     "collector_refuses_unpublished_indexed_replacement": {
       "case": "collector_refuses_unpublished_indexed_replacement",
       "features": [
@@ -190,6 +215,18 @@
       "package": "ironhorse-store-sqlite",
       "source": "rust/endo/ironhorse-store-sqlite/tests/trial_map_format.rs",
       "suite": "trial_map_format"
+    },
+    "delta_action_cap_and_long_mask_have_independent_bounds": {
+      "case": "delta_action_cap_and_long_mask_have_independent_bounds",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/number_overlay.rs",
+      "suite": "number_overlay"
     },
     "dirty_checkpoint_retries_without_faulting_a_cold_sibling": {
       "case": "dirty_checkpoint_retries_without_faulting_a_cold_sibling",
@@ -462,6 +499,18 @@
       "suite": "ironhorse_vm",
       "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
     },
+    "number_keys_undefined_and_reference_projection": {
+      "case": "number_keys_undefined_and_reference_projection",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/number_overlay.rs",
+      "suite": "number_overlay"
+    },
     "only_explicit_creation_initializes_a_fresh_private_file": {
       "case": "only_explicit_creation_initializes_a_fresh_private_file",
       "features": [
@@ -506,6 +555,18 @@
       "source": "rust/endo/ironhorse-store-sqlite/tests/trial_map_session.rs",
       "suite": "trial_map_session"
     },
+    "retained_history_ceiling_and_capacity_are_checked_before_debit": {
+      "case": "retained_history_ceiling_and_capacity_are_checked_before_debit",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/number_overlay.rs",
+      "suite": "number_overlay"
+    },
     "retiring_last_owner_survives_close_and_commit_failure": {
       "case": "retiring_last_owner_survives_close_and_commit_failure",
       "features": [
@@ -534,6 +595,30 @@
       "source": "rust/endo/ironhorse-store-sqlite/tests/trial_map_session.rs",
       "suite": "trial_map_session"
     },
+    "selected_corruption_and_source_faults_preserve_state": {
+      "case": "selected_corruption_and_source_faults_preserve_state",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/number_overlay.rs",
+      "suite": "number_overlay"
+    },
+    "sparse_masks_deltas_and_fresh_group_match_an_ordered_model": {
+      "case": "sparse_masks_deltas_and_fresh_group_match_an_ordered_model",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/number_overlay.rs",
+      "suite": "number_overlay"
+    },
     "successor_checkpoint_rejects_another_boot_compatible_signature": {
       "case": "successor_checkpoint_rejects_another_boot_compatible_signature",
       "features": [
@@ -547,6 +632,18 @@
       "package": "ironhorse-store-sqlite",
       "source": "rust/endo/ironhorse-store-sqlite/tests/trial_map_format.rs",
       "suite": "trial_map_format"
+    },
+    "terminal_cursor_and_counter_boundaries": {
+      "case": "terminal_cursor_and_counter_boundaries",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/number_overlay.rs",
+      "suite": "number_overlay"
     },
     "value::dirty_tests::point_slot_eviction_waits_for_the_authoritative_checkpoint": {
       "case": "value::dirty_tests::point_slot_eviction_waits_for_the_authoritative_checkpoint",

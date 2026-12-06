@@ -161,3 +161,14 @@ shasum -a 256 -c SHA256SUMS
 The reference pack covers JavaScript semantics and expected sparse reads.
 It does not exercise IronHorse. The full consumer publication, exact tracing,
 memory, physical work and compatibility gates stay open.
+
+A second Sol author received the model interface, draft vectors and existing public Slot
+and key declarations. The first [seven Rust checks](../../ironhorse-vm/tests/number_overlay.rs)
+have SHA-256 `c6062af2058ebfc3c2ebddac98c9116d36838928bd19db5bb0439525504d91d2`.
+They [failed to compile](../../targets/native/evidence/m4/red/overlay.txt) before the
+successor module existed.
+The fake source controls record projection requests and simulate locator checks.
+A real reference lifetime, a measured allocation limit and a complete writer require
+separate evidence.
+The fixed row weight makes both history ceilings coincide.
+The attempt ceiling also prevents independently overrunning the private reservation.

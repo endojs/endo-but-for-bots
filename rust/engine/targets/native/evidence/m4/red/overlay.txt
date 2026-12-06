@@ -1,0 +1,10 @@
+   Compiling ironhorse-vm v0.0.2 (/Users/xyz/.codex/worktrees/fb3d/endo2/rust/engine/ironhorse-vm)
+error[E0432]: unresolved import `ironhorse_vm::trial_map::successor`
+  --> ironhorse-vm/tests/number_overlay.rs:12:9
+   |
+12 |         successor::{
+   |         ^^^^^^^^^ could not find `successor` in `trial_map`
+
+For more information about this error, try `rustc --explain E0432`.
+error: could not compile `ironhorse-vm` (test "number_overlay") due to 1 previous error
+warning: build failed, waiting for other jobs to finish...

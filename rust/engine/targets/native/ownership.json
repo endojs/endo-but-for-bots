@@ -1686,7 +1686,7 @@
       "scope": "retained-review"
     },
     "rust/engine/ironhorse-vm/tests/number_overlay.rs": {
-      "scope": "prospective-source",
+      "scope": "retained-review",
       "owner": "IronHorse VM Number Map trial",
       "requirements": [
         "IH-ACC-PROFILE-1",
