@@ -1,0 +1,1420 @@
+--- a/rust/endo/ironhorse-store-sqlite/src/lib.rs
++++ b/rust/endo/ironhorse-store-sqlite/src/lib.rs
+@@ -215,6 +215,7 @@
+             return Err(StoreError::MissingRow("small section hash", id as u32));
+         }
+         let bytes: Vec<u8> = row.get(1).map_err(sql_err)?;
++        ironhorse_vm::wake::record("store.section_hash", id as u64, bytes.len() as u64);
+         *hash = bytes
+             .try_into()
+             .map_err(|_| StoreError::Io("sqlite: small section hash length".into()))?;
+@@ -233,6 +234,11 @@
+         )
+         .map_err(sql_err)?;
+     for update in updates {
++        ironhorse_vm::wake::record(
++            "store.section_write",
++            u64::from(update.section.id()),
++            update.bytes.len() as u64,
++        );
+         let hash = ironhorse_snapshot::store_sections::section_hash(update.section, &update.bytes);
+         upsert
+             .execute(params![
+@@ -277,7 +283,13 @@
+         return Err(StoreError::Io("sqlite: extra small sections".into()));
+     }
+     let refs: Vec<&[u8]> = payloads.iter().map(Vec::as_slice).collect();
+-    frame_small_state_at(&refs, schema)
++    let framed = frame_small_state_at(&refs, schema)?;
++    ironhorse_vm::wake::record(
++        "store.section_frame",
++        refs.len() as u64,
++        framed.len() as u64,
++    );
++    Ok(framed)
+ }
+
+ const INDEXED_PUBLICATION_GENERATION: &str = "native-publication:indexed-v1:generation";
+@@ -494,6 +506,7 @@
+     }
+
+     fn indexed_connection(path: &Path) -> Result<Connection, StoreError> {
++        let _wake = ironhorse_vm::wake::scope("sqlite_connection");
+         // No SQLITE_OPEN_CREATE or SQLITE_OPEN_URI. Both entry points
+         // take an ordinary filesystem path.
+         let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)
+@@ -512,6 +525,7 @@
+     }
+
+     fn lock_indexed_connection(conn: &Connection, create: bool) -> Result<(), StoreError> {
++        let _wake = ironhorse_vm::wake::scope("sqlite_writer");
+         let locking: String = conn
+             .query_row("PRAGMA locking_mode=EXCLUSIVE", [], |r| r.get(0))
+             .map_err(sql_err)?;
+@@ -537,6 +551,7 @@
+              COMMIT;",
+         )
+         .map_err(sql_err)?;
++        ironhorse_vm::wake::record("store.writer_acquired", 1, 0);
+         Ok(())
+     }
+
+@@ -545,6 +560,7 @@
+         profile: PublicationProfile,
+         format: IndexedFormat,
+     ) -> Result<StoreManifest, StoreError> {
++        let _wake = ironhorse_vm::wake::scope("sqlite_open_admission");
+         let read = conn.unchecked_transaction().map_err(sql_err)?;
+         let app_id: i32 = read
+             .query_row("PRAGMA application_id", [], |r| r.get(0))
+@@ -556,6 +572,7 @@
+         }
+         let manifest =
+             publication::read_bounded_meta(&read, META_MANIFEST, 512)?.ok_or(StoreError::Empty)?;
++        ironhorse_vm::wake::record("store.manifest", 1, manifest.len() as u64);
+         let manifest = StoreManifest::decode(&manifest)?;
+         Self::check_indexed_envelope(&manifest, profile, format)?;
+         match format {
+@@ -589,6 +606,7 @@
+                 |row| row.get(0),
+             )
+             .map_err(sql_err)?;
++        ironhorse_vm::wake::record("store.generation_probe", 1, 0);
+         if !current {
+             return Err(StoreError::Unsupported(
+                 "indexed publication generation is stale",
+@@ -606,6 +624,8 @@
+                 |row| Ok((row.get(0)?, row.get(1)?)),
+             )
+             .map_err(sql_err)?;
++        // The projection reports represented section bytes, not bytes transferred.
++        ironhorse_vm::wake::record("store.section_layout_probe", sections as u64, 0);
+         if sections != SMALL_SECTION_COUNT || bytes > INDEXED_PUBLICATION_MAX_SMALL_BYTES {
+             return Err(StoreError::Unsupported(
+                 "indexed publication small-state limits",
+@@ -624,6 +644,7 @@
+                 |row| row.get(0),
+             )
+             .map_err(sql_err)?;
++        ironhorse_vm::wake::record("store.meter_probe", 1, 0);
+         if !valid_meter {
+             return Err(StoreError::Unsupported(
+                 "indexed publication meter mismatch",
+@@ -1092,7 +1113,10 @@
+     /// either way (WAL + `synchronous=FULL`); only the
+     /// one-self-contained-file property needs the explicit close.
+     pub fn close(self) -> Result<(), StoreError> {
+-        self.conn.close().map_err(|(_conn, e)| sql_err(e))
++        let _wake = ironhorse_vm::wake::scope("sqlite_close");
++        self.conn.close().map_err(|(_conn, e)| sql_err(e))?;
++        ironhorse_vm::wake::record("store.connection_closed", 1, 0);
++        Ok(())
+     }
+
+     fn stored_manifest(conn: &Connection) -> Result<Option<StoreManifest>, StoreError> {
+@@ -1106,7 +1130,10 @@
+             .map_err(sql_err)?;
+         match bytes {
+             None => Ok(None),
+-            Some(b) => Ok(Some(StoreManifest::decode(&b)?)),
++            Some(b) => {
++                ironhorse_vm::wake::record("store.manifest", 1, b.len() as u64);
++                Ok(Some(StoreManifest::decode(&b)?))
++            }
+         }
+     }
+
+@@ -1326,6 +1353,7 @@
+         }
+         let lease = std::sync::Arc::new(());
+         *current = std::sync::Arc::downgrade(&lease);
++        ironhorse_vm::wake::record("store.record_lease", 1, 0);
+         Ok(lease)
+     }
+
+@@ -1812,7 +1840,8 @@
+         if Self::stored_manifest(&self.conn)?.is_none() {
+             return Err(StoreError::Empty);
+         }
+-        self.conn
++        let bytes: Vec<u8> = self
++            .conn
+             .query_row(
+                 "SELECT bytes FROM free_segs WHERE seg = ?1",
+                 params![seg as i64],
+@@ -1820,7 +1849,9 @@
+             )
+             .optional()
+             .map_err(sql_err)?
+-            .ok_or(StoreError::MissingRow("free segment", seg))
++            .ok_or(StoreError::MissingRow("free segment", seg))?;
++        ironhorse_vm::wake::record("store.free_segment", u64::from(seg), bytes.len() as u64);
++        Ok(bytes)
+     }
+
+     fn commit_verified(
+@@ -1846,6 +1877,7 @@
+         &self,
+         profile: PublicationProfile,
+     ) -> Result<PublicationMetadata, StoreError> {
++        let _wake = ironhorse_vm::wake::scope("sqlite_publication_metadata");
+         self.check_publication_mode(profile)?;
+         let read = self.conn.unchecked_transaction().map_err(sql_err)?;
+         if let Some(format) = self.indexed_format {
+@@ -1946,6 +1978,7 @@
+         profile: PublicationProfile,
+         head: PublicationHead,
+     ) -> Result<Option<PendingBatch>, StoreError> {
++        let _wake = ironhorse_vm::wake::scope("sqlite_selected_batch");
+         if self.indexed_publication() != Some(profile) {
+             return Err(StoreError::Unsupported(
+                 "incompatible indexed publication open mode",
+@@ -2052,6 +2085,7 @@
+         verify: &mut ironhorse_snapshot::store::CommitVerifier<'_>,
+         publication: Option<&PublicationCommit<'_>>,
+     ) -> Result<(), StoreError> {
++        let _wake = ironhorse_vm::wake::scope("sqlite_checkpoint");
+         match publication {
+             Some(PublicationCommit::Bootstrap { profile, .. }) => {
+                 self.check_publication_mode(*profile)?
+@@ -2096,6 +2130,7 @@
+             .conn
+             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+             .map_err(sql_err)?;
++        ironhorse_vm::wake::record("store.writer_transaction", 1, 0);
+         let mut next_trial_slot_count = self.trial_slot_count.get();
+         let mut next_mutable_epoch = self.mutable_epoch.get();
+         let result = (|| {
+@@ -2120,7 +2155,10 @@
+             } else {
+                 Self::stored_manifest(&tx)?
+             };
+-            let admitted = verify(stored.as_ref())?;
++            let admitted = {
++                let _wake = ironhorse_vm::wake::scope("sqlite_checkpoint_verify");
++                verify(stored.as_ref())?
++            };
+             let (updates, retired) = admitted.trial_map_changes();
+             let indexed_slots = admitted.indexed_slot_changes();
+             let mutable_seed = admitted.mutable_map_seed();
+@@ -2261,6 +2299,11 @@
+                 )
+                 .map_err(sql_err)?;
+             for (page, bytes) in &batch.slot_pages {
++                ironhorse_vm::wake::record(
++                    "store.page_write",
++                    u64::from(*page),
++                    bytes.len() as u64,
++                );
+                 upsert_page
+                     .execute(params![*page as i64, bytes])
+                     .map_err(sql_err)?;
+@@ -2272,6 +2315,11 @@
+                 )
+                 .map_err(sql_err)?;
+             for (ext, bytes) in &batch.chunk_extents {
++                ironhorse_vm::wake::record(
++                    "store.extent_write",
++                    u64::from(*ext),
++                    bytes.len() as u64,
++                );
+                 upsert_ext
+                     .execute(params![*ext as i64, bytes])
+                     .map_err(sql_err)?;
+@@ -2300,6 +2348,11 @@
+                     )
+                     .map_err(sql_err)?;
+                 for (seg, bytes) in &batch.free_segs {
++                    ironhorse_vm::wake::record(
++                        "store.free_segment_write",
++                        u64::from(*seg),
++                        bytes.len() as u64,
++                    );
+                     upsert_seg
+                         .execute(params![*seg as i64, bytes])
+                         .map_err(sql_err)?;
+@@ -2446,6 +2499,7 @@
+     tx: rusqlite::Transaction<'_>,
+     writes: Result<(), StoreError>,
+ ) -> Result<(), StoreError> {
++    let _wake = ironhorse_vm::wake::scope("sqlite_commit");
+     #[cfg(any(test, feature = "publication-test-hooks"))]
+     let writes = writes.and_then(|()| publication::notify_fault(false));
+     if let Err(error) = writes {
+@@ -2456,6 +2510,7 @@
+     }
+     tx.commit()
+         .map_err(|error| StoreError::PublicationUncertain(error.to_string()))?;
++    ironhorse_vm::wake::record("store.transaction_committed", 1, 0);
+     #[cfg(any(test, feature = "publication-test-hooks"))]
+     publication::notify_fault(true)
+         .map_err(|error| StoreError::PublicationUncertain(error.to_string()))?;
+--- a/rust/endo/ironhorse-store-sqlite/src/mutable_map.rs
++++ b/rust/endo/ironhorse-store-sqlite/src/mutable_map.rs
+@@ -128,6 +128,8 @@
+         [],
+         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+     ).optional().map_err(sql_err)?.ok_or_else(corrupt)?;
++    // One u32 owner and three u64 values were projected.
++    ironhorse_vm::wake::record("store.map_control", u64::from(owner), 28);
+     // This profile seeds one namespace and has no online owner retirement or allocation.
+     if watermark != 1 || rows > HISTORY_LIMIT || bytes != rows * ROW_BYTES as u64 {
+         return Err(corrupt());
+@@ -150,6 +152,12 @@
+             raw_header(rows.next().map_err(sql_err)?.ok_or_else(corrupt)?).map_err(sql_err)?;
+         if let Some(store) = store {
+             observe_header(store, header);
++        } else {
++            ironhorse_vm::wake::record(
++                "store.map_directory_header",
++                u64::from(header.owner),
++                HEADER_BYTES as u64,
++            );
+         }
+         if rows.next().map_err(sql_err)?.is_some()
+             || !valid_header(header, slots)
+@@ -608,6 +616,7 @@
+         .map_err(sql_err)?;
+
+     for &order in &delta.deletes {
++        ironhorse_vm::wake::record("store.map_delete", order.ordinal, ORDER_BYTES as u64);
+         let mut counts = diagnostics.get();
+         counts.entry_update_attempts += 1;
+         counts.mutable_row_delete_attempts += 1;
+@@ -626,6 +635,7 @@
+         }
+     }
+     for &row in &delta.puts {
++        ironhorse_vm::wake::record("store.map_put", row.order.ordinal, ROW_BYTES as u64);
+         let mut counts = diagnostics.get();
+         counts.entry_update_attempts += 1;
+         counts.mutable_row_put_attempts += 1;
+@@ -650,6 +660,11 @@
+     }
+
+     if h != next {
++        ironhorse_vm::wake::record(
++            "store.map_header_write",
++            u64::from(next.owner),
++            HEADER_BYTES as u64,
++        );
+         let mut counts = diagnostics.get();
+         counts.header_update_attempts += 1;
+         counts.mutable_write_payload_bytes += HEADER_BYTES as u64;
+--- a/rust/endo/ironhorse-store-sqlite/src/publication.rs
++++ b/rust/endo/ironhorse-store-sqlite/src/publication.rs
+@@ -44,7 +44,10 @@
+ ) -> Result<Option<PublicationMetadata>, StoreError> {
+     read_bounded_meta(conn, STATE, MAX_INDEXED_CONTROL_BYTES)?
+         .as_deref()
+-        .map(decode_metadata)
++        .map(|bytes| {
++            ironhorse_vm::wake::record("store.publication_meta", 1, bytes.len() as u64);
++            decode_metadata(bytes)
++        })
+         .transpose()
+ }
+
+@@ -144,6 +147,7 @@
+     metadata: &PublicationMetadata,
+ ) -> Result<(), StoreError> {
+     let bytes = encode_metadata(metadata);
++    ironhorse_vm::wake::record("store.publication_meta_write", 1, bytes.len() as u64);
+     conn.execute(
+         "INSERT INTO meta (key, value) VALUES (?1, ?2)
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+@@ -155,9 +159,15 @@
+
+ pub(super) fn write_batch(conn: &Connection, batch: &PendingBatch) -> Result<(), StoreError> {
+     let key = batch_key(batch.proof.committed);
++    let bytes = encode_batch(batch);
++    ironhorse_vm::wake::record(
++        "store.publication_batch_write",
++        batch.proof.committed.revision,
++        bytes.len() as u64,
++    );
+     conn.execute(
+         "INSERT INTO meta (key, value) VALUES (?1, ?2)",
+-        params![key, encode_batch(batch)],
++        params![key, bytes],
+     )
+     .map_err(sql_err)?;
+     Ok(())
+@@ -214,8 +224,11 @@
+ }
+
+ pub(super) fn indexed_marker_pending(conn: &Connection, id: &[u8; 16]) -> Result<bool, StoreError> {
+-    conn.query_row(&marker_probe(), [id], |row| row.get(0))
+-        .map_err(sql_err)
++    let pending = conn
++        .query_row(&marker_probe(), [id], |row| row.get(0))
++        .map_err(sql_err)?;
++    ironhorse_vm::wake::record("store.publication_marker_probe", 1, 0);
++    Ok(pending)
+ }
+
+ pub(super) fn read_batch(
+@@ -225,6 +238,11 @@
+     let Some(bytes) = read_bounded_meta(conn, &batch_key(batch), MAX_INDEXED_BATCH_BYTES)? else {
+         return Ok(None);
+     };
++    ironhorse_vm::wake::record(
++        "store.publication_batch",
++        batch.revision,
++        bytes.len() as u64,
++    );
+     let pending = decode_batch_with_limits(&bytes, true)?;
+     if pending.proof.committed != batch {
+         return Err(StoreError::Unsupported(
+--- a/rust/endo/ironhorse-store-sqlite/src/trial_map.rs
++++ b/rust/endo/ironhorse-store-sqlite/src/trial_map.rs
+@@ -969,12 +969,37 @@
+ impl TrialDiagnostics<'_> {
+     fn record_status(self, statement: &rusqlite::Statement<'_>) {
+         let mut measured = self.counts.get();
+-        measured.vm_steps += statement.reset_status(StatementStatus::VmStep) as u64;
+-        measured.full_scan_steps += statement.reset_status(StatementStatus::FullscanStep) as u64;
++        let vm_steps = statement.reset_status(StatementStatus::VmStep) as u64;
++        let full_scan_steps = statement.reset_status(StatementStatus::FullscanStep) as u64;
++        measured.vm_steps += vm_steps;
++        measured.full_scan_steps += full_scan_steps;
+         self.counts.set(measured);
++        ironhorse_vm::wake::record("store.statement", 1, 0);
++        ironhorse_vm::wake::record("store.statement_vm_steps", vm_steps, 0);
++        ironhorse_vm::wake::record("store.statement_full_scan_steps", full_scan_steps, 0);
+     }
+
+     fn record_access(self, access: TrialReadAccess) {
++        let (name, index, bytes) = match access {
++            TrialReadAccess::SmallSection { id, bytes } => ("sql.section", u64::from(id), bytes),
++            TrialReadAccess::Header { owner, bytes } => ("sql.header", u64::from(owner), bytes),
++            TrialReadAccess::MapRow { ordinal, bytes, .. } => {
++                ("sql.row", u64::from(ordinal), bytes)
++            }
++            TrialReadAccess::MutableRow { ordinal, bytes, .. } => ("sql.row", ordinal, bytes),
++            TrialReadAccess::MutableOrder { ordinal, bytes, .. } => ("sql.order", ordinal, bytes),
++            TrialReadAccess::SlotKind { index } => ("sql.kind", u64::from(index), 2),
++            TrialReadAccess::SlotRecord { index, bytes } => ("sql.slot", u64::from(index), bytes),
++            TrialReadAccess::SlotPage { page, bytes } => ("sql.page", u64::from(page), bytes),
++            TrialReadAccess::SlotProjections { rows, bytes, .. } => {
++                ("sql.projections", rows as u64, bytes)
++            }
++            TrialReadAccess::SlotPageLength { page } => ("sql.page_length", u64::from(page), 0),
++            TrialReadAccess::ChunkExtent { extent, bytes } => {
++                ("sql.extent", u64::from(extent), bytes)
++            }
++        };
++        ironhorse_vm::wake::record(name, index, bytes as u64);
+         let mut measured = self.counts.get();
+         measured.logical_bytes += match access {
+             TrialReadAccess::Header { bytes, .. } => {
+--- a/rust/endo/src/ironhorse_delivery.rs
++++ b/rust/endo/src/ironhorse_delivery.rs
+@@ -1077,6 +1077,7 @@
+         };
+         let session = self.session.as_mut().unwrap();
+         session.set_cranks(self.frontier + self.usage.inputs);
++        let checkpoint = ironhorse_vm::wake::scope("checkpoint");
+         let result = catch_store_fault(|| {
+             checkpoint_publication_to_store(
+                 session,
+@@ -1085,6 +1086,7 @@
+                 &request,
+             )
+         });
++        drop(checkpoint);
+         self.finish(result, Submitted::Publish(request))
+     }
+
+@@ -1123,6 +1125,7 @@
+     /// Only assert settlement after rollback, writer termination, or an
+     /// equivalent guarantee that the original write can no longer take effect.
+     pub fn reconcile(&mut self, writer_settled: bool) -> Result<Reconciliation, Error> {
++        let _observe = ironhorse_vm::wake::scope("reconcile");
+         let attempt = self
+             .submitted
+             .as_ref()
+--- a/rust/endo/tests/ironhorse_reference_wake.rs
++++ b/rust/endo/tests/ironhorse_reference_wake.rs
+@@ -5,9 +5,10 @@
+ use endo::ironhorse_delivery::{DeliveryMachine, Limits, Program};
+ use ironhorse_snapshot::decode_slot;
+ use ironhorse_store_sqlite::{trial_map::TrialReadAccess, SqliteHeapStore};
+-use ironhorse_vm::{Kind, Payload, SlotIndex};
++use ironhorse_vm::{wake, Kind, Payload, SlotIndex};
+ use rusqlite::{Connection, OpenFlags};
+ use serde_json::{json, Value};
++use sha2::{Digest, Sha256};
+ use std::collections::BTreeMap;
+ use std::path::Path;
+ use std::process::Command;
+@@ -147,19 +148,35 @@
+         machine.into_store().close().unwrap();
+         return;
+     }
++    wake::begin();
++    let phase = wake::scope("open");
+     let store = SqliteHeapStore::open_reference_publication(path, profile).unwrap();
++    drop(phase);
++    let phase = wake::scope("attach");
+     store.start_trial_read_trace();
+     let mut machine = DeliveryMachine::resume_indexed(store, scripts, Limits::default()).unwrap();
+     let attached = started.elapsed();
+     let input = if case == "alias" { 2 } else { 1 };
++    drop(phase);
++    let phase = wake::scope("deliver");
+     let receipt = machine.deliver(input, case, 1_000_000).unwrap();
+     let quiet = started.elapsed();
++    drop(phase);
++    let phase = wake::scope("pre_metadata");
+     assert_eq!(machine.committed_metadata().unwrap().frontier, input - 1);
++    drop(phase);
++    let phase = wake::scope("publish");
+     machine.publish([input as u8; 16], b"published").unwrap();
++    drop(phase);
++    let phase = wake::scope("post_metadata");
+     let meta = machine.committed_metadata().unwrap();
+     assert_eq!(meta.frontier, input);
+     assert_eq!(meta.transaction, b"published");
++    drop(phase);
++    let phase = wake::scope("detach");
+     let store = machine.into_store();
++    drop(phase);
++    let phase = wake::scope("proof");
+     let batch = store
+         .read_indexed_publication_batch(profile, meta.head)
+         .unwrap();
+@@ -175,8 +192,21 @@
+     };
+     let counts = store.trial_read_counts();
+     let accesses = store.take_trial_read_trace();
++    drop(phase);
++    let phase = wake::scope("close");
+     store.close().unwrap();
++    drop(phase);
+     let elapsed = started.elapsed();
++    let obs = wake::finish();
++    let report = json!({
++        "version":1, "size":size, "case":case,
++        "source": format!("{size}-{case}-{}", std::process::id()),
++        "count":obs.events.len(), "dropped":obs.dropped,
++        "recorderBytes":obs.events.capacity()*std::mem::size_of::<wake::Event>(),
++        "sqlite":rusqlite::version(), "profile":profile,
++        "before":input-1, "after":meta.frontier, "events":obs.events
++    });
++    println!("START1 {report}");
+     let mut slots = vec![];
+     let mut pages = vec![];
+     let mut projected = vec![];
+@@ -221,6 +251,14 @@
+         .unwrap();
+     assert!(result.status.success(), "{size} {case} {:?}", result);
+     let out = String::from_utf8(result.stdout).unwrap();
++    let traces: Vec<_> = out
++        .lines()
++        .filter(|line| line.starts_with("START1 "))
++        .collect();
++    assert_eq!(traces.len(), usize::from(case != "seed"));
++    for trace in traces {
++        println!("{trace}");
++    }
+     let report = out.lines().find_map(|line| line.strip_prefix("M4R1 "));
+     assert_eq!(report.is_none(), case == "seed");
+     report.map(|line| serde_json::from_str(line).unwrap())
+@@ -270,6 +308,20 @@
+             } else {
+                 body.len()
+             };
++            let mut hash = Sha256::new();
++            for ext in ["sqlite", "sqlite-wal", "sqlite-journal"] {
++                let file = path.with_extension(ext);
++                hash.update(ext.as_bytes());
++                if file.exists() {
++                    let mut file = std::fs::File::open(file).unwrap();
++                    hash.update(file.metadata().unwrap().len().to_be_bytes());
++                    std::io::copy(&mut file, &mut hash).unwrap();
++                }
++            }
++            println!(
++                "LINEAGE1 {}",
++                json!({"case":case,"size":size,"sha256":format!("{:x}",hash.finalize())})
++            );
+             let mut r = run(&path, size, case).unwrap();
+             let expected = ordinal(size, case);
+             let slots = r.as_object_mut().unwrap().remove("slots").unwrap();
+--- a/rust/engine/ironhorse-snapshot/src/machine.rs
++++ b/rust/engine/ironhorse-snapshot/src/machine.rs
+@@ -447,22 +447,33 @@
+             // clusters can reuse those slots, and restore relocated names.
+             let shared = tables.function_state.shared.take();
+             let native_names = tables.function_state.native_names.take();
+-            if interp.restore_native_names(native_names.as_deref()).is_err() {
+-                return Err(SnapshotError::Corrupt(
+-                    "side-table restore: malformed native names",
+-                ));
++            {
++                let _wake = ironhorse_vm::wake::scope("native_names");
++                if interp.restore_native_names(native_names.as_deref()).is_err() {
++                    return Err(SnapshotError::Corrupt(
++                        "side-table restore: malformed native names",
++                    ));
++                }
+             }
+-            interp.restore_shared_machine(shared).map_err(|_| SnapshotError::Corrupt("invalid shared machine state"))?;
++            let _wake = ironhorse_vm::wake::scope("side_tables");
++            {
++                let _wake = ironhorse_vm::wake::scope("shared_machine");
++                interp.restore_shared_machine(shared).map_err(|_| SnapshotError::Corrupt("invalid shared machine state"))?;
++            }
+             // Arrays restores ordinary collections. Install the distinct
+             // indexed owners immediately afterwards, before iterator restore.
+             macro_rules! after_step {
+-                (Arrays) => { after_bulk(interp)?; };
++                (Arrays) => {{
++                    let _wake = ironhorse_vm::wake::scope("indexed_maps");
++                    after_bulk(interp)?;
++                }};
+                 ($d other:ident) => {};
+             }
+             macro_rules! restore_step {
+                 $(( $section, $d current_interp:ident, $d current_tables:ident) => {{
+                     $(let $field = $d current_tables.$field;)+
+                     {
++                        let _wake = ironhorse_vm::wake::scope(concat!("side_table.", stringify!($section)));
+                         let $interp = &mut *$d current_interp;
+                         $body
+                     }
+@@ -1626,6 +1637,7 @@
+     metadata: &crate::publication::PublicationMetadata,
+ ) -> Result<StoreSession, StoreError> {
+     let opened = {
++        let _wake = ironhorse_vm::wake::scope("admission");
+         let store = store.borrow();
+         if !store.supports_slot_records() || !store.is_publication_store()? {
+             return Err(StoreError::Unsupported(
+@@ -1642,6 +1654,7 @@
+         crate::store::open_indexed_publication_state(&*store, manifest, expected_sig)?
+     };
+     let session = attach_lazy_store(store.clone(), opened, true)?;
++    let _wake = ironhorse_vm::wake::scope("adoption_check");
+     metadata.check_checkpoint(session.token(), session.cranks())?;
+     let store = store.borrow();
+     let after = store.read_publication_metadata(metadata.profile)?;
+@@ -1972,6 +1985,7 @@
+     crate::store::OpenedStore { manifest, small }: crate::store::OpenedStore,
+     indexed_publication: bool,
+ ) -> Result<StoreSession, StoreError> {
++    let _wake = ironhorse_vm::wake::scope("snapshot_adoption");
+     let record_lease = if store.borrow().supports_slot_records() {
+         Some(store.borrow().acquire_record_lease()?)
+     } else {
+@@ -1981,6 +1995,7 @@
+     let cursor_publication = store.borrow().supports_cursor_publication();
+     let reference_publication = store.borrow().supports_reference_publication();
+     let mutable_small_lengths = mutable_publication.then(|| {
++        let _wake = ironhorse_vm::wake::scope("small_section_lengths");
+         crate::store_sections::SmallSection::ALL.map(|section| {
+             small
+                 .encode_section_for_profile(section, cursor_publication)
+@@ -1988,6 +2003,7 @@
+         })
+     });
+     let mutable_maps = if mutable_publication {
++        let _wake = ironhorse_vm::wake::scope("map_directory");
+         if !indexed_publication || record_lease.is_none() {
+             return Err(StoreError::Unsupported(
+                 "mutable Maps require indexed publication",
+@@ -2045,17 +2061,20 @@
+     // the gate the eager path runs inside `store_to_image`: a side-table
+     // reference out of range, or owned by a free slot, is refused before
+     // anything is restored. Heap records are checked as they fault.
+-    crate::image::check_small_state_bounds_with_trial_maps(
+-        &small,
+-        manifest.slot_count,
+-        manifest.chunk_len as usize,
+-        &trial_maps,
+-        mutable_maps
+-            .as_ref()
+-            .filter(|_| cursor_publication)
+-            .map(|(headers, _)| &headers[0]),
+-    )
+-    .map_err(StoreError::Snapshot)?;
++    let bounds = {
++        let _wake = ironhorse_vm::wake::scope("small_state_bounds");
++        crate::image::check_small_state_bounds_with_trial_maps(
++            &small,
++            manifest.slot_count,
++            manifest.chunk_len as usize,
++            &trial_maps,
++            mutable_maps
++                .as_ref()
++                .filter(|_| cursor_publication)
++                .map(|(headers, _)| &headers[0]),
++        )
++    };
++    bounds.map_err(StoreError::Snapshot)?;
+     let unbound = std::rc::Rc::new(std::cell::Cell::new(None));
+     let indexed_chunk_len =
+         indexed_publication.then(|| std::rc::Rc::new(std::cell::Cell::new(manifest.chunk_len)));
+@@ -2075,15 +2094,35 @@
+         indexed_chunk_len,
+     });
+     let (interp, backing_authority) = catch_store_fault(|| {
+-        let (slots, chunks, backing_authority) = ironhorse_vm::BackingCommitAuthority::lazy_arenas(
+-            manifest.slot_count,
+-            small.slot_free.clone(),
+-            manifest.slot_live,
+-            manifest.chunk_len as usize,
+-            source.clone(),
+-        )
+-        .map_err(|_| StoreError::Snapshot(SnapshotError::Corrupt("invalid lazy arena metadata")))?;
+-        let mut interp = Interp::begin_restore();
++        let (slots, chunks, backing_authority) = {
++            let _wake = ironhorse_vm::wake::scope("lazy_arenas");
++            ironhorse_vm::wake::record(
++                "snapshot.free_clone",
++                small.slot_free.len() as u64,
++                (small.slot_free.len() * std::mem::size_of::<u32>()) as u64,
++            );
++            ironhorse_vm::BackingCommitAuthority::lazy_arenas(
++                manifest.slot_count,
++                small.slot_free.clone(),
++                manifest.slot_live,
++                manifest.chunk_len as usize,
++                source.clone(),
++            )
++            .map_err(|_| {
++                StoreError::Snapshot(SnapshotError::Corrupt("invalid lazy arena metadata"))
++            })?
++        };
++        let mut interp = {
++            let _wake = ironhorse_vm::wake::scope("begin_restore");
++            Interp::begin_restore()
++        };
++        ironhorse_vm::wake::record(
++            "snapshot.stack_clone",
++            small.stack.len() as u64,
++            (small.stack.len() * std::mem::size_of::<ironhorse_vm::Slot>()) as u64,
++        );
++        // Names own their textual storage. This count covers the vector entries.
++        ironhorse_vm::wake::record("snapshot.names_clone", small.names.len() as u64, 0);
+         interp
+             .restore_snapshot_state(
+                 slots,
+@@ -2096,6 +2135,7 @@
+         // The installed-names floor, exactly as the container
+         // path adopts it; bounds were validated by `SmallState::decode`.
+         if let Some(floor) = small.name_floor {
++            let _wake = ironhorse_vm::wake::scope("installed_names_floor");
+             if interp.restore_installed_names_floor(floor).is_err() {
+                 return Err(StoreError::Snapshot(crate::format::SnapshotError::Corrupt(
+                     "installed-names floor does not restore",
+@@ -2141,6 +2181,7 @@
+         Ok((interp, backing_authority))
+     })?;
+     // Restore can normalize older payloads; preserve that dirt until committed.
++    let _wake = ironhorse_vm::wake::scope("adoption_baselines");
+     let snapshot_baseline = interp.snapshot_baseline();
+     // The list was built from the stored one; keep what restore itself
+     // popped for the first checkpoint, as the snapshot baseline keeps
+--- a/rust/engine/ironhorse-snapshot/src/snapshot_roster.rs
++++ b/rust/engine/ironhorse-snapshot/src/snapshot_roster.rs
+@@ -2972,15 +2972,15 @@
+             };
+             for section in SmallSection::ALL {
+                 if cursor_publication && section == SmallSection::Iterators {
+-                    state.iterators = crate::image::decode_iterators_for_profile(
+-                        read_small_section("small state iterators section")?,
+-                        true,
+-                    )?;
++                    let input = read_small_section("small state iterators section")?;
++                    ironhorse_vm::wake::record("snapshot.section_decode", u64::from(section.id()), input.len() as u64);
++                    state.iterators = crate::image::decode_iterators_for_profile(input, true)?;
+                     continue;
+                 }
+                 match section {
+                     $(SmallSection::$section => {
+                         let $input = read_small_section($legacy_label)?;
++                        ironhorse_vm::wake::record("snapshot.section_decode", u64::from(section.id()), $input.len() as u64);
+                         let $decoded = &mut state;
+                         $decode
+                     },)*
+--- a/rust/engine/ironhorse-snapshot/src/store.rs
++++ b/rust/engine/ironhorse-snapshot/src/store.rs
+@@ -1357,12 +1357,20 @@
+     ) -> Vec<u8> {
+         #[cfg(test)]
+         crate::machine::extraction_counts::encode(section);
+-        if cursor_publication && section == crate::store_sections::SmallSection::Iterators {
+-            let mut out = Vec::new();
+-            crate::image::encode_iterators_for_profile(&self.iterators, &mut out, true);
+-            return out;
+-        }
+-        crate::snapshot_roster::encode_payload(self, section)
++        let bytes =
++            if cursor_publication && section == crate::store_sections::SmallSection::Iterators {
++                let mut out = Vec::new();
++                crate::image::encode_iterators_for_profile(&self.iterators, &mut out, true);
++                out
++            } else {
++                crate::snapshot_roster::encode_payload(self, section)
++            };
++        ironhorse_vm::wake::record(
++            "snapshot.section_encode",
++            u64::from(section.id()),
++            bytes.len() as u64,
++        );
++        bytes
+     }
+
+     /// Encode all section payloads with the legacy framing, byte-for-byte.
+@@ -1392,7 +1400,11 @@
+         p: &[u8],
+         cursor_publication: bool,
+     ) -> Result<Self, StoreError> {
+-        let small = crate::snapshot_roster::decode_legacy_payloads(p, cursor_publication)?;
++        let small = {
++            let _wake = ironhorse_vm::wake::scope("section_decode");
++            crate::snapshot_roster::decode_legacy_payloads(p, cursor_publication)?
++        };
++        let _wake = ironhorse_vm::wake::scope("section_canonicalize");
+         if small.encode_for_profile(cursor_publication) != p {
+             return Err(SnapshotError::Corrupt("non-canonical small state").into());
+         }
+@@ -2721,6 +2733,7 @@
+     manifest: StoreManifest,
+     expected_sig: &Signature,
+ ) -> Result<OpenedStore, StoreError> {
++    let _wake = ironhorse_vm::wake::scope("snapshot_open");
+     check_open_gates(&manifest, expected_sig)?;
+     check_accounting(&manifest)?;
+     if manifest.free_len > INDEXED_PUBLICATION_MAX_FREE_ENTRIES {
+@@ -2728,7 +2741,10 @@
+             "indexed publication free-list limit",
+         ));
+     }
+-    let small = store.read_small_state()?;
++    let small = {
++        let _wake = ironhorse_vm::wake::scope("section_reads");
++        store.read_small_state()?
++    };
+     if small.len() > INDEXED_PUBLICATION_MAX_SMALL_BYTES {
+         return Err(StoreError::Unsupported(
+             "indexed publication small-state limit",
+@@ -2817,6 +2833,7 @@
+ fn read_free_list(store: &dyn HeapStore, manifest: &StoreManifest) -> Result<Vec<u32>, StoreError> {
+     // Clamp the pre-reservation: the manifest count is confirmed only by
+     // the row reads below.
++    let _wake = ironhorse_vm::wake::scope("free_list");
+     let mut free: Vec<u32> = Vec::with_capacity((manifest.free_len as usize).min(1 << 16));
+     for seg in 0..free_seg_count(manifest.free_len) {
+         let bytes = store.read_free_seg(seg)?;
+@@ -2835,6 +2852,16 @@
+                 .map(|c| u32::from_be_bytes(c.try_into().unwrap())),
+         );
+     }
++    ironhorse_vm::wake::record(
++        "snapshot.free_decode",
++        free.len() as u64,
++        (free.len() * std::mem::size_of::<u32>()) as u64,
++    );
++    ironhorse_vm::wake::record(
++        "snapshot.free_capacity",
++        free.capacity() as u64,
++        (free.capacity() * std::mem::size_of::<u32>()) as u64,
++    );
+     Ok(free)
+ }
+
+--- a/rust/engine/ironhorse-vm/src/interp/persist.rs
++++ b/rust/engine/ironhorse-vm/src/interp/persist.rs
+@@ -32,6 +32,7 @@
+     if owner.is_null() || owner.0 >= slots.capacity() || slots.is_free_index(owner) {
+         return Err(refuse("owner is not a live slot"));
+     }
++    crate::wake::record("restore.chain_owner", u64::from(owner.0), 0);
+     let instance = slots.get(owner);
+     if instance.kind != Kind::Instance
+         || !matches!(instance.value, Payload::None | Payload::Reference(_))
+@@ -47,7 +48,11 @@
+         if current == owner || !path.insert(current) {
+             return Err(refuse("cyclic property chain"));
+         }
++        crate::wake::record("restore.chain_visit", u64::from(current.0), 0);
+         current = slots.get(current).next;
++    }
++    if !current.is_null() {
++        crate::wake::record("restore.chain_complete_tail", u64::from(current.0), 0);
+     }
+     complete.extend(path);
+     Ok(())
+@@ -59,6 +64,7 @@
+         owner: u32,
+         row: &'static str,
+     ) -> Result<(), RestoreError> {
++        crate::wake::record("restore.owner_check", u64::from(owner), 0);
+         let index = crate::value::SlotIndex(owner);
+         if index.is_null() || owner >= self.slots.capacity() || self.slots.is_free_index(index) {
+             return Err(RestoreError {
+@@ -242,6 +248,7 @@
+             row: "snapshot_state",
+             reason,
+         };
++        let globals = crate::wake::scope("globals");
+         // Slot collection reuses records but never shrinks the arena below
+         // its deterministic boot footprint. Boot-derived indices must remain
+         // addressable before rebuilding any prototype accessor metadata.
+@@ -280,6 +287,7 @@
+         // machine's `symbol_ids` stays empty and every name lookup misses.
+         // (Consumes `symbol_names`, so this both sets the forward table and
+         // rebuilds the rest.)
++        crate::wake::record("restore.symbol_names", symbol_names.len() as u64, 0);
+         self.bind_program_symbols(&symbol_names);
+         // The installed-names floor defaults to the full restored table — the
+         // conservative choice when no floor traveled (a pre-schema-12 store or
+@@ -300,6 +308,7 @@
+         // chain, so a global created in an earlier crank resolves after resume.
+         self.rebuild_global_props();
+         self.rebuild_binding_history();
++        drop(globals);
+         // Accessors ledger row, the boot-seeded half: a `proto_accessors`
+         // install's PROPERTY slot travels in the arena but its side-table
+         // getter entry does not; re-derive it from the boot seeds (the
+@@ -324,6 +333,7 @@
+     /// closed — for a floor past the restored name table, which honest
+     /// suspension cannot produce.
+     pub(super) fn restore_installed_names_floor(&mut self, floor: u32) -> bool {
++        let _globals = crate::wake::scope("globals");
+         if floor as usize > self.symbol_names.len() {
+             return false;
+         }
+@@ -978,14 +988,19 @@
+     /// data-property redefinition leaves no accessor-flagged slot and
+     /// rebuilds nothing.
+     pub(super) fn rebuild_boot_accessors(&mut self) -> Result<(), RestoreError> {
++        let _prototypes = crate::wake::scope("prototypes");
++        let chain = crate::wake::scope("prototypes.chains");
+         let mut complete = std::collections::HashSet::new();
+         for &(proto, key, ..) in &self.proto_accessors {
+             if self.boot_accessor_key_id(key).is_some() {
+                 validate_restore_chain(&self.slots, proto, &mut complete)?;
+             }
+         }
++        drop(chain);
++        let _seeds = crate::wake::scope("prototypes.seeds");
+         let seeds = std::mem::take(&mut self.proto_accessors);
+         for &(proto, key, getter, setter, _) in &seeds {
++            crate::wake::record("restore.prototype_seed", u64::from(proto.0), 0);
+             let Some(pid) = self.boot_accessor_key_id(key) else {
+                 continue;
+             };
+@@ -1742,12 +1757,23 @@
+
+     pub(super) fn native_names_are_valid(&self, rows: Option<&[(u32, u32)]>) -> bool {
+         let Some(rows) = rows else {
++            crate::wake::record("native_names.absent", 0, 0);
+             return true;
+         };
+-        if self
+-            .validate_restore_owners(rows.iter().map(|row| row.0), "NativeNames")
+-            .is_err()
+-            || rows.iter().any(|(owner, offset)| {
++        crate::wake::record("native_names.rows", rows.len() as u64, 0);
++        {
++            let _owners = crate::wake::scope("native_names.owners");
++            if self
++                .validate_restore_owners(rows.iter().map(|row| row.0), "NativeNames")
++                .is_err()
++            {
++                return false;
++            }
++        }
++        {
++            let _metadata = crate::wake::scope("native_names.metadata");
++            if rows.iter().any(|(owner, offset)| {
++                crate::wake::record("native_names.metadata_check", u64::from(*owner), 0);
+                 *owner >= self.boot_slot_count
+                     || !self
+                         .functions
+@@ -1756,18 +1782,26 @@
+                     || *offset == u32::MAX
+                     || (*offset as usize) < crate::value::CHUNK_HEADER
+                     || (*offset as usize) > self.chunks.byte_size()
+-            })
+-        {
+-            return false;
++            }) {
++                return false;
++            }
+         }
+         let offsets: Vec<_> = rows
+             .iter()
+             .map(|&(_, offset)| crate::value::ChunkOffset(offset))
+             .collect();
+-        self.chunks.validate_references(&offsets).is_ok()
+-            && offsets
+-                .iter()
+-                .all(|&offset| self.chunks.payload(offset).len().is_multiple_of(2))
++        {
++            let _boundaries = crate::wake::scope("native_names.boundaries");
++            if self.chunks.validate_references(&offsets).is_err() {
++                return false;
++            }
++        }
++        let _lengths = crate::wake::scope("native_names.lengths");
++        offsets.iter().all(|&offset| {
++            let length = self.chunks.payload(offset).len();
++            crate::wake::record("native_names.length_check", u64::from(offset.0), 0);
++            length.is_multiple_of(2)
++        })
+     }
+
+     /// Restore the authoritative surviving boot-native name table before
+@@ -1780,13 +1814,16 @@
+         let Some(rows) = rows else {
+             return true;
+         };
++        let _rebind = crate::wake::scope("native_names.rebind");
+         let owners: std::collections::BTreeSet<_> = rows.iter().map(|(owner, _)| *owner).collect();
+         self.functions.retain(|owner, info| {
++            crate::wake::record("native_names.retain_check", u64::from(owner.0), 0);
+             owner.0 >= self.boot_slot_count
+                 || (info.native.is_none() && info.method.is_none())
+                 || owners.contains(&owner.0)
+         });
+         for &(owner, offset) in rows {
++            crate::wake::record("native_names.rebind_row", u64::from(owner), 0);
+             self.functions
+                 .update(&crate::value::SlotIndex(owner), |info| {
+                     info.name_chunk = crate::value::ChunkOffset(offset);
+@@ -4607,6 +4644,7 @@
+         self.environment.global_props.clear();
+         let mut cur = self.slots.get(self.environment.global_obj).next;
+         while !cur.is_null() {
++            crate::wake::record("restore.global_prop", u64::from(cur.0), 0);
+             let s = self.slots.get(cur);
+             self.environment.global_props.insert(s.id, cur);
+             cur = s.next;
+@@ -4621,6 +4659,11 @@
+     /// below that floor as bound is the conservative legacy rule that preserves
+     /// deletion markers; surviving global-property ids cover later bindings.
+     fn rebuild_binding_history(&mut self) {
++        crate::wake::record(
++            "restore.binding_names",
++            (self.installed_names_len + self.environment.global_props.len()) as u64,
++            0,
++        );
+         self.environment.binding_names.clear();
+         self.environment
+             .binding_names
+--- a/rust/engine/ironhorse-vm/src/interp/restore.rs
++++ b/rust/engine/ironhorse-vm/src/interp/restore.rs
+@@ -56,6 +56,7 @@
+ impl Interp {
+     /// Begin restoration into a fresh VM-owned machine.
+     pub fn begin_restore() -> RestoreSession {
++        let _boot = crate::wake::scope("vm_boot");
+         RestoreSession {
+             interp: Self::new(),
+             failed: None,
+@@ -68,6 +69,7 @@
+ impl RestoreSession {
+     /// Complete the row transaction before exposing the restored interpreter.
+     pub fn finish(mut self) -> Result<Interp, RestoreError> {
++        let _finish = crate::wake::scope("finish");
+         if let Some(error) = self.failed {
+             return Err(error);
+         }
+@@ -84,11 +86,21 @@
+                 reason: "missing restore row set",
+             });
+         }
+-        self.validate_callable_graph()?;
+-        self.interp
+-            .restore_shared_machine(self.shared_pending.take())?;
+-        self.validate_suspended_cursors()?;
+-        self.validate_map_cursors()?;
++        {
++            let _callable = crate::wake::scope("finish.callable");
++            self.validate_callable_graph()?;
++        }
++        {
++            let _shared = crate::wake::scope("finish.shared_machine");
++            self.interp
++                .restore_shared_machine(self.shared_pending.take())?;
++        }
++        {
++            let _cursors = crate::wake::scope("finish.cursors");
++            self.validate_suspended_cursors()?;
++            self.validate_map_cursors()?;
++        }
++        let descriptors = crate::wake::scope("finish.descriptors");
+         self.validate_accessor_backing()?;
+         self.validate_mapped_arguments()?;
+         if !self.interp.restored_promise_capabilities_are_valid() {
+@@ -103,6 +115,8 @@
+                 reason: "restored machine is not quiescent",
+             });
+         }
++        drop(descriptors);
++        let _layout = crate::wake::scope("finish.layout");
+         // Constructor wiring is observable before lockdown completes. Read
+         // the private completion marker, never guest-reachable graph edges.
+         let complete = self.interp.slots.get(self.interp.lockdown_complete);
+--- a/rust/engine/ironhorse-vm/src/lib.rs
++++ b/rust/engine/ironhorse-vm/src/lib.rs
+@@ -42,6 +42,7 @@
+ pub mod halt_labels;
+ mod interp;
+ pub mod trial_map;
++pub mod wake;
+ pub use interp::delivery::{
+     delivery_copy_debit, DeliveryCompletion, DeliveryControl, DeliveryError, DeliveryLimits,
+     DeliveryOutcome, DeliveryOutput, DeliveryQuota, DeliveryReceipt,
+--- a/rust/engine/ironhorse-vm/src/property_index.rs
++++ b/rust/engine/ironhorse-vm/src/property_index.rs
+@@ -167,6 +167,7 @@
+         }
+         let cache = self.owners.get(&owner)?;
+         if let Some(&node) = cache.names.get(&id) {
++            crate::wake::record("property.index_hit", u64::from(node.0), 0);
+             return Some(node);
+         }
+         // A partial index continues below its frontier, to the name or the
+--- a/rust/engine/ironhorse-vm/src/value.rs
++++ b/rust/engine/ironhorse-vm/src/value.rs
+@@ -488,12 +488,18 @@
+     fn get_record(&self, point: &SlotRecordBacking, index: u32, free_marks: &SlotMarks) -> Slot {
+         if let Some(slot) = point.records.borrow().get(&index).copied() {
+             point.cache_reads.set(point.cache_reads.get() + 1);
++            crate::wake::record(
++                "slot.cache",
++                u64::from(index),
++                std::mem::size_of::<Slot>() as u64,
++            );
+             return slot;
+         }
+         assert!(index < self.snapshot_count, "unbacked slot record {index}");
+         point
+             .source_read_attempts
+             .set(point.source_read_attempts.get() + 1);
++        crate::wake::record("slot.miss", u64::from(index), 0);
+         let slot = self.source.slot_record(index);
+         self.validate_record(index, &slot, free_marks);
+         point.records.borrow_mut().insert(index, slot);
+@@ -1067,6 +1073,11 @@
+         let count = u32::try_from(slot_count).map_err(|_| SlotArenaImageError::TooManySlots)?;
+         let mut marks = SlotMarks::new(slot_count, sparse);
+         for &index in free {
++            crate::wake::record(
++                "arena.slot_free_mark",
++                u64::from(index),
++                std::mem::size_of::<u32>() as u64,
++            );
+             if index >= count {
+                 return Err(SlotArenaImageError::FreeIndexOutOfRange);
+             }
+@@ -1132,6 +1143,7 @@
+         } else {
+             slot_count.div_ceil(SLOTS_PER_PAGE) as usize
+         };
++        crate::wake::record("arena.slot_directory", pages as u64, 0);
+         Ok(SlotArena {
+             ceiling: DEFAULT_SLOT_CEILING,
+             snapshot_dirt: Rc::default(),
+@@ -1529,6 +1541,11 @@
+                 return b.get_record(point, index.0, &self.free_marks);
+             }
+             self.ensure_page_resident(index.0 / SLOTS_PER_PAGE);
++            crate::wake::record(
++                "slot.page_local",
++                u64::from(index.0),
++                std::mem::size_of::<Slot>() as u64,
++            );
+             return b.get(index.0 as usize);
+         }
+         self.slots[index.0 as usize].get()
+@@ -1545,6 +1562,11 @@
+                 Some(point) => {
+                     if point.records.borrow().contains_key(&index.0) {
+                         point.cache_reads.set(point.cache_reads.get() + 1);
++                        crate::wake::record(
++                            "slot.cache",
++                            u64::from(index.0),
++                            std::mem::size_of::<Slot>() as u64,
++                        );
+                     } else {
+                         b.get_record(point, index.0, &self.free_marks);
+                     }
+@@ -1582,15 +1604,17 @@
+             if current.is_null() {
+                 return None;
+             }
++            crate::wake::record("property.chain_visit", u64::from(current.0), 0);
+             let slot = self.get(current);
+             if slot.id == id {
+                 return Some(current);
+             }
+             current = slot.next;
+         }
+-        self.property_index
+-            .borrow_mut()
+-            .find(owner, id, |slot| self.get(slot))
++        self.property_index.borrow_mut().find(owner, id, |slot| {
++            crate::wake::record("property.index_read", u64::from(slot.0), 0);
++            self.get(slot)
++        })
+     }
+
+     /// Total slot records ever allocated (live + free). The collector
+@@ -1840,6 +1864,11 @@
+         let record = point.records.borrow().get(&index).copied();
+         if record.is_some() {
+             point.cache_reads.set(point.cache_reads.get() + 1);
++            crate::wake::record(
++                "slot.cache",
++                u64::from(index),
++                std::mem::size_of::<Slot>() as u64,
++            );
+         }
+         record
+     }
+@@ -2075,6 +2104,7 @@
+
+ impl ChunkReader<'_> {
+     fn copy_into(&mut self, mut start: usize, mut out: &mut [u8]) {
++        crate::wake::record("chunk.reader_copy", start as u64, out.len() as u64);
+         match self.bytes {
+             ChunkBytes::Plain(bytes) => out.copy_from_slice(&bytes[start..start + out.len()]),
+             ChunkBytes::Lazy {
+@@ -2089,6 +2119,7 @@
+                     let within = start % per;
+                     let count = out.len().min(per - within);
+                     if resident.get(ext).is_none_or(|bit| bit.get()) {
++                        crate::wake::record("chunk.reader_resident", ext as u64, count as u64);
+                         out[..count].copy_from_slice(&cell.borrow()[start..start + count]);
+                     } else {
+                         if self
+@@ -2100,7 +2131,14 @@
+                             let expected = (*snapshot_len).min(ext * per + per) - ext * per;
+                             assert_eq!(bytes.len(), expected,
+                                 "compaction source returned wrong extent length (corrupt or torn store row)");
++                            crate::wake::record(
++                                "chunk.reader_fetch",
++                                ext as u64,
++                                bytes.len() as u64,
++                            );
+                             self.cached = Some((ext, bytes));
++                        } else {
++                            crate::wake::record("chunk.reader_cache", ext as u64, count as u64);
+                         }
+                         let bytes = &self.cached.as_ref().unwrap().1;
+                         out[..count].copy_from_slice(&bytes[within..within + count]);
+@@ -2115,6 +2153,7 @@
+     fn length_at(&mut self, header: usize) -> usize {
+         let mut bytes = [0; CHUNK_HEADER];
+         self.copy_into(header, &mut bytes);
++        crate::wake::record("chunk.reader_header", header as u64, CHUNK_HEADER as u64);
+         u32::from_le_bytes(bytes) as usize
+     }
+
+@@ -2129,6 +2168,7 @@
+         header: usize,
+         total: usize,
+     ) -> Result<(usize, bool), &'static str> {
++        crate::wake::record("chunk.block_visit", header as u64, 0);
+         let payload = header
+             .checked_add(CHUNK_HEADER)
+             .filter(|&end| end <= total)
+@@ -2420,6 +2460,26 @@
+     /// faulting in on first touch.
+     pub fn lazy_from_parts(snapshot_len: usize, source: Rc<dyn PageSource>) -> ChunkArena {
+         let exts = snapshot_len.div_ceil(CHUNK_EXTENT_BYTES as usize);
++        crate::wake::record(
++            "arena.chunk_reserve",
++            snapshot_len as u64,
++            snapshot_len as u64,
++        );
++        crate::wake::record(
++            "arena.chunk_resident_init",
++            exts as u64,
++            (exts * std::mem::size_of::<Cell<bool>>()) as u64,
++        );
++        crate::wake::record(
++            "arena.chunk_dirty_init",
++            exts as u64,
++            (exts * std::mem::size_of::<bool>()) as u64,
++        );
++        crate::wake::record(
++            "arena.chunk_unbacked_init",
++            exts as u64,
++            (exts * std::mem::size_of::<bool>()) as u64,
++        );
+         ChunkArena {
+             ceiling: DEFAULT_CHUNK_CEILING,
+             commit_identity: None,
+@@ -2463,13 +2523,16 @@
+         let first = start / per;
+         let last = (end.min(*snapshot_len) - 1) / per;
+         for ext in first..=last {
++            crate::wake::record("arena.chunk_directory_visit", ext as u64, 0);
+             let Some(bit) = resident.get(ext) else {
+                 continue;
+             };
+             if bit.get() {
++                crate::wake::record("chunk.arena_resident", ext as u64, 0);
+                 continue;
+             }
+             let bytes = source.chunk_extent(ext as u32);
++            crate::wake::record("chunk.arena_fetch", ext as u64, bytes.len() as u64);
+             let ext_start = ext * per;
+             let expected = (*snapshot_len).min(ext_start + per) - ext_start;
+             assert!(
+@@ -2479,6 +2542,7 @@
+             );
+             let mut v = cell.borrow_mut();
+             v[ext_start..ext_start + bytes.len()].copy_from_slice(&bytes);
++            crate::wake::record("chunk.arena_copy", ext as u64, bytes.len() as u64);
+             drop(v);
+             bit.set(true);
+         }
+@@ -2621,6 +2685,11 @@
+     /// first on a lazy arena.
+     #[inline]
+     fn view(&self, start: usize, end: usize) -> ChunkSlice<'_> {
++        crate::wake::record(
++            "chunk.view_request",
++            start as u64,
++            end.saturating_sub(start) as u64,
++        );
+         #[cfg(test)]
+         crate::interp::view_work::backing_read(start, end);
+         match &self.bytes {
+@@ -2667,6 +2736,7 @@
+         if last >= self.unbacked.len() {
+             self.unbacked.resize(last + 1, false);
+         }
++        crate::wake::record("arena.chunk_dirty_mark", (last - first + 1) as u64, 0);
+         for e in first..=last {
+             self.dirty[e] = true;
+         }
+@@ -2787,6 +2857,7 @@
+             .unwrap()
+             .range(size..)
+             .find_map(|(&span, addresses)| {
++                crate::wake::record("chunk.free_span_visit", span as u64, 0);
+                 // A 1–3 byte remainder cannot hold even an ordinary block header.
+                 if span != size && span - size < CHUNK_HEADER {
+                     return None;
+@@ -2863,6 +2934,11 @@
+             if rest >= FREE_CHUNK_HEADER {
+                 free.entry(rest).or_default().insert(header + size);
+             }
++            crate::wake::record(
++                "chunk.allocate_reuse",
++                header as u64,
++                (size + marker_width) as u64,
++            );
+             self.mark_dirty_range(header, changed_end);
+             return ChunkOffset((header + CHUNK_HEADER) as u32);
+         }
+@@ -2883,6 +2959,11 @@
+         let v = self.bytes_mut();
+         // `can_allocate` admitted the bytes; a failure to grow the arena
+         // now is the host allocator's.
++        crate::wake::record(
++            "chunk.allocate_append",
++            header as u64,
++            (CHUNK_HEADER + data.len()) as u64,
++        );
+         if v.try_reserve(CHUNK_HEADER + data.len()).is_err() {
+             host_allocation_failed();
+         }
+@@ -2907,6 +2988,7 @@
+             .checked_sub(CHUNK_HEADER)
+             .expect("chunk offset below header (corrupt heap)");
+         let hdr = self.view(h, h + CHUNK_HEADER);
++        crate::wake::record("chunk.arena_header", h as u64, CHUNK_HEADER as u64);
+         let length = u32::from_le_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]) as usize;
+         assert_ne!(
+             length, FREE_CHUNK,
+@@ -2928,6 +3010,7 @@
+             return Err("chunk offset outside arena");
+         }
+         let bytes = self.view(header, start);
++        crate::wake::record("chunk.arena_header", header as u64, CHUNK_HEADER as u64);
+         let length = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
+         if length == FREE_CHUNK {
+             return Err("chunk offset references a free block");
+@@ -3315,6 +3398,7 @@
+     /// [`ChunkArena::clear_dirty`], ascending. Peek-only, like
+     /// [`SlotArena::dirty_pages`].
+     pub fn dirty_extents(&self) -> Vec<u32> {
++        crate::wake::record("arena.chunk_dirty_scan", self.dirty.len() as u64, 0);
+         self.dirty
+             .iter()
+             .enumerate()
+@@ -3336,6 +3420,7 @@
+         if self.unbacked.len() < self.dirty.len() {
+             self.unbacked.resize(self.dirty.len(), false);
+         }
++        crate::wake::record("arena.chunk_rebase_scan", self.dirty.len() as u64, 0);
+         for (ext, d) in self.dirty.iter_mut().enumerate() {
+             if *d {
+                 self.unbacked[ext] = !landed_in_backing;
+--- /dev/null
++++ b/rust/engine/ironhorse-vm/src/wake.rs
+@@ -0,0 +1,53 @@
++//! Logical observations in a disposable source copy, single-threaded writer only.
++use std::cell::RefCell;
++
++pub type Event = (usize, &'static str, &'static str, u64, u64);
++
++#[derive(Default)]
++pub struct Trace {
++    pub events: Vec<Event>,
++    pub dropped: usize,
++}
++
++thread_local! {
++    static TRACE: RefCell<Option<Trace>> = const { RefCell::new(None) };
++}
++
++pub fn begin() {
++    TRACE.with(|t| assert!(t.replace(Some(Trace::default())).is_none()));
++}
++
++pub fn finish() -> Trace {
++    TRACE.with(|t| t.take().expect("missing wake observation"))
++}
++
++fn push(op: &'static str, name: &'static str, index: u64, bytes: u64) {
++    TRACE.with(|t| {
++        if let Some(trace) = t.borrow_mut().as_mut() {
++            let n = trace.events.len();
++            if n == 1_000_000 {
++                trace.dropped += 1;
++            } else {
++                trace.events.push((n, op, name, index, bytes));
++            }
++        }
++    });
++}
++
++#[must_use]
++pub struct Scope(&'static str);
++
++impl Drop for Scope {
++    fn drop(&mut self) {
++        push("exit", self.0, 0, 0);
++    }
++}
++
++pub fn scope(name: &'static str) -> Scope {
++    push("enter", name, 0, 0);
++    Scope(name)
++}
++
++pub fn record(name: &'static str, index: u64, bytes: u64) {
++    push("work", name, index, bytes);
++}

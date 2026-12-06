@@ -2468,7 +2468,7 @@
       ]
     },
     "rust/engine/targets/native/map/startup/observer.patch": {
-      "scope": "prospective-source",
+      "scope": "retained-review",
       "owner": "M4 startup observation",
       "requirements": [
         "IH-WAKE-ACCOUNTING-1",
@@ -2478,7 +2478,7 @@
       ]
     },
     "rust/engine/targets/native/map/startup/run.py": {
-      "scope": "prospective-source",
+      "scope": "retained-review",
       "owner": "M4 startup observation",
       "requirements": [
         "IH-WAKE-ACCOUNTING-1",
@@ -2488,7 +2488,7 @@
       ]
     },
     "rust/engine/targets/native/map/startup/test_run.py": {
-      "scope": "prospective-source",
+      "scope": "retained-review",
       "owner": "M4 startup observation",
       "requirements": [
         "IH-WAKE-ACCOUNTING-1",
