@@ -101,6 +101,17 @@ The process protocol tests admission, literal execution and immutable grant look
 The receipt, provenance, general control-flow, combined restart and legacy-reader vectors
 remain separate obligations.
 
+## Local scope of the crash matrix
+
+The frozen F1 vector uses “post-send retry” to describe a consumer scenario.
+Under the [consumer handoff decision](../decisions/native-pin-recovery.md), the engine
+observation ends at its local store. If the commit reply is lost, reopen the store and
+read the committed input frontier and outputs. Before the consumer records disposition,
+reopen again and check that the same pending bytes, order and occurrence IDs are available.
+After consumer-recorded disposition, check which batches remain.
+The embedding chooses which requests to retry and which outputs to transmit.
+Peer acknowledgements and the exchange of object references belong to the messaging protocol.
+
 ## Literal pilot limits
 
 The pilot admits a single strict entry with no arguments or captures.
