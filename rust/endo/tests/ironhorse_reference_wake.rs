@@ -29,6 +29,10 @@ fn ordinal(size: usize, case: &str) -> Option<usize> {
 }
 
 fn program(size: usize) -> Program {
+    program_with_entries(size, &[])
+}
+
+fn program_with_entries(size: usize, additional: &[(&str, &str)]) -> Program {
     let seed = format!(
         r#"
         globalThis.m = new Map();
@@ -81,8 +85,102 @@ fn program(size: usize) -> Program {
             )
         })
         .collect();
-    let catalog: Vec<_> = entries.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let catalog: Vec<_> = entries
+        .iter()
+        .map(|(k, v)| (*k, v.as_str()))
+        .chain(additional.iter().copied())
+        .collect();
     Program::compile_reference(&catalog, 7, &seed).unwrap()
+}
+
+#[test]
+fn persisted_guest_root_preserves_indexed_map_identity_after_reopen() {
+    persisted_guest_root_preserves_identity(1_024);
+}
+
+#[test]
+#[ignore = "explicit disk workload, run with --release"]
+fn million_entry_guest_root_preserves_indexed_map_identity_after_reopen() {
+    persisted_guest_root_preserves_identity(1_000_000);
+}
+
+fn persisted_guest_root_preserves_identity(size: usize) {
+    let program = || {
+        program_with_entries(
+            size,
+            &[
+                (
+                    "retain",
+                    "globalThis.retained = m.get(sample); \
+                     if (retained === saved) emit(new Uint8Array([1]));",
+                ),
+                (
+                    "observe",
+                    "if (retained !== saved) throw new Error('restore lost identity'); \
+                     const n = retained.marker; \
+                     emit(new Uint8Array([n & 255, (n >>> 8) & 255, (n >>> 16) & 255, n >>> 24]));",
+                ),
+            ],
+        )
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("guest-root.sqlite");
+    let scripts = program();
+    let profile = scripts.profile();
+    let store = SqliteHeapStore::create_reference_publication(&path, profile).unwrap();
+    DeliveryMachine::create_indexed(store, scripts, Limits::default(), b"seed")
+        .unwrap()
+        .into_store()
+        .close()
+        .unwrap();
+    let store = SqliteHeapStore::open_reference_publication(&path, profile).unwrap();
+    let mut writer = DeliveryMachine::resume_indexed(store, program(), Limits::default()).unwrap();
+    writer.deliver(1, "retain", 1_000_000).unwrap();
+    writer.publish([1; 16], b"retain").unwrap();
+    let committed = writer.committed_metadata().unwrap();
+    assert_eq!(committed.frontier, 1);
+    let store = writer.into_store();
+    let batch = store
+        .read_indexed_publication_batch(profile, committed.head)
+        .unwrap()
+        .unwrap();
+    assert_eq!(Some(batch.proof), committed.last_proof);
+    assert_eq!(batch.effects.len(), 1);
+    assert_eq!(batch.effects[0].tag, 7);
+    assert_eq!(batch.effects[0].bytes, [1]);
+    let counts = store.trial_read_counts();
+    assert_eq!(
+        (counts.key_reads, counts.rows, counts.order_reads),
+        (1, 1, 0)
+    );
+    store.close().unwrap();
+
+    let store = SqliteHeapStore::open_reference_publication(&path, profile).unwrap();
+    let mut reader = DeliveryMachine::resume_indexed(store, program(), Limits::default()).unwrap();
+    assert_eq!(reader.committed_metadata().unwrap().head, committed.head);
+    reader.deliver(2, "observe", 1_000_000).unwrap();
+    reader.publish([2; 16], b"observe").unwrap();
+    let observed = reader.committed_metadata().unwrap();
+    assert_eq!(observed.frontier, 2);
+    let store = reader.into_store();
+    let batch = store
+        .read_indexed_publication_batch(profile, observed.head)
+        .unwrap()
+        .unwrap();
+    let marker = (0..=ordinal(size, "sample").unwrap()).fold(0x57ab376du32, |x, _| {
+        x.wrapping_mul(1664525).wrapping_add(1013904223)
+    });
+    assert_eq!(Some(batch.proof), observed.last_proof);
+    assert_eq!(batch.effects.len(), 1);
+    assert_eq!(batch.effects[0].tag, 7);
+    assert_eq!(batch.effects[0].bytes, marker.to_le_bytes());
+    let counts = store.trial_read_counts();
+    assert_eq!(
+        (counts.key_reads, counts.rows, counts.order_reads),
+        (0, 0, 0)
+    );
+    assert_eq!(counts.full_scan_steps, 0);
+    store.close().unwrap();
 }
 
 // Check the entire closed fixture in a different process from each probe.
