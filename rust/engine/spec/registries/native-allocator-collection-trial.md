@@ -21,6 +21,8 @@ contain up to S free IDs, including segments unchanged by the current publicatio
 A packed segment holds up to 4,096 four-byte IDs. A complete inventory therefore uses
 at most 1,024 segments and 16 MiB of packed data. Bootstrap and reopen check inventory
 against admitted geometry before reconstructing the free list.
+An empty-store bootstrap may establish the entire admitted inventory. It has no old
+memberships. This allowance ends with the initial checkpoint.
 
 For each update, count all old IDs in replaced or removed segments and all new IDs in
 replacement or appended segments. Count a segment present on both sides once per side.
@@ -30,16 +32,31 @@ continues to constrain the result. Preserve uniqueness, range and exact LIFO ord
 
 | Publication | Allocator work allowed | Other write limits |
 | --- | --- | --- |
-| Ordinary foreground group | Up to 8,192 old plus new membership entries, derived from replacing one full segment. | Keep the existing 8 MiB aggregate, including changed packed segments. |
+| Ordinary foreground group | Up to 16,384 old plus new membership entries, the cost of replacing two full segments on both sides. | Keep the existing 8 MiB aggregate, including changed packed segments. |
 | Group with a successfully staged collection on this predecessor | Up to 2 × S old plus new membership entries and 16 MiB of new packed segments. | Keep the existing 8 MiB budget for nonallocator heap changes and all existing dirty record, page, chunk, Map and journal caps. |
 
 Require the VM's staged collection record to select the collection allowance.
 A live indexed owner may release most of a Map's entries after the Map is cleared.
 Owner retirement is therefore insufficient evidence to select the allowance.
 A failed or rolled-back collection must grant no wider allowance to a later group.
+An ordinary delivery staged after a successful collection can publish in that collection's
+group. A later foreground-only group uses the ordinary bound.
 Publish membership, packed segments, heap, input frontier and output in one transaction.
 When slot IDs move, remove memberships in every changed or dropped old segment before
 inserting new memberships. Overlap with an untouched segment refuses atomically.
+
+The first 8,192-membership proposal covered one full segment on each side. In the
+4,097-entry fixture, subsequent guest allocations crossed a 19-ID tail and an ordinary
+publication refused. Segment replacement reindexes retained IDs alongside the changed IDs.
+For example, popping three from a list of 4,098 replaces 4,096 memberships with 4,095
+and drops the two-entry tail. A1 admits all 8,193 operations. Its 16,384 ceiling covers
+two replaced segments on both sides. Compare the unpadded guest fixture and independent
+bounds at 16,384 and 16,385. More extensive foreground changes remain bounded.
+
+For recovery, reserve up to four packed bytes per new ID plus the existing 512 work
+units per old or new membership. This gives 8,454,144 work units for an ordinary
+input and 4,311,744,512 for a collection input in addition to its mark-and-sweep
+reserve. Attachment uses the larger inventory ceiling in its own quote.
 
 ## Verification
 
