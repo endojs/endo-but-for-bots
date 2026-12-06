@@ -139,3 +139,49 @@ The trial uses a separate SQLite application identity.
 Rollback to the previous runtime uses its earlier store and consumer replay source.
 Keep independent qualification open for the missing observations in the graph holes.
 This record establishes native integration for the tested configuration.
+
+## Consumer transaction and refusal checks
+
+At `d9136c6fe` the expanded [M3 gate](../../README.md) recorded and verified all 38 cases.
+The [observations and first independent price worksheet](boundaries.tar.gz) include
+the commands, build features, input fingerprints and logs.
+Run the gate from that revision to recreate the local test binaries.
+The hook feature appears only in the consumer transaction crash case among Endo checks.
+The 21 existing consumer tests and eight new checks also passed together.
+The consensus VM passed 341 library and 14 delivery tests, with one ignored library case.
+Four inherited exhaustion tests now restore the original slot ceiling after the fault.
+Their former reset to the largest unsigned 32-bit value exceeded the consensus ceiling.
+The 34 Python gate checks passed.
+
+The new cases exercise three distinct failure boundaries.
+
+- [Admission pressure](boundary-before.txt) originally spent the full prefix reserve
+  by repeating 1,764,038 dispatches after a pure property-name refusal.
+  The linker now identifies refusals that precede any change.
+  The next low-budget input reaches execution, and the staged prefix still publishes once.
+  Potentially mutating refusals continue to require reconstruction.
+- A child stops immediately before or after SQLite commits publication or disposition.
+  A separate connection reads the rows while the child is suspended.
+  The parent kills the child and reopens the database.
+  In all four cases the observed rows survived intact, the absent transition alone needed
+  retry, and the next guest input emitted 43.
+  Two trigger failures also prove that rejecting a late write rolls back earlier batch edits.
+- [A second review](reconcile-before.txt) found that a proof could mask a missing batch,
+  a changed historical payload or a row with the correct revision and wrong heap token.
+  A reader reconciling the submitted request now rejects all three.
+  The exclusive indexed reader fetches only the selected row.
+  Recovery from arbitrary edits to a trusted database without a retained request remains
+  outside this trial. A bare open cannot infer an omitted payload from a digest alone.
+
+A separate Sol author derived the byte-copy differences from the accounting packet
+before seeing results.
+Both stores matched the four expected margins after warm execution, exact retry and
+reopen. The nine-byte offset control produced the same payload and debit.
+Independent absolute costs of complete async and nested guest phases, general recovery
+bounds and retained-code qualification remain open.
+
+The [indexed regression run](map-regression.tar.gz) at the same revision verified
+32 checks including 14 separate cold probes.
+Across both sizes each hit read one entry, misses returned zero rows and no case
+scanned or wrote the Map.
+The [physical work limits](../m4/README.md#indexed-publication) remain open.
