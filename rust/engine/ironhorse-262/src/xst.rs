@@ -4271,6 +4271,19 @@ mod tests {
             features: vec!["ironhorse-meter-10-raw-42".into()],
             ..Frontmatter::default()
         };
+        if ironhorse_vm::meter::COST_TABLE_VERSION == "ironhorse-meter-U1" {
+            // XST corpus pins currently identify only the stock schedule.
+            for pin in ["ironhorse-meter-10-raw-42", "ironhorse-meter-U1-raw-42"] {
+                fm.features = vec![pin.into()];
+                assert_eq!(verdict_for(&cfg, &run, &fm, false), Verdict::Covered);
+                assert_eq!(
+                    verdict_for(&cfg, &run, &fm, true),
+                    Verdict::Fail("invalid or incompatible version-4 meter pin".into()),
+                    "{pin}"
+                );
+            }
+            return;
+        }
         assert!(matches!(
             verdict_for(&cfg, &run, &fm, true),
             Verdict::Covered
