@@ -126,3 +126,102 @@ fn publication_binds_heap_frontier_proof_and_pending_batches() {
     assert!(disposed.pending.is_empty());
     assert_eq!(disposed.reconcile(&silent, true), Reconciliation::Committed);
 }
+
+#[path = "common/compile.rs"]
+mod guest_compile;
+
+fn initialized(source: &str) -> Interp {
+    let mut interp = Interp::new();
+    let (bytes, names) = guest_compile::compile(source);
+    let code = interp.relink_crank(&bytes, &names).unwrap();
+    assert!(interp.run(&code).completed);
+    interp
+}
+
+#[test]
+fn mutable_seed_partition_and_lease_are_required_for_restore() {
+    use std::{cell::RefCell, rc::Rc};
+
+    use ironhorse_snapshot::machine::{
+        bootstrap_mutable_publication, full_collect, resume_indexed_publication_at, MachineSnapshot,
+    };
+    use ironhorse_snapshot::{export_to_container, SmallState};
+    use ironhorse_vm::trial_map::{successor::Base, trial_map_key};
+    use ironhorse_vm::Slot;
+
+    let signature = Signature::new(format!("IH-M4P-2/{}", "07".repeat(32)));
+    let mut store = MemoryStore::new_mutable_publication();
+    // Returning an unpartitioned session would bypass the indexed dispatch guards.
+    assert!(begin_publication_store_session(
+        initialized("var m = new Map([[1, 1]]);"),
+        &signature,
+        &mut store,
+        PROFILE,
+        b""
+    )
+    .is_err());
+    assert_eq!(store.manifest(), Err(StoreError::Empty));
+    for source in [
+        "var m = new Map();",
+        "var m = new Map([[1, 1]]); var n = new Map([[2, 2]]);",
+        "var m = new Map([[1, {}]]);",
+        "var m = new Map([[1, 1]]); var it = m.keys();",
+        "var m = new Map([[1, 1]]); var it = m.values();",
+        "var m = new Map([[1, 1]]); var it = m.entries();",
+    ] {
+        let result = bootstrap_mutable_publication(
+            initialized(source),
+            &signature,
+            &mut store,
+            PROFILE,
+            b"",
+        );
+        assert!(result.is_err(), "accepted invalid seed: {source}");
+        assert_eq!(store.manifest(), Err(StoreError::Empty));
+    }
+
+    // Break before the enumerator advances its cursor to the Map's prototype.
+    let interp = initialized(
+        "var m = new Map([[-0, 1], [2, undefined]]); var n = new Map(); \
+         m.x = 9; var observed; for (const k in m) { observed = k + m[k]; break; }",
+    );
+    assert_eq!(interp.global_string("observed").as_deref(), Some("x9"));
+    let result = bootstrap_mutable_publication(interp, &signature, &mut store, PROFILE, b"");
+    result.unwrap();
+    let metadata = store.read_publication_metadata(PROFILE).unwrap();
+    let manifest = store.manifest().unwrap();
+    let (headers, inventory) = store.mutable_map_directory().unwrap();
+    assert_eq!(headers.len(), 1);
+    assert_eq!(inventory.rows, 2);
+    assert_eq!(inventory.bytes, 130);
+    let header = headers[0];
+    let small = SmallState::decode(&store.read_small_state().unwrap()).unwrap();
+    assert!(small
+        .iterators
+        .iter()
+        .any(|row| row.kind == 3 && row.iterable == header.owner));
+    assert!(small
+        .collections
+        .iter()
+        .all(|row| row.owner != header.owner));
+    let row = store
+        .mutable_map_by_key(
+            Base {
+                epoch: manifest.epoch,
+                header,
+            },
+            trial_map_key(Slot::integer(0)).unwrap(),
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.order.ordinal, 0);
+    assert!(export_to_container(&store).is_err());
+
+    let store = Rc::new(RefCell::new(store));
+    let mut session = resume_indexed_publication_at(store.clone(), &signature, &metadata).unwrap();
+    assert!(session.machine().write_snapshot(&signature).is_err());
+    assert!(full_collect(&mut session, &*store.borrow()).is_err());
+    assert!(resume_indexed_publication_at(store.clone(), &signature, &metadata).is_err());
+    drop(session);
+    assert!(resume_indexed_publication_at(store, &signature, &metadata).is_ok());
+}

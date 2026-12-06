@@ -61,6 +61,32 @@ DELIVERY_CASES = BOUNDARY_CASES | {
     "publication::tests::publication_faults_and_disposition",
 }
 MAP_CONTROL_SUITES = {
+    "snapshot-unit": {
+        "store::tests::sparse_publication_preserves_unchanged_edge_allocations",
+        "store::tests::resident_checkpoint_removes_only_rows_beyond_shrunken_geometry",
+        "mutable_map::tests::seed_entries_use_canonical_point_slots",
+    },
+    "ironhorse_mutable": {
+        "mutable_native_loop_replay_reserves_selected_reads",
+        "mutable_catalog_and_backings_are_explicit",
+        "mutable_group_retries_b_alone_through_reopen",
+        "mutable_point_edits_survive_sparse_gaps_and_header_only_clear",
+        "mutable_primitive_keys_jobs_and_unsupported_paths",
+        "mutable_matched_entries_charge_logical_differences",
+        "mutable_writer_failure_reply_loss_and_process_exit",
+    },
+    "ironhorse_mutable_scale": {
+        "mutable_point_matrix",
+    },
+    "native_publication": {
+        "mutable_seed_partition_and_lease_are_required_for_restore",
+    },
+    "mutable_map_format": {
+        "format_gates_refuse_mixed_tuples_without_rewriting_the_file",
+        "selected_range_and_neighbor_queries_preserve_wide_ordinals_and_faults",
+        "delete_reinsert_and_generation_clear_share_the_publication_rollback_boundary",
+    },
+
     "number_overlay": {
         "malformed_stored_numbers_and_short_inventory_fail_closed",
         "rejected_clear_keeps_the_other_owner_and_replay_matches",
@@ -73,7 +99,10 @@ MAP_CONTROL_SUITES = {
         "retained_history_ceiling_and_capacity_are_checked_before_debit",
     },
     "ironhorse_indexed_wake": {"indexed_wake_matrix"},
-    "publication-unit": {"publication::indexed_tests::indexed_bootstrap_stamp_and_seed_cross_commit_together"},
+    "publication-unit": {
+        "publication::indexed_tests::indexed_bootstrap_stamp_and_seed_cross_commit_together",
+        "publication::indexed_tests::mutable_reattachment_refreshes_geometry_after_an_uncertain_commit",
+    },
     "indexed_publication": {
         "only_explicit_creation_initializes_a_fresh_private_file",
         "incompatible_modes_and_damaged_index_admission_leave_clean_files_unchanged",
@@ -317,11 +346,36 @@ def audit_map_control(name, witness):
             "package": "ironhorse-vm", "source": f"{VM}/tests/number_overlay.rs",
             "suite": suite,
         }
-    elif suite == "ironhorse_indexed_wake":
+    elif suite == "snapshot-unit":
+        module = name.split("::")[0]
+        expected = {
+            "case": name, "cwd": "rust/engine", "features": [], "kind": "lib",
+            "lock": "rust/engine/Cargo.lock", "manifest": "rust/engine/Cargo.toml",
+            "package": "ironhorse-snapshot", "suite": "ironhorse_snapshot",
+            "source": f"rust/engine/ironhorse-snapshot/src/{module}.rs",
+            "target_source": "rust/engine/ironhorse-snapshot/src/lib.rs",
+        }
+    elif suite == "native_publication":
+        expected = {
+            "case": name, "cwd": "rust/engine", "features": [],
+            "lock": "rust/engine/Cargo.lock", "manifest": "rust/engine/Cargo.toml",
+            "package": "ironhorse-snapshot",
+            "source": "rust/engine/ironhorse-snapshot/tests/native_publication.rs",
+            "suite": suite,
+        }
+    elif suite == "ironhorse_mutable":
         expected = {
             "case": name, "features": ["native-delivery"],
             "lock": "Cargo.lock", "manifest": "Cargo.toml", "package": "endo",
-            "source": "rust/endo/tests/ironhorse_indexed_wake.rs", "suite": suite,
+            "source": "rust/endo/tests/ironhorse_mutable.rs", "suite": suite,
+        }
+        if name == "mutable_writer_failure_reply_loss_and_process_exit":
+            expected["features"].append("publication-test-hooks")
+    elif suite in ("ironhorse_indexed_wake", "ironhorse_mutable_scale"):
+        expected = {
+            "case": name, "features": ["native-delivery"],
+            "lock": "Cargo.lock", "manifest": "Cargo.toml", "package": "endo",
+            "source": f"rust/endo/tests/{suite}.rs", "suite": suite,
             "ignored": True, "release": True,
         }
     elif suite == "publication-unit":
@@ -620,6 +674,34 @@ def require_indexed_matrix(output):
                 f"{case}: direct slot count or raw receipt changed across scales")
 
 
+def require_mutable_matrix(output):
+    cases = ("replace", "delete", "insert", "clear", "reuse")
+    expected = {(size, case) for size in (1024, 1_000_000) for case in cases}
+    rows = [json.loads(line[5:]) for line in output.splitlines() if line.startswith("M4P2 ")]
+    by_case = {(row.get("size"), row.get("case")): row for row in rows}
+    require(len(rows) == len(expected) and by_case.keys() == expected,
+            "mutable publication requires all ten distinct child cases")
+    for case in cases:
+        small, large = (by_case[size, case] for size in (1024, 1_000_000))
+        put = int(case in ("replace", "insert", "reuse"))
+        delete = int(case == "delete")
+        header = int(case != "replace")
+        counts = dict(ordered=0, projections=0, traced=0, scans=0,
+                      rows=int(case in ("replace", "delete")), keys=int(case != "clear"),
+                      puts=put, deletes=delete, entryWrites=put + delete, headerWrites=header,
+                      controlWrites=int(case in ("insert", "delete", "reuse")),
+                      mapBytes=65 * put + 24 * delete + 32 * header)
+        for row in (small, large):
+            require(all(type(row.get(k)) is int and row[k] == v for k, v in counts.items())
+                    and all(type(row.get(k)) is int and row[k] > 0
+                            for k in ("raw", "slotReads", "steps", "logicalBytes")),
+                    f"{case}: unexpected point publication footprint")
+        surcharge = 8 * (1_000_000 - 1024) if case == "clear" else 0
+        require(small["raw"] + surcharge == large["raw"]
+                and small["slotReads"] == large["slotReads"],
+                f"{case}: unexpected charge or direct slot count across scales")
+
+
 def verdict(witness, output, status):
     case = witness["case"]
     require(status == 0, f"{case}: Cargo exited {status}")
@@ -632,6 +714,8 @@ def verdict(witness, output, status):
 
     if case == "indexed_wake_matrix":
         require_indexed_matrix(output)
+    if case == "mutable_point_matrix":
+        require_mutable_matrix(output)
     artifacts = []
     features = {}
     kind = witness.get("kind", "test")

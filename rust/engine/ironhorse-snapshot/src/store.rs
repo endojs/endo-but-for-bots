@@ -54,7 +54,9 @@
 use crate::format::{Signature, SnapshotError, Version};
 use crate::image::encode_names;
 use crate::image::{decode_strings, CreationParams, MachineImage, MeterImage};
+pub use crate::mutable_map::MutableMapSeed;
 use crate::slot_codec::{decode_slots, encode_slot, SLOT_RECORD_BYTES};
+use ironhorse_vm::trial_map::{successor as mutable_map, TrialMapKey};
 use ironhorse_vm::SymbolName;
 use ironhorse_vm::{Slot, COST_TABLE_VERSION};
 
@@ -1427,6 +1429,10 @@ pub(crate) struct IndexedSlotChanges {
 }
 
 impl IndexedSlotChanges {
+    pub(crate) fn records(&self) -> &[IndexedSlotChange] {
+        &self.changes
+    }
+
     fn verify(&self, batch: &CheckpointBatch) -> Result<(), StoreError> {
         if self.summaries != batch.page_edges {
             return Err(StoreError::Snapshot(SnapshotError::Corrupt(
@@ -1575,12 +1581,24 @@ pub struct VerifiedCommit<'a> {
     maps: &'a [ironhorse_vm::trial_map::TrialMapUpdate],
     retired: &'a [u32],
     slots: Option<&'a [IndexedSlotChange]>,
+    mutable_seed: Option<&'a MutableMapSeed>,
+    mutable_maps: &'a [mutable_map::Delta],
 }
 
 impl<'a> VerifiedCommit<'a> {
     /// The optional indexed delta shares this batch's baseline and transaction.
     pub fn trial_map_changes(&self) -> (&'a [ironhorse_vm::trial_map::TrialMapUpdate], &'a [u32]) {
         (self.maps, self.retired)
+    }
+
+    /// Selected M4P2 owner and rows, supplied only at bootstrap.
+    pub fn mutable_map_seed(&self) -> Option<&'a MutableMapSeed> {
+        self.mutable_seed
+    }
+
+    /// Final M4P2 deltas under the checkpoint's expected head.
+    pub fn mutable_map_changes(&self) -> &'a [mutable_map::Delta] {
+        self.mutable_maps
     }
 
     /// Sparse indexed writes. Ordinary commits may derive the complete index
@@ -1618,6 +1636,8 @@ pub trait HeapStoreCommit: HeapStore {
                 maps: &[],
                 retired: &[],
                 slots: None,
+                mutable_seed: None,
+                mutable_maps: &[],
             })
         })
     }
@@ -1635,6 +1655,8 @@ pub trait HeapStoreCommit: HeapStore {
                 maps: &[],
                 retired: &[],
                 slots: None,
+                mutable_seed: None,
+                mutable_maps: &[],
             })
         })
     }
@@ -1663,12 +1685,43 @@ pub(crate) fn commit_indexed(
             maps,
             retired,
             slots: Some(&slots.changes),
+            mutable_seed: None,
+            mutable_maps: &[],
         })
     };
     match publication {
         Some(request) => store.commit_publication_verified(request, &mut verify),
         None => store.commit_verified(&mut verify),
     }
+}
+
+/// Admit the M4P2 write set before giving either backend its verified batch.
+pub(crate) fn commit_mutable(
+    store: &mut dyn HeapStore,
+    batch: &CheckpointBatch,
+    seed: Option<&MutableMapSeed>,
+    maps: &[mutable_map::Delta],
+    slots: Option<&IndexedSlotChanges>,
+    publication: &crate::publication::PublicationCommit<'_>,
+) -> Result<(), StoreError> {
+    if !store.supports_mutable_publication() {
+        return Err(StoreError::Unsupported(
+            "mutable publication store required",
+        ));
+    }
+    crate::mutable_map::check_write_set(batch, seed, maps, slots, publication)?;
+    store.commit_publication_verified(publication, &mut |stored| {
+        check_succession(stored, batch)?;
+        check_batch_with_slot_projections(stored, batch, slots).map_err(reject_batch)?;
+        Ok(VerifiedCommit {
+            batch,
+            maps: &[],
+            retired: &[],
+            slots: slots.map(|slots| slots.changes.as_slice()),
+            mutable_seed: seed,
+            mutable_maps: maps,
+        })
+    })
 }
 
 /// The keyed snapshot store: point reads by page/extent index and one
@@ -1762,6 +1815,49 @@ pub trait HeapStore {
     /// Legacy stores retain their original page and admission paths.
     fn supports_slot_records(&self) -> bool {
         false
+    }
+
+    /// This backend was explicitly opened as an M4P2 history.
+    fn supports_mutable_publication(&self) -> bool {
+        false
+    }
+
+    fn mutable_map_directory(
+        &self,
+    ) -> Result<(Vec<mutable_map::Header>, mutable_map::Inventory), StoreError> {
+        Err(StoreError::Unsupported("mutable Map storage"))
+    }
+
+    fn mutable_map_by_key(
+        &self,
+        _base: mutable_map::Base,
+        _key: TrialMapKey,
+    ) -> Result<Option<mutable_map::Row>, StoreError> {
+        Err(StoreError::Unsupported("mutable Map storage"))
+    }
+
+    fn mutable_map_at_or_after(
+        &self,
+        _base: mutable_map::Base,
+        _q: u64,
+    ) -> Result<Option<mutable_map::Row>, StoreError> {
+        Err(StoreError::Unsupported("mutable Map storage"))
+    }
+
+    fn mutable_map_predecessor(
+        &self,
+        _base: mutable_map::Base,
+        _ordinal: u64,
+    ) -> Result<Option<mutable_map::Order>, StoreError> {
+        Err(StoreError::Unsupported("mutable Map storage"))
+    }
+
+    fn mutable_map_successor(
+        &self,
+        _base: mutable_map::Base,
+        _ordinal: u64,
+    ) -> Result<Option<mutable_map::Order>, StoreError> {
+        Err(StoreError::Unsupported("mutable Map storage"))
     }
 
     /// Keep an indexed attachment exclusive even when callers clone the
@@ -2562,6 +2658,8 @@ pub const INDEXED_PUBLICATION_MAX_MAP_HEADERS: usize = 64;
 pub const INDEXED_PUBLICATION_MAX_TRANSACTION_BYTES: usize = 64 * 1024;
 pub const INDEXED_PUBLICATION_MAX_OUTPUT_BYTES: usize = 128 * 1024 * 1024;
 pub const INDEXED_PUBLICATION_MAX_OUTPUT_RECORDS: usize = 4096;
+/// M4P2 combined payload, tag, length and consumer cursor envelope.
+pub const MUTABLE_PUBLICATION_MAX_METADATA_BYTES: usize = 4 * 1024 * 1024;
 
 /// Attach with bounded roots and allocator metadata; individual arena
 /// records are validated when selected. The adapter admits the index and
@@ -3115,6 +3213,8 @@ pub fn check_migration_baseline(
 /// must match, and the store the crate's own tests run against.
 #[derive(Default)]
 pub struct MemoryStore {
+    mutable_map: Option<crate::mutable_map::ResidentMap>,
+    record_lease: std::sync::Mutex<std::sync::Weak<()>>,
     publication: Option<crate::publication::PublicationMetadata>,
     pending: Vec<crate::publication::PendingBatch>,
     manifest: Option<StoreManifest>,
@@ -3137,6 +3237,15 @@ impl MemoryStore {
         MemoryStore::default()
     }
 
+    /// Empty M4P2 reference backend. Bootstrap through the mutable publication
+    /// program to atomically install the selected owner and its seed rows.
+    pub fn new_mutable_publication() -> Self {
+        Self {
+            mutable_map: Some(crate::mutable_map::ResidentMap::default()),
+            ..Self::default()
+        }
+    }
+
     /// Row counts written by the most recent commit.
     pub fn last_commit_stats(&self) -> CommitStats {
         self.last_commit
@@ -3144,6 +3253,113 @@ impl MemoryStore {
 }
 
 impl HeapStore for MemoryStore {
+    fn supports_mutable_publication(&self) -> bool {
+        self.mutable_map.is_some()
+    }
+
+    fn supports_slot_records(&self) -> bool {
+        self.supports_mutable_publication()
+    }
+
+    fn acquire_record_lease(&self) -> Result<std::sync::Arc<()>, StoreError> {
+        if !self.supports_mutable_publication() {
+            return Err(StoreError::Unsupported("exclusive record attachment"));
+        }
+        let mut prior = self.record_lease.lock().map_err(|_| {
+            StoreError::EngineInvariant("resident record lease lock poisoned".to_string())
+        })?;
+        if prior.upgrade().is_some() {
+            return Err(StoreError::Unsupported("record attachment already active"));
+        }
+        let lease = std::sync::Arc::new(());
+        *prior = std::sync::Arc::downgrade(&lease);
+        Ok(lease)
+    }
+
+    fn read_slot_record(&self, index: u32) -> Result<Vec<u8>, StoreError> {
+        let page = index / SLOTS_PER_PAGE;
+        let offset = (index % SLOTS_PER_PAGE) as usize * SLOT_RECORD_BYTES;
+        self.slot_pages
+            .get(&page)
+            .and_then(|bytes| bytes.get(offset..offset + SLOT_RECORD_BYTES))
+            .map(<[u8]>::to_vec)
+            .ok_or(StoreError::MissingRow("slot record", index))
+    }
+
+    fn indexed_slot_projections(
+        &self,
+        page: u32,
+        slot_count: usize,
+    ) -> Result<(Vec<u32>, Vec<Vec<u32>>), StoreError> {
+        let bytes = self
+            .slot_pages
+            .get(&page)
+            .ok_or(StoreError::MissingRow("slot page", page))?;
+        if bytes.len() != slot_count * SLOT_RECORD_BYTES {
+            return Err(StoreError::SummaryMismatch { page });
+        }
+        let projections = bytes
+            .chunks_exact(SLOT_RECORD_BYTES)
+            .map(|record| encoded_slot_targets(page, record))
+            .collect::<Result<_, _>>()?;
+        let edges = self
+            .edges
+            .get(page as usize)
+            .cloned()
+            .ok_or(StoreError::SummaryMismatch { page })?;
+        Ok((edges, projections))
+    }
+
+    fn mutable_map_directory(
+        &self,
+    ) -> Result<(Vec<mutable_map::Header>, mutable_map::Inventory), StoreError> {
+        self.manifest()?;
+        let map = self.mutable_map_store()?;
+        Ok((vec![map.header()?], map.inventory()))
+    }
+
+    fn mutable_map_by_key(
+        &self,
+        base: mutable_map::Base,
+        key: TrialMapKey,
+    ) -> Result<Option<mutable_map::Row>, StoreError> {
+        Ok(self
+            .mutable_map_store()?
+            .records(base, self.manifest()?.epoch)?
+            .and_then(|(rows, keys)| keys.get(&key).and_then(|ordinal| rows.get(ordinal)))
+            .copied())
+    }
+
+    fn mutable_map_at_or_after(
+        &self,
+        base: mutable_map::Base,
+        q: u64,
+    ) -> Result<Option<mutable_map::Row>, StoreError> {
+        Ok(self
+            .mutable_map_store()?
+            .records(base, self.manifest()?.epoch)?
+            .and_then(|(rows, _)| rows.range(q..).next())
+            .map(|(_, row)| *row))
+    }
+
+    fn mutable_map_predecessor(
+        &self,
+        base: mutable_map::Base,
+        ordinal: u64,
+    ) -> Result<Option<mutable_map::Order>, StoreError> {
+        self.mutable_map_store()?
+            .neighbor(base, self.manifest()?.epoch, ordinal, true)
+    }
+
+    fn mutable_map_successor(
+        &self,
+        base: mutable_map::Base,
+        ordinal: u64,
+    ) -> Result<Option<mutable_map::Order>, StoreError> {
+        self.mutable_map_store()?
+            .neighbor(base, self.manifest()?.epoch, ordinal, false)
+    }
+
     fn manifest(&self) -> Result<StoreManifest, StoreError> {
         self.manifest.clone().ok_or(StoreError::Empty)
     }
@@ -3277,7 +3493,32 @@ impl HeapStore for MemoryStore {
         verify: &mut CommitVerifier<'_>,
     ) -> Result<(), StoreError> {
         use crate::publication::PublicationCommit;
-        let batch = verify(self.manifest.as_ref())?.batch();
+        let verified = verify(self.manifest.as_ref())?;
+        let seed = verified.mutable_map_seed();
+        let deltas = verified.mutable_map_changes();
+        let mutable_rows = if let Some(map) = &self.mutable_map {
+            match publication {
+                PublicationCommit::Bootstrap { .. } if seed.is_some() => Some(0),
+                PublicationCommit::Publish(_)
+                    if seed.is_none() && verified.indexed_slot_changes().is_some() =>
+                {
+                    Some(map.check_changes(deltas, self.manifest()?.epoch)?)
+                }
+                _ => {
+                    return Err(StoreError::Unsupported(
+                        "mutable publication proof required",
+                    ))
+                }
+            }
+        } else {
+            if seed.is_some() || !deltas.is_empty() {
+                return Err(StoreError::Unsupported(
+                    "mutable publication store required",
+                ));
+            }
+            None
+        };
+        let batch = verified.batch();
         match (publication, self.manifest.as_ref()) {
             (PublicationCommit::Bootstrap { .. }, Some(manifest)) => {
                 return Err(StoreError::NotEmpty {
@@ -3304,6 +3545,9 @@ impl HeapStore for MemoryStore {
         // apply_verified performs all fallible checks before updating heap rows.
         // The exclusive borrow is the reference backend's transaction boundary.
         self.apply_verified(batch)?;
+        if let (Some(map), Some(rows)) = (&mut self.mutable_map, mutable_rows) {
+            map.apply(seed, deltas, rows);
+        }
         self.publication = Some(metadata);
         self.pending.extend(pending);
         Ok(())
@@ -3340,6 +3584,19 @@ impl HeapStore for MemoryStore {
         })
     }
 
+    fn read_publication_batch(
+        &self,
+        profile: crate::publication::PublicationProfile,
+        head: crate::publication::PublicationHead,
+    ) -> Result<Option<crate::publication::PendingBatch>, StoreError> {
+        self.read_publication_metadata(profile)?;
+        Ok(self
+            .pending
+            .iter()
+            .find(|batch| batch.proof.committed == head)
+            .cloned())
+    }
+
     fn dispose_publication(
         &mut self,
         profile: crate::publication::PublicationProfile,
@@ -3347,6 +3604,13 @@ impl HeapStore for MemoryStore {
         batch: crate::publication::PublicationHead,
         transaction: &[u8],
     ) -> Result<(), StoreError> {
+        if self.supports_mutable_publication()
+            && transaction.len() > INDEXED_PUBLICATION_MAX_TRANSACTION_BYTES
+        {
+            return Err(StoreError::Unsupported(
+                "mutable publication transaction limit",
+            ));
+        }
         let manifest = self.manifest()?;
         let metadata = self.publication.as_ref().ok_or(StoreError::Unsupported(
             "legacy store has no native publication state",
@@ -3366,7 +3630,7 @@ impl HeapStore for MemoryStore {
     }
 
     fn commit_verified(&mut self, verify: &mut CommitVerifier<'_>) -> Result<(), StoreError> {
-        if self.publication.is_some() {
+        if self.publication.is_some() || self.supports_mutable_publication() {
             return Err(StoreError::Unsupported(
                 "legacy commit to a native publication store",
             ));
@@ -3377,16 +3641,31 @@ impl HeapStore for MemoryStore {
 }
 
 impl MemoryStore {
+    fn mutable_map_store(&self) -> Result<&crate::mutable_map::ResidentMap, StoreError> {
+        self.mutable_map
+            .as_ref()
+            .ok_or(StoreError::Unsupported("mutable Map storage"))
+    }
+
     fn apply_verified(&mut self, batch: &CheckpointBatch) -> Result<(), StoreError> {
         let pages = slot_page_count(batch.manifest.slot_count);
         let exts = chunk_extent_count(batch.manifest.chunk_len);
+        let frees = free_seg_count(batch.manifest.free_len);
+        let [prior_pages, prior_exts, prior_frees] =
+            self.manifest.as_ref().map_or([0; 3], |prior| {
+                [
+                    slot_page_count(prior.slot_count),
+                    chunk_extent_count(prior.chunk_len),
+                    free_seg_count(prior.free_len),
+                ]
+            });
         let next_sections =
             crate::store_sections::updated_leaves(self.section_leaves.as_ref(), batch)?;
         let updates = crate::store_sections::batch_updates(batch)?;
-        let mut edges = self.edges.clone();
-        edges.resize(pages as usize, Vec::new());
+
+        self.edges.resize_with(pages as usize, Vec::new);
         for (page, targets) in &batch.page_edges {
-            edges[*page as usize] = targets.clone();
+            self.edges[*page as usize] = targets.clone();
         }
         for (page, bytes) in &batch.slot_pages {
             self.slot_pages.insert(*page, bytes.clone());
@@ -3394,16 +3673,20 @@ impl MemoryStore {
         for (ext, bytes) in &batch.chunk_extents {
             self.chunk_extents.insert(*ext, bytes.clone());
         }
-        self.edges = edges;
         for (seg, bytes) in &batch.free_segs {
             self.free_segs.insert(*seg, bytes.clone());
         }
-        let n_frees = free_seg_count(batch.manifest.free_len);
-        self.free_segs.retain(|&s, _| s < n_frees);
-        // Drop rows beyond the new geometry (chunk shrink across a GC
-        // compaction; slot pages are monotone but the sweep is uniform).
-        self.slot_pages.retain(|&p, _| p < pages);
-        self.chunk_extents.retain(|&e, _| e < exts);
+        // The verified geometry gives the exact suffix to remove on shrink.
+        // A same-size checkpoint never visits untouched committed rows.
+        for page in pages..prior_pages {
+            self.slot_pages.remove(&page);
+        }
+        for extent in exts..prior_exts {
+            self.chunk_extents.remove(&extent);
+        }
+        for segment in frees..prior_frees {
+            self.free_segs.remove(&segment);
+        }
         let rows = self
             .sections
             .get_or_insert_with(|| std::array::from_fn(|_| Vec::new()));
@@ -3432,6 +3715,89 @@ mod tests {
     use crate::image::{encode_strings, read_machine};
     use crate::machine::MachineSnapshot;
     use ironhorse_vm::Interp;
+
+    #[test]
+    fn sparse_publication_preserves_unchanged_edge_allocations() {
+        use crate::publication::{PublicationCommit, PublicationRequest};
+
+        let mut store = MemoryStore::new();
+        let image = ran_image();
+        let profile = [7; 32];
+        let first = image_to_batch_unchecked(&image, 1, CommitToken::ZERO);
+        store
+            .commit_publication(
+                &first,
+                &PublicationCommit::Bootstrap {
+                    profile,
+                    transaction: b"",
+                },
+            )
+            .unwrap();
+        let page = store
+            .edges
+            .iter()
+            .position(|edges| !edges.is_empty())
+            .expect("fixture has cross-page references");
+        let allocation = store.edges[page].as_ptr();
+        let edges = store.edges[page].clone();
+        let mut next = image_to_batch_unchecked(&image, 2, first.manifest.token);
+        next.manifest.cranks = 1;
+        next.small.clear();
+        next.small_updates = Some(Vec::new());
+        next.slot_pages.clear();
+        next.chunk_extents.clear();
+        next.free_segs.clear();
+        next.page_edges.clear();
+        let expected = store.read_publication_metadata(profile).unwrap().head;
+        store
+            .commit_publication(
+                &next,
+                &PublicationCommit::Publish(&PublicationRequest {
+                    expected,
+                    profile,
+                    id: [1; 16],
+                    input_count: 1,
+                    input_digest: [2; 32],
+                    effects: Vec::new(),
+                    transaction: Vec::new(),
+                }),
+            )
+            .unwrap();
+
+        assert_eq!(store.edges[page], edges);
+        assert_eq!(store.edges[page].as_ptr(), allocation);
+    }
+
+    #[test]
+    fn resident_checkpoint_removes_only_rows_beyond_shrunken_geometry() {
+        let image = ran_image();
+        let mut larger = image.clone();
+        let first_free = larger.slots.len() as u32;
+        let added = FREE_SEG_ENTRIES + 1;
+        larger.slots.extend((0..added).map(|_| Slot::undefined()));
+        larger.slot_free.extend(first_free..first_free + added);
+        larger
+            .chunks
+            .resize(larger.chunks.len() + CHUNK_EXTENT_BYTES as usize, 0);
+
+        let mut store = MemoryStore::new();
+        let first = image_to_batch_unchecked(&larger, 1, CommitToken::ZERO);
+        store.commit(&first).unwrap();
+        let next = image_to_batch_unchecked(&image, 2, first.manifest.token);
+        store.commit(&next).unwrap();
+
+        assert_eq!(store.slot_pages.len(), next.slot_pages.len());
+        assert_eq!(
+            store.edges,
+            next.page_edges
+                .into_iter()
+                .map(|(_, edges)| edges)
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(store.chunk_extents.len(), next.chunk_extents.len());
+        assert_eq!(store.free_segs.len(), next.free_segs.len());
+        assert_eq!(store_to_image(&store).unwrap(), image);
+    }
 
     #[test]
     fn indexed_slot_summary_must_match_the_admitted_batch() {

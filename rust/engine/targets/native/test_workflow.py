@@ -127,6 +127,33 @@ class InventoryTests(unittest.TestCase):
             with self.assertRaises(workflow.GateError):
                 check(altered)
 
+    def test_mutable_matrix_refuses_drift_and_missing_observations(self):
+        rows = [
+            dict(size=n, case=case, raw=19 + (8 * n if case == "clear" else 0),
+                 slotReads=8, logicalBytes=3, steps=2, ordered=0, projections=0, traced=0,
+                 scans=0, keys=keys, rows=reads, puts=puts, deletes=deletes,
+                 entryWrites=puts + deletes, headerWrites=headers,
+                 controlWrites=controls, mapBytes=payload)
+            for n in (1024, 1_000_000)
+            for case, keys, reads, puts, deletes, headers, controls, payload in (
+                ("replace", 1, 1, 1, 0, 0, 0, 65), ("delete", 1, 1, 0, 1, 1, 1, 56),
+                ("insert", 1, 0, 1, 0, 1, 1, 97), ("clear", 0, 0, 0, 0, 1, 0, 32),
+                ("reuse", 1, 0, 1, 0, 1, 1, 97))
+        ]
+
+        def check(reports):
+            workflow.require_mutable_matrix("\n".join("M4P2 " + json.dumps(r) for r in reports))
+
+        check(rows)
+        for altered in (rows[:-1], rows + rows[:1], rows[:-1] + rows[:1],
+                        [*rows[:-2], dict(rows[-2], raw=19), rows[-1]],
+                        [dict(rows[0], rows=2), *rows[1:]],
+                        [dict(rows[0], traced=True), *rows[1:]],
+                        [*rows[:-1], dict(rows[-1], mapBytes=96)],
+                        [*rows[:-1], dict(rows[-1], slotReads=999_999)]):
+            with self.assertRaises(workflow.GateError):
+                check(altered)
+
     def test_map_controls_refuse_missing_case(self):
         recipe = copy.deepcopy(self.recipe)
         del recipe["map_controls"]["conversion_is_explicit_and_records_are_addressable"]

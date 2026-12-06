@@ -498,6 +498,96 @@ mod indexed_tests {
     }
 
     #[test]
+    fn mutable_reattachment_refreshes_geometry_after_an_uncertain_commit() {
+        use std::cell::RefCell;
+        use std::rc::Rc;
+
+        use crate::mutable_publication_signature;
+        use ironhorse_snapshot::machine::{
+            bootstrap_mutable_publication, checkpoint_publication_to_store,
+            resume_indexed_publication_at,
+        };
+        use ironhorse_snapshot::publication::{PublicationRequest, Reconciliation};
+        use ironhorse_vm::trial_map::{successor::Base, trial_map_key};
+        use ironhorse_vm::Slot;
+
+        let dir = indexed_test_common::TempDir::new("mutable-publication-reattach");
+        let path = dir.join("history");
+        let profile = [0x72; 32];
+        let signature = mutable_publication_signature(profile);
+        let mut vm = Interp::new();
+        let (code, names) =
+            ironhorse_compile::compile_atoms("lockdown(); var m = new Map(); m.set(1, 41);")
+                .unwrap();
+        vm.link_intrinsics(&parse_symbols(&names));
+        assert!(vm.run(&code).completed);
+        let mut store = SqliteHeapStore::create_mutable_publication(&path, profile).unwrap();
+        bootstrap_mutable_publication(vm, &signature, &mut store, profile, b"initial").unwrap();
+        let original = store.read_publication_metadata(profile).unwrap();
+        let original_manifest = store.manifest().unwrap();
+        let store = Rc::new(RefCell::new(store));
+        let mut session =
+            resume_indexed_publication_at(store.clone(), &signature, &original).unwrap();
+        let (code, names) = ironhorse_compile::compile_atoms(
+            "var m; var retained = { a: 1, b: 2, c: 3 }; m.set(1, 99);",
+        )
+        .unwrap();
+        let vm = session.machine_mut();
+        let code = vm.relink_crank(&code, &parse_symbols(&names)).unwrap();
+        assert!(vm.run(&code).completed);
+        session.set_cranks(1);
+        let request = PublicationRequest {
+            expected: original.head,
+            profile,
+            id: [0x74; 16],
+            input_count: 1,
+            input_digest: [0x78; 32],
+            effects: Vec::new(),
+            transaction: b"latest".to_vec(),
+        };
+
+        FAULT.set(Some(after_commit));
+        let result = checkpoint_publication_to_store(
+            &mut session,
+            &signature,
+            &mut *store.borrow_mut(),
+            &request,
+        );
+        FAULT.set(None);
+        assert!(matches!(result, Err(StoreError::PublicationUncertain(_))));
+        drop(session);
+
+        // The cache stays at the original head until reconciliation reads
+        // a checked durable manifest.
+        assert_eq!(store.borrow().mutable_epoch.get(), original_manifest.epoch);
+        assert_eq!(
+            store.borrow().trial_slot_count.get(),
+            original_manifest.slot_count
+        );
+        let metadata = store.borrow().read_publication_metadata(profile).unwrap();
+        let proof = PublicationSnapshot {
+            metadata: metadata.clone(),
+            pending: Vec::new(),
+        };
+        assert_eq!(proof.reconcile(&request, true), Reconciliation::Committed);
+        let session = resume_indexed_publication_at(store.clone(), &signature, &metadata).unwrap();
+        let store = store.borrow();
+        let manifest = store.manifest().unwrap();
+        assert!(manifest.slot_count > original_manifest.slot_count);
+        assert_eq!(store.trial_slot_count.get(), manifest.slot_count);
+        let (headers, _) = store.mutable_map_directory().unwrap();
+        let base = Base {
+            epoch: session.epoch(),
+            header: headers[0],
+        };
+        let key = trial_map_key(Slot::integer(1)).unwrap();
+        assert_eq!(
+            store.mutable_map_by_key(base, key).unwrap().unwrap().value,
+            Slot::integer(99)
+        );
+    }
+
+    #[test]
     fn indexed_bootstrap_stamp_and_seed_cross_commit_together() {
         let dir = indexed_test_common::TempDir::new("indexed-publication-bootstrap-fault");
         let profile = [0x71; 32];

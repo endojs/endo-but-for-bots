@@ -4,6 +4,9 @@ use super::{gc_tables, is_promise_resolving_guard, Interp, PromiseJob, ReactionK
 
 impl Interp {
     fn admit_collection(&self) -> Result<(), crate::gc::GcAdmissionError> {
+        if self.has_mutable_maps() {
+            return Err(crate::gc::GcAdmissionError::TrialMapUnsupported);
+        }
         if self.gc_failed {
             return Err(crate::gc::GcAdmissionError::PreviousCollectionFailed);
         }
@@ -434,7 +437,7 @@ impl Interp {
     pub fn side_table_ref_page_bits(&self) -> Vec<bool> {
         let pages = self.slots.capacity().div_ceil(crate::value::SLOTS_PER_PAGE) as usize;
         // The indexed pilot deliberately has no page-summary collector.
-        if self.has_trial_maps() {
+        if self.has_trial_maps() || self.has_mutable_maps() {
             return vec![true; pages];
         }
         let mut bits = vec![false; pages];

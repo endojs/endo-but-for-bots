@@ -18,6 +18,7 @@
 //! perspectives in `designs/ironhorse-snapshot-schema*.md` for field-change obligations.
 //! This crate forbids unsafe Rust; the outer SQLite backend is outside that scope.
 
+mod mutable_map;
 mod stored_slots;
 
 pub mod atom;
@@ -25,11 +26,11 @@ pub mod format;
 pub mod image;
 pub mod machine;
 pub use ironhorse_vm::sha256;
+pub mod publication;
 pub mod sidetable;
 mod sink;
 pub mod slot_codec;
 mod snapshot_roster;
-pub mod publication;
 pub mod store;
 pub mod store_file;
 pub mod store_sections;

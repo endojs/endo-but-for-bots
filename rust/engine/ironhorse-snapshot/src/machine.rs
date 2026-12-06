@@ -40,6 +40,7 @@ use crate::store::{
 };
 use crate::store_sections::SMALL_SECTION_COUNT;
 use crate::stream::LiveSnapshot;
+use ironhorse_vm::trial_map::{successor as mutable_map, TrialMapKey};
 use ironhorse_vm::{Interp, RestoreSession};
 
 /// An error from the file/CAS snapshot surface: either an I/O failure or a
@@ -738,6 +739,8 @@ impl Drop for StoreTracking {
 
 struct StoreTracking {
     indexed_publication: bool,
+    mutable_publication: bool,
+    mutable_small_lengths: Option<[usize; SMALL_SECTION_COUNT]>,
     // Only indexed sessions retain an owner set. A collected owner is
     // retired before a later incarnation can reuse its stored rows.
     durable_trial_maps: std::collections::BTreeSet<u32>,
@@ -985,6 +988,24 @@ pub fn begin_store_session_with_tokens(
     }
 }
 
+/// Consume a private initializer and install its point-indexed history.
+/// Only indexed attachment may expose the resulting machine. Returning the
+/// offline interpreter would leave it using the unpartitioned collection.
+pub fn bootstrap_mutable_publication(
+    mut interp: Interp,
+    signature: &Signature,
+    store: &mut dyn HeapStore,
+    profile: crate::publication::PublicationProfile,
+    initial_transaction: &[u8],
+) -> Result<(), StoreError> {
+    if !store.supports_mutable_publication() || !store.supports_slot_records() {
+        return Err(StoreError::Unsupported(
+            "mutable publication store required",
+        ));
+    }
+    initialize_publication(&mut interp, signature, store, profile, initial_transaction).map(drop)
+}
+
 /// Initialize a fresh native-delivery trial history with frontier zero.
 pub fn begin_publication_store_session(
     mut interp: Interp,
@@ -993,21 +1014,37 @@ pub fn begin_publication_store_session(
     profile: crate::publication::PublicationProfile,
     initial_transaction: &[u8],
 ) -> Result<StoreSession, (Interp, StoreError)> {
+    if store.supports_mutable_publication() {
+        return Err((
+            interp,
+            StoreError::Unsupported("use bootstrap_mutable_publication"),
+        ));
+    }
+    match initialize_publication(&mut interp, signature, store, profile, initial_transaction) {
+        Ok(tracking) => Ok(StoreSession { interp, tracking }),
+        Err(error) => Err((interp, error)),
+    }
+}
+
+fn initialize_publication(
+    interp: &mut Interp,
+    signature: &Signature,
+    store: &mut dyn HeapStore,
+    profile: crate::publication::PublicationProfile,
+    initial_transaction: &[u8],
+) -> Result<StoreTracking, StoreError> {
     let publication = crate::publication::PublicationCommit::Bootstrap {
         profile,
         transaction: initial_transaction,
     };
-    match begin_store_core(
-        &mut interp,
+    begin_store_core(
+        interp,
         signature,
         store,
         0,
         Box::new(RandomTokens),
         Some(&publication),
-    ) {
-        Ok(tracking) => Ok(StoreSession { interp, tracking }),
-        Err(error) => Err((interp, error)),
-    }
+    )
 }
 
 fn begin_store_core(
@@ -1018,10 +1055,20 @@ fn begin_store_core(
     mut tokens: Box<dyn CommitTokenSource>,
     publication: Option<&crate::publication::PublicationCommit<'_>>,
 ) -> Result<StoreTracking, StoreError> {
-    if publication.is_none() && store.supports_slot_records() && store.is_publication_store()? {
+    if publication.is_none()
+        && (store.supports_mutable_publication()
+            || (store.supports_slot_records() && store.is_publication_store()?))
+    {
         return Err(StoreError::Unsupported(
             "indexed publication bootstrap required",
         ));
+    }
+    if let Some(crate::publication::PublicationCommit::Bootstrap { profile, .. }) = publication {
+        if store.supports_mutable_publication()
+            != (*signature == crate::mutable_map::signature(profile))
+        {
+            return Err(StoreError::Unsupported("mutable publication mode mismatch"));
+        }
     }
     if publication.is_some() && interp.has_pending_jobs() {
         return Err(StoreError::MachineNotQuiescent);
@@ -1072,7 +1119,7 @@ fn begin_store_core(
     // so stop relying on the backing now: nothing is evicted and nothing
     // faults from the old store again.
     interp.abandon_backing();
-    let batch = crate::store::image_to_batch_with_cadence(
+    let mut batch = crate::store::image_to_batch_with_cadence(
         &image,
         1,
         CommitToken::ZERO,
@@ -1081,6 +1128,10 @@ fn begin_store_core(
     );
     // A failed commit hands the machine back with its dirt intact.
     match publication {
+        Some(publication) if store.supports_mutable_publication() => {
+            let seed = crate::mutable_map::partition_seed(&mut batch)?;
+            crate::store::commit_mutable(store, &batch, Some(&seed), &[], None, publication)?;
+        }
         Some(publication) => store.commit_publication(&batch, publication)?,
         None => store.commit(&batch)?,
     }
@@ -1100,6 +1151,8 @@ fn begin_store_core(
     let snapshot_baseline = interp.acknowledge_snapshot();
     Ok(StoreTracking {
         indexed_publication: false,
+        mutable_publication: false,
+        mutable_small_lengths: None,
         durable_trial_maps: Default::default(),
         snapshot_baseline,
         gen_dirty,
@@ -1173,6 +1226,7 @@ fn checkpoint_to_store_core(
     let indexed_publication_store =
         store.supports_slot_records() && store.is_publication_store()?;
     if indexed_publication_store != tracking.indexed_publication
+        || store.supports_mutable_publication() != tracking.mutable_publication
         || (indexed_publication_store && publication.is_none())
     {
         return Err(StoreError::Unsupported(
@@ -1328,6 +1382,7 @@ fn checkpoint_to_store_core(
     let dirty = interp.snapshot_dirty_sections(&tracking.snapshot_baseline);
     let small = small_state_of(interp, dirty);
     let mut next_sections = prior_sections;
+    let mut next_mutable_lengths = tracking.mutable_small_lengths;
     let small_updates = crate::store_sections::SmallSection::ALL
         .into_iter()
         .filter(|section| dirty.contains(section.vm_section()))
@@ -1337,10 +1392,21 @@ fn checkpoint_to_store_core(
             let id = section.id() as usize;
             (digest != prior_sections[id]).then(|| {
                 next_sections[id] = digest;
+                if let Some(lengths) = &mut next_mutable_lengths {
+                    lengths[id] = bytes.len();
+                }
                 crate::store_sections::SectionUpdate { section, bytes }
             })
         })
         .collect();
+    if next_mutable_lengths.is_some_and(|lengths| {
+        lengths.iter().sum::<usize>() + SMALL_SECTION_COUNT * 4
+            > crate::store::INDEXED_PUBLICATION_MAX_SMALL_BYTES
+    }) {
+        return Err(StoreError::Unsupported(
+            "mutable publication small-state limit",
+        ));
+    }
     let free_segs = changed_free_segs(interp.slots(), &tracking.free_ack, tracking.free_len);
     let batch = CheckpointBatch {
         prev_token: tracking.token,
@@ -1352,7 +1418,20 @@ fn checkpoint_to_store_core(
         free_segs,
         page_edges,
     };
-    if let Some(indexed_slots) = indexed_slots {
+    if tracking.mutable_publication {
+        let publication =
+            publication.ok_or(StoreError::Unsupported("mutable publication required"))?;
+        let deltas = interp.mutable_map_deltas();
+        crate::store::commit_mutable(
+            store,
+            &batch,
+            None,
+            &deltas,
+            indexed_slots.as_ref(),
+            publication,
+        )?;
+        interp.acknowledge_mutable_maps(epoch);
+    } else if let Some(indexed_slots) = indexed_slots {
         let owners = interp.trial_map_owners();
         let retired: Vec<_> = tracking
             .durable_trial_maps
@@ -1377,6 +1456,7 @@ fn checkpoint_to_store_core(
         }
     }
     tracking.section_digests = Some(next_sections);
+    tracking.mutable_small_lengths = next_mutable_lengths;
     tracking.free_ack = interp.acknowledge_free_list();
     tracking.free_len = batch.manifest.free_len;
     // Accumulate the traveled slot pages into the generational
@@ -1549,6 +1629,10 @@ pub fn resume_indexed_publication_at<S: HeapStore + 'static>(
                 "indexed publication store required",
             ));
         }
+        let mutable_signature = crate::mutable_map::signature(&metadata.profile);
+        if store.supports_mutable_publication() != (*expected_sig == mutable_signature) {
+            return Err(StoreError::Unsupported("mutable publication mode mismatch"));
+        }
         let before = store.read_publication_metadata(metadata.profile)?;
         before.check_profile(metadata.profile)?;
         before.check_head(metadata.head)?;
@@ -1617,6 +1701,8 @@ fn resume_store_core(
         interp,
         tracking: StoreTracking {
             indexed_publication: false,
+            mutable_publication: false,
+            mutable_small_lengths: None,
             durable_trial_maps: Default::default(),
             snapshot_baseline,
             gen_dirty: std::collections::BTreeSet::new(),
@@ -1739,6 +1825,52 @@ impl<S: HeapStore> ironhorse_vm::trial_map::TrialMapSource for StorePageSource<S
     }
 }
 
+impl<S: HeapStore> mutable_map::Source for StorePageSource<S> {
+    fn by_key(
+        &self,
+        base: mutable_map::Base,
+        key: TrialMapKey,
+    ) -> Result<Option<mutable_map::Row>, mutable_map::SourceFault> {
+        Ok(self
+            .store()
+            .mutable_map_by_key(base, key)
+            .unwrap_or_else(|error| raise_store_fault(error)))
+    }
+
+    fn at_or_after(
+        &self,
+        base: mutable_map::Base,
+        q: u64,
+    ) -> Result<Option<mutable_map::Row>, mutable_map::SourceFault> {
+        Ok(self
+            .store()
+            .mutable_map_at_or_after(base, q)
+            .unwrap_or_else(|error| raise_store_fault(error)))
+    }
+
+    fn predecessor(
+        &self,
+        base: mutable_map::Base,
+        ordinal: u64,
+    ) -> Result<Option<mutable_map::Order>, mutable_map::SourceFault> {
+        Ok(self
+            .store()
+            .mutable_map_predecessor(base, ordinal)
+            .unwrap_or_else(|error| raise_store_fault(error)))
+    }
+
+    fn successor(
+        &self,
+        base: mutable_map::Base,
+        ordinal: u64,
+    ) -> Result<Option<mutable_map::Order>, mutable_map::SourceFault> {
+        Ok(self
+            .store()
+            .mutable_map_successor(base, ordinal)
+            .unwrap_or_else(|error| raise_store_fault(error)))
+    }
+}
+
 impl<S: HeapStore> ironhorse_vm::PageSource for StorePageSource<S> {
     fn supports_slot_records(&self) -> bool {
         self.store().supports_slot_records()
@@ -1843,7 +1975,43 @@ fn attach_lazy_store<S: HeapStore + 'static>(
     } else {
         None
     };
-    let trial_maps = store.borrow().trial_map_headers()?;
+    let mutable_publication = store.borrow().supports_mutable_publication();
+    let mutable_small_lengths =
+        mutable_publication.then(|| small.encode_sections().map(|bytes| bytes.len()));
+    let mutable_maps = if mutable_publication {
+        if !indexed_publication || record_lease.is_none() {
+            return Err(StoreError::Unsupported(
+                "mutable Maps require indexed publication",
+            ));
+        }
+        let (headers, inventory) = store.borrow().mutable_map_directory()?;
+        if headers.len() != 1
+            || headers.iter().any(|header| {
+                header.owner >= manifest.slot_count
+                    || small.slot_free.contains(&header.owner)
+                    || small
+                        .collections
+                        .binary_search_by_key(&header.owner, |row| row.owner)
+                        .is_ok()
+                    || small
+                        .iterators
+                        .iter()
+                        .any(|row| (5..=7).contains(&row.kind) && row.iterable == header.owner)
+            })
+        {
+            return Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                "invalid mutable Map directory",
+            )));
+        }
+        Some((headers, inventory))
+    } else {
+        None
+    };
+    let trial_maps = if mutable_publication {
+        Vec::new()
+    } else {
+        store.borrow().trial_map_headers()?
+    };
     if indexed_publication && trial_maps.len() > crate::store::INDEXED_PUBLICATION_MAX_MAP_HEADERS {
         return Err(StoreError::Unsupported(
             "indexed publication Map header limit",
@@ -1935,7 +2103,18 @@ fn attach_lazy_store<S: HeapStore + 'static>(
         // restores them eagerly like everything else small — only arena
         // rows fault on demand.
         restore_with_indexed_maps(&mut interp, side_tables_from!(small), |session| {
-            if !trial_maps.is_empty() {
+            if let Some((headers, inventory)) = mutable_maps {
+                let group = ironhorse_vm::trial_map::successor::Group::new_point_only(
+                    source,
+                    manifest.epoch,
+                    &headers,
+                    inventory,
+                )
+                .map_err(|_| SnapshotError::Corrupt("invalid mutable Map group baseline"))?;
+                session
+                    .restore_mutable_maps(&headers, group)
+                    .map_err(|_| SnapshotError::Corrupt("invalid mutable Map header"))?;
+            } else if !trial_maps.is_empty() {
                 session
                     .restore_trial_maps(&trial_maps, source)
                     .map_err(|_| SnapshotError::Corrupt("invalid indexed Map header"))?;
@@ -1958,6 +2137,8 @@ fn attach_lazy_store<S: HeapStore + 'static>(
         interp,
         tracking: StoreTracking {
             indexed_publication,
+            mutable_publication,
+            mutable_small_lengths,
             durable_trial_maps: trial_maps.iter().map(|header| header.owner).collect(),
             snapshot_baseline,
             gen_dirty: std::collections::BTreeSet::new(),

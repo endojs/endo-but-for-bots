@@ -89,6 +89,13 @@ pub enum DeliveryQuota {
     Stack,
     Reentry,
     PropertyKeys,
+    MutableMapCalls,
+    MutableMapEntries,
+    MutableMapPrivateBytes,
+    MutableMapDeltaRows,
+    MutableMapDeltaBytes,
+    MutableMapHistoryRows,
+    MutableMapHistoryBytes,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -483,6 +490,8 @@ impl Interp {
         let completion = match result {
             Ok(completion) => completion,
             Err(halt) => {
+                use crate::trial_map::successor;
+                use DeliveryQuota::*;
                 let quota = match halt {
                     Halt::HeapExhausted => {
                         Some((DeliveryQuota::Heap, self.chunks.ceiling() as u64))
@@ -494,6 +503,33 @@ impl Interp {
                     Halt::Refused("property-key:id-space-exhausted") => {
                         Some((DeliveryQuota::PropertyKeys, u64::from(u16::MAX)))
                     }
+                    Halt::Refused("mutable-map:mutator-calls") => {
+                        Some((MutableMapCalls, u64::from(successor::CALL_CAP)))
+                    }
+                    Halt::Refused("mutable-map:live-entries") => {
+                        Some((MutableMapEntries, u64::from(successor::LIVE_CAP)))
+                    }
+                    Halt::Refused("mutable-map:private-bytes") => {
+                        Some((MutableMapPrivateBytes, successor::PRIVATE_CAP))
+                    }
+                    Halt::Refused("mutable-map:delta-rows") => {
+                        Some((MutableMapDeltaRows, successor::DELTA_ROW_CAP))
+                    }
+                    Halt::Refused("mutable-map:delta-bytes") => {
+                        Some((MutableMapDeltaBytes, successor::DELTA_BYTE_CAP))
+                    }
+                    Halt::Refused("mutable-map:history-rows") => {
+                        Some((MutableMapHistoryRows, successor::HISTORY_ROW_CAP))
+                    }
+                    Halt::Refused("mutable-map:history-bytes") => {
+                        Some((MutableMapHistoryBytes, successor::HISTORY_BYTE_CAP))
+                    }
+                    Halt::Refused(
+                        "mutable-map:unsupported-key"
+                        | "mutable-map:unsupported-value"
+                        | "mutable-map:unsupported-operation"
+                        | "mutable-map:counter-exhausted",
+                    ) => return Err(DeliveryError::Admission(halt)),
                     _ => None,
                 };
                 if let Some((resource, limit)) = quota {

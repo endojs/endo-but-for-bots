@@ -5,8 +5,9 @@
 
 use ironhorse_compile::{compile_atoms_goal, Goal};
 use ironhorse_snapshot::machine::{
-    begin_publication_store_session, catch_store_fault, checkpoint_publication_to_store,
-    resume_indexed_publication_at, resume_publication_at, StoreSession,
+    begin_publication_store_session, bootstrap_mutable_publication, catch_store_fault,
+    checkpoint_publication_to_store, resume_indexed_publication_at, resume_publication_at,
+    StoreSession,
 };
 use ironhorse_snapshot::publication::{
     Effect, PublicationHead, PublicationId, PublicationMetadata, PublicationProfile,
@@ -111,10 +112,37 @@ impl Entry {
     }
 }
 
+// Both indexed modes use the same delivery and publication machinery. A
+// mutable seed also selects the sparse Map codec and a distinct charge domain.
+enum Initializer {
+    Indexed(Entry),
+    Mutable(Entry),
+}
+
+impl Initializer {
+    fn entry(&self) -> &Entry {
+        match self {
+            Self::Indexed(entry) | Self::Mutable(entry) => entry,
+        }
+    }
+
+    fn domain(&self) -> &'static str {
+        match self {
+            Self::Indexed(_) => "IH-M4P-1",
+            Self::Mutable(_) => "IH-M4P-2",
+        }
+    }
+}
+
+// The model reserves private state once per group, and exports a bounded
+// delta. Each replayed dispatch may additionally select a point record.
+const MUTABLE_GROUP_WORK: u128 = 4 * 1024 * 1024 + 96 * 1024;
+const MUTABLE_POINT_WORK: u128 = 512;
+
 /// An immutable catalog built by the trusted fixture owner before boot.
 pub struct Program {
     boot: Entry,
-    initializer: Option<Entry>,
+    initializer: Option<Initializer>,
     entries: BTreeMap<String, Entry>,
     tag: u32,
     identity: PublicationProfile,
@@ -135,8 +163,27 @@ impl Program {
             scripts,
             tag,
             env!("IH_M3_SCHEDULE"),
-            Some(Entry::compile(initializer)?),
+            Some(Initializer::Indexed(Entry::compile(initializer)?)),
         )
+    }
+
+    /// Compile an M4P2 point-edit catalog. The private initializer must leave
+    /// exactly one nonempty strong Map with Number keys and primitive values.
+    pub fn compile_mutable(
+        scripts: &[(&str, &str)],
+        tag: u32,
+        initializer: &str,
+    ) -> Result<Self, Error> {
+        Self::compile_profile(
+            scripts,
+            tag,
+            env!("IH_M3_SCHEDULE"),
+            Some(Initializer::Mutable(Entry::compile(initializer)?)),
+        )
+    }
+
+    fn is_mutable(&self) -> bool {
+        matches!(self.initializer, Some(Initializer::Mutable(_)))
     }
 
     fn compile_for_schedule(
@@ -151,7 +198,7 @@ impl Program {
         scripts: &[(&str, &str)],
         tag: u32,
         schedule: &str,
-        initializer: Option<Entry>,
+        initializer: Option<Initializer>,
     ) -> Result<Self, Error> {
         let boot = Entry::compile("lockdown();")?;
         let mut entries = BTreeMap::new();
@@ -164,7 +211,23 @@ impl Program {
         let mut hash = Sha256::new();
         hash.update(b"IH-M3-1/strict-Script/lockdown/no-compiler/emit-u32/16.16-floor");
         if let Some(seed) = &initializer {
-            hash.update(b"IH-M4P-1");
+            hash.update(seed.domain().as_bytes());
+            if matches!(seed, Initializer::Mutable(_)) {
+                field(
+                    &mut hash,
+                    include_bytes!("../../engine/spec/registries/native-map-point-publication.md"),
+                );
+                field(
+                    &mut hash,
+                    include_bytes!("../../engine/spec/registries/native-map-overlay-harness.md"),
+                );
+                field(
+                    &mut hash,
+                    include_bytes!("../../engine/spec/decisions/native-map-mutation.md"),
+                );
+                hash.update(MUTABLE_GROUP_WORK.to_be_bytes());
+                hash.update(MUTABLE_POINT_WORK.to_be_bytes());
+            }
             hash.update((INDEXED_PUBLICATION_MAX_TRANSACTION_BYTES as u64).to_be_bytes());
             hash.update((INDEXED_PUBLICATION_MAX_OUTPUT_BYTES as u64).to_be_bytes());
             hash.update((INDEXED_PUBLICATION_MAX_OUTPUT_RECORDS as u64).to_be_bytes());
@@ -179,7 +242,7 @@ impl Program {
                 &mut hash,
                 include_bytes!("../../engine/spec/nodes/native-durable-map.md"),
             );
-            seed.bind(&mut hash);
+            seed.entry().bind(&mut hash);
         }
         hash.update(tag.to_be_bytes());
         hash.update(SLOTS.to_be_bytes());
@@ -242,11 +305,10 @@ impl Program {
     }
 
     fn signature(&self, profile: PublicationProfile) -> Signature {
-        let domain = if self.initializer.is_some() {
-            "IH-M4P-1"
-        } else {
-            "IH-M3-1"
-        };
+        let domain = self
+            .initializer
+            .as_ref()
+            .map_or("IH-M3-1", Initializer::domain);
         Signature::new(format!("{domain}/{}", hex::encode(profile)))
     }
 
@@ -271,7 +333,7 @@ impl Program {
         if !vm.run(&self.boot.code).completed || !vm.is_quiescent() {
             return Err(Error::Engine("lockdown"));
         }
-        if let Some(seed) = &self.initializer {
+        if let Some(seed) = self.initializer.as_ref().map(Initializer::entry) {
             let code = vm
                 .relink_native_delivery(&seed.code, &parse_symbols(&seed.symbols))
                 .map_err(|_| Error::Rejected("indexed initializer relink failed"))?;
@@ -315,6 +377,14 @@ pub struct GroupUsage {
     pub replay_gross_raw: u128,
     pub replay_dispatches: u128,
     pub recovery_elapsed: Duration,
+}
+
+impl GroupUsage {
+    fn mutable_metadata_fits(&self, transaction_bytes: usize) -> bool {
+        // All three terms are bounded by the indexed profile limits.
+        self.output_bytes + 8 * self.output_records + transaction_bytes
+            <= ironhorse_snapshot::store::MUTABLE_PUBLICATION_MAX_METADATA_BYTES
+    }
 }
 
 struct Staged {
@@ -405,7 +475,7 @@ fn execute(
 }
 
 impl<S: HeapStore + 'static> DeliveryMachine<S> {
-    /// Bootstrap an M4P1 history on either the resident oracle or an indexed store.
+    /// Bootstrap an indexed history on either the resident oracle or an indexed store.
     pub fn create_indexed(
         store: S,
         program: Program,
@@ -421,7 +491,7 @@ impl<S: HeapStore + 'static> DeliveryMachine<S> {
         )
     }
 
-    /// Reopen an existing M4P1 history with its exact catalog and limits.
+    /// Reopen an existing indexed history with its exact catalog and limits.
     pub fn resume_indexed(store: S, program: Program, limits: Limits) -> Result<Self, Error> {
         Self::resume_with(
             store,
@@ -474,10 +544,21 @@ impl<S: HeapStore> DeliveryMachine<S> {
                 "wrong native delivery entry point for program",
             ));
         }
+        if program.is_mutable() != store.supports_mutable_publication()
+            || (program.is_mutable() && !store.supports_slot_records())
+        {
+            return Err(Error::Rejected("wrong Map publication mode"));
+        }
         match (indexed, store.supports_slot_records()) {
             (None, false) => Ok(None),
             (Some(_), false) if store.supports_resident_publication_oracle() => Ok(None),
-            (Some(attach), true) if store.is_publication_store()? => Ok(Some(attach)),
+            // A fresh memory oracle acquires its publication metadata at bootstrap.
+            (Some(attach), true)
+                if store.is_publication_store()?
+                    || (program.is_mutable() && store.supports_resident_publication_oracle()) =>
+            {
+                Ok(Some(attach))
+            }
             _ => Err(Error::Rejected("incompatible native delivery store mode")),
         }
     }
@@ -492,6 +573,16 @@ impl<S: HeapStore> DeliveryMachine<S> {
         Self::check_trial_limits(&program, limits, transaction)?;
         let attach = Self::select_attachment(&store, &program, indexed)?;
         let profile = program.profile_for(limits);
+        if program.is_mutable() {
+            bootstrap_mutable_publication(
+                program.boot()?,
+                &program.signature(profile),
+                &mut store,
+                profile,
+                transaction,
+            )?;
+            return Self::open(store, program, limits, attach, None);
+        }
         let session = begin_publication_store_session(
             program.boot()?,
             &program.signature(profile),
@@ -600,7 +691,12 @@ impl<S: HeapStore> DeliveryMachine<S> {
             let sections = INDEXED_PUBLICATION_MAX_SMALL_BYTES as u128
                 + u128::from(INDEXED_PUBLICATION_MAX_FREE_ENTRIES) * 4
                 + INDEXED_PUBLICATION_MAX_MAP_HEADERS as u128 * 512;
-            3 * arenas + 2 * sections + control
+            let edits = if self.program.is_mutable() {
+                MUTABLE_GROUP_WORK
+            } else {
+                0
+            };
+            3 * arenas + 2 * sections + control + edits
         } else {
             let store = self.store.borrow();
             let manifest = store.manifest()?;
@@ -806,6 +902,16 @@ impl<S: HeapStore> DeliveryMachine<S> {
         next.output_records += outcome.outputs.len();
         let payload: usize = outcome.outputs.iter().map(|e| e.bytes.len()).sum();
         next.output_bytes += payload;
+        if self.program.is_mutable() {
+            if !next.mutable_metadata_fits(0) {
+                self.reconstruct()?;
+                return Err(Error::Capacity("mutable publication effects"));
+            }
+            // A single native Set operation can invoke Map.has for many keys.
+            // Each admitted lookup cost at least 16,384 raw before refunds.
+            let probes = u128::from(outcome.dispatched).max(outcome.gross_raw.div_ceil(16_384));
+            next.recovery_reserve += MUTABLE_POINT_WORK * probes;
+        }
         // Gross work includes temporary charges that net guest fuel
         // omits. Independently bound the dispatch loop, the arena scan and
         // scratch footprint, the 16-bit symbol-table relink search, and
@@ -836,6 +942,9 @@ impl<S: HeapStore> DeliveryMachine<S> {
     pub fn publish(&mut self, id: PublicationId, transaction: &[u8]) -> Result<(), Error> {
         self.ready()?;
         Self::check_trial_limits(&self.program, self.limits, transaction)?;
+        if self.program.is_mutable() && !self.usage.mutable_metadata_fits(transaction.len()) {
+            return Err(Error::Capacity("mutable publication metadata"));
+        }
         if self.journal.is_empty() {
             return Err(Error::Rejected("empty group"));
         }

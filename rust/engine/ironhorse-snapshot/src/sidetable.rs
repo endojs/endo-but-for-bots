@@ -790,6 +790,12 @@ mod tests {
             // A failed collection is never a persistable state.
             "gc_failed",
         ];
+        const INDEXED_BACKINGS: &[&str] = &[
+            // M4P2's committed primitive rows live in the bound store.
+            // The private overlay publishes through VerifiedCommit or is
+            // reconstructed by delivery replay. Portable snapshots refuse it.
+            "mutable_maps",
+        ];
         const HOST_WIRING: &[&str] = &[
             // Embedding policy configured outside each activation.
             "compiler_registry",
@@ -971,6 +977,7 @@ mod tests {
             ARENAS,
             SATELLITES,
             TRANSIENTS,
+            INDEXED_BACKINGS,
             HOST_WIRING,
             BOOT_DERIVED,
         ] {

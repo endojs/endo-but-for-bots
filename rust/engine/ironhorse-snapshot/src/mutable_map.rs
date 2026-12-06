@@ -1,0 +1,409 @@
+//! Shared M4P2 bootstrap and write admission, and the resident reference store.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Bound::{Excluded, Unbounded};
+
+use ironhorse_vm::trial_map::{
+    successor::{primitive_value_allowed, Base, Delta, Header, Inventory, Order, Row, Scope},
+    trial_map_key, TrialMapKey,
+};
+use ironhorse_vm::{Payload, Slot};
+
+use crate::publication::{PublicationCommit, PublicationProfile};
+use crate::store::{
+    CheckpointBatch, IndexedSlotChanges, SmallState, StoreError,
+    INDEXED_PUBLICATION_MAX_FREE_ENTRIES, INDEXED_PUBLICATION_MAX_SMALL_BYTES,
+    INDEXED_PUBLICATION_MAX_TRANSACTION_BYTES,
+};
+use crate::{Signature, SnapshotError};
+
+const ROW_BYTES: u64 = 65;
+const LIVE_CAP: u32 = 1_004_096;
+const HISTORY_CAP: u64 = 4_194_304;
+const HISTORY_BYTES_CAP: u64 = 260 * 1024 * 1024;
+
+/// The fixed owner and insertion-ordered committed rows from the initializer.
+pub struct MutableMapSeed {
+    pub header: Header,
+    pub rows: Vec<Row>,
+}
+
+pub(crate) fn signature(profile: &PublicationProfile) -> Signature {
+    let hex = profile
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    Signature::new(format!("IH-M4P-2/{hex}"))
+}
+
+fn corrupt(reason: &'static str) -> StoreError {
+    StoreError::Snapshot(SnapshotError::Corrupt(reason))
+}
+
+pub(crate) fn partition_seed(batch: &mut CheckpointBatch) -> Result<MutableMapSeed, StoreError> {
+    let mut small = SmallState::decode(&batch.small)?;
+    let mut candidates = small
+        .collections
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| row.kind == 0 && !row.entries.is_empty());
+    let (index, selected) = candidates.next().ok_or(StoreError::Unsupported(
+        "mutable publication requires a nonempty Map seed",
+    ))?;
+    if candidates.next().is_some()
+        || selected.entries.len() > LIVE_CAP as usize
+        || small
+            .iterators
+            .iter()
+            .any(|row| (5..=7).contains(&row.kind) && row.iterable == selected.owner)
+    {
+        return Err(StoreError::Unsupported(
+            "mutable publication Map seed shape",
+        ));
+    }
+
+    let collection = small.collections.remove(index);
+    let scope = Scope {
+        namespace: 1,
+        generation: 0,
+    };
+    let count = collection.entries.len() as u32;
+    let mut seen = BTreeSet::new();
+    let rows = collection
+        .entries
+        .into_iter()
+        .enumerate()
+        .map(|(ordinal, (key, value))| {
+            let canonical_key = trial_map_key(key)
+                .filter(|bytes| bytes[0] == 0)
+                .ok_or(StoreError::Unsupported("mutable Map seed key"))?;
+            if !primitive_value_allowed(value) || !seen.insert(canonical_key) {
+                return Err(StoreError::Unsupported("mutable Map seed entry"));
+            }
+            // Collection entries can carry metadata from their input slots.
+            let key = match key.value {
+                Payload::Number(n) if n == 0.0 => Slot::number(0.0),
+                _ => Slot::of(key.kind, key.value),
+            };
+            Ok(Row {
+                order: Order {
+                    scope,
+                    ordinal: ordinal as u64,
+                },
+                canonical_key,
+                key,
+                value: Slot::of(value.kind, value.value),
+            })
+        })
+        .collect::<Result<Vec<_>, StoreError>>()?;
+    batch.small = small.encode();
+    Ok(MutableMapSeed {
+        header: Header {
+            owner: collection.owner,
+            scope,
+            count,
+            next_ordinal: u64::from(count),
+        },
+        rows,
+    })
+}
+
+pub(crate) fn check_write_set(
+    batch: &CheckpointBatch,
+    seed: Option<&MutableMapSeed>,
+    deltas: &[Delta],
+    slots: Option<&IndexedSlotChanges>,
+    publication: &PublicationCommit<'_>,
+) -> Result<(), StoreError> {
+    let (profile, transaction) = match publication {
+        PublicationCommit::Bootstrap {
+            profile,
+            transaction,
+        } if seed.is_some() && deltas.is_empty() && slots.is_none() => (profile, *transaction),
+        PublicationCommit::Publish(request) if seed.is_none() && slots.is_some() => {
+            (&request.profile, request.transaction.as_slice())
+        }
+        _ => return Err(StoreError::Unsupported("mutable publication write mode")),
+    };
+    if batch.manifest.signature != signature(profile) {
+        return Err(StoreError::Unsupported("mutable publication signature"));
+    }
+    let small_bytes = batch.small.len()
+        + batch.small_updates.as_ref().map_or(0, |updates| {
+            updates.iter().map(|update| update.bytes.len()).sum()
+        });
+    if transaction.len() > INDEXED_PUBLICATION_MAX_TRANSACTION_BYTES
+        || batch.manifest.free_len > INDEXED_PUBLICATION_MAX_FREE_ENTRIES
+        || small_bytes > INDEXED_PUBLICATION_MAX_SMALL_BYTES
+        || batch.manifest.slot_count > 16_000_000
+        || batch.manifest.chunk_len > 512 * 1024 * 1024
+    {
+        return Err(StoreError::Unsupported(
+            "mutable publication control or geometry limit",
+        ));
+    }
+    if let (PublicationCommit::Publish(request), Some(slots)) = (publication, slots) {
+        let mut heap_bytes = small_bytes;
+        for (_, bytes) in batch
+            .slot_pages
+            .iter()
+            .chain(&batch.chunk_extents)
+            .chain(&batch.free_segs)
+        {
+            heap_bytes = heap_bytes.saturating_add(bytes.len());
+        }
+        for (_, targets) in &batch.page_edges {
+            heap_bytes = heap_bytes.saturating_add(targets.len().saturating_mul(4));
+        }
+        for change in slots.records() {
+            heap_bytes = heap_bytes.saturating_add(change.targets.len().saturating_mul(4));
+        }
+        let journal_bytes = request
+            .effects
+            .iter()
+            .fold(transaction.len(), |total, effect| {
+                total.saturating_add(8).saturating_add(effect.bytes.len())
+            });
+        if slots.records().len() > 2_048
+            || batch.slot_pages.len() > 128
+            || batch.chunk_extents.len() > 128
+            || heap_bytes > 8 * 1024 * 1024
+            || journal_bytes > crate::store::MUTABLE_PUBLICATION_MAX_METADATA_BYTES
+            || request.effects.len() > 4_096
+        {
+            return Err(StoreError::Unsupported(
+                "mutable publication write set limit",
+            ));
+        }
+    }
+    let mut delta_rows = 0;
+    let mut delta_bytes = 0;
+    let mut owners = BTreeSet::new();
+    for delta in deltas {
+        let Header {
+            owner,
+            scope,
+            count,
+            next_ordinal,
+        } = delta.header;
+        let old = delta.base.header;
+        if !owners.insert(owner) || owner != old.owner || scope.namespace != old.scope.namespace
+            || delta.base.epoch.checked_add(1) != Some(batch.manifest.epoch)
+            || scope.generation < old.scope.generation || scope.generation > i64::MAX as u64
+            || next_ordinal < old.next_ordinal || next_ordinal > i64::MAX as u64
+            || count > LIVE_CAP || u64::from(count) > next_ordinal
+            || (!delta.deletes.is_empty() && scope != old.scope)
+            || delta.deletes.iter().any(|order| order.scope != scope || order.ordinal >= old.next_ordinal)
+            || delta.puts.iter().any(|row| {
+                row.order.scope != scope || row.order.ordinal >= next_ordinal
+                    || (scope != old.scope && row.order.ordinal < old.next_ordinal)
+                    || trial_map_key(row.key) != Some(row.canonical_key)
+                    || row.canonical_key[0] != 0 || !primitive_value_allowed(row.value)
+                    || matches!(row.key.value, Payload::Number(n) if n.to_bits() == (-0.0f64).to_bits())
+            })
+        {
+            return Err(corrupt("mutable publication delta shape"));
+        }
+        delta_rows += delta.deletes.len() + delta.puts.len();
+        delta_bytes += 32 + delta.deletes.len() * 24 + delta.puts.len() * ROW_BYTES as usize;
+    }
+    if deltas.len() > 1 || delta_rows > 2_048 || delta_bytes > 96 * 1024 {
+        return Err(StoreError::Unsupported("mutable Map delta limit"));
+    }
+    Ok(())
+}
+
+type GenerationRows = (BTreeMap<u64, Row>, BTreeMap<TrialMapKey, u64>);
+
+/// Retained generations remain present, with independent ordinal and key indexes.
+#[derive(Default)]
+pub(crate) struct ResidentMap {
+    header: Option<Header>,
+    generations: BTreeMap<u64, GenerationRows>,
+    physical_rows: u64,
+}
+
+impl ResidentMap {
+    pub(crate) fn header(&self) -> Result<Header, StoreError> {
+        self.header
+            .ok_or_else(|| corrupt("missing mutable Map header"))
+    }
+
+    pub(crate) fn inventory(&self) -> Inventory {
+        Inventory {
+            rows: self.physical_rows,
+            bytes: self.physical_rows * ROW_BYTES,
+        }
+    }
+
+    pub(crate) fn records(
+        &self,
+        base: Base,
+        epoch: u64,
+    ) -> Result<Option<&GenerationRows>, StoreError> {
+        if base.epoch != epoch {
+            return Err(StoreError::EpochMismatch {
+                expected: base.epoch,
+                found: epoch,
+            });
+        }
+        if base.header != self.header()? {
+            return Err(corrupt("mutable Map base header mismatch"));
+        }
+        Ok(self.generations.get(&base.header.scope.generation))
+    }
+
+    pub(crate) fn check_changes(&self, deltas: &[Delta], epoch: u64) -> Result<u64, StoreError> {
+        let mut physical_rows = self.physical_rows;
+        for delta in deltas {
+            let old = self.records(delta.base, epoch)?;
+            let mut live = if delta.header.scope == delta.base.header.scope {
+                delta.base.header.count
+            } else {
+                0
+            };
+            let mut deleted = BTreeSet::new();
+            for order in &delta.deletes {
+                if !old.is_some_and(|(rows, _)| rows.contains_key(&order.ordinal))
+                    || !deleted.insert(order.ordinal)
+                {
+                    return Err(corrupt("invalid resident Map deletion"));
+                }
+                live -= 1;
+                physical_rows -= 1;
+            }
+            let mut keys = BTreeSet::new();
+            let mut ordinals = BTreeSet::new();
+            for row in &delta.puts {
+                let ordinal = row.order.ordinal;
+                if !keys.insert(row.canonical_key) || !ordinals.insert(ordinal) {
+                    return Err(corrupt("duplicate resident Map put"));
+                }
+                if ordinal < delta.base.header.next_ordinal {
+                    let existing = old.and_then(|(rows, _)| rows.get(&ordinal));
+                    if deleted.contains(&ordinal)
+                        || !existing.is_some_and(|prior| prior.canonical_key == row.canonical_key)
+                    {
+                        return Err(corrupt("invalid resident Map replacement"));
+                    }
+                } else {
+                    if delta.header.scope == delta.base.header.scope
+                        && old.is_some_and(|(_, keys)| {
+                            keys.get(&row.canonical_key)
+                                .is_some_and(|ordinal| !deleted.contains(ordinal))
+                        })
+                    {
+                        return Err(corrupt("resident Map repeated key"));
+                    }
+                    live += 1;
+                    physical_rows += 1;
+                }
+            }
+            if live != delta.header.count {
+                return Err(corrupt("resident Map count mismatch"));
+            }
+        }
+        if physical_rows > HISTORY_CAP || physical_rows * ROW_BYTES > HISTORY_BYTES_CAP {
+            return Err(StoreError::Unsupported(
+                "mutable Map retained inventory limit",
+            ));
+        }
+        Ok(physical_rows)
+    }
+
+    pub(crate) fn apply(
+        &mut self,
+        seed: Option<&MutableMapSeed>,
+        deltas: &[Delta],
+        physical_rows: u64,
+    ) {
+        if let Some(seed) = seed {
+            self.header = Some(seed.header);
+            let (rows, keys) = self
+                .generations
+                .entry(seed.header.scope.generation)
+                .or_default();
+            for row in &seed.rows {
+                rows.insert(row.order.ordinal, *row);
+                keys.insert(row.canonical_key, row.order.ordinal);
+            }
+            self.physical_rows = u64::from(seed.header.count);
+            return;
+        }
+        self.physical_rows = physical_rows;
+        for delta in deltas {
+            self.header = Some(delta.header);
+            let (rows, keys) = self
+                .generations
+                .entry(delta.header.scope.generation)
+                .or_default();
+            for order in &delta.deletes {
+                let row = rows.remove(&order.ordinal).expect("verified deletion");
+                keys.remove(&row.canonical_key);
+            }
+            for row in &delta.puts {
+                rows.insert(row.order.ordinal, *row);
+                keys.insert(row.canonical_key, row.order.ordinal);
+            }
+        }
+    }
+
+    pub(crate) fn neighbor(
+        &self,
+        base: Base,
+        epoch: u64,
+        ordinal: u64,
+        before: bool,
+    ) -> Result<Option<Order>, StoreError> {
+        let Some((rows, _)) = self.records(base, epoch)? else {
+            return Ok(None);
+        };
+        let row = if before {
+            rows.range(..ordinal).next_back()
+        } else {
+            rows.range((Excluded(ordinal), Unbounded)).next()
+        };
+        Ok(row.map(|(_, row)| row.order))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::machine::MachineSnapshot;
+    use crate::store::image_to_batch;
+    use crate::CommitToken;
+    use ironhorse_vm::{parse_symbols, Interp};
+
+    #[test]
+    fn seed_entries_use_canonical_point_slots() {
+        let source = "globalThis.m = new Map(); \
+                      for (let i = 0; i < 10; i++) m.set(i, i); \
+                      m.set(-0, -0); m.set(NaN, NaN);";
+        let mut interp = Interp::new();
+        let (bytes, names) = ironhorse_compile::compile_atoms(source).unwrap();
+        let code = interp.relink_crank(&bytes, &parse_symbols(&names)).unwrap();
+        assert!(interp.run(&code).completed);
+        let image = interp
+            .snapshot_image(&Signature::new("mutable-seed-slots"))
+            .unwrap();
+        let mut batch = image_to_batch(&image, 1, CommitToken::ZERO);
+        let seed = partition_seed(&mut batch).unwrap();
+
+        assert_eq!(seed.rows.len(), 11);
+        for row in &seed.rows {
+            assert_eq!(row.key, Slot::of(row.key.kind, row.key.value));
+            assert_eq!(row.value, Slot::of(row.value.kind, row.value.value));
+        }
+        let zero = seed.rows[0];
+        assert_eq!(
+            zero.canonical_key,
+            trial_map_key(Slot::number(0.0)).unwrap()
+        );
+        assert!(!matches!(zero.key.value, Payload::Number(n) if n.is_sign_negative()));
+        assert_eq!(zero.value, Slot::number(-0.0));
+        let nan = seed.rows[10];
+        assert_eq!(nan.key, Slot::number(f64::NAN));
+        assert_eq!(nan.value, Slot::number(f64::NAN));
+    }
+}

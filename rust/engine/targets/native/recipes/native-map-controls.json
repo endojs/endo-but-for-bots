@@ -1,7 +1,7 @@
 {
   "id": "native-map-controls",
   "state": "provisional",
-  "scope": "Exact Rust controls for the indexed slot, Map and delivery paths. The cold-process scale matrix is separate.",
+  "scope": "Exact Rust controls for the indexed slot, Map and delivery paths, including two fresh-process matrices.",
   "requirements": {
     "IH-WAKE-POINT-1": {
       "map_controls": [
@@ -12,6 +12,7 @@
         "indexed::map_pub_wake",
         "indexed::point_publication_leaves_index_rows_clean",
         "indexed_wake_matrix",
+        "mutable_point_matrix",
         "value::dirty_tests::point_slot_fault_isolates_reads_from_neighbor_records"
       ]
     },
@@ -19,7 +20,11 @@
       "map_controls": [
         "conversion_is_explicit_and_records_are_addressable",
         "indexed_wake_matrix",
+        "mutable_matched_entries_charge_logical_differences",
+        "mutable_native_loop_replay_reserves_selected_reads",
+        "mutable_point_matrix",
         "same_value_zero_and_identity_survive_cold_resume",
+        "store::tests::sparse_publication_preserves_unchanged_edge_allocations",
         "value::dirty_tests::point_slot_fault_isolates_reads_from_neighbor_records"
       ]
     },
@@ -27,6 +32,8 @@
       "map_controls": [
         "dirty_checkpoint_retries_without_faulting_a_cold_sibling",
         "indexed_wake_matrix",
+        "mutable_point_matrix",
+        "store::tests::sparse_publication_preserves_unchanged_edge_allocations",
         "value::dirty_tests::point_slot_eviction_waits_for_the_authoritative_checkpoint",
         "value::dirty_tests::point_slot_writes_preserve_cold_tail_and_exact_export"
       ]
@@ -34,18 +41,30 @@
     "IH-MAP-KEY-1": {
       "map_controls": [
         "malformed_stored_numbers_and_short_inventory_fail_closed",
+        "mutable_map::tests::seed_entries_use_canonical_point_slots",
+        "mutable_native_loop_replay_reserves_selected_reads",
+        "mutable_primitive_keys_jobs_and_unsupported_paths",
         "number_keys_undefined_and_reference_projection",
         "same_value_zero_and_identity_survive_cold_resume",
-        "selected_corruption_and_source_faults_preserve_state"
+        "selected_corruption_and_source_faults_preserve_state",
+        "selected_range_and_neighbor_queries_preserve_wide_ordinals_and_faults"
       ]
     },
     "IH-MAP-EDIT-1": {
       "map_controls": [
         "aggregate_call_and_delta_byte_caps_and_header_only_update",
+        "delete_reinsert_and_generation_clear_share_the_publication_rollback_boundary",
         "delta_action_cap_and_long_mask_have_independent_bounds",
         "indexed::exit_around_publish_preserves_map_and_occurrence",
         "indexed::map_pub_rollback",
         "indexed::map_pub_rollback_inspect",
+        "mutable_group_retries_b_alone_through_reopen",
+        "mutable_matched_entries_charge_logical_differences",
+        "mutable_native_loop_replay_reserves_selected_reads",
+        "mutable_point_edits_survive_sparse_gaps_and_header_only_clear",
+        "mutable_point_matrix",
+        "mutable_primitive_keys_jobs_and_unsupported_paths",
+        "mutable_writer_failure_reply_loss_and_process_exit",
         "number_keys_undefined_and_reference_projection",
         "rejected_clear_keeps_the_other_owner_and_replay_matches",
         "replacement_append_and_iterator_progress_commit_together_or_rewind",
@@ -70,6 +89,7 @@
     "IH-MAP-PUBLISH-1": {
       "map_controls": [
         "a_second_attachment_or_equal_token_copy_cannot_share_a_live_session",
+        "delete_reinsert_and_generation_clear_share_the_publication_rollback_boundary",
         "dirty_checkpoint_retries_without_faulting_a_cold_sibling",
         "exclusive_owner_publishes_map_and_outbox_then_reopens_the_same_tuple",
         "incompatible_modes_and_damaged_index_admission_leave_clean_files_unchanged",
@@ -80,9 +100,16 @@
         "indexed::map_pub_rollback_inspect",
         "indexed::transaction_limit_refuses_before_publication_or_disposition",
         "indexed_reconcile::indexed_reconciliation_freezes_on_inconsistent_selected_batch",
+        "mutable_group_retries_b_alone_through_reopen",
+        "mutable_point_edits_survive_sparse_gaps_and_header_only_clear",
+        "mutable_point_matrix",
+        "mutable_seed_partition_and_lease_are_required_for_restore",
+        "mutable_writer_failure_reply_loss_and_process_exit",
         "publication::indexed_tests::indexed_bootstrap_stamp_and_seed_cross_commit_together",
+        "publication::indexed_tests::mutable_reattachment_refreshes_geometry_after_an_uncertain_commit",
         "replacement_append_and_iterator_progress_commit_together_or_rewind",
         "retiring_last_owner_survives_close_and_commit_failure",
+        "store::tests::resident_checkpoint_removes_only_rows_beyond_shrunken_geometry",
         "value::dirty_tests::point_slot_eviction_waits_for_the_authoritative_checkpoint"
       ]
     },
@@ -100,11 +127,17 @@
         "conversion_is_explicit_and_records_are_addressable",
         "conversion_refuses_a_historical_map_cursor",
         "corrupt_references_and_order_fail_at_the_adapter",
+        "format_gates_refuse_mixed_tuples_without_rewriting_the_file",
         "incompatible_modes_and_damaged_index_admission_leave_clean_files_unchanged",
         "indexed::initializer_and_indexed_domain_are_bound_before_reopen",
         "indexed::private_initializer_cannot_throw_or_emit",
+        "mutable_catalog_and_backings_are_explicit",
+        "mutable_map::tests::seed_entries_use_canonical_point_slots",
+        "mutable_seed_partition_and_lease_are_required_for_restore",
         "only_explicit_creation_initializes_a_fresh_private_file",
         "publication::indexed_tests::indexed_bootstrap_stamp_and_seed_cross_commit_together",
+        "publication::indexed_tests::mutable_reattachment_refreshes_geometry_after_an_uncertain_commit",
+        "selected_range_and_neighbor_queries_preserve_wide_ordinals_and_faults",
         "successor_checkpoint_rejects_another_boot_compatible_signature",
         "value::dirty_tests::point_slot_writes_preserve_cold_tail_and_exact_export"
       ]
@@ -219,6 +252,20 @@
       "source": "rust/endo/ironhorse-store-sqlite/tests/trial_map_format.rs",
       "suite": "trial_map_format"
     },
+    "delete_reinsert_and_generation_clear_share_the_publication_rollback_boundary": {
+      "case": "delete_reinsert_and_generation_clear_share_the_publication_rollback_boundary",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/tests/mutable_map_format.rs",
+      "suite": "mutable_map_format"
+    },
     "delta_action_cap_and_long_mask_have_independent_bounds": {
       "case": "delta_action_cap_and_long_mask_have_independent_bounds",
       "cwd": "rust/engine",
@@ -258,6 +305,20 @@
       "package": "ironhorse-store-sqlite",
       "source": "rust/endo/ironhorse-store-sqlite/tests/indexed_publication.rs",
       "suite": "indexed_publication"
+    },
+    "format_gates_refuse_mixed_tuples_without_rewriting_the_file": {
+      "case": "format_gates_refuse_mixed_tuples_without_rewriting_the_file",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/tests/mutable_map_format.rs",
+      "suite": "mutable_map_format"
     },
     "incompatible_modes_and_damaged_index_admission_leave_clean_files_unchanged": {
       "case": "incompatible_modes_and_damaged_index_admission_leave_clean_files_unchanged",
@@ -514,6 +575,119 @@
       "source": "rust/engine/ironhorse-vm/tests/number_overlay.rs",
       "suite": "number_overlay"
     },
+    "mutable_catalog_and_backings_are_explicit": {
+      "case": "mutable_catalog_and_backings_are_explicit",
+      "features": [
+        "native-delivery"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_mutable.rs",
+      "suite": "ironhorse_mutable"
+    },
+    "mutable_group_retries_b_alone_through_reopen": {
+      "case": "mutable_group_retries_b_alone_through_reopen",
+      "features": [
+        "native-delivery"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_mutable.rs",
+      "suite": "ironhorse_mutable"
+    },
+    "mutable_map::tests::seed_entries_use_canonical_point_slots": {
+      "case": "mutable_map::tests::seed_entries_use_canonical_point_slots",
+      "cwd": "rust/engine",
+      "features": [],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-snapshot",
+      "source": "rust/engine/ironhorse-snapshot/src/mutable_map.rs",
+      "suite": "ironhorse_snapshot",
+      "target_source": "rust/engine/ironhorse-snapshot/src/lib.rs"
+    },
+    "mutable_matched_entries_charge_logical_differences": {
+      "case": "mutable_matched_entries_charge_logical_differences",
+      "features": [
+        "native-delivery"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_mutable.rs",
+      "suite": "ironhorse_mutable"
+    },
+    "mutable_native_loop_replay_reserves_selected_reads": {
+      "case": "mutable_native_loop_replay_reserves_selected_reads",
+      "features": [
+        "native-delivery"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_mutable.rs",
+      "suite": "ironhorse_mutable"
+    },
+    "mutable_point_edits_survive_sparse_gaps_and_header_only_clear": {
+      "case": "mutable_point_edits_survive_sparse_gaps_and_header_only_clear",
+      "features": [
+        "native-delivery"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_mutable.rs",
+      "suite": "ironhorse_mutable"
+    },
+    "mutable_point_matrix": {
+      "case": "mutable_point_matrix",
+      "features": [
+        "native-delivery"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_mutable_scale.rs",
+      "suite": "ironhorse_mutable_scale",
+      "ignored": true,
+      "release": true
+    },
+    "mutable_primitive_keys_jobs_and_unsupported_paths": {
+      "case": "mutable_primitive_keys_jobs_and_unsupported_paths",
+      "features": [
+        "native-delivery"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_mutable.rs",
+      "suite": "ironhorse_mutable"
+    },
+    "mutable_seed_partition_and_lease_are_required_for_restore": {
+      "case": "mutable_seed_partition_and_lease_are_required_for_restore",
+      "cwd": "rust/engine",
+      "features": [],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-snapshot",
+      "source": "rust/engine/ironhorse-snapshot/tests/native_publication.rs",
+      "suite": "native_publication"
+    },
+    "mutable_writer_failure_reply_loss_and_process_exit": {
+      "case": "mutable_writer_failure_reply_loss_and_process_exit",
+      "features": [
+        "native-delivery",
+        "publication-test-hooks"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_mutable.rs",
+      "suite": "ironhorse_mutable"
+    },
     "number_keys_undefined_and_reference_projection": {
       "case": "number_keys_undefined_and_reference_projection",
       "cwd": "rust/engine",
@@ -554,6 +728,22 @@
       "source": "rust/endo/ironhorse-store-sqlite/src/publication.rs",
       "suite": "ironhorse_store_sqlite",
       "kind": "lib",
+      "target_source": "rust/endo/ironhorse-store-sqlite/src/lib.rs"
+    },
+    "publication::indexed_tests::mutable_reattachment_refreshes_geometry_after_an_uncertain_commit": {
+      "case": "publication::indexed_tests::mutable_reattachment_refreshes_geometry_after_an_uncertain_commit",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "kind": "lib",
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/src/publication.rs",
+      "suite": "ironhorse_store_sqlite",
       "target_source": "rust/endo/ironhorse-store-sqlite/src/lib.rs"
     },
     "rejected_clear_keeps_the_other_owner_and_replay_matches": {
@@ -634,6 +824,20 @@
       "source": "rust/engine/ironhorse-vm/tests/number_overlay.rs",
       "suite": "number_overlay"
     },
+    "selected_range_and_neighbor_queries_preserve_wide_ordinals_and_faults": {
+      "case": "selected_range_and_neighbor_queries_preserve_wide_ordinals_and_faults",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/tests/mutable_map_format.rs",
+      "suite": "mutable_map_format"
+    },
     "sparse_masks_deltas_and_fresh_group_match_an_ordered_model": {
       "case": "sparse_masks_deltas_and_fresh_group_match_an_ordered_model",
       "cwd": "rust/engine",
@@ -645,6 +849,30 @@
       "package": "ironhorse-vm",
       "source": "rust/engine/ironhorse-vm/tests/number_overlay.rs",
       "suite": "number_overlay"
+    },
+    "store::tests::resident_checkpoint_removes_only_rows_beyond_shrunken_geometry": {
+      "case": "store::tests::resident_checkpoint_removes_only_rows_beyond_shrunken_geometry",
+      "cwd": "rust/engine",
+      "features": [],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-snapshot",
+      "source": "rust/engine/ironhorse-snapshot/src/store.rs",
+      "suite": "ironhorse_snapshot",
+      "target_source": "rust/engine/ironhorse-snapshot/src/lib.rs"
+    },
+    "store::tests::sparse_publication_preserves_unchanged_edge_allocations": {
+      "case": "store::tests::sparse_publication_preserves_unchanged_edge_allocations",
+      "cwd": "rust/engine",
+      "features": [],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-snapshot",
+      "source": "rust/engine/ironhorse-snapshot/src/store.rs",
+      "suite": "ironhorse_snapshot",
+      "target_source": "rust/engine/ironhorse-snapshot/src/lib.rs"
     },
     "successor_checkpoint_rejects_another_boot_compatible_signature": {
       "case": "successor_checkpoint_rejects_another_boot_compatible_signature",

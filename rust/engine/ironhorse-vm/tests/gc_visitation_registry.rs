@@ -9,7 +9,7 @@
 //!    SOURCE and computes which fields are SLOT-BEARING (their type
 //!    transitively mentions `Slot`/`SlotIndex`/`ChunkOffset`). The
 //!    source it parses is the crate's whole production module set,
-//!    derived from the `mod` declarations reachable from `lib.rs` —
+//!    derived from the `mod` declarations reachable from the production crate roots —
 //!    not a hand-kept list of files — so a new module joins the type
 //!    graph by being declared, a module that is declared but missing
 //!    fails the build, and a file under `src/` that no declaration
@@ -289,12 +289,15 @@ fn declared_modules(file: &Path, test_only: bool) -> Vec<(PathBuf, bool)> {
     out
 }
 
-/// Walk the module tree from `lib.rs`.
+/// Walk the library and the compiler-free loader as separate production crates.
 fn module_set() -> ModuleSet {
     let root = src_dir().join("lib.rs");
     let mut production = BTreeSet::new();
     let mut test_only = BTreeSet::new();
-    let mut queue = vec![(root, false)];
+    let mut queue = vec![
+        (root, false),
+        (src_dir().join("bin/ih_aot_loader.rs"), false),
+    ];
     while let Some((file, is_test)) = queue.pop() {
         let set = if is_test {
             &mut test_only
@@ -873,6 +876,10 @@ const EXTERNAL_TYPES: &[(&str, &str)] = &[
         "trait object: indexed backing; its stored edges are reported by the collection row walk",
     ),
     (
+        "Source",
+        "trait object: the bound point-only Map source serves only primitive entry payloads",
+    ),
+    (
         "SourceCompiler",
         "trait object: compiles source to bytecode, holds no slot",
     ),
@@ -1418,6 +1425,8 @@ enum Req {
     /// Pruned in BOTH sweep paths (`collect_garbage` and
     /// `free_pages`), so a swept owner's row cannot go stale.
     PrunedBothPaths,
+    /// Both collectors reject the profile that owns this separate store-backed field.
+    CollectionRefused,
     /// The heap itself: the arena BOTH collectors mark and sweep, named
     /// through `self.` in `collect_garbage` and `free_pages`.
     Arena,
@@ -1533,6 +1542,7 @@ const REGISTRY: &[(&str, &[Req], &str)] = &[
     ("arrays", &[Req::Edges, Req::PrunedBothPaths], "exotic array items (counted bulk)"),
     ("index_props", &[Req::Edges, Req::PrunedBothPaths], "ordinary index-property items (counted bulk)"),
     ("collections", &[Req::Edges, Req::PrunedBothPaths, Req::Ephemeron], "Map/Set entries (counted bulk; weak kinds via ephemerons)"),
+    ("mutable_maps", &[Req::CollectionRefused], "primitive-only indexed Map overlay with a fixed owner; collection is refused until owner retirement has a publication contract"),
     ("typed_arrays", &[Req::Edges, Req::PrunedBothPaths], "view→buffer edges"),
     ("data_views", &[Req::Edges, Req::PrunedBothPaths], "view→buffer edges"),
     ("accessors", &[Req::Edges, Req::PrunedBothPaths], "guest getter/setter slots"),
@@ -1878,6 +1888,15 @@ fn every_slot_bearing_field_is_classified_and_the_classification_holds() {
                 ),
                 Req::PrunedBothPaths => {
                     names_field(&full_sweep, name) && names_field(&partial_sweep, name)
+                }
+                Req::CollectionRefused => {
+                    names_field(lexed.body("fn has_mutable_maps(&self)"), name)
+                        && lexed
+                            .compact_body("fn admit_collection(&self)")
+                            .contains("ifself.has_mutable_maps(){returnErr(crate::gc::GcAdmissionError::TrialMapUnsupported);}")
+                        && compact(full_collector).starts_with("{self.admit_collection()?;")
+                        && compact(partial_collector)
+                            .contains("self.admit_collection()?;self.gc_failed=true;")
                 }
                 Req::Arena => {
                     names_field(full_collector, name) && names_field(partial_collector, name)

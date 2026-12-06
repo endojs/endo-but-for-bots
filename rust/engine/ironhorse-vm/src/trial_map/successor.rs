@@ -9,14 +9,14 @@ use super::{trial_map_key, trial_map_value_allowed, TrialMapKey};
 use crate::{Payload, Slot};
 
 const TERMINAL: u64 = i64::MAX as u64;
-const LIVE_CAP: u32 = 1_004_096;
-const CALL_CAP: u32 = 4_096;
+pub(crate) const LIVE_CAP: u32 = 1_004_096;
+pub(crate) const CALL_CAP: u32 = 4_096;
 const PRIVATE_PER_EDIT: u64 = 1_024;
-const PRIVATE_CAP: u64 = 4 * 1_024 * 1_024;
-const DELTA_ROW_CAP: u64 = 2_048;
-const DELTA_BYTE_CAP: u64 = 96 * 1_024;
-const HISTORY_ROW_CAP: u64 = 4_194_304;
-const HISTORY_BYTE_CAP: u64 = 260 * 1_024 * 1_024;
+pub(crate) const PRIVATE_CAP: u64 = 4 * 1_024 * 1_024;
+pub(crate) const DELTA_ROW_CAP: u64 = 2_048;
+pub(crate) const DELTA_BYTE_CAP: u64 = 96 * 1_024;
+pub(crate) const HISTORY_ROW_CAP: u64 = 4_194_304;
+pub(crate) const HISTORY_BYTE_CAP: u64 = 260 * 1_024 * 1_024;
 const DELETE_BYTES: u64 = 24;
 const PUT_BYTES: u64 = 65;
 const HEADER_BYTES: u64 = 32;
@@ -292,7 +292,7 @@ impl Mask {
 enum Change {
     ReplaceBase(Row),
     PutAppend { row: Row, tombstone: bool },
-    DeleteBase { row: Row, mask: Mask },
+    DeleteBase { row: Row, mask: Option<Mask> },
     DeleteAppend { row: Row, tombstone: bool },
     Clear,
 }
@@ -309,6 +309,11 @@ fn number_key(slot: Slot) -> Result<TrialMapKey, Refusal> {
     trial_map_key(slot)
         .filter(|key| key[0] == 0)
         .ok_or(Refusal::Key)
+}
+
+/// Fixed-width guest values admitted by the durable point-only profile.
+pub fn primitive_value_allowed(slot: Slot) -> bool {
+    trial_map_value_allowed(slot) && slot.kind != crate::Kind::Reference
 }
 
 fn value_allowed(slot: Slot) -> bool {
@@ -389,6 +394,7 @@ impl Owner {
         &self,
         source: &dyn Source,
         key: TrialMapKey,
+        point_only: bool,
     ) -> Result<Option<Selected>, SourceFault> {
         let roots = &self.roots;
         match roots.points.get(&key).copied() {
@@ -406,7 +412,12 @@ impl Owner {
                     return Ok(None);
                 };
                 self.check_row(row)?;
-                if row.canonical_key != key || roots.replacements.contains_key(&row.order.ordinal) {
+                if row.canonical_key != key
+                    || roots.replacements.contains_key(&row.order.ordinal)
+                    || (point_only
+                        && (!primitive_value_allowed(row.value)
+                            || roots.deletes.contains(&row.order.ordinal)))
+                {
                     return Err(SourceFault::Corrupt);
                 }
                 Ok(Some(Selected::Base(row)))
@@ -463,7 +474,12 @@ impl Owner {
         Mask::prepare(&self.roots, start, end)
     }
 
-    fn plan<E>(&self, source: &dyn Source, input: Input) -> Result<Plan, Error<E>> {
+    fn plan<E>(
+        &self,
+        source: &dyn Source,
+        input: Input,
+        point_only: bool,
+    ) -> Result<Plan, Error<E>> {
         let mut header = self.header;
         let mut counts = self.roots.counts();
         let (change, effect, debit) = match input {
@@ -471,7 +487,7 @@ impl Owner {
                 canonical,
                 key,
                 value,
-            } => match self.select(source, canonical)? {
+            } => match self.select(source, canonical, point_only)? {
                 Some(Selected::Base(row)) => {
                     if !self.roots.replacements.contains_key(&row.order.ordinal) {
                         counts.replacements += 1;
@@ -521,14 +537,18 @@ impl Owner {
                     )
                 }
             },
-            Input::Delete(key) => match self.select(source, key)? {
+            Input::Delete(key) => match self.select(source, key, point_only)? {
                 None => (None, Effect::Deleted(false), 16_393),
                 Some(selected) => {
                     header.count = header.count.checked_sub(1).ok_or(SourceFault::Corrupt)?;
                     let change = match selected {
                         Selected::Base(row) => {
                             let ordinal = row.order.ordinal;
-                            let mask = self.deletion_mask(source, ordinal)?;
+                            let mask = if point_only {
+                                None
+                            } else {
+                                Some(self.deletion_mask(source, ordinal)?)
+                            };
                             counts.deletes += 1;
                             if self.roots.replacements.contains_key(&ordinal) {
                                 counts.replacements -= 1;
@@ -594,7 +614,9 @@ impl Owner {
                 roots.replacements.remove(&ordinal);
                 roots.points.insert(row.canonical_key, Point::Tombstone);
                 roots.deletes.insert(ordinal);
-                mask.apply(roots);
+                if let Some(mask) = mask {
+                    mask.apply(roots);
+                }
             }
             Change::DeleteAppend { row, tombstone } => {
                 roots.appends.remove(&row.order.ordinal);
@@ -638,6 +660,7 @@ impl Owner {
 }
 
 pub struct Group {
+    point_only: bool,
     source: Rc<dyn Source>,
     owners: BTreeMap<u32, Owner>,
     committed: Inventory,
@@ -653,6 +676,29 @@ impl Group {
         epoch: u64,
         headers: &[Header],
         inventory: Inventory,
+    ) -> Result<Self, Error<Infallible>> {
+        Self::with_mode(source, epoch, headers, inventory, false)
+    }
+
+    /// Attach the durable primitive point-only profile.
+    pub fn new_point_only(
+        source: Rc<dyn Source>,
+        epoch: u64,
+        headers: &[Header],
+        inventory: Inventory,
+    ) -> Result<Self, Error<Infallible>> {
+        if headers.len() != 1 {
+            return Err(Refusal::Header.into());
+        }
+        Self::with_mode(source, epoch, headers, inventory, true)
+    }
+
+    fn with_mode(
+        source: Rc<dyn Source>,
+        epoch: u64,
+        headers: &[Header],
+        inventory: Inventory,
+        point_only: bool,
     ) -> Result<Self, Error<Infallible>> {
         if !(1..=2).contains(&headers.len()) {
             return Err(Refusal::Header.into());
@@ -688,6 +734,7 @@ impl Group {
         }
         let projected = Totals::default().project(inventory)?;
         Ok(Self {
+            point_only,
             source,
             owners,
             committed: inventory,
@@ -698,6 +745,34 @@ impl Group {
         })
     }
 
+    pub(crate) fn matches_point_header(&self, header: Header) -> bool {
+        self.point_only
+            && self
+                .owners
+                .get(&header.owner)
+                .is_some_and(|owner| owner.base.header == header)
+            && self.calls == 0
+    }
+
+    pub(crate) fn contains_owner(&self, owner: u32) -> bool {
+        self.owners.contains_key(&owner)
+    }
+
+    /// Rebase the private group after the bound store proves publication.
+    pub(crate) fn acknowledge(&mut self, epoch: u64) {
+        for owner in self.owners.values_mut() {
+            owner.base = Base {
+                epoch,
+                header: owner.header,
+            };
+            owner.roots = Roots::default();
+        }
+        self.retired.clear();
+        self.calls = 0;
+        self.private_bytes = 0;
+        self.committed = self.projected;
+    }
+
     pub fn header(&self, owner: u32) -> Result<Header, Error<Infallible>> {
         Ok(self.owner(owner)?.header)
     }
@@ -705,13 +780,13 @@ impl Group {
     pub fn point(&self, owner: u32, key: Slot) -> Result<Option<Row>, Error<Infallible>> {
         let owner = self.owner(owner)?;
         Ok(owner
-            .select(self.source.as_ref(), number_key(key)?)?
+            .select(self.source.as_ref(), number_key(key)?, self.point_only)?
             .map(Selected::row))
     }
 
     pub fn next(&self, owner: u32, q: u64) -> Result<Option<Row>, Error<Infallible>> {
         let owner = self.owner(owner)?;
-        if q > TERMINAL {
+        if self.point_only || q > TERMINAL {
             return Err(Refusal::Cursor.into());
         }
         // An eligible base row always precedes any eligible append.
@@ -730,13 +805,18 @@ impl Group {
         if !self.owners.contains_key(&owner) {
             return Err(Refusal::Owner.into());
         }
+        if self.point_only
+            && matches!(edit, Edit::Set { value, .. } if !primitive_value_allowed(value))
+        {
+            return Err(Refusal::Value.into());
+        }
         let input = Input::validate(edit)?;
         if self.calls == CALL_CAP {
             return Err(Refusal::Calls.into());
         }
         self.calls += 1;
 
-        let plan = self.owners[&owner].plan(self.source.as_ref(), input)?;
+        let plan = self.owners[&owner].plan(self.source.as_ref(), input, self.point_only)?;
         let Some(change) = plan.change else {
             admit(plan.debit).map_err(Error::Admission)?;
             return Ok(plan.effect);

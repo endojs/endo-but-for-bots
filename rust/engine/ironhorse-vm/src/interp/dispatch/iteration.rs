@@ -135,7 +135,7 @@ impl Interp {
                     }
                 };
                 self.meter.tick_raw(FOR_OF_GET_ITERATOR_METERING);
-                let it = self.make_collection_iterator(i, it_kind);
+                let it = self.make_collection_iterator(i, it_kind)?;
                 self.push(it);
             }
             Payload::Reference(i) if self.generators.contains_key(&i) => {

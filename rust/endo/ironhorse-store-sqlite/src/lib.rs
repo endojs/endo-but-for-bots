@@ -35,6 +35,7 @@
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 
+mod mutable_map;
 mod publication;
 
 #[cfg(feature = "publication-test-hooks")]
@@ -57,6 +58,11 @@ use ironhorse_snapshot::store_sections::{
     SmallSection, SECTIONED_SCHEMA, SMALL_SECTION_COUNT, WEAK_SECTIONS_SCHEMA,
 };
 use ironhorse_snapshot::{Signature, SnapshotError};
+use ironhorse_vm::trial_map::successor::{
+    Base as MutableBase, Header as MutableHeader, Inventory as MutableInventory,
+    Order as MutableOrder, Row as MutableRow,
+};
+use ironhorse_vm::trial_map::TrialMapKey;
 use rusqlite::{params, Connection, OptionalExtension};
 
 /// Map a rusqlite failure into the store vocabulary. SQLite errors are
@@ -285,12 +291,40 @@ fn indexed_publication_generation(manifest: &StoreManifest) -> [u8; 24] {
 
 /// Storage signature for the exclusive indexed native-delivery profile.
 pub fn indexed_publication_signature(profile: PublicationProfile) -> Signature {
-    use std::fmt::Write as _;
-    let mut signature = String::from("IH-M4P-1/");
-    for byte in profile {
-        write!(signature, "{byte:02x}").expect("write to a String");
+    IndexedFormat::Original.signature(profile)
+}
+
+/// Storage signature for the exclusive Number Map mutation profile.
+pub fn mutable_publication_signature(profile: PublicationProfile) -> Signature {
+    IndexedFormat::Mutable.signature(profile)
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum IndexedFormat {
+    Original,
+    Mutable,
+}
+
+impl IndexedFormat {
+    fn signature(self, profile: PublicationProfile) -> Signature {
+        let prefix = match self {
+            Self::Original => "IH-M4P-1/",
+            Self::Mutable => "IH-M4P-2/",
+        };
+        use std::fmt::Write as _;
+        let mut signature = String::from(prefix);
+        for byte in profile {
+            write!(signature, "{byte:02x}").expect("write to a String");
+        }
+        Signature::new(signature)
     }
-    Signature::new(signature)
+
+    fn application_id(self) -> i32 {
+        match self {
+            Self::Original => SqliteHeapStore::INDEXED_PUBLICATION_ID,
+            Self::Mutable => SqliteHeapStore::MUTABLE_PUBLICATION_ID,
+        }
+    }
 }
 
 /// A SQLite-backed [`HeapStore`]. One store per database file; the
@@ -301,7 +335,9 @@ pub struct SqliteHeapStore {
     conn: Connection,
     publication_profile: Option<PublicationProfile>,
     trial_maps: bool,
-    trial_slot_count: u32,
+    indexed_format: Option<IndexedFormat>,
+    mutable_epoch: Cell<u64>,
+    trial_slot_count: Cell<u32>,
     trial_counts: Cell<trial_map::TrialReadCounts>,
     trial_accesses: RefCell<Option<Vec<trial_map::TrialReadAccess>>>,
     trial_lease: RefCell<std::sync::Weak<()>>,
@@ -347,7 +383,22 @@ impl SqliteHeapStore {
         path: impl AsRef<Path>,
         profile: PublicationProfile,
     ) -> Result<Self, StoreError> {
-        let path = path.as_ref();
+        Self::create_indexed(path.as_ref(), profile, IndexedFormat::Original)
+    }
+
+    /// Reserve a fresh history for a private Number Map publication bootstrap.
+    pub fn create_mutable_publication(
+        path: impl AsRef<Path>,
+        profile: PublicationProfile,
+    ) -> Result<Self, StoreError> {
+        Self::create_indexed(path.as_ref(), profile, IndexedFormat::Mutable)
+    }
+
+    fn create_indexed(
+        path: &Path,
+        profile: PublicationProfile,
+        format: IndexedFormat,
+    ) -> Result<Self, StoreError> {
         let _reservation = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -355,7 +406,7 @@ impl SqliteHeapStore {
             .map_err(|err| StoreError::Io(err.to_string()))?;
         let conn = Self::indexed_connection(path)?;
         Self::lock_indexed_connection(&conn, true)?;
-        Ok(Self::indexed_store(conn, profile, 0))
+        Ok(Self::indexed_store(conn, profile, format, None))
     }
 
     /// Open an initialized successor history, with exclusive ownership
@@ -367,11 +418,27 @@ impl SqliteHeapStore {
         path: impl AsRef<Path>,
         profile: PublicationProfile,
     ) -> Result<Self, StoreError> {
-        let conn = Self::indexed_connection(path.as_ref())?;
-        Self::check_indexed_publication(&conn, profile)?;
+        Self::open_indexed(path.as_ref(), profile, IndexedFormat::Original)
+    }
+
+    /// Open an initialized Number Map history with exclusive writer ownership.
+    pub fn open_mutable_publication(
+        path: impl AsRef<Path>,
+        profile: PublicationProfile,
+    ) -> Result<Self, StoreError> {
+        Self::open_indexed(path.as_ref(), profile, IndexedFormat::Mutable)
+    }
+
+    fn open_indexed(
+        path: &Path,
+        profile: PublicationProfile,
+        format: IndexedFormat,
+    ) -> Result<Self, StoreError> {
+        let conn = Self::indexed_connection(path)?;
+        Self::check_indexed_publication(&conn, profile, format)?;
         Self::lock_indexed_connection(&conn, false)?;
-        let manifest = Self::check_indexed_publication(&conn, profile)?;
-        Ok(Self::indexed_store(conn, profile, manifest.slot_count))
+        let manifest = Self::check_indexed_publication(&conn, profile, format)?;
+        Ok(Self::indexed_store(conn, profile, format, Some(&manifest)))
     }
 
     fn indexed_connection(path: &Path) -> Result<Connection, StoreError> {
@@ -424,12 +491,13 @@ impl SqliteHeapStore {
     fn check_indexed_publication(
         conn: &Connection,
         profile: PublicationProfile,
+        format: IndexedFormat,
     ) -> Result<StoreManifest, StoreError> {
         let read = conn.unchecked_transaction().map_err(sql_err)?;
         let app_id: i32 = read
             .query_row("PRAGMA application_id", [], |r| r.get(0))
             .map_err(sql_err)?;
-        if app_id != Self::INDEXED_PUBLICATION_ID {
+        if app_id != format.application_id() {
             return Err(StoreError::Unsupported(
                 "incompatible indexed publication open mode",
             ));
@@ -437,15 +505,30 @@ impl SqliteHeapStore {
         let manifest =
             publication::read_bounded_meta(&read, META_MANIFEST, 512)?.ok_or(StoreError::Empty)?;
         let manifest = StoreManifest::decode(&manifest)?;
-        Self::check_indexed_envelope(&manifest, profile)?;
-        trial_map::check_format(
-            &read,
-            &manifest,
-            &indexed_publication_signature(profile),
-            true,
-        )?;
-        let generation = indexed_publication_generation(&manifest);
-        let current: bool = read
+        Self::check_indexed_envelope(&manifest, profile, format)?;
+        match format {
+            IndexedFormat::Original => {
+                if mutable_map::has_layout(&read)? {
+                    return Err(StoreError::Unsupported("mixed native Map layouts"));
+                }
+                trial_map::check_format(&read, &manifest, &format.signature(profile), true)?;
+            }
+            IndexedFormat::Mutable => mutable_map::check_format(&read, &manifest)?,
+        }
+        Self::check_indexed_generation(&read, &manifest)?;
+        Self::check_indexed_layout(&read, format)?;
+        publication::check_marker_index(&read)?;
+        Self::read_indexed_metadata_at(&read, &manifest, profile)?;
+        read.commit().map_err(sql_err)?;
+        Ok(manifest)
+    }
+
+    fn check_indexed_generation(
+        conn: &Connection,
+        manifest: &StoreManifest,
+    ) -> Result<(), StoreError> {
+        let generation = indexed_publication_generation(manifest);
+        let current: bool = conn
             .query_row(
                 "SELECT EXISTS (SELECT 1 FROM meta WHERE key = ?1 AND value = ?2)",
                 params![INDEXED_PUBLICATION_GENERATION, &generation[..]],
@@ -457,14 +540,10 @@ impl SqliteHeapStore {
                 "indexed publication generation is stale",
             ));
         }
-        Self::check_indexed_layout(&read)?;
-        publication::check_marker_index(&read)?;
-        Self::read_indexed_metadata_at(&read, &manifest, profile)?;
-        read.commit().map_err(sql_err)?;
-        Ok(manifest)
+        Ok(())
     }
 
-    fn check_indexed_layout(conn: &Connection) -> Result<(), StoreError> {
+    fn check_indexed_layout(conn: &Connection, format: IndexedFormat) -> Result<(), StoreError> {
         let (sections, bytes): (usize, usize) = conn
             .query_row(
                 "SELECT count(*), coalesce(sum(width), 0) FROM
@@ -496,6 +575,9 @@ impl SqliteHeapStore {
                 "indexed publication meter mismatch",
             ));
         }
+        if format == IndexedFormat::Mutable {
+            return Ok(());
+        }
         let excess_headers: bool = conn
             .query_row(
                 "SELECT EXISTS (SELECT 1 FROM trial_map_header LIMIT 1 OFFSET ?1)",
@@ -514,6 +596,7 @@ impl SqliteHeapStore {
     fn check_indexed_envelope(
         manifest: &StoreManifest,
         profile: PublicationProfile,
+        format: IndexedFormat,
     ) -> Result<(), StoreError> {
         if manifest.store_schema != 38
             || manifest.version != ironhorse_snapshot::Version::current()
@@ -526,26 +609,38 @@ impl SqliteHeapStore {
                 "unexpected indexed publication envelope",
             ));
         }
-        ironhorse_snapshot::store::check_open_gates(
-            manifest,
-            &indexed_publication_signature(profile),
-        )
+        ironhorse_snapshot::store::check_open_gates(manifest, &format.signature(profile))
     }
 
-    fn indexed_store(conn: Connection, profile: PublicationProfile, trial_slot_count: u32) -> Self {
+    fn indexed_store(
+        conn: Connection,
+        profile: PublicationProfile,
+        format: IndexedFormat,
+        manifest: Option<&StoreManifest>,
+    ) -> Self {
         Self {
             conn,
             publication_profile: Some(profile),
             trial_maps: true,
-            trial_slot_count,
+            indexed_format: Some(format),
+            mutable_epoch: Cell::new(manifest.map_or(0, |m| m.epoch)),
+            trial_slot_count: Cell::new(manifest.map_or(0, |m| m.slot_count)),
             trial_counts: Cell::default(),
             trial_accesses: RefCell::default(),
             trial_lease: RefCell::default(),
         }
     }
 
+    fn require_mutable_publication(&self) -> Result<(), StoreError> {
+        if !self.supports_mutable_publication() {
+            return Err(StoreError::Unsupported("mutable Map storage"));
+        }
+        Ok(())
+    }
+
     fn indexed_publication(&self) -> Option<PublicationProfile> {
-        self.publication_profile.filter(|_| self.trial_maps)
+        self.publication_profile
+            .filter(|_| self.indexed_format.is_some())
     }
 
     /// The `PRAGMA application_id` stamp: `IRON` as a big-endian u32 —
@@ -559,6 +654,8 @@ impl SqliteHeapStore {
     const PUBLICATION_FIXTURE_ID: i32 = i32::from_be_bytes(*b"M3T1");
 
     const INDEXED_PUBLICATION_ID: i32 = i32::from_be_bytes(*b"M4P1");
+
+    const MUTABLE_PUBLICATION_ID: i32 = i32::from_be_bytes(*b"M4P2");
 
     const TRIAL_MAP_ID: i32 = i32::from_be_bytes(*b"M4T1");
 
@@ -595,10 +692,17 @@ impl SqliteHeapStore {
         } else {
             Self::APPLICATION_ID
         };
-        if (trial_maps || matches!(app_id, Self::TRIAL_MAP_ID | Self::INDEXED_PUBLICATION_ID))
+        if (trial_maps
+            || matches!(
+                app_id,
+                Self::TRIAL_MAP_ID | Self::INDEXED_PUBLICATION_ID | Self::MUTABLE_PUBLICATION_ID
+            ))
             && app_id != expected_app_id
         {
             return Err(StoreError::Unsupported("incompatible native Map open mode"));
+        }
+        if mutable_map::has_layout(&conn)? {
+            return Err(StoreError::Unsupported("mixed native Map layouts"));
         }
         if app_id == 0 {
             // Unstamped: acceptable only for a genuinely fresh database
@@ -724,7 +828,9 @@ impl SqliteHeapStore {
                 conn,
                 publication_profile,
                 trial_maps,
-                trial_slot_count: manifest.slot_count,
+                indexed_format: None,
+                mutable_epoch: Cell::default(),
+                trial_slot_count: Cell::new(manifest.slot_count),
                 trial_counts: Cell::default(),
                 trial_accesses: RefCell::default(),
                 trial_lease: RefCell::default(),
@@ -784,7 +890,9 @@ impl SqliteHeapStore {
             conn,
             publication_profile,
             trial_maps,
-            trial_slot_count: 0,
+            indexed_format: None,
+            mutable_epoch: Cell::default(),
+            trial_slot_count: Cell::default(),
             trial_counts: Cell::default(),
             trial_accesses: RefCell::default(),
             trial_lease: RefCell::default(),
@@ -1026,7 +1134,7 @@ impl HeapStore for SqliteHeapStore {
     fn trial_map_headers(
         &self,
     ) -> Result<Vec<ironhorse_vm::trial_map::TrialMapHeader>, StoreError> {
-        if self.trial_maps {
+        if self.trial_maps && !self.supports_mutable_publication() {
             trial_map::headers(self)
         } else {
             Ok(Vec::new())
@@ -1038,6 +1146,11 @@ impl HeapStore for SqliteHeapStore {
         owner: u32,
         key: ironhorse_vm::trial_map::TrialMapKey,
     ) -> Result<Option<ironhorse_vm::trial_map::TrialMapRow>, StoreError> {
+        if self.supports_mutable_publication() {
+            return Err(StoreError::Unsupported(
+                "legacy lookup on mutable Map store",
+            ));
+        }
         self.require_trial_maps()?;
         trial_map::read_row(self, owner, Some(key), 0)
     }
@@ -1048,6 +1161,11 @@ impl HeapStore for SqliteHeapStore {
         first: u32,
         count: u32,
     ) -> Result<Vec<ironhorse_vm::trial_map::TrialMapRow>, StoreError> {
+        if self.supports_mutable_publication() {
+            return Err(StoreError::Unsupported(
+                "legacy lookup on mutable Map store",
+            ));
+        }
         self.require_trial_maps()?;
         trial_map::order_block(self, owner, first, count)
     }
@@ -1057,6 +1175,11 @@ impl HeapStore for SqliteHeapStore {
         owner: u32,
         visit: &mut dyn FnMut(ironhorse_vm::trial_map::TrialMapRow),
     ) -> Result<(), StoreError> {
+        if self.supports_mutable_publication() {
+            return Err(StoreError::Unsupported(
+                "legacy lookup on mutable Map store",
+            ));
+        }
         self.require_trial_maps()?;
         trial_map::visit_order(self, owner, visit)
     }
@@ -1066,9 +1189,59 @@ impl HeapStore for SqliteHeapStore {
         owner: u32,
         ordinal: u32,
     ) -> Result<ironhorse_vm::trial_map::TrialMapRow, StoreError> {
+        if self.supports_mutable_publication() {
+            return Err(StoreError::Unsupported(
+                "legacy lookup on mutable Map store",
+            ));
+        }
         self.require_trial_maps()?;
         trial_map::read_row(self, owner, None, ordinal)?
             .ok_or(StoreError::MissingRow("trial map order", ordinal))
+    }
+
+    fn supports_mutable_publication(&self) -> bool {
+        self.indexed_format == Some(IndexedFormat::Mutable)
+    }
+
+    fn mutable_map_directory(&self) -> Result<(Vec<MutableHeader>, MutableInventory), StoreError> {
+        self.require_mutable_publication()?;
+        mutable_map::directory(self)
+    }
+
+    fn mutable_map_by_key(
+        &self,
+        base: MutableBase,
+        key: TrialMapKey,
+    ) -> Result<Option<MutableRow>, StoreError> {
+        self.require_mutable_publication()?;
+        mutable_map::select(self, base, Some(key), 0)
+    }
+
+    fn mutable_map_at_or_after(
+        &self,
+        base: MutableBase,
+        q: u64,
+    ) -> Result<Option<MutableRow>, StoreError> {
+        self.require_mutable_publication()?;
+        mutable_map::select(self, base, None, q)
+    }
+
+    fn mutable_map_predecessor(
+        &self,
+        base: MutableBase,
+        ordinal: u64,
+    ) -> Result<Option<MutableOrder>, StoreError> {
+        self.require_mutable_publication()?;
+        mutable_map::neighbor(self, base, ordinal, true)
+    }
+
+    fn mutable_map_successor(
+        &self,
+        base: MutableBase,
+        ordinal: u64,
+    ) -> Result<Option<MutableOrder>, StoreError> {
+        self.require_mutable_publication()?;
+        mutable_map::neighbor(self, base, ordinal, false)
     }
 
     fn acquire_record_lease(&self) -> Result<std::sync::Arc<()>, StoreError> {
@@ -1105,7 +1278,7 @@ impl HeapStore for SqliteHeapStore {
     }
 
     fn manifest(&self) -> Result<StoreManifest, StoreError> {
-        if self.indexed_publication().is_some() && self.trial_slot_count == 0 {
+        if self.indexed_publication().is_some() && self.trial_slot_count.get() == 0 {
             return Err(StoreError::Empty);
         }
         Self::stored_manifest(&self.conn)?.ok_or(StoreError::Empty)
@@ -1601,14 +1774,29 @@ impl HeapStore for SqliteHeapStore {
     ) -> Result<PublicationMetadata, StoreError> {
         self.check_publication_mode(profile)?;
         let read = self.conn.unchecked_transaction().map_err(sql_err)?;
-        let metadata = if self.indexed_publication().is_some() {
+        if let Some(format) = self.indexed_format {
             let manifest = Self::stored_manifest(&read)?.ok_or(StoreError::Empty)?;
-            Self::read_indexed_metadata_at(&read, &manifest, profile)?
+            let metadata = Self::read_indexed_metadata_at(&read, &manifest, profile)?;
+            let refresh = format == IndexedFormat::Mutable
+                && (self.mutable_epoch.get() != manifest.epoch
+                    || self.trial_slot_count.get() != manifest.slot_count);
+            if refresh {
+                Self::check_indexed_envelope(&manifest, profile, format)?;
+                Self::check_indexed_generation(&read, &manifest)?;
+            }
+            read.commit().map_err(sql_err)?;
+            if refresh {
+                // A lost commit reply can leave the in-memory geometry behind.
+                // The manifest paired with this proof is authoritative.
+                self.mutable_epoch.set(manifest.epoch);
+                self.trial_slot_count.set(manifest.slot_count);
+            }
+            Ok(metadata)
         } else {
-            publication::read_current_metadata(&read, profile)?
-        };
-        read.commit().map_err(sql_err)?;
-        Ok(metadata)
+            let metadata = publication::read_current_metadata(&read, profile)?;
+            read.commit().map_err(sql_err)?;
+            Ok(metadata)
+        }
     }
 
     fn read_publication(
@@ -1828,9 +2016,10 @@ impl SqliteHeapStore {
             .conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(sql_err)?;
-        let mut next_trial_slot_count = self.trial_slot_count;
+        let mut next_trial_slot_count = self.trial_slot_count.get();
+        let mut next_mutable_epoch = self.mutable_epoch.get();
         let result = (|| {
-            let reserved = indexed_bootstrap && self.trial_slot_count == 0;
+            let reserved = indexed_bootstrap && self.trial_slot_count.get() == 0;
             let stored = if reserved {
                 let empty: bool = tx
                     .query_row(
@@ -1854,9 +2043,24 @@ impl SqliteHeapStore {
             let admitted = verify(stored.as_ref())?;
             let (updates, retired) = admitted.trial_map_changes();
             let indexed_slots = admitted.indexed_slot_changes();
+            let mutable_seed = admitted.mutable_map_seed();
+            let mutable_changes = admitted.mutable_map_changes();
             let batch = admitted.batch();
-            if let Some(profile) = indexed_profile {
-                Self::check_indexed_envelope(&batch.manifest, profile)?;
+            let mutable = self.indexed_format == Some(IndexedFormat::Mutable);
+            if mutable {
+                next_mutable_epoch = batch.manifest.epoch;
+            }
+            if let (Some(profile), Some(format)) = (indexed_profile, self.indexed_format) {
+                Self::check_indexed_envelope(&batch.manifest, profile, format)?;
+            }
+            if (mutable
+                && (!updates.is_empty()
+                    || !retired.is_empty()
+                    || mutable_seed.is_some() != indexed_bootstrap))
+                || (!mutable && (mutable_seed.is_some() || !mutable_changes.is_empty()))
+                || (indexed_bootstrap && !mutable_changes.is_empty())
+            {
+                return Err(StoreError::Unsupported("mixed native Map write set"));
             }
             let plan = if let Some(publication) = publication {
                 let metadata = if reserved {
@@ -1900,7 +2104,13 @@ impl SqliteHeapStore {
                     });
                 }
                 Self::create_heap_layout(&tx)?;
-                trial_map::create_layout(&tx)?;
+                if let Some(seed) = mutable_seed {
+                    trial_map::create_projection_layout(&tx)?;
+                    mutable_map::create_layout(&tx)?;
+                    mutable_map::seed(&tx, seed, batch.manifest.slot_count)?;
+                } else {
+                    trial_map::create_layout(&tx)?;
+                }
                 publication::create_marker_index(&tx)?;
                 trial_map::seed_slot_pages(&tx, &batch.slot_pages)?;
                 trial_map::sync_free_slots(
@@ -1912,8 +2122,10 @@ impl SqliteHeapStore {
                 )?;
                 next_trial_slot_count = batch.manifest.slot_count;
             } else if self.trial_maps {
-                let signature = indexed_profile
-                    .map_or_else(trial_map::trial_signature, indexed_publication_signature);
+                let signature = match (indexed_profile, self.indexed_format) {
+                    (Some(profile), Some(format)) => format.signature(profile),
+                    _ => trial_map::trial_signature(),
+                };
                 ironhorse_snapshot::store::check_open_gates(&batch.manifest, &signature)?;
                 let indexed_slots = indexed_slots.ok_or(StoreError::Unsupported(
                     "native Map fixture requires an attached indexed checkpoint",
@@ -1927,6 +2139,16 @@ impl SqliteHeapStore {
                 }
                 if !updates.is_empty() {
                     trial_map::update(&tx, updates)?;
+                }
+                if mutable {
+                    let base = stored.as_ref().ok_or(StoreError::Empty)?;
+                    mutable_map::update(
+                        &tx,
+                        base,
+                        &batch.manifest,
+                        mutable_changes,
+                        &self.trial_counts,
+                    )?;
                 }
                 trial_map::sync_slot_records(
                     &tx,
@@ -2075,7 +2297,7 @@ impl SqliteHeapStore {
                 // Initial sparse writes require all sections, so framing here is
                 // bounded by the initial full snapshot, never a warmed checkpoint.
                 let mut small = ironhorse_snapshot::store_sections::merge_framed(None, batch)?;
-                if indexed_bootstrap {
+                if indexed_bootstrap && !mutable {
                     let mut state = ironhorse_snapshot::SmallState::decode(&small)?;
                     trial_map::seed_maps(&tx, &mut state)?;
                     small = state.encode();
@@ -2097,8 +2319,8 @@ impl SqliteHeapStore {
                 }
                 publication::write_metadata(&tx, &metadata)?;
             }
-            if indexed_profile.is_some() {
-                Self::check_indexed_layout(&tx)?;
+            if let Some(format) = self.indexed_format {
+                Self::check_indexed_layout(&tx, format)?;
                 let generation = indexed_publication_generation(&batch.manifest);
                 tx.execute(
                     "INSERT INTO meta (key, value) VALUES (?1, ?2)
@@ -2108,7 +2330,8 @@ impl SqliteHeapStore {
                 .map_err(sql_err)?;
             }
             if indexed_bootstrap {
-                tx.pragma_update(None, "application_id", Self::INDEXED_PUBLICATION_ID)
+                let format = self.indexed_format.expect("indexed bootstrap format");
+                tx.pragma_update(None, "application_id", format.application_id())
                     .map_err(sql_err)?;
             }
             Ok(())
@@ -2116,21 +2339,22 @@ impl SqliteHeapStore {
         if publication.is_some() {
             let finished = finish_publication_transaction(tx, result);
             if finished.is_ok() {
-                self.trial_slot_count = next_trial_slot_count;
-            } else if indexed_profile.is_some()
+                self.trial_slot_count.set(next_trial_slot_count);
+                self.mutable_epoch.set(next_mutable_epoch);
+            } else if self.indexed_format == Some(IndexedFormat::Original)
                 && matches!(finished, Err(StoreError::PublicationUncertain(_)))
             {
-                // The writer has settled. Refresh only the cached geometry
-                // if the acknowledgement was lost after the durable write.
+                // Preserve the historical geometry refresh on a lost reply.
+                // M4P2 refreshes when reconciliation validates the durable head.
                 if let Ok(Some(manifest)) = Self::stored_manifest(&self.conn) {
-                    self.trial_slot_count = manifest.slot_count;
+                    self.trial_slot_count.set(manifest.slot_count);
                 }
             }
             finished
         } else {
             result?;
             tx.commit().map_err(sql_err)?;
-            self.trial_slot_count = next_trial_slot_count;
+            self.trial_slot_count.set(next_trial_slot_count);
             Ok(())
         }
     }

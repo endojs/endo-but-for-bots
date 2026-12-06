@@ -5676,8 +5676,12 @@ impl Interp {
                         .collection_ref(this)
                         .filter(|inst| self.collections[inst].kind == expected)
                         .ok_or_else(|| self.collection_brand_error(expected, false))?;
-                    self.meter.tick_raw(COLLECTION_SIZE_GET_METERING);
-                    Slot::integer(self.collections[&inst].live_len() as i32)
+                    if self.is_mutable_map(inst) {
+                        self.mutable_map_size(inst)?
+                    } else {
+                        self.meter.tick_raw(COLLECTION_SIZE_GET_METERING);
+                        Slot::integer(self.collections[&inst].live_len() as i32)
+                    }
                 }
                 NativeMethod::MapSet
                 | NativeMethod::MapGet
@@ -5750,7 +5754,7 @@ impl Interp {
                         NativeMethod::CollValues => 6u8,
                         _ => 7u8,
                     };
-                    self.make_collection_iterator(inst, iter_kind)
+                    self.make_collection_iterator(inst, iter_kind)?
                 }
                 // `Map`/`Set` `clear` (`fxClearEntries`): drop all entries and
                 // shrink the table back toward its minimum length.
@@ -5773,6 +5777,10 @@ impl Interp {
                     }
                     if self.slots.get(inst).flag & XS_DONT_MODIFY_FLAG != 0 {
                         return Err(self.collection_brand_error(expected, true));
+                    }
+                    if self.is_mutable_map(inst) {
+                        self.edit_mutable_map(inst, crate::trial_map::successor::Edit::Clear)?;
+                        return Ok(NativeResult::Value(Slot::undefined()));
                     }
                     if self.collections[&inst].trial.is_some() {
                         return Err(Step::Host(Halt::EngineInvariant(

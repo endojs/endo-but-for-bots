@@ -30,6 +30,12 @@ and index its entries in insertion order starting at ordinal zero.
 Reject zero or several candidates, a retained iterator over the selected Map,
 an unsupported key or value, any emit or an initialization throw.
 Normalize the checkpoint's Map data before exposing the new history.
+Consume the offline initializer at bootstrap and expose a session only after indexed attach.
+Reject an API that would return the initializer as a live session before writing the seed.
+Bind the selected owner independently of the mutable header and check the binding on reopen.
+An ordinary property enumerator can retain the wrapper without reading its Map entries.
+After a lost reply refresh the attachment from the reconciled head, even if the first
+attempt to read it failed.
 Every reopen, replay and reattachment must give the same native wrapper its indexed state.
 A selected Map may later be empty.
 Keep ordinary unselected Maps on their existing implementation.
@@ -56,7 +62,11 @@ counter, 4 MiB logical private reservations, 2,048 row actions, 96 KiB Map delta
 These are the model's existing stress envelopes. The byte and row history limits coincide.
 Keep the consumer's 64 KiB transaction cursor and other M4P1 limits separate.
 For admission reserve one private allowance and one full delta export per reconstruction,
-plus a 512-byte selected-record allowance per replayed dispatch for the point path.
+plus 512 bytes for each possible selected point read on replay.
+Use the greater of the dispatch count and the gross raw charge divided by 16,384,
+rounded up. Every successful point read charges at least 16,384 raw units.
+This also covers native loops that issue several point calls within a single dispatch.
+Use gross work before refunds. This conservative host reserve does not change guest fuel.
 Track physical work independently. Existing arena limits bound heap geometry.
 Use the full writer, page and WAL checks in the [mutation vectors](native-map-mutation-vectors.md)
 before treating a run as physically qualified.
@@ -69,7 +79,9 @@ Never recycle an ordinal. A quiet read and an empty clear cause zero Map row wri
 Check base epoch, owner, expected header, totals and format at the verified writer.
 Publish final Map changes, heap, ordered input and receipt digest, frontier, outbox
 and consumer data together under the existing expected-head transaction.
-Keep the original head and staged prefix until proof or explicit rollback.
+Retain the accepted prefix across a failed delivery.
+An explicit abort or confirmed publication failure discards the whole group under
+IH-PUB-ATOMIC-1. An uncertain submission blocks progress pending reconciliation.
 Rebase after a successful publication before the next delivery.
 Use the selected proof and occurrence checks of M3.
 
@@ -94,6 +106,10 @@ separate. An unobserved case remains open.
 For a post-bootstrap transaction cap the changed heap records at 2,048, dirty slot
 pages at 128, changed chunk extents at 128, heap and state payload at 8 MiB and
 consumer metadata including effects at 4 MiB before commit.
+Count effect payloads plus eight bytes per tag and length and the exact cursor bytes.
+Refuse an oversized output extension before staging and restore the preceding prefix.
+If only the chosen cursor would exceed the combined bound, reject before submission
+and let the consumer retry with a smaller cursor.
 The fixture changes a handful of slots and emits single-digit payloads.
 These deliberately loose safety margins exercise separate refusal paths and leave room
 for metadata and page amplification. They are experimental and specific to this profile.

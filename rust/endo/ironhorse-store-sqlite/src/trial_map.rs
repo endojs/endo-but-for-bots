@@ -26,6 +26,7 @@ pub fn trial_signature() -> Signature {
 pub struct TrialReadCounts {
     pub key_reads: u64,
     pub order_reads: u64,
+    pub mutable_order_projections: u64,
     pub rows: u64,
     /// VM instructions for Map seeks/order, header enumeration, and indexed slot queries.
     pub vm_steps: u64,
@@ -41,6 +42,11 @@ pub struct TrialReadCounts {
     pub header_update_attempts: u64,
     pub entry_update_attempts: u64,
     pub owner_retire_attempts: u64,
+    pub mutable_row_delete_attempts: u64,
+    pub mutable_row_put_attempts: u64,
+    pub mutable_control_update_attempts: u64,
+    /// Attempted M4P2 Map header and row payload, excluding SQL framing and control writes.
+    pub mutable_write_payload_bytes: u64,
     pub logical_bytes: u64,
 }
 
@@ -59,6 +65,16 @@ pub enum TrialReadAccess {
     MapRow {
         owner: u32,
         ordinal: u32,
+        bytes: usize,
+    },
+    MutableRow {
+        owner: u32,
+        ordinal: u64,
+        bytes: usize,
+    },
+    MutableOrder {
+        owner: u32,
+        ordinal: u64,
         bytes: usize,
     },
     SlotKind {
@@ -99,7 +115,7 @@ pub(crate) fn has_layout(conn: &Connection) -> Result<bool, StoreError> {
 const MAP_KEY_INDEX: &str = "CREATE UNIQUE INDEX trial_map_by_key ON trial_map_row (owner, key)";
 const FREE_SEGMENT_INDEX: &str = "CREATE INDEX trial_free_by_segment ON trial_free_slot (seg)";
 
-fn check_index_definition(
+pub(crate) fn check_index_definition(
     conn: &Connection,
     name: &str,
     definition: &str,
@@ -146,7 +162,6 @@ pub(crate) fn check_format(
     }
     if paired_publication {
         check_index_definition(conn, "trial_map_by_key", MAP_KEY_INDEX)?;
-        check_index_definition(conn, "trial_free_by_segment", FREE_SEGMENT_INDEX)?;
     }
     // Preparing the forced lookup checks its index without inspecting entries.
     conn.prepare(
@@ -154,6 +169,17 @@ pub(crate) fn check_format(
          WHERE owner = ?1 AND key = ?2",
     )
     .map_err(sql_err)?;
+    check_projection_layout(conn, manifest, paired_publication)
+}
+
+pub(crate) fn check_projection_layout(
+    conn: &Connection,
+    manifest: &StoreManifest,
+    check_index: bool,
+) -> Result<(), StoreError> {
+    if check_index {
+        check_index_definition(conn, "trial_free_by_segment", FREE_SEGMENT_INDEX)?;
+    }
     conn.prepare("SELECT slot, kind, bytes, page_targets FROM trial_slot_record WHERE slot = ?1")
         .map_err(|_| StoreError::Unsupported("incomplete native Map slot index"))?;
     conn.prepare(
@@ -184,8 +210,14 @@ pub(crate) fn create_layout(conn: &Connection) -> Result<(), StoreError> {
                value_slot BLOB NOT NULL CHECK (length(value_slot) = 20),
                PRIMARY KEY (owner, ordinal)
              ) WITHOUT ROWID;
-             {MAP_KEY_INDEX};
-             CREATE TABLE trial_slot_record (
+             {MAP_KEY_INDEX};",
+        )).map_err(sql_err)?;
+    create_projection_layout(conn)
+}
+
+pub(crate) fn create_projection_layout(conn: &Connection) -> Result<(), StoreError> {
+    conn.execute_batch(&format!(
+        "CREATE TABLE trial_slot_record (
                slot INTEGER PRIMARY KEY,
                kind INTEGER NOT NULL CHECK (kind BETWEEN 0 AND 255),
                bytes BLOB NOT NULL CHECK (length(bytes) = 20),
@@ -193,7 +225,8 @@ pub(crate) fn create_layout(conn: &Connection) -> Result<(), StoreError> {
              );
              CREATE TABLE trial_free_slot (slot INTEGER PRIMARY KEY, seg INTEGER NOT NULL);
              {FREE_SEGMENT_INDEX};",
-        )).map_err(sql_err)
+    ))
+    .map_err(sql_err)
 }
 
 pub(crate) fn seed_maps(conn: &Connection, state: &mut SmallState) -> Result<usize, StoreError> {
@@ -257,7 +290,7 @@ pub(crate) fn seed_slot_pages(
     Ok(())
 }
 
-fn record_status(store: &SqliteHeapStore, statement: &rusqlite::Statement<'_>) {
+pub(crate) fn record_status(store: &SqliteHeapStore, statement: &rusqlite::Statement<'_>) {
     let mut measured = store.trial_counts.get();
     measured.vm_steps += statement.reset_status(StatementStatus::VmStep) as u64;
     measured.full_scan_steps += statement.reset_status(StatementStatus::FullscanStep) as u64;
@@ -293,7 +326,7 @@ fn observe_header(store: &SqliteHeapStore, header: TrialMapHeader) -> Result<(),
         owner: header.owner,
         bytes: 12,
     });
-    if header.owner == 0 || header.owner >= store.trial_slot_count {
+    if header.owner == 0 || header.owner >= store.trial_slot_count.get() {
         return Err(bad_row());
     }
     Ok(())
@@ -614,7 +647,7 @@ fn decoded_row(
     })
 }
 
-fn blob<'a>(row: &'a rusqlite::Row<'_>, column: usize) -> Result<&'a [u8], StoreError> {
+pub(crate) fn blob<'a>(row: &'a rusqlite::Row<'_>, column: usize) -> Result<&'a [u8], StoreError> {
     row.get_ref(column)
         .map_err(sql_err)?
         .as_blob()
@@ -624,7 +657,7 @@ fn blob<'a>(row: &'a rusqlite::Row<'_>, column: usize) -> Result<&'a [u8], Store
 fn check_reference_kind(store: &SqliteHeapStore, index: u32) -> Result<(), StoreError> {
     // The root global is a valid identity at slot zero. SlotIndex::NULL
     // is u32::MAX and the ordinary geometry check already rejects it.
-    if index >= store.trial_slot_count {
+    if index >= store.trial_slot_count.get() {
         return Err(bad_row());
     }
     let mut statement = store
@@ -910,7 +943,11 @@ impl SqliteHeapStore {
                 measured.chunk_extents += 1;
                 bytes as u64
             }
-            TrialReadAccess::SmallSection { bytes, .. } | TrialReadAccess::MapRow { bytes, .. } => {
+            TrialReadAccess::SmallSection { bytes, .. }
+            | TrialReadAccess::MapRow { bytes, .. }
+            | TrialReadAccess::MutableRow { bytes, .. } => bytes as u64,
+            TrialReadAccess::MutableOrder { bytes, .. } => {
+                measured.mutable_order_projections += 1;
                 bytes as u64
             }
             TrialReadAccess::SlotProjections { rows, bytes, .. } => {
@@ -1018,7 +1055,7 @@ impl SqliteHeapStore {
             .map_err(sql_err)?;
         tx.commit().map_err(sql_err)?;
         self.trial_maps = true;
-        self.trial_slot_count = manifest.slot_count;
+        self.trial_slot_count.set(manifest.slot_count);
         Ok(count)
     }
 }

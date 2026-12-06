@@ -1810,6 +1810,18 @@ pub struct Interp {
     /// internal slots). Keyed by the collection instance's slot, like
     /// [`Self::arrays`]. See [`CollectionData`].
     collections: Tracked<std::collections::HashMap<crate::value::SlotIndex, CollectionData>>,
+    #[boot_new(None)]
+    #[gc_root(none)]
+    #[quiescent(retained)]
+    #[persist_refs(none)]
+    #[runtime_keys(none)]
+    #[gc_hook(unborrowed, direct)]
+    #[gc_chunk(none)]
+    #[gc_slots(none, none)]
+    #[gc_weak(none)]
+    #[snapshot_table(none)]
+    /// Bound store's primitive Number Map overlay. Only its wrapper has VM edges.
+    mutable_maps: Option<crate::trial_map::successor::Group>,
     #[boot_new(SideRefCounts::new())]
     #[gc_root(none)]
     #[quiescent(healthy)]

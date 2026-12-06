@@ -203,3 +203,30 @@ compiler diagnostics.
 The graph packet and original checks predate the integrated implementation.
 Snapshot interface edits began during preparation of this baseline.
 Treat this as a missing-interface control and keep independent qualification open.
+
+### Integrated review findings
+
+The first resident create rejected its own fresh store before bootstrap metadata existed.
+Admit the explicit resident oracle and always reattach before returning a mutable session.
+The generic session constructor returned an unpartitioned initializer in the lower-level
+test, so its mutable arm now refuses before committing.
+Use the bootstrap-only entry to consume that initializer.
+
+The first wrapper regression published an ordinary `for…in` enumerator and failed on reopen.
+Keep an enumerator that still points at the wrapper and reject only Map data iterators.
+The first seed loop also copied a lexical variable's slot ID into the key.
+Strip transient slot metadata from both fields and preserve the value's signed zero.
+Compare the two backends after forcing replay of `Set.prototype.isSubsetOf` over the Map.
+The original 10 and 1,000 key probes each dispatched 14 bytecodes.
+A dispatch count alone missed 990 additional lookups.
+Check the conservative reservation and the guest receipt separately.
+
+The first effect-envelope test staged an extension too large for its writer.
+Require the original prefix to remain publishable after refusal and check the exact
+cursor boundary independently.
+The first sparse resident writer replaced unchanged edge allocations.
+Retain those allocations and visit the removed suffix on geometry shrink.
+At the SQLite boundary, reject substitution of a different in-range header owner.
+The first lost-reply test recovered 3,208 durable slots but still cached only 3,203.
+Refresh the selected geometry when reconciliation reads the authoritative head.
+Retain the unmodified history on every rejected open.

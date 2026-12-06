@@ -138,6 +138,7 @@ const FRESH_ORDER: &[&str] = &[
     "arguments_objects",
     "disposable_stacks",
     "collections",
+    "mutable_maps",
     "side_refs",
     "guest_compartments",
     "compartment_proto",

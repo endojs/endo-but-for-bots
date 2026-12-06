@@ -1,7 +1,103 @@
 //! VM-facing collection builtin algorithms.
 use super::super::*;
+use crate::trial_map::successor::{self, Edit as MutableMapEdit, Effect as MutableMapEffect};
+
+fn mutable_map_error<E>(error: successor::Error<E>, admission: impl FnOnce(E) -> Step) -> Step {
+    use successor::{Error, Refusal};
+    let halt = match error {
+        Error::Admission(error) => return admission(error),
+        Error::Source(_) => Halt::EngineInvariant("mutable-map:invalid-source"),
+        Error::Refused(reason) => match reason {
+            Refusal::Key => Halt::Refused("mutable-map:unsupported-key"),
+            Refusal::Value => Halt::Refused("mutable-map:unsupported-value"),
+            Refusal::Cursor => Halt::Refused("mutable-map:unsupported-operation"),
+            Refusal::Calls => Halt::Refused("mutable-map:mutator-calls"),
+            Refusal::Capacity => Halt::Refused("mutable-map:live-entries"),
+            Refusal::Counter => Halt::Refused("mutable-map:counter-exhausted"),
+            Refusal::PrivateBudget => Halt::Refused("mutable-map:private-bytes"),
+            Refusal::DeltaRows => Halt::Refused("mutable-map:delta-rows"),
+            Refusal::DeltaBytes => Halt::Refused("mutable-map:delta-bytes"),
+            Refusal::HistoryRows => Halt::Refused("mutable-map:history-rows"),
+            Refusal::HistoryBytes => Halt::Refused("mutable-map:history-bytes"),
+            Refusal::Owner | Refusal::Header => Halt::EngineInvariant("mutable-map:invalid-source"),
+        },
+    };
+    Step::Host(halt)
+}
+
+fn mutable_map_read_error(error: successor::Error<std::convert::Infallible>) -> Step {
+    mutable_map_error(error, |never| match never {})
+}
 
 impl Interp {
+    pub(in crate::interp) fn mutable_map_size(
+        &mut self,
+        owner: crate::SlotIndex,
+    ) -> Result<Slot, Step> {
+        let header = self
+            .mutable_maps
+            .as_ref()
+            .expect("admitted mutable Map")
+            .header(owner.0)
+            .map_err(mutable_map_read_error)?;
+        self.charge_and_check(16_384)?;
+        Ok(Slot::integer(header.count as i32))
+    }
+
+    pub(in crate::interp) fn edit_mutable_map(
+        &mut self,
+        owner: crate::SlotIndex,
+        edit: MutableMapEdit,
+    ) -> Result<MutableMapEffect, Step> {
+        // Source reads and the checked meter callback invoke no guest code.
+        let mut group = self.mutable_maps.take().expect("admitted mutable Map");
+        let result = group.edit(owner.0, edit, |raw| self.charge_and_check(raw));
+        self.mutable_maps = Some(group);
+        result.map_err(|error| mutable_map_error(error, |step| step))
+    }
+
+    fn call_mutable_map(
+        &mut self,
+        method: NativeMethod,
+        owner: crate::SlotIndex,
+        this: Slot,
+        key: Slot,
+        base: usize,
+    ) -> Result<Slot, Step> {
+        match method {
+            NativeMethod::MapSet => {
+                let value = self
+                    .stack
+                    .get(base + 5)
+                    .copied()
+                    .unwrap_or_else(Slot::undefined);
+                self.edit_mutable_map(owner, MutableMapEdit::Set { key, value })?;
+                Ok(this)
+            }
+            NativeMethod::MapDelete => {
+                match self.edit_mutable_map(owner, MutableMapEdit::Delete { key })? {
+                    MutableMapEffect::Deleted(hit) => Ok(Slot::boolean(hit)),
+                    _ => unreachable!("delete produces a delete effect"),
+                }
+            }
+            NativeMethod::MapGet | NativeMethod::MapHas => {
+                let row = self
+                    .mutable_maps
+                    .as_ref()
+                    .expect("admitted mutable Map")
+                    .point(owner.0, key)
+                    .map_err(mutable_map_read_error)?;
+                self.charge_and_check(16_393)?;
+                Ok(if method == NativeMethod::MapGet {
+                    row.map_or_else(Slot::undefined, |row| row.value)
+                } else {
+                    Slot::boolean(row.is_some())
+                })
+            }
+            _ => unreachable!("branded mutable Map point operation"),
+        }
+    }
+
     /// Dispatch a Map/Set/WeakMap/WeakSet mutator or query method (xsMapSet.c).
     /// The receiver `this` names the collection; argument 0 is the key/value
     /// (`stack[base + 4]`), argument 1 the value for `Map.set`
@@ -79,6 +175,9 @@ impl Interp {
         ) && self.slots.get(inst).flag & XS_DONT_MODIFY_FLAG != 0
         {
             return Err(self.collection_brand_error(expected_kind, true));
+        }
+        if self.is_mutable_map(inst) {
+            return self.call_mutable_map(m, inst, this, arg0, base);
         }
         let trial = self.collections[&inst].trial.is_some();
         if trial && m == NativeMethod::MapDelete {
@@ -677,7 +776,12 @@ impl Interp {
         &mut self,
         inst: crate::value::SlotIndex,
         kind: u8,
-    ) -> Slot {
+    ) -> Result<Slot, Step> {
+        if self.is_mutable_map(inst) {
+            return Err(Step::Host(Halt::Refused(
+                "mutable-map:unsupported-operation",
+            )));
+        }
         self.meter.tick_raw(COLLECTION_ITERATOR_CREATE_METERING);
         let coll_generation = self.collections.get(&inst).map_or(0, |c| c.generation());
         let result = self.new_reused_iterator_result();
@@ -702,7 +806,7 @@ impl Interp {
                 enum_visited: None,
             },
         );
-        Slot::of(Kind::Reference, Payload::Reference(iter))
+        Ok(Slot::of(Kind::Reference, Payload::Reference(iter)))
     }
 
     /// `Iterator.from(value)`: acquire `value`'s iterator record once, return
@@ -2149,6 +2253,11 @@ impl Interp {
             })?;
             return Err(self.collection_brand_error(expected, false));
         }
+        if self.is_mutable_map(inst) {
+            return Err(Step::Host(Halt::Refused(
+                "mutable-map:unsupported-operation",
+            )));
+        }
         let is_set = expected == CollKind::Set;
         let callback = self
             .stack
@@ -2614,6 +2723,11 @@ impl Interp {
         };
         if self.slots.get(inst).flag & XS_DONT_MODIFY_FLAG != 0 {
             return Err(self.collection_brand_error(expected_kind, true));
+        }
+        if self.is_mutable_map(inst) {
+            return Err(Step::Host(Halt::Refused(
+                "mutable-map:unsupported-operation",
+            )));
         }
         if self.collections[&inst].trial.is_some() {
             return Err(Step::Host(Halt::EngineInvariant(

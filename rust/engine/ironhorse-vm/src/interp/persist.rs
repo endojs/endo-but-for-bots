@@ -459,7 +459,7 @@ impl Interp {
         let mut out: Vec<CollectionSnapshot> = self
             .collections
             .iter()
-            .filter(|(_, c)| c.trial.is_none())
+            .filter(|(owner, c)| c.trial.is_none() && !self.is_mutable_map(**owner))
             .map(|(owner, c)| {
                 (
                     owner.0,
@@ -519,6 +519,7 @@ impl Interp {
         let mut out: Vec<CollectionRowView<'_>> = self
             .collections
             .iter()
+            .filter(|(owner, _)| !self.is_mutable_map(**owner))
             .map(|(owner, c)| CollectionRowView {
                 owner: owner.0,
                 kind: c.kind.code(),
@@ -557,7 +558,7 @@ impl Interp {
     /// `non_persisting_functions`; free-listed owners are skipped.
     /// `pending_row_gates.rs` and `persist_gates.rs` exercise these refusals.
     pub fn stored_unpersistable_row(&self) -> Option<&'static str> {
-        if self.has_trial_maps() {
+        if self.has_trial_maps() || self.has_mutable_maps() {
             return Some("indexed trial maps require the bound store");
         }
         self.stored_unpersistable_row_inner(false)
@@ -565,6 +566,34 @@ impl Interp {
 
     pub fn has_trial_maps(&self) -> bool {
         self.collections.values().any(|map| map.trial.is_some())
+    }
+
+    pub fn has_mutable_maps(&self) -> bool {
+        self.mutable_maps.is_some()
+    }
+
+    pub(super) fn is_mutable_map(&self, owner: crate::SlotIndex) -> bool {
+        self.mutable_maps
+            .as_ref()
+            .is_some_and(|group| group.contains_owner(owner.0))
+    }
+
+    pub fn mutable_map_deltas(&self) -> Vec<crate::trial_map::successor::Delta> {
+        self.mutable_maps
+            .as_ref()
+            .map_or_else(Vec::new, crate::trial_map::successor::Group::deltas)
+    }
+
+    pub fn mutable_map_inventory(&self) -> Option<crate::trial_map::successor::Inventory> {
+        self.mutable_maps
+            .as_ref()
+            .map(crate::trial_map::successor::Group::projected_inventory)
+    }
+
+    pub fn acknowledge_mutable_maps(&mut self, epoch: u64) {
+        if let Some(group) = &mut self.mutable_maps {
+            group.acknowledge(epoch);
+        }
     }
 
     /// Logical point searches on currently live indexed owners since attachment.

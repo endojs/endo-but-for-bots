@@ -848,8 +848,8 @@ impl Interp {
                 }
                 Payload::Reference(i) if self.collections.contains_key(&i) => {
                     match self.collections[&i].kind {
-                        CollKind::Map => (Some(self.make_collection_iterator(i, 7)), false),
-                        CollKind::Set => (Some(self.make_collection_iterator(i, 6)), false),
+                        CollKind::Map => (Some(self.make_collection_iterator(i, 7)?), false),
+                        CollKind::Set => (Some(self.make_collection_iterator(i, 6)?), false),
                         // Weak collections are not iterable → array-like (len 0).
                         _ => (None, false),
                     }

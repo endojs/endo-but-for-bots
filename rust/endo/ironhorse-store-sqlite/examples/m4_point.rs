@@ -106,6 +106,24 @@ fn report(phase: &str, events: Vec<TrialReadAccess>) {
                 ordinal,
                 bytes,
             } => format!(r#""type":"entry","owner":{owner},"ordinal":{ordinal},"bytes":{bytes}"#),
+            MutableRow {
+                owner,
+                ordinal,
+                bytes,
+            } => {
+                format!(
+                    r#""type":"mutable-entry","owner":{owner},"ordinal":{ordinal},"bytes":{bytes}"#
+                )
+            }
+            MutableOrder {
+                owner,
+                ordinal,
+                bytes,
+            } => {
+                format!(
+                    r#""type":"mutable-order","owner":{owner},"ordinal":{ordinal},"bytes":{bytes}"#
+                )
+            }
             SlotRecord { index, bytes } => {
                 format!(r#""type":"slot","index":{index},"bytes":{bytes}"#)
             }

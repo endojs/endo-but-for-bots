@@ -31,6 +31,7 @@ const RESTORE_ROWS: &[&str] = &[
     "symbol_key_table",
     "bulk_side_tables",
     "trial_maps",
+    "mutable_maps",
 ];
 const _: () = assert!(RESTORE_ROWS.len() <= u32::BITS as usize);
 
@@ -75,7 +76,8 @@ impl RestoreSession {
         let required = (u32::MAX >> (u32::BITS as usize - RESTORE_ROWS.len()))
             & !restore_row_bit("installed_names_floor")
             & !restore_row_bit("shared_machine")
-            & !restore_row_bit("trial_maps");
+            & !restore_row_bit("trial_maps")
+            & !restore_row_bit("mutable_maps");
         if self.seen & required != required {
             return Err(RestoreError {
                 row: "session",
@@ -86,6 +88,14 @@ impl RestoreSession {
         self.interp
             .restore_shared_machine(self.shared_pending.take())?;
         self.validate_suspended_cursors()?;
+        if self.interp.iterators.values().any(|iterator| {
+            (5..=7).contains(&iterator.kind) && self.interp.is_mutable_map(iterator.iterable)
+        }) {
+            return Err(RestoreError {
+                row: "iterators",
+                reason: "mutable Maps do not admit cursors",
+            });
+        }
         self.validate_accessor_backing()?;
         self.validate_mapped_arguments()?;
         if !self.interp.restored_promise_capabilities_are_valid() {
@@ -611,6 +621,12 @@ impl RestoreSession {
                 reason: "bulk side tables must precede trial Maps",
             });
         }
+        if self.seen & restore_row_bit("mutable_maps") != 0 {
+            return Err(RestoreError {
+                row: ROW,
+                reason: "mixed indexed Map representations",
+            });
+        }
         self.interp
             .validate_restore_owners(headers.iter().map(|row| row.owner), ROW)?;
         for &header in headers {
@@ -635,6 +651,47 @@ impl RestoreSession {
             self.interp.collections.insert(owner, data);
         }
         self.interp.rederive_side_reserved();
+        Ok(())
+    }
+
+    /// Attach the already checked primitive point-only Map after ordinary bulk rows.
+    pub fn restore_mutable_maps(
+        &mut self,
+        headers: &[crate::trial_map::successor::Header],
+        group: crate::trial_map::successor::Group,
+    ) -> Result<(), RestoreError> {
+        self.admit("mutable_maps")?;
+        let result = self.restore_mutable_map_group(headers, group);
+        self.failed = result.err();
+        result
+    }
+
+    fn restore_mutable_map_group(
+        &mut self,
+        headers: &[crate::trial_map::successor::Header],
+        group: crate::trial_map::successor::Group,
+    ) -> Result<(), RestoreError> {
+        const ROW: &str = "mutable_maps";
+        let refuse = |reason| RestoreError { row: ROW, reason };
+        if self.seen & restore_row_bit("bulk_side_tables") == 0 {
+            return Err(refuse("bulk side tables must precede mutable Maps"));
+        }
+        if self.seen & restore_row_bit("trial_maps") != 0 {
+            return Err(refuse("mixed indexed Map representations"));
+        }
+        let [header] = headers else {
+            return Err(refuse("expected exactly one mutable Map header"));
+        };
+        self.interp.validate_restore_owner(header.owner, ROW)?;
+        let owner = crate::SlotIndex(header.owner);
+        if self.interp.collections.contains_key(&owner) || !group.matches_point_header(*header) {
+            return Err(refuse("malformed mutable Map header"));
+        }
+        self.interp.collections.insert(
+            owner,
+            crate::bulk::CollectionData::new(CollKind::Map, MAP_MIN_TABLE_LENGTH),
+        );
+        self.interp.mutable_maps = Some(group);
         Ok(())
     }
 
