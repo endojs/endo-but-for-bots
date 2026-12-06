@@ -129,7 +129,9 @@ pub use ironhorse_vm::{CHUNK_EXTENT_BYTES, SLOTS_PER_PAGE};
 /// length, and the typed-arrays and data-views sections length-tracking
 /// views (container format 26). Migration is an identity restamp: an older
 /// store has no resizable buffer.
-pub const STORE_SCHEMA_VERSION: u32 = 38;
+/// v39: shared FUNC may carry the native child trial publication extension.
+/// Older small-state payloads are unchanged by migration.
+pub const STORE_SCHEMA_VERSION: u32 = 39;
 /// The oldest schema [`migrate_store`] can upgrade in place. Decode
 /// accepts the whole supported range; validation refuses an
 /// un-migrated older store with [`StoreError::NeedsMigration`], and
@@ -2451,7 +2453,8 @@ fn migrate_step(manifest: &mut StoreManifest, small: &mut Vec<u8>) -> Result<(),
         }
         // 37 → 38 is an identity restamp: a resizable buffer's maximum and a
         // length-tracking view are encodings an older store never holds.
-        37 => {}
+        // 38 → 39 admits the optional native child publication extension.
+        37 | 38 => {}
         _ => match LADDER.iter().find(|&&(target, _)| target - 1 == schema) {
             Some(&(_, extra_len)) => small.resize(small.len() + extra_len, 0),
             None => {

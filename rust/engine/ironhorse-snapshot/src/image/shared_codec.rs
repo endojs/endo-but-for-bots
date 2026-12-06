@@ -1,8 +1,8 @@
 //! Format-21 shared Realm extension of the atomic FUNC payload.
 use super::*;
 use ironhorse_vm::snapshot_api::{
-    EnvironmentRow, EvaluatorRow, HostFunctionRow, PromiseJobRow, PromiseReactionRow,
-    SharedMachineSnapshot,
+    EnvironmentRow, EvaluatorRow, HostFunctionRow, NativeChildSnapshot, PromiseJobRow,
+    PromiseReactionRow, SharedMachineSnapshot,
 };
 
 pub(super) fn encode<S: Sink>(state: &SharedMachineSnapshot, out: &mut S) {
@@ -79,6 +79,25 @@ pub(super) fn encode<S: Sink>(state: &SharedMachineSnapshot, out: &mut S) {
             for capture in &h.captures {
                 crate::slot_codec::put_slot(capture, out);
             }
+        }
+    }
+    if let Some(children) = &state.native_children {
+        out.put(b"CHLD");
+        word(out, children.root);
+        out.put(&children.catalog_digest);
+        word(out, children.next_child);
+        pairs(out, &children.environment_identities);
+        word(out, children.associations.len() as u32);
+        for &(owner, global, identity) in &children.associations {
+            word(out, owner);
+            word(out, global);
+            word(out, identity);
+        }
+        word(out, children.lexicals.len() as u32);
+        for &(global, name, cell) in &children.lexicals {
+            word(out, global);
+            out.put(&name.to_be_bytes());
+            word(out, cell);
         }
     }
 }
@@ -168,7 +187,7 @@ pub(super) fn decode(c: &mut Cursor<'_>) -> Result<SharedMachineSnapshot, Snapsh
     }
     let pending_rejections = words(c)?;
     let mut host_functions = Vec::new();
-    if c.i < c.p.len() {
+    if c.i < c.p.len() && !c.p[c.i..].starts_with(b"CHLD") {
         if c.bytes(4)? != b"HOST" {
             return Err(SnapshotError::Corrupt("host function extension tag"));
         }
@@ -198,6 +217,34 @@ pub(super) fn decode(c: &mut Cursor<'_>) -> Result<SharedMachineSnapshot, Snapsh
             });
         }
     }
+    let native_children = if c.i < c.p.len() {
+        if c.bytes(4)? != b"CHLD" {
+            return Err(SnapshotError::Corrupt("native child extension tag"));
+        }
+        let root = c.u32()?;
+        let mut catalog_digest = [0; 32];
+        catalog_digest.copy_from_slice(c.bytes(32)?);
+        let next_child = c.u32()?;
+        let environment_identities = pairs(c)?;
+        let n = c.u32()?;
+        let associations = (0..n)
+            .map(|_| Ok((c.u32()?, c.u32()?, c.u32()?)))
+            .collect::<Result<Vec<_>, SnapshotError>>()?;
+        let n = c.u32()?;
+        let lexicals = (0..n)
+            .map(|_| Ok((c.u32()?, c.u16()?, c.u32()?)))
+            .collect::<Result<Vec<_>, SnapshotError>>()?;
+        Some(NativeChildSnapshot {
+            root,
+            catalog_digest,
+            next_child,
+            environment_identities,
+            associations,
+            lexicals,
+        })
+    } else {
+        None
+    };
     Ok(SharedMachineSnapshot {
         default_global,
         current_global,
@@ -212,6 +259,7 @@ pub(super) fn decode(c: &mut Cursor<'_>) -> Result<SharedMachineSnapshot, Snapsh
         jobs,
         pending_rejections,
         host_functions,
+        native_children,
     })
 }
 
@@ -363,6 +411,38 @@ mod tests {
             Err(SnapshotError::Corrupt("shared machine boolean"))
         );
     }
+    #[test]
+    fn native_child_extension_carries_associations_and_lexical_cells() {
+        let mut bytes = Vec::new();
+        let state = SharedMachineSnapshot {
+            native_children: Some(NativeChildSnapshot {
+                root: 0,
+                catalog_digest: [0x53; 32],
+                next_child: 3,
+                environment_identities: vec![(61, 1), (91, 2)],
+                associations: vec![(83, 61, 1), (105, 91, 2)],
+                lexicals: vec![(61, 14, 72)],
+            }),
+            ..Default::default()
+        };
+        encode(&state, &mut bytes);
+        let start = bytes.windows(4).position(|tag| tag == b"CHLD").unwrap();
+        assert_eq!(decode(&mut Cursor::new(&bytes, "short")).unwrap(), state);
+        assert_eq!(
+            decode(&mut Cursor::new(&bytes[..start], "short")).unwrap(),
+            SharedMachineSnapshot::default()
+        );
+        for end in (start + 1)..bytes.len() {
+            assert!(decode(&mut Cursor::new(&bytes[..end], "short")).is_err());
+        }
+        bytes.truncate(start);
+        bytes.extend_from_slice(b"HOST\0\0\0\0NOPE");
+        assert_eq!(
+            decode(&mut Cursor::new(&bytes, "short")),
+            Err(SnapshotError::Corrupt("native child extension tag"))
+        );
+    }
+
     #[test]
     fn module_text_and_optional_names_are_strict() {
         let mut bytes = vec![];

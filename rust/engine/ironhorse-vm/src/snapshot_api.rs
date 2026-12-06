@@ -8,7 +8,7 @@
 //! retain their existing row defaults and require no shared-state extension.
 
 /// Version of the capture/restore row declarations, distinct from wire encoding.
-pub const ROW_SCHEMA_VERSION: u32 = 6;
+pub const ROW_SCHEMA_VERSION: u32 = 7;
 
 pub use crate::interp::MAP_MIN_TABLE_LENGTH;
 pub use crate::interp::{
@@ -18,8 +18,9 @@ pub use crate::interp::{
     FinalizationCellRow, FinalizationRegistryRow, FromAsyncRow, FunctionRow, FunctionStateSnapshot,
     GeneratorRow, HostFunctionRow, IndexPropsSnapshot, IntlBoundFunctionRow, IntlTables,
     IteratorRow, ListFormatData, LocaleData, ModuleGraphSnapshot, ModuleRecordRow,
-    NumberFormatData, PluralRulesData, PrivateAccessorRow, PrivateElementSnapshot, PrivateValueRow,
-    PromiseClusterSnapshot, PromiseFnRow, PromiseJobRow, PromiseReactionRow, PromiseRow,
-    ProxyRevokerRow, ProxyRow, ProxyStateSnapshot, SavedFrameRow, SavedJumpRow,
-    SegmentIteratorData, SegmenterData, SegmentsData, SharedMachineSnapshot, WeakRefRow,
+    NativeChildSnapshot, NumberFormatData, PluralRulesData, PrivateAccessorRow,
+    PrivateElementSnapshot, PrivateValueRow, PromiseClusterSnapshot, PromiseFnRow, PromiseJobRow,
+    PromiseReactionRow, PromiseRow, ProxyRevokerRow, ProxyRow, ProxyStateSnapshot, SavedFrameRow,
+    SavedJumpRow, SegmentIteratorData, SegmenterData, SegmentsData, SharedMachineSnapshot,
+    WeakRefRow,
 };

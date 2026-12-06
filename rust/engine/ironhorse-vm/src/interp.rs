@@ -44,10 +44,10 @@ pub use snapshot_rows::{
     BoundFunctionRow, CollectionSnapshot, CombinatorRow, DisposableStackRow, DisposalRecordRow,
     EnvironmentRow, EvaluatorRow, FinalizationCellRow, FinalizationRegistryRow, FromAsyncRow,
     FunctionRow, FunctionStateSnapshot, GeneratorRow, HostFunctionRow, IndexPropsSnapshot,
-    IntlBoundFunctionRow, IteratorRow, ModuleGraphSnapshot, ModuleRecordRow, PrivateAccessorRow,
-    PrivateElementSnapshot, PrivateValueRow, PromiseClusterSnapshot, PromiseFnRow, PromiseJobRow,
-    PromiseReactionRow, PromiseRow, ProxyRevokerRow, ProxyRow, ProxyStateSnapshot, SavedFrameRow,
-    SavedJumpRow, SharedMachineSnapshot, WeakRefRow,
+    IntlBoundFunctionRow, IteratorRow, ModuleGraphSnapshot, ModuleRecordRow, NativeChildSnapshot,
+    PrivateAccessorRow, PrivateElementSnapshot, PrivateValueRow, PromiseClusterSnapshot,
+    PromiseFnRow, PromiseJobRow, PromiseReactionRow, PromiseRow, ProxyRevokerRow, ProxyRow,
+    ProxyStateSnapshot, SavedFrameRow, SavedJumpRow, SharedMachineSnapshot, WeakRefRow,
 };
 pub use snapshot_views::{ArrayRowView, CollectionRowView};
 mod symbol_keys;
@@ -805,6 +805,8 @@ enum ProxyCall {
 /// contract, reached from the guest side.
 #[derive(Clone, Debug)]
 struct GuestCompartmentData {
+    /// Creation occurrence in the native child trial, when enabled.
+    id: Option<u32>,
     /// The compartment's own global object -- what
     /// `Compartment.prototype.globalThis` answers, and the key
     /// `inactive_environments` files its environment under.

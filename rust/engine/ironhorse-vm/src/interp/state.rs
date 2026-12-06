@@ -1864,6 +1864,18 @@ pub struct Interp {
     /// entries. Maintained by every counted mutation in
     /// [`crate::bulk`]; whole-row drops decrement via `drop_refs`.
     side_refs: SideRefCounts,
+    #[boot_new(None)]
+    #[gc_root(none)]
+    #[quiescent(retained)]
+    #[persist_refs(none)]
+    #[runtime_keys(none)]
+    #[gc_hook(unborrowed, direct)]
+    #[gc_chunk(none)]
+    #[gc_slots(none, none)]
+    #[gc_weak(none)]
+    #[snapshot_table(none)]
+    /// Root identity, external catalog digest, and next child occurrence.
+    native_child_history: Option<(u32, [u8; 32], u32)>,
     #[boot_new(std::collections::HashMap::new())]
     #[gc_root(none)]
     #[quiescent(retained)]
@@ -1879,11 +1891,8 @@ pub struct Interp {
     /// `Compartment.prototype` method checks. See [`GuestCompartmentData`];
     /// `designs/ironhorse-guest-compartment.md` states the ownership contract.
     ///
-    /// NOT a snapshot table yet: the environment itself already travels (the
-    /// `Environments` section, with its `host_owned` flag), but the
-    /// instance-to-global association does not, so a machine holding a guest
-    /// compartment is refused at the persist gate rather than silently
-    /// restored without one. See [`Interp::stored_unpersistable_row_inner`].
+    /// Trial publication carries the association and reconstitutes the owner
+    /// lease through shared FUNC. Legacy machines still refuse the table.
     guest_compartments: std::collections::HashMap<crate::value::SlotIndex, GuestCompartmentData>,
     #[boot_new(crate::value::SlotIndex::NULL)]
     #[gc_root(index)]

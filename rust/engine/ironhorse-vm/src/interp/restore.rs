@@ -51,16 +51,28 @@ pub struct RestoreSession {
     failed: Option<RestoreError>,
     seen: u32,
     shared_pending: Option<SharedMachineSnapshot>,
+    publication: bool,
 }
 
 impl Interp {
     /// Begin restoration into a fresh VM-owned machine.
     pub fn begin_restore() -> RestoreSession {
+        Self::begin_restore_inner(false)
+    }
+
+    /// Used by the trusted publication store after checking its durable head.
+    #[doc(hidden)]
+    pub fn begin_publication_restore() -> RestoreSession {
+        Self::begin_restore_inner(true)
+    }
+
+    fn begin_restore_inner(publication: bool) -> RestoreSession {
         RestoreSession {
             interp: Self::new(),
             failed: None,
             seen: 0,
             shared_pending: None,
+            publication,
         }
     }
 }
@@ -372,6 +384,12 @@ impl RestoreSession {
     ) -> Result<(), RestoreError> {
         self.admit("shared_machine")?;
         let result = match &state {
+            Some(state) if state.native_children.is_some() && !self.publication => {
+                Err(RestoreError {
+                    row: "shared_machine",
+                    reason: "native child history requires the trial publication store",
+                })
+            }
             Some(state) => self
                 .interp
                 .restore_shared_evaluators(&state.evaluators)

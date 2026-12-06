@@ -1,6 +1,7 @@
 //! Shared Realm snapshot capture and transactional context restoration.
 use super::persist::validate_restore_chain;
 use super::*;
+use crate::SlotIndex;
 
 impl Interp {
     pub(super) fn snapshot_combinator_map(&self) -> std::collections::BTreeMap<u32, u32> {
@@ -87,13 +88,53 @@ impl Interp {
         }
         let comb = self.snapshot_combinator_map();
         let from_async = self.snapshot_from_async_map();
+        let native_children =
+            self.native_child_history
+                .map(|(root, catalog_digest, next_child)| {
+                    let mut associations: Vec<_> = self
+                        .guest_compartments
+                        .iter()
+                        .map(|(owner, child)| {
+                            (
+                                owner.0,
+                                child.global.0,
+                                child.id.expect("trial child identity"),
+                            )
+                        })
+                        .collect();
+                    associations.sort_unstable();
+                    let mut environment_identities: Vec<_> = self
+                        .inactive_environments
+                        .values()
+                        .filter_map(|env| env.native_child_id.map(|id| (env.global_obj.0, id)))
+                        .collect();
+                    environment_identities.sort_unstable();
+                    let mut lexicals: Vec<_> = std::iter::once(&self.environment)
+                        .chain(self.inactive_environments.values())
+                        .flat_map(|env| {
+                            env.global_lexicals
+                                .iter()
+                                .map(|(&name, &cell)| (env.global_obj.0, name, cell.0))
+                        })
+                        .collect();
+                    lexicals.sort_unstable();
+                    NativeChildSnapshot {
+                        root,
+                        catalog_digest,
+                        next_child,
+                        environment_identities,
+                        associations,
+                        lexicals,
+                    }
+                });
         let mut environments: Vec<_> = std::iter::once(&self.environment)
             .chain(self.inactive_environments.values())
             .map(|env| EnvironmentRow {
                 global: env.global_obj.0,
                 binding_names: env.binding_names.iter().copied().collect(),
                 modules: env.modules.borrow().snapshot(),
-                host_owned: env.owner.as_ref().is_some_and(|w| w.strong_count() != 0),
+                host_owned: env.native_child_id.is_none()
+                    && env.owner.as_ref().is_some_and(|w| w.strong_count() != 0),
                 compiler_required: env.compiler_required,
                 unhandled_rejection: env.unhandled_rejection.map(|p| p.0),
             })
@@ -205,7 +246,121 @@ impl Interp {
                 })
                 .collect(),
             pending_rejections: self.pending_rejections.iter().map(|p| p.0).collect(),
+            native_children,
         })
+    }
+
+    fn restore_native_child_rows(
+        &mut self,
+        children: NativeChildSnapshot,
+        default_global: u32,
+        current_global: u32,
+        environments: &mut std::collections::HashMap<SlotIndex, CompartmentEnvironment>,
+    ) -> Result<(), RestoreError> {
+        let refuse = |reason| RestoreError {
+            row: "shared_machine",
+            reason,
+        };
+        if children.root != 0
+            || !(1..=3).contains(&children.next_child)
+            || default_global != current_global
+        {
+            return Err(refuse("invalid native child history"));
+        }
+        if children.environment_identities.len() + 1 != environments.len()
+            || children
+                .environment_identities
+                .windows(2)
+                .any(|pair| pair[0].0 >= pair[1].0)
+        {
+            return Err(refuse("incomplete native child environment identities"));
+        }
+        let mut identities = std::collections::HashSet::new();
+        for (global, id) in children.environment_identities {
+            let global = SlotIndex(global);
+            if global.0 == default_global
+                || id == 0
+                || id >= children.next_child
+                || !identities.insert(id)
+                || self.restored_environment_leases.contains_key(&global)
+            {
+                return Err(refuse("invalid native child environment identity"));
+            }
+            environments
+                .get_mut(&global)
+                .ok_or_else(|| refuse("missing native child environment"))?
+                .native_child_id = Some(id);
+        }
+        self.validate_restore_owners(
+            children.associations.iter().map(|&(owner, _, _)| owner),
+            "shared_machine",
+        )?;
+        let mut globals = std::collections::HashSet::new();
+        for (owner, global, id) in children.associations {
+            let owner = SlotIndex(owner);
+            let global = SlotIndex(global);
+            if !globals.insert(global)
+                || environments.contains_key(&owner)
+                || self.functions.contains_key(&owner)
+                || self.has_conflicting_instance_brand(owner)
+            {
+                return Err(refuse("invalid native child association"));
+            }
+            validate_restore_chain(&self.slots, owner, &mut Default::default())?;
+            let env = environments
+                .get_mut(&global)
+                .ok_or_else(|| refuse("missing native child environment"))?;
+            if env.native_child_id != Some(id) {
+                return Err(refuse(
+                    "native child association does not match environment identity",
+                ));
+            }
+            let lease = std::rc::Rc::new(());
+            env.owner = Some(std::rc::Rc::downgrade(&lease));
+            self.guest_compartments.insert(
+                owner,
+                GuestCompartmentData {
+                    global,
+                    lease,
+                    id: Some(id),
+                },
+            );
+        }
+        let properties: std::collections::HashSet<_> = environments
+            .values()
+            .flat_map(|env| env.global_props.values().copied())
+            .collect();
+        let mut cells = std::collections::HashSet::new();
+        let mut previous = None;
+        for (global, name, cell) in children.lexicals {
+            let key = (global, name);
+            let cell = SlotIndex(cell);
+            if previous.is_some_and(|p| p >= key)
+                || global == default_global
+                || name == 0
+                || usize::from(name) > self.symbol_names.len()
+                || cell.is_null()
+                || cell.0 >= self.slots.capacity()
+                || self.slots.is_free_index(cell)
+                || !cells.insert(cell)
+                || properties.contains(&cell)
+            {
+                return Err(refuse("invalid global lexical association"));
+            }
+            previous = Some(key);
+            let slot = self.slots.get(cell);
+            if slot.id != name || !slot.next.is_null() || slot.flag & !XS_DONT_SET_FLAG != 0 {
+                return Err(refuse("invalid global lexical cell"));
+            }
+            self.validate_restore_values([slot], "shared_machine")?;
+            let env = environments
+                .get_mut(&SlotIndex(global))
+                .ok_or_else(|| refuse("missing global lexical environment"))?;
+            env.global_lexicals.insert(name, cell);
+        }
+        self.native_child_history =
+            Some((children.root, children.catalog_digest, children.next_child));
+        Ok(())
     }
 
     pub(super) fn restore_shared_machine(
@@ -457,6 +612,7 @@ impl Interp {
             let lease = self.pin_identity(index);
             self.restored_leases.insert(index, lease);
         }
+        let native_children = state.native_children.take();
         let mut environments = std::collections::HashMap::new();
         for row in state.environments {
             let global = crate::SlotIndex(row.global);
@@ -496,6 +652,14 @@ impl Interp {
                 prop = slot.next;
             }
             environments.insert(global, env);
+        }
+        if let Some(children) = native_children {
+            self.restore_native_child_rows(
+                children,
+                state.default_global,
+                state.current_global,
+                &mut environments,
+            )?;
         }
         self.environment = environments
             .remove(&crate::SlotIndex(state.current_global))
@@ -973,5 +1137,47 @@ impl Interp {
             );
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod native_child_restore_tests {
+    use super::*;
+
+    #[test]
+    fn swapped_sibling_globals_do_not_restore() {
+        let mut vm = Interp::new_shared_realm_machine();
+        let root = vm.environment.global_obj;
+        let proto = vm.compartment_proto;
+        let first_global = vm.slots.alloc(Slot::instance(SlotIndex::NULL));
+        let second_global = vm.slots.alloc(Slot::instance(SlotIndex::NULL));
+        let first_child = vm.slots.alloc(Slot::instance(proto));
+        let second_child = vm.slots.alloc(Slot::instance(proto));
+        let mut environments = [root, first_global, second_global]
+            .into_iter()
+            .map(|global| (global, CompartmentEnvironment::new(global)))
+            .collect();
+        let mut environment_identities = vec![(first_global.0, 1), (second_global.0, 2)];
+        environment_identities.sort_unstable();
+        let mut associations = vec![
+            (first_child.0, second_global.0, 1),
+            (second_child.0, first_global.0, 2),
+        ];
+        associations.sort_unstable();
+        let children = NativeChildSnapshot {
+            root: 0,
+            catalog_digest: [0; 32],
+            next_child: 3,
+            environment_identities,
+            associations,
+            lexicals: Vec::new(),
+        };
+        let error = vm
+            .restore_native_child_rows(children, root.0, root.0, &mut environments)
+            .unwrap_err();
+        assert_eq!(
+            error.reason,
+            "native child association does not match environment identity",
+        );
     }
 }

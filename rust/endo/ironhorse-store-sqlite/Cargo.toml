@@ -28,3 +28,7 @@ ironhorse-compile = { path = "../../engine/ironhorse-compile" }
 # checkpoint locks) instantiated against this backend in
 # tests/store_suite.rs.
 ironhorse-snapshot = { path = "../../engine/ironhorse-snapshot", features = ["store-suite"] }
+
+[[bin]]
+name = "ih_aot_child_restart"
+required-features = ["ironhorse-vm/consensus", "ironhorse-vm/native-view-harden"]

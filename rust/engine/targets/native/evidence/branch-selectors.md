@@ -266,6 +266,14 @@ native-view-harden VM features and uses the existing standalone publication path
 Reopening a trial history requires the matching boot, catalog, meter and store identity.
 [SQLite restart controls](m5/rooted-restart.md)
 
+The child trial uses `ih_aot_rooted_compile --mapped` for context 1.
+The embedding test selects a shared child-delivery VM, supplies its immutable catalog,
+and uses the shared delivery entry explicitly.
+A catalog source and child grant together determine which mapped Script can run.
+The larger test drivers use pinned compiler output supplied as trusted root code.
+A general release still needs verified root drivers and qualification of suspended work.
+[Child delivery criteria](../../../spec/registries/native-aot-child-delivery.md)
+
 ## Observation and build tooling
 
 - `668b5b173`, `d9c6162f3`, `6a52af6b3` and `a6b0e7d0e` establish

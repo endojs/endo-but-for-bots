@@ -163,6 +163,8 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
     // Images record `ironhorse-meter-10`, a byte longer than the name
     // before it: the three format markers and both blob arms move, each arm
     // measured under its own provider. The heap and the geometry do not.
+    // Format 27 / store schema 39 move the current container and manifest
+    // stamps. This fixture carries no native child trial extension.
     let mut previous = session.machine().snapshot_image(&sig).unwrap().into_image();
     // Historical hashes describe the platform profile. Normalize only SIGN.
     let mut platform_signature = sig.encode();
@@ -220,9 +222,9 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
             assert_eq!(
                 hex_sha256(&blob),
                 if ironhorse_vm::MATH_PROVIDER == "platform" {
-                    "a5db8ea4750aa0e40bbf41b0c540c9f687bf4669606649f8073c0a71c8d8cd95"
+                    "813b884e261e0818fb9785616977125ddf646620e7ce422ca5c386497a705aa6"
                 } else {
-                    "8e1ff694497e0193a7fec9dad90077d22d228a421e277816a63138f79a24e3d1"
+                    "213cb9c8adcc976f69ced44d8af6ced81798f1abadf59069069bc8b4e7ef4a85"
                 },
                 "experimental canonical final blob hash"
             );
@@ -480,7 +482,7 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
             // (`FNRG`). This fixture holds neither, so the atoms are absent
             // and only the VERS payload moves; the manifest's schema below
             // moves with it.
-            "1c6e29a4effd72f7a53c9915415c9bba0cc0baee482c0654d3c4ae132d12c7c4"
+            "8efe6b7b367f46400a99dcff6ff59a8449c1d1fc33535f43930a63a49f2eda96"
         } else {
             // F189 reserved IDs, with the deterministic provider SIGN.
             // Re-pinned for format version 23 alongside the platform pin,
@@ -500,7 +502,7 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
             // `deterministic-math` is on, and the final blob (unlike the
             // markers above) is not signature-normalized. Re-pinned for
             // format version 25 / store schema 37 with the platform arm.
-            "61610358c892d5fcebbb242d0a110711004c3b831f5254d6ec93bd8f07eb68ca"
+            "01f21a7e0ae16b52619a4e5674ce18276bc6be4655d0ba485448e94eace7a8e5"
         },
         "canonical final blob hash"
     );
@@ -534,7 +536,7 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
         ),
         (
             &ironhorse_snapshot::Version::current(),
-            38,
+            39,
             &sig,
             3,
             (0, 0, 0)

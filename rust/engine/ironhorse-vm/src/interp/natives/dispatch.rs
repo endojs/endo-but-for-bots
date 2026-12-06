@@ -1356,6 +1356,9 @@ impl Interp {
         if source.kind != Kind::String {
             return Ok(source);
         }
+        if self.native_child_history.is_some() {
+            return Err(self.native_child_source_refusal());
+        }
         let text = match source.value {
             Payload::String(off) => self.str_units(off),
             _ => Vec::new(),
@@ -7529,18 +7532,23 @@ impl Interp {
                         self.catchable_type_error_msg("this: not a Function instance".into())
                     );
                 }
-                let name = match this.value {
-                    Payload::Reference(r) => self
-                        .functions
-                        .get(&r)
-                        .map(|fi| self.str_units(fi.name_chunk))
-                        .unwrap_or_default(),
-                    _ => Vec::new(),
+                let function = match this.value {
+                    Payload::Reference(r) => self.functions.get(&r),
+                    _ => None,
+                };
+                let units: Vec<u16> = if self.native_child_history.is_some()
+                    && function.is_some_and(|info| info.body_start.is_some())
+                {
+                    "function () { [native code] }".encode_utf16().collect()
+                } else {
+                    let mut units: Vec<u16> = "function [\"".encode_utf16().collect();
+                    if let Some(info) = function {
+                        units.extend(self.str_units(info.name_chunk));
+                    }
+                    units.extend("\"] (){[native code]}".encode_utf16());
+                    units
                 };
                 self.meter.tick_raw(METHOD_FUNCTION_TOSTRING_METERING);
-                let mut units: Vec<u16> = "function [\"".encode_utf16().collect();
-                units.extend(name);
-                units.extend("\"] (){[native code]}".encode_utf16());
                 self.charge_and_check(string_chunk_cost(units.len() as u64))?;
                 let off = self.chunks.alloc(&units_to_be16(&units));
                 Slot::of(Kind::String, Payload::String(off))

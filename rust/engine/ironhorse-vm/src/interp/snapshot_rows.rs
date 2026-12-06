@@ -594,6 +594,21 @@ pub struct SharedMachineSnapshot {
     pub roots: Vec<u32>,
     pub jobs: Vec<PromiseJobRow>,
     pub pending_rejections: Vec<u32>,
+    pub native_children: Option<NativeChildSnapshot>,
+}
+
+/// Trial-only state. Catalog entries and grants stay with the external catalog.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NativeChildSnapshot {
+    pub root: u32,
+    pub catalog_digest: [u8; 32],
+    pub next_child: u32,
+    /// (Global object, creation occurrence), ascending by global object.
+    pub environment_identities: Vec<(u32, u32)>,
+    /// (Instance, global object, creation occurrence), ascending by instance.
+    pub associations: Vec<(u32, u32, u32)>,
+    /// (Global object, binding name, cell), ascending by global and name.
+    pub lexicals: Vec<(u32, u16, u32)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -239,7 +239,47 @@ impl Interp {
         &self,
         max_bodies: usize,
     ) -> Option<(&[u8], Vec<StandaloneBodyBinding>)> {
-        if self.shared_compartments || !self.is_publication_quiescent() {
+        if self.shared_compartments {
+            return None;
+        }
+        self.body_bindings_in_global(SlotIndex::NULL, max_bodies)
+    }
+
+    /// The owning root global of an active native child trial.
+    pub fn native_child_snapshot_root(&self) -> Option<SlotIndex> {
+        let global = self.realm.global_object();
+        (self.native_child_history.is_some() && self.current_environment_id() == global)
+            .then_some(global)
+    }
+
+    /// The global associated with an ordinary retained child instance.
+    pub fn native_child_snapshot_environment(
+        &self,
+        owner: SlotIndex,
+        identity: u32,
+    ) -> Option<SlotIndex> {
+        self.native_child_snapshot_root()?;
+        let child = self.guest_compartments.get(&owner)?;
+        (child.id == Some(identity)).then_some(child.global)
+    }
+
+    /// Inspect the trial's sole retained segment in the expected child.
+    pub fn native_child_body_bindings(
+        &self,
+        owner: SlotIndex,
+        identity: u32,
+        max_bodies: usize,
+    ) -> Option<(&[u8], Vec<StandaloneBodyBinding>)> {
+        let global = self.native_child_snapshot_environment(owner, identity)?;
+        self.body_bindings_in_global(global, max_bodies)
+    }
+
+    fn body_bindings_in_global(
+        &self,
+        global: SlotIndex,
+        max_bodies: usize,
+    ) -> Option<(&[u8], Vec<StandaloneBodyBinding>)> {
+        if !self.is_publication_quiescent() {
             return None;
         }
         if self.func_segments.len() > max_bodies {
@@ -251,7 +291,7 @@ impl Interp {
         for (&owner, &code) in self.func_segments.iter() {
             let info = self.functions.get(&owner)?;
             if code != segment_id
-                || !info.global_env.is_null()
+                || info.global_env != global
                 || info.native.is_some()
                 || info.method.is_some()
                 || info.host.is_some()
@@ -647,7 +687,7 @@ impl Interp {
         if self.has_trial_maps() || self.has_mutable_maps() {
             return Some("indexed trial maps require the bound store");
         }
-        self.stored_unpersistable_row_inner(false)
+        self.stored_unpersistable_row_inner(false, false)
     }
 
     pub fn has_trial_maps(&self) -> bool {
@@ -741,13 +781,39 @@ impl Interp {
     /// the old one. The side tables are walked in FULL regardless —
     /// they are small state, re-serialized on every checkpoint anyway.
     pub fn stored_unpersistable_row_at_checkpoint(&self) -> Option<&'static str> {
-        self.stored_unpersistable_row_inner(true)
+        self.stored_unpersistable_row_inner(true, false)
+    }
+
+    #[doc(hidden)]
+    pub fn stored_unpersistable_row_for_publication(
+        &self,
+        dirty_heap_only: bool,
+    ) -> Option<&'static str> {
+        if !dirty_heap_only && (self.has_trial_maps() || self.has_mutable_maps()) {
+            return Some("indexed trial maps require the bound store");
+        }
+        self.stored_unpersistable_row_inner(dirty_heap_only, true)
     }
 
     pub(super) fn stored_unpersistable_row_inner(
         &self,
         dirty_heap_only: bool,
+        publication: bool,
     ) -> Option<&'static str> {
+        let child_trial = self.native_child_history.is_some();
+        if child_trial
+            && (!publication
+                || !self.shared_compartments
+                || self.environment.global_obj != self.realm.global_object()
+                || self
+                    .inactive_environments
+                    .values()
+                    .any(|env| env.native_child_id.is_none()))
+        {
+            return Some(
+                "native child history requires the trial publication store and shared boot",
+            );
+        }
         if std::iter::once(&self.environment)
             .chain(self.inactive_environments.values())
             .any(|e| {
@@ -781,59 +847,22 @@ impl Interp {
         if self.intrinsics.contains_key("$262") {
             return Some("a test262 `$262` host object, which no snapshot carries");
         }
-        // A live guest `Compartment` ([`Interp::guest_compartments`]),
-        // refused on PRESENCE for the same reason `$262` is, and with the same
-        // shape of defect behind it.
-        //
-        // The compartment's ENVIRONMENT already travels -- the `Environments`
-        // section carries every entry of `inactive_environments`, with the
-        // `host_owned` flag deciding which get a restored lease. What does not
-        // travel is the instance-to-global association this table holds, nor
-        // the lease that keeps the environment out of `reap_environments`'s
-        // reach. A resumed machine would therefore hold a `Compartment`
-        // instance that is no longer branded: `c.evaluate(...)` on it would be
-        // `TypeError: not a compartment`, and its environment would be
-        // collectable while the guest still references the object that used to
-        // own it.
-        //
-        // The doomed-set walk below cannot see this either. It refuses a
-        // machine that stored an unpersistable NATIVE; a compartment instance
-        // is an ordinary `Kind::Instance` slot whose entire compartment-ness
-        // is membership here, so the walk finds nothing to object to and the
-        // checkpoint would succeed. Presence is the honest question.
-        //
-        // This is phase 1's stated cost, not a permanent one:
-        // `designs/ironhorse-guest-compartment.md` § 7 specifies the two-column
-        // table that lifts it.
-        if !self.guest_compartments.is_empty() {
+        // Guest brands and lexical cells require the native child trial extension.
+        if !self.guest_compartments.is_empty()
+            && (!child_trial
+                || self
+                    .guest_compartments
+                    .values()
+                    .any(|child| child.id.is_none()))
+        {
             return Some(
                 "a live guest `Compartment`, whose environment binding no snapshot carries",
             );
         }
-        // Presence of the INSTANCE is not the whole question, because the
-        // instance is not what carries the state. Two things outlive it.
-        //
-        // First, `globalLexicals`. They live on the ENVIRONMENT, which
-        // survives its instance (a retained function keeps `global_env`, and
-        // hence the environment, alive), and `EnvironmentRow` has no column
-        // for them: `shared_machine_snapshot` would write the environment and
-        // drop its lexicals on the floor, and the restored crank would answer
-        // a `ReferenceError` -- or, worse, an unshadowed global -- where the
-        // pre-checkpoint crank answered the bound value. A lexical is also not
-        // arena-chain-resident, so there is nothing for `rebuild_global_props`
-        // to recover it from. Refuse on the state itself, not on its holder.
-        //
-        // Second, `shared_compartments`. `construct_compartment` sets it, and
-        // it is what makes `shared_machine_snapshot` return `Some` at all. On
-        // a machine with no shared-realm primordial profile the emitted image
-        // carries empty `intrinsic_roots`, which restore compares against
-        // `new_shared_realm_machine`'s populated set and refuses as a
-        // "shared primordial profile mismatch". Writing bytes that no restore
-        // can ever accept is worse than refusing to write them: catch the
-        // asymmetry on the write side, where the caller can still act on it.
-        if std::iter::once(&self.environment)
-            .chain(self.inactive_environments.values())
-            .any(|env| !env.global_lexicals.is_empty())
+        if !child_trial
+            && std::iter::once(&self.environment)
+                .chain(self.inactive_environments.values())
+                .any(|env| !env.global_lexicals.is_empty())
         {
             return Some(
                 "a guest `Compartment`'s `globalLexicals`, for which `EnvironmentRow` has no column",

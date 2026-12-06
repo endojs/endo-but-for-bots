@@ -63,6 +63,10 @@ const SOURCES: &[(&str, &str)] = &[
         "refusals",
         include_str!("../../targets/native/fixtures/native-aot-child-delivery/refusals.js"),
     ),
+    (
+        "authority",
+        include_str!("../../targets/native/fixtures/native-aot-child-delivery/authority.js"),
+    ),
 ];
 
 #[test]

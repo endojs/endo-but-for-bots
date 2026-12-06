@@ -667,7 +667,8 @@ row!(SharedMachineSnapshot {
         promise_environments,
         evaluators,
         roots,
-        pending_rejections
+        pending_rejections,
+        native_children
     ]
 });
 row!(PromiseJobRow {
@@ -685,6 +686,17 @@ row!(EnvironmentRow {
     ]
 });
 metadata_row!(EvaluatorRow, [owner, kind, name_chunk]);
+metadata_row!(
+    ironhorse_vm::snapshot_api::NativeChildSnapshot,
+    [
+        root,
+        catalog_digest,
+        next_child,
+        environment_identities,
+        associations,
+        lexicals
+    ]
+);
 
 row!(ModuleGraphSnapshot {
     slots: [modules, cells],

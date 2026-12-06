@@ -1,6 +1,7 @@
-//! Opt-in standalone delivery over trusted, already-linked strict code.
+//! Opt-in delivery over trusted, already-linked strict code.
 use super::host::{HostCallableId, HostFunctionData};
 use super::*;
+use crate::aot::NativeChildCatalog;
 use std::{
     rc::Rc,
     sync::{
@@ -141,6 +142,7 @@ pub fn delivery_copy_debit(length: u64) -> Option<u64> {
 
 enum DeliveryEntry {
     Script(Rc<[u8]>),
+    ChildScript(Rc<[u8]>, Rc<NativeChildCatalog>),
     Notify,
 }
 
@@ -151,6 +153,7 @@ pub(super) enum DeliverySchedule {
     TypedSortT1,
     CombinedDiscovery,
     CombinedLookup,
+    NativeChild,
 }
 
 #[derive(Clone, Debug)]
@@ -158,6 +161,7 @@ pub(crate) struct DeliveryRuntime {
     limits: DeliveryLimits,
     control: DeliveryControl,
     schedule: DeliverySchedule,
+    child_catalog: Option<Rc<NativeChildCatalog>>,
     pub(crate) sort_scratch: usize,
     pub(super) dispatch_start: u64,
     pub(crate) raw: u128,
@@ -181,6 +185,7 @@ impl DeliveryRuntime {
             limits,
             control,
             schedule,
+            child_catalog: None,
             sort_scratch: 0,
             dispatch_start,
             raw: 0,
@@ -320,11 +325,70 @@ impl Interp {
             && row.captures.is_empty()
     }
 
+    /// Boot the locked-down shared root used by the native child-delivery trial.
+    pub fn new_native_child_delivery() -> Self {
+        Self::new_shared_realm_machine()
+    }
+
+    /// Bind a fresh shared root to the immutable child-delivery catalog.
+    pub fn initialize_native_child_history(
+        &mut self,
+        catalog: &NativeChildCatalog,
+    ) -> Result<(), Halt> {
+        if !self.is_quiescent()
+            || !self.shared_compartments
+            || !self.realm.intrinsics().is_locked_down()
+            || self.native_child_history.is_some()
+            || self.current_environment_id() != self.realm.global_object()
+            || !self.inactive_environments.is_empty()
+            || !self.guest_compartments.is_empty()
+        {
+            return Err(Halt::Refused("delivery:child-history"));
+        }
+        self.native_child_history = Some((0, catalog.digest(), 1));
+        Ok(())
+    }
+
+    /// Check the root and catalog identity before admitting a trusted input.
+    pub fn validate_native_child_history(&self, catalog: &NativeChildCatalog) -> Result<(), Halt> {
+        if !self.shared_compartments
+            || !self.realm.intrinsics().is_locked_down()
+            || self.current_environment_id() != self.realm.global_object()
+            || self
+                .native_child_history
+                .is_none_or(|(root, digest, _)| root != 0 || digest != catalog.digest())
+        {
+            return Err(Halt::Refused("delivery:child-history"));
+        }
+        Ok(())
+    }
+
+    pub(super) fn native_child_catalog(&self) -> Option<Rc<NativeChildCatalog>> {
+        self.meter.delivery.as_ref()?.child_catalog.clone()
+    }
+
+    pub(super) fn native_child_source_refusal(&mut self) -> Step {
+        let error = self.internal_error("EvalError", "source not admitted".into());
+        self.raise_js(error)
+    }
+
     /// Install native delivery's fixed-tag, call-only endowment during trusted
     /// boot. The function and tag travel in the existing host-function rows.
     pub fn install_native_delivery_emit(&mut self, tag: u32) -> Result<(), Halt> {
+        self.install_delivery_emit(tag, false)
+    }
+
+    /// Install the same fixed-tag endowment on the shared child-delivery root.
+    pub fn install_native_child_delivery_emit(&mut self, tag: u32) -> Result<(), Halt> {
+        if !self.realm.intrinsics().is_locked_down() || !self.inactive_environments.is_empty() {
+            return Err(Halt::Refused("delivery:emit-installation"));
+        }
+        self.install_delivery_emit(tag, true)
+    }
+
+    fn install_delivery_emit(&mut self, tag: u32, shared: bool) -> Result<(), Halt> {
         if !self.is_quiescent()
-            || self.shared_compartments
+            || self.shared_compartments != shared
             || self.host_function_owners.iter().any(|owner| {
                 self.functions
                     .get(owner)
@@ -460,6 +524,26 @@ impl Interp {
             control,
             None,
             DeliverySchedule::Baseline,
+        )
+    }
+
+    /// Execute an already linked trusted root Script in the child-delivery trial.
+    /// The caller is responsible for root bytecode admission. This entry uses
+    /// the verified catalog for all guest-origin mapped Scripts and never
+    /// presents the root bytecode as a mapped artifact.
+    pub fn run_native_child_delivery_controlled(
+        &mut self,
+        code: Rc<[u8]>,
+        limits: DeliveryLimits,
+        control: DeliveryControl,
+        catalog: Rc<NativeChildCatalog>,
+    ) -> Result<DeliveryOutcome, DeliveryError> {
+        self.run_native_delivery_core(
+            DeliveryEntry::ChildScript(code, catalog),
+            limits,
+            control,
+            None,
+            DeliverySchedule::NativeChild,
         )
     }
 
@@ -599,9 +683,20 @@ impl Interp {
         if !cfg!(feature = "deterministic-math") {
             return refuse(Halt::Refused("delivery:requires-consensus-math"));
         }
-        if !self.is_quiescent() || self.has_pending_jobs() || self.shared_compartments {
+        if !self.is_quiescent() || self.has_pending_jobs() {
             return refuse(Halt::Refused("delivery:not-quiescent-standalone"));
         }
+        let child_catalog = match &entry {
+            DeliveryEntry::ChildScript(_, catalog) => {
+                self.validate_native_child_history(catalog)
+                    .map_err(DeliveryError::UnchangedAdmission)?;
+                Some(catalog.clone())
+            }
+            _ if self.shared_compartments => {
+                return refuse(Halt::Refused("delivery:not-quiescent-standalone"));
+            }
+            _ => None,
+        };
         if store_fault.is_none()
             && (self.slots.has_external_backing() || self.chunks.has_external_backing())
         {
@@ -620,19 +715,16 @@ impl Interp {
         }) {
             return refuse(Halt::Refused("delivery:external-host-function"));
         }
-        if matches!(&entry, DeliveryEntry::Script(code) if code.first().copied() != Some(Opcode::XS_CODE_BEGIN_STRICT as u8))
+        if matches!(&entry, DeliveryEntry::Script(code) | DeliveryEntry::ChildScript(code, _) if code.first().copied() != Some(Opcode::XS_CODE_BEGIN_STRICT as u8))
         {
             return refuse(Halt::Refused("delivery:strict-entry"));
         }
         if let Some(error) = control.interruption() {
             return Err(error);
         }
-        self.meter.delivery = Some(Box::new(DeliveryRuntime::new(
-            limits,
-            control,
-            self.n_dispatched,
-            schedule,
-        )));
+        let mut runtime = DeliveryRuntime::new(limits, control, self.n_dispatched, schedule);
+        runtime.child_catalog = child_catalog;
+        self.meter.delivery = Some(Box::new(runtime));
         self.last_crank_completed = false;
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.execute_native_delivery(entry)
@@ -742,7 +834,7 @@ impl Interp {
         }
         self.reset_activation();
         let (step, code) = match entry {
-            DeliveryEntry::Script(code) => {
+            DeliveryEntry::Script(code) | DeliveryEntry::ChildScript(code, _) => {
                 self.top_level_code = Some(code.clone());
                 (self.dispatch(&code), code)
             }

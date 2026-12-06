@@ -119,7 +119,11 @@
       "areas": [
         "child_delivery"
       ],
-      "baseline": "missing"
+      "baseline": "missing",
+      "observation": {
+        "witness": "targets/native/fixtures/native-aot-child-delivery/run.py",
+        "evidence": "targets/native/evidence/m5/child-restart.md"
+      }
     }
   },
   "reverse_requirements": {
@@ -227,12 +231,58 @@
       "ironhorse-snapshot/src/stored_slots.rs"
     ],
     "child_delivery": [
+      "../endo/ironhorse-store-sqlite/Cargo.toml",
+      "../endo/ironhorse-store-sqlite/src/bin/ih_aot_child_restart.rs",
       "../endo/tests/native_aot_child_delivery.rs",
+      "ironhorse-runtime/src/bin/ih_aot_rooted_compile.rs",
+      "ironhorse-snapshot/src/closure_checkpoint.rs",
+      "ironhorse-snapshot/src/format.rs",
+      "ironhorse-snapshot/src/image.rs",
+      "ironhorse-snapshot/src/image/shared_codec.rs",
+      "ironhorse-snapshot/src/machine.rs",
+      "ironhorse-snapshot/src/sidetable.rs",
+      "ironhorse-snapshot/src/store.rs",
+      "ironhorse-snapshot/src/stored_slots.rs",
+      "ironhorse-snapshot/src/versions.rs",
+      "ironhorse-snapshot/tests/fixtures/row_schema_releases.tsv",
+      "ironhorse-snapshot/tests/fixtures/state_golden.tsv",
+      "ironhorse-snapshot/tests/fixtures/state_golden_libm.tsv",
+      "ironhorse-snapshot/tests/fixtures/state_golden_meter_u1.tsv",
+      "ironhorse-snapshot/tests/fixtures/state_golden_meter_u1_libm.tsv",
+      "ironhorse-snapshot/tests/metamorphic_determinism.rs",
+      "ironhorse-vm/src/aot.rs",
+      "ironhorse-vm/src/aot/catalog.rs",
+      "ironhorse-vm/src/aot/rooted.rs",
+      "ironhorse-vm/src/halt_labels.rs",
+      "ironhorse-vm/src/interp.rs",
+      "ironhorse-vm/src/interp/boot/tests.rs",
       "ironhorse-vm/src/interp/delivery.rs",
+      "ironhorse-vm/src/interp/eval.rs",
       "ironhorse-vm/src/interp/natives/compartment.rs",
+      "ironhorse-vm/src/interp/natives/dispatch.rs",
       "ironhorse-vm/src/interp/persist.rs",
+      "ironhorse-vm/src/interp/realm.rs",
+      "ironhorse-vm/src/interp/restore.rs",
       "ironhorse-vm/src/interp/shared_persist.rs",
-      "spec/registries/native-aot-child-delivery.md"
+      "ironhorse-vm/src/interp/snapshot_rows.rs",
+      "ironhorse-vm/src/interp/state.rs",
+      "ironhorse-vm/src/snapshot_api.rs",
+      "ironhorse-vm/tests/native_aot_child_ordinary.rs",
+      "ironhorse-vm/tests/native_child_catalog.rs",
+      "spec/registries/native-aot-child-delivery.md",
+      "spec/registries/native-aot-rooted-entries.md",
+      "targets/native/evidence/m5/child-restart.md",
+      "targets/native/fixtures/native-aot-child-delivery/SHA256SUMS",
+      "targets/native/fixtures/native-aot-child-delivery/authority.js",
+      "targets/native/fixtures/native-aot-child-delivery/home.js",
+      "targets/native/fixtures/native-aot-child-delivery/install.js",
+      "targets/native/fixtures/native-aot-child-delivery/invoke.js",
+      "targets/native/fixtures/native-aot-child-delivery/lexical.js",
+      "targets/native/fixtures/native-aot-child-delivery/refusals.js",
+      "targets/native/fixtures/native-aot-child-delivery/run.py",
+      "targets/native/fixtures/native-aot-child-delivery/second.js",
+      "targets/native/fixtures/native-aot-child-delivery/seed.js",
+      "targets/native/fixtures/native-aot-closure-restart/run.py"
     ]
   },
   "reverse_areas": {

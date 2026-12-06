@@ -213,6 +213,7 @@ impl Analysis<'_, '_> {
         let op = Opcode::from_u8(self.code[pc]).ok_or(Refusal::Incompatible)?;
         let width = match op {
             XS_CODE_FUNCTION_ENVIRONMENT
+            | XS_CODE_EVAL_ENVIRONMENT
             | XS_CODE_RETURN
             | XS_CODE_END_ARROW
             | XS_CODE_NEW_TEMPORARY
@@ -254,6 +255,7 @@ impl Analysis<'_, '_> {
             | XS_CODE_NEW_CLOSURE
             | XS_CODE_EVAL_REFERENCE
             | XS_CODE_GET_VARIABLE
+            | XS_CODE_SET_VARIABLE
             | XS_CODE_GET_THIS_VARIABLE
             | XS_CODE_GET_PROPERTY
             | XS_CODE_SET_PROPERTY => 3,
@@ -293,6 +295,8 @@ impl Analysis<'_, '_> {
         let mut reserve = 0;
         let mut retrieved = entry.captures == 0;
         let mut declared_temporary = false;
+        let mut after_hoist = None;
+        let mut pending_assignments = 0usize;
 
         loop {
             require(pc < entry.end)?;
@@ -369,8 +373,29 @@ impl Analysis<'_, '_> {
                     arity = operand;
                 }
                 XS_CODE_RESERVE_1 => {
-                    require(pc == entry.start + 2)?;
+                    require(pc == entry.start + 2 || after_hoist == Some(pc))?;
                     reserve = operand;
+                }
+                XS_CODE_EVAL_ENVIRONMENT => {
+                    // The Script prologue hoists its initialized var slots and
+                    // clears the local frame before declaring lexical bindings.
+                    require(
+                        entry.parent == ROOT
+                            && branches.is_empty()
+                            && after_hoist.is_none()
+                            && !state.result
+                            && state.operands_len == 0
+                            && state.bindings_len > 0,
+                    )?;
+                    self.budget.debit(Work::AbstractSlot, state.bindings_len)?;
+                    require(
+                        state.bindings[..state.bindings_len]
+                            .iter()
+                            .all(|b| *b == Binding::Local),
+                    )?;
+                    state.bindings_len = 0;
+                    reserve = 0;
+                    after_hoist = Some(next);
                 }
                 XS_CODE_FUNCTION => {
                     self.symbol(bytes, true)?;
@@ -556,7 +581,14 @@ impl Analysis<'_, '_> {
                         require(state.peek(0)? == Operand::Value)?;
                     }
                     state.push(Operand::Reference(symbol))?;
-                    pending = Pending::Reference(symbol);
+                    if matches!(
+                        next_op.and_then(Opcode::from_u8),
+                        Some(XS_CODE_GET_VARIABLE | XS_CODE_GET_THIS_VARIABLE)
+                    ) {
+                        pending = Pending::Reference(symbol);
+                    } else {
+                        pending_assignments += 1;
+                    }
                 }
                 XS_CODE_GET_VARIABLE | XS_CODE_GET_THIS_VARIABLE => {
                     let Pending::Reference(symbol) = pending else {
@@ -566,6 +598,15 @@ impl Analysis<'_, '_> {
                     state.pop(Operand::Reference(symbol))?;
                     state.push(Operand::Value)?;
                     pending = Pending::None;
+                }
+                XS_CODE_SET_VARIABLE => {
+                    let symbol = self.symbol(bytes, false)?;
+                    state.pop(Operand::Value)?;
+                    state.pop(Operand::Reference(symbol))?;
+                    pending_assignments = pending_assignments
+                        .checked_sub(1)
+                        .ok_or(Refusal::Malformed)?;
+                    state.push(Operand::Value)?;
                 }
                 XS_CODE_GET_PROPERTY | XS_CODE_SET_PROPERTY => {
                     self.symbol(bytes, false)?;
@@ -585,7 +626,10 @@ impl Analysis<'_, '_> {
                 }
                 XS_CODE_NEW_PROPERTY => {
                     self.symbol(bytes, false)?;
-                    require(bytes[3..] == [XS_CODE_INTEGER_1 as u8, 0])?;
+                    require(
+                        bytes[3] == XS_CODE_INTEGER_1 as u8
+                            && matches!(bytes[4], 0 | crate::interp::XS_NAME_FLAG),
+                    )?;
                     state.pop(Operand::Value)?;
                     state.pop(Operand::Value)?;
                 }
@@ -605,6 +649,7 @@ impl Analysis<'_, '_> {
                 XS_CODE_RUN_1 => state.run(operand, self.budget)?,
                 XS_CODE_BRANCH_1 | XS_CODE_BRANCH_ELSE_1 => {
                     require(matches!(pending, Pending::None))?;
+                    require(pending_assignments == 0)?;
                     require((1..=127).contains(&operand) && next + operand < entry.end)?;
                     if op == XS_CODE_BRANCH_ELSE_1 {
                         state.pop(Operand::Value)?;
@@ -753,6 +798,61 @@ mod tests {
         mismatched.insert(8, XS_CODE_POP as u8);
         mismatched[5] += 1;
         assert_eq!(metadata(&mismatched), Err(Refusal::Malformed));
+    }
+
+    #[test]
+    fn scoped_assignment_checks_the_lvalue_below_the_rhs() {
+        let code = [
+            XS_CODE_BEGIN_STRICT as u8,
+            0,
+            XS_CODE_EVAL_REFERENCE as u8,
+            1,
+            0,
+            XS_CODE_EVAL_REFERENCE as u8,
+            2,
+            0,
+            XS_CODE_GET_VARIABLE as u8,
+            2,
+            0,
+            XS_CODE_SET_VARIABLE as u8,
+            1,
+            0,
+            XS_CODE_SET_RESULT as u8,
+            XS_CODE_RETURN as u8,
+        ];
+        let check =
+            |code: &[u8]| rooted_metadata(code, 2, &mut VerifierBudget::new(100_000, 100_000));
+        assert!(check(&code).is_ok());
+        let mut wrong_target = code;
+        wrong_target[12] = 2;
+        assert_eq!(check(&wrong_target), Err(Refusal::Malformed));
+        let mut missing_reference = code.to_vec();
+        missing_reference.drain(2..5);
+        assert_eq!(check(&missing_reference), Err(Refusal::Malformed));
+    }
+
+    #[test]
+    fn global_var_hoist_clears_the_old_scope() {
+        let mut code = vec![
+            XS_CODE_BEGIN_STRICT as u8,
+            0,
+            XS_CODE_RESERVE_1 as u8,
+            1,
+            XS_CODE_NEW_LOCAL as u8,
+            1,
+            0,
+            XS_CODE_UNDEFINED as u8,
+            XS_CODE_VAR_LOCAL_1 as u8,
+            1,
+            XS_CODE_POP as u8,
+            XS_CODE_EVAL_ENVIRONMENT as u8,
+            XS_CODE_UNDEFINED as u8,
+            XS_CODE_SET_RESULT as u8,
+            XS_CODE_RETURN as u8,
+        ];
+        assert!(metadata(&code).is_ok());
+        code.splice(12..13, [XS_CODE_GET_LOCAL_1 as u8, 1]);
+        assert_eq!(metadata(&code), Err(Refusal::Malformed));
     }
 
     #[test]

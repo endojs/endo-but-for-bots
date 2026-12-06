@@ -82,6 +82,8 @@ pub struct CompartmentEnvironment {
     /// Empty for every environment but a guest compartment's. The host
     /// `Compartment` API has no `globalLexicals` option.
     pub(super) global_lexicals: std::collections::HashMap<u16, crate::value::SlotIndex>,
+    /// Trusted creation occurrence for a native child trial environment.
+    pub(super) native_child_id: Option<u32>,
     pub(super) owner: Option<std::rc::Weak<()>>,
     /// Which intrinsic names may be BOUND as globals in this environment --
     /// the live filter, and the authority: `interp/link.rs` consults exactly
@@ -115,6 +117,7 @@ impl CompartmentEnvironment {
             global_obj,
             global_props: Default::default(),
             global_lexicals: Default::default(),
+            native_child_id: None,
             binding_names: Default::default(),
             globals_caught_up_at: None,
             may_have_unrecorded_global_properties: false,

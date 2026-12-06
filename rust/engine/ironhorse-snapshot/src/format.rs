@@ -243,7 +243,9 @@ pub const IRONHORSE_MAGIC: [u8; 4] = *b"IRON";
 /// maximum byte length, and a `TARR` or `DVIW` length of `u32::MAX` marks a
 /// view that tracks its buffer's length. A machine with no resizable buffer
 /// writes the format-25 payloads under the new stamp.
-pub const IRONHORSE_FORMAT_VERSION: u32 = 26;
+/// Format 27 adds the optional native child trial extension to shared FUNC
+/// (row schema 7). Ordinary containers cannot adopt trial child history.
+pub const IRONHORSE_FORMAT_VERSION: u32 = 27;
 
 /// The oldest format version this reader still decodes. Version-1
 /// containers predate the version-2 stamp; every version-1 writer in

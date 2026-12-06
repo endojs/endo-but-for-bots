@@ -5001,6 +5001,18 @@ pub(crate) fn check_machine_image_bounds(image: &MachineImage) -> Result<(), Sna
         .function_state
         .shared
         .as_ref()
+        .is_some_and(|s| s.native_children.is_some())
+        && image.version.format_version < 27
+    {
+        return Err(SnapshotError::Corrupt(
+            "native child history requires format 27",
+        ));
+    }
+
+    if image
+        .function_state
+        .shared
+        .as_ref()
         .is_some_and(|s| !s.host_functions.is_empty())
         && image.version.format_version < 22
     {

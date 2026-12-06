@@ -50,6 +50,9 @@ impl Interp {
         strict: bool,
         field: bool,
     ) -> Result<Slot, Step> {
+        if self.native_child_history.is_some() {
+            return Err(self.native_child_source_refusal());
+        }
         // Whether this is a direct eval (its declaration instantiation observes
         // the caller's lexical environment). Captured before the nested-frame
         // setup clears `eval_direct`.
@@ -134,6 +137,29 @@ impl Interp {
         let eval_names =
             crate::symbols::parse_symbols_checked(&compiled.symbols).map_err(Step::Host)?;
         let code = self.relink_program_symbols(&compiled.bytecode, &eval_names)?;
+        self.run_nested_program(code, is_direct, true)
+    }
+
+    pub(super) fn run_mapped_child_script(
+        &mut self,
+        bytecode: &[u8],
+        names: &[SymbolName],
+    ) -> Result<Slot, Step> {
+        if bytecode.first().copied() != Some(Opcode::XS_CODE_BEGIN_STRICT as u8) {
+            return Err(Step::Host(Halt::EngineInvariant(
+                "delivery:mapped-script-entry",
+            )));
+        }
+        let code = self.relink_program_symbols(bytecode, names)?;
+        self.run_nested_program(code, false, false)
+    }
+
+    fn run_nested_program(
+        &mut self,
+        code: Vec<u8>,
+        is_direct: bool,
+        eval_hoist: bool,
+    ) -> Result<Slot, Step> {
         // The symbol table and intrinsic prototypes are machine-wide, but
         // globals are per environment. Catch this global up from its binding
         // history even when a sibling advanced the shared surface floor first.
@@ -201,10 +227,9 @@ impl Interp {
         // The unit's declaration-instantiation hoist observes the direct/indirect
         // distinction (only a direct eval sees the caller's global lexicals).
         self.direct_eval_hoist = is_direct;
-        // EvalDeclarationInstantiation passes `D = true` for a direct *and* an
-        // indirect eval, so a global `var` this unit creates is configurable
-        // (deletable) — unlike a Script's, which is not.
-        self.eval_program_hoist = true;
+        // Eval declarations create configurable global properties. Mapped
+        // Scripts go through ordinary program declaration instantiation.
+        self.eval_program_hoist = eval_hoist;
         self.active_segment = Some(segment);
 
         let halt = self.dispatch_at(&buf[..], 0, 0);
@@ -327,6 +352,17 @@ impl Interp {
         argc: usize,
         code: &[u8],
     ) -> Result<Slot, Step> {
+        if self.native_child_history.is_some() {
+            for i in 0..argc {
+                let argument = self
+                    .stack
+                    .get(base + 4 + i)
+                    .copied()
+                    .unwrap_or_else(Slot::undefined);
+                self.to_string_units(code, argument)?;
+            }
+            return Err(self.native_child_source_refusal());
+        }
         // The function-head grammar per kind. The trailing `anonymous` is the
         // spec's dynamic-function name; the `.name` the returned function
         // reports comes from compiling this head.

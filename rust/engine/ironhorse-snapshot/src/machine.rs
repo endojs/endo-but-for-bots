@@ -280,29 +280,35 @@ impl MachineSnapshot for Interp {
 
     fn snapshot_image(&self, signature: &Signature) -> Result<GatedImage, MachineSnapshotError> {
         self.persist_gate()?;
-        signature.check_boot()?;
-        let image = ungated_image(self, signature);
-        // The id-space audit: with
-        // string keys living in the NAME table and symbol keys traveling
-        // in the SYMB table, a LIVE machine cannot store an id outside
-        // both — ids only ever come from minting. Finding one would mean
-        // this process corrupted its own tables; refuse rather than hand
-        // out the contradiction. Asked of the IMAGE, so the witness is
-        // what a store or blob would actually hold, and asked here so
-        // the gate and the store verbs admit the same images.
-        if image.stored_unregistered_key_id().is_some() {
-            return Err(MachineSnapshotError::Snapshot(SnapshotError::Corrupt(
-                "stored property id outside the name and symbol-key tables",
-            )));
-        }
-        Ok(GatedImage::new(image)?)
+        snapshot_image_after_gate(self, signature)
     }
 }
 
+fn snapshot_image_after_gate(
+    interp: &Interp,
+    signature: &Signature,
+) -> Result<GatedImage, MachineSnapshotError> {
+    signature.check_boot()?;
+    let image = ungated_image(interp, signature);
+    // The id-space audit: with
+    // string keys living in the NAME table and symbol keys traveling
+    // in the SYMB table, a LIVE machine cannot store an id outside
+    // both — ids only ever come from minting. Finding one would mean
+    // this process corrupted its own tables; refuse rather than hand
+    // out the contradiction. Asked of the IMAGE, so the witness is
+    // what a store or blob would actually hold, and asked here so
+    // the gate and the store verbs admit the same images.
+    if image.stored_unregistered_key_id().is_some() {
+        return Err(MachineSnapshotError::Snapshot(SnapshotError::Corrupt(
+            "stored property id outside the name and symbol-key tables",
+        )));
+    }
+    Ok(GatedImage::new(image)?)
+}
+
 /// Build the plain-data image of `interp` WITHOUT consulting the persist
-/// gate: the body of [`MachineSnapshot::snapshot_image`], and its only
-/// caller. Private on purpose: nothing in
-/// this crate hands out an image of a machine the gate has not seen.
+/// gate. Only `snapshot_image_after_gate` calls it after applying the
+/// ordinary container gate or the trusted publication gate.
 fn ungated_image(interp: &Interp, signature: &Signature) -> MachineImage {
     // The carried atoms (see the suspend-point contract): arenas +
     // stack + the name table + meter, plus the side-table ledger's
@@ -508,10 +514,21 @@ crate::snapshot_roster::snapshot_payloads!(define_restore_steps);
 pub fn image_to_interp(
     snapshot: ValidatedSnapshot,
 ) -> Result<Interp, crate::format::SnapshotError> {
+    image_to_interp_inner(snapshot, false)
+}
+
+fn image_to_interp_inner(
+    snapshot: ValidatedSnapshot,
+    publication: bool,
+) -> Result<Interp, SnapshotError> {
     let image = snapshot.into_image();
     let meter = image.meter.to_state();
     let (slots, chunks) = image.try_to_arenas()?;
-    let mut interp = Interp::begin_restore();
+    let mut interp = if publication {
+        Interp::begin_publication_restore()
+    } else {
+        Interp::begin_restore()
+    };
     interp
         .restore_snapshot_state(slots, chunks, image.stack, image.names, meter)
         .map_err(|_| SnapshotError::Corrupt("arena restore failed"))?;
@@ -1266,7 +1283,18 @@ fn begin_store_core(
     // interrupt the image mid-walk (a property-index synchronization,
     // say), so the machine cannot travel back as a usable one beside an
     // error, and the error is the old store's, not this one's.
-    let image = match interp.snapshot_image(signature) {
+    let image = if publication.is_some() {
+        if !interp.is_publication_quiescent() {
+            Err(MachineSnapshotError::NotQuiescent)
+        } else if let Some(row) = interp.stored_unpersistable_row_for_publication(false) {
+            Err(MachineSnapshotError::PendingStateUnsupported { row })
+        } else {
+            snapshot_image_after_gate(interp, signature)
+        }
+    } else {
+        interp.snapshot_image(signature)
+    };
+    let image = match image {
         Ok(image) => image,
         Err(MachineSnapshotError::NotQuiescent) => {
             return Err(StoreError::MachineNotQuiescent);
@@ -1495,7 +1523,12 @@ fn checkpoint_to_store_core(
     if !quiescent {
         return Err(StoreError::MachineNotQuiescent);
     }
-    if let Some(row) = interp.stored_unpersistable_row_at_checkpoint() {
+    let unpersistable = if publication.is_some() {
+        interp.stored_unpersistable_row_for_publication(true)
+    } else {
+        interp.stored_unpersistable_row_at_checkpoint()
+    };
+    if let Some(row) = unpersistable {
         return Err(StoreError::PendingStateUnsupported { row });
     }
     let stored = store.manifest()?;
@@ -1973,8 +2006,11 @@ fn resume_store_core(
     }
     crate::store::check_open_gates(&manifest, expected_sig)?;
     let (image, small_state_len) = crate::store::store_to_image_at(store, &manifest)?;
-    let interp = image_to_interp(ValidatedSnapshot::from_validated_image(image))
-        .map_err(StoreError::Snapshot)?;
+    let interp = image_to_interp_inner(
+        ValidatedSnapshot::from_validated_image(image),
+        expected.is_some(),
+    )
+    .map_err(StoreError::Snapshot)?;
     // Restore can normalize older payloads; preserve that dirt until committed.
     let snapshot_baseline = interp.snapshot_baseline();
     // The list was built from the stored one; keep what restore itself
@@ -2307,6 +2343,17 @@ fn attach_lazy_store<S: HeapStore + 'static>(
     publication_lease: Option<std::sync::Arc<()>>,
 ) -> Result<StoreSession, StoreError> {
     let indexed_publication = publication_lease.is_some();
+    if small
+        .function_state
+        .shared
+        .as_ref()
+        .is_some_and(|shared| shared.native_children.is_some())
+        && manifest.version.format_version < 27
+    {
+        return Err(StoreError::Snapshot(SnapshotError::Corrupt(
+            "native child history requires format 27",
+        )));
+    }
     let record_lease = if indexed_publication {
         publication_lease
     } else if store.borrow().supports_slot_records() {
@@ -2471,7 +2518,11 @@ fn attach_lazy_store<S: HeapStore + 'static>(
         let (slots, chunks, backing_authority) = arenas.map_err(|_| {
             StoreError::Snapshot(SnapshotError::Corrupt("invalid lazy arena metadata"))
         })?;
-        let mut interp = Interp::begin_restore();
+        let mut interp = if indexed_publication {
+            Interp::begin_publication_restore()
+        } else {
+            Interp::begin_restore()
+        };
         interp
             .restore_snapshot_state(
                 slots,
@@ -2888,6 +2939,35 @@ mod tests {
 
     fn sig() -> Signature {
         Signature::new("ironhorse-worker-v1")
+    }
+
+    #[test]
+    fn native_child_history_cannot_enter_ordinary_restore() {
+        use ironhorse_vm::snapshot_api::NativeChildSnapshot;
+
+        let mut image = Interp::new_native_child_delivery()
+            .snapshot_image_for_testing(&sig())
+            .unwrap();
+        image.function_state.shared.as_mut().unwrap().native_children = Some(NativeChildSnapshot {
+            root: 0,
+            catalog_digest: [1; 32],
+            next_child: 1,
+            environment_identities: Vec::new(),
+            associations: Vec::new(),
+            lexicals: Vec::new(),
+        });
+        let version = image.version.format_version;
+        image.version.format_version = 26;
+        assert_eq!(
+            crate::image::check_machine_image_bounds(&image),
+            Err(SnapshotError::Corrupt(
+                "native child history requires format 27"
+            ))
+        );
+        image.version.format_version = version;
+        let publication = ValidatedSnapshot::from_validated_image(image.clone());
+        assert!(image_to_interp_inner(publication, true).is_ok());
+        assert!(image_to_interp(ValidatedSnapshot::from_validated_image(image)).is_err());
     }
 
     // Exercise the structured restore boundary directly: these corrupt rows

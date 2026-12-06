@@ -44,6 +44,9 @@
 //! within row release 6: the buffer and view rows gain a resizable buffer's
 //! maximum and the length-tracking view sentinel, and the 37 → 38 step is an
 //! identity restamp.
+//! Row release 7 (container format 27, store schema 39) adds the optional
+//! native-child trial publication extension to FUNC. The 38 → 39 step is
+//! an identity restamp because older histories carry no child extension.
 //! Row release 1 records the
 //! existing format 20/store 31 contract without changing persisted bytes.
 //!

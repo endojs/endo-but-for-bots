@@ -707,13 +707,11 @@ mod tests {
             // FUNC's shared extension carries environment/lease identities and
             // pending report candidates. Rc/Weak policy is rebuilt on adoption.
             "inactive_environments",
-            // The guest `Compartment` instance-to-environment table. It holds
-            // cross-crank state and rides NO section: a machine holding a live
-            // guest compartment is refused at the persist gate by presence
-            // (`Interp::stored_unpersistable_row_inner`), which is what
-            // accounts for it here. `designs/ironhorse-guest-compartment.md`
-            // § 7 specifies the table that would let it travel.
+            // FUNC's native child extension carries association and creation
+            // history only for a trial publication store. Legacy machines
+            // still refuse live guest compartments at the persist gate.
             "guest_compartments",
+            "native_child_history",
             "identity_roots",
             "restored_leases",
             "restored_environment_leases",
@@ -1045,7 +1043,8 @@ mod tests {
         assert_ne!(realm_fields(&extended), fields);
         // Global head is boot-fingerprinted; its derived property map is rebuilt
         // from slots. PRMS carries the unhandled reason. Owner/global-names/compiler
-        // are host configuration; shared boot is explicitly unpersistable.
+        // are host configuration. Native child identity and global lexical
+        // bindings travel only in the trial publication extension to FUNC.
         // `globals_caught_up_at` is a cache a restore starts empty: its
         // answer is recomputed from the persisted name table and binding
         // history the first time it is asked.
@@ -1060,6 +1059,7 @@ mod tests {
                 "global_obj",
                 "global_props",
                 "global_lexicals",
+                "native_child_id",
                 "binding_names",
                 "globals_caught_up_at",
                 "may_have_unrecorded_global_properties",

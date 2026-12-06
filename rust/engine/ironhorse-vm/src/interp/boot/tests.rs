@@ -142,6 +142,7 @@ const FRESH_ORDER: &[&str] = &[
     "collections",
     "mutable_maps",
     "side_refs",
+    "native_child_history",
     "guest_compartments",
     "compartment_proto",
     "map_proto",

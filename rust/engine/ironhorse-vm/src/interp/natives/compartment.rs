@@ -56,7 +56,8 @@ impl Interp {
         argc: usize,
         options: Slot,
     ) -> Result<Slot, Step> {
-        if self.meter.delivery.is_some() {
+        let child_trial = self.native_child_catalog().is_some();
+        if !child_trial && (self.meter.delivery.is_some() || self.native_child_history.is_some()) {
             return Err(Step::Host(Halt::Refused("delivery:guest-compartment")));
         }
         let options = if argc == 0 {
@@ -99,6 +100,20 @@ impl Interp {
             }
         }
         let previous = self.current_environment_id();
+        // Choose the occurrence after argument getters have returned, so a
+        // reentrant construction cannot reuse an occurrence.
+        let child = if child_trial {
+            let (_, _, next) = self
+                .native_child_history
+                .expect("active child delivery history");
+            if previous != self.realm.global_object() || !(1..=2).contains(&next) {
+                return Err(Step::Host(Halt::Refused("delivery:child-creation")));
+            }
+            Some(next)
+        } else {
+            None
+        };
+
         // A machine with a guest compartment IS a machine whose compartments
         // share one realm, whatever built it. `Machine` sets this at
         // construction (`new_shared_realm_machine_configured`); a default
@@ -147,7 +162,9 @@ impl Interp {
             for _ in 0..vm.slots.live_count().saturating_sub(live_before) {
                 vm.meter.tick_slot_alloc();
             }
-            vm.inherit_compiler(previous);
+            if !child_trial {
+                vm.inherit_compiler(previous);
+            }
             for (id, value) in endowments {
                 vm.meter.tick_slot_alloc(); // the global property
                 if !vm.define_global_id(id, value) {
@@ -162,8 +179,18 @@ impl Interp {
             }
             vm.meter.tick_slot_alloc(); // the instance
             let instance = vm.slots.alloc(Slot::instance(vm.compartment_proto));
-            vm.guest_compartments
-                .insert(instance, GuestCompartmentData { global, lease });
+            vm.environment.native_child_id = child;
+            vm.guest_compartments.insert(
+                instance,
+                GuestCompartmentData {
+                    global,
+                    lease,
+                    id: child,
+                },
+            );
+            if let Some(child) = child {
+                vm.native_child_history.as_mut().expect("child history").2 = child + 1;
+            }
             Ok::<Slot, Step>(Slot::of(Kind::Reference, Payload::Reference(instance)))
         }));
 
@@ -395,24 +422,58 @@ impl Interp {
         Ok(Slot::of(Kind::Reference, Payload::Reference(global)))
     }
 
-    /// `Compartment.prototype.evaluate(source)`: compile and run `source` as a
-    /// Script in the receiver's environment.
-    ///
-    /// The environment is switched for the duration and restored on BOTH
-    /// paths, so a guest exception surfaces in the calling compartment with
-    /// its own environment intact. A non-string argument is coerced, as
-    /// `eval`'s is not -- `evaluate` is not `eval`, and XS coerces.
+    /// Run a Script in the branded receiver's environment. The child trial
+    /// accepts exact verified mappings. The legacy bridge coerces and compiles
+    /// its source. Both restore the caller's environment on guest completion.
     pub(in crate::interp) fn compartment_evaluate(
         &mut self,
         code: &[u8],
         this: Slot,
         source: Slot,
     ) -> Result<Slot, Step> {
+        if self.native_child_history.is_some() {
+            return self.evaluate_mapped_child(this, source);
+        }
         let (units, previous) = self.enter_compartment_evaluate(code, this, source)?;
         // Compartment source is always strict: `fxPrepareCompartmentFunction`
         // compiles the compartment's evaluators in strict mode, and every
         // corpus case that reaches `evaluate` is `onlyStrict`.
         let result = self.eval_source(&units, true);
+        self.leave_compartment_evaluate(previous);
+        result
+    }
+
+    #[inline(never)]
+    fn evaluate_mapped_child(&mut self, this: Slot, source: Slot) -> Result<Slot, Step> {
+        let instance = self.compartment_of(this, "evaluate")?;
+        let (Kind::String, Payload::String(offset)) = (source.kind, source.value) else {
+            return Err(self.catchable_type_error_msg("source must be a String".into()));
+        };
+        let raw = crate::aot::mapped_script_lookup_raw(self.str_len(offset))
+            .map_err(|_| self.catchable_range_error_msg("source too long".into()))?;
+        self.charge_and_check(raw)?;
+        let Some(catalog) = self.native_child_catalog() else {
+            return Err(self.native_child_source_refusal());
+        };
+        let units = self.str_units(offset);
+        let child = &self.guest_compartments[&instance];
+        let global = child.global;
+        let Some(id) = child.id else {
+            return Err(self.native_child_source_refusal());
+        };
+        if self
+            .environment_context(global)
+            .and_then(|env| env.native_child_id)
+            != Some(id)
+        {
+            return Err(self.native_child_source_refusal());
+        }
+        let Some(script) = catalog.lookup(id, &units) else {
+            return Err(self.native_child_source_refusal());
+        };
+        let previous = self.current_environment_id();
+        self.activate_environment(global).map_err(Step::Host)?;
+        let result = self.run_mapped_child_script(script.bytecode, script.names);
         self.leave_compartment_evaluate(previous);
         result
     }
