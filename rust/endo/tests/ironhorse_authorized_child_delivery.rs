@@ -14,6 +14,8 @@ use serde_json::Value;
 
 #[path = "ironhorse_authorized_child_delivery/admission.rs"]
 mod admission;
+#[path = "ironhorse_authorized_child_delivery/reject_throw.rs"]
+mod reject_throw;
 #[path = "ironhorse_authorized_child_delivery/writer_exit.rs"]
 mod writer_exit;
 
