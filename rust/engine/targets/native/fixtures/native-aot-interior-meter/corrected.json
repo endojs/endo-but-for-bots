@@ -1,0 +1,36 @@
+{
+  "dispatches_before_first_loop_test": 127,
+  "loop_residual_raw": 5717400,
+  "first_run_reconstruction": {
+    "budget_whole": 19723,
+    "loop_iterations": 4096,
+    "failing_iteration": 751,
+    "site": {
+      "entry": "child",
+      "pc": 502,
+      "kind": "call-entry"
+    },
+    "dispatch_ordinal": 19638,
+    "last_settled_dispatch_ordinal": 19627,
+    "attempted_raw": 1292713368,
+    "attempted_whole": 19725,
+    "last_settled_raw": 1291992472,
+    "settled_delta_raw": 720896
+  },
+  "holdout_prediction": {
+    "budget_whole": 45735,
+    "loop_iterations": 4096,
+    "failing_iteration": 1751,
+    "site": {
+      "entry": "child",
+      "pc": 518,
+      "kind": "backward-branch"
+    },
+    "dispatch_ordinal": 45653,
+    "last_settled_dispatch_ordinal": 45644,
+    "attempted_raw": 2997632408,
+    "attempted_whole": 45740,
+    "last_settled_raw": 2997042584,
+    "settled_delta_raw": 589824
+  }
+}
