@@ -141,3 +141,155 @@ fn capture_cells(
     }
     Ok(cells)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ironhorse_compile::{aot_producer::envelope, compile_atoms_goal, Goal};
+    use ironhorse_vm::{
+        aot::{
+            compiled_rooted_metadata, rooted_source_digest, SourceBinding, ROOTED_PROFILE,
+            TRUSTED_SCRIPT_CONTEXT,
+        },
+        parse_symbols_checked,
+    };
+
+    #[test]
+    fn callable_binding_checks_before_using_retained_code() {
+        let source = include_str!(
+            "../../targets/native/fixtures/native-aot-closure-restart/ordinary-seed.js"
+        );
+        let (code, symbols) = compile_atoms_goal(source, Goal::Script, true).unwrap();
+        let atoms = parse_symbols_checked(&symbols).unwrap();
+        let source: Vec<_> = source.encode_utf16().collect();
+        let metadata = compiled_rooted_metadata(&code, &symbols).unwrap();
+        let wire = envelope(
+            ROOTED_PROFILE,
+            rooted_source_digest(&source).unwrap(),
+            &code,
+            &symbols,
+            &metadata,
+        );
+        let artifact = VerifiedRootedScript::verify(&wire).unwrap();
+        let binding = SourceBinding {
+            artifact_id: *artifact.artifact_id(),
+            context: TRUSTED_SCRIPT_CONTEXT,
+            entry: 0,
+            source: &source,
+        };
+        let authorized = artifact.authorize_root(&binding, &source).unwrap();
+        let mut vm = Interp::new();
+        assert!(matches!(
+            collect_rooted_callables(&vm, &authorized),
+            Err(SnapshotError::Corrupt(
+                "expected quiescent standalone callables in one retained segment"
+            ))
+        ));
+        let root = vm.standalone_snapshot_global().unwrap();
+        assert!(matches!(
+            collect_child_callables(&vm, &artifact, root, 1),
+            Err(SnapshotError::Corrupt(
+                "expected quiescent callables in the mapped child environment"
+            ))
+        ));
+        assert!(matches!(
+            collect_callables(&vm, &artifact, &[], Vec::new()),
+            Err(SnapshotError::Corrupt(
+                "closure restart symbol relocation failed"
+            ))
+        ));
+        vm.link_intrinsics(&atoms);
+        let linked = artifact.restore_linked(vm.program_symbol_names()).unwrap();
+        assert!(matches!(
+            collect_callables(&vm, &artifact, &[], Vec::new()),
+            Err(SnapshotError::Corrupt(
+                "linked cache differs from the verified artifact"
+            ))
+        ));
+        let entry = artifact.entry(1).unwrap();
+        let mut body = StandaloneBodyBinding {
+            owner: SlotIndex::NULL,
+            environment: SlotIndex::NULL,
+            home: SlotIndex::NULL,
+            start: 0,
+            length: 0,
+            arity: 0,
+        };
+        assert!(matches!(
+            collect_callables(&vm, &artifact, &linked, vec![body]),
+            Err(SnapshotError::Corrupt(
+                "callable does not name a verified entry"
+            ))
+        ));
+        body.start = entry.start as usize;
+        body.length = (entry.end - entry.start) as usize;
+        body.arity = u32::from(linked[body.start + 1]);
+        assert!(matches!(
+            collect_callables(&vm, &artifact, &linked, vec![body]),
+            Err(SnapshotError::Corrupt("callable owner is not live"))
+        ));
+        body.owner = root;
+        body.home = root;
+        assert!(matches!(
+            collect_callables(&vm, &artifact, &linked, vec![body]),
+            Err(SnapshotError::Corrupt(
+                "callable has incompatible runtime metadata"
+            ))
+        ));
+    }
+
+    #[test]
+    fn capture_list_requires_its_exact_live_mutable_layout() {
+        let environment = SlotIndex(0);
+        let behavior = SlotIndex(1);
+        let capture = SlotIndex(2);
+        let cell = SlotIndex(3);
+        let mut slots = [
+            Slot::instance(SlotIndex::NULL),
+            Slot::of(Kind::Uninitialized, Payload::None),
+            Slot::of(Kind::Closure, Payload::Reference(cell)),
+            Slot::integer(7),
+        ];
+        slots[0].next = behavior;
+        slots[1].next = capture;
+        let inspect = |environment, count, slots: &[Slot]| {
+            capture_cells(environment, count, |index| {
+                slots.get(index.0 as usize).copied()
+            })
+        };
+        assert_eq!(inspect(environment, 1, &slots).unwrap(), vec![cell]);
+        assert!(matches!(
+            inspect(SlotIndex::NULL, 1, &slots),
+            Err(SnapshotError::Corrupt(
+                "callable has no live closure environment"
+            ))
+        ));
+        assert!(matches!(
+            inspect(environment, 1, &slots[..1]),
+            Err(SnapshotError::Corrupt(
+                "closure environment has no behavior slot"
+            ))
+        ));
+        assert!(matches!(
+            inspect(environment, 1, &slots[..2]),
+            Err(SnapshotError::Corrupt("capture slot is not live"))
+        ));
+        assert!(matches!(
+            inspect(environment, 1, &slots[..3]),
+            Err(SnapshotError::Corrupt(
+                "capture does not refer to a live mutable cell"
+            ))
+        ));
+        assert!(matches!(
+            inspect(environment, 0, &slots),
+            Err(SnapshotError::Corrupt(
+                "capture list exceeds the verified entry layout"
+            ))
+        ));
+        slots[2] = Slot::integer(0);
+        assert!(matches!(
+            inspect(environment, 1, &slots),
+            Err(SnapshotError::Corrupt("capture is not a cell reference"))
+        ));
+    }
+}
