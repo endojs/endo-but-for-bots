@@ -180,6 +180,11 @@ With a single reusable span in a dense 128 MiB history, preflight still
 [reads all 2,048 extents](targets/native/evidence/m4/chunk-free-spans/README.md).
 The [next storage trial](spec/registries/native-chunk-free-spans.md) must find the same
 span as the resident allocator and bound work even for a miss.
+On the [bundled SQLite prototype](targets/native/evidence/m4/chunk-free-spans/prototype/README.md),
+a prefix directory used 239 VM instructions for a constrained hit over 8,192 competing
+size groups. The per-size SQL table took 24,605 for that case and was cheaper on simpler
+lookups and split updates. Qualifying either representation requires atomic maintenance
+with the chunk rows and the same view of free space throughout a staged delivery.
 On the [128 MiB SQLite wake](targets/native/evidence/m4/chunk-residency/README.md),
 cold attachment occupied 128.92 MiB in the process allocator with 14.50 MiB resident.
 A 12-byte append doubled the backing vector's capacity on this machine.

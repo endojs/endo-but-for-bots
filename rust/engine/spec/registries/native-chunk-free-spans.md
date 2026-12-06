@@ -117,3 +117,8 @@ Identify work moved into certification, compaction, cold open, export, or
 close.
 A benefit measured at the raw arena boundary does not establish a
 publication or storage-device bound.
+
+The [SQLite lookup prototype](../../targets/native/evidence/m4/chunk-free-spans/prototype/README.md)
+compares direct selection, per-size minima, and a size-prefix directory.
+Use its competing-order cases, equal-size ties, and update costs when qualifying a
+publication-backed implementation.
