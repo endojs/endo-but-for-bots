@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Inventory and inherited smoke observations for the IronHorse native pilot."""
+"""Inventory, inherited smoke and pilot observations for native IronHorse."""
 
 import argparse
 import hashlib
@@ -110,36 +110,46 @@ def audit_inventory(inventory, current):
 def audit_recipe(recipe, owned):
     requirements = recipe["requirements"]
     require(recipe["state"] == "provisional", "this gate has only provisional evidence")
-    expected_smoke = {
-        "IH-U8H-SEM-1": ["native-semantics"],
-        "IH-U8H-WORK-1": [],
-        "IH-U8H-RESUME-1": ["sqlite-lifecycle"],
+    expected = {
+        "smoke": {
+            "IH-U8H-SEM-1": ["native-semantics"],
+            "IH-U8H-WORK-1": [],
+            "IH-U8H-RESUME-1": ["sqlite-lifecycle"],
+        },
+        "pilot": {
+            "IH-U8H-SEM-1": ["sqlite-small", "sqlite-large"],
+            "IH-U8H-WORK-1": ["vm-work", "sqlite-small", "sqlite-large"],
+            "IH-U8H-RESUME-1": ["sqlite-small", "sqlite-large"],
+        },
     }
-    require({req: obligation["smoke"] for req, obligation in requirements.items()}
-            == expected_smoke
-            and recipe["smoke"].keys() == {"native-semantics", "sqlite-lifecycle"},
-            "required inherited smoke controls missing or mapped differently")
+    for mode, mappings in expected.items():
+        names = {name for witnesses in mappings.values() for name in witnesses}
+        require({req: obligation[mode] for req, obligation in requirements.items()} == mappings
+                and recipe[mode].keys() == names,
+                f"required {'inherited ' if mode == 'smoke' else ''}{mode} "
+                "controls missing or mapped differently")
     for path, mapping in owned.items():
         ids = mapping["requirements"]
         require(mapping["owner"] and ids and set(ids) <= requirements.keys(),
                 f"invalid owner or recipe mapping: {path}")
     covered = {item for mapping in owned.values() for item in mapping["requirements"]}
     require(covered == requirements.keys(), "requirements and ownership mapping disagree")
-    referenced = set()
     for req, obligation in requirements.items():
         node = obligation["node"]
         document = (ENGINE / "spec/nodes" / f"{node}.md").read_text()
         require(re.search(rf"\b{re.escape(req)}\b", document),
                 f"requirement missing from graph node: {req}")
         require(obligation["pending"], f"pending witness missing: {req}")
-        referenced.update(obligation["smoke"])
-    require(referenced == recipe["smoke"].keys(), "smoke mappings and witnesses disagree")
-    for name, witness in recipe["smoke"].items():
+    for name, witness in (recipe["smoke"] | recipe["pilot"]).items():
         for field in ("manifest", "lock", "source"):
             require((ROOT / witness[field]).is_file(), f"{name}: missing {field}")
+        for path in witness.get("helpers", []):
+            require((ROOT / path).is_file(), f"{name}: missing helper {path}")
         source = (ROOT / witness["source"]).read_text()
-        require(re.search(rf"\bfn\s+{re.escape(witness['case'])}\s*\(", source),
-                f"{name}: named smoke test missing from source")
+        case = witness["case"].split("::")[-1]
+        require(re.search(rf"\bfn\s+{re.escape(case)}\s*\(", source),
+                f"{name}: named {'pilot' if name in recipe['pilot'] else 'smoke'} "
+                "test missing from source")
 
 
 def load():
@@ -151,14 +161,24 @@ def load():
 
 
 def cargo_test(witness):
+    cwd = Path(witness.get("cwd", "."))
+    manifest = Path(witness["manifest"]).relative_to(cwd)
     args = [
-        "cargo", "test", "--locked", "--manifest-path", witness["manifest"],
+        "cargo", "test", "--locked", "--manifest-path", str(manifest),
         "--color", "never", "--message-format=json", "-p", witness["package"],
-        "--test", witness["suite"],
     ]
+    if witness.get("release"):
+        args.append("--release")
     if witness["features"]:
         args.extend(["--features", ",".join(witness["features"])])
-    return [*args, witness["case"], "--", "--exact"]
+    if witness.get("kind") == "lib":
+        args.append("--lib")
+    else:
+        args.extend(["--test", witness["suite"]])
+    args.extend([witness["case"], "--", "--exact"])
+    if witness.get("ignored"):
+        args.extend(["--ignored", "--show-output"])
+    return args
 
 
 def verdict(witness, output, status):
@@ -173,6 +193,8 @@ def verdict(witness, output, status):
 
     artifacts = []
     features = {}
+    kind = witness.get("kind", "test")
+    target_source = witness.get("target_source", witness["source"])
     for line in output.splitlines():
         if not line.startswith("{"):
             continue
@@ -184,9 +206,10 @@ def verdict(witness, output, status):
         target = item["target"]
         if (
             item["executable"]
-            and target["kind"] == ["test"]
+            and target["kind"] == [kind]
+            and item["profile"]["test"]
             and target["name"] == witness["suite"]
-            and Path(target["src_path"]).resolve() == ROOT / witness["source"]
+            and Path(target["src_path"]).resolve() == ROOT / target_source
         ):
             artifacts.append(Path(item["executable"]))
     require(len(artifacts) == 1, f"{case}: exact Cargo test artifact missing or ambiguous")
@@ -244,44 +267,46 @@ def fingerprint(output):
     }
 
 
-def run(output, recipe):
+def run(output, recipe, mode="smoke"):
     require(not output.is_relative_to(ROOT), "place observations outside the repository")
     inputs = fingerprint(output)
     output.mkdir()
     observations = {}
-    for name, witness in recipe["smoke"].items():
+    for name, witness in recipe[mode].items():
         args = cargo_test(witness)
-        print(f"Running inherited smoke {name}", flush=True)
-        process = subprocess.run(args, cwd=ROOT, stdout=subprocess.PIPE,
+        cwd = witness.get("cwd", ".")
+        print(f"Running {mode} witness {name}", flush=True)
+        process = subprocess.run(args, cwd=ROOT / cwd, stdout=subprocess.PIPE,
                                  stderr=subprocess.STDOUT, check=False)
         log = output / f"{name}.log"
         log.write_bytes(process.stdout)
         observation = verdict(witness, log.read_text(errors="replace"), process.returncode)
         observations[name] = {
-            **observation, "command": args, "exit": process.returncode,
+            **observation, "command": args, "cwd": cwd, "exit": process.returncode,
             "log_sha256": digest(log),
         }
     require(inputs == fingerprint(output), "inputs changed during smoke run")
-    write_json(output / "observation.json", {"inputs": inputs, "smoke": observations})
-    print(f"Recorded {len(observations)} inherited smoke verdicts in {output}")
+    write_json(output / "observation.json", {"inputs": inputs, mode: observations})
+    print(f"Recorded {len(observations)} {mode} verdicts in {output}")
 
 
-def verify(output, recipe):
+def verify(output, recipe, mode="smoke"):
     record = read_json(output / "observation.json")
     require(record["inputs"] == fingerprint(output), "observation inputs changed")
-    require(record["smoke"].keys() == recipe["smoke"].keys(), "smoke verdicts missing or extra")
-    for name, observation in record["smoke"].items():
-        witness = recipe["smoke"][name]
+    require(record.get(mode, {}).keys() == recipe[mode].keys(), f"{mode} verdicts missing or extra")
+    for name, observation in record[mode].items():
+        witness = recipe[mode][name]
         log = output / f"{name}.log"
         require(observation["log_sha256"] == digest(log), f"{name}: log digest changed")
         replayed = {
             **verdict(witness, log.read_text(errors="replace"), observation["exit"]),
-            "command": cargo_test(witness), "exit": observation["exit"],
+            "command": cargo_test(witness), "cwd": witness.get("cwd", "."),
+            "exit": observation["exit"],
             "log_sha256": digest(log),
         }
         # JSON normalizes tuples in Cargo feature sets.
         require(observation == json.loads(json.dumps(replayed)), f"{name}: observation changed")
-    print(f"Verified {len(record['smoke'])} inherited smoke verdicts")
+    print(f"Verified {len(record[mode])} {mode} verdicts")
 
 
 def impact(query, inventory, recipe):
@@ -325,6 +350,11 @@ def impact(query, inventory, recipe):
                     name: cargo_test(recipe["smoke"][name])
                     for name in requirements[req]["smoke"]
                 },
+                "pilot_witness": {
+                    name: {"cwd": recipe["pilot"][name].get("cwd", "."),
+                           "command": cargo_test(recipe["pilot"][name])}
+                    for name in requirements[req]["pilot"]
+                },
                 "pending_witness": requirements[req]["pending"],
             }
             for req in sorted(affected)
@@ -338,7 +368,9 @@ def main():
     commands.add_parser("audit")
     commands.add_parser("impact").add_argument("query")
     for action in ("run", "verify"):
-        commands.add_parser(action).add_argument("output", type=Path)
+        observation = commands.add_parser(action)
+        observation.add_argument("output", type=Path)
+        observation.add_argument("--pilot", action="store_true")
     args = parser.parse_args()
     try:
         inventory, recipe = load()
@@ -348,9 +380,9 @@ def main():
         elif args.action == "impact":
             print(json.dumps(impact(args.query, inventory, recipe), indent=2, sort_keys=True))
         elif args.action == "run":
-            run(args.output.resolve(), recipe)
+            run(args.output.resolve(), recipe, "pilot" if args.pilot else "smoke")
         elif args.action == "verify":
-            verify(args.output.resolve(), recipe)
+            verify(args.output.resolve(), recipe, "pilot" if args.pilot else "smoke")
     except (GateError, OSError, KeyError, ValueError, subprocess.CalledProcessError) as error:
         print(error, file=sys.stderr)
         return 1

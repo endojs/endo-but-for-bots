@@ -4,18 +4,35 @@
   "requirements": {
     "IH-U8H-SEM-1": {
       "node": "native-uint8array-harden",
-      "smoke": ["native-semantics"],
-      "pending": "Independent fixed attached Uint8Array identity, overlapping writes, descriptors and descendants at all declared scales."
+      "smoke": [
+        "native-semantics"
+      ],
+      "pending": "Repeat the frozen assertions in an isolated environment and adjudicate the submitted witness.",
+      "pilot": [
+        "sqlite-small",
+        "sqlite-large"
+      ]
     },
     "IH-U8H-WORK-1": {
       "node": "native-uint8array-harden",
       "smoke": [],
-      "pending": "Independent size, indexed operation and meter counters for short/full views and fixed expando graphs, plus adverse index scan."
+      "pending": "Check materialization and aggregate scratch independently, including after SQLite resume.",
+      "pilot": [
+        "vm-work",
+        "sqlite-small",
+        "sqlite-large"
+      ]
     },
     "IH-U8H-RESUME-1": {
       "node": "native-uint8array-harden-resume",
-      "smoke": ["sqlite-lifecycle"],
-      "pending": "Independent fresh-process SQLite reopen with insufficient-budget rollback, exact replay and uninterrupted parity."
+      "smoke": [
+        "sqlite-lifecycle"
+      ],
+      "pending": "Enforce receipt refusal at the consumer boundary and compare work counters after restart.",
+      "pilot": [
+        "sqlite-small",
+        "sqlite-large"
+      ]
     }
   },
   "smoke": {
@@ -36,6 +53,59 @@
       "case": "harden_and_petrify_survive_sqlite_sleep_cycles",
       "source": "rust/endo/ironhorse-store-sqlite/tests/engine_lifecycle.rs",
       "features": []
+    }
+  },
+  "pilot": {
+    "sqlite-small": {
+      "manifest": "Cargo.toml",
+      "lock": "Cargo.lock",
+      "package": "ironhorse-store-sqlite",
+      "suite": "native_view",
+      "case": "native_view_small",
+      "source": "rust/endo/ironhorse-store-sqlite/tests/native_view.rs",
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/native_view/checks.rs"
+      ],
+      "features": [
+        "ironhorse-vm/consensus",
+        "ironhorse-vm/native-view-harden"
+      ],
+      "release": true,
+      "ignored": true
+    },
+    "sqlite-large": {
+      "manifest": "Cargo.toml",
+      "lock": "Cargo.lock",
+      "package": "ironhorse-store-sqlite",
+      "suite": "native_view",
+      "case": "native_view_large",
+      "source": "rust/endo/ironhorse-store-sqlite/tests/native_view.rs",
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/native_view/checks.rs"
+      ],
+      "features": [
+        "ironhorse-vm/consensus",
+        "ironhorse-vm/native-view-harden"
+      ],
+      "release": true,
+      "ignored": true
+    },
+    "vm-work": {
+      "cwd": "rust/engine",
+      "manifest": "rust/engine/Cargo.toml",
+      "lock": "rust/engine/Cargo.lock",
+      "package": "ironhorse-vm",
+      "suite": "ironhorse_vm",
+      "kind": "lib",
+      "case": "interp::view_work::hardening_work_is_independent_of_indexed_storage",
+      "source": "rust/engine/ironhorse-vm/src/interp/view_work.rs",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "release": true,
+      "ignored": true
     }
   }
 }

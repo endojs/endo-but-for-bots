@@ -9,5 +9,8 @@ status: open
 
 # Native Uint8Array hardening witness for IH-U8H-SEM-1
 
-The inherited smoke covers a smaller case. Fixed-view geometry, alias writes,
-descriptor preservation and descendant freezing need an independent witness.
+The pilot exercises the full geometry and descriptor matrix.
+A fresh check author received the frozen packet, but the environment still allowed access
+to implementation files.
+Reproduce the checks with enforced isolation and adjudicate the initial and adapted fixtures
+before granting independent qualification.

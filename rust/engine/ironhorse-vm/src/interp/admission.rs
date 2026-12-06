@@ -294,6 +294,8 @@ impl Interp {
         let bytes = capacity
             .checked_mul(T::CHARGE)
             .ok_or(Step::Host(Halt::HeapExhausted))?;
+        #[cfg(test)]
+        super::view_work::scratch(bytes);
         if !self.chunks.can_allocate(bytes) {
             return Err(Step::Host(Halt::HeapExhausted));
         }

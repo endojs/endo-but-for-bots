@@ -12,7 +12,14 @@ mod releases;
 pub use releases::PINNED;
 pub mod sha256;
 pub use default_keys::DEFAULT_KEYS;
-pub const COST_TABLE_VERSION: &str = "ironhorse-meter-10";
+/// Whether the experimental native Uint8Array hardening policy is active.
+pub const NATIVE_VIEW_HARDEN: bool = cfg!(feature = "native-view-harden");
+
+pub const COST_TABLE_VERSION: &str = if NATIVE_VIEW_HARDEN {
+    "ironhorse-meter-U1"
+} else {
+    "ironhorse-meter-10"
+};
 
 macro_rules! weights {
     ($($name:ident = $value:expr;)*) => {
@@ -347,7 +354,12 @@ mod tests {
     use super::*;
     #[test]
     fn frozen_release() {
-        assert_eq!(COST_TABLE_VERSION, "ironhorse-meter-10");
+        let release = if cfg!(feature = "native-view-harden") {
+            "ironhorse-meter-U1"
+        } else {
+            "ironhorse-meter-10"
+        };
+        assert_eq!(COST_TABLE_VERSION, release);
         let expected = PINNED
             .iter()
             .find(|(version, _)| *version == COST_TABLE_VERSION)

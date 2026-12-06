@@ -21,6 +21,19 @@ publication authority.
 The pinned JavaScript and Hardened JavaScript sources provide the typed-array and hardening
 background.
 
+## Experimental meter schedule
+
+The default build keeps `ironhorse-meter-10` and its existing admission and charging
+policy.
+The opt-in Cargo feature `ironhorse-vm/native-view-harden` forwards to the meter crate
+and selects the experimental `ironhorse-meter-U1` schedule.
+The meter crate owns the flag used for both native view admission and the persisted
+schedule name, so a unified Cargo feature graph selects one policy and identity.
+The experimental schedule preserves the existing cost weights and changes where the
+fixed Uint8Array hardening walk charges work.
+Container and store schemas stay as they are, and each build refuses stored machine
+state carrying the other schedule name even though the weight digests match.
+
 ## Alternatives
 
 The alternatives are to freeze indexed bytes or to charge for visiting them.

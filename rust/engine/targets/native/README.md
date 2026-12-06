@@ -51,3 +51,20 @@ A successful run records inherited semantic and SQLite lifecycle smoke.
 Independent size and work-counter checks, fresh-process restart, adverse evidence and reviewed
 acceptance remain open.
 The [graph holes](../../spec/holes/) track those obligations.
+
+## Record the native pilot
+
+The pilot runs three opt-in release tests with deterministic consensus mode and
+`native-view-harden`.
+The SQLite small and large cases check guest observations, persistence and replay.
+The VM library case checks indexed operations over the size and population matrix.
+The observation retains successful test output and the hashes of both SQLite test source files.
+
+```sh
+out=$(mktemp -d)
+python3 "$gate" run "$out/pilot" --pilot
+python3 "$gate" verify "$out/pilot" --pilot
+```
+
+These runs record provisional pilot observations.
+Independent review and the other open obligations still govern acceptance.

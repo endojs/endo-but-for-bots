@@ -46,10 +46,16 @@ jobs:
         run: |
           python3 "$GATE" run "$RUNNER_TEMP/native-smoke"
           python3 "$GATE" verify "$RUNNER_TEMP/native-smoke"
+      - name: Run the experimental native hardening matrix
+        run: |
+          python3 "$GATE" run "$RUNNER_TEMP/native-pilot" --pilot
+          python3 "$GATE" verify "$RUNNER_TEMP/native-pilot" --pilot
       - name: Preserve native observations
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ironhorse-native-smoke
-          path: ${{ runner.temp }}/native-smoke
+          name: ironhorse-native-evidence
+          path: |
+            ${{ runner.temp }}/native-smoke
+            ${{ runner.temp }}/native-pilot
           if-no-files-found: warn
