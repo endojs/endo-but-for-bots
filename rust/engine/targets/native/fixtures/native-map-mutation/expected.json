@@ -1,0 +1,1720 @@
+{
+  "e2": {
+    "trace": [
+      [
+        3,
+        [
+          true,
+          1
+        ],
+        [
+          true,
+          2
+        ],
+        [
+          true,
+          3
+        ]
+      ],
+      [
+        3,
+        [
+          true,
+          1
+        ],
+        [
+          true,
+          2
+        ],
+        [
+          true,
+          30
+        ]
+      ],
+      [
+        2,
+        [
+          true,
+          1
+        ],
+        [
+          false,
+          "undefined"
+        ],
+        [
+          true,
+          30
+        ]
+      ],
+      [
+        1,
+        [
+          false,
+          "undefined"
+        ],
+        [
+          false,
+          "undefined"
+        ],
+        [
+          true,
+          30
+        ]
+      ],
+      [
+        1,
+        [
+          false,
+          "undefined"
+        ],
+        [
+          false,
+          "undefined"
+        ],
+        [
+          true,
+          30
+        ]
+      ],
+      [
+        2,
+        [
+          true,
+          10
+        ],
+        [
+          false,
+          "undefined"
+        ],
+        [
+          true,
+          30
+        ]
+      ],
+      [
+        3,
+        [
+          true,
+          10
+        ],
+        [
+          true,
+          20
+        ],
+        [
+          true,
+          30
+        ]
+      ]
+    ],
+    "cursor": [
+      [
+        1,
+        1
+      ],
+      [
+        3,
+        30
+      ],
+      [
+        1,
+        10
+      ],
+      [
+        2,
+        20
+      ],
+      [
+        "done"
+      ]
+    ],
+    "order": [
+      [
+        3,
+        30
+      ],
+      [
+        1,
+        10
+      ],
+      [
+        2,
+        20
+      ]
+    ],
+    "ordinals": [
+      2,
+      3,
+      4
+    ]
+  },
+  "equality": {
+    "before": [
+      [
+        true,
+        "zero"
+      ],
+      [
+        true,
+        "undefined"
+      ],
+      [
+        false,
+        "undefined"
+      ],
+      [
+        true,
+        "integer"
+      ]
+    ],
+    "entries": [
+      [
+        "NaN",
+        "replacement"
+      ],
+      [
+        42,
+        "integer"
+      ],
+      [
+        0,
+        "new zero"
+      ]
+    ],
+    "size": 3
+  },
+  "live": {
+    "saved": [
+      1,
+      1
+    ],
+    "active": [
+      [
+        1,
+        10
+      ],
+      [
+        1,
+        10
+      ],
+      [
+        "done"
+      ]
+    ],
+    "exhausted": [
+      [
+        "done"
+      ],
+      [
+        "done"
+      ]
+    ],
+    "other": [
+      1,
+      99
+    ],
+    "defaultAlias": true,
+    "nativeReturn": "undefined"
+  },
+  "callbacks": {
+    "outer": [
+      [
+        1,
+        1
+      ],
+      [
+        1,
+        10
+      ],
+      [
+        3,
+        30
+      ]
+    ],
+    "inner": [
+      [
+        1,
+        10
+      ],
+      [
+        3,
+        30
+      ]
+    ],
+    "result": "undefined",
+    "abruptCalls": 1
+  },
+  "rollback": {
+    "clear": {
+      "accepted": {
+        "next": [
+          1,
+          1
+        ],
+        "outbox": [
+          41
+        ]
+      },
+      "discarded": {
+        "next": [
+          1,
+          11
+        ],
+        "outbox": [
+          42
+        ]
+      },
+      "observerBeforePublish": [
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          2
+        ]
+      ],
+      "prefixRows": [
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          22
+        ]
+      ],
+      "prefixExpectedNext": [
+        2,
+        22
+      ],
+      "frontiers": [
+        0,
+        1,
+        2
+      ],
+      "finalRows": [
+        [
+          1,
+          11
+        ]
+      ],
+      "publishedBytes": [
+        [
+          41
+        ],
+        [
+          42
+        ]
+      ]
+    },
+    "deleteReinsert": {
+      "accepted": {
+        "next": [
+          1,
+          1
+        ],
+        "outbox": [
+          41
+        ]
+      },
+      "discarded": {
+        "next": [
+          2,
+          22
+        ],
+        "outbox": [
+          42
+        ]
+      },
+      "observerBeforePublish": [
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          2
+        ]
+      ],
+      "prefixRows": [
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          22
+        ]
+      ],
+      "prefixExpectedNext": [
+        2,
+        22
+      ],
+      "frontiers": [
+        0,
+        1,
+        2
+      ],
+      "finalRows": [
+        [
+          2,
+          22
+        ],
+        [
+          1,
+          11
+        ]
+      ],
+      "publishedBytes": [
+        [
+          41
+        ],
+        [
+          42
+        ]
+      ]
+    }
+  },
+  "sparse": {
+    "queries": [
+      0,
+      2,
+      3,
+      8,
+      9,
+      10,
+      49,
+      50,
+      51,
+      69,
+      70,
+      71,
+      98,
+      99,
+      100,
+      119,
+      120,
+      121
+    ],
+    "phases": [
+      "base",
+      "replace 50",
+      "delete 9 and 50",
+      "delete 70",
+      "delete 99",
+      "append 120",
+      "delete append 120 and append 121",
+      "delete 2",
+      "clear"
+    ],
+    "successors": [
+      [
+        [
+          2,
+          2
+        ],
+        [
+          2,
+          2
+        ],
+        [
+          9,
+          9
+        ],
+        [
+          9,
+          9
+        ],
+        [
+          9,
+          9
+        ],
+        [
+          50,
+          50
+        ],
+        [
+          50,
+          50
+        ],
+        [
+          50,
+          50
+        ],
+        [
+          70,
+          70
+        ],
+        [
+          70,
+          70
+        ],
+        [
+          70,
+          70
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        [
+          2,
+          2
+        ],
+        [
+          2,
+          2
+        ],
+        [
+          9,
+          9
+        ],
+        [
+          9,
+          9
+        ],
+        [
+          9,
+          9
+        ],
+        [
+          50,
+          500
+        ],
+        [
+          50,
+          500
+        ],
+        [
+          50,
+          500
+        ],
+        [
+          70,
+          70
+        ],
+        [
+          70,
+          70
+        ],
+        [
+          70,
+          70
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        [
+          2,
+          2
+        ],
+        [
+          2,
+          2
+        ],
+        [
+          70,
+          70
+        ],
+        [
+          70,
+          70
+        ],
+        [
+          70,
+          70
+        ],
+        [
+          70,
+          70
+        ],
+        [
+          70,
+          70
+        ],
+        [
+          70,
+          70
+        ],
+        [
+          70,
+          70
+        ],
+        [
+          70,
+          70
+        ],
+        [
+          70,
+          70
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        [
+          2,
+          2
+        ],
+        [
+          2,
+          2
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        [
+          2,
+          2
+        ],
+        [
+          2,
+          2
+        ],
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        [
+          2,
+          2
+        ],
+        [
+          2,
+          2
+        ],
+        [
+          120,
+          120
+        ],
+        [
+          120,
+          120
+        ],
+        [
+          120,
+          120
+        ],
+        [
+          120,
+          120
+        ],
+        [
+          120,
+          120
+        ],
+        [
+          120,
+          120
+        ],
+        [
+          120,
+          120
+        ],
+        [
+          120,
+          120
+        ],
+        [
+          120,
+          120
+        ],
+        [
+          120,
+          120
+        ],
+        [
+          120,
+          120
+        ],
+        [
+          120,
+          120
+        ],
+        [
+          120,
+          120
+        ],
+        [
+          120,
+          120
+        ],
+        [
+          120,
+          120
+        ],
+        null
+      ],
+      [
+        [
+          2,
+          2
+        ],
+        [
+          2,
+          2
+        ],
+        [
+          121,
+          121
+        ],
+        [
+          121,
+          121
+        ],
+        [
+          121,
+          121
+        ],
+        [
+          121,
+          121
+        ],
+        [
+          121,
+          121
+        ],
+        [
+          121,
+          121
+        ],
+        [
+          121,
+          121
+        ],
+        [
+          121,
+          121
+        ],
+        [
+          121,
+          121
+        ],
+        [
+          121,
+          121
+        ],
+        [
+          121,
+          121
+        ],
+        [
+          121,
+          121
+        ],
+        [
+          121,
+          121
+        ],
+        [
+          121,
+          121
+        ],
+        [
+          121,
+          121
+        ],
+        [
+          121,
+          121
+        ]
+      ],
+      [
+        [
+          121,
+          121
+        ],
+        [
+          121,
+          121
+        ],
+        [
+          121,
+          121
+        ],
+        [
+          121,
+          121
+        ],
+        [
+          121,
+          121
+        ],
+        [
+          121,
+          121
+        ],
+        [
+          121,
+          121
+        ],
+        [
+          121,
+          121
+        ],
+        [
+          121,
+          121
+        ],
+        [
+          121,
+          121
+        ],
+        [
+          121,
+          121
+        ],
+        [
+          121,
+          121
+        ],
+        [
+          121,
+          121
+        ],
+        [
+          121,
+          121
+        ],
+        [
+          121,
+          121
+        ],
+        [
+          121,
+          121
+        ],
+        [
+          121,
+          121
+        ],
+        [
+          121,
+          121
+        ]
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "joinDeletions": [
+      2,
+      9,
+      70,
+      50,
+      99
+    ],
+    "joinSuccessors": [
+      [
+        [
+          9,
+          9
+        ],
+        [
+          9,
+          9
+        ],
+        [
+          9,
+          9
+        ],
+        [
+          9,
+          9
+        ],
+        [
+          9,
+          9
+        ],
+        [
+          50,
+          50
+        ],
+        [
+          50,
+          50
+        ],
+        [
+          50,
+          50
+        ],
+        [
+          70,
+          70
+        ],
+        [
+          70,
+          70
+        ],
+        [
+          70,
+          70
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        [
+          50,
+          50
+        ],
+        [
+          50,
+          50
+        ],
+        [
+          50,
+          50
+        ],
+        [
+          50,
+          50
+        ],
+        [
+          50,
+          50
+        ],
+        [
+          50,
+          50
+        ],
+        [
+          50,
+          50
+        ],
+        [
+          50,
+          50
+        ],
+        [
+          70,
+          70
+        ],
+        [
+          70,
+          70
+        ],
+        [
+          70,
+          70
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        [
+          50,
+          50
+        ],
+        [
+          50,
+          50
+        ],
+        [
+          50,
+          50
+        ],
+        [
+          50,
+          50
+        ],
+        [
+          50,
+          50
+        ],
+        [
+          50,
+          50
+        ],
+        [
+          50,
+          50
+        ],
+        [
+          50,
+          50
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        [
+          99,
+          99
+        ],
+        null,
+        null,
+        null,
+        null
+      ],
+      [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ]
+    ],
+    "masks": [
+      [
+        3,
+        70
+      ],
+      [
+        3,
+        99
+      ],
+      [
+        3,
+        120
+      ]
+    ],
+    "joinedMaskAfter50": [
+      0,
+      99
+    ],
+    "fullMask": [
+      0,
+      120
+    ]
+  },
+  "ordinalBoundary": {
+    "initialNext": "9223372036854775806",
+    "lastInsertedOrdinal": "9223372036854775806",
+    "terminalNext": "9223372036854775807",
+    "nextAtLast": "last inserted row",
+    "nextAtTerminal": "done",
+    "terminalInsert": "refused before mutation",
+    "overflowRequest": "refused before mutation"
+  },
+  "scale": [
+    {
+      "size": 1024,
+      "stride": 1,
+      "retiredGenerations": 0,
+      "seedNextOrdinal": 1024,
+      "initialPhysicalRows": 1024,
+      "coldHit": {
+        "key": 1022,
+        "expected": [
+          true,
+          3073
+        ]
+      },
+      "coldMiss": {
+        "key": 1123,
+        "expected": [
+          false,
+          "undefined"
+        ]
+      },
+      "separateHasAndGetMaxTotalKeySeeks": 2,
+      "lazyMiss": {
+        "maxSelectedRows": 0,
+        "maxMapWrites": 0,
+        "maxOrdinaryValueBodyReads": 0
+      },
+      "gap": {
+        "deletedFirstKey": 11,
+        "deletedLastKey": 1010,
+        "deleted": 1000,
+        "first": [
+          10,
+          37
+        ],
+        "q": 11,
+        "logicalSuccessor": [
+          1011,
+          3040
+        ],
+        "successorOrdinal": 1011,
+        "maxCommittedRangeSeeks": 1
+      },
+      "replace": {
+        "key": 1022,
+        "newValue": 777,
+        "size": 1024,
+        "ordinal": 1022
+      },
+      "reinsert": {
+        "key": 1022,
+        "newValue": 888,
+        "size": 1024,
+        "ordinal": 1024,
+        "nextOrdinal": 1025
+      },
+      "clearFromReinsert": {
+        "countBefore": 1024,
+        "generationsAdvanced": 1,
+        "countAfter": 0,
+        "nextOrdinal": 1025,
+        "rowWrites": 0,
+        "headerWrites": 1
+      },
+      "freshAfterClear": {
+        "key": 1022,
+        "newValue": 999,
+        "size": 1,
+        "ordinal": 1025,
+        "unexhaustedCursorNext": [
+          1022,
+          999
+        ],
+        "exhaustedCursorNext": [
+          "done"
+        ]
+      },
+      "rawClear": 24576
+    },
+    {
+      "size": 1024,
+      "stride": 29,
+      "retiredGenerations": 0,
+      "seedNextOrdinal": 29696,
+      "initialPhysicalRows": 1024,
+      "coldHit": {
+        "key": 1022,
+        "expected": [
+          true,
+          3073
+        ]
+      },
+      "coldMiss": {
+        "key": 1123,
+        "expected": [
+          false,
+          "undefined"
+        ]
+      },
+      "separateHasAndGetMaxTotalKeySeeks": 2,
+      "lazyMiss": {
+        "maxSelectedRows": 0,
+        "maxMapWrites": 0,
+        "maxOrdinaryValueBodyReads": 0
+      },
+      "gap": {
+        "deletedFirstKey": 11,
+        "deletedLastKey": 1010,
+        "deleted": 1000,
+        "first": [
+          10,
+          37
+        ],
+        "q": 291,
+        "logicalSuccessor": [
+          1011,
+          3040
+        ],
+        "successorOrdinal": 29319,
+        "maxCommittedRangeSeeks": 1
+      },
+      "replace": {
+        "key": 1022,
+        "newValue": 777,
+        "size": 1024,
+        "ordinal": 29638
+      },
+      "reinsert": {
+        "key": 1022,
+        "newValue": 888,
+        "size": 1024,
+        "ordinal": 29696,
+        "nextOrdinal": 29697
+      },
+      "clearFromReinsert": {
+        "countBefore": 1024,
+        "generationsAdvanced": 1,
+        "countAfter": 0,
+        "nextOrdinal": 29697,
+        "rowWrites": 0,
+        "headerWrites": 1
+      },
+      "freshAfterClear": {
+        "key": 1022,
+        "newValue": 999,
+        "size": 1,
+        "ordinal": 29697,
+        "unexhaustedCursorNext": [
+          1022,
+          999
+        ],
+        "exhaustedCursorNext": [
+          "done"
+        ]
+      },
+      "rawClear": 24576
+    },
+    {
+      "size": 1024,
+      "stride": 1,
+      "retiredGenerations": 3,
+      "seedNextOrdinal": 1024,
+      "initialPhysicalRows": 4096,
+      "coldHit": {
+        "key": 1022,
+        "expected": [
+          true,
+          3073
+        ]
+      },
+      "coldMiss": {
+        "key": 1123,
+        "expected": [
+          false,
+          "undefined"
+        ]
+      },
+      "separateHasAndGetMaxTotalKeySeeks": 2,
+      "lazyMiss": {
+        "maxSelectedRows": 0,
+        "maxMapWrites": 0,
+        "maxOrdinaryValueBodyReads": 0
+      },
+      "gap": {
+        "deletedFirstKey": 11,
+        "deletedLastKey": 1010,
+        "deleted": 1000,
+        "first": [
+          10,
+          37
+        ],
+        "q": 11,
+        "logicalSuccessor": [
+          1011,
+          3040
+        ],
+        "successorOrdinal": 1011,
+        "maxCommittedRangeSeeks": 1
+      },
+      "replace": {
+        "key": 1022,
+        "newValue": 777,
+        "size": 1024,
+        "ordinal": 1022
+      },
+      "reinsert": {
+        "key": 1022,
+        "newValue": 888,
+        "size": 1024,
+        "ordinal": 1024,
+        "nextOrdinal": 1025
+      },
+      "clearFromReinsert": {
+        "countBefore": 1024,
+        "generationsAdvanced": 1,
+        "countAfter": 0,
+        "nextOrdinal": 1025,
+        "rowWrites": 0,
+        "headerWrites": 1
+      },
+      "freshAfterClear": {
+        "key": 1022,
+        "newValue": 999,
+        "size": 1,
+        "ordinal": 1025,
+        "unexhaustedCursorNext": [
+          1022,
+          999
+        ],
+        "exhaustedCursorNext": [
+          "done"
+        ]
+      },
+      "rawClear": 24576
+    },
+    {
+      "size": 1000000,
+      "stride": 1,
+      "retiredGenerations": 0,
+      "seedNextOrdinal": 1000000,
+      "initialPhysicalRows": 1000000,
+      "coldHit": {
+        "key": 999998,
+        "expected": [
+          true,
+          3000001
+        ]
+      },
+      "coldMiss": {
+        "key": 1000099,
+        "expected": [
+          false,
+          "undefined"
+        ]
+      },
+      "separateHasAndGetMaxTotalKeySeeks": 2,
+      "lazyMiss": {
+        "maxSelectedRows": 0,
+        "maxMapWrites": 0,
+        "maxOrdinaryValueBodyReads": 0
+      },
+      "gap": {
+        "deletedFirstKey": 11,
+        "deletedLastKey": 1010,
+        "deleted": 1000,
+        "first": [
+          10,
+          37
+        ],
+        "q": 11,
+        "logicalSuccessor": [
+          1011,
+          3040
+        ],
+        "successorOrdinal": 1011,
+        "maxCommittedRangeSeeks": 1
+      },
+      "replace": {
+        "key": 999998,
+        "newValue": 777,
+        "size": 1000000,
+        "ordinal": 999998
+      },
+      "reinsert": {
+        "key": 999998,
+        "newValue": 888,
+        "size": 1000000,
+        "ordinal": 1000000,
+        "nextOrdinal": 1000001
+      },
+      "clearFromReinsert": {
+        "countBefore": 1000000,
+        "generationsAdvanced": 1,
+        "countAfter": 0,
+        "nextOrdinal": 1000001,
+        "rowWrites": 0,
+        "headerWrites": 1
+      },
+      "freshAfterClear": {
+        "key": 999998,
+        "newValue": 999,
+        "size": 1,
+        "ordinal": 1000001,
+        "unexhaustedCursorNext": [
+          999998,
+          999
+        ],
+        "exhaustedCursorNext": [
+          "done"
+        ]
+      },
+      "rawClear": 8016384
+    },
+    {
+      "size": 1000000,
+      "stride": 29,
+      "retiredGenerations": 0,
+      "seedNextOrdinal": 29000000,
+      "initialPhysicalRows": 1000000,
+      "coldHit": {
+        "key": 999998,
+        "expected": [
+          true,
+          3000001
+        ]
+      },
+      "coldMiss": {
+        "key": 1000099,
+        "expected": [
+          false,
+          "undefined"
+        ]
+      },
+      "separateHasAndGetMaxTotalKeySeeks": 2,
+      "lazyMiss": {
+        "maxSelectedRows": 0,
+        "maxMapWrites": 0,
+        "maxOrdinaryValueBodyReads": 0
+      },
+      "gap": {
+        "deletedFirstKey": 11,
+        "deletedLastKey": 1010,
+        "deleted": 1000,
+        "first": [
+          10,
+          37
+        ],
+        "q": 291,
+        "logicalSuccessor": [
+          1011,
+          3040
+        ],
+        "successorOrdinal": 29319,
+        "maxCommittedRangeSeeks": 1
+      },
+      "replace": {
+        "key": 999998,
+        "newValue": 777,
+        "size": 1000000,
+        "ordinal": 28999942
+      },
+      "reinsert": {
+        "key": 999998,
+        "newValue": 888,
+        "size": 1000000,
+        "ordinal": 29000000,
+        "nextOrdinal": 29000001
+      },
+      "clearFromReinsert": {
+        "countBefore": 1000000,
+        "generationsAdvanced": 1,
+        "countAfter": 0,
+        "nextOrdinal": 29000001,
+        "rowWrites": 0,
+        "headerWrites": 1
+      },
+      "freshAfterClear": {
+        "key": 999998,
+        "newValue": 999,
+        "size": 1,
+        "ordinal": 29000001,
+        "unexhaustedCursorNext": [
+          999998,
+          999
+        ],
+        "exhaustedCursorNext": [
+          "done"
+        ]
+      },
+      "rawClear": 8016384
+    },
+    {
+      "size": 1000000,
+      "stride": 1,
+      "retiredGenerations": 3,
+      "seedNextOrdinal": 1000000,
+      "initialPhysicalRows": 4000000,
+      "coldHit": {
+        "key": 999998,
+        "expected": [
+          true,
+          3000001
+        ]
+      },
+      "coldMiss": {
+        "key": 1000099,
+        "expected": [
+          false,
+          "undefined"
+        ]
+      },
+      "separateHasAndGetMaxTotalKeySeeks": 2,
+      "lazyMiss": {
+        "maxSelectedRows": 0,
+        "maxMapWrites": 0,
+        "maxOrdinaryValueBodyReads": 0
+      },
+      "gap": {
+        "deletedFirstKey": 11,
+        "deletedLastKey": 1010,
+        "deleted": 1000,
+        "first": [
+          10,
+          37
+        ],
+        "q": 11,
+        "logicalSuccessor": [
+          1011,
+          3040
+        ],
+        "successorOrdinal": 1011,
+        "maxCommittedRangeSeeks": 1
+      },
+      "replace": {
+        "key": 999998,
+        "newValue": 777,
+        "size": 1000000,
+        "ordinal": 999998
+      },
+      "reinsert": {
+        "key": 999998,
+        "newValue": 888,
+        "size": 1000000,
+        "ordinal": 1000000,
+        "nextOrdinal": 1000001
+      },
+      "clearFromReinsert": {
+        "countBefore": 1000000,
+        "generationsAdvanced": 1,
+        "countAfter": 0,
+        "nextOrdinal": 1000001,
+        "rowWrites": 0,
+        "headerWrites": 1
+      },
+      "freshAfterClear": {
+        "key": 999998,
+        "newValue": 999,
+        "size": 1,
+        "ordinal": 1000001,
+        "unexhaustedCursorNext": [
+          999998,
+          999
+        ],
+        "exhaustedCursorNext": [
+          "done"
+        ]
+      },
+      "rawClear": 8016384
+    }
+  ],
+  "proposedMapOnlyRaw": {
+    "size": 16384,
+    "get": 16393,
+    "has": 16393,
+    "deleteMiss": 16393,
+    "deleteHit": 32777,
+    "replacement": 32797,
+    "insertion": 49201,
+    "emptyClear": 16384,
+    "iterator": 16384,
+    "nextDoneKeyValue": 16440,
+    "nextEntries": 16496,
+    "threeCallbackForEach": 81920,
+    "firstCallbackAbruptForEach": 32768
+  }
+}

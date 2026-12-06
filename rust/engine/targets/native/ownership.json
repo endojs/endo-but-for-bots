@@ -1651,6 +1651,17 @@
         "IH-MAP-FORMAT-1"
       ]
     },
+    "rust/engine/ironhorse-vm/src/trial_map/successor.rs": {
+      "scope": "prospective-source",
+      "owner": "IronHorse VM Number Map trial",
+      "requirements": [
+        "IH-ACC-PROFILE-1",
+        "IH-MAP-EDIT-1",
+        "IH-MAP-ITER-1",
+        "IH-MAP-KEY-1",
+        "IH-MAP-PUBLISH-1"
+      ]
+    },
     "rust/engine/ironhorse-vm/tests/guest_compartment.rs": {
       "owner": "IronHorse M5 review",
       "requirements": [
@@ -1673,6 +1684,17 @@
         "IH-RSM-PROXY-1"
       ],
       "scope": "retained-review"
+    },
+    "rust/engine/ironhorse-vm/tests/number_overlay.rs": {
+      "scope": "prospective-source",
+      "owner": "IronHorse VM Number Map trial",
+      "requirements": [
+        "IH-ACC-PROFILE-1",
+        "IH-MAP-EDIT-1",
+        "IH-MAP-ITER-1",
+        "IH-MAP-KEY-1",
+        "IH-MAP-PUBLISH-1"
+      ]
     },
     "rust/engine/spec/decisions/native-aot-trial.md": {
       "owner": "IronHorse M5 review",
@@ -1992,6 +2014,72 @@
         "IH-MAP-PUBLISH-1",
         "IH-PUB-OUTBOX-1",
         "IH-WAKE-RELEASE-1"
+      ]
+    },
+    "rust/engine/targets/native/fixtures/native-map-mutation/README.md": {
+      "scope": "retained-review",
+      "owner": "IronHorse VM Number Map trial",
+      "requirements": [
+        "IH-ACC-PROFILE-1",
+        "IH-MAP-EDIT-1",
+        "IH-MAP-ITER-1",
+        "IH-MAP-KEY-1",
+        "IH-MAP-PUBLISH-1"
+      ]
+    },
+    "rust/engine/targets/native/fixtures/native-map-mutation/README.original.md": {
+      "scope": "retained-review",
+      "owner": "IronHorse VM Number Map trial",
+      "requirements": [
+        "IH-ACC-PROFILE-1",
+        "IH-MAP-EDIT-1",
+        "IH-MAP-ITER-1",
+        "IH-MAP-KEY-1",
+        "IH-MAP-PUBLISH-1"
+      ]
+    },
+    "rust/engine/targets/native/fixtures/native-map-mutation/SHA256SUMS": {
+      "scope": "retained-review",
+      "owner": "IronHorse VM Number Map trial",
+      "requirements": [
+        "IH-ACC-PROFILE-1",
+        "IH-MAP-EDIT-1",
+        "IH-MAP-ITER-1",
+        "IH-MAP-KEY-1",
+        "IH-MAP-PUBLISH-1"
+      ]
+    },
+    "rust/engine/targets/native/fixtures/native-map-mutation/expected.json": {
+      "scope": "retained-review",
+      "owner": "IronHorse VM Number Map trial",
+      "requirements": [
+        "IH-ACC-PROFILE-1",
+        "IH-MAP-EDIT-1",
+        "IH-MAP-ITER-1",
+        "IH-MAP-KEY-1",
+        "IH-MAP-PUBLISH-1"
+      ]
+    },
+    "rust/engine/targets/native/fixtures/native-map-mutation/fixtures.mjs": {
+      "scope": "retained-review",
+      "owner": "IronHorse VM Number Map trial",
+      "requirements": [
+        "IH-ACC-PROFILE-1",
+        "IH-MAP-EDIT-1",
+        "IH-MAP-ITER-1",
+        "IH-MAP-KEY-1",
+        "IH-MAP-PUBLISH-1"
+      ]
+    },
+    "rust/engine/targets/native/fixtures/native-map-mutation/oracle.mjs": {
+      "scope": "retained-review",
+      "owner": "IronHorse VM Number Map trial",
+      "requirements": [
+        "IH-ACC-PROFILE-1",
+        "IH-MAP-EDIT-1",
+        "IH-MAP-ITER-1",
+        "IH-MAP-KEY-1",
+        "IH-MAP-PUBLISH-1"
       ]
     },
     "rust/engine/targets/native/map/budgets.json": {

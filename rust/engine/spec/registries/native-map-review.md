@@ -138,3 +138,26 @@ Use fresh histories with keys 1099511627776 and 1099511627780 on global Map `m` 
 markers 305419896 and 123 respectively.
 Execute the same checks against resident and reopened storage.
 Budget, scale, interruption and mixed-tuple controls remain separate obligations.
+
+## Number edits
+
+The [model decision](../decisions/native-map-mutation.md) stages point edits, ordered
+successors and checked delta export before any writer change.
+At `bc57e41fd` the dense trial cannot represent a sparse delete or a generation clear.
+There is no successor model or source trait.
+Use the [observation interface](native-map-overlay-harness.md) and
+[mutation vectors](native-map-mutation-vectors.md) to check the first layer.
+Keep the initial agent submission in the
+[reference packet](../../targets/native/fixtures/native-map-mutation/README.md).
+The author received draft vectors and public contracts in a fresh context.
+Run from the fixture directory with Node and compare the standard Map and arithmetic
+reference results before observing any runtime candidate.
+
+```sh
+node oracle.mjs | diff -u expected.json -
+shasum -a 256 -c SHA256SUMS
+```
+
+The reference pack covers JavaScript semantics and expected sparse reads.
+It does not exercise IronHorse. The full consumer publication, exact tracing,
+memory, physical work and compatibility gates stay open.
