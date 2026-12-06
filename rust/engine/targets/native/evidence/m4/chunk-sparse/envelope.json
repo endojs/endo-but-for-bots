@@ -1,0 +1,19 @@
+{
+  "baseline_revision": "1dee1e7e6",
+  "historical_payload_mib": [1, 16, 128],
+  "extent_bytes": 65536,
+  "fixed_output_hex": "070b000000000000",
+  "fixed_expected_raw_receipt": 3607624,
+  "fixed_append_payload_bytes": 8,
+  "fixed_append_encoded_bytes": 12,
+  "max_attach_resident_extents": 2,
+  "max_cold_append_resident_extents": 4,
+  "max_attach_plus_cold_append_backing_reads": 4,
+  "max_vm_retained_extent_bytes": 262144,
+  "max_vm_simultaneous_range_scratch_bytes": 131072,
+  "max_vm_directory_metadata_bytes": 65536,
+  "max_fixed_work_chunk_backing_bytes": 458752,
+  "max_process_other_live_bytes_above_same_child_open": 2097152,
+  "large_allocator_call_threshold_bytes": 524288,
+  "max_unknowable_chunk_history_reservation_bytes": 0
+}

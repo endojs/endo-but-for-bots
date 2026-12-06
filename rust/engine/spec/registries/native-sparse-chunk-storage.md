@@ -182,3 +182,18 @@ A proposed persistent encoding change needs an explicit format and history
 compatibility decision.
 Resource or receipt changes visible to the consumer belong in admission and
 profile review.
+
+## Short view in a published vat
+
+Use the [frozen ordinary wake envelope](../../targets/native/evidence/m4/chunk-sparse/envelope.json)
+for the fixed small allocation. The following guest control covers a different access pattern.
+Create a 1 MiB or 100 MiB ArrayBuffer, two eight-byte Uint8Array aliases over its final
+eight bytes, and a DataView over the same range.
+Seed the first byte of the buffer and both ends of the selected view with distinct sentinels.
+Record the backing offset of the long buffer from its committed buffer row before tracing.
+Harden one short view, update its bytes through both other aliases, and emit the hardened view.
+The output must include the surviving sentinels and the expected big-endian scalar.
+Refuse a later delivery, reconstruct the staged prefix, publish it, then reopen and read
+the aliases again. Compare the fuel receipt and output on the memory and SQLite profiles.
+Cold attachment, the modifying delivery, private replay and post-publication read must
+fetch zero chunk rows wholly inside the large backing between its header and selected tail.
