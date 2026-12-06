@@ -1,0 +1,275 @@
+#![forbid(unsafe_code)]
+use ironhorse_compile::{compile_atoms_goal, Goal};
+use ironhorse_snapshot::machine::{
+    begin_publication_store_session, checkpoint_publication_to_store,
+    resume_publication_machine_from_store,
+};
+use ironhorse_snapshot::publication::{
+    Effect, PublicationCommit, PublicationMetadata, PublicationProfile, PublicationRequest,
+    PublicationSnapshot, Reconciliation,
+};
+use ironhorse_snapshot::store::{CommitVerifier, StoreManifest};
+use ironhorse_snapshot::store_sections::{split_small_state_at, SmallSection};
+use ironhorse_snapshot::{HeapStore, Signature, StoreError, STORE_SCHEMA_VERSION};
+use ironhorse_store_sqlite::SqliteHeapStore;
+use ironhorse_vm::{parse_symbols, DeliveryCompletion, DeliveryLimits, Interp, SymbolName};
+use std::{cell::Cell, path::Path, time::Instant};
+#[derive(Clone, Copy, Default)]
+struct Counts {
+    slot_rows: u64,
+    slot_bytes: usize,
+    chunk_rows: u64,
+    chunk_bytes: usize,
+    free_rows: u64,
+    free_bytes: usize,
+    small_bytes: usize,
+    coll_read: usize,
+    instance_slots: usize,
+}
+
+struct Store {
+    inner: SqliteHeapStore,
+    counts: Cell<Counts>,
+}
+
+impl Store {
+    fn open(path: &Path) -> Self {
+        Self {
+            inner: SqliteHeapStore::open_publication(path, PROFILE).unwrap(),
+            counts: Cell::default(),
+        }
+    }
+
+    fn change(&self, change: impl FnOnce(&mut Counts)) {
+        let mut counts = self.counts.get();
+        change(&mut counts);
+        self.counts.set(counts);
+    }
+}
+
+impl HeapStore for Store {
+    fn read_publication_metadata(
+        &self,
+        profile: PublicationProfile,
+    ) -> Result<PublicationMetadata, StoreError> {
+        self.inner.read_publication_metadata(profile)
+    }
+
+    fn read_publication(
+        &self,
+        profile: PublicationProfile,
+    ) -> Result<PublicationSnapshot, StoreError> {
+        self.inner.read_publication(profile)
+    }
+
+    fn commit_publication_verified(
+        &mut self,
+        publication: &PublicationCommit<'_>,
+        verifier: &mut CommitVerifier<'_>,
+    ) -> Result<(), StoreError> {
+        self.inner
+            .commit_publication_verified(publication, verifier)
+    }
+
+    fn manifest(&self) -> Result<StoreManifest, StoreError> {
+        self.inner.manifest()
+    }
+
+    fn read_small_state(&self) -> Result<Vec<u8>, StoreError> {
+        let result = self.inner.read_small_state()?;
+        let parts = split_small_state_at(&result, STORE_SCHEMA_VERSION)?;
+        self.change(|c| {
+            c.small_bytes += result.len();
+            c.coll_read += parts[SmallSection::Collections.id() as usize].len();
+        });
+        Ok(result)
+    }
+
+    fn small_section_hashes(
+        &self,
+    ) -> Result<[[u8; 32]; ironhorse_snapshot::store_sections::SMALL_SECTION_COUNT], StoreError>
+    {
+        self.inner.small_section_hashes()
+    }
+
+    fn read_slot_page(&self, page: u32) -> Result<Vec<u8>, StoreError> {
+        let bytes = self.inner.read_slot_page(page)?;
+        self.change(|c| {
+            if c.slot_rows > 0 {
+                c.instance_slots += bytes
+                    .chunks_exact(ironhorse_snapshot::SLOT_RECORD_BYTES)
+                    .filter(|record| record[0] == ironhorse_vm::Kind::Instance as u8)
+                    .count();
+            }
+            c.slot_rows += 1;
+            c.slot_bytes += bytes.len();
+        });
+        Ok(bytes)
+    }
+
+    fn read_chunk_extent(&self, ext: u32) -> Result<Vec<u8>, StoreError> {
+        let bytes = self.inner.read_chunk_extent(ext)?;
+        self.change(|c| {
+            c.chunk_rows += 1;
+            c.chunk_bytes += bytes.len();
+        });
+        Ok(bytes)
+    }
+
+    fn read_free_seg(&self, seg: u32) -> Result<Vec<u8>, StoreError> {
+        let bytes = self.inner.read_free_seg(seg)?;
+        self.change(|c| {
+            c.free_rows += 1;
+            c.free_bytes += bytes.len();
+        });
+        Ok(bytes)
+    }
+
+    fn inventory(&self) -> Result<(Vec<usize>, Vec<usize>), StoreError> {
+        self.inner.inventory()
+    }
+
+    fn page_edges(&self) -> Result<Vec<Vec<u32>>, StoreError> {
+        self.inner.page_edges()
+    }
+
+    fn commit_verified(&mut self, verify: &mut CommitVerifier<'_>) -> Result<(), StoreError> {
+        self.inner.commit_verified(verify)
+    }
+}
+
+const PROFILE: PublicationProfile = [4; 32];
+const TAG: u32 = 7;
+fn sig() -> Signature {
+    Signature::new("m4-preimplementation-red-v1")
+}
+
+fn compile(source: &str) -> (Vec<u8>, Vec<SymbolName>) {
+    let (code, names) = compile_atoms_goal(source, Goal::Script, true).unwrap();
+    (code, parse_symbols(&names))
+}
+
+fn deliver(
+    vm: &mut Interp,
+    (code, symbols): (Vec<u8>, Vec<SymbolName>),
+) -> ironhorse_vm::DeliveryOutcome {
+    let code = vm.relink_native_delivery(&code, &symbols).unwrap();
+    let out = vm
+        .run_native_delivery(
+            code.into(),
+            DeliveryLimits {
+                fuel: 1_000_000_000,
+                max_output_records: 1,
+                max_output_bytes: 4,
+            },
+        )
+        .unwrap();
+    assert_eq!(out.completion, DeliveryCompletion::Return);
+    assert!(vm.is_quiescent());
+    out
+}
+
+fn main() {
+    let args = std::env::args().collect::<Vec<_>>();
+    let phase = &args[1];
+    let path = Path::new(&args[2]);
+    let n = args[3].parse::<u32>().unwrap();
+    if phase == "seed" {
+        let mut vm = Interp::new();
+        vm.set_slot_ceiling(16_000_000).unwrap();
+        vm.set_chunk_ceiling(512 * 1024 * 1024).unwrap();
+        vm.install_native_delivery_emit(TAG).unwrap();
+        let boot = deliver(&mut vm, compile("lockdown();"));
+        assert!(boot.outputs.is_empty());
+        let boot = deliver(&mut vm, compile(&format!("var m = new Map(); let x = 0x57ab376d; for(let i=0; i<{n}; i++) {{ x = (Math.imul(x, 1664525) + 1013904223) >>> 0; m.set(2*i, {{marker: x}}); }}")));
+        assert!(boot.outputs.is_empty());
+        let mut store = Store::open(path);
+        drop(
+            begin_publication_store_session(vm, &sig(), &mut store, PROFILE, b"seed")
+                .map_err(|(_, err)| err)
+                .unwrap(),
+        );
+        assert_eq!(store.read_publication(PROFILE).unwrap().frontier, 0);
+        println!("seed n={n} slots={}", store.manifest().unwrap().slot_count);
+        store.inner.close().unwrap();
+        return;
+    }
+    let key = args[4].parse::<u32>().unwrap();
+    let marker = args[5].parse::<u32>().ok();
+    let expected = marker.map_or_else(|| vec![255], |m| m.to_le_bytes().to_vec());
+    let program = if phase == "plain" {
+        compile("emit(new Uint8Array([41+1,0,0,0]));")
+    } else {
+        compile(&format!("var m; {{ let v = m.get({key}); if (v === undefined) emit(new Uint8Array([255])); else {{ let x=v.marker; emit(new Uint8Array([x&255,(x>>>8)&255,(x>>>16)&255,x>>>24])); }} }}"))
+    };
+    let started = Instant::now();
+    let mut store = Store::open(path);
+    let open = started.elapsed();
+    let (mut session, seed) =
+        resume_publication_machine_from_store(&store, &sig(), PROFILE).unwrap();
+    let attached = started.elapsed();
+    let attach = store.counts.get();
+    assert_eq!(seed.frontier, 0);
+    let slot_cap = session.machine().slots().ceiling();
+    println!("attach n={n} key={key} default_slot_cap={slot_cap} slot_rows={} slot_bytes={} coll_bytes={}",
+        attach.slot_rows, attach.slot_bytes, attach.coll_read);
+    if std::env::var_os("M4_KEEP_DEFAULT_CAP").is_none() {
+        session.machine_mut().set_slot_ceiling(16_000_000).unwrap();
+        session
+            .machine_mut()
+            .set_chunk_ceiling(512 * 1024 * 1024)
+            .unwrap();
+    }
+    let out = deliver(session.machine_mut(), program);
+    let executed = started.elapsed();
+    assert_eq!(out.outputs.len(), 1);
+    assert_eq!(out.outputs[0].bytes, expected);
+    assert_eq!(out.outputs[0].tag, TAG);
+    assert!(store.read_publication(PROFILE).unwrap().pending.is_empty());
+    let request = PublicationRequest {
+        expected: seed.head,
+        profile: PROFILE,
+        id: [1; 16],
+        input_count: 1,
+        input_digest: [2; 32],
+        effects: out
+            .outputs
+            .into_iter()
+            .map(|record| Effect {
+                tag: record.tag,
+                bytes: record.bytes,
+            })
+            .collect(),
+        transaction: b"probe".to_vec(),
+    };
+    assert_eq!(
+        store
+            .read_publication(PROFILE)
+            .unwrap()
+            .reconcile(&request, true),
+        Reconciliation::Absent
+    );
+    session.set_cranks(1);
+    checkpoint_publication_to_store(&mut session, &sig(), &mut store, &request).unwrap();
+    let publication = store.read_publication(PROFILE).unwrap();
+    let published = started.elapsed();
+    assert_eq!(publication.frontier, 1);
+    assert_eq!(
+        publication.reconcile(&request, true),
+        Reconciliation::Committed
+    );
+    assert_eq!(publication.pending[0].effects, request.effects);
+    let occurrence = publication.pending[0].occurrence_id(0).unwrap();
+    let total = store.counts.get();
+    drop(session);
+    store.inner.close().unwrap();
+    println!("phase={phase} n={n} key={key} marker={marker:?} bytes={expected:?} occurrence_index={} raw={} whole={} attach_coll_bytes={} attach_slot_rows={} attach_slot_bytes={} attach_instance_records_excluding_first_page={} total_coll_bytes={} total_slot_rows={} open_us={} attach_us={} execute_us={} publish_us={} close_us={} total_us={}", occurrence.1, out.receipt.raw, out.receipt.whole, attach.coll_read, attach.slot_rows, attach.slot_bytes, attach.instance_slots, total.coll_read, total.slot_rows, open.as_micros(), (attached-open).as_micros(), (executed-attached).as_micros(), (published-executed).as_micros(), (started.elapsed()-published).as_micros(), started.elapsed().as_micros());
+    assert!(
+        attach.coll_read > 40 * n as usize,
+        "stock COLL negative control must see whole section"
+    );
+    assert!(
+        attach.instance_slots >= n as usize,
+        "stock restore must touch the unrelated marker records"
+    );
+}

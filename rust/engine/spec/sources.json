@@ -12,7 +12,7 @@
   "ecmascript": {
     "url": "https://github.com/tc39/ecma262.git",
     "commit": "84b38ad852ff426795fa29cebc06949027336c64",
-    "use": "ECMAScript 2025 typed array semantics."
+    "use": "ECMAScript 2025 typed arrays, jobs, Map and iterator semantics."
   },
   "hardenedjs-site": {
     "url": "https://github.com/endojs/hardenedjs.org.git",

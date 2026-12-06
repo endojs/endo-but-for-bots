@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+for n in 1024 1000000; do
+  python3 process.py 180 target/release/examples/map_trial seed "stock-$n.sqlite" "$n" number 0
+  for arm in get miss plain; do
+    cp -c "stock-$n.sqlite" "stock-$n-$arm.sqlite"
+    python3 process.py 180 target/release/examples/map_trial "$arm" "stock-$n-$arm.sqlite" "$n" number 0
+  done
+done

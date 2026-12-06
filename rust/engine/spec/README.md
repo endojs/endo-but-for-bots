@@ -41,10 +41,19 @@ The [delivery recipe](../targets/native/recipes/native-delivery.json) selects na
 controls through the [integration gate](../targets/native/README.md).
 See the [trial evidence](../targets/native/evidence/m3/README.md) for the supported scope.
 
+## M4 selective wake and durable Map
+
+Start with [the cold lookup](nodes/native-selective-wake.md) and
+[the transactional Map](nodes/native-durable-map.md).
+The [source crosswalk](registries/native-map-sources.md) distinguishes the historical
+experiments from the [eager publication control](../targets/native/evidence/m4/red/README.md).
+See the [review ledger](registries/native-map-review.md) for the ownership and witness plan.
+The numeric pilot tests a subset of the [full vectors](registries/native-map-vectors.md).
+
 ## Reading status
 
 The graph uses the [retained-code decision](decisions/retained-code-qualification.md).
-The retained hardening, delivery and publication nodes have no generated Rust units.
+The retained hardening, delivery, publication and Map nodes have no generated Rust units.
 The CLI reports them as missing, including when their integration tests pass.
 An explicit `check` for a unit without a generation exits unsuccessfully.
 Use the native target's integration gate only for the evidence its recipe names.

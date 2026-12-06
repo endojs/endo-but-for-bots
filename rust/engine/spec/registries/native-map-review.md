@@ -1,0 +1,123 @@
+---
+id: native-map-review
+kind: registry
+target: rust
+depends: [native-selective-wake, native-durable-map]
+affects: [IH-WAKE-FIXTURE-1, IH-WAKE-POINT-1, IH-WAKE-ACCOUNTING-1, IH-WAKE-QUIET-1, IH-WAKE-RELEASE-1, IH-MAP-KEY-1, IH-MAP-EDIT-1, IH-MAP-ITER-1, IH-MAP-PUBLISH-1, IH-MAP-TRACE-1, IH-MAP-FORMAT-1]
+---
+
+# M4 ownership and evidence
+
+The reviewed [vectors](native-map-vectors.md) define the complete milestone.
+Use the [pilot observation interface](native-map-pilot-harness.md) for the scoped check.
+See the [source crosswalk](native-map-sources.md) for pinned provenance and the
+[eager control](../../targets/native/evidence/m4/red/README.md) for the first failure.
+Native audit and impact track the reviewed inventory and the planned pilot recipe.
+The independent numeric driver still needs execution and verification coverage.
+No numeric pilot qualification is recorded.
+
+| Requirement | Owner | Surfaces | Vectors |
+| --- | --- | --- | --- |
+| IH-WAKE-FIXTURE-1 | Native harness | A, E, H | W1, W2 |
+| IH-WAKE-POINT-1 | VM and snapshot | A, B, C | W1, W2, E1 |
+| IH-WAKE-ACCOUNTING-1 | Native harness and SQLite | B, C, D, E, H | W2 |
+| IH-WAKE-QUIET-1 | VM and snapshot | B, D, H | W2 |
+| IH-WAKE-RELEASE-1 | Endo consumer and snapshot | C, E, F | W1, P1 |
+| IH-MAP-KEY-1 | VM collections | A, B, C | W1, E1 |
+| IH-MAP-EDIT-1 | VM and snapshot | A, C, D, E | E1, I1, P1 |
+| IH-MAP-ITER-1 | VM collections and snapshot | A, B, C, G | I1 |
+| IH-MAP-PUBLISH-1 | Endo consumer and store | C, D, E, F | P1 |
+| IH-MAP-TRACE-1 | Exact collector and snapshot | A, B, C, G | F1 |
+| IH-MAP-FORMAT-1 | Store, snapshot and consumer | B, C, E, F | F1 |
+
+## Retained paths and candidate checks
+
+Paths are relative to `rust/engine` unless prefixed `../endo`.
+Freeze exact paths and case identities in the recipe after reviewing the affected revisions.
+
+- **A. Native collections.** Review `ironhorse-vm/src/interp/natives/collection.rs`,
+  together with the proposed VM `src/trial_map.rs` and `src/interp/persist.rs`,
+  including collection dispatch, key encoding, iterator carry/disposal, forEach,
+  adder paths and supported Map methods. Review `interp/natives/dispatch.rs`
+  and the snapshot tests in `ironhorse-snapshot/tests/iterator_carry.rs`.
+  Carry existing tombstone-compaction and helper tests. Use
+  `resumed_cleared_cursor_stays_retired` as a compatibility control.
+- **B. Body and restore.** Review `ironhorse-vm/src/value.rs`,
+  `src/interp/restore.rs`, `src/interp/persistence.rs`, `src/interp/snapshot_rows.rs`,
+  `src/interp/snapshot_views.rs`, `ironhorse-snapshot/src/slot_codec.rs`, and
+  `src/stored_slots.rs`. Recheck reference validation and free/directory initialization.
+  Validate thin metadata without decoding payloads. Retain portable image
+  and ordinary resume cases from `ironhorse-snapshot/tests/store_checkpoint.rs`
+  and historical snapshot fixtures including `state_golden.rs`.
+- **C. Snapshot and store seam.** Review `ironhorse-snapshot/src/machine.rs`,
+  `src/store.rs`, `src/store_sections.rs` and `src/snapshot_roster.rs`.
+  Review `ironhorse-vm/src/interp/delivery.rs` for backing and failure admission.
+  M3's `resume_publication_machine_from_store` open and `resume_publication_at`
+  rewind currently call `resume_store_core` and build an eager image.
+  `resume_from_store_lazy` refuses trial restore and opens small state/free-list
+  data before attaching pages; `StorePageSource::slot_page` decodes the whole
+  page. The isolated pilot may use that comparison. Full qualification must
+  instrument the actual successor consumer at both open and replay.
+  Inspect entry-point/code load, free-row validation, property-chain/body loads,
+  and `checkpoint_to_store_core` selection, extraction, encoding and dirty iteration.
+  Preserve existing point and commit interfaces where suitable.
+  Keep sparse checkpoints, corrupt row refusal, unrelated authority, commit pairing,
+  resume and retry checks in `ironhorse-snapshot/tests/store_checkpoint.rs`,
+  including `a_failed_commit_keeps_the_free_list_mark_for_the_retry`.
+- **D. Work and dirtiness.** Review `ironhorse-vm/src/snapshot_dirty.rs`,
+  `ironhorse-vm/src/interp/persist.rs`, `ironhorse-vm/src/interp/metering.rs`,
+  `ironhorse-meter/src/lib.rs` and `src/releases.rs`. Record logical
+  in-memory and durable work separately and preserve existing meter interpretations.
+- **E. SQLite.** Inspect `../endo/ironhorse-store-sqlite/src/lib.rs`, including
+  `commit_verified`, layout/open checks, bounded row access and close.
+  Extend `tests/migration_fixtures.rs`, `tests/row_corruption.rs`,
+  `tests/writer_exclusion.rs` and `tests/engine_lifecycle.rs` in that package.
+  Include historical conversion, damaged index validation, sparse publishing,
+  dirty retry and absence of accidental automatic migration.
+- **F. Consumer.** Inspect `../endo/src/ironhorse_engine.rs`, its native delivery
+  path and `../endo/src/ironhorse_delivery.rs`, plus the retained receipt tests in `../endo/tests/ironhorse_meter_bounds.rs`.
+  Extend the M3 gate and publication harness to include pinned identity, marker
+  syscall, Map generation, frontier, published receipt and output identities.
+- **G. Exact tracing.** Review `ironhorse-snapshot/src/machine.rs` and its
+  `full_collect_core`, `ironhorse-vm/src/gc.rs`, `src/interp/gc.rs` and
+  `src/interp/gc_tables.rs`. Cover `ironhorse-snapshot/tests/full_collection.rs`,
+  `ironhorse-snapshot/tests/gc_fail_closed.rs`, relevant VM lazy native checks,
+  and Map-specific retained-edge oracle. Scope this to the durable Map's effect
+  on the exact graph. Leave conservative page reachability and general incidence
+  indexing, independent cleanup and reclamation to their own review.
+- **H. Integration.** Extend `targets/native/ownership.json`, recipes,
+  workflow and their tests. Record executable hashes, platform, toolchain, lockfiles,
+  effective features/limits and reviewer provenance. Use isolated processes and
+  reviewed counter hooks. Freeze the contract, fixtures, counter schema and
+  outcomes before independent checking. Preserve strict admission, exact test
+  identity and stale, empty and incomplete evidence refusals.
+
+## Existing controls and dependencies
+
+- The [native baseline](../../targets/native/evidence/README.md#map-controls)
+  reports a stock million-object Map hit reading 40,000,017 bytes of COLL and
+  80,024,800 slot bytes during attachment, and guest charge of 27 computrons.
+  This is a failure witness for selective cold wake. Preserve the stock control.
+- The proposed SQLite `../endo/ironhorse-store-sqlite/src/trial_map.rs` must replace
+  the fixture-only adapter and separate its storage identity.
+  The archived indexed trial at `017ebfbe42` is a positive control for one-row point
+  access, publication deltas and an explicit exact-GC traversal. Interleaved reruns
+  agreed on 175 results and receipts. A million-object hit read one indexed row and a
+  5,120-byte slot page holding 64 keys and 64 values, so a page call does not prove
+  body isolation. Numeric keys have co-resident value bodies too. Resume still
+  allocated dense arena metadata. Stock and candidate must be rebased at `372e6adc08`.
+  Reinspect restore and snapshot changes since the original trial, including disposal.
+  Former checkpoints often re-extracted a million entries despite zero changed COLL rows.
+- PigIron WAKE, the SQLite collection layout and native workload history are
+  transferred contract, design and vector sources from handoff `43958514e62f`.
+  Use `rust/pigiron/tests/vat_wake.rs` and `map_iteration.rs` as sources
+  for fixture coverage. The point-table split and WAL attribution lessons
+  inform the controls. Equivalent profiles, record encodings and throughput
+  require native IronHorse results.
+- Reclamation evidence shows that pricing logical GC by retained physical inventory
+  can change success after optional deletion. Keep physical retention observable
+  while preserving guest outcomes and admitting profile semantics.
+- M3 delivery and atomic publication are prerequisites for a complete external
+  release and pin witness. The staged gate remains independently adjudicated.
+  Stop at mapped or observed if the required evidence is missing. A successful
+  fixed-width numeric pilot supports the selection seam and access traces only.
