@@ -337,6 +337,12 @@ The `warm` option keeps the funded MemoryStore session attached across publicati
 The short and exact fuel arguments select the refusal and retry on the same guest B.
 [Grouped live-Map evidence](m7/live-staged-recovery.md)
 
+At `502b4ce8f` the fixture accepts a separate preparation program and identifies
+that complete publication history in its test profile.
+The `prepare` action builds a current Map generation through ordinary guest inputs.
+The `prune` action invokes the existing store maintenance operation once at the fork.
+[Physical fork](m7/live-staged-recovery.md#physical-pruning-while-the-million-entries-stay-live)
+
 At `a39d822a6` an ordinary native delivery rejects a registered weak key with a
 guest TypeError on the dense Array constructor path.
 The existing Program fingerprint selects the reader. Shared-child catalog V1 and

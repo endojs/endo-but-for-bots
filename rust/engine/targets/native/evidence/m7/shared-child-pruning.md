@@ -104,8 +104,10 @@ The phase counts matched at both sizes.
 | Settle await | 25,263 / 3,441 | 148,693 / 224 | 282 / 59 | 3,448 |
 | After notification | 25,453 / 3,480 | 686 / 130 | 304 / 70 | 3,487 |
 
-The first observation repeatedly queried a small set of slot IDs while running the
-guest, even though the number of queries stayed constant as retired history grew.
+These figures use the Cargo debug profile, where slot access asserts liveness.
+The [release-build comparison](allocator-membership-builds/README.md) traces the same
+point operation with those assertions disabled and attributes the remaining queries to
+attachment, guest execution and publication.
 These counters measure logical store requests. Device reads require separate measurement.
 At `7df263083` the guest observation completed and then publication faulted while
 serializing Promise state with a borrowed SQLite writer.

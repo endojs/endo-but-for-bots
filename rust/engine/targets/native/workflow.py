@@ -749,7 +749,7 @@ M5_PLANS = {
         "F1-local-group-commit", "R3-indexed-child", "R3-indexed-closure", "R3-selective-arrays",
         "R3-closure-recovery", "R3-array-construction-scale", "R3-shared-child-collection",
         "R3-shared-child-collection-scale", "R3-shared-child-pruning", "R3-shared-child-pruning-scale",
-        "R3-live-staged-recovery",
+        "R3-live-staged-recovery", "R3-live-staged-physical", "R3-authorized-child-consumer",
     },
 }
 M5_SUFFIXES = {

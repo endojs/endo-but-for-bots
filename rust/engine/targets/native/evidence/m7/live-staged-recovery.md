@@ -49,3 +49,41 @@ Run both sizes from the repository root.
 ```sh
 python3 -B rust/engine/targets/native/fixtures/native-aot-indexed-closure-objects/staged.py
 ```
+
+## Physical pruning while the million entries stay live
+
+The [physical fork observer](../../fixtures/native-aot-indexed-closure-objects/staged_pruning.py)
+starts with two entries. A verified guest script saves both values, clears the Map and
+reinserts them. Subsequent guest inputs fill the new generation under normal limits.
+Each publication wrote at most 512 Map rows and 33,312 measured Map payload bytes.
+
+| Current rows at fork | Preparation inputs | Publications | Closed SQLite bytes | Preparation time on measured machine |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,024 | 17 | 3 | 634,880 | 0.20 s |
+| 1,000,000 | 15,626 | 1,955 | 211,857,408 | 78.63 s |
+
+One SQLite copy retained both retired rows. On the other, three successive one-row
+maintenance requests removed one, one and zero rows.
+The observer checked both removed rows' keys, identities and generation and inspected
+all one million current values independently of the guest.
+In both copies the one-short B refused after the same debit, the exact retry preserved
+A and the grouped output matched the funded control.
+The reader recomputed the publication transition digests, including the absolute input
+positions above 255. Both histories reopened at frontier 15,632 and revision 1,960.
+Their ordered effects and fuel agreed. The table comparison accounted for the two
+retired rows and each successful commit's independently generated pairing token.
+
+In each million-entry history GC visited all one million rows. The cold point read one
+row and 3,449 direct slot records. Its one full slot page contained 35 unrelated filler
+objects. None was read individually.
+The fork comparison took 123.28 seconds after preparation.
+Process exits around the group commit use the base history above.
+
+A separate control checked the retained view's extensibility before A, after A,
+after reconstructing A and after cold reopen.
+A throwaway script omitting the harden operation emitted the same expected bytes but
+failed that integrity check.
+
+```sh
+python3 -B rust/engine/targets/native/fixtures/native-aot-indexed-closure-objects/staged_pruning.py
+```
