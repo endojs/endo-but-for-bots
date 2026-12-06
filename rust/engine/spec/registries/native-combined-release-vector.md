@@ -3,7 +3,7 @@ id: native-combined-release-vector
 kind: registry
 target: rust
 depends: [native-code-restart-vectors, native-collection-publication, native-map-reference-publication, native-uint8array-harden-resume, native-physical-reclamation]
-affects: [IH-DLV-ROLLBACK-1, IH-PUB-ATOMIC-1, IH-PUB-RECONCILE-1, IH-MAP-TRACE-1, IH-WAKE-ACCOUNTING-1, IH-RECLAIM-EQUIVALENCE-1]
+affects: [IH-DLV-QUIESCENCE-1, IH-DLV-ROLLBACK-1, IH-PUB-ATOMIC-1, IH-PUB-RECONCILE-1, IH-MAP-TRACE-1, IH-WAKE-ACCOUNTING-1, IH-RECLAIM-EQUIVALENCE-1]
 ---
 
 # Combined native publication and collection history
@@ -63,15 +63,76 @@ can establish interaction behavior before those release requirements are qualifi
 ## Shared-child collection baseline
 
 The [native indexed-child integration test](../../../endo/ironhorse-store-sqlite/tests/native_aot_indexed_child.rs)
-opens a clean, quiescent, catalog-validated shared-child checkpoint on MemoryStore and
-the M6P1 SQLite store.
+at `7503a0e38` opened a clean, quiescent, catalog-validated shared-child checkpoint on
+MemoryStore and the M6P1 SQLite store.
 Its retained child and one-row indexed Map fit the Trial collection geometry.
-The native indexed collection call currently returns `StoreError::MachineNotQuiescent`.
-The refusal leaves the publication metadata, outbox, heap pages, chunk extents, free-list
+The native indexed collection call returned `StoreError::MachineNotQuiescent`.
+The refusal left the publication metadata, outbox, heap pages, chunk extents, free-list
 segments, small-state sections and Map directory and row unchanged.
-A fresh attachment still runs an authorized indexed child delivery and emits `[41, 7]`
+A fresh attachment still ran an authorized indexed child delivery and emitted `[41, 7]`
 from the Map point and the mapped child-home probe.
 This baseline locates the current refusal at collection admission.
-When shared-child collection is admitted, replace the refusal check with a successful
-collection, reopen and continuation control that covers the retained async and weak state
-in the combined history above.
+
+## Catalog-scoped shared-child collection
+
+Qualify this experiment on MemoryStore and M6P1 SQLite through the native indexed
+publication entry points.
+Start at a clean, quiescent committed head with the locked-down shared root active, a
+retained child, and an immutable child catalog whose digest matches the checkpoint.
+Use the existing Trial geometry and collection meter.
+Exercise the existing catalog-free collection entry point against that same shared
+checkpoint, and the catalog-aware path with a different valid catalog.
+Both attempts must refuse before reading indexed row bodies or changing the heap,
+collection count, meter, publication frontier or outbox.
+Supply the correct catalog on a stale or dirty attachment and require the existing
+head and clean-boundary checks to refuse.
+
+Measure a successful collection with sufficient fuel, repeat from the same predecessor
+with the exact whole receipt, and attempt it with one whole unit less.
+Compare the raw and whole receipts and first refused debit.
+On refusal, compare the committed metadata, ordered outbox, heap pages, chunk extents,
+ordered free state, small-state sections, and indexed directory and rows to the predecessor.
+Reattach and collect with the exact allowance.
+Verify that successful collection advances the collection count once, stages no guest
+output, and commits at its own ordered input position.
+
+Compare a warm history with a cold reopen of the published collection.
+Keep a child closure and suspended await sharing a mutable capture, and distinguish the
+child's home and lexical state from the root's using independent expected values.
+Verify their home and the pending reaction after reopen, then settle the promise and check
+the ordered effects of the resumed continuation and jobs.
+Keep the selected Map references and overlapping views reachable throughout.
+Make the live buffer follow a dead chunk and check that compaction relocates its backing
+while preserving exact byte values and subsequent writes through the aliases.
+
+Keep a weak target dead and its registry live.
+Verify the weak target stays cleared across reopen while the registry's callback remains
+pending.
+Publish a catalog-authorized notification as a later input and check the callback and
+its jobs in the committed outbox.
+Use a child callback with a distinct home probe to check that the notification runs
+under the child schedule.
+A notification without a catalog or with a different valid catalog must leave the pending
+callback untouched.
+A second notification must produce no duplicate record.
+
+Record which gates are exercised in the experiment, including any fixture or backend
+limits on observed behavior.
+The combined release history and cross-target restart retain their separate qualification
+requirements.
+
+### Large shared-child closure and indexed Map
+
+Extend the frozen native closure and indexed Map witness at 1,024 and 1,000,000 entries.
+Independently verify the distinct Map objects and marker values in the retained heap.
+Select the Large geometry explicitly and publish one catalog-validated collection with
+zero output.
+Reopen, run the point and closure observation, then repeat it with a second publication.
+Require one output record `[2, 2, 0, 7, 1]` from the first observation and one record
+`[3, 3, 0, 7, 1]` from the second.
+Check the publication and crank ordinals and the collection count at each step.
+Count collection reads separately from the subsequent point deliveries.
+On each point delivery verify one selected indexed lookup and zero direct filler-object
+reads through close.
+This witness qualifies collection at these sizes for the retained closure and indexed
+Map shape.
