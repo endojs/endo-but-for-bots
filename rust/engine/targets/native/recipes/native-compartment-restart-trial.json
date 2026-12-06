@@ -140,6 +140,22 @@
         "witness": "targets/native/fixtures/native-aot-child-delivery/run.py",
         "evidence": "targets/native/evidence/m5/child-restart.md"
       }
+    },
+    "R3-ordinary-control": {
+      "requirements": [
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "areas": [
+        "combined_ordinary"
+      ],
+      "baseline": "missing",
+      "observation": {
+        "witness": "ironhorse-runtime/tests/native_aot_combined_ordinary.rs",
+        "evidence": "targets/native/evidence/m5/combined-ordinary.md"
+      }
     }
   },
   "reverse_requirements": {
@@ -153,7 +169,8 @@
       "R3-pending-finally",
       "R3-verified-bytes",
       "R3-cold-body",
-      "F1-crash-matrix"
+      "F1-crash-matrix",
+      "R3-ordinary-control"
     ],
     "IH-RSM-FUEL-1": [
       "R2-proxy-and-adoption",
@@ -165,13 +182,15 @@
     "IH-RSM-HOME-1": [
       "R3-pending-finally",
       "R3-cold-body",
-      "A2-child-delivery"
+      "A2-child-delivery",
+      "R3-ordinary-control"
     ],
     "IH-RSM-JOBS-1": [
       "R3-pending-finally",
       "R2-proxy-and-adoption",
       "F1-crash-matrix",
-      "F1-resume-job-short"
+      "F1-resume-job-short",
+      "R3-ordinary-control"
     ],
     "IH-RSM-PROXY-1": [
       "R2-proxy-and-adoption"
@@ -184,7 +203,8 @@
       "A3-verified-root-drivers"
     ],
     "IH-AOT-VERIFY-1": [
-      "A3-verified-root-drivers"
+      "A3-verified-root-drivers",
+      "R3-ordinary-control"
     ]
   },
   "areas": {
@@ -337,6 +357,18 @@
       "targets/native/fixtures/native-aot-child-delivery/second.js",
       "targets/native/fixtures/native-aot-child-delivery/seed.js",
       "targets/native/fixtures/native-aot-closure-restart/run.py"
+    ],
+    "combined_ordinary": [
+      "ironhorse-runtime/src/bin/ih_aot_rooted_compile.rs",
+      "ironhorse-runtime/tests/native_aot_combined_ordinary.rs",
+      "ironhorse-vm/src/aot.rs",
+      "ironhorse-vm/src/aot/rooted.rs",
+      "spec/registries/native-aot-suspended-baseline.md",
+      "targets/native/evidence/m5/combined-ordinary.md",
+      "targets/native/fixtures/native-aot-trial/combined-expected.json",
+      "targets/native/fixtures/native-aot-trial/combined-inputs.json",
+      "targets/native/fixtures/native-aot-trial/packet.sha256",
+      "targets/native/fixtures/native-aot-trial/probe_combined.py"
     ]
   },
   "reverse_areas": {
@@ -388,6 +420,9 @@
     ],
     "root_drivers": [
       "A3-verified-root-drivers"
+    ],
+    "combined_ordinary": [
+      "R3-ordinary-control"
     ]
   },
   "activation_inputs": [

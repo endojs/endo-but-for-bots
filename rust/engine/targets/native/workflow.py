@@ -682,7 +682,7 @@ M5_PLANS = {
         "C2-rooted-closure-restart",
     },
     "native-compartment-restart-trial": {
-        "A2-child-delivery", "A3-verified-root-drivers",
+        "A2-child-delivery", "A3-verified-root-drivers", "R3-ordinary-control",
         "R3-pending-finally", "R3-verified-bytes", "R3-cold-body", "R2-proxy-and-adoption",
         "F1-inverse-compatibility", "F1-crash-matrix", "F1-resume-job-short",
     },

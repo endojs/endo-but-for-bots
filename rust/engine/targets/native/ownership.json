@@ -629,8 +629,10 @@
         "IH-AOT-IDENTITY-1",
         "IH-AOT-RESTORE-1",
         "IH-AOT-VERIFY-1",
+        "IH-RSM-FRAME-1",
         "IH-RSM-FUEL-1",
-        "IH-RSM-HOME-1"
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
       ]
     },
     "rust/engine/ironhorse-runtime/src/lib.rs": {
@@ -995,7 +997,8 @@
         "IH-AOT-VERIFY-1",
         "IH-RSM-FRAME-1",
         "IH-RSM-FUEL-1",
-        "IH-RSM-HOME-1"
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/aot/catalog.rs": {
@@ -1035,8 +1038,10 @@
         "IH-AOT-IDENTITY-1",
         "IH-AOT-RESTORE-1",
         "IH-AOT-VERIFY-1",
+        "IH-RSM-FRAME-1",
         "IH-RSM-FUEL-1",
-        "IH-RSM-HOME-1"
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/bin/ih_aot_loader.rs": {
@@ -2390,6 +2395,16 @@
       ],
       "scope": "retained-review"
     },
+    "rust/engine/ironhorse-runtime/tests/native_aot_combined_ordinary.rs": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "scope": "retained-review"
+    },
     "rust/engine/ironhorse-runtime/tests/root_driver_artifact.rs": {
       "owner": "IronHorse M5 review",
       "requirements": [
@@ -2872,6 +2887,16 @@
       ],
       "scope": "retained-review"
     },
+    "rust/engine/spec/registries/native-aot-suspended-baseline.md": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "scope": "retained-review"
+    },
     "rust/engine/spec/registries/native-aot-trial-packet.md": {
       "owner": "IronHorse M5 review",
       "requirements": [
@@ -2986,6 +3011,16 @@
         "IH-AOT-VERIFY-1",
         "IH-RSM-FUEL-1",
         "IH-RSM-HOME-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/evidence/m5/combined-ordinary.md": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
       ],
       "scope": "retained-review"
     },
@@ -3384,6 +3419,16 @@
         "IH-AOT-VERIFY-1",
         "IH-RSM-FRAME-1",
         "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/fixtures/native-aot-trial/probe_combined.py": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FRAME-1",
         "IH-RSM-HOME-1",
         "IH-RSM-JOBS-1"
       ],
