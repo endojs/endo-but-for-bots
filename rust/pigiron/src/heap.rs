@@ -556,6 +556,10 @@ pub struct Heap<'a, G> {
     // A persisted enumerating header is valid only while this VM is driving it.
     enumerating_combinators: std::collections::BTreeSet<u64>,
     set_captures: set::CaptureJournal,
+    // Only an unpublished successor fixture can attach pending eligibility.
+    #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+    pub(crate) cleanup_index:
+        Option<&'a mut dyn crate::store::finalization_eligibility::CurrentIndex>,
 }
 
 impl<'a, G: StoreGroup> Heap<'a, G> {
@@ -566,6 +570,8 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
             last_allocated: None,
             enumerating_combinators: Default::default(),
             set_captures: set::CaptureJournal::default(),
+            #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+            cleanup_index: None,
         }
     }
 
@@ -577,6 +583,8 @@ impl<'a, G: StoreGroup> Heap<'a, G> {
             last_allocated: None,
             enumerating_combinators: Default::default(),
             set_captures: set::CaptureJournal::default(),
+            #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+            cleanup_index: None,
         }
     }
 

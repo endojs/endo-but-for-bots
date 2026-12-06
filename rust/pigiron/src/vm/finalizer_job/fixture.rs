@@ -1,9 +1,15 @@
 //! Unpublished fixture only. Isolate the independent eligibility history for
 //! each attempt so a failed guest call cannot consume a cell in a later test.
 use super::*;
-use crate::store::{finalization_eligibility::history::History, Change};
+use crate::store::{
+    finalization_eligibility::{
+        history::{History, Removals},
+        Cell, OwnerRange,
+    },
+    Change,
+};
 
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub(super) struct Index {
     pub(super) owner_seeks: u64,
     history: History,
@@ -20,21 +26,46 @@ impl Index {
     }
 }
 
-impl<G: StoreGroup> CurrentIndex<G> for Index {
+pub(super) struct Attempt<'a> {
+    removals: Removals<'a>,
+    owner_seeks: u64,
+}
+
+impl Index {
+    pub(super) fn begin(&mut self) -> Attempt<'_> {
+        Attempt {
+            removals: Removals::begin(&mut self.history),
+            owner_seeks: self.owner_seeks,
+        }
+    }
+}
+
+impl Attempt<'_> {
+    pub(super) fn seal(self) -> u64 {
+        self.removals.seal();
+        self.owner_seeks
+    }
+}
+
+impl CurrentIndex for Attempt<'_> {
     fn collection(&self) -> Option<NonZeroU64> {
-        self.history.collection()
+        self.removals.current().collection()
     }
 
-    fn first(&mut self, _: &mut G, through: Order) -> Result<Option<Cell>, StoreError> {
-        Ok(self.history.next(None).filter(|cell| cell.order <= through))
+    fn first(&mut self, through: Order) -> Result<Option<Cell>, StoreError> {
+        Ok(self
+            .removals
+            .current()
+            .next(None)
+            .filter(|cell| cell.order <= through))
     }
 
-    fn next(&mut self, _: &mut G, range: OwnerRange) -> Result<Option<Cell>, StoreError> {
+    fn next(&mut self, range: OwnerRange) -> Result<Option<Cell>, StoreError> {
         self.owner_seeks += 1;
-        Ok(self.history.next_owner(range))
+        Ok(self.removals.current().next_owner(range))
     }
 
     fn consumed(&mut self, cell: Cell) -> Result<(), StoreError> {
-        self.history.remove(cell)
+        self.removals.remove(cell)
     }
 }

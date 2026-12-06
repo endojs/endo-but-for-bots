@@ -398,6 +398,12 @@ impl Store for MemoryStore {
 }
 
 impl MemoryGroup<'_> {
+    // Inspect the private outbox without publishing a successor fixture.
+    #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+    pub(crate) fn staged_outputs(&self) -> &[Output] {
+        &self.outputs
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     fn sealed_record<'a>(&'a self, image: &'a Image, key: &PointKey) -> Option<&'a [u8]> {
         match self.sealed.get(key) {

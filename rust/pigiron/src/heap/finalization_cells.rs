@@ -297,6 +297,16 @@ pub(crate) fn validated_token_cell<G: StoreGroup>(
     range: &TokenRange,
     hit: FinalizationTokenIndexHit,
 ) -> Result<(NonZeroU64, [PointKey; 3]), StoreError> {
+    let (cell, keys, record) = read_token_cell(group, range, hit)?;
+    check_active_token_cell(group, range, &keys[1], &record)?;
+    Ok((cell, keys))
+}
+
+fn read_token_cell<G: StoreGroup>(
+    group: &mut G,
+    range: &TokenRange,
+    hit: FinalizationTokenIndexHit,
+) -> Result<(NonZeroU64, [PointKey; 3], Vec<u8>), StoreError> {
     if group.checkpoint_format() != crate::store::FINALIZATION_CELLS_FORMAT {
         return Err(crate::store::incompatible_format());
     }
@@ -308,7 +318,16 @@ pub(crate) fn validated_token_cell<G: StoreGroup>(
     let record = group
         .read_bounded(&keys[0], MAX_ACTIVE_CELL_BYTES)?
         .ok_or_else(|| corrupt("missing finalization token cell"))?;
-    let frame = CellFrame::decode(&record)?;
+    Ok((cell, keys, record))
+}
+
+fn check_active_token_cell<G: StoreGroup>(
+    group: &mut G,
+    range: &TokenRange,
+    held: &PointKey,
+    record: &[u8],
+) -> Result<(), StoreError> {
+    let frame = CellFrame::decode(record)?;
     if frame.token != Some(range.token()) {
         return Err(corrupt("mismatched finalization cell token"));
     }
@@ -316,10 +335,10 @@ pub(crate) fn validated_token_cell<G: StoreGroup>(
     if frame.target != range.token() {
         roles::check_identity(group, range.token())?;
     }
-    if group.read_finalization_held_len(&keys[1])? != Some(frame.held_width) {
+    if group.read_finalization_held_len(held)? != Some(frame.held_width) {
         return Err(corrupt("mismatched finalization held width"));
     }
-    Ok((cell, keys))
+    Ok(())
 }
 
 impl<G: StoreGroup> Heap<'_, G> {
@@ -382,9 +401,60 @@ impl<G: StoreGroup> Heap<'_, G> {
         range: &TokenRange,
         hit: FinalizationTokenIndexHit,
     ) -> Result<NonZeroU64, StoreError> {
+        #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+        if self.cleanup_index.is_some() {
+            return self.delete_during_cleanup(range, hit);
+        }
         let (cell, keys) = validated_token_cell(self.group, range, hit)?;
         self.stage(&keys.map(Change::Delete))?;
         Ok(cell)
+    }
+
+    #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+    fn delete_during_cleanup(
+        &mut self,
+        range: &TokenRange,
+        hit: FinalizationTokenIndexHit,
+    ) -> Result<NonZeroU64, StoreError> {
+        use crate::store::finalization_eligibility::{
+            inspect_with, records::ClearedFrame, Cell, GroupReader, Order,
+        };
+
+        let (ordinal, keys, record) = read_token_cell(self.group, range, hit)?;
+        if record.first() == Some(&VERSION) {
+            check_active_token_cell(self.group, range, &keys[1], &record)?;
+            self.stage(&keys.map(Change::Delete))?;
+            return Ok(ordinal);
+        }
+
+        let cleared = ClearedFrame::decode(&record)?;
+        if cleared.token != Some(range.token()) {
+            return Err(corrupt("mismatched cleared finalization cell token"));
+        }
+        roles::check_identity(self.group, range.token())?;
+        let cell = Cell {
+            owner: range
+                .owner
+                .nonzero()
+                .ok_or_else(|| corrupt("zero finalization token owner"))?,
+            order: Order {
+                clearing_input: cleared.collection,
+                ordinal,
+            },
+        };
+        let companions = inspect_with(cell, &mut GroupReader(self.group))?;
+        if companions.token.as_ref() != Some(&keys[2]) {
+            return Err(corrupt("mismatched cleared finalization token index"));
+        }
+
+        // Both mutations belong to the disposable delivery. Its caller
+        // discards the index alongside the writer edits on failure.
+        self.stage(&companions.into_deletions())?;
+        self.cleanup_index
+            .as_deref_mut()
+            .expect("cleanup index was checked before deleting")
+            .consumed(cell)?;
+        Ok(ordinal)
     }
 }
 

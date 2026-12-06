@@ -28,7 +28,6 @@ impl HistoryView for History {
 }
 
 #[derive(Default)]
-#[cfg_attr(test, derive(Clone))]
 pub(crate) struct History {
     collection: Option<NonZeroU64>,
     by_ordinal: BTreeMap<NonZeroU64, Cell>,
@@ -185,11 +184,7 @@ impl History {
         }
         for edit in verified {
             match edit {
-                Edit::Put(cell) => {
-                    self.by_ordinal.insert(cell.order.ordinal, cell);
-                    self.by_order.insert(cell.order, cell.owner);
-                    self.by_owner.insert((cell.owner, cell.order));
-                }
+                Edit::Put(cell) => self.insert(cell),
                 Edit::Delete(cell) => self.delete(cell),
             }
         }
@@ -224,6 +219,12 @@ impl History {
         Ok(())
     }
 
+    fn insert(&mut self, cell: Cell) {
+        self.by_ordinal.insert(cell.order.ordinal, cell);
+        self.by_order.insert(cell.order, cell.owner);
+        self.by_owner.insert((cell.owner, cell.order));
+    }
+
     fn delete(&mut self, cell: Cell) {
         self.by_ordinal.remove(&cell.order.ordinal);
         self.by_order.remove(&cell.order);
@@ -233,6 +234,47 @@ impl History {
 
 fn corrupt(reason: &'static str) -> StoreError {
     problem(StoreErrorKind::Corrupt, reason)
+}
+
+/// Cleanup cannot issue a collection or add eligible cells. Exclusive access
+/// therefore makes the removed locators a complete undo log for this attempt.
+#[cfg(test)]
+pub(crate) struct Removals<'a> {
+    history: &'a mut History,
+    removed: Vec<Cell>,
+}
+
+#[cfg(test)]
+impl<'a> Removals<'a> {
+    pub(crate) fn begin(history: &'a mut History) -> Self {
+        Self {
+            history,
+            removed: Vec::new(),
+        }
+    }
+
+    pub(crate) fn current(&self) -> &History {
+        self.history
+    }
+
+    pub(crate) fn remove(&mut self, cell: Cell) -> Result<(), StoreError> {
+        self.history.remove(cell)?;
+        self.removed.push(cell);
+        Ok(())
+    }
+
+    pub(crate) fn seal(mut self) {
+        self.removed.clear();
+    }
+}
+
+#[cfg(test)]
+impl Drop for Removals<'_> {
+    fn drop(&mut self) {
+        for cell in self.removed.drain(..) {
+            self.history.insert(cell);
+        }
+    }
 }
 
 #[cfg(test)]

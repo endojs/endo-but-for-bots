@@ -12,33 +12,12 @@ use crate::{
     heap::{finalization_cells as cells, weak},
     store::{
         finalization_eligibility::{
-            collection_key, inspect_with, Cell, Job, LocatorReader, Order, OwnerRange, QueryError,
+            collection_key, inspect_with, CurrentIndex, GroupReader, Job, Order, QueryError,
         },
-        PointKey, PrecopyRead, StoreError, StoreGroup,
+        PrecopyRead, StoreError, StoreGroup,
     },
 };
 use core::num::NonZeroU64;
-
-/// Both seeks operate on the current delivery, including changes made by a
-/// preceding callback. The job is never reconstructed from consumer bytes.
-trait CurrentIndex<G: StoreGroup> {
-    fn collection(&self) -> Option<NonZeroU64>;
-    fn first(&mut self, group: &mut G, through: Order) -> Result<Option<Cell>, StoreError>;
-    fn next(&mut self, group: &mut G, range: OwnerRange) -> Result<Option<Cell>, StoreError>;
-    fn consumed(&mut self, cell: Cell) -> Result<(), StoreError>;
-}
-
-struct Reader<'a, G>(&'a mut G);
-
-impl<G: StoreGroup> LocatorReader for Reader<'_, G> {
-    fn read(&mut self, key: &PointKey, max: usize) -> Result<Option<Vec<u8>>, StoreError> {
-        self.0.read_bounded(key, max)
-    }
-
-    fn length(&mut self, key: &PointKey) -> Result<Option<usize>, StoreError> {
-        self.0.read_finalization_held_len(key)
-    }
-}
 
 fn query(error: QueryError<StoreError>) -> Stop {
     match error {
@@ -49,7 +28,7 @@ fn query(error: QueryError<StoreError>) -> Stop {
 
 fn execute<G: StoreGroup>(
     group: &mut G,
-    index: &mut impl CurrentIndex<G>,
+    index: &mut impl CurrentIndex,
     limit: NonZeroU64,
     fuel: &mut FuelAccounting,
     profile: ScriptProfile,
@@ -69,9 +48,9 @@ fn execute<G: StoreGroup>(
     Vm::<G>::debit(fuel, 1)?;
     let through = Order::end_of(ordinal.unwrap_or(NonZeroU64::MAX));
     let job = Job::admit(through, limit, |bound| {
-        let first = index.first(group, bound)?;
+        let first = index.first(bound)?;
         if let Some(cell) = first {
-            inspect_with(cell, &mut Reader(group))?;
+            inspect_with(cell, &mut GroupReader(group))?;
         }
         Ok(first)
     })
@@ -101,33 +80,37 @@ fn execute<G: StoreGroup>(
     let callback = weak::canonical_payload(profile, callback)?;
     let global =
         compartment_global(group, realm)?.ok_or_else(|| invalid_code("missing cleanup realm"))?;
-    let mut vm = Vm::without_script(Heap::new(group), realm, global, profile, *fuel);
-    let completion = vm.invoke_finalizers(index, job, &callback);
+    let mut heap = Heap::new(group);
+    // A nested guest call or FIFO reaction can unregister a pending cell.
+    // The next selection must observe the same view as those edits.
+    heap.cleanup_index = Some(index);
+    let mut vm = Vm::without_script(heap, realm, global, profile, *fuel);
+    let completion = vm.invoke_finalizers(job, &callback);
     let result = vm.drain_promise_delivery(completion);
     *fuel = vm.fuel;
     result.map(|_| ())
 }
 
 impl<G: StoreGroup> Vm<'_, G> {
-    fn invoke_finalizers(
-        &mut self,
-        index: &mut impl CurrentIndex<G>,
-        mut job: Job,
-        callback: &Value,
-    ) -> VmResult<Value> {
+    fn cleanup_index(&mut self) -> VmResult<&mut dyn CurrentIndex> {
+        match self.heap.cleanup_index.as_deref_mut() {
+            Some(index) => Ok(index),
+            None => Err(invalid_code("missing cleanup delivery index")),
+        }
+    }
+
+    fn invoke_finalizers(&mut self, mut job: Job, callback: &Value) -> VmResult<Value> {
         if !self.is_callable(callback)? {
             return Err(invalid_code("invalid saved registry callback"));
         }
         while job.remaining() != 0 {
             self.charge(1)?;
-            let Some((cell, next)) = job
-                .next(|range| index.next(self.heap.group(), range))
-                .map_err(query)?
-            else {
+            let index = self.cleanup_index()?;
+            let Some((cell, next)) = job.next(|range| index.next(range)).map_err(query)? else {
                 break;
             };
             self.charge(1)?;
-            let companions = inspect_with(cell, &mut Reader(self.heap.group()))?;
+            let companions = inspect_with(cell, &mut GroupReader(self.heap.group()))?;
             self.charge(companions.held_width as u64)?;
             let bytes = self
                 .heap
@@ -140,7 +123,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             )?;
             self.charge(1)?;
             self.heap.group().stage(&companions.into_deletions(), &[])?;
-            index.consumed(cell)?;
+            self.cleanup_index()?.consumed(cell)?;
             job = next;
             self.charge(1)?;
             self.call(&Value::Undefined, callback, &[held])?;
@@ -161,7 +144,7 @@ fn run<G: StoreGroup>(
         consumed: 0,
         remaining: budget,
     };
-    let mut private = index.clone();
+    let mut private = index.begin();
     group.begin_delivery()?;
     let result = execute(
         group,
@@ -172,7 +155,7 @@ fn run<G: StoreGroup>(
     );
     let (progress, _) = complete_delivery(group, fuel, result.map(|()| None), true)?;
     if matches!(progress, DeliveryProgress::Quiescent { .. }) {
-        *index = private;
+        index.owner_seeks = private.seal();
     }
     Ok(progress)
 }

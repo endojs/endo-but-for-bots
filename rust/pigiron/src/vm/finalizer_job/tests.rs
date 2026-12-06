@@ -10,6 +10,7 @@ use crate::{
     },
     vm::{
         compartment_global, create_finalization_cells_compartment, run_delivery, DeliveryProgress,
+        Endowment,
     },
 };
 
@@ -17,6 +18,7 @@ use super::{fixture::Index, run};
 
 const COMPARTMENT: u64 = 1;
 const BUDGET: u64 = 1_000_000;
+const PROFILE: ScriptProfile = ScriptProfile::FinalizationRegistry68;
 const CREATE: &str = r#"
     globalThis.events = "start;";
     globalThis.alias = { id: 1, hits: 0 };
@@ -46,15 +48,30 @@ const CREATE: &str = r#"
 "#;
 
 fn seed(group: &mut MemoryGroup<'_>) -> Index {
-    const PROFILE: ScriptProfile = ScriptProfile::FinalizationRegistry68;
-    create_finalization_cells_compartment(group, COMPARTMENT, &[]).unwrap();
-    let artifact = compile_artifact_for_profile(CREATE, PROFILE).unwrap();
+    prepare(group, CREATE);
+    clear(group)
+}
+
+fn install(group: &mut MemoryGroup<'_>, source: &str) {
+    let artifact = compile_artifact_for_profile(source, PROFILE).unwrap();
     install_for_profile(group, COMPARTMENT, &artifact, PROFILE).unwrap();
-    let outcome = run_delivery(group, COMPARTMENT, CREATE, BUDGET).unwrap();
-    assert!(
-        matches!(outcome, DeliveryProgress::Quiescent { .. }),
-        "{outcome:?}"
-    );
+}
+
+fn prepare(group: &mut MemoryGroup<'_>, source: &str) {
+    create_finalization_cells_compartment(
+        group,
+        COMPARTMENT,
+        &[Endowment {
+            name: "out".into(),
+            tag: 69,
+        }],
+    )
+    .unwrap();
+    install(group, source);
+    quiescent(run_delivery(group, COMPARTMENT, source, BUDGET).unwrap());
+}
+
+fn clear(group: &mut MemoryGroup<'_>) -> Index {
     let edits = projected_edits(
         &group.finalization_inventory().unwrap(),
         directory_budget(256, 1 << 20).unwrap(),
@@ -63,6 +80,8 @@ fn seed(group: &mut MemoryGroup<'_>) -> Index {
     group.stage_group(&edits).unwrap();
     Index::new(&edits)
 }
+
+mod unregister;
 
 fn cleanup(
     group: &mut MemoryGroup<'_>,

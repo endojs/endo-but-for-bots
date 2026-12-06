@@ -294,3 +294,24 @@ Qualify successful reopen, outer abort, a failed call after earlier sealed work,
 and indexed successors after removing the cursor.
 Reserve these tables for successor qualification and its eventual layout.
 Never install them when opening a historical checkpoint.
+
+### Unregister during a cleanup delivery
+
+Qualify CLEANUP69-CALL-1 with one delivery view shared by selection, guest
+unregister calls and the subsequent FIFO drain.
+For each matching token, distinguish an active registration from one already
+cleared by GC.
+Check the active companions as before.
+For a cleared registration check the exact owner, token, ordinal, clearing order,
+both eligibility records and held length against the current view.
+Remove the pending locator together with its companions without reading the
+held body or seeking a former target.
+Never accept a cleared frame in an ordinary profile-68 delivery.
+
+Exercise interleaved owners, a new active registration, a later callback that
+throws and a reaction that unregisters a pending cell.
+Check the strict successor immediately after removal, the absence of a speculative
+seek at the callback limit, and rollback followed by exact-budget replay.
+The memory attempt records only removed locators for rollback.
+Beginning a cleanup must not copy the pending index or enumerate other owners.
+Use only disposable groups for these mixed images until successor admission.

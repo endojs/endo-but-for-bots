@@ -261,3 +261,136 @@ fn cell_intrinsic_spellings_are_canonical_only_in_profile_68() {
         }
     }
 }
+
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+#[test]
+fn cleared_token_deletion_requires_cleanup_and_exact_companions() {
+    use crate::{
+        heap::{encode_value, Native, ObjectKind},
+        store::{
+            finalization_eligibility::{
+                collection_key, records, Cell, CurrentIndex, Order, OwnerRange,
+            },
+            MemoryStore, Store, StoreErrorKind,
+        },
+        vm::create_finalization_cells_compartment,
+    };
+
+    struct Index {
+        pending: Option<Cell>,
+    }
+    impl CurrentIndex for Index {
+        fn collection(&self) -> Option<NonZeroU64> {
+            Some(cell_id(1))
+        }
+        fn first(&mut self, _: Order) -> Result<Option<Cell>, StoreError> {
+            unreachable!("unregister uses the token index")
+        }
+        fn next(&mut self, _: OwnerRange) -> Result<Option<Cell>, StoreError> {
+            unreachable!("unregister uses the token index")
+        }
+        fn consumed(&mut self, cell: Cell) -> Result<(), StoreError> {
+            assert_eq!(self.pending.take(), Some(cell));
+            Ok(())
+        }
+    }
+
+    #[derive(PartialEq)]
+    enum Case {
+        HistoricalDelivery,
+        WrongToken,
+        MissingOwnerIndex,
+        MissingTokenObject,
+        WrongHeldWidth,
+    }
+
+    for case in [
+        Case::HistoricalDelivery,
+        Case::WrongToken,
+        Case::MissingOwnerIndex,
+        Case::MissingTokenObject,
+        Case::WrongHeldWidth,
+    ] {
+        let store = MemoryStore::new();
+        let mut group = store.begin(None).unwrap();
+        create_finalization_cells_compartment(&mut group, 1, &[]).unwrap();
+        group.begin_delivery().unwrap();
+        let mut heap = Heap::new(&mut group);
+        let object = ScriptProfile::FinalizationRegistry68
+            .manifest()
+            .intrinsic("Object")
+            .unwrap();
+        let owner = heap
+            .allocate_finalization_registry(
+                1,
+                &Value::Native(Native::from_manifest_id(object)),
+                None,
+            )
+            .unwrap();
+        let token = heap.allocate(ObjectKind::Ordinary).unwrap();
+        let alternate = heap.allocate(ObjectKind::Ordinary).unwrap();
+        let token_bytes = encode_value(&Value::Object(token));
+        let alternate_bytes = encode_value(&Value::Object(alternate));
+        let range = TokenRange::new(owner, &token_bytes).unwrap();
+        let ordinal = cell_id(1);
+        let cell = Cell {
+            owner: owner.nonzero().unwrap(),
+            order: Order {
+                clearing_input: cell_id(1),
+                ordinal,
+            },
+        };
+        let frame = records::ClearedFrame {
+            collection: cell_id(1),
+            token: Some(if case == Case::WrongToken {
+                &alternate_bytes
+            } else {
+                &token_bytes
+            }),
+            held_width: 1,
+        }
+        .encode()
+        .unwrap();
+        let (vat, vat_body) = records::vat_record(cell);
+        let (ordered_owner, owner_body) = records::owner_record(cell);
+        let mut writes = vec![
+            Change::Put(allocation_key(), 1u64.to_be_bytes().to_vec()),
+            Change::Put(collection_key(), 1u64.to_be_bytes().to_vec()),
+            Change::Put(cell_key(owner, ordinal), frame.clone()),
+            Change::Put(held_key(owner, ordinal), vec![0]),
+            Change::Put(range.index_key(ordinal), TOKEN_INDEX_MARKER.to_vec()),
+            Change::Put(vat, vat_body),
+        ];
+        if case != Case::MissingOwnerIndex {
+            writes.push(Change::Put(ordered_owner, owner_body));
+        }
+        match case {
+            Case::MissingTokenObject => writes.push(Change::Delete(object_key(token, 1))),
+            Case::WrongHeldWidth => writes.push(Change::Put(held_key(owner, ordinal), vec![0, 0])),
+            _ => {}
+        }
+        heap.stage(&writes).unwrap();
+
+        let hit = || FinalizationTokenIndexHit {
+            key: range.index_key(ordinal),
+            marker: TOKEN_INDEX_MARKER.to_vec(),
+        };
+        let mut index = Index {
+            pending: Some(cell),
+        };
+        if case != Case::HistoricalDelivery {
+            heap.cleanup_index = Some(&mut index);
+        }
+        assert_eq!(
+            heap.finalization_delete(&range, hit()).unwrap_err().kind,
+            StoreErrorKind::Corrupt
+        );
+        assert_eq!(
+            heap.group
+                .read_bounded(&cell_key(owner, ordinal), MAX_ACTIVE_CELL_BYTES)
+                .unwrap(),
+            Some(frame)
+        );
+        assert_eq!(index.pending, Some(cell));
+    }
+}

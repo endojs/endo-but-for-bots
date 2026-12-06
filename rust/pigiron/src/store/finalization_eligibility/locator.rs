@@ -48,6 +48,20 @@ pub(crate) trait LocatorReader {
     fn length(&mut self, key: &PointKey) -> Result<Option<usize>, StoreError>;
 }
 
+#[cfg(test)]
+pub(crate) struct GroupReader<'a, G>(pub(crate) &'a mut G);
+
+#[cfg(test)]
+impl<G: crate::store::StoreGroup> LocatorReader for GroupReader<'_, G> {
+    fn read(&mut self, key: &PointKey, max: usize) -> Result<Option<Vec<u8>>, StoreError> {
+        self.0.read_bounded(key, max)
+    }
+
+    fn length(&mut self, key: &PointKey) -> Result<Option<usize>, StoreError> {
+        self.0.read_finalization_held_len(key)
+    }
+}
+
 struct ClosureReader<R, L> {
     read: R,
     length: L,

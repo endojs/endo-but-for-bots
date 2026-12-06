@@ -233,3 +233,41 @@ fn maximum_collection_rejects_new_work_before_polling_its_source() {
     assert!(state.apply_collection(changes).is_err());
     assert_eq!(state.collection(), Some(NonZeroU64::MAX));
 }
+
+#[test]
+fn a_failed_attempt_restores_only_its_own_removals_in_all_three_indexes() {
+    let mut state = History::default();
+    let [a, b, c, d] = [cell(1, 1, 1), cell(2, 1, 2), cell(1, 1, 3), cell(2, 1, 4)];
+    state
+        .apply_collection(canonical(
+            [a, b, c, d]
+                .into_iter()
+                .flat_map(put)
+                .chain([ordinal(1)])
+                .collect(),
+        ))
+        .unwrap();
+    let mut prior = Removals::begin(&mut state);
+    prior.remove(a).unwrap();
+    prior.seal();
+    let range = OwnerRange {
+        owner: b.owner,
+        after: None,
+        through: Order::end_of(nz(1)),
+    };
+    {
+        let mut attempt = Removals::begin(&mut state);
+        assert!(attempt.removed.is_empty());
+        attempt.remove(b).unwrap();
+        attempt.remove(c).unwrap();
+        assert_eq!(attempt.current().next_owner(range), Some(d));
+        assert!(attempt.remove(c).is_err());
+        assert_eq!(attempt.removed, [b, c]);
+    }
+    assert_eq!(history(&state), (Some(nz(1)), vec![b, c, d]));
+    assert_eq!(state.next_owner(range), Some(b));
+    assert!(state.require(a).is_err());
+    for restored in [b, c, d] {
+        state.require(restored).unwrap();
+    }
+}

@@ -21,4 +21,14 @@ pub(crate) mod history;
 pub(crate) mod transition;
 
 #[cfg(test)]
-pub(crate) use locator::{inspect_with, LocatorReader};
+pub(crate) use locator::{inspect_with, GroupReader};
+
+/// The delivery's pending locators, shared by owner selection, consumption
+/// and guest unregister. No pending state is supplied by the guest.
+#[cfg(test)]
+pub(crate) trait CurrentIndex {
+    fn collection(&self) -> Option<core::num::NonZeroU64>;
+    fn first(&mut self, through: Order) -> Result<Option<Cell>, super::StoreError>;
+    fn next(&mut self, range: OwnerRange) -> Result<Option<Cell>, super::StoreError>;
+    fn consumed(&mut self, cell: Cell) -> Result<(), super::StoreError>;
+}
