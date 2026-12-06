@@ -10,6 +10,45 @@ enum IntrinsicBindingNames<'a> {
 }
 
 const MAX_DEPENDENCY_SPELLING: &str = "symmetricDifference";
+const ARRAY_SPECIES_KEYS: &[&str] = &["constructor"];
+const SET_RECORD_KEYS: &[&str] = &["size", "has", "keys", "next", "value", "done"];
+const PROMISE_COMBINATOR_KEYS: &[&str] =
+    &["resolve", "then", "next", "value", "done", "constructor"];
+const PROMISE_HANDLER_KEYS: &[&str] = &["then", "constructor"];
+const PROMISE_RESOLVE_KEYS: &[&str] = &["constructor", "then"];
+const SET_METHOD_KEYS: &[&str] = &[
+    "size", "has", "keys", "values", "next", "done", "value", "return",
+];
+const ITERATOR_HELPER_TRIGGERS: &[&str] = &[
+    "map", "filter", "take", "drop", "flatMap", "reduce", "toArray", "forEach", "some", "every",
+    "find",
+];
+const ITERATOR_PROTOCOL_KEYS: &[&str] = &["next", "done", "value", "return"];
+const ITERATOR_PROTOCOL_TRIGGERS: &[&str] = &[
+    "from",
+    "fromEntries",
+    "AggregateError",
+    "sumPrecise",
+    "concat",
+];
+const COLLECTION_TRIGGERS: &[&str] = &["Map", "Set", "WeakMap", "WeakSet"];
+const COLLECTION_KEYS: &[&str] = &["add", "set", "next", "done", "value", "return"];
+const GROUP_BY_KEYS: &[&str] = &["next", "done", "value"];
+pub(super) const FROM_ASYNC_TRIGGER: &str = "fromAsync";
+pub(super) const FROM_ASYNC_KEYS: &[&str] = &["next", "value", "done", "length", "return", "then"];
+const ERROR_STACK_TRIGGERS: &[&str] = &[
+    "Error",
+    "EvalError",
+    "RangeError",
+    "ReferenceError",
+    "SyntaxError",
+    "TypeError",
+    "URIError",
+    "AggregateError",
+    "SuppressedError",
+    "stack",
+];
+const VALUE_GLOBAL_NAMES: &[&str] = &["undefined", "NaN", "Infinity", "globalThis"];
 
 #[derive(Clone, Copy)]
 enum DependencyGroup {
@@ -50,6 +89,24 @@ impl DependencyGroup {
     fn bit(self) -> u8 {
         1 << (self as u8)
     }
+
+    fn implicit_keys(self) -> &'static [&'static str] {
+        match self {
+            Self::ArraySpecies => ARRAY_SPECIES_KEYS,
+            Self::SetRecord => SET_RECORD_KEYS,
+            Self::PromiseCombinator => PROMISE_COMBINATOR_KEYS,
+            Self::PromiseHandler => PROMISE_HANDLER_KEYS,
+            Self::PromiseResolve => PROMISE_RESOLVE_KEYS,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct PreparedIteratorSurface {
+    floor: usize,
+    global: SlotIndex,
+    rosters: [usize; 7],
+    cached_ids: [Option<u16>; 6],
 }
 
 /// Classify a positional suffix when the reverse index cannot tell whether a
@@ -136,6 +193,77 @@ mod pending_dependency_tests {
     }
 }
 
+#[cfg(test)]
+mod prepared_iterator_tests {
+    use super::*;
+
+    fn locked_machine() -> Interp {
+        let mut vm = Interp::new();
+        let (code, names) = ironhorse_compile::compile_atoms("lockdown();").unwrap();
+        vm.link_intrinsics(&crate::parse_symbols(&names));
+        assert!(vm.run(&code).completed);
+        assert!(vm.intrinsic_link_slots.prepared_iterator_surface.is_some());
+        vm
+    }
+
+    #[test]
+    fn certified_suffix_updates_the_same_floor_and_global_cache_without_installer_lookup() {
+        let mut prepared = locked_machine();
+        let mut legacy = locked_machine();
+        for machine in [&mut prepared, &mut legacy] {
+            machine.intern_key_reserved("readySurfaceNovel");
+            assert!(machine.installed_names_len < machine.symbol_names.len());
+        }
+        let prepared_lookups = prepared.intrinsic_link_slots.lookup_requests.get();
+        let legacy_lookups = legacy.intrinsic_link_slots.lookup_requests.get();
+        prepared.prepare_typed_array_iterator_intrinsics();
+        legacy.install_pending_intrinsics();
+        assert_eq!(
+            prepared.intrinsic_link_slots.lookup_requests.get(),
+            prepared_lookups
+        );
+        assert_eq!(
+            legacy.intrinsic_link_slots.lookup_requests.get(),
+            legacy_lookups + 1
+        );
+        assert_eq!(prepared.installed_names_len, legacy.installed_names_len);
+        assert_eq!(
+            prepared.environment.globals_caught_up_at,
+            legacy.environment.globals_caught_up_at
+        );
+        assert_eq!(
+            prepared.environment.binding_names,
+            legacy.environment.binding_names
+        );
+        assert_eq!(prepared.meter_state(), legacy.meter_state());
+    }
+
+    #[test]
+    fn append_only_relink_retains_certificate_but_general_binding_invalidates_it() {
+        let mut vm = locked_machine();
+        let (code, names) = ironhorse_compile::compile_atoms("readySurfaceRelink;").unwrap();
+        assert!(!vm.symbol_ids.contains_key("readySurfaceRelink"));
+        vm.relink_crank(&code, &crate::parse_symbols(&names))
+            .unwrap();
+        assert!(vm.intrinsic_link_slots.prepared_iterator_surface.is_some());
+        let rebound = vm.program_symbol_names().to_vec();
+        vm.bind_program_symbols(&rebound);
+        assert!(vm.intrinsic_link_slots.prepared_iterator_surface.is_none());
+    }
+
+    #[test]
+    fn iterator_surface_rechecks_cached_ids_and_allows_legacy_repairs() {
+        let mut vm = locked_machine();
+        let expected = vm.then_id.unwrap();
+        vm.then_id = None;
+        vm.intern_key_reserved("readySurfaceRepair");
+        let lookups = vm.intrinsic_link_slots.lookup_requests.get();
+        vm.prepare_typed_array_iterator_intrinsics();
+        assert_eq!(vm.then_id, Some(expected));
+        assert_eq!(vm.intrinsic_link_slots.lookup_requests.get(), lookups + 1);
+    }
+}
+
 #[cfg(all(test, feature = "deterministic-math"))]
 #[derive(Default)]
 pub(super) struct RelinkWork {
@@ -185,6 +313,7 @@ pub(super) struct IntrinsicLinkSlots {
     pub(super) regexp_species_getter: SlotIndex,
     pub(super) array_buffer_species_getter: SlotIndex,
     pub(super) lookup_requests: intrinsic_link_observation::LookupRequests,
+    prepared_iterator_surface: Option<PreparedIteratorSurface>,
 }
 
 impl Default for IntrinsicLinkSlots {
@@ -196,6 +325,7 @@ impl Default for IntrinsicLinkSlots {
             regexp_species_getter: SlotIndex::NULL,
             array_buffer_species_getter: SlotIndex::NULL,
             lookup_requests: Default::default(),
+            prepared_iterator_surface: None,
         }
     }
 }
@@ -231,6 +361,7 @@ impl Interp {
     /// the derivation that makes the SymbolTables ledger row's "rebuilt at
     /// restore" claim true, and it keeps the two callers from drifting.
     pub(super) fn bind_program_symbols(&mut self, names: &[SymbolName]) {
+        self.invalidate_prepared_iterator_surface();
         *self.symbol_names = names.to_vec();
         // A replaced table invalidates the size-keyed catch-up cache.
         self.environment.globals_caught_up_at = None;
@@ -424,28 +555,14 @@ impl Interp {
             }),
             IntrinsicBindingNames::PendingRepeated => repeated & group.bit() != 0,
         };
-        if names_group(self, DependencyGroup::ArraySpecies) {
-            self.intern_static_key_unmetered("constructor");
-        }
-        // GetSetRecord and iterator stepping perform these observable reads
-        // even when source names only the Set operation itself.
-        if names_group(self, DependencyGroup::SetRecord) {
-            for name in ["size", "has", "keys", "next", "value", "done"] {
-                self.intern_static_key_unmetered(name);
+        // Apply in the established order regardless of the position of an
+        // activating spelling in the suffix.
+        for group in DependencyGroup::ALL {
+            if names_group(self, group) {
+                for &key in group.implicit_keys() {
+                    self.intern_static_key_unmetered(key);
+                }
             }
-        }
-        if names_group(self, DependencyGroup::PromiseCombinator) {
-            for name in ["resolve", "then", "next", "value", "done", "constructor"] {
-                self.intern_static_key_unmetered(name);
-            }
-        }
-        if names_group(self, DependencyGroup::PromiseHandler) {
-            self.intern_static_key_unmetered("then");
-            self.intern_static_key_unmetered("constructor");
-        }
-        if names_group(self, DependencyGroup::PromiseResolve) {
-            self.intern_static_key_unmetered("constructor");
-            self.intern_static_key_unmetered("then");
         }
     }
 
@@ -544,7 +661,7 @@ impl Interp {
                     .map(|id| (id, SymbolName::from(*name)))
             })
             .collect();
-        for name in ["undefined", "NaN", "Infinity", "globalThis"] {
+        for &name in VALUE_GLOBAL_NAMES {
             if let Some(&id) = self.symbol_ids.get(name) {
                 if keep(id) && !self.environment.binding_names.contains(&id) {
                     missing.push((id, name.into()));
@@ -675,21 +792,12 @@ impl Interp {
         // names are all boot default keys, so interning charges no metering; the
         // widening fires only for programs that reference a set method, none of
         // which is covered before this change.
-        let set_methods_used = [
-            "union",
-            "intersection",
-            "difference",
-            "symmetricDifference",
-            "isSubsetOf",
-            "isSupersetOf",
-            "isDisjointFrom",
-        ]
-        .iter()
-        .any(|n| self.symbol_ids.contains_key(*n));
+        let set_methods_used = DependencyGroup::SetRecord
+            .spellings()
+            .iter()
+            .any(|n| self.symbol_ids.contains_key(*n));
         if set_methods_used {
-            for name in [
-                "size", "has", "keys", "values", "next", "done", "value", "return",
-            ] {
+            for &name in SET_METHOD_KEYS {
                 self.intern_static_key(name);
             }
             // The set methods drive a native collection's `keys()`/`values()`
@@ -707,14 +815,11 @@ impl Interp {
                 self.done_id = Some(self.intern_static_key("done"));
             }
         }
-        let iterator_helpers_used = [
-            "map", "filter", "take", "drop", "flatMap", "reduce", "toArray", "forEach", "some",
-            "every", "find",
-        ]
-        .iter()
-        .any(|name| self.symbol_ids.contains_key(*name));
+        let iterator_helpers_used = ITERATOR_HELPER_TRIGGERS
+            .iter()
+            .any(|name| self.symbol_ids.contains_key(*name));
         if iterator_helpers_used {
-            for name in ["next", "done", "value", "return"] {
+            for &name in ITERATOR_PROTOCOL_KEYS {
                 self.intern_static_key(name);
             }
             if self.value_id.is_none() {
@@ -732,13 +837,11 @@ impl Interp {
         // observable `Get(iterator, "next")` sees
         // `%ArrayIteratorPrototype%.next` (and can also observe an own
         // override/getter on the returned iterator).
-        if self.symbol_ids.contains_key("from")
-            || self.symbol_ids.contains_key("fromEntries")
-            || self.symbol_ids.contains_key("AggregateError")
-            || self.symbol_ids.contains_key("sumPrecise")
-            || self.symbol_ids.contains_key("concat")
+        if ITERATOR_PROTOCOL_TRIGGERS
+            .iter()
+            .any(|name| self.symbol_ids.contains_key(*name))
         {
-            for name in ["next", "done", "value", "return"] {
+            for &name in ITERATOR_PROTOCOL_KEYS {
                 self.intern_static_key(name);
             }
             if self.value_id.is_none() {
@@ -755,11 +858,11 @@ impl Interp {
         // Reify every implicit boot-default key before the prototype-method
         // linking pass so these operations use the ordinary observable
         // property path and intrinsic iterator-result objects carry fields.
-        let collection_constructor_used = ["Map", "Set", "WeakMap", "WeakSet"]
+        let collection_constructor_used = COLLECTION_TRIGGERS
             .iter()
             .any(|name| self.symbol_ids.contains_key(*name));
         if collection_constructor_used {
-            for name in ["add", "set", "next", "done", "value", "return"] {
+            for &name in COLLECTION_KEYS {
                 self.intern_static_key(name);
             }
             if self.value_id.is_none() {
@@ -783,7 +886,7 @@ impl Interp {
         // no metering) and point the `value_id`/`done_id` caches at them so the
         // iterator driver reads the reused result object's own properties.
         if self.symbol_ids.contains_key("groupBy") {
-            for name in ["next", "done", "value"] {
+            for &name in GROUP_BY_KEYS {
                 self.intern_static_key(name);
             }
             if self.value_id.is_none() {
@@ -1027,20 +1130,7 @@ impl Interp {
         // the `stack` key is force-interned unmetered (an XS boot default
         // key, reachable reflectively by string).
         if let Some((proto, getter, setter)) = self.error_stack_accessor {
-            let names_error_family = [
-                "Error",
-                "EvalError",
-                "RangeError",
-                "ReferenceError",
-                "SyntaxError",
-                "TypeError",
-                "URIError",
-                "AggregateError",
-                "SuppressedError",
-                "stack",
-            ]
-            .iter()
-            .any(|n| is_named(self, n));
+            let names_error_family = ERROR_STACK_TRIGGERS.iter().any(|n| is_named(self, n));
             // The property id, not a later Error-family constructor name,
             // owns installation. Otherwise introducing RangeError resurrects
             // a stack property the guest deleted in an earlier crank.
@@ -1790,7 +1880,12 @@ impl Interp {
                     return Err(RelinkError::TableFull);
                 }
             } else {
+                // This reconstruction preserves the entire certified prefix
+                // and appends only novel spellings. The generic binder cannot
+                // assume that relationship for its other callers.
+                let prepared = self.intrinsic_link_slots.prepared_iterator_surface;
                 self.bind_program_symbols(&extended);
+                self.intrinsic_link_slots.prepared_iterator_surface = prepared;
             }
         }
         self.apply_template_site_ids(&mut remapped, site_order, accesses)?;
@@ -1826,6 +1921,175 @@ impl Interp {
             .and_then(|ctor| self.ctor_prototype.get(ctor))
             .copied()
             .unwrap_or(crate::value::SlotIndex::NULL)
+    }
+
+    fn can_prepare_iterator_surface(&self) -> bool {
+        self.realm.intrinsics().is_locked_down()
+            && !self.shared_compartments
+            && self.environment.global_names.is_none()
+            && !self.environment.may_have_unrecorded_global_properties
+            && !self.installing_intrinsics
+            && !self.id_space_exhausted
+            && self.symbol_ids.is_positional()
+            && self.installed_names_len <= self.symbol_names.len()
+            && self.symbol_names.len() < usize::from(self.next_symbol_key_id)
+    }
+
+    fn iterator_surface_rosters(&self) -> [usize; 7] {
+        [
+            self.intrinsics.len(),
+            self.proto_methods.len(),
+            self.proto_data.len(),
+            self.proto_value_data.len(),
+            self.proto_accessors.len(),
+            self.well_known_symbols.len(),
+            usize::from(self.error_stack_accessor.is_some()),
+        ]
+    }
+
+    fn iterator_surface_cached_ids(&self) -> [Option<u16>; 6] {
+        [
+            self.prototype_key_id,
+            self.value_id,
+            self.done_id,
+            self.length_id,
+            self.then_id,
+            self.constructor_id,
+        ]
+    }
+
+    pub(super) fn invalidate_prepared_iterator_surface(&mut self) {
+        self.intrinsic_link_slots.prepared_iterator_surface = None;
+    }
+
+    /// Derive a certificate at successful standalone lockdown or after all
+    /// restore rows and migrations are complete. The certificate only covers
+    /// name positions and installer side effects. It says nothing about the
+    /// current value, descriptor or presence of an iterator method.
+    pub(super) fn derive_prepared_iterator_surface(&mut self) {
+        self.invalidate_prepared_iterator_surface();
+        if !self.can_prepare_iterator_surface() {
+            return;
+        }
+        let floor = self.installed_names_len;
+        let covered = |name: &str| {
+            self.symbol_ids
+                .get(name)
+                .copied()
+                .filter(|id| usize::from(*id) <= floor)
+        };
+        let cached_ids = self.iterator_surface_cached_ids();
+        for (name, cached) in [
+            "prototype",
+            "value",
+            "done",
+            "length",
+            "then",
+            "constructor",
+        ]
+        .into_iter()
+        .zip(cached_ids)
+        {
+            if cached.is_none() || covered(name) != cached {
+                return;
+            }
+        }
+
+        let fixed = [
+            SET_METHOD_KEYS,
+            ITERATOR_HELPER_TRIGGERS,
+            ITERATOR_PROTOCOL_KEYS,
+            ITERATOR_PROTOCOL_TRIGGERS,
+            COLLECTION_TRIGGERS,
+            COLLECTION_KEYS,
+            GROUP_BY_KEYS,
+            FROM_ASYNC_KEYS,
+            ERROR_STACK_TRIGGERS,
+            &[
+                FROM_ASYNC_TRIGGER,
+                "Intl",
+                "Date",
+                "Symbol",
+                "groupBy",
+                "toJSON",
+                "toISOString",
+            ],
+        ];
+        let names =
+            fixed
+                .into_iter()
+                .flatten()
+                .copied()
+                .chain(DependencyGroup::ALL.into_iter().flat_map(|group| {
+                    group
+                        .spellings()
+                        .iter()
+                        .chain(group.implicit_keys())
+                        .copied()
+                }));
+        let names = names
+            .chain(TYPED_ARRAY_TYPES.iter().map(|ty| ty.name))
+            .chain(self.proto_methods.iter().map(|(_, name, _)| *name))
+            .chain(self.proto_data.iter().map(|(_, name, _)| *name))
+            .chain(self.proto_value_data.iter().map(|(_, name, _)| *name))
+            .chain(self.well_known_symbols.iter().map(|(name, _)| *name));
+        if !names.into_iter().all(|name| covered(name).is_some()) {
+            return;
+        }
+        for (_, key, _, _, guard) in &self.proto_accessors {
+            if let ProtoAccessorKey::String(name) = key {
+                // TypedArray's pseudo-guard uses the concrete constructors
+                // checked above. Well-known-symbol accessors are full-only.
+                if covered(name).is_none() || (*guard != "TypedArray" && covered(guard).is_none()) {
+                    return;
+                }
+            }
+        }
+        if !self
+            .intrinsics
+            .keys()
+            .copied()
+            .chain(VALUE_GLOBAL_NAMES.iter().copied())
+            .all(|name| {
+                covered(name).is_some_and(|id| self.environment.binding_names.contains(&id))
+            })
+        {
+            return;
+        }
+        self.intrinsic_link_slots.prepared_iterator_surface = Some(PreparedIteratorSurface {
+            floor,
+            global: self.environment.global_obj,
+            rosters: self.iterator_surface_rosters(),
+            cached_ids,
+        });
+    }
+
+    /// The TypedArray-only readiness sites leave descriptor lookup to their
+    /// callers. After guest reentry, recheck the cheap live prerequisites
+    /// before advancing the floor. New spellings in a positional table can
+    /// neither be installer vocabulary nor repair a recorded global binding.
+    pub(super) fn prepare_typed_array_iterator_intrinsics(&mut self) {
+        let prepared = self.intrinsic_link_slots.prepared_iterator_surface;
+        if prepared.is_some_and(|proof| {
+            self.can_prepare_iterator_surface()
+                && proof.floor <= self.installed_names_len
+                && proof.global == self.environment.global_obj
+                && proof.rosters == self.iterator_surface_rosters()
+                && proof.cached_ids == self.iterator_surface_cached_ids()
+        }) {
+            self.installed_names_len = self.symbol_names.len();
+            self.environment.globals_caught_up_at = Some(self.intrinsic_global_catch_up_sizes());
+        } else {
+            self.install_pending_intrinsics();
+        }
+    }
+
+    fn intrinsic_global_catch_up_sizes(&self) -> (usize, usize, usize) {
+        (
+            self.symbol_names.len(),
+            self.environment.binding_names.len(),
+            self.intrinsics.len(),
+        )
     }
 
     /// Install the machine-wide intrinsic-surface suffix and then catch the
@@ -1866,11 +2130,7 @@ impl Interp {
             }
         }
 
-        let sizes = (
-            self.symbol_names.len(),
-            self.environment.binding_names.len(),
-            self.intrinsics.len(),
-        );
+        let sizes = self.intrinsic_global_catch_up_sizes();
         if self.environment.globals_caught_up_at == Some(sizes) {
             return;
         }

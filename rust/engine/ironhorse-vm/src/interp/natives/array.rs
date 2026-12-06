@@ -659,10 +659,10 @@ impl Interp {
     /// `%ArrayIteratorPrototype%.next`; seeding `value_id`/`done_id`/… makes the
     /// intrinsic `{value, done}` result objects carry those fields.
     pub(in crate::interp) fn ensure_from_async_protocol_atoms(&mut self) {
-        if !self.symbol_ids.contains_key("fromAsync") {
+        if !self.symbol_ids.contains_key(link::FROM_ASYNC_TRIGGER) {
             return;
         }
-        for name in ["next", "value", "done", "length", "return", "then"] {
+        for &name in link::FROM_ASYNC_KEYS {
             let _ = self.intern_static_key(name);
         }
         if self.value_id.is_none() {
@@ -3108,7 +3108,7 @@ impl Interp {
         // Runtime keys (for example from JSON.parse) can precede their lazy
         // intrinsic bindings. Complete that installation before inspecting
         // next.
-        self.install_pending_intrinsics();
+        self.prepare_typed_array_iterator_intrinsics();
         let iterator_id = self
             .well_known_symbol_property_id("iterator")
             .expect("well-known iterator symbol");

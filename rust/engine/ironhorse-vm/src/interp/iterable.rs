@@ -163,7 +163,11 @@ impl Interp {
         let next_id = self.intern_static_key("next");
         // A `next` key interned here, not by the program, may still owe the
         // intrinsic iterator prototypes their lazily linked `next` methods.
-        self.install_pending_intrinsics();
+        if typed_array_source {
+            self.prepare_typed_array_iterator_intrinsics();
+        } else {
+            self.install_pending_intrinsics();
+        }
         let next = match self.array_from_try(|this| {
             if typed_array_source {
                 this.typed_array_iterator_get(code, iterator_inst, next_id, iterator)

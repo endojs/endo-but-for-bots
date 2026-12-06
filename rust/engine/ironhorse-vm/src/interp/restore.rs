@@ -133,6 +133,7 @@ impl RestoreSession {
                 reason: "layout migration exhausted name IDs",
             });
         }
+        self.interp.derive_prepared_iterator_surface();
         Ok(self.interp)
     }
 

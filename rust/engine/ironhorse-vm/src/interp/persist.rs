@@ -327,6 +327,7 @@ impl Interp {
         if floor as usize > self.symbol_names.len() {
             return false;
         }
+        self.invalidate_prepared_iterator_surface();
         self.installed_names_len = floor as usize;
         self.rebuild_binding_history();
         true

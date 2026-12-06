@@ -552,6 +552,9 @@ impl Interp {
     fn mark_lockdown_complete(&mut self) {
         self.slots.get_mut(self.lockdown_complete).value = Payload::Boolean(true);
         self.realm.intrinsics().locked_down.set(true);
+        if self.meter.delivery.is_none() {
+            self.derive_prepared_iterator_surface();
+        }
     }
 
     pub(super) fn mint_locked_down_constructor(&mut self, arity: u32) -> crate::value::SlotIndex {
