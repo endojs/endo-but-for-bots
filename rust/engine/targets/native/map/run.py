@@ -194,6 +194,9 @@ def translate(events, outcome, run, owners, pages, selected):
             if row["bytes"]:
                 yield event("heap-store", phase, "read-chunk", "opaque-carriage", "root",
                             f"extent-{row['extent']}", transported=row["bytes"], acquisitions=1)
+        elif kind == "free-segment":
+            yield event("heap-store", phase, "read-free-segment", "metadata", "root",
+                        f"free-segment-{row['segment']}", examined=row["bytes"], metadataRows=1)
         elif kind == "header":
             yield event("heap-store", phase, "read-map-header", "metadata", "collection",
                         f"map-{row['owner']}", examined=row["bytes"], metadataRows=1)

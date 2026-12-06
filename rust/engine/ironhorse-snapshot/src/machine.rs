@@ -1312,6 +1312,7 @@ fn begin_store_core(
                 None,
                 publication,
                 None,
+                false,
             )?;
         }
         Some(publication) => crate::store::commit_session_publication(
@@ -1644,6 +1645,7 @@ fn checkpoint_to_store_core(
                 .staged_collection
                 .as_ref()
                 .and_then(|collection| collection.retired),
+            tracking.staged_collection.is_some(),
         )?;
         interp.acknowledge_mutable_maps(epoch);
         tracking.staged_collection = None;
@@ -2322,7 +2324,7 @@ fn attach_lazy_store<S: HeapStore + 'static>(
     let (interp, backing_authority) = catch_store_fault(|| {
         let (slots, chunks, backing_authority) = ironhorse_vm::BackingCommitAuthority::lazy_arenas(
             manifest.slot_count,
-            small.slot_free.clone(),
+            small.slot_free,
             manifest.slot_live,
             manifest.chunk_len as usize,
             source.clone(),

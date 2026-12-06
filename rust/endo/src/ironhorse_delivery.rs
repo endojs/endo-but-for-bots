@@ -14,10 +14,12 @@ use ironhorse_snapshot::publication::{
     PublicationRequest, PublicationSnapshot, Reconciliation,
 };
 use ironhorse_snapshot::store::{
-    HeapStore, StoreError, INDEXED_PUBLICATION_MAX_FREE_ENTRIES,
-    INDEXED_PUBLICATION_MAX_MAP_HEADERS, INDEXED_PUBLICATION_MAX_OUTPUT_BYTES,
-    INDEXED_PUBLICATION_MAX_OUTPUT_RECORDS, INDEXED_PUBLICATION_MAX_SMALL_BYTES,
-    INDEXED_PUBLICATION_MAX_TRANSACTION_BYTES, STORE_SCHEMA_VERSION,
+    indexed_publication_free_limit, HeapStore, StoreError,
+    ALLOCATOR_PUBLICATION_FOREGROUND_MEMBERSHIPS, ALLOCATOR_PUBLICATION_MAX_FREE_ENTRIES,
+    INDEXED_PUBLICATION_MAX_FREE_ENTRIES, INDEXED_PUBLICATION_MAX_MAP_HEADERS,
+    INDEXED_PUBLICATION_MAX_OUTPUT_BYTES, INDEXED_PUBLICATION_MAX_OUTPUT_RECORDS,
+    INDEXED_PUBLICATION_MAX_SMALL_BYTES, INDEXED_PUBLICATION_MAX_TRANSACTION_BYTES,
+    STORE_SCHEMA_VERSION,
 };
 use ironhorse_snapshot::{Signature, Version};
 use ironhorse_vm::{
@@ -126,6 +128,7 @@ enum Initializer {
     Reference(Entry),
     Collection(Entry),
     LargeCollection(Entry),
+    AllocatorCollection(Entry),
 }
 
 impl Initializer {
@@ -136,14 +139,19 @@ impl Initializer {
             | Self::Cursor(entry)
             | Self::Reference(entry)
             | Self::Collection(entry)
-            | Self::LargeCollection(entry) => entry,
+            | Self::LargeCollection(entry)
+            | Self::AllocatorCollection(entry) => entry,
         }
     }
 
     fn cursor(&self) -> bool {
         matches!(
             self,
-            Self::Cursor(_) | Self::Reference(_) | Self::Collection(_) | Self::LargeCollection(_)
+            Self::Cursor(_)
+                | Self::Reference(_)
+                | Self::Collection(_)
+                | Self::LargeCollection(_)
+                | Self::AllocatorCollection(_)
         )
     }
 
@@ -154,7 +162,9 @@ impl Initializer {
     fn collection_geometry(&self) -> Option<NativeCollectionGeometry> {
         match self {
             Self::Collection(_) => Some(NativeCollectionGeometry::Trial),
-            Self::LargeCollection(_) => Some(NativeCollectionGeometry::Large),
+            Self::LargeCollection(_) | Self::AllocatorCollection(_) => {
+                Some(NativeCollectionGeometry::Large)
+            }
             _ => None,
         }
     }
@@ -176,6 +186,7 @@ impl Initializer {
             Self::Reference(_) => "IH-M4R-1",
             Self::Collection(_) => "IH-M6G-1",
             Self::LargeCollection(_) => "IH-M6G-2",
+            Self::AllocatorCollection(_) => "IH-M6A-1",
         }
     }
 }
@@ -184,6 +195,24 @@ impl Initializer {
 // delta. Each replayed dispatch may additionally select a point record.
 const MUTABLE_GROUP_WORK: u128 = 4 * 1024 * 1024 + 96 * 1024;
 const MUTABLE_POINT_WORK: u128 = 512;
+
+fn allocator_bootstrap_work() -> u128 {
+    // A fresh store has no memberships to remove.
+    u128::from(ALLOCATOR_PUBLICATION_MAX_FREE_ENTRIES) * (4 + MUTABLE_POINT_WORK)
+}
+
+fn allocator_recovery_work(collect: bool) -> u128 {
+    let inventory = u128::from(ALLOCATOR_PUBLICATION_MAX_FREE_ENTRIES);
+    let foreground = u128::from(ALLOCATOR_PUBLICATION_FOREGROUND_MEMBERSHIPS);
+    let (packed_bytes, memberships) = if collect {
+        (4 * inventory, 2 * inventory)
+    } else {
+        (4 * foreground, foreground)
+    };
+    // Separate packing from the logical work of updating the membership
+    // projection. Use the existing point-work allowance per membership.
+    packed_bytes + memberships * MUTABLE_POINT_WORK
+}
 
 fn collection_recovery_work(geometry: NativeCollectionGeometry) -> u128 {
     let limits = geometry.limits(0);
@@ -396,6 +425,27 @@ impl Program {
         )
     }
 
+    /// Compile a fresh M6A1 catalog with bounded bulk allocator publication.
+    pub fn compile_allocator_collection(
+        scripts: &[(&str, &str)],
+        tag: u32,
+        initializer: &str,
+    ) -> Result<Self, Error> {
+        Self::compile_profile(
+            scripts,
+            tag,
+            env!("IH_M3_SCHEDULE"),
+            Some(Initializer::AllocatorCollection(Entry::compile(
+                initializer,
+            )?)),
+            StandaloneSchedule::Baseline,
+        )
+    }
+
+    fn is_allocator_collection(&self) -> bool {
+        matches!(self.initializer, Some(Initializer::AllocatorCollection(_)))
+    }
+
     fn collection_geometry(&self) -> Option<NativeCollectionGeometry> {
         self.initializer
             .as_ref()
@@ -471,6 +521,25 @@ impl Program {
                     hash.update((limits.max_chunk_bytes as u64).to_be_bytes());
                     hash.update(collection_recovery_work(geometry).to_be_bytes());
                 }
+            }
+            if matches!(seed, Initializer::AllocatorCollection(_)) {
+                field(
+                    &mut hash,
+                    include_bytes!(
+                        "../../engine/spec/registries/native-allocator-publication-scale.md"
+                    ),
+                );
+                field(
+                    &mut hash,
+                    include_bytes!(
+                        "../../engine/spec/registries/native-allocator-collection-trial.md"
+                    ),
+                );
+                hash.update(ALLOCATOR_PUBLICATION_MAX_FREE_ENTRIES.to_be_bytes());
+                hash.update(ALLOCATOR_PUBLICATION_FOREGROUND_MEMBERSHIPS.to_be_bytes());
+                hash.update(allocator_bootstrap_work().to_be_bytes());
+                hash.update(allocator_recovery_work(false).to_be_bytes());
+                hash.update(allocator_recovery_work(true).to_be_bytes());
             }
             if matches!(seed, Initializer::Reference(_)) || seed.collection_geometry().is_some() {
                 field(
@@ -845,6 +914,33 @@ impl<S: HeapStore> DeliveryMachine<S> {
         Self::resume_with(store, program, limits, None)
     }
 
+    fn indexed_attachment_work(program: &Program, transaction_len: usize) -> u128 {
+        let sections = INDEXED_PUBLICATION_MAX_SMALL_BYTES as u128
+            + u128::from(indexed_publication_free_limit(
+                program.is_allocator_collection(),
+            )) * 4
+            + INDEXED_PUBLICATION_MAX_MAP_HEADERS as u128 * 512;
+        let edits = if program.is_mutable() {
+            MUTABLE_GROUP_WORK
+        } else {
+            0
+        };
+        3 * program.arena_units() + 2 * sections + 2 * (transaction_len as u128 + 512) + edits
+    }
+
+    fn check_allocator_attachment(
+        program: &Program,
+        limits: Limits,
+        transaction_len: usize,
+    ) -> Result<(), Error> {
+        if program.is_allocator_collection()
+            && Self::indexed_attachment_work(program, transaction_len) > limits.max_recovery_work
+        {
+            return Err(Error::Capacity("allocator attachment work"));
+        }
+        Ok(())
+    }
+
     fn check_trial_limits(
         program: &Program,
         limits: Limits,
@@ -860,7 +956,7 @@ impl<S: HeapStore> DeliveryMachine<S> {
                 return Err(Error::Capacity("indexed transaction bytes"));
             }
         }
-        Ok(())
+        Self::check_allocator_attachment(program, limits, transaction.len())
     }
 
     fn select_attachment(
@@ -873,7 +969,8 @@ impl<S: HeapStore> DeliveryMachine<S> {
                 "wrong native delivery entry point for program",
             ));
         }
-        if program.is_collection() != store.supports_collection_publication()
+        if program.is_allocator_collection() != store.supports_allocator_publication()
+            || program.is_collection() != store.supports_collection_publication()
             || program.is_reference() != store.supports_reference_publication()
             || program.is_cursor() != store.supports_cursor_publication()
             || program.is_mutable() != store.supports_mutable_publication()
@@ -904,6 +1001,13 @@ impl<S: HeapStore> DeliveryMachine<S> {
     ) -> Result<Self, Error> {
         Self::check_trial_limits(&program, limits, transaction)?;
         let attach = Self::select_attachment(&store, &program, indexed)?;
+        if program.is_allocator_collection()
+            && Self::indexed_attachment_work(&program, transaction.len())
+                + allocator_bootstrap_work()
+                > limits.max_recovery_work
+        {
+            return Err(Error::Capacity("allocator bootstrap work"));
+        }
         let profile = program.profile_for(limits);
         if program.is_mutable() {
             bootstrap_mutable_publication(
@@ -978,6 +1082,7 @@ impl<S: HeapStore> DeliveryMachine<S> {
         &self,
         snapshot: &PublicationMetadata,
     ) -> Result<(StoreSession, Option<usize>), Error> {
+        Self::check_allocator_attachment(&self.program, self.limits, snapshot.transaction.len())?;
         let signature = self.program.signature(self.profile);
         let (mut session, small_state_len) = match self.attach {
             Some(attach) => (attach(Rc::clone(&self.store), &signature, snapshot)?, None),
@@ -1034,17 +1139,7 @@ impl<S: HeapStore> DeliveryMachine<S> {
         let arenas = self.program.arena_units();
         let control = 2 * (snapshot.transaction.len() as u128 + 512);
         let units = if self.attach.is_some() {
-            // Reserve scratch and selected bodies against the admitted arenas.
-            // Section decoding uses the independently bounded attachment data.
-            let sections = INDEXED_PUBLICATION_MAX_SMALL_BYTES as u128
-                + u128::from(INDEXED_PUBLICATION_MAX_FREE_ENTRIES) * 4
-                + INDEXED_PUBLICATION_MAX_MAP_HEADERS as u128 * 512;
-            let edits = if self.program.is_mutable() {
-                MUTABLE_GROUP_WORK
-            } else {
-                0
-            };
-            3 * arenas + 2 * sections + control + edits
+            Self::indexed_attachment_work(&self.program, snapshot.transaction.len())
         } else {
             let store = self.store.borrow();
             let manifest = store.manifest()?;
@@ -1333,6 +1428,12 @@ impl<S: HeapStore> DeliveryMachine<S> {
                 return Err(Error::Capacity("collection replay work"));
             }
         }
+        if self.program.is_allocator_collection() {
+            next.recovery_reserve += allocator_recovery_work(matches!(input, Input::Collect));
+            if next.recovery_reserve > self.limits.max_recovery_work - next.recovery_spent {
+                return Err(Error::Capacity("allocator replay work"));
+            }
+        }
         let limits = DeliveryLimits {
             fuel,
             max_output_records: self.limits.max_output_records - next.output_records,
@@ -1567,6 +1668,66 @@ impl<S: HeapStore> DeliveryMachine<S> {
 mod tests {
     use super::*;
     use ironhorse_snapshot::store::MemoryStore;
+
+    #[test]
+    fn allocator_recovery_quotes_match_catalog_geometry() {
+        assert_eq!(allocator_bootstrap_work(), 2_164_260_864);
+        assert_eq!(allocator_recovery_work(false), 8_454_144);
+        assert_eq!(allocator_recovery_work(true), 4_311_744_512);
+    }
+
+    #[test]
+    fn allocator_attachment_admits_exactly_before_bootstrap() {
+        let scripts = [("read", "0;")];
+        let program =
+            |initializer| Program::compile_allocator_collection(&scripts, 7, initializer).unwrap();
+        let initializer = "globalThis.map = new Map([[1, 2]]); 0;";
+        let work =
+            DeliveryMachine::<MemoryStore>::indexed_attachment_work(&program(initializer), 0);
+        let exact = Limits {
+            max_recovery_work: work + allocator_bootstrap_work(),
+            ..Limits::default()
+        };
+        let low_bootstrap = Limits {
+            max_recovery_work: exact.max_recovery_work - 1,
+            ..exact
+        };
+        let low = Limits {
+            max_recovery_work: work - 1,
+            ..Limits::default()
+        };
+        assert!(matches!(
+            DeliveryMachine::create_indexed(
+                MemoryStore::new_allocator_collection_publication(),
+                program("throw 1;"),
+                low,
+                b"",
+            ),
+            Err(Error::Capacity("allocator attachment work"))
+        ));
+        assert!(matches!(
+            DeliveryMachine::create_indexed(
+                MemoryStore::new_allocator_collection_publication(),
+                program("throw 1;"),
+                low_bootstrap,
+                b"",
+            ),
+            Err(Error::Capacity("allocator bootstrap work"))
+        ));
+        let machine = DeliveryMachine::create_indexed(
+            MemoryStore::new_allocator_collection_publication(),
+            program(initializer),
+            exact,
+            b"",
+        )
+        .unwrap();
+        assert_eq!(machine.usage().recovery_reserve, work);
+        let reopened =
+            DeliveryMachine::resume_indexed(machine.into_store(), program(initializer), exact)
+                .unwrap();
+        assert_eq!(reopened.usage().recovery_reserve, work);
+        assert_eq!(reopened.committed().unwrap().frontier, 0);
+    }
 
     #[test]
     fn collection_recovery_reserves_match_catalog_geometry() {

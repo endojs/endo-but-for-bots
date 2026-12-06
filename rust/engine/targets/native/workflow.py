@@ -435,6 +435,16 @@ COMBINED_HISTORY_HELPERS = [
     "rust/engine/spec/registries/native-combined-release-vector.md",
 ]
 LARGE_COLLECTION_CONTRACT = "rust/engine/spec/registries/native-large-collection.md"
+ALLOCATOR_CONTRACT = "rust/engine/spec/registries/native-allocator-collection-trial.md"
+ALLOCATOR_CRASH_SUITE = "ironhorse_allocator_crash"
+ALLOCATOR_INTEGRATION_SUITE = "ironhorse_allocator_collection"
+ALLOCATOR_MILLION_CRASH = "allocator_million_publication_survives_writer_exit"
+ALLOCATOR_MILLION_CASES = {
+    ALLOCATOR_MILLION_CRASH, "allocator_collection_million_cleared_map",
+    "allocator_collection_million_dead_owner",
+}
+ALLOCATOR_SQLITE_SWAP = "trial_map::free_membership_tests::sqlite_free_membership_moves_across_segments_atomically"
+ALLOCATOR_SQLITE_READ = "trial_map::free_membership_tests::sqlite_exact_free_segment_read_bounds_payload_without_manifest_query"
 LARGE_GC_FIXTURES = {
     "gc::indexed_owner_order_tests::indexed_owner_radix_matches_historical_slot_order": "order",
     "interp::gc::native_collection_tests::collection_indexed_owner_expands_once_even_after_ephemerons": "geometry",
@@ -457,6 +467,18 @@ RECLAMATION_CASES = {
     },
 }
 MAP_CONTROL_SUITES = {
+    ALLOCATOR_CRASH_SUITE: {"allocator_publication_survives_writer_exit", ALLOCATOR_MILLION_CRASH},
+    ALLOCATOR_INTEGRATION_SUITE: {
+        "allocator_collection_parity_and_lifo_reuse",
+        "allocator_collection_g2_legacy_wide_write_remains_rejected",
+        "allocator_collection_in_process_writer_faults",
+        "allocator_collection_million_cleared_map", "allocator_collection_million_dead_owner",
+    },
+    "free-membership-unit": {ALLOCATOR_SQLITE_SWAP, ALLOCATOR_SQLITE_READ},
+    "allocator-delivery-unit": {
+        "ironhorse_delivery::tests::allocator_recovery_quotes_match_catalog_geometry",
+        "ironhorse_delivery::tests::allocator_attachment_admits_exactly_before_bootstrap",
+    },
     COMBINED_HISTORY_SUITE: set().union(*COMBINED_HISTORY_REQUIREMENTS.values()),
     "gc.rs": {name for name, fixture in LARGE_GC_FIXTURES.items() if fixture == "order"},
     "interp/gc.rs": {
@@ -474,6 +496,9 @@ MAP_CONTROL_SUITES = {
         "interp::delivery::tests::map_cursor_native_debits_are_checked_before_effects",
     },
     "snapshot-unit": {
+        "mutable_map::tests::allocator_membership_quote_counts_removed_and_replaced_segments",
+        "mutable_map::tests::allocator_membership_quote_rejects_duplicate_segment_indices",
+        "store::tests::memory_reference_free_changes_replace_only_touched_memberships",
         "store::tests::collection_refuses_a_reached_header_that_overstates_remaining_rows",
         "store::tests::resident_reference_selection_rejects_invalid_locators",
         "store::tests::resident_reference_seed_and_put_validate_candidate_slots",
@@ -944,6 +969,32 @@ def audit_map_control(name, witness):
             "case": name, "features": ["native-delivery"], "helpers": SPARSE_VIEW_HELPERS,
             "lock": "Cargo.lock", "manifest": "Cargo.toml", "package": "endo",
             "source": f"rust/endo/tests/{suite}.rs", "suite": suite, "ignored": True, "release": True,
+        }
+    elif suite in (ALLOCATOR_CRASH_SUITE, ALLOCATOR_INTEGRATION_SUITE):
+        expected = {
+            "case": name, "features": ["native-delivery"],
+            "helpers": ["rust/endo/src/ironhorse_delivery.rs", ALLOCATOR_CONTRACT],
+            "lock": "Cargo.lock", "manifest": "Cargo.toml", "package": "endo",
+            "source": f"rust/endo/tests/{suite}.rs", "suite": suite,
+        }
+        if suite == ALLOCATOR_CRASH_SUITE or name == "allocator_collection_in_process_writer_faults":
+            expected["features"].append("publication-test-hooks")
+        if name in ALLOCATOR_MILLION_CASES:
+            expected.update(ignored=True, release=True)
+    elif suite == "free-membership-unit":
+        expected = {
+            "case": name, "features": ["ironhorse-vm/consensus"], "kind": "lib",
+            "helpers": [f"{SQLITE}/src/trial_map.rs", ALLOCATOR_CONTRACT],
+            "lock": "Cargo.lock", "manifest": "Cargo.toml", "package": "ironhorse-store-sqlite",
+            "source": f"{SQLITE}/tests/fixtures/free_membership.rs", "suite": "ironhorse_store_sqlite",
+            "target_source": f"{SQLITE}/src/lib.rs",
+        }
+    elif suite == "allocator-delivery-unit":
+        expected = {
+            "case": name, "features": ["native-delivery"], "kind": "lib",
+            "helpers": [ALLOCATOR_CONTRACT], "lock": "Cargo.lock", "manifest": "Cargo.toml",
+            "package": "endo", "source": "rust/endo/src/ironhorse_delivery.rs",
+            "suite": "endo", "target_source": "rust/endo/src/lib.rs",
         }
     elif suite == COMBINED_HISTORY_SUITE:
         expected = {

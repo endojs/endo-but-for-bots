@@ -137,6 +137,9 @@ fn report(phase: &str, events: Vec<TrialReadAccess>) {
             ChunkExtent { extent, bytes } => {
                 format!(r#""type":"chunk","extent":{extent},"bytes":{bytes}"#)
             }
+            FreeSegment { segment, bytes } => {
+                format!(r#""type":"free-segment","segment":{segment},"bytes":{bytes}"#)
+            }
         };
         println!(r#"{{"phase":"{phase}",{detail}}}"#);
     }

@@ -105,3 +105,46 @@ fn sqlite_free_membership_moves_across_segments_atomically() {
     }
     assert_eq!(projection(&conn), expected_projection(&free));
 }
+
+#[test]
+fn sqlite_exact_free_segment_read_bounds_payload_without_manifest_query() {
+    for format in [
+        crate::IndexedFormat::Collection,
+        crate::IndexedFormat::AllocatorCollection,
+    ] {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE free_segs (seg INTEGER PRIMARY KEY, bytes BLOB NOT NULL);
+             INSERT INTO free_segs VALUES (0, x'00000007'), (1, zeroblob(1048576));",
+        )
+        .unwrap();
+        // No meta table exists. The caller's already-validated geometry
+        // suffices for selecting and bounding a segment.
+        let store = SqliteHeapStore::indexed_store(conn, [7; 32], format, None);
+        store.start_trial_read_trace();
+        assert_eq!(store.read_free_seg_exact(0, 4).unwrap(), [0, 0, 0, 7]);
+        assert_eq!(
+            store.read_free_seg_exact(1, 4),
+            Err(StoreError::RowLength {
+                kind: "free segment",
+                index: 1,
+                expected: 4,
+                found: 1_048_576,
+            })
+        );
+        assert_eq!(
+            store.read_free_seg_exact(2, 4),
+            Err(StoreError::MissingRow("free segment", 2))
+        );
+        let counts = store.trial_read_counts();
+        assert_eq!(counts.free_segments_read, 1);
+        assert_eq!(counts.free_segment_bytes_read, 4);
+        assert_eq!(
+            store.take_trial_read_trace(),
+            [TrialReadAccess::FreeSegment {
+                segment: 0,
+                bytes: 4,
+            }]
+        );
+    }
+}

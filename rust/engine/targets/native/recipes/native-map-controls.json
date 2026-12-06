@@ -60,7 +60,10 @@
         "value::sparse_chunks::tests::repeated_resident_reads_reuse_the_active_pin_storage",
         "value::sparse_chunks::tests::regional_row_install_preserves_joined_storage_in_place",
         "value::sparse_chunks::tests::span_lookup_refuses_an_out_of_range_extent_without_overflow",
-        "sparse_short_views_replay_and_reopen"
+        "sparse_short_views_replay_and_reopen",
+        "trial_map::free_membership_tests::sqlite_exact_free_segment_read_bounds_payload_without_manifest_query",
+        "ironhorse_delivery::tests::allocator_recovery_quotes_match_catalog_geometry",
+        "ironhorse_delivery::tests::allocator_attachment_admits_exactly_before_bootstrap"
       ]
     },
     "IH-WAKE-QUIET-1": {
@@ -249,7 +252,18 @@
         "large_collection_million_replays_publishes_and_notifies",
         "large_collection_chunk_geometry_refuses_before_collection",
         "large_collection_million_memory_uninterrupted",
-        "large_collection_exact_host_recovery_admission"
+        "large_collection_exact_host_recovery_admission",
+        "allocator_publication_survives_writer_exit",
+        "allocator_million_publication_survives_writer_exit",
+        "allocator_collection_parity_and_lifo_reuse",
+        "allocator_collection_g2_legacy_wide_write_remains_rejected",
+        "allocator_collection_in_process_writer_faults",
+        "allocator_collection_million_cleared_map",
+        "allocator_collection_million_dead_owner",
+        "store::tests::memory_reference_free_changes_replace_only_touched_memberships",
+        "trial_map::free_membership_tests::sqlite_free_membership_moves_across_segments_atomically",
+        "mutable_map::tests::allocator_membership_quote_counts_removed_and_replaced_segments",
+        "mutable_map::tests::allocator_membership_quote_rejects_duplicate_segment_indices"
       ]
     },
     "IH-MAP-TRACE-1": {
@@ -271,7 +285,13 @@
         "gc::indexed_owner_order_tests::indexed_owner_radix_matches_historical_slot_order",
         "interp::gc::native_collection_tests::collection_indexed_owner_expands_once_even_after_ephemerons",
         "interp::gc::native_collection_tests::collection_indexed_header_and_first_extra_row_limits",
-        "large_collection_ephemeron_late_owner_then_retirement"
+        "large_collection_ephemeron_late_owner_then_retirement",
+        "allocator_publication_survives_writer_exit",
+        "allocator_million_publication_survives_writer_exit",
+        "allocator_collection_parity_and_lifo_reuse",
+        "allocator_collection_in_process_writer_faults",
+        "allocator_collection_million_cleared_map",
+        "allocator_collection_million_dead_owner"
       ]
     },
     "IH-MAP-FORMAT-1": {
@@ -2667,6 +2687,222 @@
       "package": "endo",
       "source": "rust/endo/tests/ironhorse_combined_history.rs",
       "suite": "ironhorse_combined_history"
+    },
+    "allocator_publication_survives_writer_exit": {
+      "case": "allocator_publication_survives_writer_exit",
+      "features": [
+        "native-delivery",
+        "publication-test-hooks"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/spec/registries/native-allocator-collection-trial.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_allocator_crash.rs",
+      "suite": "ironhorse_allocator_crash"
+    },
+    "allocator_million_publication_survives_writer_exit": {
+      "case": "allocator_million_publication_survives_writer_exit",
+      "features": [
+        "native-delivery",
+        "publication-test-hooks"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/spec/registries/native-allocator-collection-trial.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_allocator_crash.rs",
+      "suite": "ironhorse_allocator_crash",
+      "ignored": true,
+      "release": true
+    },
+    "allocator_collection_parity_and_lifo_reuse": {
+      "case": "allocator_collection_parity_and_lifo_reuse",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/spec/registries/native-allocator-collection-trial.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_allocator_collection.rs",
+      "suite": "ironhorse_allocator_collection"
+    },
+    "allocator_collection_g2_legacy_wide_write_remains_rejected": {
+      "case": "allocator_collection_g2_legacy_wide_write_remains_rejected",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/spec/registries/native-allocator-collection-trial.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_allocator_collection.rs",
+      "suite": "ironhorse_allocator_collection"
+    },
+    "allocator_collection_in_process_writer_faults": {
+      "case": "allocator_collection_in_process_writer_faults",
+      "features": [
+        "native-delivery",
+        "publication-test-hooks"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/spec/registries/native-allocator-collection-trial.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_allocator_collection.rs",
+      "suite": "ironhorse_allocator_collection"
+    },
+    "allocator_collection_million_cleared_map": {
+      "case": "allocator_collection_million_cleared_map",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/spec/registries/native-allocator-collection-trial.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_allocator_collection.rs",
+      "suite": "ironhorse_allocator_collection",
+      "ignored": true,
+      "release": true
+    },
+    "allocator_collection_million_dead_owner": {
+      "case": "allocator_collection_million_dead_owner",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/spec/registries/native-allocator-collection-trial.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_allocator_collection.rs",
+      "suite": "ironhorse_allocator_collection",
+      "ignored": true,
+      "release": true
+    },
+    "store::tests::memory_reference_free_changes_replace_only_touched_memberships": {
+      "case": "store::tests::memory_reference_free_changes_replace_only_touched_memberships",
+      "cwd": "rust/engine",
+      "features": [],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-snapshot",
+      "source": "rust/engine/ironhorse-snapshot/src/store.rs",
+      "suite": "ironhorse_snapshot",
+      "target_source": "rust/engine/ironhorse-snapshot/src/lib.rs"
+    },
+    "trial_map::free_membership_tests::sqlite_free_membership_moves_across_segments_atomically": {
+      "case": "trial_map::free_membership_tests::sqlite_free_membership_moves_across_segments_atomically",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/src/trial_map.rs",
+        "rust/engine/spec/registries/native-allocator-collection-trial.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/tests/fixtures/free_membership.rs",
+      "suite": "ironhorse_store_sqlite",
+      "kind": "lib",
+      "target_source": "rust/endo/ironhorse-store-sqlite/src/lib.rs"
+    },
+    "mutable_map::tests::allocator_membership_quote_counts_removed_and_replaced_segments": {
+      "case": "mutable_map::tests::allocator_membership_quote_counts_removed_and_replaced_segments",
+      "cwd": "rust/engine",
+      "features": [],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-snapshot",
+      "source": "rust/engine/ironhorse-snapshot/src/mutable_map.rs",
+      "suite": "ironhorse_snapshot",
+      "target_source": "rust/engine/ironhorse-snapshot/src/lib.rs"
+    },
+    "mutable_map::tests::allocator_membership_quote_rejects_duplicate_segment_indices": {
+      "case": "mutable_map::tests::allocator_membership_quote_rejects_duplicate_segment_indices",
+      "cwd": "rust/engine",
+      "features": [],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-snapshot",
+      "source": "rust/engine/ironhorse-snapshot/src/mutable_map.rs",
+      "suite": "ironhorse_snapshot",
+      "target_source": "rust/engine/ironhorse-snapshot/src/lib.rs"
+    },
+    "trial_map::free_membership_tests::sqlite_exact_free_segment_read_bounds_payload_without_manifest_query": {
+      "case": "trial_map::free_membership_tests::sqlite_exact_free_segment_read_bounds_payload_without_manifest_query",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/src/trial_map.rs",
+        "rust/engine/spec/registries/native-allocator-collection-trial.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/tests/fixtures/free_membership.rs",
+      "suite": "ironhorse_store_sqlite",
+      "kind": "lib",
+      "target_source": "rust/endo/ironhorse-store-sqlite/src/lib.rs"
+    },
+    "ironhorse_delivery::tests::allocator_recovery_quotes_match_catalog_geometry": {
+      "case": "ironhorse_delivery::tests::allocator_recovery_quotes_match_catalog_geometry",
+      "features": [
+        "native-delivery"
+      ],
+      "kind": "lib",
+      "helpers": [
+        "rust/engine/spec/registries/native-allocator-collection-trial.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/src/ironhorse_delivery.rs",
+      "suite": "endo",
+      "target_source": "rust/endo/src/lib.rs"
+    },
+    "ironhorse_delivery::tests::allocator_attachment_admits_exactly_before_bootstrap": {
+      "case": "ironhorse_delivery::tests::allocator_attachment_admits_exactly_before_bootstrap",
+      "features": [
+        "native-delivery"
+      ],
+      "kind": "lib",
+      "helpers": [
+        "rust/engine/spec/registries/native-allocator-collection-trial.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/src/ironhorse_delivery.rs",
+      "suite": "endo",
+      "target_source": "rust/endo/src/lib.rs"
     }
   }
 }

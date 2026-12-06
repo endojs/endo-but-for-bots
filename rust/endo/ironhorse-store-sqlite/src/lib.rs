@@ -48,10 +48,9 @@ use ironhorse_snapshot::publication::{
     PublicationSnapshot, Reconciliation,
 };
 use ironhorse_snapshot::store::{
-    check_migration_baseline, chunk_extent_count, free_seg_count, slot_page_count, HeapStore,
-    StoreError, StoreManifest, INDEXED_PUBLICATION_MAX_FREE_ENTRIES,
-    INDEXED_PUBLICATION_MAX_MAP_HEADERS, INDEXED_PUBLICATION_MAX_SMALL_BYTES,
-    INDEXED_PUBLICATION_MAX_TRANSACTION_BYTES,
+    check_migration_baseline, chunk_extent_count, free_seg_count, indexed_publication_free_limit,
+    slot_page_count, HeapStore, StoreError, StoreManifest, INDEXED_PUBLICATION_MAX_MAP_HEADERS,
+    INDEXED_PUBLICATION_MAX_SMALL_BYTES, INDEXED_PUBLICATION_MAX_TRANSACTION_BYTES,
 };
 use ironhorse_snapshot::store_sections::{
     frame_small_state_at, section_count_at, section_hash, split_small_state_at, SectionUpdate,
@@ -331,6 +330,7 @@ enum IndexedFormat {
     Reference,
     Collection,
     ReclaimingCollection,
+    AllocatorCollection,
 }
 
 impl IndexedFormat {
@@ -342,11 +342,15 @@ impl IndexedFormat {
                 | Self::Reference
                 | Self::Collection
                 | Self::ReclaimingCollection
+                | Self::AllocatorCollection
         )
     }
 
     fn supports_collection(self) -> bool {
-        matches!(self, Self::Collection | Self::ReclaimingCollection)
+        matches!(
+            self,
+            Self::Collection | Self::ReclaimingCollection | Self::AllocatorCollection
+        )
     }
 
     fn signature(self, profile: PublicationProfile) -> Signature {
@@ -356,6 +360,7 @@ impl IndexedFormat {
             Self::Cursor => "IH-M4C-1/",
             Self::Reference => "IH-M4R-1/",
             Self::Collection | Self::ReclaimingCollection => "IH-M6G-1/",
+            Self::AllocatorCollection => "IH-M6A-1/",
         };
         use std::fmt::Write as _;
         let mut signature = String::from(prefix);
@@ -373,6 +378,7 @@ impl IndexedFormat {
             Self::Reference => SqliteHeapStore::REFERENCE_PUBLICATION_ID,
             Self::Collection => SqliteHeapStore::COLLECTION_PUBLICATION_ID,
             Self::ReclaimingCollection => SqliteHeapStore::RECLAIMING_COLLECTION_PUBLICATION_ID,
+            Self::AllocatorCollection => SqliteHeapStore::ALLOCATOR_COLLECTION_PUBLICATION_ID,
         }
     }
 }
@@ -468,6 +474,14 @@ impl SqliteHeapStore {
         Self::create_indexed(path.as_ref(), profile, IndexedFormat::Collection)
     }
 
+    /// Reserve a fresh allocator collection history using the existing SQLite layout.
+    pub fn create_allocator_collection_publication(
+        path: impl AsRef<Path>,
+        profile: PublicationProfile,
+    ) -> Result<Self, StoreError> {
+        Self::create_indexed(path.as_ref(), profile, IndexedFormat::AllocatorCollection)
+    }
+
     /// Reserve a fresh M6P1 history for an M6G1 guest, with bounded physical row reclamation.
     pub fn create_reclaiming_collection_publication(
         path: impl AsRef<Path>,
@@ -535,6 +549,14 @@ impl SqliteHeapStore {
         Self::open_indexed(path.as_ref(), profile, IndexedFormat::Collection)
     }
 
+    /// Open a previously published allocator collection history.
+    pub fn open_allocator_collection_publication(
+        path: impl AsRef<Path>,
+        profile: PublicationProfile,
+    ) -> Result<Self, StoreError> {
+        Self::open_indexed(path.as_ref(), profile, IndexedFormat::AllocatorCollection)
+    }
+
     /// Open an initialized M6P1 history with exclusive writer ownership.
     pub fn open_reclaiming_collection_publication(
         path: impl AsRef<Path>,
@@ -553,12 +575,16 @@ impl SqliteHeapStore {
         expected: PublicationHead,
         limit: u32,
     ) -> Result<u32, StoreError> {
-        let format = IndexedFormat::ReclaimingCollection;
-        if self.indexed_format != Some(format) {
-            return Err(StoreError::Unsupported(
-                "retired Map row reclamation format",
-            ));
-        }
+        let format = match self.indexed_format {
+            Some(
+                format @ (IndexedFormat::ReclaimingCollection | IndexedFormat::AllocatorCollection),
+            ) => format,
+            _ => {
+                return Err(StoreError::Unsupported(
+                    "retired Map row reclamation format",
+                ))
+            }
+        };
         self.check_publication_mode(profile)?;
         if self.trial_lease.get_mut().upgrade().is_some() {
             return Err(StoreError::Unsupported("indexed store is already attached"));
@@ -685,7 +711,8 @@ impl SqliteHeapStore {
             | IndexedFormat::Cursor
             | IndexedFormat::Reference
             | IndexedFormat::Collection
-            | IndexedFormat::ReclaimingCollection => {
+            | IndexedFormat::ReclaimingCollection
+            | IndexedFormat::AllocatorCollection => {
                 mutable_map::check_format(&read, &manifest, format.supports_collection())?;
             }
         }
@@ -776,7 +803,8 @@ impl SqliteHeapStore {
             || manifest.version != ironhorse_snapshot::Version::current()
             || manifest.slot_count > 16_000_000
             || manifest.chunk_len > 512 * 1024 * 1024
-            || manifest.free_len > INDEXED_PUBLICATION_MAX_FREE_ENTRIES
+            || manifest.free_len
+                > indexed_publication_free_limit(format == IndexedFormat::AllocatorCollection)
             || manifest.collect_every != 0
         {
             return Err(StoreError::Unsupported(
@@ -838,6 +866,7 @@ impl SqliteHeapStore {
     const COLLECTION_PUBLICATION_ID: i32 = i32::from_be_bytes(*b"M6G1");
 
     const RECLAIMING_COLLECTION_PUBLICATION_ID: i32 = i32::from_be_bytes(*b"M6P1");
+    const ALLOCATOR_COLLECTION_PUBLICATION_ID: i32 = i32::from_be_bytes(*b"M6A1");
 
     const TRIAL_MAP_ID: i32 = i32::from_be_bytes(*b"M4T1");
 
@@ -884,6 +913,7 @@ impl SqliteHeapStore {
                     | Self::REFERENCE_PUBLICATION_ID
                     | Self::COLLECTION_PUBLICATION_ID
                     | Self::RECLAIMING_COLLECTION_PUBLICATION_ID
+                    | Self::ALLOCATOR_COLLECTION_PUBLICATION_ID
             ))
             && app_id != expected_app_id
         {
@@ -1399,6 +1429,10 @@ impl HeapStore for SqliteHeapStore {
     fn supports_collection_publication(&self) -> bool {
         self.indexed_format
             .is_some_and(IndexedFormat::supports_collection)
+    }
+
+    fn supports_allocator_publication(&self) -> bool {
+        self.indexed_format == Some(IndexedFormat::AllocatorCollection)
     }
 
     fn supports_reference_publication(&self) -> bool {
@@ -1974,6 +2008,36 @@ impl HeapStore for SqliteHeapStore {
                     });
                 }
             })
+    }
+
+    fn read_free_seg_exact(&self, seg: u32, expected: usize) -> Result<Vec<u8>, StoreError> {
+        // The caller already checked the pinned manifest. Keep the length
+        // projection separate from the payload so a damaged row never
+        // copies an unexpected number of bytes into a Rust Vec.
+        let (found, bytes): (usize, Option<Vec<u8>>) = self
+            .conn
+            .query_row(
+                "SELECT length(bytes), CASE WHEN length(bytes) = ?2 THEN bytes END
+                 FROM free_segs WHERE seg = ?1",
+                params![seg, expected],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(sql_err)?
+            .ok_or(StoreError::MissingRow("free segment", seg))?;
+        let bytes = bytes.ok_or(StoreError::RowLength {
+            kind: "free segment",
+            index: seg,
+            expected,
+            found,
+        })?;
+        if self.trial_maps {
+            self.record_trial_access(trial_map::TrialReadAccess::FreeSegment {
+                segment: seg,
+                bytes: bytes.len(),
+            });
+        }
+        Ok(bytes)
     }
 
     fn commit_verified(

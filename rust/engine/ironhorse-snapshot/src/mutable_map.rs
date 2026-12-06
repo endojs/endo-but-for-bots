@@ -15,8 +15,7 @@ use ironhorse_vm::{Kind, Payload, Slot, SlotIndex};
 use crate::publication::{PublicationCommit, PublicationProfile};
 use crate::store::{
     CheckpointBatch, IndexedSlotChanges, SmallState, StoreError,
-    INDEXED_PUBLICATION_MAX_FREE_ENTRIES, INDEXED_PUBLICATION_MAX_SMALL_BYTES,
-    INDEXED_PUBLICATION_MAX_TRANSACTION_BYTES,
+    INDEXED_PUBLICATION_MAX_SMALL_BYTES, INDEXED_PUBLICATION_MAX_TRANSACTION_BYTES,
 };
 use crate::{Signature, SnapshotError};
 
@@ -37,11 +36,14 @@ pub(crate) enum Mode {
     Cursor,
     Reference,
     Collection,
+    AllocatorCollection,
 }
 
 impl Mode {
     pub(crate) fn for_store(store: &dyn crate::store::HeapStore) -> Self {
-        if store.supports_collection_publication() {
+        if store.supports_allocator_publication() {
+            Self::AllocatorCollection
+        } else if store.supports_collection_publication() {
             Self::Collection
         } else if store.supports_reference_publication() {
             Self::Reference
@@ -53,7 +55,10 @@ impl Mode {
     }
 
     fn reference(self) -> bool {
-        matches!(self, Self::Reference | Self::Collection)
+        matches!(
+            self,
+            Self::Reference | Self::Collection | Self::AllocatorCollection
+        )
     }
 
     fn key(self, slot: Slot) -> Option<TrialMapKey> {
@@ -79,6 +84,7 @@ pub(crate) fn signature(profile: &PublicationProfile, mode: Mode) -> Signature {
         Mode::Cursor => "IH-M4C-1",
         Mode::Reference => "IH-M4R-1",
         Mode::Collection => "IH-M6G-1",
+        Mode::AllocatorCollection => "IH-M6A-1",
     };
     let hex = profile
         .iter()
@@ -94,9 +100,11 @@ pub(crate) fn check_mode(
 ) -> Result<(), StoreError> {
     let point = *expected == signature(profile, Mode::Point);
     let cursor = *expected == signature(profile, Mode::Cursor);
-    let collection = *expected == signature(profile, Mode::Collection);
+    let allocator = *expected == signature(profile, Mode::AllocatorCollection);
+    let collection = allocator || *expected == signature(profile, Mode::Collection);
     let reference = collection || *expected == signature(profile, Mode::Reference);
-    if store.supports_collection_publication() != collection
+    if store.supports_allocator_publication() != allocator
+        || store.supports_collection_publication() != collection
         || store.supports_reference_publication() != reference
         || store.supports_cursor_publication() != (cursor || reference)
         || store.supports_mutable_publication() != (point || cursor || reference)
@@ -182,6 +190,58 @@ pub(crate) fn partition_seed(
     })
 }
 
+/// Bound the logical membership work before authorizing any backend mutations.
+pub(crate) fn check_allocator_projection(
+    batch: &CheckpointBatch,
+    old_free_len: u32,
+    wide: bool,
+) -> Result<(), StoreError> {
+    use crate::store::{
+        free_seg_count, free_seg_len, ALLOCATOR_PUBLICATION_FOREGROUND_MEMBERSHIPS,
+        ALLOCATOR_PUBLICATION_MAX_FREE_ENTRIES, FREE_SEG_ENTRIES,
+    };
+
+    if old_free_len > ALLOCATOR_PUBLICATION_MAX_FREE_ENTRIES {
+        return Err(StoreError::Unsupported(
+            "allocator publication predecessor limit",
+        ));
+    }
+    if batch.free_segs.is_empty() && old_free_len == batch.manifest.free_len {
+        return Ok(());
+    }
+    // Whole removed segments are disjoint from replacements, whose indices
+    // and widths have already been verified against the successor manifest.
+    let retained_capacity = free_seg_count(batch.manifest.free_len) * FREE_SEG_ENTRIES;
+    let mut memberships = u64::from(old_free_len.saturating_sub(retained_capacity));
+    let mut packed_bytes = 0_u64;
+    let mut seen =
+        [false; ALLOCATOR_PUBLICATION_MAX_FREE_ENTRIES.div_ceil(FREE_SEG_ENTRIES) as usize];
+    for (seg, bytes) in &batch.free_segs {
+        let seen = seen
+            .get_mut(*seg as usize)
+            .ok_or_else(|| corrupt("allocator segment index"))?;
+        if std::mem::replace(seen, true) {
+            return Err(corrupt("duplicate allocator segment"));
+        }
+        memberships += free_seg_len(old_free_len, *seg) as u64;
+        packed_bytes += bytes.len() as u64;
+    }
+    memberships += packed_bytes / 4;
+    let limit = if wide {
+        2 * ALLOCATOR_PUBLICATION_MAX_FREE_ENTRIES
+    } else {
+        ALLOCATOR_PUBLICATION_FOREGROUND_MEMBERSHIPS
+    };
+    if memberships > u64::from(limit)
+        || packed_bytes > 4 * u64::from(ALLOCATOR_PUBLICATION_MAX_FREE_ENTRIES)
+    {
+        return Err(StoreError::Unsupported(
+            "allocator publication write set limit",
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) fn check_write_set(
     batch: &CheckpointBatch,
     seed: Option<&MutableMapSeed>,
@@ -189,6 +249,7 @@ pub(crate) fn check_write_set(
     slots: Option<&IndexedSlotChanges>,
     publication: &PublicationCommit<'_>,
     mode: Mode,
+    wide_allocator: bool,
 ) -> Result<(), StoreError> {
     let (profile, transaction) = match publication {
         PublicationCommit::Bootstrap {
@@ -208,7 +269,8 @@ pub(crate) fn check_write_set(
             updates.iter().map(|update| update.bytes.len()).sum()
         });
     if transaction.len() > INDEXED_PUBLICATION_MAX_TRANSACTION_BYTES
-        || batch.manifest.free_len > INDEXED_PUBLICATION_MAX_FREE_ENTRIES
+        || batch.manifest.free_len
+            > crate::store::indexed_publication_free_limit(mode == Mode::AllocatorCollection)
         || small_bytes > INDEXED_PUBLICATION_MAX_SMALL_BYTES
         || batch.manifest.slot_count > 16_000_000
         || batch.manifest.chunk_len > 512 * 1024 * 1024
@@ -223,7 +285,7 @@ pub(crate) fn check_write_set(
             .slot_pages
             .iter()
             .chain(&batch.chunk_extents)
-            .chain(&batch.free_segs)
+            .chain(batch.free_segs.iter().filter(|_| !wide_allocator))
         {
             heap_bytes = heap_bytes.saturating_add(bytes.len());
         }
@@ -520,6 +582,74 @@ mod tests {
     use ironhorse_vm::{parse_symbols, Interp};
 
     #[test]
+    fn allocator_membership_quote_rejects_duplicate_segment_indices() {
+        let image = Interp::new()
+            .snapshot_image(&Signature::new("allocator-projection-shape"))
+            .unwrap();
+        let mut batch = image_to_batch(&image, 1, CommitToken::ZERO);
+        batch.manifest.free_len = 1;
+        batch.free_segs = vec![
+            (0, 1_u32.to_be_bytes().to_vec()),
+            (0, 2_u32.to_be_bytes().to_vec()),
+        ];
+        assert!(matches!(
+            check_allocator_projection(&batch, 0, true),
+            Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                "duplicate allocator segment"
+            )))
+        ));
+    }
+
+    #[test]
+    fn allocator_membership_quote_counts_removed_and_replaced_segments() {
+        use crate::store::FREE_SEG_ENTRIES;
+
+        let image = Interp::new()
+            .snapshot_image(&Signature::new("allocator-projection-quote"))
+            .unwrap();
+        let mut batch = image_to_batch(&image, 1, CommitToken::ZERO);
+        let old_len = 3 * FREE_SEG_ENTRIES;
+        batch.manifest.free_len = old_len;
+        batch.free_segs = Vec::new();
+        // No replacement: a large existing inventory is free to retain.
+        check_allocator_projection(&batch, old_len, false).unwrap();
+        // LIFO pops replace one full old segment with 4095 IDs and remove
+        // one or two old IDs in the following segment. Both fit the policy.
+        batch.manifest.free_len = 2 * FREE_SEG_ENTRIES - 1;
+        batch.free_segs = vec![(
+            1,
+            crate::store::encode_free_seg(&(1..FREE_SEG_ENTRIES).collect::<Vec<_>>()),
+        )];
+        for removed in [1, 2] {
+            check_allocator_projection(&batch, 2 * FREE_SEG_ENTRIES + removed, false).unwrap();
+        }
+
+        // Count both the replaced full segment and the shortened one, plus
+        // the removed tail. An extra old membership crosses the exact limit.
+        batch.manifest.free_len = 3 * FREE_SEG_ENTRIES - 1;
+        batch.free_segs = vec![
+            (
+                1,
+                crate::store::encode_free_seg(&(1..=FREE_SEG_ENTRIES).collect::<Vec<_>>()),
+            ),
+            (
+                2,
+                crate::store::encode_free_seg(
+                    &(FREE_SEG_ENTRIES + 1..2 * FREE_SEG_ENTRIES).collect::<Vec<_>>(),
+                ),
+            ),
+        ];
+        check_allocator_projection(&batch, 3 * FREE_SEG_ENTRIES + 1, false).unwrap();
+        assert!(matches!(
+            check_allocator_projection(&batch, 3 * FREE_SEG_ENTRIES + 2, false),
+            Err(StoreError::Unsupported(
+                "allocator publication write set limit"
+            ))
+        ));
+        check_allocator_projection(&batch, 3 * FREE_SEG_ENTRIES + 2, true).unwrap();
+    }
+
+    #[test]
     fn seed_entries_use_canonical_point_slots() {
         let source = "globalThis.m = new Map(); \
                       for (let i = 0; i < 10; i++) m.set(i, i); \
@@ -712,6 +842,7 @@ mod tests {
             Some(&slots),
             &publication,
             Mode::Point,
+            false,
         )
         .unwrap();
 
@@ -724,7 +855,8 @@ mod tests {
                 &[delta],
                 Some(&slots),
                 &publication,
-                Mode::Point
+                Mode::Point,
+                false,
             ),
             Err(StoreError::Snapshot(SnapshotError::Corrupt(
                 "mutable publication delta shape"

@@ -1795,6 +1795,7 @@ pub(crate) fn commit_mutable(
         slots,
         publication,
         None,
+        false,
     )
 }
 
@@ -1806,6 +1807,7 @@ pub(crate) fn commit_mutable_with_retirement(
     slots: Option<&IndexedSlotChanges>,
     publication: &crate::publication::PublicationCommit<'_>,
     retired: Option<mutable_map::Header>,
+    staged_collection: bool,
 ) -> Result<(), StoreError> {
     let batch = checkpoint.batch;
     if retired.is_some()
@@ -1830,10 +1832,19 @@ pub(crate) fn commit_mutable_with_retirement(
         return Err(StoreError::Unsupported("mutable publication mode mismatch"));
     }
     let cursor_publication = store.supports_cursor_publication();
-    crate::mutable_map::check_write_set(batch, seed, maps, slots, publication, mode)?;
+    let wide = mode == crate::mutable_map::Mode::AllocatorCollection && staged_collection;
+    crate::mutable_map::check_write_set(batch, seed, maps, slots, publication, mode, wide)?;
     store.commit_publication_verified(publication, &mut |stored| {
         check_succession_for_profile(stored, batch, cursor_publication)?;
         check_batch_with_slot_projections(stored, batch, slots).map_err(reject_batch)?;
+        if mode == crate::mutable_map::Mode::AllocatorCollection {
+            let old_free_len = stored.map_or(0, |manifest| manifest.free_len);
+            crate::mutable_map::check_allocator_projection(
+                batch,
+                old_free_len,
+                wide || seed.is_some(),
+            )?;
+        }
         Ok(VerifiedCommit {
             empty_chunk_free_list: checkpoint.empty_chunk_free_list,
             batch,
@@ -1961,6 +1972,11 @@ pub trait HeapStore {
         false
     }
 
+    /// This store opts in to the fresh-history allocator collection policy.
+    fn supports_allocator_publication(&self) -> bool {
+        false
+    }
+
     /// This backend uses the reference Map rules (M4R1 and M6G1).
     fn supports_reference_publication(&self) -> bool {
         false
@@ -2075,6 +2091,22 @@ pub trait HeapStore {
     fn inventory(&self) -> Result<(Vec<usize>, Vec<usize>), StoreError>;
     /// The raw bytes of free-list segment `seg`.
     fn read_free_seg(&self, seg: u32) -> Result<Vec<u8>, StoreError>;
+
+    /// Read a segment with the exact width given by an already checked
+    /// manifest. Backends with a bounded row projection can refuse
+    /// malformed widths before allocating their payload.
+    fn read_free_seg_exact(&self, seg: u32, expected: usize) -> Result<Vec<u8>, StoreError> {
+        let bytes = self.read_free_seg(seg)?;
+        if bytes.len() != expected {
+            return Err(StoreError::RowLength {
+                kind: "free segment",
+                index: seg,
+                expected,
+                found: bytes.len(),
+            });
+        }
+        Ok(bytes)
+    }
     /// The stored page-edge summaries, index-ordered: one
     /// sorted target list per slot page. Metadata-scale; maintained by
     /// `commit` from the batch's `page_edges`.
@@ -2805,6 +2837,21 @@ pub(crate) fn open_store(
 
 /// Bound the resident allocator metadata and section inventory for M4P1.
 pub const INDEXED_PUBLICATION_MAX_FREE_ENTRIES: u32 = 4096;
+pub const ALLOCATOR_PUBLICATION_MAX_FREE_ENTRIES: u32 =
+    ironhorse_vm::NativeCollectionGeometry::Large
+        .limits(0)
+        .max_slots;
+/// Replacing two full segments removes and inserts 16,384 memberships.
+pub const ALLOCATOR_PUBLICATION_FOREGROUND_MEMBERSHIPS: u32 = 4 * FREE_SEG_ENTRIES;
+
+pub fn indexed_publication_free_limit(allocator: bool) -> u32 {
+    if allocator {
+        ALLOCATOR_PUBLICATION_MAX_FREE_ENTRIES
+    } else {
+        INDEXED_PUBLICATION_MAX_FREE_ENTRIES
+    }
+}
+
 pub const INDEXED_PUBLICATION_MAX_SMALL_BYTES: usize = 1024 * 1024;
 pub const INDEXED_PUBLICATION_MAX_MAP_HEADERS: usize = 64;
 pub const INDEXED_PUBLICATION_MAX_TRANSACTION_BYTES: usize = 64 * 1024;
@@ -2823,7 +2870,7 @@ pub(crate) fn open_indexed_publication_state(
 ) -> Result<OpenedStore, StoreError> {
     check_open_gates(&manifest, expected_sig)?;
     check_accounting(&manifest)?;
-    if manifest.free_len > INDEXED_PUBLICATION_MAX_FREE_ENTRIES {
+    if manifest.free_len > indexed_publication_free_limit(store.supports_allocator_publication()) {
         return Err(StoreError::Unsupported(
             "indexed publication free-list limit",
         ));
@@ -2919,8 +2966,8 @@ fn read_free_list(store: &dyn HeapStore, manifest: &StoreManifest) -> Result<Vec
     // the row reads below.
     let mut free: Vec<u32> = Vec::with_capacity((manifest.free_len as usize).min(1 << 16));
     for seg in 0..free_seg_count(manifest.free_len) {
-        let bytes = store.read_free_seg(seg)?;
         let expected = free_seg_len(manifest.free_len, seg) * 4;
+        let bytes = store.read_free_seg_exact(seg, expected)?;
         if bytes.len() != expected {
             return Err(StoreError::RowLength {
                 kind: "free segment",
@@ -3404,6 +3451,7 @@ pub struct MemoryStore {
     cursor_publication: bool,
     reference_publication: bool,
     collection_publication: bool,
+    allocator_publication: bool,
     reference_free_slots: HashSet<u32>,
     mutable_map: Option<crate::mutable_map::ResidentMap>,
     record_lease: std::sync::Mutex<std::sync::Weak<()>>,
@@ -3462,6 +3510,13 @@ impl MemoryStore {
         }
     }
 
+    pub fn new_allocator_collection_publication() -> Self {
+        Self {
+            allocator_publication: true,
+            ..Self::new_collection_publication()
+        }
+    }
+
     /// Row counts written by the most recent commit.
     pub fn last_commit_stats(&self) -> CommitStats {
         self.last_commit
@@ -3471,6 +3526,10 @@ impl MemoryStore {
 impl HeapStore for MemoryStore {
     fn supports_collection_publication(&self) -> bool {
         self.collection_publication
+    }
+
+    fn supports_allocator_publication(&self) -> bool {
+        self.allocator_publication
     }
 
     fn supports_reference_publication(&self) -> bool {
