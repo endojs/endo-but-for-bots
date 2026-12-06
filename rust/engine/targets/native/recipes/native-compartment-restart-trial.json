@@ -409,6 +409,23 @@
         "witness": "../endo/tests/ironhorse_authorized_child_delivery.rs",
         "evidence": "targets/native/evidence/m7/authorized-consumer.md"
       }
+    },
+    "R3-authorized-child-consumer-populated": {
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "areas": [
+        "authorized_child_consumer",
+        "authorized_child_consumer_populated"
+      ],
+      "baseline": "missing",
+      "observation": {
+        "witness": "../endo/tests/ironhorse_authorized_child_delivery/scale.rs",
+        "evidence": "targets/native/evidence/m7/authorized-consumer-scale.md"
+      }
     }
   },
   "reverse_requirements": {
@@ -431,7 +448,8 @@
       "R3-live-staged-recovery",
       "R3-live-staged-physical",
       "R3-authorized-child-consumer",
-      "R3-authorized-child-consumer-small"
+      "R3-authorized-child-consumer-small",
+      "R3-authorized-child-consumer-populated"
     ],
     "IH-RSM-FRAME-1": [
       "R3-pending-finally",
@@ -468,7 +486,8 @@
       "R3-shared-child-pruning",
       "R3-shared-child-pruning-scale",
       "R3-live-staged-recovery",
-      "R3-live-staged-physical"
+      "R3-live-staged-physical",
+      "R3-authorized-child-consumer-populated"
     ],
     "IH-RSM-HOME-1": [
       "R3-pending-finally",
@@ -484,7 +503,8 @@
       "R3-live-staged-recovery",
       "R3-live-staged-physical",
       "R3-authorized-child-consumer",
-      "R3-authorized-child-consumer-small"
+      "R3-authorized-child-consumer-small",
+      "R3-authorized-child-consumer-populated"
     ],
     "IH-RSM-JOBS-1": [
       "R3-pending-finally",
@@ -498,7 +518,8 @@
       "R3-shared-child-pruning",
       "R3-shared-child-pruning-scale",
       "R3-live-staged-recovery",
-      "R3-live-staged-physical"
+      "R3-live-staged-physical",
+      "R3-authorized-child-consumer-populated"
     ],
     "IH-RSM-PROXY-1": [
       "R2-proxy-and-adoption"
@@ -1009,6 +1030,11 @@
       "targets/native/fixtures/native-aot-indexed-closure-pruning/inputs.json",
       "targets/native/fixtures/native-aot-indexed-closure/inputs.json",
       "targets/native/fixtures/native-aot-trial/combined-inputs.json"
+    ],
+    "authorized_child_consumer_populated": [
+      "../endo/tests/ironhorse_authorized_child_delivery/scale.rs",
+      "targets/native/fixtures/native-aot-indexed-closure-objects/inputs.json",
+      "targets/native/evidence/m7/authorized-consumer-scale.md"
     ]
   },
   "reverse_areas": {
@@ -1113,10 +1139,14 @@
     ],
     "authorized_child_consumer": [
       "R3-authorized-child-consumer",
-      "R3-authorized-child-consumer-small"
+      "R3-authorized-child-consumer-small",
+      "R3-authorized-child-consumer-populated"
     ],
     "authorized_child_consumer_small": [
       "R3-authorized-child-consumer-small"
+    ],
+    "authorized_child_consumer_populated": [
+      "R3-authorized-child-consumer-populated"
     ]
   },
   "activation_inputs": [

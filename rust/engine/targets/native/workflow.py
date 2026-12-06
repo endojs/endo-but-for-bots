@@ -297,6 +297,7 @@ AUTHORIZED_CHILD_MODULES = {
     "admission": AUTHORIZED_CHILD_ADMISSION,
     "writer_exit": AUTHORIZED_CHILD_WRITER,
     "reject_throw": AUTHORIZED_CHILD_REJECT_THROW,
+    "scale": f"rust/endo/tests/{AUTHORIZED_CHILD_SUITE}/scale.rs",
 }
 AUTHORIZED_CHILD_REGISTRY = "rust/engine/spec/registries/native-authorized-child-consumer.md"
 AUTHORIZED_CHILD_EVIDENCE = "rust/engine/targets/native/evidence/m7/authorized-consumer.md"
@@ -304,6 +305,7 @@ AUTHORIZED_CHILD_FIXTURES = [
     f"rust/engine/targets/native/fixtures/{path}" for path in (
         "native-aot-trial/combined-inputs.json",
         "native-aot-indexed-closure/inputs.json",
+        "native-aot-indexed-closure-objects/inputs.json",
         "native-aot-indexed-closure-live/inputs.json",
         "native-aot-indexed-closure-pruning/inputs.json",
     )
@@ -341,6 +343,11 @@ AUTHORIZED_CHILD_CASES = {
     },
     "reject_throw::profile_five_refuses_an_explicit_uncaught_throw": {
         "IH-DLV-IDENTITY-1",
+    },
+    "scale::public_authorized_child_group_preserves_1024_live_values": {
+        "IH-ACC-RECEIPT-1", "IH-DLV-IDENTITY-1", "IH-DLV-QUIESCENCE-1", "IH-DLV-ROLLBACK-1",
+        "IH-DLV-STAGE-1", "IH-DLV-WORK-1", "IH-PUB-ATOMIC-1", "IH-PUB-OUTBOX-1",
+        "IH-PUB-RECONCILE-1",
     },
     "writer_exit::authorized_child_writer_exit_before_and_after_atomic_commit": {
         "IH-PUB-ATOMIC-1", "IH-PUB-OUTBOX-1", "IH-PUB-RECONCILE-1",
@@ -819,7 +826,7 @@ M5_PLANS = {
         "R3-closure-recovery", "R3-array-construction-scale", "R3-shared-child-collection",
         "R3-shared-child-collection-scale", "R3-shared-child-pruning", "R3-shared-child-pruning-scale",
         "R3-live-staged-recovery", "R3-live-staged-physical", "R3-authorized-child-consumer",
-        "R3-authorized-child-consumer-small",
+        "R3-authorized-child-consumer-small", "R3-authorized-child-consumer-populated",
     },
 }
 M5_SUFFIXES = {
