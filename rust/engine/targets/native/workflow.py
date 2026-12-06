@@ -23,6 +23,7 @@ DELIVERY_GENERATED = {
     )
 }
 BOUNDARY_CASES = {
+    "recovery_read_failure_preserves_both_causes",
     "sqlite_silent_publication_reconciles_without_retiring_an_older_batch",
     "unexpected_batch_at_the_selected_revision_keeps_attempt_unresolved",
     "consumer_transaction_crash",
@@ -34,6 +35,7 @@ BOUNDARY_CASES = {
     "relink_admission::a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation",
 }
 DELIVERY_CASES = BOUNDARY_CASES | {
+    "ironhorse_delivery::tests::failed_authoritative_restore_blocks_work",
     "interp::delivery::q1::q1_publication_refuses_each_in_flight_boundary",
     "ironhorse_delivery::tests::changed_charging_points_refuse_restore_with_identical_weights",
     "native_relink_slot_refusal_is_admission_before_guest_execution",
@@ -50,7 +52,7 @@ DELIVERY_CASES = BOUNDARY_CASES | {
     "outbound_validation_rejects_shared_detached_and_out_of_bounds_views",
     "periodic_and_recovery_dispatch_checks_start_at_the_current_delivery",
     "silent_finalizers_and_pending_await_are_quiescent",
-    "accounting_and_identity", "prefix_rollback", "jobs_and_effects",
+    "accounting_and_identity", "prefix_rollback", "jobs_and_effects", "q1_unpublished_replay",
     "recovery_capacity", "crash_recovery", "disposition",
     "interruptions_discard_the_group", "ambiguous_submission", "harden_with_prefix",
     "throw_drains_fifo_and_current_view_bytes_are_copied",
@@ -447,6 +449,8 @@ def audit_witnesses(recipe, mode):
                 helpers = [] if name == "harden_with_prefix" else [
                     "rust/endo/tests/ironhorse_delivery/checks.rs",
                 ]
+                if name == "q1_unpublished_replay":
+                    helpers.append("rust/endo/tests/ironhorse_delivery/q1_replay.rs")
                 require(witness["source"] == DELIVERY_TEST
                         and witness["suite"] == "ironhorse_delivery"
                         and witness["features"] == ["native-delivery"]

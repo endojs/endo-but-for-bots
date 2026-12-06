@@ -1,7 +1,7 @@
 //! Real close/reopen on SQLite and the same guest program in the resident oracle.
 use super::{
     indexed_checks, DeliveryMachine, Fixture, Harness, HeapStore, Limits, MemoryStore, Program,
-    ResultOfInput, SqliteHeapStore, State,
+    SqliteHeapStore,
 };
 use std::path::Path;
 
@@ -14,56 +14,23 @@ fn catalog() -> Program {
     Program::compile_indexed(&indexed_checks::scripts(), 7, SEED).unwrap()
 }
 
-struct Indexed<S: HeapStore> {
-    inner: Fixture<S>,
-    reopen_store: Box<dyn Fn(S) -> S>,
-    receipts: Vec<ResultOfInput>,
-}
-
-impl<S: HeapStore + 'static> Indexed<S> {
-    fn create(store: S, reopen: impl Fn(S) -> S + 'static) -> Self {
-        let vm = DeliveryMachine::create_indexed(store, catalog(), Limits::default(), b"").unwrap();
-        Self {
-            inner: Fixture {
-                machine: Some(vm),
-                next: 1,
-            },
-            reopen_store: Box::new(reopen),
-            receipts: vec![],
-        }
+fn indexed<S: HeapStore + 'static>(store: S, reopen: impl Fn(S) -> S + 'static) -> Fixture<S> {
+    let vm = DeliveryMachine::create_indexed(store, catalog(), Limits::default(), b"").unwrap();
+    Fixture {
+        machine: Some(vm),
+        next: 1,
+        reattach: Box::new(move |store| {
+            DeliveryMachine::resume_indexed(reopen(store), catalog(), Limits::default()).unwrap()
+        }),
+        inputs: vec![],
     }
 }
 
-impl<S: HeapStore + 'static> Harness for Indexed<S> {
-    fn input(&mut self, ordinal: u64, name: &str, fuel: u64) -> ResultOfInput {
-        let result = self.inner.input(ordinal, name, fuel);
-        self.receipts.push(result.clone());
-        result
-    }
-    fn publish(&mut self, transaction: &[u8]) {
-        self.inner.publish(transaction);
-    }
-    fn abort(&mut self) {
-        self.inner.abort();
-    }
-    fn reopen(&mut self) {
-        let before = self.inner.vm().committed().unwrap();
-        let store = self.inner.machine.take().unwrap().into_store();
-        let reopened = (self.reopen_store)(store);
-        let vm = DeliveryMachine::resume_indexed(reopened, catalog(), Limits::default()).unwrap();
-        assert_eq!(vm.committed().unwrap(), before);
-        self.inner.machine = Some(vm);
-    }
-    fn state(&mut self) -> State {
-        self.inner.state()
-    }
-}
-
-fn sqlite(path: &Path) -> Indexed<SqliteHeapStore> {
+fn sqlite(path: &Path) -> Fixture<SqliteHeapStore> {
     let profile = catalog().profile();
     let db = SqliteHeapStore::create_indexed_publication(path, profile).unwrap();
     let path = path.to_owned();
-    Indexed::create(db, move |store| {
+    indexed(db, move |store| {
         drop(store);
         SqliteHeapStore::open_indexed_publication(&path, profile).unwrap()
     })
@@ -73,13 +40,13 @@ macro_rules! paired {
     ($case:ident) => {
         #[test]
         fn $case() {
-            let mut resident = Indexed::create(MemoryStore::new(), |s| s);
+            let mut resident = indexed(MemoryStore::new(), |s| s);
             indexed_checks::$case(&mut resident);
             let dir = tempfile::tempdir().unwrap();
             let mut indexed = sqlite(&dir.path().join("history.sqlite"));
             indexed_checks::$case(&mut indexed);
-            assert!(!resident.receipts.is_empty());
-            assert_eq!(resident.receipts, indexed.receipts);
+            assert!(!resident.inputs.is_empty());
+            assert_eq!(resident.inputs, indexed.inputs);
         }
     };
 }
@@ -252,7 +219,7 @@ fn transaction_limit_refuses_before_publication_or_disposition() {
     let bytes = vec![5; MAX + 1];
     let dir = tempfile::tempdir().unwrap();
     let mut fixture = sqlite(&dir.path().join("cursor.sqlite"));
-    let vm = fixture.inner.vm();
+    let vm = fixture.vm();
     vm.deliver(1, "map_pub_hit", 1_000_000).unwrap();
     assert!(matches!(
         vm.publish([1; 16], &bytes),
@@ -262,7 +229,7 @@ fn transaction_limit_refuses_before_publication_or_disposition() {
     assert_eq!(vm.usage().inputs, 1);
     vm.publish([1; 16], &bytes[..MAX]).unwrap();
     fixture.reopen();
-    let vm = fixture.inner.vm();
+    let vm = fixture.vm();
     let before = vm.committed().unwrap();
     assert_eq!(before.transaction, bytes[..MAX]);
     assert!(matches!(

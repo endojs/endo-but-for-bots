@@ -240,6 +240,19 @@
       "suite": "endo",
       "target_source": "rust/endo/src/lib.rs"
     },
+    "ironhorse_delivery::tests::failed_authoritative_restore_blocks_work": {
+      "case": "ironhorse_delivery::tests::failed_authoritative_restore_blocks_work",
+      "features": [
+        "native-delivery"
+      ],
+      "kind": "lib",
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/src/ironhorse_delivery.rs",
+      "suite": "endo",
+      "target_source": "rust/endo/src/lib.rs"
+    },
     "ironhorse_delivery::tests::replay_detects_a_changed_receipt_or_effect": {
       "case": "ironhorse_delivery::tests::replay_detects_a_changed_receipt_or_effect",
       "features": [
@@ -427,6 +440,21 @@
       "source": "rust/engine/ironhorse-snapshot/tests/native_publication.rs",
       "suite": "native_publication"
     },
+    "q1_unpublished_replay": {
+      "case": "q1_unpublished_replay",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery/checks.rs",
+        "rust/endo/tests/ironhorse_delivery/q1_replay.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery.rs",
+      "suite": "ironhorse_delivery"
+    },
     "recovery_capacity": {
       "case": "recovery_capacity",
       "features": [
@@ -441,6 +469,17 @@
       "show_output": true,
       "source": "rust/endo/tests/ironhorse_delivery.rs",
       "suite": "ironhorse_delivery"
+    },
+    "recovery_read_failure_preserves_both_causes": {
+      "case": "recovery_read_failure_preserves_both_causes",
+      "features": [
+        "native-delivery"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery_boundaries.rs",
+      "suite": "ironhorse_delivery_boundaries"
     },
     "reject_commit_proof_with_missing_batch": {
       "case": "reject_commit_proof_with_missing_batch",
@@ -552,7 +591,8 @@
         "byte_quota_and_fuel_both_refuse_before_copy",
         "outbound_copy_prices_only_the_current_length",
         "matched_emit::matched_emit_margins_survive_memory_resume",
-        "matched_emit::matched_emit_margins_survive_sqlite_reopen"
+        "matched_emit::matched_emit_margins_survive_sqlite_reopen",
+        "q1_unpublished_replay"
       ],
       "node": "native-delivery-accounting",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -578,7 +618,8 @@
         "interp::delivery::tests::unrepresentable_delivery_debit_keeps_the_last_settled_total",
         "slot_exhaustion_uses_the_slot_limit_and_bypasses_guest_handlers",
         "matched_emit::matched_emit_margins_survive_memory_resume",
-        "matched_emit::matched_emit_margins_survive_sqlite_reopen"
+        "matched_emit::matched_emit_margins_survive_sqlite_reopen",
+        "q1_unpublished_replay"
       ],
       "node": "native-delivery-accounting",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -591,7 +632,8 @@
         "empty_views_consume_record_quota_and_invalid_views_do_not",
         "outbound_validation_rejects_shared_detached_and_out_of_bounds_views",
         "matched_emit::matched_emit_margins_survive_memory_resume",
-        "matched_emit::matched_emit_margins_survive_sqlite_reopen"
+        "matched_emit::matched_emit_margins_survive_sqlite_reopen",
+        "q1_unpublished_replay"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -618,7 +660,8 @@
         "throw_drains_fifo_and_current_view_bytes_are_copied",
         "silent_finalizers_and_pending_await_are_quiescent",
         "a_throw_from_a_jobs_custom_capability_does_not_stop_later_jobs",
-        "interp::delivery::q1::q1_publication_refuses_each_in_flight_boundary"
+        "interp::delivery::q1::q1_publication_refuses_each_in_flight_boundary",
+        "q1_unpublished_replay"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -629,7 +672,8 @@
         "throw_drains_fifo_and_current_view_bytes_are_copied",
         "silent_finalizers_and_pending_await_are_quiescent",
         "a_throw_from_a_jobs_custom_capability_does_not_stop_later_jobs",
-        "interp::delivery::q1::q1_publication_refuses_each_in_flight_boundary"
+        "interp::delivery::q1::q1_publication_refuses_each_in_flight_boundary",
+        "q1_unpublished_replay"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -644,7 +688,11 @@
         "ironhorse_delivery::tests::replay_detects_a_changed_receipt_or_effect",
         "slot_exhaustion_uses_the_slot_limit_and_bypasses_guest_handlers",
         "native_relink_slot_refusal_is_admission_before_guest_execution",
-        "relink_admission::a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation"
+        "relink_admission::a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation",
+        "q1_unpublished_replay",
+        "crash_recovery",
+        "recovery_read_failure_preserves_both_causes",
+        "ironhorse_delivery::tests::failed_authoritative_restore_blocks_work"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -654,7 +702,11 @@
         "prefix_rollback",
         "jobs_and_effects",
         "recovery_capacity",
-        "periodic_and_recovery_dispatch_checks_start_at_the_current_delivery"
+        "periodic_and_recovery_dispatch_checks_start_at_the_current_delivery",
+        "q1_unpublished_replay",
+        "crash_recovery",
+        "recovery_read_failure_preserves_both_causes",
+        "ironhorse_delivery::tests::failed_authoritative_restore_blocks_work"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -670,7 +722,11 @@
         "byte_quota_and_fuel_both_refuse_before_copy",
         "fuel_interrupts_regexp_work_before_the_match_completes",
         "periodic_and_recovery_dispatch_checks_start_at_the_current_delivery",
-        "relink_admission::a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation"
+        "relink_admission::a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation",
+        "q1_unpublished_replay",
+        "crash_recovery",
+        "recovery_read_failure_preserves_both_causes",
+        "ironhorse_delivery::tests::failed_authoritative_restore_blocks_work"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -688,7 +744,9 @@
         "sqlite_late_failure_then_lost_publication_and_disposition_replies",
         "process_exits_after_sqlite_commit_before_delivery_adapter_reply",
         "sqlite_silent_publication_reconciles_without_retiring_an_older_batch",
-        "interp::delivery::q1::q1_publication_refuses_each_in_flight_boundary"
+        "interp::delivery::q1::q1_publication_refuses_each_in_flight_boundary",
+        "q1_unpublished_replay",
+        "recovery_read_failure_preserves_both_causes"
       ],
       "node": "native-publication",
       "pending": "Independently execute and review the frozen controls and complete vector observations."

@@ -75,9 +75,13 @@ The [delivery recipe](recipes/native-delivery.json) maps the accounting, deliver
 publication requirements to candidate Endo, VM, memory-store and SQLite tests.
 The evidence verifier checks the same source, toolchain, features, logs and executables
 used during each test.
-The consumer transaction crash test alone enables `publication-test-hooks`.
+Among the 43 delivery controls, only the consumer transaction crash test enables
+`publication-test-hooks`.
 It suspends a child on either side of a real SQLite commit and the parent kills it.
 Ordinary delivery builds omit the hook.
+The separate Map recipe enables it for the mutable writer fault control.
+The paired guest controls compare each input position, name, allowance and result between
+memory and SQLite, including after closing and reopening the database.
 The delivery input fingerprint includes the four generated XS bundles linked by Endo.
 Generate those bundles using the commands from the [CI workflow](../../../../.github/workflows/ironhorse-spec.yml).
 

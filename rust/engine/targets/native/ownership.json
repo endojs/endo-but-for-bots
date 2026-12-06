@@ -1679,7 +1679,14 @@
       "scope": "retained-review",
       "owner": "Endo IronHorse adapter",
       "requirements": [
+        "IH-DLV-IDENTITY-1",
+        "IH-DLV-ROLLBACK-1",
+        "IH-DLV-STAGE-1",
+        "IH-DLV-WORK-1",
         "IH-MAP-PUBLISH-1",
+        "IH-PUB-ATOMIC-1",
+        "IH-PUB-OUTBOX-1",
+        "IH-PUB-RECONCILE-1",
         "IH-WAKE-RELEASE-1"
       ]
     },
@@ -1715,6 +1722,31 @@
         "IH-PUB-OUTBOX-1",
         "IH-PUB-RECONCILE-1",
         "IH-WAKE-RELEASE-1"
+      ]
+    },
+    "rust/endo/tests/ironhorse_delivery/q1_replay.rs": {
+      "scope": "retained-review",
+      "owner": "Endo IronHorse adapter",
+      "requirements": [
+        "IH-ACC-COPY-1",
+        "IH-ACC-RECEIPT-1",
+        "IH-DLV-EFFECT-1",
+        "IH-DLV-ORDER-1",
+        "IH-DLV-QUIESCENCE-1",
+        "IH-DLV-ROLLBACK-1",
+        "IH-DLV-STAGE-1",
+        "IH-DLV-WORK-1",
+        "IH-PUB-ATOMIC-1"
+      ]
+    },
+    "rust/endo/tests/ironhorse_delivery_boundaries.rs": {
+      "scope": "retained-review",
+      "owner": "Endo IronHorse adapter",
+      "requirements": [
+        "IH-DLV-ROLLBACK-1",
+        "IH-DLV-STAGE-1",
+        "IH-DLV-WORK-1",
+        "IH-PUB-ATOMIC-1"
       ]
     },
     "rust/endo/tests/ironhorse_indexed_wake.rs": {

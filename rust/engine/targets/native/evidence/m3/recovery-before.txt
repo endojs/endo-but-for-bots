@@ -1,0 +1,46 @@
+running 1 test
+test ironhorse_delivery::tests::replay_detects_a_changed_receipt_or_effect ... FAILED
+
+failures:
+
+---- ironhorse_delivery::tests::replay_detects_a_changed_receipt_or_effect stdout ----
+
+thread 'ironhorse_delivery::tests::replay_detects_a_changed_receipt_or_effect' (128866554) panicked at rust/endo/src/ironhorse_delivery.rs:1138:13:
+assertion `left == right` failed
+  left: 1
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    ironhorse_delivery::tests::replay_detects_a_changed_receipt_or_effect
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 370 filtered out; finished in 0.17s
+
+error: test failed, to rerun pass `-p endo --lib`
+     Running tests/ironhorse_delivery.rs (target/debug/deps/ironhorse_delivery-946772f3219ddb75)
+
+running 2 tests
+test crash_recovery ... FAILED
+test q1_unpublished_replay ... ok
+
+failures:
+
+---- crash_recovery stdout ----
+
+thread 'crash_recovery' (128866572) panicked at rust/endo/tests/ironhorse_delivery.rs:421:5:
+assertion `left == right` failed
+  left: 1
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    crash_recovery
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 20 filtered out; finished in 0.89s
+
+error: test failed, to rerun pass `-p endo --test ironhorse_delivery`
+error: 2 targets failed:
+    `-p endo --lib`
+    `-p endo --test ironhorse_delivery`

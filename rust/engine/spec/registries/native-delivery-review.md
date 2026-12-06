@@ -5,6 +5,8 @@ Only the [accounting](../nodes/native-delivery-accounting.md),
 [delivery](../nodes/native-delivery.md) and [publication](../nodes/native-publication.md)
 nodes state M3 behavior.
 Their [vector packet](native-delivery-vectors.md) specifies the observations.
+The [reconstruction follow-up](native-reconstruction-failure.md) covers a private replay
+mismatch, a displaced base, recovery read faults and a continuation spanning two awaits.
 The [opt-in implementation and evidence](../../targets/native/evidence/m3/README.md)
 cover the native experiment.
 The retained-code qualification and production release verdicts remain open.
@@ -25,6 +27,7 @@ With A already staged and B next, the expected response depends on where executi
 | B throws and the remaining jobs finish within budget | A and B stay staged. |
 | B exceeds fuel or a logical quota | A stays staged. B can be retried. |
 | B encounters an operational failure during execution | Reopen the durable head. |
+| Replaying A fails | Discard the unpublished group and report the failure. Resume at the durable head if available. |
 | The consumer aborts or publication is known to have failed | Replay the unpublished suffix. |
 | Publication might have succeeded | Resolve the original attempt before proceeding. |
 | Publication succeeds and sending loses an acknowledgement | Retry the same occurrence ID. |

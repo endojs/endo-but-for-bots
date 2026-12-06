@@ -36,11 +36,22 @@ enum Reply {
     Exit,
 }
 
+#[derive(Clone, Copy, Default)]
+enum MetadataRead {
+    #[default]
+    Normal,
+    FailReplay {
+        fail_restore: bool,
+    },
+    Unavailable,
+}
+
 #[derive(Default)]
 struct Capture {
     forged: RefCell<Option<PendingBatch>>,
     reply: Cell<Reply>,
     unavailable: Cell<bool>,
+    metadata_read: Cell<MetadataRead>,
     publication: RefCell<Option<PublicationRequest>>,
 }
 
@@ -96,7 +107,20 @@ impl HeapStore for Treatment {
         &self,
         profile: PublicationProfile,
     ) -> Result<PublicationMetadata, StoreError> {
-        self.store.read_publication_metadata(profile)
+        match self.capture.metadata_read.get() {
+            MetadataRead::Normal => self.store.read_publication_metadata(profile),
+            MetadataRead::FailReplay { fail_restore } => {
+                self.capture.metadata_read.set(if fail_restore {
+                    MetadataRead::Unavailable
+                } else {
+                    MetadataRead::Normal
+                });
+                Err(StoreError::Io("fixture replay metadata unavailable".into()))
+            }
+            MetadataRead::Unavailable => Err(StoreError::Io(
+                "fixture restore metadata unavailable".into(),
+            )),
+        }
     }
     fn read_publication(
         &self,
@@ -181,6 +205,85 @@ fn pending_rows(path: &Path) -> Vec<(String, Vec<u8>)> {
         .unwrap()
         .collect::<Result<_, _>>()
         .unwrap()
+}
+
+#[test]
+fn recovery_read_failure_preserves_both_causes() {
+    for fail_restore in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("machine.db");
+        let capture = Rc::new(Capture::default());
+        let mut machine = seed(&path, capture.clone());
+        let committed = machine.committed().unwrap();
+        machine.deliver(2, "a", FUEL).unwrap();
+        let reserve = machine.usage().recovery_reserve;
+
+        capture
+            .metadata_read
+            .set(MetadataRead::FailReplay { fail_restore });
+        let error = machine.deliver(3, "next", 0).unwrap_err();
+        let cause = if fail_restore {
+            let Error::Recovery { cause, restore } = error else {
+                panic!("expected both recovery errors, got {error:?}");
+            };
+            assert!(matches!(
+                *restore,
+                Error::Store(StoreError::Io(message)) if message == "fixture restore metadata unavailable"
+            ));
+            *cause
+        } else {
+            error
+        };
+        assert!(matches!(
+            cause,
+            Error::Store(StoreError::Io(message)) if message == "fixture replay metadata unavailable"
+        ));
+        let failed = machine.last_failed_recovery().unwrap();
+        assert_eq!(failed.recovery_attempts, 1);
+        assert_eq!(failed.recovery_spent, reserve);
+        assert_eq!(failed.replay_executions, 0);
+        assert_eq!(machine.usage().inputs, 0);
+
+        if fail_restore {
+            assert_eq!(observe(&path), committed);
+            assert!(matches!(
+                machine.committed(),
+                Err(Error::Engine("resume required"))
+            ));
+            capture.metadata_read.set(MetadataRead::Normal);
+            assert!(matches!(
+                machine.deliver(2, "next", FUEL),
+                Err(Error::Engine("resume required"))
+            ));
+            assert!(matches!(
+                machine.publish([2; 16], b"source/2"),
+                Err(Error::Engine("resume required"))
+            ));
+            machine = DeliveryMachine::resume(machine.into_store(), program(), Limits::default())
+                .unwrap();
+        }
+        assert_eq!(machine.committed().unwrap(), committed);
+        assert_eq!(machine.usage().recovery_spent, 0);
+        assert_eq!(machine.usage().recovery_attempts, 0);
+        assert!(matches!(
+            machine.publish([2; 16], b"empty"),
+            Err(Error::Rejected("empty group"))
+        ));
+
+        machine.deliver(2, "next", FUEL).unwrap();
+        machine.publish([3; 16], b"source/2").unwrap();
+        let next = machine.committed().unwrap();
+        assert_eq!(next.frontier, 2);
+        assert_eq!(next.transaction, b"source/2");
+        assert_eq!(next.pending.len(), 1);
+        assert_eq!(
+            next.pending[0].effects,
+            [Effect {
+                tag: 7,
+                bytes: vec![8],
+            }]
+        );
+    }
 }
 
 #[test]

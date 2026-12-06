@@ -2,18 +2,21 @@
 #![cfg(feature = "native-delivery")]
 #![forbid(unsafe_code)]
 
-#[path = "ironhorse_delivery/checks.rs"]
-mod checks;
+mod checks {
+    include!("ironhorse_delivery/checks.rs");
+    include!("ironhorse_delivery/q1_replay.rs");
+}
 
 use checks::{Harness, ResultOfInput, State};
 use endo::ironhorse_delivery::{DeliveryMachine, Error, Limits, Program};
-use ironhorse_snapshot::store::{HeapStore, MemoryStore};
+use ironhorse_snapshot::store::{HeapStore, MemoryStore, StoreError};
 use ironhorse_store_sqlite::SqliteHeapStore;
 
 const LARGE: u64 = 1_000_000_000;
 
 fn program() -> Program {
     let mut entries = checks::scripts();
+    entries.extend_from_slice(checks::Q1_REPLAY_SCRIPTS);
     entries.extend([
         ("m3:emit", "emit(new Uint8Array([41]));"),
         (
@@ -36,14 +39,20 @@ fn program() -> Program {
 struct Fixture<S: HeapStore> {
     machine: Option<DeliveryMachine<S>>,
     next: u128,
+    reattach: Box<dyn Fn(S) -> DeliveryMachine<S>>,
+    inputs: Vec<(u64, String, u64, ResultOfInput)>,
 }
 
 impl<S: HeapStore> Fixture<S> {
-    fn new(store: S) -> Self {
+    fn new(store: S, reopen_store: impl Fn(S) -> S + 'static) -> Self {
         let machine = DeliveryMachine::create(store, program(), Limits::default(), b"").unwrap();
         Self {
             machine: Some(machine),
             next: 1,
+            reattach: Box::new(move |store| {
+                DeliveryMachine::resume(reopen_store(store), program(), Limits::default()).unwrap()
+            }),
+            inputs: Vec::new(),
         }
     }
 
@@ -54,7 +63,7 @@ impl<S: HeapStore> Fixture<S> {
 
 impl<S: HeapStore> Harness for Fixture<S> {
     fn input(&mut self, ordinal: u64, name: &str, fuel: u64) -> ResultOfInput {
-        match self.vm().deliver(ordinal, name, fuel) {
+        let result = match self.vm().deliver(ordinal, name, fuel) {
             Ok(r) => ResultOfInput::Staged {
                 raw: r.raw,
                 whole: r.whole,
@@ -64,7 +73,10 @@ impl<S: HeapStore> Harness for Fixture<S> {
             Err(Error::Quota { .. } | Error::Capacity(_)) => ResultOfInput::Quota,
             Err(Error::Rejected(_)) => ResultOfInput::Rejected,
             Err(e) => panic!("unexpected {name} failure: {e:?}"),
-        }
+        };
+        self.inputs
+            .push((ordinal, name.to_owned(), fuel, result.clone()));
+        result
     }
     fn publish(&mut self, transaction: &[u8]) {
         let id = self.next.to_be_bytes();
@@ -75,8 +87,11 @@ impl<S: HeapStore> Harness for Fixture<S> {
         self.vm().abort().unwrap();
     }
     fn reopen(&mut self) {
+        let before = self.vm().committed().unwrap();
         let store = self.machine.take().unwrap().into_store();
-        self.machine = Some(DeliveryMachine::resume(store, program(), Limits::default()).unwrap());
+        let restored = (self.reattach)(store);
+        assert_eq!(restored.committed().unwrap(), before);
+        self.machine = Some(restored);
     }
     fn state(&mut self) -> State {
         let snap = self.vm().committed().unwrap();
@@ -100,11 +115,17 @@ impl<S: HeapStore> Harness for Fixture<S> {
 
 macro_rules! paired {
     ($name:ident) => {{
-        checks::$name(&mut Fixture::new(MemoryStore::new()));
+        let mut memory = Fixture::new(MemoryStore::new(), |store| store);
+        checks::$name(&mut memory);
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("fixture.db");
         let db = SqliteHeapStore::open_publication(&path, program().profile()).unwrap();
-        checks::$name(&mut Fixture::new(db));
+        let mut sqlite = Fixture::new(db, move |store| {
+            store.close().unwrap();
+            SqliteHeapStore::open_publication(&path, program().profile()).unwrap()
+        });
+        checks::$name(&mut sqlite);
+        assert_eq!(sqlite.inputs, memory.inputs);
     }};
 }
 #[test]
@@ -114,6 +135,11 @@ fn prefix_rollback() {
 #[test]
 fn jobs_and_effects() {
     paired!(jobs_and_effects);
+}
+
+#[test]
+fn q1_unpublished_replay() {
+    paired!(q1_unpublished_replay);
 }
 
 fn fresh(limits: Limits) -> DeliveryMachine<MemoryStore> {
@@ -401,21 +427,46 @@ fn crash_recovery() {
     let mut winner = reopen(&path);
     winner.deliver(4, "m3:winner", LARGE).unwrap();
     winner.publish([3; 16], b"winner").unwrap();
+    let authoritative = winner.committed().unwrap();
     assert!(matches!(
         displaced.deliver(5, "m3:loop", 20),
-        Err(Error::Store(_))
+        Err(Error::Store(StoreError::BaselineMismatch { .. }))
     ));
-    assert_eq!(displaced.usage().replay_executions, 0);
-    assert!(displaced.publish([5; 16], b"invalidated").is_err());
+    let rejected = displaced.last_failed_recovery().unwrap();
+    assert_eq!(rejected.recovery_attempts, 1);
+    assert!(rejected.recovery_spent > 0);
+    assert_eq!(rejected.replay_executions, 0);
+    assert_eq!(rejected.inputs, 1);
+    assert_eq!(displaced.usage().inputs, 0);
+    assert_eq!(displaced.usage().output_records, 0);
+    assert_eq!(displaced.usage().recovery_spent, 0);
+    assert!(matches!(
+        displaced.publish([5; 16], b"invalidated"),
+        Err(Error::Rejected("empty group"))
+    ));
+    assert_eq!(displaced.committed().unwrap(), authoritative);
     assert!(matches!(
         stale.publish([4; 16], b"stale"),
         Err(Error::Store(_))
     ));
-    assert_eq!(stale.committed().unwrap(), winner.committed().unwrap());
+    assert_eq!(stale.committed().unwrap(), authoritative);
+    assert_eq!(authoritative.pending[1].effects[0].bytes, [70]);
+
+    displaced
+        .deliver(authoritative.frontier + 1, "m3:next", LARGE)
+        .unwrap();
+    assert_eq!(displaced.committed().unwrap(), authoritative);
+    displaced.publish([6; 16], b"explicit next").unwrap();
+    let next = displaced.committed().unwrap();
+    assert_eq!(next.frontier, authoritative.frontier + 1);
+    assert_eq!(next.pending.len(), authoritative.pending.len() + 1);
     assert_eq!(
-        winner.committed().unwrap().pending[1].effects[0].bytes,
-        [70]
+        next.pending[..authoritative.pending.len()],
+        authoritative.pending
     );
+    let effects = &next.pending.last().unwrap().effects;
+    assert_eq!(effects.len(), 1);
+    assert_eq!(effects[0].bytes, [71]);
 }
 
 #[test]
