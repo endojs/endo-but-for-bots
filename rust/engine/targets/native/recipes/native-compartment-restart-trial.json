@@ -184,6 +184,17 @@
         "staged_resume"
       ],
       "baseline": "missing"
+    },
+    "F1-local-group-commit": {
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "areas": [
+        "group_commit"
+      ],
+      "baseline": "missing"
     }
   },
   "reverse_requirements": {
@@ -192,7 +203,8 @@
       "R3-cold-body",
       "F1-inverse-compatibility",
       "A2-child-delivery",
-      "R3-combined-admission"
+      "R3-combined-admission",
+      "F1-local-group-commit"
     ],
     "IH-RSM-FRAME-1": [
       "R3-pending-finally",
@@ -201,7 +213,8 @@
       "F1-crash-matrix",
       "R3-ordinary-control",
       "R3-combined-admission",
-      "F1-grouped-profile-5"
+      "F1-grouped-profile-5",
+      "F1-local-group-commit"
     ],
     "IH-RSM-FUEL-1": [
       "R2-proxy-and-adoption",
@@ -224,7 +237,8 @@
       "F1-crash-matrix",
       "F1-resume-job-short",
       "R3-ordinary-control",
-      "F1-grouped-profile-5"
+      "F1-grouped-profile-5",
+      "F1-local-group-commit"
     ],
     "IH-RSM-PROXY-1": [
       "R2-proxy-and-adoption"
@@ -448,6 +462,13 @@
       "targets/native/fixtures/native-aot-interior-meter/expected.json",
       "targets/native/fixtures/native-aot-interior-meter/fulfill.disasm",
       "targets/native/fixtures/native-aot-interior-meter/oracle.py"
+    ],
+    "group_commit": [
+      "../endo/ironhorse-store-sqlite/src/bin/ih_aot_combined_restart.rs",
+      "../endo/ironhorse-store-sqlite/src/lib.rs",
+      "../endo/ironhorse-store-sqlite/src/publication.rs",
+      "spec/registries/native-aot-group-crash.md",
+      "targets/native/fixtures/native-aot-combined-restart/run.py"
     ]
   },
   "reverse_areas": {
@@ -508,6 +529,9 @@
     ],
     "staged_resume": [
       "F1-grouped-profile-5"
+    ],
+    "group_commit": [
+      "F1-local-group-commit"
     ]
   },
   "activation_inputs": [
