@@ -394,6 +394,60 @@ Compare both stores at the first debit, a payload boundary, marking, clearing,
 one credit short of completion and exact completion.
 A diagnostic result cannot authorize publishing the candidate or releasing outputs.
 
+### Internal grants after marking
+
+One private cursor borrows the completed projection and owns its scratch until
+the last ordered read succeeds.
+Reserve one operation and one byte for the phase and source check.
+If either dimension cannot cover the remaining step, keep the cursor, scratch
+and logical fuel unchanged.
+Admit the complete phase allowance before making any probe or edit.
+Report the reserved work even on error and abandon the entire cursor on failure.
+The exclusive call supplies advancing grants until completion.
+There is no consumer-visible suspension or resumption.
+
+Start with one clock edit.
+Advance one verified name, one reverse locator or one terminal miss per discovery step.
+A target's fanout never multiplies the grant.
+Then visit one previously eligible cell or the terminating miss per step.
+Allow two directory lookups for the registration frame and held width.
+Use the largest inventoried key or the 17-byte cell address, whichever is larger,
+since a seek can encounter a longer predecessor or another partition's first key.
+Allow the largest active frame, without transferring the held value.
+Reserve the relationship checks and at most five scratch changes for one cell.
+Finally read one ordered edit or the terminating miss, checking strict advancement
+and the remaining count.
+Reading already charged scratch changes adds no logical fuel.
+The separate unmetered first-collection diagnostic rehearses history only after
+this validation finishes.
+
+Use the following conservative allowances, in addition to the phase check.
+All sums and products must fit the work counters.
+Let K be the larger of 17 and the longest inventoried key, and W the maximum
+verified typed name width used by the reference check above.
+
+- A directory lookup D reserves 18 operations and
+  `19 × max(26, K) + 4K + 827` bytes.
+  The inventory successor uses 15 operations, 19 key widths and 511 framing bytes.
+  The directory adds three operations, four key widths and 49 framing bytes.
+  The remaining 267 bytes hold a maximal active frame with two 130-byte identities.
+- Frame an edit with 18 bytes for space, length, key-independent operation tag
+  and body length.
+  The largest put combines a 17-byte cell address and a 144-byte cleared frame.
+  The longest deletion key is a 148-byte token-index address.
+  Thus a framed edit fits 179 bytes, including for a retained maximal token.
+- A relationship reserves two D lookups, two membership checks at two operations
+  and W + 64 bytes each, five operations and 4W + 128 + 2 × 267 bytes for the
+  three join probes and two frame validations, and five edits at 179 bytes each.
+  Add this allowance to the name or range step above, even for a miss.
+  For a prior eligibility step add it to one seek and 41 bytes for a presence
+  tag, previous order, owner and next order.
+- Clock staging uses one operation and 49 bytes for the framed 23-byte key
+  and eight-byte ordinal.
+  An ordered read uses one operation and 336 bytes for the nine-byte address
+  header, previous key and a framed edit.
+  Reject oversized columns and combined payloads before copying a scratch row.
+
 ### Installing a metered collection in the private writer
 
 Use the same metered traversal for measurement and tentative installation.

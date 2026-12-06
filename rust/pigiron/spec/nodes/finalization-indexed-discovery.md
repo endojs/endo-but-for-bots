@@ -173,10 +173,12 @@ The VM keeps a running cleanup job private to its delivery and discards the
 continuation on failure.
 Recovery starts at the committed input frontier.
 
-## Open questions
+### Native discovery allowances
 
-Which record and byte allowances guarantee progress for each native discovery
-step at maximum frame width and fanout?
+Use the [post-mark grants](../registries/native-ephemeron-workspace.md#internal-grants-after-marking)
+for one name, reverse locator, prior eligibility record or ordered edit at a time.
+The maximum advancing grant depends on the widest inventoried key and verified name.
+Increasing fanout increases the number of steps while preserving that bound.
 
 ### Native qualification
 
@@ -190,3 +192,8 @@ A deferred step must preserve its position and unspent fuel.
 A failed call discards scratch and conveys no authority to publish a partial edit.
 See the [native workspace registry](../registries/native-ephemeron-workspace.md)
 for the source, rollback and publication checks.
+
+## Open questions
+
+How much physical page and statement work do these logical grants permit at high
+fanout and maximum frame width on each supported SQLite layout?

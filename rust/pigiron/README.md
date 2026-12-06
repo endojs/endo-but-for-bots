@@ -817,8 +817,12 @@ The [memory tests](src/store/memory/cleanup_publication_tests.rs) exercise settl
 in both directions with the eligibility history and its undo record.
 Public profile 69 provisioning and ordinary publication remain disabled pending
 complete source and metering checks.
-In particular, discovery after marking and validation of the ordered edits still
-need explicit per-step record and byte limits in addition to the call's fuel budget.
+The [post-mark cursor](src/store/finalization_inventory/trace/projection/collection/steps.rs)
+checks record and byte limits before each discovery, prior eligibility and ordered edit step.
+The [paired tests](src/store/finalization_inventory/trace/projection/collection/steps_tests.rs)
+compare fuel and edits across grants, including 64 registrations sharing a target,
+a retained target with a dead token and a second collection before publication.
+The consumer still sees a single collection call that runs to completion or rolls back.
 
 Run the native restart and recovery tests from the repository root.
 

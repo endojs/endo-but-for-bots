@@ -1,10 +1,16 @@
 //! Prepare a private ordered sequence of collection edits against the
 //! projection. The enclosing exclusive call controls installation.
+mod bounds;
+mod steps;
+#[cfg(test)]
+mod steps_tests;
+
 use std::{
     collections::BTreeMap,
     num::NonZeroU64,
     ops::Bound::{Excluded, Unbounded},
 };
+use steps::{Preparation, Progress};
 
 use super::super::{weak_paths::observed, Joined, WeakLocator};
 use super::{
@@ -79,6 +85,7 @@ impl PreparedEdits {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn iter(&self) -> impl Iterator<Item = Result<Change, StoreError>> + '_ {
         let mut after = None;
         let mut done = false;
@@ -119,54 +126,26 @@ impl Scratch {
         }
     }
 
-    fn freeze(self, expected: u64, rehearse_first: bool) -> Result<PreparedEdits, StoreError> {
+    fn freeze(self) -> Result<PreparedEdits, StoreError> {
         let rows = match self {
-            Self::Memory(rows) => {
-                // Exercise the incremental memory history writer independently of
-                // the source projection for unmetered first-collection diagnostics.
-                if rehearse_first {
-                    History::default().apply_collection(rows.values().cloned())?;
-                }
-                FrozenEdits::Memory(rows)
-            }
+            Self::Memory(rows) => FrozenEdits::Memory(rows),
             #[cfg(feature = "native-sqlite")]
-            Self::Sqlite(rows) => {
-                let frozen = if rehearse_first {
-                    rows.freeze_first()?
-                } else {
-                    rows.freeze()?
-                };
-                FrozenEdits::Sqlite(frozen)
-            }
+            Self::Sqlite(rows) => FrozenEdits::Sqlite(rows.freeze()?),
         };
-        let prepared = PreparedEdits { rows };
-        check_order(expected, prepared.iter())?;
-        Ok(prepared)
+        Ok(PreparedEdits { rows })
     }
 }
 
+#[cfg(test)]
 fn check_order(
-    mut remaining: u64,
+    remaining: u64,
     edits: impl Iterator<Item = Result<Change, StoreError>>,
 ) -> Result<(), StoreError> {
-    let mut after = None;
+    let mut order = steps::OrderCheck::new(remaining);
     for edit in edits {
-        let edit = edit?;
-        if after
-            .as_ref()
-            .is_some_and(|previous| previous >= key(&edit))
-        {
-            return Err(corrupt("unordered collection edits"));
-        }
-        remaining = remaining
-            .checked_sub(1)
-            .ok_or_else(|| corrupt("surplus collection edit"))?;
-        after = Some(key(&edit).clone());
+        order.accept(&edit?)?;
     }
-    if remaining != 0 {
-        return Err(corrupt("incomplete collection edits"));
-    }
-    Ok(())
+    order.end()
 }
 
 impl Projection<'_> {
@@ -182,88 +161,34 @@ impl Projection<'_> {
         if self.phase != ProjectionProgress::Complete {
             return Ok(None);
         }
-        let graph = self
-            .graph
-            .as_ref()
-            .ok_or_else(|| corrupt("missing collection graph"))?;
-        let previous = self.verification.image.weak.collection();
-        let collection = checked_ordinal(previous)?;
-        let memory = || Scratch::Memory(BTreeMap::new());
-        #[cfg(feature = "native-sqlite")]
-        let mut scratch = if self.verification.directory.sqlite_scratch() {
-            Scratch::Sqlite(crate::sqlite::collection_edits::Scratch::new()?)
-        } else {
-            memory()
-        };
-        #[cfg(not(feature = "native-sqlite"))]
-        let mut scratch = memory();
-        // The admitted input debit already covers the collection clock edit.
-        scratch.stage(vec![Change::Put(
-            collection_key(),
-            collection.get().to_be_bytes().to_vec(),
-        )])?;
-        let mut expected = 1u64;
-        let mut stage = |batch: Vec<Change>| {
-            if !batch.is_empty() {
-                for _ in &batch {
-                    self.fuel.unit()?;
-                }
-                expected = expected
-                    .checked_add(batch.len() as u64)
-                    .ok_or_else(|| corrupt("collection edit count overflow"))?;
-                scratch.stage(batch)?;
-            }
-            Ok::<_, StoreError>(())
-        };
-        let mut audit = Audit::default();
-        let image = &self.verification.image;
-        while !audit.visit(
-            &self.fuel,
-            graph,
-            &self.marks,
-            &image.weak,
-            image.locator_count,
-            |locator, target, owner_seen, target_seen| {
-                let batch = match locator {
-                    WeakLocator::Map(owner) if !target_seen => {
-                        weak::invalidation(owner, target, true)?
-                    }
-                    WeakLocator::Set(owner) if !target_seen => {
-                        weak::invalidation(owner, target, false)?
-                    }
-                    WeakLocator::Target(owner, cell) => {
-                        self.registration(graph, owner, cell, target, owner_seen, collection)?
-                    }
-                    // Active cells are visited once by target. Previously cleared
-                    // cells, including those without tokens, are visited below.
-                    _ => return Ok(()),
-                };
-                stage(batch)
-            },
-        )? {}
-        if !self.fuel.enabled() && audit.counts != self.audit.counts {
-            return Err(corrupt("collection path observations changed"));
-        }
-        let mut after = None;
+        let mut cursor = Preparation::new(self)?;
         loop {
-            self.fuel.unit()?;
-            let Some(cell) = image.weak.next_eligible(after) else {
-                break;
-            };
-            if after.is_some_and(|previous| previous >= cell.order) {
-                return Err(corrupt("unordered prior eligibility"));
+            let grant = cursor.grant()?;
+            match cursor.advance(grant).outcome? {
+                Progress::Deferred => return Err(corrupt("insufficient internal edit grant")),
+                Progress::Advanced => {}
+                Progress::Complete => break,
             }
-            stage(self.pending(graph, cell, collection)?)?;
-            after = Some(cell.order);
         }
-        let prepared = scratch.freeze(expected, previous.is_none() && !self.fuel.enabled())?;
-        self.ready()?;
+        let prepared = cursor.finish()?;
+        // Only the independent, unmetered first-collection diagnostic rehearses
+        // history. No internal step or logical collection performs this pass.
+        if !self.fuel.enabled() && self.verification.image.weak.collection().is_none() {
+            match &prepared.rows {
+                FrozenEdits::Memory(rows) => {
+                    History::default().apply_collection(rows.values().cloned())?
+                }
+                #[cfg(feature = "native-sqlite")]
+                FrozenEdits::Sqlite(rows) => rows.rehearse_first()?,
+            }
+            self.ready()?;
+        }
         Ok(Some(prepared))
     }
 
     fn read_frame(&self, owner: ObjectId, cell: NonZeroU64) -> Result<Vec<u8>, StoreError> {
         let current = &self.verification;
-        let budget = current.grant.per_lookup()?;
+        let budget = bounds::lookup(current.grant.max_key)?;
         let LookupProgress::Point(bytes) = current
             .directory
             .lookup(
@@ -288,7 +213,7 @@ impl Projection<'_> {
         width: usize,
     ) -> Result<(), StoreError> {
         let current = &self.verification;
-        let budget = current.grant.per_lookup()?;
+        let budget = bounds::lookup(current.grant.max_key)?;
         let held = current
             .directory
             .lookup(&cells::held_key(owner, cell), 0, budget)
@@ -503,18 +428,16 @@ mod tests {
 
     #[test]
     fn prepared_edits_support_independent_passes_in_key_order() {
-        use crate::store::Space;
-
         let backends: &[fn() -> Scratch] = &[
             || Scratch::Memory(BTreeMap::new()),
             #[cfg(feature = "native-sqlite")]
             || Scratch::Sqlite(crate::sqlite::collection_edits::Scratch::new().unwrap()),
         ];
         let edits = [
-            Change::Delete(PointKey {
-                space: Space::Heap,
-                key: vec![0x80],
-            }),
+            Change::Delete(cells::held_key(
+                ObjectId::from_bytes(1u64.to_be_bytes()),
+                NonZeroU64::MIN,
+            )),
             Change::Put(collection_key(), 1u64.to_be_bytes().to_vec()),
         ];
         for backend in backends {
@@ -523,7 +446,10 @@ mod tests {
                 scratch
                     .stage(edits.iter().rev().cloned().collect())
                     .unwrap();
-                let result = scratch.freeze(expected, false);
+                let result = scratch.freeze().and_then(|rows| {
+                    check_order(expected, rows.iter())?;
+                    Ok(rows)
+                });
                 if expected != 2 {
                     assert!(result.is_err());
                     continue;
