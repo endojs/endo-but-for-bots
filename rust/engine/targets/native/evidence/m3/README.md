@@ -453,3 +453,33 @@ cases, eight private replays, and reserve capacity and spend on failure.
 Sorting 16 descending Uint32 elements required 120 comparisons and 120 shifts
 without an interruption poll in the insertion loop.
 Both input orders used the same fuel on both stores.
+
+## Sparse Array conversion work
+
+The [measurement contract](../../../../spec/registries/native-array-sparse-source-work.md)
+holds the Array length at two, with one present element and a trailing hole.
+The [source, observers and results](sparse-source.tar.gz) cover 64 native delivery
+cases at `d3667b604` plus eight existing typed-source length tests.
+Adding 512 unrelated named properties to the receiver or its immediate prototype
+raised named-slot visits from 53 to 565 **in each of two passes**.
+Neither pass charged fuel or polled for interruption.
+A fully populated Array skipped both passes.
+
+| Unrelated receiver properties | Named-slot visits per sparse pass | Iterator lookup arena reads after SQLite reopen | Same lookup after warmup |
+| ---: | ---: | ---: | ---: |
+| 0 | 53 | 6 | 6 |
+| 32 | 85 | 79 | 15 |
+| 128 | 181 | 271 | 15 |
+| 512 | 565 | 1,039 | 15 |
+
+The iterator lookup runs on the fully populated control as well.
+The SQLite resident adapter loaded 13 to 15 slot pages during resume, before
+the measured operation.
+The cold and warm lookup columns describe the VM's property cache.
+All constructors in this matrix incurred zero additional VM slot-page loads.
+The test-only observer build used the plain schedule identity so catalog inputs
+matched. The comparison verifies equal receipts and guest observations.
+The archive includes the seed programs, phase counters and logs for
+ordinary data, inherited accessors, coercion order and early size refusal.
+To check the archived observations, extract it and run
+`python3 -B verify.py logs` from its directory.

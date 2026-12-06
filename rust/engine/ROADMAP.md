@@ -46,7 +46,15 @@ reproduce every comparison and shift during private replay.
 At length 16, ascending and descending inputs incurred equal fuel despite taking
 15 and 120 comparisons respectively.
 The recovery checks reconcile logical reserve and spend, including failed replays.
-Measure the cost of traversing unrelated named properties on short sparse Arrays.
+For the next opt-in sort trial, price comparisons, shifts and placements before
+they run, and measure the cost of those checks on ordered and reversed inputs.
+The trial can retain insertion sort while the comparison covers funded execution
+time, interruption, scratch use, observable bytes and recovery.
+The [sparse Array measurements](targets/native/evidence/m3/README.md#sparse-array-conversion-work)
+isolate two uncharged walks that each visit every unrelated property on a
+two-element source, plus an independently measured iterator lookup.
+Bound or price both walks and account for the cold iterator lookup before
+claiming that conversion work depends only on element count.
 Continue independent meter qualification and measurement of recovery and interruption bounds.
 
 The M4P1 consumer uses an exclusive SQLite connection and indexed restore on open,
