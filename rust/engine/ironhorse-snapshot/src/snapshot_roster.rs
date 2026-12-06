@@ -1482,6 +1482,10 @@ macro_rules! snapshot_payloads {
                         }
                     }
                     let mut referenced_segments = std::collections::BTreeSet::new();
+                    // Keep the first validated range inline. The set allocates only if
+                    // this pass validates another distinct range.
+                    let mut first_validated_body = None;
+                    let mut other_validated_bodies = std::collections::BTreeSet::new();
                     for row in &function_state.functions {
                         owned(row.owner)?;
                         if row.closures != u32::MAX {
@@ -1513,20 +1517,30 @@ macro_rules! snapshot_payloads {
                                         "function state: body range outside segment",
                                     ));
                                 }
-                                let mut pc = start as usize;
-                                let end = end as usize;
-                                while pc < end {
-                                    let Some(len) = ironhorse_vm::instruction_len(code, pc) else {
+                                let body = (segment, start, row.body_len);
+                                if first_validated_body != Some(body)
+                                    && !other_validated_bodies.contains(&body)
+                                {
+                                    let mut pc = start as usize;
+                                    let end = end as usize;
+                                    while pc < end {
+                                        let Some(len) = ironhorse_vm::instruction_len(code, pc) else {
+                                            return Err(SnapshotError::Corrupt(
+                                                "function state: malformed body bytecode",
+                                            ));
+                                        };
+                                        pc = pc.saturating_add(len);
+                                    }
+                                    if pc != end {
                                         return Err(SnapshotError::Corrupt(
-                                            "function state: malformed body bytecode",
+                                            "function state: body instruction crosses its range",
                                         ));
-                                    };
-                                    pc = pc.saturating_add(len);
-                                }
-                                if pc != end {
-                                    return Err(SnapshotError::Corrupt(
-                                        "function state: body instruction crosses its range",
-                                    ));
+                                    }
+                                    if first_validated_body.is_none() {
+                                        first_validated_body = Some(body);
+                                    } else {
+                                        other_validated_bodies.insert(body);
+                                    }
                                 }
                                 referenced_segments.insert(segment);
                             }

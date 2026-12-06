@@ -1868,6 +1868,10 @@ impl Interp {
             state.bound_functions.iter().map(|row| row.owner).collect();
 
         let mut referenced_segments = std::collections::BTreeSet::new();
+        // Keep the first validated range inline. The set allocates only if
+        // this pass validates another distinct range.
+        let mut first_validated_body = None;
+        let mut other_validated_bodies = std::collections::BTreeSet::new();
         for row in &state.functions {
             let owner = crate::value::SlotIndex(row.owner);
             if existing_function(owner) {
@@ -1884,14 +1888,23 @@ impl Interp {
                     if end > code.len() as u64 {
                         return Err(refuse("body range outside segment"));
                     }
-                    let mut pc = start as usize;
-                    while pc < end as usize {
-                        let len = crate::instruction_len(code, pc)
-                            .ok_or_else(|| refuse("malformed body bytecode"))?;
-                        pc += len;
-                    }
-                    if pc != end as usize {
-                        return Err(refuse("body instruction crosses its range"));
+                    let body = (segment, start, row.body_len);
+                    if first_validated_body != Some(body) && !other_validated_bodies.contains(&body)
+                    {
+                        let mut pc = start as usize;
+                        while pc < end as usize {
+                            let len = crate::instruction_len(code, pc)
+                                .ok_or_else(|| refuse("malformed body bytecode"))?;
+                            pc += len;
+                        }
+                        if pc != end as usize {
+                            return Err(refuse("body instruction crosses its range"));
+                        }
+                        if first_validated_body.is_none() {
+                            first_validated_body = Some(body);
+                        } else {
+                            other_validated_bodies.insert(body);
+                        }
                     }
                     referenced_segments.insert(segment);
                 }
