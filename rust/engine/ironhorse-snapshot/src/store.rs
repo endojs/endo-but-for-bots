@@ -1004,7 +1004,7 @@ pub(crate) fn bfs_pages(
 /// dirty-diffed segment rows,
 /// so LIFO churn rewrites only the tail segment and per-commit
 /// small-state bytes are O(1) in heap size.
-pub const FREE_SEG_ENTRIES: u32 = 4096;
+pub const FREE_SEG_ENTRIES: u32 = ironhorse_vm::FREE_SLOTS_PER_SEGMENT as u32;
 
 /// Segments a `free_len`-entry free list occupies.
 pub fn free_seg_count(free_len: u32) -> u32 {
@@ -2107,6 +2107,30 @@ pub trait HeapStore {
         }
         Ok(bytes)
     }
+    /// Whether the ordered free list and its membership projection have
+    /// been verified together at this exact manifest generation. Only
+    /// indexed publication stores with an exclusive writer lease may opt in.
+    /// Under that lease, a paired successor must atomically advance both
+    /// representations and their verification with its manifest.
+    fn has_verified_free_inventory(&self, _manifest: &StoreManifest) -> Result<bool, StoreError> {
+        Ok(false)
+    }
+
+    /// Point membership in the verified committed free inventory.
+    fn committed_slot_is_free(&self, _index: u32) -> Result<bool, StoreError> {
+        Err(StoreError::Unsupported("verified free inventory"))
+    }
+
+    /// Read a bounded packed segment from the verified ordered inventory.
+    /// The entries must be distinct, in range, and present in the current
+    /// membership projection. The requested width is in entries.
+    fn read_verified_free_segment(
+        &self,
+        _seg: u32,
+        _expected_entries: usize,
+    ) -> Result<Vec<u32>, StoreError> {
+        Err(StoreError::Unsupported("verified free inventory"))
+    }
     /// The stored page-edge summaries, index-ordered: one
     /// sorted target list per slot page. Metadata-scale; maintained by
     /// `commit` from the batch's `page_edges`.
@@ -2808,6 +2832,7 @@ pub fn check_open_gates(
 pub(crate) struct OpenedStore {
     pub(crate) manifest: StoreManifest,
     pub(crate) small: SmallState,
+    pub(crate) verified_free_inventory: bool,
 }
 
 /// Open a store for a lazy resume: the compatibility gates, then the
@@ -2867,6 +2892,7 @@ pub(crate) fn open_indexed_publication_state(
     store: &dyn HeapStore,
     manifest: StoreManifest,
     expected_sig: &Signature,
+    allow_verified_free_inventory: bool,
 ) -> Result<OpenedStore, StoreError> {
     check_open_gates(&manifest, expected_sig)?;
     check_accounting(&manifest)?;
@@ -2881,7 +2907,15 @@ pub(crate) fn open_indexed_publication_state(
             "indexed publication small-state limit",
         ));
     }
-    decode_open_state(store, manifest, &small, store.supports_cursor_publication())
+    let verified_free_inventory =
+        allow_verified_free_inventory && store.has_verified_free_inventory(&manifest)?;
+    decode_open_state(
+        store,
+        manifest,
+        &small,
+        store.supports_cursor_publication(),
+        verified_free_inventory,
+    )
 }
 
 /// [`open_store`] over a manifest and an encoded small state the caller
@@ -2894,7 +2928,7 @@ fn open_state(
     expected_sig: &Signature,
 ) -> Result<OpenedStore, StoreError> {
     check_open_gates(&manifest, expected_sig)?;
-    let opened = decode_open_state(store, manifest, small, false)?;
+    let opened = decode_open_state(store, manifest, small, false, false)?;
     check_tail_rows(store, &opened.manifest)?;
     Ok(opened)
 }
@@ -2904,6 +2938,7 @@ fn decode_open_state(
     manifest: StoreManifest,
     small: &[u8],
     cursor_publication: bool,
+    verified_free_inventory: bool,
 ) -> Result<OpenedStore, StoreError> {
     let mut small = SmallState::decode_for_profile(small, cursor_publication)?;
     if manifest.cost_gate_mismatch(&small) {
@@ -2912,9 +2947,15 @@ fn decode_open_state(
             found: small.meter.cost_table_version.clone(),
         }));
     }
-    small.slot_free = read_free_list(store, &manifest)?;
+    if !verified_free_inventory {
+        small.slot_free = read_free_list(store, &manifest)?;
+    }
     check_accounting(&manifest)?;
-    Ok(OpenedStore { manifest, small })
+    Ok(OpenedStore {
+        manifest,
+        small,
+        verified_free_inventory,
+    })
 }
 
 /// Every record is live or on the free list.
@@ -3143,7 +3184,9 @@ fn validate_state(
     small: &[u8],
     expected_sig: &Signature,
 ) -> Result<ValidatedStoreState, StoreError> {
-    let OpenedStore { manifest, small } = open_state(store, manifest, small, expected_sig)?;
+    let OpenedStore {
+        manifest, small, ..
+    } = open_state(store, manifest, small, expected_sig)?;
     if manifest.token.is_zero() {
         return Err(StoreError::Snapshot(SnapshotError::Corrupt(
             "store manifest commit token zero",

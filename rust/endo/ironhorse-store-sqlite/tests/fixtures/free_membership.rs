@@ -148,3 +148,75 @@ fn sqlite_exact_free_segment_read_bounds_payload_without_manifest_query() {
         );
     }
 }
+
+#[test]
+fn sqlite_selective_free_segment_preserves_order_and_checks_membership() {
+    let conn = Connection::open_in_memory().unwrap();
+    create_projection_layout(&conn).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE free_segs (seg INTEGER PRIMARY KEY, bytes BLOB NOT NULL);
+         INSERT INTO free_segs VALUES (0, x'0000000900000004'), (1, x'00000006');
+         INSERT INTO trial_free_slot VALUES (4, 0), (9, 0), (6, 1);",
+    )
+    .unwrap();
+    let store = SqliteHeapStore::indexed_store(
+        conn,
+        [7; 32],
+        crate::IndexedFormat::AllocatorCollection,
+        None,
+    );
+    store.trial_slot_count.set(12);
+    assert_eq!(store.read_verified_free_segment(0, 2).unwrap(), [9, 4]);
+    assert!(store.committed_slot_is_free(6).unwrap());
+    assert!(!store.committed_slot_is_free(3).unwrap());
+    let reads = store.trial_read_counts();
+    assert_eq!(reads.free_segments_read, 1);
+    assert_eq!(reads.free_segment_bytes_read, 8);
+    assert_eq!(reads.free_membership_probes, 2);
+    assert_eq!(reads.free_segment_memberships_read, 2);
+    assert_eq!(reads.full_scan_steps, 0);
+    for ids in [[9_u32, 9], [9, 6], [0, 4], [12, 4]] {
+        let bytes = ironhorse_snapshot::store::encode_free_seg(&ids);
+        store
+            .conn
+            .execute("UPDATE free_segs SET bytes = ?1 WHERE seg = 0", [bytes])
+            .unwrap();
+        assert_eq!(store.read_verified_free_segment(0, 2), Err(bad_row()));
+    }
+    store
+        .conn
+        .execute("INSERT INTO trial_free_slot VALUES (8, 1)", [])
+        .unwrap();
+    assert_eq!(store.read_verified_free_segment(1, 1), Err(bad_row()));
+    store
+        .conn
+        .execute("DELETE FROM trial_free_slot WHERE seg = 1", [])
+        .unwrap();
+    assert_eq!(store.read_verified_free_segment(1, 1), Err(bad_row()));
+}
+
+#[test]
+fn sqlite_free_inventory_audit_rejects_membership_outside_segment_geometry() {
+    let conn = Connection::open_in_memory().unwrap();
+    create_projection_layout(&conn).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE free_segs (seg INTEGER PRIMARY KEY, bytes BLOB NOT NULL);
+         INSERT INTO free_segs VALUES (0, x'0000000900000004');
+         INSERT INTO trial_free_slot VALUES (4, 0), (9, 0);",
+    )
+    .unwrap();
+    let store = SqliteHeapStore::indexed_store(
+        conn,
+        [7; 32],
+        crate::IndexedFormat::AllocatorCollection,
+        None,
+    );
+    store.trial_slot_count.set(12);
+    audit_free_inventory(&store, 12, 2).unwrap();
+    store
+        .conn
+        .execute("INSERT INTO trial_free_slot VALUES (8, 1)", [])
+        .unwrap();
+    assert_eq!(store.read_verified_free_segment(0, 2).unwrap(), [9, 4]);
+    assert_eq!(audit_free_inventory(&store, 12, 2), Err(bad_row()));
+}

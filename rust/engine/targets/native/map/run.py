@@ -197,6 +197,13 @@ def translate(events, outcome, run, owners, pages, selected):
         elif kind == "free-segment":
             yield event("heap-store", phase, "read-free-segment", "metadata", "root",
                         f"free-segment-{row['segment']}", examined=row["bytes"], metadataRows=1)
+        elif kind == "free-membership":
+            yield event("heap-store", phase, "check-free-slot", "metadata", "root",
+                        f"slot-{row['slot']}", examined=1, metadataRows=1)
+        elif kind == "free-segment-memberships":
+            yield event("heap-store", phase, "check-free-segment", "metadata", "root",
+                        f"free-segment-{row['segment']}", examined=4 * row["rows"],
+                        metadataRows=row["rows"])
         elif kind == "header":
             yield event("heap-store", phase, "read-map-header", "metadata", "collection",
                         f"map-{row['owner']}", examined=row["bytes"], metadataRows=1)

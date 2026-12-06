@@ -621,6 +621,7 @@ pub fn resume_from_cas(
 /// left to refuse it, and still faults from this store until it is rebound
 /// or dropped: its faults check the pairing instead ([`Self::unbound`]).
 struct LazyPin {
+    verified_free_inventory: bool,
     /// The (epoch, token) of the store state the machine's backing
     /// describes: the one the session resumed from, advanced by each
     /// checkpoint that lands in the pinned store.
@@ -1096,7 +1097,7 @@ fn manifest_of(interp: &Interp, signature: &Signature, epoch: u64, cranks: u64) 
         slot_count: interp.slots().capacity(),
         slot_live: interp.slots().live_count(),
         chunk_len: interp.chunks().byte_size() as u64,
-        free_len: interp.slots().free_list().len() as u32,
+        free_len: interp.slots().free_list_len() as u32,
         epoch,
         cranks,
         collect_every: 0,
@@ -1431,6 +1432,23 @@ fn checkpoint_to_store_core(
             "indexed publication checkpoint required",
         ));
     }
+    let landed_in_backing = {
+        let committed: *const dyn HeapStore = &*store;
+        tracking
+            .pin
+            .as_ref()
+            .is_some_and(|pin| committed.cast::<()>() == pin.store_addr)
+    };
+    if tracking
+        .pin
+        .as_ref()
+        .is_some_and(|pin| pin.verified_free_inventory)
+        && !landed_in_backing
+    {
+        return Err(StoreError::Unsupported(
+            "verified free inventory requires checkpoint into its backing store",
+        ));
+    }
     if let Some(collection) = &tracking.staged_collection {
         if !matches!(publication, Some(crate::publication::PublicationCommit::Publish(request))
             if request.expected == collection.expected)
@@ -1614,7 +1632,26 @@ fn checkpoint_to_store_core(
             "mutable publication small-state limit",
         ));
     }
-    let free_segs = changed_free_segs(interp.slots(), &tracking.free_ack, tracking.free_len);
+    if tracking
+        .pin
+        .as_ref()
+        .is_some_and(|pin| pin.verified_free_inventory)
+        && interp
+            .slots()
+            .free_list_unchanged_prefix(&tracking.free_ack)
+            .is_none()
+    {
+        return Err(StoreError::EngineInvariant(
+            "verified free inventory lost its checkpoint baseline".into(),
+        ));
+    }
+    let free_segs = catch_store_fault(|| {
+        Ok(changed_free_segs(
+            interp.slots(),
+            &tracking.free_ack,
+            tracking.free_len,
+        ))
+    })?;
     let batch = CheckpointBatch {
         prev_token: tracking.token,
         manifest,
@@ -1694,13 +1731,6 @@ fn checkpoint_to_store_core(
     // the answer to decide which pages are still safe to evict: clean is
     // not the same as backed, and a twin commit makes them differ. See
     // `tests/store_checkpoint.rs::evict_after_a_twin_store_checkpoint_keeps_the_modified_body`.
-    let landed_in_backing = {
-        let committed: *const dyn HeapStore = &*store;
-        tracking
-            .pin
-            .as_ref()
-            .is_some_and(|pin| committed.cast::<()>() == pin.store_addr)
-    };
     if !landed_in_backing {
         interp.acknowledge_arena_commit();
     }
@@ -1749,8 +1779,7 @@ fn changed_free_segs(
     ack: &ironhorse_vm::FreeListAck,
     stored_len: u32,
 ) -> Vec<(u32, Vec<u8>)> {
-    let free = slots.free_list();
-    let len = free.len() as u32;
+    let len = slots.free_list_len() as u32;
     // Past the stored length nothing can be unchanged, whatever the mark.
     let first = match slots
         .free_list_unchanged_prefix(ack)
@@ -1762,11 +1791,7 @@ fn changed_free_segs(
         None => 0,
     };
     (first..free_seg_count(len))
-        .map(|seg| {
-            let start = (seg * FREE_SEG_ENTRIES) as usize;
-            let end = free.len().min(start + FREE_SEG_ENTRIES as usize);
-            (seg, encode_free_seg(&free[start..end]))
-        })
+        .map(|seg| (seg, encode_free_seg(&slots.free_list_segment(seg))))
         .collect()
 }
 
@@ -1854,13 +1879,35 @@ pub fn resume_indexed_publication_at<S: HeapStore + 'static>(
     expected_sig: &Signature,
     metadata: &crate::publication::PublicationMetadata,
 ) -> Result<StoreSession, StoreError> {
-    let opened = {
+    resume_indexed_publication(store, expected_sig, metadata, false)
+}
+
+/// Restore indexed publication with a verified allocator source when the
+/// current store generation admits one. Such a session must publish directly
+/// into the backing store supplied here under the retained record lease.
+/// Histories without exact verification use the eager allocator path.
+pub fn resume_paired_indexed_publication_at<S: HeapStore + 'static>(
+    store: std::rc::Rc<std::cell::RefCell<S>>,
+    expected_sig: &Signature,
+    metadata: &crate::publication::PublicationMetadata,
+) -> Result<StoreSession, StoreError> {
+    resume_indexed_publication(store, expected_sig, metadata, true)
+}
+
+fn resume_indexed_publication<S: HeapStore + 'static>(
+    store: std::rc::Rc<std::cell::RefCell<S>>,
+    expected_sig: &Signature,
+    metadata: &crate::publication::PublicationMetadata,
+    allow_verified_free_inventory: bool,
+) -> Result<StoreSession, StoreError> {
+    let (opened, record_lease) = {
         let store = store.borrow();
         if !store.supports_slot_records() || !store.is_publication_store()? {
             return Err(StoreError::Unsupported(
                 "indexed publication store required",
             ));
         }
+        let record_lease = store.acquire_record_lease()?;
         crate::mutable_map::check_mode(&*store, expected_sig, &metadata.profile)?;
         let before = store.read_publication_metadata(metadata.profile)?;
         before.check_profile(metadata.profile)?;
@@ -1868,9 +1915,15 @@ pub fn resume_indexed_publication_at<S: HeapStore + 'static>(
         let manifest = store.manifest()?;
         metadata.check_checkpoint(manifest.token, manifest.cranks)?;
         before.check_checkpoint(manifest.token, manifest.cranks)?;
-        crate::store::open_indexed_publication_state(&*store, manifest, expected_sig)?
+        let opened = crate::store::open_indexed_publication_state(
+            &*store,
+            manifest,
+            expected_sig,
+            allow_verified_free_inventory,
+        )?;
+        (opened, record_lease)
     };
-    let mut session = attach_lazy_store(store.clone(), opened, true)?;
+    let mut session = attach_lazy_store(store.clone(), opened, Some(record_lease))?;
     if store.borrow().supports_collection_publication() {
         session.tracking.collection_profile = Some(metadata.profile);
     }
@@ -2027,6 +2080,26 @@ impl<S: HeapStore> StorePageSource<S> {
         }
         store
     }
+
+    fn allocator_store(&self) -> std::cell::Ref<'_, S> {
+        let store = self.store();
+        // An unbound allocator must still have its own exact verified
+        // generation. Even a session commit written elsewhere cannot
+        // replace the baseline for the allocator's local membership overlay.
+        if let Some([backed, _]) = self.unbound.get() {
+            let manifest = store.manifest().unwrap_or_else(|e| raise_store_fault(e));
+            if (manifest.epoch, manifest.token) != backed
+                || !store
+                    .has_verified_free_inventory(&manifest)
+                    .unwrap_or_else(|e| raise_store_fault(e))
+            {
+                raise_store_fault(StoreError::Unsupported(
+                    "verified free inventory is no longer available",
+                ));
+            }
+        }
+        store
+    }
 }
 
 impl<S: HeapStore> ironhorse_vm::trial_map::TrialMapSource for StorePageSource<S> {
@@ -2111,6 +2184,22 @@ impl<S: HeapStore> mutable_map::Source for StorePageSource<S> {
 }
 
 impl<S: HeapStore> ironhorse_vm::PageSource for StorePageSource<S> {
+    fn free_slot_segment(&self, segment: u32, entries: usize) -> Vec<u32> {
+        self.allocator_store()
+            .read_verified_free_segment(segment, entries)
+            .unwrap_or_else(|error| raise_store_fault(error))
+    }
+
+    fn is_committed_slot_free(&self, index: u32) -> bool {
+        self.allocator_store()
+            .committed_slot_is_free(index)
+            .unwrap_or_else(|error| raise_store_fault(error))
+    }
+
+    fn invalid_free_slot_segment(&self, _segment: u32, reason: &'static str) -> ! {
+        raise_store_fault(StoreError::Snapshot(SnapshotError::Corrupt(reason)))
+    }
+
     fn has_no_reusable_chunks(&self) -> bool {
         self.empty_chunk_free_list
     }
@@ -2205,15 +2294,22 @@ pub fn resume_from_store_lazy<S: HeapStore + 'static>(
 ) -> Result<StoreSession, StoreError> {
     refuse_trial_restore(&*store.borrow())?;
     let opened = crate::store::open_store(&*store.borrow(), expected_sig)?;
-    attach_lazy_store(store, opened, false)
+    attach_lazy_store(store, opened, None)
 }
 
 fn attach_lazy_store<S: HeapStore + 'static>(
     store: std::rc::Rc<std::cell::RefCell<S>>,
-    crate::store::OpenedStore { manifest, small }: crate::store::OpenedStore,
-    indexed_publication: bool,
+    crate::store::OpenedStore {
+        manifest,
+        small,
+        verified_free_inventory,
+    }: crate::store::OpenedStore,
+    publication_lease: Option<std::sync::Arc<()>>,
 ) -> Result<StoreSession, StoreError> {
-    let record_lease = if store.borrow().supports_slot_records() {
+    let indexed_publication = publication_lease.is_some();
+    let record_lease = if indexed_publication {
+        publication_lease
+    } else if store.borrow().supports_slot_records() {
         Some(store.borrow().acquire_record_lease()?)
     } else {
         None
@@ -2236,21 +2332,7 @@ fn attach_lazy_store<S: HeapStore + 'static>(
             ));
         }
         let (headers, inventory) = store.borrow().mutable_map_directory()?;
-        if headers.len() > 1
-            || (!collection_publication && headers.is_empty())
-            || headers.iter().any(|header| {
-                header.owner >= manifest.slot_count
-                    || small.slot_free.contains(&header.owner)
-                    || small
-                        .collections
-                        .binary_search_by_key(&header.owner, |row| row.owner)
-                        .is_ok()
-                    || small
-                        .iterators
-                        .iter()
-                        .any(|row| (5..=7).contains(&row.kind) && row.iterable == header.owner)
-            })
-        {
+        if headers.len() > 1 || (!collection_publication && headers.is_empty()) {
             return Err(StoreError::Snapshot(SnapshotError::Corrupt(
                 "invalid mutable Map directory",
             )));
@@ -2284,25 +2366,72 @@ fn attach_lazy_store<S: HeapStore + 'static>(
             "trial map also present in COLL",
         )));
     }
-    // The small state's semantic bounds against the manifest's geometry,
-    // the gate the eager path runs inside `store_to_image`: a side-table
-    // reference out of range, or owned by a free slot, is refused before
-    // anything is restored. Heap records are checked as they fault.
-    crate::image::check_small_state_bounds_with_trial_maps(
-        &small,
-        manifest.slot_count,
-        manifest.chunk_len as usize,
-        &trial_maps,
-        mutable_maps
+    // Refuse bad side-table references before reifying any arena. The
+    // verified membership projection and the ordered source share the
+    // generation held by the record lease.
+    catch_store_fault(|| {
+        let store = store.borrow();
+        let committed_is_free = |index| {
+            manifest.free_len != 0
+                && store
+                    .committed_slot_is_free(index)
+                    .unwrap_or_else(|e| raise_store_fault(e))
+        };
+        let owner_is_free = |index| {
+            if verified_free_inventory {
+                committed_is_free(index)
+            } else {
+                small.slot_free.contains(&index)
+            }
+        };
+        let cursor_map = mutable_maps
             .as_ref()
             .filter(|_| cursor_publication)
-            .and_then(|(headers, _)| headers.first()),
-    )
-    .map_err(StoreError::Snapshot)?;
+            .and_then(|(headers, _)| headers.first());
+        if let Some((headers, _)) = &mutable_maps {
+            for header in headers {
+                if header.owner >= manifest.slot_count
+                    || owner_is_free(header.owner)
+                    || small
+                        .collections
+                        .binary_search_by_key(&header.owner, |row| row.owner)
+                        .is_ok()
+                    || small
+                        .iterators
+                        .iter()
+                        .any(|row| (5..=7).contains(&row.kind) && row.iterable == header.owner)
+                {
+                    return Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                        "invalid mutable Map directory",
+                    )));
+                }
+            }
+        }
+        if verified_free_inventory {
+            crate::image::check_small_state_bounds_with_membership(
+                &small,
+                manifest.slot_count,
+                manifest.chunk_len as usize,
+                &trial_maps,
+                cursor_map,
+                committed_is_free,
+            )?;
+        } else {
+            crate::image::check_small_state_bounds_with_trial_maps(
+                &small,
+                manifest.slot_count,
+                manifest.chunk_len as usize,
+                &trial_maps,
+                cursor_map,
+            )?;
+        }
+        Ok(())
+    })?;
     let unbound = std::rc::Rc::new(std::cell::Cell::new(None));
     let indexed_chunk_len =
         indexed_publication.then(|| std::rc::Rc::new(std::cell::Cell::new(manifest.chunk_len)));
     let pin = LazyPin {
+        verified_free_inventory,
         backed: (manifest.epoch, manifest.token),
         unbound: unbound.clone(),
         indexed_chunk_len: indexed_chunk_len.clone(),
@@ -2322,14 +2451,26 @@ fn attach_lazy_store<S: HeapStore + 'static>(
         indexed_chunk_len,
     });
     let (interp, backing_authority) = catch_store_fault(|| {
-        let (slots, chunks, backing_authority) = ironhorse_vm::BackingCommitAuthority::lazy_arenas(
-            manifest.slot_count,
-            small.slot_free,
-            manifest.slot_live,
-            manifest.chunk_len as usize,
-            source.clone(),
-        )
-        .map_err(|_| StoreError::Snapshot(SnapshotError::Corrupt("invalid lazy arena metadata")))?;
+        let arenas = if verified_free_inventory {
+            ironhorse_vm::BackingCommitAuthority::lazy_arenas_with_ordered_free(
+                manifest.slot_count,
+                manifest.free_len as usize,
+                manifest.slot_live,
+                manifest.chunk_len as usize,
+                source.clone(),
+            )
+        } else {
+            ironhorse_vm::BackingCommitAuthority::lazy_arenas(
+                manifest.slot_count,
+                small.slot_free,
+                manifest.slot_live,
+                manifest.chunk_len as usize,
+                source.clone(),
+            )
+        };
+        let (slots, chunks, backing_authority) = arenas.map_err(|_| {
+            StoreError::Snapshot(SnapshotError::Corrupt("invalid lazy arena metadata"))
+        })?;
         let mut interp = Interp::begin_restore();
         interp
             .restore_snapshot_state(
@@ -3390,6 +3531,38 @@ mod tests {
     /// mark's segment on once it dips into an earlier one, every row for an
     /// arena that does not honor the acknowledgement, and never fewer than
     /// the stored length requires, whatever the mark says.
+    #[test]
+    fn invalid_free_inventory_faults_keep_their_corruption_labels() {
+        use ironhorse_vm::PageSource;
+        let source = StorePageSource {
+            empty_chunk_free_list: false,
+            record_lease: None,
+            indexed_chunk_len: None,
+            store: std::rc::Rc::new(std::cell::RefCell::new(crate::store::MemoryStore::default())),
+            unbound: std::rc::Rc::new(std::cell::Cell::new(None)),
+        };
+        let fault =
+            |reason| catch_store_fault::<()>(|| source.invalid_free_slot_segment(0, reason));
+        assert!(matches!(
+            fault("has the wrong number of entries"),
+            Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                "has the wrong number of entries"
+            )))
+        ));
+        assert!(matches!(
+            fault("contains an out-of-arena index"),
+            Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                "contains an out-of-arena index"
+            )))
+        ));
+        assert!(matches!(
+            fault("does not form a valid inventory"),
+            Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                "does not form a valid inventory"
+            )))
+        ));
+    }
+
     #[test]
     fn the_free_segment_diff_ships_from_the_marks_segment() {
         use ironhorse_vm::{FreeListAck, Slot, SlotArena};

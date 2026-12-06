@@ -283,6 +283,28 @@ const INDEXED_PUBLICATION_GENERATION: &str = "native-publication:indexed-v1:gene
 
 const EMPTY_CHUNK_FREE_LIST: &str = "native-publication:empty-chunk-free-list:v1";
 
+const ORDERED_FREE_INVENTORY: &str = "native-publication:ordered-free-inventory:v1";
+
+fn free_inventory_generation(manifest: &StoreManifest) -> [u8; 32] {
+    let mut generation = [0; 32];
+    generation[..24].copy_from_slice(&indexed_publication_generation(manifest));
+    generation[24..28].copy_from_slice(&manifest.slot_count.to_be_bytes());
+    generation[28..].copy_from_slice(&manifest.free_len.to_be_bytes());
+    generation
+}
+
+fn free_inventory_current(conn: &Connection, manifest: &StoreManifest) -> Result<bool, StoreError> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM meta WHERE key = ?1 AND value = ?2)",
+        params![
+            ORDERED_FREE_INVENTORY,
+            &free_inventory_generation(manifest)[..]
+        ],
+        |row| row.get(0),
+    )
+    .map_err(sql_err)
+}
+
 fn chunk_free_list_generation(manifest: &StoreManifest) -> [u8; 32] {
     let mut generation = [0; 32];
     generation[..24].copy_from_slice(&indexed_publication_generation(manifest));
@@ -1512,6 +1534,31 @@ impl HeapStore for SqliteHeapStore {
         self.trial_maps
     }
 
+    fn has_verified_free_inventory(&self, manifest: &StoreManifest) -> Result<bool, StoreError> {
+        if !self.supports_allocator_publication() {
+            return Ok(false);
+        }
+        free_inventory_current(&self.conn, manifest)
+    }
+
+    fn committed_slot_is_free(&self, index: u32) -> Result<bool, StoreError> {
+        if !self.supports_allocator_publication() {
+            return Err(StoreError::Unsupported("selective allocator membership"));
+        }
+        trial_map::committed_slot_is_free(self, index)
+    }
+
+    fn read_verified_free_segment(
+        &self,
+        seg: u32,
+        expected_entries: usize,
+    ) -> Result<Vec<u32>, StoreError> {
+        if !self.supports_allocator_publication() {
+            return Err(StoreError::Unsupported("selective allocator order"));
+        }
+        trial_map::read_verified_free_segment(self, seg, expected_entries)
+    }
+
     fn indexed_slot_projections(
         &self,
         page: u32,
@@ -2634,6 +2681,40 @@ impl SqliteHeapStore {
                 publication::write_metadata(&tx, &metadata)?;
             }
             if let Some(format) = self.indexed_format {
+                if format == IndexedFormat::AllocatorCollection {
+                    // An older writer may leave a marker for a previous generation.
+                    // Only verified bootstrap, or a verified predecessor followed by
+                    // this transaction's packed and membership updates, proves the new order.
+                    let qualified = match stored.as_ref() {
+                        Some(old) => free_inventory_current(&tx, old)?,
+                        None => indexed_bootstrap,
+                    };
+                    if qualified {
+                        if stored
+                            .as_ref()
+                            .is_some_and(|m| m.slot_count > batch.manifest.slot_count)
+                        {
+                            let outside: bool = tx.query_row(
+                                "SELECT EXISTS (SELECT 1 FROM trial_free_slot WHERE slot >= ?1)",
+                                [batch.manifest.slot_count], |row| row.get(0),
+                            ).map_err(sql_err)?;
+                            if outside {
+                                return Err(StoreError::Unsupported(
+                                    "free slot outside reduced arena",
+                                ));
+                            }
+                        }
+                        tx.execute(
+                            "INSERT INTO meta (key, value) VALUES (?1, ?2)
+                             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                            params![
+                                ORDERED_FREE_INVENTORY,
+                                &free_inventory_generation(&batch.manifest)[..]
+                            ],
+                        )
+                        .map_err(sql_err)?;
+                    }
+                }
                 if empty_chunk_free_list {
                     tx.execute(
                         "INSERT INTO meta (key, value) VALUES (?1, ?2)

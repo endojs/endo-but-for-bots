@@ -6,7 +6,7 @@
 use ironhorse_compile::{compile_atoms_goal, Goal};
 use ironhorse_snapshot::machine::{
     begin_publication_store_session, bootstrap_mutable_publication, catch_store_fault,
-    checkpoint_publication_to_store, resume_indexed_publication_at,
+    checkpoint_publication_to_store, resume_paired_indexed_publication_at,
     resume_publication_at_with_small_state_len, StoreSession,
 };
 use ironhorse_snapshot::publication::{
@@ -885,7 +885,7 @@ impl<S: HeapStore + 'static> DeliveryMachine<S> {
             program,
             limits,
             transaction,
-            Some(resume_indexed_publication_at::<S>),
+            Some(resume_paired_indexed_publication_at::<S>),
         )
     }
 
@@ -895,7 +895,7 @@ impl<S: HeapStore + 'static> DeliveryMachine<S> {
             store,
             program,
             limits,
-            Some(resume_indexed_publication_at::<S>),
+            Some(resume_paired_indexed_publication_at::<S>),
         )
     }
 }

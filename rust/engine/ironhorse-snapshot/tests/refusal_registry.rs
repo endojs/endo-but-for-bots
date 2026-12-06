@@ -307,6 +307,7 @@ fn inventory_in(
         let direct = word(&tokens[i], "Corrupt");
         let wrapper = [
             "file_corrupt",
+            "invalid_free_slot_segment",
             "invalid_slot_record",
             "read_small_section",
             "ascending",
@@ -365,6 +366,7 @@ fn inventory_in(
         let all_args = arguments(&tokens[i + 2..end]);
         let label_index = if cursor
             || [
+                "invalid_free_slot_segment",
                 "invalid_slot_record",
                 "present_and_non_empty",
                 "read_block",
@@ -497,7 +499,7 @@ fn every_named_corruption_is_asserted_or_explicitly_allowlisted() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
     source_files(&root.join("src"), &mut files);
-    // StorePageSource::invalid_slot_record forwards the VM arena’s literal
+    // StorePageSource forwards the VM arena's literal slot and allocator
     // fault labels into SnapshotError::Corrupt for indexed attachments.
     files.push(root.join("../ironhorse-vm/src/value.rs"));
     let mut names = BTreeSet::new();
@@ -517,7 +519,8 @@ fn every_named_corruption_is_asserted_or_explicitly_allowlisted() {
             ),
         );
         let expected: &[(&str, &str, usize)] = match path.file_name().unwrap().to_str().unwrap() {
-            "machine.rs" | "mutable_map.rs" => &[("Corrupt", "reason", 1)],
+            "machine.rs" => &[("Corrupt", "reason", 2)],
+            "mutable_map.rs" => &[("Corrupt", "reason", 1)],
             "image.rs" => &[("Corrupt", "self.what", 7), ("Corrupt", "what", 2)],
             "store.rs" => &[("Corrupt", "name", 2)],
             "snapshot_roster.rs" => &[("Corrupt", "name", 2)],

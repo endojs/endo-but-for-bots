@@ -3,7 +3,7 @@
 use std::cell::{Cell, RefCell};
 
 use ironhorse_snapshot::store::{
-    encoded_slot_targets, free_seg_count, validate_store_content, CommitTokenSource,
+    encoded_slot_targets, free_seg_count, free_seg_len, validate_store_content, CommitTokenSource,
     IndexedSlotChange, RandomTokens,
 };
 use ironhorse_snapshot::store_sections::{section_hash, SmallSection};
@@ -48,6 +48,8 @@ pub struct TrialReadCounts {
     pub chunk_extents: u64,
     pub free_segments_read: u64,
     pub free_segment_bytes_read: u64,
+    pub free_membership_probes: u64,
+    pub free_segment_memberships_read: u64,
     /// SQL rows affected by completed membership synchronizations, including ones
     /// whose enclosing checkpoint later rolls back.
     pub free_membership_rows_inserted: u64,
@@ -116,6 +118,13 @@ pub enum TrialReadAccess {
     FreeSegment {
         segment: u32,
         bytes: usize,
+    },
+    FreeMembership {
+        slot: u32,
+    },
+    FreeSegmentMemberships {
+        segment: u32,
+        rows: usize,
     },
 }
 
@@ -557,11 +566,12 @@ pub(crate) fn sync_free_slots(
     let mut deleted = 0;
     let mut inserted = 0;
     if segment_count < free_seg_count(old_free_len) {
-        deleted += conn.execute(
-            "DELETE FROM trial_free_slot INDEXED BY trial_free_by_segment WHERE seg >= ?1",
-            params![segment_count],
-        )
-        .map_err(sql_err)?;
+        deleted += conn
+            .execute(
+                "DELETE FROM trial_free_slot INDEXED BY trial_free_by_segment WHERE seg >= ?1",
+                params![segment_count],
+            )
+            .map_err(sql_err)?;
     }
     if !segments.is_empty() {
         // Remove every replaced segment first. A free index can move
@@ -586,6 +596,122 @@ pub(crate) fn sync_free_slots(
     measured.free_membership_rows_deleted += deleted as u64;
     counts.set(measured);
     Ok(())
+}
+
+pub(crate) fn committed_slot_is_free(
+    store: &SqliteHeapStore,
+    slot: u32,
+) -> Result<bool, StoreError> {
+    let mut stmt = store
+        .conn
+        .prepare_cached("SELECT EXISTS (SELECT 1 FROM trial_free_slot WHERE slot = ?1)")
+        .map_err(sql_err)?;
+    let result = stmt.query_row([slot], |row| row.get(0)).map_err(sql_err);
+    record_status(store, &stmt);
+    store.record_trial_access(TrialReadAccess::FreeMembership { slot });
+    result
+}
+
+pub(crate) fn read_verified_free_segment(
+    store: &SqliteHeapStore,
+    segment: u32,
+    expected: usize,
+) -> Result<Vec<u32>, StoreError> {
+    read_free_segment_with_projection(store, segment, expected, store.trial_slot_count.get())
+}
+
+fn read_free_segment_with_projection(
+    store: &SqliteHeapStore,
+    segment: u32,
+    expected: usize,
+    slot_count: u32,
+) -> Result<Vec<u32>, StoreError> {
+    if expected == 0 || expected > ironhorse_snapshot::store::FREE_SEG_ENTRIES as usize {
+        return Err(bad_row());
+    }
+    let bytes = store.read_free_seg_exact(segment, 4 * expected)?;
+    let order: Vec<u32> = bytes
+        .chunks_exact(4)
+        .map(|entry| u32::from_be_bytes(entry.try_into().expect("four-byte slot ID")))
+        .collect();
+    if order.iter().any(|&slot| slot == 0 || slot >= slot_count) {
+        return Err(bad_row());
+    }
+    // The covering index stores (segment, slot/rowid). Comparing its bounded,
+    // unique sequence with a sorted copy checks membership while retaining LIFO order.
+    let mut sorted = order.clone();
+    sorted.sort_unstable();
+    let mut stmt = store
+        .conn
+        .prepare_cached(
+            "SELECT slot FROM trial_free_slot INDEXED BY trial_free_by_segment
+         WHERE seg = ?1 ORDER BY slot LIMIT ?2",
+        )
+        .map_err(sql_err)?;
+    let mut count = 0;
+    let result = (|| {
+        let mut rows = stmt
+            .query(params![segment, expected + 1])
+            .map_err(sql_err)?;
+        while let Some(row) = rows.next().map_err(sql_err)? {
+            let index = count;
+            count += 1;
+            if sorted.get(index) != Some(&row.get::<_, u32>(0).map_err(sql_err)?) {
+                return Err(bad_row());
+            }
+        }
+        if count != expected {
+            return Err(bad_row());
+        }
+        Ok(order)
+    })();
+    record_status(store, &stmt);
+    store.record_trial_access(TrialReadAccess::FreeSegmentMemberships {
+        segment,
+        rows: count,
+    });
+    result
+}
+
+fn audit_free_inventory(
+    store: &SqliteHeapStore,
+    slot_count: u32,
+    free_len: u32,
+) -> Result<(), StoreError> {
+    let segments = free_seg_count(free_len);
+    let (packed, membership): (u64, u64) = store
+        .conn
+        .query_row(
+            "SELECT (SELECT COUNT(*) FROM free_segs),
+                    (SELECT COUNT(*) FROM trial_free_slot)",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .map_err(sql_err)?;
+    if packed != u64::from(segments) || membership != u64::from(free_len) {
+        return Err(bad_row());
+    }
+    for segment in 0..segments {
+        read_free_segment_with_projection(
+            store,
+            segment,
+            free_seg_len(free_len, segment),
+            slot_count,
+        )?;
+    }
+    Ok(())
+}
+
+impl SqliteHeapStore {
+    /// Exhaustively check the packed allocator order and the SQLite
+    /// membership projection against the current manifest, including any
+    /// rows outside its geometry. This audit does not qualify the history
+    /// for selective restore and is separate from normal publication.
+    pub fn audit_free_inventory(&self) -> Result<(), StoreError> {
+        self.require_trial_maps()?;
+        let manifest = self.manifest()?;
+        audit_free_inventory(self, manifest.slot_count, manifest.free_len)
+    }
 }
 
 fn put_free_segment(
@@ -1015,6 +1141,14 @@ impl TrialDiagnostics<'_> {
                 measured.free_segments_read += 1;
                 measured.free_segment_bytes_read += bytes as u64;
                 bytes as u64
+            }
+            TrialReadAccess::FreeMembership { .. } => {
+                measured.free_membership_probes += 1;
+                1
+            }
+            TrialReadAccess::FreeSegmentMemberships { rows, .. } => {
+                measured.free_segment_memberships_read += rows as u64;
+                4 * rows as u64
             }
             TrialReadAccess::SmallSection { bytes, .. }
             | TrialReadAccess::MapRow { bytes, .. }

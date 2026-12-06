@@ -140,6 +140,10 @@ fn report(phase: &str, events: Vec<TrialReadAccess>) {
             FreeSegment { segment, bytes } => {
                 format!(r#""type":"free-segment","segment":{segment},"bytes":{bytes}"#)
             }
+            FreeMembership { slot } => format!(r#""type":"free-membership","slot":{slot}"#),
+            FreeSegmentMemberships { segment, rows } => {
+                format!(r#""type":"free-segment-memberships","segment":{segment},"rows":{rows}"#)
+            }
         };
         println!(r#"{{"phase":"{phase}",{detail}}}"#);
     }

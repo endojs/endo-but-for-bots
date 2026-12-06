@@ -5009,7 +5009,7 @@ pub(crate) fn check_machine_image_bounds(image: &MachineImage) -> Result<(), Sna
     if image.function_state.shared.is_some() && image.version.format_version < 21 {
         return Err(SnapshotError::Corrupt("shared machine requires format 21"));
     }
-    check_stored_bounds(
+    check_stored_bounds_with_inventory(
         &image.slots,
         |f| image.visit_slots(f),
         &image.bounds_tables(),
@@ -5038,6 +5038,30 @@ pub(crate) fn check_small_state_bounds_with_trial_maps(
     trial_maps: &[ironhorse_vm::trial_map::TrialMapHeader],
     cursor_map: Option<&ironhorse_vm::trial_map::successor::Header>,
 ) -> Result<(), SnapshotError> {
+    let free: std::collections::BTreeSet<_> = small
+        .slot_free
+        .iter()
+        .copied()
+        .filter(|&index| index < slot_count)
+        .collect();
+    check_small_state_bounds_with_membership(
+        small,
+        slot_count,
+        chunk_len,
+        trial_maps,
+        cursor_map,
+        |index| free.contains(&index),
+    )
+}
+
+pub(crate) fn check_small_state_bounds_with_membership(
+    small: &crate::store::SmallState,
+    slot_count: u32,
+    chunk_len: usize,
+    trial_maps: &[ironhorse_vm::trial_map::TrialMapHeader],
+    cursor_map: Option<&ironhorse_vm::trial_map::successor::Header>,
+    is_free: impl Fn(u32) -> bool,
+) -> Result<(), SnapshotError> {
     use crate::stored_slots::VisitSlots;
     let mut tables = small.bounds_tables();
     tables.trial_maps = trial_maps;
@@ -5050,7 +5074,7 @@ pub(crate) fn check_small_state_bounds_with_trial_maps(
         &small.symbols,
         slot_count,
         chunk_len,
-        &small.slot_free,
+        is_free,
     )
 }
 
@@ -5070,7 +5094,7 @@ pub(crate) fn check_image_slot_bounds(
     free: &[u32],
 ) -> Result<(), SnapshotError> {
     use crate::stored_slots::VisitSlots;
-    check_stored_bounds(
+    check_stored_bounds_with_inventory(
         heap,
         |f| {
             for (index, slot) in heap.iter().enumerate() {
@@ -5105,7 +5129,7 @@ pub(crate) fn check_image_slot_bounds(
 /// the VM's fault installer checks heap records when their pages are read.
 #[allow(clippy::too_many_arguments)]
 #[deny(unused_variables)]
-fn check_stored_bounds(
+fn check_stored_bounds_with_inventory(
     heap: &[Slot],
     visit: impl FnOnce(&mut dyn FnMut(&Slot)),
     tables: &BoundsTables<'_>,
@@ -5115,9 +5139,6 @@ fn check_stored_bounds(
     chunk_len: usize,
     free: &[u32],
 ) -> Result<(), SnapshotError> {
-    const OOB: SnapshotError = SnapshotError::Corrupt("slot index out of arena bounds");
-    const OOC: SnapshotError = SnapshotError::Corrupt("chunk offset out of arena bounds");
-    const FREE: SnapshotError = SnapshotError::Corrupt("side table names a free slot");
     // A lazy open checks just the supplied rows. A dense image can
     // amortize the bitmap against its full heap walk. Container decode checks and
     // deduplicates the entries first; the store paths build their arenas,
@@ -5151,6 +5172,26 @@ fn check_stored_bounds(
             dense.get(i as usize).copied().unwrap_or(false)
         }
     };
+    check_stored_bounds(
+        heap, visit, tables, names_len, symbols, slot_count, chunk_len, is_free,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+#[deny(unused_variables)]
+fn check_stored_bounds(
+    heap: &[Slot],
+    visit: impl FnOnce(&mut dyn FnMut(&Slot)),
+    tables: &BoundsTables<'_>,
+    names_len: usize,
+    symbols: &SymbolKeyImage,
+    slot_count: u32,
+    chunk_len: usize,
+    is_free: impl Fn(u32) -> bool,
+) -> Result<(), SnapshotError> {
+    const OOB: SnapshotError = SnapshotError::Corrupt("slot index out of arena bounds");
+    const OOC: SnapshotError = SnapshotError::Corrupt("chunk offset out of arena bounds");
+    const FREE: SnapshotError = SnapshotError::Corrupt("side table names a free slot");
     let owned = |o: u32| -> Result<(), SnapshotError> {
         if o >= slot_count {
             return Err(OOB);
