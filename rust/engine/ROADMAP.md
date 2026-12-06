@@ -64,7 +64,9 @@ The [index-name fix](targets/native/evidence/m3/README.md#bound-the-work-for-eac
 now rejects overlength spellings before hashing or UTF-8 validation.
 The [combined source requirements](spec/registries/native-combined-source-work.md)
 cover the remaining walks, cold iterator lookup, pending intrinsic installation
-and sparse scratch. Preserve exact receipts across warm and reopened runs.
+and sparse scratch. The [pending-name experiment](targets/native/evidence/m3/README.md#intrinsic-installation-during-a-sparse-conversion)
+found 2,304 uncharged dependency-record visits after JSON introduced 128 names
+in one delivery. Include that path in the next meter and interruption checks.
 Continue independent meter qualification and measurement of recovery and interruption bounds.
 
 The M4P1 consumer uses an exclusive SQLite connection and indexed restore on open,

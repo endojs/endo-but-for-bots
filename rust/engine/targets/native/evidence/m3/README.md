@@ -526,6 +526,27 @@ A full view and an eight-byte subview over the 100 MiB buffer made zero
 indexed reads and interned zero index names, including with an extra
 ordinary property on the view.
 
+### Intrinsic installation during a sparse conversion
+
+Names created by `JSON.parse` in the same delivery can still be waiting for
+intrinsic installation when the TypedArray constructor checks the source
+iterator. The [ordinary M3 experiment](pending-intrinsics.tar.gz) captured
+that state after reconstructing from MemoryStore and reopening SQLite.
+
+| New JSON keys | Pending names copied at the iterator check | Dependency records examined | Global-name visits |
+| ---: | ---: | ---: | ---: |
+| 0 | 0 | 0 | 0 |
+| 1 | 1 | 18 | 1 |
+| 32 | 32 | 576 | 32 |
+| 128 | 128 | 2,304 | 128 |
+
+The installation phase added zero raw fuel and performed zero interruption
+polls in each case. JSON parsing incurred its own charges earlier in the
+delivery. Ordinary computed property assignment consumed its pending names
+before reaching the same check.
+The combined profile must account for reachable installation work as well
+as the two walks over the source and its prototypes.
+
 ## Independent Promise reaction prices
 
 The [worksheet](../../fixtures/native-reaction-work/worksheet.md) was frozen

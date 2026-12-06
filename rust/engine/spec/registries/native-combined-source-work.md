@@ -64,6 +64,10 @@ Keep the declared source length fixed while varying names and prototype depth.
 Exercise pending intrinsic installation after runtime property names have been
 introduced in the same delivery. Account for name lengths, dependency scans and
 the reinstallation work actually reachable through admitted catalogs.
+The [ordinary M3 measurements](../../targets/native/evidence/m3/README.md#intrinsic-installation-during-a-sparse-conversion)
+establish that this path is reachable after `JSON.parse` on both stores.
+Use the computed-property setup as a control for installation that has already
+completed by the time the guard runs.
 Freeze that accounting before assigning a price to the complete guard.
 Specify sparse capture scratch, admission, lifetime during nested coercion,
 and cleanup on interruption in the combined catalog.
