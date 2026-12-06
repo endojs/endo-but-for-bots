@@ -253,7 +253,8 @@
         "successor_checkpoint_rejects_another_boot_compatible_signature",
         "value::dirty_tests::point_slot_writes_preserve_cold_tail_and_exact_export",
         "collection_requires_its_own_program_and_store_profile",
-        "collection_format_retires_directory_without_rewriting_inventory"
+        "collection_format_retires_directory_without_rewriting_inventory",
+        "reclaiming_collection_requires_its_own_format_and_no_attached_vm"
       ]
     },
     "IH-WAKE-RELEASE-1": {
@@ -268,6 +269,30 @@
         "indexed_wake_matrix",
         "persisted_guest_root_preserves_indexed_map_identity_after_reopen",
         "million_entry_guest_root_preserves_indexed_map_identity_after_reopen"
+      ]
+    },
+    "IH-RECLAIM-ATOMIC-1": {
+      "node": "native-physical-reclamation",
+      "pending": "Exercise additional reclaimable record kinds and storage failure boundaries.",
+      "map_controls": [
+        "maintenance_process_exit_preserves_publication_and_recovers_whole_slices",
+        "reclaiming_collection_requires_its_own_format_and_no_attached_vm"
+      ]
+    },
+    "IH-RECLAIM-EQUIVALENCE-1": {
+      "node": "native-physical-reclamation",
+      "pending": "Compare additional heap geometries and quota boundaries on the release profile.",
+      "map_controls": [
+        "production_history_quota_fixture_preserves_refusal_and_delete_credit",
+        "prune_schedules_preserve_collection_and_notification_after_owner_slot_reuse"
+      ]
+    },
+    "IH-RECLAIM-SLICE-1": {
+      "node": "native-physical-reclamation",
+      "pending": "Measure complete transaction and device work as heap and publication history grow.",
+      "map_controls": [
+        "mutable_map::tests::reclamation_seeks_bound_work_even_with_a_large_live_generation",
+        "prune_schedules_preserve_collection_and_notification_after_owner_slot_reuse"
       ]
     }
   },
@@ -1902,6 +1927,70 @@
       "source": "rust/engine/ironhorse-snapshot/src/store.rs",
       "suite": "ironhorse_snapshot",
       "target_source": "rust/engine/ironhorse-snapshot/src/lib.rs"
+    },
+    "maintenance_process_exit_preserves_publication_and_recovers_whole_slices": {
+      "case": "maintenance_process_exit_preserves_publication_and_recovers_whole_slices",
+      "features": [
+        "native-delivery",
+        "publication-test-hooks"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_reclamation_crash.rs",
+      "suite": "ironhorse_reclamation_crash"
+    },
+    "production_history_quota_fixture_preserves_refusal_and_delete_credit": {
+      "case": "production_history_quota_fixture_preserves_refusal_and_delete_credit",
+      "features": [
+        "native-delivery"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_reclamation.rs",
+      "suite": "ironhorse_reclamation"
+    },
+    "prune_schedules_preserve_collection_and_notification_after_owner_slot_reuse": {
+      "case": "prune_schedules_preserve_collection_and_notification_after_owner_slot_reuse",
+      "features": [
+        "native-delivery"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_reclamation.rs",
+      "suite": "ironhorse_reclamation"
+    },
+    "mutable_map::tests::reclamation_seeks_bound_work_even_with_a_large_live_generation": {
+      "case": "mutable_map::tests::reclamation_seeks_bound_work_even_with_a_large_live_generation",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/src/mutable_map.rs",
+      "suite": "ironhorse_store_sqlite",
+      "kind": "lib",
+      "target_source": "rust/endo/ironhorse-store-sqlite/src/lib.rs"
+    },
+    "reclaiming_collection_requires_its_own_format_and_no_attached_vm": {
+      "case": "reclaiming_collection_requires_its_own_format_and_no_attached_vm",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/tests/mutable_map_format.rs",
+      "suite": "mutable_map_format"
     }
   }
 }

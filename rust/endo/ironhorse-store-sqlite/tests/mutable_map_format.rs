@@ -228,6 +228,64 @@ fn collection_format_retires_directory_without_rewriting_inventory() {
     resume_indexed_publication_at(store.clone(), &signature, &metadata).unwrap();
 }
 
+#[test]
+fn reclaiming_collection_requires_its_own_format_and_no_attached_vm() {
+    use std::{cell::RefCell, rc::Rc};
+
+    let dir = common::TempDir::new("reclaiming-collection-format");
+    let collection_path = dir.join("collection");
+    let reclaiming_path = dir.join("reclaiming");
+    let signature = collection_publication_signature(PROFILE);
+    let mut collection =
+        SqliteHeapStore::create_collection_publication(&collection_path, PROFILE).unwrap();
+    let mut reclaiming =
+        SqliteHeapStore::create_reclaiming_collection_publication(&reclaiming_path, PROFILE)
+            .unwrap();
+    for store in [&mut collection, &mut reclaiming] {
+        bootstrap_mutable_publication(seed_vm(), &signature, store, PROFILE, b"seed").unwrap();
+    }
+    let head = collection.read_publication_metadata(PROFILE).unwrap().head;
+    assert!(matches!(
+        collection.prune_retired_map_rows(PROFILE, head, 1),
+        Err(StoreError::Unsupported(_)),
+    ));
+    collection.close().unwrap();
+    reclaiming.close().unwrap();
+
+    assert!(
+        SqliteHeapStore::open_reclaiming_collection_publication(&collection_path, PROFILE).is_err()
+    );
+    assert!(SqliteHeapStore::open_collection_publication(&reclaiming_path, PROFILE).is_err());
+    assert!(SqliteHeapStore::open(&reclaiming_path).is_err());
+    {
+        let conn = rusqlite::Connection::open(&reclaiming_path).unwrap();
+        let application_id: i32 = conn
+            .query_row("PRAGMA application_id", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(application_id, i32::from_be_bytes(*b"M6P1"));
+    }
+
+    let store = Rc::new(RefCell::new(
+        SqliteHeapStore::open_reclaiming_collection_publication(&reclaiming_path, PROFILE).unwrap(),
+    ));
+    let metadata = store.borrow().read_publication_metadata(PROFILE).unwrap();
+    let session = resume_indexed_publication_at(store.clone(), &signature, &metadata).unwrap();
+    assert_eq!(
+        store
+            .borrow_mut()
+            .prune_retired_map_rows(PROFILE, metadata.head, 1),
+        Err(StoreError::Unsupported("indexed store is already attached")),
+    );
+    drop(session);
+    assert_eq!(
+        store
+            .borrow_mut()
+            .prune_retired_map_rows(PROFILE, metadata.head, 1)
+            .unwrap(),
+        0,
+    );
+}
+
 fn reference_index(slot: Slot) -> u32 {
     let Payload::Reference(index) = slot.value else {
         panic!("expected reference slot, got {slot:?}");

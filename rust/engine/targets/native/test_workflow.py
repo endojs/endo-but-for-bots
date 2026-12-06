@@ -57,6 +57,12 @@ class InventoryTests(unittest.TestCase):
             with self.assertRaisesRegex(workflow.GateError, "cannot register a witness"):
                 workflow.native_recipe()
 
+    def test_reclamation_impact_includes_native_witnesses(self):
+        req = "IH-RECLAIM-ATOMIC-1"
+        affected = workflow.impact(req, self.inventory, self.recipe)["requirements"][req]
+        self.assertEqual(set(affected["map_controls"]), workflow.RECLAMATION_CASES[req])
+        self.assertIn("rust/endo/tests/ironhorse_reclamation_crash.rs", affected["review_paths"])
+
     def test_numeric_map_plan_impact(self):
         path = "rust/engine/ironhorse-vm/src/value.rs"
         result = workflow.impact(path, self.inventory, self.recipe)

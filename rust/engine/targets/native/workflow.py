@@ -265,6 +265,20 @@ DELIVERY_CASES = {
 }
 GUEST_ROOT_SMALL = "persisted_guest_root_preserves_indexed_map_identity_after_reopen"
 GUEST_ROOT_LARGE = "million_entry_guest_root_preserves_indexed_map_identity_after_reopen"
+RECLAMATION_CASES = {
+    "IH-RECLAIM-ATOMIC-1": {
+        "reclaiming_collection_requires_its_own_format_and_no_attached_vm",
+        "maintenance_process_exit_preserves_publication_and_recovers_whole_slices",
+    },
+    "IH-RECLAIM-EQUIVALENCE-1": {
+        "production_history_quota_fixture_preserves_refusal_and_delete_credit",
+        "prune_schedules_preserve_collection_and_notification_after_owner_slot_reuse",
+    },
+    "IH-RECLAIM-SLICE-1": {
+        "mutable_map::tests::reclamation_seeks_bound_work_even_with_a_large_live_generation",
+        "prune_schedules_preserve_collection_and_notification_after_owner_slot_reuse",
+    },
+}
 MAP_CONTROL_SUITES = {
     "interp/gc.rs": {
         "interp::gc::native_collection_tests::short_mark_leaves_attached_state_unchanged_and_notification_is_explicit",
@@ -273,6 +287,7 @@ MAP_CONTROL_SUITES = {
         "interp::restore::tests::successor_cursor_restore_checks_issuer_owner_and_live_fence_without_seeking",
     },
     "mutable-unit": {
+        "mutable_map::tests::reclamation_seeks_bound_work_even_with_a_large_live_generation",
         "mutable_map::tests::cursor_seeks_use_bounded_generation_ordinal_index_searches",
     },
     "interp/delivery.rs": {
@@ -288,6 +303,10 @@ MAP_CONTROL_SUITES = {
         "store::tests::sparse_publication_preserves_unchanged_edge_allocations",
         "store::tests::resident_checkpoint_removes_only_rows_beyond_shrunken_geometry",
         "mutable_map::tests::seed_entries_use_canonical_point_slots",
+    },
+    "ironhorse_reclamation": RECLAMATION_CASES["IH-RECLAIM-EQUIVALENCE-1"],
+    "ironhorse_reclamation_crash": {
+        "maintenance_process_exit_preserves_publication_and_recovers_whole_slices",
     },
     "ironhorse_collection": {
         "indexed_row_read_failure_leaves_collection_unpublished",
@@ -316,6 +335,7 @@ MAP_CONTROL_SUITES = {
         "mutable_seed_partition_and_lease_are_required_for_restore",
     },
     "mutable_map_format": {
+        "reclaiming_collection_requires_its_own_format_and_no_attached_vm",
         "collection_format_retires_directory_without_rewriting_inventory",
         "reference_format_fences_hold_with_scalar_rows",
         "reference_seeks_validate_selected_locators_without_bodies",
@@ -729,14 +749,16 @@ def audit_map_control(name, witness):
             "source": "rust/engine/ironhorse-snapshot/tests/native_publication.rs",
             "suite": suite,
         }
-    elif suite in ("ironhorse_mutable", "ironhorse_collection"):
+    elif suite in ("ironhorse_mutable", "ironhorse_collection",
+                   "ironhorse_reclamation", "ironhorse_reclamation_crash"):
         expected = {
             "case": name, "features": ["native-delivery"],
             "lock": "Cargo.lock", "manifest": "Cargo.toml", "package": "endo",
             "source": f"rust/endo/tests/{suite}.rs", "suite": suite,
         }
         if name in ("mutable_writer_failure_reply_loss_and_process_exit",
-                    "owner_retirement_and_slot_reuse_survive_writer_failures"):
+                    "owner_retirement_and_slot_reuse_survive_writer_failures",
+                    "maintenance_process_exit_preserves_publication_and_recovers_whole_slices"):
             expected["features"].append("publication-test-hooks")
     elif suite in ("ironhorse_indexed_wake", "ironhorse_mutable_scale", "ironhorse_reference_wake"):
         expected = {
@@ -1102,9 +1124,17 @@ def native_recipe():
             }
     controls = read_json(NATIVE / MAP_CONTROL_RECIPE)
     require(controls["state"] == "provisional" and controls["id"] == "native-map-controls"
-            and controls["requirements"].keys() <= pilot.keys() | deferred.keys(),
+            and controls["requirements"].keys() <= pilot.keys() | deferred.keys() | RECLAMATION_CASES.keys()
+            and RECLAMATION_CASES.keys() <= controls["requirements"].keys(),
             "invalid Map controls recipe")
     for req, obligation in controls["requirements"].items():
+        if req in RECLAMATION_CASES:
+            require(req not in requirements and obligation.keys() == {"map_controls", "node", "pending"}
+                    and obligation["node"] == "native-physical-reclamation"
+                    and set(obligation["map_controls"]) == RECLAMATION_CASES[req],
+                    f"{req}: invalid physical reclamation mapping")
+            requirements[req] = obligation
+            continue
         require(obligation.keys() == {"map_controls"}, f"{req}: invalid Map control mapping")
         requirements[req].update(obligation)
     m5_plans = read_m5_plans(requirements)
@@ -1492,16 +1522,17 @@ def impact(query, inventory, recipe):
                         path: {"owner": mapping["owner"], "scope": mapping["scope"]}
                         for path, mapping in review.items() if req in mapping["requirements"]
                     },
-                } if "map_plan" in requirements[req] or "m5_plans" in requirements[req] else {}),
+                } if {"map_plan", "map_controls", "m5_plans"} & requirements[req].keys() else {}),
+                **({"map_plan": requirements[req]["map_plan"]}
+                   if "map_plan" in requirements[req] else {}),
                 **({
-                    "map_plan": requirements[req]["map_plan"],
                     "map_controls": {
                         name: {"cwd": recipe["map_controls"][name].get("cwd", "."),
                                "command": cargo_test(recipe["map_controls"][name]),
                                "paths": sorted(witness_paths(recipe["map_controls"][name]))}
                         for name in requirements[req].get("map_controls", [])
                     },
-                } if "map_plan" in requirements[req] else {}),
+                } if {"map_plan", "map_controls"} & requirements[req].keys() else {}),
             }
             for req in sorted(affected)
         },

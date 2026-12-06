@@ -27,6 +27,7 @@ const ORDER_BYTES: usize = 24;
 const HEADER_BYTES: usize = 32;
 const ROW_ACTION_LIMIT: usize = 2_048;
 const DELTA_BYTES_LIMIT: usize = 96 * 1024;
+const INITIAL_NAMESPACE: u64 = 1;
 const HEADER_TABLE: &str = "CREATE TABLE mutable_map_header (
            owner INTEGER PRIMARY KEY CHECK (owner > 0), namespace INTEGER NOT NULL UNIQUE CHECK (namespace > 0),
            generation INTEGER NOT NULL CHECK (generation >= 0),
@@ -149,8 +150,8 @@ fn read_control(conn: &Connection) -> Result<(Option<u32>, u64, Inventory), Stor
         [],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
     ).optional().map_err(sql_err)?.ok_or_else(corrupt)?;
-    // Both profiles allocate a single namespace at bootstrap.
-    if watermark != 1 || rows > HISTORY_LIMIT || bytes != rows * ROW_BYTES as u64 {
+    // These profiles allocate a single namespace at bootstrap.
+    if watermark != INITIAL_NAMESPACE || rows > HISTORY_LIMIT || bytes != rows * ROW_BYTES as u64 {
         return Err(corrupt());
     }
     Ok((owner, watermark, Inventory { rows, bytes }))
@@ -759,9 +760,51 @@ pub(crate) fn retire(
     Ok(())
 }
 
+const PRUNE_OLDER_GENERATIONS: &str =
+    "DELETE FROM mutable_map_row WHERE (namespace, generation, ordinal) IN (
+       SELECT namespace, generation, ordinal FROM mutable_map_row
+       WHERE namespace = ?1 AND generation < ?2 ORDER BY generation, ordinal LIMIT ?3
+     )";
+const PRUNE_RETIRED_NAMESPACE: &str =
+    "DELETE FROM mutable_map_row WHERE (namespace, generation, ordinal) IN (
+       SELECT namespace, generation, ordinal FROM mutable_map_row
+       WHERE namespace = ?1 ORDER BY generation, ordinal LIMIT ?2
+     )";
+
+pub(crate) fn prune_retired_rows(
+    conn: &Connection,
+    manifest: &StoreManifest,
+    limit: u32,
+) -> Result<u32, StoreError> {
+    let (header, _) = read_directory(conn, manifest.slot_count, None, true)?;
+    // The directory admits only the bootstrap namespace. While its owner is
+    // live, stop the key range at the current generation. After retirement
+    // the entire namespace is eligible, regardless of slot reuse.
+    let removed = if let Some(header) = header {
+        conn.prepare_cached(PRUNE_OLDER_GENERATIONS)
+            .map_err(sql_err)?
+            .execute(params![
+                header.scope.namespace,
+                header.scope.generation,
+                limit
+            ])
+    } else {
+        conn.prepare_cached(PRUNE_RETIRED_NAMESPACE)
+            .map_err(sql_err)?
+            .execute(params![INITIAL_NAMESPACE, limit])
+    }
+    .map_err(sql_err)?;
+    let removed = u32::try_from(removed).map_err(|_| corrupt())?;
+    if removed > limit {
+        return Err(corrupt());
+    }
+    Ok(removed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rusqlite::StatementStatus;
 
     #[test]
     fn cursor_seeks_use_bounded_generation_ordinal_index_searches() {
@@ -788,5 +831,66 @@ mod tests {
                 "{plan:?}"
             );
         }
+    }
+
+    #[test]
+    fn reclamation_seeks_bound_work_even_with_a_large_live_generation() {
+        fn measure(live_rows: u32) -> [i32; 4] {
+            let conn = Connection::open_in_memory().unwrap();
+            create_layout(&conn, true).unwrap();
+            conn.execute(
+                "WITH RECURSIVE ordinals(i) AS (
+                   SELECT 1 UNION ALL SELECT i + 1 FROM ordinals WHERE i < ?1
+                 )
+                 INSERT INTO mutable_map_row
+                 SELECT 1, 2, i, CAST(printf('%09d', i) AS BLOB), zeroblob(20), zeroblob(20)
+                 FROM ordinals",
+                [live_rows],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO mutable_map_row VALUES
+                 (1, 0, 7, zeroblob(9), zeroblob(20), zeroblob(20)),
+                 (1, 1, 8, zeroblob(9), zeroblob(20), zeroblob(20)),
+                 (2, 0, 9, zeroblob(9), zeroblob(20), zeroblob(20))",
+                [],
+            )
+            .unwrap();
+
+            let mut older = conn.prepare(PRUNE_OLDER_GENERATIONS).unwrap();
+            let mut retired = conn.prepare(PRUNE_RETIRED_NAMESPACE).unwrap();
+            let mut steps = [0; 4];
+            for (i, removed) in [1, 1, 0].into_iter().enumerate() {
+                assert_eq!(older.execute([1, 2, 1]).unwrap(), removed);
+                assert_eq!(older.reset_status(StatementStatus::FullscanStep), 0);
+                assert_eq!(older.reset_status(StatementStatus::Sort), 0);
+                steps[i] = older.reset_status(StatementStatus::VmStep);
+            }
+            assert_eq!(retired.execute([1, 1]).unwrap(), 1);
+            assert_eq!(retired.reset_status(StatementStatus::FullscanStep), 0);
+            assert_eq!(retired.reset_status(StatementStatus::Sort), 0);
+            steps[3] = retired.reset_status(StatementStatus::VmStep);
+            assert_eq!(
+                conn.query_row("SELECT count(*) FROM mutable_map_row", [], |row| row
+                    .get::<_, u32>(0))
+                    .unwrap(),
+                live_rows,
+            );
+            assert_eq!(
+                conn.query_row(
+                    "SELECT count(*) FROM mutable_map_row WHERE namespace = 2",
+                    [],
+                    |row| row.get::<_, u32>(0),
+                )
+                .unwrap(),
+                1,
+            );
+            steps
+        }
+
+        let small = measure(4);
+        let large = measure(50_000);
+        assert_eq!(small, large);
+        assert!(large.into_iter().all(|steps| (1..100).contains(&steps)));
     }
 }

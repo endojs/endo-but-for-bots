@@ -321,14 +321,23 @@ enum IndexedFormat {
     Cursor,
     Reference,
     Collection,
+    ReclaimingCollection,
 }
 
 impl IndexedFormat {
     fn supports_mutable_maps(self) -> bool {
         matches!(
             self,
-            Self::Mutable | Self::Cursor | Self::Reference | Self::Collection
+            Self::Mutable
+                | Self::Cursor
+                | Self::Reference
+                | Self::Collection
+                | Self::ReclaimingCollection
         )
+    }
+
+    fn supports_collection(self) -> bool {
+        matches!(self, Self::Collection | Self::ReclaimingCollection)
     }
 
     fn signature(self, profile: PublicationProfile) -> Signature {
@@ -337,7 +346,7 @@ impl IndexedFormat {
             Self::Mutable => "IH-M4P-2/",
             Self::Cursor => "IH-M4C-1/",
             Self::Reference => "IH-M4R-1/",
-            Self::Collection => "IH-M6G-1/",
+            Self::Collection | Self::ReclaimingCollection => "IH-M6G-1/",
         };
         use std::fmt::Write as _;
         let mut signature = String::from(prefix);
@@ -354,6 +363,7 @@ impl IndexedFormat {
             Self::Cursor => SqliteHeapStore::CURSOR_PUBLICATION_ID,
             Self::Reference => SqliteHeapStore::REFERENCE_PUBLICATION_ID,
             Self::Collection => SqliteHeapStore::COLLECTION_PUBLICATION_ID,
+            Self::ReclaimingCollection => SqliteHeapStore::RECLAIMING_COLLECTION_PUBLICATION_ID,
         }
     }
 }
@@ -449,6 +459,14 @@ impl SqliteHeapStore {
         Self::create_indexed(path.as_ref(), profile, IndexedFormat::Collection)
     }
 
+    /// Reserve a fresh M6P1 history for an M6G1 guest, with bounded physical row reclamation.
+    pub fn create_reclaiming_collection_publication(
+        path: impl AsRef<Path>,
+        profile: PublicationProfile,
+    ) -> Result<Self, StoreError> {
+        Self::create_indexed(path.as_ref(), profile, IndexedFormat::ReclaimingCollection)
+    }
+
     fn create_indexed(
         path: &Path,
         profile: PublicationProfile,
@@ -506,6 +524,68 @@ impl SqliteHeapStore {
         profile: PublicationProfile,
     ) -> Result<Self, StoreError> {
         Self::open_indexed(path.as_ref(), profile, IndexedFormat::Collection)
+    }
+
+    /// Open an initialized M6P1 history with exclusive writer ownership.
+    pub fn open_reclaiming_collection_publication(
+        path: impl AsRef<Path>,
+        profile: PublicationProfile,
+    ) -> Result<Self, StoreError> {
+        Self::open_indexed(path.as_ref(), profile, IndexedFormat::ReclaimingCollection)
+    }
+
+    /// Remove up to `limit` retired physical Map rows at the exact published head.
+    ///
+    /// The M6P1 store must have no attached VM. The limit is 1 through 1,024.
+    /// The publication head and the logical retained-history quota are preserved.
+    pub fn prune_retired_map_rows(
+        &mut self,
+        profile: PublicationProfile,
+        expected: PublicationHead,
+        limit: u32,
+    ) -> Result<u32, StoreError> {
+        let format = IndexedFormat::ReclaimingCollection;
+        if self.indexed_format != Some(format) {
+            return Err(StoreError::Unsupported(
+                "retired Map row reclamation format",
+            ));
+        }
+        self.check_publication_mode(profile)?;
+        if self.trial_lease.get_mut().upgrade().is_some() {
+            return Err(StoreError::Unsupported("indexed store is already attached"));
+        }
+        if !(1..=1024).contains(&limit) {
+            return Err(StoreError::Unsupported("retired Map row reclamation limit"));
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(sql_err)?;
+        let application_id: i32 = tx
+            .query_row("PRAGMA application_id", [], |row| row.get(0))
+            .map_err(sql_err)?;
+        if application_id == 0 {
+            return Err(StoreError::Empty);
+        }
+        if application_id != format.application_id() {
+            return Err(StoreError::Unsupported(
+                "retired Map row reclamation format",
+            ));
+        }
+        let manifest =
+            publication::read_bounded_meta(&tx, META_MANIFEST, 512)?.ok_or(StoreError::Empty)?;
+        let manifest = StoreManifest::decode(&manifest)?;
+        Self::check_indexed_envelope(&manifest, profile, format)?;
+        Self::check_indexed_generation(&tx, &manifest)?;
+        let metadata = Self::read_indexed_metadata_at(&tx, &manifest, profile)?;
+        metadata.check_head(expected)?;
+        let removed = mutable_map::prune_retired_rows(&tx, &manifest, limit)?;
+        #[cfg(any(test, feature = "publication-test-hooks"))]
+        publication::notify_fault(false)?;
+        tx.commit().map_err(sql_err)?;
+        #[cfg(any(test, feature = "publication-test-hooks"))]
+        publication::notify_fault(true)?;
+        Ok(removed)
     }
 
     fn open_indexed(
@@ -595,8 +675,9 @@ impl SqliteHeapStore {
             IndexedFormat::Mutable
             | IndexedFormat::Cursor
             | IndexedFormat::Reference
-            | IndexedFormat::Collection => {
-                mutable_map::check_format(&read, &manifest, format == IndexedFormat::Collection)?;
+            | IndexedFormat::Collection
+            | IndexedFormat::ReclaimingCollection => {
+                mutable_map::check_format(&read, &manifest, format.supports_collection())?;
             }
         }
         Self::check_indexed_generation(&read, &manifest)?;
@@ -747,6 +828,8 @@ impl SqliteHeapStore {
 
     const COLLECTION_PUBLICATION_ID: i32 = i32::from_be_bytes(*b"M6G1");
 
+    const RECLAIMING_COLLECTION_PUBLICATION_ID: i32 = i32::from_be_bytes(*b"M6P1");
+
     const TRIAL_MAP_ID: i32 = i32::from_be_bytes(*b"M4T1");
 
     fn init(
@@ -791,6 +874,7 @@ impl SqliteHeapStore {
                     | Self::CURSOR_PUBLICATION_ID
                     | Self::REFERENCE_PUBLICATION_ID
                     | Self::COLLECTION_PUBLICATION_ID
+                    | Self::RECLAIMING_COLLECTION_PUBLICATION_ID
             ))
             && app_id != expected_app_id
         {
@@ -1300,21 +1384,17 @@ impl HeapStore for SqliteHeapStore {
     }
 
     fn supports_cursor_publication(&self) -> bool {
-        matches!(
-            self.indexed_format,
-            Some(IndexedFormat::Cursor | IndexedFormat::Reference | IndexedFormat::Collection)
-        )
+        self.indexed_format == Some(IndexedFormat::Cursor) || self.supports_reference_publication()
     }
 
     fn supports_collection_publication(&self) -> bool {
-        self.indexed_format == Some(IndexedFormat::Collection)
+        self.indexed_format
+            .is_some_and(IndexedFormat::supports_collection)
     }
 
     fn supports_reference_publication(&self) -> bool {
-        matches!(
-            self.indexed_format,
-            Some(IndexedFormat::Reference | IndexedFormat::Collection)
-        )
+        self.indexed_format == Some(IndexedFormat::Reference)
+            || self.supports_collection_publication()
     }
 
     fn mutable_map_directory(&self) -> Result<(Vec<MutableHeader>, MutableInventory), StoreError> {
