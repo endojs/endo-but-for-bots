@@ -86,6 +86,16 @@ PREPARED_ITERATOR_CASES = {"interp::link::prepared_iterator_tests::" + case for 
 PREPARED_ITERATOR_HELPERS = [f"{VM}/src/interp/{path}" for path in (
     "realm.rs", "restore.rs", "persist.rs", "iterable.rs", "natives/array.rs",
 )] + ["rust/engine/spec/registries/native-iterator-ready-surface.md"]
+COMPUTED_KEY_UNITS = {"interp::link::prepared_iterator_tests::" + name for name in (
+    "computed_name_proof_matches_ordered_install_and_fuel",
+    "computed_name_without_proof_installs_pending_method",
+)}
+COMPUTED_KEY_GUEST = {
+    "locked_computed_key_readiness_crossstore", "computed_key_coercion_and_accessor_order_crossstore",
+}
+COMPUTED_KEY_HELPERS = [
+    f"{VM}/src/interp/property/keys.rs", "rust/engine/spec/registries/native-iterator-ready-surface.md",
+]
 PENDING_NAME_HELPERS = [f"{VM}/src/{path}" for path in (
     "interp/link.rs", "interp/realm.rs", "interp/shared_persist.rs", "symbols.rs",
 )]
@@ -290,6 +300,7 @@ BOUNDARY_CASES = ARRAY_SOURCE_BOUNDARY_CASES | TYPED_SORT_BOUNDARY_CASES | COMBI
 }
 DELIVERY_CASES = {
     *ITERATOR_LOOKUP_WORK, ITERATOR_LOOKUP_PROFILE, *PREPARED_ITERATOR_CASES,
+    *COMPUTED_KEY_GUEST, *COMPUTED_KEY_UNITS,
     *RESTORE_RESERVE_REQUIREMENTS, *RELINK_CASES, *HOST_ADMISSION_CASES, *SPARSE_VIEW_CASES,
     *BOUNDARY_CASES, *TYPED_SORT_CASES, *PENDING_NAME_CASES, *INTRINSIC_CASES,
     *COMBINED_VM_CASES, *FUNCTION_RESTORE_CASES, *SHARED_EVALUATOR_CASES,
@@ -771,6 +782,12 @@ def audit_recipe(recipe, owned, witness_modes=MODES, review=None):
         "IH-DLV-WORK-1": INTRINSIC_CASES,
     }, "incorrect intrinsic identity witness mapping")
     combined_cases = COMBINED_VM_CASES | COMBINED_BOUNDARY_CASES
+    for case in COMPUTED_KEY_GUEST | COMPUTED_KEY_UNITS:
+        expected = {"IH-DLV-WORK-1", "IH-ACC-RECEIPT-1"}
+        if case in COMPUTED_KEY_GUEST:
+            expected.add("IH-DLV-ROLLBACK-1")
+        require({req for req, cases in delivery.items() if case in cases} == expected,
+                f"{case}: incorrect computed key mapping")
     require({
         req: set(cases) & combined_cases
         for req, cases in delivery.items() if combined_cases.intersection(cases)
@@ -994,6 +1011,13 @@ def audit_witnesses(recipe, mode):
                     "manifest": "Cargo.toml", "lock": "Cargo.lock",
                     "helpers": ITERATOR_LOOKUP_HELPERS + ["rust/endo/src/ironhorse_delivery.rs"],
                 }, f"{name}: iterator lookup consumer configuration changed")
+            elif name in COMPUTED_KEY_GUEST:
+                require(witness == {
+                    "case": name, "features": ["native-delivery"], "package": "endo",
+                    "source": "rust/endo/tests/ironhorse_computed_key_readiness.rs",
+                    "suite": "ironhorse_computed_key_readiness", "manifest": "Cargo.toml", "lock": "Cargo.lock",
+                    "helpers": [*COMPUTED_KEY_HELPERS, f"{VM}/src/interp/link.rs", "rust/endo/src/ironhorse_delivery.rs"],
+                }, f"{name}: computed key consumer configuration changed")
             elif name in ITERATOR_LOOKUP_UNITS:
                 require(witness == {
                     "case": name, "features": ["consensus", "native-view-harden"], "package": "ironhorse-vm",
@@ -1130,10 +1154,12 @@ def audit_witnesses(recipe, mode):
                     "package": "ironhorse-vm", "features": ["consensus", "native-view-harden"],
                     "suite": "ironhorse_vm",
                 }, f"{name}: intrinsic/discovery unit configuration changed")
-            if name == ARRAY_INDEX_CASE or name in PENDING_NAME_CASES or name in PREPARED_ITERATOR_CASES:
+            if name == ARRAY_INDEX_CASE or name in PENDING_NAME_CASES | PREPARED_ITERATOR_CASES | COMPUTED_KEY_UNITS:
                 helpers = PENDING_NAME_HELPERS if name in PENDING_NAME_CASES else [f"{VM}/src/interp/property.rs"]
                 source = DUPLICATE_NAME_SOURCES.get(name, f"{VM}/src/interp/tests.rs")
-                if name in PREPARED_ITERATOR_CASES:
+                if name in COMPUTED_KEY_UNITS:
+                    source, helpers = f"{VM}/src/interp/link.rs", COMPUTED_KEY_HELPERS
+                elif name in PREPARED_ITERATOR_CASES:
                     source = f"{VM}/src/interp/link.rs"
                     helpers = PREPARED_ITERATOR_HELPERS
                 elif name in DUPLICATE_NAME_SOURCES:

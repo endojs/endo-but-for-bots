@@ -53,3 +53,41 @@ pre-execution lookup.
 
 When qualifying a change, distinguish searched entries from hash probes and bytes read
 within a name. Record any fallback that still depends on historical table length.
+
+## Extending a positional table
+
+The [native relinking control](../../ironhorse-vm/tests/fixtures/delivery_relink.rs)
+records a full historical copy and one full rebind when the five-name artifact introduces
+one new spelling. An artifact with four known names copies zero entries.
+The [computed property experiment](../../targets/native/evidence/m3/computed-key-install/README.md)
+also records 822 surface visits and 140 global visits during script relink before the
+guest meter is armed. These are distinct from later visits during a guest operation.
+
+On a nonempty positional table with room to grow, a fixed set of novel names should
+extend the forward table and reverse lookup without rebuilding either from every
+historical spelling. Cover normal and instrumented release builds.
+Compare a first append with spare capacity, an append crossing an allocation or hash-table
+growth threshold, and repeated appends. Count copies of spelling bytes, moves of existing
+entries, hashing and resizing, including work in library collections. Distinguish a
+capacity-growth event from a full rebind on every first use of a new name.
+Account separately for publication serializing a dirty name section, cold attachment
+reconstructing that section, and the pre-execution install pass.
+
+Compare the prior reader and revised reader on fresh matched histories. Vary historical
+name count and historical spelling byte length independently while fixing the artifact.
+Include repeated new names, nested bytecode and a new name containing an unpaired UTF-16
+surrogate. Preserve forward order, all reverse IDs, every special-name cache used by the
+interpreter, the installation floor and allocation order of template sites.
+Exercise a special name previously introduced by a runtime operation and a database with
+an admitted duplicate spelling or a stale inverse mapping. A fresh empty machine and
+shared environments also need their existing initialization and binding behavior.
+Compare memory and SQLite publication and cold reopen, an exact-fuel delivery, its first
+one-short refusal and private replay after a failed successor.
+An artifact rejected before name extension leaves the previous prefix usable. A failure
+after extension follows the existing reconstruction rules.
+
+If a valid prepared-surface proof is used at relink, verify zero roster visits in the
+proved case and preserve owed installation when the proof fails, including restored
+lower floors and an environment with missing global bindings.
+A forced historical rebind should restore the historical-work counters. An unconditional
+skip of a necessary install must change an independent guest or state observation.

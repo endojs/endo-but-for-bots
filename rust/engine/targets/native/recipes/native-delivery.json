@@ -2118,6 +2118,78 @@
       "source": "rust/engine/ironhorse-vm/tests/fixtures/delivery_buffer_ranges.rs",
       "suite": "ironhorse_vm",
       "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "interp::link::prepared_iterator_tests::computed_name_proof_matches_ordered_install_and_fuel": {
+      "case": "interp::link::prepared_iterator_tests::computed_name_proof_matches_ordered_install_and_fuel",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/property/keys.rs",
+        "rust/engine/spec/registries/native-iterator-ready-surface.md"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/interp/link.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "interp::link::prepared_iterator_tests::computed_name_without_proof_installs_pending_method": {
+      "case": "interp::link::prepared_iterator_tests::computed_name_without_proof_installs_pending_method",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/property/keys.rs",
+        "rust/engine/spec/registries/native-iterator-ready-surface.md"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/interp/link.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "locked_computed_key_readiness_crossstore": {
+      "case": "locked_computed_key_readiness_crossstore",
+      "features": [
+        "native-delivery"
+      ],
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_computed_key_readiness.rs",
+      "suite": "ironhorse_computed_key_readiness",
+      "manifest": "Cargo.toml",
+      "lock": "Cargo.lock",
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/property/keys.rs",
+        "rust/engine/spec/registries/native-iterator-ready-surface.md",
+        "rust/engine/ironhorse-vm/src/interp/link.rs",
+        "rust/endo/src/ironhorse_delivery.rs"
+      ]
+    },
+    "computed_key_coercion_and_accessor_order_crossstore": {
+      "case": "computed_key_coercion_and_accessor_order_crossstore",
+      "features": [
+        "native-delivery"
+      ],
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_computed_key_readiness.rs",
+      "suite": "ironhorse_computed_key_readiness",
+      "manifest": "Cargo.toml",
+      "lock": "Cargo.lock",
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/property/keys.rs",
+        "rust/engine/spec/registries/native-iterator-ready-surface.md",
+        "rust/engine/ironhorse-vm/src/interp/link.rs",
+        "rust/endo/src/ironhorse_delivery.rs"
+      ]
     }
   },
   "id": "native-delivery",
@@ -2193,7 +2265,11 @@
         "interp::property::tests_d2::first_matching_raw_id_wins_even_with_an_internal_flag",
         "interp::property::tests_d2::fuel_exhaustion_precedes_the_unfunded_named_record_load",
         "ordinary_iterator_lookup_prices_and_replay",
-        "ordinary_restore_reuses_small_state_length"
+        "ordinary_restore_reuses_small_state_length",
+        "interp::link::prepared_iterator_tests::computed_name_proof_matches_ordered_install_and_fuel",
+        "interp::link::prepared_iterator_tests::computed_name_without_proof_installs_pending_method",
+        "locked_computed_key_readiness_crossstore",
+        "computed_key_coercion_and_accessor_order_crossstore"
       ],
       "node": "native-delivery-accounting",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -2344,7 +2420,9 @@
         "relink_admission::known_and_novel_names_keep_their_prices_through_replay",
         "ordinary_restore_reuses_small_state_length",
         "ordinary_restore_checks_final_manifest",
-        "ordinary_iterator_lookup_prices_and_replay"
+        "ordinary_iterator_lookup_prices_and_replay",
+        "locked_computed_key_readiness_crossstore",
+        "computed_key_coercion_and_accessor_order_crossstore"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -2446,7 +2524,11 @@
         "interp::link::prepared_iterator_tests::iterator_surface_rechecks_cached_ids_and_allows_legacy_repairs",
         "interp::link::prepared_iterator_tests::shared_reference_machine_skips_standalone_iterator_preparation",
         "interp::delivery::buffer_range_tests::short_buffer_views_fault_only_the_header_and_selected_ranges",
-        "interp::delivery::buffer_range_tests::short_emit_refuses_before_reading_the_selected_cold_extents"
+        "interp::delivery::buffer_range_tests::short_emit_refuses_before_reading_the_selected_cold_extents",
+        "interp::link::prepared_iterator_tests::computed_name_proof_matches_ordered_install_and_fuel",
+        "interp::link::prepared_iterator_tests::computed_name_without_proof_installs_pending_method",
+        "locked_computed_key_readiness_crossstore",
+        "computed_key_coercion_and_accessor_order_crossstore"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."

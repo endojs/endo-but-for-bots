@@ -1176,7 +1176,8 @@
         "IH-DLV-WORK-1",
         "IH-RSM-FRAME-1",
         "IH-RSM-HOME-1",
-        "IH-DLV-STAGE-1"
+        "IH-DLV-STAGE-1",
+        "IH-ACC-RECEIPT-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/interp/metering.rs": {
@@ -1437,7 +1438,10 @@
       "owner": "ironhorse-vm",
       "requirements": [
         "IH-U8H-SEM-1",
-        "IH-U8H-WORK-1"
+        "IH-U8H-WORK-1",
+        "IH-ACC-RECEIPT-1",
+        "IH-DLV-WORK-1",
+        "IH-DLV-ROLLBACK-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/interp/property/ordinary.rs": {
