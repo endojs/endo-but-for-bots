@@ -1282,13 +1282,36 @@ fn begin_store_core(
         token,
     );
     // A failed commit hands the machine back with its dirt intact.
+    // Fresh record-backed publication stores will attach under a lease after
+    // this commit. Resident publication and legacy stores advertise no summary.
+    let indexed_publication = store.supports_slot_records();
     match publication {
         Some(publication) if store.supports_mutable_publication() => {
             let mode = crate::mutable_map::Mode::for_store(store);
             let seed = crate::mutable_map::partition_seed(&mut batch, mode)?;
-            crate::store::commit_mutable(store, &batch, Some(&seed), &[], None, publication)?;
+            crate::store::commit_mutable_with_retirement(
+                store,
+                crate::store::SessionCheckpoint::from_arena(
+                    &batch,
+                    interp.chunks(),
+                    indexed_publication,
+                ),
+                Some(&seed),
+                &[],
+                None,
+                publication,
+                None,
+            )?;
         }
-        Some(publication) => store.commit_publication(&batch, publication)?,
+        Some(publication) => crate::store::commit_session_publication(
+            store,
+            crate::store::SessionCheckpoint::from_arena(
+                &batch,
+                interp.chunks(),
+                indexed_publication,
+            ),
+            publication,
+        )?,
         None => store.commit(&batch)?,
     }
     // Only a successful commit clears the bitmaps: a failed commit
@@ -1590,13 +1613,18 @@ fn checkpoint_to_store_core(
         free_segs,
         page_edges,
     };
+    let checkpoint = crate::store::SessionCheckpoint::from_arena(
+        &batch,
+        interp.chunks(),
+        tracking.indexed_publication && publication.is_some() && store.supports_slot_records(),
+    );
     if tracking.mutable_publication {
         let publication =
             publication.ok_or(StoreError::Unsupported("mutable publication required"))?;
         let deltas = interp.mutable_map_deltas();
         crate::store::commit_mutable_with_retirement(
             store,
-            &batch,
+            checkpoint,
             None,
             &deltas,
             indexed_slots.as_ref(),
@@ -1618,7 +1646,7 @@ fn checkpoint_to_store_core(
         let updates = interp.trial_map_updates();
         crate::store::commit_indexed(
             store,
-            &batch,
+            checkpoint,
             &updates,
             &retired,
             &indexed_slots,
@@ -1628,7 +1656,9 @@ fn checkpoint_to_store_core(
         tracking.durable_trial_maps = owners;
     } else {
         match publication {
-            Some(publication) => store.commit_publication(&batch, publication)?,
+            Some(publication) => {
+                crate::store::commit_session_publication(store, checkpoint, publication)?
+            }
             None => store.commit(&batch)?,
         }
     }
@@ -1933,6 +1963,7 @@ fn resume_store_core(
 /// does not decode panics with a named message, the crashed-crank path
 /// the [`ironhorse_vm::PageSource`] contract describes.
 struct StorePageSource<S: HeapStore> {
+    empty_chunk_free_list: bool,
     record_lease: Option<std::sync::Arc<()>>,
     indexed_chunk_len: Option<std::rc::Rc<std::cell::Cell<u64>>>,
     store: std::rc::Rc<std::cell::RefCell<S>>,
@@ -2067,6 +2098,10 @@ impl<S: HeapStore> mutable_map::Source for StorePageSource<S> {
 }
 
 impl<S: HeapStore> ironhorse_vm::PageSource for StorePageSource<S> {
+    fn has_no_reusable_chunks(&self) -> bool {
+        self.empty_chunk_free_list
+    }
+
     fn supports_slot_records(&self) -> bool {
         self.store().supports_slot_records()
     }
@@ -2263,7 +2298,11 @@ fn attach_lazy_store<S: HeapStore + 'static>(
         // `&mut dyn HeapStore` carries into [`checkpoint_to_store`].
         store_addr: store.as_ptr().cast::<()>().cast_const(),
     };
+    let empty_chunk_free_list = indexed_publication
+        && record_lease.is_some()
+        && store.borrow().has_no_reusable_chunks(&manifest)?;
     let source = std::rc::Rc::new(StorePageSource {
+        empty_chunk_free_list,
         store,
         unbound,
         record_lease,

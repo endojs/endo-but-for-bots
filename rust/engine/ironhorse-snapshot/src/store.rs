@@ -1600,10 +1600,38 @@ fn union_slot_projections(projections: &[Vec<u32>]) -> Vec<u32> {
         .collect()
 }
 
+/// Private checkpoint view. Only the paired live arena can supply the optional
+/// allocator summary. Raw batch callers leave it unknown.
+pub(crate) struct SessionCheckpoint<'a> {
+    batch: &'a CheckpointBatch,
+    empty_chunk_free_list: bool,
+}
+
+impl<'a> SessionCheckpoint<'a> {
+    pub(crate) fn from_arena(
+        batch: &'a CheckpointBatch,
+        arena: &ironhorse_vm::ChunkArena,
+        indexed_publication: bool,
+    ) -> Self {
+        Self {
+            batch,
+            empty_chunk_free_list: indexed_publication && arena.known_no_reusable_chunks(),
+        }
+    }
+
+    fn from_batch(batch: &'a CheckpointBatch) -> Self {
+        Self {
+            batch,
+            empty_chunk_free_list: false,
+        }
+    }
+}
+
 /// An admitted batch. Only the shared commit gate can construct this
 /// token; backend hooks receive no batch until succession, geometry and
 /// summary coupling have passed.
 pub struct VerifiedCommit<'a> {
+    empty_chunk_free_list: bool,
     batch: &'a CheckpointBatch,
     maps: &'a [ironhorse_vm::trial_map::TrialMapUpdate],
     retired: &'a [u32],
@@ -1614,6 +1642,11 @@ pub struct VerifiedCommit<'a> {
 }
 
 impl<'a> VerifiedCommit<'a> {
+    /// Derived from the live chunk arena that produced this exact checkpoint.
+    pub fn has_no_reusable_chunks(&self) -> bool {
+        self.empty_chunk_free_list
+    }
+
     /// The optional indexed delta shares this batch's baseline and transaction.
     pub fn trial_map_changes(&self) -> (&'a [ironhorse_vm::trial_map::TrialMapUpdate], &'a [u32]) {
         (self.maps, self.retired)
@@ -1665,6 +1698,7 @@ pub trait HeapStoreCommit: HeapStore {
             check_succession(stored, batch)?;
             check_batch(stored, batch).map_err(reject_batch)?;
             Ok(VerifiedCommit {
+                empty_chunk_free_list: false,
                 batch,
                 maps: &[],
                 retired: &[],
@@ -1681,34 +1715,45 @@ pub trait HeapStoreCommit: HeapStore {
         batch: &CheckpointBatch,
         publication: &crate::publication::PublicationCommit<'_>,
     ) -> Result<(), StoreError> {
-        self.commit_publication_verified(publication, &mut |stored| {
-            check_succession(stored, batch)?;
-            check_batch(stored, batch).map_err(reject_batch)?;
-            Ok(VerifiedCommit {
-                batch,
-                maps: &[],
-                retired: &[],
-                slots: None,
-                mutable_seed: None,
-                mutable_maps: &[],
-                mutable_retired: None,
-            })
-        })
+        commit_session_publication(self, SessionCheckpoint::from_batch(batch), publication)
     }
 }
 
 impl<S: HeapStore + ?Sized> HeapStoreCommit for S {}
 
+pub(crate) fn commit_session_publication<S: HeapStore + ?Sized>(
+    store: &mut S,
+    checkpoint: SessionCheckpoint<'_>,
+    publication: &crate::publication::PublicationCommit<'_>,
+) -> Result<(), StoreError> {
+    let batch = checkpoint.batch;
+    store.commit_publication_verified(publication, &mut |stored| {
+        check_succession(stored, batch)?;
+        check_batch(stored, batch).map_err(reject_batch)?;
+        Ok(VerifiedCommit {
+            empty_chunk_free_list: checkpoint.empty_chunk_free_list,
+            batch,
+            maps: &[],
+            retired: &[],
+            slots: None,
+            mutable_seed: None,
+            mutable_maps: &[],
+            mutable_retired: None,
+        })
+    })
+}
+
 /// Only the paired session can supply changes to its indexed owners.
 /// Keep the ordinary public batch and its equality contract unchanged.
 pub(crate) fn commit_indexed(
     store: &mut dyn HeapStore,
-    batch: &CheckpointBatch,
+    checkpoint: SessionCheckpoint<'_>,
     maps: &[ironhorse_vm::trial_map::TrialMapUpdate],
     retired: &[u32],
     slots: &IndexedSlotChanges,
     publication: Option<&crate::publication::PublicationCommit<'_>>,
 ) -> Result<(), StoreError> {
+    let batch = checkpoint.batch;
     if !store.supports_slot_records() {
         return Err(StoreError::Unsupported("indexed Map backing required"));
     }
@@ -1716,6 +1761,7 @@ pub(crate) fn commit_indexed(
         check_succession(stored, batch)?;
         check_batch_with_slot_projections(stored, batch, Some(slots)).map_err(reject_batch)?;
         Ok(VerifiedCommit {
+            empty_chunk_free_list: checkpoint.empty_chunk_free_list,
             batch,
             maps,
             retired,
@@ -1732,6 +1778,7 @@ pub(crate) fn commit_indexed(
 }
 
 /// Admit the mutable Map write set before giving either backend its verified batch.
+#[cfg(test)]
 pub(crate) fn commit_mutable(
     store: &mut dyn HeapStore,
     batch: &CheckpointBatch,
@@ -1740,18 +1787,27 @@ pub(crate) fn commit_mutable(
     slots: Option<&IndexedSlotChanges>,
     publication: &crate::publication::PublicationCommit<'_>,
 ) -> Result<(), StoreError> {
-    commit_mutable_with_retirement(store, batch, seed, maps, slots, publication, None)
+    commit_mutable_with_retirement(
+        store,
+        SessionCheckpoint::from_batch(batch),
+        seed,
+        maps,
+        slots,
+        publication,
+        None,
+    )
 }
 
 pub(crate) fn commit_mutable_with_retirement(
     store: &mut dyn HeapStore,
-    batch: &CheckpointBatch,
+    checkpoint: SessionCheckpoint<'_>,
     seed: Option<&MutableMapSeed>,
     maps: &[mutable_map::Delta],
     slots: Option<&IndexedSlotChanges>,
     publication: &crate::publication::PublicationCommit<'_>,
     retired: Option<mutable_map::Header>,
 ) -> Result<(), StoreError> {
+    let batch = checkpoint.batch;
     if retired.is_some()
         && (!store.supports_collection_publication()
             || !maps.is_empty()
@@ -1779,6 +1835,7 @@ pub(crate) fn commit_mutable_with_retirement(
         check_succession_for_profile(stored, batch, cursor_publication)?;
         check_batch_with_slot_projections(stored, batch, slots).map_err(reject_batch)?;
         Ok(VerifiedCommit {
+            empty_chunk_free_list: checkpoint.empty_chunk_free_list,
             batch,
             maps: &[],
             retired: &[],
@@ -1881,6 +1938,12 @@ pub trait HeapStore {
     /// Legacy stores retain their original page and admission paths.
     fn supports_slot_records(&self) -> bool {
         false
+    }
+
+    /// A generation-bound no-free-spans summary for an exclusive indexed
+    /// attachment. The default keeps historical header discovery.
+    fn has_no_reusable_chunks(&self, _manifest: &StoreManifest) -> Result<bool, StoreError> {
+        Ok(false)
     }
 
     /// This backend was explicitly opened as a mutable Map publication history.
@@ -3308,6 +3371,7 @@ pub fn check_migration_baseline(
 /// must match, and the store the crate's own tests run against.
 #[derive(Default)]
 pub struct MemoryStore {
+    empty_chunk_free_list: Option<(u64, CommitToken, u64)>,
     cursor_publication: bool,
     reference_publication: bool,
     collection_publication: bool,
@@ -3390,6 +3454,13 @@ impl HeapStore for MemoryStore {
 
     fn supports_mutable_publication(&self) -> bool {
         self.mutable_map.is_some()
+    }
+
+    fn has_no_reusable_chunks(&self, manifest: &StoreManifest) -> Result<bool, StoreError> {
+        Ok(
+            self.empty_chunk_free_list
+                == Some((manifest.epoch, manifest.token, manifest.chunk_len)),
+        )
     }
 
     fn supports_slot_records(&self) -> bool {
@@ -3671,6 +3742,8 @@ impl HeapStore for MemoryStore {
             }
             None
         };
+        let empty_chunk_free_list =
+            verified.has_no_reusable_chunks() && self.supports_slot_records();
         let batch = verified.batch();
         let reference_free_slots = if self.reference_publication {
             self.check_candidate_reference_rows(batch, seed, deltas)?
@@ -3703,6 +3776,11 @@ impl HeapStore for MemoryStore {
         // apply_verified performs all fallible checks before updating heap rows.
         // The exclusive borrow is the reference backend's transaction boundary.
         self.apply_verified(batch)?;
+        self.empty_chunk_free_list = empty_chunk_free_list.then_some((
+            batch.manifest.epoch,
+            batch.manifest.token,
+            batch.manifest.chunk_len,
+        ));
         if let Some(free) = reference_free_slots {
             self.reference_free_slots = free;
         }

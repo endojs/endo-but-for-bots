@@ -282,6 +282,15 @@ fn read_sectioned_state(
 
 const INDEXED_PUBLICATION_GENERATION: &str = "native-publication:indexed-v1:generation";
 
+const EMPTY_CHUNK_FREE_LIST: &str = "native-publication:empty-chunk-free-list:v1";
+
+fn chunk_free_list_generation(manifest: &StoreManifest) -> [u8; 32] {
+    let mut generation = [0; 32];
+    generation[..24].copy_from_slice(&indexed_publication_generation(manifest));
+    generation[24..].copy_from_slice(&manifest.chunk_len.to_be_bytes());
+    generation
+}
+
 fn indexed_publication_generation(manifest: &StoreManifest) -> [u8; 24] {
     let mut generation = [0; 24];
     generation[..8].copy_from_slice(&manifest.epoch.to_be_bytes());
@@ -1449,6 +1458,22 @@ impl HeapStore for SqliteHeapStore {
         Ok(lease)
     }
 
+    fn has_no_reusable_chunks(&self, manifest: &StoreManifest) -> Result<bool, StoreError> {
+        if self.indexed_format.is_none() {
+            return Ok(false);
+        }
+        self.conn
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM meta WHERE key = ?1 AND value = ?2)",
+                params![
+                    EMPTY_CHUNK_FREE_LIST,
+                    &chunk_free_list_generation(manifest)[..]
+                ],
+                |row| row.get(0),
+            )
+            .map_err(sql_err)
+    }
+
     fn supports_slot_records(&self) -> bool {
         self.trial_maps
     }
@@ -2247,6 +2272,7 @@ impl SqliteHeapStore {
             let mutable_seed = admitted.mutable_map_seed();
             let mutable_changes = admitted.mutable_map_changes();
             let mutable_retired = admitted.mutable_map_retirement();
+            let empty_chunk_free_list = admitted.has_no_reusable_chunks();
             let batch = admitted.batch();
             if mutable {
                 next_mutable_epoch = batch.manifest.epoch;
@@ -2534,6 +2560,20 @@ impl SqliteHeapStore {
                 publication::write_metadata(&tx, &metadata)?;
             }
             if let Some(format) = self.indexed_format {
+                if empty_chunk_free_list {
+                    tx.execute(
+                        "INSERT INTO meta (key, value) VALUES (?1, ?2)
+                         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                        params![
+                            EMPTY_CHUNK_FREE_LIST,
+                            &chunk_free_list_generation(&batch.manifest)[..]
+                        ],
+                    )
+                    .map_err(sql_err)?;
+                } else {
+                    tx.execute("DELETE FROM meta WHERE key = ?1", [EMPTY_CHUNK_FREE_LIST])
+                        .map_err(sql_err)?;
+                }
                 Self::check_indexed_layout(&tx, format)?;
                 let generation = indexed_publication_generation(&batch.manifest);
                 tx.execute(

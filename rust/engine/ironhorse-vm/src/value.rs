@@ -219,6 +219,12 @@ pub trait PageSource {
         panic!("lazy heap fault: slot record {index} {reason}")
     }
 
+    /// Whether this pinned backing certifies a complete, empty chunk free list.
+    /// An unknown or unindexed layout retains ordinary header discovery.
+    fn has_no_reusable_chunks(&self) -> bool {
+        false
+    }
+
     /// The raw bytes of chunk extent `ext`, exactly the extent's
     /// snapshot length.
     fn chunk_extent(&self, ext: u32) -> Vec<u8>;
@@ -2370,13 +2376,11 @@ pub struct ChunkArena {
     ceiling: usize,
     commit_identity: Option<Rc<()>>,
     bytes: ChunkBytes,
-    /// One dirty bit per [`CHUNK_EXTENT_BYTES`]-byte extent of the byte
-    /// space, set by the byte-mutating paths ([`ChunkArena::alloc`],
-    /// [`ChunkArena::slice_mut`], [`ChunkArena::compact`]) and drained
-    /// by the incremental snapshot checkpoint. Host bookkeeping only;
-    /// see the twin bitmap on [`SlotArena`]. Dirty extents are resident
-    /// by construction: every dirtying path faults first.
-    dirty: Vec<bool>,
+    /// Dirty [`CHUNK_EXTENT_BYTES`]-byte extents, recorded by the byte-mutating
+    /// paths and drained by the incremental snapshot checkpoint. Enumeration
+    /// and commit acknowledgment visit only dirty extents. Dirty extents are
+    /// resident by construction: every dirtying path faults first.
+    dirty: BTreeSet<usize>,
     /// Per-extent twin of [`SlotArena`]'s `unbacked`; see its doc.
     unbacked: Vec<bool>,
     /// Rebuilt from encoded free markers once on the first allocation or
@@ -2408,7 +2412,7 @@ impl ChunkArena {
             ceiling: DEFAULT_CHUNK_CEILING,
             commit_identity: None,
             bytes: ChunkBytes::Plain(Vec::new()),
-            dirty: Vec::new(),
+            dirty: BTreeSet::new(),
             unbacked: Vec::new(),
             free_chunks: RefCell::new(Some(FreeChunks::new())),
             side_reserved: 0,
@@ -2420,6 +2424,7 @@ impl ChunkArena {
     /// faulting in on first touch.
     pub fn lazy_from_parts(snapshot_len: usize, source: Rc<dyn PageSource>) -> ChunkArena {
         let exts = snapshot_len.div_ceil(CHUNK_EXTENT_BYTES as usize);
+        let free_chunks = source.has_no_reusable_chunks().then(FreeChunks::new);
         ChunkArena {
             ceiling: DEFAULT_CHUNK_CEILING,
             commit_identity: None,
@@ -2429,9 +2434,9 @@ impl ChunkArena {
                 source,
                 snapshot_len,
             },
-            dirty: vec![false; exts],
+            dirty: BTreeSet::new(),
             unbacked: vec![false; exts],
-            free_chunks: RefCell::new(None),
+            free_chunks: RefCell::new(free_chunks),
             side_reserved: 0,
         }
     }
@@ -2496,8 +2501,7 @@ impl ChunkArena {
         let Some(bit) = resident.get(ext as usize) else {
             return false;
         };
-        // Absent dirty bit fails closed, as on `evict_page`.
-        if !bit.get() || self.dirty.get(ext as usize).copied().unwrap_or(true) {
+        if !bit.get() || self.dirty.contains(&(ext as usize)) {
             return false;
         }
         // Clean is not the same as backed — see `SlotArena::evict_page`.
@@ -2651,8 +2655,7 @@ impl ChunkArena {
         }
     }
 
-    /// Mark every extent covering byte range `[start, end)` dirty,
-    /// growing the bitmap as the byte space grows.
+    /// Mark every extent covering byte range `[start, end)` dirty.
     #[inline]
     fn mark_dirty_range(&mut self, start: usize, end: usize) {
         if end <= start {
@@ -2661,15 +2664,10 @@ impl ChunkArena {
         let per = CHUNK_EXTENT_BYTES as usize;
         let first = start / per;
         let last = (end - 1) / per;
-        if last >= self.dirty.len() {
-            self.dirty.resize(last + 1, false);
-        }
         if last >= self.unbacked.len() {
             self.unbacked.resize(last + 1, false);
         }
-        for e in first..=last {
-            self.dirty[e] = true;
-        }
+        self.dirty.extend(first..=last);
     }
 
     /// Configure the chunk-address-space ceiling, capped by its u32 format.
@@ -2762,6 +2760,14 @@ impl ChunkArena {
     /// collection), replacing whatever the incremental ledger held.
     pub(crate) fn set_side_reserved(&mut self, bytes: u64) {
         self.side_reserved = bytes;
+    }
+
+    /// Inspect existing allocator knowledge without walking or faulting the arena.
+    pub fn known_no_reusable_chunks(&self) -> bool {
+        self.free_chunks
+            .borrow()
+            .as_ref()
+            .is_some_and(FreeChunks::is_empty)
     }
 
     fn free_chunk_for(&self, payload: usize, address_ceiling: usize) -> Option<(usize, usize)> {
@@ -2874,10 +2880,10 @@ impl ChunkArena {
         if !self.can_allocate(data.len()) {
             heap_exhausted();
         }
-        // Fault the stored tail extent before appending beside its bytes:
-        // an append can land mid-extent, so its stored prefix must be real.
-        // The addressability guard above must precede even this read.
-        if header > 0 {
+        // A partial extent's stored prefix must be resident before writing
+        // beside it. An aligned append starts a new extent and preserves the
+        // previous extent as-is. The addressability guard precedes this read.
+        if header % CHUNK_EXTENT_BYTES as usize != 0 {
             self.ensure_range_resident(header - 1, header);
         }
         let v = self.bytes_mut();
@@ -3142,7 +3148,7 @@ impl ChunkArena {
         }
         self.bytes_mut().truncate(new_len);
         let exts = new_len.div_ceil(per);
-        self.dirty.truncate(exts);
+        self.dirty.retain(|&ext| ext < exts);
         self.unbacked.truncate(exts);
         if let ChunkBytes::Lazy { resident, .. } = &mut self.bytes {
             resident.truncate(exts);
@@ -3152,9 +3158,7 @@ impl ChunkArena {
                 }
             }
         }
-        for &ext in prepared.keys() {
-            self.dirty[ext] = true;
-        }
+        self.dirty.extend(prepared.keys().copied());
         *self.free_chunks.get_mut() = None;
         remap
     }
@@ -3203,7 +3207,7 @@ impl ChunkArena {
         let per = CHUNK_EXTENT_BYTES as usize;
         let exts = new_len.div_ceil(per);
         let mut fresh = vec![0; new_len];
-        let mut dirty = Vec::with_capacity(exts);
+        let mut dirty = BTreeSet::new();
         let mut unbacked = Vec::with_capacity(exts);
         let mut residency = Vec::with_capacity(exts);
         let mut run_index = 0;
@@ -3229,7 +3233,7 @@ impl ChunkArena {
             }
             reader.copy_into(start, &mut previous[..count]);
             let changed = next[..count] != previous[..count];
-            let was_dirty = self.dirty.get(ext).copied().unwrap_or(true);
+            let was_dirty = self.dirty.contains(&ext);
             let was_unbacked = self.unbacked.get(ext).copied().unwrap_or(true);
             let tail_shrunk = ext == exts - 1 && total.min(start + per) > new_len;
             let is_dirty = changed || was_dirty || tail_shrunk;
@@ -3241,7 +3245,9 @@ impl ChunkArena {
             if keep {
                 fresh[start..end].copy_from_slice(&next[..count]);
             }
-            dirty.push(is_dirty);
+            if is_dirty {
+                dirty.insert(ext);
+            }
             unbacked.push(was_unbacked);
             residency.push(Cell::new(keep));
         }
@@ -3310,15 +3316,14 @@ impl ChunkArena {
         self.view(start, end).to_vec()
     }
 
-    /// Rebuild a chunk arena from a serialized `BLOC` image. The dirty
-    /// bitmap starts clean, as on [`SlotArena::from_image`].
+    /// Rebuild a clean chunk arena from a serialized `BLOC` image.
     pub fn from_image(bytes: Vec<u8>) -> ChunkArena {
         let exts = bytes.len().div_ceil(CHUNK_EXTENT_BYTES as usize);
         ChunkArena {
             ceiling: DEFAULT_CHUNK_CEILING,
             commit_identity: None,
             bytes: ChunkBytes::Plain(bytes),
-            dirty: vec![false; exts],
+            dirty: BTreeSet::new(),
             unbacked: vec![false; exts],
             free_chunks: RefCell::new(None),
             side_reserved: 0,
@@ -3331,32 +3336,22 @@ impl ChunkArena {
     /// [`ChunkArena::clear_dirty`], ascending. Peek-only, like
     /// [`SlotArena::dirty_pages`].
     pub fn dirty_extents(&self) -> Vec<u32> {
-        self.dirty
-            .iter()
-            .enumerate()
-            .filter_map(|(e, &d)| if d { Some(e as u32) } else { None })
-            .collect()
+        self.dirty.iter().map(|&ext| ext as u32).collect()
     }
 
-    /// Reset the dirty bitmap after a commit that did NOT write into
+    /// Clear dirty extents after a commit that did NOT write into
     /// this arena's lazy backing — see [`SlotArena::clear_dirty`].
     pub fn clear_dirty(&mut self) {
         self.clear_dirty_after_commit(false);
     }
 
-    /// Reset the dirty bitmap after a successful checkpoint commit,
+    /// Clear dirty extents after a successful checkpoint commit,
     /// recording whether its bytes landed in THIS arena's lazy backing.
     /// The slot-side [`SlotArena::clear_dirty_after_commit`] carries the
     /// reasoning; this is the same property one extent at a time.
     pub fn clear_dirty_after_commit(&mut self, landed_in_backing: bool) {
-        if self.unbacked.len() < self.dirty.len() {
-            self.unbacked.resize(self.dirty.len(), false);
-        }
-        for (ext, d) in self.dirty.iter_mut().enumerate() {
-            if *d {
-                self.unbacked[ext] = !landed_in_backing;
-                *d = false;
-            }
+        for ext in std::mem::take(&mut self.dirty) {
+            self.unbacked[ext] = !landed_in_backing;
         }
     }
 }
@@ -3438,6 +3433,9 @@ pub fn number_to_ecma_string(n: f64) -> String {
     };
     format!("{}{}", sign, body)
 }
+
+#[cfg(test)]
+mod chunk_free_summary_tests;
 
 #[cfg(test)]
 mod dirty_tests {
@@ -3914,6 +3912,88 @@ mod dirty_tests {
             &*arena.payload_range(data, at - 1..at + 3).unwrap(),
             &[0xa5, 4, 5, 0xa5]
         );
+    }
+
+    #[test]
+    fn chunk_sparse_dirt_survives_refresh_and_controls_eviction() {
+        struct Source(RefCell<Vec<u8>>);
+        impl PageSource for Source {
+            fn slot_page(&self, _: u32) -> Vec<Slot> {
+                unreachable!()
+            }
+
+            fn chunk_extent(&self, extent: u32) -> Vec<u8> {
+                let width = CHUNK_EXTENT_BYTES as usize;
+                let bytes = self.0.borrow();
+                let start = extent as usize * width;
+                bytes[start..(start + width).min(bytes.len())].to_vec()
+            }
+        }
+
+        let width = CHUNK_EXTENT_BYTES as usize;
+        let mut seed = ChunkArena::new();
+        let data = seed.alloc(&vec![7; 32 * width - CHUNK_HEADER]);
+        let source = Rc::new(Source(RefCell::new(seed.raw_vec())));
+        let mut arena = ChunkArena::lazy_from_parts(seed.byte_size(), source.clone());
+        let at = 30 * width - data.0 as usize;
+        for value in [8, 9, 10] {
+            arena.payload_range_mut(data, at..at + 1).unwrap()[0] = value;
+            arena.payload_range_mut(data, 0..1).unwrap()[0] = value;
+        }
+        assert_eq!(arena.dirty_extents(), [0, 30]);
+        assert_eq!(arena.dirty.len(), 2);
+        assert!(!arena.evict_extent(30));
+        arena.touch_extent(12);
+        assert!(arena.evict_extent(12));
+
+        arena.clear_dirty_after_commit(false);
+        assert!(arena.dirty_extents().is_empty());
+        assert!(!arena.evict_extent(30));
+        arena.clear_dirty_after_commit(true);
+        assert!(!arena.evict_extent(30));
+
+        arena.payload_range_mut(data, at..at + 1).unwrap()[0] = 11;
+        let appended = arena.alloc(b"new");
+        assert_eq!(arena.dirty_extents(), [30, 32]);
+        let tail = arena.extent_bytes(32);
+        {
+            let mut bytes = source.0.borrow_mut();
+            bytes[30 * width..31 * width].copy_from_slice(&arena.extent_bytes(30));
+            bytes.extend(tail);
+        }
+        arena.advance_backing();
+        arena.clear_dirty_after_commit(true);
+        assert_eq!(arena.dirty_extents(), []);
+        assert!(!arena.evict_extent(0));
+        assert!(arena.evict_extent(30));
+        assert!(arena.evict_extent(32));
+        assert_eq!(&*arena.payload_range(data, at..at + 1).unwrap(), &[11]);
+        assert_eq!(&*arena.payload(appended), b"new");
+    }
+
+    #[test]
+    fn chunk_compaction_discards_dirty_extents_past_the_new_tail() {
+        let width = CHUNK_EXTENT_BYTES as usize;
+        for local in [false, true] {
+            let mut arena = ChunkArena::new();
+            let keep = arena.alloc(&vec![7; width]);
+            let discard = arena.alloc(&vec![9; 3 * width]);
+            arena.clear_dirty();
+            arena.payload_range_mut(keep, 0..1).unwrap()[0] = 8;
+            let at = 2 * width;
+            arena.payload_range_mut(discard, at..at + 1).unwrap()[0] = 10;
+            assert_eq!(arena.dirty_extents(), [0, 3]);
+            if local {
+                assert!(arena.compact_local(&[keep]).is_empty());
+            } else {
+                assert!(arena.compact(&[keep]).is_empty());
+            }
+            assert_eq!(arena.byte_size(), width + CHUNK_HEADER);
+            assert_eq!(arena.dirty_extents(), [0, 1]);
+            assert_eq!(arena.payload(keep)[0], 8);
+            arena.clear_dirty_after_commit(true);
+            assert!(arena.dirty.is_empty());
+        }
     }
 
     #[test]

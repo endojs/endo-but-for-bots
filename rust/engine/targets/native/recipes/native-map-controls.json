@@ -40,7 +40,12 @@
         "value::dirty_tests::point_slot_fault_isolates_reads_from_neighbor_records",
         "persisted_guest_root_preserves_indexed_map_identity_after_reopen",
         "million_entry_guest_root_preserves_indexed_map_identity_after_reopen",
-        "collection_reserves_reconstruction_before_admission"
+        "collection_reserves_reconstruction_before_admission",
+        "empty_chunk_summary_survives_reference_publication_replay",
+        "sqlite_chunk_summary_falls_back_when_missing_or_mismatched",
+        "value::chunk_free_summary_tests::aligned_append_leaves_the_previous_extent_cold",
+        "value::chunk_free_summary_tests::empty_summary_skips_header_reads_but_loads_the_partial_append_extent",
+        "value::chunk_free_summary_tests::interrupted_header_walk_does_not_certify_partial_knowledge"
       ]
     },
     "IH-WAKE-QUIET-1": {
@@ -51,7 +56,16 @@
         "reference_wake_matrix",
         "store::tests::sparse_publication_preserves_unchanged_edge_allocations",
         "value::dirty_tests::point_slot_eviction_waits_for_the_authoritative_checkpoint",
-        "value::dirty_tests::point_slot_writes_preserve_cold_tail_and_exact_export"
+        "value::dirty_tests::point_slot_writes_preserve_cold_tail_and_exact_export",
+        "empty_chunk_summary_survives_reference_publication_replay",
+        "sqlite_chunk_summary_falls_back_when_missing_or_mismatched",
+        "value::chunk_free_summary_tests::aligned_append_leaves_the_previous_extent_cold",
+        "value::chunk_free_summary_tests::empty_summary_skips_header_reads_but_loads_the_partial_append_extent",
+        "value::chunk_free_summary_tests::interrupted_header_walk_does_not_certify_partial_knowledge",
+        "value::chunk_free_summary_tests::local_compaction_invalidates_empty_summary_and_full_compaction_reestablishes_it",
+        "value::chunk_free_summary_tests::unproved_holes_keep_smallest_fit_ties_splits_and_exact_reuse",
+        "value::dirty_tests::chunk_compaction_discards_dirty_extents_past_the_new_tail",
+        "value::dirty_tests::chunk_sparse_dirt_survives_refresh_and_controls_eviction"
       ]
     },
     "IH-MAP-KEY-1": {
@@ -201,7 +215,8 @@
         "owner_retirement_and_slot_reuse_survive_writer_failures",
         "collection_that_exceeds_the_page_write_limit_keeps_the_predecessor",
         "collection_format_retires_directory_without_rewriting_inventory",
-        "indexed_row_read_failure_leaves_collection_unpublished"
+        "indexed_row_read_failure_leaves_collection_unpublished",
+        "empty_chunk_summary_survives_reference_publication_replay"
       ]
     },
     "IH-MAP-TRACE-1": {
@@ -1991,6 +2006,168 @@
       "package": "ironhorse-store-sqlite",
       "source": "rust/endo/ironhorse-store-sqlite/tests/mutable_map_format.rs",
       "suite": "mutable_map_format"
+    },
+    "value::chunk_free_summary_tests::aligned_append_leaves_the_previous_extent_cold": {
+      "case": "value::chunk_free_summary_tests::aligned_append_leaves_the_previous_extent_cold",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "kind": "lib",
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/value.rs",
+        "rust/engine/spec/registries/native-wake-startup.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/value/chunk_free_summary_tests.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "value::chunk_free_summary_tests::empty_summary_skips_header_reads_but_loads_the_partial_append_extent": {
+      "case": "value::chunk_free_summary_tests::empty_summary_skips_header_reads_but_loads_the_partial_append_extent",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "kind": "lib",
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/value.rs",
+        "rust/engine/spec/registries/native-wake-startup.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/value/chunk_free_summary_tests.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "value::chunk_free_summary_tests::interrupted_header_walk_does_not_certify_partial_knowledge": {
+      "case": "value::chunk_free_summary_tests::interrupted_header_walk_does_not_certify_partial_knowledge",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "kind": "lib",
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/value.rs",
+        "rust/engine/spec/registries/native-wake-startup.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/value/chunk_free_summary_tests.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "value::chunk_free_summary_tests::local_compaction_invalidates_empty_summary_and_full_compaction_reestablishes_it": {
+      "case": "value::chunk_free_summary_tests::local_compaction_invalidates_empty_summary_and_full_compaction_reestablishes_it",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "kind": "lib",
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/value.rs",
+        "rust/engine/spec/registries/native-wake-startup.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/value/chunk_free_summary_tests.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "value::chunk_free_summary_tests::unproved_holes_keep_smallest_fit_ties_splits_and_exact_reuse": {
+      "case": "value::chunk_free_summary_tests::unproved_holes_keep_smallest_fit_ties_splits_and_exact_reuse",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "kind": "lib",
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/value.rs",
+        "rust/engine/spec/registries/native-wake-startup.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/value/chunk_free_summary_tests.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "value::dirty_tests::chunk_compaction_discards_dirty_extents_past_the_new_tail": {
+      "case": "value::dirty_tests::chunk_compaction_discards_dirty_extents_past_the_new_tail",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "kind": "lib",
+      "helpers": [
+        "rust/engine/spec/registries/native-wake-startup.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/value.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "value::dirty_tests::chunk_sparse_dirt_survives_refresh_and_controls_eviction": {
+      "case": "value::dirty_tests::chunk_sparse_dirt_survives_refresh_and_controls_eviction",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "kind": "lib",
+      "helpers": [
+        "rust/engine/spec/registries/native-wake-startup.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/value.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "empty_chunk_summary_survives_reference_publication_replay": {
+      "case": "empty_chunk_summary_survives_reference_publication_replay",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/value.rs",
+        "rust/engine/ironhorse-snapshot/src/machine.rs",
+        "rust/engine/ironhorse-snapshot/src/store.rs",
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs",
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/spec/registries/native-wake-startup.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_chunk_allocation.rs",
+      "suite": "ironhorse_chunk_allocation"
+    },
+    "sqlite_chunk_summary_falls_back_when_missing_or_mismatched": {
+      "case": "sqlite_chunk_summary_falls_back_when_missing_or_mismatched",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/value.rs",
+        "rust/engine/ironhorse-snapshot/src/machine.rs",
+        "rust/engine/ironhorse-snapshot/src/store.rs",
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs",
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/spec/registries/native-wake-startup.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_chunk_allocation.rs",
+      "suite": "ironhorse_chunk_allocation"
     }
   }
 }

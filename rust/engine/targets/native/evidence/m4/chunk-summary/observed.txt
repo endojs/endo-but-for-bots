@@ -1,0 +1,20 @@
+case store=memory blocks=1 summary=valid
+checkpoint bootstrap_chunk_rows=3 incremental_chunk_rows=1
+result raw=4557905 whole=69 gross=4557905 dispatches=60 effects=070b01 reopened=010b
+case store=sqlite blocks=1 summary=valid
+result raw=4557905 whole=69 gross=4557905 dispatches=60 effects=070b01 reopened=010b
+case store=memory blocks=64 summary=valid
+checkpoint bootstrap_chunk_rows=66 incremental_chunk_rows=1
+result raw=4557905 whole=69 gross=4557905 dispatches=60 effects=070b01 reopened=010b
+case store=sqlite blocks=64 summary=valid
+result raw=4557905 whole=69 gross=4557905 dispatches=60 effects=070b01 reopened=010b
+case store=sqlite blocks=64 summary=Valid
+result raw=4557905 whole=69 effects=070b01 chunk_rows=4 chunk_bytes=223858
+case store=sqlite blocks=64 summary=Missing
+result raw=4557905 whole=69 effects=070b01 chunk_rows=68 chunk_bytes=4418162
+case store=sqlite blocks=64 summary=Epoch
+result raw=4557905 whole=69 effects=070b01 chunk_rows=68 chunk_bytes=4418162
+case store=sqlite blocks=64 summary=Token
+result raw=4557905 whole=69 effects=070b01 chunk_rows=68 chunk_bytes=4418162
+case store=sqlite blocks=64 summary=Geometry
+result raw=4557905 whole=69 effects=070b01 chunk_rows=68 chunk_bytes=4418162

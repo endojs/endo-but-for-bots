@@ -303,6 +303,43 @@ DELIVERY_CASES = {
 }
 GUEST_ROOT_SMALL = "persisted_guest_root_preserves_indexed_map_identity_after_reopen"
 GUEST_ROOT_LARGE = "million_entry_guest_root_preserves_indexed_map_identity_after_reopen"
+CHUNK_SUMMARY_SOURCE = f"{VM}/src/value/chunk_free_summary_tests.rs"
+CHUNK_SUMMARY_SUITE = "ironhorse_chunk_allocation"
+CHUNK_SUMMARY_PREFIX = "value::chunk_free_summary_tests::"
+CHUNK_SUMMARY_READS = {
+    CHUNK_SUMMARY_PREFIX + name for name in (
+        "aligned_append_leaves_the_previous_extent_cold",
+        "empty_summary_skips_header_reads_but_loads_the_partial_append_extent",
+        "interrupted_header_walk_does_not_certify_partial_knowledge",
+    )
+}
+CHUNK_SUMMARY_UNITS = CHUNK_SUMMARY_READS | {
+    CHUNK_SUMMARY_PREFIX + "local_compaction_invalidates_empty_summary_and_full_compaction_reestablishes_it",
+    CHUNK_SUMMARY_PREFIX + "unproved_holes_keep_smallest_fit_ties_splits_and_exact_reuse",
+}
+CHUNK_DIRTY_CASES = {
+    "value::dirty_tests::chunk_compaction_discards_dirty_extents_past_the_new_tail",
+    "value::dirty_tests::chunk_sparse_dirt_survives_refresh_and_controls_eviction",
+}
+CHUNK_SUMMARY_REPLAY = "empty_chunk_summary_survives_reference_publication_replay"
+CHUNK_SUMMARY_CONSUMERS = {
+    CHUNK_SUMMARY_REPLAY,
+    "sqlite_chunk_summary_falls_back_when_missing_or_mismatched",
+}
+CHUNK_SUMMARY_REQUIREMENTS = {
+    "IH-WAKE-ACCOUNTING-1": CHUNK_SUMMARY_READS | CHUNK_SUMMARY_CONSUMERS,
+    "IH-WAKE-QUIET-1": CHUNK_SUMMARY_UNITS | CHUNK_DIRTY_CASES | CHUNK_SUMMARY_CONSUMERS,
+    "IH-MAP-PUBLISH-1": {CHUNK_SUMMARY_REPLAY},
+}
+CHUNK_SUMMARY_CONTRACT = "rust/engine/spec/registries/native-wake-startup.md"
+CHUNK_SUMMARY_HELPERS = [
+    f"{VM}/src/value.rs",
+    "rust/engine/ironhorse-snapshot/src/machine.rs",
+    "rust/engine/ironhorse-snapshot/src/store.rs",
+    f"{SQLITE}/src/lib.rs",
+    "rust/endo/src/ironhorse_delivery.rs",
+    CHUNK_SUMMARY_CONTRACT,
+]
 RECLAMATION_CASES = {
     "IH-RECLAIM-ATOMIC-1": {
         "reclaiming_collection_requires_its_own_format_and_no_attached_vm",
@@ -467,10 +504,13 @@ MAP_CONTROL_SUITES = {
         "a_corrupt_selected_marker_refuses_instead_of_becoming_a_miss",
     },
     "value.rs": {
+        *CHUNK_DIRTY_CASES,
         "value::dirty_tests::point_slot_fault_isolates_reads_from_neighbor_records",
         "value::dirty_tests::point_slot_writes_preserve_cold_tail_and_exact_export",
         "value::dirty_tests::point_slot_eviction_waits_for_the_authoritative_checkpoint",
     },
+    "value/chunk_free_summary_tests.rs": CHUNK_SUMMARY_UNITS,
+    CHUNK_SUMMARY_SUITE: CHUNK_SUMMARY_CONSUMERS,
     "interp/tests.rs": {"interp::tests::indexed_map_marks_only_current_entries_of_live_owners"},
 }
 MAP_CONTROL_RECIPE = "recipes/native-map-controls.json"
@@ -739,6 +779,12 @@ def audit_recipe(recipe, owned, witness_modes=MODES, review=None):
                  if case in obligation.get("map_controls", [])} ==
                 {"IH-MAP-KEY-1", "IH-WAKE-ACCOUNTING-1", "IH-WAKE-RELEASE-1"},
                 f"{case}: incorrect guest root witness mapping")
+    chunk_cases = set().union(*CHUNK_SUMMARY_REQUIREMENTS.values())
+    require({
+        req: set(obligation["map_controls"]) & chunk_cases
+        for req, obligation in requirements.items()
+        if chunk_cases.intersection(obligation.get("map_controls", []))
+    } == CHUNK_SUMMARY_REQUIREMENTS, "incorrect chunk summary witness mapping")
     mappings = {**owned, **(review or {})}
     for path, mapping in mappings.items():
         ids = mapping["requirements"]
@@ -763,7 +809,13 @@ def witness_paths(witness):
 
 def audit_map_control(name, witness):
     suite = next(suite for suite, cases in MAP_CONTROL_SUITES.items() if name in cases)
-    if suite == "number_overlay":
+    if suite == CHUNK_SUMMARY_SUITE:
+        expected = {
+            "case": name, "features": ["native-delivery"], "helpers": CHUNK_SUMMARY_HELPERS,
+            "lock": "Cargo.lock", "manifest": "Cargo.toml", "package": "endo",
+            "source": f"rust/endo/tests/{suite}.rs", "suite": suite,
+        }
+    elif suite == "number_overlay":
         expected = {
             "case": name, "cwd": "rust/engine", "features": ["consensus"],
             "lock": "rust/engine/Cargo.lock", "manifest": "rust/engine/Cargo.toml",
@@ -848,6 +900,10 @@ def audit_map_control(name, witness):
             "package": "ironhorse-vm", "source": f"{VM}/src/{suite}",
             "suite": "ironhorse_vm", "target_source": f"{VM}/src/lib.rs",
         }
+        if name in CHUNK_SUMMARY_UNITS:
+            expected["helpers"] = [f"{VM}/src/value.rs", CHUNK_SUMMARY_CONTRACT]
+        elif name in CHUNK_DIRTY_CASES:
+            expected["helpers"] = [CHUNK_SUMMARY_CONTRACT]
     else:
         expected = {
             "case": name, "features": ["ironhorse-vm/consensus"],

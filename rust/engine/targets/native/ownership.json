@@ -799,7 +799,8 @@
         "IH-RSM-PROXY-1",
         "IH-U8H-RESUME-1",
         "IH-WAKE-ACCOUNTING-1",
-        "IH-WAKE-POINT-1"
+        "IH-WAKE-POINT-1",
+        "IH-WAKE-QUIET-1"
       ]
     },
     "rust/engine/ironhorse-snapshot/src/store_file.rs": {
@@ -1747,7 +1748,16 @@
         "IH-MAP-KEY-1",
         "IH-MAP-TRACE-1",
         "IH-U8H-WORK-1",
-        "IH-WAKE-POINT-1"
+        "IH-WAKE-ACCOUNTING-1",
+        "IH-WAKE-POINT-1",
+        "IH-WAKE-QUIET-1"
+      ]
+    },
+    "rust/engine/ironhorse-vm/src/value/chunk_free_summary_tests.rs": {
+      "owner": "ironhorse-vm",
+      "requirements": [
+        "IH-WAKE-ACCOUNTING-1",
+        "IH-WAKE-QUIET-1"
       ]
     },
     "rust/engine/rust-toolchain.toml": {
@@ -2985,6 +2995,33 @@
       "requirements": [
         "IH-WAKE-ACCOUNTING-1",
         "IH-WAKE-FIXTURE-1"
+      ]
+    },
+    "rust/endo/tests/ironhorse_chunk_allocation.rs": {
+      "scope": "retained-review",
+      "owner": "M4 chunk allocation",
+      "requirements": [
+        "IH-MAP-PUBLISH-1",
+        "IH-WAKE-ACCOUNTING-1",
+        "IH-WAKE-QUIET-1"
+      ]
+    },
+    "rust/engine/targets/native/evidence/m4/chunk-summary/README.md": {
+      "scope": "retained-review",
+      "owner": "M4 chunk allocation",
+      "requirements": [
+        "IH-MAP-PUBLISH-1",
+        "IH-WAKE-ACCOUNTING-1",
+        "IH-WAKE-QUIET-1"
+      ]
+    },
+    "rust/engine/targets/native/evidence/m4/chunk-summary/observed.txt": {
+      "scope": "retained-review",
+      "owner": "M4 chunk allocation",
+      "requirements": [
+        "IH-MAP-PUBLISH-1",
+        "IH-WAKE-ACCOUNTING-1",
+        "IH-WAKE-QUIET-1"
       ]
     }
   }
