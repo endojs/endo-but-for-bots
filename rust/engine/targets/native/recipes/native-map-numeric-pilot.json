@@ -1,0 +1,64 @@
+{
+  "id": "native-map-numeric-pilot",
+  "state": "provisional",
+  "activation": "planned",
+  "scope": "Fresh-process fixed-width Number lookup through built-in Map dispatch on memory and native SQLite comparison tuples. M4 gate acceptance remains open.",
+  "observation_packet": [
+    "spec/nodes/native-selective-wake.md",
+    "spec/registries/native-map-vectors.md",
+    "spec/registries/native-map-pilot-harness.md"
+  ],
+  "requirements": {
+    "IH-WAKE-FIXTURE-1": {
+      "node": "native-selective-wake",
+      "pending": "Freeze and observe both committed sizes and independent expected markers."
+    },
+    "IH-WAKE-POINT-1": {
+      "node": "native-selective-wake",
+      "pending": "Observe body isolation on all numeric hits and misses and reject co-resident payload and stock COLL controls."
+    },
+    "IH-WAKE-ACCOUNTING-1": {
+      "node": "native-selective-wake",
+      "pending": "Freeze per-layer trace and observe bounds through close, including negative controls and deferred work."
+    }
+  },
+  "historical_controls": {
+    "stock_coll": "targets/native/evidence/unpatched-map.txt",
+    "indexed_co_resident_page": "targets/native/evidence/map-witnesses.txt.gz"
+  },
+  "registration": "Bind the actual build, source, exact executable, named cases and digests after the independent harness exists. The gate reports planned impact only.",
+  "deferred_requirements": {
+    "IH-WAKE-QUIET-1": {
+      "node": "native-selective-wake",
+      "pending": "Observe open, lookup and close without deferred scanning, hydration or collection."
+    },
+    "IH-WAKE-RELEASE-1": {
+      "node": "native-selective-wake",
+      "pending": "Observe authorized recovery and release from the committed marker through the successor consumer."
+    },
+    "IH-MAP-KEY-1": {
+      "node": "native-durable-map",
+      "pending": "Observe SameValueZero key semantics through durable identity and restart."
+    },
+    "IH-MAP-EDIT-1": {
+      "node": "native-durable-map",
+      "pending": "Observe ordered Map edits and their bounded durable mutation work."
+    },
+    "IH-MAP-ITER-1": {
+      "node": "native-durable-map",
+      "pending": "Observe iteration and disposal across edits, restart and compatibility cases."
+    },
+    "IH-MAP-PUBLISH-1": {
+      "node": "native-durable-map",
+      "pending": "Observe atomic Map generation, frontier, effects and receipt publication with retry."
+    },
+    "IH-MAP-TRACE-1": {
+      "node": "native-durable-map",
+      "pending": "Compare retained Map edges with an exact tracing oracle."
+    },
+    "IH-MAP-FORMAT-1": {
+      "node": "native-durable-map",
+      "pending": "Observe supported formats and deterministic refusal of corrupt or mismatched layouts."
+    }
+  }
+}

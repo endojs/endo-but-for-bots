@@ -48,6 +48,10 @@ DELIVERY_CASES = {
     "publication::tests::publication_faults_and_disposition",
 }
 MODES = ("smoke", "pilot", "delivery")
+MAP_PLAN = "recipes/native-map-numeric-pilot.json"
+MAP_PILOT_REQUIREMENTS = {
+    "IH-WAKE-FIXTURE-1", "IH-WAKE-POINT-1", "IH-WAKE-ACCOUNTING-1",
+}
 BASELINE = "372e6adc087e4ca66700caa6380001a5b6cffc73"
 BASELINE_DIGEST = "aa893217b4721c7d0f1f9bb8b56a1278fcb29fbc7c4efecc511a25d40386c87b"
 BUILD_INPUTS = {
@@ -138,6 +142,17 @@ def audit_inventory(inventory, current):
     declared = owned.keys() | inherited.keys()
     require(declared == current, f"unowned paths: {sorted(current - declared)}; "
             f"stale entries: {sorted(declared - current)}")
+    for path, mapping in inventory["review_paths"].items():
+        require(path not in declared, f"review path already in production inventory: {path}")
+        relative_path = Path(path)
+        require(relative_path.parts[:2] in (("rust", "engine"), ("rust", "endo"))
+                and ".." not in relative_path.parts, f"invalid review path: {path}")
+        source = ROOT / path
+        require(not source.is_symlink(), f"symlink in review inventory: {path}")
+        scope = mapping["scope"]
+        require((scope == "retained-review" and source.is_file())
+                or (scope == "prospective-source" and not source.exists()),
+                f"review path does not match its scope: {path}")
     changed = []
     for path, blob in inherited.items():
         source = ROOT / path
@@ -148,7 +163,7 @@ def audit_inventory(inventory, current):
     require(not changed, f"changed unmapped production paths: {changed}")
 
 
-def audit_recipe(recipe, owned, witness_modes=MODES):
+def audit_recipe(recipe, owned, witness_modes=MODES, review=None):
     requirements = recipe["requirements"]
     require(recipe["state"] == "provisional", "this gate has only provisional evidence")
     expected = {
@@ -177,11 +192,12 @@ def audit_recipe(recipe, owned, witness_modes=MODES):
     named = {name for names in delivery.values() for name in names}
     require(named == recipe["delivery"].keys() == DELIVERY_CASES and
             all(delivery.values()), "required delivery controls missing or mapped differently")
-    for path, mapping in owned.items():
+    mappings = {**owned, **(review or {})}
+    for path, mapping in mappings.items():
         ids = mapping["requirements"]
         require(mapping["owner"] and ids and set(ids) <= requirements.keys(),
                 f"invalid owner or recipe mapping: {path}")
-    covered = {item for mapping in owned.values() for item in mapping["requirements"]}
+    covered = {item for mapping in mappings.values() for item in mapping["requirements"]}
     require(covered == requirements.keys(), "requirements and ownership mapping disagree")
     for req, obligation in requirements.items():
         node = obligation["node"]
@@ -251,6 +267,27 @@ def native_recipe():
                 "pending": f"{inherited['pending']} {obligation['pending']}",
             }
         requirements[req] = obligation
+    plan = read_json(NATIVE / MAP_PLAN)
+    require(plan.keys() == {
+        "id", "state", "activation", "scope", "observation_packet", "requirements",
+        "deferred_requirements", "historical_controls", "registration",
+    } and plan["id"] == "native-map-numeric-pilot"
+        and plan["state"] == "provisional" and plan["activation"] == "planned",
+        "native Map recipe must remain a planning recipe until executable registration")
+    pilot = plan["requirements"]
+    deferred = plan["deferred_requirements"]
+    require(pilot.keys() == MAP_PILOT_REQUIREMENTS
+            and not (pilot.keys() & deferred.keys() or
+                     (pilot.keys() | deferred.keys()) & requirements.keys()),
+            "invalid or overlapping native Map planning requirements")
+    for section, status in ((pilot, "planned"), (deferred, "deferred")):
+        for req, obligation in section.items():
+            require(obligation.keys() == {"node", "pending"},
+                    f"{req}: native Map planning requirement cannot register a witness")
+            requirements[req] = {
+                **obligation,
+                "map_plan": {"recipe": f"targets/native/{MAP_PLAN}", "status": status},
+            }
     return {**hardening, "delivery": delivery["delivery"], "requirements": requirements}
 
 
@@ -258,7 +295,7 @@ def load(witness_modes=MODES):
     inventory = read_json(NATIVE / "ownership.json")
     recipe = native_recipe()
     audit_inventory(inventory, current_sources())
-    audit_recipe(recipe, inventory["owned_paths"], witness_modes)
+    audit_recipe(recipe, inventory["owned_paths"], witness_modes, inventory["review_paths"])
     return inventory, recipe
 
 
@@ -424,6 +461,7 @@ def verify(output, recipe, mode="smoke"):
 
 def impact(query, inventory, recipe):
     owned = inventory["owned_paths"]
+    review = inventory["review_paths"]
     requirements = recipe["requirements"]
     cited = {
         req for req, obligation in requirements.items()
@@ -432,8 +470,9 @@ def impact(query, inventory, recipe):
     }
     if query in requirements:
         direct = {query}
-    elif query in owned or cited:
-        direct = set(owned.get(query, {}).get("requirements", [])) | cited
+    elif query in owned or query in review or cited:
+        mapping = owned.get(query, review.get(query, {}))
+        direct = set(mapping.get("requirements", [])) | cited
     elif query in inventory["inherited_unmapped"]:
         raise GateError(f"inherited production path has no mapped witness: {query}")
     else:
@@ -480,6 +519,13 @@ def impact(query, inventory, recipe):
                     for name in requirements[req].get("delivery", [])
                 },
                 "pending_witness": requirements[req]["pending"],
+                **({
+                    "map_plan": requirements[req]["map_plan"],
+                    "review_paths": {
+                        path: {"owner": mapping["owner"], "scope": mapping["scope"]}
+                        for path, mapping in review.items() if req in mapping["requirements"]
+                    },
+                } if "map_plan" in requirements[req] else {}),
             }
             for req in sorted(affected)
         },

@@ -27,6 +27,44 @@ class InventoryTests(unittest.TestCase):
         with self.assertRaisesRegex(workflow.GateError, "unowned paths"):
             workflow.audit_inventory(self.inventory, current)
 
+    def test_prospective_source_requires_production_ownership(self):
+        path = "rust/engine/ironhorse-vm/src/trial_map.rs"
+        self.assertEqual(self.inventory["review_paths"][path]["scope"], "prospective-source")
+        with self.assertRaisesRegex(workflow.GateError, "unowned paths"):
+            workflow.audit_inventory(self.inventory, self.current | {path})
+
+    def test_numeric_map_plan_has_no_executable_witnesses(self):
+        for requirement in workflow.MAP_PILOT_REQUIREMENTS:
+            obligation = self.recipe["requirements"][requirement]
+            self.assertEqual(obligation["map_plan"]["status"], "planned")
+            self.assertTrue(set(workflow.MODES).isdisjoint(obligation))
+        self.assertEqual(self.recipe["requirements"]["IH-MAP-EDIT-1"]["map_plan"]["status"],
+                         "deferred")
+
+    def test_numeric_map_plan_refuses_executable_registration(self):
+        read_json = workflow.read_json
+
+        def altered_plan(path):
+            recipe = read_json(path)
+            if path == workflow.NATIVE / workflow.MAP_PLAN:
+                recipe["requirements"]["IH-WAKE-POINT-1"]["pilot"] = ["prospective-case"]
+            return recipe
+
+        with patch.object(workflow, "read_json", altered_plan):
+            with self.assertRaisesRegex(workflow.GateError, "cannot register a witness"):
+                workflow.native_recipe()
+
+    def test_numeric_map_plan_impact(self):
+        path = "rust/engine/ironhorse-vm/src/value.rs"
+        result = workflow.impact(path, self.inventory, self.recipe)
+        self.assertIn("IH-WAKE-POINT-1", result["direct"])
+        point = result["requirements"]["IH-WAKE-POINT-1"]
+        self.assertEqual(point["map_plan"]["status"], "planned")
+        self.assertEqual(point["pilot_witness"], {})
+        self.assertIn(path, point["owned_paths"])
+        prospective = "rust/engine/ironhorse-vm/src/trial_map.rs"
+        self.assertEqual(point["review_paths"][prospective]["scope"], "prospective-source")
+
     def test_removed_adapter_from_scan(self):
         missing = "rust/endo/src/ironhorse_engine.rs"
         self.assertIn(missing, self.current)

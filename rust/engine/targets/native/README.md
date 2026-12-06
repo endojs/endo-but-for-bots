@@ -92,3 +92,26 @@ python3 "$gate" verify "$out/delivery" --m3
 These controls produce provisional integration observations.
 The [review inventory](../../spec/registries/native-delivery-review.md) still governs packet
 isolation, independent evidence and qualification.
+
+## Plan the numeric Map pilot
+
+The [numeric pilot recipe](recipes/native-map-numeric-pilot.json) plans a two-scale,
+fresh-process Number lookup through built-in Map dispatch on memory and native SQLite.
+Use the [pilot observation interface](../../spec/registries/native-map-pilot-harness.md)
+for independent checks and the [M4 review ledger](../../spec/registries/native-map-review.md)
+for the affected surfaces and retained controls.
+The ownership inventory marks retained review paths and prospective source paths explicitly.
+Promote a prospective source to production ownership when adding it.
+
+```sh
+python3 "$gate" impact IH-WAKE-POINT-1
+python3 "$gate" impact rust/engine/ironhorse-vm/src/value.rs
+rust/engine/spec/specgraph trace IH-WAKE-POINT-1
+```
+
+Audit and impact read the plan. Executing a numeric pilot requires an independent driver,
+exact case registration and an execution fingerprint.
+The complete [selective wake contract](../../spec/nodes/native-selective-wake.md) also requires
+consumer-routed identity keys, a committed marker and authorized reference recovery.
+[Durable Map](../../spec/nodes/native-durable-map.md) has separate edit, iteration, publication,
+tracing and compatibility witnesses.
