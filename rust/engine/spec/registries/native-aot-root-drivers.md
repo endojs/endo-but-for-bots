@@ -24,7 +24,8 @@ A mapped child continues to accept only its context-1 profile-3 artifacts.
 
 Reconstruct every capture and catch table from ordinary bytecode.
 Compare the entire metadata section, including entries without a handler.
-Only the reviewed root-driver instruction transfers qualify for profile 4.
+The [value transfers](native-aot-root-driver-values.md) and
+[handler transfers](native-aot-root-driver-handlers.md) define profile 4.
 One cold admission budget covers artifacts verified for the root, the mapped catalog
 and the restored callables, including any repeated verifications.
 Apply the packet's byte and work caps to their sum and its scratch cap to each verification.

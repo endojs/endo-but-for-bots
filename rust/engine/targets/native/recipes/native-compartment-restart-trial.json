@@ -307,11 +307,15 @@
     "root_drivers": [
       "../endo/ironhorse-store-sqlite/src/bin/ih_aot_child_restart.rs",
       "ironhorse-runtime/src/bin/ih_aot_rooted_compile.rs",
+      "ironhorse-runtime/tests/root_driver_artifact.rs",
       "ironhorse-vm/src/aot.rs",
       "ironhorse-vm/src/aot/catalog.rs",
       "ironhorse-vm/src/aot/rooted.rs",
+      "spec/registries/native-aot-root-driver-handlers.md",
+      "spec/registries/native-aot-root-driver-values.md",
       "spec/registries/native-aot-root-drivers.md",
       "targets/native/fixtures/native-aot-child-delivery/ordinary.json",
+      "targets/native/fixtures/native-aot-child-delivery/ordinary.md",
       "targets/native/fixtures/native-aot-child-delivery/run.py"
     ]
   },
