@@ -378,6 +378,148 @@ mod prepared_iterator_tests {
     }
 
     #[test]
+    fn native_relink_prepares_only_certified_suffixes() {
+        let mut proved = locked_machine();
+        let mut lower = locked_machine();
+        let mut missing = locked_machine();
+        lower.installed_names_len -= 1;
+        let object_id = *missing.symbol_ids.get("Object").unwrap();
+        assert!(missing.environment.binding_names.remove(&object_id));
+        missing.environment.may_have_unrecorded_global_properties = true;
+        let names = [SymbolName::from("readySurfaceRelink")];
+        let code = [Opcode::XS_CODE_END as u8];
+        for (machine, expected_lookups) in [(&mut proved, 0), (&mut lower, 1), (&mut missing, 1)] {
+            let lookups = machine.intrinsic_link_slots.lookup_requests.get();
+            let floor = machine.installed_names_len;
+            machine.relink_native_delivery(&code, &names).unwrap();
+            assert!(machine.installed_names_len > floor);
+            assert_eq!(machine.installed_names_len, machine.symbol_names.len());
+            assert_eq!(
+                machine.intrinsic_link_slots.lookup_requests.get(),
+                lookups + expected_lookups
+            );
+        }
+        assert!(missing.environment.binding_names.contains(&object_id));
+        assert_eq!(
+            proved.environment.binding_names,
+            missing.environment.binding_names
+        );
+    }
+
+    #[test]
+    fn native_relink_installs_pending_method_before_guest_dispatch() {
+        let (code, symbols) = ironhorse_compile::compile_atoms(
+            "const target = { probe: 7 };
+             const handler = new Map();
+             handler.set(target, 31);
+             new Proxy(target, handler).probe;",
+        )
+        .unwrap();
+        let names = crate::parse_symbols(&symbols);
+        let setup = || {
+            let mut vm = Interp::new();
+            vm.link_intrinsics(&names);
+            assert!(!vm.symbol_ids.contains_key("get"));
+            vm.intern_key_unmetered("get").unwrap();
+            assert!(vm.installed_names_len < vm.symbol_names.len());
+            vm
+        };
+        let mut native = setup();
+        let linked = native.relink_native_delivery(&code, &names).unwrap();
+        let installed = native.run(&linked);
+        assert!(installed.completed);
+        assert_eq!(installed.result, "31");
+
+        let skipped = setup().run(&code);
+        assert!(skipped.completed);
+        assert_eq!(skipped.result, "7");
+    }
+
+    #[test]
+    fn positional_relink_repairs_special_ids_and_keeps_template_order() {
+        fn setup() -> (Interp, u16) {
+            let mut vm = Interp::new();
+            vm.link_intrinsics(&["anchor".into()]);
+            let input = vm.intern_key_unmetered("input").unwrap();
+            assert_eq!(vm.regexp_result_ids.input, Some(input));
+            assert!(!vm.symbol_ids.contains_key("hasIndices"));
+            let anchor = *vm.symbol_ids.get("anchor").unwrap();
+            vm.regexp_result_ids.input = Some(anchor);
+            vm.prototype_key_id = Some(anchor);
+            (vm, input)
+        }
+        let (mut native, input) = setup();
+        let (mut generic, _) = setup();
+        let (mut reference, _) = setup();
+        // Latch the inverse as nonpositional without leaving a stale
+        // mapping. This forces the real historical binder on a matched
+        // realm, without exposing a reference mode in the product.
+        let anchor = *reference.symbol_ids.get("anchor").unwrap();
+        reference.symbol_ids.insert("anchor", 0);
+        reference.symbol_ids.insert("anchor", anchor);
+        assert!(!reference.symbol_ids.is_positional());
+        let before = native.symbol_names.len();
+        let (code, symbols) = ironhorse_compile::compile_atoms(
+            "function tag(s) { return s[0]; } tag`left`; tag`right`;",
+        )
+        .unwrap();
+        let mut names = crate::parse_symbols(&symbols);
+        let surrogate = SymbolName::from_units(&[0xd800]);
+        names.extend([
+            "hasIndices".into(),
+            surrogate.clone(),
+            "hasIndices".into(),
+            surrogate.clone(),
+        ]);
+        let linked = native.relink_native_delivery(&code, &names).unwrap();
+        for (code, vm) in [
+            (generic.relink_crank(&code, &names).unwrap(), &generic),
+            (reference.relink_crank(&code, &names).unwrap(), &reference),
+        ] {
+            assert_eq!(linked, code);
+            assert_eq!(native.program_symbol_names(), vm.program_symbol_names());
+            assert_eq!(native.installed_names_floor(), vm.installed_names_floor());
+            assert_eq!(native.regexp_result_ids.input, vm.regexp_result_ids.input);
+            assert_eq!(native.prototype_key_id, vm.prototype_key_id);
+            assert_eq!(
+                native.regexp_getter_ids.has_indices,
+                vm.regexp_getter_ids.has_indices
+            );
+            assert_eq!(native.slots.records(), vm.slots.records());
+        }
+        assert_eq!(native.regexp_result_ids.input, Some(input));
+        assert_eq!(
+            native.prototype_key_id,
+            native.symbol_ids.get("prototype").copied()
+        );
+        assert_eq!(
+            native.regexp_getter_ids.has_indices,
+            native.symbol_ids.get("hasIndices").copied()
+        );
+        let history = native.program_symbol_names();
+        let suffix = &history[before..];
+        let surrogate_position = suffix.iter().position(|name| *name == surrogate).unwrap();
+        assert_eq!(suffix[surrogate_position - 1], "hasIndices");
+        assert_eq!(
+            native.symbol_ids.get(&surrogate),
+            Some(&((before + surrogate_position + 1) as u16))
+        );
+        let site_prefix = SymbolName::from("\0ironhorse-template-site:");
+        assert_eq!(
+            suffix
+                .iter()
+                .filter(|name| name.as_bytes().starts_with(site_prefix.as_bytes()))
+                .count(),
+            2
+        );
+        assert_eq!(suffix.iter().filter(|name| **name == surrogate).count(), 1);
+        assert_eq!(
+            suffix.iter().filter(|name| **name == "hasIndices").count(),
+            1
+        );
+    }
+
+    #[test]
     fn append_only_relink_retains_certificate_but_general_binding_invalidates_it() {
         let mut vm = locked_machine();
         let (code, names) = ironhorse_compile::compile_atoms("readySurfaceRelink;").unwrap();
@@ -469,6 +611,37 @@ impl Default for IntrinsicLinkSlots {
     }
 }
 
+// One vocabulary for positional rebinding and the runtime additive caches.
+macro_rules! special_name_ids {
+    ($vm:ident, $assign:ident) => {
+        $assign!($vm.length_id, "length");
+        $assign!($vm.name_id, "name");
+        $assign!($vm.value_id, "value");
+        $assign!($vm.done_id, "done");
+        $assign!($vm.size_id, "size");
+        $assign!($vm.byte_length_id, "byteLength");
+        $assign!($vm.byte_offset_id, "byteOffset");
+        $assign!($vm.buffer_id, "buffer");
+        $assign!($vm.then_id, "then");
+        $assign!($vm.constructor_id, "constructor");
+        $assign!($vm.last_index_id, "lastIndex");
+        $assign!($vm.regexp_getter_ids.source, "source");
+        $assign!($vm.regexp_getter_ids.flags, "flags");
+        $assign!($vm.regexp_getter_ids.global, "global");
+        $assign!($vm.regexp_getter_ids.ignore_case, "ignoreCase");
+        $assign!($vm.regexp_getter_ids.multiline, "multiline");
+        $assign!($vm.regexp_getter_ids.dot_all, "dotAll");
+        $assign!($vm.regexp_getter_ids.sticky, "sticky");
+        $assign!($vm.regexp_getter_ids.unicode, "unicode");
+        $assign!($vm.regexp_getter_ids.has_indices, "hasIndices");
+        $assign!($vm.regexp_getter_ids.unicode_sets, "unicodeSets");
+        $assign!($vm.regexp_result_ids.index, "index");
+        $assign!($vm.regexp_result_ids.input, "input");
+        $assign!($vm.regexp_result_ids.groups, "groups");
+        $assign!($vm.regexp_result_ids.indices, "indices");
+    };
+}
+
 impl Interp {
     fn link_function_info(&self, function: SlotIndex) -> Option<&FuncInfo> {
         intrinsic_link_observation::record(&self.intrinsic_link_slots.lookup_requests);
@@ -509,47 +682,32 @@ impl Interp {
         // already carries every string key the heap stores, and ids are
         // always positions. Nothing to seed: the symbol-key counter is
         // top-down and independent.
-        // Cache the program-local id of `length` (XS's `mxID(_length)`) so an
-        // `arr.length` get/set routes to the array length semantics.
-        self.length_id = names
-            .iter()
-            .position(|n| n == "length")
-            .map(|k| (k + 1) as u16);
-        let id_of = |want: &str| names.iter().position(|n| n == want).map(|k| (k + 1) as u16);
-        self.name_id = id_of("name");
-        self.value_id = id_of("value");
-        self.done_id = id_of("done");
-        self.size_id = id_of("size");
-        self.byte_length_id = id_of("byteLength");
-        self.byte_offset_id = id_of("byteOffset");
-        self.buffer_id = id_of("buffer");
-        self.then_id = id_of("then");
-        self.constructor_id = id_of("constructor");
-        self.prototype_key_id = id_of("prototype");
-        self.last_index_id = id_of("lastIndex");
-        self.regexp_getter_ids = RegExpGetterIds {
-            source: id_of("source"),
-            flags: id_of("flags"),
-            global: id_of("global"),
-            ignore_case: id_of("ignoreCase"),
-            multiline: id_of("multiline"),
-            dot_all: id_of("dotAll"),
-            sticky: id_of("sticky"),
-            unicode: id_of("unicode"),
-            has_indices: id_of("hasIndices"),
-            unicode_sets: id_of("unicodeSets"),
-        };
-        self.regexp_result_ids = RegExpResultIds {
-            index: id_of("index"),
-            input: id_of("input"),
-            groups: id_of("groups"),
-            indices: id_of("indices"),
-        };
+        self.rebind_special_ids(Some(names));
         // Record the program-local id for every name (first occurrence wins,
         // matching the compiler's numbering), so a native built-in can relink
         // a well-known property name (`message`, `name`, …) to the id the
         // compiler assigned it in this program.
         self.symbol_ids.bind(names);
+    }
+
+    // A full bind must read the authoritative positions, even when its
+    // historical reverse map contains stale entries. A checked positional
+    // append can instead get the same first IDs from the inverse directly.
+    fn rebind_special_ids(&mut self, positional_names: Option<&[SymbolName]>) {
+        let ids = &self.symbol_ids;
+        let first_id = |name: &str| match positional_names {
+            Some(names) => names.iter().position(|n| n == name).map(|i| (i + 1) as u16),
+            None => ids.get(name).copied(),
+        };
+        macro_rules! replace {
+            ($field:expr, $name:literal) => {
+                $field = first_id($name);
+            };
+        }
+        special_name_ids!(self, replace);
+        // The runtime additive path does not set this cache. Constructor
+        // prototype installation owns it there, unlike a full rebind.
+        self.prototype_key_id = first_id("prototype");
     }
 
     /// Fill any special-name id cache (`length_id`/`name_id`/… and the RegExp
@@ -588,31 +746,7 @@ impl Interp {
                 }
             };
         }
-        fill!(self.length_id, "length");
-        fill!(self.name_id, "name");
-        fill!(self.value_id, "value");
-        fill!(self.done_id, "done");
-        fill!(self.size_id, "size");
-        fill!(self.byte_length_id, "byteLength");
-        fill!(self.byte_offset_id, "byteOffset");
-        fill!(self.buffer_id, "buffer");
-        fill!(self.then_id, "then");
-        fill!(self.constructor_id, "constructor");
-        fill!(self.last_index_id, "lastIndex");
-        fill!(self.regexp_getter_ids.source, "source");
-        fill!(self.regexp_getter_ids.flags, "flags");
-        fill!(self.regexp_getter_ids.global, "global");
-        fill!(self.regexp_getter_ids.ignore_case, "ignoreCase");
-        fill!(self.regexp_getter_ids.multiline, "multiline");
-        fill!(self.regexp_getter_ids.dot_all, "dotAll");
-        fill!(self.regexp_getter_ids.sticky, "sticky");
-        fill!(self.regexp_getter_ids.unicode, "unicode");
-        fill!(self.regexp_getter_ids.has_indices, "hasIndices");
-        fill!(self.regexp_getter_ids.unicode_sets, "unicodeSets");
-        fill!(self.regexp_result_ids.index, "index");
-        fill!(self.regexp_result_ids.input, "input");
-        fill!(self.regexp_result_ids.groups, "groups");
-        fill!(self.regexp_result_ids.indices, "indices");
+        special_name_ids!(self, fill);
     }
 
     /// Bind the intrinsic constructors this program references into the
@@ -1866,7 +2000,7 @@ impl Interp {
     /// id already stored in heap slot records keeps its meaning), and
     /// every ID operand in the bytecode is rewritten through that map
     /// ([`crate::opcode::remap_ids`]; nested function bodies included).
-    /// On extension the derived caches re-bind exactly as boot does.
+    /// On extension the derived caches have the same IDs as at boot.
     ///
     /// Appended names and fresh tagged-template sites must fit below the
     /// symbol-key range with the engine reserve intact. Existing string
@@ -1934,6 +2068,10 @@ impl Interp {
             }
         }
 
+        let old_len = self.symbol_names.len();
+        let positional = self.symbol_ids.is_positional() && !self.id_space_exhausted;
+        let append_positionally = !self.shared_compartments && old_len != 0 && positional;
+
         let (site_order, accesses) = Self::template_site_accesses(bytecode)?;
         if crank_names == self.symbol_names.as_slice() {
             let mut remapped = bytecode.to_vec();
@@ -1942,12 +2080,10 @@ impl Interp {
             }
             *may_have_changed = true;
             self.apply_template_site_ids(&mut remapped, site_order, accesses)?;
-            self.install_pending_intrinsics();
+            self.prepare_pending_intrinsic_keys();
             return Ok(remapped);
         }
-        let old_len = self.symbol_names.len();
-        let first_positions = (!self.symbol_ids.is_positional() || self.id_space_exhausted)
-            .then(|| self.first_relink_ids(crank_names));
+        let first_positions = (!positional).then(|| self.first_relink_ids(crank_names));
         let mut novel_names = Vec::new();
         let mut novel_ids = std::collections::HashMap::new();
         let mut map: Vec<u16> = Vec::with_capacity(crank_names.len());
@@ -1998,37 +2134,46 @@ impl Interp {
         }
         *may_have_changed = true;
         if !novel_names.is_empty() {
-            let mut extended = self.symbol_names.clone();
             #[cfg(all(test, feature = "deterministic-math"))]
-            RELINK_WORK.with_borrow_mut(|work| {
-                work.historical_copies += extended.len();
-                work.novel_appends += novel_names.len();
-                work.full_rebinds += 1;
-            });
-            extended.extend(novel_names.into_iter().cloned());
-            // The table grew: re-derive the inverse table, the intern
-            // counter, and every name-keyed lookup-id cache. The
-            // install pass below then covers the appended ids along
-            // with any older above-floor backlog.
-            if old_len == 0 {
-                // Initial relinking must establish the implicit keys and
-                // current-layout marker, or restore mistakes this current
-                // machine for a legacy layout and changes allocation order.
-                self.link_intrinsics(&extended);
-                if self.id_space_exhausted {
-                    return Err(RelinkError::TableFull);
+            RELINK_WORK.with_borrow_mut(|work| work.novel_appends += novel_names.len());
+            if append_positionally {
+                // Each name has passed admission and occurs once in this
+                // suffix. Its next positional id agrees with the remap.
+                self.environment.globals_caught_up_at = None;
+                for name in novel_names {
+                    self.append_name_key(name);
                 }
+                // Repair every cached id, including stale Some entries,
+                // exactly as the historical full bind would.
+                self.rebind_special_ids(None);
             } else {
-                // This reconstruction preserves the entire certified prefix
-                // and appends only novel spellings. The generic binder cannot
-                // assume that relationship for its other callers.
-                let prepared = self.intrinsic_link_slots.prepared_iterator_surface;
-                self.bind_program_symbols(&extended);
-                self.intrinsic_link_slots.prepared_iterator_surface = prepared;
+                let mut extended = self.symbol_names.clone();
+                #[cfg(all(test, feature = "deterministic-math"))]
+                RELINK_WORK.with_borrow_mut(|work| {
+                    work.historical_copies += extended.len();
+                    work.full_rebinds += 1;
+                });
+                extended.extend(novel_names.into_iter().cloned());
+                if old_len == 0 {
+                    // Initial relinking must establish the implicit keys and
+                    // current-layout marker, or restore mistakes this current
+                    // machine for a legacy layout and changes allocation order.
+                    self.link_intrinsics(&extended);
+                    if self.id_space_exhausted {
+                        return Err(RelinkError::TableFull);
+                    }
+                } else {
+                    // This reconstruction preserves the entire certified prefix
+                    // and appends only novel spellings. The generic binder cannot
+                    // assume that relationship for its other callers.
+                    let prepared = self.intrinsic_link_slots.prepared_iterator_surface;
+                    self.bind_program_symbols(&extended);
+                    self.intrinsic_link_slots.prepared_iterator_surface = prepared;
+                }
             }
         }
         self.apply_template_site_ids(&mut remapped, site_order, accesses)?;
-        self.install_pending_intrinsics();
+        self.prepare_pending_intrinsic_keys();
         Ok(remapped)
     }
 

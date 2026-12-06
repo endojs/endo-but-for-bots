@@ -82,11 +82,29 @@ fn relink_work_is_independent_of_retained_names_for_known_artifacts() {
         assert_outcome(deliver(&mut vm, &novel), 3_084_720, 47, 38, 41);
         let work = take_relink_work();
         assert_eq!(work.artifact_lookups, 5);
-        assert_eq!(work.historical_copies, historical);
+        assert_eq!(work.historical_copies, 0);
         assert_eq!(work.historical_probes, 0);
         assert_eq!(work.historical_hash_bytes, 0);
         assert_eq!(work.novel_appends, 1);
-        assert_eq!(work.full_rebinds, 1);
+        assert_eq!(work.full_rebinds, 0);
+    }
+}
+
+#[test]
+fn generic_crank_keeps_positional_relink_receipts() {
+    let mut vm = machine(32);
+    for (input, raw, whole, dispatches, value) in
+        [(KNOWN, 2_461_336, 37, 29, 40), (NEW, 3_084_720, 47, 38, 41)]
+    {
+        let (code, names) = compile(input);
+        let code = vm.relink_crank(&code, &names).unwrap();
+        assert_outcome(
+            vm.run_native_delivery(Rc::from(code), LIMITS).unwrap(),
+            raw,
+            whole,
+            dispatches,
+            value,
+        );
     }
 }
 
@@ -183,7 +201,12 @@ fn relink_preserves_positional_ids_and_preflight_refusals() {
     let alias = nested_names.len() as u16;
     let code = crate::opcode::remap_ids(&code, |id| Some(if id == original { alias } else { id }))
         .unwrap();
+    let historical = vm.symbol_names.len();
+    take_relink_work();
     let outcome = deliver(&mut vm, &(code, nested_names));
+    let work = take_relink_work();
+    assert_eq!(work.full_rebinds, 1);
+    assert_eq!(work.historical_copies, historical);
     assert_eq!(outcome.completion, DeliveryCompletion::Return);
     assert_eq!(outcome.outputs[0].bytes, [5]);
     assert_eq!(

@@ -2190,6 +2190,87 @@
         "rust/engine/ironhorse-vm/src/interp/link.rs",
         "rust/endo/src/ironhorse_delivery.rs"
       ]
+    },
+    "interp::link::prepared_iterator_tests::native_relink_prepares_only_certified_suffixes": {
+      "case": "interp::link::prepared_iterator_tests::native_relink_prepares_only_certified_suffixes",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/symbols.rs",
+        "rust/engine/spec/registries/native-recovery-relink-work.md",
+        "rust/engine/ironhorse-vm/src/interp/property/keys.rs"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/interp/link.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "interp::link::prepared_iterator_tests::native_relink_installs_pending_method_before_guest_dispatch": {
+      "case": "interp::link::prepared_iterator_tests::native_relink_installs_pending_method_before_guest_dispatch",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/symbols.rs",
+        "rust/engine/spec/registries/native-recovery-relink-work.md",
+        "rust/engine/ironhorse-vm/src/interp/property/keys.rs"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/interp/link.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "interp::link::prepared_iterator_tests::positional_relink_repairs_special_ids_and_keeps_template_order": {
+      "case": "interp::link::prepared_iterator_tests::positional_relink_repairs_special_ids_and_keeps_template_order",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/symbols.rs",
+        "rust/engine/spec/registries/native-recovery-relink-work.md",
+        "rust/engine/ironhorse-vm/src/interp/property/keys.rs"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/interp/link.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "interp::tests::delivery_relink::generic_crank_keeps_positional_relink_receipts": {
+      "case": "interp::tests::delivery_relink::generic_crank_keeps_positional_relink_receipts",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/tests.rs",
+        "rust/engine/ironhorse-vm/src/interp/link.rs",
+        "rust/engine/ironhorse-vm/src/symbols.rs",
+        "rust/engine/spec/registries/native-recovery-relink-work.md"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/fixtures/delivery_relink.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
     }
   },
   "id": "native-delivery",
@@ -2360,7 +2441,11 @@
         "shared_ranges_keep_distinct_captures_and_segments_across_eager_restore",
         "combined_lookup_rejects_cross_profile_resume",
         "evaluators_bound_wrappers_and_accessors_restore_before_their_users",
-        "shared_admission_reports_specific_schema_and_queue_errors"
+        "shared_admission_reports_specific_schema_and_queue_errors",
+        "interp::link::prepared_iterator_tests::native_relink_prepares_only_certified_suffixes",
+        "interp::link::prepared_iterator_tests::native_relink_installs_pending_method_before_guest_dispatch",
+        "interp::link::prepared_iterator_tests::positional_relink_repairs_special_ids_and_keeps_template_order",
+        "interp::tests::delivery_relink::generic_crank_keeps_positional_relink_receipts"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -2443,7 +2528,11 @@
         "interp::delivery::host_admission_tests::delivery_host_admission_restored_and_reserved_owners",
         "interp::tests::delivery_relink::relink_preserves_positional_ids_and_preflight_refusals",
         "interp::tests::delivery_relink::relink_work_is_independent_of_retained_names_for_known_artifacts",
-        "relink_admission::known_and_novel_names_keep_their_prices_through_replay"
+        "relink_admission::known_and_novel_names_keep_their_prices_through_replay",
+        "interp::link::prepared_iterator_tests::native_relink_prepares_only_certified_suffixes",
+        "interp::link::prepared_iterator_tests::native_relink_installs_pending_method_before_guest_dispatch",
+        "interp::link::prepared_iterator_tests::positional_relink_repairs_special_ids_and_keeps_template_order",
+        "interp::tests::delivery_relink::generic_crank_keeps_positional_relink_receipts"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -2528,7 +2617,11 @@
         "interp::link::prepared_iterator_tests::computed_name_proof_matches_ordered_install_and_fuel",
         "interp::link::prepared_iterator_tests::computed_name_without_proof_installs_pending_method",
         "locked_computed_key_readiness_crossstore",
-        "computed_key_coercion_and_accessor_order_crossstore"
+        "computed_key_coercion_and_accessor_order_crossstore",
+        "interp::link::prepared_iterator_tests::native_relink_prepares_only_certified_suffixes",
+        "interp::link::prepared_iterator_tests::native_relink_installs_pending_method_before_guest_dispatch",
+        "interp::link::prepared_iterator_tests::positional_relink_repairs_special_ids_and_keeps_template_order",
+        "interp::tests::delivery_relink::generic_crank_keeps_positional_relink_receipts"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."

@@ -134,7 +134,12 @@ HOST_ADMISSION_HELPERS = [
     *(f"{VM}/src/interp/{name}.rs" for name in ("delivery", "host", "realm", "shared_persist", "state")),
     "rust/engine/spec/registries/native-recovery-admission-work.md",
 ]
-RELINK_CASES = {
+RELINK_LINK_UNITS = {"interp::link::prepared_iterator_tests::" + name for name in (
+    "native_relink_prepares_only_certified_suffixes",
+    "native_relink_installs_pending_method_before_guest_dispatch",
+    "positional_relink_repairs_special_ids_and_keeps_template_order",
+)}
+RELINK_CASES = RELINK_LINK_UNITS | {"interp::tests::delivery_relink::generic_crank_keeps_positional_relink_receipts"} | {
     "interp::tests::delivery_relink::relink_" + case for case in (
         "work_is_independent_of_retained_names_for_known_artifacts",
         "preserves_positional_ids_and_preflight_refusals",
@@ -1130,8 +1135,12 @@ def audit_witnesses(recipe, mode):
                     source = HOST_ADMISSION_SOURCE
                     helpers = HOST_ADMISSION_HELPERS
                 elif name in RELINK_CASES:
-                    source = RELINK_SOURCE
-                    helpers = [f"{VM}/src/interp/tests.rs", *RELINK_HELPERS]
+                    if name in RELINK_LINK_UNITS:
+                        source = f"{VM}/src/interp/link.rs"
+                        helpers = [*RELINK_HELPERS[1:], f"{VM}/src/interp/property/keys.rs"]
+                    else:
+                        source = RELINK_SOURCE
+                        helpers = [f"{VM}/src/interp/tests.rs", *RELINK_HELPERS]
                 elif name in INTRINSIC_CASES:
                     source = f"{VM}/src/interp/tests/intrinsic_identity.rs"
                     helpers = INTRINSIC_HELPERS
