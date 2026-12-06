@@ -2,8 +2,8 @@
 id: native-retired-map-reclamation
 kind: registry
 target: rust
-depends: [native-durable-map, native-publication, native-delivery-accounting]
-affects: [IH-MAP-TRACE-1, IH-MAP-PUBLISH-1, IH-MAP-FORMAT-1, IH-WAKE-ACCOUNTING-1]
+depends: [native-physical-reclamation]
+affects: [IH-RECLAIM-SLICE-1, IH-RECLAIM-EQUIVALENCE-1, IH-RECLAIM-ATOMIC-1, IH-MAP-TRACE-1, IH-MAP-PUBLISH-1, IH-MAP-FORMAT-1, IH-WAKE-ACCOUNTING-1]
 ---
 
 # Bounded physical reclamation of retired Map rows

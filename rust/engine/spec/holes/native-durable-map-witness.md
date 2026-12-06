@@ -19,5 +19,6 @@ and torn rows or a stale index through independent observations.
 The [clean mark trial](../../targets/native/evidence/m4/README.md#marking-the-mutable-map-after-publication)
 observes the current entries of a reachable owner on both reference stores.
 The dropped-owner control retains the physical directory and visits zero Map rows.
-The [collection publication vectors](../registries/native-collection-publication.md)
-still need a durable sweep, slot reuse and recovery on the successor path.
+The [M6G1 tests](../../targets/native/evidence/m6/README.md) cover a durable sweep,
+slot reuse and recovery on the collection trial.
+Larger heaps and additional Map key types still need qualification.
