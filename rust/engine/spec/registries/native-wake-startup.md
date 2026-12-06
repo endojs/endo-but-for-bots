@@ -40,6 +40,34 @@ Account for SQLite pager and WAL work independently of logical row reads.
 A fast clock reading, a single SQL result or an unchanged resident memory reading
 does not establish a bound.
 
+### Observer boundary
+
+Keep the original M4R1 report. Use a separately versioned observation stream.
+Record the build, case, scale, seed lineage, source instance and an ordered sequence of
+scope entry, event and exit records. Reject gaps, overflow, unmatched scopes or a missing
+end record. Preserve repeated visits across phases.
+Record each acquisition at the innermost active phase and derive parent totals by addition.
+Include the existing adapter trace interval as an independently reconciled subtotal.
+Start the outer observer before opening the connection and finish after close.
+Separate the harness metadata reads, publication's own reconciliation, session drop and
+external proof read. Preserve the exclusive writer through connection close.
+
+Instrumented builds must use the original consensus settings.
+Keep instrumentation absent from normal builds.
+Bind the instrumented source and feature set to the evidence and use fresh seed histories.
+The native schedule includes VM source bytes, so even a tracing-only source edit can
+change the compatible history.
+Compare guest observations and fuel with an uninstrumented build.
+Track recorder memory separately. Missing pager or allocator coverage remains an explicit
+gap and cannot be reported as zero.
+
+Count point-cache hits within the slot arena separately from store transfers.
+For chunk data, distinguish a hit inside a temporary header reader from an arena-resident
+payload and a fresh backing read. Record requested lengths and copied bytes separately.
+Preserve the original SQL counters for their documented statements.
+Additional manifest, free-list, output, proof, WAL and close work needs independent counts.
+Use safe Rust throughout. Do not invoke operations that load a record solely to identify it.
+
 ## Inspection points
 
 - Snapshot `open_indexed_publication_state` checks the small-state length after

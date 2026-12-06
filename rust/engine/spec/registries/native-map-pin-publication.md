@@ -150,6 +150,25 @@ Keep the single emit row requirement for earlier readers.
 Refuse missing, duplicated, substituted or unexpected services, including on generic
 restore and portable export.
 A serialized service name alone cannot opt the VM into the new mode.
+Supply the expected profile and emit tag from the verified store attachment.
+Require the standalone envelope with exactly two host rows in increasing owner order.
+All other shared-machine fields must be empty apart from the standalone sentinels.
+
+| Field | Output | Handle |
+| --- | --- | --- |
+| Service | `ironhorse.native-delivery.emit.v1` | `ironhorse.native-delivery.pin.v1` |
+| ABI | Catalog emit tag | 1 |
+| Name | `emit` | `pin` |
+| Declared length | 1 | 1 |
+| Captures | Empty | Empty |
+
+Each sealed own global data property must point to its distinct live callable owner.
+Check names, descriptors, owners and absence of conflicting callable and iterator brands.
+Swapping owners or replacing the canonical data property with an accessor must fail.
+A legitimate guest alias, bound function or Proxy needs no additional service row.
+Only an invocation of the actual service uses the active grant.
+Construction attempts follow the ordinary non-constructor TypeError path.
+A caught construction error cannot satisfy the required call.
 
 Exercise a new object in a reused property slot as well as an appended instance.
 Verify the maximum group count and lifetime boundary with one-over attempts.
