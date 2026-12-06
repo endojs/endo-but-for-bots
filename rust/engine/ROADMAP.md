@@ -17,7 +17,7 @@ Use the [specification](spec/nodes/native-uint8array-harden.md) for the pilot co
 | M1 | Operational for the pilot | [Trace](targets/native/evidence/impact-integrity.json) connects owned paths, requirements and tests. The gate rejects stale, empty and misidentified runs. Independent qualification is open. |
 | M2 | [Experimental U1 pilot passes](targets/native/evidence/native-hardening.md) | Both 100 MiB shapes publish and reopen. M3 adds consumer rollback. Complete scratch and resumed work accounting and independent qualification remain open. |
 | M3 | [Opt-in native integration passes](targets/native/evidence/m3/README.md) | 30 checks verified, including B-only retry, quiescence, atomic publication and disposition. Independent qualification and full recovery and interruption bounds remain open. |
-| M4 | [Numeric pilot](targets/native/evidence/m4/README.md) answers all 12 probes but fails the startup budgets | Verify bounded work, edits, live iteration, pins and exact tracing through publication and restart. |
+| M4 | [Indexed publication](targets/native/evidence/m4/README.md#indexed-publication) passes 14 cold probes and 32 named checks | Resolve startup and physical accounting, expand editing and live iteration, and verify pin recovery and exact tracing through publication. |
 | M5 | [Artifact and restart contracts](spec/registries/native-code-restart-review.md) reviewed, 81 independent admission vectors frozen | Verify portable code admission and resume compartments, shared captures, pending promises and async frames with identical behavior and fuel. |
 | M6 | Pending | Complete logical GC before explicit consumer-requested cleanup. Keep fuel and reachability invariant under optional physical reclamation. |
 | M7 | Pending | Qualify one native memory and SQLite configuration, then verify browser restart independently. |
@@ -32,13 +32,12 @@ Escalate a forced migration or a change that requires replacing an engine subsys
 
 ## Next change
 
-The isolated M4 pilot reads one entry for a hit and none for a miss at both sizes.
-Reduce fixed startup work and test history-dependent metadata and physical access.
-The M3 consumer still restores all collection bytes on open and private rollback.
-Integrate indexed restore into an explicit successor version while preserving legacy readers.
-Require zero unrelated decoded bodies through publication and close.
-Extend the cold matrix to include identity keys, edits, live iterators, committed pins
-and exact tracing before qualifying durable Map behavior.
+The M4P1 consumer uses an exclusive SQLite connection and indexed restore on open,
+abort and private prefix reconstruction.
+The two-scale Number test covers lookup through publication and close.
+The original fixed startup limits and the complete physical work budget remain open.
+Extend the cold matrix to identity keys, edits, live iterators, committed pins and exact
+tracing while keeping the older readers available.
 Track the upstream global Proxy setter failure separately in the
 [language baseline](targets/native/evidence/README.md#review-of-lost-passes).
 

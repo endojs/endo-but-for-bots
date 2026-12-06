@@ -89,3 +89,74 @@ The SQLite package passed 142 with seven ignored.
 The default VM library and GC registry passed 363 with one ignored.
 All 27 native workflow tests passed.
 These counts overlap the named gates.
+
+## Indexed publication
+
+At `5b028d7d7` the [captured observations](indexed-publication.tar.gz) verify 32 named
+`--m4` controls and all 30 `--m3` controls.
+The former include the [14 individual process results](indexed-wake.jsonl).
+To reproduce just the process matrix, use the same native dependencies as M3 and run
+from the repository root.
+
+```sh
+RUST_MIN_STACK=33554432 cargo +1.91.1 test --release --locked --offline -p endo \
+  --features native-delivery --test ironhorse_indexed_wake -- \
+  --exact indexed_wake_matrix --ignored --show-output
+```
+
+Use the opt-in M4P1 create or existing-only open path on a private original path.
+The owner holds an exclusive SQLite connection until close.
+M3T1 and M4T1 readers cannot take over an indexed publication history.
+The disposable program's strict initializer, native catalog, build-sensitive schedule,
+limits and profile must match on resume.
+Keep the original binary and store together.
+Roll back a trial by discarding the disposable history and selecting the prior pair.
+No migration of committed inputs between these profiles is supported.
+
+The initializer builds the native Map and marker objects with actual guest code.
+The parent checks each closed fixture's keys, ordinal order, marker values and distinct
+body slots using the independent wrapping arithmetic of the earlier eager control.
+It launches a separate process per input with a complete copy of the closed SQLite file set.
+The catalog contains fixed inputs, including one deterministic sample.
+The independently keyed, post-seed sampling experiment above remains a separate control.
+The child publishes and reads exactly the selected batch by committed identity.
+The parent compares the authorized bytes with its own marker sequence, classifies every
+direct slot fault by fixture membership and checks the paired fuel and slot counts.
+
+| Case at each scale | Rows | Marker slots | Direct slot reads | Raw 16.16 debit |
+| --- | ---: | ---: | ---: | ---: |
+| First, middle, last, sample | 1 | 2 | 1,043 | 5,754,824 |
+| Gap and outside | 0 | 0 | 1,041 | 3,509,880 |
+| Arithmetic | 0 | 0 | 1,036 | 607,512 |
+
+The traced statements reported zero scan steps, Map writes and unrelated body reads.
+A marker output can append heap slots.
+The first integration assertion that no page could transfer failed at page 20.
+The verified sparse checkpoint preserves its opaque prior tail and uses per-slot reference
+projections to compute the new page summary.
+The revised test permits just that identified final page once and its matching projection.
+It records 2,660 bytes plus 133 projection rows at 1,024 entries and 100 bytes plus five
+projection rows at a million entries.
+Arithmetic transfers neither.
+A separate slot fault still fails the body check if it reads an unrelated object.
+The initial fixture auditor also needed to accept native Integer markers and copy any
+remaining SQLite recovery sidecars after closing its read handle.
+
+The paired small controls compare the resident and restarted receipts for failed B,
+private reconstruction, retry, explicit abort, FIFO jobs and ordered output.
+Independent store injections cover bootstrap interruption and missing or altered effects
+or proof during reconciliation.
+The separate process exit test stops immediately before publication or after it returns.
+A process kill inside the SQL transaction and post-COMMIT before acknowledgement remains
+a separate test.
+
+The scale results establish behavior for this bounded fixture on the traced adapter paths.
+They do not clear the earlier root failures.
+Startup still reads over a thousand slots.
+The trace starts after connection open, before VM attach, and ends immediately before
+connection close.
+Measured time includes close.
+Full physical pager and WAL observations, adversarial work controls, large edited histories,
+independent absolute metering, pin authority and exact maintenance remain open.
+The latest standalone runs passed 21 Endo delivery tests, 146 SQLite tests with seven
+ignored, and 31 Python workflow tests.
