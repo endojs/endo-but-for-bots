@@ -253,3 +253,18 @@ selected-byte expansion as separate counters.
 Freeze fixed independent budgets for root/entry, body, pin and control records and bound WAL
 as called for by IH-WAKE-ACCOUNTING-1.
 Use complete loaded programs and a standalone marker oracle to evaluate the vectors.
+
+## Temporary attachment limits
+
+The first M4P1 experiment retains the interpreter's ordered free stack, small sections and
+Map header inventory while testing sparse object bodies.
+Bound the free stack at 4,096 indices, or 16 KiB of four-byte identifiers.
+Cap small state after Map partitioning at 1 MiB and the indexed header inventory at 64 Maps.
+These are temporary admission limits for a single-Map fixture with small boot state and
+no explicit collection.
+They provide separate finite bounds on three eager operations until all three support
+sparse access.
+Check them before accepting bootstrap or publication and refuse oversized attachments.
+A failed publication must leave the prior history recoverable.
+Check boundary and one-over cases independently of the numeric matrix.
+These limits do not change the original work budgets or establish a production capacity.
