@@ -493,3 +493,18 @@ The parent audited and copied each seed before the fresh writer attached, so the
 operating system could serve requests from its cache.
 The experiment leaves storage-device I/O, memory-mapped accesses, allocations and
 recovery from an interrupted publication unmeasured. The wake ceilings remain open.
+
+## Prior chunk history at fixed payload size
+
+The [native arena experiment](chunk-history/README.md) at `bbc04928f` used the same
+eight-byte payload and two eight-byte appends on 1, 16 and 128 MiB backing histories.
+Dense and sparse layouts have the same byte length and different numbers of headers.
+On the 128 MiB dense layout the first append fetched 134,283,264 bytes through 2,049
+backing requests, including the tail read after rebuilding the free-space index.
+The sparse layout made three requests. The second append made zero in both.
+A cold direct read of the selected payload required one extent at every size.
+Clean dirty-list export on the largest layout still examined all 2,048 directory entries.
+The probe measures the VM arena and its backing interface with a resident oracle.
+Complete SQLite publication, allocator traffic and device I/O remain separate.
+The [startup criteria](../../../../spec/registries/native-wake-startup.md#first-allocation-after-a-cold-wake)
+cover qualification of a successor allocator lookup.

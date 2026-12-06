@@ -1,0 +1,366 @@
+--- a/rust/engine/ironhorse-vm/src/interp/link.rs
++++ b/rust/engine/ironhorse-vm/src/interp/link.rs
+@@ -66,6 +66,25 @@
+     }
+ }
+
++thread_local! {
++    static TRACE_RELINK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
++    static INSTALL_TRACE: std::cell::RefCell<Option<std::collections::BTreeMap<&'static str, usize>>> =
++        const { std::cell::RefCell::new(None) };
++}
++
++pub(super) fn trace(name: &'static str, count: usize) {
++    INSTALL_TRACE.with_borrow_mut(|active| {
++        if let Some(counts) = active {
++            *counts.entry(name).or_default() += count;
++        }
++    });
++}
++
++fn trace_copies(prefix: &'static str, names: &[SymbolName]) {
++    trace(prefix, names.len());
++    trace("copied_name_bytes", names.iter().map(|name| name.as_bytes().len()).sum());
++}
++
+ impl Interp {
+     fn link_function_info(&self, function: SlotIndex) -> Option<&FuncInfo> {
+         intrinsic_link_observation::record(&self.intrinsic_link_slots.lookup_requests);
+@@ -272,11 +291,22 @@
+         end: usize,
+     ) {
+         let names_method = |vm: &Self, method: &str| match names {
+-            Some(names) => names.iter().any(|name| name.as_str() == Some(method)),
+-            None => vm.symbol_ids.get(method).is_some_and(|&id| {
+-                let id = usize::from(id);
+-                start < id && id <= end
+-            }),
++            Some(names) => {
++                trace("dependency_spellings", 1);
++                names.iter().any(|name| {
++                    trace("dependency_rows", 1);
++                    trace("dependency_utf8_input_bytes", name.as_bytes().len());
++                    name.as_str() == Some(method)
++                })
++            },
++            None => {
++                trace("dependency_spellings", 1);
++                trace("dependency_fixed_queries", 1);
++                vm.symbol_ids.get(method).is_some_and(|&id| {
++                    let id = usize::from(id);
++                    start < id && id <= end
++                })
++            },
+         };
+         if ["slice", "concat", "map", "filter"]
+             .iter()
+@@ -326,12 +356,14 @@
+     /// Install one standard global binding if the current environment admits
+     /// it and has not already created or deleted it.
+     pub(super) fn install_global_intrinsic_binding(&mut self, name: &SymbolName, id: u16) {
++        trace("global_install_attempts", 1);
+         if self.environment.binding_names.contains(&id) {
+             return;
+         }
+         if self.environment.global_props.contains_key(&id) {
+             // Preserve the deletion marker even if a restored fast index was
+             // rebuilt independently of the environment's binding history.
++            trace("global_history_repairs", 1);
+             self.environment.binding_names.insert(id);
+             return;
+         }
+@@ -358,6 +390,7 @@
+             // pre-existing global.
+             let property =
+                 self.create_global_property(id, (Kind::Reference, Payload::Reference(func)));
++            trace("new_global_properties", 1);
+             self.slots.get_mut(property).flag |= XS_DONT_ENUM_FLAG;
+         } else if let Some(v) = name.as_str().and_then(value_global) {
+             // The primitive value globals `undefined`/`NaN`/`Infinity`
+@@ -370,6 +403,7 @@
+             // declaration instantiation, a `function NaN(){}` fails
+             // `CanDeclareGlobalFunction` ([`Self::can_declare_global_function`]).
+             let prop = self.create_global_property(id, (v.kind, v.value));
++            trace("new_global_properties", 1);
+             self.slots.get_mut(prop).flag |=
+                 XS_DONT_DELETE_FLAG | XS_DONT_SET_FLAG | XS_DONT_ENUM_FLAG;
+         } else if name == "globalThis" {
+@@ -393,6 +427,7 @@
+             let g = self.environment.global_obj;
+             let property =
+                 self.create_global_property(id, (Kind::Reference, Payload::Reference(g)));
++            trace("new_global_properties", 1);
+             self.slots.get_mut(property).flag |= XS_DONT_ENUM_FLAG;
+         }
+     }
+@@ -411,6 +446,7 @@
+             .intrinsics
+             .keys()
+             .filter_map(|name| {
++                trace("global_roster_rows", 1);
+                 self.symbol_ids
+                     .get(*name)
+                     .copied()
+@@ -419,6 +455,7 @@
+             })
+             .collect();
+         for name in ["undefined", "NaN", "Infinity", "globalThis"] {
++            trace("global_roster_rows", 1);
+             if let Some(&id) = self.symbol_ids.get(name) {
+                 if keep(id) && !self.environment.binding_names.contains(&id) {
+                     missing.push((id, name.into()));
+@@ -501,8 +538,11 @@
+         // further down during surface installation stay above the new floor.
+         if let Some(names) = names {
+             self.installed_names_len = names_start + names.len() + (after - before);
+-            let appended = self.symbol_names[before..after].to_vec();
++            let appended_names = &self.symbol_names[before..after];
++            trace_copies("copied_dependency_rows", appended_names);
++            let appended = appended_names.to_vec();
+             for name in names.iter().chain(&appended) {
++                trace("positional_global_rows", 1);
+                 if let Some(&id) = self.symbol_ids.get(name) {
+                     if keep(id) {
+                         self.install_global_intrinsic_binding(name, id);
+@@ -671,6 +711,7 @@
+         // unwind. A retry must see the same installer inputs.
+         let methods = self.proto_methods.clone();
+         for &(proto, mname, mfunc) in &methods {
++            trace("method_rows", 1);
+             // Constructor `prototype` is a mandatory own property even when
+             // the program reaches it reflectively through a string key rather
+             // than a static `.prototype` access (and therefore has no SYMB
+@@ -750,6 +791,7 @@
+                 } else {
+                     XS_DONT_ENUM_FLAG
+                 };
++                trace("surface_install_attempts", 1);
+                 self.set_own_unmetered_with_flag(
+                     proto,
+                     mid,
+@@ -775,7 +817,9 @@
+                     || (self.find_property(proto, cid).is_none()
+                         && !self.accessors.contains_key(&(proto, cid)))
+                 {
+-                    self.set_own_unmetered_with_flag(
++                    trace("surface_install_attempts", 1);
++                    trace("surface_install_attempts", 1);
++                self.set_own_unmetered_with_flag(
+                         proto,
+                         cid,
+                         Slot::of(Kind::Reference, Payload::Reference(function_proto)),
+@@ -787,10 +831,13 @@
+         // Inherited prototype data (Error `name`/`message`).
+         let data = self.proto_data.clone();
+         for (proto, pname, value) in &data {
++            trace("data_rows", 1);
+             if let Some(&pid) = self.symbol_ids.get(*pname) {
+                 if keep(pid) && (full || self.find_property(*proto, pid).is_none()) {
+                     let off = self.alloc_str_text(&value);
+-                    self.set_own_unmetered_with_flag(
++                    trace("surface_install_attempts", 1);
++                    trace("surface_install_attempts", 1);
++                self.set_own_unmetered_with_flag(
+                         *proto,
+                         pid,
+                         Slot::of(Kind::String, Payload::String(off)),
+@@ -806,10 +853,14 @@
+         // the getter with the receiver as `this`. Bound only when referenced.
+         let accessors = self.proto_accessors.clone();
+         for &(proto, key, getter, setter, guard) in &accessors {
++            trace("accessor_rows", 1);
+             if let ProtoAccessorKey::WellKnownSymbol(name) = key {
+                 if full {
+                     if let Some(pid) = self.well_known_symbol_property_id(name) {
+-                        self.set_own_accessor_unmetered(
++                        trace("surface_install_attempts", 1);
++                        trace("surface_install_attempts", 1);
++                    trace("surface_install_attempts", 1);
++                self.set_own_accessor_unmetered(
+                             proto,
+                             pid,
+                             Some(Slot::of(Kind::Reference, Payload::Reference(getter))),
+@@ -843,6 +894,7 @@
+                 if !full && self.find_property(proto, pid).is_some() {
+                     continue;
+                 }
++                trace("surface_install_attempts", 1);
+                 self.set_own_accessor_unmetered(
+                     proto,
+                     pid,
+@@ -869,7 +921,9 @@
+                     && !self.accessors.contains_key(&(proto, pid))
+                 {
+                     let off = self.alloc_str_text("Compartment");
+-                    self.set_own_unmetered_with_flag(
++                    trace("surface_install_attempts", 1);
++                    trace("surface_install_attempts", 1);
++                self.set_own_unmetered_with_flag(
+                         proto,
+                         pid,
+                         Slot::of(Kind::String, Payload::String(off)),
+@@ -908,7 +962,9 @@
+                     || (self.find_property(proto, sid).is_none()
+                         && !self.accessors.contains_key(&(proto, sid)))
+                 {
+-                    self.set_own_accessor_unmetered(
++                    trace("surface_install_attempts", 1);
++                    trace("surface_install_attempts", 1);
++                self.set_own_accessor_unmetered(
+                         proto,
+                         sid,
+                         Some(Slot::of(Kind::Reference, Payload::Reference(getter))),
+@@ -925,9 +981,12 @@
+         // 23.2.7), as XS builds them.
+         let vdata = self.proto_value_data.clone();
+         for (owner, pname, value) in &vdata {
++            trace("value_rows", 1);
+             if let Some(&pid) = self.symbol_ids.get(*pname) {
+                 if keep(pid) && (full || self.find_property(*owner, pid).is_none()) {
+-                    self.set_own_unmetered_with_flag(
++                    trace("surface_install_attempts", 1);
++                    trace("surface_install_attempts", 1);
++                self.set_own_unmetered_with_flag(
+                         *owner,
+                         pid,
+                         *value,
+@@ -940,13 +999,17 @@
+         if let Some(&symbol_ctor) = self.intrinsics.get("Symbol") {
+             let wks = self.well_known_symbols.clone();
+             for (name, value) in &wks {
++            trace("well_known_symbol_rows", 1);
+                 if let Some(&wid) = self.symbol_ids.get(*name) {
+                     if keep(wid) && (full || self.find_property(symbol_ctor, wid).is_none()) {
+                         // Every well-known symbol constant is immutable and
+                         // non-enumerable on `%Symbol%` (ECMA-262 20.4.2):
+                         // { writable: false, enumerable: false,
+                         // configurable: false }.
+-                        self.set_own_unmetered_with_flag(
++                        trace("surface_install_attempts", 1);
++                        trace("surface_install_attempts", 1);
++                    trace("surface_install_attempts", 1);
++                self.set_own_unmetered_with_flag(
+                             symbol_ctor,
+                             wid,
+                             *value,
+@@ -1693,6 +1756,66 @@
+     /// so a sibling advancing the machine floor cannot suppress a missing
+     /// global here. Run on every relink, aligned or not.
+     pub(super) fn install_pending_intrinsics(&mut self) {
++        let measured = self.meter.delivery.is_some();
++        if measured {
++            self.probe_install_pending("D2");
++        } else if TRACE_RELINK.get() {
++            self.probe_install_pending("pre-arm-relink");
++        } else {
++            self.install_pending_intrinsics_body();
++        }
++    }
++
++    pub fn probe_relink_for_installer(
++        &mut self,
++        code: &[u8],
++        names: &[SymbolName],
++    ) -> Result<Vec<u8>, crate::DeliveryError> {
++        TRACE_RELINK.set(true);
++        let linked = self.relink_native_delivery(code, names);
++        TRACE_RELINK.set(false);
++        linked
++    }
++
++    fn probe_install_pending(&mut self, label: &str) {
++        let floor = self.installed_names_len;
++        let suffix = self.symbol_names.len() - floor;
++        let positional = self.symbol_ids.is_positional();
++        let unrecorded = self.environment.may_have_unrecorded_global_properties;
++        let live_slots = self.slots.live_count();
++        INSTALL_TRACE.with_borrow_mut(|active| {
++            assert!(active.is_none());
++            *active = Some(Default::default());
++        });
++        self.install_pending_intrinsics_body();
++        let counts = INSTALL_TRACE.with_borrow_mut(|active| active.take().unwrap());
++        eprintln!("{label} suffix={suffix} positional={positional} unrecorded={unrecorded} floor_delta={} live_slots_delta={} {counts:?}",
++            self.installed_names_len - floor, self.slots.live_count() - live_slots);
++    }
++
++    pub fn probe_shared_restore(names: &[&str]) {
++        let mut machine = Interp::new_shared_realm_machine();
++        machine.install_pending_intrinsics();
++        let floor = machine.installed_names_len;
++        let key = machine.intern_key_unmetered("ordinaryGlobalProbe").unwrap();
++        let property = machine.create_global_property(key, (Kind::Integer, Payload::Integer(42)));
++        for name in names {
++            machine.intern_key_unmetered(*name).unwrap();
++        }
++        let mut snapshot = machine.shared_machine_snapshot().unwrap();
++        snapshot.environments[0].binding_names.retain(|&id| id != key);
++        machine.restore_shared_machine(Some(snapshot)).unwrap();
++        assert_eq!(machine.environment.global_props.get(&key), Some(&property));
++        assert!(!machine.environment.binding_names.contains(&key));
++        assert!(machine.environment.may_have_unrecorded_global_properties);
++        assert_eq!(machine.installed_names_len, floor);
++        machine.probe_install_pending("shared-restore-control");
++        assert!(machine.environment.binding_names.contains(&key));
++        assert_eq!(machine.environment.global_props.get(&key), Some(&property));
++        assert_eq!(machine.slots.get(property).value, Payload::Integer(42));
++    }
++
++    fn install_pending_intrinsics_body(&mut self) {
+         if self.symbol_names.len() > self.installed_names_len {
+             let floor = self.installed_names_len;
+             let installing = self.installing_intrinsics;
+@@ -1706,6 +1829,7 @@
+                     || self.environment.may_have_unrecorded_global_properties
+                     || self.id_space_exhausted
+                 {
++                    trace_copies("copied_suffix_rows", &self.symbol_names[floor..]);
+                     let names = self.symbol_names[floor..].to_vec();
+                     self.install_intrinsic_bindings(&names, floor, false, keep);
+                 } else {
+@@ -1730,7 +1854,9 @@
+         if self.environment.globals_caught_up_at == Some(sizes) {
+             return;
+         }
++        trace("global_catchup_passes", 1);
+         let missing = self.missing_environment_global_bindings(|_| true);
++        trace("global_catchup_candidates", missing.len());
+         if missing.is_empty() {
+             self.environment.globals_caught_up_at = Some(sizes);
+             return;
+--- a/rust/engine/ironhorse-vm/src/interp/environment.rs
++++ b/rust/engine/ironhorse-vm/src/interp/environment.rs
+@@ -429,6 +429,7 @@
+             prop.flag = flag;
+             prop.next = head;
+             let idx = self.slots.alloc(prop);
++            super::link::trace("new_surface_properties", 1);
+             self.slots.get_mut(inst).next = idx;
+             if self.installing_intrinsics {
+                 self.place_intrinsic_key(inst, idx);
+@@ -469,6 +470,7 @@
+             prop.flag = flag;
+             prop.next = head;
+             let idx = self.slots.alloc(prop);
++            super::link::trace("new_surface_properties", 1);
+             self.slots.get_mut(inst).next = idx;
+             if self.installing_intrinsics {
+                 self.place_intrinsic_key(inst, idx);
+--- a/rust/engine/ironhorse-vm/src/interp/intrinsic_order.rs
++++ b/rust/engine/ironhorse-vm/src/interp/intrinsic_order.rs
+@@ -1347,6 +1347,7 @@
+         holder: crate::value::SlotIndex,
+         property: crate::value::SlotIndex,
+     ) {
++        super::link::trace("property_order_calls", 1);
+         if self.slots.get(holder).next != property {
+             return;
+         }
+@@ -1364,6 +1365,7 @@
+         let mut successor = None;
+         let mut current = self.slots.get(property).next;
+         while !current.is_null() {
++            super::link::trace("property_order_slots", 1);
+             let slot = self.slots.get(current);
+             if slot.flag & XS_INTERNAL_FLAG == 0 {
+                 match self.intrinsic_key_rank_in(ranks, slot.id) {

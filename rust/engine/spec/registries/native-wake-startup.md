@@ -93,10 +93,12 @@ Use safe Rust throughout. Do not invoke operations that load a record solely to 
 
 ## Inspection points
 
-- Snapshot `open_indexed_publication_state` checks the small-state length after
-  `read_small_state`. The SQLite adapter assembles section payloads first.
-  Count their transfer, decoding, free-list reads and re-encoding during attachment.
-  Check lengths before bulk allocation in a bounded successor.
+- Snapshot `open_indexed_publication_state` checks the framed small-state length after
+  `read_small_state`. On the native indexed SQLite path, `check_indexed_layout` also
+  checks the row count and total framed width using SQL lengths before transferring
+  section payloads. Open checks again after acquiring the exclusive connection.
+  Count these checks, the subsequent payload transfer, decoding, free-list reads and
+  re-encoding separately. Check the equivalent bound for each admitted backend.
 - VM `restore_snapshot_state` walks the global chain, then reconstructs the fast
   property index. Inspect `rebuild_boot_accessors` and the descriptor checks at
   the end of restore. Check long prototype and global property chains separately.
@@ -132,3 +134,29 @@ aliases and reclaimed or reassigned owners.
 Check a missing, stale or mismatched override, a changed prototype, nondefault native
 names and a failed publication before admitting such a representation.
 Preserve the old reader and the complete validation it performs on historical images.
+
+## First allocation after a cold wake
+
+The [chunk history probe](../../targets/native/evidence/m4/chunk-history/README.md)
+holds the selected data and allocation size fixed as prior chunk history grows.
+It distinguishes the one-extent header reader from resident arena payloads.
+Qualify the first allocation and its capacity preflight across cold open, abort and
+private replay. Measure clean publication separately from dirty export and clearing.
+
+A successor must preserve allocator selection and the resulting bytes on every admitted
+history, including exact fits, split remainders, address limits, and equal-size holes at
+different addresses. Compare selected offsets, admission outcomes, retained aliases,
+guest effects and fuel with the resident allocator.
+Vary the header count at fixed high-water length and the high-water length at fixed
+header count. Include no holes, one reusable hole and many differently sized holes.
+A history with zero reusable blocks should not fetch every unrelated extent to establish
+that fact at first use.
+
+If a backend supplies an allocation index or an empty-index summary, tie its observations
+to the same published chunk generation. Exercise splitting, coalescing, append, rollback,
+commit with a lost reply and cold reopen. A failed delivery may leave an older private
+prefix whose allocator must still choose the same offsets on replay.
+Verify selection against the original encoded free markers with an independent oracle.
+Account for building, updating and consulting any derived metadata.
+Include physical cost at close or publication if a change moves work out of first use.
+Keep the existing reader for historical stores and qualify any conversion separately.

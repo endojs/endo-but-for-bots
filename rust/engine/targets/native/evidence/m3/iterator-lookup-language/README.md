@@ -50,3 +50,20 @@ The [VM test host](../../../../../ironhorse-vm/src/interp/boot.rs) provides
 `detachArrayBuffer`. The two cross-realm assertions still need a host with real realms.
 These controls leave the unmodified-subject count at 46 of 59.
 The command above runs both the original subjects and the diagnostic controls.
+
+## Full TypedArray constructor subtree with the XS oracle
+
+At `bbc04928f` the native release runner checked all 738 files under
+`built-ins/TypedArrayConstructors` with SES disabled and the pinned XS oracle.
+It classified 710 as covered and 28 as unsupported.
+The latter comprised 26 `shared-positive-test-failure` and two `shared-test262-failure`
+records. All 738 complete case records matched the
+[previous whole-tree run](../../README.md#native-whole-tree-test262-ratchet).
+All 81 batches finished. The [case report and provenance](constructors-report.json.gz)
+give the individual categories, reasons and source pins.
+The strict, locked D1/D2 counts above come from a separate native delivery run.
+
+```sh
+rust/engine/ironhorse-262/scripts/full-run.sh --no-fetch --test262-dir /path/to/test262 \
+  --subtree built-ins/TypedArrayConstructors --jobs 4 --oracle on --output /tmp/typed-constructors
+```

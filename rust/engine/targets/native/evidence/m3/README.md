@@ -934,3 +934,39 @@ Measuring accepted restored layouts and bounding the physical work of installati
 The [native gate observations](iterator-lookup-gates.tar.xz) at `4e45b8894`
 verified 107 delivery checks, 120 Map checks and all three hardening checks.
 The native VM library suite passed 377 tests with one ignored, and all 49 workflow tests passed.
+
+### Pending names in a restored iterator conversion
+
+The [replay probe](installer-replay/README.md) checked 12 paired MemoryStore and SQLite
+cases. After a zero-fuel successor failed, private reconstruction reproduced the funded
+conversion’s name floor, receipts and outputs. On a source miss, 128 new JSON names remained above the floor after
+publication and reopen. Acquiring the iterator's `next` advanced the floor by 128.
+The [guest control](installer-semantics/README.md) demonstrates why testing `next` alone
+cannot justify skipping installation. On an unlocked standalone VM a subsequent
+property read emitted 7 without the conversion and 31 with it.
+
+The [paired physical measurements](installer-work/README.md) at `bbc04928f` change
+how a restored duplicate-name table with complete global history is handled.
+For 128 short names, the revised installer visited the pending interval once, copied zero
+name bytes and tried zero positional global bindings.
+It still made 2,304 bounded spelling comparisons. The prior path copied 1,920 bytes,
+made 2,304 dependency row visits and tried 128 positional globals.
+For a 65,536-byte non-ASCII spelling and a lone surrogate, copied name bytes fell from
+65,539 to zero. The long spelling was excluded by length before comparison.
+The cold native tests cover all 18 trigger spellings, ID exhaustion, and the resulting
+property and allocation order. The shared-environment control still repairs missing
+global binding history on its existing path.
+
+Both versions still traversed 822 intrinsic roster entries on the nonempty standalone
+fixtures. The [locked boot and cold resume probe](installer-semantics/eager/README.md)
+found all effective installer spellings below the floor and all applicable globals
+already recorded in one committed standalone seed.
+The [readiness requirements](../../../../spec/registries/native-iterator-ready-surface.md)
+specify what an implementation must check before using that fact to skip work.
+
+The [native gates](pending-name-gates.tar.xz) at `bbc04928f` verified 110 delivery,
+120 Map and reclamation, and three hardening verdicts.
+The consensus VM library passed 380 tests with one ignored. All 49 workflow tests passed.
+The [constructor language checks](iterator-lookup-language/README.md) reproduced
+every original D1/D2 receipt in the locked 59-file comparison and all 738 file records
+in the separate XS-oracle constructor subtree.

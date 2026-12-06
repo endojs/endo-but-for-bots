@@ -16,7 +16,7 @@ Use the [specification](spec/nodes/native-uint8array-harden.md) for the pilot co
 | M0 | Upstream baseline recorded and [native whole-tree Test262 expectations verified](targets/native/evidence/README.md#native-whole-tree-test262-ratchet) | The native run covers 51,976 test files with SES disabled. Hardened release qualification and idle-machine limits remain open. |
 | M1 | Operational for the pilot | [Trace](targets/native/evidence/impact-integrity.json) connects owned paths, requirements and tests. The gate rejects stale, empty and misidentified runs. Independent qualification is open. |
 | M2 | [Experimental U1 pilot passes](targets/native/evidence/native-hardening.md) | Both 100 MiB shapes publish and reopen. M3 adds consumer rollback. Complete scratch and resumed work accounting and independent qualification remain open. |
-| M3 | [107 native delivery checks verified](targets/native/evidence/m3/README.md#ordinary-iterator-method-lookup) | The tested consumer preserves a staged prefix, publishes heap and outbox together, and detects a deliberately split commit. Independent qualification of one meter and physical bounds for restore, relink and interruption remain open. |
+| M3 | [110 native delivery checks verified](targets/native/evidence/m3/README.md#pending-names-in-a-restored-iterator-conversion) | The tested consumer preserves a staged prefix, publishes heap and outbox together, and detects a deliberately split commit. Independent qualification of one meter and physical bounds for restore, relink and interruption remain open. |
 | M4 | 120 native Map, collection and reclamation checks verified. A [17-case M4R1 experiment](targets/native/evidence/m4/README.md#marking-the-mutable-map-after-publication) traced current edges and skipped an unreachable indexed owner after cold reopen. | Qualify startup and physical reads, additional key types and exact collection with slot reuse on the admitted mutable format. |
 | M5 | [Compiler-free literal trial](targets/native/evidence/m5/README.md) passed 81 frozen admission cases. [Native restart control](targets/native/evidence/m5/README.md#native-delivery-baseline-for-guest-compartments) reproduced same-compartment closures and pending await; guest child construction still refuses. | Verify portable code admission and resume compartments, shared captures, pending promises and async frames with identical behavior and fuel. |
 | M6 | Logical collection and separately requested finalizers publish on memory and SQLite. [Optional SQLite reclamation](targets/native/evidence/m6/README.md#physical-reclamation-on-sqlite) preserves guest receipts and quota decisions in paired histories. | Qualify logical collection on larger heaps, publication write limits and complete maintenance cost on the release configuration. |
@@ -53,12 +53,19 @@ slots with 512 extra prototypes. The conversion used the same 8,070,680 raw fuel
 shallow case and made no meter check during the lookup.
 The [D2 catalog](targets/native/evidence/m3/README.md#ordinary-iterator-method-lookup)
 now charges before each ordinary owner and named slot read at both constructor lookup sites.
-The next measurable gap is intrinsic installation during iterator readiness.
+Intrinsic installation during iterator readiness still runs without a work charge.
 In the [native installer probe](targets/native/evidence/m3/iterator-pending-install/README.md),
 a delivery introducing 128 fresh names advanced the installation floor by 128 with zero
 fuel or interruption checks inside the installer.
-Measure the work of the common layout and the supported fallback layouts independently
-before choosing an installation price.
+On a restored duplicate-name table the [revised installer](targets/native/evidence/m3/installer-work/README.md)
+removed all 65,539 copied name bytes in the long-name fixture.
+Both versions examined 822 roster entries on a locked delivery with ordinary pending names.
+The [boot and resume probe](targets/native/evidence/m3/installer-semantics/eager/README.md)
+found the relevant vocabulary already installed on both sides of a real checkpoint.
+Next, qualify a shortcut that preserves the complete installer's effects and the actual
+floor on replay. Measure qualification cost at boot and restore and bound the remaining
+work for machines that need the installer.
+See the [readiness requirements](spec/registries/native-iterator-ready-surface.md).
 
 ### M3 measurements
 
@@ -149,7 +156,13 @@ The [SQLite pager measurements](targets/native/evidence/m4/README.md#sqlite-page
 counted 59 and 70 misses from opening through closing the writer for a first-key lookup
 at 1,024 and 1,000,000 entries. Only five and eight of those misses occurred in delivery.
 The [startup investigation](spec/registries/native-wake-startup.md) still needs
-independent variation of ordinary heap and chunk history, allocator and device measurements.
+independent variation of ordinary heap history, allocator and device measurements.
+The [native chunk-history probe](targets/native/evidence/m4/chunk-history/README.md)
+isolated a first-use cost independent of Map size. An eight-byte append after a cold
+restore of 128 MiB of densely spaced chunk headers requested 2,049 extents, including
+a second read of the tail. The same append on the equal-size sparse layout requested
+three extents. A warm second append requested none in either layout.
+Indexed free-space discovery and bounded dirty export remain open.
 IronHorse preserves guest object identity across restart and traces references from the
 durable guest roots. For example, if two retained Maps refer to the same object before
 publication, both must resolve to that same object after reopen.

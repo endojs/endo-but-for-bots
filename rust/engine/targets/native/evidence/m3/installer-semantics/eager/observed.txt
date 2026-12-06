@@ -1,0 +1,69 @@
+=== fresh locked boot ===
+floor 468 len 468 locked=true positional=true exhausted=false unrecorded=false
+key next canonical=Some(76) cached=Some(76)
+key value canonical=Some(78) cached=Some(78)
+key done canonical=Some(77) cached=Some(77)
+key length canonical=Some(83) cached=Some(83)
+key then canonical=Some(266) cached=Some(266)
+key constructor canonical=Some(85) cached=Some(85)
+key prototype canonical=Some(82) cached=Some(82)
+suffix triggers total=18 absent=[] pending=[]
+suffix expansion total=9 absent=[] pending=[]
+table-wide triggers total=30 absent=[] pending=[]
+table-wide expansion total=13 absent=[] pending=[]
+boot globals total=70 absent=[] pending=[]
+prototype methods total=357 absent=[] pending=[]
+prototype data total=3 absent=[] pending=[]
+prototype value data total=17 absent=[] pending=[]
+accessor guards total=14 absent=["TypedArray"] pending=[]
+accessor keys total=17 absent=[] pending=[]
+symbol constants total=15 absent=[] pending=[]
+Date and TypedArray gates total=13 absent=[] pending=[]
+Error stack gates total=10 absent=[] pending=[]
+missing environment globals []
+=== live before commit ===
+floor 468 len 469 locked=true positional=true exhausted=false unrecorded=false
+key next canonical=Some(76) cached=Some(76)
+key value canonical=Some(78) cached=Some(78)
+key done canonical=Some(77) cached=Some(77)
+key length canonical=Some(83) cached=Some(83)
+key then canonical=Some(266) cached=Some(266)
+key constructor canonical=Some(85) cached=Some(85)
+key prototype canonical=Some(82) cached=Some(82)
+suffix triggers total=18 absent=[] pending=[]
+suffix expansion total=9 absent=[] pending=[]
+table-wide triggers total=30 absent=[] pending=[]
+table-wide expansion total=13 absent=[] pending=[]
+boot globals total=70 absent=[] pending=[]
+prototype methods total=357 absent=[] pending=[]
+prototype data total=3 absent=[] pending=[]
+prototype value data total=17 absent=[] pending=[]
+accessor guards total=14 absent=["TypedArray"] pending=[]
+accessor keys total=17 absent=[] pending=[]
+symbol constants total=15 absent=[] pending=[]
+Date and TypedArray gates total=13 absent=[] pending=[]
+Error stack gates total=10 absent=[] pending=[]
+missing environment globals []
+=== cold committed MemoryStore resume ===
+floor 468 len 469 locked=true positional=true exhausted=false unrecorded=false
+key next canonical=Some(76) cached=Some(76)
+key value canonical=Some(78) cached=Some(78)
+key done canonical=Some(77) cached=Some(77)
+key length canonical=Some(83) cached=Some(83)
+key then canonical=Some(266) cached=Some(266)
+key constructor canonical=Some(85) cached=Some(85)
+key prototype canonical=Some(82) cached=Some(82)
+suffix triggers total=18 absent=[] pending=[]
+suffix expansion total=9 absent=[] pending=[]
+table-wide triggers total=30 absent=[] pending=[]
+table-wide expansion total=13 absent=[] pending=[]
+boot globals total=70 absent=[] pending=[]
+prototype methods total=357 absent=[] pending=[]
+prototype data total=3 absent=[] pending=[]
+prototype value data total=17 absent=[] pending=[]
+accessor guards total=14 absent=["TypedArray"] pending=[]
+accessor keys total=17 absent=[] pending=[]
+symbol constants total=15 absent=[] pending=[]
+Date and TypedArray gates total=13 absent=[] pending=[]
+Error stack gates total=10 absent=[] pending=[]
+missing environment globals []

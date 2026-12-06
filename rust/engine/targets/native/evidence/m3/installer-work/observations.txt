@@ -1,0 +1,41 @@
+case=canonical fresh=0
+D2 suffix=0 positional=true unrecorded=false floor_delta=0 live_slots_delta=0 {}
+raw=5989640
+case=duplicate fresh=0
+D2 suffix=0 positional=false unrecorded=false floor_delta=0 live_slots_delta=0 {}
+raw=5989640
+case=unrecorded-global fresh=0 extra_pending_own_global=1
+shared-restore-control suffix=1 positional=true unrecorded=true floor_delta=1 live_slots_delta=0 {"accessor_rows": 31, "copied_dependency_rows": 0, "copied_name_bytes": 19, "copied_suffix_rows": 1, "data_rows": 19, "dependency_rows": 18, "dependency_spellings": 18, "dependency_utf8_input_bytes": 342, "global_catchup_candidates": 0, "global_catchup_passes": 1, "global_history_repairs": 1, "global_install_attempts": 1, "global_roster_rows": 70, "method_rows": 717, "positional_global_rows": 1, "value_rows": 40, "well_known_symbol_rows": 15}
+case=canonical fresh=1
+D2 suffix=1 positional=true unrecorded=false floor_delta=1 live_slots_delta=0 {"accessor_rows": 31, "data_rows": 19, "dependency_fixed_queries": 18, "dependency_spellings": 18, "global_catchup_candidates": 0, "global_catchup_passes": 1, "global_roster_rows": 140, "method_rows": 717, "value_rows": 40, "well_known_symbol_rows": 15}
+raw=6367056
+case=duplicate fresh=1
+D2 suffix=1 positional=false unrecorded=false floor_delta=1 live_slots_delta=0 {"accessor_rows": 31, "copied_dependency_rows": 0, "copied_name_bytes": 15, "copied_suffix_rows": 1, "data_rows": 19, "dependency_rows": 18, "dependency_spellings": 18, "dependency_utf8_input_bytes": 270, "global_catchup_candidates": 0, "global_catchup_passes": 1, "global_install_attempts": 1, "global_roster_rows": 70, "method_rows": 717, "positional_global_rows": 1, "value_rows": 40, "well_known_symbol_rows": 15}
+raw=6367056
+case=unrecorded-global fresh=1 extra_pending_own_global=1
+shared-restore-control suffix=2 positional=true unrecorded=true floor_delta=2 live_slots_delta=0 {"accessor_rows": 31, "copied_dependency_rows": 0, "copied_name_bytes": 34, "copied_suffix_rows": 2, "data_rows": 19, "dependency_rows": 36, "dependency_spellings": 18, "dependency_utf8_input_bytes": 612, "global_catchup_candidates": 0, "global_catchup_passes": 1, "global_history_repairs": 1, "global_install_attempts": 2, "global_roster_rows": 70, "method_rows": 717, "positional_global_rows": 2, "value_rows": 40, "well_known_symbol_rows": 15}
+case=canonical fresh=32
+D2 suffix=32 positional=true unrecorded=false floor_delta=32 live_slots_delta=0 {"accessor_rows": 31, "data_rows": 19, "dependency_fixed_queries": 18, "dependency_spellings": 18, "global_catchup_candidates": 0, "global_catchup_passes": 1, "global_roster_rows": 140, "method_rows": 717, "value_rows": 40, "well_known_symbol_rows": 15}
+raw=18574856
+case=duplicate fresh=32
+D2 suffix=32 positional=false unrecorded=false floor_delta=32 live_slots_delta=0 {"accessor_rows": 31, "copied_dependency_rows": 0, "copied_name_bytes": 480, "copied_suffix_rows": 32, "data_rows": 19, "dependency_rows": 576, "dependency_spellings": 18, "dependency_utf8_input_bytes": 8640, "global_catchup_candidates": 0, "global_catchup_passes": 1, "global_install_attempts": 32, "global_roster_rows": 70, "method_rows": 717, "positional_global_rows": 32, "value_rows": 40, "well_known_symbol_rows": 15}
+raw=18574856
+case=unrecorded-global fresh=32 extra_pending_own_global=1
+shared-restore-control suffix=33 positional=true unrecorded=true floor_delta=33 live_slots_delta=0 {"accessor_rows": 31, "copied_dependency_rows": 0, "copied_name_bytes": 499, "copied_suffix_rows": 33, "data_rows": 19, "dependency_rows": 594, "dependency_spellings": 18, "dependency_utf8_input_bytes": 8982, "global_catchup_candidates": 0, "global_catchup_passes": 1, "global_history_repairs": 1, "global_install_attempts": 33, "global_roster_rows": 70, "method_rows": 717, "positional_global_rows": 33, "value_rows": 40, "well_known_symbol_rows": 15}
+case=canonical fresh=128
+D2 suffix=128 positional=true unrecorded=false floor_delta=128 live_slots_delta=0 {"accessor_rows": 31, "data_rows": 19, "dependency_fixed_queries": 18, "dependency_spellings": 18, "global_catchup_candidates": 0, "global_catchup_passes": 1, "global_roster_rows": 140, "method_rows": 717, "value_rows": 40, "well_known_symbol_rows": 15}
+raw=56379656
+case=duplicate fresh=128
+D2 suffix=128 positional=false unrecorded=false floor_delta=128 live_slots_delta=0 {"accessor_rows": 31, "copied_dependency_rows": 0, "copied_name_bytes": 1920, "copied_suffix_rows": 128, "data_rows": 19, "dependency_rows": 2304, "dependency_spellings": 18, "dependency_utf8_input_bytes": 34560, "global_catchup_candidates": 0, "global_catchup_passes": 1, "global_install_attempts": 128, "global_roster_rows": 70, "method_rows": 717, "positional_global_rows": 128, "value_rows": 40, "well_known_symbol_rows": 15}
+raw=56379656
+case=unrecorded-global fresh=128 extra_pending_own_global=1
+shared-restore-control suffix=129 positional=true unrecorded=true floor_delta=129 live_slots_delta=0 {"accessor_rows": 31, "copied_dependency_rows": 0, "copied_name_bytes": 1939, "copied_suffix_rows": 129, "data_rows": 19, "dependency_rows": 2322, "dependency_spellings": 18, "dependency_utf8_input_bytes": 34902, "global_catchup_candidates": 0, "global_catchup_passes": 1, "global_history_repairs": 1, "global_install_attempts": 129, "global_roster_rows": 70, "method_rows": 717, "positional_global_rows": 129, "value_rows": 40, "well_known_symbol_rows": 15}
+case=canonical fresh=long-non-ascii-and-lone-surrogate
+D2 suffix=2 positional=true unrecorded=false floor_delta=2 live_slots_delta=0 {"accessor_rows": 31, "data_rows": 19, "dependency_fixed_queries": 18, "dependency_spellings": 18, "global_catchup_candidates": 0, "global_catchup_passes": 1, "global_roster_rows": 140, "method_rows": 717, "value_rows": 40, "well_known_symbol_rows": 15}
+raw=1080863728
+case=duplicate fresh=long-non-ascii-and-lone-surrogate
+D2 suffix=2 positional=false unrecorded=false floor_delta=2 live_slots_delta=0 {"accessor_rows": 31, "copied_dependency_rows": 0, "copied_name_bytes": 65539, "copied_suffix_rows": 2, "data_rows": 19, "dependency_rows": 36, "dependency_spellings": 18, "dependency_utf8_input_bytes": 1179702, "global_catchup_candidates": 0, "global_catchup_passes": 1, "global_install_attempts": 2, "global_roster_rows": 70, "method_rows": 717, "positional_global_rows": 2, "value_rows": 40, "well_known_symbol_rows": 15}
+raw=1080863728
+case=mixed-duplicate-trigger boundary=pre-arm-relink
+pre-arm-relink suffix=4 positional=false unrecorded=false floor_delta=10 live_slots_delta=87 {"accessor_rows": 31, "copied_dependency_rows": 6, "copied_name_bytes": 65580, "copied_suffix_rows": 4, "data_rows": 19, "dependency_rows": 32, "dependency_spellings": 9, "dependency_utf8_input_bytes": 524376, "global_catchup_candidates": 0, "global_catchup_passes": 1, "global_install_attempts": 9, "global_roster_rows": 70, "method_rows": 717, "new_surface_properties": 87, "positional_global_rows": 10, "property_order_calls": 87, "property_order_slots": 180, "surface_install_attempts": 89, "value_rows": 40, "well_known_symbol_rows": 15}
+appended=["size", "has", "keys", "resolve", "then", "constructor", "values"] floor=95 names=96
