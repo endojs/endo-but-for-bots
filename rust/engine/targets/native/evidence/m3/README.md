@@ -511,3 +511,9 @@ The [native run and phase traces](reaction-price.tar.gz) also show the reaction
 frame cost 393,752 raw units and Promise settlement cost 32,488 in both arms.
 Nested reactions and resumption of a suspended await still need independent
 absolute price calculations.
+
+The [full native gate](reaction-gate.tar.xz) recorded and verified all 57 M3
+delivery cases at `c8321ec26`.
+All 44 native workflow tests also passed.
+The named Promise test uses the frozen script files and prices in normal CI.
+The archive retains each case log and its digest alongside the build fingerprint.
