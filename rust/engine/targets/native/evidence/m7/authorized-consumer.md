@@ -47,11 +47,12 @@ The owned root and borrowed root are checked against the same raw, gross and one
 behavior. A mapped Script cannot become a trusted root by requesting ownership.
 The ordinary Program retains its thread-sharing traits.
 A changed child grant is rejected when reopening a history.
-The [consumer vector](../../../spec/registries/native-authorized-child-consumer.md)
-also requires object keys, general explicit throw admission, physical pruning and
-both Map scales through this adapter.
-The existing [million-entry observations](live-staged-recovery.md) exercise the underlying
-engine and store directly.
+The [populated fulfillment test](authorized-consumer-scale.md) exercises guest object keys
+at 1,024 and one million live values through the same adapter.
+The [consumer vector](../../../spec/registries/native-authorized-child-consumer.md) also
+calls for explicit throw admission and execution on physically pruned histories.
+The [existing pruning comparison](live-staged-recovery.md) exercises the underlying engine
+and store directly.
 
 ## Rejected await and an admitted uncaught exception
 

@@ -26,7 +26,9 @@ A, refuses B on fuel, reconstructs A, retries B and reconciles publication.
 It also runs collection and a later finalizer input through the same child catalog.
 The [populated fulfillment witness](../../targets/native/evidence/m7/authorized-consumer-scale.md)
 also exercises both backends at 1,024 and 1,000,000 values with a selected guest object key.
-The rejection, uncaught-throw, and physical-maintenance arms of step 5 remain open on this adapter.
+The two-entry pilot also exercises rejection of the retained await and FIFO jobs after
+a guest TypeError. Extending those paths to both populations, admitting an explicit root
+throw, and comparing physically pruned histories through the adapter remain open.
 The existing [ordinary delivery control](../../../endo/tests/native_aot_child_delivery.rs)
 records the refusal when an ordinary catalog attempts to enter a shared-child history.
 
