@@ -2284,6 +2284,130 @@
       "source": "rust/endo/src/ironhorse_delivery.rs",
       "suite": "endo",
       "target_source": "rust/endo/src/lib.rs"
+    },
+    "invalid_registered_symbols_complete_through_catch_and_finally": {
+      "case": "invalid_registered_symbols_complete_through_catch_and_finally",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/collection.rs",
+        "rust/engine/spec/registries/native-registered-weak-constructor.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/native_registered_weak_constructor.rs",
+      "suite": "native_registered_weak_constructor"
+    },
+    "uncaught_registered_symbol_type_error_still_drains_jobs": {
+      "case": "uncaught_registered_symbol_type_error_still_drains_jobs",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/collection.rs",
+        "rust/engine/spec/registries/native-registered-weak-constructor.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/native_registered_weak_constructor.rs",
+      "suite": "native_registered_weak_constructor"
+    },
+    "only_registry_membership_selects_the_new_completion": {
+      "case": "only_registry_membership_selects_the_new_completion",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/collection.rs",
+        "rust/engine/spec/registries/native-registered-weak-constructor.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/native_registered_weak_constructor.rs",
+      "suite": "native_registered_weak_constructor"
+    },
+    "custom_iterable_closes_at_failed_adder_and_object_keys_are_admitted": {
+      "case": "custom_iterable_closes_at_failed_adder_and_object_keys_are_admitted",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/collection.rs",
+        "rust/engine/spec/registries/native-registered-weak-constructor.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/native_registered_weak_constructor.rs",
+      "suite": "native_registered_weak_constructor"
+    },
+    "shared_child_catalog_retains_its_historical_symbol_refusal": {
+      "case": "shared_child_catalog_retains_its_historical_symbol_refusal",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/collection.rs",
+        "rust/engine/spec/registries/native-registered-weak-constructor.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/native_registered_weak_constructor.rs",
+      "suite": "native_registered_weak_constructor"
+    },
+    "unmetered_execution_retains_its_historical_symbol_refusal": {
+      "case": "unmetered_execution_retains_its_historical_symbol_refusal",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/collection.rs",
+        "rust/engine/spec/registries/native-registered-weak-constructor.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/native_registered_weak_constructor.rs",
+      "suite": "native_registered_weak_constructor"
+    },
+    "persisted_registered_symbol_throws_after_reopen_and_replay": {
+      "case": "persisted_registered_symbol_throws_after_reopen_and_replay",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/collection.rs",
+        "rust/engine/spec/registries/native-registered-weak-constructor.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_registered_weak_constructor.rs",
+      "suite": "ironhorse_registered_weak_constructor"
     }
   },
   "id": "native-delivery",
@@ -2314,7 +2438,10 @@
         "sort_s1::profile_isolation",
         "typed_sort::profile_isolation",
         "combined_discovery::combined_catalog_isolation",
-        "combined_lookup_rejects_cross_profile_resume"
+        "combined_lookup_rejects_cross_profile_resume",
+        "only_registry_membership_selects_the_new_completion",
+        "shared_child_catalog_retains_its_historical_symbol_refusal",
+        "unmetered_execution_retains_its_historical_symbol_refusal"
       ],
       "node": "native-delivery-accounting",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -2363,7 +2490,9 @@
         "interp::link::prepared_iterator_tests::computed_name_proof_matches_ordered_install_and_fuel",
         "interp::link::prepared_iterator_tests::computed_name_without_proof_installs_pending_method",
         "locked_computed_key_readiness_crossstore",
-        "computed_key_coercion_and_accessor_order_crossstore"
+        "computed_key_coercion_and_accessor_order_crossstore",
+        "uncaught_registered_symbol_type_error_still_drains_jobs",
+        "persisted_registered_symbol_throws_after_reopen_and_replay"
       ],
       "node": "native-delivery-accounting",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -2486,7 +2615,10 @@
         "q1_unpublished_replay",
         "async_prices::frozen_nested_promise_price_survives_replay_and_reopen",
         "async_prices::frozen_resumed_await_price_survives_replay_and_reopen",
-        "reaction_work::frozen_promise_reaction_price_survives_replay_and_reopen"
+        "reaction_work::frozen_promise_reaction_price_survives_replay_and_reopen",
+        "invalid_registered_symbols_complete_through_catch_and_finally",
+        "uncaught_registered_symbol_type_error_still_drains_jobs",
+        "custom_iterable_closes_at_failed_adder_and_object_keys_are_admitted"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -2520,7 +2652,8 @@
         "ordinary_restore_checks_final_manifest",
         "ordinary_iterator_lookup_prices_and_replay",
         "locked_computed_key_readiness_crossstore",
-        "computed_key_coercion_and_accessor_order_crossstore"
+        "computed_key_coercion_and_accessor_order_crossstore",
+        "persisted_registered_symbol_throws_after_reopen_and_replay"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -2546,7 +2679,8 @@
         "interp::link::prepared_iterator_tests::native_relink_installs_pending_method_before_guest_dispatch",
         "interp::link::prepared_iterator_tests::positional_relink_repairs_special_ids_and_keeps_template_order",
         "interp::tests::delivery_relink::generic_crank_keeps_positional_relink_receipts",
-        "ironhorse_delivery::tests::collection_recovery_reserves_match_catalog_geometry"
+        "ironhorse_delivery::tests::collection_recovery_reserves_match_catalog_geometry",
+        "persisted_registered_symbol_throws_after_reopen_and_replay"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."

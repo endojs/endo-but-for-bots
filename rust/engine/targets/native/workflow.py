@@ -308,7 +308,24 @@ BOUNDARY_CASES = ARRAY_SOURCE_BOUNDARY_CASES | TYPED_SORT_BOUNDARY_CASES | COMBI
     "matched_emit::matched_emit_margins_survive_sqlite_reopen",
     "relink_admission::a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation",
 }
+REGISTERED_WEAK_CASES = {
+    "invalid_registered_symbols_complete_through_catch_and_finally": {"IH-DLV-QUIESCENCE-1"},
+    "uncaught_registered_symbol_type_error_still_drains_jobs": {"IH-DLV-QUIESCENCE-1", "IH-ACC-RECEIPT-1"},
+    "only_registry_membership_selects_the_new_completion": {"IH-ACC-PROFILE-1"},
+    "custom_iterable_closes_at_failed_adder_and_object_keys_are_admitted": {"IH-DLV-QUIESCENCE-1"},
+    "shared_child_catalog_retains_its_historical_symbol_refusal": {"IH-ACC-PROFILE-1"},
+    "unmetered_execution_retains_its_historical_symbol_refusal": {"IH-ACC-PROFILE-1"},
+    "persisted_registered_symbol_throws_after_reopen_and_replay": {
+        "IH-DLV-STAGE-1", "IH-DLV-ROLLBACK-1", "IH-ACC-RECEIPT-1",
+    },
+}
+REGISTERED_WEAK_STORED = "persisted_registered_symbol_throws_after_reopen_and_replay"
+REGISTERED_WEAK_INPUTS = [
+    f"{VM}/src/interp/delivery.rs", f"{VM}/src/interp/natives/collection.rs",
+    "rust/engine/spec/registries/native-registered-weak-constructor.md",
+]
 DELIVERY_CASES = {
+    *REGISTERED_WEAK_CASES,
     *ITERATOR_LOOKUP_WORK, ITERATOR_LOOKUP_PROFILE, *PREPARED_ITERATOR_CASES,
     *COMPUTED_KEY_GUEST, *COMPUTED_KEY_UNITS,
     *RESTORE_RESERVE_REQUIREMENTS, *RELINK_CASES, *HOST_ADMISSION_CASES, *SPARSE_VIEW_CASES,
@@ -732,6 +749,7 @@ M5_PLANS = {
         "F1-local-group-commit", "R3-indexed-child", "R3-indexed-closure", "R3-selective-arrays",
         "R3-closure-recovery", "R3-array-construction-scale", "R3-shared-child-collection",
         "R3-shared-child-collection-scale", "R3-shared-child-pruning", "R3-shared-child-pruning-scale",
+        "R3-live-staged-recovery",
     },
 }
 M5_SUFFIXES = {
@@ -921,6 +939,9 @@ def audit_recipe(recipe, owned, witness_modes=MODES, review=None):
     named = {name for names in delivery.values() for name in names}
     require(named == recipe["delivery"].keys() == DELIVERY_CASES and
             all(delivery.values()), "required delivery controls missing or mapped differently")
+    for case, expected in REGISTERED_WEAK_CASES.items():
+        require({req for req, cases in delivery.items() if case in cases} == expected,
+                f"{case}: registered weak constructor requirements changed")
     require(delivery.get("IH-ARR-ATTR-1") ==
             ["array_attributes::assignment_survives_publication"],
             "incorrect Array attribute witness mapping")
@@ -1269,6 +1290,20 @@ def audit_witnesses(recipe, mode):
                     "manifest": "Cargo.toml", "lock": "Cargo.lock",
                     "helpers": ITERATOR_LOOKUP_HELPERS + ["rust/endo/src/ironhorse_delivery.rs"],
                 }, f"{name}: iterator lookup consumer configuration changed")
+            elif name in REGISTERED_WEAK_CASES:
+                stored = name == REGISTERED_WEAK_STORED
+                expected = {
+                    "features": ["native-delivery"], "package": "endo", "manifest": "Cargo.toml",
+                    "lock": "Cargo.lock", "suite": "ironhorse_registered_weak_constructor",
+                    "source": "rust/endo/tests/ironhorse_registered_weak_constructor.rs",
+                } if stored else {
+                    "cwd": "rust/engine", "features": ["consensus", "native-view-harden"],
+                    "manifest": "rust/engine/Cargo.toml", "lock": "rust/engine/Cargo.lock",
+                    "package": "ironhorse-vm", "suite": "native_registered_weak_constructor",
+                    "source": f"{VM}/tests/native_registered_weak_constructor.rs",
+                }
+                require(witness == {"case": name, "helpers": REGISTERED_WEAK_INPUTS, **expected},
+                        f"{name}: registered weak constructor configuration changed")
             elif name in COMPUTED_KEY_GUEST:
                 require(witness == {
                     "case": name, "features": ["native-delivery"], "package": "endo",

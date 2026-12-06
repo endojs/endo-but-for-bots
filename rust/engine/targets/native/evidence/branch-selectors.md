@@ -331,6 +331,18 @@ budget for exact and one-short runs.
 A store created for this fixture binds its seed and maintenance scripts and guest limits.
 [Paired pruning evidence](m7/shared-child-pruning.md)
 
+At `e3b224d09` the native `staged-live-closure` fixture uses M6A1 with a populated
+Map for grouped delivery, rollback, collection and notification.
+The `warm` option keeps the funded MemoryStore session attached across publications.
+The short and exact fuel arguments select the refusal and retry on the same guest B.
+[Grouped live-Map evidence](m7/live-staged-recovery.md)
+
+At `a39d822a6` an ordinary native delivery rejects a registered weak key with a
+guest TypeError on the dense Array constructor path.
+The existing Program fingerprint selects the reader. Shared-child catalog V1 and
+the unmetered runner retain their previous completion.
+[Reader and replay controls](strict-weak-builtins/README.md#registered-symbol-completion-and-paired-sqlite-history)
+
 Use `projected-closure` to repeat the temporary-Array Map construction on M4A1.
 The sparse Array fixture selects `resident-arrays`, `indexed-arrays`, or `projection-arrays`.
 The last mode opens M4A1 and accepts `guest-only` to omit diagnostic lookups after delivery.
