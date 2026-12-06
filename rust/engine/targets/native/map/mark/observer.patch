@@ -1,0 +1,1489 @@
+diff --git a/rust/endo/ironhorse-store-sqlite/src/lib.rs b/rust/endo/ironhorse-store-sqlite/src/lib.rs
+index 9a605f4db2287bb5313b66173db051ee974b012e..05157184c44e5a0af510c86938e2e7e8c0eb18ec 100644
+--- a/rust/endo/ironhorse-store-sqlite/src/lib.rs
++++ b/rust/endo/ironhorse-store-sqlite/src/lib.rs
+@@ -359,6 +359,7 @@ pub struct SqliteHeapStore {
+     mutable_epoch: Cell<u64>,
+     trial_slot_count: Cell<u32>,
+     trial_counts: Cell<trial_map::TrialReadCounts>,
++    clean_mark_probe_read_failure: Cell<Option<u64>>,
+     trial_accesses: RefCell<Option<Vec<trial_map::TrialReadAccess>>>,
+     trial_lease: RefCell<std::sync::Weak<()>>,
+ }
+@@ -680,6 +681,7 @@ impl SqliteHeapStore {
+             mutable_epoch: Cell::new(manifest.map_or(0, |m| m.epoch)),
+             trial_slot_count: Cell::new(manifest.map_or(0, |m| m.slot_count)),
+             trial_counts: Cell::default(),
++            clean_mark_probe_read_failure: Cell::default(),
+             trial_accesses: RefCell::default(),
+             trial_lease: RefCell::default(),
+         }
+@@ -894,6 +896,7 @@ impl SqliteHeapStore {
+                 mutable_epoch: Cell::default(),
+                 trial_slot_count: Cell::new(manifest.slot_count),
+                 trial_counts: Cell::default(),
++                clean_mark_probe_read_failure: Cell::default(),
+                 trial_accesses: RefCell::default(),
+                 trial_lease: RefCell::default(),
+             });
+@@ -956,6 +959,7 @@ impl SqliteHeapStore {
+             mutable_epoch: Cell::default(),
+             trial_slot_count: Cell::default(),
+             trial_counts: Cell::default(),
++            clean_mark_probe_read_failure: Cell::default(),
+             trial_accesses: RefCell::default(),
+             trial_lease: RefCell::default(),
+         })
+@@ -1297,6 +1301,11 @@ impl HeapStore for SqliteHeapStore {
+         q: u64,
+     ) -> Result<Option<MutableRow>, StoreError> {
+         self.require_mutable_publication()?;
++        if self.clean_mark_probe_read_failure.get() == Some(q) {
++            return Err(StoreError::Io(
++                "clean mark forced operational row read".into(),
++            ));
++        }
+         mutable_map::select(self, base, None, q)
+     }
+
+diff --git a/rust/endo/ironhorse-store-sqlite/src/trial_map.rs b/rust/endo/ironhorse-store-sqlite/src/trial_map.rs
+index 93cfab92c313fe9eaca97cad39696fbb88c2af10..37b25c3650c1656d85e9f22347f6c5959a600f95 100644
+--- a/rust/endo/ironhorse-store-sqlite/src/trial_map.rs
++++ b/rust/endo/ironhorse-store-sqlite/src/trial_map.rs
+@@ -907,6 +907,11 @@ pub(crate) fn update(conn: &Connection, batch: &[TrialMapUpdate]) -> Result<(),
+ }
+
+ impl SqliteHeapStore {
++    #[doc(hidden)]
++    pub fn arm_clean_mark_probe_read_failure(&self, q: u64) {
++        self.clean_mark_probe_read_failure.set(Some(q));
++    }
++
+     pub fn arm_trial_commit_failure(&self) -> Result<(), StoreError> {
+         self.require_trial_maps()?;
+         self.conn
+diff --git a/rust/endo/src/ironhorse_delivery.rs b/rust/endo/src/ironhorse_delivery.rs
+index f79cb7844b617f487daf5066db5d4dc67fb75a0a..b094dc15251a351382248a0381d7311be63a2ed5 100644
+--- a/rust/endo/src/ironhorse_delivery.rs
++++ b/rust/endo/src/ironhorse_delivery.rs
+@@ -632,6 +632,71 @@ fn execute(
+ }
+
+ impl<S: HeapStore + 'static> DeliveryMachine<S> {
++    #[doc(hidden)]
++    pub fn clean_mark_probe_state(&self) -> (bool, bool, u64, bool) {
++        let (dirty, quiescent, fuel) = self.session.as_ref().unwrap().clean_mark_probe_state();
++        (
++            dirty,
++            quiescent,
++            fuel,
++            !self.journal.is_empty() || self.submitted.is_some(),
++        )
++    }
++
++    #[doc(hidden)]
++    pub fn clean_mark_probe_identity_state(&self) -> (Vec<u32>, Vec<(u32, u32)>) {
++        let vm = self.session.as_ref().unwrap().machine();
++        (
++            vm.gc_roots().into_iter().map(|root| root.0).collect(),
++            vm.weak_refs_snapshot()
++                .into_iter()
++                .map(|row| (row.owner, row.target))
++                .collect(),
++        )
++    }
++
++    #[doc(hidden)]
++    pub fn clean_mark_probe_store<T>(&self, f: impl FnOnce(&S) -> T) -> T {
++        f(&self.store.borrow())
++    }
++
++    #[doc(hidden)]
++    pub fn clean_mark_probe_maintenance_refused(&mut self) -> bool {
++        use ironhorse_snapshot::machine::{full_collect, generational_collect, partial_collect};
++        let session = self.session.as_mut().unwrap();
++        let store = self.store.borrow();
++        let refused = |err| {
++            matches!(
++                err,
++                StoreError::Unsupported("indexed publication maintenance")
++            )
++        };
++        full_collect(session, &*store).is_err_and(refused)
++            && partial_collect(session, &*store).is_err_and(refused)
++            && generational_collect(session, &*store).is_err_and(refused)
++    }
++
++    #[doc(hidden)]
++    pub fn clean_mark_probe(
++        &mut self,
++        mode: ironhorse_vm::CleanMarkMode,
++    ) -> Result<ironhorse_vm::CleanMarkReport, Error> {
++        self.ready()?;
++        if !self.journal.is_empty() {
++            return Err(Error::Rejected("clean mark requires no staged deliveries"));
++        }
++        let store = self.store.borrow();
++        let snapshot = store.read_publication_metadata(self.profile)?;
++        if snapshot.head != self.head || snapshot.frontier != self.frontier {
++            return Err(Error::Rejected("clean mark requires the committed head"));
++        }
++        Ok(self
++            .session
++            .as_mut()
++            .unwrap()
++            .clean_mark_probe(&*store, mode)?)
++    }
++
+     /// Bootstrap an indexed history on either the resident oracle or an indexed store.
+     pub fn create_indexed(
+         store: S,
+diff --git a/rust/endo/tests/ironhorse_clean_mark.rs b/rust/endo/tests/ironhorse_clean_mark.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..9bd67abe2e55cb11a53b2a10a82f4915a8c2cf84
+--- /dev/null
++++ b/rust/endo/tests/ironhorse_clean_mark.rs
+@@ -0,0 +1,912 @@
++//! Disposable M4R1 mark observation and independent resident sweep.
++#![cfg(feature = "native-delivery")]
++#![forbid(unsafe_code)]
++
++use endo::ironhorse_delivery::{DeliveryMachine, Limits, Program};
++use ironhorse_compile::{compile_atoms_goal, Goal};
++use ironhorse_snapshot::{decode_slot, store::free_seg_count, HeapStore, MemoryStore, SmallState};
++use ironhorse_store_sqlite::{trial_map::TrialReadCounts, SqliteHeapStore};
++use ironhorse_vm::snapshot_api::WeakRefRow;
++use ironhorse_vm::trial_map::{
++    successor::{Order, Row, Scope},
++    trial_map_key,
++};
++use ironhorse_vm::{
++    parse_symbols, CleanMarkMode, CleanMarkReport, DeliveryCompletion, DeliveryLimits, Interp,
++    Kind, Payload, Slot, SlotIndex, SymbolName,
++};
++use rusqlite::{Connection, OpenFlags};
++use serde_json::{json, Value};
++use sha2::{Digest, Sha256};
++use std::collections::{BTreeMap, BTreeSet};
++use std::path::Path;
++
++const SEED: &str = "{
++    const gk = { mark: 101 }, gv = { mark: 102 };
++    const m = new Map();
++    m.set(gk, gv);
++    globalThis.m = m;
++    globalThis.wM = new WeakRef(m);
++    globalThis.wGk = new WeakRef(gk);
++    globalThis.wGv = new WeakRef(gv);
++} 0;";
++const CLEAR: &str = "{
++    const k = { mark: 201 }, t = { mark: 202 };
++    k.peer = t; t.peer = k;
++    const o = { mark: 77 }; o.self = o;
++    const a = { mark: 203 }, dk = { mark: 204 }, dv = { mark: 205 };
++    globalThis.wK = new WeakRef(k);
++    globalThis.wT = new WeakRef(t);
++    globalThis.wO = new WeakRef(o);
++    globalThis.wA = new WeakRef(a);
++    globalThis.wDk = new WeakRef(dk);
++    globalThis.wDv = new WeakRef(dv);
++    m.clear();
++    m.set(k, o); m.set(1, a); m.set(2, a); m.set(dk, dv);
++} 0;";
++const REPLACE: &str = "{
++    const v = { mark: 77 }; v.self = v;
++    globalThis.wV = new WeakRef(v);
++    const k = wK.deref(), dk = wDk.deref();
++    if (k === undefined || dk === undefined || !m.delete(dk)) throw new Error('fixture row missing');
++    m.set(k, v);
++} 0;";
++const KEEP: &str = "0;";
++const DROP: &str = "globalThis.m = undefined; 0;";
++const CATALOG: [(&str, &str); 4] = [
++    ("clear", CLEAR),
++    ("replace", REPLACE),
++    ("keep", KEEP),
++    ("drop", DROP),
++];
++const LABELS: [&str; 10] = ["M", "K", "T", "V", "A", "Gk", "Gv", "O", "Dk", "Dv"];
++const LIVE: [&str; 5] = ["M", "K", "T", "V", "A"];
++
++fn program() -> Program {
++    Program::compile_reference(&CATALOG, 7, SEED).unwrap()
++}
++
++fn publish<S: HeapStore + 'static>(machine: &mut DeliveryMachine<S>, input: u64, entry: &str) {
++    machine.deliver(input, entry, 1_000_000).unwrap();
++    assert!(matches!(
++        machine.clean_mark_probe(CleanMarkMode::Exact),
++        Err(endo::ironhorse_delivery::Error::Rejected(
++            "clean mark requires no staged deliveries"
++        ))
++    ));
++    machine
++        .publish([input as u8; 16], entry.as_bytes())
++        .unwrap();
++    let committed = machine.committed().unwrap();
++    assert_eq!(committed.frontier, input);
++    assert!(committed.pending.is_empty());
++    assert_eq!(committed.transaction, entry.as_bytes());
++}
++
++fn instance(payload: Payload) -> u32 {
++    let Payload::Reference(index) = payload else {
++        panic!("expected reference: {payload:?}")
++    };
++    index.0
++}
++
++fn properties(
++    slot: impl Fn(u32) -> Slot,
++    names: &[SymbolName],
++    owner: u32,
++) -> BTreeMap<String, Slot> {
++    let mut properties = BTreeMap::new();
++    let mut seen = BTreeSet::new();
++    let object = slot(owner);
++    assert_eq!(object.kind, Kind::Instance);
++    let mut next = object.next;
++    while next != SlotIndex::NULL {
++        assert!(seen.insert(next.0), "property spine cycle");
++        let property = slot(next.0);
++        if let Some(name) = property
++            .id
++            .checked_sub(1)
++            .and_then(|id| names.get(usize::from(id)))
++            .and_then(SymbolName::as_str)
++        {
++            properties.entry(name.to_owned()).or_insert(property);
++        }
++        next = property.next;
++    }
++    properties
++}
++
++struct Ids {
++    targets: BTreeMap<&'static str, u32>,
++    wrappers: BTreeMap<&'static str, u32>,
++    map_global: Option<u32>,
++}
++
++fn identify(
++    slot: impl Fn(u32) -> Slot,
++    is_free: impl Fn(u32) -> bool,
++    names: &[SymbolName],
++    weak: &[WeakRefRow],
++    labels: &[&'static str],
++    rooted: bool,
++) -> Ids {
++    let globals = properties(&slot, names, 0);
++    let mut targets = BTreeMap::new();
++    let mut wrappers = BTreeMap::new();
++    let mut distinct = BTreeSet::new();
++    for &label in labels {
++        let owner = instance(globals[&format!("w{label}")].value);
++        let binding = weak.iter().find(|entry| entry.owner == owner).unwrap();
++        for id in [owner, binding.target] {
++            assert_ne!(id, u32::MAX);
++            assert_eq!(slot(id).kind, Kind::Instance);
++            assert!(!is_free(id));
++            assert!(distinct.insert(id));
++        }
++        assert!(wrappers.insert(label, owner).is_none());
++        assert!(targets.insert(label, binding.target).is_none());
++    }
++    let map_global = if rooted {
++        Some(instance(globals["m"].value))
++    } else {
++        assert_eq!(globals["m"].kind, Kind::Undefined);
++        None
++    };
++    assert_eq!(map_global, rooted.then_some(targets["M"]));
++    for (name, property) in &globals {
++        if let Payload::Reference(index) = property.value {
++            if targets.values().any(|&id| id == index.0) {
++                assert_eq!(name, "m");
++                assert_eq!(Some(index.0), map_global);
++            }
++        }
++    }
++    if targets.contains_key("T") {
++        for (from, to, key) in [("K", "T", "peer"), ("T", "K", "peer"), ("O", "O", "self")] {
++            let props = properties(&slot, names, targets[from]);
++            assert_eq!(instance(props[key].value), targets[to]);
++        }
++    }
++    if targets.contains_key("V") {
++        let old = properties(&slot, names, targets["O"]);
++        let new = properties(&slot, names, targets["V"]);
++        assert_eq!(
++            old.keys().collect::<Vec<_>>(),
++            new.keys().collect::<Vec<_>>()
++        );
++        assert_eq!(old["mark"].value, new["mark"].value);
++        assert_eq!(instance(new["self"].value), targets["V"]);
++    }
++    Ids {
++        targets,
++        wrappers,
++        map_global,
++    }
++}
++
++fn validate_roster(ids: &Ids, marked: &[u32], expected: &[&str]) {
++    let set: BTreeSet<_> = marked.iter().copied().collect();
++    assert_eq!(set.len(), marked.len());
++    for (label, id) in &ids.targets {
++        assert_eq!(
++            set.contains(id),
++            expected.contains(label),
++            "{label} slot {id}"
++        );
++    }
++    for id in ids.wrappers.values() {
++        assert!(set.contains(id));
++    }
++}
++
++fn emit(
++    arm: &str,
++    rooted: bool,
++    phase: &str,
++    control: &str,
++    ids: &Ids,
++    evidence: Value,
++    observation: Value,
++    error: Option<String>,
++) {
++    println!(
++        "\nM4MARK {}",
++        json!({
++            "arm": arm, "history": if rooted { "rooted" } else { "dropped" },
++            "phase": phase, "control": control,
++            "roster": ids.targets, "wrappers": ids.wrappers,
++            "evidence": evidence, "observation": observation, "error": error,
++        })
++    );
++}
++
++fn resident(rooted: bool) {
++    let mut vm = Interp::new();
++    let (boot, names) = compile_atoms_goal("lockdown();", Goal::Script, true).unwrap();
++    vm.link_intrinsics(&parse_symbols(&names));
++    vm.install_native_delivery_emit(7).unwrap();
++    assert!(vm.run(&boot).completed);
++    for source in [SEED, CLEAR, REPLACE, if rooted { KEEP } else { DROP }] {
++        let (code, names) = compile_atoms_goal(source, Goal::Script, true).unwrap();
++        let linked = vm
++            .relink_native_delivery(&code, &parse_symbols(&names))
++            .unwrap();
++        let outcome = vm
++            .run_native_delivery(
++                linked.into(),
++                DeliveryLimits {
++                    fuel: 1_000_000,
++                    max_output_records: 0,
++                    max_output_bytes: 0,
++                },
++            )
++            .unwrap();
++        assert_eq!(outcome.completion, DeliveryCompletion::Return);
++        assert!(outcome.outputs.is_empty());
++        assert!(!vm.has_pending_jobs());
++        assert!(vm.is_quiescent());
++    }
++    let ids = identify(
++        |i| vm.slots().get(SlotIndex(i)),
++        |i| vm.slots().is_free_index(SlotIndex(i)),
++        vm.program_symbol_names(),
++        &vm.weak_refs_snapshot(),
++        &LABELS,
++        rooted,
++    );
++    for root in vm.gc_roots() {
++        if ids.targets.values().any(|&id| id == root.0) {
++            assert_eq!(Some(root.0), ids.map_global);
++        }
++    }
++    vm.collect_garbage().unwrap();
++    let after = vm.weak_refs_snapshot();
++    let marked: Vec<_> = ids
++        .targets
++        .values()
++        .chain(ids.wrappers.values())
++        .copied()
++        .filter(|&id| !vm.slots().is_free_index(SlotIndex(id)))
++        .collect();
++    validate_roster(&ids, &marked, if rooted { &LIVE } else { &[] });
++    for (label, owner) in &ids.wrappers {
++        let target = ids.targets[label];
++        let actual = after
++            .iter()
++            .find(|entry| entry.owner == *owner)
++            .unwrap()
++            .target;
++        assert_eq!(
++            actual,
++            if marked.contains(&target) {
++                target
++            } else {
++                u32::MAX
++            }
++        );
++    }
++    emit(
++        "resident",
++        rooted,
++        "fresh",
++        "positive",
++        &ids,
++        json!({"map_global": ids.map_global}),
++        json!({"marked": marked}),
++        None,
++    );
++}
++
++fn row_json(owner: u32, row: &Row) -> Value {
++    let key = match row.key.value {
++        Payload::Reference(index) => json!({"slot": index.0}),
++        Payload::Integer(n) => json!({"primitive": n}),
++        Payload::Number(n) if n == 1.0 || n == 2.0 => json!({"primitive": n as u32}),
++        other => panic!("unexpected row key {other:?}"),
++    };
++    json!({"owner": owner, "namespace": row.order.scope.namespace, "generation": row.order.scope.generation,
++        "ordinal": row.order.ordinal, "key": key, "value": instance(row.value.value)})
++}
++
++fn slot_hash(bytes: impl AsRef<[u8]>) -> String {
++    format!("{:x}", Sha256::digest(bytes))
++}
++
++fn memory_digest(store: &MemoryStore) -> String {
++    let manifest = store.manifest().unwrap();
++    let (pages, extents) = store.inventory().unwrap();
++    let mut digest = Sha256::new();
++    digest.update(format!("{manifest:?}"));
++    digest.update(store.read_small_state().unwrap());
++    for p in 0..pages.len() {
++        digest.update(store.read_slot_page(p as u32).unwrap());
++    }
++    for e in 0..extents.len() {
++        digest.update(store.read_chunk_extent(e as u32).unwrap());
++    }
++    let (directory, inventory) = store.mutable_map_directory().unwrap();
++    digest.update(format!("{directory:?}{inventory:?}"));
++    for seg in 0..free_seg_count(manifest.free_len) {
++        digest.update(store.read_free_seg(seg).unwrap());
++    }
++    digest.update(format!(
++        "{:?}{:?}",
++        store.page_edges().unwrap(),
++        store.clean_mark_probe_physical_rows().unwrap()
++    ));
++    format!("{:x}", digest.finalize())
++}
++
++fn state<S: HeapStore + 'static>(machine: &DeliveryMachine<S>, heap: &str) -> Value {
++    let snapshot = machine.committed().unwrap();
++    let (dirty, quiescent, fuel, staged) = machine.clean_mark_probe_state();
++    assert!(
++        !dirty && quiescent && !staged,
++        "{:?}",
++        (dirty, quiescent, staged)
++    );
++    let effects: Vec<_> = snapshot
++        .pending
++        .iter()
++        .flat_map(|batch| &batch.effects)
++        .map(|effect| json!({"tag": effect.tag, "bytes": effect.bytes}))
++        .collect();
++    assert!(effects.is_empty());
++    assert!(snapshot.pending.is_empty());
++    assert_eq!(snapshot.frontier, 3);
++    json!({"head": [snapshot.head.heap.to_hex(), snapshot.head.revision], "frontier": snapshot.frontier,
++        "effects": effects, "fuel": fuel, "heap": heap, "dirty": dirty, "quiescent": quiescent, "staged": staged})
++}
++
++fn fixture_identity<S: HeapStore + 'static>(
++    machine: &DeliveryMachine<S>,
++    ids: &Ids,
++) -> (Vec<u32>, Vec<(u32, u32)>) {
++    let (roots, weak) = machine.clean_mark_probe_identity_state();
++    let direct: Vec<_> = roots
++        .into_iter()
++        .filter(|root| ids.targets.values().any(|id| root == id))
++        .collect();
++    assert!(direct.iter().all(|root| Some(*root) == ids.map_global));
++    for (label, owner) in &ids.wrappers {
++        assert!(weak.contains(&(*owner, ids.targets[label])));
++    }
++    (direct, weak)
++}
++
++fn report_json(report: &CleanMarkReport) -> Value {
++    let rows: Vec<_> = report
++        .rows
++        .iter()
++        .map(|entry| {
++            let mut value = row_json(entry.owner.0, &entry.row);
++            value["key_edge"] = json!(entry.key_edge.map(|slot| slot.0));
++            value["value_edge"] = json!(entry.value_edge.map(|slot| slot.0));
++            value
++        })
++        .collect();
++    let edges = report
++        .rows
++        .iter()
++        .map(|entry| {
++            usize::from(entry.key_edge.is_some()) + usize::from(entry.value_edge.is_some())
++        })
++        .sum::<usize>();
++    json!({"marked": report.marked.iter().map(|slot| slot.0).collect::<Vec<_>>(),
++        "logical_rows": rows.len(), "reference_edges": edges, "rows": rows})
++}
++
++struct Boundary {
++    owner: u32,
++    header_count: usize,
++    current: Vec<Row>,
++    retired: Vec<Row>,
++    ids: Ids,
++}
++
++fn labels(frontier: u64) -> &'static [&'static str] {
++    match frontier {
++        0 => &["M", "Gk", "Gv"],
++        1 => &["M", "Gk", "Gv", "K", "T", "O", "A", "Dk", "Dv"],
++        _ => &LABELS,
++    }
++}
++
++fn inspect_sqlite(path: &Path, frontier: u64, rooted: bool) -> Boundary {
++    let store = SqliteHeapStore::open_reference_publication(path, program().profile()).unwrap();
++    let manifest = store.manifest().unwrap();
++    assert_eq!(manifest.store_schema, 38);
++    assert_eq!(manifest.cranks, frontier);
++    let small = SmallState::decode(&store.read_small_state().unwrap()).unwrap();
++    store.close().unwrap();
++    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
++    let mut stmt = db
++        .prepare("SELECT slot, bytes FROM trial_slot_record ORDER BY slot")
++        .unwrap();
++    let records: BTreeMap<_, _> = stmt
++        .query_map([], |r| {
++            Ok((
++                r.get::<_, u32>(0)?,
++                decode_slot(r.get_ref(1)?.as_blob()?).unwrap(),
++            ))
++        })
++        .unwrap()
++        .map(Result::unwrap)
++        .collect();
++    let mut stmt = db
++        .prepare("SELECT slot FROM trial_free_slot ORDER BY slot")
++        .unwrap();
++    let free: BTreeSet<u32> = stmt
++        .query_map([], |r| r.get(0))
++        .unwrap()
++        .map(Result::unwrap)
++        .collect();
++    let raw_weak: Vec<u8> = db
++        .query_row("SELECT bytes FROM small_sections WHERE id=32", [], |r| {
++            r.get(0)
++        })
++        .unwrap();
++    let n = u32::from_be_bytes(raw_weak[..4].try_into().unwrap());
++    assert_eq!(raw_weak.len(), 4 + 8 * n as usize);
++    let pairs: Vec<_> = raw_weak[4..]
++        .chunks_exact(8)
++        .map(|pair| {
++            (
++                u32::from_be_bytes(pair[..4].try_into().unwrap()),
++                u32::from_be_bytes(pair[4..].try_into().unwrap()),
++            )
++        })
++        .collect();
++    assert_eq!(
++        pairs,
++        small
++            .weak_refs
++            .iter()
++            .map(|r| (r.owner, r.target))
++            .collect::<Vec<_>>()
++    );
++    let ids = identify(
++        |i| records[&i],
++        |i| free.contains(&i),
++        &small.names,
++        &small.weak_refs,
++        labels(frontier),
++        rooted,
++    );
++    let mut stats = db.prepare("SELECT owner, namespace, generation, entry_count, next_ordinal FROM mutable_map_header").unwrap();
++    let mut headers = stats.query([]).unwrap();
++    let header = headers.next().unwrap().unwrap();
++    let owner: u32 = header.get(0).unwrap();
++    let scope = Scope {
++        namespace: header.get(1).unwrap(),
++        generation: header.get(2).unwrap(),
++    };
++    let count: usize = header.get(3).unwrap();
++    let next: u64 = header.get(4).unwrap();
++    assert!(headers.next().unwrap().is_none());
++    assert_eq!(owner, ids.targets["M"]);
++    assert_eq!(scope.namespace, 1);
++    assert_eq!(scope.generation, u64::from(frontier != 0));
++    let mut rows = db.prepare("SELECT namespace, generation, ordinal, key_slot, value_slot FROM mutable_map_row ORDER BY namespace, generation, ordinal").unwrap();
++    let mut current = vec![];
++    let mut retired = vec![];
++    for row in rows
++        .query_map([], |r| {
++            let order = Order {
++                scope: Scope {
++                    namespace: r.get(0)?,
++                    generation: r.get(1)?,
++                },
++                ordinal: r.get(2)?,
++            };
++            let key = decode_slot(r.get_ref(3)?.as_blob()?).unwrap();
++            let value = decode_slot(r.get_ref(4)?.as_blob()?).unwrap();
++            Ok(Row {
++                order,
++                canonical_key: trial_map_key(key).unwrap(),
++                key,
++                value,
++            })
++        })
++        .unwrap()
++        .map(Result::unwrap)
++    {
++        if row.order.scope == scope {
++            assert!(row.order.ordinal < next);
++            current.push(row);
++        } else {
++            assert_eq!(
++                row.order.scope,
++                Scope {
++                    namespace: 1,
++                    generation: 0
++                }
++            );
++            retired.push(row);
++        }
++    }
++    assert_eq!(current.len(), count);
++    Boundary {
++        owner,
++        header_count: count,
++        current,
++        retired,
++        ids,
++    }
++}
++
++fn assert_rows(boundary: &Boundary, rows: &[Row], expected: &[(Value, &'static str)]) {
++    assert_eq!(rows.len(), expected.len());
++    for (row, (key, to)) in rows.iter().zip(expected) {
++        let actual = row_json(boundary.owner, row);
++        assert_eq!(&actual["key"], key);
++        assert_eq!(actual["value"], boundary.ids.targets[to]);
++    }
++}
++
++fn check_initial(boundary: &Boundary) {
++    assert!(boundary.retired.is_empty());
++    assert_rows(
++        boundary,
++        &boundary.current,
++        &[(json!({"slot": boundary.ids.targets["Gk"]}), "Gv")],
++    );
++}
++
++fn check_predecessor(boundary: &Boundary) {
++    assert_rows(
++        boundary,
++        &boundary.current,
++        &[
++            (json!({"slot": boundary.ids.targets["K"]}), "O"),
++            (json!({"primitive": 1}), "A"),
++            (json!({"primitive": 2}), "A"),
++            (json!({"slot": boundary.ids.targets["Dk"]}), "Dv"),
++        ],
++    );
++}
++
++fn check_final(final_head: &Boundary, initial: &Boundary, predecessor: &Boundary) {
++    assert_eq!(initial.current, predecessor.retired);
++    assert_eq!(initial.current, final_head.retired);
++    for (label, id) in &predecessor.ids.targets {
++        assert_eq!(final_head.ids.targets[label], *id);
++        assert_eq!(
++            final_head.ids.wrappers[label],
++            predecessor.ids.wrappers[label]
++        );
++    }
++    assert_rows(
++        final_head,
++        &final_head.current,
++        &[
++            (json!({"slot": final_head.ids.targets["K"]}), "V"),
++            (json!({"primitive": 1}), "A"),
++            (json!({"primitive": 2}), "A"),
++        ],
++    );
++    for (before, after) in predecessor.current.iter().zip(&final_head.current) {
++        assert_eq!(before.order, after.order);
++        assert_eq!(before.key, after.key);
++    }
++}
++
++fn memory_boundary(store: &MemoryStore, frontier: u64, rooted: bool) -> Boundary {
++    let manifest = store.manifest().unwrap();
++    let small = SmallState::decode(&store.read_small_state().unwrap()).unwrap();
++    let free: BTreeSet<_> = (0..free_seg_count(manifest.free_len))
++        .flat_map(|seg| {
++            store
++                .read_free_seg(seg)
++                .unwrap()
++                .chunks_exact(4)
++                .map(|raw| u32::from_be_bytes(raw.try_into().unwrap()))
++                .collect::<Vec<_>>()
++        })
++        .collect();
++    let ids = identify(
++        |i| decode_slot(&store.read_slot_record(i).unwrap()).unwrap(),
++        |i| free.contains(&i),
++        &small.names,
++        &small.weak_refs,
++        labels(frontier),
++        rooted,
++    );
++    let (headers, inventory) = store.mutable_map_directory().unwrap();
++    let [header] = headers.as_slice() else {
++        panic!("one indexed owner required")
++    };
++    let physical = store.clean_mark_probe_physical_rows().unwrap();
++    assert_eq!(inventory.rows as usize, physical.len());
++    let (current, retired): (Vec<_>, Vec<_>) = physical
++        .into_iter()
++        .partition(|row| row.order.scope == header.scope);
++    assert_eq!(current.len(), header.count as usize);
++    assert_eq!(header.owner, ids.targets["M"]);
++    Boundary {
++        owner: header.owner,
++        header_count: header.count as usize,
++        current,
++        retired,
++        ids,
++    }
++}
++
++fn evidence(head: &Boundary, prev: &Boundary, seed: &str, before: Value, after: Value) -> Value {
++    let encode = |rows: &[Row]| {
++        rows.iter()
++            .map(|r| row_json(head.owner, r))
++            .collect::<Vec<_>>()
++    };
++    json!({"map_global": head.ids.map_global, "indexed_owners": [head.owner],
++        "rows": encode(&head.current), "header_count": head.header_count, "retired_rows": encode(&head.retired),
++        "predecessor_rows": encode(&prev.current), "seed": seed,
++        "before": before, "after": after, "maintenance_refused": true, "staged_refused": true})
++}
++
++fn memory(rooted: bool) {
++    let mut machine = DeliveryMachine::create_indexed(
++        MemoryStore::new_reference_publication(),
++        program(),
++        Limits::default(),
++        b"seed",
++    )
++    .unwrap();
++    let initial = machine.clean_mark_probe_store(|store| memory_boundary(store, 0, true));
++    check_initial(&initial);
++    publish(&mut machine, 1, "clear");
++    let prev = machine.clean_mark_probe_store(|store| memory_boundary(store, 1, true));
++    check_predecessor(&prev);
++    publish(&mut machine, 2, "replace");
++    publish(&mut machine, 3, if rooted { "keep" } else { "drop" });
++    let head = machine.clean_mark_probe_store(|store| memory_boundary(store, 3, rooted));
++    check_final(&head, &initial, &prev);
++    for phase in ["fresh", "cold"] {
++        if phase == "cold" {
++            machine =
++                DeliveryMachine::resume_indexed(machine.into_store(), program(), Limits::default())
++                    .unwrap();
++        }
++        assert!(machine.clean_mark_probe_maintenance_refused());
++        let seed = machine.clean_mark_probe_store(memory_digest);
++        let before = state(&machine, &seed);
++        let identity = fixture_identity(&machine, &head.ids);
++        let report = machine.clean_mark_probe(CleanMarkMode::Exact).unwrap();
++        assert_eq!(identity, fixture_identity(&machine, &head.ids));
++        let after = state(&machine, &machine.clean_mark_probe_store(memory_digest));
++        assert_eq!(before, after);
++        let marked: Vec<_> = report.marked.iter().map(|slot| slot.0).collect();
++        validate_roster(&head.ids, &marked, if rooted { &LIVE } else { &[] });
++        assert_eq!(report.rows.len(), if rooted { 3 } else { 0 });
++        emit(
++            "memory",
++            rooted,
++            phase,
++            "positive",
++            &head.ids,
++            evidence(&head, &prev, &seed, before, after),
++            report_json(&report),
++            None,
++        );
++    }
++}
++
++fn read_deltas(before: TrialReadCounts, after: TrialReadCounts) -> Value {
++    macro_rules! deltas { ($($name:ident),+) => { json!({$(stringify!($name): after.$name - before.$name),+}) }; }
++    deltas!(
++        key_reads,
++        order_reads,
++        mutable_order_projections,
++        rows,
++        vm_steps,
++        full_scan_steps,
++        trace_rows,
++        header_rows,
++        slot_records,
++        slot_pages,
++        slot_projection_rows,
++        slot_kind_reads,
++        slot_kind_projections,
++        chunk_extents,
++        logical_bytes,
++        slot_record_update_attempts,
++        header_update_attempts,
++        entry_update_attempts,
++        owner_retire_attempts,
++        mutable_row_delete_attempts,
++        mutable_row_put_attempts,
++        mutable_control_update_attempts,
++        mutable_write_payload_bytes
++    )
++}
++
++fn reopen(path: &Path) -> DeliveryMachine<SqliteHeapStore> {
++    let program = program();
++    let store = SqliteHeapStore::open_reference_publication(path, program.profile()).unwrap();
++    DeliveryMachine::resume_indexed(store, program, Limits::default()).unwrap()
++}
++
++fn closed_db_hash(path: &Path) -> String {
++    // Inspectors may leave an empty WAL. The closed main file is the complete
++    // durable state only when no WAL frames or rollback journal remain.
++    for suffix in ["sqlite-wal", "sqlite-journal"] {
++        assert!(std::fs::metadata(path.with_extension(suffix)).map_or_else(
++            |error| error.kind() == std::io::ErrorKind::NotFound,
++            |metadata| metadata.len() == 0,
++        ));
++    }
++    slot_hash(std::fs::read(path).unwrap())
++}
++
++fn sqlite(rooted: bool) {
++    let dir = tempfile::tempdir().unwrap();
++    let path = dir.path().join("seed.sqlite");
++    let bootstrap = program();
++    let store = SqliteHeapStore::create_reference_publication(&path, bootstrap.profile()).unwrap();
++    let machine =
++        DeliveryMachine::create_indexed(store, bootstrap, Limits::default(), b"seed").unwrap();
++    machine.into_store().close().unwrap();
++    let initial = inspect_sqlite(&path, 0, true);
++    check_initial(&initial);
++    let mut machine = reopen(&path);
++    publish(&mut machine, 1, "clear");
++    machine.into_store().close().unwrap();
++    let prev = inspect_sqlite(&path, 1, true);
++    check_predecessor(&prev);
++    let mut machine = reopen(&path);
++    publish(&mut machine, 2, "replace");
++    machine.into_store().close().unwrap();
++    let replaced = inspect_sqlite(&path, 2, true);
++    check_final(&replaced, &initial, &prev);
++    let mut machine = reopen(&path);
++    publish(&mut machine, 3, if rooted { "keep" } else { "drop" });
++    machine.into_store().close().unwrap();
++    let head = inspect_sqlite(&path, 3, rooted);
++    check_final(&head, &initial, &prev);
++    let seed = closed_db_hash(&path);
++    let mut trials = vec![
++        ("fresh", "positive", CleanMarkMode::Exact),
++        ("cold", "positive", CleanMarkMode::Exact),
++    ];
++    if rooted {
++        trials.extend([
++            ("cold", "omit-key", CleanMarkMode::OmitKey),
++            ("cold", "omit-value", CleanMarkMode::OmitValue),
++            (
++                "cold",
++                "retired-generation",
++                CleanMarkMode::RetiredRow {
++                    owner: SlotIndex(head.owner),
++                    row: head.retired[0],
++                },
++            ),
++            (
++                "cold",
++                "same-shape",
++                CleanMarkMode::SubstituteValue {
++                    current: SlotIndex(head.ids.targets["V"]),
++                    former: SlotIndex(head.ids.targets["O"]),
++                },
++            ),
++            ("cold", "read-failure", CleanMarkMode::Exact),
++            ("cold", "retry", CleanMarkMode::Exact),
++        ]);
++    } else {
++        trials.push(("cold", "directory-root", CleanMarkMode::DirectoryRoot));
++    }
++    // The first attachment and the cold repeat start from identical closed
++    // copies. The repeat and every mutant discard the previous attachment.
++    for (trial, (phase, control, mode)) in trials.into_iter().enumerate() {
++        let scratch = dir.path().join(format!("{trial}.sqlite"));
++        std::fs::copy(&path, &scratch).unwrap();
++        assert_eq!(closed_db_hash(&scratch), seed);
++        let mut machine = reopen(&scratch);
++        assert!(machine.clean_mark_probe_maintenance_refused());
++        let before = state(&machine, &seed);
++        let identity = fixture_identity(&machine, &head.ids);
++        let start = machine.clean_mark_probe_store(|store| {
++            if control == "read-failure" {
++                store.arm_clean_mark_probe_read_failure(head.current[0].order.ordinal + 1);
++            }
++            store.start_trial_read_trace();
++            store.trial_read_counts()
++        });
++        let result = machine.clean_mark_probe(mode);
++        let (reads, trace) = machine.clean_mark_probe_store(|store| {
++            (
++                read_deltas(start, store.trial_read_counts()),
++                store.take_trial_read_trace(),
++            )
++        });
++        assert_eq!(identity, fixture_identity(&machine, &head.ids));
++        let mut after = state(&machine, &seed);
++        machine.into_store().close().unwrap();
++        after["heap"] = json!(closed_db_hash(&scratch));
++        assert_eq!(before, after);
++        let mut details = evidence(&head, &prev, &seed, before, after);
++        details["reads"] = reads.clone();
++        details["fixture_direct_roots"] = json!(identity.0);
++        details["weak_targets_preserved"] = json!(true);
++        if control == "read-failure" {
++            let failure = format!("{:?}", result.unwrap_err());
++            assert!(
++                failure.contains("clean mark forced operational row read"),
++                "{failure}"
++            );
++            assert_eq!(reads["rows"], 1);
++            emit(
++                "sqlite",
++                rooted,
++                phase,
++                control,
++                &head.ids,
++                details,
++                Value::Null,
++                Some(failure),
++            );
++            continue;
++        }
++        let report = result.unwrap();
++        let marked: Vec<_> = report.marked.iter().map(|slot| slot.0).collect();
++        let expected: &[&str] = match control {
++            "omit-key" => &["M", "V", "A"],
++            "omit-value" => &["M", "K", "T"],
++            "retired-generation" => &["M", "K", "T", "V", "A", "Gk", "Gv"],
++            "same-shape" => &["M", "K", "T", "O", "A"],
++            "directory-root" => &LIVE,
++            _ if rooted => &LIVE,
++            _ => &[],
++        };
++        validate_roster(&head.ids, &marked, expected);
++        assert_eq!(
++            reads["rows"],
++            if rooted || control == "directory-root" {
++                3
++            } else {
++                0
++            }
++        );
++        for key in [
++            "key_reads",
++            "slot_pages",
++            "slot_projection_rows",
++            "slot_record_update_attempts",
++            "header_update_attempts",
++            "entry_update_attempts",
++            "owner_retire_attempts",
++            "mutable_row_delete_attempts",
++            "mutable_row_put_attempts",
++            "mutable_control_update_attempts",
++            "mutable_write_payload_bytes",
++            "full_scan_steps",
++        ] {
++            assert_eq!(reads[key], 0, "{control} {key}");
++        }
++        let mut observation = report_json(&report);
++        observation["reads"] = reads;
++        observation["read_trace"] = json!(trace
++            .iter()
++            .map(|entry| format!("{entry:?}"))
++            .collect::<Vec<_>>());
++        emit(
++            "sqlite",
++            rooted,
++            phase,
++            control,
++            &head.ids,
++            details,
++            observation,
++            None,
++        );
++    }
++    assert_eq!(closed_db_hash(&path), seed);
++}
++
++#[test]
++fn native_map_clean_mark() {
++    for rooted in [true, false] {
++        resident(rooted);
++        sqlite(rooted);
++        memory(rooted);
++    }
++}
+diff --git a/rust/engine/ironhorse-snapshot/src/machine.rs b/rust/engine/ironhorse-snapshot/src/machine.rs
+index 5273a77f345b61ae1d2e3da64416a7bb8eb5c9d6..f559a0256e56b15341da26a33d54f733e5c1bfa2 100644
+--- a/rust/engine/ironhorse-snapshot/src/machine.rs
++++ b/rust/engine/ironhorse-snapshot/src/machine.rs
+@@ -863,6 +863,52 @@ impl StoreSession {
+         &mut self.interp
+     }
+
++    #[doc(hidden)]
++    pub fn clean_mark_probe_state(&self) -> (bool, bool, u64) {
++        let interp = &self.interp;
++        let dirty = !interp.slots().dirty_pages().is_empty()
++            || !interp.chunks().dirty_extents().is_empty()
++            || interp.has_trial_map_edits();
++        (
++            dirty,
++            interp.is_publication_quiescent(),
++            interp.meter_index(),
++        )
++    }
++
++    #[doc(hidden)]
++    pub fn clean_mark_probe(
++        &mut self,
++        store: &dyn HeapStore,
++        mode: ironhorse_vm::CleanMarkMode,
++    ) -> Result<ironhorse_vm::CleanMarkReport, StoreError> {
++        let supplied = (store as *const dyn HeapStore).cast::<()>();
++        if !self.tracking.reference_publication
++            || self.tracking.backing_authority.is_none()
++            || !self
++                .tracking
++                .pin
++                .as_ref()
++                .is_some_and(|pin| pin.store_addr == supplied)
++        {
++            return Err(StoreError::Unsupported(
++                "clean mark requires the reference attachment",
++            ));
++        }
++        check_pairing(&self.tracking, &store.manifest()?)?;
++        let (dirty, quiescent, _) = self.clean_mark_probe_state();
++        if dirty || !quiescent {
++            return Err(StoreError::Unsupported(
++                "clean mark requires a clean quiescent session",
++            ));
++        }
++        catch_store_fault(|| {
++            self.interp
++                .clean_mark_probe(Some(self.tracking.epoch), mode)
++                .map_err(|_| StoreError::Unsupported("VM refused clean mark observation"))
++        })
++    }
++
+     /// Run a provisional delivery on an attached indexed publication history.
+     /// Only an explicit `DeliveryError::UnchangedAdmission` permits reusing
+     /// the session after refusal. Otherwise reconstruct it from the committed
+diff --git a/rust/engine/ironhorse-snapshot/src/mutable_map.rs b/rust/engine/ironhorse-snapshot/src/mutable_map.rs
+index 1be3a19a26143b3e00a4c1fb9c562b08ba120930..fd647e35547b9cde1fa180d23af3ec352f16aec4 100644
+--- a/rust/engine/ironhorse-snapshot/src/mutable_map.rs
++++ b/rust/engine/ironhorse-snapshot/src/mutable_map.rs
+@@ -347,6 +347,13 @@ pub(crate) struct ResidentMap {
+ }
+
+ impl ResidentMap {
++    pub(crate) fn clean_mark_probe_physical_rows(&self) -> Vec<Row> {
++        self.generations
++            .values()
++            .flat_map(|(rows, _)| rows.values().copied())
++            .collect()
++    }
++
+     pub(crate) fn header(&self) -> Result<Header, StoreError> {
+         self.header
+             .ok_or_else(|| corrupt("missing mutable Map header"))
+diff --git a/rust/engine/ironhorse-snapshot/src/store.rs b/rust/engine/ironhorse-snapshot/src/store.rs
+index 043e3e73b7ae8cc47c5344479f6bbe5027a8f810..204db6a7f5a24480c6de50afaca6b43b651a838d 100644
+--- a/rust/engine/ironhorse-snapshot/src/store.rs
++++ b/rust/engine/ironhorse-snapshot/src/store.rs
+@@ -3323,6 +3323,11 @@ impl MemoryStore {
+         }
+     }
+
++    #[doc(hidden)]
++    pub fn clean_mark_probe_physical_rows(&self) -> Result<Vec<mutable_map::Row>, StoreError> {
++        Ok(self.mutable_map_store()?.clean_mark_probe_physical_rows())
++    }
++
+     /// Row counts written by the most recent commit.
+     pub fn last_commit_stats(&self) -> CommitStats {
+         self.last_commit
+diff --git a/rust/engine/ironhorse-vm/src/gc.rs b/rust/engine/ironhorse-vm/src/gc.rs
+index 25f5b91866f9b9ea7168915dd7b25d7a5678a028..fbe7ca1798451d35a42219247616bdb2ca222237 100644
+--- a/rust/engine/ironhorse-vm/src/gc.rs
++++ b/rust/engine/ironhorse-vm/src/gc.rs
+@@ -174,44 +174,14 @@ pub fn collect_full(
+ ) -> GcStats {
+     let chunk_bytes_before = chunks.byte_size();
+
+-    // --- mark (worklist trace, cycle-safe via the mark bit) ---
+-    slots.clear_marks();
+-    let mut worklist: Vec<SlotIndex> = Vec::new();
+-    for &r in roots {
+-        if slots.mark(r) {
+-            worklist.push(r);
+-        }
+-    }
+-    loop {
+-        while let Some(idx) = worklist.pop() {
+-            // Collect edges first (immutable borrow), then mark (mutable).
+-            let mut edges: Vec<SlotIndex> = Vec::new();
+-            slots.get(idx).each_ref_slot(|e| edges.push(e));
+-            hooks.extra_edges(idx, &mut |e| edges.push(e));
+-            for e in edges {
+-                if slots.mark(e) {
+-                    worklist.push(e);
+-                }
+-            }
+-        }
+-        // Ephemeron fixpoint: conditional edges whose condition may
+-        // have been satisfied by the marks above (a WeakMap value's
+-        // key, a symbol-key id on a marked record). Terminates: each
+-        // productive round marks at least one new slot, and marks
+-        // only grow.
+-        let mut newly: Vec<SlotIndex> = Vec::new();
+-        hooks.ephemeron_edges(&*slots, &mut |e| newly.push(e));
+-        let mut progressed = false;
+-        for e in newly {
+-            if slots.mark(e) {
+-                worklist.push(e);
+-                progressed = true;
+-            }
+-        }
+-        if !progressed {
+-            break;
+-        }
+-    }
++    mark_full(
++        slots,
++        roots,
++        hooks,
++        |_, _| Ok::<_, std::convert::Infallible>(()),
++        |_| {},
++    )
++    .unwrap();
+     // Dead-keyed weak state goes BEFORE the sweep, so the entries are
+     // gone by the time their targets are reclaimed.
+     hooks.prune_dead_keyed(&*slots);
+@@ -261,6 +231,59 @@ pub fn collect_full(
+     }
+ }
+
++/// Run the exact strong and ephemeron trace without reclaiming any state.
++pub(crate) fn mark_full<E>(
++    slots: &mut SlotArena,
++    roots: &[SlotIndex],
++    hooks: &dyn GcHooks,
++    mut extra_edges: impl FnMut(SlotIndex, &mut Vec<SlotIndex>) -> Result<(), E>,
++    mut newly_marked: impl FnMut(SlotIndex),
++) -> Result<(), E> {
++    // --- mark (worklist trace, cycle-safe via the mark bit) ---
++    slots.clear_marks();
++    let mut worklist: Vec<SlotIndex> = Vec::new();
++    for &r in roots {
++        if slots.mark(r) {
++            newly_marked(r);
++            worklist.push(r);
++        }
++    }
++    loop {
++        while let Some(idx) = worklist.pop() {
++            // Collect edges first (immutable borrow), then mark (mutable).
++            let mut edges: Vec<SlotIndex> = Vec::new();
++            slots.get(idx).each_ref_slot(|e| edges.push(e));
++            hooks.extra_edges(idx, &mut |e| edges.push(e));
++            extra_edges(idx, &mut edges)?;
++            for e in edges {
++                if slots.mark(e) {
++                    newly_marked(e);
++                    worklist.push(e);
++                }
++            }
++        }
++        // Ephemeron fixpoint: conditional edges whose condition may
++        // have been satisfied by the marks above (a WeakMap value's
++        // key, a symbol-key id on a marked record). Terminates: each
++        // productive round marks at least one new slot, and marks
++        // only grow.
++        let mut newly: Vec<SlotIndex> = Vec::new();
++        hooks.ephemeron_edges(&*slots, &mut |e| newly.push(e));
++        let mut progressed = false;
++        for e in newly {
++            if slots.mark(e) {
++                newly_marked(e);
++                worklist.push(e);
++                progressed = true;
++            }
++        }
++        if !progressed {
++            break;
++        }
++    }
++    Ok(())
++}
++
+ #[cfg(test)]
+ mod incremental_compaction_tests {
+     use super::*;
+diff --git a/rust/engine/ironhorse-vm/src/interp.rs b/rust/engine/ironhorse-vm/src/interp.rs
+index 023903d96ed9470ac352a1f82784f9905e17aa26..79bd2bb1063c313d239ade328dfda72ea3cb501f 100644
+--- a/rust/engine/ironhorse-vm/src/interp.rs
++++ b/rust/engine/ironhorse-vm/src/interp.rs
+@@ -155,6 +155,7 @@ pub mod gc_tables;
+ #[doc(hidden)]
+ pub mod boundary;
+ mod gc;
++pub use gc::{CleanMarkError, CleanMarkMode, CleanMarkReport, CleanMarkRow};
+ #[doc(hidden)]
+ pub mod persistence;
+ #[doc(hidden)]
+diff --git a/rust/engine/ironhorse-vm/src/interp/gc.rs b/rust/engine/ironhorse-vm/src/interp/gc.rs
+index 1a79aeba9577f3dff55b3893f608752ab2663795..aa26f7906aae8d6d332cee52233ce38e237c79f6 100644
+--- a/rust/engine/ironhorse-vm/src/interp/gc.rs
++++ b/rust/engine/ironhorse-vm/src/interp/gc.rs
+@@ -2,6 +2,81 @@
+
+ use super::{gc_tables, is_promise_resolving_guard, Interp, PromiseJob, ReactionKind};
+
++use crate::trial_map::successor::{self, Row};
++use crate::{Payload, SlotIndex};
++
++/// Controlled deviations used only by the disposable mark experiment.
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub enum CleanMarkMode {
++    Exact,
++    OmitKey,
++    OmitValue,
++    DirectoryRoot,
++    SubstituteValue {
++        current: SlotIndex,
++        former: SlotIndex,
++    },
++    RetiredRow {
++        owner: SlotIndex,
++        row: Row,
++    },
++}
++
++#[derive(Debug)]
++pub enum CleanMarkError {
++    Boundary,
++    Attachment,
++    Lookup(successor::Error<std::convert::Infallible>),
++    RowOrder,
++    RowCount,
++}
++
++#[derive(Debug)]
++pub struct CleanMarkRow {
++    pub owner: SlotIndex,
++    pub row: Row,
++    pub key_edge: Option<SlotIndex>,
++    pub value_edge: Option<SlotIndex>,
++}
++
++#[derive(Debug)]
++pub struct CleanMarkReport {
++    pub marked: Vec<SlotIndex>,
++    pub rows: Vec<CleanMarkRow>,
++}
++
++fn record_clean_mark_row(
++    owner: SlotIndex,
++    row: Row,
++    mode: CleanMarkMode,
++    edges: &mut Vec<SlotIndex>,
++    rows: &mut Vec<CleanMarkRow>,
++) {
++    let key_edge = match (mode, row.key.value) {
++        (CleanMarkMode::OmitKey, _) => None,
++        (_, Payload::Reference(key)) => Some(key),
++        _ => None,
++    };
++    let value_edge = match (mode, row.value.value) {
++        (CleanMarkMode::OmitValue, _) => None,
++        (CleanMarkMode::SubstituteValue { current, former }, Payload::Reference(edge))
++            if edge == current =>
++        {
++            Some(former)
++        }
++        (_, Payload::Reference(value)) => Some(value),
++        _ => None,
++    };
++    edges.extend(key_edge);
++    edges.extend(value_edge);
++    rows.push(CleanMarkRow {
++        owner,
++        row,
++        key_edge,
++        value_edge,
++    });
++}
++
+ impl Interp {
+     fn admit_collection(&self) -> Result<(), crate::gc::GcAdmissionError> {
+         if self.has_mutable_maps() {
+@@ -16,6 +91,87 @@ impl Interp {
+         Ok(())
+     }
+
++    /// Observe marks on a disposable quiescent machine without sweeping.
++    /// The caller must own an exclusive clean attachment to the supplied head,
++    /// or supply no head for an ordinary resident machine.
++    #[doc(hidden)]
++    pub fn clean_mark_probe(
++        &mut self,
++        head: Option<u64>,
++        mode: CleanMarkMode,
++    ) -> Result<CleanMarkReport, CleanMarkError> {
++        if self.gc_failed || !self.is_publication_quiescent() {
++            return Err(CleanMarkError::Boundary);
++        }
++        if self.has_trial_maps() {
++            return Err(CleanMarkError::Attachment);
++        }
++        let indexed = match (&self.mutable_maps, head) {
++            (Some(group), Some(epoch)) => {
++                let base = group
++                    .clean_mark_base(epoch)
++                    .ok_or(CleanMarkError::Attachment)?;
++                Some((group, base.header))
++            }
++            (None, None) if mode == CleanMarkMode::Exact => None,
++            _ => return Err(CleanMarkError::Attachment),
++        };
++
++        let mut roots = self.gc_roots();
++        if let (Some((_, header)), CleanMarkMode::DirectoryRoot) = (indexed, mode) {
++            roots.push(SlotIndex(header.owner));
++        }
++        let hooks = gc_tables!(borrow_gc_tables, self);
++        let mut marked = Vec::new();
++        let mut rows = Vec::new();
++        let result = crate::gc::mark_full(
++            &mut self.slots,
++            &roots,
++            &hooks,
++            |owner, edges| {
++                let Some((group, header)) = indexed else {
++                    return Ok(());
++                };
++                if owner.0 != header.owner {
++                    return Ok(());
++                }
++
++                let mut next = 0;
++                let first_row = rows.len();
++                while let Some(row) = group.next(owner.0, next).map_err(CleanMarkError::Lookup)? {
++                    if row.order.scope != header.scope
++                        || row.order.ordinal < next
++                        || row.order.ordinal >= header.next_ordinal
++                    {
++                        return Err(CleanMarkError::RowOrder);
++                    }
++                    next = row.order.ordinal + 1;
++                    record_clean_mark_row(owner, row, mode, edges, &mut rows);
++                    if rows.len() - first_row > header.count as usize {
++                        return Err(CleanMarkError::RowCount);
++                    }
++                }
++                if rows.len() - first_row != header.count as usize {
++                    return Err(CleanMarkError::RowCount);
++                }
++                if let CleanMarkMode::RetiredRow {
++                    owner: retired_owner,
++                    row,
++                } = mode
++                {
++                    if owner == retired_owner {
++                        record_clean_mark_row(owner, row, mode, edges, &mut rows);
++                    }
++                }
++                Ok(())
++            },
++            |slot| marked.push(slot),
++        );
++        self.slots.clear_marks();
++        result?;
++        Ok(CleanMarkReport { marked, rows })
++    }
++
+     /// The machine's complete GC root set (registers, value stack,
+     /// frames, globals, boot/proto anchors, run stacks, the completion
+     /// register, the pending microtask queue, in-flight combinator
+diff --git a/rust/engine/ironhorse-vm/src/lib.rs b/rust/engine/ironhorse-vm/src/lib.rs
+index 3155b242ded36456dbbaa12671a8293a9994660f..e1f3a9e2810bd9eb89cdb125ea923c4943fb0db8 100644
+--- a/rust/engine/ironhorse-vm/src/lib.rs
++++ b/rust/engine/ironhorse-vm/src/lib.rs
+@@ -76,6 +76,8 @@ pub use interp::{
+     PanicKind, RelinkError, RestoreError, RestoreSession, RunOutcome, SourceCompileError,
+     SourceCompiler, TYPED_ARRAY_TYPES, VIEW_LENGTH_TRACKING,
+ };
++#[doc(hidden)]
++pub use interp::{CleanMarkError, CleanMarkMode, CleanMarkReport, CleanMarkRow};
+ pub use interp::{CompartmentEnvironment, DecodeError, Realm};
+ pub use interp::{HEAVY_FRAME_COST, LIGHT_FRAME_COST, NATIVE_DEPTH_LIMIT};
+ pub use meter::{Meter, MeterCheck, MeterState, COST_TABLE_VERSION};
+diff --git a/rust/engine/ironhorse-vm/src/trial_map/successor.rs b/rust/engine/ironhorse-vm/src/trial_map/successor.rs
+index a408d612876f206fad7f438420dd36a16a027835..1a9ce897c63447eb41eb5e3f7acb50961f190382 100644
+--- a/rust/engine/ironhorse-vm/src/trial_map/successor.rs
++++ b/rust/engine/ironhorse-vm/src/trial_map/successor.rs
+@@ -806,6 +806,19 @@ impl Group {
+             && self.calls == 0
+     }
+
++    pub(crate) fn clean_mark_base(&self, epoch: u64) -> Option<Base> {
++        let owner = self.owners.values().next()?;
++        (self.mode == Mode::Reference
++            && self.owners.len() == 1
++            && owner.base.epoch == epoch
++            && owner.header == owner.base.header
++            && self.calls == 0
++            && self.private_bytes == 0
++            && self.retired.is_empty()
++            && self.committed == self.projected)
++            .then_some(owner.base)
++    }
++
+     pub(crate) fn contains_owner(&self, owner: u32) -> bool {
+         self.owners.contains_key(&owner)
+     }

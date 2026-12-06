@@ -385,6 +385,46 @@ run the current registration as well as the old one.
 The unchanged test rejects both results.
 All 106 [native Map checks](collection-gate.tar.xz) passed at `7190c8084`.
 
+## Marking the mutable Map after publication
+
+The [17-case mark trial](clean-mark.tar.xz) at `a3c9c2f56` compared the ordinary
+resident collector with an observation build of M4R1 on memory and SQLite.
+Both durable stores retained the physically present row from before a clear.
+The current generation contained three rows. Two of them shared a value.
+With the Map rooted, the pass marked exactly five of the ten named target objects.
+Dropping the global Map reference left all ten targets unmarked despite the live
+directory record. All ten WeakRef wrappers remained reachable in both histories.
+The [fixture and checker](../../map/mark/README.md) resolve the identities using the
+committed predecessor and current rows, globals and weak bindings.
+
+| Clean SQLite attachment | Map rows returned | Ordered lookups | Slot kind reads | Ordinary slot records read |
+| --- | ---: | ---: | ---: | ---: |
+| Map rooted | 3 | 4 | 4 | 2,176 |
+| Map dropped | 0 | 0 | 0 | 2,169 |
+
+The fourth rooted lookup found the end of the current generation.
+The mark pass still follows the other VM roots when the indexed owner is unreachable.
+The SQLite repetitions each opened a separate copy of the same closed database.
+The memory runs covered both the just-published attachment and a reattachment.
+Each successful durable observation preserved the committed head, frontier, effects,
+heap, weak bindings and fuel. The existing maintenance entry points still refused
+collection on those M4R1 sessions.
+
+Omitting key or value visits, following a retired row, rooting the directory, and
+substituting the old same-shaped value all failed the independent exact-mark oracle.
+A store error after one returned row produced no mark result.
+Retrying on an untouched copy produced the original marked set.
+
+The [VM ephemeron control](ephemeron-mark.tar.gz) adds two rooted WeakMaps.
+When the indexed Map made A reachable, the entries A → B and B → C kept both B and C
+alive. A separate unreachable key D did not keep its value alive.
+Stopping the collector after one ephemeron round lost C. This control used a VM
+test source for the indexed rows. The durable experiment above exercised actual stores.
+
+These observations establish clean-boundary marking on the named graph.
+The [collection publication contract](../../../../spec/registries/native-collection-publication.md)
+covers the next step, including weak transitions, retired owner slots and atomic recovery.
+
 ## Logical wake attribution
 
 The [paired release experiment](../../map/startup/README.md) used the runner from

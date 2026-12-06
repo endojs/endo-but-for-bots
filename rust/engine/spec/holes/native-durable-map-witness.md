@@ -15,3 +15,9 @@ controls. Require checks for full key equivalence, live clear, affected edge and
 cursor retention, bounded edits, atomic M3 publication and offline conversion
 using one admitted tuple. Exercise deliberately wrong equality, cursor retirement
 and torn rows or a stale index through independent observations.
+
+The [clean mark trial](../../targets/native/evidence/m4/README.md#marking-the-mutable-map-after-publication)
+observes the current entries of a reachable owner on both reference stores.
+The dropped-owner control retains the physical directory and visits zero Map rows.
+The [collection publication vectors](../registries/native-collection-publication.md)
+still need a durable sweep, slot reuse and recovery on the successor path.
