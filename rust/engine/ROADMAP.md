@@ -13,14 +13,14 @@ Use the [specification](spec/nodes/native-uint8array-harden.md) for the pilot co
 
 | Step | State | Exit condition |
 | --- | --- | --- |
-| M0 | [Native whole-tree Test262 baseline](targets/native/evidence/README.md#native-whole-tree-test262-ratchet) and [300-file locked property-key comparison](targets/native/evidence/strict-computed-keys/README.md) recorded | The whole-tree run covers 51,976 files with SES disabled. Full hardened release qualification and idle-machine limits remain open. |
+| M0 | [Native whole-tree Test262 baseline](targets/native/evidence/README.md#native-whole-tree-test262-ratchet), [300 strict property-key files](targets/native/evidence/strict-computed-keys/README.md) and [302 strict weak built-in files](targets/native/evidence/strict-weak-builtins/README.md) recorded. | The whole-tree run covers 51,976 files with SES disabled. The locked weak built-in run passed 209 of 302. Full hardened release qualification and idle-machine limits remain open. |
 | M1 | Operational for the pilot | [Trace](targets/native/evidence/impact-integrity.json) connects owned paths, requirements and tests. The gate rejects stale, empty and misidentified runs. Independent qualification is open. |
 | M2 | [Experimental U1 pilot passes](targets/native/evidence/native-hardening.md) | Both 100 MiB shapes publish and reopen. M3 adds consumer rollback. Complete scratch and resumed work accounting and independent qualification remain open. |
-| M3 | [126 native delivery checks verified](targets/native/evidence/m3/positional-relink/README.md) | The tested consumer preserves a staged prefix, publishes heap and outbox together, and detects a deliberately split commit. Independent qualification of one meter and physical bounds for restore, relink and interruption remain open. |
-| M4 | [144 native Map, heap and collection checks verified](targets/native/evidence/m7/combined/README.md). A [17-case M4R1 experiment](targets/native/evidence/m4/README.md#marking-the-mutable-map-after-publication) traced current edges and skipped an unreachable indexed owner after cold reopen. | Qualify startup and physical reads, additional key types and exact collection with slot reuse on the admitted mutable format. |
-| M5 | [Compiler-free literal trial](targets/native/evidence/m5/README.md) passed 81 frozen admission cases. [Native restart control](targets/native/evidence/m5/README.md#native-delivery-baseline-for-guest-compartments) reproduced same-compartment closures and pending await; guest child construction still refuses. | Verify portable code admission and resume compartments, shared captures, pending promises and async frames with identical behavior and fuel. |
-| M6 | Logical collection and separately requested finalizers publish on memory and SQLite. [Optional SQLite reclamation](targets/native/evidence/m6/README.md#physical-reclamation-on-sqlite) preserves guest receipts and quota decisions in paired histories. | Qualify logical collection on larger heaps, publication write limits and complete maintenance cost on the release configuration. |
-| M7 | [Combined native history exercised](targets/native/evidence/m7/combined/README.md) on memory and SQLite | Full-scale collection, verified artifact admission, retained child compartments and browser restart remain open. |
+| M3 | [127 native delivery checks verified](targets/native/evidence/m6/large-collection/README.md) | The tested consumer preserves a staged prefix, publishes heap and outbox together, and detects a deliberately split commit. Independent qualification of one meter and physical bounds for restore, relink and interruption remain open. |
+| M4 | [155 native Map, heap and collection checks verified](targets/native/evidence/m6/large-collection/README.md). The cold SQLite point reads one selected row at a million entries. | Qualify physical startup costs, additional key types and release-scale slot reuse. |
+| M5 | [Compiler-free literal trial](targets/native/evidence/m5/README.md) passed 81 frozen admission cases. The [capture comparison](targets/native/evidence/m5/README.md#closures-in-portable-code) locates the first missing producer and loader behavior. The native restart control covers same-compartment closures and pending await. | Admit verified closures, then resume shared captures, child compartments, pending promises and async frames with identical behavior and fuel. |
+| M6 | [Million-entry collection and separate finalization](targets/native/evidence/m6/large-collection/README.md) pass with the default host allowance. SQLite and MemoryStore agree on all seven receipts. | Publish large allocator changes after many objects die and qualify maintenance cost. |
+| M7 | The [million-entry native history](targets/native/evidence/m6/large-collection/README.md) covers aliasing, a suspended await, rollback, lost reply, GC, notification and physical pruning. | Verified artifact admission and retained child compartments still need to join this native history before browser restart qualification. |
 
 The graph starts with a single behavior and its restart dependency.
 Keep the existing compiler, interpreter, collector and store implementations wherever they
@@ -242,12 +242,20 @@ The [combined native history](targets/native/evidence/m7/combined/README.md) now
 these boundaries alongside aliased views, a suspended await, closure state and loss of
 a successful SQLite commit reply. With one million Map entries the cold point fetched
 one selected row. One full slot page also transferred 68 unrelated object roots.
-Collection refused the 4,097-entry and million-entry seeds under the current geometry
+M6G1 collection refused the 4,097-entry and million-entry seeds under its geometry
 limits. Both predecessors remained usable.
 In a [disposable 4,097-row collection trial](targets/native/evidence/m6/row-limit/README.md),
 raising only the row ceiling by one let the existing collector publish with default
 consumer limits. It read 4,097 Map rows and 19,650 slot records and submitted 78,460
-heap bytes for publication. Wider heaps and larger write sets still need qualification.
+heap bytes for publication.
+At `b1cf002be`, the [M6G2 catalog](targets/native/evidence/m6/large-collection/README.md)
+collected and published the million-entry heap at 5,003,241 whole guest fuel units.
+The 1,000,001st row refused collection without reading a Map body.
+Clearing the million-entry Map and collecting produced 4,000,024 free slot IDs.
+Publication refused at the 4,096-ID limit before SQLite wrote the candidate.
+The predecessor reopened and the next delivery committed.
+The [next storage trial](spec/registries/native-allocator-publication-scale.md) separates
+committed allocator size, changed segment bytes and membership-index maintenance.
 The original wake limits remain open.
 Keep earlier readers available.
 Track the upstream global Proxy setter failure separately in the

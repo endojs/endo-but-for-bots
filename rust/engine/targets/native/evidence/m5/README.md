@@ -49,3 +49,24 @@ in a disposable checkout at the indicated revision, then run from its root:
 RUST_MIN_STACK=33554432 cargo test --offline --locked -p endo \
   --features native-delivery --test native_delivery_baseline -- --nocapture
 ```
+
+## Closures in portable code
+
+At `b1cf002be`, the ordinary compiler and locked native interpreter ran three
+strict Scripts that capture a mutable lexical cell.
+Two calls to the same closure returned 809 and 2021 for different initial values.
+Two closures sharing one cell returned 1314, observing both mutations in order.
+The first two programs each emitted 73 code bytes with three nested entries.
+The sibling closures emitted 120 bytes with four entries.
+
+The stock artifact producer refused to package all three compiled programs.
+A fourth program, a symbol-free arrow returning 7, isolated the loader's six-byte
+literal-body restriction. The captured programs reached its empty-symbol check first.
+Only the literal control produced an artifact that the separate loader executed.
+The [capture packet](captures.tar.xz) preserves the sources, bytecode, entry ranges,
+exact ordinary VM receipts, producer and loader observations, and reproduction commands.
+
+The next trial can use these cases to check a bounded validator that follows inline
+function entries, tracks lexical cells and verifies that sibling captures share a cell.
+Executing the resulting artifact in a fresh compiler-free loader is the first check.
+Restoring both callable entries and their shared cell from a checkpoint is a later check.

@@ -60,9 +60,10 @@ under both the slot and chunk ceilings. The million-row seed also exceeds the sl
 Each refusal left a usable checkpoint. A later ordinary delivery used the same input
 position and returned the same result and receipt as the earlier point.
 
-The [release vector](../../../../../spec/registries/native-combined-release-vector.md) still
-requires successful release-scale collection, verified artifact admission, retained child
-compartments and browser restart. These native checks qualify only the measured cases.
+The [M6G2 follow-up](../../m6/large-collection/README.md) subsequently completed the
+million-entry native collection and separate notification with default host limits.
+The [release vector](../../../../../spec/registries/native-combined-release-vector.md)
+also requires verified artifact admission, retained child compartments and browser restart.
 
 ## Reproduction
 
