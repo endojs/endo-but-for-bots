@@ -1,0 +1,264 @@
+{
+  "id": "native-compartment-restart-trial",
+  "state": "provisional",
+  "activation": "planned",
+  "owner": "VM restart and checkpoint/store integrators",
+  "inherited_revision": "372e6adc087e4ca66700caa6380001a5b6cffc73",
+  "starting_revision": "63b51e9e8997b2589202e5bcf6b7bdb2401e1423",
+  "observation_packet": [
+    "spec/nodes/native-verified-artifact.md",
+    "spec/nodes/native-compartment-restart.md",
+    "spec/registries/native-aot-trial-packet.md",
+    "spec/registries/native-code-restart-harness.md",
+    "spec/registries/native-code-restart-vectors.md",
+    "spec/decisions/native-aot-trial.md",
+    "spec/decisions/native-artifact-boundary.md",
+    "spec/registries/native-code-restart-review.md"
+  ],
+  "cases": {
+    "R3-pending-finally": {
+      "requirements": [
+        "IH-RSM-HOME-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "areas": [
+        "authority",
+        "continuation",
+        "transactions",
+        "harness"
+      ],
+      "baseline": "missing"
+    },
+    "R3-verified-bytes": {
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FRAME-1"
+      ],
+      "areas": [
+        "loader",
+        "continuation",
+        "transactions"
+      ],
+      "baseline": "missing"
+    },
+    "R3-cold-body": {
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-FRAME-1"
+      ],
+      "areas": [
+        "loader",
+        "continuation",
+        "transactions",
+        "harness",
+        "durable_map"
+      ],
+      "baseline": "missing"
+    },
+    "R2-proxy-and-adoption": {
+      "requirements": [
+        "IH-RSM-PROXY-1",
+        "IH-RSM-JOBS-1",
+        "IH-RSM-FUEL-1"
+      ],
+      "areas": [
+        "authority",
+        "continuation",
+        "schedule",
+        "transactions"
+      ],
+      "baseline": "missing"
+    },
+    "F1-inverse-compatibility": {
+      "requirements": [
+        "IH-AOT-RESTORE-1"
+      ],
+      "areas": [
+        "loader",
+        "transactions",
+        "build"
+      ],
+      "baseline": "missing"
+    },
+    "F1-crash-matrix": {
+      "requirements": [
+        "IH-RSM-FRAME-1",
+        "IH-RSM-JOBS-1",
+        "IH-RSM-FUEL-1"
+      ],
+      "areas": [
+        "transactions",
+        "schedule",
+        "harness",
+        "durable_map"
+      ],
+      "baseline": "missing"
+    },
+    "F1-resume-job-short": {
+      "requirements": [
+        "IH-RSM-FUEL-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "areas": [
+        "schedule",
+        "continuation",
+        "transactions",
+        "harness"
+      ],
+      "baseline": "missing"
+    }
+  },
+  "reverse_requirements": {
+    "IH-AOT-RESTORE-1": [
+      "R3-verified-bytes",
+      "R3-cold-body",
+      "F1-inverse-compatibility"
+    ],
+    "IH-RSM-FRAME-1": [
+      "R3-pending-finally",
+      "R3-verified-bytes",
+      "R3-cold-body",
+      "F1-crash-matrix"
+    ],
+    "IH-RSM-FUEL-1": [
+      "R2-proxy-and-adoption",
+      "F1-crash-matrix",
+      "F1-resume-job-short"
+    ],
+    "IH-RSM-HOME-1": [
+      "R3-pending-finally",
+      "R3-cold-body"
+    ],
+    "IH-RSM-JOBS-1": [
+      "R3-pending-finally",
+      "R2-proxy-and-adoption",
+      "F1-crash-matrix",
+      "F1-resume-job-short"
+    ],
+    "IH-RSM-PROXY-1": [
+      "R2-proxy-and-adoption"
+    ]
+  },
+  "areas": {
+    "authority": [
+      "ironhorse-vm/src/compartment.rs",
+      "ironhorse-vm/src/interp/shared_persist.rs",
+      "ironhorse-runtime/tests/runtime_compile_meter.rs",
+      "ironhorse-vm/src/interp/eval.rs",
+      "ironhorse-vm/tests/guest_compartment.rs"
+    ],
+    "build": [
+      "Cargo.toml",
+      "Cargo.lock",
+      "rust-toolchain.toml",
+      "../endo/Cargo.toml",
+      "../../Cargo.lock"
+    ],
+    "continuation": [
+      "ironhorse-vm/src/interp/persist.rs",
+      "ironhorse-vm/src/interp/restore.rs",
+      "ironhorse-vm/src/interp/suspend.rs",
+      "ironhorse-vm/src/interp/snapshot_rows.rs"
+    ],
+    "harness": [
+      "targets/native/fixtures/native-aot-trial/child.js",
+      "targets/native/fixtures/native-aot-trial/combined-expected.json",
+      "targets/native/fixtures/native-aot-trial/combined-inputs.json",
+      "targets/native/fixtures/native-aot-trial/combined_inputs.py",
+      "targets/native/fixtures/native-aot-trial/literal-wire.json",
+      "targets/native/fixtures/native-aot-trial/literal_wire.py",
+      "targets/native/fixtures/native-aot-trial/packet.sha256"
+    ],
+    "loader": [
+      "ironhorse-vm/src/opcode.rs",
+      "ironhorse-vm/src/interp/link.rs",
+      "ironhorse-vm/src/interp/admission.rs",
+      "../endo/src/ironhorse_delivery.rs",
+      "ironhorse-vm/Cargo.toml",
+      "ironhorse-vm/src/aot.rs",
+      "ironhorse-vm/src/bin/ih_aot_loader.rs",
+      "ironhorse-vm/src/lib.rs",
+      "ironhorse-vm/src/sha256.rs",
+      "ironhorse-vm/src/interp/delivery.rs",
+      "ironhorse-vm/src/interp/realm.rs"
+    ],
+    "schedule": [
+      "ironhorse-meter/src/lib.rs",
+      "ironhorse-vm/src/meter.rs",
+      "ironhorse-vm/src/interp/delivery.rs",
+      "ironhorse-vm/src/interp/metering.rs",
+      "ironhorse-vm/src/interp/natives/promise.rs",
+      "ironhorse-vm/src/interp/property/proxy.rs",
+      "ironhorse-vm/tests/meter_bounds.rs",
+      "../endo/tests/ironhorse_meter_bounds.rs"
+    ],
+    "transactions": [
+      "ironhorse-snapshot/src/machine.rs",
+      "ironhorse-snapshot/src/store.rs",
+      "ironhorse-snapshot/src/publication.rs",
+      "../endo/ironhorse-store-sqlite/src/lib.rs"
+    ],
+    "durable_map": [
+      "spec/nodes/native-durable-map.md",
+      "spec/nodes/native-selective-wake.md",
+      "ironhorse-vm/src/gc.rs",
+      "ironhorse-vm/src/interp/gc.rs",
+      "ironhorse-vm/src/interp/natives/collection.rs",
+      "ironhorse-snapshot/src/stored_slots.rs"
+    ]
+  },
+  "reverse_areas": {
+    "authority": [
+      "R3-pending-finally",
+      "R2-proxy-and-adoption"
+    ],
+    "build": [
+      "F1-inverse-compatibility"
+    ],
+    "continuation": [
+      "R3-pending-finally",
+      "R3-verified-bytes",
+      "R3-cold-body",
+      "R2-proxy-and-adoption",
+      "F1-resume-job-short"
+    ],
+    "harness": [
+      "R3-pending-finally",
+      "R3-cold-body",
+      "F1-crash-matrix",
+      "F1-resume-job-short"
+    ],
+    "loader": [
+      "R3-verified-bytes",
+      "R3-cold-body",
+      "F1-inverse-compatibility"
+    ],
+    "schedule": [
+      "R2-proxy-and-adoption",
+      "F1-crash-matrix",
+      "F1-resume-job-short"
+    ],
+    "transactions": [
+      "R3-pending-finally",
+      "R3-verified-bytes",
+      "R3-cold-body",
+      "R2-proxy-and-adoption",
+      "F1-inverse-compatibility",
+      "F1-crash-matrix",
+      "F1-resume-job-short"
+    ],
+    "durable_map": [
+      "R3-cold-body",
+      "F1-crash-matrix"
+    ]
+  },
+  "activation_inputs": [
+    "Reviewed transfer-rule inventory and actual dependency closure",
+    "Exact independent expectation and receipt sources",
+    "Frozen compiler and loader binary, source, build and feature digests",
+    "Actual process harness and test case selectors, publication metadata and backend tuples",
+    "Current inputs and explicit nonzero outcomes for every planned case"
+  ]
+}

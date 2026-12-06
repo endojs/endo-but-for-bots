@@ -70,6 +70,48 @@ class InventoryTests(unittest.TestCase):
         prospective = "rust/engine/ironhorse-vm/src/trial_map.rs"
         self.assertIn(prospective, point["owned_paths"])
 
+    def test_m5_plan_refuses_wrong_reverse_mapping_or_executable_case(self):
+        read_json = workflow.read_json
+        for invalid_field in ("reverse_areas", "cases"):
+            with self.subTest(invalid_field=invalid_field):
+                def altered_plan(path):
+                    recipe = read_json(path)
+                    if path.name == "native-aot-trial.json":
+                        if invalid_field == "reverse_areas":
+                            recipe["reverse_areas"]["loader"].remove("A0-literal-wire")
+                        else:
+                            recipe["cases"]["A0-literal-wire"]["command"] = ["cargo", "test"]
+                    return recipe
+
+                with patch.object(workflow, "read_json", altered_plan):
+                    with self.assertRaisesRegex(workflow.GateError, "invalid"):
+                        workflow.native_recipe()
+
+    def test_m5_plan_refuses_missing_ownership_edge(self):
+        inventory = copy.deepcopy(self.inventory)
+        path = "rust/engine/ironhorse-vm/src/aot.rs"
+        mapping = inventory["owned_paths"].get(path) or inventory["review_paths"][path]
+        mapping["requirements"].remove("IH-AOT-VERIFY-1")
+        with self.assertRaisesRegex(workflow.GateError, "M5 planning paths"):
+            workflow.audit_recipe(self.recipe, inventory["owned_paths"], (),
+                                  inventory["review_paths"])
+
+    def test_m5_plan_impact(self):
+        loader = "rust/engine/ironhorse-vm/src/aot.rs"
+        restart = "native-compartment-restart-trial"
+        requirement = "IH-AOT-RESTORE-1"
+        result = workflow.impact(requirement, self.inventory, self.recipe)
+        obligation = result["requirements"][requirement]
+        self.assertIn(loader, obligation["owned_paths"] | obligation["review_paths"])
+        self.assertEqual(obligation["pilot_witness"], {})
+        self.assertIn("R3-verified-bytes", obligation["m5_plans"][restart]["cases"])
+        for path in (loader, "rust/engine/ironhorse-vm/src/opcode.rs"):
+            with self.subTest(path=path):
+                result = workflow.impact(path, self.inventory, self.recipe)
+                self.assertIn(requirement, result["direct"])
+                self.assertIn("R3-verified-bytes", result["planned_cases"][restart])
+                self.assertNotIn("R3-pending-finally", result["planned_cases"][restart])
+
     def test_map_controls_refuse_missing_case(self):
         recipe = copy.deepcopy(self.recipe)
         del recipe["map_controls"]["conversion_is_explicit_and_records_are_addressable"]
@@ -135,7 +177,9 @@ class InventoryTests(unittest.TestCase):
         recipe = copy.deepcopy(self.recipe)
         recipe["smoke"]["native-semantics"]["case"] = "missing_test_name"
         with self.assertRaisesRegex(workflow.GateError, "named smoke test missing"):
-            workflow.audit_recipe(recipe, self.inventory["owned_paths"])
+            workflow.audit_recipe(
+                recipe, self.inventory["owned_paths"], review=self.inventory["review_paths"]
+            )
 
     def test_sources_and_helpers_in_fingerprint(self):
         paths = workflow.tracked_inputs()

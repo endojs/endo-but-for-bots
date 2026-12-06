@@ -14,7 +14,8 @@ type Witness = {
   helpers?: string[];
 };
 type NativeRecipe = {
-  requirements: Record<string, Partial<Record<WitnessMode, string[]>>>;
+  requirements?: Record<string, Partial<Record<WitnessMode, string[]>>>;
+  reverse_requirements?: Record<string, string[]>;
   activation?: 'planned';
   deferred_requirements?: Record<string, { pending: string }>;
 } & Partial<Record<WitnessMode, Record<string, Witness>>>;
@@ -31,6 +32,8 @@ const recipePaths = [
   'targets/native/recipes/native-delivery.json',
   'targets/native/recipes/native-map-numeric-pilot.json',
   'targets/native/recipes/native-map-controls.json',
+  'targets/native/recipes/native-aot-trial.json',
+  'targets/native/recipes/native-compartment-restart-trial.json',
 ];
 
 function readJson<T>(file: string): T | undefined {
@@ -59,7 +62,7 @@ function witnesses(native: NativeRecipe) {
     Object.entries(native[mode] ?? {}).map(([key, check]) => ({
       check,
       note: witnessNotes[mode],
-      ids: Object.entries(native.requirements)
+      ids: Object.entries(native.requirements ?? {})
         .filter(([, req]) => req[mode]?.includes(key))
         .map(([id]) => id),
     })),
@@ -73,7 +76,7 @@ export function retainedTraceNotes(root: string, id: string): string[] {
   const review = Object.entries(paths.review)
     .filter(([, entry]) => entry.requirements.includes(id));
   const related = recipes(root).filter(({ data }) =>
-    data.requirements[id] || data.deferred_requirements?.[id]);
+    data.requirements?.[id] || data.deferred_requirements?.[id] || data.reverse_requirements?.[id]);
   return [
     ...owned.map(([file, { owner }]) => `retained path: ${file} (${owner})`),
     ...review.map(([file, { owner, scope }]) => `${scope}: ${file} (${owner})`),
@@ -82,6 +85,9 @@ export function retainedTraceNotes(root: string, id: string): string[] {
       if (data.activation === 'planned') return `planned native recipe: ${file}`;
       return `native recipe: ${file}`;
     }),
+    ...related.flatMap(({ file, data }) =>
+      (data.reverse_requirements?.[id] ?? []).map(name => `planned native case: ${file} (${name})`),
+    ),
     ...related.flatMap(({ data }) => witnesses(data))
       .filter(({ ids }) => ids.includes(id))
       .flatMap(({ check, note }) => {

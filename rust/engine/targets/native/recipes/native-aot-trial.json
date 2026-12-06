@@ -1,0 +1,184 @@
+{
+  "id": "native-aot-trial",
+  "state": "provisional",
+  "activation": "planned",
+  "owner": "Compiler and VM admission integrators",
+  "inherited_revision": "372e6adc087e4ca66700caa6380001a5b6cffc73",
+  "starting_revision": "63b51e9e8997b2589202e5bcf6b7bdb2401e1423",
+  "observation_packet": [
+    "spec/nodes/native-verified-artifact.md",
+    "spec/nodes/native-compartment-restart.md",
+    "spec/registries/native-aot-trial-packet.md",
+    "spec/registries/native-code-restart-harness.md",
+    "spec/registries/native-code-restart-vectors.md",
+    "spec/decisions/native-aot-trial.md",
+    "spec/decisions/native-artifact-boundary.md",
+    "spec/registries/native-code-restart-review.md"
+  ],
+  "cases": {
+    "A0-literal-wire": {
+      "requirements": [
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-VERIFY-1"
+      ],
+      "areas": [
+        "compiler",
+        "loader",
+        "build",
+        "harness"
+      ],
+      "baseline": "missing"
+    },
+    "A1-opts-and-early-error": {
+      "requirements": [
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-VERIFY-1"
+      ],
+      "areas": [
+        "compiler",
+        "loader",
+        "build"
+      ],
+      "baseline": "missing"
+    },
+    "A1-frame-shapes": {
+      "requirements": [
+        "IH-AOT-VERIFY-1",
+        "IH-AOT-RESTORE-1"
+      ],
+      "areas": [
+        "compiler",
+        "loader",
+        "continuation"
+      ],
+      "baseline": "missing"
+    },
+    "A2-loader-only": {
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-RESTORE-1"
+      ],
+      "areas": [
+        "authority",
+        "loader",
+        "transactions",
+        "build",
+        "harness"
+      ],
+      "baseline": "missing"
+    }
+  },
+  "reverse_requirements": {
+    "IH-AOT-AUTHORITY-1": [
+      "A2-loader-only"
+    ],
+    "IH-AOT-IDENTITY-1": [
+      "A0-literal-wire",
+      "A1-opts-and-early-error"
+    ],
+    "IH-AOT-RESTORE-1": [
+      "A1-frame-shapes",
+      "A2-loader-only"
+    ],
+    "IH-AOT-VERIFY-1": [
+      "A0-literal-wire",
+      "A1-opts-and-early-error",
+      "A1-frame-shapes"
+    ]
+  },
+  "areas": {
+    "authority": [
+      "ironhorse-vm/src/compartment.rs",
+      "ironhorse-vm/src/interp/shared_persist.rs",
+      "ironhorse-runtime/tests/runtime_compile_meter.rs",
+      "ironhorse-vm/src/interp/eval.rs",
+      "ironhorse-vm/tests/guest_compartment.rs"
+    ],
+    "build": [
+      "Cargo.toml",
+      "Cargo.lock",
+      "rust-toolchain.toml",
+      "../endo/Cargo.toml",
+      "../../Cargo.lock"
+    ],
+    "compiler": [
+      "ironhorse-compile/src/coder.rs",
+      "ironhorse-compile/src/opcodes.rs",
+      "ironhorse-compile/Cargo.toml",
+      "ironhorse-compile/src/bin/ih_aot_compile.rs",
+      "ironhorse-compile/src/lib.rs"
+    ],
+    "continuation": [
+      "ironhorse-vm/src/interp/persist.rs",
+      "ironhorse-vm/src/interp/restore.rs",
+      "ironhorse-vm/src/interp/suspend.rs",
+      "ironhorse-vm/src/interp/snapshot_rows.rs"
+    ],
+    "harness": [
+      "targets/native/fixtures/native-aot-trial/child.js",
+      "targets/native/fixtures/native-aot-trial/combined-expected.json",
+      "targets/native/fixtures/native-aot-trial/combined-inputs.json",
+      "targets/native/fixtures/native-aot-trial/combined_inputs.py",
+      "targets/native/fixtures/native-aot-trial/literal-wire.json",
+      "targets/native/fixtures/native-aot-trial/literal_wire.py",
+      "targets/native/fixtures/native-aot-trial/packet.sha256"
+    ],
+    "loader": [
+      "ironhorse-vm/src/opcode.rs",
+      "ironhorse-vm/src/interp/link.rs",
+      "ironhorse-vm/src/interp/admission.rs",
+      "../endo/src/ironhorse_delivery.rs",
+      "ironhorse-vm/Cargo.toml",
+      "ironhorse-vm/src/aot.rs",
+      "ironhorse-vm/src/bin/ih_aot_loader.rs",
+      "ironhorse-vm/src/lib.rs",
+      "ironhorse-vm/src/sha256.rs",
+      "ironhorse-vm/src/interp/delivery.rs",
+      "ironhorse-vm/src/interp/realm.rs"
+    ],
+    "transactions": [
+      "ironhorse-snapshot/src/machine.rs",
+      "ironhorse-snapshot/src/store.rs",
+      "ironhorse-snapshot/src/publication.rs",
+      "../endo/ironhorse-store-sqlite/src/lib.rs"
+    ]
+  },
+  "reverse_areas": {
+    "authority": [
+      "A2-loader-only"
+    ],
+    "build": [
+      "A0-literal-wire",
+      "A1-opts-and-early-error",
+      "A2-loader-only"
+    ],
+    "compiler": [
+      "A0-literal-wire",
+      "A1-opts-and-early-error",
+      "A1-frame-shapes"
+    ],
+    "continuation": [
+      "A1-frame-shapes"
+    ],
+    "harness": [
+      "A0-literal-wire",
+      "A2-loader-only"
+    ],
+    "loader": [
+      "A0-literal-wire",
+      "A1-opts-and-early-error",
+      "A1-frame-shapes",
+      "A2-loader-only"
+    ],
+    "transactions": [
+      "A2-loader-only"
+    ]
+  },
+  "activation_inputs": [
+    "Reviewed transfer-rule inventory and actual dependency closure",
+    "Exact independent expectation and receipt sources",
+    "Frozen compiler and loader binary, source, build and feature digests",
+    "Actual process harness and test case selectors, publication metadata and backend tuples",
+    "Current inputs and explicit nonzero outcomes for every planned case"
+  ]
+}

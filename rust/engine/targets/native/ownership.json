@@ -14,9 +14,7 @@
     "rust/engine/ironhorse-262/src/lib.rs": "dd81ed3123a75508dceaf7cceabb8f8939695472",
     "rust/engine/ironhorse-262/src/report.rs": "9280d6c15f4c4ef9d6023587c56298bb1cdbe9df",
     "rust/engine/ironhorse-262/src/test262.rs": "495112664b0255f1c67bb87c755cdd34fd57410b",
-    "rust/engine/ironhorse-compile/Cargo.toml": "001db813b5380178a8d318719913800306badcb5",
     "rust/engine/ironhorse-compile/src/ast.rs": "1f965d03f94b33237bff3723ccec63758808ea14",
-    "rust/engine/ironhorse-compile/src/coder.rs": "8fb7a88ebdcd0ec238625167d24122da0f323c4f",
     "rust/engine/ironhorse-compile/src/coder/declaration_invariants.rs": "c7c7e088583ea01aef1fd7a36c266d4dffc45c3e",
     "rust/engine/ironhorse-compile/src/coder/node_identity_tests.rs": "e92ce33fde87be4b49e528a2eaa2a3a41f63ffac",
     "rust/engine/ironhorse-compile/src/coder/scope_receipt_invariants.rs": "41854295d21c0b51afc0af80e3713c879bb02239",
@@ -25,10 +23,8 @@
     "rust/engine/ironhorse-compile/src/error.rs": "80141def2beaa990d3354c6f90ddca1da3b6d209",
     "rust/engine/ironhorse-compile/src/lexer.rs": "a938efee95f2d588e9fe5ccebd46b705b064f4e1",
     "rust/engine/ironhorse-compile/src/lexer/tests.rs": "98a0b25376fd8cd9174e062fdc54aa234d60c9ef",
-    "rust/engine/ironhorse-compile/src/lib.rs": "af957a9d530cc385ea392326a68d450ebcba52ec",
     "rust/engine/ironhorse-compile/src/meter.rs": "dd4374f17accde5e40f50cbd48287ee48b2675a5",
     "rust/engine/ironhorse-compile/src/node_table.rs": "fd8b39e5388c92b2bf7bb5df99dfd5d0e6863b88",
-    "rust/engine/ironhorse-compile/src/opcodes.rs": "22e4370fe1c9fbe7e897b530062a5d65b06831a8",
     "rust/engine/ironhorse-compile/src/parser.rs": "b4f9658a869fabda0351cb972dc00a3452ff2ccd",
     "rust/engine/ironhorse-compile/src/parser/node_identity_tests.rs": "5cbbdc63e28bc3ba785dc7e50e23631245c1ef43",
     "rust/engine/ironhorse-compile/src/parser/stmt.rs": "24685b4385ee6341854a50ee48ad3e8794f89f6b",
@@ -92,13 +88,11 @@
     "rust/engine/ironhorse-vm/src/interp/enumerate.rs": "4ac8678839c342adf22dd27980113cbd4e429945",
     "rust/engine/ironhorse-vm/src/interp/environment.rs": "77aceaee8bb3859e6da0a67e0295195734d06a8b",
     "rust/engine/ironhorse-vm/src/interp/errors.rs": "0a564bfae06fbb2b17ed55823e4eeac9f124409a",
-    "rust/engine/ironhorse-vm/src/interp/eval.rs": "9a892a691ae13a6195d1f493e93533b9e6762961",
     "rust/engine/ironhorse-vm/src/interp/frames.rs": "0ff67e8f92e3f3062dc0ce1c83f8bbe73aa79d8c",
     "rust/engine/ironhorse-vm/src/interp/intl_data.rs": "b19c0e7c03671a302cc5d1a17fef46a6e9a6e16f",
     "rust/engine/ironhorse-vm/src/interp/intrinsic_order.rs": "6ace14551b7b23cfa2c034c2bf987e2c21586ead",
     "rust/engine/ironhorse-vm/src/interp/invoke.rs": "65abec911eb9b3931d861eb64ab90c9b97fb02cc",
     "rust/engine/ironhorse-vm/src/interp/iterable.rs": "859c007c71474a46f36003310941330339b62840",
-    "rust/engine/ironhorse-vm/src/interp/link.rs": "94a42d95432031b0f84ba70ac8c2c2a2b8a50859",
     "rust/engine/ironhorse-vm/src/interp/locale.rs": "d990096aa24aabddec07a174dab498e4c3d0c7db",
     "rust/engine/ironhorse-vm/src/interp/native_ids.rs": "c31694e2a51202cf95e899a55bc10739fb8a00f8",
     "rust/engine/ironhorse-vm/src/interp/native_try.rs": "c2b1020f12a262f518c753e3490e5fc144cb0558",
@@ -120,7 +114,6 @@
     "rust/engine/ironhorse-vm/src/interp/numeric.rs": "4ffb02fbb3a0c21961c95f3ac79addefbe2a2a8f",
     "rust/engine/ironhorse-vm/src/interp/property/object.rs": "6fb3ffab1676c4f07d904f9a6ec0d44faa64106f",
     "rust/engine/ironhorse-vm/src/interp/property/read_index.rs": "235e3c8b64509266c03f46eab0f818f506b839fe",
-    "rust/engine/ironhorse-vm/src/interp/realm.rs": "f35b9c4eb765a0d61d5a1ca23b194baf59dbaebc",
     "rust/engine/ironhorse-vm/src/interp/render.rs": "736d45af03e62b6bcc45d6738bb16da18a66a508",
     "rust/engine/ironhorse-vm/src/interp/reused_boot_native_tests.rs": "c90dcfa95e994044f1a1d90677ee6a9ae8673ffe",
     "rust/engine/ironhorse-vm/src/interp/roots.rs": "a3b2ff968a8640dca58054c15e9431ce4a69c223",
@@ -139,15 +132,12 @@
     "rust/engine/ironhorse-vm/src/meter_consistency.rs": "f91dc4cb1390c889a09346e274de394fe5d1c8e7",
     "rust/engine/ironhorse-vm/src/module.rs": "e81acfc12c66fb3c6d0da5ef1991a10993b7cc83",
     "rust/engine/ironhorse-vm/src/module_snapshot.rs": "ddc74029a24933ea6b692c033292aef09153b958",
-    "rust/engine/ironhorse-vm/src/opcode.rs": "54662de74d71eae1a6d0dbded803741f2fdda03f",
     "rust/engine/ironhorse-vm/src/property_index.rs": "f7da4911bd055bcf971c6238942d640e38444fe8",
-    "rust/engine/ironhorse-vm/src/sha256.rs": "2f2a805cb505305a4a7081922378aaa824bb0411",
     "rust/engine/ironhorse-vm/src/side_storage.rs": "b4ad278e21351777de442a21d351a4c0781c085b",
     "rust/engine/ironhorse-vm/src/side_tables.rs": "51ca218919c7238b0eadc42e426fd33f068a72b3",
     "rust/engine/ironhorse-vm/src/snapshot_api.rs": "62561fa634660aa4e66d9b4a1133d857879b6d34",
     "rust/engine/ironhorse-vm/src/source_scan.rs": "75521b2704d04bc48b29531e4575a82cbaecd9fc",
     "rust/engine/ironhorse-vm/src/symbols.rs": "7d476353da487bc47b3fb6da792e7b498b59da20",
-    "rust/engine/rust-toolchain.toml": "46f8923c8ce8cfb18cab5f564e5a4ac0b56ab8d6",
     "rust/engine/xs-oracle/Cargo.toml": "9144fb6bfb35dfdde666897a4c935dd78e1fd6be",
     "rust/engine/xs-oracle/build.rs": "3cd74514f1e55849218bb1739099589a472bc353",
     "rust/engine/xs-oracle/csrc/xs_shim.c": "ed167a31a9e07033980196bcf511a7ec9f215575",
@@ -162,6 +152,10 @@
         "IH-ACC-COPY-1",
         "IH-ACC-PROFILE-1",
         "IH-ACC-RECEIPT-1",
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
         "IH-DLV-EFFECT-1",
         "IH-DLV-IDENTITY-1",
         "IH-DLV-ORDER-1",
@@ -219,6 +213,10 @@
         "IH-ACC-COPY-1",
         "IH-ACC-PROFILE-1",
         "IH-ACC-RECEIPT-1",
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
         "IH-DLV-EFFECT-1",
         "IH-DLV-IDENTITY-1",
         "IH-DLV-ORDER-1",
@@ -258,12 +256,19 @@
       "owner": "ironhorse-store-sqlite",
       "requirements": [
         "IH-ACC-PROFILE-1",
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-RESTORE-1",
         "IH-DLV-IDENTITY-1",
         "IH-MAP-FORMAT-1",
         "IH-MAP-PUBLISH-1",
         "IH-PUB-ATOMIC-1",
         "IH-PUB-OUTBOX-1",
         "IH-PUB-RECONCILE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1",
+        "IH-RSM-PROXY-1",
         "IH-U8H-RESUME-1",
         "IH-WAKE-ACCOUNTING-1",
         "IH-WAKE-QUIET-1"
@@ -307,6 +312,10 @@
         "IH-ACC-COPY-1",
         "IH-ACC-PROFILE-1",
         "IH-ACC-RECEIPT-1",
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
         "IH-DLV-EFFECT-1",
         "IH-DLV-IDENTITY-1",
         "IH-DLV-ORDER-1",
@@ -318,6 +327,8 @@
         "IH-PUB-ATOMIC-1",
         "IH-PUB-OUTBOX-1",
         "IH-PUB-RECONCILE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-HOME-1",
         "IH-WAKE-RELEASE-1"
       ]
     },
@@ -370,6 +381,10 @@
         "IH-ACC-COPY-1",
         "IH-ACC-PROFILE-1",
         "IH-ACC-RECEIPT-1",
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
         "IH-DLV-EFFECT-1",
         "IH-DLV-IDENTITY-1",
         "IH-DLV-ORDER-1",
@@ -389,6 +404,10 @@
         "IH-ACC-COPY-1",
         "IH-ACC-PROFILE-1",
         "IH-ACC-RECEIPT-1",
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
         "IH-DLV-EFFECT-1",
         "IH-DLV-IDENTITY-1",
         "IH-DLV-ORDER-1",
@@ -406,6 +425,42 @@
       "owner": "ironhorse-262",
       "requirements": [
         "IH-U8H-WORK-1"
+      ]
+    },
+    "rust/engine/ironhorse-compile/Cargo.toml": {
+      "baseline_blob": "001db813b5380178a8d318719913800306badcb5",
+      "owner": "IronHorse compile",
+      "requirements": [
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1"
+      ]
+    },
+    "rust/engine/ironhorse-compile/src/coder.rs": {
+      "baseline_blob": "8fb7a88ebdcd0ec238625167d24122da0f323c4f",
+      "owner": "IronHorse compile",
+      "requirements": [
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1"
+      ]
+    },
+    "rust/engine/ironhorse-compile/src/lib.rs": {
+      "baseline_blob": "af957a9d530cc385ea392326a68d450ebcba52ec",
+      "owner": "IronHorse compile",
+      "requirements": [
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1"
+      ]
+    },
+    "rust/engine/ironhorse-compile/src/opcodes.rs": {
+      "baseline_blob": "22e4370fe1c9fbe7e897b530062a5d65b06831a8",
+      "owner": "IronHorse compile",
+      "requirements": [
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1"
       ]
     },
     "rust/engine/ironhorse-meter/Cargo.toml": {
@@ -438,6 +493,10 @@
         "IH-ACC-PROFILE-1",
         "IH-ACC-RECEIPT-1",
         "IH-DLV-WORK-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-JOBS-1",
+        "IH-RSM-PROXY-1",
         "IH-U8H-WORK-1",
         "IH-WAKE-ACCOUNTING-1",
         "IH-WAKE-QUIET-1"
@@ -551,6 +610,8 @@
       "owner": "ironhorse-snapshot",
       "requirements": [
         "IH-ACC-PROFILE-1",
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-RESTORE-1",
         "IH-DLV-IDENTITY-1",
         "IH-DLV-QUIESCENCE-1",
         "IH-DLV-ROLLBACK-1",
@@ -560,6 +621,11 @@
         "IH-PUB-ATOMIC-1",
         "IH-PUB-OUTBOX-1",
         "IH-PUB-RECONCILE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1",
+        "IH-RSM-PROXY-1",
         "IH-U8H-RESUME-1",
         "IH-WAKE-ACCOUNTING-1",
         "IH-WAKE-POINT-1",
@@ -570,6 +636,8 @@
       "owner": "ironhorse-snapshot",
       "requirements": [
         "IH-ACC-PROFILE-1",
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-RESTORE-1",
         "IH-DLV-IDENTITY-1",
         "IH-DLV-QUIESCENCE-1",
         "IH-DLV-ROLLBACK-1",
@@ -578,6 +646,11 @@
         "IH-PUB-ATOMIC-1",
         "IH-PUB-OUTBOX-1",
         "IH-PUB-RECONCILE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1",
+        "IH-RSM-PROXY-1",
         "IH-WAKE-RELEASE-1"
       ]
     },
@@ -612,6 +685,8 @@
       "owner": "ironhorse-snapshot",
       "requirements": [
         "IH-ACC-PROFILE-1",
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-RESTORE-1",
         "IH-DLV-IDENTITY-1",
         "IH-DLV-QUIESCENCE-1",
         "IH-DLV-ROLLBACK-1",
@@ -620,6 +695,11 @@
         "IH-PUB-ATOMIC-1",
         "IH-PUB-OUTBOX-1",
         "IH-PUB-RECONCILE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1",
+        "IH-RSM-PROXY-1",
         "IH-U8H-RESUME-1",
         "IH-WAKE-POINT-1"
       ]
@@ -650,8 +730,13 @@
       "baseline_blob": "071ec15af886b450a33b6b00b47b2ef5ee2ab3c8",
       "owner": "ironhorse-snapshot",
       "requirements": [
+        "IH-AOT-RESTORE-1",
         "IH-MAP-FORMAT-1",
         "IH-MAP-TRACE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1",
         "IH-U8H-RESUME-1",
         "IH-WAKE-POINT-1"
       ]
@@ -670,6 +755,10 @@
         "IH-ACC-COPY-1",
         "IH-ACC-PROFILE-1",
         "IH-ACC-RECEIPT-1",
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
         "IH-DLV-EFFECT-1",
         "IH-DLV-IDENTITY-1",
         "IH-DLV-ORDER-1",
@@ -677,6 +766,8 @@
         "IH-DLV-ROLLBACK-1",
         "IH-DLV-STAGE-1",
         "IH-DLV-WORK-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-HOME-1",
         "IH-U8H-RESUME-1",
         "IH-U8H-WORK-1"
       ]
@@ -697,6 +788,8 @@
         "IH-ACC-COPY-1",
         "IH-ACC-PROFILE-1",
         "IH-ACC-RECEIPT-1",
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-RESTORE-1",
         "IH-DLV-EFFECT-1",
         "IH-DLV-IDENTITY-1",
         "IH-DLV-ORDER-1",
@@ -705,6 +798,11 @@
         "IH-DLV-STAGE-1",
         "IH-DLV-WORK-1",
         "IH-MAP-TRACE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1",
+        "IH-RSM-PROXY-1",
         "IH-WAKE-POINT-1",
         "IH-WAKE-QUIET-1"
       ]
@@ -713,7 +811,12 @@
       "baseline_blob": "6012b2d7373aff758a6cfbd0b2f69afe7f6e2b61",
       "owner": "ironhorse-vm",
       "requirements": [
-        "IH-MAP-TRACE-1"
+        "IH-AOT-RESTORE-1",
+        "IH-MAP-TRACE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/halt_labels.rs": {
@@ -747,9 +850,15 @@
       "owner": "ironhorse-vm",
       "requirements": [
         "IH-ACC-PROFILE-1",
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
         "IH-DLV-EFFECT-1",
         "IH-DLV-IDENTITY-1",
         "IH-DLV-STAGE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-HOME-1",
         "IH-U8H-WORK-1"
       ]
     },
@@ -769,6 +878,10 @@
         "IH-ACC-COPY-1",
         "IH-ACC-PROFILE-1",
         "IH-ACC-RECEIPT-1",
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
         "IH-DLV-EFFECT-1",
         "IH-DLV-IDENTITY-1",
         "IH-DLV-ORDER-1",
@@ -777,6 +890,11 @@
         "IH-DLV-STAGE-1",
         "IH-DLV-WORK-1",
         "IH-MAP-PUBLISH-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1",
+        "IH-RSM-PROXY-1",
         "IH-WAKE-ACCOUNTING-1",
         "IH-WAKE-QUIET-1",
         "IH-WAKE-RELEASE-1"
@@ -789,6 +907,19 @@
         "IH-ACC-PROFILE-1",
         "IH-ACC-RECEIPT-1",
         "IH-DLV-WORK-1"
+      ]
+    },
+    "rust/engine/ironhorse-vm/src/interp/eval.rs": {
+      "baseline_blob": "9a892a691ae13a6195d1f493e93533b9e6762961",
+      "owner": "IronHorse vm",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1",
+        "IH-RSM-PROXY-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/interp/function.rs": {
@@ -804,7 +935,12 @@
       "baseline_blob": "b2d341de9b693704552194e851f4432a70ea106a",
       "owner": "ironhorse-vm",
       "requirements": [
+        "IH-AOT-RESTORE-1",
         "IH-MAP-TRACE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1",
         "IH-WAKE-QUIET-1"
       ]
     },
@@ -827,6 +963,18 @@
         "IH-DLV-WORK-1"
       ]
     },
+    "rust/engine/ironhorse-vm/src/interp/link.rs": {
+      "baseline_blob": "94a42d95432031b0f84ba70ac8c2c2a2b8a50859",
+      "owner": "IronHorse vm",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-HOME-1"
+      ]
+    },
     "rust/engine/ironhorse-vm/src/interp/metering.rs": {
       "baseline_blob": "facd1cf02db2b6656737c9ff50b52060301cd294",
       "owner": "ironhorse-meter",
@@ -835,6 +983,10 @@
         "IH-ACC-PROFILE-1",
         "IH-ACC-RECEIPT-1",
         "IH-DLV-WORK-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-JOBS-1",
+        "IH-RSM-PROXY-1",
         "IH-U8H-WORK-1",
         "IH-WAKE-ACCOUNTING-1",
         "IH-WAKE-QUIET-1"
@@ -863,9 +1015,14 @@
       "baseline_blob": "51bd87bd968ff74891b0c90fa9a9486abbdfd876",
       "owner": "ironhorse-vm",
       "requirements": [
+        "IH-AOT-RESTORE-1",
         "IH-MAP-EDIT-1",
         "IH-MAP-ITER-1",
         "IH-MAP-KEY-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1",
         "IH-WAKE-POINT-1"
       ]
     },
@@ -897,7 +1054,11 @@
         "IH-DLV-ORDER-1",
         "IH-DLV-QUIESCENCE-1",
         "IH-DLV-ROLLBACK-1",
-        "IH-DLV-WORK-1"
+        "IH-DLV-WORK-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-JOBS-1",
+        "IH-RSM-PROXY-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/interp/natives/regexp.rs": {
@@ -923,6 +1084,8 @@
       "baseline_blob": "e2eb81548e42cfd609e0edf346b0388db209bac9",
       "owner": "ironhorse-snapshot",
       "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
         "IH-DLV-IDENTITY-1",
         "IH-DLV-QUIESCENCE-1",
         "IH-DLV-ROLLBACK-1",
@@ -930,6 +1093,11 @@
         "IH-MAP-PUBLISH-1",
         "IH-MAP-TRACE-1",
         "IH-PUB-ATOMIC-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1",
+        "IH-RSM-PROXY-1",
         "IH-U8H-RESUME-1",
         "IH-WAKE-ACCOUNTING-1",
         "IH-WAKE-QUIET-1"
@@ -1000,16 +1168,39 @@
       "owner": "ironhorse-vm",
       "requirements": [
         "IH-ACC-RECEIPT-1",
-        "IH-DLV-WORK-1"
+        "IH-DLV-WORK-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-JOBS-1",
+        "IH-RSM-PROXY-1"
+      ]
+    },
+    "rust/engine/ironhorse-vm/src/interp/realm.rs": {
+      "baseline_blob": "f35b9c4eb765a0d61d5a1ca23b194baf59dbaebc",
+      "owner": "IronHorse vm",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-HOME-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/interp/restore.rs": {
       "baseline_blob": "02c287ac70444839e372463f4963617b403fa70b",
       "owner": "ironhorse-snapshot",
       "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
         "IH-MAP-FORMAT-1",
         "IH-MAP-ITER-1",
         "IH-MAP-KEY-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1",
+        "IH-RSM-PROXY-1",
         "IH-U8H-RESUME-1",
         "IH-WAKE-POINT-1",
         "IH-WAKE-QUIET-1"
@@ -1020,8 +1211,15 @@
       "owner": "ironhorse-snapshot",
       "requirements": [
         "IH-ACC-PROFILE-1",
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-RESTORE-1",
         "IH-DLV-IDENTITY-1",
         "IH-DLV-ROLLBACK-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1",
+        "IH-RSM-PROXY-1",
         "IH-U8H-RESUME-1"
       ]
     },
@@ -1029,8 +1227,15 @@
       "baseline_blob": "5360cbaf0392a6d37617ac45630dfbd19a2f14f2",
       "owner": "ironhorse-vm",
       "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
         "IH-MAP-FORMAT-1",
         "IH-MAP-TRACE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1",
+        "IH-RSM-PROXY-1",
         "IH-WAKE-POINT-1"
       ]
     },
@@ -1048,10 +1253,17 @@
       "owner": "ironhorse-vm",
       "requirements": [
         "IH-ACC-RECEIPT-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
         "IH-DLV-ORDER-1",
         "IH-DLV-QUIESCENCE-1",
         "IH-DLV-ROLLBACK-1",
-        "IH-DLV-WORK-1"
+        "IH-DLV-WORK-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1",
+        "IH-RSM-PROXY-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/interp/tests.rs": {
@@ -1078,6 +1290,10 @@
         "IH-ACC-COPY-1",
         "IH-ACC-PROFILE-1",
         "IH-ACC-RECEIPT-1",
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
         "IH-DLV-EFFECT-1",
         "IH-DLV-IDENTITY-1",
         "IH-DLV-ORDER-1",
@@ -1086,6 +1302,8 @@
         "IH-DLV-STAGE-1",
         "IH-DLV-WORK-1",
         "IH-MAP-FORMAT-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-HOME-1",
         "IH-WAKE-POINT-1"
       ]
     },
@@ -1097,7 +1315,35 @@
         "IH-ACC-PROFILE-1",
         "IH-ACC-RECEIPT-1",
         "IH-DLV-WORK-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-JOBS-1",
+        "IH-RSM-PROXY-1",
         "IH-U8H-WORK-1"
+      ]
+    },
+    "rust/engine/ironhorse-vm/src/opcode.rs": {
+      "baseline_blob": "54662de74d71eae1a6d0dbded803741f2fdda03f",
+      "owner": "IronHorse vm",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-HOME-1"
+      ]
+    },
+    "rust/engine/ironhorse-vm/src/sha256.rs": {
+      "baseline_blob": "2f2a805cb505305a4a7081922378aaa824bb0411",
+      "owner": "IronHorse vm",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-HOME-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/snapshot_dirty.rs": {
@@ -1137,6 +1383,16 @@
         "IH-MAP-TRACE-1",
         "IH-U8H-WORK-1",
         "IH-WAKE-POINT-1"
+      ]
+    },
+    "rust/engine/rust-toolchain.toml": {
+      "baseline_blob": "46f8923c8ce8cfb18cab5f564e5a4ac0b56ab8d6",
+      "owner": "IronHorse rust-toolchain.toml",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1"
       ]
     }
   },
@@ -1221,9 +1477,35 @@
       "scope": "retained-review",
       "owner": "Endo IronHorse adapter",
       "requirements": [
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-JOBS-1",
+        "IH-RSM-PROXY-1",
         "IH-WAKE-ACCOUNTING-1",
         "IH-WAKE-RELEASE-1"
       ]
+    },
+    "rust/engine/ironhorse-compile/src/bin/ih_aot_compile.rs": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1"
+      ],
+      "scope": "prospective-source"
+    },
+    "rust/engine/ironhorse-runtime/tests/runtime_compile_meter.rs": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1",
+        "IH-RSM-PROXY-1"
+      ],
+      "scope": "retained-review"
     },
     "rust/engine/ironhorse-snapshot/tests/full_collection.rs": {
       "scope": "retained-review",
@@ -1297,6 +1579,293 @@
         "IH-MAP-FORMAT-1"
       ]
     },
+    "rust/engine/ironhorse-vm/src/aot.rs": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-HOME-1"
+      ],
+      "scope": "prospective-source"
+    },
+    "rust/engine/ironhorse-vm/src/bin/ih_aot_loader.rs": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-HOME-1"
+      ],
+      "scope": "prospective-source"
+    },
+    "rust/engine/ironhorse-vm/tests/guest_compartment.rs": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1",
+        "IH-RSM-PROXY-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/ironhorse-vm/tests/meter_bounds.rs": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-JOBS-1",
+        "IH-RSM-PROXY-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/spec/decisions/native-aot-trial.md": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1",
+        "IH-RSM-PROXY-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/spec/decisions/native-artifact-boundary.md": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1",
+        "IH-RSM-PROXY-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/spec/nodes/native-compartment-restart.md": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1",
+        "IH-RSM-PROXY-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/spec/nodes/native-durable-map.md": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/spec/nodes/native-selective-wake.md": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/spec/nodes/native-verified-artifact.md": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1",
+        "IH-RSM-PROXY-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/spec/registries/native-aot-trial-packet.md": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1",
+        "IH-RSM-PROXY-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/spec/registries/native-code-restart-harness.md": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1",
+        "IH-RSM-PROXY-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/spec/registries/native-code-restart-review.md": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1",
+        "IH-RSM-PROXY-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/spec/registries/native-code-restart-vectors.md": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1",
+        "IH-RSM-PROXY-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/fixtures/native-aot-trial/child.js": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/fixtures/native-aot-trial/combined-expected.json": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/fixtures/native-aot-trial/combined-inputs.json": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/fixtures/native-aot-trial/combined_inputs.py": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/fixtures/native-aot-trial/literal-wire.json": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/fixtures/native-aot-trial/literal_wire.py": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/fixtures/native-aot-trial/packet.sha256": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "scope": "retained-review"
+    },
     "rust/engine/targets/native/fixtures/native-indexed-publication/checks.rs": {
       "scope": "retained-review",
       "owner": "native workflow",
@@ -1333,6 +1902,28 @@
         "IH-WAKE-FIXTURE-1",
         "IH-WAKE-POINT-1"
       ]
+    },
+    "rust/engine/targets/native/recipes/native-aot-trial.json": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/recipes/native-compartment-restart-trial.json": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1",
+        "IH-RSM-PROXY-1"
+      ],
+      "scope": "retained-review"
     },
     "rust/engine/targets/native/test_workflow.py": {
       "scope": "retained-review",

@@ -1,0 +1,5 @@
+576c39cc3d729f1e3b33826b994367ad93d220cc8f23ddc4604fd8ed71dbe96a  spec/registries/native-aot-trial-packet.md
+8ecf512a50c6bcf0e0c4ec4b1ba644ac51f05d469c7ffc18b92f0bef81eec129  spec/registries/native-code-restart-harness.md
+57dec2ad2c55e5c30c5b8988b8bae48037ba29e1a11d2cbebd3d4c0b7374a033  spec/registries/native-code-restart-vectors.md
+5516c851cb12d09fe42b6610e34986932b36f69046ed936eedb0132f4d4d7d86  spec/nodes/native-verified-artifact.md
+90f2cdcabf88a66aed7044bf104fec39728c7c5ce6fca6b53e2d70e957c693a8  targets/native/fixtures/native-aot-trial/literal-wire.json

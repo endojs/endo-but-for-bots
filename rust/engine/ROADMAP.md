@@ -18,7 +18,7 @@ Use the [specification](spec/nodes/native-uint8array-harden.md) for the pilot co
 | M2 | [Experimental U1 pilot passes](targets/native/evidence/native-hardening.md) | Both 100 MiB shapes publish and reopen. M3 adds consumer rollback. Complete scratch and resumed work accounting and independent qualification remain open. |
 | M3 | [Opt-in native integration passes](targets/native/evidence/m3/README.md) | 30 checks verified, including B-only retry, quiescence, atomic publication and disposition. Independent qualification and full recovery and interruption bounds remain open. |
 | M4 | [Numeric pilot](targets/native/evidence/m4/README.md) answers all 12 probes but fails the startup budgets | Verify bounded work, edits, live iteration, pins and exact tracing through publication and restart. |
-| M5 | Pending | Verify portable code admission and resume compartments, shared captures, pending promises and async frames with identical behavior and fuel. |
+| M5 | [Artifact and restart contracts](spec/registries/native-code-restart-review.md) reviewed, 81 independent admission vectors frozen | Verify portable code admission and resume compartments, shared captures, pending promises and async frames with identical behavior and fuel. |
 | M6 | Pending | Complete logical GC before explicit consumer-requested cleanup. Keep fuel and reachability invariant under optional physical reclamation. |
 | M7 | Pending | Qualify one native memory and SQLite configuration, then verify browser restart independently. |
 

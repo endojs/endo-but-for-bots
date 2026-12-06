@@ -77,6 +77,23 @@ MAP_PLAN = "recipes/native-map-numeric-pilot.json"
 MAP_PILOT_REQUIREMENTS = {
     "IH-WAKE-FIXTURE-1", "IH-WAKE-POINT-1", "IH-WAKE-ACCOUNTING-1",
 }
+M5_PLANS = {
+    "native-aot-trial": {
+        "A0-literal-wire", "A1-opts-and-early-error", "A1-frame-shapes", "A2-loader-only",
+    },
+    "native-compartment-restart-trial": {
+        "R3-pending-finally", "R3-verified-bytes", "R3-cold-body", "R2-proxy-and-adoption",
+        "F1-inverse-compatibility", "F1-crash-matrix", "F1-resume-job-short",
+    },
+}
+M5_SUFFIXES = {
+    **dict.fromkeys(("IDENTITY", "VERIFY", "AUTHORITY", "RESTORE"), "native-verified-artifact"),
+    **dict.fromkeys(("HOME", "FRAME", "JOBS", "PROXY", "FUEL"), "native-compartment-restart"),
+}
+M5_NODES = {
+    f"IH-{'AOT' if node == 'native-verified-artifact' else 'RSM'}-{suffix}-1": node
+    for suffix, node in M5_SUFFIXES.items()
+}
 BASELINE = "372e6adc087e4ca66700caa6380001a5b6cffc73"
 BASELINE_DIGEST = "aa893217b4721c7d0f1f9bb8b56a1278fcb29fbc7c4efecc511a25d40386c87b"
 BUILD_INPUTS = {
@@ -238,6 +255,7 @@ def audit_recipe(recipe, owned, witness_modes=MODES, review=None):
         require(re.search(rf"\b{re.escape(req)}\b", document),
                 f"requirement missing from graph node: {req}")
         require(obligation["pending"], f"pending witness missing: {req}")
+    audit_m5_ownership(recipe, mappings)
     for mode in witness_modes:
         audit_witnesses(recipe, mode)
 
@@ -305,6 +323,111 @@ def audit_witnesses(recipe, mode):
                 f"{name}: named {mode} test missing from source")
 
 
+def distinct_strings(values):
+    return (isinstance(values, list) and bool(values)
+            and all(isinstance(value, str) and value.strip() for value in values)
+            and len(set(values)) == len(values))
+
+
+def engine_path(path):
+    require(not Path(path).is_absolute(), f"M5 plan path must be relative: {path}")
+    canonical = os.path.normpath(f"rust/engine/{path}")
+    require(canonical.startswith(("rust/engine/", "rust/endo/"))
+            or canonical in BUILD_INPUTS, f"M5 plan path outside owned roots: {path}")
+    require(os.path.relpath(canonical, "rust/engine") == path,
+            f"M5 plan path is not canonical: {path}")
+    return canonical
+
+
+def read_m5_plans(requirements):
+    plans = {}
+    for name, cases in M5_PLANS.items():
+        file = f"targets/native/recipes/{name}.json"
+        plan = read_json(ENGINE / file)
+        require(isinstance(plan, dict) and plan.keys() == {
+            "id", "state", "activation", "owner", "inherited_revision", "starting_revision",
+            "observation_packet", "cases", "reverse_requirements", "areas", "reverse_areas",
+            "activation_inputs",
+        } and plan["id"] == name and plan["state"] == "provisional"
+            and plan["activation"] == "planned", f"{name}: expected a planned-only M5 recipe")
+        require(plan["inherited_revision"] == BASELINE
+                and isinstance(plan["starting_revision"], str)
+                and re.fullmatch(r"[0-9a-f]{40}", plan["starting_revision"])
+                and isinstance(plan["owner"], str) and plan["owner"].strip()
+                and distinct_strings(plan["observation_packet"])
+                and distinct_strings(plan["activation_inputs"]),
+                f"{name}: invalid M5 planning metadata")
+        require(isinstance(plan["cases"], dict) and plan["cases"].keys() == cases
+                and isinstance(plan["areas"], dict), f"{name}: invalid M5 case or area roster")
+        by_requirement = {}
+        by_area = {}
+        for case, entry in plan["cases"].items():
+            require(isinstance(entry, dict) and entry.keys() == {
+                "requirements", "areas", "baseline",
+            } and entry["baseline"] == "missing"
+                and distinct_strings(entry["requirements"])
+                and set(entry["requirements"]) <= M5_NODES.keys()
+                and distinct_strings(entry["areas"])
+                and set(entry["areas"]) <= plan["areas"].keys(),
+                f"{name}/{case}: invalid M5 planned case")
+            for req in entry["requirements"]:
+                by_requirement.setdefault(req, []).append(case)
+            for area in entry["areas"]:
+                by_area.setdefault(area, []).append(case)
+        for field, inverse in (("reverse_requirements", by_requirement),
+                               ("reverse_areas", by_area)):
+            reverse = plan[field]
+            require(isinstance(reverse, dict) and reverse.keys() == inverse.keys()
+                    and all(distinct_strings(reverse[key]) and
+                            set(reverse[key]) == set(values) for key, values in inverse.items()),
+                    f"{name}: invalid {field}")
+        require(by_area.keys() == plan["areas"].keys()
+                and all(distinct_strings(paths) for paths in plan["areas"].values()),
+                f"{name}: missing or unused M5 area paths")
+        shared = [engine_path(path) for path in [file, *plan["observation_packet"]]]
+        area_paths = {
+            area: [engine_path(path) for path in paths] for area, paths in plan["areas"].items()
+        }
+        plans[name] = {
+            "recipe": engine_path(file),
+            "status": "planned",
+            "paths": shared,
+            "cases": {
+                case: {
+                    **entry,
+                    "paths": sorted({path for area in entry["areas"] for path in area_paths[area]}),
+                }
+                for case, entry in plan["cases"].items()
+            },
+        }
+        for req, matching in by_requirement.items():
+            obligation = requirements.setdefault(req, {
+                "node": M5_NODES[req],
+                "pending": "Independent executable M5 qualification remains pending.",
+                "m5_plans": {},
+            })
+            obligation["m5_plans"][name] = {
+                "recipe": engine_path(file),
+                "status": "planned",
+                "cases": {case: plans[name]["cases"][case] for case in matching},
+            }
+    require(M5_NODES.keys() <= requirements.keys(), "M5 planning requirement missing")
+    return plans
+
+
+def audit_m5_ownership(recipe, mappings):
+    expected = {}
+    for plan in recipe["m5_plans"].values():
+        for case in plan["cases"].values():
+            for path in [*plan["paths"], *case["paths"]]:
+                expected.setdefault(path, set()).update(case["requirements"])
+    actual = {
+        path: ids for path, mapping in mappings.items()
+        if (ids := set(mapping["requirements"]) & M5_NODES.keys())
+    }
+    require(actual == expected, "M5 planning paths and ownership mapping disagree")
+
+
 def native_recipe():
     hardening = read_json(NATIVE / "recipes/uint8array-harden.json")
     delivery = read_json(NATIVE / "recipes/native-delivery.json")
@@ -352,8 +475,9 @@ def native_recipe():
     for req, obligation in controls["requirements"].items():
         require(obligation.keys() == {"map_controls"}, f"{req}: invalid Map control mapping")
         requirements[req].update(obligation)
+    m5_plans = read_m5_plans(requirements)
     return {
-        **hardening, "delivery": delivery["delivery"], "map_controls": controls["map_controls"],
+        **hardening, "m5_plans": m5_plans, "delivery": delivery["delivery"], "map_controls": controls["map_controls"],
         "requirements": requirements,
     }
 
@@ -545,6 +669,14 @@ def impact(query, inventory, recipe):
     else:
         raise GateError(f"unknown requirement or mapped path: {query}")
 
+    planned_cases = {
+        plan: {
+            case: entry for case, entry in data["cases"].items()
+            if query in entry["requirements"] or query in entry["paths"] or query in data["paths"]
+        }
+        for plan, data in recipe["m5_plans"].items()
+    }
+
     affected = set(direct)
     for req in sorted(direct):
         graph = json.loads(command([str(ENGINE / "spec/specgraph"), "impact", req, "--json"]))
@@ -564,6 +696,7 @@ def impact(query, inventory, recipe):
         "query": query,
         "direct": sorted(direct),
         "dependent": sorted(affected - direct),
+        "planned_cases": {plan: cases for plan, cases in planned_cases.items() if cases},
         "requirements": {
             req: {
                 "owned_paths": {
@@ -586,6 +719,14 @@ def impact(query, inventory, recipe):
                     for name in requirements[req].get("delivery", [])
                 },
                 "pending_witness": requirements[req]["pending"],
+                **({"m5_plans": requirements[req]["m5_plans"]}
+                   if "m5_plans" in requirements[req] else {}),
+                **({
+                    "review_paths": {
+                        path: {"owner": mapping["owner"], "scope": mapping["scope"]}
+                        for path, mapping in review.items() if req in mapping["requirements"]
+                    },
+                } if "map_plan" in requirements[req] or "m5_plans" in requirements[req] else {}),
                 **({
                     "map_plan": requirements[req]["map_plan"],
                     "map_controls": {
@@ -593,10 +734,6 @@ def impact(query, inventory, recipe):
                                "command": cargo_test(recipe["map_controls"][name]),
                                "paths": sorted(witness_paths(recipe["map_controls"][name]))}
                         for name in requirements[req].get("map_controls", [])
-                    },
-                    "review_paths": {
-                        path: {"owner": mapping["owner"], "scope": mapping["scope"]}
-                        for path, mapping in review.items() if req in mapping["requirements"]
                     },
                 } if "map_plan" in requirements[req] else {}),
             }
