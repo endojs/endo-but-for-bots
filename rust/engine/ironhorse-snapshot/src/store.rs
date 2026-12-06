@@ -2851,14 +2851,16 @@ fn read_free_list(store: &dyn HeapStore, manifest: &StoreManifest) -> Result<Vec
 /// describe the heap as stored. [`validate_store_content`] is the explicit
 /// check.
 pub fn store_to_image(store: &dyn HeapStore) -> Result<MachineImage, StoreError> {
-    store_to_image_at(store, &store.manifest()?)
+    let (image, _) = store_to_image_at(store, &store.manifest()?)?;
+    Ok(image)
 }
 
-/// [`store_to_image`] over a manifest the caller has already read.
+/// [`store_to_image`] over a manifest the caller has already read, with the
+/// length of the encoded small-state frame.
 pub(crate) fn store_to_image_at(
     store: &dyn HeapStore,
     manifest: &StoreManifest,
-) -> Result<MachineImage, StoreError> {
+) -> Result<(MachineImage, usize), StoreError> {
     if store.supports_slot_records()
         && (store.is_publication_store()? || !store.trial_map_headers()?.is_empty())
     {
@@ -2880,7 +2882,10 @@ pub(crate) fn store_to_image_at(
             "unsupported store schema version",
         )));
     }
-    let small = SmallState::decode(&store.read_small_state()?)?;
+    let (small, small_state_len) = {
+        let frame = store.read_small_state()?;
+        (SmallState::decode(&frame)?, frame.len())
+    };
     if manifest.cost_gate_mismatch(&small) {
         return Err(StoreError::Snapshot(SnapshotError::CostTableMismatch {
             expected: COST_TABLE_VERSION.to_string(),
@@ -2930,7 +2935,7 @@ pub(crate) fn store_to_image_at(
         crate::snapshot_roster::image_from_small(small, manifest.clone(), chunks, slots, slot_free);
     crate::image::check_machine_image_bounds(&image)?;
     crate::image::check_buffer_chunk_lengths(&image.buffers, &image.chunks)?;
-    Ok(image)
+    Ok((image, small_state_len))
 }
 
 impl StoreManifest {
@@ -3118,7 +3123,7 @@ pub fn validate_store_content(
     expected_sig: &Signature,
 ) -> Result<ValidatedStoreState, StoreError> {
     let state = validate_store(store, expected_sig)?;
-    let image = store_to_image_at(store, &state.manifest)?;
+    let (image, _) = store_to_image_at(store, &state.manifest)?;
     if image.stored_unregistered_key_id().is_some() {
         return Err(StoreError::Snapshot(SnapshotError::Corrupt(
             "stored property id outside the name and symbol-key tables",

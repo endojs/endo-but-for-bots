@@ -6,8 +6,8 @@
 use ironhorse_compile::{compile_atoms_goal, Goal};
 use ironhorse_snapshot::machine::{
     begin_publication_store_session, bootstrap_mutable_publication, catch_store_fault,
-    checkpoint_publication_to_store, resume_indexed_publication_at, resume_publication_at,
-    StoreSession,
+    checkpoint_publication_to_store, resume_indexed_publication_at,
+    resume_publication_at_with_small_state_len, StoreSession,
 };
 use ironhorse_snapshot::publication::{
     Effect, PublicationHead, PublicationId, PublicationMetadata, PublicationProfile,
@@ -793,24 +793,34 @@ impl<S: HeapStore> DeliveryMachine<S> {
             last_failed_recovery: None,
             submitted: None,
         };
-        let session = match bootstrap {
-            Some(session) => session,
+        let (session, small_state_len) = match bootstrap {
+            Some(session) => (session, None),
             None => machine.attach_at(&snapshot)?,
         };
-        machine.adopt(session, &snapshot)?;
+        machine.adopt(session, &snapshot, small_state_len)?;
         Ok(machine)
     }
 
-    fn attach_at(&self, snapshot: &PublicationMetadata) -> Result<StoreSession, Error> {
+    fn attach_at(
+        &self,
+        snapshot: &PublicationMetadata,
+    ) -> Result<(StoreSession, Option<usize>), Error> {
         let signature = self.program.signature(self.profile);
-        let mut session = match self.attach {
-            Some(attach) => attach(Rc::clone(&self.store), &signature, snapshot)?,
-            None => resume_publication_at(&*self.store.borrow(), &signature, snapshot)?,
+        let (mut session, small_state_len) = match self.attach {
+            Some(attach) => (attach(Rc::clone(&self.store), &signature, snapshot)?, None),
+            None => {
+                let (session, small_state_len) = resume_publication_at_with_small_state_len(
+                    &*self.store.borrow(),
+                    &signature,
+                    snapshot,
+                )?;
+                (session, Some(small_state_len))
+            }
         };
         if self.program.initializer.is_some() {
             self.program.apply_arena_ceilings(session.machine_mut())?;
         }
-        Ok(session)
+        Ok((session, small_state_len))
     }
 
     fn check_session(
@@ -830,9 +840,10 @@ impl<S: HeapStore> DeliveryMachine<S> {
         &mut self,
         session: StoreSession,
         snapshot: &PublicationMetadata,
+        small_state_len: Option<usize>,
     ) -> Result<(), Error> {
         self.check_session(&session, snapshot)?;
-        self.usage = self.baseline(snapshot)?;
+        self.usage = self.baseline(snapshot, small_state_len)?;
         self.head = snapshot.head;
         self.frontier = snapshot.frontier;
         self.session = Some(session);
@@ -842,7 +853,11 @@ impl<S: HeapStore> DeliveryMachine<S> {
     // Price reconstruction separately from guest execution. The resident
     // route charges the encoded baseline. Indexed attachment instead reserves
     // from the admitted geometry without loading an inventory from the store.
-    fn baseline(&self, snapshot: &PublicationMetadata) -> Result<GroupUsage, Error> {
+    fn baseline(
+        &self,
+        snapshot: &PublicationMetadata,
+        small_state_len: Option<usize>,
+    ) -> Result<GroupUsage, Error> {
         let arenas = self.program.arena_units();
         let control = 2 * (snapshot.transaction.len() as u128 + 512);
         let units = if self.attach.is_some() {
@@ -861,11 +876,15 @@ impl<S: HeapStore> DeliveryMachine<S> {
             let store = self.store.borrow();
             let manifest = store.manifest()?;
             snapshot.check_heap(manifest.token)?;
+            let small_state_len = match small_state_len {
+                Some(len) => len,
+                None => store.read_small_state()?.len(),
+            };
             let encoded = 1
                 + u128::from(manifest.chunk_len)
                 + u128::from(manifest.slot_count) * u128::from(manifest.version.slot_width)
                 + u128::from(manifest.free_len) * 4
-                + store.read_small_state()?.len() as u128;
+                + small_state_len as u128;
             2 * encoded + arenas + control
         };
         Ok(GroupUsage {
@@ -923,8 +942,8 @@ impl<S: HeapStore> DeliveryMachine<S> {
             .store
             .borrow()
             .read_publication_metadata(self.profile)?;
-        let session = self.attach_at(&snapshot)?;
-        self.adopt(session, &snapshot)
+        let (session, small_state_len) = self.attach_at(&snapshot)?;
+        self.adopt(session, &snapshot, small_state_len)
     }
 
     fn reset_after_error(&mut self, cause: Error) -> Error {
@@ -969,7 +988,7 @@ impl<S: HeapStore> DeliveryMachine<S> {
             .borrow()
             .read_publication_metadata(self.profile)?;
         snapshot.check_head(self.head)?;
-        let mut session = self.attach_at(&snapshot)?;
+        let (mut session, _) = self.attach_at(&snapshot)?;
         self.check_session(&session, &snapshot)?;
         if snapshot.frontier != self.frontier {
             return Err(Error::Engine("displaced frontier"));
@@ -1266,7 +1285,7 @@ impl<S: HeapStore> DeliveryMachine<S> {
                     session.token() == snapshot.head.heap && session.cranks() == snapshot.frontier
                 })
             {
-                self.usage = self.baseline(&snapshot)?;
+                self.usage = self.baseline(&snapshot, None)?;
                 self.head = snapshot.head;
                 self.frontier = snapshot.frontier;
             } else {

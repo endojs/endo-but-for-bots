@@ -1573,7 +1573,8 @@ pub fn resume_from_store(
     expected_sig: &Signature,
 ) -> Result<StoreSession, StoreError> {
     refuse_trial_restore(store)?;
-    resume_store_core(store, expected_sig, None)
+    let (session, _) = resume_store_core(store, expected_sig, None)?;
+    Ok(session)
 }
 
 /// Resume an opt-in history after checking the exact admitted profile.
@@ -1607,15 +1608,26 @@ pub fn resume_publication_at(
     expected_sig: &Signature,
     metadata: &crate::publication::PublicationMetadata,
 ) -> Result<StoreSession, StoreError> {
+    let (session, _) = resume_publication_at_with_small_state_len(store, expected_sig, metadata)?;
+    Ok(session)
+}
+
+/// Eagerly restore at a checked publication head and return the byte length
+/// of the encoded small-state frame read during that restore.
+pub fn resume_publication_at_with_small_state_len(
+    store: &dyn HeapStore,
+    expected_sig: &Signature,
+    metadata: &crate::publication::PublicationMetadata,
+) -> Result<(StoreSession, usize), StoreError> {
     refuse_eager_indexed_publication(store)?;
-    let session = resume_store_core(store, expected_sig, Some(metadata))?;
+    let (session, small_state_len) = resume_store_core(store, expected_sig, Some(metadata))?;
     metadata.check_checkpoint(session.token(), session.cranks())?;
     // Under the trusted single-owner contract the head stays fixed.
     // Reject concurrent fault/control writers instead of returning a
     // restore assembled from multiple durable states.
     let after = store.read_publication_metadata(metadata.profile)?;
     after.check_head(metadata.head)?;
-    Ok(session)
+    Ok((session, small_state_len))
 }
 
 /// Restore the exclusive record-backed publication history at a checked
@@ -1680,13 +1692,13 @@ fn resume_store_core(
     store: &dyn HeapStore,
     expected_sig: &Signature,
     expected: Option<&crate::publication::PublicationMetadata>,
-) -> Result<StoreSession, StoreError> {
+) -> Result<(StoreSession, usize), StoreError> {
     let manifest = store.manifest()?;
     if let Some(metadata) = expected {
         metadata.check_checkpoint(manifest.token, manifest.cranks)?;
     }
     crate::store::check_open_gates(&manifest, expected_sig)?;
-    let image = crate::store::store_to_image_at(store, &manifest)?;
+    let (image, small_state_len) = crate::store::store_to_image_at(store, &manifest)?;
     let interp = image_to_interp(ValidatedSnapshot::from_validated_image(image))
         .map_err(StoreError::Snapshot)?;
     // Restore can normalize older payloads; preserve that dirt until committed.
@@ -1697,7 +1709,7 @@ fn resume_store_core(
     // `a_free_list_baseline_keeps_the_build_time_mark` pins the difference
     // from acknowledging here.
     let free_ack = interp.free_list_baseline();
-    Ok(StoreSession {
+    let session = StoreSession {
         interp,
         tracking: StoreTracking {
             indexed_publication: false,
@@ -1721,7 +1733,8 @@ fn resume_store_core(
             collect_every: manifest.collect_every,
             collections: manifest.collections,
         },
-    })
+    };
+    Ok((session, small_state_len))
 }
 
 /// The [`ironhorse_vm::PageSource`] adapter over a shared [`HeapStore`].
