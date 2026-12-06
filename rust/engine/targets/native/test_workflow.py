@@ -349,6 +349,7 @@ class InventoryTests(unittest.TestCase):
                      "typed_sort::price_and_fuel_matrix",
                      *workflow.REACTION_PACKETS,
                      *workflow.HOST_ADMISSION_CASES,
+                     *workflow.RELINK_CASES, workflow.RELINK_CONSUMER,
                      "interp::natives::array::sort_s1_tests::scratch_lifetime"):
             witness = copy.deepcopy(self.recipe["delivery"][name])
             witness["helpers"].pop()

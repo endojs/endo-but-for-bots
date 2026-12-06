@@ -2,6 +2,27 @@
 use super::*;
 use crate::value::SlotIndex;
 
+#[cfg(all(test, feature = "deterministic-math"))]
+#[derive(Default)]
+pub(super) struct RelinkWork {
+    pub(super) historical_copies: usize,
+    pub(super) historical_probes: usize,
+    pub(super) historical_hash_bytes: usize,
+    pub(super) artifact_lookups: usize,
+    pub(super) novel_appends: usize,
+    pub(super) full_rebinds: usize,
+}
+
+#[cfg(all(test, feature = "deterministic-math"))]
+thread_local! {
+    static RELINK_WORK: std::cell::RefCell<RelinkWork> = Default::default();
+}
+
+#[cfg(all(test, feature = "deterministic-math"))]
+pub(super) fn take_relink_work() -> RelinkWork {
+    RELINK_WORK.with_borrow_mut(std::mem::take)
+}
+
 /// Coordinates allocated by fresh boot, including when restoring a snapshot.
 /// These do not keep their targets alive. Linking checks the live metadata
 /// because restore can prune it and a guest function can occupy the slot.
@@ -1463,22 +1484,53 @@ impl Interp {
     /// ([`crate::opcode::remap_ids`]; nested function bodies included).
     /// On extension the derived caches re-bind exactly as boot does.
     ///
-    /// Refused fail-closed when the crank would EXTEND the table and
-    /// the heap STORES a runtime-interned id (a novel dynamic property
-    /// key or a symbol key, minted past the program table): the
-    /// appended ids come out of the range those occupy, and re-keying
-    /// them is the heap-wide id remap XS performs at snapshot load —
-    /// the ledger's KEYS row, not this lift. A crank that only
-    /// REORDERS onto names the table already holds moves nothing in the
-    /// id space and is never refused. A crank referencing ids beyond
-    /// its own table, or bytecode the walker cannot decode, is refused
-    /// as malformed.
+    /// Appended names and fresh tagged-template sites must fit below the
+    /// symbol-key range with the engine reserve intact. Existing string
+    /// keys already occupy entries in the forward table. During remapping
+    /// the instruction walker refuses undecodable code or IDs outside the
+    /// artifact's own name table.
     pub fn relink_crank(
         &mut self,
         bytecode: &[u8],
         crank_names: &[SymbolName],
     ) -> Result<Vec<u8>, RelinkError> {
         self.relink_crank_tracking_changes(bytecode, crank_names, &mut false)
+    }
+
+    /// Find first positions from the authoritative table when the inverse
+    /// may contain old rebind entries or exhaustion placeholders, or the
+    /// forward table contains duplicate spellings. Store only names the
+    /// artifact asks for. A length mismatch rules out a byte-level lookup.
+    fn first_relink_ids<'a>(
+        &self,
+        crank_names: &'a [SymbolName],
+    ) -> std::collections::HashMap<&'a SymbolName, Option<u16>> {
+        let mut ids: std::collections::HashMap<_, _> =
+            crank_names.iter().map(|name| (name, None)).collect();
+        let mut missing = ids.len();
+        if missing == 0 {
+            return ids;
+        }
+        let lengths: std::collections::HashSet<_> =
+            ids.keys().map(|name| name.as_bytes().len()).collect();
+        for (position, stored) in self.symbol_names.iter().enumerate() {
+            #[cfg(all(test, feature = "deterministic-math"))]
+            RELINK_WORK.with_borrow_mut(|work| work.historical_probes += 1);
+            let len = stored.as_bytes().len();
+            if !lengths.contains(&len) {
+                continue;
+            }
+            #[cfg(all(test, feature = "deterministic-math"))]
+            RELINK_WORK.with_borrow_mut(|work| work.historical_hash_bytes += len);
+            if let Some(id @ None) = ids.get_mut(stored) {
+                *id = Some((position + 1) as u16);
+                missing -= 1;
+                if missing == 0 {
+                    break;
+                }
+            }
+        }
+        ids
     }
 
     // Mark before operations that can change the realm, even if they later
@@ -1510,19 +1562,31 @@ impl Interp {
             return Ok(remapped);
         }
         let old_len = self.symbol_names.len();
-        let mut extended = self.symbol_names.clone();
+        let first_positions = (!self.symbol_ids.is_positional() || self.id_space_exhausted)
+            .then(|| self.first_relink_ids(crank_names));
+        let mut novel_names = Vec::new();
+        let mut novel_ids = std::collections::HashMap::new();
         let mut map: Vec<u16> = Vec::with_capacity(crank_names.len());
         for name in crank_names {
-            let id = match extended.iter().position(|n| n == name) {
-                Some(k) => (k + 1) as u16,
+            #[cfg(all(test, feature = "deterministic-math"))]
+            RELINK_WORK.with_borrow_mut(|work| work.artifact_lookups += 1);
+            let existing = if let Some(first_positions) = &first_positions {
+                first_positions.get(name).copied().flatten()
+            } else {
+                self.symbol_ids.get(name).copied()
+            };
+            let id = match existing.or_else(|| novel_ids.get(name).copied()) {
+                Some(id) => id,
                 None => {
-                    if extended.len().saturating_add(1 + PROPERTY_KEY_RESERVE)
-                        >= self.next_symbol_key_id as usize
+                    let next = old_len + novel_names.len() + 1;
+                    if next.saturating_add(PROPERTY_KEY_RESERVE) >= self.next_symbol_key_id as usize
                     {
                         return Err(RelinkError::TableFull);
                     }
-                    extended.push(name.clone());
-                    extended.len() as u16
+                    let id = next as u16;
+                    novel_names.push(name);
+                    novel_ids.insert(name, id);
+                    id
                 }
             };
             map.push(id);
@@ -1545,12 +1609,19 @@ impl Interp {
             map.get(id as usize - 1).copied()
         })
         .ok_or(RelinkError::MalformedBytecode)?;
-        let novel_count = extended.len() - old_len;
-        if !self.has_guest_key_capacity(novel_count.saturating_add(site_order.len())) {
+        if !self.has_guest_key_capacity(novel_names.len().saturating_add(site_order.len())) {
             return Err(RelinkError::TableFull);
         }
         *may_have_changed = true;
-        if extended.len() != old_len {
+        if !novel_names.is_empty() {
+            let mut extended = self.symbol_names.clone();
+            #[cfg(all(test, feature = "deterministic-math"))]
+            RELINK_WORK.with_borrow_mut(|work| {
+                work.historical_copies += extended.len();
+                work.novel_appends += novel_names.len();
+                work.full_rebinds += 1;
+            });
+            extended.extend(novel_names.into_iter().cloned());
             // The table grew: re-derive the inverse table, the intern
             // counter, and every name-keyed lookup-id cache. The
             // install pass below then covers the appended ids along

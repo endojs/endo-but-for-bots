@@ -817,6 +817,48 @@
       "suite": "ironhorse_vm",
       "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
     },
+    "interp::tests::delivery_relink::relink_preserves_positional_ids_and_preflight_refusals": {
+      "case": "interp::tests::delivery_relink::relink_preserves_positional_ids_and_preflight_refusals",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/tests.rs",
+        "rust/engine/ironhorse-vm/src/interp/link.rs",
+        "rust/engine/ironhorse-vm/src/symbols.rs",
+        "rust/engine/spec/registries/native-recovery-relink-work.md"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/fixtures/delivery_relink.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "interp::tests::delivery_relink::relink_work_is_independent_of_retained_names_for_known_artifacts": {
+      "case": "interp::tests::delivery_relink::relink_work_is_independent_of_retained_names_for_known_artifacts",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/tests.rs",
+        "rust/engine/ironhorse-vm/src/interp/link.rs",
+        "rust/engine/ironhorse-vm/src/symbols.rs",
+        "rust/engine/spec/registries/native-recovery-relink-work.md"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/fixtures/delivery_relink.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
     "interp::tests::intrinsic_identity::intrinsic_identity_boot_tags_are_unique_and_have_a_live_relation": {
       "case": "interp::tests::intrinsic_identity::intrinsic_identity_boot_tags_are_unique_and_have_a_live_relation",
       "cwd": "rust/engine",
@@ -1304,6 +1346,24 @@
       "suite": "ironhorse_delivery_boundaries",
       "target_source": "rust/endo/tests/ironhorse_delivery_boundaries.rs"
     },
+    "relink_admission::known_and_novel_names_keep_their_prices_through_replay": {
+      "case": "relink_admission::known_and_novel_names_keep_their_prices_through_replay",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery_boundaries.rs",
+        "rust/engine/ironhorse-vm/src/interp/link.rs",
+        "rust/engine/ironhorse-vm/src/symbols.rs",
+        "rust/engine/spec/registries/native-recovery-relink-work.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/relink_admission.rs",
+      "suite": "ironhorse_delivery_boundaries",
+      "target_source": "rust/endo/tests/ironhorse_delivery_boundaries.rs"
+    },
     "silent_finalizers_and_pending_await_are_quiescent": {
       "case": "silent_finalizers_and_pending_await_are_quiescent",
       "cwd": "rust/engine",
@@ -1612,7 +1672,8 @@
         "interp::natives::array_source_capture::tests::capture_cancellation_between_move_blocks_releases_scratch",
         "interp::natives::array_source_capture::tests::capture_growth_admits_old_and_new_capacity_together",
         "interp::natives::array_source_capture::tests::capture_starts_only_after_backing_admission",
-        "interp::natives::array_source_capture::tests::capture_work_keeps_first_values_and_charges_sorted_insertions"
+        "interp::natives::array_source_capture::tests::capture_work_keeps_first_values_and_charges_sorted_insertions",
+        "relink_admission::known_and_novel_names_keep_their_prices_through_replay"
       ],
       "node": "native-delivery-accounting",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -1681,7 +1742,9 @@
         "typed_sort::profile_isolation",
         "combined_discovery::combined_catalog_isolation",
         "interp::tests::intrinsic_identity::intrinsic_identity_full_link_aliases_and_accessors_survive_restore_and_partial_edits",
-        "interp::tests::intrinsic_identity::intrinsic_identity_restore_rejects_pruned_or_reused_metadata"
+        "interp::tests::intrinsic_identity::intrinsic_identity_restore_rejects_pruned_or_reused_metadata",
+        "interp::tests::delivery_relink::relink_preserves_positional_ids_and_preflight_refusals",
+        "interp::tests::delivery_relink::relink_work_is_independent_of_retained_names_for_known_artifacts"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -1737,7 +1800,8 @@
         "sort_s1::price_matrix",
         "sort_s1::staged_sort_replay",
         "typed_sort::staged_replay_commit_and_abort",
-        "combined_discovery::mixed_prices_rollback_and_replay"
+        "combined_discovery::mixed_prices_rollback_and_replay",
+        "relink_admission::known_and_novel_names_keep_their_prices_through_replay"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -1755,7 +1819,10 @@
         "interruption_and_restore_failures",
         "sort_s1::staged_sort_replay",
         "interp::delivery::host_admission_tests::delivery_host_admission_matches_with_retained_guest_closures",
-        "interp::delivery::host_admission_tests::delivery_host_admission_restored_and_reserved_owners"
+        "interp::delivery::host_admission_tests::delivery_host_admission_restored_and_reserved_owners",
+        "interp::tests::delivery_relink::relink_preserves_positional_ids_and_preflight_refusals",
+        "interp::tests::delivery_relink::relink_work_is_independent_of_retained_names_for_known_artifacts",
+        "relink_admission::known_and_novel_names_keep_their_prices_through_replay"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -1816,7 +1883,10 @@
         "interp::tests::intrinsic_identity::intrinsic_identity_lookup_requests_bound_full_and_sparse_pending_paths",
         "interp::tests::intrinsic_identity::intrinsic_identity_restore_rejects_pruned_or_reused_metadata",
         "interp::delivery::host_admission_tests::delivery_host_admission_matches_with_retained_guest_closures",
-        "interp::delivery::host_admission_tests::delivery_host_admission_restored_and_reserved_owners"
+        "interp::delivery::host_admission_tests::delivery_host_admission_restored_and_reserved_owners",
+        "interp::tests::delivery_relink::relink_preserves_positional_ids_and_preflight_refusals",
+        "interp::tests::delivery_relink::relink_work_is_independent_of_retained_names_for_known_artifacts",
+        "relink_admission::known_and_novel_names_keep_their_prices_through_replay"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."

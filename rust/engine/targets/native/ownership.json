@@ -1157,7 +1157,8 @@
         "IH-DLV-ROLLBACK-1",
         "IH-DLV-WORK-1",
         "IH-RSM-FRAME-1",
-        "IH-RSM-HOME-1"
+        "IH-RSM-HOME-1",
+        "IH-DLV-STAGE-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/interp/metering.rs": {
@@ -2160,6 +2161,15 @@
       "scope": "retained-review",
       "owner": "Native delivery admission",
       "requirements": [
+        "IH-DLV-STAGE-1",
+        "IH-DLV-WORK-1"
+      ]
+    },
+    "rust/engine/ironhorse-vm/tests/fixtures/delivery_relink.rs": {
+      "scope": "retained-review",
+      "owner": "Native delivery relinking",
+      "requirements": [
+        "IH-DLV-IDENTITY-1",
         "IH-DLV-STAGE-1",
         "IH-DLV-WORK-1"
       ]

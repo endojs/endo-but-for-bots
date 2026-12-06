@@ -3,6 +3,9 @@
 mod gc_chunk_roster;
 mod gc_consumer_schedules;
 mod intrinsic_identity;
+#[cfg(feature = "deterministic-math")]
+#[path = "../../tests/fixtures/delivery_relink.rs"]
+mod delivery_relink;
 
 use super::*;
 use crate::gc::GcAdmissionError::{NotQuiescent, PreviousCollectionFailed};

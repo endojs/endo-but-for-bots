@@ -93,6 +93,16 @@ HOST_ADMISSION_HELPERS = [
     *(f"{VM}/src/interp/{name}.rs" for name in ("delivery", "host", "realm", "shared_persist", "state")),
     "rust/engine/spec/registries/native-recovery-admission-work.md",
 ]
+RELINK_CASES = {
+    "interp::tests::delivery_relink::relink_" + case for case in (
+        "work_is_independent_of_retained_names_for_known_artifacts",
+        "preserves_positional_ids_and_preflight_refusals",
+    )
+}
+RELINK_CONSUMER = "relink_admission::known_and_novel_names_keep_their_prices_through_replay"
+RELINK_SOURCE = f"{VM}/tests/fixtures/delivery_relink.rs"
+RELINK_HELPERS = [f"{VM}/src/interp/link.rs", f"{VM}/src/symbols.rs",
+                  "rust/engine/spec/registries/native-recovery-relink-work.md"]
 COMBINED_FIXTURES = "rust/engine/targets/native/fixtures/native-combined-discovery"
 COMBINED_CONTRACT = "rust/engine/spec/registries/native-combined-discovery-trial"
 # The executed scripts and prices were frozen before D1 at 9ff1e9acf.
@@ -177,6 +187,7 @@ TYPED_SORT_CASES = set().union(*TYPED_SORT_REQUIREMENTS.values())
 TYPED_SORT_BOUNDARY_CASES = TYPED_SORT_CASES - TYPED_SORT_UNIT_SOURCES.keys()
 BOUNDARY_CASES = ARRAY_SOURCE_BOUNDARY_CASES | TYPED_SORT_BOUNDARY_CASES | COMBINED_BOUNDARY_CASES | {
     *REACTION_PACKETS,
+    RELINK_CONSUMER,
     "array_attributes::assignment_survives_publication",
     "sort_s1::price_matrix", "sort_s1::observable_coercions",
     "sort_s1::profile_isolation", "sort_s1::staged_sort_replay",
@@ -193,7 +204,7 @@ BOUNDARY_CASES = ARRAY_SOURCE_BOUNDARY_CASES | TYPED_SORT_BOUNDARY_CASES | COMBI
     "matched_emit::matched_emit_margins_survive_sqlite_reopen",
     "relink_admission::a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation",
 }
-DELIVERY_CASES = HOST_ADMISSION_CASES | BOUNDARY_CASES | TYPED_SORT_CASES | PENDING_NAME_CASES | INTRINSIC_CASES | COMBINED_VM_CASES | {
+DELIVERY_CASES = RELINK_CASES | HOST_ADMISSION_CASES | BOUNDARY_CASES | TYPED_SORT_CASES | PENDING_NAME_CASES | INTRINSIC_CASES | COMBINED_VM_CASES | {
     ARRAY_INDEX_CASE,
     "interp::natives::array::sort_s1_tests::interruption_points",
     "interp::natives::array::sort_s1_tests::native_prices",
@@ -582,6 +593,14 @@ def audit_recipe(recipe, owned, witness_modes=MODES, review=None):
         req: set(cases) & combined_cases
         for req, cases in delivery.items() if combined_cases.intersection(cases)
     } == COMBINED_REQUIREMENTS, "incorrect combined discovery witness mapping")
+    for case in RELINK_CASES | {RELINK_CONSUMER}:
+        expected_requirements = {"IH-DLV-STAGE-1", "IH-DLV-WORK-1"}
+        if case == RELINK_CONSUMER:
+            expected_requirements.update(["IH-ACC-RECEIPT-1", "IH-DLV-ROLLBACK-1"])
+        else:
+            expected_requirements.add("IH-DLV-IDENTITY-1")
+        require({req for req, cases in delivery.items() if case in cases} == expected_requirements,
+                f"incorrect delivery relinking witness mapping: {case}")
     for case in HOST_ADMISSION_CASES:
         require({req for req, cases in delivery.items() if case in cases} == {
             "IH-DLV-STAGE-1", "IH-DLV-WORK-1",
@@ -750,6 +769,8 @@ def audit_witnesses(recipe, mode):
                         expected["helpers"].append(TYPED_SORT_ORACLE)
                     if module == "array_attributes":
                         expected["helpers"].append(ARRAY_ORACLE)
+                    if name == RELINK_CONSUMER:
+                        expected["helpers"].extend(RELINK_HELPERS)
                     if name == PENDING_JSON_CASE:
                         expected["helpers"].extend(f"{VM}/src/interp/{path}" for path in
                                                    ("boot.rs", "link.rs", "natives/array.rs"))
@@ -801,10 +822,13 @@ def audit_witnesses(recipe, mode):
                 if name in TYPED_SORT_UNIT_CASES:
                     expected["helpers"] = TYPED_SORT_UNIT_HELPERS
                 require(witness == expected, f"{name}: T1 unit configuration changed")
-            if name in INTRINSIC_CASES | COMBINED_VM_CASES | HOST_ADMISSION_CASES:
+            if name in INTRINSIC_CASES | COMBINED_VM_CASES | HOST_ADMISSION_CASES | RELINK_CASES:
                 if name in HOST_ADMISSION_CASES:
                     source = HOST_ADMISSION_SOURCE
                     helpers = HOST_ADMISSION_HELPERS
+                elif name in RELINK_CASES:
+                    source = RELINK_SOURCE
+                    helpers = [f"{VM}/src/interp/tests.rs", *RELINK_HELPERS]
                 elif name in INTRINSIC_CASES:
                     source = f"{VM}/src/interp/tests/intrinsic_identity.rs"
                     helpers = INTRINSIC_HELPERS
