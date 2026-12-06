@@ -22,7 +22,16 @@ DELIVERY_GENERATED = {
         "ses_boot", "worker_bootstrap", "archive_text_endowments", "daemon_bootstrap",
     )
 }
-DELIVERY_CASES = {
+BOUNDARY_CASES = {
+    "consumer_transaction_crash",
+    "sqlite_late_failure_then_lost_publication_and_disposition_replies",
+    "process_exits_after_sqlite_commit_before_delivery_adapter_reply",
+    "reject_commit_proof_with_missing_batch",
+    "matched_emit::matched_emit_margins_survive_memory_resume",
+    "matched_emit::matched_emit_margins_survive_sqlite_reopen",
+    "relink_admission::a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation",
+}
+DELIVERY_CASES = BOUNDARY_CASES | {
     "ironhorse_delivery::tests::changed_charging_points_refuse_restore_with_identical_weights",
     "native_relink_slot_refusal_is_admission_before_guest_execution",
     "slot_exhaustion_uses_the_slot_limit_and_bypasses_guest_handlers",
@@ -344,6 +353,21 @@ def audit_witnesses(recipe, mode):
                     "lock": "Cargo.lock", "package": "endo", "features": ["native-delivery"],
                     "suite": "endo",
                 }, f"{name}: Endo unit control changed")
+            elif name in BOUNDARY_CASES:
+                target = "rust/endo/tests/ironhorse_delivery_boundaries.rs"
+                expected = {
+                    "case": name, "features": ["native-delivery"], "source": target,
+                    "lock": "Cargo.lock", "manifest": "Cargo.toml", "package": "endo",
+                    "suite": "ironhorse_delivery_boundaries",
+                }
+                if name == "consumer_transaction_crash":
+                    expected.update(features=["native-delivery", "publication-test-hooks"],
+                                    helpers=["rust/endo/tests/ironhorse_delivery/boundary.rs"])
+                if "::" in name:
+                    module = name.split("::")[0]
+                    expected.update(target_source=target, helpers=[target],
+                                    source=f"rust/endo/tests/ironhorse_delivery/{module}.rs")
+                require(witness == expected, f"{name}: delivery boundary configuration changed")
             elif witness["package"] == "endo":
                 helpers = [] if name == "harden_with_prefix" else [
                     "rust/endo/tests/ironhorse_delivery/checks.rs",

@@ -54,6 +54,21 @@
       "source": "rust/engine/ironhorse-vm/tests/native_delivery.rs",
       "suite": "native_delivery"
     },
+    "consumer_transaction_crash": {
+      "case": "consumer_transaction_crash",
+      "features": [
+        "native-delivery",
+        "publication-test-hooks"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery/boundary.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery_boundaries.rs",
+      "suite": "ironhorse_delivery_boundaries"
+    },
     "crash_recovery": {
       "case": "crash_recovery",
       "features": [
@@ -243,6 +258,36 @@
       "source": "rust/engine/ironhorse-vm/tests/native_delivery.rs",
       "suite": "native_delivery"
     },
+    "matched_emit::matched_emit_margins_survive_memory_resume": {
+      "case": "matched_emit::matched_emit_margins_survive_memory_resume",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery_boundaries.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/matched_emit.rs",
+      "suite": "ironhorse_delivery_boundaries",
+      "target_source": "rust/endo/tests/ironhorse_delivery_boundaries.rs"
+    },
+    "matched_emit::matched_emit_margins_survive_sqlite_reopen": {
+      "case": "matched_emit::matched_emit_margins_survive_sqlite_reopen",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery_boundaries.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/matched_emit.rs",
+      "suite": "ironhorse_delivery_boundaries",
+      "target_source": "rust/endo/tests/ironhorse_delivery_boundaries.rs"
+    },
     "native_relink_slot_refusal_is_admission_before_guest_execution": {
       "case": "native_relink_slot_refusal_is_admission_before_guest_execution",
       "cwd": "rust/engine",
@@ -309,6 +354,17 @@
       "source": "rust/endo/tests/ironhorse_delivery.rs",
       "suite": "ironhorse_delivery"
     },
+    "process_exits_after_sqlite_commit_before_delivery_adapter_reply": {
+      "case": "process_exits_after_sqlite_commit_before_delivery_adapter_reply",
+      "features": [
+        "native-delivery"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery_boundaries.rs",
+      "suite": "ironhorse_delivery_boundaries"
+    },
     "publication::tests::publication_crash_before_and_after_commit": {
       "case": "publication::tests::publication_crash_before_and_after_commit",
       "features": [],
@@ -364,6 +420,32 @@
       "source": "rust/endo/tests/ironhorse_delivery.rs",
       "suite": "ironhorse_delivery"
     },
+    "reject_commit_proof_with_missing_batch": {
+      "case": "reject_commit_proof_with_missing_batch",
+      "features": [
+        "native-delivery"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery_boundaries.rs",
+      "suite": "ironhorse_delivery_boundaries"
+    },
+    "relink_admission::a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation": {
+      "case": "relink_admission::a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery_boundaries.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/relink_admission.rs",
+      "suite": "ironhorse_delivery_boundaries",
+      "target_source": "rust/endo/tests/ironhorse_delivery_boundaries.rs"
+    },
     "silent_finalizers_and_pending_await_are_quiescent": {
       "case": "silent_finalizers_and_pending_await_are_quiescent",
       "cwd": "rust/engine",
@@ -390,6 +472,17 @@
       "source": "rust/engine/ironhorse-vm/tests/native_delivery.rs",
       "suite": "native_delivery"
     },
+    "sqlite_late_failure_then_lost_publication_and_disposition_replies": {
+      "case": "sqlite_late_failure_then_lost_publication_and_disposition_replies",
+      "features": [
+        "native-delivery"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery_boundaries.rs",
+      "suite": "ironhorse_delivery_boundaries"
+    },
     "throw_drains_fifo_and_current_view_bytes_are_copied": {
       "case": "throw_drains_fifo_and_current_view_bytes_are_copied",
       "cwd": "rust/engine",
@@ -413,7 +506,9 @@
         "throw_drains_fifo_and_current_view_bytes_are_copied",
         "empty_views_consume_record_quota_and_invalid_views_do_not",
         "byte_quota_and_fuel_both_refuse_before_copy",
-        "outbound_copy_prices_only_the_current_length"
+        "outbound_copy_prices_only_the_current_length",
+        "matched_emit::matched_emit_margins_survive_memory_resume",
+        "matched_emit::matched_emit_margins_survive_sqlite_reopen"
       ],
       "node": "native-delivery-accounting",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -437,7 +532,9 @@
         "fuel_interrupts_regexp_work_before_the_match_completes",
         "interp::delivery::tests::provisional_credit_settles_once_before_comparing_whole_fuel",
         "interp::delivery::tests::unrepresentable_delivery_debit_keeps_the_last_settled_total",
-        "slot_exhaustion_uses_the_slot_limit_and_bypasses_guest_handlers"
+        "slot_exhaustion_uses_the_slot_limit_and_bypasses_guest_handlers",
+        "matched_emit::matched_emit_margins_survive_memory_resume",
+        "matched_emit::matched_emit_margins_survive_sqlite_reopen"
       ],
       "node": "native-delivery-accounting",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -448,7 +545,9 @@
         "jobs_and_effects",
         "throw_drains_fifo_and_current_view_bytes_are_copied",
         "empty_views_consume_record_quota_and_invalid_views_do_not",
-        "outbound_validation_rejects_shared_detached_and_out_of_bounds_views"
+        "outbound_validation_rejects_shared_detached_and_out_of_bounds_views",
+        "matched_emit::matched_emit_margins_survive_memory_resume",
+        "matched_emit::matched_emit_margins_survive_sqlite_reopen"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -498,7 +597,8 @@
         "harden_with_prefix",
         "ironhorse_delivery::tests::replay_detects_a_changed_receipt_or_effect",
         "slot_exhaustion_uses_the_slot_limit_and_bypasses_guest_handlers",
-        "native_relink_slot_refusal_is_admission_before_guest_execution"
+        "native_relink_slot_refusal_is_admission_before_guest_execution",
+        "relink_admission::a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -523,7 +623,8 @@
         "harden_with_prefix",
         "byte_quota_and_fuel_both_refuse_before_copy",
         "fuel_interrupts_regexp_work_before_the_match_completes",
-        "periodic_and_recovery_dispatch_checks_start_at_the_current_delivery"
+        "periodic_and_recovery_dispatch_checks_start_at_the_current_delivery",
+        "relink_admission::a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -536,7 +637,10 @@
         "publication::tests::publication_crash_before_and_after_commit",
         "publication::tests::publication_faults_and_disposition",
         "interruptions_discard_the_group",
-        "harden_with_prefix"
+        "harden_with_prefix",
+        "consumer_transaction_crash",
+        "sqlite_late_failure_then_lost_publication_and_disposition_replies",
+        "process_exits_after_sqlite_commit_before_delivery_adapter_reply"
       ],
       "node": "native-publication",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -547,7 +651,10 @@
         "disposition",
         "publication_binds_heap_frontier_proof_and_pending_batches",
         "publication::tests::publication_faults_and_disposition",
-        "ambiguous_submission"
+        "ambiguous_submission",
+        "consumer_transaction_crash",
+        "sqlite_late_failure_then_lost_publication_and_disposition_replies",
+        "reject_commit_proof_with_missing_batch"
       ],
       "node": "native-publication",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -559,7 +666,11 @@
         "publication_binds_heap_frontier_proof_and_pending_batches",
         "publication::tests::publication_crash_before_and_after_commit",
         "publication::tests::publication_faults_and_disposition",
-        "ambiguous_submission"
+        "ambiguous_submission",
+        "consumer_transaction_crash",
+        "sqlite_late_failure_then_lost_publication_and_disposition_replies",
+        "process_exits_after_sqlite_commit_before_delivery_adapter_reply",
+        "reject_commit_proof_with_missing_batch"
       ],
       "node": "native-publication",
       "pending": "Independently execute and review the frozen controls and complete vector observations."

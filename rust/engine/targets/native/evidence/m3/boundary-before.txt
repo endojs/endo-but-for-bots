@@ -1,0 +1,35 @@
+running 6 tests
+test reject_commit_proof_with_missing_batch ... FAILED
+test process_exits_after_sqlite_commit_before_delivery_adapter_reply ... ok
+test sqlite_late_failure_then_lost_publication_and_disposition_replies ... ok
+test matched_emit::matched_emit_margins_survive_memory_resume ... ok
+test matched_emit::matched_emit_margins_survive_sqlite_reopen ... ok
+test relink_admission::a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation ... FAILED
+
+failures:
+
+---- reject_commit_proof_with_missing_batch stdout ----
+
+thread 'reject_commit_proof_with_missing_batch' (128535951) panicked at rust/endo/tests/ironhorse_delivery_boundaries.rs:400:5:
+assertion `left == right` failed
+  left: Committed
+ right: Unresolved
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- relink_admission::a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation stdout ----
+refused: Err(Rejected("VM entry refused"))
+before: GroupUsage { inputs: 1, journal_bytes: 106, output_records: 1, output_bytes: 1, recovery_reserve: 852007528, recovery_spent: 0, recovery_attempts: 0, replay_executions: 0, replay_raw: 0, replay_gross_raw: 0, replay_dispatches: 0, recovery_elapsed: 0ns }
+after: GroupUsage { inputs: 1, journal_bytes: 106, output_records: 1, output_bytes: 1, recovery_reserve: 852007528, recovery_spent: 852007528, recovery_attempts: 1, replay_executions: 1, replay_raw: 118801899128, replay_gross_raw: 118801899128, replay_dispatches: 1764038, recovery_elapsed: 695.202833ms }
+next: Err(Capacity("recovery work"))
+
+thread 'relink_admission::a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation' (128535952) panicked at rust/endo/tests/ironhorse_delivery/relink_admission.rs:58:5:
+assertion failed: matches!(next, Err(Error::Fuel { .. }))
+
+
+failures:
+    reject_commit_proof_with_missing_batch
+    relink_admission::a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation
+
+test result: FAILED. 4 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.35s
+
+error: test failed, to rerun pass `-p endo --test ironhorse_delivery_boundaries`
