@@ -24,8 +24,11 @@ In the initial fresh-process run, peak RSS on the million-entry history was 14,8
 bytes with selective restore and 85,409,792 bytes with eager restore. These are process
 high-water marks from the OS, including compilation of the catalog and SQLite startup.
 The small-history values were 14,909,440 and 15,286,272 bytes, respectively.
+The qualification run at `e8242a1f0` observed 14,581,760 and 111,968,256 bytes on the
+million-entry history. The independent runs illustrate the variability of process RSS.
 OS file-cache contents and storage-device work are uncontrolled. The segment bytes in
 the table count packed payload transferred to Rust. They exclude pager and WAL traffic.
+The [initial runs](initial-measurements.tar.xz) retain the paired readings.
 
 ## Allocation, replay and collection
 
@@ -48,10 +51,13 @@ The general indexed Map catalog retains its existing export restrictions.
 
 Fixed restoration work includes 1,047 slot records. A separate trace found that all
 5,067 membership queries occurred on attachment, before guest execution. They referred
-to 1,757 distinct slot IDs in 14 aligned groups of 256. Compare caching individual
-answers with reading bounded groups. Measure transferred membership rows and cache
-scratch alongside the number of queries. Physical I/O and the full release wake budgets
-remain open.
+to 1,757 distinct slot IDs in 14 aligned groups of 256. An [isolated replay of those
+queries](membership-trace.tar.xz) reduced 65,871 SQLite instruction steps to 22,841
+with a 2,048-entry point cache. Sixteen 256-slot windows required 14 queries and
+1,507 steps on the million-entry history, transferring 271 neighboring IDs.
+This replay measured the queries separately from VM startup. Test the range reader on
+scattered roots and densely free neighborhoods before selecting it for production.
+Physical I/O and the full release wake budgets remain open.
 
 Run the [native consumer witnesses](../../../../../../endo/tests/ironhorse_allocator_collection/selective.rs)
 from the repository root with the pinned Rust toolchain.

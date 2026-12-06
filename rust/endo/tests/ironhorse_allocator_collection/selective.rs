@@ -461,7 +461,15 @@ fn point_child(path: &Path, size: usize) -> (String, [u64; 8]) {
     let stdout = String::from_utf8(output.stdout).unwrap();
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(output.status.success(), "{stdout}\n{stderr}");
-    print!("{stdout}{stderr}");
+    // The enclosing native gate counts the harness run. Retain the child's
+    // observations without nesting a second harness transcript in its output.
+    for line in stdout
+        .lines()
+        .filter(|line| line.starts_with("allocator-point "))
+    {
+        println!("{line}");
+    }
+    print!("{stderr}");
 
     let receipt = stdout
         .lines()
