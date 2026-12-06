@@ -1,5 +1,42 @@
 # Native delivery controls
 
+## Current native integration run
+
+The [archived run](native-integration.tar.gz) at
+`f1d1e936cfa23003694d321ff9646900f6de7ac5` includes separate input manifests, exact
+commands, Cargo feature sets, executable digests and logs.
+All 40 delivery controls, 41 Map controls and 81 literal cases verified.
+The 34 Python checks also passed.
+Use the [native gate instructions](../../README.md) at the recorded revision to recreate
+the local binaries before verifying new observations.
+The archive omits machine-specific executables.
+
+Two additions to the [earlier run](#consumer-transaction-and-refusal-checks) cover open
+questions about when publication is allowed.
+
+- The VM observed the actual checkpoint predicate in the active script with no queued jobs,
+  between jobs with an empty stack, and in the final job with no other runnable job.
+  All three refused publication.
+  The script and second job threw, and the VM drained in order with bytes 10, 20 and 30.
+  One await remained suspended. A later delivery resolved it twice and emitted 40 once.
+  The probes run only in the VM unit test.
+  Separate consumer tests check durable state, rollback and reopen.
+- A SQLite input changed the guest state and returned a view without emitting.
+  Its publication committed, then the test suppressed the store reply and disabled the
+  adapter's recovery read.
+  New input, another publication and disposition stayed blocked.
+  Once the store was available, the consumer recovered the silent commit and the older
+  pending batch. After reopening, the next input emitted 44.
+  A stale disposition left both batches intact.
+  The current owner retired the first and preserved the second occurrence identity.
+
+These checks establish the opt-in M3 behavior on the tested trusted single-owner path.
+A consumer opening a trusted store without the submitted request relies on its atomicity.
+General interruption and reconstruction bounds and complete independently derived
+guest-phase receipts remain open for qualification.
+
+## Original trial
+
 At `82aa45fb6` the paired rollback driver against the original interface reproduced
 [the loss of A](prefix-baseline.txt).
 A writes 41 over the durable 7, B exhausts its allowance, and the old path restores 7.

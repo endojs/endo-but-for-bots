@@ -160,3 +160,23 @@ Full physical pager and WAL observations, adversarial work controls, large edite
 independent absolute metering, pin authority and exact maintenance remain open.
 The latest standalone runs passed 21 Endo delivery tests, 146 SQLite tests with seven
 ignored, and 31 Python workflow tests.
+
+## Number edit model
+
+The [combined native run](../m3/README.md#current-native-integration-run) verified 41
+Map controls at `f1d1e936c`.
+The same 14 cold probes still cover selective Number reads through M4P1 publication.
+Nine additional checks exercise the
+[isolated Number edit model](../../../../spec/registries/native-map-overlay-harness.md)
+over an immutable in-memory source.
+
+The original seven checks at `b88fe77e0` passed against the first implementation,
+whose source SHA-256 was `13bce32e441ae2b3fa6cfac6d631cdc0d85c3579c27c6b7c52aeba7ab66de3d3`.
+After review the test source uses separate ordered and key indexes for lookups.
+The added cases reject malformed stored Number representations and inconsistent live
+counts, and check a clear that would exceed retained history after another owner's append.
+The staged changes survive rejection and replaying the prefix reproduces the same deltas.
+
+These nine checks exercise a Rust model.
+They do not execute guest edits through a SQLite writer or demonstrate million-row edits,
+durable cursor identity, physical work limits, pin recovery or exact durable collection.
