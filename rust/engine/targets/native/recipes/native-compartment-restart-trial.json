@@ -442,7 +442,12 @@
       "ironhorse-vm/src/interp.rs",
       "ironhorse-vm/src/interp/delivery.rs",
       "spec/registries/native-aot-staged-resume.md",
-      "targets/native/fixtures/native-aot-combined-restart/run.py"
+      "targets/native/fixtures/native-aot-combined-restart/run.py",
+      "targets/native/fixtures/native-aot-interior-meter/child.disasm",
+      "targets/native/fixtures/native-aot-interior-meter/disasm.rs",
+      "targets/native/fixtures/native-aot-interior-meter/expected.json",
+      "targets/native/fixtures/native-aot-interior-meter/fulfill.disasm",
+      "targets/native/fixtures/native-aot-interior-meter/oracle.py"
     ]
   },
   "reverse_areas": {

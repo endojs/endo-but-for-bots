@@ -1,0 +1,28 @@
+{
+  "budget_whole": 19723,
+  "loop_iterations": 4096,
+  "failing_iteration": 751,
+  "dispatch_ordinal": 19640,
+  "last_settled_dispatch_ordinal": 19629,
+  "site": {
+    "entry": "child",
+    "pc": 502,
+    "kind": "call-entry"
+  },
+  "attempted_raw_min": 1292811040,
+  "attempted_raw_max": 1293269792,
+  "last_settled_raw_min": 1292090144,
+  "last_settled_raw_max": 1292548896,
+  "settled_delta_raw": 720896,
+  "residual_components": {
+    "program": 214296,
+    "resolve_static": 2035200,
+    "then": 1651224,
+    "function_definition": 203664,
+    "reaction_frames_and_resume": 853040,
+    "gate_and_first_handler_settlement": 66512,
+    "array_to_emit": 660064
+  },
+  "residual_raw_min": 5684000,
+  "residual_raw_max": 6142752
+}
