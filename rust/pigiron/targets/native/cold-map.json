@@ -1,0 +1,166 @@
+{
+  "profile": 47,
+  "features": [
+    "native-sqlite"
+  ],
+  "requirements": {
+    "AOT-LOWERING-1": {
+      "implementation": [
+        "src/compiler.rs",
+        "src/program_wire.rs"
+      ],
+      "witnesses": [
+        "vat_wake::cold_bound_object_map_profile47_at_two_scales"
+      ],
+      "scope": "Compile the binding and lookup Scripts into profile 47 artifacts during fixture setup."
+    },
+    "AOT-VERIFY-1": {
+      "implementation": [
+        "src/program_wire.rs",
+        "src/vm.rs"
+      ],
+      "witnesses": [
+        "vat_wake::cold_bound_object_map_profile47_at_two_scales"
+      ],
+      "scope": "Verify the admitted artifacts at installation and verify the committed lookup bytecode again on cold resolution."
+    },
+    "AOT-EXECUTION-1": {
+      "implementation": [
+        "src/program_wire.rs",
+        "src/vm.rs"
+      ],
+      "witnesses": [
+        "vat_wake::cold_bound_object_map_profile47_at_two_scales"
+      ],
+      "scope": "Resolve the persisted grant by Script source and run its verified code in the fresh lookup process."
+    },
+    "LANG-MAP-1": {
+      "implementation": [
+        "src/vm/bound_functions.rs",
+        "src/vm/native.rs",
+        "src/heap/indexed_map.rs"
+      ],
+      "witnesses": [
+        "vat_wake::cold_bound_object_map_profile47_at_two_scales"
+      ],
+      "scope": "Invoke the restored bound Map.get with its persisted receiver and object key, then read the returned object marker."
+    },
+    "MAP-INDEX-1": {
+      "implementation": [
+        "src/heap/indexed_map.rs",
+        "src/heap/value.rs"
+      ],
+      "witnesses": [
+        "vat_wake::cold_bound_object_map_profile47_at_two_scales"
+      ],
+      "scope": "Resolve the saved object key with one matching entry read and zero unrelated value-body reads at both fixture sizes."
+    },
+    "METER-SCHEDULE-1": {
+      "implementation": [
+        "src/program_wire.rs",
+        "src/vm.rs"
+      ],
+      "witnesses": [
+        "vat_wake::cold_bound_object_map_profile47_at_two_scales"
+      ],
+      "scope": "The completed delivery reports the profile 47 schedule and 68 consumed fuel credits at both fixture sizes."
+    },
+    "METER-NATIVE-1": {
+      "implementation": [
+        "src/vm/native.rs",
+        "src/heap/indexed_map.rs"
+      ],
+      "witnesses": [
+        "vat_wake::cold_bound_object_map_profile47_at_two_scales"
+      ],
+      "scope": "The metered native Map path contributes to a fixed 68-credit delivery with the same key and result widths at both fixture sizes."
+    },
+    "STORE-POINT-LOOKUP-1": {
+      "implementation": [
+        "src/store.rs",
+        "src/heap/indexed_map.rs",
+        "src/sqlite.rs"
+      ],
+      "witnesses": [
+        "vat_wake::cold_bound_object_map_profile47_at_two_scales"
+      ],
+      "scope": "Read the persisted Map entry and selected value fields by point key in the same group as the roots after reopening."
+    },
+    "STORE-COMMIT-1": {
+      "implementation": [
+        "src/store.rs",
+        "src/sqlite.rs"
+      ],
+      "witnesses": [
+        "vat_wake::cold_bound_object_map_profile47_at_two_scales",
+        "sqlite::rollback_one_delivery_then_reopen_with_ordered_outputs"
+      ],
+      "scope": "Publish the profile 47 head and marker batch together. The separate adapter test discards a delivery and confirms the surviving writes, frontier, and ordered outputs after reopening."
+    },
+    "SQLITE-TRANSACTIONS-1": {
+      "implementation": [
+        "src/sqlite.rs"
+      ],
+      "witnesses": [
+        "vat_wake::cold_bound_object_map_profile47_at_two_scales",
+        "sqlite::rollback_one_delivery_then_reopen_with_ordered_outputs"
+      ],
+      "scope": "The profile 47 wake commits against the reopened head. The separate adapter test checks provisional state visibility and per-delivery rollback."
+    },
+    "SQLITE-POINT-LOOKUP-1": {
+      "implementation": [
+        "src/sqlite.rs",
+        "src/heap/indexed_map.rs"
+      ],
+      "witnesses": [
+        "vat_wake::cold_bound_object_map_profile47_at_two_scales"
+      ],
+      "scope": "The adapter reports 117 records and 7,371 bytes read at both scales, with bounded tracked VM steps and zero tracked full-scan steps."
+    },
+    "TURN-EFFECT-1": {
+      "implementation": [
+        "src/vm.rs",
+        "src/store.rs",
+        "src/sqlite.rs"
+      ],
+      "witnesses": [
+        "vat_wake::cold_bound_object_map_profile47_at_two_scales"
+      ],
+      "scope": "The staged marker batch is unavailable before commit. The committed batch contains one record with the expected revision, ordinal, tag, and little-endian payload."
+    },
+    "WAKE-FIXTURE-1": {
+      "implementation": [
+        "src/vm.rs",
+        "src/heap/indexed_map.rs",
+        "src/sqlite.rs"
+      ],
+      "witnesses": [
+        "vat_wake::cold_bound_object_map_profile47_at_two_scales"
+      ],
+      "scope": "Commit matched checkpoints with 1,024 and 1,000,000 object keys, independent marker expectations, and a saved bound lookup."
+    },
+    "WAKE-HIT-1": {
+      "implementation": [
+        "src/vm/bound_functions.rs",
+        "src/vm/native.rs",
+        "src/heap/indexed_map.rs",
+        "src/sqlite.rs"
+      ],
+      "witnesses": [
+        "vat_wake::cold_bound_object_map_profile47_at_two_scales"
+      ],
+      "scope": "In a fresh process, publish the expected marker for the saved key and confirm the selected value identity, zero unrelated body reads, and zero collection writes."
+    },
+    "WAKE-ACCOUNTING-1": {
+      "implementation": [
+        "src/store.rs",
+        "src/sqlite.rs",
+        "src/heap/indexed_map.rs"
+      ],
+      "witnesses": [
+        "vat_wake::cold_bound_object_map_profile47_at_two_scales"
+      ],
+      "scope": "Compare 134 logical reads and 7,143 logical bytes at both scales alongside SQLite record and statement counters. Physical pager counts require separate probe evidence."
+    }
+  }
+}

@@ -229,6 +229,13 @@ The owner permits a [reviewed in-process native SQLite binding](spec/decisions/d
 
 ## Implementation and independent checks
 
+Use the [native integration workflow](targets/native/README.md) for the consuming crate.
+Its inventory covers engine source outside generated libraries and exposes the
+profile 47 SQLite pilot's exact requirement, implementation and test mappings.
+Use its `impact` command alongside the upstream graph command.
+The [protocol](spec/registries/native-integration-protocol.md) distinguishes
+reproducing a historical observation from independently accepting a behavior.
+
 The [Script wire format](spec/registries/script-wire.md) defines the portable encoding for
 the [compiler instructions](spec/registries/script-instructions.md).
 The [execution registry](spec/registries/script-execution.md) defines the corresponding
@@ -980,6 +987,7 @@ It resolves TypeScript from the repository's installed dependencies.
 ```sh
 git clone --no-checkout https://github.com/kumavis/ocapn-spec-graph.git rust/pigiron/.specgraph
 git -C rust/pigiron/.specgraph checkout --detach d7a1a7842c3399a7fb6becdf87901823d17ba258
+git -C rust/pigiron/.specgraph rev-parse HEAD > rust/pigiron/.specgraph/workflow/VERSION
 ```
 
 The checksum-verified workflow and TypeScript target bundles for the same revision also work.

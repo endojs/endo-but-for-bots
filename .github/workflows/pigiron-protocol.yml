@@ -1,0 +1,55 @@
+name: PigIron protocol
+
+on:
+  pull_request:
+    paths:
+      - 'rust/pigiron/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/pigiron-protocol.yml'
+  push:
+    branches: [llm, master]
+    paths:
+      - 'rust/pigiron/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/pigiron-protocol.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inventory-and-witnesses:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: kumavis/ocapn-spec-graph
+          ref: d7a1a7842c3399a7fb6becdf87901823d17ba258
+          path: rust/pigiron/.specgraph
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Prepare the pinned graph and TypeScript target
+        working-directory: rust/pigiron/.specgraph
+        run: |
+          git rev-parse HEAD > workflow/VERSION
+          npm install --prefix targets/ts --ignore-scripts --no-audit --no-fund --no-package-lock typescript@6.0.3
+      - name: Check ownership, traceability and negative controls
+        run: |
+          python3 rust/pigiron/targets/native/workflow.py audit
+          python3 -m unittest discover -s rust/pigiron/targets/native -p 'test_*.py'
+      - name: Reproduce the native cold Map observations
+        run: |
+          cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
+          python3 rust/pigiron/targets/native/workflow.py run "$RUNNER_TEMP/map"
+          python3 rust/pigiron/targets/native/workflow.py verify "$RUNNER_TEMP/map"

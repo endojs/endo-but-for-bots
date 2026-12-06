@@ -21,6 +21,36 @@ A future combined profile will [charge for tracking changes as they happen](spec
 and bill remaining deterministic work at logical GC.
 The review leaves profile 69 and its fuel schedule unchanged.
 
+## Workflow repair
+
+On 2026-12-06 the [integration protocol](spec/registries/native-integration-protocol.md)
+extended change tracking to the consuming crate without changing engine behavior.
+The [inventory](targets/native/ownership.json) assigns 574 source paths to behavior nodes.
+The [native workflow](targets/native/README.md) reports 842 behavior requirements
+and nine cross-cutting constraints at requirement level.
+The first [SQLite layout 3 recipe](targets/native/cold-map.json) maps 15 of them
+to two historical Rust tests for profile 47 cold lookup and separate adapter rollback.
+These mappings establish a limited scope for review.
+They provide no independent acceptance of the profile.
+
+The native Darwin arm64 run reproduced both witnesses on 2026-12-06.
+The middle-key hit took 134 logical reads, 7,143 logical bytes and 68 fuel credits
+at both sizes, with 117 SQLite records and 7,371 SQLite bytes read.
+The current adapter recorded 9,290 tracked SQLite VM steps at each size.
+This run did not repeat the older physical pager probe.
+The observation input digest was
+`82ffb2c8d5d0b0365c53590291f9bfbdf332755f490c16af7478bca1b1c9bf9b`.
+All 13 protocol tests passed.
+Seven additional altered reports failed verification, including changes to build output,
+commands, fuel, binary identity, input digest, blockers and the witness roster.
+The acceptance command rejected the original observation for the expected gaps.
+
+Before expanding engine scope, finish independent qualification of the pilot,
+resolve the [nine pending generated locks](targets/native/baseline.json) and close
+the blocking wire registry work for the claims that depend on it.
+Extend the same process to other integrated behavior incrementally.
+Keep the separate pager measurements and the remaining wake vectors visible.
+
 ## Latest milestone
 
 Native development profile 69 is available with `native-finalization` on memory and,
