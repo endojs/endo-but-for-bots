@@ -49,25 +49,64 @@ The direct snapshot suite passed 754 tests with 22 ignored.
 The SQLite suite passed 158 with seven ignored.
 The focused VM run passed 438 with one ignored.
 
+## Physical reclamation on SQLite
+
+Revision `cef144aab` adds a fresh M6P1 SQLite store with an explicit maintenance call.
+It uses the same guest program and meter as M6G1.
+The consumer supplies the expected publication head and a limit of 1 to 1,024 rows
+at an exclusive boundary between operations.
+The store removes obsolete Map rows in one transaction and returns the count.
+A second request at the same head can remove more eligible rows.
+The [graph](../../../../spec/nodes/native-physical-reclamation.md) records the slice,
+equivalence and atomicity requirements.
+
+Two copies of a closed guest heap used different maintenance schedules.
+The [paired native tests](../../../../../endo/tests/ironhorse_reclamation.rs) checked
+slot reuse, weak transitions, ordered effects, fuel, rollback and cold reopen.
+Each maintenance call preserved its branch's complete pre-existing publication proof.
+Subsequent guest commits on different copies mint independent heap tokens.
+The test checks each proof chain separately and compares the guest state and outputs.
+A separate fixture seeded the production logical history counter at its 4,194,304-row
+limit with three real published rows.
+After physical deletion both branches still refused the same insertion.
+Deliberately refunding the two removed rows made the insertion succeed.
+A logical deletion freed capacity for a replacement in both correct branches.
+
+The [process-exit test](../../../../../endo/tests/ironhorse_reclamation_crash.rs)
+terminated a writer immediately before and after a two-row maintenance commit.
+On reopening, the earlier exit left all three stale rows available for retry.
+The later exit left one.
+The published head, outbox, heap manifest, current row and quota matched in both cases.
+
+The [SQLite probe](../../map/reclamation/README.md) used the production DELETE statements
+with the pinned SQLite 3.45.0 amalgamation and 4,096-byte pages.
+The figures below compare 16 and 131,072 live rows for the same stale prefix.
+The step counter covers the DELETE, and WAL traffic covers its transaction.
+They measure different aspects of the operation.
+
+| Stale rows removed | DELETE steps at 16 / 131,072 live | WAL frames at 16 / 131,072 live |
+| ---: | ---: | ---: |
+| 0 | 28 / 28 | 0 / 0 |
+| 17 | 555 / 555 | 2 / 2 |
+| 1,024 | 31,770 / 31,770 | 24 / 29 |
+
+Disabling the generation bound on the index seek raised the 17-row case from 649 to
+524,873 steps across those same live populations.
+The [measurements](sqlite-prune-cost.json) also include pager counters and retired-owner cases.
+Two runs reproduced the recorded JSON.
+The end-to-end guest fixture observed 16,512 bytes of WAL growth across two single-row
+transactions, and 8,272 bytes for a single-row retired-owner transaction.
+These are WAL writes in the measured configuration. File truncation and device latency
+require separate measurements.
+
+The native gate verified all 120 Map, collection and reclamation cases on this revision.
+The 99 delivery cases and three hardening pilot cases also passed.
+
 ## Remaining qualification
 
-This trial admits one initial indexed Map, starts collection at a committed boundary
+Logical collection still admits one initial indexed Map, starts at a committed boundary
 and enforces small geometry and publication-write limits.
-A large but admitted heap may still exceed the number of changed pages publication allows.
-The recovery reserve models work for this operating envelope.
-Work between interruption checks, physical I/O, larger heaps and optional deletion of retired
-index rows remain open.
-Before enabling deletion, compare two schedules on identical inputs,
-including the next edit at the retained-history quota.
-
-Use a live owner for the first comparison.
-With a disposable test quota of three rows, seed two entries, clear the Map and insert one
-current reference.
-Fork the closed database.
-Delete the two old rows in one copy and keep both in the other.
-Both copies should refuse one more insert at the same fuel boundary.
-A control that also refunds the two charged entries should admit the insert.
-Deleting the single current row should then admit a replacement in both correct copies.
-Compare the later GC and notification receipts and the committed output in order.
-Report physical rows removed and WAL traffic.
-Database file size can stay constant when SQLite reuses freed pages.
+A large but admitted heap may exceed the number of changed pages publication allows.
+The M6P1 physical operation reclaims retired rows of that Map.
+Investigate the remaining logical collection, page writes and maintenance work with larger
+heaps, then measure the complete transaction under different pager and device conditions.

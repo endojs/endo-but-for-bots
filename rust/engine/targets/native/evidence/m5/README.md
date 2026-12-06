@@ -22,3 +22,30 @@ This measures neither process memory nor compiler-generated stack overhead.
 No published format or consumer behavior changes in this pilot.
 Broader instruction transfer rules, guest compartment authorization, cached loading
 and the combined restart fixture remain open.
+
+## Native delivery baseline for guest compartments
+
+At revision `cef144aab`, the native delivery entry point refused a guest that attempted
+to create a child Compartment, evaluate a closure there and read the child's home global.
+The prior committed state survived on the M3 memory and M4R1 SQLite paths.
+The VM's constructor explicitly refuses this operation during metered native delivery.
+The existing literal artifact runner executes in a fresh interpreter.
+An integrated child delivery therefore still needs a verified entry installed in a
+specific guest environment and a snapshot representation for its identity and lifetime.
+
+The [control fixture](native_delivery_baseline.rs) used two closures sharing a counter,
+an independent counter and a pending await in the same guest environment.
+Across uninterrupted execution, publication and cold store reopen within the same process,
+fulfillment emitted 1, 11, 13, 2 and 21 in order, with a raw receipt of 19,649,872.
+Rejection emitted 1, 12, 13, 2 and 22, with a raw receipt of 20,043,088.
+Both preserved the closure and promise aliases.
+This establishes a restart baseline for those guest values.
+Cross-compartment calls and compiler-free native delivery remain open.
+
+To reproduce, copy the control fixture into `rust/endo/tests/native_delivery_baseline.rs`
+in a disposable checkout at the indicated revision, then run from its root:
+
+```sh
+RUST_MIN_STACK=33554432 cargo test --offline --locked -p endo \
+  --features native-delivery --test native_delivery_baseline -- --nocapture
+```

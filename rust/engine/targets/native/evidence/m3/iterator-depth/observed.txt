@@ -1,0 +1,356 @@
+running 1 test
+CASE fast 0 memory
+PHASE funded
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=5 finds=0 ordinary=0 d1=2 polls=4 raw=65536
+TOTAL fast 0 memory 1690696
+CASE fast 0 sqlite
+PHASE funded
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=5 finds=0 ordinary=0 d1=2 polls=4 raw=65536
+TOTAL fast 0 sqlite 1690696
+CASE fast 32 memory
+PHASE funded
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=69 finds=0 ordinary=0 d1=34 polls=36 raw=589824
+TOTAL fast 32 memory 2214984
+CASE fast 32 sqlite
+PHASE funded
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=69 finds=0 ordinary=0 d1=34 polls=36 raw=589824
+TOTAL fast 32 sqlite 2214984
+CASE fast 128 memory
+PHASE funded
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=261 finds=0 ordinary=0 d1=130 polls=132 raw=2162688
+TOTAL fast 128 memory 3787848
+CASE fast 128 sqlite
+PHASE funded
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=261 finds=0 ordinary=0 d1=130 polls=132 raw=2162688
+TOTAL fast 128 sqlite 3787848
+CASE fast 512 memory
+PHASE funded
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=1029 finds=0 ordinary=0 d1=514 polls=516 raw=8454144
+TOTAL fast 512 memory 10079304
+CASE fast 512 sqlite
+PHASE funded
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=1029 finds=0 ordinary=0 d1=514 polls=516 raw=8454144
+TOTAL fast 512 sqlite 10079304
+CASE source 0 memory
+PHASE funded
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=4 finds=0 ordinary=0 d1=2 polls=3 raw=49152
+PROBE ordinary-source reads=13 finds=4 ordinary=2 d1=0 polls=0 raw=393216
+PROBE fallback-readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE ordinary-next reads=8 finds=4 ordinary=2 d1=0 polls=0 raw=0
+TOTAL source 0 memory 2315936
+CASE source 0 sqlite
+PHASE funded
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=4 finds=0 ordinary=0 d1=2 polls=3 raw=49152
+PROBE ordinary-source reads=13 finds=4 ordinary=2 d1=0 polls=0 raw=393216
+PROBE fallback-readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE ordinary-next reads=8 finds=4 ordinary=2 d1=0 polls=0 raw=0
+TOTAL source 0 sqlite 2315936
+CASE source 32 memory
+PHASE funded
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=68 finds=0 ordinary=0 d1=34 polls=35 raw=573440
+PROBE ordinary-source reads=109 finds=68 ordinary=34 d1=0 polls=0 raw=393216
+PROBE fallback-readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE ordinary-next reads=8 finds=4 ordinary=2 d1=0 polls=0 raw=0
+TOTAL source 32 memory 2840224
+CASE source 32 sqlite
+PHASE funded
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=68 finds=0 ordinary=0 d1=34 polls=35 raw=573440
+PROBE ordinary-source reads=109 finds=68 ordinary=34 d1=0 polls=0 raw=393216
+PROBE fallback-readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE ordinary-next reads=8 finds=4 ordinary=2 d1=0 polls=0 raw=0
+TOTAL source 32 sqlite 2840224
+CASE source 128 memory
+PHASE funded
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=260 finds=0 ordinary=0 d1=130 polls=131 raw=2146304
+PROBE ordinary-source reads=397 finds=260 ordinary=130 d1=0 polls=0 raw=393216
+PROBE fallback-readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE ordinary-next reads=8 finds=4 ordinary=2 d1=0 polls=0 raw=0
+TOTAL source 128 memory 4413088
+CASE source 128 sqlite
+PHASE funded
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=260 finds=0 ordinary=0 d1=130 polls=131 raw=2146304
+PROBE ordinary-source reads=397 finds=260 ordinary=130 d1=0 polls=0 raw=393216
+PROBE fallback-readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE ordinary-next reads=8 finds=4 ordinary=2 d1=0 polls=0 raw=0
+TOTAL source 128 sqlite 4413088
+CASE source 512 memory
+PHASE funded
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=1028 finds=0 ordinary=0 d1=514 polls=515 raw=8437760
+PROBE ordinary-source reads=1549 finds=1028 ordinary=514 d1=0 polls=0 raw=393216
+PROBE fallback-readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE ordinary-next reads=8 finds=4 ordinary=2 d1=0 polls=0 raw=0
+TOTAL source 512 memory 10704544
+CASE source 512 sqlite
+PHASE funded
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=1028 finds=0 ordinary=0 d1=514 polls=515 raw=8437760
+PROBE ordinary-source reads=1549 finds=1028 ordinary=514 d1=0 polls=0 raw=393216
+PROBE fallback-readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE ordinary-next reads=8 finds=4 ordinary=2 d1=0 polls=0 raw=0
+TOTAL source 512 sqlite 10704544
+CASE next 0 memory
+PHASE one-short
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE ordinary-source reads=15 finds=4 ordinary=1 d1=0 polls=0 raw=723464
+PROBE fallback-readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE ordinary-next reads=10 finds=4 ordinary=2 d1=0 polls=0 raw=0
+REFUSAL Fuel { attempted_raw: Some(8070680), attempted_whole: Some(123), last_settled_raw: 7939608, remaining: 0 }
+PHASE funded
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE ordinary-source reads=15 finds=4 ordinary=1 d1=0 polls=0 raw=723464
+PROBE fallback-readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE ordinary-next reads=10 finds=4 ordinary=2 d1=0 polls=0 raw=0
+PHASE replay
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE ordinary-source reads=15 finds=4 ordinary=1 d1=0 polls=0 raw=723464
+PROBE fallback-readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE ordinary-next reads=10 finds=4 ordinary=2 d1=0 polls=0 raw=0
+TOTAL next 0 memory 8070680
+CASE next 0 sqlite
+PHASE one-short
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE ordinary-source reads=15 finds=4 ordinary=1 d1=0 polls=0 raw=723464
+PROBE fallback-readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE ordinary-next reads=10 finds=4 ordinary=2 d1=0 polls=0 raw=0
+REFUSAL Fuel { attempted_raw: Some(8070680), attempted_whole: Some(123), last_settled_raw: 7939608, remaining: 0 }
+PHASE funded
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE ordinary-source reads=15 finds=4 ordinary=1 d1=0 polls=0 raw=723464
+PROBE fallback-readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE ordinary-next reads=10 finds=4 ordinary=2 d1=0 polls=0 raw=0
+PHASE replay
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE ordinary-source reads=15 finds=4 ordinary=1 d1=0 polls=0 raw=723464
+PROBE fallback-readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE ordinary-next reads=10 finds=4 ordinary=2 d1=0 polls=0 raw=0
+TOTAL next 0 sqlite 8070680
+CASE next 32 memory
+PHASE one-short
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE ordinary-source reads=15 finds=4 ordinary=1 d1=0 polls=0 raw=723464
+PROBE fallback-readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE ordinary-next reads=106 finds=68 ordinary=34 d1=0 polls=0 raw=0
+REFUSAL Fuel { attempted_raw: Some(8070680), attempted_whole: Some(123), last_settled_raw: 7939608, remaining: 0 }
+PHASE funded
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE ordinary-source reads=15 finds=4 ordinary=1 d1=0 polls=0 raw=723464
+PROBE fallback-readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE ordinary-next reads=106 finds=68 ordinary=34 d1=0 polls=0 raw=0
+PHASE replay
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE ordinary-source reads=15 finds=4 ordinary=1 d1=0 polls=0 raw=723464
+PROBE fallback-readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE ordinary-next reads=106 finds=68 ordinary=34 d1=0 polls=0 raw=0
+TOTAL next 32 memory 8070680
+CASE next 32 sqlite
+PHASE one-short
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE ordinary-source reads=15 finds=4 ordinary=1 d1=0 polls=0 raw=723464
+PROBE fallback-readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE ordinary-next reads=106 finds=68 ordinary=34 d1=0 polls=0 raw=0
+REFUSAL Fuel { attempted_raw: Some(8070680), attempted_whole: Some(123), last_settled_raw: 7939608, remaining: 0 }
+PHASE funded
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE ordinary-source reads=15 finds=4 ordinary=1 d1=0 polls=0 raw=723464
+PROBE fallback-readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE ordinary-next reads=106 finds=68 ordinary=34 d1=0 polls=0 raw=0
+PHASE replay
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE ordinary-source reads=15 finds=4 ordinary=1 d1=0 polls=0 raw=723464
+PROBE fallback-readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE ordinary-next reads=106 finds=68 ordinary=34 d1=0 polls=0 raw=0
+TOTAL next 32 sqlite 8070680
+CASE next 128 memory
+PHASE one-short
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE ordinary-source reads=15 finds=4 ordinary=1 d1=0 polls=0 raw=723464
+PROBE fallback-readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE ordinary-next reads=394 finds=260 ordinary=130 d1=0 polls=0 raw=0
+REFUSAL Fuel { attempted_raw: Some(8070680), attempted_whole: Some(123), last_settled_raw: 7939608, remaining: 0 }
+PHASE funded
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE ordinary-source reads=15 finds=4 ordinary=1 d1=0 polls=0 raw=723464
+PROBE fallback-readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE ordinary-next reads=394 finds=260 ordinary=130 d1=0 polls=0 raw=0
+PHASE replay
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE ordinary-source reads=15 finds=4 ordinary=1 d1=0 polls=0 raw=723464
+PROBE fallback-readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE ordinary-next reads=394 finds=260 ordinary=130 d1=0 polls=0 raw=0
+TOTAL next 128 memory 8070680
+CASE next 128 sqlite
+PHASE one-short
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE ordinary-source reads=15 finds=4 ordinary=1 d1=0 polls=0 raw=723464
+PROBE fallback-readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE ordinary-next reads=394 finds=260 ordinary=130 d1=0 polls=0 raw=0
+REFUSAL Fuel { attempted_raw: Some(8070680), attempted_whole: Some(123), last_settled_raw: 7939608, remaining: 0 }
+PHASE funded
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE ordinary-source reads=15 finds=4 ordinary=1 d1=0 polls=0 raw=723464
+PROBE fallback-readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE ordinary-next reads=394 finds=260 ordinary=130 d1=0 polls=0 raw=0
+PHASE replay
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE ordinary-source reads=15 finds=4 ordinary=1 d1=0 polls=0 raw=723464
+PROBE fallback-readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE ordinary-next reads=394 finds=260 ordinary=130 d1=0 polls=0 raw=0
+TOTAL next 128 sqlite 8070680
+CASE next 512 memory
+PHASE one-short
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE ordinary-source reads=15 finds=4 ordinary=1 d1=0 polls=0 raw=723464
+PROBE fallback-readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE ordinary-next reads=1546 finds=1028 ordinary=514 d1=0 polls=0 raw=0
+REFUSAL Fuel { attempted_raw: Some(8070680), attempted_whole: Some(123), last_settled_raw: 7939608, remaining: 0 }
+PHASE funded
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE ordinary-source reads=15 finds=4 ordinary=1 d1=0 polls=0 raw=723464
+PROBE fallback-readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE ordinary-next reads=1546 finds=1028 ordinary=514 d1=0 polls=0 raw=0
+PHASE replay
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE ordinary-source reads=15 finds=4 ordinary=1 d1=0 polls=0 raw=723464
+PROBE fallback-readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE ordinary-next reads=1546 finds=1028 ordinary=514 d1=0 polls=0 raw=0
+TOTAL next 512 memory 8070680
+CASE next 512 sqlite
+PHASE one-short
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE ordinary-source reads=15 finds=4 ordinary=1 d1=0 polls=0 raw=723464
+PROBE fallback-readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE ordinary-next reads=1546 finds=1028 ordinary=514 d1=0 polls=0 raw=0
+REFUSAL Fuel { attempted_raw: Some(8070680), attempted_whole: Some(123), last_settled_raw: 7939608, remaining: 0 }
+PHASE funded
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE ordinary-source reads=15 finds=4 ordinary=1 d1=0 polls=0 raw=723464
+PROBE fallback-readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE ordinary-next reads=1546 finds=1028 ordinary=514 d1=0 polls=0 raw=0
+PHASE replay
+PROBE readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE iterator-symbol reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE guard-next reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE guard-source reads=2 finds=0 ordinary=0 d1=1 polls=2 raw=32768
+PROBE ordinary-source reads=15 finds=4 ordinary=1 d1=0 polls=0 raw=723464
+PROBE fallback-readiness reads=0 finds=0 ordinary=0 d1=0 polls=0 raw=0
+PROBE ordinary-next reads=1546 finds=1028 ordinary=514 d1=0 polls=0 raw=0
+TOTAL next 512 sqlite 8070680
+test iterator_depth ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.65s

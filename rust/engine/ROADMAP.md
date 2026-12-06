@@ -17,9 +17,9 @@ Use the [specification](spec/nodes/native-uint8array-harden.md) for the pilot co
 | M1 | Operational for the pilot | [Trace](targets/native/evidence/impact-integrity.json) connects owned paths, requirements and tests. The gate rejects stale, empty and misidentified runs. Independent qualification is open. |
 | M2 | [Experimental U1 pilot passes](targets/native/evidence/native-hardening.md) | Both 100 MiB shapes publish and reopen. M3 adds consumer rollback. Complete scratch and resumed work accounting and independent qualification remain open. |
 | M3 | [99 native delivery checks verified](targets/native/evidence/m3/README.md#validation-of-repeated-function-bodies) | The tested consumer preserves a staged prefix, publishes heap and outbox together, and detects a deliberately split commit. Independent qualification of one meter and physical bounds for restore, relink and interruption remain open. |
-| M4 | 115 native Map and collection checks verified. A [17-case M4R1 experiment](targets/native/evidence/m4/README.md#marking-the-mutable-map-after-publication) traced current edges and skipped an unreachable indexed owner after cold reopen. | Qualify startup and physical reads, additional key types and exact collection with slot reuse on the admitted mutable format. |
-| M5 | [Compiler-free literal trial](targets/native/evidence/m5/README.md) passed 81 frozen admission cases | Verify portable code admission and resume compartments, shared captures, pending promises and async frames with identical behavior and fuel. |
-| M6 | [Native logical collection trial](targets/native/evidence/m6/README.md) publishes weak transitions and owner retirement on memory and SQLite. The consumer schedules finalizer notification separately. | Qualify larger heaps and show that optional physical reclamation preserves fuel, admission and reachability. |
+| M4 | 120 native Map, collection and reclamation checks verified. A [17-case M4R1 experiment](targets/native/evidence/m4/README.md#marking-the-mutable-map-after-publication) traced current edges and skipped an unreachable indexed owner after cold reopen. | Qualify startup and physical reads, additional key types and exact collection with slot reuse on the admitted mutable format. |
+| M5 | [Compiler-free literal trial](targets/native/evidence/m5/README.md) passed 81 frozen admission cases. [Native restart control](targets/native/evidence/m5/README.md#native-delivery-baseline-for-guest-compartments) reproduced same-compartment closures and pending await; guest child construction still refuses. | Verify portable code admission and resume compartments, shared captures, pending promises and async frames with identical behavior and fuel. |
+| M6 | Logical collection and separately requested finalizers publish on memory and SQLite. [Optional SQLite reclamation](targets/native/evidence/m6/README.md#physical-reclamation-on-sqlite) preserves guest receipts and quota decisions in paired histories. | Qualify logical collection on larger heaps, publication write limits and complete maintenance cost on the release configuration. |
 | M7 | Pending | Qualify one native memory and SQLite configuration, then verify browser restart independently. |
 
 The graph starts with a single behavior and its restart dependency.
@@ -47,11 +47,12 @@ The [split publication control](targets/native/evidence/m3/README.md#split-publi
 shows that the reader detects a missing outbox even when the guest heap and cursor
 already reflect both inputs.
 
-The next qualification step is to bound work between meter checks on one selected catalog.
-Start with [iterator readiness and ordinary method lookup](spec/registries/native-combined-source-work.md#remaining-qualification-work).
-Hold the Array and its output fixed while varying the prototype chain.
-Measure visits before the next check in the locked consumer.
-Compare warm delivery, restart and replay on memory and SQLite.
+The [prototype-depth probe](targets/native/evidence/m3/iterator-depth/README.md) found
+that looking up an iterator's inherited `next` method visited 514 owners and read 1,546
+slots with 512 extra prototypes. The conversion used the same 8,070,680 raw fuel as the
+shallow case and made no meter check during the lookup.
+Implement checked work for ordinary iterator lookup and verify that each lookup keeps
+the same receiver, accessor order and receipt across warm execution, restart and replay.
 A change to guest prices needs a distinct schedule identity.
 
 ### M3 measurements
@@ -159,8 +160,10 @@ verified the expected identities with and without the indexed Map root on both s
 The [M6G1 publication trial](targets/native/evidence/m6/README.md) checks actual reuse
 of the retired owner's slot after reopen and within a group whose commit reply was lost.
 It checks weak transitions, later notification and the ordered output of callback jobs.
-The first trial retains physical index rows.
-Compare admission at the retained-history quota before enabling their removal.
+M6P1 can reclaim retired SQLite Map rows in bounded transactions.
+At the history quota, deferred and immediate pruning both refused the same insertion.
+The [physical work measurements](targets/native/evidence/m6/README.md#physical-reclamation-on-sqlite)
+cover small and large live tails.
 The original wake limits remain open.
 Keep earlier readers available.
 Track the upstream global Proxy setter failure separately in the

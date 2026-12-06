@@ -1,0 +1,272 @@
+{
+  "live_only": [
+    {
+      "sqlite": "3.45.0",
+      "journal_mode": "wal",
+      "synchronous": "full",
+      "locking_mode": "exclusive",
+      "page_size": 4096,
+      "limit": 1024,
+      "stale_before": 0,
+      "current_before": 16,
+      "removed": 0,
+      "physical_after": 16,
+      "logical_after": 16,
+      "delete_vm_steps": 28,
+      "delete_fullscan_steps": 0,
+      "wal_frames": 0,
+      "wal_bytes": 0,
+      "pager_cache_hits": 1,
+      "pager_cache_misses": 1,
+      "pager_cache_writes": 0,
+      "pager_cache_spills": 0,
+      "query_plan": [
+        "SEARCH mutable_map_row USING PRIMARY KEY (namespace=? AND generation=? AND ordinal=?)",
+        "LIST SUBQUERY 1",
+        "SEARCH mutable_map_row USING PRIMARY KEY (namespace=? AND generation<?)"
+      ]
+    },
+    {
+      "sqlite": "3.45.0",
+      "journal_mode": "wal",
+      "synchronous": "full",
+      "locking_mode": "exclusive",
+      "page_size": 4096,
+      "limit": 1024,
+      "stale_before": 0,
+      "current_before": 131072,
+      "removed": 0,
+      "physical_after": 131072,
+      "logical_after": 131072,
+      "delete_vm_steps": 28,
+      "delete_fullscan_steps": 0,
+      "wal_frames": 0,
+      "wal_bytes": 0,
+      "pager_cache_hits": 1,
+      "pager_cache_misses": 3,
+      "pager_cache_writes": 0,
+      "pager_cache_spills": 0,
+      "query_plan": [
+        "SEARCH mutable_map_row USING PRIMARY KEY (namespace=? AND generation=? AND ordinal=?)",
+        "LIST SUBQUERY 1",
+        "SEARCH mutable_map_row USING PRIMARY KEY (namespace=? AND generation<?)"
+      ]
+    }
+  ],
+  "short_prefix": [
+    {
+      "sqlite": "3.45.0",
+      "journal_mode": "wal",
+      "synchronous": "full",
+      "locking_mode": "exclusive",
+      "page_size": 4096,
+      "limit": 1024,
+      "stale_before": 17,
+      "current_before": 16,
+      "removed": 17,
+      "physical_after": 16,
+      "logical_after": 33,
+      "delete_vm_steps": 555,
+      "delete_fullscan_steps": 0,
+      "wal_frames": 2,
+      "wal_bytes": 8272,
+      "pager_cache_hits": 3,
+      "pager_cache_misses": 2,
+      "pager_cache_writes": 2,
+      "pager_cache_spills": 0,
+      "query_plan": [
+        "SEARCH mutable_map_row USING PRIMARY KEY (namespace=? AND generation=? AND ordinal=?)",
+        "LIST SUBQUERY 1",
+        "SEARCH mutable_map_row USING PRIMARY KEY (namespace=? AND generation<?)"
+      ]
+    },
+    {
+      "sqlite": "3.45.0",
+      "journal_mode": "wal",
+      "synchronous": "full",
+      "locking_mode": "exclusive",
+      "page_size": 4096,
+      "limit": 1024,
+      "stale_before": 17,
+      "current_before": 131072,
+      "removed": 17,
+      "physical_after": 131072,
+      "logical_after": 131089,
+      "delete_vm_steps": 555,
+      "delete_fullscan_steps": 0,
+      "wal_frames": 2,
+      "wal_bytes": 8272,
+      "pager_cache_hits": 103,
+      "pager_cache_misses": 6,
+      "pager_cache_writes": 2,
+      "pager_cache_spills": 0,
+      "query_plan": [
+        "SEARCH mutable_map_row USING PRIMARY KEY (namespace=? AND generation=? AND ordinal=?)",
+        "LIST SUBQUERY 1",
+        "SEARCH mutable_map_row USING PRIMARY KEY (namespace=? AND generation<?)"
+      ]
+    }
+  ],
+  "full_batch": [
+    {
+      "sqlite": "3.45.0",
+      "journal_mode": "wal",
+      "synchronous": "full",
+      "locking_mode": "exclusive",
+      "page_size": 4096,
+      "limit": 1024,
+      "stale_before": 1025,
+      "current_before": 16,
+      "removed": 1024,
+      "physical_after": 17,
+      "logical_after": 1041,
+      "delete_vm_steps": 31770,
+      "delete_fullscan_steps": 0,
+      "wal_frames": 24,
+      "wal_bytes": 98912,
+      "pager_cache_hits": 2942,
+      "pager_cache_misses": 25,
+      "pager_cache_writes": 24,
+      "pager_cache_spills": 0,
+      "query_plan": [
+        "SEARCH mutable_map_row USING PRIMARY KEY (namespace=? AND generation=? AND ordinal=?)",
+        "LIST SUBQUERY 1",
+        "SEARCH mutable_map_row USING PRIMARY KEY (namespace=? AND generation<?)"
+      ]
+    },
+    {
+      "sqlite": "3.45.0",
+      "journal_mode": "wal",
+      "synchronous": "full",
+      "locking_mode": "exclusive",
+      "page_size": 4096,
+      "limit": 1024,
+      "stale_before": 1025,
+      "current_before": 131072,
+      "removed": 1024,
+      "physical_after": 131073,
+      "logical_after": 132097,
+      "delete_vm_steps": 31770,
+      "delete_fullscan_steps": 0,
+      "wal_frames": 29,
+      "wal_bytes": 119512,
+      "pager_cache_hits": 6304,
+      "pager_cache_misses": 30,
+      "pager_cache_writes": 29,
+      "pager_cache_spills": 0,
+      "query_plan": [
+        "SEARCH mutable_map_row USING PRIMARY KEY (namespace=? AND generation=? AND ordinal=?)",
+        "LIST SUBQUERY 1",
+        "SEARCH mutable_map_row USING PRIMARY KEY (namespace=? AND generation<?)"
+      ]
+    }
+  ],
+  "retired_owner": [
+    {
+      "sqlite": "3.45.0",
+      "journal_mode": "wal",
+      "synchronous": "full",
+      "locking_mode": "exclusive",
+      "page_size": 4096,
+      "limit": 1024,
+      "stale_before": 1025,
+      "current_before": null,
+      "removed": 1024,
+      "physical_after": 1,
+      "logical_after": 1025,
+      "delete_vm_steps": 31766,
+      "delete_fullscan_steps": 0,
+      "wal_frames": 25,
+      "wal_bytes": 103032,
+      "pager_cache_hits": 2909,
+      "pager_cache_misses": 24,
+      "pager_cache_writes": 25,
+      "pager_cache_spills": 0,
+      "query_plan": [
+        "SEARCH mutable_map_row USING PRIMARY KEY (namespace=? AND generation=? AND ordinal=?)",
+        "LIST SUBQUERY 1",
+        "SEARCH mutable_map_row USING PRIMARY KEY (namespace=?)"
+      ]
+    },
+    {
+      "sqlite": "3.45.0",
+      "journal_mode": "wal",
+      "synchronous": "full",
+      "locking_mode": "exclusive",
+      "page_size": 4096,
+      "limit": 1024,
+      "stale_before": 131072,
+      "current_before": null,
+      "removed": 1024,
+      "physical_after": 130048,
+      "logical_after": 131072,
+      "delete_vm_steps": 31766,
+      "delete_fullscan_steps": 0,
+      "wal_frames": 29,
+      "wal_bytes": 119512,
+      "pager_cache_hits": 6304,
+      "pager_cache_misses": 30,
+      "pager_cache_writes": 29,
+      "pager_cache_spills": 0,
+      "query_plan": [
+        "SEARCH mutable_map_row USING PRIMARY KEY (namespace=? AND generation=? AND ordinal=?)",
+        "LIST SUBQUERY 1",
+        "SEARCH mutable_map_row USING PRIMARY KEY (namespace=?)"
+      ]
+    }
+  ],
+  "negative": [
+    {
+      "sqlite": "3.45.0",
+      "journal_mode": "wal",
+      "synchronous": "full",
+      "locking_mode": "exclusive",
+      "page_size": 4096,
+      "limit": 1024,
+      "stale_before": 17,
+      "current_before": 16,
+      "removed": 17,
+      "physical_after": 16,
+      "logical_after": 33,
+      "delete_vm_steps": 649,
+      "delete_fullscan_steps": 0,
+      "wal_frames": 2,
+      "wal_bytes": 8272,
+      "pager_cache_hits": 3,
+      "pager_cache_misses": 2,
+      "pager_cache_writes": 2,
+      "pager_cache_spills": 0,
+      "query_plan": [
+        "SEARCH mutable_map_row USING PRIMARY KEY (namespace=? AND generation=? AND ordinal=?)",
+        "LIST SUBQUERY 1",
+        "SEARCH mutable_map_row USING PRIMARY KEY (namespace=?)"
+      ]
+    },
+    {
+      "sqlite": "3.45.0",
+      "journal_mode": "wal",
+      "synchronous": "full",
+      "locking_mode": "exclusive",
+      "page_size": 4096,
+      "limit": 1024,
+      "stale_before": 17,
+      "current_before": 131072,
+      "removed": 17,
+      "physical_after": 131072,
+      "logical_after": 131089,
+      "delete_vm_steps": 524873,
+      "delete_fullscan_steps": 0,
+      "wal_frames": 2,
+      "wal_bytes": 8272,
+      "pager_cache_hits": 101,
+      "pager_cache_misses": 2288,
+      "pager_cache_writes": 2,
+      "pager_cache_spills": 0,
+      "query_plan": [
+        "SEARCH mutable_map_row USING PRIMARY KEY (namespace=? AND generation=? AND ordinal=?)",
+        "LIST SUBQUERY 1",
+        "SEARCH mutable_map_row USING PRIMARY KEY (namespace=?)"
+      ]
+    }
+  ]
+}
