@@ -615,8 +615,50 @@ eight reopened SQLite seeds for each catalog.
 
 The T1 sort itself costs 1,294,336 raw units, including 131,072 already charged
 for collection in the ordinary catalog.
-These controls give the next trial a separately checked sort subtotal. The proposed integrated trial must also price sparse discovery
-and reproduce the mixed receipt during private replay.
+These controls give the combined trial a separately checked sort subtotal.
+
+### Combined discovery and sort
+
+The [D1 fixture](../../fixtures/native-combined-discovery/README.md) prices the same
+delivery under one catalog for Array sort, TypedArray sort and Array source discovery.
+The [archived layout and price calculation](combined-discovery.tar.xz) used the ordinary
+engine at `ae72e5900` to enumerate the undeclared-index and compact seed layouts.
+The expected receipts were committed at `9ff1e9acf` before the D1 implementation.
+
+| Receiver layout | No extra names, raw | With 512 extra names, raw |
+| --- | ---: | ---: |
+| One hole | 33,856,704 | 59,022,528 |
+| Fully compact | 32,103,616 | 40,492,224 |
+
+On the sparse input, each extra name costs one visit during iterator lookup, one during
+eligibility and one during capture.
+The compact input pays for the iterator lookup alone.
+The [consumer check](../../../../../endo/tests/ironhorse_delivery/combined_discovery.rs)
+covers 16 layouts with the names on either the receiver or an intermediate prototype.
+Each runs from a reconstructed MemoryStore, a resident SQLite machine and a reopened
+SQLite database.
+One unit short refused at the same debit on all three, the committed seed survived,
+and the exact budget reproduced the predicted receipt and one 18-byte output.
+A refused successor forced the successful input through private replay at its original price.
+A separate build that skipped the sparse receiver debit published all 18 expected bytes
+but charged 33,840,320 raw. The absolute price check caught the missing 16,384.
+
+With 0, 32 and 512 unrelated retained closures, intrinsic linking made six live function
+metadata lookups for the full link, one for a pending install and zero after it caught up.
+The ordinary conversion still cost 2,674,624 raw on all three store paths.
+The [VM tests](../../../../ironhorse-vm/src/interp/tests/intrinsic_identity.rs) also check
+canonical aliases and accessor attributes after restore and when a slot has been reused.
+These counts cover live function identity. Pending name and binding history, property
+installation, ordinary iterator fallback and physical store costs need separate qualification.
+
+The same [evidence archive](combined-discovery.tar.xz) includes the strict Test262
+object-source constructor comparison at corpus `380d42b73e4b386bdd4364655ca130b03c3ba735`.
+Both catalogs returned normally on 46 files and threw on the same 11.
+Two cross-realm cases require a host facility absent from this runner.
+Twenty of the 57 executed files used more raw fuel under the combined catalog.
+These are differential results in the locked-down delivery environment.
+The [native gate records](combined-gate.tar.xz) at `4b82bea3e` verified all 87 M3
+delivery checks and all 103 M4 controls, including the million-object Map wake fixture.
 
 ## Independent Promise reaction prices
 
