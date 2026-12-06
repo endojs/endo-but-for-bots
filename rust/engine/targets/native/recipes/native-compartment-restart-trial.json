@@ -507,6 +507,7 @@
     ],
     "indexed_child": [
       "../endo/ironhorse-store-sqlite/src/lib.rs",
+      "../endo/ironhorse-store-sqlite/tests/native_aot_indexed_child.rs",
       "ironhorse-snapshot/src/machine.rs",
       "ironhorse-snapshot/src/mutable_map.rs",
       "ironhorse-vm/src/aot.rs",

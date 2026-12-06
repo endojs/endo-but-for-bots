@@ -21,6 +21,15 @@ Reopen under a record lease and demonstrate the actual boundary between the ordi
 resident delivery entry and the indexed session before changing either.
 Record any earlier bootstrap, attachment or restore refusal at its actual stage.
 
+At revision `39b943476` the resident setup on both backends reads 41.
+Memory persists one indexed row and attaches it. The resident authorized entry then
+refuses attached backing before dispatch.
+SQLite refuses bootstrap before it can persist that row: the current writer emits schema
+39 and the indexed envelope checks for schema 38. The database has no committed seed.
+For current fresh indexed histories, bind the supported schema and container version
+to the publication profile and check them on open. Preserve the schema 38 trial evidence
+with its matching reader. Keep read-only open separate from any migration.
+
 The indexed session must accept the same authorized Scripts and catalog as the resident
 trial. Validate the existing backing authority, use the store's fault handling for
 relink and execution, and retain the M5 child meter and quiescence checks.

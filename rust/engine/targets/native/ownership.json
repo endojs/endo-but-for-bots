@@ -2145,6 +2145,16 @@
       ],
       "scope": "retained-review"
     },
+    "rust/endo/ironhorse-store-sqlite/tests/native_aot_indexed_child.rs": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1"
+      ],
+      "scope": "retained-review"
+    },
     "rust/endo/ironhorse-store-sqlite/tests/row_corruption.rs": {
       "scope": "retained-review",
       "owner": "ironhorse-store-sqlite",
