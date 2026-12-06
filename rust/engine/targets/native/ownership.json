@@ -2191,6 +2191,30 @@
         "IH-AOT-VERIFY-1"
       ]
     },
+    "rust/engine/targets/native/evidence/m3/sort/observer.patch": {
+      "scope": "prospective-source",
+      "owner": "Native delivery sort diagnostic",
+      "requirements": [
+        "IH-ACC-RECEIPT-1",
+        "IH-DLV-WORK-1"
+      ]
+    },
+    "rust/engine/targets/native/evidence/m3/sort/probe.rs": {
+      "scope": "prospective-source",
+      "owner": "Native delivery sort diagnostic",
+      "requirements": [
+        "IH-ACC-RECEIPT-1",
+        "IH-DLV-WORK-1"
+      ]
+    },
+    "rust/engine/targets/native/evidence/m3/sort/verify.py": {
+      "scope": "prospective-source",
+      "owner": "Native delivery sort diagnostic",
+      "requirements": [
+        "IH-ACC-RECEIPT-1",
+        "IH-DLV-WORK-1"
+      ]
+    },
     "rust/engine/targets/native/fixtures/native-aot-trial/child.js": {
       "owner": "IronHorse M5 review",
       "requirements": [

@@ -7,6 +7,8 @@ nodes state M3 behavior.
 Their [vector packet](native-delivery-vectors.md) specifies the observations.
 The [matcher checkpoints](native-matcher-interruption.md) specify a relative debit bound
 for repeated work inside one native call.
+The [sort diagnostic](native-sort-work.md) separates collection size, string lengths
+and comparator calls, with proposed charges awaiting evidence.
 The [reconstruction follow-up](native-reconstruction-failure.md) covers a private replay
 mismatch, a displaced base, recovery read faults and a continuation spanning two awaits.
 The [opt-in implementation and evidence](../../targets/native/evidence/m3/README.md)
