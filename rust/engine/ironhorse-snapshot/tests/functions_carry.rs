@@ -11,7 +11,8 @@ use common::TempDir;
 
 use ironhorse_snapshot::image::{read_machine, write_machine_unchecked};
 use ironhorse_snapshot::machine::{
-    begin_store_session, from_snapshot_bytes, resume_from_store_lazy, MachineSnapshot,
+    begin_store_session, from_snapshot_bytes, resume_from_store, resume_from_store_lazy,
+    MachineSnapshot,
 };
 use ironhorse_snapshot::store::MemoryStore;
 use ironhorse_snapshot::store_file::FileStore;
@@ -42,6 +43,88 @@ fn closure_capture_survives_resume() {
         &["var f; var t; t = f(2); t"],
         &["42"],
     );
+}
+
+fn machine_with_shared_ranges() -> Interp {
+    let (bytecode, names) = compile("var groups = []; 0");
+    let mut machine = Interp::new();
+    machine.link_intrinsics(&names);
+    assert!(machine.run(&bytecode).completed);
+
+    let seed = "var groups; \
+                var make = function (x) { return function (y) { return x + y; }; }; \
+                var base = groups.length; \
+                groups.push(make, make(base + 10), make(base + 20)); 0";
+    assert!(crank(&mut machine, seed).0);
+    assert!(crank(&mut machine, seed).0);
+    machine
+}
+
+#[test]
+fn shared_ranges_keep_distinct_captures_and_segments_across_eager_restore() {
+    let machine = machine_with_shared_ranges();
+    let bytes = machine.write_snapshot(&sig()).expect("snapshot");
+    let image = read_machine(&bytes, &sig()).expect("read function rows");
+    let functions = &image.function_state.functions;
+    assert_eq!(functions.len(), 6, "two retained makers and four closures");
+    for rows in functions.chunks_exact(3) {
+        let [maker, first, last] = rows else {
+            unreachable!("three rows per defining crank")
+        };
+        assert_eq!(first.segment, last.segment);
+        assert_eq!(first.body_start, last.body_start);
+        assert_eq!(first.body_len, last.body_len);
+        assert_ne!(first.closures, last.closures);
+        assert_eq!(maker.segment, first.segment);
+        let outer_start = maker.body_start.expect("maker start");
+        let inner_start = first.body_start.expect("closure start");
+        assert!(outer_start < inner_start);
+        assert!(inner_start + first.body_len <= outer_start + maker.body_len);
+    }
+    assert_ne!(functions[1].segment, functions[4].segment);
+    assert_eq!(functions[1].body_start, functions[4].body_start);
+    assert_eq!(functions[1].body_len, functions[4].body_len);
+
+    const PROBE: &str = "var groups; groups[1](1) + ':' + groups[2](2) + ':' + \
+                         groups[4](3) + ':' + groups[5](4) + ':' + groups[0](30)(5)";
+    let dir = TempDir::new("ih-functions-shared-ranges");
+    let path = dir.join("heap.ihstore");
+    let expected = {
+        let mut store = FileStore::open(&path).expect("open");
+        let mut live = begin_store_session(machine, &sig(), &mut store)
+            .map_err(|(_, error)| error)
+            .expect("begin");
+        crank(live.machine_mut(), PROBE)
+    };
+    assert!(expected.0);
+    assert_eq!(expected.2, "11:22:16:27:35");
+
+    let mut blob = from_snapshot_bytes(&bytes, &sig()).expect("blob restore");
+    assert_eq!(crank(&mut blob, PROBE), expected);
+    let store = FileStore::open(path).expect("reopen");
+    let mut resumed = resume_from_store(&store, &sig()).expect("eager restore");
+    assert_eq!(crank(resumed.machine_mut(), PROBE), expected);
+}
+
+#[test]
+fn shared_range_rows_still_validate_later_owners() {
+    let machine = machine_with_shared_ranges();
+    let bytes = machine.write_snapshot(&sig()).expect("snapshot");
+    let mut image = read_machine(&bytes, &sig()).expect("read function rows");
+    let rows = &image.function_state.functions;
+    let [.., first, last] = rows.as_slice() else {
+        panic!("fixture must retain two closures from its second defining crank")
+    };
+    assert_eq!(
+        (last.segment, last.body_start, last.body_len),
+        (first.segment, first.body_start, first.body_len)
+    );
+    image.function_state.functions.last_mut().unwrap().owner = u32::MAX;
+    match from_snapshot_bytes(&write_machine_unchecked(&image), &sig()) {
+        Err(SnapshotError::Corrupt("slot index out of arena bounds")) => {}
+        Err(other) => panic!("wrong later-owner refusal: {other:?}"),
+        Ok(_) => panic!("a shared body must still require a valid owner for every row"),
+    }
 }
 
 #[test]
