@@ -38,6 +38,49 @@ Later growth leaves those indices absent.
 Include a trace comparison where an item is the last reference to a cold object.
 Keep older histories readable through their own declared profile and reader.
 
+## End-to-end owner selection
+
+The successor must attach to a committed history and publish a point delivery without
+reading the complete ordinary Array payload or walking its owner headers, item inventory,
+or per-owner reference summaries.
+Restore may select owners needed by retained roots and dependent records, such as a
+Promise combinator's result Array or an iterator helper's holder.
+Measure an unchanged Array observation and a publication that changes a selected Array,
+so that re-encoding an ordinary Array section on a dirty checkpoint cannot pass the gate.
+Vary unrelated owner count and unrelated item count independently.
+Account for explicit full-owner operations, full collection, and canonical export
+separately from point delivery.
+
+Resolve Array membership by owner at the committed head, including a present empty
+Array and a live instance without an Array row.
+Check membership through identity, property and prototype operations and after owner
+retirement or reuse.
+An Array with a changed prototype retains its Array identity.
+Restore branded Arguments through their existing semantics, including mapped cells,
+and reject inconsistent membership or dependent rows when they are validated.
+
+Under the same head, distinguish a present own index, a hole within length, and an
+index outside length.
+Check selected values, descriptor flags, and relevant heap references before guest use.
+Deleting a record that committed membership says is present must fault when selected.
+An independent keyed inventory or an equivalent checked proof can supply that distinction
+without scanning the selected owner's item list.
+For a layout that maintains a redundant projection, check a structurally valid item
+whose value differs from the committed value as well.
+Any selected fault must preserve the committed checkpoint, input frontier and outbox.
+
+Preserve the guest heap charge for untouched, edited, and retired owners without
+hydrating the ordinary owner inventory.
+On explicit collection, preserve exact reachability through cold Array items and
+rewrite or otherwise preserve surviving chunk references across compaction.
+An Array side row must not root a dead owner or keep its items alive after its owner
+is swept.
+If the collector uses page summaries, show that they retain every required target
+page after edits and retirement.
+Compare allocation-boundary behavior and liveness with a resident history across
+edits, truncation, collection, publication and restart.
+Include a cold item as an object's only strong edge and an item containing chunk data.
+
 ## Frozen guest witness
 
 Execute the same verified [Scripts](../../targets/native/fixtures/native-selective-arrays/inputs.json)
@@ -67,6 +110,12 @@ Grow it to length 8 and reopen again to verify that the removed items stay absen
 Record the actual store profile and layout for each run.
 Report Array headers visited, item rows decoded, bytes read, and exact slot body reads, by
 attachment, proof validation, delivery, and publication where supported.
+For the SQLite projection, count header, reference-summary, and item records as the
+production queries return them, including repeated reads and excluding missing join rows.
+Distinguish scalar seeks, ordered directory scans, full-owner reads, and publication
+aggregation, and report SQLite virtual-machine and full-scan steps alongside row counts.
+Record the item inputs counted by truncation separately from decoded item records.
+Exclude fixture diagnostics from the attach, delivery, and publication measurements.
 Count page reads that overlap an object's body separately from exact record reads.
 Include an unrelated Array with many items for the cross-owner point bound, and count
 unrelated items also within the selected Array.

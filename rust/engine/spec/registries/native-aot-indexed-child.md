@@ -106,6 +106,23 @@ only the storage path. Record separately whether VM attachment still loads the c
 section and whether a write rebuilds unrelated rows. The normal guest-path release gate
 requires bounded work at attachment, point access and publication.
 
+## Recovery on the object-filled Map
+
+Verify recovery on the same object-filled Map history at both published scales.
+Use two inputs that invoke the same captured counter and produce the fixed outputs above.
+At the first input, give the machine one fewer whole credit than its completed debit
+and require a fuel refusal after it reached the selected Map row.
+On reopen compare the previous heap, publication metadata and ordered output with the seed.
+Repeat the funded input, interrupt the writer after its writes and immediately before
+SQLite COMMIT, and make the same comparison.
+Retry from the recovered head and compare the receipt and output with an uninterrupted run.
+At the next input exit immediately after COMMIT, before reporting success to the consumer.
+A new process must find the second publication and its one new output, and recover the
+same captured value, frontier, and complete stored state as the uninterrupted run.
+The interrupted and acknowledged successors of one head each mint their own token.
+Check each proof and its references to that token before comparing their stored states.
+Keep database comparison and population verification outside the measured wake.
+
 ## Cold catalog control
 
 The retained frame uses the `child` artifact. The separately mapped `homeProbe`
