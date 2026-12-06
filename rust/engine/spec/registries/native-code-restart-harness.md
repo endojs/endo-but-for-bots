@@ -93,8 +93,12 @@ Freeze the count and exact expected failure site before a candidate run.
 
 ## Recovery and applicability
 
-Run precommit death, postcommit ambiguous acknowledgement, post-send retry and disposition,
-and the deliberately split outbox/heap transaction control with the AOT+M4 tuple.
+Run process exit before commit and loss of the local commit reply with the AOT+M4 tuple.
+Before the consumer records disposition, reopen twice and compare the pending output bytes,
+order and occurrence IDs. After the consumer records disposition, reopen and check which
+batches remain. This measures what the consumer can recover locally.
+The consumer owns dispatch and retry. Peer acknowledgements belong to the messaging protocol.
+Run the deliberately split outbox/heap transaction control on the same tuple.
 A valid isolated M3 test does not establish those outcomes on other layouts.
 Preserve a real legacy worker/store pair through attempts by the opposite reader; compare
 its durable bytes and demonstrate another normal legacy worker input and reopen.

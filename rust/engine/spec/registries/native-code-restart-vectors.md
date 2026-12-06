@@ -171,7 +171,8 @@ Use the [wire packet](native-aot-trial-packet.md) and
   across unsupported version and known-format corruption. Reopen the unmodified store
   under its own reader and repeat a real guest observation. Identify legacy worker,
   store tuple and build digest explicitly.
-- **F1-crash-matrix** binds precommit death, lost commit acknowledgement, post-send retry
-  with stable occurrence IDs, later disposition, and the torn tuple negative control to
-  the integrated new tuple. **F1-resume-job-short** uses the frozen 4,096-iteration loop
+- **F1-crash-matrix** covers process exit before commit, loss of the local commit reply,
+  stable pending output IDs on repeated reopen, consumer-recorded disposition and the
+  torn tuple control on the integrated new tuple.
+  **F1-resume-job-short** uses the frozen 4,096-iteration loop
   with the independently derived interior check and verifies B-only retry from A's prefix.
