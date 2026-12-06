@@ -4451,10 +4451,7 @@ impl Interp {
     }
 
     fn sort_s1_release(&mut self, outstanding: usize) {
-        let scratch = &mut self.meter.delivery.as_mut().unwrap().sort_scratch;
-        debug_assert!(outstanding <= *scratch);
-        if outstanding != *scratch {
-            *scratch = outstanding;
+        if self.restore_sort_scratch(outstanding) {
             observe_sort_s1!(SortS1Event::Release { outstanding });
         }
     }
@@ -4467,23 +4464,18 @@ impl Interp {
         capacity: usize,
         element_bytes: usize,
     ) -> Result<Vec<T>, Step> {
-        let heap_limit = || Step::Host(Halt::HeapExhausted);
-        let bytes = capacity.checked_mul(element_bytes).ok_or_else(heap_limit)?;
-        let outstanding = self.sort_s1_scratch();
-        let next = outstanding.checked_add(bytes).ok_or_else(heap_limit)?;
-        let admitted = next <= self.chunks.ceiling();
-        observe_sort_s1!(SortS1Event::Reserve {
-            site: _site,
-            bytes,
-            outstanding,
-            admitted,
-        });
-        if !admitted {
-            return Err(heap_limit());
-        }
-        let buffer = Self::reserved_vec(capacity)?;
-        self.meter.delivery.as_mut().unwrap().sort_scratch = next;
-        Ok(buffer)
+        self.reserve_sort_scratch(
+            capacity,
+            element_bytes,
+            |_bytes, _outstanding, _admitted| {
+                observe_sort_s1!(SortS1Event::Reserve {
+                    site: _site,
+                    bytes: _bytes,
+                    outstanding: _outstanding,
+                    admitted: _admitted,
+                });
+            },
+        )
     }
 
     fn sort_s1_string_units(

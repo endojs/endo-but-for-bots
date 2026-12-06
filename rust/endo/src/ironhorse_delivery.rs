@@ -157,7 +157,29 @@ impl Initializer {
 // delta. Each replayed dispatch may additionally select a point record.
 const MUTABLE_GROUP_WORK: u128 = 4 * 1024 * 1024 + 96 * 1024;
 const MUTABLE_POINT_WORK: u128 = 512;
-const SORT_DOMAIN: &str = "IH-M3-S1";
+
+#[derive(Clone, Copy)]
+enum StandaloneSchedule {
+    Baseline,
+    SortS1,
+    TypedSortT1,
+}
+
+impl StandaloneSchedule {
+    fn trial(self) -> Option<(&'static str, &'static [u8])> {
+        match self {
+            Self::Baseline => None,
+            Self::SortS1 => Some((
+                "IH-M3-S1",
+                include_bytes!("../../engine/spec/registries/native-sort-s1.md"),
+            )),
+            Self::TypedSortT1 => Some((
+                "IH-M3-T1",
+                include_bytes!("../../engine/spec/registries/native-typed-sort-t1.md"),
+            )),
+        }
+    }
+}
 
 /// An immutable catalog built by the trusted fixture owner before boot.
 pub struct Program {
@@ -165,7 +187,7 @@ pub struct Program {
     initializer: Option<Initializer>,
     entries: BTreeMap<String, Entry>,
     tag: u32,
-    sort_s1: bool,
+    standalone: StandaloneSchedule,
     identity: PublicationProfile,
 }
 
@@ -176,7 +198,24 @@ impl Program {
 
     /// Compile an ordinary delivery catalog with the experimental S1 sort schedule.
     pub fn compile_sort(scripts: &[(&str, &str)], tag: u32) -> Result<Self, Error> {
-        Self::compile_profile(scripts, tag, env!("IH_M3_SCHEDULE"), None, true)
+        Self::compile_profile(
+            scripts,
+            tag,
+            env!("IH_M3_SCHEDULE"),
+            None,
+            StandaloneSchedule::SortS1,
+        )
+    }
+
+    /// Compile an ordinary delivery catalog with the experimental T1 TypedArray sort schedule.
+    pub fn compile_typed_sort(scripts: &[(&str, &str)], tag: u32) -> Result<Self, Error> {
+        Self::compile_profile(
+            scripts,
+            tag,
+            env!("IH_M3_SCHEDULE"),
+            None,
+            StandaloneSchedule::TypedSortT1,
+        )
     }
 
     /// Compile a separate M4P1 catalog and its private, one-time initializer.
@@ -190,7 +229,7 @@ impl Program {
             tag,
             env!("IH_M3_SCHEDULE"),
             Some(Initializer::Indexed(Entry::compile(initializer)?)),
-            false,
+            StandaloneSchedule::Baseline,
         )
     }
 
@@ -206,7 +245,7 @@ impl Program {
             tag,
             env!("IH_M3_SCHEDULE"),
             Some(Initializer::Mutable(Entry::compile(initializer)?)),
-            false,
+            StandaloneSchedule::Baseline,
         )
     }
 
@@ -221,7 +260,7 @@ impl Program {
             tag,
             env!("IH_M3_SCHEDULE"),
             Some(Initializer::Cursor(Entry::compile(initializer)?)),
-            false,
+            StandaloneSchedule::Baseline,
         )
     }
 
@@ -237,7 +276,7 @@ impl Program {
             tag,
             env!("IH_M3_SCHEDULE"),
             Some(Initializer::Reference(Entry::compile(initializer)?)),
-            false,
+            StandaloneSchedule::Baseline,
         )
     }
 
@@ -258,7 +297,7 @@ impl Program {
         tag: u32,
         schedule: &str,
     ) -> Result<Self, Error> {
-        Self::compile_profile(scripts, tag, schedule, None, false)
+        Self::compile_profile(scripts, tag, schedule, None, StandaloneSchedule::Baseline)
     }
 
     fn compile_profile(
@@ -266,7 +305,7 @@ impl Program {
         tag: u32,
         schedule: &str,
         initializer: Option<Initializer>,
-        sort_s1: bool,
+        standalone: StandaloneSchedule,
     ) -> Result<Self, Error> {
         let boot = Entry::compile("lockdown();")?;
         let mut entries = BTreeMap::new();
@@ -278,12 +317,9 @@ impl Program {
         }
         let mut hash = Sha256::new();
         hash.update(b"IH-M3-1/strict-Script/lockdown/no-compiler/emit-u32/16.16-floor");
-        if sort_s1 {
-            field(&mut hash, SORT_DOMAIN.as_bytes());
-            field(
-                &mut hash,
-                include_bytes!("../../engine/spec/registries/native-sort-s1.md"),
-            );
+        if let Some((domain, registry)) = standalone.trial() {
+            field(&mut hash, domain.as_bytes());
+            field(&mut hash, registry);
         }
         if let Some(seed) = &initializer {
             hash.update(seed.domain().as_bytes());
@@ -361,7 +397,7 @@ impl Program {
             initializer,
             entries,
             tag,
-            sort_s1,
+            standalone,
             identity: hash.finalize().into(),
         })
     }
@@ -395,8 +431,8 @@ impl Program {
     }
 
     fn signature(&self, profile: PublicationProfile) -> Signature {
-        let domain = if self.sort_s1 {
-            SORT_DOMAIN
+        let domain = if let Some((domain, _)) = self.standalone.trial() {
+            domain
         } else {
             self.initializer
                 .as_ref()
@@ -517,7 +553,7 @@ enum ExecuteError {
 fn execute(
     session: &mut StoreSession,
     indexed: bool,
-    sort_s1: bool,
+    standalone: StandaloneSchedule,
     entry: &Entry,
     limits: DeliveryLimits,
     control: DeliveryControl,
@@ -530,11 +566,15 @@ fn execute(
     } else {
         let vm = session.machine_mut();
         vm.relink_native_delivery(&entry.code, &names)
-            .and_then(|code| {
-                if sort_s1 {
-                    vm.run_sort_delivery_controlled(code.into(), limits, control)
-                } else {
+            .and_then(|code| match standalone {
+                StandaloneSchedule::Baseline => {
                     vm.run_native_delivery_controlled(code.into(), limits, control)
+                }
+                StandaloneSchedule::SortS1 => {
+                    vm.run_sort_delivery_controlled(code.into(), limits, control)
+                }
+                StandaloneSchedule::TypedSortT1 => {
+                    vm.run_typed_sort_delivery_controlled(code.into(), limits, control)
                 }
             })
     };
@@ -923,7 +963,7 @@ impl<S: HeapStore> DeliveryMachine<S> {
             let replay = execute(
                 &mut session,
                 self.attach.is_some(),
-                self.program.sort_s1,
+                self.program.standalone,
                 &self.program.entries[&step.name],
                 step.limits,
                 DeliveryControl {
@@ -1004,7 +1044,7 @@ impl<S: HeapStore> DeliveryMachine<S> {
         let outcome = match execute(
             self.session.as_mut().unwrap(),
             self.attach.is_some(),
-            self.program.sort_s1,
+            self.program.standalone,
             entry,
             limits,
             control,

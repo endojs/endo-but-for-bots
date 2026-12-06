@@ -94,7 +94,6 @@
     "rust/engine/ironhorse-vm/src/interp/native_try.rs": "c2b1020f12a262f518c753e3490e5fc144cb0558",
     "rust/engine/ironhorse-vm/src/interp/natives/annex_b.rs": "54551796fd3a5bb0e2faf3a1ce9b4360469f5ebd",
     "rust/engine/ironhorse-vm/src/interp/natives/bigint.rs": "8805f8762c5c84e5b7b1aa59221805cadbd269cd",
-    "rust/engine/ironhorse-vm/src/interp/natives/buffer.rs": "d7bc54201af848fd1b54e7bad432501f8c051ef4",
     "rust/engine/ironhorse-vm/src/interp/natives/date.rs": "1ab95fdce2ed6a0307f210f5bbe5c57252c14626",
     "rust/engine/ironhorse-vm/src/interp/natives/intl.rs": "c1a08cba9703167574cc6e257bf3b1fcaede5d09",
     "rust/engine/ironhorse-vm/src/interp/natives/json.rs": "ace99698c55c8e5d1416008b170e7c018272568c",
@@ -1182,6 +1181,17 @@
         "IH-DLV-WORK-1"
       ]
     },
+    "rust/engine/ironhorse-vm/src/interp/natives/buffer.rs": {
+      "baseline_blob": "d7bc54201af848fd1b54e7bad432501f8c051ef4",
+      "owner": "ironhorse-vm",
+      "requirements": [
+        "IH-ACC-PROFILE-1",
+        "IH-ACC-RECEIPT-1",
+        "IH-DLV-IDENTITY-1",
+        "IH-DLV-ROLLBACK-1",
+        "IH-DLV-WORK-1"
+      ]
+    },
     "rust/engine/ironhorse-vm/src/interp/natives/collection.rs": {
       "baseline_blob": "51bd87bd968ff74891b0c90fa9a9486abbdfd876",
       "owner": "ironhorse-vm",
@@ -1249,6 +1259,16 @@
       "owner": "ironhorse-vm",
       "requirements": [
         "IH-ACC-RECEIPT-1",
+        "IH-DLV-WORK-1"
+      ]
+    },
+    "rust/engine/ironhorse-vm/src/interp/natives/typed_sort_t1.rs": {
+      "owner": "ironhorse-vm",
+      "requirements": [
+        "IH-ACC-PROFILE-1",
+        "IH-ACC-RECEIPT-1",
+        "IH-DLV-IDENTITY-1",
+        "IH-DLV-ROLLBACK-1",
         "IH-DLV-WORK-1"
       ]
     },
@@ -1603,6 +1623,7 @@
         "IH-ACC-PROFILE-1",
         "IH-DLV-IDENTITY-1",
         "IH-DLV-ROLLBACK-1",
+        "IH-DLV-WORK-1",
         "IH-MAP-EDIT-1",
         "IH-MAP-FORMAT-1",
         "IH-MAP-KEY-1",
@@ -1821,6 +1842,17 @@
         "IH-DLV-WORK-1"
       ]
     },
+    "rust/endo/tests/ironhorse_delivery/typed_sort.rs": {
+      "scope": "retained-review",
+      "owner": "M3 native TypedArray sort trial",
+      "requirements": [
+        "IH-ACC-PROFILE-1",
+        "IH-ACC-RECEIPT-1",
+        "IH-DLV-IDENTITY-1",
+        "IH-DLV-ROLLBACK-1",
+        "IH-DLV-WORK-1"
+      ]
+    },
     "rust/endo/tests/ironhorse_delivery_boundaries.rs": {
       "scope": "retained-review",
       "owner": "Endo IronHorse adapter",
@@ -2014,6 +2046,14 @@
       "requirements": [
         "IH-ACC-RECEIPT-1",
         "IH-DLV-ROLLBACK-1",
+        "IH-DLV-WORK-1"
+      ]
+    },
+    "rust/engine/ironhorse-vm/tests/fixtures/typed_sort_t1.rs": {
+      "scope": "retained-review",
+      "owner": "M3 native TypedArray sort trial",
+      "requirements": [
+        "IH-ACC-RECEIPT-1",
         "IH-DLV-WORK-1"
       ]
     },
@@ -2218,6 +2258,17 @@
         "IH-RSM-PROXY-1"
       ],
       "scope": "retained-review"
+    },
+    "rust/engine/spec/registries/native-typed-sort-t1.md": {
+      "scope": "retained-review",
+      "owner": "M3 native TypedArray sort trial",
+      "requirements": [
+        "IH-ACC-PROFILE-1",
+        "IH-ACC-RECEIPT-1",
+        "IH-DLV-IDENTITY-1",
+        "IH-DLV-ROLLBACK-1",
+        "IH-DLV-WORK-1"
+      ]
     },
     "rust/engine/targets/native/aot.py": {
       "scope": "retained-review",
@@ -2511,6 +2562,39 @@
     "rust/engine/targets/native/fixtures/native-sort-s1/oracle.rs": {
       "scope": "retained-review",
       "owner": "M3 native sort trial",
+      "requirements": [
+        "IH-ACC-PROFILE-1",
+        "IH-ACC-RECEIPT-1",
+        "IH-DLV-IDENTITY-1",
+        "IH-DLV-ROLLBACK-1",
+        "IH-DLV-WORK-1"
+      ]
+    },
+    "rust/engine/targets/native/fixtures/native-typed-sort-t1/oracle.rs": {
+      "scope": "retained-review",
+      "owner": "M3 native TypedArray sort trial",
+      "requirements": [
+        "IH-ACC-PROFILE-1",
+        "IH-ACC-RECEIPT-1",
+        "IH-DLV-IDENTITY-1",
+        "IH-DLV-ROLLBACK-1",
+        "IH-DLV-WORK-1"
+      ]
+    },
+    "rust/engine/targets/native/fixtures/native-typed-sort-t1/packet.sha256": {
+      "scope": "retained-review",
+      "owner": "M3 native TypedArray sort trial",
+      "requirements": [
+        "IH-ACC-PROFILE-1",
+        "IH-ACC-RECEIPT-1",
+        "IH-DLV-IDENTITY-1",
+        "IH-DLV-ROLLBACK-1",
+        "IH-DLV-WORK-1"
+      ]
+    },
+    "rust/engine/targets/native/fixtures/native-typed-sort-t1/submission.sha256": {
+      "scope": "retained-review",
+      "owner": "M3 native TypedArray sort trial",
       "requirements": [
         "IH-ACC-PROFILE-1",
         "IH-ACC-RECEIPT-1",

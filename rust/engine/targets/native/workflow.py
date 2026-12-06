@@ -23,6 +23,9 @@ DELIVERY_GENERATED = {
     )
 }
 SORT_ORACLE = "rust/engine/targets/native/fixtures/native-sort-s1/oracle.rs"
+# Schedule and independent prices frozen at 9656ec82d.
+TYPED_SORT_ORACLE = "rust/engine/targets/native/fixtures/native-typed-sort-t1/oracle.rs"
+TYPED_SORT_CONTRACT = "registries/native-typed-sort-t1"
 ARRAY_ORACLE = "rust/engine/targets/native/fixtures/native-array-item-attributes/oracle.rs"
 REACTION_CASE = "reaction_work::frozen_promise_reaction_price_survives_replay_and_reopen"
 REACTION_FIXTURES = "rust/engine/targets/native/fixtures/native-reaction-work"
@@ -38,7 +41,40 @@ ARRAY_SOURCE_CASES = {
     "array_sources::constructor_reads_every_index",
     "array_sources::push_creates_ordinary_items",
 }
-BOUNDARY_CASES = ARRAY_SOURCE_CASES | {
+TYPED_SORT_EXTENTS = "value::dirty_tests::typed_sort_subrange_loads_and_dirties_only_covering_extents"
+TYPED_SORT_UNIT_PREFIX = "interp::natives::buffer::typed_sort_t1::typed_sort_t1_tests::"
+TYPED_SORT_UNIT_CASES = {
+    TYPED_SORT_UNIT_PREFIX + case for case in (
+        "scheduled_work", "first_refused_charge", "linear_block_cancellation",
+        "scratch_ceiling_after_fuel", "raw_record_order_and_nan_bytes",
+    )
+}
+TYPED_SORT_UNIT_SOURCES = {
+    TYPED_SORT_EXTENTS: f"{VM}/src/value.rs",
+    **dict.fromkeys(TYPED_SORT_UNIT_CASES, f"{VM}/tests/fixtures/typed_sort_t1.rs"),
+}
+TYPED_SORT_UNIT_HELPERS = [f"{VM}/src/{path}" for path in (
+    "interp/natives/buffer.rs", "interp/natives/typed_sort_t1.rs", "interp/admission.rs",
+    "interp/delivery.rs", "value.rs",
+)]
+TYPED_SORT_REQUIREMENTS = {
+    "IH-ACC-PROFILE-1": {"typed_sort::profile_isolation"},
+    "IH-ACC-RECEIPT-1": {
+        "typed_sort::price_and_fuel_matrix", "typed_sort::callable_comparator_control",
+        TYPED_SORT_UNIT_PREFIX + "scheduled_work", TYPED_SORT_UNIT_PREFIX + "first_refused_charge",
+        TYPED_SORT_UNIT_PREFIX + "scratch_ceiling_after_fuel",
+    },
+    "IH-DLV-IDENTITY-1": {"typed_sort::profile_isolation"},
+    "IH-DLV-ROLLBACK-1": {"typed_sort::staged_replay_commit_and_abort"},
+    "IH-DLV-WORK-1": {
+        "typed_sort::price_and_fuel_matrix", "typed_sort::element_bytes_views_and_aliases",
+        "typed_sort::callable_comparator_control", "typed_sort::staged_replay_commit_and_abort",
+        TYPED_SORT_EXTENTS,
+    } | TYPED_SORT_UNIT_CASES,
+}
+TYPED_SORT_CASES = set().union(*TYPED_SORT_REQUIREMENTS.values())
+TYPED_SORT_BOUNDARY_CASES = TYPED_SORT_CASES - TYPED_SORT_UNIT_SOURCES.keys()
+BOUNDARY_CASES = ARRAY_SOURCE_CASES | TYPED_SORT_BOUNDARY_CASES | {
     REACTION_CASE,
     "array_attributes::assignment_survives_publication",
     "sort_s1::price_matrix", "sort_s1::observable_coercions",
@@ -56,7 +92,7 @@ BOUNDARY_CASES = ARRAY_SOURCE_CASES | {
     "matched_emit::matched_emit_margins_survive_sqlite_reopen",
     "relink_admission::a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation",
 }
-DELIVERY_CASES = BOUNDARY_CASES | {
+DELIVERY_CASES = BOUNDARY_CASES | TYPED_SORT_CASES | {
     "interp::natives::array::sort_s1_tests::interruption_points",
     "interp::natives::array::sort_s1_tests::native_prices",
     "interp::natives::array::sort_s1_tests::scratch_lifetime",
@@ -289,10 +325,10 @@ def digest(path):
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
-def audit_packet(oracle, contract, label):
+def audit_packet(oracle, contract, label, extras=("interface.md",)):
     directory = (ROOT / oracle).parent
     for manifest, paths in (
-        ("packet.sha256", ["interface.md", f"../../../../spec/{contract}.md"]),
+        ("packet.sha256", [*extras, f"../../../../spec/{contract}.md"]),
         ("submission.sha256", ["oracle.rs"]),
     ):
         expected = [f"{digest(directory / path)}  {path}" for path in paths]
@@ -302,6 +338,10 @@ def audit_packet(oracle, contract, label):
 
 def audit_sort_packet():
     audit_packet(SORT_ORACLE, "registries/native-sort-s1", "S1")
+
+
+def audit_typed_sort_packet():
+    audit_packet(TYPED_SORT_ORACLE, TYPED_SORT_CONTRACT, "T1", extras=())
 
 
 def audit_array_packet():
@@ -421,6 +461,10 @@ def audit_recipe(recipe, owned, witness_modes=MODES, review=None):
     require({req for req, cases in delivery.items() if REACTION_CASE in cases} == {
         "IH-ACC-RECEIPT-1", "IH-DLV-QUIESCENCE-1", "IH-DLV-ROLLBACK-1", "IH-DLV-WORK-1",
     }, "incorrect Promise reaction witness mapping")
+    require({
+        req: set(cases) & TYPED_SORT_CASES
+        for req, cases in delivery.items() if TYPED_SORT_CASES.intersection(cases)
+    } == TYPED_SORT_REQUIREMENTS, "incorrect TypedArray sort witness mapping")
     map_controls = [
         obligation["map_controls"] for obligation in requirements.values()
         if "map_controls" in obligation
@@ -573,6 +617,8 @@ def audit_witnesses(recipe, mode):
                                     source=f"rust/endo/tests/ironhorse_delivery/{module}.rs")
                     if module == "sort_s1":
                         expected["helpers"].append(SORT_ORACLE)
+                    if module == "typed_sort":
+                        expected["helpers"].append(TYPED_SORT_ORACLE)
                     if module == "array_attributes":
                         expected["helpers"].append(ARRAY_ORACLE)
                     if name == REACTION_CASE:
@@ -603,6 +649,17 @@ def audit_witnesses(recipe, mode):
                     "lock": "rust/engine/Cargo.lock", "package": "ironhorse-vm",
                     "features": ["consensus", "native-view-harden"], "suite": "ironhorse_vm",
                 }, f"{name}: S1 interruption configuration changed")
+            if name in TYPED_SORT_UNIT_SOURCES:
+                expected = {
+                    "case": name, "kind": "lib", "cwd": "rust/engine",
+                    "source": TYPED_SORT_UNIT_SOURCES[name],
+                    "target_source": f"{VM}/src/lib.rs", "manifest": "rust/engine/Cargo.toml",
+                    "lock": "rust/engine/Cargo.lock", "package": "ironhorse-vm",
+                    "features": ["consensus", "native-view-harden"], "suite": "ironhorse_vm",
+                }
+                if name in TYPED_SORT_UNIT_CASES:
+                    expected["helpers"] = TYPED_SORT_UNIT_HELPERS
+                require(witness == expected, f"{name}: T1 unit configuration changed")
             if witness["package"] == "ironhorse-vm":
                 require(witness["features"] == ["consensus", "native-view-harden"],
                         f"{name}: VM delivery configuration changed")
@@ -780,6 +837,7 @@ def native_recipe():
 
 def load(witness_modes=MODES):
     audit_sort_packet()
+    audit_typed_sort_packet()
     audit_array_packet()
     audit_reaction_packet()
     inventory = read_json(NATIVE / "ownership.json")

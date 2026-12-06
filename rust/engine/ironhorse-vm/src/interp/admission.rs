@@ -325,6 +325,37 @@ impl Interp {
         Self::reserved_vec(capacity).unwrap_or_else(|_| crate::value::host_allocation_failed())
     }
 
+    /// Outstanding sort scratch is independent of the chunk arena's current
+    /// live usage. The caller settles fuel first and releases the reservation
+    /// once the vector is dropped, including on a refused work check.
+    pub(super) fn reserve_sort_scratch<T>(
+        &mut self,
+        capacity: usize,
+        element_bytes: usize,
+        observe: impl FnOnce(usize, usize, bool),
+    ) -> Result<Vec<T>, Step> {
+        let heap_limit = || Step::Host(Halt::HeapExhausted);
+        let bytes = capacity.checked_mul(element_bytes).ok_or_else(heap_limit)?;
+        let outstanding = self.meter.delivery.as_ref().unwrap().sort_scratch;
+        let next = outstanding.checked_add(bytes).ok_or_else(heap_limit)?;
+        let admitted = next <= self.chunks.ceiling();
+        observe(bytes, outstanding, admitted);
+        if !admitted {
+            return Err(heap_limit());
+        }
+        let buffer = Self::reserved_vec(capacity)?;
+        self.meter.delivery.as_mut().unwrap().sort_scratch = next;
+        Ok(buffer)
+    }
+
+    pub(super) fn restore_sort_scratch(&mut self, outstanding: usize) -> bool {
+        let scratch = &mut self.meter.delivery.as_mut().unwrap().sort_scratch;
+        debug_assert!(outstanding <= *scratch);
+        let changed = outstanding != *scratch;
+        *scratch = outstanding;
+        changed
+    }
+
     /// Materialize a capacity already admitted by `reserve_units` or a chunk
     /// admission check. Host allocator refusal is also an execution halt, but
     /// not the ceiling's: it is `HostAllocationFailed`, never `HeapExhausted`.

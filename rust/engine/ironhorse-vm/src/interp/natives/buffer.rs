@@ -1,6 +1,9 @@
 //! ArrayBuffer, TypedArray, DataView, and Atomics native algorithms.
 use super::super::*;
 
+#[path = "typed_sort_t1.rs"]
+mod typed_sort_t1;
+
 impl Interp {
     /// The ArrayBuffer instance a receiver names (XS's
     /// `fxCheckArrayBufferInstance`), or `None` when the receiver is not an
@@ -1334,6 +1337,10 @@ impl Interp {
         if custom && !self.is_callable_value(compare) {
             return Err(self.catchable_type_error_msg("compare: not a function".into()));
         }
+        if !custom && self.typed_sort_t1_enabled() {
+            self.typed_sort_t1(typed_array, typed_array, length)?;
+            return Ok(this);
+        }
         let mut values = self.reserve_work_scratch(length as usize)?;
         for index in 0..length {
             values.push(if typed_array.kind <= 1 {
@@ -1500,6 +1507,10 @@ impl Interp {
                 }
                 let (source, length) = self.validate_typed_array(this)?;
                 let (result, target) = self.typed_array_create_same_type(code, source, length)?;
+                if (argc == 0 || compare.kind == Kind::Undefined) && self.typed_sort_t1_enabled() {
+                    self.typed_sort_t1(source, target, length)?;
+                    return Ok(result);
+                }
                 self.typed_array_copy_same_type(source, 0, target, 0, length);
                 // Sorting the copy reads the same values in the same order
                 // as sorting a list read from the receiver, and only writes

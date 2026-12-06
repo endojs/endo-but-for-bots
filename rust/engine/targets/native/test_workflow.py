@@ -310,6 +310,14 @@ class InventoryTests(unittest.TestCase):
         with self.assertRaisesRegex(workflow.GateError, "required delivery controls missing"):
             workflow.audit_recipe(recipe, self.inventory["owned_paths"])
 
+    def test_typed_sort_witness_requires_the_correct_obligation(self):
+        recipe = copy.deepcopy(self.recipe)
+        recipe["requirements"]["IH-ACC-RECEIPT-1"]["delivery"].remove(
+            "typed_sort::price_and_fuel_matrix"
+        )
+        with self.assertRaisesRegex(workflow.GateError, "incorrect TypedArray sort witness mapping"):
+            workflow.audit_recipe(recipe, self.inventory["owned_paths"])
+
     def test_delivery_feature_drift(self):
         recipe = {"delivery": {"prefix_rollback":
                   copy.deepcopy(self.recipe["delivery"]["prefix_rollback"])}}
@@ -320,6 +328,7 @@ class InventoryTests(unittest.TestCase):
     def test_boundary_witness_retains_independent_and_runtime_inputs(self):
         for name in ("array_attributes::assignment_survives_publication",
                      "sort_s1::price_matrix",
+                     "typed_sort::price_and_fuel_matrix",
                      workflow.REACTION_CASE,
                      "interp::natives::array::sort_s1_tests::scratch_lifetime"):
             witness = copy.deepcopy(self.recipe["delivery"][name])
@@ -335,6 +344,15 @@ class InventoryTests(unittest.TestCase):
                 workflow, "digest", lambda path: "changed" if path.name == name else original(path)
             ), self.assertRaisesRegex(workflow.GateError, "S1 frozen input changed"):
                 workflow.audit_sort_packet()
+
+    def test_typed_sort_packet_detects_drift(self):
+        workflow.audit_typed_sort_packet()
+        original = workflow.digest
+        for name in ("native-typed-sort-t1.md", "oracle.rs"):
+            with self.subTest(name=name), patch.object(
+                workflow, "digest", lambda path: "changed" if path.name == name else original(path)
+            ), self.assertRaisesRegex(workflow.GateError, "T1 frozen input changed"):
+                workflow.audit_typed_sort_packet()
 
     def test_array_packet_detects_drift(self):
         workflow.audit_array_packet()

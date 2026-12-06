@@ -2960,12 +2960,34 @@ impl ChunkArena {
         off: ChunkOffset,
         range: std::ops::Range<usize>,
     ) -> Option<ChunkSlice<'_>> {
+        let bytes = self.payload_byte_range(off, range)?;
+        Some(self.view(bytes.start, bytes.end))
+    }
+
+    fn payload_byte_range(
+        &self,
+        off: ChunkOffset,
+        range: std::ops::Range<usize>,
+    ) -> Option<std::ops::Range<usize>> {
         if range.start > range.end || range.end > self.len_of(off) {
             return None;
         }
         let start = (off.0 as usize).checked_add(range.start)?;
         let end = (off.0 as usize).checked_add(range.end)?;
-        Some(self.view(start, end))
+        Some(start..end)
+    }
+
+    /// Fault and dirty the extents covering the requested write. A partial
+    /// overwrite requires the old bytes on both sides within those extents.
+    pub(crate) fn payload_range_mut(
+        &mut self,
+        off: ChunkOffset,
+        range: std::ops::Range<usize>,
+    ) -> Option<&mut [u8]> {
+        let bytes = self.payload_byte_range(off, range)?;
+        self.ensure_range_resident(bytes.start, bytes.end);
+        self.mark_dirty_range(bytes.start, bytes.end);
+        Some(&mut self.bytes_mut()[bytes])
     }
 
     /// The whole payload of the block at `off`, using its stored length.
@@ -2984,14 +3006,8 @@ impl ChunkArena {
     /// not leave placeholder bytes beside fresh ones.
     #[inline]
     pub fn slice_mut(&mut self, off: ChunkOffset, len: usize) -> &mut [u8] {
-        assert!(
-            len <= self.len_of(off),
-            "mutable chunk slice exceeds allocation"
-        );
-        let start = off.0 as usize;
-        self.ensure_range_resident(start, start + len);
-        self.mark_dirty_range(start, start + len);
-        &mut self.bytes_mut()[start..start + len]
+        self.payload_range_mut(off, 0..len)
+            .expect("mutable chunk slice exceeds allocation")
     }
 
     /// Check that non-null references name allocated payload boundaries with
@@ -3853,6 +3869,51 @@ mod dirty_tests {
         c.clear_dirty();
         c.slice_mut(off, 4)[0] = b'z';
         assert_eq!(c.dirty_extents(), vec![1]);
+    }
+
+    #[test]
+    fn typed_sort_subrange_loads_and_dirties_only_covering_extents() {
+        struct Source {
+            bytes: Vec<u8>,
+            reads: RefCell<Vec<u32>>,
+        }
+        impl PageSource for Source {
+            fn slot_page(&self, _: u32) -> Vec<Slot> {
+                unreachable!()
+            }
+            fn chunk_extent(&self, extent: u32) -> Vec<u8> {
+                self.reads.borrow_mut().push(extent);
+                let width = CHUNK_EXTENT_BYTES as usize;
+                let start = extent as usize * width;
+                self.bytes[start..(start + width).min(self.bytes.len())].to_vec()
+            }
+        }
+
+        let width = CHUNK_EXTENT_BYTES as usize;
+        let mut seed = ChunkArena::new();
+        let len = 5 * width;
+        let data = seed.alloc(&vec![0xa5; len]);
+        let source = Rc::new(Source {
+            bytes: seed.raw_vec(),
+            reads: RefCell::new(Vec::new()),
+        });
+        let mut arena = ChunkArena::lazy_from_parts(source.bytes.len(), source.clone());
+        assert!(arena.payload_range_mut(data, len..len).unwrap().is_empty());
+        assert!(arena.payload_range_mut(data, len..len + 1).is_none());
+        assert!(arena.dirty_extents().is_empty());
+        assert_eq!(*source.reads.borrow(), [0]); // Header only.
+
+        let at = 3 * width - data.0 as usize - 1;
+        arena
+            .payload_range_mut(data, at..at + 2)
+            .unwrap()
+            .copy_from_slice(&[4, 5]);
+        assert_eq!(*source.reads.borrow(), [0, 2, 3]);
+        assert_eq!(arena.dirty_extents(), [2, 3]);
+        assert_eq!(
+            &*arena.payload_range(data, at - 1..at + 3).unwrap(),
+            &[0xa5, 4, 5, 0xa5]
+        );
     }
 
     #[test]

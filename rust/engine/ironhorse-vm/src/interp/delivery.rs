@@ -129,11 +129,18 @@ pub fn delivery_copy_debit(length: u64) -> Option<u64> {
         .checked_add(8_u64.checked_mul(length.div_ceil(8))?)
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum DeliverySchedule {
+    Baseline,
+    SortS1,
+    TypedSortT1,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct DeliveryRuntime {
     limits: DeliveryLimits,
     control: DeliveryControl,
-    sort_s1: bool,
+    schedule: DeliverySchedule,
     pub(crate) sort_scratch: usize,
     pub(super) dispatch_start: u64,
     pub(crate) raw: u128,
@@ -151,12 +158,12 @@ impl DeliveryRuntime {
         limits: DeliveryLimits,
         control: DeliveryControl,
         dispatch_start: u64,
-        sort_s1: bool,
+        schedule: DeliverySchedule,
     ) -> Self {
         Self {
             limits,
             control,
-            sort_s1,
+            schedule,
             sort_scratch: 0,
             dispatch_start,
             raw: 0,
@@ -170,7 +177,11 @@ impl DeliveryRuntime {
     }
 
     pub(crate) fn sort_s1(&self) -> bool {
-        self.sort_s1
+        self.schedule == DeliverySchedule::SortS1
+    }
+
+    pub(crate) fn typed_sort_t1(&self) -> bool {
+        self.schedule == DeliverySchedule::TypedSortT1
     }
 
     pub(crate) fn charge(&mut self, raw: u128) {
@@ -405,7 +416,7 @@ impl Interp {
         limits: DeliveryLimits,
         control: DeliveryControl,
     ) -> Result<DeliveryOutcome, DeliveryError> {
-        self.run_native_delivery_core(code, limits, control, None, false)
+        self.run_native_delivery_core(code, limits, control, None, DeliverySchedule::Baseline)
     }
 
     /// Run a standalone delivery under the experimental S1 sort schedule.
@@ -416,7 +427,18 @@ impl Interp {
         limits: DeliveryLimits,
         control: DeliveryControl,
     ) -> Result<DeliveryOutcome, DeliveryError> {
-        self.run_native_delivery_core(code, limits, control, None, true)
+        self.run_native_delivery_core(code, limits, control, None, DeliverySchedule::SortS1)
+    }
+
+    /// Run a standalone delivery under the experimental T1 TypedArray sort schedule.
+    /// The trusted catalog must bind this schedule to publication and replay.
+    pub fn run_typed_sort_delivery_controlled(
+        &mut self,
+        code: Rc<[u8]>,
+        limits: DeliveryLimits,
+        control: DeliveryControl,
+    ) -> Result<DeliveryOutcome, DeliveryError> {
+        self.run_native_delivery_core(code, limits, control, None, DeliverySchedule::TypedSortT1)
     }
 
     /// Link and run a delivery for the trusted owner of these indexed arenas.
@@ -439,7 +461,13 @@ impl Interp {
             )));
         }
         let code = self.relink_native_delivery_core(bytecode, names, Some(store_fault))?;
-        self.run_native_delivery_core(Rc::from(code), limits, control, Some(store_fault), false)
+        self.run_native_delivery_core(
+            Rc::from(code),
+            limits,
+            control,
+            Some(store_fault),
+            DeliverySchedule::Baseline,
+        )
     }
 
     fn run_native_delivery_core(
@@ -448,7 +476,7 @@ impl Interp {
         limits: DeliveryLimits,
         control: DeliveryControl,
         store_fault: Option<StoreFaultCheck>,
-        sort_s1: bool,
+        schedule: DeliverySchedule,
     ) -> Result<DeliveryOutcome, DeliveryError> {
         let refuse = |halt| Err(DeliveryError::Admission(halt));
         if limits.fuel > MAX_FUEL {
@@ -486,7 +514,7 @@ impl Interp {
             limits,
             control,
             self.n_dispatched,
-            sort_s1,
+            schedule,
         )));
         self.last_crank_completed = false;
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -706,7 +734,7 @@ mod tests {
             },
             DeliveryControl::default(),
             0,
-            false,
+            DeliverySchedule::Baseline,
         )
     }
 

@@ -704,6 +704,8 @@ mod reaction_work;
 mod relink_admission;
 #[path = "ironhorse_delivery/sort_s1.rs"]
 mod sort_s1;
+#[path = "ironhorse_delivery/typed_sort.rs"]
+mod typed_sort;
 
 #[cfg(feature = "publication-test-hooks")]
 #[path = "ironhorse_delivery/boundary.rs"]
