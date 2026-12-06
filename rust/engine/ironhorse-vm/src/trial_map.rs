@@ -1,5 +1,7 @@
 //! Experimental native storage seam for append-ordered strong Maps.
 //! Keys are Number or object identity. Entry slots cannot hold chunk offsets.
+pub mod successor;
+
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::rc::Rc;

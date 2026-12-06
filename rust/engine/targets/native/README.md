@@ -98,8 +98,10 @@ isolation, independent evidence and qualification.
 
 ## Record native Map controls
 
-The [M4 controls recipe](recipes/native-map-controls.json) registers 32 exact VM, SQLite and
+The [M4 controls recipe](recipes/native-map-controls.json) registers 41 exact VM, SQLite and
 Endo cases for record isolation, staged edits and retry, compatibility and retained-edge tracing.
+Nine controls run the standalone Number edit model with an indexed test source.
+They do not establish durable editing in the consumer.
 The indexed publication controls include six paired independent checks, transaction faults
 and a release-mode matrix with fourteen fresh probe processes.
 The matrix checks cross-scale slot counts, fuel and selected records through publication.

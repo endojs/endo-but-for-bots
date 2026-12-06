@@ -318,3 +318,14 @@ Start independent tests with the E2 sparse-order and coalescing vectors and an i
 sorted live-row model. Also record ordered deltas, reference projection counts, stale and
 malformed source responses, every refusal state, clear after abandoned edits, two-owner
 aggregate call pressure, header-only publication and fresh-Group replay equivalence.
+
+## Adverse model controls
+
+Reject committed Number payloads whose NaN bits differ from the VM's canonical
+encoding, and reject a stored negative-zero key before it can reach an iterator.
+Accept transient negative-zero keys and preserve negative-zero values.
+At attach require aggregate physical row count to cover all live owner counts.
+At a full history, a delete can make room for an append in a second owner.
+A subsequent clear of the first owner would retain the formerly deleted base row.
+Refuse that clear before charging if the other append would then overflow the inventory.
+Rebuild the accepted changes against the same base after abandoning a tentative clear.

@@ -163,8 +163,8 @@ It does not exercise IronHorse. The full consumer publication, exact tracing,
 memory, physical work and compatibility gates stay open.
 
 A second Sol author received the model interface, draft vectors and existing public Slot
-and key declarations. The first [seven Rust checks](../../ironhorse-vm/tests/number_overlay.rs)
-have SHA-256 `c6062af2058ebfc3c2ebddac98c9116d36838928bd19db5bb0439525504d91d2`.
+and key declarations. The [first seven Rust checks](../../ironhorse-vm/tests/number_overlay.rs) at
+`b88fe77e0` have SHA-256 `c6062af2058ebfc3c2ebddac98c9116d36838928bd19db5bb0439525504d91d2`.
 They [failed to compile](../../targets/native/evidence/m4/red/overlay.txt) before the
 successor module existed.
 The fake source controls record projection requests and simulate locator checks.
@@ -172,3 +172,16 @@ A real reference lifetime, a measured allocation limit and a complete writer req
 separate evidence.
 The fixed row weight makes both history ceilings coincide.
 The attempt ceiling also prevents independently overrunning the private reservation.
+
+
+The [first run](../../targets/native/evidence/m4/overlay-first.txt) passed all seven.
+The check author's initial source scanned its small reference rows for each seek.
+After review, the fixture builds two indexes before attachment and uses point and range
+lookups for the measured calls.
+The expected-order model retains its independent full comparison.
+A [malformed Number check](../../targets/native/evidence/m4/red/overlay-numbers.txt)
+exposed acceptance of a stored negative-zero key.
+Check the stored key separately from its canonical point index.
+Keep signed zero in values and reject noncanonical stored NaNs.
+The additional cross-owner clear case checks the full retained inventory and fresh replay
+without granting any authority to persist this model.

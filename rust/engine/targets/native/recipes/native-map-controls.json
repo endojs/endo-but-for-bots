@@ -33,6 +33,7 @@
     },
     "IH-MAP-KEY-1": {
       "map_controls": [
+        "malformed_stored_numbers_and_short_inventory_fail_closed",
         "number_keys_undefined_and_reference_projection",
         "same_value_zero_and_identity_survive_cold_resume",
         "selected_corruption_and_source_faults_preserve_state"
@@ -46,6 +47,7 @@
         "indexed::map_pub_rollback",
         "indexed::map_pub_rollback_inspect",
         "number_keys_undefined_and_reference_projection",
+        "rejected_clear_keeps_the_other_owner_and_replay_matches",
         "replacement_append_and_iterator_progress_commit_together_or_rewind",
         "retained_history_ceiling_and_capacity_are_checked_before_debit",
         "retiring_last_owner_survives_close_and_commit_failure",
@@ -58,6 +60,7 @@
       "map_controls": [
         "conversion_refuses_a_historical_map_cursor",
         "delta_action_cap_and_long_mask_have_independent_bounds",
+        "rejected_clear_keeps_the_other_owner_and_replay_matches",
         "replacement_append_and_iterator_progress_commit_together_or_rewind",
         "selected_corruption_and_source_faults_preserve_state",
         "sparse_masks_deltas_and_fresh_group_match_an_ordered_model",
@@ -499,6 +502,18 @@
       "suite": "ironhorse_vm",
       "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
     },
+    "malformed_stored_numbers_and_short_inventory_fail_closed": {
+      "case": "malformed_stored_numbers_and_short_inventory_fail_closed",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/number_overlay.rs",
+      "suite": "number_overlay"
+    },
     "number_keys_undefined_and_reference_projection": {
       "case": "number_keys_undefined_and_reference_projection",
       "cwd": "rust/engine",
@@ -540,6 +555,18 @@
       "suite": "ironhorse_store_sqlite",
       "kind": "lib",
       "target_source": "rust/endo/ironhorse-store-sqlite/src/lib.rs"
+    },
+    "rejected_clear_keeps_the_other_owner_and_replay_matches": {
+      "case": "rejected_clear_keeps_the_other_owner_and_replay_matches",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/number_overlay.rs",
+      "suite": "number_overlay"
     },
     "replacement_append_and_iterator_progress_commit_together_or_rewind": {
       "case": "replacement_append_and_iterator_progress_commit_together_or_rewind",

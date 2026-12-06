@@ -1,0 +1,15 @@
+   Compiling ironhorse-vm v0.0.2 (/Users/xyz/.codex/worktrees/fb3d/endo2/rust/engine/ironhorse-vm)
+   Compiling ironhorse-runtime v0.0.2 (/Users/xyz/.codex/worktrees/fb3d/endo2/rust/engine/ironhorse-runtime)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.55s
+     Running tests/number_overlay.rs (target/debug/deps/number_overlay-42be6b3d1410880d)
+
+running 7 tests
+test number_keys_undefined_and_reference_projection ... ok
+test retained_history_ceiling_and_capacity_are_checked_before_debit ... ok
+test selected_corruption_and_source_faults_preserve_state ... ok
+test terminal_cursor_and_counter_boundaries ... ok
+test sparse_masks_deltas_and_fresh_group_match_an_ordered_model ... ok
+test aggregate_call_and_delta_byte_caps_and_header_only_update ... ok
+test delta_action_cap_and_long_mask_have_independent_bounds ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s

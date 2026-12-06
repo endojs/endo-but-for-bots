@@ -1,0 +1,30 @@
+   Compiling ironhorse-vm v0.0.2 (/Users/xyz/.codex/worktrees/fb3d/endo2/rust/engine/ironhorse-vm)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.69s
+     Running tests/number_overlay.rs (target/debug/deps/number_overlay-42be6b3d1410880d)
+
+running 9 tests
+test number_keys_undefined_and_reference_projection ... ok
+test retained_history_ceiling_and_capacity_are_checked_before_debit ... ok
+test terminal_cursor_and_counter_boundaries ... ok
+test malformed_stored_numbers_and_short_inventory_fail_closed ... FAILED
+test rejected_clear_keeps_the_other_owner_and_replay_matches ... ok
+test sparse_masks_deltas_and_fresh_group_match_an_ordered_model ... ok
+test selected_corruption_and_source_faults_preserve_state ... ok
+test aggregate_call_and_delta_byte_caps_and_header_only_update ... ok
+test delta_action_cap_and_long_mask_have_independent_bounds ... ok
+
+failures:
+
+---- malformed_stored_numbers_and_short_inventory_fail_closed stdout ----
+
+thread 'malformed_stored_numbers_and_short_inventory_fail_closed' (128738472) panicked at ironhorse-vm/tests/number_overlay.rs:834:9:
+assertion failed: matches!(group.point(7, key), Err(Error::Source(SourceFault::Corrupt)))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    malformed_stored_numbers_and_short_inventory_fail_closed
+
+test result: FAILED. 8 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `-p ironhorse-vm --test number_overlay`

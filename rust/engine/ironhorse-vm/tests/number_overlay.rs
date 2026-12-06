@@ -40,9 +40,15 @@ enum Fault {
     BadNeighbor,
 }
 
+#[derive(Default)]
+struct Index {
+    points: BTreeMap<TrialMapKey, u64>,
+    ordered: BTreeMap<u64, Row>,
+}
+
 struct Fixture {
     headers: Vec<Header>,
-    rows: Vec<Row>,
+    indexes: BTreeMap<(u64, u64), Index>,
     seeks: RefCell<Vec<Seek>>,
     fault: Cell<Option<Fault>>,
     reference_checks: Cell<u32>,
@@ -51,9 +57,26 @@ struct Fixture {
 
 impl Fixture {
     fn new(headers: &[Header], rows: Vec<Row>) -> Rc<Self> {
+        // Build offline. Only the independent expected-order model may scan.
+        let mut indexes = BTreeMap::new();
+        for header in headers {
+            let scope = header.scope;
+            indexes.insert((scope.namespace, scope.generation), Index::default());
+        }
+        for row in rows {
+            let scope = row.order.scope;
+            let index = indexes
+                .get_mut(&(scope.namespace, scope.generation))
+                .unwrap();
+            assert!(index
+                .points
+                .insert(row.canonical_key, row.order.ordinal)
+                .is_none());
+            assert!(index.ordered.insert(row.order.ordinal, row).is_none());
+        }
         Rc::new(Self {
             headers: headers.to_vec(),
-            rows,
+            indexes,
             seeks: RefCell::default(),
             fault: Cell::new(None),
             reference_checks: Cell::new(0),
@@ -75,10 +98,9 @@ impl Fixture {
         Ok(())
     }
 
-    fn scoped(&self, base: Base) -> impl Iterator<Item = &Row> {
-        self.rows
-            .iter()
-            .filter(move |r| r.order.scope == base.header.scope)
+    fn scoped(&self, base: Base) -> &Index {
+        let scope = base.header.scope;
+        &self.indexes[&(scope.namespace, scope.generation)]
     }
 
     fn select(&self, row: Option<&Row>, lower: Option<u64>) -> Result<Option<Row>, SourceFault> {
@@ -109,15 +131,18 @@ impl Fixture {
 impl Source for Fixture {
     fn by_key(&self, base: Base, key: TrialMapKey) -> Result<Option<Row>, SourceFault> {
         self.start(base, Seek::Point)?;
-        self.select(self.scoped(base).find(|r| r.canonical_key == key), None)
+        let index = self.scoped(base);
+        self.select(index.points.get(&key).map(|o| &index.ordered[o]), None)
     }
 
     fn at_or_after(&self, base: Base, q: u64) -> Result<Option<Row>, SourceFault> {
         self.start(base, Seek::Lower(q))?;
         self.select(
             self.scoped(base)
-                .filter(|r| r.order.ordinal >= q)
-                .min_by_key(|r| r.order.ordinal),
+                .ordered
+                .range(q..)
+                .next()
+                .map(|(_, row)| row),
             Some(q),
         )
     }
@@ -132,18 +157,29 @@ impl Source for Fixture {
         }
         Ok(self
             .scoped(base)
-            .filter(|r| r.order.ordinal < ordinal)
-            .map(|r| r.order)
-            .max_by_key(|r| r.ordinal))
+            .ordered
+            .range(..ordinal)
+            .next_back()
+            .map(|(&ordinal, _)| Order {
+                scope: base.header.scope,
+                ordinal,
+            }))
     }
 
     fn successor(&self, base: Base, ordinal: u64) -> Result<Option<Order>, SourceFault> {
         self.start(base, Seek::Following(ordinal))?;
         Ok(self
             .scoped(base)
-            .filter(|r| r.order.ordinal > ordinal)
-            .map(|r| r.order)
-            .min_by_key(|r| r.ordinal))
+            .ordered
+            .range((
+                std::ops::Bound::Excluded(ordinal),
+                std::ops::Bound::Unbounded,
+            ))
+            .next()
+            .map(|(&ordinal, _)| Order {
+                scope: base.header.scope,
+                ordinal,
+            }))
     }
 }
 
@@ -775,4 +811,82 @@ fn retained_history_ceiling_and_capacity_are_checked_before_debit() {
         Err(Error::Refused(Refusal::Capacity))
     );
     assert_eq!(group.header(7).unwrap(), full);
+}
+
+#[test]
+fn malformed_stored_numbers_and_short_inventory_fail_closed() {
+    let h = header(7, 1, 1);
+    let mut invalid_nan = Slot::number(f64::NAN);
+    invalid_nan.value = Payload::Number(f64::from_bits(0x7ff8_0000_0000_0001));
+    for (key, value, lookup) in [
+        (Slot::number(-0.0), Slot::null(), 0.0),
+        (invalid_nan, Slot::null(), f64::NAN),
+        (Slot::integer(0), invalid_nan, 0.0),
+    ] {
+        let item = Row {
+            key,
+            value,
+            canonical_key: number_key(lookup),
+            ..row(h, 0, 0, Slot::null())
+        };
+        let source = Fixture::new(&[h], vec![item]);
+        let mut group = attach(&source, 1);
+        assert!(matches!(
+            group.point(7, key),
+            Err(Error::Source(SourceFault::Corrupt))
+        ));
+        assert!(matches!(
+            group.next(7, 0),
+            Err(Error::Source(SourceFault::Corrupt))
+        ));
+        assert!(matches!(
+            group.edit(7, Edit::Delete { key }, |_| -> Result<(), ()> {
+                panic!("malformed record admitted")
+            }),
+            Err(Error::Source(SourceFault::Corrupt))
+        ));
+        assert!(group.deltas().is_empty());
+    }
+    let source = Fixture::new(&[h], vec![row(h, 0, 0, Slot::number(-0.0))]);
+    assert!(matches!(
+        Group::new(source.clone(), EPOCH, &[h], inventory(0)),
+        Err(Error::Refused(Refusal::HistoryRows))
+    ));
+    let group = attach(&source, 1);
+    let v = group.point(7, Slot::number(-0.0)).unwrap().unwrap().value;
+    assert!(matches!(v.value,Payload::Number(n) if n.to_bits()==(-0.0f64).to_bits()));
+}
+
+#[test]
+fn rejected_clear_keeps_the_other_owner_and_replay_matches() {
+    let a = header(7, 2, 2);
+    let b = header(8, 0, 0);
+    let source = Fixture::new(
+        &[a, b],
+        vec![row(a, 0, 1, Slot::null()), row(a, 1, 2, Slot::null())],
+    );
+    let prefix = || {
+        let mut g = attach(&source, 4_194_304);
+        apply(&mut g, 7, delete(1), 32_777);
+        apply(&mut g, 8, set(10, Slot::integer(42)), 49_201);
+        g
+    };
+    let mut g = prefix();
+    let before = g.deltas();
+    assert!(matches!(
+        g.edit(7, Edit::Clear, |_| -> Result<(), ()> {
+            panic!("over-cap clear admitted")
+        }),
+        Err(Error::Refused(Refusal::HistoryRows | Refusal::HistoryBytes))
+    ));
+    assert_eq!(g.deltas(), before);
+    assert_eq!(g.next(7, 0).unwrap().unwrap().order.ordinal, 1);
+    assert_eq!(
+        g.point(8, Slot::integer(10)).unwrap().unwrap().value,
+        Slot::integer(42)
+    );
+    apply(&mut g, 8, Edit::Clear, 16_392);
+    apply(&mut g, 7, Edit::Clear, 16_392);
+    drop(g);
+    assert_eq!(prefix().deltas(), before);
 }

@@ -62,6 +62,8 @@ DELIVERY_CASES = BOUNDARY_CASES | {
 }
 MAP_CONTROL_SUITES = {
     "number_overlay": {
+        "malformed_stored_numbers_and_short_inventory_fail_closed",
+        "rejected_clear_keeps_the_other_owner_and_replay_matches",
         "sparse_masks_deltas_and_fresh_group_match_an_ordered_model",
         "selected_corruption_and_source_faults_preserve_state",
         "number_keys_undefined_and_reference_projection",

@@ -1409,6 +1409,16 @@
         "IH-WAKE-QUIET-1"
       ]
     },
+    "rust/engine/ironhorse-vm/src/trial_map/successor.rs": {
+      "owner": "IronHorse VM Number Map trial",
+      "requirements": [
+        "IH-ACC-PROFILE-1",
+        "IH-MAP-EDIT-1",
+        "IH-MAP-ITER-1",
+        "IH-MAP-KEY-1",
+        "IH-MAP-PUBLISH-1"
+      ]
+    },
     "rust/engine/ironhorse-vm/src/value.rs": {
       "baseline_blob": "627a1bb03eabe78cdf02d915f10f0067b73aff10",
       "owner": "ironhorse-vm",
@@ -1656,17 +1666,6 @@
       "owner": "ironhorse-snapshot",
       "requirements": [
         "IH-MAP-FORMAT-1"
-      ]
-    },
-    "rust/engine/ironhorse-vm/src/trial_map/successor.rs": {
-      "scope": "prospective-source",
-      "owner": "IronHorse VM Number Map trial",
-      "requirements": [
-        "IH-ACC-PROFILE-1",
-        "IH-MAP-EDIT-1",
-        "IH-MAP-ITER-1",
-        "IH-MAP-KEY-1",
-        "IH-MAP-PUBLISH-1"
       ]
     },
     "rust/engine/ironhorse-vm/tests/guest_compartment.rs": {
