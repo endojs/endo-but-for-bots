@@ -1,0 +1,97 @@
+Release test on the engine sources at 108e34bd3 with the strengthened witness.
+d59e3b97d7812b17845e9e8ec312499658ef3d810b4b94f745b76b8bf511b582  ironhorse-vm/tests/native_delivery.rs
+2f82359bc93752f8c8f96856c7e93e1f7ecd690b12f1e15a05a0320aa7158f28  ironhorse-vm/src/interp/delivery.rs
+206531c5e35d669952b76f1ef8f1f00fb641251ad8a46b5a6f1df6cffc0af96e  ironhorse-regexp/src/matcher.rs
+7dec4bfe370b044116878586113175abffdeeacf042c4895c71962912cdcad27  ironhorse-meter/src/lib.rs
+
+RUST_MIN_STACK=33554432 cargo +1.91.1 test --locked --offline --release -p ironhorse-vm --features consensus,native-view-harden --test native_delivery
+
+No mutation, full suite
+
+running 14 tests
+test outbound_copy_prices_only_the_current_length ... ok
+test native_relink_slot_refusal_is_admission_before_guest_execution ... ok
+test input_admission_and_operational_stops_leave_the_machine_untouched ... ok
+test throw_drains_fifo_and_current_view_bytes_are_copied ... ok
+test a_throw_from_a_jobs_custom_capability_does_not_stop_later_jobs ... ok
+test byte_quota_and_fuel_both_refuse_before_copy ... ok
+test outbound_validation_rejects_shared_detached_and_out_of_bounds_views ... ok
+test empty_views_consume_record_quota_and_invalid_views_do_not ... ok
+test silent_finalizers_and_pending_await_are_quiescent ... ok
+test fuel_counts_script_and_jobs_with_a_final_settled_check ... ok
+test slot_exhaustion_uses_the_slot_limit_and_bypasses_guest_handlers ... ok
+test legacy_credit_paths_keep_the_same_settled_bill ... ok
+test fuel_interrupts_regexp_work_before_the_match_completes ... ok
+test periodic_and_recovery_dispatch_checks_start_at_the_current_delivery ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+Each disposable build below changes one behavior and filters the same command with
+fuel_interrupts_regexp_work_before_the_match_completes -- --exact
+
+MATCH_CHECK_STRIDE = 2048
+
+running 1 test
+test fuel_interrupts_regexp_work_before_the_match_completes ... FAILED
+
+failures:
+
+---- fuel_interrupts_regexp_work_before_the_match_completes stdout ----
+
+thread 'fuel_interrupts_regexp_work_before_the_match_completes' (129250953) panicked at ironhorse-vm/tests/native_delivery.rs:366:5:
+assertion failed: (ANCHOR_FUEL + 1..=ANCHOR_FUEL + STRIDE).contains(&whole)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    fuel_interrupts_regexp_work_before_the_match_completes
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p ironhorse-vm --test native_delivery`
+
+Reject whole >= allowance in DeliveryRuntime::check
+
+running 1 test
+test fuel_interrupts_regexp_work_before_the_match_completes ... FAILED
+
+failures:
+
+---- fuel_interrupts_regexp_work_before_the_match_completes stdout ----
+
+thread 'fuel_interrupts_regexp_work_before_the_match_completes' (129252552) panicked at ironhorse-vm/tests/native_delivery.rs:376:13:
+assertion `left == right` failed: fuel 50203, warm false
+  left: Fuel { attempted_raw: Some(3290110720), attempted_whole: Some(50203), last_settled_raw: 3223001856 }
+ right: Fuel { attempted_raw: Some(3357219584), attempted_whole: Some(51227), last_settled_raw: 3290110720 }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    fuel_interrupts_regexp_work_before_the_match_completes
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p ironhorse-vm --test native_delivery`
+
+Report prior in attempted_raw in DeliveryRuntime::check
+
+running 1 test
+test fuel_interrupts_regexp_work_before_the_match_completes ... FAILED
+
+failures:
+
+---- fuel_interrupts_regexp_work_before_the_match_completes stdout ----
+
+thread 'fuel_interrupts_regexp_work_before_the_match_completes' (129253998) panicked at ironhorse-vm/tests/native_delivery.rs:365:5:
+assertion `left == right` failed
+  left: 50203
+ right: 49179
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    fuel_interrupts_regexp_work_before_the_match_completes
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p ironhorse-vm --test native_delivery`

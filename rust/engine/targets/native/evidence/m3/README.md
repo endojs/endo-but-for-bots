@@ -294,3 +294,20 @@ The [indexed regression run](map-regression.tar.gz) at the same revision verifie
 Across both sizes each hit read one entry, misses returned zero rows and no case
 scanned or wrote the Map.
 The [physical work limits](../m4/README.md#indexed-publication) remain open.
+
+## Matcher interruption
+
+The [checkpoint packet](../../../../spec/registries/native-matcher-interruption.md)
+pins a relative price and interval inside a long regular expression match.
+The [previous witness](matcher-before.txt) accepted a doubled interval.
+The [new witness and three isolated mutations](matcher-results.txt) check equality,
+the attempted debit, the preceding settled debit and the next two checkpoints.
+All 14 release tests in the VM delivery suite passed.
+The matcher witness failed on each deliberate change.
+
+At 50,203 whole credits the correct matcher accepted the first observed checkpoint
+and refused at 51,227, a difference of 67,108,864 raw units.
+The same differences held after a preceding unrelated delivery.
+This establishes the local interval of 1,024 charged dispatches.
+The absolute setup debit, the cost of copying captures and comparing backreferences
+inside a dispatch, and operational cancellation latency remain open.

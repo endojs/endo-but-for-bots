@@ -331,24 +331,59 @@ fn outbound_validation_rejects_shared_detached_and_out_of_bounds_views() {
 
 #[test]
 fn fuel_interrupts_regexp_work_before_the_match_completes() {
-    let mut vm = Interp::new();
-    let code = linked(
-        &mut vm,
-        "'use strict'; /(a+)+$/.test('aaaaaaaaaaaaaaaaaaaab');",
-    );
-    let limits = DeliveryLimits {
-        fuel: 50_000,
-        ..LIMITS
+    const ANCHOR_FUEL: u64 = 50_000;
+    const STRIDE: u64 = 1_024;
+    const RAW_PER_WHOLE: u64 = 65_536;
+    const RAW_STRIDE: u64 = STRIDE * RAW_PER_WHOLE;
+
+    let run = |fuel, warm| {
+        let mut vm = Interp::new();
+        if warm {
+            let warmup = linked(&mut vm, "'use strict'; 1 + 2;");
+            let outcome = vm.run_native_delivery(warmup, LIMITS).unwrap();
+            assert_eq!(outcome.completion, DeliveryCompletion::Return);
+            assert!(outcome.outputs.is_empty());
+            assert!(vm.is_publication_quiescent());
+            assert!(vm.meter_index() > 0);
+        }
+        let code = linked(
+            &mut vm,
+            "'use strict'; /(a+)+$/.test('aaaaaaaaaaaaaaaaaaaab');",
+        );
+        vm.run_native_delivery(code, DeliveryLimits { fuel, ..LIMITS })
+            .expect_err("matcher should exhaust fuel")
     };
-    let result = vm.run_native_delivery(code, limits).unwrap_err();
+    let result = run(ANCHOR_FUEL, false);
     let DeliveryError::Fuel {
-        attempted_whole: Some(attempted),
-        ..
+        attempted_raw: Some(raw),
+        attempted_whole: Some(whole),
+        last_settled_raw,
     } = result
     else {
         panic!("unexpected matcher refusal: {result:?}");
     };
-    assert!(attempted > limits.fuel && attempted < limits.fuel + 10_000);
+    assert_eq!(whole, raw / RAW_PER_WHOLE);
+    assert!((ANCHOR_FUEL + 1..=ANCHOR_FUEL + STRIDE).contains(&whole));
+    assert_eq!(last_settled_raw, raw - RAW_STRIDE);
+
+    for (fuel, attempted, prior) in [
+        (whole - 1, raw, raw - RAW_STRIDE),
+        (whole, raw + RAW_STRIDE, raw),
+        (whole + STRIDE - 1, raw + RAW_STRIDE, raw),
+        (whole + STRIDE, raw + 2 * RAW_STRIDE, raw + RAW_STRIDE),
+    ] {
+        for warm in [false, true] {
+            assert_eq!(
+                run(fuel, warm),
+                DeliveryError::Fuel {
+                    attempted_raw: Some(attempted),
+                    attempted_whole: Some(attempted / RAW_PER_WHOLE),
+                    last_settled_raw: prior,
+                },
+                "fuel {fuel}, warm {warm}"
+            );
+        }
+    }
 }
 
 #[test]
