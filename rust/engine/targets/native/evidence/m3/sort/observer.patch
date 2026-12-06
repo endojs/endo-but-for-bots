@@ -1,0 +1,294 @@
+--- a/rust/engine/ironhorse-vm/src/interp/delivery.rs
++++ b/rust/engine/ironhorse-vm/src/interp/delivery.rs
+@@ -4,8 +4,8 @@
+ use std::{
+     rc::Rc,
+     sync::{
++        Arc,
+         atomic::{AtomicBool, Ordering},
+-        Arc,
+     },
+     time::Instant,
+ };
+@@ -188,6 +188,10 @@
+         if refund {
+             self.raw -= u128::from(amount);
+         }
++    }
++
++    pub(crate) fn observed_net_raw(&self) -> u128 {
++        self.raw.saturating_sub(u128::from(self.reserved_credit))
+     }
+
+     pub(crate) fn check(&mut self) -> MeterCheck {
+@@ -686,8 +690,8 @@
+     #[test]
+     fn map_cursor_native_debits_are_checked_before_effects() {
+         use crate::trial_map::{
++            TrialMapKey,
+             successor::{Base, Group, Header, Inventory, Order, Row, Scope, Source, SourceFault},
+-            TrialMapKey,
+         };
+         use std::cell::Cell;
+
+--- a/rust/engine/ironhorse-vm/src/interp/natives/array.rs
++++ b/rust/engine/ironhorse-vm/src/interp/natives/array.rs
+@@ -14,6 +14,54 @@
+     linear_steps: u64,
+     depth: f64,
+     receiver: Slot,
++}
++
++#[derive(Default)]
++struct MergeObservation {
++    units: usize,
++    decoded: usize,
++    moves: usize,
++    ranks: String,
++}
++
++impl MergeObservation {
++    fn record_comparison(&mut self, left: &[u16], right: &[u16]) -> Option<()> {
++        let units = left.len();
++        if !matches!(units, 1 | 64 | 4096)
++            || right.len() != units
++            || (self.units != 0 && self.units != units)
++        {
++            return None;
++        }
++        let rank = |last| match last {
++            Some(0x61) => Some('a'),
++            Some(0x62) => Some('b'),
++            _ => None,
++        };
++        self.ranks.push(rank(left.last().copied())?);
++        self.ranks.push(rank(right.last().copied())?);
++        self.units = units;
++        self.decoded += left.len() + right.len();
++        Some(())
++    }
++
++    fn report(&self, copying: bool, count: u64, entry_raw: u128, meter: &crate::meter::Meter) {
++        // The width-one pass visits the initial adjacent pairs in receiver order.
++        let Some(initial_pairs) = self.ranks.as_bytes().get(..count as usize) else {
++            return;
++        };
++        if !initial_pairs.chunks_exact(2).all(|pair| pair == b"ba") {
++            return;
++        }
++        if let Some(delivery) = meter.delivery.as_ref() {
++            let raw = delivery.observed_net_raw() - entry_raw;
++            let method = if copying { "toSorted" } else { "sort" };
++            eprintln!(
++                "MERGE1 {{\"method\":\"{method}\",\"count\":{count},\"units\":{},\"decoded\":{},\"moves\":{},\"raw\":{raw},\"ranks\":\"{}\"}}",
++                self.units, self.decoded, self.moves, self.ranks
++            );
++        }
++    }
+ }
+
+ impl Interp {
+@@ -405,7 +453,7 @@
+                 _ => {
+                     return Ok(Err(
+                         self.internal_error("TypeError", "iterator: not an object".into())
+-                    ))
++                    ));
+                 }
+             };
+             let next_id = self.intern_static_key("next");
+@@ -415,7 +463,7 @@
+                     Ok(_) => {
+                         return Ok(Err(
+                             self.internal_error("TypeError", "call: not a function".into())
+-                        ))
++                        ));
+                     }
+                     Err(error) => return Ok(Err(error)),
+                 };
+@@ -453,7 +501,7 @@
+                         return Ok(Err(self.internal_error(
+                             "TypeError",
+                             "iterator result: not an object".into(),
+-                        )))
++                        )));
+                     }
+                 };
+                 let done = match self
+@@ -500,7 +548,7 @@
+                 None => {
+                     return Ok(Err(
+                         self.internal_error("TypeError", "cannot coerce to object".into())
+-                    ))
++                    ));
+                 }
+             },
+         };
+@@ -2104,17 +2152,17 @@
+             Kind::Symbol => Native::Symbol,
+             Kind::BigInt => Native::BigInt,
+             Kind::Null => {
+-                return Err(self.catchable_type_error_msg("cannot coerce null to object".into()))
++                return Err(self.catchable_type_error_msg("cannot coerce null to object".into()));
+             }
+             Kind::Undefined => {
+                 return Err(
+                     self.catchable_type_error_msg("cannot coerce undefined to object".into())
+-                )
++                );
+             }
+             _ => {
+                 return Err(self.catchable_type_error_msg(
+                     "Array method: cannot convert receiver to object".into(),
+-                ))
++                ));
+             }
+         };
+         let inst = self.box_object_primitive(native, this);
+@@ -4069,13 +4117,7 @@
+                 let has_initial = argc >= 2;
+                 // Fold index in `[0, len)`, ascending (reduce) or descending
+                 // (reduceRight), without materializing the range.
+-                let idx_at = |i: u64| -> u64 {
+-                    if right {
+-                        len - 1 - i
+-                    } else {
+-                        i
+-                    }
+-                };
++                let idx_at = |i: u64| -> u64 { if right { len - 1 - i } else { i } };
+                 let mut cursor: u64 = 0;
+                 let mut acc = if has_initial {
+                     arg1
+@@ -4096,7 +4138,7 @@
+                     match seed {
+                         Some(s) => s,
+                         None => {
+-                            return Err(self.catchable_type_error_msg("no initial value".into()))
++                            return Err(self.catchable_type_error_msg("no initial value".into()));
+                         }
+                     }
+                 };
+@@ -4132,11 +4174,7 @@
+                     n as u64
+                 } else {
+                     let from = len as i128 + n as i128;
+-                    if from < 0 {
+-                        0
+-                    } else {
+-                        from as u64
+-                    }
++                    if from < 0 { 0 } else { from as u64 }
+                 };
+                 while k < len {
+                     let present = match self.array_generic_next_present_index(o, k, len) {
+@@ -4270,6 +4308,7 @@
+         comparator: Slot,
+         x: Slot,
+         y: Slot,
++        observation: &mut Option<MergeObservation>,
+     ) -> Result<std::cmp::Ordering, Step> {
+         if x.kind == Kind::Undefined {
+             return Ok(if y.kind == Kind::Undefined {
+@@ -4295,6 +4334,11 @@
+         }
+         let x_string = self.to_string_units(code, x)?;
+         let y_string = self.to_string_units(code, y)?;
++        if let Some(record) = observation {
++            if record.record_comparison(&x_string, &y_string).is_none() {
++                *observation = None;
++            }
++        }
+         Ok(x_string.cmp(&y_string))
+     }
+
+@@ -4306,11 +4350,15 @@
+         code: &[u8],
+         comparator: Slot,
+         mut values: Vec<Slot>,
++        observation: &mut Option<MergeObservation>,
+     ) -> Result<Vec<Slot>, Step> {
+         if values.len() < 2 {
+             return Ok(values);
+         }
+         let mut scratch = values.clone();
++        if let Some(record) = observation {
++            record.moves += scratch.len();
++        }
+         let mut width = 1usize;
+         while width < values.len() {
+             let mut start = 0usize;
+@@ -4319,8 +4367,13 @@
+                 let end = middle.saturating_add(width).min(values.len());
+                 let (mut left, mut right, mut out) = (start, middle, start);
+                 while left < middle && right < end {
+-                    let ordering =
+-                        self.array_compare_elements(code, comparator, values[left], values[right])?;
++                    let ordering = self.array_compare_elements(
++                        code,
++                        comparator,
++                        values[left],
++                        values[right],
++                        observation,
++                    )?;
+                     if ordering == std::cmp::Ordering::Greater {
+                         scratch[out] = values[right];
+                         right += 1;
+@@ -4341,6 +4394,9 @@
+                     scratch[out] = values[right];
+                     right += 1;
+                     out += 1;
++                }
++                if let Some(record) = observation {
++                    record.moves += out - start;
+                 }
+                 start = end;
+             }
+@@ -4522,6 +4578,11 @@
+         code: &[u8],
+         copying: bool,
+     ) -> Result<Slot, Step> {
++        let entry_raw = self
++            .meter
++            .delivery
++            .as_ref()
++            .map(|delivery| delivery.observed_net_raw());
+         let comparator = if argc > 0 {
+             self.stack
+                 .get(base + 4)
+@@ -4572,12 +4633,27 @@
+                 values.push(self.array_generic_get(code, inst, index)?);
+             }
+         }
+-        let values = self.array_stable_sort(code, comparator, values)?;
++        let mut observation = entry_raw
++            .filter(|_| {
++                argc == 0
++                    && matches!(length, 64 | 256)
++                    && self.arrays.contains_key(&inst)
++                    && values.len() as u64 == length
++                    && values.iter().all(|value| value.kind == Kind::String)
++            })
++            .map(|_| MergeObservation::default());
++        let values = self.array_stable_sort(code, comparator, values, &mut observation)?;
++        let report = |meter: &crate::meter::Meter| {
++            if let (Some(record), Some(entry_raw)) = (&observation, entry_raw) {
++                record.report(copying, length, entry_raw, meter);
++            }
++        };
+
+         if let Some(result) = result {
+             for (index, value) in values.into_iter().enumerate() {
+                 self.array_generic_create_data_property(code, result, index as u64, value)?;
+             }
++            report(&self.meter);
+             return Ok(Slot::of(Kind::Reference, Payload::Reference(result)));
+         }
+
+@@ -4593,5 +4669,6 @@
+                 return Err(self.failed_delete_error(id));
+             }
+         }
++        report(&self.meter);
+         Ok(object)
+     }

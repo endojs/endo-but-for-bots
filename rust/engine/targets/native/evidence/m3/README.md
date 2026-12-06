@@ -311,3 +311,19 @@ The same differences held after a preceding unrelated delivery.
 This establishes the local interval of 1,024 charged dispatches.
 The absolute setup debit, the cost of copying captures and comparing backreferences
 inside a dispatch, and operational cancellation latency remain open.
+
+The [full gate](matcher-gate.tar.xz) recorded and verified 45 delivery checks with
+the revised matcher witness.
+The extracted archive also passed verification against the original local executables.
+Use the [delivery commands](../../README.md#record-native-delivery-controls) with
+this revision to recreate a run.
+The archive contains logs and digests and omits the executables.
+
+## Default sort accounting
+
+A [separate diagnostic](sort/README.md) found a native work gap that the 45 checks
+do not exercise.
+Both default array methods decoded 12,058,624 UTF-16 units when sorting 256 strings
+of length 4,096.
+Their individual charges stayed identical to those for length one.
+Keep the existing price profile as the control for a separate schedule experiment.

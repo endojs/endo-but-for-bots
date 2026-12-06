@@ -32,6 +32,11 @@ Escalate a forced migration or a change that requires replacing an engine subsys
 
 ## Next change
 
+The M3 [sort diagnostic](targets/native/evidence/m3/sort/README.md) confirmed a fixed
+fuel charge as the number of decoded UTF-16 units increased 4,096-fold.
+Check a separate experimental schedule against the [sort packet](spec/registries/native-sort-work.md),
+including observable coercions, before any change to the existing profile.
+
 The M4P1 consumer uses an exclusive SQLite connection and indexed restore on open,
 abort and private prefix reconstruction.
 The two-scale Number test covers lookup through publication and close.
