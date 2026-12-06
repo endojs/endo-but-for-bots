@@ -1,17 +1,20 @@
-//! Compiler-free admission for the disposable strict Script literal packet.
+//! Compiler-free admission for the disposable strict Script artifact profiles.
 //!
-//! The handle borrows immutable verified bytes. The first slice admits one
-//! entry, four instructions, and no symbols or auxiliary metadata. In
-//! particular it has no linking, callbacks, control flow joins or suspension.
+//! Verified handles borrow immutable unlinked bytes. Literal admission admits
+//! one entry and four instructions. Closure admission verifies nested bodies
+//! and lexical cells and uses the VM's ordinary linker and dispatch.
 
 use core::mem::size_of;
 
 use crate::sha256::Sha256;
-use crate::{Interp, Opcode, RunOutcome};
+use crate::{parse_symbols_checked, Interp, Opcode, RunOutcome, SymbolName};
+
+mod closures;
 
 const MAGIC: &[u8; 8] = b"IHAOT001";
 const VERSION: u16 = 1;
 const PROFILE: u16 = 1;
+pub const CLOSURE_PROFILE: u16 = 2;
 const GOAL: u16 = 1;
 pub const MAPPED_SCRIPT_CONTEXT: u16 = 1;
 pub const TRUSTED_SCRIPT_CONTEXT: u16 = 2;
@@ -42,7 +45,7 @@ const HASH_SCRATCH: usize = size_of::<Sha256>()
     + size_of::<[u32; 64]>();
 
 /// Checked logical verifier costs. Input slices and the returned handle do
-/// not contribute to scratch. Verification allocates no heap memory.
+/// not contribute to scratch. The closure profile counts allocated work tables.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct VerificationUsage {
     pub input_bytes_examined: usize,
@@ -188,42 +191,13 @@ impl<'a> VerifiedLiteral<'a> {
     }
 
     fn verify_metered(wire: &'a [u8], budget: &mut VerifierBudget) -> Result<Self, Refusal> {
-        if wire.len() > MAX_ARTIFACT_BYTES {
-            return Err(Refusal::Limit);
-        }
-        let header = wire.get(..HEADER_BYTES).ok_or(Refusal::Malformed)?;
-        if !budget.equal(&header[..8], MAGIC)?
-            || budget.read_u16(header, 8)? != VERSION
-            || budget.read_u16(header, 10)? != PROFILE
-            || budget.read_u16(header, 12)? != GOAL
-            || budget.read_u32(header, 16)? != 0
-        {
-            return Err(Refusal::Incompatible);
-        }
-        let code_len = budget.read_u32(header, 20)? as usize;
-        let symbol_len = budget.read_u32(header, 24)? as usize;
-        let metadata_len = budget.read_u32(header, 28)? as usize;
-        if code_len > MAX_CODE_BYTES || symbol_len > MAX_SYMBOL_BYTES {
-            return Err(Refusal::Limit);
-        }
-        let code_end = HEADER_BYTES.checked_add(code_len).ok_or(Refusal::Limit)?;
-        let symbol_end = code_end.checked_add(symbol_len).ok_or(Refusal::Limit)?;
-        let metadata_end = symbol_end.checked_add(metadata_len).ok_or(Refusal::Limit)?;
-        if metadata_end > MAX_ARTIFACT_BYTES {
-            return Err(Refusal::Limit);
-        }
-        if budget.read_u16(header, 14)? != 0 || metadata_end != wire.len() {
-            return Err(Refusal::Malformed);
-        }
-
-        let code = &wire[HEADER_BYTES..code_end];
-        let symbols = &wire[code_end..symbol_end];
-        let metadata = &wire[symbol_end..];
-        let symbol_header = symbols.get(..2).ok_or(Refusal::Malformed)?;
-        let symbol_count = budget.read_u16(symbol_header, 0)?;
-        if usize::from(symbol_count.saturating_sub(1)) > MAX_SYMBOLS {
-            return Err(Refusal::Limit);
-        }
+        let Envelope {
+            code,
+            symbols,
+            metadata,
+            digest_bytes,
+            ..
+        } = Envelope::parse(wire, PROFILE, budget)?;
         preflight_metadata(metadata, budget)?;
 
         // Only the empty canonical atom belongs to this symbol-free slice.
@@ -239,17 +213,10 @@ impl<'a> VerifiedLiteral<'a> {
             }
         }
 
-        // Every envelope byte now has its canonical encoding, with no gaps
-        // or ignored bytes. The exact verified wire is the canonical round trip.
-        budget.debit(Work::InputBytes, 32)?;
-        let source_digest = header[32..64].try_into().expect("sized header");
-        budget.scratch(HASH_SCRATCH)?;
-        budget.debit(Work::InputBytes, wire.len())?;
-        let mut hash = Sha256::new();
-        hash.update(wire);
+        let (artifact_id, source_digest) = artifact_identity(wire, digest_bytes, budget)?;
         Ok(Self {
             code,
-            artifact_id: hash.finalize(),
+            artifact_id,
             source_digest,
         })
     }
@@ -295,8 +262,259 @@ impl<'a> VerifiedLiteral<'a> {
     }
 }
 
+struct Envelope<'a> {
+    code: &'a [u8],
+    symbols: &'a [u8],
+    metadata: &'a [u8],
+    digest_bytes: &'a [u8],
+    symbol_count: usize,
+}
+
+impl<'a> Envelope<'a> {
+    fn parse(wire: &'a [u8], profile: u16, budget: &mut VerifierBudget) -> Result<Self, Refusal> {
+        if wire.len() > MAX_ARTIFACT_BYTES {
+            return Err(Refusal::Limit);
+        }
+        let header = wire.get(..HEADER_BYTES).ok_or(Refusal::Malformed)?;
+        if !budget.equal(&header[..8], MAGIC)?
+            || budget.read_u16(header, 8)? != VERSION
+            || budget.read_u16(header, 10)? != profile
+            || budget.read_u16(header, 12)? != GOAL
+            || budget.read_u32(header, 16)? != 0
+        {
+            return Err(Refusal::Incompatible);
+        }
+        let code_len = budget.read_u32(header, 20)? as usize;
+        let symbol_len = budget.read_u32(header, 24)? as usize;
+        let metadata_len = budget.read_u32(header, 28)? as usize;
+        if code_len > MAX_CODE_BYTES || symbol_len > MAX_SYMBOL_BYTES {
+            return Err(Refusal::Limit);
+        }
+        let code_end = HEADER_BYTES.checked_add(code_len).ok_or(Refusal::Limit)?;
+        let symbol_end = code_end.checked_add(symbol_len).ok_or(Refusal::Limit)?;
+        let metadata_end = symbol_end.checked_add(metadata_len).ok_or(Refusal::Limit)?;
+        if metadata_end > MAX_ARTIFACT_BYTES {
+            return Err(Refusal::Limit);
+        }
+        if budget.read_u16(header, 14)? != 0 || metadata_end != wire.len() {
+            return Err(Refusal::Malformed);
+        }
+
+        let code = &wire[HEADER_BYTES..code_end];
+        let symbols = &wire[code_end..symbol_end];
+        let metadata = &wire[symbol_end..];
+        let symbol_header = symbols.get(..2).ok_or(Refusal::Malformed)?;
+        let symbol_count = budget.read_u16(symbol_header, 0)?;
+        if usize::from(symbol_count.saturating_sub(1)) > MAX_SYMBOLS {
+            return Err(Refusal::Limit);
+        }
+        Ok(Self {
+            code,
+            symbols,
+            metadata,
+            digest_bytes: &header[32..64],
+            symbol_count: usize::from(symbol_count),
+        })
+    }
+}
+
+fn artifact_identity(
+    wire: &[u8],
+    digest_bytes: &[u8],
+    budget: &mut VerifierBudget,
+) -> Result<([u8; 32], [u8; 32]), Refusal> {
+    // Every envelope byte has its canonical encoding with no gaps or ignored
+    // bytes. The exact verified wire is the canonical round trip.
+    budget.debit(Work::InputBytes, 32)?;
+    let source_digest = digest_bytes.try_into().expect("sized header");
+    budget.scratch(HASH_SCRATCH)?;
+    budget.debit(Work::InputBytes, wire.len())?;
+    let mut hash = Sha256::new();
+    hash.update(wire);
+    Ok((hash.finalize(), source_digest))
+}
+
+/// A numeric strict Script verified for the native closure execution trial.
+pub struct VerifiedClosureScript<'a> {
+    code: &'a [u8],
+    symbols: &'a [u8],
+    artifact_id: [u8; 32],
+    source_digest: [u8; 32],
+    dispatches: u64,
+}
+
+impl<'a> VerifiedClosureScript<'a> {
+    /// Verify under the trial's inclusive resource caps.
+    pub fn verify(wire: &'a [u8]) -> Result<Self, Refusal> {
+        Self::verify_with_limits(wire, MAX_VERIFIER_WORK, MAX_VERIFIER_SCRATCH)
+            .map(|(script, _)| script)
+    }
+
+    /// Run a fresh verification request under the requested, capped limits.
+    pub fn verify_with_limits(
+        wire: &'a [u8],
+        work_limit: usize,
+        scratch_limit: usize,
+    ) -> Result<(Self, VerificationUsage), Refusal> {
+        let mut budget = VerifierBudget::new(work_limit, scratch_limit);
+        let Envelope {
+            code,
+            symbols,
+            metadata,
+            digest_bytes,
+            symbol_count,
+        } = Envelope::parse(wire, CLOSURE_PROFILE, &mut budget)?;
+        preflight_metadata(metadata, &mut budget)?;
+        let symbol_count = verify_closure_symbols(symbols, symbol_count, &mut budget)?;
+        let (expected, dispatches) = closures::closure_metadata(code, symbol_count, &mut budget)?;
+        if !budget.equal(metadata, &expected)? {
+            return Err(Refusal::Malformed);
+        }
+        drop(expected);
+        let (artifact_id, source_digest) = artifact_identity(wire, digest_bytes, &mut budget)?;
+        Ok((
+            Self {
+                code,
+                symbols,
+                artifact_id,
+                source_digest,
+                dispatches,
+            },
+            budget.usage,
+        ))
+    }
+
+    pub fn artifact_id(&self) -> &[u8; 32] {
+        &self.artifact_id
+    }
+
+    /// Require the trusted root's exact catalog entry and requested UTF-16 units.
+    pub fn authorize_root(
+        &self,
+        binding: &SourceBinding<'_>,
+        request_source: &[u16],
+    ) -> Result<AuthorizedClosureScript<'_, 'a>, Refusal> {
+        if request_source.len() > MAX_SOURCE_UNITS || binding.source.len() > MAX_SOURCE_UNITS {
+            return Err(Refusal::Limit);
+        }
+        if binding.artifact_id != self.artifact_id
+            || binding.context != TRUSTED_SCRIPT_CONTEXT
+            || binding.entry != 0
+            || request_source != binding.source
+            || closure_source_digest(binding.source)? != self.source_digest
+        {
+            return Err(Refusal::Authority);
+        }
+        Ok(AuthorizedClosureScript(self))
+    }
+}
+
+/// A verified closure artifact admitted by the trusted root catalog.
+pub struct AuthorizedClosureScript<'verified, 'wire>(&'verified VerifiedClosureScript<'wire>);
+
+impl AuthorizedClosureScript<'_, '_> {
+    /// Relocate all verified entries and run root entry zero in the supplied VM.
+    /// The caller establishes trusted boot first.
+    pub fn run(&self, vm: &mut Interp) -> Result<RunOutcome, Refusal> {
+        let artifact = self.0;
+        let limit = vm
+            .dispatch_count()
+            .checked_add(artifact.dispatches)
+            .ok_or(Refusal::Limit)?;
+        let names = parse_symbols_checked(artifact.symbols).expect("verified symbol atom");
+        let linked = vm
+            .relink_native_delivery(artifact.code, &names)
+            .map_err(|_| Refusal::Authority)?;
+        Ok(vm.run_bounded(&linked, limit))
+    }
+}
+
+/// Derive canonical closure metadata for already compiled code and symbols.
+/// The loader independently verifies all the artifact's sections.
+pub fn compiled_closure_metadata(code: &[u8], symbols: &[u8]) -> Result<Vec<u8>, Refusal> {
+    if code.len() > MAX_CODE_BYTES || symbols.len() > MAX_SYMBOL_BYTES {
+        return Err(Refusal::Limit);
+    }
+    let mut budget = VerifierBudget::new(MAX_VERIFIER_WORK, MAX_VERIFIER_SCRATCH);
+    let header = symbols.get(..2).ok_or(Refusal::Malformed)?;
+    let count = usize::from(budget.read_u16(header, 0)?);
+    let count = verify_closure_symbols(symbols, count, &mut budget)?;
+    closures::closure_metadata(code, count, &mut budget).map(|(metadata, _)| metadata)
+}
+
+fn verify_closure_symbols(
+    symbols: &[u8],
+    count_with_reserved: usize,
+    budget: &mut VerifierBudget,
+) -> Result<usize, Refusal> {
+    let count = count_with_reserved
+        .checked_sub(1)
+        .ok_or(Refusal::Malformed)?;
+    if count > MAX_SYMBOLS {
+        return Err(Refusal::Limit);
+    }
+    let mut rest = &symbols[2..];
+    if count > rest.len() {
+        return Err(Refusal::Malformed);
+    }
+    let mut names: Vec<&[u8]> = Vec::new();
+    budget.scratch(count * size_of::<&[u8]>())?;
+    names.try_reserve_exact(count).map_err(|_| Refusal::Limit)?;
+    budget.scratch(names.capacity() * size_of::<&[u8]>())?;
+    for _ in 0..count {
+        let mut end = None;
+        for (index, &byte) in rest.iter().enumerate() {
+            budget.debit(Work::InputBytes, 1)?;
+            if byte == 0 {
+                end = Some(index);
+                break;
+            }
+        }
+        let end = end.ok_or(Refusal::Malformed)?;
+        let (name, remaining) = rest.split_at(end);
+        rest = &remaining[1..];
+        budget.debit(Work::Record, 1)?;
+        budget.debit(Work::InputBytes, name.len())?;
+        if !SymbolName::is_canonical_cesu8(name) {
+            return Err(Refusal::Malformed);
+        }
+        for prior in &names {
+            budget.debit(Work::AbstractSlot, 1)?;
+            if prior.len() != name.len() {
+                continue;
+            }
+            let mut duplicate = true;
+            for (old, new) in prior.iter().zip(name) {
+                budget.debit(Work::InputBytes, 2)?;
+                if old != new {
+                    duplicate = false;
+                    break;
+                }
+            }
+            if duplicate {
+                return Err(Refusal::Malformed);
+            }
+        }
+        budget.debit(Work::AbstractSlot, 1)?;
+        names.push(name);
+    }
+    if !rest.is_empty() {
+        return Err(Refusal::Malformed);
+    }
+    Ok(count)
+}
+
+/// Digest the exact trusted-root Script source for the closure profile.
+pub fn closure_source_digest(source: &[u16]) -> Result<[u8; 32], Refusal> {
+    digest_source(CLOSURE_PROFILE, TRUSTED_SCRIPT_CONTEXT, source)
+}
+
 /// Digest the exact UTF-16 units in their declared Script context.
 pub fn source_digest(context: u16, source: &[u16]) -> Result<[u8; 32], Refusal> {
+    digest_source(PROFILE, context, source)
+}
+
+fn digest_source(profile: u16, context: u16, source: &[u16]) -> Result<[u8; 32], Refusal> {
     if source.len() > MAX_SOURCE_UNITS {
         return Err(Refusal::Limit);
     }
@@ -305,7 +523,7 @@ pub fn source_digest(context: u16, source: &[u16]) -> Result<[u8; 32], Refusal> 
     }
     let mut hash = Sha256::new();
     hash.update(b"IH-AOT-TRIAL-SOURCE\0");
-    hash.update(&PROFILE.to_le_bytes());
+    hash.update(&profile.to_le_bytes());
     hash.update(&GOAL.to_le_bytes());
     hash.update(&context.to_le_bytes());
     hash.update(&(source.len() as u32).to_le_bytes());
@@ -481,6 +699,86 @@ mod tests {
             VerifiedLiteral::verify_with_limits(&wire, 95, EXACT.peak_scratch),
             Err(Refusal::Limit)
         ));
+    }
+
+    #[test]
+    fn closure_authority_and_dispatch_bound_after_prior_execution() {
+        let source = [b'1' as u16, b';' as u16];
+        let mut wire = literal();
+        wire[10..12].copy_from_slice(&CLOSURE_PROFILE.to_le_bytes());
+        wire[32..64].copy_from_slice(&closure_source_digest(&source).unwrap());
+        assert!(matches!(
+            VerifiedLiteral::verify(&wire),
+            Err(Refusal::Incompatible)
+        ));
+        assert!(matches!(
+            VerifiedClosureScript::verify(&literal()),
+            Err(Refusal::Incompatible)
+        ));
+        let (artifact, usage) =
+            VerifiedClosureScript::verify_with_limits(&wire, usize::MAX, usize::MAX).unwrap();
+        assert!(matches!(
+            VerifiedClosureScript::verify_with_limits(&wire, usage.work - 1, usage.peak_scratch),
+            Err(Refusal::Limit)
+        ));
+        assert!(matches!(
+            VerifiedClosureScript::verify_with_limits(&wire, usage.work, usage.peak_scratch - 1),
+            Err(Refusal::Limit)
+        ));
+        let mut binding = SourceBinding {
+            artifact_id: *artifact.artifact_id(),
+            context: TRUSTED_SCRIPT_CONTEXT,
+            entry: 0,
+            source: &source,
+        };
+        let admitted = artifact.authorize_root(&binding, &source).unwrap();
+        assert!(matches!(
+            artifact.authorize_root(&binding, &[0xd800]),
+            Err(Refusal::Authority)
+        ));
+        binding.context = MAPPED_SCRIPT_CONTEXT;
+        assert!(matches!(
+            artifact.authorize_root(&binding, &source),
+            Err(Refusal::Authority)
+        ));
+        binding.context = TRUSTED_SCRIPT_CONTEXT;
+        binding.entry = 1;
+        assert!(matches!(
+            artifact.authorize_root(&binding, &source),
+            Err(Refusal::Authority)
+        ));
+        binding.entry = 0;
+        binding.artifact_id[0] ^= 1;
+        assert!(matches!(
+            artifact.authorize_root(&binding, &source),
+            Err(Refusal::Authority)
+        ));
+
+        let mut vm = Interp::new();
+        assert!(vm.run_bounded(&wire[64..70], 5).completed);
+        let outcome = admitted.run(&mut vm).unwrap();
+        assert!(outcome.completed, "{:?}", outcome.halt);
+        assert_eq!(outcome.dispatched_this_run, 4);
+        assert_eq!(outcome.result, "1");
+    }
+
+    #[test]
+    fn closure_symbol_duplicates_and_noncanonical_code_units_refuse() {
+        let code = &[12, 0, 114, 1, 187, 169];
+        let canonical = &[3, 0, 0xc0, 0x80, 0, 0xed, 0xa0, 0x80, 0];
+        assert!(compiled_closure_metadata(code, canonical).is_ok());
+        for invalid in [
+            &[0, 0][..],
+            &[3, 0, b'x', 0, b'x', 0],
+            &[2, 0, 0xc1, 0x81, 0],
+            &[2, 0, 0xf0, 0x9f, 0x98, 0x80, 0],
+            &[1, 0, 0],
+        ] {
+            assert_eq!(
+                compiled_closure_metadata(code, invalid),
+                Err(Refusal::Malformed)
+            );
+        }
     }
 
     #[test]

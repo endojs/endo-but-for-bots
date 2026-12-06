@@ -8,6 +8,8 @@ fn main() {
     let out = args.next().unwrap();
     let out = Path::new(&out);
     let (boot, boot_names) = compile_atoms_goal("lockdown(); void 0;", Goal::Script, true).unwrap();
+    fs::write(out.join("boot.code"), &boot).unwrap();
+    fs::write(out.join("boot.symbols"), &boot_names).unwrap();
     let (code, symbols) = compile_atoms_goal(&src, Goal::Script, true).unwrap();
     fs::write(out.join("code.bin"), &code).unwrap();
     fs::write(out.join("symbols.bin"), &symbols).unwrap();

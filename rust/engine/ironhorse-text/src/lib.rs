@@ -27,37 +27,28 @@ impl SymbolName {
 
     /// Accept only canonical XS CESU-8 (no terminator).
     pub fn from_cesu8(bytes: &[u8]) -> Option<Self> {
-        let mut units = Vec::new();
-        let mut i = 0;
-        while i < bytes.len() {
-            let b = bytes[i];
-            let (u, n) = match b {
-                1..=0x7f => (u16::from(b), 1),
-                0xc0..=0xdf => {
-                    let b1 = *bytes.get(i + 1)?;
-                    if b1 & 0xc0 != 0x80 {
-                        return None;
-                    }
-                    ((u16::from(b & 31) << 6) | u16::from(b1 & 63), 2)
+        Self::is_canonical_cesu8(bytes).then(|| Self(bytes.to_vec()))
+    }
+
+    /// Check the canonical XS CESU-8 encoding without allocating.
+    pub fn is_canonical_cesu8(mut bytes: &[u8]) -> bool {
+        let continuation = |byte: u8| byte & 0xc0 == 0x80;
+        while !bytes.is_empty() {
+            let width = match bytes {
+                [1..=0x7f, ..] => 1,
+                [0xc0, 0x80, ..] => 2,
+                [0xc2..=0xdf, second, ..] if continuation(*second) => 2,
+                [0xe0, 0xa0..=0xbf, third, ..] if continuation(*third) => 3,
+                [0xe1..=0xef, second, third, ..]
+                    if continuation(*second) && continuation(*third) =>
+                {
+                    3
                 }
-                0xe0..=0xef => {
-                    let b1 = *bytes.get(i + 1)?;
-                    let b2 = *bytes.get(i + 2)?;
-                    if b1 & 0xc0 != 0x80 || b2 & 0xc0 != 0x80 {
-                        return None;
-                    }
-                    (
-                        (u16::from(b & 15) << 12) | (u16::from(b1 & 63) << 6) | u16::from(b2 & 63),
-                        3,
-                    )
-                }
-                _ => return None,
+                _ => return false,
             };
-            units.push(u);
-            i += n;
+            bytes = &bytes[width..];
         }
-        let name = Self::from_units(&units);
-        (name.0 == bytes).then_some(name)
+        true
     }
 
     pub fn as_bytes(&self) -> &[u8] {

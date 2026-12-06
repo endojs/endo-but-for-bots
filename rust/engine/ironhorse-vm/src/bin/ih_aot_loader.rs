@@ -1,4 +1,8 @@
-//! Read-only process protocol for the standalone literal admission corpus.
+//! Read-only process protocol for standalone literal and closure admission.
+//!
+//! Closure mode:
+//! `admit-closure ARTIFACT BOOT_CODE BOOT_SYMBOLS CATALOG_SHA CATALOG_SOURCE_HEX
+//! REQUEST_SOURCE_HEX [WORK_LIMIT SCRATCH_LIMIT]`.
 #![forbid(unsafe_code)]
 
 use std::ffi::OsString;
@@ -7,10 +11,11 @@ use std::io::Read;
 use std::path::Path;
 
 use ironhorse_vm::aot::{
-    MappingRequest, Refusal, SourceBinding, VerifiedLiteral, MAX_ARTIFACT_BYTES, MAX_GRANTS,
-    MAX_SOURCE_UNITS,
+    MappingRequest, Refusal, SourceBinding, VerifiedClosureScript, VerifiedLiteral,
+    MAX_ARTIFACT_BYTES, MAX_GRANTS, MAX_SOURCE_UNITS, MAX_VERIFIER_SCRATCH, MAX_VERIFIER_WORK,
+    TRUSTED_SCRIPT_CONTEXT,
 };
-use ironhorse_vm::sha256;
+use ironhorse_vm::{parse_symbols_checked, sha256, Interp};
 
 // The host provides a regular file. Opening paths to special files is outside
 // this process protocol, including a named pipe that can block on open.
@@ -155,15 +160,117 @@ fn run(args: &[OsString]) -> Result<(), Refusal> {
     Ok(())
 }
 
+// This harness uses the independently pinned boot from the closure execution
+// packet. Match both atoms before passing either to the trusted boot path.
+fn read_boot_atom(path: &Path, expected: &str) -> Result<Vec<u8>, Refusal> {
+    let bytes = read_wire(path)?;
+    let mut hash = sha256::Sha256::new();
+    hash.update(&bytes);
+    if hash.finalize() != digest(expected).expect("valid pinned boot digest") {
+        return Err(Refusal::Authority);
+    }
+    Ok(bytes)
+}
+
+fn run_closure(args: &[OsString], catalog_raw: &mut usize) -> Result<(), Refusal> {
+    let [file, boot_code, boot_symbols, binding_sha, binding_source, request_source, limits @ ..] =
+        args
+    else {
+        return Err(Refusal::Malformed);
+    };
+    let (work_limit, scratch_limit) = match limits {
+        [] => (MAX_VERIFIER_WORK, MAX_VERIFIER_SCRATCH),
+        [work, scratch] => (
+            decimal(work.to_str().ok_or(Refusal::Malformed)?)?,
+            decimal(scratch.to_str().ok_or(Refusal::Malformed)?)?,
+        ),
+        _ => return Err(Refusal::Malformed),
+    };
+    let wire = read_wire(Path::new(file))?;
+    let (artifact, usage) =
+        VerifiedClosureScript::verify_with_limits(&wire, work_limit, scratch_limit)?;
+
+    let request_source = source(request_source.to_str().ok_or(Refusal::Malformed)?)?;
+    *catalog_raw = 16 + 16 * request_source.len();
+    if binding_sha == "-" && binding_source == "-" {
+        return Err(Refusal::Authority);
+    }
+    let exact_source = source(binding_source.to_str().ok_or(Refusal::Malformed)?)?;
+    let binding = SourceBinding {
+        artifact_id: digest(binding_sha.to_str().ok_or(Refusal::Malformed)?)?,
+        context: TRUSTED_SCRIPT_CONTEXT,
+        entry: 0,
+        source: &exact_source,
+    };
+    let admitted = artifact.authorize_root(&binding, &request_source)?;
+
+    let boot = read_boot_atom(
+        Path::new(boot_code),
+        "ed15c4b0d1939585dc9a063142007ee1f355d7d2700de636fa6f34901200816e",
+    )?;
+    let names = read_boot_atom(
+        Path::new(boot_symbols),
+        "583f9257547aff6020d746ff0c69af5c0d952d4c89425be70b306b28730e875d",
+    )?;
+    let names = parse_symbols_checked(&names).expect("valid pinned boot symbols");
+    let mut vm = Interp::new();
+    vm.link_intrinsics(&names);
+    let boot_outcome = vm.run_bounded(&boot, 250_000);
+    assert!(
+        boot_outcome.completed,
+        "trusted boot halted: {:?}",
+        boot_outcome.halt
+    );
+
+    let outcome = admitted.run(&mut vm)?;
+    assert!(
+        outcome.completed,
+        "verified closure Script halted: {:?}",
+        outcome.halt
+    );
+    let canonical = sha256::hex(artifact.artifact_id());
+    let raw = outcome.meter_raw_this_run;
+    let dispatches = outcome.dispatched_this_run;
+    let result = match outcome.result.as_str() {
+        "NaN" | "Infinity" | "-Infinity" => format!("\"{}\"", outcome.result),
+        value => {
+            let number: f64 = value
+                .parse()
+                .expect("verified closure Script returns a Number");
+            assert!(number.is_finite(), "unexpected Number rendering: {value}");
+            outcome.result
+        }
+    };
+    let work = usage.work;
+    let scratch = usage.peak_scratch;
+    println!(
+        "{{\"verdict\":\"ok\",\"executed\":true,\"result\":{result},\"canonical_sha256\":\"{canonical}\",\"raw\":{raw},\"dispatches\":{dispatches},\"verifier_work\":{work},\"verifier_scratch\":{scratch},\"catalog_raw\":{catalog_raw}}}"
+    );
+    Ok(())
+}
+
 fn main() {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    if let Err(error) = run(&args) {
+    let mut catalog_raw = 0;
+    let closure_mode = matches!(args.first(), Some(command) if command == "admit-closure");
+    let result = if closure_mode {
+        run_closure(&args[1..], &mut catalog_raw)
+    } else {
+        run(&args)
+    };
+    if let Err(error) = result {
         let verdict = match error {
             Refusal::Incompatible => "incompatible",
             Refusal::Malformed => "malformed",
             Refusal::Limit => "limit",
             Refusal::Authority => "authority",
         };
-        println!("{{\"verdict\":\"{verdict}\",\"executed\":false}}");
+        if closure_mode {
+            println!(
+                "{{\"verdict\":\"{verdict}\",\"executed\":false,\"catalog_raw\":{catalog_raw}}}"
+            );
+        } else {
+            println!("{{\"verdict\":\"{verdict}\",\"executed\":false}}");
+        }
     }
 }

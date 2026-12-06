@@ -66,15 +66,28 @@
         "harness"
       ],
       "baseline": "missing"
+    },
+    "C1-numeric-closure-execution": {
+      "requirements": [
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-VERIFY-1",
+        "IH-AOT-AUTHORITY-1"
+      ],
+      "areas": [
+        "closure"
+      ],
+      "baseline": "missing"
     }
   },
   "reverse_requirements": {
     "IH-AOT-AUTHORITY-1": [
-      "A2-loader-only"
+      "A2-loader-only",
+      "C1-numeric-closure-execution"
     ],
     "IH-AOT-IDENTITY-1": [
       "A0-literal-wire",
-      "A1-opts-and-early-error"
+      "A1-opts-and-early-error",
+      "C1-numeric-closure-execution"
     ],
     "IH-AOT-RESTORE-1": [
       "A1-frame-shapes",
@@ -83,7 +96,8 @@
     "IH-AOT-VERIFY-1": [
       "A0-literal-wire",
       "A1-opts-and-early-error",
-      "A1-frame-shapes"
+      "A1-frame-shapes",
+      "C1-numeric-closure-execution"
     ]
   },
   "areas": {
@@ -149,6 +163,23 @@
       "ironhorse-snapshot/src/store.rs",
       "ironhorse-snapshot/src/publication.rs",
       "../endo/ironhorse-store-sqlite/src/lib.rs"
+    ],
+    "closure": [
+      "ironhorse-compile/src/aot_producer.rs",
+      "ironhorse-compile/src/lib.rs",
+      "ironhorse-runtime/src/bin/ih_aot_closure_compile.rs",
+      "ironhorse-text/src/lib.rs",
+      "ironhorse-vm/src/aot.rs",
+      "ironhorse-vm/src/aot/closures.rs",
+      "ironhorse-vm/src/bin/ih_aot_loader.rs",
+      "ironhorse-vm/src/interp.rs",
+      "spec/registries/native-aot-closure-trial.md",
+      "targets/native/fixtures/native-aot-closure/README.md",
+      "targets/native/fixtures/native-aot-closure/holdout.js",
+      "targets/native/fixtures/native-aot-closure/holdout.json",
+      "targets/native/fixtures/native-aot-closure/holdout.sha256",
+      "targets/native/fixtures/native-aot-closure/ordinary.rs",
+      "targets/native/fixtures/native-aot-closure/run.py"
     ]
   },
   "reverse_areas": {
@@ -180,6 +211,9 @@
     ],
     "transactions": [
       "A2-loader-only"
+    ],
+    "closure": [
+      "C1-numeric-closure-execution"
     ]
   },
   "activation_inputs": [

@@ -64,7 +64,6 @@
     "rust/engine/ironhorse-snapshot/src/stream.rs": "c3fe01fa019786e14875e883d33d20f030ff8bad",
     "rust/engine/ironhorse-snapshot/src/test_dir.rs": "c2c2816ca7c93f8a6030f670c0866d47ed307e86",
     "rust/engine/ironhorse-text/Cargo.toml": "a736a595b81668775aa28bea71ab492e4fd599b0",
-    "rust/engine/ironhorse-text/src/lib.rs": "7ddb036acd2f17ce26b2d3376b20b378449b64f9",
     "rust/engine/ironhorse-unicode/Cargo.toml": "9f2008f5c3343881238ec23a48d8bc06aa915f65",
     "rust/engine/ironhorse-unicode/src/lib.rs": "203c67934e37adea085dd1300b942d740093d5e6",
     "rust/engine/ironhorse-vm/src/cost.rs": "4540ae423059b63418603d1d5fd4ce630a0ff795",
@@ -472,6 +471,14 @@
         "IH-AOT-VERIFY-1"
       ]
     },
+    "rust/engine/ironhorse-compile/src/aot_producer.rs": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-VERIFY-1"
+      ]
+    },
     "rust/engine/ironhorse-compile/src/bin/ih_aot_compile.rs": {
       "owner": "IronHorse M5 review",
       "requirements": [
@@ -493,6 +500,7 @@
       "baseline_blob": "af957a9d530cc385ea392326a68d450ebcba52ec",
       "owner": "IronHorse compile",
       "requirements": [
+        "IH-AOT-AUTHORITY-1",
         "IH-AOT-IDENTITY-1",
         "IH-AOT-RESTORE-1",
         "IH-AOT-VERIFY-1"
@@ -565,6 +573,14 @@
       "requirements": [
         "IH-ACC-PROFILE-1",
         "IH-DLV-IDENTITY-1"
+      ]
+    },
+    "rust/engine/ironhorse-runtime/src/bin/ih_aot_closure_compile.rs": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-VERIFY-1"
       ]
     },
     "rust/engine/ironhorse-runtime/src/lib.rs": {
@@ -849,6 +865,15 @@
         "IH-U8H-RESUME-1"
       ]
     },
+    "rust/engine/ironhorse-text/src/lib.rs": {
+      "baseline_blob": "7ddb036acd2f17ce26b2d3376b20b378449b64f9",
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-VERIFY-1"
+      ]
+    },
     "rust/engine/ironhorse-vm/Cargo.toml": {
       "baseline_blob": "3decf93b27319beb0c3a6bab377106fa173c11bc",
       "owner": "ironhorse-vm",
@@ -882,6 +907,14 @@
         "IH-AOT-VERIFY-1",
         "IH-RSM-FRAME-1",
         "IH-RSM-HOME-1"
+      ]
+    },
+    "rust/engine/ironhorse-vm/src/aot/closures.rs": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-VERIFY-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/bin/ih_aot_loader.rs": {
@@ -960,6 +993,9 @@
         "IH-ACC-COPY-1",
         "IH-ACC-PROFILE-1",
         "IH-ACC-RECEIPT-1",
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-VERIFY-1",
         "IH-DLV-EFFECT-1",
         "IH-DLV-IDENTITY-1",
         "IH-DLV-ORDER-1",
@@ -2485,6 +2521,15 @@
       ],
       "scope": "retained-review"
     },
+    "rust/engine/spec/registries/native-aot-closure-trial.md": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-VERIFY-1"
+      ],
+      "scope": "retained-review"
+    },
     "rust/engine/spec/registries/native-aot-trial-packet.md": {
       "owner": "IronHorse M5 review",
       "requirements": [
@@ -2589,6 +2634,60 @@
         "IH-ACC-RECEIPT-1",
         "IH-DLV-WORK-1"
       ]
+    },
+    "rust/engine/targets/native/fixtures/native-aot-closure/README.md": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-VERIFY-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/fixtures/native-aot-closure/holdout.js": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-VERIFY-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/fixtures/native-aot-closure/holdout.json": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-VERIFY-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/fixtures/native-aot-closure/holdout.sha256": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-VERIFY-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/fixtures/native-aot-closure/ordinary.rs": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-VERIFY-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/fixtures/native-aot-closure/run.py": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-VERIFY-1"
+      ],
+      "scope": "retained-review"
     },
     "rust/engine/targets/native/fixtures/native-aot-trial/child.js": {
       "owner": "IronHorse M5 review",

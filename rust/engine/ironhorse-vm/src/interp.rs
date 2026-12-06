@@ -2680,6 +2680,10 @@ impl Interp {
     /// histogram-reconciliation check (`opcode_total()` must equal this).
     #[cfg(feature = "cost-calibration")]
     pub fn n_dispatched(&self) -> u64 {
+        self.dispatch_count()
+    }
+
+    pub(crate) fn dispatch_count(&self) -> u64 {
         self.n_dispatched
     }
 

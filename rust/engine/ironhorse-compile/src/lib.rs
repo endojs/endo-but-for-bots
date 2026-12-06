@@ -34,6 +34,8 @@ pub(crate) mod ast;
 pub(crate) mod coder;
 pub(crate) mod error;
 pub(crate) mod lexer;
+#[doc(hidden)]
+pub mod aot_producer;
 pub mod meter;
 mod node_table;
 pub mod opcodes;
