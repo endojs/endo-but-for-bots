@@ -43,7 +43,7 @@ const CREATE: &str = r#"
     a.register({}, { id: 3, hits: 0 });
 "#;
 
-fn seed(group: &mut MemoryGroup<'_>) -> Index {
+pub(super) fn seed(group: &mut MemoryGroup<'_>) -> Index {
     prepare(group, CREATE);
     clear(group)
 }

@@ -402,3 +402,32 @@ Reject attempts to publish even an ordinal-only change through a historical form
 Exercise short fuel, exact replay, a later collection, independent cleanup,
 an empty result and outer discard on both native backends.
 Verify that GC invokes no guest code and that the consumer controls cleanup.
+
+### Persistent eligibility storage before guest activation
+
+Qualify the physical layout independently of the guest provisioning gate in
+[CLEANUP69-TUPLE-1](../nodes/finalization-native69-cleanup.md).
+Use explicit SQLite layout 6 only on a fresh lineage.
+Keep the existing packed mask, weak membership, weak payload and held-value tables.
+Route Heap prefixes 23 and 24 (hexadecimal) into the indexed registration table
+alongside owner, frame and token records.
+Exclude both prefixes from the ordinary record table in this layout alone.
+The maximum token key still determines that table's key bound.
+Keep history independent of these logical points.
+Use the clock, ordered pending entries, owner index and empty-between-calls delta
+defined by the eligibility history writer.
+Validate their schema and clock bounds on reopen with bounded index probes.
+A complete comparison of pending entries with the logical points belongs to the
+source proof and must never run implicitly on a normal wake.
+An uninitialized head cannot have point, outbox or history rows.
+A historical opener must reject layout 6 and an explicit layout 6 opener must
+reject earlier files without changing them.
+
+On memory writers record the inverse edits to the independent history across
+successful calls in the same group.
+A failed attempt leaves the prior undo record unchanged.
+Outer discard restores the original clock and pending locators, including cells
+consumed by cleanup after a successful collection.
+Keep the undo record proportional to changed registrations.
+Exercise these boundaries independently of VM activation or any public admission
+of profile 69.

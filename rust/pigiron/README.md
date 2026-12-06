@@ -766,6 +766,15 @@ and retirement removes the registration from both indexes.
 The [SQLite history tests](src/sqlite/eligibility_history/tests.rs) also exercise
 rollback and retry within an outer transaction.
 These tables remain separate from existing format-68 checkpoints.
+The [layout 6 tests](src/sqlite/cleanup_layout_tests.rs) exercise private SQLite
+provisioning, point routing, logical inventory and rollback of the two eligibility
+indexes together with their history.
+Reopening checks the table definitions, owner index, empty delta and clock bounds
+without walking all pending entries.
+The [memory history tests](src/store/finalization_eligibility/history/tests.rs)
+check that group rollback restores the prior clock and locators using only changed
+registrations.
+Guest publication and restart on profile 69 remain open.
 
 The [paired native diagnostics](src/sqlite/finalization_trace_tests.rs) exercise closures,
 weak cycles, registry holdings, Promise captures, suspended functions and generators,

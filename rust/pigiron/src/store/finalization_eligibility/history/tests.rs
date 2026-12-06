@@ -271,3 +271,113 @@ fn a_failed_attempt_restores_only_its_own_removals_in_all_three_indexes() {
         state.require(restored).unwrap();
     }
 }
+
+#[test]
+fn group_rollback_restores_original_clock_and_pending_across_sealed_calls() {
+    let mut state = History::default();
+    let [consumed, retired, untouched] = [cell(1, 1, 1), cell(2, 1, 2), cell(2, 1, 3)];
+    state
+        .apply_collection(canonical(
+            [consumed, retired, untouched]
+                .into_iter()
+                .flat_map(put)
+                .chain([ordinal(1)])
+                .collect(),
+        ))
+        .unwrap();
+    let mut undo = Undo::default();
+    let mut cleanup = Removals::begin(&mut state);
+    cleanup.remove(consumed).unwrap();
+    cleanup.seal_into(&mut undo);
+
+    let transient = cell(1, 2, 4);
+    let replacement = cell(3, 2, 1);
+    state
+        .apply_collection_recording(
+            canonical(
+                put(transient)
+                    .into_iter()
+                    .chain(put(replacement))
+                    .chain(delete(retired))
+                    .chain([ordinal(2)])
+                    .collect(),
+            )
+            .into_iter()
+            .map(Ok),
+            &mut undo,
+        )
+        .unwrap();
+    let mut cleanup = Removals::begin(&mut state);
+    cleanup.remove(transient).unwrap();
+    cleanup.seal_into(&mut undo);
+    state
+        .apply_collection_recording([Ok(ordinal(3))], &mut undo)
+        .unwrap();
+    assert_eq!(history(&state), (Some(nz(3)), vec![untouched, replacement]));
+    assert_eq!(
+        undo.prior,
+        BTreeMap::from([
+            (consumed.order.ordinal, Some(consumed)),
+            (retired.order.ordinal, Some(retired))
+        ]),
+    );
+
+    undo.rollback(&mut state);
+    assert_eq!(
+        history(&state),
+        (Some(nz(1)), vec![consumed, retired, untouched])
+    );
+    for original in [consumed, retired, untouched] {
+        state.require(original).unwrap();
+    }
+    assert!(state.require(transient).is_err());
+    assert!(state.require(replacement).is_err());
+}
+
+#[test]
+fn failed_calls_preserve_earlier_sealed_work_and_its_undo() {
+    let mut state = History::default();
+    let mut undo = Undo::default();
+    let first = cell(1, 1, 1);
+    let second = cell(1, 2, 2);
+    state
+        .apply_collection_recording(
+            canonical(put(first).into_iter().chain([ordinal(1)]).collect())
+                .into_iter()
+                .map(Ok),
+            &mut undo,
+        )
+        .unwrap();
+    let error = problem(StoreErrorKind::Storage, "fixture late source error");
+    assert_eq!(
+        state
+            .apply_collection_recording(
+                canonical(
+                    put(second)
+                        .into_iter()
+                        .chain(delete(first))
+                        .chain([ordinal(2)])
+                        .collect(),
+                )
+                .into_iter()
+                .map(Ok)
+                .chain([Err(error.clone())]),
+                &mut undo,
+            )
+            .unwrap_err(),
+        error,
+    );
+    {
+        let mut cleanup = Removals::begin(&mut state);
+        cleanup.remove(first).unwrap();
+        assert!(cleanup.remove(second).is_err());
+    }
+    assert_eq!(history(&state), (Some(nz(1)), vec![first]));
+    state.require(first).unwrap();
+    assert_eq!(undo.prior, BTreeMap::from([(first.order.ordinal, None)]));
+
+    undo.rollback(&mut state);
+    assert_eq!(history(&state), (None, vec![]));
+    assert!(state.require(first).is_err());
+    state.apply_collection([ordinal(1)]).unwrap();
+}

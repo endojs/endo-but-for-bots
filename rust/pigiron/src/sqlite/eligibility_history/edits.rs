@@ -95,7 +95,7 @@ fn apply(
     exactly_one(updated, "collection history clock did not advance")
 }
 
-fn has_unmatched_delta(db: &Connection) -> Result<bool, StoreError> {
+pub(super) fn has_unmatched_delta(db: &Connection) -> Result<bool, StoreError> {
     db.prepare_cached("SELECT EXISTS (SELECT 1 FROM pigiron_gc_delta)")
         .and_then(|mut query| query.query_row([], |row| row.get(0)))
         .map_err(database_error)

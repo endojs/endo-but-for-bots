@@ -134,6 +134,10 @@ const MAP_AND_SET_LAYOUT: i64 = 2;
 const PACKED_SET_LAYOUT: i64 = 3;
 const WEAK_COLLECTIONS_LAYOUT: i64 = 4;
 const FINALIZATION_CELLS_LAYOUT: i64 = 5;
+const FINALIZATION_CLEANUP_LAYOUT: i64 = 6;
+const FINALIZATION_CLEANUP_FORMAT: &str = "69";
+#[cfg(all(test, feature = "gc-queries"))]
+mod cleanup_layout_tests;
 
 const META: &str = "CREATE TABLE pigiron_meta (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -195,18 +199,32 @@ const FINALIZATION_TABLES: (&str, &str) = split_tables!(
     "X'03', X'04', X'12', X'18', X'19', X'1A'",
     ", X'1C', X'1D', X'1E', X'1F', X'20', X'21', X'22'"
 );
+const CLEANUP_TABLES: (&str, &str) = split_tables!(
+    "X'03', X'04', X'12', X'18', X'19', X'1A'",
+    ", X'1C', X'1D', X'1E', X'1F', X'20', X'21', X'22', X'23', X'24'"
+);
 // Keep payload BLOBs out of the composite indexes. SQLite can seek either
 // index without comparing overflow records from neighboring payload rows.
 // The longest cell-table key is the token index: prefix (1), owner (8),
 // token width (1), token suffix (up to 130) and cell ordinal (8).
 // The held key has only the prefix, owner and cell ordinal.
-const FINALIZATION_CELL: &str = "CREATE TABLE pigiron_finalization_cell (
+macro_rules! cell_table {
+    ($prefixes:literal) => {
+        concat!(
+            "CREATE TABLE pigiron_finalization_cell (
     space INTEGER NOT NULL CHECK (space BETWEEN 0 AND 4),
     key BLOB NOT NULL CHECK (length(key) <= 148),
     value BLOB NOT NULL,
-    CHECK (space = 1 AND substr(key, 1, 1) IN (X'1F', X'20', X'22')),
+    CHECK (space = 1 AND substr(key, 1, 1) IN (",
+            $prefixes,
+            ")),
     PRIMARY KEY (space, key)
-) STRICT";
+) STRICT"
+        )
+    };
+}
+const FINALIZATION_CELL: &str = cell_table!("X'1F', X'20', X'22'");
+const CLEANUP_CELL: &str = cell_table!("X'1F', X'20', X'22', X'23', X'24'");
 const FINALIZATION_HELD: &str = "CREATE TABLE pigiron_finalization_held (
     space INTEGER NOT NULL CHECK (space BETWEEN 0 AND 4),
     key BLOB NOT NULL CHECK (length(key) <= 17),
@@ -253,6 +271,7 @@ enum Layout {
     PackedSet,
     WeakCollections,
     FinalizationCells,
+    FinalizationCleanup,
 }
 
 #[derive(Clone, Copy)]
@@ -324,6 +343,12 @@ impl Layout {
         if space != Space::Heap {
             return PointTable::Record;
         }
+        if matches!(self, Self::FinalizationCleanup) {
+            return match prefix {
+                Some(0x23 | 0x24) => PointTable::FinalizationCell,
+                _ => Self::FinalizationCells.table_for(space, prefix),
+            };
+        }
         match (self, prefix) {
             (
                 Self::Map
@@ -349,6 +374,10 @@ impl Layout {
 
     fn check(connection: &Connection, inventory_locator_fixture: bool) -> Result<Self, StoreError> {
         let physical = physical_version(connection)?;
+        #[cfg(not(feature = "gc-queries"))]
+        if physical == FINALIZATION_CLEANUP_LAYOUT {
+            return Err(incompatible_format());
+        }
         if inventory_locator_fixture && physical != SHARED_LAYOUT {
             return Err(incompatible_format());
         }
@@ -428,20 +457,29 @@ impl Layout {
             | MAP_AND_SET_LAYOUT
             | PACKED_SET_LAYOUT
             | WEAK_COLLECTIONS_LAYOUT
-            | FINALIZATION_CELLS_LAYOUT) => {
+            | FINALIZATION_CELLS_LAYOUT
+            | FINALIZATION_CLEANUP_LAYOUT) => {
                 let (layout, (records, collection)) = match version {
                     MAP_LAYOUT => (Self::Map, MAP_TABLES),
                     MAP_AND_SET_LAYOUT => (Self::MapAndSet, MAP_AND_SET_TABLES),
                     PACKED_SET_LAYOUT => (Self::PackedSet, MAP_AND_SET_TABLES),
                     WEAK_COLLECTIONS_LAYOUT => (Self::WeakCollections, WEAK_TABLES),
-                    _ => (Self::FinalizationCells, FINALIZATION_TABLES),
+                    FINALIZATION_CELLS_LAYOUT => (Self::FinalizationCells, FINALIZATION_TABLES),
+                    _ => (Self::FinalizationCleanup, CLEANUP_TABLES),
                 };
                 if layout.has_weak_partitions() {
                     check_schema(connection, "pigiron_weak_membership", WEAK_MEMBERSHIP)?;
                     check_schema(connection, "pigiron_weak_value", WEAK_VALUE)?;
                 }
-                if matches!(layout, Self::FinalizationCells) {
-                    check_schema(connection, "pigiron_finalization_cell", FINALIZATION_CELL)?;
+                if matches!(layout, Self::FinalizationCells | Self::FinalizationCleanup) {
+                    let cell = if matches!(layout, Self::FinalizationCleanup) {
+                        #[cfg(feature = "gc-queries")]
+                        eligibility_history::check_schema(connection)?;
+                        CLEANUP_CELL
+                    } else {
+                        FINALIZATION_CELL
+                    };
+                    check_schema(connection, "pigiron_finalization_cell", cell)?;
                     check_schema(connection, "pigiron_finalization_held", FINALIZATION_HELD)?;
                 }
                 if layout.has_packed_masks() {
@@ -463,14 +501,21 @@ impl Layout {
     }
 
     fn has_weak_partitions(self) -> bool {
-        matches!(self, Self::WeakCollections | Self::FinalizationCells)
+        matches!(
+            self,
+            Self::WeakCollections | Self::FinalizationCells | Self::FinalizationCleanup
+        )
     }
 
     fn check_profile(self, format: &str) -> Result<(), StoreError> {
         let compatible = match self {
             Self::WeakCollections => format == WEAK_COLLECTIONS_FORMAT,
             Self::FinalizationCells => format == FINALIZATION_CELLS_FORMAT,
-            _ => !matches!(format, WEAK_COLLECTIONS_FORMAT | FINALIZATION_CELLS_FORMAT),
+            Self::FinalizationCleanup => format == FINALIZATION_CLEANUP_FORMAT,
+            _ => !matches!(
+                format,
+                WEAK_COLLECTIONS_FORMAT | FINALIZATION_CELLS_FORMAT | FINALIZATION_CLEANUP_FORMAT
+            ),
         };
         if compatible {
             Ok(())
@@ -504,6 +549,14 @@ impl Layout {
                 OR EXISTS(SELECT 1 FROM pigiron_set_mask_pack)
                 OR EXISTS(SELECT 1 FROM pigiron_weak_membership)
                 OR EXISTS(SELECT 1 FROM pigiron_weak_value)"
+            }
+            Self::FinalizationCleanup => {
+                if Self::FinalizationCells.occupied(connection)? {
+                    return Ok(true);
+                }
+                "SELECT EXISTS(SELECT 1 FROM pigiron_gc_clock)
+                OR EXISTS(SELECT 1 FROM pigiron_gc_pending)
+                OR EXISTS(SELECT 1 FROM pigiron_gc_delta)"
             }
             Self::FinalizationCells => {
                 "SELECT EXISTS(SELECT 1 FROM pigiron_record)
@@ -859,6 +912,10 @@ impl SqliteStore {
             OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE,
         )?;
         let fresh = uninitialized(&connection)?;
+        #[cfg(not(feature = "gc-queries"))]
+        if required_layout == Some(FINALIZATION_CLEANUP_LAYOUT) {
+            return Err(incompatible_format());
+        }
         if !fresh && application(&connection)? != APPLICATION {
             return Err(problem(
                 StoreErrorKind::Corrupt,
@@ -867,10 +924,12 @@ impl SqliteStore {
         }
         if !fresh {
             check_format(&connection)?;
-            if let Some(required) = required_layout {
-                if physical_version(&connection)? != required {
-                    return Err(incompatible_format());
-                }
+            // Reject a crossed layout before changing the journal mode.
+            let physical = physical_version(&connection)?;
+            if required_layout.is_some_and(|required| physical != required)
+                || (physical == FINALIZATION_CLEANUP_LAYOUT && required_layout.is_none())
+            {
+                return Err(incompatible_format());
             }
         }
         configure_writer(&connection, true)?;
@@ -889,6 +948,7 @@ impl SqliteStore {
                 let (records, collection) = match physical {
                     WEAK_COLLECTIONS_LAYOUT => WEAK_TABLES,
                     FINALIZATION_CELLS_LAYOUT => FINALIZATION_TABLES,
+                    FINALIZATION_CLEANUP_LAYOUT => CLEANUP_TABLES,
                     _ => MAP_AND_SET_TABLES,
                 };
                 for ddl in [META, records, collection, OUTBOX, mask_pack::SCHEMA] {
@@ -896,14 +956,26 @@ impl SqliteStore {
                 }
                 if matches!(
                     physical,
-                    WEAK_COLLECTIONS_LAYOUT | FINALIZATION_CELLS_LAYOUT
+                    WEAK_COLLECTIONS_LAYOUT
+                        | FINALIZATION_CELLS_LAYOUT
+                        | FINALIZATION_CLEANUP_LAYOUT
                 ) {
                     for ddl in [WEAK_MEMBERSHIP, WEAK_VALUE] {
                         connection.execute_batch(ddl).map_err(database_error)?;
                     }
                 }
-                if physical == FINALIZATION_CELLS_LAYOUT {
-                    for ddl in [FINALIZATION_CELL, FINALIZATION_HELD] {
+                if matches!(
+                    physical,
+                    FINALIZATION_CELLS_LAYOUT | FINALIZATION_CLEANUP_LAYOUT
+                ) {
+                    let cell = if physical == FINALIZATION_CLEANUP_LAYOUT {
+                        #[cfg(feature = "gc-queries")]
+                        eligibility_history::create(&connection)?;
+                        CLEANUP_CELL
+                    } else {
+                        FINALIZATION_CELL
+                    };
+                    for ddl in [cell, FINALIZATION_HELD] {
                         connection.execute_batch(ddl).map_err(database_error)?;
                     }
                 }
@@ -962,6 +1034,11 @@ impl SqliteStore {
             }
             check_schema(transaction, "pigiron_outbox", OUTBOX)?;
             let layout = Layout::check(transaction, inventory_locator_fixture)?;
+            // Recheck inside the transaction in case another opener won the
+            // race to initialize the empty file.
+            if matches!(layout, Layout::FinalizationCleanup) && required_layout.is_none() {
+                return Err(incompatible_format());
+            }
             let head = store.read_head_unchecked(transaction)?;
             if let Some(head) = &head {
                 layout.check_profile(&head.format_version)?;
@@ -976,7 +1053,7 @@ impl SqliteStore {
                 return Err(problem(
                     StoreErrorKind::Corrupt,
                     match layout {
-                        Layout::FinalizationCells => {
+                        Layout::FinalizationCells | Layout::FinalizationCleanup => {
                             "unpublished finalization cell store contains records"
                         }
                         _ => "unpublished weak collections store contains records",

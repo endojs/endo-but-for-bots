@@ -35,6 +35,44 @@ pub(crate) struct History {
     by_owner: BTreeSet<(NonZeroU64, Order)>,
 }
 
+/// Inverse of the sealed history edits in one unpublished group.
+/// The caller keeps it paired with the same history until rollback or commit.
+#[derive(Default)]
+pub(crate) struct Undo {
+    // None means that no collection has been sealed in the group yet.
+    collection: Option<Option<NonZeroU64>>,
+    // Only ordinals whose current locator differs from the group base.
+    prior: BTreeMap<NonZeroU64, Option<Cell>>,
+}
+
+impl Undo {
+    fn record(&mut self, edit: Edit) {
+        let ordinal = edit.cell().order.ordinal;
+        let (before, after) = match edit {
+            Edit::Put(cell) => (None, Some(cell)),
+            Edit::Delete(cell) => (Some(cell), None),
+        };
+        if *self.prior.entry(ordinal).or_insert(before) == after {
+            self.prior.remove(&ordinal);
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn rollback(self, history: &mut History) {
+        for (ordinal, prior) in self.prior {
+            if let Some(&current) = history.by_ordinal.get(&ordinal) {
+                history.delete(current);
+            }
+            if let Some(prior) = prior {
+                history.insert(prior);
+            }
+        }
+        if let Some(collection) = self.collection {
+            history.collection = collection;
+        }
+    }
+}
+
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Edit {
     Put(Cell),
@@ -104,6 +142,23 @@ impl History {
     pub(crate) fn apply_collection_fallible(
         &mut self,
         changes: impl IntoIterator<Item = Result<Change, StoreError>>,
+    ) -> Result<(), StoreError> {
+        self.apply_collection_inner(changes, None)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn apply_collection_recording(
+        &mut self,
+        changes: impl IntoIterator<Item = Result<Change, StoreError>>,
+        undo: &mut Undo,
+    ) -> Result<(), StoreError> {
+        self.apply_collection_inner(changes, Some(undo))
+    }
+
+    fn apply_collection_inner(
+        &mut self,
+        changes: impl IntoIterator<Item = Result<Change, StoreError>>,
+        undo: Option<&mut Undo>,
     ) -> Result<(), StoreError> {
         let next = self
             .collection
@@ -181,6 +236,12 @@ impl History {
                 Edit::Delete(cell) => self.require(cell)?,
             }
             verified.push(edit);
+        }
+        if let Some(undo) = undo {
+            undo.collection.get_or_insert(self.collection);
+            for &edit in &verified {
+                undo.record(edit);
+            }
         }
         for edit in verified {
             match edit {
@@ -265,6 +326,12 @@ impl<'a> Removals<'a> {
 
     pub(crate) fn seal(mut self) {
         self.removed.clear();
+    }
+
+    pub(crate) fn seal_into(mut self, undo: &mut Undo) {
+        for cell in self.removed.drain(..) {
+            undo.record(Edit::Delete(cell));
+        }
     }
 }
 

@@ -35,7 +35,7 @@ fn read_points(
 ) -> Result<BTreeMap<PointKey, Vec<u8>>, StoreError> {
     let sql = match layout {
         Layout::Shared => "SELECT space, key, value FROM pigiron_record",
-        Layout::WeakCollections | Layout::FinalizationCells => {
+        Layout::WeakCollections | Layout::FinalizationCells | Layout::FinalizationCleanup => {
             return Err(crate::store::incompatible_format())
         }
         Layout::Map | Layout::MapAndSet | Layout::PackedSet => {

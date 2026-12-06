@@ -1,4 +1,4 @@
-//! Logical point successors on the format-68 writer transaction.
+//! Logical point successors on the selected registration writer transaction.
 
 use std::rc::Rc;
 
@@ -19,17 +19,29 @@ use super::{
 /// A read-only borrow of the exact quiescent format-68 writer view.
 pub struct SqliteFinalizationInventory<'a> {
     connection: &'a Connection,
+    layout: Layout,
     identity: Rc<()>,
 }
 
 impl SqliteGroup<'_> {
     /// Inspect the merged logical inventory without reopening the writer view.
     pub fn finalization_inventory(&self) -> Result<SqliteFinalizationInventory<'_>, StoreError> {
-        if self.format != FINALIZATION_CELLS_FORMAT
-            || !matches!(self.store.layout, Layout::FinalizationCells)
-        {
+        if self.format != FINALIZATION_CELLS_FORMAT {
             return Err(incompatible_format());
         }
+        self.registration_inventory()
+    }
+
+    pub(super) fn registration_inventory(
+        &self,
+    ) -> Result<SqliteFinalizationInventory<'_>, StoreError> {
+        if !matches!(
+            self.store.layout,
+            Layout::FinalizationCells | Layout::FinalizationCleanup
+        ) {
+            return Err(incompatible_format());
+        }
+        self.store.layout.check_profile(self.format)?;
         let connection = self
             .connection
             .as_ref()
@@ -40,11 +52,11 @@ impl SqliteGroup<'_> {
         }
         check_format(connection)?;
         check_schema(connection, "pigiron_meta", META)?;
-        if !matches!(Layout::check(connection, false)?, Layout::FinalizationCells) {
-            return Err(incompatible_format());
-        }
+        let layout = Layout::check(connection, false)?;
+        layout.check_profile(self.format)?;
         Ok(SqliteFinalizationInventory {
             connection,
+            layout,
             identity: Rc::new(()),
         })
     }
@@ -101,7 +113,7 @@ impl InventoryReader for SqliteFinalizationInventory<'_> {
         } else if self.connection.is_autocommit() {
             Err(stale())
         } else {
-            next(self.connection, after, &mut meter, before_copy)
+            next(self.connection, self.layout, after, &mut meter, before_copy)
         };
         InventoryStep {
             outcome,
@@ -227,6 +239,7 @@ fn plain_successor_sql(table: PointTable) -> &'static str {
 
 fn plain_successor(
     connection: &Connection,
+    layout: Layout,
     after: Option<&PointKey>,
     meter: &mut Meter,
 ) -> Result<Seek<PlainPoint>, StoreError> {
@@ -244,9 +257,7 @@ fn plain_successor(
             Seek::End => continue,
             Seek::Hit(point) => point,
         };
-        if std::mem::discriminant(&Layout::FinalizationCells.table(&key))
-            != std::mem::discriminant(&table)
-        {
+        if std::mem::discriminant(&layout.table(&key)) != std::mem::discriminant(&table) {
             return Err(corrupt(
                 "finalization inventory point is in the wrong table",
             ));
@@ -416,11 +427,12 @@ fn check_pack_gap(
 
 fn next(
     connection: &Connection,
+    layout: Layout,
     after: Option<&PointKey>,
     meter: &mut Meter,
     before_copy: &mut dyn FnMut(&PointKey, u64) -> Result<(), StoreError>,
 ) -> Result<InventoryProgress, StoreError> {
-    let plain = match plain_successor(connection, after, meter)? {
+    let plain = match plain_successor(connection, layout, after, meter)? {
         Seek::Deferred => return Ok(InventoryProgress::Deferred),
         Seek::End => None,
         Seek::Hit(point) => Some(point),

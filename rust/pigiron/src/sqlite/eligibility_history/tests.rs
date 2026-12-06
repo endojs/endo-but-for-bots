@@ -349,3 +349,113 @@ fn provisioning_collision_preserves_prior_writes_and_allows_retry() {
     tx.commit().unwrap();
     assert_eq!(collection(&db).unwrap(), Some(nz(1)));
 }
+
+// CLEANUP69-TUPLE-1
+#[test]
+fn schema_check_requires_the_canonical_tables_and_owner_index() {
+    for (kind, name, _) in super::SCHEMA {
+        let mut db = Connection::open_in_memory().unwrap();
+        let tx = db.transaction().unwrap();
+        create(&tx).unwrap();
+        super::check_schema(&tx).unwrap();
+        tx.execute_batch(&format!("DROP {kind} {name}")).unwrap();
+        let error = super::check_schema(&tx).unwrap_err();
+        assert_eq!(error.kind, StoreErrorKind::Corrupt);
+        assert!(error.to_string().contains(name));
+    }
+
+    for (name, replacement) in [
+        (
+            "pigiron_gc_pending_by_owner",
+            "DROP INDEX pigiron_gc_pending_by_owner;
+             CREATE INDEX pigiron_gc_pending_by_owner ON pigiron_gc_pending (ordering, owner);",
+        ),
+        (
+            "pigiron_gc_clock",
+            "DROP TABLE pigiron_gc_clock;
+             CREATE TABLE pigiron_gc_clock (singleton INTEGER PRIMARY KEY, last BLOB NOT NULL)
+             STRICT, WITHOUT ROWID;",
+        ),
+    ] {
+        let mut db = Connection::open_in_memory().unwrap();
+        let tx = db.transaction().unwrap();
+        create(&tx).unwrap();
+        tx.execute_batch(replacement).unwrap();
+        let error = super::check_schema(&tx).unwrap_err();
+        assert_eq!(error.kind, StoreErrorKind::Corrupt);
+        assert!(error.to_string().contains(name));
+    }
+}
+
+// CLEANUP69-HISTORY-1
+#[test]
+fn schema_check_requires_a_clean_delta_and_clock_covering_the_highest_order() {
+    let mut db = Connection::open_in_memory().unwrap();
+    let tx = db.transaction().unwrap();
+    create(&tx).unwrap();
+    let first = cell(1, u64::MAX, 1);
+    let last = cell(2, 1, 1);
+    install(&tx, edits(1, &[first], &[]));
+    install(&tx, edits(2, &[last], &[]));
+    super::check_schema(&tx).unwrap();
+
+    tx.execute(
+        "INSERT INTO pigiron_gc_delta VALUES (?1, ?2, ?3, 0)",
+        rusqlite::params![
+            first.order.ordinal.get().to_be_bytes(),
+            first.order.encode(),
+            first.owner.get().to_be_bytes()
+        ],
+    )
+    .unwrap();
+    let error = super::check_schema(&tx).unwrap_err();
+    assert_eq!(error.kind, StoreErrorKind::Corrupt);
+    assert!(error.to_string().contains("delta is not empty"));
+
+    tx.execute("DELETE FROM pigiron_gc_delta", []).unwrap();
+    tx.execute(
+        "UPDATE pigiron_gc_clock SET last = ?1",
+        [1u64.to_be_bytes()],
+    )
+    .unwrap();
+    let error = super::check_schema(&tx).unwrap_err();
+    assert_eq!(error.kind, StoreErrorKind::Corrupt);
+    assert!(error.to_string().contains("exceeds the history clock"));
+
+    tx.execute("DELETE FROM pigiron_gc_clock", []).unwrap();
+    let error = super::check_schema(&tx).unwrap_err();
+    assert_eq!(error.kind, StoreErrorKind::Corrupt);
+    assert!(error.to_string().contains("without a history clock"));
+}
+
+#[test]
+fn highest_pending_uses_a_bounded_reverse_primary_key_read() {
+    let mut db = Connection::open_in_memory().unwrap();
+    let tx = db.transaction().unwrap();
+    create(&tx).unwrap();
+
+    let plan = tx
+        .query_row(
+            &format!("EXPLAIN QUERY PLAN {}", super::LAST_PENDING),
+            [],
+            |row| row.get::<_, String>(3),
+        )
+        .unwrap();
+    assert!(plan.starts_with("SCAN pigiron_gc_pending"), "{plan}");
+    assert!(!plan.contains("INDEX"), "{plan}");
+
+    // EXPLAIN QUERY PLAN calls a LIMIT 1 reverse seek a scan. Check that the
+    // VM goes directly to the end of the tree and exits before stepping back.
+    let mut query = tx
+        .prepare(&format!("EXPLAIN {}", super::LAST_PENDING))
+        .unwrap();
+    let opcodes = query
+        .query_map([], |row| row.get::<_, String>(1))
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    let at = |opcode| opcodes.iter().position(|value| value == opcode).unwrap();
+    assert!(at("Last") < at("ResultRow"), "{opcodes:?}");
+    assert!(at("ResultRow") < at("DecrJumpZero"), "{opcodes:?}");
+    assert!(at("DecrJumpZero") < at("Prev"), "{opcodes:?}");
+}

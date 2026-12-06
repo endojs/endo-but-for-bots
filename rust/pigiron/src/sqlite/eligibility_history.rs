@@ -23,26 +23,34 @@ use edits::remove;
 
 // The delta table is empty between calls. It pairs changes without collecting
 // a whole delivery's worth of locators in Rust or sorting held payloads.
-const SCHEMA: &str = "
-CREATE TABLE pigiron_gc_clock (
+const CLOCK_SCHEMA: &str = "CREATE TABLE pigiron_gc_clock (
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
     last BLOB NOT NULL CHECK (length(last) = 8 AND last > zeroblob(8))
-) STRICT, WITHOUT ROWID;
-CREATE TABLE pigiron_gc_pending (
+) STRICT, WITHOUT ROWID";
+const PENDING_SCHEMA: &str = "CREATE TABLE pigiron_gc_pending (
     ordering BLOB PRIMARY KEY CHECK (length(ordering) = 16
         AND substr(ordering, 1, 8) > zeroblob(8) AND substr(ordering, 9, 8) > zeroblob(8)),
     owner BLOB NOT NULL CHECK (length(owner) = 8 AND owner > zeroblob(8)),
     ordinal BLOB GENERATED ALWAYS AS (substr(ordering, 9, 8)) VIRTUAL UNIQUE
-) STRICT, WITHOUT ROWID;
-CREATE INDEX pigiron_gc_pending_by_owner ON pigiron_gc_pending (owner, ordering);
-CREATE TABLE pigiron_gc_delta (
+) STRICT, WITHOUT ROWID";
+const OWNER_SCHEMA: &str =
+    "CREATE INDEX pigiron_gc_pending_by_owner ON pigiron_gc_pending (owner, ordering)";
+const DELTA_SCHEMA: &str = "CREATE TABLE pigiron_gc_delta (
     ordinal BLOB PRIMARY KEY CHECK (length(ordinal) = 8 AND ordinal > zeroblob(8)),
     ordering BLOB NOT NULL CHECK (length(ordering) = 16
         AND substr(ordering, 1, 8) > zeroblob(8) AND substr(ordering, 9, 8) = ordinal),
     owner BLOB NOT NULL CHECK (length(owner) = 8 AND owner > zeroblob(8)),
     removing INTEGER NOT NULL CHECK (removing IN (0, 1))
-) STRICT, WITHOUT ROWID;
-";
+) STRICT, WITHOUT ROWID";
+
+const SCHEMA: [(&str, &str, &str); 4] = [
+    ("table", "pigiron_gc_clock", CLOCK_SCHEMA),
+    ("table", "pigiron_gc_pending", PENDING_SCHEMA),
+    ("index", "pigiron_gc_pending_by_owner", OWNER_SCHEMA),
+    ("table", "pigiron_gc_delta", DELTA_SCHEMA),
+];
+
+const LAST_PENDING: &str = "SELECT ordering FROM pigiron_gc_pending ORDER BY ordering DESC LIMIT 1";
 
 const VAT: &str = "SELECT ordering, owner FROM pigiron_gc_pending
     WHERE ordering > ?1 ORDER BY ordering LIMIT 1";
@@ -54,7 +62,64 @@ fn corrupt(reason: &'static str) -> StoreError {
 }
 
 pub(crate) fn create(db: &Connection) -> Result<(), StoreError> {
-    edits::with_savepoint(db, || db.execute_batch(SCHEMA).map_err(database_error))
+    edits::with_savepoint(db, || {
+        for (_, _, ddl) in SCHEMA {
+            db.execute_batch(ddl).map_err(database_error)?;
+        }
+        Ok(())
+    })
+}
+
+// CLEANUP69-TUPLE-1, CLEANUP69-HISTORY-1: validate the persisted history
+// before using it under the trusted store contract.
+pub(crate) fn check_schema(db: &Connection) -> Result<(), StoreError> {
+    let mut query = db
+        .prepare_cached(
+            "SELECT EXISTS (SELECT 1 FROM main.sqlite_schema WHERE type = ?1 AND name = ?2
+                AND CASE WHEN octet_length(sql) = octet_length(?3) THEN sql = ?3 END)",
+        )
+        .map_err(database_error)?;
+    for (kind, name, ddl) in SCHEMA {
+        let matches = query
+            .query_row(params![kind, name, ddl], |row| row.get::<_, bool>(0))
+            .map_err(database_error)?;
+        if !matches {
+            return Err(problem(
+                StoreErrorKind::Corrupt,
+                format!("unexpected SQLite eligibility history schema for {name}"),
+            ));
+        }
+    }
+    if edits::has_unmatched_delta(db)? {
+        return Err(corrupt("eligibility history delta is not empty at entry"));
+    }
+
+    let clock = collection(db)?;
+    // The big-endian ordering key starts with the clearing ordinal, so the
+    // last primary key bounds the clearing ordinals in the full pending set.
+    let highest = db
+        .prepare_cached(LAST_PENDING)
+        .and_then(|mut query| {
+            query
+                .query_row([], |row| {
+                    Ok(row
+                        .get_ref(0)?
+                        .as_blob()
+                        .ok()
+                        .and_then(Order::decode)
+                        .ok_or_else(|| corrupt("invalid pending order")))
+                })
+                .optional()
+        })
+        .map_err(database_error)?
+        .transpose()?;
+    if let Some(order) = highest {
+        let clock = clock.ok_or_else(|| corrupt("pending eligibility without a history clock"))?;
+        if order.clearing_input > clock {
+            return Err(corrupt("pending eligibility exceeds the history clock"));
+        }
+    }
+    Ok(())
 }
 
 fn word(value: &[u8]) -> Option<NonZeroU64> {

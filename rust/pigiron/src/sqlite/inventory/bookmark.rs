@@ -46,7 +46,9 @@ impl SqliteStore {
             Layout::Map => BookmarkLayout::Map,
             Layout::MapAndSet => BookmarkLayout::MapAndSet,
             Layout::PackedSet => BookmarkLayout::PackedSet,
-            Layout::WeakCollections | Layout::FinalizationCells => return None,
+            Layout::WeakCollections | Layout::FinalizationCells | Layout::FinalizationCleanup => {
+                return None
+            }
         })
     }
 

@@ -79,6 +79,16 @@ pub use gc_queries::MemorySourcePin;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod finalization_tests;
 
+#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+#[derive(Default)]
+pub(crate) struct GroupEligibility {
+    pub(crate) history: super::finalization_eligibility::history::History,
+    pub(crate) undo: super::finalization_eligibility::history::Undo,
+}
+
+#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+pub(crate) type EligibilityBinding = Rc<RefCell<GroupEligibility>>;
+
 type Delta = BTreeMap<PointKey, Option<Vec<u8>>>;
 
 fn is_finalization_token(key: &PointKey) -> bool {
@@ -141,7 +151,7 @@ pub struct MemoryGroup<'a> {
     outputs: Vec<Output>,
     completed: u64,
     #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
-    disposable_eligibility: Option<Rc<()>>,
+    disposable_eligibility: Option<EligibilityBinding>,
     live: bool,
 }
 
@@ -408,7 +418,7 @@ impl MemoryGroup<'_> {
     }
 
     #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
-    pub(crate) fn bind_disposable_eligibility(&mut self) -> Result<Rc<()>, StoreError> {
+    pub(crate) fn bind_disposable_eligibility(&mut self) -> Result<EligibilityBinding, StoreError> {
         self.check_eligibility_writer()?;
         if self.disposable_eligibility.is_some() {
             return Err(problem(
@@ -416,13 +426,16 @@ impl MemoryGroup<'_> {
                 "eligibility history is already bound",
             ));
         }
-        let binding = Rc::new(());
+        let binding = EligibilityBinding::default();
         self.disposable_eligibility = Some(binding.clone());
         Ok(binding)
     }
 
     #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
-    pub(crate) fn check_disposable_eligibility(&self, binding: &Rc<()>) -> Result<(), StoreError> {
+    pub(crate) fn check_disposable_eligibility(
+        &self,
+        binding: &EligibilityBinding,
+    ) -> Result<(), StoreError> {
         self.check_eligibility_writer()?;
         if !self
             .disposable_eligibility
@@ -460,7 +473,7 @@ impl MemoryGroup<'_> {
     #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
     pub(crate) fn begin_disposable_collection(
         &mut self,
-        binding: &Rc<()>,
+        binding: &EligibilityBinding,
     ) -> Result<(), StoreError> {
         self.check_disposable_eligibility(binding)?;
         self.begin_delivery()
@@ -578,6 +591,13 @@ impl MemoryGroup<'_> {
 
 impl Drop for MemoryGroup<'_> {
     fn drop(&mut self) {
+        // No call can be borrowing this group during destruction. A failed
+        // call may already have closed the writer while unwinding its edits.
+        #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+        if let Some(binding) = self.disposable_eligibility.take() {
+            let mut state = binding.borrow_mut();
+            std::mem::take(&mut state.undo).rollback(&mut state.history);
+        }
         self.abort();
     }
 }

@@ -134,19 +134,16 @@ fn run(
     budget: u64,
 ) -> Result<DeliveryProgress, StoreError> {
     index.check_group(group)?;
-    let mut private = index.begin();
-    let progress = run_attempt(
-        group,
-        &mut private,
-        super::CleanupDeliveryInput {
-            callback_limit: limit.get(),
-        },
-        budget,
-    )?;
-    if matches!(progress, DeliveryProgress::Quiescent { .. }) {
-        index.owner_seeks = private.seal();
-    }
-    Ok(progress)
+    index.attempt(|private| {
+        run_attempt(
+            group,
+            private,
+            super::CleanupDeliveryInput {
+                callback_limit: limit.get(),
+            },
+            budget,
+        )
+    })
 }
 
 fn run_attempt<G: StoreGroup>(

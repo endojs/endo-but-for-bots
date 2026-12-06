@@ -2,27 +2,21 @@
 //! each attempt so a failed guest call cannot consume a cell in a later test.
 use super::*;
 use crate::store::{
-    finalization_eligibility::{
-        history::{History, Removals},
-        Cell, OwnerRange,
-    },
+    finalization_eligibility::{history::Removals, Cell, OwnerRange},
     finalization_inventory::trace::prepare_collection,
-    memory::MemoryGroup,
+    memory::{EligibilityBinding, GroupEligibility, MemoryGroup},
     StoreErrorKind,
 };
-use std::rc::Rc;
 
 pub(super) struct Index {
     pub(super) owner_seeks: u64,
-    history: History,
-    binding: Rc<()>,
+    binding: EligibilityBinding,
 }
 
 impl Index {
     pub(super) fn bind(group: &mut MemoryGroup<'_>) -> Result<Self, StoreError> {
         Ok(Self {
             binding: group.bind_disposable_eligibility()?,
-            history: History::default(),
             owner_seeks: 0,
         })
     }
@@ -38,21 +32,24 @@ impl Index {
         budget: u64,
     ) -> Result<DeliveryProgress, StoreError> {
         self.check_group(group)?;
+        let mut state = self.binding.borrow_mut();
+        let GroupEligibility { history, undo } = &mut *state;
         let (progress, prepared) = {
             let inventory = group.finalization_inventory()?;
-            prepare_collection(&inventory, &self.history, budget)?
+            prepare_collection(&inventory, history, budget)?
         };
         let Some(prepared) = prepared else {
             return Ok(progress);
         };
         group.begin_disposable_collection(&self.binding)?;
-        let result = self
-            .history
-            .apply_collection_fallible(prepared.iter().map(|edit| {
+        let result = history.apply_collection_recording(
+            prepared.iter().map(|edit| {
                 let edit = edit?;
                 group.stage_disposable_collection(&edit)?;
                 Ok(edit)
-            }));
+            }),
+            undo,
+        );
         if let Err(error) = result {
             if let Err(rollback) = group.discard_delivery() {
                 group.fail_group();
@@ -72,18 +69,22 @@ pub(super) struct Attempt<'a> {
 }
 
 impl Index {
-    pub(super) fn begin(&mut self) -> Attempt<'_> {
-        Attempt {
-            removals: Removals::begin(&mut self.history),
+    pub(super) fn attempt(
+        &mut self,
+        call: impl FnOnce(&mut Attempt<'_>) -> Result<DeliveryProgress, StoreError>,
+    ) -> Result<DeliveryProgress, StoreError> {
+        let mut state = self.binding.borrow_mut();
+        let GroupEligibility { history, undo } = &mut *state;
+        let mut attempt = Attempt {
+            removals: Removals::begin(history),
             owner_seeks: self.owner_seeks,
+        };
+        let progress = call(&mut attempt)?;
+        if matches!(progress, DeliveryProgress::Quiescent { .. }) {
+            attempt.removals.seal_into(undo);
+            self.owner_seeks = attempt.owner_seeks;
         }
-    }
-}
-
-impl Attempt<'_> {
-    pub(super) fn seal(self) -> u64 {
-        self.removals.seal();
-        self.owner_seeks
+        Ok(progress)
     }
 }
 
@@ -210,4 +211,36 @@ fn a_failed_collection_install_keeps_the_earlier_clock_and_can_retry() {
         group.read(&[key]).unwrap(),
         [Some(2_u64.to_be_bytes().to_vec())]
     );
+}
+
+#[test]
+fn dropping_a_writer_rewinds_sealed_collections_and_consumption() {
+    use crate::{
+        store::{MemoryStore, Store},
+        vm::{CollectionInput, DeliveryProgress},
+    };
+    let store = MemoryStore::new();
+    let mut group = store.begin(None).unwrap();
+    let mut index = super::tests::seed(&mut group);
+    let limit = NonZeroU64::MIN;
+    assert!(matches!(
+        run(&mut group, &mut index, limit, 1_000_000).unwrap(),
+        DeliveryProgress::Quiescent { .. }
+    ));
+    assert!(matches!(
+        index
+            .collect(&mut group, CollectionInput, 1_000_000)
+            .unwrap(),
+        DeliveryProgress::Quiescent { .. }
+    ));
+    {
+        let state = index.binding.borrow();
+        assert_eq!(state.history.collection(), NonZeroU64::new(2));
+        assert!(state.history.next(None).is_some());
+    }
+    drop(group);
+    let state = index.binding.borrow();
+    assert_eq!(state.history.collection(), None);
+    assert_eq!(state.history.next(None), None);
+    assert!(store.snapshot().unwrap().is_none());
 }
