@@ -195,3 +195,69 @@ fn inherited_data_preserves_sparse_admission() {
         &[7, 9, 6, 5, 0],
     );
 }
+
+#[test]
+fn pending_json_names_preserve_conversion_receipts() {
+    use ironhorse_snapshot::store::HeapStore;
+    use ironhorse_store_sqlite::SqliteHeapStore;
+    use ironhorse_vm::DeliveryReceipt;
+
+    fn seed<S: HeapStore>(store: S, program: Program) -> S {
+        let mut machine = DeliveryMachine::create(store, program, Limits::default(), b"").unwrap();
+        machine.deliver(1, "seed", FUEL).unwrap();
+        machine.publish([1; 16], b"seed").unwrap();
+        machine.into_store()
+    }
+
+    fn check(store: impl HeapStore, program: Program, raw: u64) {
+        let mut machine = DeliveryMachine::resume(store, program, Limits::default()).unwrap();
+        let seed = machine.committed().unwrap();
+        let whole = raw >> 16;
+        let err = machine.deliver(2, "copy", whole - 1).unwrap_err();
+        assert!(matches!(err, Error::Fuel { .. }), "{err:?}");
+        assert_eq!(machine.committed().unwrap(), seed);
+        let exact = machine.deliver(2, "copy", whole).unwrap();
+        assert_eq!(
+            exact,
+            DeliveryReceipt {
+                raw,
+                whole,
+                remaining: 0
+            }
+        );
+        machine.publish([2; 16], b"copy").unwrap();
+        let committed = machine.committed().unwrap();
+        assert_eq!(committed.frontier, 2);
+        assert_eq!(
+            committed.pending.last().unwrap().effects,
+            [Effect {
+                tag: TAG,
+                bytes: vec![7, 0]
+            }]
+        );
+    }
+
+    // Raw receipts from the ordinary M3 pending-intrinsics experiment at d6eed5c0b.
+    for (count, raw) in [
+        (0, 3_100_560),
+        (1, 3_396_032),
+        (32, 13_424_000),
+        (128, 45_393_824),
+    ] {
+        let fields = (0..count)
+            .map(|i| format!(r#""m3_fresh_{i}":0"#))
+            .collect::<Vec<_>>()
+            .join(",");
+        let source = format!(
+            "const source = new Array(2); source[0] = 7; JSON.parse('{{{fields}}}'); emit(new Uint8Array(source));"
+        );
+        let program = || Program::compile(&[("seed", "0;"), ("copy", &source)], TAG).unwrap();
+        check(seed(MemoryStore::new(), program()), program(), raw);
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("pending.sqlite");
+        let profile = program().profile();
+        let open = || SqliteHeapStore::open_publication(&db, profile).unwrap();
+        drop(seed(open(), program()));
+        check(open(), program(), raw);
+    }
+}

@@ -53,6 +53,89 @@ Exercise long ASCII and non-ASCII keys, leading zeros, the two unsigned boundary
 values, missing and mismatched IDs, and classification after restoring the
 same symbol layout.
 
+## Pending intrinsic name classification
+
+The [ordinary M3 measurements](../../targets/native/evidence/m3/README.md#intrinsic-installation-during-a-sparse-conversion)
+observe a pending suffix of names introduced by `JSON.parse` in the same
+delivery on both stores.
+Each irrelevant name was copied, visited in the global-binding loop, and
+examined once for each of the 18 suffix dependency spellings.
+Computed-property assignment is a control that completes installation before
+the source iterator guard.
+
+Classify only the original pending interval for all 18 suffix dependency
+spellings. A single bounded-byte classification per name can record which
+dependency groups fire. Fixed-spelling reverse queries can answer the same
+tests when the relevant spellings each have a unique ID.
+Keep the fixed dependency group order and the original phase boundaries:
+suffix dependency tests observe the interval before expansion, and global
+installation can observe the newly appended dependencies.
+Use the enabled boot global roster and include the primitive globals and
+`globalThis`. Create candidate globals in their original order.
+
+Irrelevant names, including those in a mixed suffix, need no owned name copy,
+per-dependency suffix scan, or standard global binding attempt.
+If classification examines names, check their stored byte lengths before
+inspecting contents, with the byte limit derived from the fixed spellings.
+The classification does not hash or decode arbitrary pending name text.
+Count suffix row visits, fixed-spelling lookups and bounded bytes examined
+separately. The installer still evaluates its table-wide triggers and
+prototype, accessor, and other special branches.
+Measure that work independently, including any cold vocabulary setup.
+A symbol-keyed branch reserved for full linking remains full-only.
+
+Rejection advances consideration of the name by its existing table position.
+Keep the append order, assigned IDs, create-only binding semantics, allocation
+order, and exact install floor of the prior installer.
+In particular, names appended by the installer can themselves be pending at
+the next invocation. Keep that suffix and restore the prior floor on an
+interrupted installation under the existing retry rules.
+The prototype floor is machine-wide. Per-environment catch-up still considers
+admitted older global IDs and respects binding history, the environment filter,
+and the extensibility of its global object.
+An optimization that skips this catch-up needs an independent proof that the
+current environment owes no binding.
+Retain the existing snapshot representation and derive any transient index
+from restored state and the enabled rosters.
+A repeated spelling can occur in the suffix even though its reverse entry
+points to an older ID. Preserve the positional dependency test and first-ID
+global semantics for those accepted tables.
+Preserve the existing binding-history repair for an own global already
+present without a history marker, including an ordinary name.
+Integer-ID probes can discover those candidates independently from standard
+global creation. Count those probes and any fallback separately.
+An earlier name can still enable a table-wide hook when its implicit or
+cached lookup ID is absent.
+
+Compare the following outcomes against the original installer and record
+physical visits independently of fuel:
+
+- Replay the 0, 1, 32 and 128 JSON-name cases on MemoryStore and reopened
+  SQLite. Include short ASCII, long ASCII, long non-ASCII, and a lone surrogate.
+  Compare empty, wholly irrelevant and mixed suffixes, with relevant names
+  before and after irrelevant names. Count pending name copies, suffix
+  dependency visits, global attempts and bytes presented to name lookup.
+- Trigger collection protocol installation with `union` or `groupBy` and
+  promise dependencies with `catch`, `finally`, or `resolve`.
+  Keep the trigger out of the program symbol atom until runtime.
+  Check resulting properties and independently compare appended names and
+  the persisted floor after each install invocation and after reconstruction.
+- Restore an accepted name table with a dependency trigger on both sides of
+  the floor and with an implicit key absent. The positional dependency test
+  still fires, while property lookups continue to use the first ID.
+- Compare property identities, attributes and key order for a prototype
+  method, native data, a well-known symbol constant, and a string accessor
+  installed through its owning constructor guard.
+  Cover Intl, a concrete TypedArray constructor, Date, and the Error stack
+  hook in profiles where they are enabled.
+  Recheck deletion or replacement after a subsequent relevant install.
+- Check two environments sharing the prototype floor, with distinct global
+  binding filters and edits, including a global bound only in the sibling.
+  Check a restored pending suffix, the existing legacy migration, and retry
+  after a host allocation refusal during relevant installation.
+  Compare the next unrelated and relevant names after recovery to detect
+  a changed floor or allocation order.
+
 ## Remaining qualification work
 
 Compare authoritative lookup work with the cold cost of cache construction.
@@ -61,14 +144,9 @@ candidate. A faster lookup must still cover its cold work without changing the
 receipt with cache warmth.
 Keep the declared source length fixed while varying names and prototype depth.
 
-Exercise pending intrinsic installation after runtime property names have been
-introduced in the same delivery. Account for name lengths, dependency scans and
-the reinstallation work actually reachable through admitted catalogs.
-The [ordinary M3 measurements](../../targets/native/evidence/m3/README.md#intrinsic-installation-during-a-sparse-conversion)
-establish that this path is reachable after `JSON.parse` on both stores.
-Use the computed-property setup as a control for installation that has already
-completed by the time the guard runs.
-Freeze that accounting before assigning a price to the complete guard.
+Freeze the accounting for pending name classification, reachable intrinsic
+installation, and global catch-up before assigning a price to the complete
+guard.
 Specify sparse capture scratch, admission, lifetime during nested coercion,
 and cleanup on interruption in the combined catalog.
 Measure aggregate scratch and reconstruction reserve across all three features.

@@ -1130,6 +1130,7 @@
         "IH-AOT-IDENTITY-1",
         "IH-AOT-RESTORE-1",
         "IH-AOT-VERIFY-1",
+        "IH-ARR-SOURCE-1",
         "IH-DLV-IDENTITY-1",
         "IH-DLV-ROLLBACK-1",
         "IH-DLV-WORK-1",

@@ -87,6 +87,21 @@
       "suite": "ironhorse_delivery_boundaries",
       "target_source": "rust/endo/tests/ironhorse_delivery_boundaries.rs"
     },
+    "array_sources::pending_json_names_preserve_conversion_receipts": {
+      "case": "array_sources::pending_json_names_preserve_conversion_receipts",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery_boundaries.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/array_sources.rs",
+      "suite": "ironhorse_delivery_boundaries",
+      "target_source": "rust/endo/tests/ironhorse_delivery_boundaries.rs"
+    },
     "array_sources::push_creates_ordinary_items": {
       "case": "array_sources::push_creates_ordinary_items",
       "features": [
@@ -1098,6 +1113,7 @@
         "array_sources::constructor_reads_every_index",
         "array_sources::push_creates_ordinary_items",
         "array_sources::inherited_data_preserves_sparse_admission",
+        "array_sources::pending_json_names_preserve_conversion_receipts",
         "interp::tests::canonical_array_index_key_ids_use_agreeing_symbol_tables"
       ],
       "node": "native-array-item-attributes",
@@ -1227,6 +1243,7 @@
         "array_sources::constructor_reads_every_index",
         "array_sources::push_creates_ordinary_items",
         "array_sources::inherited_data_preserves_sparse_admission",
+        "array_sources::pending_json_names_preserve_conversion_receipts",
         "interp::natives::buffer::typed_sort_t1::typed_sort_t1_tests::first_refused_charge",
         "interp::natives::buffer::typed_sort_t1::typed_sort_t1_tests::linear_block_cancellation",
         "interp::natives::buffer::typed_sort_t1::typed_sort_t1_tests::raw_record_order_and_nan_bytes",

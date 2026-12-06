@@ -39,6 +39,7 @@ REACTION_DIGESTS = {
 ARRAY_INDEX_CASE = "interp::tests::canonical_array_index_key_ids_use_agreeing_symbol_tables"
 ARRAY_SOURCE_BOUNDARY_CASES = {
     "array_sources::inherited_data_preserves_sparse_admission",
+    "array_sources::pending_json_names_preserve_conversion_receipts",
     "array_sources::constructor_reads_every_index",
     "array_sources::push_creates_ordinary_items",
 }
