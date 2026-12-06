@@ -228,6 +228,25 @@ fn mutable_seed_partition_and_lease_are_required_for_restore() {
 
 #[test]
 fn cursor_publication_requires_matching_mode_even_without_iterator_rows() {
+    let point = Signature::new(format!("IH-M4P-2/{}", "07".repeat(32)));
+    let cursor = Signature::new(format!("IH-M4C-1/{}", "07".repeat(32)));
+    assert_publication_mode(MemoryStore::new_mutable_publication(), &point, &cursor);
+    assert_publication_mode(MemoryStore::new_cursor_publication(), &cursor, &point);
+}
+
+#[test]
+fn reference_publication_requires_matching_mode_even_without_iterator_rows() {
+    let point = Signature::new(format!("IH-M4P-2/{}", "07".repeat(32)));
+    let cursor = Signature::new(format!("IH-M4C-1/{}", "07".repeat(32)));
+    let reference = Signature::new(format!("IH-M4R-1/{}", "07".repeat(32)));
+    assert_publication_mode(MemoryStore::new_mutable_publication(), &point, &reference);
+    assert_publication_mode(MemoryStore::new_cursor_publication(), &cursor, &reference);
+    for wrong in [&point, &cursor] {
+        assert_publication_mode(MemoryStore::new_reference_publication(), &reference, wrong);
+    }
+}
+
+fn assert_publication_mode(mut store: MemoryStore, correct: &Signature, wrong: &Signature) {
     use std::{cell::RefCell, rc::Rc};
 
     use ironhorse_snapshot::export_to_container;
@@ -235,41 +254,34 @@ fn cursor_publication_requires_matching_mode_even_without_iterator_rows() {
         bootstrap_mutable_publication, resume_indexed_publication_at, MachineSnapshot,
     };
 
-    let point = Signature::new(format!("IH-M4P-2/{}", "07".repeat(32)));
-    let cursor = Signature::new(format!("IH-M4C-1/{}", "07".repeat(32)));
     let seed = || initialized("var m = new Map([[1, 11]]);");
-    for (mut store, correct, wrong) in [
-        (MemoryStore::new_mutable_publication(), &point, &cursor),
-        (MemoryStore::new_cursor_publication(), &cursor, &point),
-    ] {
-        assert_eq!(
-            bootstrap_mutable_publication(seed(), wrong, &mut store, PROFILE, b""),
-            Err(StoreError::Unsupported("mutable publication mode mismatch"))
-        );
-        assert_eq!(store.manifest(), Err(StoreError::Empty));
-        assert_eq!(
-            bootstrap_mutable_publication(
-                initialized("var m = new Map([[1, 11]]); var i = m.entries();"),
-                correct,
-                &mut store,
-                PROFILE,
-                b"",
-            ),
-            Err(StoreError::Unsupported(
-                "mutable publication Map seed shape"
-            ))
-        );
-        assert_eq!(store.manifest(), Err(StoreError::Empty));
-        bootstrap_mutable_publication(seed(), correct, &mut store, PROFILE, b"").unwrap();
-        let metadata = store.read_publication_metadata(PROFILE).unwrap();
-        assert!(resume_from_store(&store, correct).is_err());
-        assert!(export_to_container(&store).is_err());
-        let store = Rc::new(RefCell::new(store));
-        assert!(matches!(
-            resume_indexed_publication_at(store.clone(), wrong, &metadata),
-            Err(StoreError::Unsupported("mutable publication mode mismatch"))
-        ));
-        let session = resume_indexed_publication_at(store, correct, &metadata).unwrap();
-        assert!(session.machine().write_snapshot(correct).is_err());
-    }
+    assert_eq!(
+        bootstrap_mutable_publication(seed(), wrong, &mut store, PROFILE, b""),
+        Err(StoreError::Unsupported("mutable publication mode mismatch"))
+    );
+    assert_eq!(store.manifest(), Err(StoreError::Empty));
+    assert_eq!(
+        bootstrap_mutable_publication(
+            initialized("var m = new Map([[1, 11]]); var i = m.entries();"),
+            correct,
+            &mut store,
+            PROFILE,
+            b"",
+        ),
+        Err(StoreError::Unsupported(
+            "mutable publication Map seed shape"
+        ))
+    );
+    assert_eq!(store.manifest(), Err(StoreError::Empty));
+    bootstrap_mutable_publication(seed(), correct, &mut store, PROFILE, b"").unwrap();
+    let metadata = store.read_publication_metadata(PROFILE).unwrap();
+    assert!(resume_from_store(&store, correct).is_err());
+    assert!(export_to_container(&store).is_err());
+    let store = Rc::new(RefCell::new(store));
+    assert!(matches!(
+        resume_indexed_publication_at(store.clone(), wrong, &metadata),
+        Err(StoreError::Unsupported("mutable publication mode mismatch"))
+    ));
+    let session = resume_indexed_publication_at(store, correct, &metadata).unwrap();
+    assert!(session.machine().write_snapshot(correct).is_err());
 }

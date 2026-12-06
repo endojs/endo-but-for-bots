@@ -1,13 +1,16 @@
-//! Shared M4P2 bootstrap and write admission, and the resident reference store.
+//! Mutable Map bootstrap, write admission and resident row indexes.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound::{Excluded, Unbounded};
 
 use ironhorse_vm::trial_map::{
-    successor::{primitive_value_allowed, Base, Delta, Header, Inventory, Order, Row, Scope},
+    successor::{
+        primitive_value_allowed, reference_key, reference_value_allowed, Base, Delta, Header,
+        Inventory, Order, Row, Scope,
+    },
     trial_map_key, TrialMapKey,
 };
-use ironhorse_vm::{Payload, Slot};
+use ironhorse_vm::{Kind, Payload, Slot, SlotIndex};
 
 use crate::publication::{PublicationCommit, PublicationProfile};
 use crate::store::{
@@ -28,11 +31,46 @@ pub struct MutableMapSeed {
     pub rows: Vec<Row>,
 }
 
-pub(crate) fn signature(profile: &PublicationProfile, cursor_publication: bool) -> Signature {
-    let protocol = if cursor_publication {
-        "IH-M4C-1"
-    } else {
-        "IH-M4P-2"
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Mode {
+    Point,
+    Cursor,
+    Reference,
+}
+
+impl Mode {
+    pub(crate) fn for_store(store: &dyn crate::store::HeapStore) -> Self {
+        if store.supports_reference_publication() {
+            Self::Reference
+        } else if store.supports_cursor_publication() {
+            Self::Cursor
+        } else {
+            Self::Point
+        }
+    }
+
+    fn key(self, slot: Slot) -> Option<TrialMapKey> {
+        if self == Self::Reference {
+            reference_key(slot)
+        } else {
+            trial_map_key(slot).filter(|key| key[0] == 0)
+        }
+    }
+
+    fn value_allowed(self, slot: Slot) -> bool {
+        if self == Self::Reference {
+            reference_value_allowed(slot)
+        } else {
+            primitive_value_allowed(slot)
+        }
+    }
+}
+
+pub(crate) fn signature(profile: &PublicationProfile, mode: Mode) -> Signature {
+    let protocol = match mode {
+        Mode::Point => "IH-M4P-2",
+        Mode::Cursor => "IH-M4C-1",
+        Mode::Reference => "IH-M4R-1",
     };
     let hex = profile
         .iter()
@@ -46,11 +84,13 @@ pub(crate) fn check_mode(
     expected: &Signature,
     profile: &PublicationProfile,
 ) -> Result<(), StoreError> {
-    let point_signature = signature(profile, false);
-    let cursor_signature = signature(profile, true);
-    if store.supports_cursor_publication() != (*expected == cursor_signature)
-        || store.supports_mutable_publication()
-            != (*expected == cursor_signature || *expected == point_signature)
+    let point = *expected == signature(profile, Mode::Point);
+    let cursor = *expected == signature(profile, Mode::Cursor);
+    let reference = *expected == signature(profile, Mode::Reference);
+    if store.supports_reference_publication() != reference
+        || store.supports_cursor_publication() != (cursor || reference)
+        || store.supports_mutable_publication() != (point || cursor || reference)
+        || (reference && !store.supports_slot_records())
     {
         return Err(StoreError::Unsupported("mutable publication mode mismatch"));
     }
@@ -61,7 +101,10 @@ fn corrupt(reason: &'static str) -> StoreError {
     StoreError::Snapshot(SnapshotError::Corrupt(reason))
 }
 
-pub(crate) fn partition_seed(batch: &mut CheckpointBatch) -> Result<MutableMapSeed, StoreError> {
+pub(crate) fn partition_seed(
+    batch: &mut CheckpointBatch,
+    mode: Mode,
+) -> Result<MutableMapSeed, StoreError> {
     let mut small = SmallState::decode(&batch.small)?;
     let mut candidates = small
         .collections
@@ -95,10 +138,10 @@ pub(crate) fn partition_seed(batch: &mut CheckpointBatch) -> Result<MutableMapSe
         .into_iter()
         .enumerate()
         .map(|(ordinal, (key, value))| {
-            let canonical_key = trial_map_key(key)
-                .filter(|bytes| bytes[0] == 0)
+            let canonical_key = mode
+                .key(key)
                 .ok_or(StoreError::Unsupported("mutable Map seed key"))?;
-            if !primitive_value_allowed(value) || !seen.insert(canonical_key) {
+            if !mode.value_allowed(value) || !seen.insert(canonical_key) {
                 return Err(StoreError::Unsupported("mutable Map seed entry"));
             }
             // Collection entries can carry metadata from their input slots.
@@ -135,7 +178,7 @@ pub(crate) fn check_write_set(
     deltas: &[Delta],
     slots: Option<&IndexedSlotChanges>,
     publication: &PublicationCommit<'_>,
-    cursor_publication: bool,
+    mode: Mode,
 ) -> Result<(), StoreError> {
     let (profile, transaction) = match publication {
         PublicationCommit::Bootstrap {
@@ -147,7 +190,7 @@ pub(crate) fn check_write_set(
         }
         _ => return Err(StoreError::Unsupported("mutable publication write mode")),
     };
-    if batch.manifest.signature != signature(profile, cursor_publication) {
+    if batch.manifest.signature != signature(profile, mode) {
         return Err(StoreError::Unsupported("mutable publication signature"));
     }
     let small_bytes = batch.small.len()
@@ -219,8 +262,9 @@ pub(crate) fn check_write_set(
             || delta.puts.iter().any(|row| {
                 row.order.scope != scope || row.order.ordinal >= next_ordinal
                     || (scope != old.scope && row.order.ordinal < old.next_ordinal)
-                    || trial_map_key(row.key) != Some(row.canonical_key)
-                    || row.canonical_key[0] != 0 || !primitive_value_allowed(row.value)
+                    || mode.key(row.key) != Some(row.canonical_key)
+                    || !mode.value_allowed(row.value)
+                    || (mode == Mode::Reference && (!detached(row.key) || !detached(row.value)))
                     || matches!(row.key.value, Payload::Number(n) if n.to_bits() == (-0.0f64).to_bits())
             })
         {
@@ -231,6 +275,63 @@ pub(crate) fn check_write_set(
     }
     if deltas.len() > 1 || delta_rows > 2_048 || delta_bytes > 96 * 1024 {
         return Err(StoreError::Unsupported("mutable Map delta limit"));
+    }
+    Ok(())
+}
+
+fn detached(slot: Slot) -> bool {
+    slot.next.is_null()
+        && slot.id == 0
+        && slot.flag == 0
+        && !matches!(slot.value, Payload::Number(n)
+            if n.to_bits() != ironhorse_vm::value::canonicalize_nan(n).to_bits())
+}
+
+pub(crate) fn check_reference_key(key: TrialMapKey) -> Result<(), StoreError> {
+    let payload = u64::from_be_bytes(key[1..].try_into().unwrap());
+    let canonical = match key[0] {
+        0 => reference_key(Slot::number(f64::from_bits(payload))),
+        1 => u32::try_from(payload).ok().and_then(|index| {
+            reference_key(Slot::of(
+                Kind::Reference,
+                Payload::Reference(SlotIndex(index)),
+            ))
+        }),
+        _ => None,
+    };
+    if canonical != Some(key) {
+        return Err(corrupt("invalid mutable Map reference key"));
+    }
+    Ok(())
+}
+
+pub(crate) fn check_selected_reference_row(
+    row: &Row,
+    requested: Option<TrialMapKey>,
+) -> Result<(), StoreError> {
+    if reference_key(row.key) != Some(row.canonical_key)
+        || !reference_value_allowed(row.value)
+        || !detached(row.key)
+        || !detached(row.value)
+        || matches!(row.key.value, Payload::Number(n) if n.to_bits() == (-0.0f64).to_bits())
+        || requested.is_some_and(|key| key != row.canonical_key)
+    {
+        return Err(corrupt("invalid mutable Map reference row"));
+    }
+    Ok(())
+}
+
+/// Validate both reference positions, without reading the target bodies.
+pub(crate) fn check_reference_locators(
+    row: &Row,
+    mut live_instance: impl FnMut(u32) -> bool,
+) -> Result<(), StoreError> {
+    for slot in [row.key, row.value] {
+        if let Payload::Reference(index) = slot.value {
+            if !live_instance(index.0) {
+                return Err(corrupt("invalid mutable Map reference locator"));
+            }
+        }
     }
     Ok(())
 }
@@ -410,7 +511,7 @@ mod tests {
             .snapshot_image(&Signature::new("mutable-seed-slots"))
             .unwrap();
         let mut batch = image_to_batch(&image, 1, CommitToken::ZERO);
-        let seed = partition_seed(&mut batch).unwrap();
+        let seed = partition_seed(&mut batch, Mode::Point).unwrap();
 
         assert_eq!(seed.rows.len(), 11);
         for row in &seed.rows {
@@ -498,10 +599,7 @@ mod tests {
 
         let mut put = baseline;
         put.puts.push(row);
-        assert_eq!(
-            map.check_changes(std::slice::from_ref(&put), 1).unwrap(),
-            1
-        );
+        assert_eq!(map.check_changes(std::slice::from_ref(&put), 1).unwrap(), 1);
         put.puts.push(row);
         assert!(matches!(
             map.check_changes(&[put], 1),
@@ -562,7 +660,7 @@ mod tests {
 
         let (_, mut delta, mut row) = resident_baseline();
         let profile = [7; 32];
-        let signature = signature(&profile, false);
+        let signature = signature(&profile, Mode::Point);
         let image = Interp::new().snapshot_image(&signature).unwrap();
         let batch = image_to_batch(&image, 2, CommitToken::ZERO);
         let store = MemoryStore::new_mutable_publication();
@@ -592,14 +690,21 @@ mod tests {
             std::slice::from_ref(&delta),
             Some(&slots),
             &publication,
-            false,
+            Mode::Point,
         )
         .unwrap();
 
         row.order.ordinal = delta.header.next_ordinal;
         delta.puts.push(row);
         assert!(matches!(
-            check_write_set(&batch, None, &[delta], Some(&slots), &publication, false),
+            check_write_set(
+                &batch,
+                None,
+                &[delta],
+                Some(&slots),
+                &publication,
+                Mode::Point
+            ),
             Err(StoreError::Snapshot(SnapshotError::Corrupt(
                 "mutable publication delta shape"
             )))

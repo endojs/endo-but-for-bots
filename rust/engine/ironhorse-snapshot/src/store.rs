@@ -51,6 +51,8 @@
 //! reference stores are [`MemoryStore`] here and
 //! [`crate::store_file::FileStore`].
 
+use std::collections::{HashMap, HashSet};
+
 use crate::format::{Signature, SnapshotError, Version};
 use crate::image::encode_names;
 use crate::image::{decode_strings, CreationParams, MachineImage, MeterImage};
@@ -58,7 +60,7 @@ pub use crate::mutable_map::MutableMapSeed;
 use crate::slot_codec::{decode_slots, encode_slot, SLOT_RECORD_BYTES};
 use ironhorse_vm::trial_map::{successor as mutable_map, TrialMapKey};
 use ironhorse_vm::SymbolName;
-use ironhorse_vm::{Slot, COST_TABLE_VERSION};
+use ironhorse_vm::{Kind, Slot, COST_TABLE_VERSION};
 
 /// The canonical page/extent geometry, owned by the vm because the
 /// arenas' dirty bitmaps are keyed to it (`ironhorse_vm::value`) and the
@@ -1720,7 +1722,7 @@ pub(crate) fn commit_indexed(
     }
 }
 
-/// Admit the M4P2 write set before giving either backend its verified batch.
+/// Admit the mutable Map write set before giving either backend its verified batch.
 pub(crate) fn commit_mutable(
     store: &mut dyn HeapStore,
     batch: &CheckpointBatch,
@@ -1734,8 +1736,14 @@ pub(crate) fn commit_mutable(
             "mutable publication store required",
         ));
     }
+    let mode = crate::mutable_map::Mode::for_store(store);
+    if store.supports_reference_publication()
+        && (!store.supports_cursor_publication() || !store.supports_slot_records())
+    {
+        return Err(StoreError::Unsupported("mutable publication mode mismatch"));
+    }
     let cursor_publication = store.supports_cursor_publication();
-    crate::mutable_map::check_write_set(batch, seed, maps, slots, publication, cursor_publication)?;
+    crate::mutable_map::check_write_set(batch, seed, maps, slots, publication, mode)?;
     store.commit_publication_verified(publication, &mut |stored| {
         check_succession_for_profile(stored, batch, cursor_publication)?;
         check_batch_with_slot_projections(stored, batch, slots).map_err(reject_batch)?;
@@ -1850,6 +1858,11 @@ pub trait HeapStore {
 
     /// This mutable publication backend admits M4C1 iterator records.
     fn supports_cursor_publication(&self) -> bool {
+        false
+    }
+
+    /// This backend was explicitly opened as an M4R1 history.
+    fn supports_reference_publication(&self) -> bool {
         false
     }
 
@@ -3254,6 +3267,8 @@ pub fn check_migration_baseline(
 #[derive(Default)]
 pub struct MemoryStore {
     cursor_publication: bool,
+    reference_publication: bool,
+    reference_free_slots: HashSet<u32>,
     mutable_map: Option<crate::mutable_map::ResidentMap>,
     record_lease: std::sync::Mutex<std::sync::Weak<()>>,
     publication: Option<crate::publication::PublicationMetadata>,
@@ -3295,6 +3310,14 @@ impl MemoryStore {
         }
     }
 
+    /// Empty M4R1 resident backend.
+    pub fn new_reference_publication() -> Self {
+        Self {
+            reference_publication: true,
+            ..Self::new_cursor_publication()
+        }
+    }
+
     /// Row counts written by the most recent commit.
     pub fn last_commit_stats(&self) -> CommitStats {
         self.last_commit
@@ -3302,6 +3325,10 @@ impl MemoryStore {
 }
 
 impl HeapStore for MemoryStore {
+    fn supports_reference_publication(&self) -> bool {
+        self.reference_publication
+    }
+
     fn supports_cursor_publication(&self) -> bool {
         self.cursor_publication
     }
@@ -3376,11 +3403,16 @@ impl HeapStore for MemoryStore {
         base: mutable_map::Base,
         key: TrialMapKey,
     ) -> Result<Option<mutable_map::Row>, StoreError> {
-        Ok(self
-            .mutable_map_store()?
-            .records(base, self.manifest()?.epoch)?
+        let map = self.mutable_map_store()?;
+        let manifest = self.manifest.as_ref().ok_or(StoreError::Empty)?;
+        if self.reference_publication {
+            crate::mutable_map::check_reference_key(key)?;
+        }
+        let row = map
+            .records(base, manifest.epoch)?
             .and_then(|(rows, keys)| keys.get(&key).and_then(|ordinal| rows.get(ordinal)))
-            .copied())
+            .copied();
+        self.check_selected_reference_row(manifest, row, Some(key))
     }
 
     fn mutable_map_at_or_after(
@@ -3388,11 +3420,13 @@ impl HeapStore for MemoryStore {
         base: mutable_map::Base,
         q: u64,
     ) -> Result<Option<mutable_map::Row>, StoreError> {
-        Ok(self
-            .mutable_map_store()?
-            .records(base, self.manifest()?.epoch)?
+        let map = self.mutable_map_store()?;
+        let manifest = self.manifest.as_ref().ok_or(StoreError::Empty)?;
+        let row = map
+            .records(base, manifest.epoch)?
             .and_then(|(rows, _)| rows.range(q..).next())
-            .map(|(_, row)| *row))
+            .map(|(_, row)| *row);
+        self.check_selected_reference_row(manifest, row, None)
     }
 
     fn mutable_map_predecessor(
@@ -3572,6 +3606,11 @@ impl HeapStore for MemoryStore {
             None
         };
         let batch = verified.batch();
+        let reference_free_slots = if self.reference_publication {
+            self.check_candidate_reference_rows(batch, seed, deltas)?
+        } else {
+            None
+        };
         match (publication, self.manifest.as_ref()) {
             (PublicationCommit::Bootstrap { .. }, Some(manifest)) => {
                 return Err(StoreError::NotEmpty {
@@ -3598,6 +3637,9 @@ impl HeapStore for MemoryStore {
         // apply_verified performs all fallible checks before updating heap rows.
         // The exclusive borrow is the reference backend's transaction boundary.
         self.apply_verified(batch)?;
+        if let Some(free) = reference_free_slots {
+            self.reference_free_slots = free;
+        }
         if let (Some(map), Some(rows)) = (&mut self.mutable_map, mutable_rows) {
             map.apply(seed, deltas, rows);
         }
@@ -3700,6 +3742,99 @@ impl MemoryStore {
             .ok_or(StoreError::Unsupported("mutable Map storage"))
     }
 
+    fn check_selected_reference_row(
+        &self,
+        manifest: &StoreManifest,
+        row: Option<mutable_map::Row>,
+        requested: Option<TrialMapKey>,
+    ) -> Result<Option<mutable_map::Row>, StoreError> {
+        if let Some(row) = row.filter(|_| self.reference_publication) {
+            crate::mutable_map::check_selected_reference_row(&row, requested)?;
+            crate::mutable_map::check_reference_locators(&row, |index| {
+                index < manifest.slot_count
+                    && !self.reference_free_slots.contains(&index)
+                    && Self::reference_slot_is_instance(
+                        index,
+                        self.slot_pages.get(&(index / SLOTS_PER_PAGE)),
+                    )
+            })?;
+        }
+        Ok(row)
+    }
+
+    fn reference_slot_is_instance(index: u32, page: Option<&Vec<u8>>) -> bool {
+        let offset = (index % SLOTS_PER_PAGE) as usize * SLOT_RECORD_BYTES;
+        page.and_then(|bytes| bytes.get(offset)) == Some(&(Kind::Instance as u8))
+    }
+
+    fn check_candidate_reference_rows(
+        &self,
+        batch: &CheckpointBatch,
+        seed: Option<&MutableMapSeed>,
+        deltas: &[mutable_map::Delta],
+    ) -> Result<Option<HashSet<u32>>, StoreError> {
+        let free = self.candidate_reference_free_slots(batch)?;
+        let free_view = free.as_ref().unwrap_or(&self.reference_free_slots);
+        let dirty: HashMap<_, _> = batch.slot_pages.iter().map(|(p, b)| (*p, b)).collect();
+        let rows = seed
+            .into_iter()
+            .flat_map(|seed| &seed.rows)
+            .chain(deltas.iter().flat_map(|delta| &delta.puts));
+        for row in rows {
+            crate::mutable_map::check_reference_locators(row, |index| {
+                let page = index / SLOTS_PER_PAGE;
+                index < batch.manifest.slot_count
+                    && !free_view.contains(&index)
+                    && Self::reference_slot_is_instance(
+                        index,
+                        dirty
+                            .get(&page)
+                            .copied()
+                            .or_else(|| self.slot_pages.get(&page)),
+                    )
+            })
+            .map_err(reject_batch)?;
+        }
+        Ok(free)
+    }
+
+    fn candidate_reference_free_slots(
+        &self,
+        batch: &CheckpointBatch,
+    ) -> Result<Option<HashSet<u32>>, StoreError> {
+        if batch.free_segs.is_empty()
+            && self
+                .manifest
+                .as_ref()
+                .is_some_and(|m| m.free_len == batch.manifest.free_len)
+        {
+            return Ok(None);
+        }
+        let dirty: HashMap<_, _> = batch.free_segs.iter().map(|(s, b)| (*s, b)).collect();
+        let mut free = HashSet::with_capacity(batch.manifest.free_len as usize);
+        for seg in 0..free_seg_count(batch.manifest.free_len) {
+            let bytes = dirty
+                .get(&seg)
+                .copied()
+                .or_else(|| self.free_segs.get(&seg))
+                .ok_or(StoreError::MissingRow("free segment", seg))?;
+            if bytes.len() != free_seg_len(batch.manifest.free_len, seg) * 4 {
+                return Err(reject_batch(StoreError::RowLength {
+                    kind: "free segment",
+                    index: seg,
+                    expected: free_seg_len(batch.manifest.free_len, seg) * 4,
+                    found: bytes.len(),
+                }));
+            }
+            free.extend(
+                bytes
+                    .chunks_exact(4)
+                    .map(|c| u32::from_be_bytes(c.try_into().unwrap())),
+            );
+        }
+        Ok(Some(free))
+    }
+
     fn apply_verified(&mut self, batch: &CheckpointBatch) -> Result<(), StoreError> {
         let pages = slot_page_count(batch.manifest.slot_count);
         let exts = chunk_extent_count(batch.manifest.chunk_len);
@@ -3776,7 +3911,7 @@ mod tests {
         use std::{cell::RefCell, rc::Rc};
 
         let profile = [7; 32];
-        let signature = crate::mutable_map::signature(&profile, false);
+        let signature = crate::mutable_map::signature(&profile, crate::mutable_map::Mode::Point);
         let mut vm = Interp::new();
         let (code, names) =
             ironhorse_compile::compile_atoms("var m = new Map([[1, 11]]);").unwrap();
@@ -3828,6 +3963,223 @@ mod tests {
             )))
         ));
         assert!(attach(original).is_ok());
+    }
+
+    fn reference_seed_fixture() -> (CheckpointBatch, MutableMapSeed, [u8; 32]) {
+        use crate::mutable_map::{partition_seed, signature, Mode};
+        use ironhorse_vm::parse_symbols;
+
+        let profile = [7; 32];
+        let signature = signature(&profile, Mode::Reference);
+        let mut vm = Interp::new();
+        let (code, names) =
+            ironhorse_compile::compile_atoms("var m = new Map([[{}, {}]]);").unwrap();
+        let code = vm.relink_crank(&code, &parse_symbols(&names)).unwrap();
+        assert!(vm.run(&code).completed);
+        let image = vm.snapshot_image(&signature).unwrap();
+        let mut batch = image_to_batch(&image, 1, CommitToken::ZERO);
+        let seed = partition_seed(&mut batch, Mode::Reference).unwrap();
+        (batch, seed, profile)
+    }
+
+    #[test]
+    fn resident_reference_selection_rejects_invalid_locators() {
+        use crate::publication::PublicationCommit;
+        use ironhorse_vm::Payload;
+
+        let (batch, seed, profile) = reference_seed_fixture();
+        let mut store = MemoryStore::new_reference_publication();
+        let bootstrap = PublicationCommit::Bootstrap {
+            profile,
+            transaction: b"",
+        };
+        commit_mutable(&mut store, &batch, Some(&seed), &[], None, &bootstrap).unwrap();
+        let row = seed.rows[0];
+        let base = mutable_map::Base {
+            epoch: batch.manifest.epoch,
+            header: seed.header,
+        };
+        assert_eq!(
+            store.mutable_map_by_key(base, row.canonical_key).unwrap(),
+            Some(row)
+        );
+        assert_eq!(store.mutable_map_at_or_after(base, 0).unwrap(), Some(row));
+        let mut null_key = [0xff; 9];
+        null_key[..5].copy_from_slice(&[1, 0, 0, 0, 0]);
+        let malformed_keys = [[1, 0, 0, 0, 1, 0, 0, 0, 0], null_key, [2; 9]];
+        for key in malformed_keys {
+            assert!(matches!(
+                store.mutable_map_by_key(base, key),
+                Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                    "invalid mutable Map reference key"
+                )))
+            ));
+        }
+        for slot in [row.key, row.value] {
+            let Payload::Reference(index) = slot.value else {
+                panic!("expected an object");
+            };
+            let page = store
+                .slot_pages
+                .get_mut(&(index.0 / SLOTS_PER_PAGE))
+                .unwrap();
+            let offset = (index.0 % SLOTS_PER_PAGE) as usize * SLOT_RECORD_BYTES;
+            page[offset] = Kind::Undefined as u8;
+            assert!(matches!(
+                store.mutable_map_by_key(base, row.canonical_key),
+                Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                    "invalid mutable Map reference locator"
+                )))
+            ));
+            assert!(matches!(
+                store.mutable_map_at_or_after(base, 0),
+                Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                    "invalid mutable Map reference locator"
+                )))
+            ));
+            store
+                .slot_pages
+                .get_mut(&(index.0 / SLOTS_PER_PAGE))
+                .unwrap()[offset] = Kind::Instance as u8;
+            store.reference_free_slots.insert(index.0);
+            assert!(matches!(
+                store.mutable_map_by_key(base, row.canonical_key),
+                Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                    "invalid mutable Map reference locator"
+                )))
+            ));
+            store.reference_free_slots.remove(&index.0);
+        }
+        store.mutable_map.as_mut().unwrap().apply(
+            Some(&MutableMapSeed {
+                header: seed.header,
+                rows: vec![mutable_map::Row {
+                    key: row.value,
+                    ..row
+                }],
+            }),
+            &[],
+            0,
+        );
+        assert!(matches!(
+            store.mutable_map_by_key(base, row.canonical_key),
+            Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                "invalid mutable Map reference row"
+            )))
+        ));
+    }
+
+    #[test]
+    fn resident_reference_seed_and_put_validate_candidate_slots() {
+        use crate::publication::{PublicationCommit, PublicationRequest};
+        use ironhorse_vm::{Payload, SlotIndex};
+
+        let (first, mut seed, profile) = reference_seed_fixture();
+        let mut store = MemoryStore::new_reference_publication();
+        let bootstrap = PublicationCommit::Bootstrap {
+            profile,
+            transaction: b"",
+        };
+        let original = seed.rows[0];
+        let prior_count = first.manifest.slot_count;
+        let new_index = SlotIndex(prior_count);
+        seed.rows[0].value = Slot::of(Kind::Reference, Payload::Reference(new_index));
+        let refused = commit_mutable(&mut store, &first, Some(&seed), &[], None, &bootstrap);
+        assert!(matches!(
+            refused,
+            Err(StoreError::BatchRejected(reason))
+                if matches!(*reason, StoreError::Snapshot(SnapshotError::Corrupt("invalid mutable Map reference locator")))
+        ));
+        assert_eq!(store.manifest(), Err(StoreError::Empty));
+        let fresh_value = seed.rows[0].value;
+        seed.rows[0] = original;
+        commit_mutable(&mut store, &first, Some(&seed), &[], None, &bootstrap).unwrap();
+        let old_head = store.read_publication_metadata(profile).unwrap();
+        let base = mutable_map::Base {
+            epoch: first.manifest.epoch,
+            header: seed.header,
+        };
+        let delta = mutable_map::Delta {
+            base,
+            header: seed.header,
+            deletes: vec![],
+            puts: vec![mutable_map::Row {
+                value: fresh_value,
+                ..original
+            }],
+        };
+        let request = PublicationRequest {
+            expected: old_head.head,
+            profile,
+            id: [1; 16],
+            input_count: 1,
+            input_digest: [2; 32],
+            effects: Vec::new(),
+            transaction: Vec::new(),
+        };
+        let mut manifest = first.manifest.clone();
+        manifest.epoch += 1;
+        manifest.token = random_token(first.manifest.token);
+        manifest.cranks = 1;
+        manifest.slot_count += 1;
+        manifest.slot_live += 1;
+        for (slot, accepted) in [
+            (Slot::undefined(), false),
+            (Slot::instance(SlotIndex::NULL), true),
+        ] {
+            let (slot_pages, page_edges, slots) = prepare_indexed_slot_pages(
+                &store,
+                prior_count,
+                manifest.slot_count,
+                [(new_index.0, slot)].into_iter(),
+            )
+            .unwrap();
+            let next = CheckpointBatch {
+                prev_token: first.manifest.token,
+                manifest: manifest.clone(),
+                small: Vec::new(),
+                small_updates: Some(Vec::new()),
+                slot_pages,
+                chunk_extents: Vec::new(),
+                free_segs: Vec::new(),
+                page_edges,
+            };
+            let result = commit_mutable(
+                &mut store,
+                &next,
+                None,
+                std::slice::from_ref(&delta),
+                Some(&slots),
+                &PublicationCommit::Publish(&request),
+            );
+            if accepted {
+                result.unwrap();
+                let current = mutable_map::Base {
+                    epoch: manifest.epoch,
+                    ..base
+                };
+                assert_eq!(
+                    store
+                        .mutable_map_by_key(current, original.canonical_key)
+                        .unwrap(),
+                    Some(delta.puts[0])
+                );
+            } else {
+                assert!(matches!(
+                    result,
+                    Err(StoreError::BatchRejected(reason))
+                        if matches!(*reason, StoreError::Snapshot(SnapshotError::Corrupt("invalid mutable Map reference locator")))
+                ));
+                assert_eq!(store.manifest().unwrap(), first.manifest);
+                assert_eq!(store.read_publication_metadata(profile).unwrap(), old_head);
+                assert_eq!(
+                    store
+                        .mutable_map_by_key(base, original.canonical_key)
+                        .unwrap(),
+                    Some(original)
+                );
+            }
+        }
     }
 
     #[test]

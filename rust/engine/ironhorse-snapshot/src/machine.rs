@@ -741,6 +741,7 @@ struct StoreTracking {
     indexed_publication: bool,
     mutable_publication: bool,
     cursor_publication: bool,
+    reference_publication: bool,
     mutable_small_lengths: Option<[usize; SMALL_SECTION_COUNT]>,
     // Only indexed sessions retain an owner set. A collected owner is
     // retired before a later incarnation can reuse its stored rows.
@@ -1126,7 +1127,8 @@ fn begin_store_core(
     // A failed commit hands the machine back with its dirt intact.
     match publication {
         Some(publication) if store.supports_mutable_publication() => {
-            let seed = crate::mutable_map::partition_seed(&mut batch)?;
+            let mode = crate::mutable_map::Mode::for_store(store);
+            let seed = crate::mutable_map::partition_seed(&mut batch, mode)?;
             crate::store::commit_mutable(store, &batch, Some(&seed), &[], None, publication)?;
         }
         Some(publication) => store.commit_publication(&batch, publication)?,
@@ -1150,6 +1152,7 @@ fn begin_store_core(
         indexed_publication: false,
         mutable_publication: false,
         cursor_publication: false,
+        reference_publication: false,
         mutable_small_lengths: None,
         durable_trial_maps: Default::default(),
         snapshot_baseline,
@@ -1226,6 +1229,7 @@ fn checkpoint_to_store_core(
     if indexed_publication_store != tracking.indexed_publication
         || store.supports_mutable_publication() != tracking.mutable_publication
         || store.supports_cursor_publication() != tracking.cursor_publication
+        || store.supports_reference_publication() != tracking.reference_publication
         || (indexed_publication_store && publication.is_none())
     {
         return Err(StoreError::Unsupported(
@@ -1699,6 +1703,7 @@ fn resume_store_core(
             indexed_publication: false,
             mutable_publication: false,
             cursor_publication: false,
+            reference_publication: false,
             mutable_small_lengths: None,
             durable_trial_maps: Default::default(),
             snapshot_baseline,
@@ -1974,6 +1979,7 @@ fn attach_lazy_store<S: HeapStore + 'static>(
     };
     let mutable_publication = store.borrow().supports_mutable_publication();
     let cursor_publication = store.borrow().supports_cursor_publication();
+    let reference_publication = store.borrow().supports_reference_publication();
     let mutable_small_lengths = mutable_publication.then(|| {
         crate::store_sections::SmallSection::ALL.map(|section| {
             small
@@ -2112,7 +2118,9 @@ fn attach_lazy_store<S: HeapStore + 'static>(
         restore_with_indexed_maps(&mut interp, side_tables_from!(small), |session| {
             if let Some((headers, inventory)) = mutable_maps {
                 use ironhorse_vm::trial_map::successor::Group;
-                let group = if cursor_publication {
+                let group = if reference_publication {
+                    Group::new_reference(source, manifest.epoch, &headers, inventory)
+                } else if cursor_publication {
                     Group::new_cursor(source, manifest.epoch, &headers, inventory)
                 } else {
                     Group::new_point_only(source, manifest.epoch, &headers, inventory)
@@ -2146,6 +2154,7 @@ fn attach_lazy_store<S: HeapStore + 'static>(
             indexed_publication,
             mutable_publication,
             cursor_publication,
+            reference_publication,
             mutable_small_lengths,
             durable_trial_maps: trial_maps.iter().map(|header| header.owner).collect(),
             snapshot_baseline,
