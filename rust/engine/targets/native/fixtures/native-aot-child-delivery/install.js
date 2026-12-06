@@ -1,0 +1,1 @@
+"use strict"; var mappedMarker = 1; const make = (initial) => { let cell = initial; return { bump: () => { cell = cell + 1; return cell; }, read: () => globalThis.home + cell }; }; ({ first: make(7), second: make(7) });

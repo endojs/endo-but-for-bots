@@ -1,0 +1,1 @@
+"use strict"; shadow = shadow + 1; shadow;

@@ -98,3 +98,19 @@ same predecessor.
 Use the existing native meter, rollback and checkpoint machinery for these observations.
 A host-created compartment or a direct host call to a restored function is an ordinary
 control and cannot satisfy the guest admission and publication checks.
+
+## Identify the trusted catalog on reopen
+
+For the disposable child trial, hash the ASCII domain `IH-AOT-CHILD-CATALOG-1`
+and one zero byte with SHA-256, followed by these fields in order.
+All counts and UTF-16 units use unsigned little-endian encoding.
+
+1. A 16-bit artifact count, then each artifact in lexicographic UTF-16 source order.
+   Each record contains its 32-byte artifact ID, a 32-bit source-unit count and the exact units.
+2. A 16-bit grant count, then each grant in (numeric child ID, artifact ID bytes) order.
+   Each grant contains its 32-bit child ID and the 32-byte ID of a catalog artifact.
+
+Each exact source and artifact ID occurs once in the catalog.
+Each grant occurs once and names a nonzero child and an admitted mapped Script.
+An empty catalog grants nothing.
+The digest identifies the VM's Script selection on reopen and carries no external object names.
