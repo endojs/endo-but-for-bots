@@ -347,3 +347,18 @@ Distinguish a current proof used to resolve a lost reply from the immutable orig
 of an older binding. Retain the consumer's existing exclusive writer discipline.
 The [handoff decision](../decisions/native-pin-recovery.md) describes the two
 levels of result comparison after a crash.
+
+### First startup observation packet
+
+The [observer interface](native-wake-observer.md) applies to the M4R1 logical
+baseline. The [archived run](../../targets/native/evidence/m4/reference-evidence.tar.gz)
+contains [sixteen ordinary results but no phase attribution](../../targets/native/map/startup/missing.json).
+The existing gate therefore cannot tell which restore steps consume the idle baseline.
+Keep the checker and patch separate from the shipping source.
+
+- The VM observer owns slot and chunk acquisition, cache and directory events,
+  global chains, prototypes and final checks.
+- Snapshot and SQLite own native names, section restore, slot and row transfer
+  accounting and the additional control reads.
+- The fixture owns phase boundaries through close, an independent unmodified run,
+  build and seed provenance, trace reconciliation and negative controls.

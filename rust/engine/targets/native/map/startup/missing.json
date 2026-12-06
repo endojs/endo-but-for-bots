@@ -1,0 +1,18 @@
+{
+  "source": "m4-13/reference_wake_matrix.log",
+  "sha256": "8de085e235cff4ae9ee08621a505535bd955427fda0143b1fc72a9586cadf0ce",
+  "ordinary_rows": 16,
+  "traces": 0,
+  "idle": [
+    {
+      "size": 1024,
+      "slotReads": 1041,
+      "logicalBytes": 164264
+    },
+    {
+      "size": 1000000,
+      "slotReads": 1041,
+      "logicalBytes": 164264
+    }
+  ]
+}

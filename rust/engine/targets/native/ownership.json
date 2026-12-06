@@ -2457,6 +2457,46 @@
         "IH-WAKE-POINT-1"
       ]
     },
+    "rust/engine/targets/native/map/startup/check.py": {
+      "scope": "prospective-source",
+      "owner": "M4 startup observation",
+      "requirements": [
+        "IH-WAKE-ACCOUNTING-1",
+        "IH-WAKE-FIXTURE-1",
+        "IH-WAKE-POINT-1",
+        "IH-WAKE-QUIET-1"
+      ]
+    },
+    "rust/engine/targets/native/map/startup/observer.patch": {
+      "scope": "prospective-source",
+      "owner": "M4 startup observation",
+      "requirements": [
+        "IH-WAKE-ACCOUNTING-1",
+        "IH-WAKE-FIXTURE-1",
+        "IH-WAKE-POINT-1",
+        "IH-WAKE-QUIET-1"
+      ]
+    },
+    "rust/engine/targets/native/map/startup/run.py": {
+      "scope": "prospective-source",
+      "owner": "M4 startup observation",
+      "requirements": [
+        "IH-WAKE-ACCOUNTING-1",
+        "IH-WAKE-FIXTURE-1",
+        "IH-WAKE-POINT-1",
+        "IH-WAKE-QUIET-1"
+      ]
+    },
+    "rust/engine/targets/native/map/startup/test_run.py": {
+      "scope": "prospective-source",
+      "owner": "M4 startup observation",
+      "requirements": [
+        "IH-WAKE-ACCOUNTING-1",
+        "IH-WAKE-FIXTURE-1",
+        "IH-WAKE-POINT-1",
+        "IH-WAKE-QUIET-1"
+      ]
+    },
     "rust/engine/targets/native/recipes/native-aot-trial.json": {
       "owner": "IronHorse M5 review",
       "requirements": [
