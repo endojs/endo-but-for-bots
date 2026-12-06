@@ -396,4 +396,52 @@ read-only before a sort.
 Direct strict assignment and a mutating sort then throw.
 An array literal containing the same value produces a writable element.
 The price fixture uses the existing diagnostic's global properties.
-Its success leaves this language failure open.
+The later integration run below covers the correction.
+
+
+## Array item attributes and conversion
+
+The native delivery gate at `6eaf1a028da4b5099ac827fc740311cfb219c8e5` passed
+56 cases, including four new Array cases.
+The extracted archive also verified against the recorded native executables.
+The archive includes both original failures, the partial fix, the sparse admission
+regression, independent expected bytes, execution logs and reproduction commands.
+See the [evidence archive](array-attributes.tar.xz) and [handoff packet](../../fixtures/native-array-item-attributes/README.md).
+
+A direct indexed assignment and a packed push now create an ordinary writable property
+even when the value comes from a constant binding.
+Replacing a sealed item preserves its destination attributes.
+The independent three-input check records 35 bytes before mutation, 82 bytes during
+mutation and 35 bytes after reattachment.
+Node reproduced all three expected records.
+IronHorse matched them in ordinary M3 and the S1 catalog using memory and SQLite.
+Each SQLite run closed and reopened after every publication.
+Receipts matched across stores within each catalog.
+Reintroducing the original creation behavior failed at seed byte 2.
+Clearing all destination flags instead failed at mutation byte 42.
+
+The original witness also revealed that typed conversion dropped Array elements
+stored under ordinary property names.
+An independent five-element example returned `[1,2,3,0,0]`.
+The correction observes each index and invokes getters in iterator order.
+A sparse source can inherit plain data and convert within the same budget as
+the corresponding source with holes.
+Separate controls verified the ordinary byte results, exact-budget completion,
+one-short rollback and shadowing of an inherited getter.
+The semantic and sparse-admission requirements are in the
+[Array contract](../../../../spec/nodes/native-array-item-attributes.md) and
+[source vectors](../../../../spec/registries/native-array-item-sources.md).
+
+A broad run passed 345 native VM library tests and 48 integration tests in six
+suites. The library suite skipped its explicitly selected 100 MiB matrix.
+All 42 native workflow tests passed.
+The strict Test262 selections covered assignment, array length, sort, toSorted,
+seal, freeze, push and typed-array construction from objects.
+All 706 strict verdicts matched their comparison runs.
+There were 691 passes, ten skips and five existing failures involving destructuring
+assignment to a constant binding.
+The run used the original harness in the unlocked runner at Test262
+`380d42b73e4b386bdd4364655ca130b03c3ba735`.
+Review of total work for a short sparse Array with many unrelated named properties
+remains open. Old stores retain their original descriptors and require their matching
+executable under the trial's build-bound identity.
