@@ -314,6 +314,14 @@ entries can each own a property slot. The indexed SQLite format already accepts 
 sixteen million slots. These are test driver selections for freshly seeded stores.
 [Closure-valued point criteria](../../../spec/registries/native-aot-indexed-child.md#closure-valued-point)
 
+At `ea5cbfa52` the `collect-closure` test mode seeds an M6P1 object-valued Map and selects the Large
+geometry for one catalog-authorized collection before the two closure observations.
+Its fixture profile binds the geometry limits and fuel allowance.
+At `19447688e` embedders select shared-child collection and notification by supplying
+the child's catalog to the corresponding StoreSession methods.
+Both methods use the existing indexed publication format.
+[Shared-child evidence](m7/shared-child-collection.md)
+
 Use `projected-closure` to repeat the temporary-Array Map construction on M4A1.
 The sparse Array fixture selects `resident-arrays`, `indexed-arrays`, or `projection-arrays`.
 The last mode opens M4A1 and accepts `guest-only` to omit diagnostic lookups after delivery.

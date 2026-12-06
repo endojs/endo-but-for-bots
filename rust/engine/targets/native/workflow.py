@@ -434,6 +434,17 @@ COMBINED_HISTORY_HELPERS = [
     "rust/endo/src/ironhorse_delivery.rs",
     "rust/engine/spec/registries/native-combined-release-vector.md",
 ]
+SHARED_CHILD_COLLECTION = "shared_child_survives_indexed_collection_and_reopen"
+SHARED_CHILD_COLLECTION_HELPERS = [
+    f"{SQLITE}/tests/common/mod.rs",
+    "rust/engine/ironhorse-snapshot/src/machine.rs",
+    f"{VM}/src/interp/delivery.rs",
+    f"{VM}/src/interp/gc.rs",
+    f"{VM}/src/interp/roots.rs",
+    "rust/engine/spec/registries/native-combined-release-vector.md",
+    "rust/engine/targets/native/fixtures/native-aot-indexed-child/inputs.json",
+    "rust/engine/targets/native/fixtures/native-aot-trial/combined-inputs.json",
+]
 LARGE_COLLECTION_CONTRACT = "rust/engine/spec/registries/native-large-collection.md"
 ALLOCATOR_CONTRACT = "rust/engine/spec/registries/native-allocator-collection-trial.md"
 SELECTIVE_FREE_CONTRACT = "rust/engine/spec/registries/native-selective-free-inventory.md"
@@ -606,6 +617,7 @@ MAP_CONTROL_SUITES = {
         "incompatible_modes_and_damaged_index_admission_leave_clean_files_unchanged",
         "exclusive_owner_publishes_map_and_outbox_then_reopens_the_same_tuple",
     },
+    "native_aot_indexed_child": {SHARED_CHILD_COLLECTION},
     "ironhorse_delivery": {
         "reference::reused_property_slot_and_proxy_identity",
         "reference::selected_locator_fault_preserves_cursor",
@@ -693,7 +705,8 @@ M5_PLANS = {
         "R3-pending-finally", "R3-verified-bytes", "R3-cold-body", "R2-proxy-and-adoption",
         "F1-inverse-compatibility", "F1-crash-matrix", "F1-resume-job-short", "F1-grouped-profile-5",
         "F1-local-group-commit", "R3-indexed-child", "R3-indexed-closure", "R3-selective-arrays",
-        "R3-closure-recovery", "R3-array-construction-scale",
+        "R3-closure-recovery", "R3-array-construction-scale", "R3-shared-child-collection",
+        "R3-shared-child-collection-scale",
     },
 }
 M5_SUFFIXES = {
@@ -975,6 +988,10 @@ def audit_recipe(recipe, owned, witness_modes=MODES, review=None):
         for req, obligation in requirements.items()
         if combined_cases.intersection(obligation.get("map_controls", []))
     } == COMBINED_HISTORY_REQUIREMENTS, "incorrect combined history witness mapping")
+    require({req for req, obligation in requirements.items()
+             if SHARED_CHILD_COLLECTION in obligation.get("map_controls", [])}
+            == {"IH-MAP-PUBLISH-1", "IH-MAP-TRACE-1"},
+            "incorrect shared child collection witness mapping")
     mappings = {**owned, **(review or {})}
     for path, mapping in mappings.items():
         ids = mapping["requirements"]
@@ -1081,6 +1098,13 @@ def audit_map_control(name, witness):
             "package": "ironhorse-snapshot",
             "source": "rust/engine/ironhorse-snapshot/tests/native_publication.rs",
             "suite": suite,
+        }
+    elif suite == "native_aot_indexed_child":
+        expected = {
+            "case": name, "features": ["ironhorse-vm/consensus", "ironhorse-vm/native-view-harden"],
+            "helpers": SHARED_CHILD_COLLECTION_HELPERS, "lock": "Cargo.lock",
+            "manifest": "Cargo.toml", "package": "ironhorse-store-sqlite",
+            "source": f"{SQLITE}/tests/{suite}.rs", "suite": suite,
         }
     elif suite in ("ironhorse_mutable", "ironhorse_collection",
                    "ironhorse_reclamation", "ironhorse_reclamation_crash"):

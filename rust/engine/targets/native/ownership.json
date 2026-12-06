@@ -1799,7 +1799,12 @@
       "baseline_blob": "a3b2ff968a8640dca58054c15e9431ce4a69c223",
       "owner": "ironhorse-vm",
       "requirements": [
-        "IH-MAP-TRACE-1"
+        "IH-AOT-RESTORE-1",
+        "IH-MAP-TRACE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/interp/shared_persist.rs": {
@@ -2249,9 +2254,12 @@
       "owner": "IronHorse M5 review",
       "requirements": [
         "IH-AOT-RESTORE-1",
+        "IH-MAP-PUBLISH-1",
+        "IH-MAP-TRACE-1",
         "IH-RSM-FRAME-1",
         "IH-RSM-FUEL-1",
-        "IH-RSM-HOME-1"
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
       ],
       "scope": "retained-review"
     },
@@ -4465,6 +4473,44 @@
       "requirements": [
         "IH-AOT-RESTORE-1",
         "IH-RSM-FUEL-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/spec/registries/native-combined-release-vector.md": {
+      "owner": "IronHorse M7 review",
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-MAP-PUBLISH-1",
+        "IH-MAP-TRACE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/evidence/m7/shared-child-collection.md": {
+      "owner": "IronHorse M7 review",
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-MAP-PUBLISH-1",
+        "IH-MAP-TRACE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/fixtures/native-aot-indexed-closure-objects/collection.py": {
+      "owner": "IronHorse M7 review",
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-MAP-PUBLISH-1",
+        "IH-MAP-TRACE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1"
       ],
       "scope": "retained-review"
     }

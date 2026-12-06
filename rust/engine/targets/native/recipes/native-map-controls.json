@@ -263,6 +263,7 @@
         "store::tests::resident_reference_seed_and_put_validate_candidate_slots",
         "value::dirty_tests::point_slot_eviction_waits_for_the_authoritative_checkpoint",
         "collection_and_notification_are_distinct_published_inputs_across_reopen",
+        "shared_child_survives_indexed_collection_and_reopen",
         "owner_retirement_and_slot_reuse_survive_writer_failures",
         "collection_that_exceeds_the_page_write_limit_keeps_the_predecessor",
         "collection_format_retires_directory_without_rewriting_inventory",
@@ -306,6 +307,7 @@
         "interp::tests::indexed_map_marks_only_current_entries_of_live_owners",
         "retiring_last_owner_survives_close_and_commit_failure",
         "collection_and_notification_are_distinct_published_inputs_across_reopen",
+        "shared_child_survives_indexed_collection_and_reopen",
         "owner_retirement_and_slot_reuse_survive_writer_failures",
         "interp::gc::native_collection_tests::short_mark_leaves_attached_state_unchanged_and_notification_is_explicit",
         "collection_format_retires_directory_without_rewriting_inventory",
@@ -3228,6 +3230,28 @@
       "source": "rust/engine/ironhorse-snapshot/src/machine.rs",
       "suite": "ironhorse_snapshot",
       "target_source": "rust/engine/ironhorse-snapshot/src/lib.rs"
+    },
+    "shared_child_survives_indexed_collection_and_reopen": {
+      "case": "shared_child_survives_indexed_collection_and_reopen",
+      "features": [
+        "ironhorse-vm/consensus",
+        "ironhorse-vm/native-view-harden"
+      ],
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs",
+        "rust/engine/ironhorse-snapshot/src/machine.rs",
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+        "rust/engine/ironhorse-vm/src/interp/gc.rs",
+        "rust/engine/ironhorse-vm/src/interp/roots.rs",
+        "rust/engine/spec/registries/native-combined-release-vector.md",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-child/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-trial/combined-inputs.json"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/tests/native_aot_indexed_child.rs",
+      "suite": "native_aot_indexed_child"
     }
   }
 }

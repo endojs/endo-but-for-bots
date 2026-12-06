@@ -67,6 +67,8 @@ also requires verified artifact admission, retained child compartments and brows
 The [verified-child recovery run](../closure-recovery.md) covers short fuel and process
 exits on either side of COMMIT on a closure-valued Map with a million distinct objects.
 It keeps a child await suspended through recovery.
+The [shared-child collection trial](../shared-child-collection.md) measures collection
+and later points on the same large fixture and notification on a small native history.
 
 ## Reproduction
 

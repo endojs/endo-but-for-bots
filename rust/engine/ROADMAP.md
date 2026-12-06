@@ -20,7 +20,7 @@ Use the [specification](spec/nodes/native-uint8array-harden.md) for the pilot co
 | M4 | The million-entry Map point reads one selected Map row. The [Array-filled construction trial](targets/native/evidence/m4/array-construction-scale.md) kept the same point cost through 40,256 entries, but attachment and publication each read 1,026,664 canonical Array bytes. The next batch exceeded bootstrap limits. | Remove the full Array section and directory scans from the [wake and publication paths](targets/native/evidence/m4/array-owner-restore.md). Measure pager and device work and qualify remaining key types and wake budgets. |
 | M5 | [Both awaits](targets/native/evidence/m5/combined-restart.md) survive restart, and [grouped crash and fuel tests](targets/native/evidence/m5/grouped-restart.md) pass. Fresh processes [invoke a retained child closure](targets/native/evidence/m5/indexed-closure.md) from one selected row at 1,024 and one million distinct values. | Resolve unnecessary cold heap and code reads. Qualify tracing after dropping the Map edge, the independent fuel schedule, additional Promise and Proxy cases, and the integrated recovery and compatibility matrix. |
 | M6 | MemoryStore and SQLite agree on [million-entry live collection](targets/native/evidence/m6/large-collection/README.md), [slot reuse after four million slots die](targets/native/evidence/m6/allocator-publication/README.md), and separate finalization. Certified SQLite histories read only touched allocator segments on small subsequent edits. | Measure full collection and maintenance scratch space and device work, and qualify reclamation for additional record types. |
-| M7 | The [million-entry native history](targets/native/evidence/m6/large-collection/README.md) covers GC, notification and physical pruning. The [verified-child closure history](targets/native/evidence/m7/closure-recovery.md) now covers fuel rollback, failure before COMMIT and recovery after a lost commit reply at one million distinct Map values. | Qualify collection, weak notification and physical maintenance on that same child history, followed by the combined release vector and browser restart. |
+| M7 | The [native pruning history](targets/native/evidence/m6/large-collection/README.md) covers GC, notification and physical pruning. A [verified-child history](targets/native/evidence/m7/closure-recovery.md) recovers from short fuel and process exit on either side of commit. The [shared-child trial](targets/native/evidence/m7/shared-child-collection.md) covers collection at one million distinct Map values and separate finalizer notification on a small history. | Combine weak cleanup, physical pruning and crash recovery on the large child history, then qualify browser restart. |
 
 The graph starts with a single behavior and its restart dependency.
 Keep the existing compiler, interpreter, collector and store implementations wherever they
@@ -234,10 +234,22 @@ verified the expected identities with and without the indexed Map root on both s
 The [M6G1 publication trial](targets/native/evidence/m6/README.md) checks actual reuse
 of the retired owner's slot after reopen and within a group whose commit reply was lost.
 It checks weak transitions, later notification and the ordered output of callback jobs.
-On a [quiescent shared-child checkpoint](spec/registries/native-combined-release-vector.md#shared-child-collection-baseline),
-indexed collection returns `MachineNotQuiescent` on both MemoryStore and SQLite.
-Reopening the preserved heap and running a later child delivery returns the expected
-Map value and child home. Collection with a retained verified child is still open.
+On a [quiescent shared-child checkpoint](spec/registries/native-combined-release-vector.md#catalog-scoped-shared-child-collection),
+the caller can supply the catalog that authorized the child and publish exact collection.
+The [native trial](targets/native/evidence/m7/shared-child-collection.md) checks a
+child closure, saved await, aliased buffer and weak cleanup through publication and reopen.
+The consumer schedules finalizer notification as a separate input.
+At one million distinct Map values, collection read one million rows.
+Each of the next two cold points read its one selected row at 107 logical bytes.
+A full slot page transferred 45 unrelated filler objects per point.
+The next M7 pruning test needs obsolete rows on the same shared-child history.
+Retain the selected closure, clear the nonempty Map, reinsert the selected entry and publish.
+Copy that closed SQLite checkpoint into two runs and call `prune_retired_map_rows` in one.
+Check which prior-generation rows disappeared, then compare the child observations,
+collection fuel and ordered finalizer output through another reopen.
+The [existing pruning control](../endo/tests/ironhorse_reclamation.rs) records
+the physical inventory and publication fields for this comparison.
+
 M6P1 can reclaim retired SQLite Map rows in bounded transactions.
 At the history quota, deferred and immediate pruning both refused the same insertion.
 The [physical work measurements](targets/native/evidence/m6/README.md#physical-reclamation-on-sqlite)

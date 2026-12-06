@@ -37,7 +37,9 @@ The last settled raw charge was 7,983,233 and the attempted debit was 8,114,305.
 The funded retry consumed 123 whole credits and 112 dispatches.
 Both histories recovered the two expected outputs at frontier 2.
 The comparison covers native process exits on the local store.
-Collection and finalizer notification on this verified-child history remain open.
+The [shared-child collection trial](shared-child-collection.md) extends this guest shape
+through collection and two more cold points.
+Combining a crash, collection and finalizer notification on one large history remains open.
 
 Run the fixture from the repository root.
 The writer alone uses the existing SQLite `publication-test-hooks` feature.
