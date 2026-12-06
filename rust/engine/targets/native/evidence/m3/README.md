@@ -719,3 +719,32 @@ Resident execution, reopen and private replay reproduced the exact successes.
 The [price sensitivity check](async-prices.tar.xz) kept the original one-job control
 green while both new checks caught a one-raw-unit increase with identical published bytes
 and whole fuel.
+
+## Delivery admission during private replay
+
+The [recovery admission control](../../../../spec/registries/native-recovery-admission-work.md)
+compares a staged A, a fuel-refused B, and the resulting private replay of A.
+The fixture has one host function, the fixed-tag emitter.
+The baseline at `c9b1e0309` inspected every function before starting the guest meter.
+At `f5016cfbf` the VM consults an ordered index of registered host-function owners
+and checks their live metadata. Creation and restore maintain the index, and collection
+removes dead owners without treating them as roots.
+
+| Unrelated retained guest closures | Baseline entries visited per admission | Revised entries visited per admission |
+| ---: | ---: | ---: |
+| 0 | 704 | 1 |
+| 32 | 736 | 1 |
+| 512 | 1,216 | 1 |
+
+The [comparison packet](recovery-admission.tar.xz) contains all 18 paired observations
+across MemoryStore and reopened SQLite.
+A and its replay each used 2,658,448 raw fuel. Private replay recorded 32 dispatches.
+B refused at 1,393,944 attempted raw with 1,328,408 last settled.
+Only A published, with one byte `41` under tag 7.
+A later input read the same marker from the guest heap.
+Durable heap geometry and logical recovery spend matched at each closure count.
+The independent [VM checks](../../../../ironhorse-vm/tests/fixtures/delivery_host_admission.rs)
+also exercise indexed delivery, host row restoration and reuse of a collected slot.
+The [verified native gates](async-admission-gate.tar.xz) at `abf8c1b56` cover 91 delivery
+checks and 103 Map controls. The VM unit suite passed 371 tests with one ignored.
+The 48 workflow checks and the pinned VM Clippy checks also passed.

@@ -45,6 +45,9 @@ Keep transaction fault hooks in test builds.
 ## Pinned selections
 
 This is the promotion checklist for the audited revision, `4b82bea3e`.
+The later [delivery admission change](m3/README.md#delivery-admission-during-private-replay)
+at `f5016cfbf` uses the host-owner index across delivery catalogs.
+It adds no selector. Its VM source changes enter the existing schedule fingerprint.
 The defaults refer to the indicated entry point.
 Update the selected values, their code definitions and the corresponding receipts or format
 fixtures together in the promotion commit. Add a row here when a new trial introduces a choice.
