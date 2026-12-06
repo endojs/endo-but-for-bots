@@ -252,7 +252,7 @@ Attempted host replay work has a separate counter and never extends the accepted
 - Preserve M4P1's 64 KiB opaque consumer cursor ceiling. That record is a different
   denominator from Map deltas and the full admitted write set. Before a future writer
   can qualify, bind a full-write-set limit covering slot records, pages, chunks,
-  sections, indexes, Map headers and rows, publication data and authority edges.
+  sections, indexes, Map headers and rows, publication data and ordinary root edges.
   This seam has no full writer or writer byte counter; the first-layer caps alone
   confer no full-write-set admission. Apply existing limits independently on free
   metadata, small state, journal, output and attempted replay.

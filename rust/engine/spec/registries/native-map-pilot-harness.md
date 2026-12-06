@@ -35,4 +35,4 @@ the scoped ceilings with frozen fixed budgets. Re-register the stock COLL,
 preload, publication scan, repeated probes and co-resident page controls.
 The checker receives the normative nodes, vectors and this interface and derives
 its own expected markers and verdicts. No pilot result covers durable mutation,
-identity-key admission, pin recovery or the complete M3 consumer path.
+identity-key admission, the cold guest identity follow-up or the complete M3 consumer path.

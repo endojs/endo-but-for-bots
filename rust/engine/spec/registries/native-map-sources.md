@@ -36,7 +36,7 @@ Neither baseline supplies candidate access or idle work evidence. [Native eviden
 | [SQLITE-LAYOUT-1 and SQLITE-POINT-LOOKUP-1][layout] | IH-WAKE-POINT-1, IH-WAKE-ACCOUNTING-1 and IH-WAKE-QUIET-1. Compare mixed/isolated candidate acquisitions and WAL work. Use the source's layout verification vectors without importing its physical identifiers. |
 | [PERF-HISTORY-1 and PERF-PUBLICATION-1][histories] | IH-WAKE-QUIET-1 and IH-WAKE-ACCOUNTING-1. Compare accepted and failed work, staged/published rows, grouped cadence and retained bytes. |
 | [HEAP-LAZY-1, HEAP-EXECUTION-1 and TURN-PUBLISH-1][histories] | IH-WAKE-QUIET-1, IH-WAKE-RELEASE-1 and IH-MAP-PUBLISH-1. Verify idle-state isolation and the authoritative frontier/output. |
-| [WAKE object-key and pin vectors][wake], [persistent Map][map] and [iteration registry][iteration] | Apply W1 to complete WAKE, and E1/I1/P1/F1 to the successor Map profile. Borrow fixture structure, preserving the native M3 consumer and receipt policy. |
+| [WAKE object-key and pin vectors][wake], [persistent Map][map] and [iteration registry][iteration] | Apply W1 to IronHorse wake, and E1/I1/P1/F1 to the successor Map profile. Borrow the guest identity fixture structure. The inherited pin protocol is outside the engine scope. |
 
 [handoff]: https://github.com/endojs/endo-but-for-bots/tree/43958514e62f8bb16cd5cbc5ce27d8340d445b54
 [wake]: https://github.com/endojs/endo-but-for-bots/blob/43958514e62f8bb16cd5cbc5ce27d8340d445b54/rust/pigiron/spec/nodes/vat-wake.md

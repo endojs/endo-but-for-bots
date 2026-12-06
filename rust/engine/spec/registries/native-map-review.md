@@ -77,7 +77,7 @@ Freeze exact paths and case identities in the recipe after reviewing the affecte
   dirty retry and absence of accidental automatic migration.
 - **F. Consumer.** Inspect `../endo/src/ironhorse_engine.rs`, its native delivery
   path and `../endo/src/ironhorse_delivery.rs`, plus the retained receipt tests in `../endo/tests/ironhorse_meter_bounds.rs`.
-  Extend the M3 gate and publication harness to include pinned identity, marker
+  Extend the M3 gate and publication harness to include guest identity through cold reopen, marker
   syscall, Map generation, frontier, published receipt and output identities.
 - **G. Exact tracing.** Review `ironhorse-snapshot/src/machine.rs` and its
   `full_collect_core`, `ironhorse-vm/src/gc.rs`, `src/interp/gc.rs` and
@@ -119,7 +119,7 @@ Freeze exact paths and case identities in the recipe after reviewing the affecte
   can change success after optional deletion. Keep physical retention observable
   while preserving guest outcomes and admitting profile semantics.
 - M3 delivery and atomic publication are prerequisites for a complete external
-  release and pin witness. The staged gate remains independently adjudicated.
+  release and guest identity witness. The staged gate remains independently adjudicated.
   Stop at mapped or observed if the required evidence is missing. A successful
   fixed-width numeric pilot supports the selection seam and access traces only.
 
@@ -299,11 +299,11 @@ index, result or other legacy field. The M4C1 signature remains mandatory.
 
 The [reference packet](native-map-reference-publication.md) follows M4C1.
 Two Sol reviewers inspected the VM and store independently.
-A third Sol reviewer examined the cold fixture, slot reuse and authority boundary.
+A third Sol reviewer examined the cold fixture, slot reuse and the attachment boundary.
 They identified the need to validate committed and newly staged references against
 different allocator views and to keep object metadata probes separate from body reads.
 The trusted history assumption and disabled indexed collection limit the lifetime claim.
-The existing attachment lease alone conveys no authority to recover a guest export.
+The attachment lease governs access to the backing store.
 
 The [earlier reader](../../targets/native/evidence/m4/red/reference-before.rs)
 [rejects](../../targets/native/evidence/m4/red/reference-before.txt) object keys
@@ -330,23 +330,16 @@ The [startup vectors](native-wake-startup.md) separate acquisition, attachment,
 delivery, publication, close and deferred work.
 Retain the original budgets. Their qualification remains open.
 
-## Proposed handle trial
+## Retired object-handle proposal
 
 The [M4R1 probe](../../targets/native/evidence/m4/red/pin-before.rs)
 [returned the marker](../../targets/native/evidence/m4/red/pin-before.txt) and
 confirmed that no guest handle service was present before or after reopen.
 It used Rust 1.91.1 and the library artifacts of the
 `reference::identity_and_presence` witness at `fea9bf163`.
-Keep that behavior for the existing reader.
-
-Separate Sol reviewers examined delivery and storage.
-A third reviewed recovery after loss of private state.
-The [handle draft](native-map-pin-publication.md) uses a single typed binding as
-the durable strong root. A normal guest alias cannot witness that root.
-Distinguish a current proof used to resolve a lost reply from the immutable origin
-of an older binding. Retain the consumer's existing exclusive writer discipline.
-The [handoff decision](../decisions/native-pin-recovery.md) describes the two
-levels of result comparison after a crash.
+The [retired M4H1 draft](native-map-pin-publication.md) and the
+[consumer boundary decision](../decisions/native-pin-recovery.md) record the scope change.
+The wake witness measures identity through ordinary retained guest roots.
 
 ### First startup observation packet
 

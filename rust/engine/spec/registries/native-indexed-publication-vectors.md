@@ -17,7 +17,6 @@ Declare file format, feature tuple, engine revision, limits, instrumentation, ca
 and expected counters before running.
 Check complete old/new tuples after faults, including epoch/token, frontier, output, the
 ordered digest and the affected Map rows.
-Include pins in the later authority slice.
 Recompute the digest from the harness's accepted receipts and inputs.
 M3 associates the latest proof and pending output with the transition.
 It does not keep a durable per-input receipt ledger.
@@ -27,7 +26,7 @@ The first slice runs CREATE, FORMAT, WAKE for Number keys, EMIT, ROLLBACK, CRASH
 the bounded selected-proof portion of BACKLOG.
 PRICE covers the frozen Number and byte-copy schedule used by these runs.
 Run the sensitivity controls for attach, payload isolation and writes on the same path.
-The authority, identity-key, GC and remaining accounting cases extend that evidence.
+The guest identity, identity-key, GC and remaining accounting cases extend that evidence.
 The successor's independent observer runs after owner close or terminated-writer recovery.
 When testing staged work before publish, use owner-side committed metadata without exposing a
 borrowed connection or provisional machine.
@@ -72,16 +71,16 @@ Queue FIFO jobs before a guest throw and show successful quiet completion publis
 in-order records.
 Read old durable frontier and no new effect between staging and publish.
 
-## MAP-PUB-PIN
+## MAP-PUB-GUEST-IDENTITY
 
-Request one pin during the accepted hit.
-Before commit, deny resolution even if the pin name is known.
-After commit, reopen, recover by authorized handle and check original marker and strict
-identity with an independently retained alias.
-Supply wrong owner/history, an unknown handle and a same-shaped object with an equal marker.
-Deny or reject substitution.
-Repeat at both scales with zero Map searches and the declared fixed pin read budgets.
-Dispose output and verify the handle remains live.
+During the accepted hit, store the selected object in an ordinary guest global.
+Before commit and after abort, the independent observer sees the old committed state.
+After commit, close the attachment and reopen cold.
+Read the global directly and check the marker and strict identity
+with an independently retained alias.
+A same-shaped object with the same marker must fail the identity check.
+Repeat at both scales under declared root and body read budgets with zero Map searches.
+Dispose output and verify the object is still reachable through the guest global.
 
 ## MAP-PUB-ROLLBACK
 
@@ -95,10 +94,10 @@ Check receipt/digest and exactly A then B, and require fixed attach/replay budge
 scales.
 Exercise explicit abort, known commit failure and close without publish on separate copies.
 
-## MAP-PUB-B-ONLY (authority and clear extension)
+## MAP-PUB-B-ONLY (delete and clear extension)
 
-Input A replaces a Map value, stages one pin and emits [41].
-Input B deletes or clears, stages a different pin and emits [42] before a nested job exceeds
+Input A replaces a Map value and emits [41].
+Input B deletes or clears and emits [42] before a nested job exceeds
 its fuel.
 Inspect the recovered private prefix using subsequent authorized behavior, and ensure B's
 effects/roots are absent.
@@ -110,14 +109,11 @@ Assert recovery attach counters are bounded for constant A/B work at both sizes.
 
 Pause after heap and side-row staging but before COMMIT, then kill.
 In a separate attempt, kill after COMMIT before acknowledgement.
-Include pin rows when the authority slice is admitted.
 Read coherent old or new state with an independent process under the declared observer model.
 A precommit kill restores the old frontier, mappings and output.
 A postcommit kill recovers the new frontier, proof and original occurrence IDs without guest
 execution.
-Also recover authority in its later slice.
 Include a zero-output transition and reused ID with different logical input or output.
-Add different pin request reuse in the authority slice.
 
 ## MAP-PUB-CONFLICT
 
@@ -127,9 +123,9 @@ Check the old coherent tuple after releasing or terminating the owner.
 Check legacy M3 live readers through their separate observer route.
 Inject a stale head/token and an ambiguous submission where the original write can still
 publish.
-No new work or dispatch/resolution until settlement.
-Inject a deliberately split heap/outbox write, then a split pin/outbox write in the authority
-slice, to prove that the independent verifier detects mixed tuples.
+No new work or dispatch until settlement.
+Inject a deliberately split heap/outbox write to prove that the independent verifier detects
+mixed tuples.
 
 ## MAP-PUB-BACKLOG
 
@@ -143,14 +139,14 @@ during open or proof of the new attempt.
 
 ## MAP-PUB-EXACT-GC
 
-Start with Map-only, active iterator-only, pin-only and dead lookalike references including
+Start with Map-only, active iterator-only, global-only and dead lookalike references including
 cycles.
 After publishing delete, clear and replacement, reopen and perform exact clean-boundary
 collection.
-Compare survivor identities, weak effects and pin reachability to an independent finite edge
+Compare survivor identities, weak effects and ordinary root reachability to an independent finite edge
 roster and the resident collector.
-If release is admitted, release and reopen before collecting.
-Stale handle never resolves even if the old slot is reused.
+Remove the global reference, checkpoint and reopen before collecting again.
+Retired edges cannot mark replacements after slot reuse.
 GC result publish/reopen must preserve counts, roots and prior output.
 
 ## MAP-PUB-PRICE
@@ -158,15 +154,15 @@ GC result publish/reopen must preserve counts, roots and prior output.
 Derive accepted raw/whole receipt and byte-view debit independently from frozen schedule.
 Run at exact and one-short budgets in resident/SQLite, warm/cold, replay and varied I/O
 latency.
-Check separate authority and outbox quota boundaries.
+Check separate consumer transaction data and outbox quota boundaries.
 Keep old M3 and M4 pilot receipts as legacy controls, and vary retained inventory
 independently of the same logical history.
 
 ## MAP-PUB-SENSITIVITY
 
 Inject eager open/private restore, metadata preload, point probes spanning the collection, a
-same-page unrelated body decode, a read-path index update, implicit finalization, split pin
-publication and pin omitted from exact roots.
+same-page unrelated body decode, a read-path index update, implicit finalization, split heap/outbox
+publication and an ordinary root omitted from exact tracing.
 Each control must fail its mapped assertion.
 Run arithmetic-only and a small ordinary write beside the million-entry Map, then a small Map
 beside a million ordinary objects.

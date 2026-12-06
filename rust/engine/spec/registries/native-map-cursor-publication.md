@@ -16,7 +16,7 @@ Use one selected owner, primitive values and
 the same strict, offline bootstrap, including its retained Map-data iterator refusal.
 Exercise keys, values, entries and the native default entries alias, including
 ordinary implicit iteration. Defer forEach, upsert, reference values, identity keys,
-pins, portable images and exact collection of the indexed representation.
+portable images and exact collection of the indexed representation.
 
 ## Immutable trial identity and limits
 

@@ -129,6 +129,6 @@ Compare a selected mutation and a subsequent alias-only read after close and reo
 Keep the Number-to-object cold path as an independent control.
 
 The [full wake contract](../nodes/native-selective-wake.md) still governs physical
-and startup bounds. A saved ordinary alias does not establish pin authority.
-A typed owner-authorized pin, exact tracing of current reachable rows on clean copies,
-and atomic collection with slot reuse require separate gates before qualification.
+and startup bounds. The guest identity follow-up uses an ordinary persisted alias.
+Exact tracing of current reachable rows on clean copies and atomic collection with
+slot reuse require separate gates before qualification.

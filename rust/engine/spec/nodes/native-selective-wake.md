@@ -56,8 +56,8 @@ route can supply only pilot evidence. See the [implementation seams](../registri
   and 344,064 bytes at 1,000,000 entries, or a verified trace-equivalent bound.
   Enumerate fixed independent budgets for the fixture entry point, roots, selected body
   and publication/output records across both scales. Apply the same index ceilings to
-  fixed-width identity probes and the pin search. Budget authorized key-root and pin data
-  separately. Before running, freeze a fixed trace envelope for pin reopen, which
+  fixed-width identity probes. Budget ordinary guest key-root access separately.
+  Before running, freeze a fixed trace envelope for the guest identity follow-up, which
   performs zero Map searches, and equivalent adapter page/expanded-byte bounds when
   using non-4 KiB traces. Timing is descriptive.
 - **IH-WAKE-QUIET-1** — A cold arithmetic-only delivery or small ordinary write with a
@@ -72,17 +72,18 @@ route can supply only pilot evidence. See the [implementation seams](../registri
 - **IH-WAKE-RELEASE-1** — The hit stages one marker syscall with four little-endian
   bytes. The miss stages one one-byte zero payload. Confirm both from the authoritative
   committed [publication](native-publication.md) after the usual quiescence checks.
-  Return values and staged state do not authorize dispatch. An authorized committed
-  pin or export participates in the same transaction and recovers only with the existing
-  authorized consumer operation after commit. This authority resolves a real
-  guest identity; marker bytes are ordinary outbox data. Reopen using the committed authority and recover that same identity and marker
-  without performing the search again. Account for the follow-up read independently.
+  Dispatch only the committed bytes and occurrence identity.
+  In the guest identity follow-up, retain the selected object through an ordinary guest
+  root and publish it with the machine state. Close the attachment and reopen cold.
+  Read the saved object and marker through that root without another Map search.
+  Compare guest identity with an independently retained alias and account for the
+  follow-up access separately.
 
 ## Vectors
 
 The [vectors](../registries/native-map-vectors.md) distinguish a fixed-width Number
 pilot from the complete wake. Full wake includes the identity-key matrix in
-[native Map mutation](native-durable-map.md), the committed output and root witness,
+[native Map mutation](native-durable-map.md), committed output and the guest identity follow-up,
 and every wake accounting limit and sensitivity control. A scalar return and a one-row
 point trace can support a pilot observation.
 

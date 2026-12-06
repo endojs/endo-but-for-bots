@@ -55,6 +55,8 @@ The [source crosswalk](registries/native-map-sources.md) distinguishes the histo
 experiments from the [eager publication control](../targets/native/evidence/m4/red/README.md).
 See the [review ledger](registries/native-map-review.md) for the ownership and witness plan.
 The numeric pilot tests a subset of the [full vectors](registries/native-map-vectors.md).
+The [consumer boundary decision](decisions/native-pin-recovery.md) places persistent object
+handles and transport at the embedding and messaging boundaries.
 
 ## Reading status
 

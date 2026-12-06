@@ -52,9 +52,9 @@ Bind any host seeder or admitted setup program into the experiment declaration.
 Keep setup and full validation off the wake path.
 
 This first slice supplies partial M4 evidence.
-Identity keys, committed pin recovery, pin roots, exact maintenance, wider mutation and cursor
+Identity keys, guest identity across reopen, exact maintenance, wider mutation and cursor
 coverage, and the remaining wake accounting controls retain their own gates.
-The complete IH-WAKE-RELEASE-1 witness needs both committed output and committed authority.
+The complete IH-WAKE-RELEASE-1 witness includes committed output and the guest identity follow-up.
 
 ## Admission and ownership
 
@@ -74,7 +74,7 @@ After accepting successor inputs, retain the candidate or use an independently q
 reverse conversion or an authorized source-and-input replay.
 
 Reserve a fresh candidate path without clobbering an existing path.
-Initial committed state binds the profile, geometry, index generation, empty pins, frontier
+Initial committed state binds the profile, geometry, index generation, frontier
 zero, empty outbox and boot program's exact binding.
 Build the indexed seed through an explicit bootstrap payload or a private builder feeding one
 verified bootstrap transaction.
@@ -121,7 +121,7 @@ Admit only the declared narrow program and schema.
 Route the writable successor consumer's startup, explicit abort, failure reset and successful
 prefix reconstruction through the same profile-aware indexed StoreSession attachment.
 Control reads check profile/head/frontier/token around attachment without enumerating
-undelivered batches or retained pins.
+undelivered batches.
 Check the expected head before restoring any bodies for replay.
 Use bounded root and section access, sparse attachment and dirty tracking rather than reusing
 the eager baseline's small-state, free or arena inventory.
@@ -132,11 +132,11 @@ A store fault aborts the delivery rather than returning undefined.
 Continue using the ordered M3 journal and per-input receipts.
 B-only fuel/quota failure restores the committed base and replays the already accepted prefix
 privately if replay is the selected mechanism.
-Replay compares completion, exact output, pin deltas and accepted fuel/receipt values.
+Replay compares completion, exact output and accepted fuel/receipt values.
 Replay the frozen accepted inputs with their admitted logical limits and dispatch ceilings.
 Use the existing private replay policy for operational deadlines and cancellation, which are
 live admission or runtime controls rather than replay inputs.
-Predeclare independent caps for journal inputs/bytes, provisional outbox and pins,
+Predeclare independent caps for journal inputs/bytes, provisional outbox,
 attach/replay accesses and expanded bytes, scratch, guest work, and repeated attempts.
 Derive the host recovery reserve from bounded attachment and admitted work.
 Measure it independently from guest fuel.
@@ -155,8 +155,6 @@ Recheck epoch/token and expected publication head under the write transaction.
 Commit dirty Map rows and headers, slots and execution state, admitted profile, ordered input
 digest, frontier, immutable outbox and consumer data.
 A Map row mutation updates both lookup paths in that transaction.
-In the later authority slice, bind ordered typed requests and canonical pin deltas to the
-versioned transition digest using domain-separated encodings.
 Bind each accepted raw receipt and the accepted input outcome to the ordered digest.
 The checked whole receipt is derived from the frozen raw convention.
 Keep only proof and outbox under the existing M3 retention policy.
@@ -169,12 +167,11 @@ to writers or per-Map generation updates.
 Keep the store-wide commit-generation fence in publication control metadata and label its
 costs explicitly.
 
-Known failure or explicit abort discards all provisional effects and authority changes.
-Unknown post-submit outcome freezes execution, dispatch, pin resolution and disposition until
+Known failure or explicit abort discards all provisional effects.
+Unknown post-submit outcome freezes execution, dispatch and disposition until
 a settled writer plus authoritative proof excludes or confirms the attempt.
 A read of an unchanged head while the writer could still commit is inconclusive.
-Loss of acknowledgement must recover both outbox occurrences and the newly committed pin with
-their original identities.
+Loss of acknowledgement must recover outbox occurrences with their original identities.
 Disposition uses the same expected-head discipline and retires only output.
 Use the latest proof under the exclusive-owner rule for acknowledged and ambiguous comparison.
 Validate both its transition digest and relationship to the current metadata.
@@ -186,45 +183,19 @@ Recover the selected output batch by its exact committed-head key.
 Reserve ordered backlog enumeration for a separate consumer operation.
 A consumer may cap backlog admission but cannot silently discard pending output.
 
-## Committed authority
+## Guest identity and exact tracing
 
-Use the existing trusted consumer boundary and add a typed owner-authorized pin binding.
-The minimal trial can bind a candidate selected by the admitted fixture script through a
-dedicated host staging seam to a consumer-supplied fresh pin identifier in that input.
-Only an admitted request can create a pin.
-Stage a typed referent separately from emitted bytes and journal its logical identity.
-No raw slot number, guest bytes, return value, generic consumer transaction data or VM
-store-attachment LazyPin conveys authority.
-Reject a second or absent selection if the input requests exactly one.
-Check realm/consumer scope, quota, request shape and selected reference kind before binding.
-Validate that the value is a live reference in the current group view.
-Cap per-input and per-group staged pins and mapping size before taking effect.
-Use domain-scoped handles and checked incarnation or an equivalent no-reuse invariant.
-Conversions and physical relocation must preserve identity.
+Preserve guest identity through ordinary guest roots across publish and reopen.
+Verify identity by comparing with an independent rooted alias in the guest.
+A same-shaped object cannot satisfy the identity check.
+Read the marker through the ordinary root in a separate bounded follow-up with zero Map
+searches and count its accesses separately.
 
-Atomically persist the binding and its strong-root edge with the publication.
-An authorized follow-up resolves the current committed binding by its handle from a bounded
-seek, checks scope and incarnation, and materializes the exact guest object with no Map
-lookup.
-A dedicated fixture can compare it with a separately retained alias using identity comparison.
-Keep that alias absent in the pin-only reachability witness.
-Uncommitted or unknown outcomes yield no usable authority, and same-shaped objects cannot
-satisfy the identity check.
-Keep pending output bytes reference-free.
-Pin lifetime is independent of output disposition.
-Release, if implemented, is an independently authorized expected-head transition that revokes
-the mapping and root together.
-Otherwise declare the fixed trial count and lifetime explicitly.
-
-Exact GC at the clean committed boundary must include authorized pin roots and visible indexed
-edges of marked owners.
-Deleted and retired generations contribute no edges.
-If root serialization requires scanning all pins, use an explicit GC enumeration and a bounded
-on-open lookup, or choose a fixed experiment cap and account for it openly.
-Slot relocation and reuse must not retarget pins.
+Exact GC at the clean committed boundary traces ordinary guest roots and visible indexed
+edges of marked owners. Deleted and retired generations contribute no edges.
+Slot relocation preserves live object identity, and reuse cannot make a retired edge live.
 Retain the current exact collector and compare weak outcomes to the same-profile resident
-oracle.
-GC work is permitted to scale with live tracing.
+oracle. GC work is permitted to scale with live tracing.
 No wake path may invoke it.
 Do not introduce implicit finalizer delivery or optional physical deletion.
 If the existing collector entry point cannot publish its result without bypassing the consumer
@@ -239,18 +210,15 @@ The hit supplies exactly the unsigned marker's four little-endian bytes.
 The miss supplies one zero byte.
 Copy only the view span at emission and stage immutably in order.
 Confirm through the committed outbox before handing a record to the consumer dispatcher.
-Retrieval by pin is separate from emit and adds no search.
 
 Keep the old raw/whole conventions and byte-copy charging points unchanged.
-Bind the successor's logical Map charge schedule and pin authority price or explicit host-only
-charge into the admitted profile.
-Resource quota failure occurs before a visible effect and rewinds attempted staged output and
-pin state.
+Bind the successor's logical Map charge schedule into the admitted profile.
+Resource quota failure occurs before a visible effect and rewinds attempted staged output.
 Price logical work independently of SQLite latency, pages, caches, recovery, retained debris
 and physical cleanup.
 Measure index and other host work from before open through WAL/close, including retry and
 selected-byte expansion as separate counters.
-Freeze fixed independent budgets for root/entry, body, pin and control records and bound WAL
+Freeze fixed independent budgets for root/entry, body and control records and bound WAL
 as called for by IH-WAKE-ACCOUNTING-1.
 Use complete loaded programs and a standalone marker oracle to evaluate the vectors.
 

@@ -75,7 +75,8 @@ all paths and in the same profiled memory oracle.
   internal read-only flag. Reads of a petrified Map remain available after restart.
   Guard mutators and upsert before callbacks or storage deltas with the retained
   rejection behavior. Entry payloads participate in reachability independently of
-  wrapper integrity and are not traversed for these integrity operations. An unfinished iterator or authorized pin can retain its referent.
+  wrapper integrity and are not traversed for these integrity operations. An unfinished
+  iterator or ordinary guest root can retain its referent.
   At the supported clean-checkpoint boundary, exact collection follows visible entries
   of marked owners and ignores deleted or retired edges, even when a slot is reused.
   A checkpoint containing formerly staged changes is covered; collection of an

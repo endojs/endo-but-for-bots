@@ -28,7 +28,7 @@ Start durable integration separately with one fixed owner, Number keys and primi
 fixed-width values. First exercise size, get, has, set, delete and clear.
 Do not seek ordinal neighbors for point operations when no live cursor is admitted.
 A cursor-capable profile additionally needs bounded successor search across staged deletes.
-Keep the cursor, reference value, identity key, pin and collection gates distinct.
+Keep the cursor, reference value, identity key and collection gates distinct.
 Neither this convention nor the proposed integration assigns a production profile.
 Before integration, declare limits on writer and replay work separately from the model,
 including unsuccessful attempts, row and byte deltas, retained inventory and WAL traffic.
@@ -138,8 +138,8 @@ The publication boundary validates the full write set even when VM preflight can
 bound the Map contribution.
 
 Persist header and active-row deltas atomically with heap and cursor changes, ordered
-input digest and accepted receipt binding, frontier, outbox and any admitted authority
-edges. Pass deltas through the existing checked batch and writer boundary. Neither a
+input digest and accepted receipt binding, frontier, outbox and admitted opaque
+consumer transaction data. Pass deltas through the existing checked batch and writer boundary. Neither a
 read-only wake nor a header-only clear requires a row write. Retain expected-head and
 writer outcome checks. Acknowledgement installs the proved base epoch and header and
 discards overlay dirt only after proof. Abort and B-only failure reconstruct from the
@@ -218,14 +218,14 @@ delete all rows in a retired namespace as part of a clear or owner retirement.
 
 The first exact graph witness can run the collector on a clean disposable resident or
 store-backed copy and discard it. Durable collection requires the separately authorized
-consumer maintenance operation, including any pin roots. The existing indexed store
+consumer maintenance operation with ordinary root tracing. The existing indexed store
 blocks maintenance. Keep that guard until the consumer can compare and atomically publish
 the sweep under the expected head. Use the exact collector and admit its real heap and
 small-state rewrite, weak outcomes, and free-list changes. It marks snapshot state dirty
 and compacts arena state, so a small dead set alone does not establish a bounded writer.
 Start with a small graph and free-stack cap of 4,096. Preflight when possible. If the
 post-collection envelope fails, discard the provisional machine and keep the old
-checkpoint. Preserve the input frontier, occurrence identities and pin mappings.
+checkpoint. Preserve the input frontier, occurrence identities and opaque consumer transaction data.
 Do not use a heap-only ordinary checkpoint or collect an unpublished group. Report exact
 GC outside guest receipts and separately from the wake. Keep page-summary collection
 disabled on this route.
@@ -289,7 +289,7 @@ proposal inputs for review, not a claim that any executable currently matches th
    cursor projection and cached-result behavior on the old route. Run resume and
    callback mutation cases through both backings.
 4. Add the marked-owner exact visitor and conditional iterator source edge. Qualify
-   the exact graph on a clean copy. Durable maintenance and authorized pins require
+   the exact graph on a clean copy. Durable maintenance requires
    reviewed consumer integration and separate publication/reconciliation vectors.
 
 Production owner decisions are tuple and debit assignment, committed and transient limits,

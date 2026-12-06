@@ -67,7 +67,7 @@ counts and report header-only, empty and failure phases separately.
 Use the scoped warm/cold physical targets under `fixed.entry` in
 `targets/native/map/budgets.json` as provisional entry-work gates at both sizes.
 Record path seeks, SQL VM steps/fullscan, rows, logical bytes and distinct 4 KiB
-physical touches. Separate traversal/entry, selected body, cursor, root/authority,
+physical touches. Separate traversal/entry, selected body, cursor, guest root,
 control and WAL metrics. Freeze WAL, close and replay thresholds before claiming a
 process proof and report unavailable counters as gaps. Run inventory inspection and
 full-consistency scans offline.
@@ -132,13 +132,13 @@ successor and confirm that repeatedly appending from callbacks is cut off by fue
 In a separate branch throw a sentinel in the first callback.
 Confirm identical exception and absence of later calls.
 
-## P2. Private reconstruction, commit fence and authority
+## P2. Private reconstruction and commit fence
 
 Run the point-edit rollback arm first with replacement, delete/reinsert or clear,
 then repeat after persistent cursors enter the profile. A stages replacement, advances
-one iterator in the cursor arm, emits [41], and stages a single typed pin if admitted.
-B clears or deletes/reinserts, advances the iterator in the cursor arm, emits [42] and
-optionally stages a second pin, then fails in a nested job with real one-short fuel.
+one iterator in the cursor arm and emits [41].
+B clears or deletes/reinserts, advances the iterator in the cursor arm and emits [42],
+then fails in a nested job with real one-short fuel.
 Inspect B's private effects before failure through test observations at the trusted boundary.
 Observe A's state with the pre-B cursor after private replay. The independent durable observer sees old state until publish. Commit
 A prefix, retry only B with sufficient fuel, check the actual frontier, exact outbox
@@ -147,13 +147,9 @@ Compare logically identical transcripts across separately published groups throu
 ordered raw input oracle, accounting for expected token differences. Add explicit abort
 and close, fault after row staging before manifest, expected-head conflict, precommit
 process kill, postcommit kill/lost acknowledgement, and ambiguous writer settlement.
-Match coherent head/rows/heap/frontier/receipt proof/outbox/pin tuple. Terminal commit
-proof and outbox recovery do not reexecute. No emission dispatch or pin resolution
-while unknown. In the authority arm, only an authorized handle resolves, precommit
-resolution fails, scope/isolation are checked, identity matches independently retained
-alias, resolution performs zero Map queries, and disposing bytes keeps the pin live.
-Use a separate pin-only graph with no alias. Until the authority arm runs successfully,
-the edit slice may claim committed output only.
+Match coherent head, rows, heap, frontier, receipt proof, outbox and opaque consumer
+transaction data. Terminal commit proof and outbox recovery do not reexecute.
+Dispatch emissions only after confirming commitment.
 
 ## G2. Exact committed liveness and compatibility
 
@@ -163,13 +159,12 @@ generation. Add an owner-only reference key and deleted key/value pair in the se
 qualified identity arm.
 Retain one genuine active iterator as its source's sole root, an exhausted iterator,
 a saved yield pair, a weak observer and an unreachable strongly connected component.
-Include a separate authorized pin-only object when available. Publish edits, reopen
+Include an object reachable only from an ordinary guest global. Publish edits, reopen
 at the clean boundary and collect a disposable copy through the existing exact
 collector. Compare exact surviving
 identities, weak/ephemeron outcomes, and active-current key/value edges against the
 resident collector and the graph oracle. Reuse a reclaimed slot once in the collected machine, with
-stale rows physically retained, and prove it gains no retired edge. In the authority
-arm also prove no stale handle can acquire the reused slot.
+stale rows physically retained, and prove it gains no retired edge.
 In separate controls omit one visible value edge or include an old generation edge;
 each must break the independent expected set. Check no-op publish traces zero Map edges.
 If maintenance is separately admitted, commit, reopen and repeat collection. Cut before

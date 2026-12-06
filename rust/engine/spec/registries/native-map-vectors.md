@@ -36,12 +36,11 @@ A warm filesystem cache is permitted and measured.
   root for each positive arm. An unrelated fresh object with identical properties needs
   no storage identity registration to miss. Count the authorized key's body separately
   if needed. Its properties need not be read. Use throwing conversion hooks as controls.
-- Repeat a hit with authorized installation of a persistent pin or export.
-  Verify committed authority is absent before publication and after an abort. Reopen the
-  successful arm using only the recovered authority. Compare alias identity to an
-  independently rooted reference, if the fixture needs a guest identity comparison.
+- Repeat a hit while saving the selected object in an ordinary guest global.
+  Verify the old committed state before publication and after an abort.
+  On the successful arm, close after publication and reopen cold.
+  Read the object from the guest global and compare it to an independently rooted alias.
   Read the marker without another Map search and account for this in a distinct trace.
-  Pin metadata is separate from Map records and supplies no excuse to enumerate the Map.
 
 ## W2 — Access and allocation witnesses
 
@@ -50,7 +49,7 @@ Use the four-times-one-plus-logarithm ceiling
 Its provisional allowance is one primary and up to three auxiliary visits per modeled
 level, from the root to selection.
 Charge each acquisition the larger of a full page and expansion for the visit.
-Before runs, freeze per-layer trace fields, entry/root/output and independent pin reopen
+Before runs, freeze per-layer trace fields, entry/root/output and independent guest identity follow-up
 budgets, page/byte equivalence and edit/iteration/clear limits at both scales.
 Retain raw run records for each first, middle, last, random, gap and outside case.
 Record actual per-layer work and count cache-served acquisitions and repeated examination
@@ -208,7 +207,7 @@ boundary, immediately after checkpoint, after restart, and on repeat collection.
 Cover owner-only keys and values, one slot in both roles, two owners sharing aliases,
 a self-referential Map, an unreachable cycle, active cursor as sole owner, exhausted
 cursor, effective disposal and return absent. Compare a saved yield pair to a dropped
-pair, and a value pin to its released version. Delete and clear with physical rows
+pair, and a global-only object before and after deleting its ordinary root. Delete and clear with physical rows
 retained, then reuse an identity slot. Retired references must not mark the replacement.
 Compare weak and ephemeron outcomes. Include missing-edge and retired-generation-as-live
 controls. Measure logical edges, reads and body faults separately from retained rows

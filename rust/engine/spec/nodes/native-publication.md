@@ -17,7 +17,9 @@ The consumer's recoverable input source retains the original ordered inputs unti
 by the committed frontier.
 Bind that frontier to the corresponding source identities or cursor in consumer transaction
 data or an equivalent recoverable mapping.
-The VM need not know the consumer's queue format.
+IronHorse stores consumer transaction data as bounded opaque bytes. Persistent consumer
+object handles and their transport belong to the embedding and messaging boundaries.
+The [consumer boundary decision](../decisions/native-pin-recovery.md) records that split.
 
 ## Requirements
 

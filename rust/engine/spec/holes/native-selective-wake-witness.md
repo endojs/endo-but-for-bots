@@ -14,4 +14,5 @@ Single-row access and good elapsed time coexist with decoding unrelated key and 
 bodies. Current evidence also leaves proportional arena bookkeeping and backend
 page, WAL and close attribution open. Prove the two-scale numeric pilot and detect
 the stock, preload, commit scan, repeated-point, co-resident and idle-heap controls.
-Then prove the identity-key matrix and the committed marker and pin or export.
+Then prove the identity-key matrix, the committed marker and guest identity through
+an ordinary root after cold reopen.

@@ -57,10 +57,9 @@ compatibility decision and evidence. Release migration requires separate authori
   work, with checked overflow and receipt/rollback rules. Keep old meter meanings.
 - Review the successor memory oracle's admitting profile. A future requirement to
   convert ambiguous historical cursor state needs a separate owner decision.
-- Exercise authorized pin or export identity and lifetime through the existing consumer
-  boundary. A new integration may persist authorization in the atomic tuple and rehydrate
-  it as a reference. Keep the existing consumer responsibilities. Validate conversion,
-  activation and forward-only recovery unless reverse conversion or replay is qualified.
+- Exercise guest identity through an ordinary persisted root after cold reopen.
+  Validate conversion, activation and forward-only recovery unless reverse conversion or
+  replay is qualified.
 - Record the scoped SQLite measurement mechanism and fixed non-collection budgets.
   Review provisional page ceilings against traces. Adjust them only by recorded
   evidence that retains the bounded search, body isolation and full-scan tests.
