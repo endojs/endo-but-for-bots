@@ -195,7 +195,35 @@ fn construction_scan_rejects_aliases_and_imported_variants() {
     }
 }
 
-/// Exclude complete test modules, functions, and blocks, never production after them.
+/// Recognize the namespaced view-work probes used as standalone statements.
+/// Balance the argument delimiters before requiring the statement terminator.
+fn test_probe_end(code: &[Token<'_>], start: usize) -> Option<usize> {
+    for path in [
+        "super::view_work::scratch(",
+        "super::view_work::indexed_key(",
+        "crate::interp::view_work::backing_read(",
+    ] {
+        let prefix = tokens(path);
+        let end = start + prefix.len();
+        if code.get(start..end).is_some_and(|candidate| {
+            candidate
+                .iter()
+                .zip(&prefix)
+                .all(|(actual, expected)| actual.text == expected.text)
+        }) {
+            let end = matching_delimiter(code, end - 1) + 1;
+            assert_eq!(
+                code.get(end).map(|token| token.text),
+                Some(";"),
+                "expected a standalone cfg(test) probe"
+            );
+            return Some(end);
+        }
+    }
+    None
+}
+
+/// Exclude complete test modules, functions, blocks and probe statements.
 /// Any new shape of cfg(test) item needs an explicit scanner update.
 fn production_tokens<'s>(code: &[Token<'s>]) -> Vec<Token<'s>> {
     // A test-only external module carries its own crate-level cfg so the
@@ -211,6 +239,10 @@ fn production_tokens<'s>(code: &[Token<'s>]) -> Vec<Token<'s>> {
             if code[item].text == "(" {
                 item = matching_delimiter(code, item) + 1;
             }
+        }
+        if let Some(end) = test_probe_end(code, item) {
+            excluded[at..=end].fill(true);
+            continue;
         }
         assert!(
             matches!(code[item].text, "mod" | "fn" | "{"),
@@ -448,6 +480,35 @@ fn external_test_modules_do_not_hide_following_production() {
         "fn bad() { Halt::synthetic_throw(\"bad\"); } #[cfg(test)] mod tests;"
     )
     .is_empty());
+}
+
+#[test]
+fn test_probe_statements_do_not_hide_surrounding_production_throws() {
+    let file = "ironhorse-vm/src/example.rs";
+    for probe in [
+        "super::view_work::scratch({ Halt::synthetic_throw(\"test\"); bytes });",
+        "super::view_work::indexed_key();",
+        "crate::interp::view_work::backing_read(start, end);",
+    ] {
+        let test_only = format!("fn read() {{ #[cfg(test)] {probe} }}");
+        assert!(cross_file_violations(file, &test_only).is_empty());
+
+        let source = format!(
+            "fn read() {{
+                Halt::synthetic_throw(\"before\");
+                #[cfg(test)] {probe}
+                Step::Threw {{ value }};
+            }}"
+        );
+        let violations = cross_file_violations(file, &source);
+        assert_eq!(violations.len(), 2, "{probe}: {violations:?}");
+        assert!(violations
+            .iter()
+            .any(|violation| violation.ends_with("Halt::synthetic_throw")));
+        assert!(violations
+            .iter()
+            .any(|violation| violation.ends_with("Step::Threw")));
+    }
 }
 
 #[test]
