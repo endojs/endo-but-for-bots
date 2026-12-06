@@ -329,6 +329,23 @@ The consumer chooses the envelope and stores its own log.
 A valid cleanup payload carries the entire positive unsigned callback limit.
 A zero in a directly constructed input must still be rejected before execution.
 
+Exercise the same typed entry points on both native writers.
+Check the exact checkpoint tuple before acquiring eligibility history, even for
+a zero limit or an empty budget.
+A historical writer must remain usable with its original publication rules
+after either call is refused.
+The caller provides only the exclusive group, input and fuel.
+On the first vat-wide hit, check the frame and reciprocal indexes without
+probing the held companion.
+The first owner seek must select that same cell.
+For both callback and held value, pay the framing charge before probing the
+record length and the full payload charge before fetching the record body.
+Use a length-only query on SQLite even for a callback that fits on one page.
+Resolve eligibility from that writer for every input, including an ordinary
+Script that can unregister a pending cell.
+Compare these calls across publication and reopen with a continuously bound
+writer, including failed inputs and retries.
+
 Repeat the mixed-owner cleanup vector on file-backed SQLite.
 On a disposable writer stage candidate points and independent eligibility history
 in the same SQLite transaction.
@@ -501,7 +518,12 @@ A coherent replacement of both indexes and the cleared frame can still cite
 the wrong clearing collection.
 A coherent removal of all companions can still omit a pending callback.
 Reject both cases even when the structural checks pass.
-On SQLite verify that the ordinal query uses the unique pending ordinal index.
+Check the reverse direction as well.
+An independent history removal without a corresponding registration edit must
+fail even when the writer stages no logical point changes.
+Track changed addresses within the writer's rollback boundary.
+On SQLite verify that the ordinal query uses the unique pending ordinal index
+and that reopening compares the history clock with the logical GC ordinal.
 This incremental check assumes a previously certified base and that only sealed
 GC, unregister and consumption operations can edit the independent history.
 

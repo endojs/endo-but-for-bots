@@ -58,6 +58,16 @@ impl Undo {
     }
 
     #[cfg(test)]
+    pub(crate) fn changed_cells<'a>(
+        &'a self,
+        history: &'a History,
+    ) -> impl Iterator<Item = Cell> + 'a {
+        self.prior
+            .iter()
+            .filter_map(|(&ordinal, &prior)| prior.or_else(|| history.pending(ordinal)))
+    }
+
+    #[cfg(test)]
     pub(crate) fn rollback(self, history: &mut History) {
         for (ordinal, prior) in self.prior {
             if let Some(&current) = history.by_ordinal.get(&ordinal) {
@@ -259,7 +269,7 @@ impl History {
     }
 
     #[cfg(test)]
-    pub(crate) fn remove(&mut self, cell: Cell) -> Result<(), StoreError> {
+    fn remove(&mut self, cell: Cell) -> Result<(), StoreError> {
         self.require(cell)?;
         self.delete(cell);
         Ok(())
@@ -329,7 +339,7 @@ impl<'a> Removals<'a> {
         Ok(())
     }
 
-    pub(crate) fn seal(mut self) {
+    fn seal(mut self) {
         self.removed.clear();
     }
 

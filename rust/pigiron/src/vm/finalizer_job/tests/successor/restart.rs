@@ -5,7 +5,9 @@ use crate::{
     sqlite::{layout_tests::Fixture, CleanupIndex, SqliteGroup, SqliteStore},
     store::{Checkpoint, Head, OutboundRecord, Output, PointKey},
     vm::{
-        finalizer_job::{run_attempt, run_script},
+        finalizer_job::native::{
+            run_cleanup_delivery, run_collection, run_script_delivery, NativeWriter,
+        },
         CleanupDeliveryInput,
     },
 };
@@ -33,24 +35,19 @@ impl Input {
         }
     }
 
-    fn sqlite(
-        self,
-        group: &mut SqliteGroup<'_>,
-        index: &mut CleanupIndex,
-        budget: u64,
-    ) -> DeliveryProgress {
+    fn deliver(self, group: &mut impl NativeWriter, budget: u64) -> DeliveryProgress {
         match self {
-            Self::Create(create, edit) => setup(group, create, edit),
-            Self::Script(source) => run_script(group, index, COMPARTMENT, source, budget).unwrap(),
-            Self::Collect => index.collect(group, CollectionInput, budget).unwrap(),
-            Self::Cleanup(callback_limit) => run_attempt(
-                group,
-                index,
-                CleanupDeliveryInput { callback_limit },
-                budget,
-            )
-            .unwrap(),
+            Self::Create(create, edit) => {
+                provision(group, create, edit);
+                run_script_delivery(group, COMPARTMENT, create, budget)
+            }
+            Self::Script(source) => run_script_delivery(group, COMPARTMENT, source, budget),
+            Self::Collect => run_collection(group, CollectionInput, budget),
+            Self::Cleanup(callback_limit) => {
+                run_cleanup_delivery(group, CleanupDeliveryInput { callback_limit }, budget)
+            }
         }
+        .unwrap()
     }
 }
 
@@ -123,16 +120,14 @@ fn compare(groups: &[&[Input]], expected: &[u8]) {
             }
             assert_eq!(a.checkpoint_format(), FINALIZATION_CLEANUP_FORMAT);
             assert_eq!(b.checkpoint_format(), FINALIZATION_CLEANUP_FORMAT);
-            let mut left = Index::bind(&mut a).unwrap();
-            let mut right = CleanupIndex::bind(&mut b).unwrap();
             same_points(&start, &a, &b);
             let mut prior = &start;
             let mut staged: &[Output] = &[];
             for (i, (input, result, points, outputs)) in trace.iter().enumerate() {
                 if matches!(input, Input::Cleanup(_) | Input::Collect) {
                     let short = quiescent(*result) - 1;
-                    let failed = input.memory(&mut a, &mut left, short);
-                    assert_eq!(input.sqlite(&mut b, &mut right, short), failed);
+                    let failed = input.deliver(&mut a, short);
+                    assert_eq!(input.deliver(&mut b, short), failed);
                     assert!(matches!(failed, DeliveryProgress::FuelExhausted { .. }));
                     same_points(prior, &a, &b);
                     assert_eq!(a.staged_outputs(), staged);
@@ -140,8 +135,8 @@ fn compare(groups: &[&[Input]], expected: &[u8]) {
                     assert_eq!(a.completed_inputs(), i as u64);
                     assert_eq!(CleanupIndex::completed(&b), i as u64);
                 }
-                assert_eq!(input.memory(&mut a, &mut left, BUDGET), *result);
-                assert_eq!(input.sqlite(&mut b, &mut right, BUDGET), *result);
+                assert_eq!(input.deliver(&mut a, BUDGET), *result);
+                assert_eq!(input.deliver(&mut b, BUDGET), *result);
                 same_points(points, &a, &b);
                 assert_eq!(a.staged_outputs(), outputs);
                 assert_eq!(&CleanupIndex::outputs(&mut b).unwrap(), outputs);
@@ -309,5 +304,61 @@ fn held_closure_can_reach_a_derived_receiver_through_its_private_scope() {
             &[Collect, Cleanup(1)],
         ],
         &[42],
+    );
+}
+
+// FINREACH-MARK-1 and CLEANUP69-CLEAR-1. Only two successive ephemerons
+// can reach the inner registry. Its held key then enables a third one.
+#[test]
+fn conditional_registry_retains_a_weak_key_until_consumption_or_owner_loss() {
+    let create = r#"
+        const first = new WeakMap();
+        const second = new WeakMap();
+        const members = new WeakSet();
+        const observer = new FinalizationRegistry(id => out(new Uint8Array([id])));
+        let root = {};
+        // Create this callback outside enroll so that its captured environment
+        // cannot retain the target objects through enroll's local bindings.
+        function observeKey(key) {
+            if (first.get(key).value !== 42) throw "lost conditional value";
+            out(new Uint8Array([1]));
+        }
+        function enroll() {
+            const middle = {}, held = {}, child = {}, member = {}, cycle = {}, orphan = {};
+            const inner = new FinalizationRegistry(observeKey);
+            first.set(root, middle);
+            second.set(middle, inner);
+            child.value = 42;
+            first.set(held, child);
+            inner.register({}, held);
+            observer.register(held, 2, held);
+            observer.register(child, 3);
+            members.add(member);
+            observer.register(member, 4);
+            first.set(cycle, cycle);
+            observer.register(cycle, 5);
+            const abandoned = new WeakMap();
+            abandoned.set(root, orphan);
+            observer.register(orphan, 6);
+        }
+        enroll();
+    "#;
+    let release = "root = undefined;";
+    let initial = [Create(create, release), Collect];
+    // The weak member, self-cycle and dead map's value clear at GC 1.
+    // No remaining strong path retains the held key or child at GC 2.
+    compare(
+        &[&initial, &[Cleanup(1)], &[Collect], &[Cleanup(u64::MAX)]],
+        &[1, 4, 5, 6, 2, 3],
+    );
+    // A second GC can retire the pending inner callback before it runs.
+    compare(
+        &[
+            &initial,
+            &[Script(release)],
+            &[Collect],
+            &[Cleanup(u64::MAX)],
+        ],
+        &[4, 5, 6, 2, 3],
     );
 }

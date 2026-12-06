@@ -105,6 +105,14 @@ pub(crate) fn decode_token_index_key(
     Ok((owner, token, decode_cell_id(ordinal)?))
 }
 
+#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+pub(crate) fn callback_width_from_frame(length: usize) -> Result<u32, StoreError> {
+    let width = length
+        .checked_sub(OWNER_HEADER_BYTES)
+        .ok_or_else(|| corrupt("short finalization owner state"))?;
+    callback_width(width)
+}
+
 fn callback_width(width: usize) -> Result<u32, StoreError> {
     if !(1..=MAX_REFERENCE_BYTES).contains(&width) {
         return Err(corrupt("invalid finalization callback width"));

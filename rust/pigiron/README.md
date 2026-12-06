@@ -793,6 +793,15 @@ The trials also check each changed registration against independent writer histo
 Deleting an entire pending registration with all its companions still fails.
 The SQLite query uses the unique ordinal index.
 
+The [native input tests](src/vm/finalizer_job/tests/successor/entry.rs) call
+Script, GC and cleanup with the writer's own eligibility history.
+They verify that a refused call on profile 68 leaves ordinary publication available.
+For profile 69, an inconsistent GC clock invalidates the writer.
+A short fuel budget leaves earlier inputs available for publication or replay.
+SQLite probes the length of the selected registry record before loading the callback.
+The [held-value tests](src/vm/finalizer_job/tests/held_fuel.rs) also check the
+separate framing and payload charges before consuming a registration.
+
 The [restart trials](src/vm/finalizer_job/tests/successor/restart.rs) use a
 test-only commit entry point for native profile 69.
 They compare a continuously running group with memory and SQLite groups that publish
@@ -808,6 +817,8 @@ The [memory tests](src/store/memory/cleanup_publication_tests.rs) exercise settl
 in both directions with the eligibility history and its undo record.
 Public profile 69 provisioning and ordinary publication remain disabled pending
 complete source and metering checks.
+In particular, discovery after marking and validation of the ordered edits still
+need explicit per-step record and byte limits in addition to the call's fuel budget.
 
 Run the native restart and recovery tests from the repository root.
 

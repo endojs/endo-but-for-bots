@@ -1,5 +1,14 @@
 use super::*;
 use crate::store::{finalization_eligibility::collection_key, FINALIZATION_CLEANUP_FORMAT};
+use crate::{
+    compiler::ScriptProfile,
+    program_wire::{compile_artifact_for_profile, install_for_profile},
+    store::{
+        finalization_eligibility::history::Removals,
+        finalization_inventory::trace::prepare_collection,
+    },
+    vm::{provision_cleanup_trial, run_delivery, DeliveryProgress},
+};
 
 fn next(revision: &str) -> NextHead {
     NextHead {
@@ -46,6 +55,72 @@ fn assert_clock(group: &mut MemoryGroup<'_>, binding: &EligibilityBinding, clock
         group.read(&[collection_key()]).unwrap(),
         [Some(clock.to_be_bytes().to_vec())]
     );
+}
+
+#[test]
+fn cleanup_trial_rejects_history_only_removal() {
+    const SOURCE: &str =
+        "const registry = new FinalizationRegistry(() => {}); registry.register({}, 1);";
+    const BUDGET: u64 = 10_000_000;
+    const PROFILE: ScriptProfile = ScriptProfile::FinalizationRegistry69;
+    let store = MemoryStore::new();
+    let mut group = store.begin(None).unwrap();
+    group.select_cleanup_trial().unwrap();
+    provision_cleanup_trial(&mut group, 1, &[]).unwrap();
+    let code = compile_artifact_for_profile(SOURCE, PROFILE).unwrap();
+    install_for_profile(&mut group, 1, &code, PROFILE).unwrap();
+    assert!(matches!(
+        run_delivery(&mut group, 1, SOURCE, BUDGET).unwrap(),
+        DeliveryProgress::Quiescent { .. }
+    ));
+    let binding = group.current_trial_eligibility().unwrap();
+    assert!(Rc::ptr_eq(
+        &binding,
+        &group.current_trial_eligibility().unwrap()
+    ));
+    {
+        let GroupEligibility { history, undo } = &mut *binding.borrow_mut();
+        let prepared = {
+            let source = group.registration_inventory().unwrap();
+            prepare_collection(&source, history, BUDGET)
+                .unwrap()
+                .1
+                .unwrap()
+        };
+        group.begin_trial_collection(&binding).unwrap();
+        history
+            .apply_collection_recording(
+                prepared.iter().map(|edit| {
+                    let edit = edit?;
+                    group.stage_trial_collection(&edit)?;
+                    Ok(edit)
+                }),
+                undo,
+            )
+            .unwrap();
+        group.finish_delivery().unwrap();
+    }
+    let pending = binding.borrow().history.next(None).unwrap();
+    assert!(matches!(
+        group.commit_cleanup_trial(next("base"), &[]),
+        Publication::Committed(_)
+    ));
+
+    let mut group = store.begin(Some("base")).unwrap();
+    let binding = group.current_trial_eligibility().unwrap();
+    {
+        let GroupEligibility { history, undo } = &mut *binding.borrow_mut();
+        let mut removals = Removals::begin(history);
+        removals.remove(pending).unwrap();
+        removals.seal_into(undo);
+    }
+    assert!(matches!(
+        group.commit_cleanup_trial(next("omitted"), &[]),
+        Publication::Failed(error) if error.kind == StoreErrorKind::Corrupt
+    ));
+    let mut reopened = store.begin(Some("base")).unwrap();
+    let binding = reopened.current_trial_eligibility().unwrap();
+    assert_eq!(binding.borrow().history.next(None), Some(pending));
 }
 
 #[test]

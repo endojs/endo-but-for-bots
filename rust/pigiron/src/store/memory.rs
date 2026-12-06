@@ -455,6 +455,16 @@ impl Store for MemoryStore {
 
 impl MemoryGroup<'_> {
     #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+    pub(crate) fn current_trial_eligibility(&mut self) -> Result<EligibilityBinding, StoreError> {
+        if let Some(binding) = self.trial_eligibility.as_ref() {
+            self.check_trial_eligibility(binding)?;
+            Ok(binding.clone())
+        } else {
+            self.bind_trial_eligibility()
+        }
+    }
+
+    #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
     pub(crate) fn completed_inputs(&self) -> u64 {
         self.completed
     }
@@ -501,7 +511,7 @@ impl MemoryGroup<'_> {
         }
         if self.completed == u64::MAX {
             return Err(problem(
-                StoreErrorKind::Storage,
+                StoreErrorKind::Conflict,
                 "group has too many deliveries",
             ));
         }
@@ -547,6 +557,19 @@ impl MemoryGroup<'_> {
         )
     }
 
+    fn current_point_len(&self, key: &PointKey) -> Option<usize> {
+        let image = self.store.image.borrow();
+        match self
+            .delivery
+            .as_ref()
+            .and_then(|delivery| delivery.records.get(key))
+            .or_else(|| self.sealed.get(key))
+        {
+            Some(value) => value.as_ref().map(Vec::len),
+            None => image.records.get(key).map(Vec::len),
+        }
+    }
+
     // Inspect the private outbox without publishing a successor fixture.
     #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
     pub(crate) fn staged_outputs(&self) -> &[Output] {
@@ -576,6 +599,21 @@ impl MemoryGroup<'_> {
             .as_ref()
             .ok_or_else(incompatible_format)?
             .borrow();
+        use crate::heap::{finalization_cells::cell_key, ObjectId};
+        // CLEANUP69-HISTORY-1: each independent change needs a corresponding
+        // frame change. A transient addition and removal leave no net undo.
+        for cell in state.undo.changed_cells(&state.history) {
+            let key = cell_key(
+                ObjectId::from_bytes(cell.owner.get().to_be_bytes()),
+                cell.order.ordinal,
+            );
+            if !self.sealed.contains_key(&key) {
+                return Err(problem(
+                    StoreErrorKind::Corrupt,
+                    "eligibility history edit has no registration change",
+                ));
+            }
+        }
         crate::heap::weak_publication::eligibility::check_history(
             self.sealed.keys(),
             |key, limit| {
@@ -1687,6 +1725,18 @@ impl StoreGroup for MemoryGroup<'_> {
         result
     }
 
+    fn read_finalization_owner_len(
+        &mut self,
+        owner: core::num::NonZeroU64,
+    ) -> Result<Option<usize>, StoreError> {
+        self.assert_open();
+        if !registration_format(self.format) || cfg!(target_arch = "wasm32") {
+            return Err(incompatible_format());
+        }
+        let key = crate::heap::finalization_cells::owner_state_key(owner.into());
+        Ok(self.current_point_len(&key))
+    }
+
     fn read_finalization_held_len(&mut self, key: &PointKey) -> Result<Option<usize>, StoreError> {
         self.assert_open();
         if !registration_format(self.format) || cfg!(target_arch = "wasm32") {
@@ -1699,17 +1749,7 @@ impl StoreGroup for MemoryGroup<'_> {
                 "invalid finalization held key",
             ));
         }
-        let image = self.store.image.borrow();
-        let width = match self
-            .delivery
-            .as_ref()
-            .and_then(|delivery| delivery.records.get(key))
-            .or_else(|| self.sealed.get(key))
-        {
-            Some(value) => value.as_ref().map(Vec::len),
-            None => image.records.get(key).map(Vec::len),
-        };
-        Ok(width)
+        Ok(self.current_point_len(key))
     }
 
     fn read_bounded_with(

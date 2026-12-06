@@ -1465,6 +1465,16 @@ pub trait StoreGroup {
         Err(incompatible_format())
     }
 
+    /// Probe a registry's framed owner state without loading the callback.
+    /// Use the same delivery overlay as the following bounded read.
+    #[doc(hidden)]
+    fn read_finalization_owner_len(
+        &mut self,
+        _owner: core::num::NonZeroU64,
+    ) -> Result<Option<usize>, StoreError> {
+        Err(incompatible_format())
+    }
+
     /// Read only the width of an exact format-68 held companion.
     #[doc(hidden)]
     fn read_finalization_held_len(&mut self, _key: &PointKey) -> Result<Option<usize>, StoreError> {

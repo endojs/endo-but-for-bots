@@ -1058,6 +1058,10 @@ impl SqliteStore {
             let head = store.read_head_unchecked(transaction)?;
             if let Some(head) = &head {
                 layout.check_profile(&head.format_version)?;
+                #[cfg(all(test, feature = "gc-queries"))]
+                if matches!(layout, Layout::FinalizationCleanup) {
+                    store.check_cleanup_clock(transaction)?;
+                }
             } else if layout.has_weak_partitions()
                 && (layout.occupied(transaction)?
                     || transaction
@@ -1104,6 +1108,28 @@ impl SqliteStore {
             Ok(layout)
         })?;
         Ok(store)
+    }
+
+    #[cfg(all(test, feature = "gc-queries"))]
+    fn check_cleanup_clock(&self, connection: &Connection) -> Result<(), StoreError> {
+        // Allocation points use the record table in every supported layout.
+        let clock = self.read_plain_bounded_record(
+            connection,
+            &crate::store::finalization_eligibility::collection_key(),
+            8,
+        )?;
+        if clock
+            .as_deref()
+            .map(crate::heap::finalization_cells::decode_cell_id)
+            .transpose()?
+            != eligibility_history::collection(connection)?
+        {
+            return Err(problem(
+                StoreErrorKind::Corrupt,
+                "eligibility history clock mismatch",
+            ));
+        }
+        Ok(())
     }
 
     fn read_transaction<T>(
@@ -1753,8 +1779,14 @@ impl SqliteGroup<'_> {
     pub(crate) fn check_trial_points(&self) -> Result<(), StoreError> {
         assert_eq!(self.format, FINALIZATION_CLEANUP_FORMAT);
         assert!(self.delivery.is_none());
+        if self.cleanup_fixture.is_none() {
+            return Err(incompatible_format());
+        }
         let connection = self.connection.as_ref().expect("live trial writer");
         self.validate_profile_points(connection)?;
+        eligibility_history::check_pending_edits(connection, |key| {
+            self.profile_checks.changed(key)
+        })?;
         crate::heap::weak_publication::eligibility::check_history(
             self.profile_checks.changed_keys(),
             |key, max| self.store.read_plain_bounded_record(connection, key, max),
@@ -2577,6 +2609,13 @@ impl StoreGroup for SqliteGroup<'_> {
         after: Option<core::num::NonZeroU64>,
     ) -> Result<Option<crate::store::FinalizationTokenIndexHit>, StoreError> {
         Self::seek_finalization_token(self, range, after)
+    }
+
+    fn read_finalization_owner_len(
+        &mut self,
+        owner: core::num::NonZeroU64,
+    ) -> Result<Option<usize>, StoreError> {
+        Self::read_finalization_owner_len(self, owner)
     }
 
     fn read_finalization_held_len(&mut self, key: &PointKey) -> Result<Option<usize>, StoreError> {

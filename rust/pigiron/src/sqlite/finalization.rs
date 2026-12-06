@@ -114,6 +114,16 @@ impl SqliteGroup<'_> {
         })
     }
 
+    pub(crate) fn read_finalization_owner_len(
+        &mut self,
+        owner: NonZeroU64,
+    ) -> Result<Option<usize>, StoreError> {
+        self.check_finalization_view()?;
+        let key = crate::heap::finalization_cells::owner_state_key(owner.into());
+        let store = self.store;
+        self.apply(|connection| store.read_point_length(connection, &key))
+    }
+
     pub(crate) fn read_finalization_held_len(
         &mut self,
         key: &PointKey,

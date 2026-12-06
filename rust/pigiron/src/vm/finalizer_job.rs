@@ -2,6 +2,7 @@
 //! independently of public admission. Native trials bind the current index
 //! to the exclusive writer and its independent eligibility history.
 mod fixture;
+mod native;
 mod tests;
 
 use super::{
@@ -12,9 +13,10 @@ use crate::{
     heap::{finalization_cells as cells, weak},
     store::{
         finalization_eligibility::{
-            collection_key, inspect_with, CurrentIndex, GroupReader, Job, Order, QueryError,
+            collection_key, inspect_admission, inspect_with, Cell, CurrentIndex, GroupReader, Job,
+            Order, QueryError,
         },
-        PrecopyRead, StoreError, StoreGroup,
+        StoreError, StoreGroup,
     },
 };
 use core::num::NonZeroU64;
@@ -47,35 +49,26 @@ fn execute<G: StoreGroup>(
     }
     Vm::<G>::debit(fuel, 1)?;
     let through = Order::end_of(ordinal.unwrap_or(NonZeroU64::MAX));
-    let job = Job::admit(through, limit, |bound| {
-        let first = index.first(group, bound)?;
-        if let Some(cell) = first {
-            inspect_with(cell, &mut GroupReader(group))?;
-        }
-        Ok(first)
-    })
-    .map_err(query)?;
-    let Some(job) = job else {
+    let first = index.first(group, through)?;
+    let job = Job::admit(through, limit, |_| Ok(first)).map_err(query)?;
+    let Some((first, job)) = first.zip(job) else {
         return Ok(());
     };
+    // Check reciprocal metadata now. The held probe belongs to the charged
+    // owner seek and held framing below.
+    inspect_admission(first, &mut GroupReader(group))?;
 
     Vm::<G>::debit(fuel, 1)?;
+    let length = group
+        .read_finalization_owner_len(job.owner())?
+        .ok_or_else(|| invalid_code("missing cleanup owner state"))?;
+    let width = cells::callback_width_from_frame(length)?;
+    Vm::<G>::debit(fuel, u64::from(width))?;
     let owner_key = cells::owner_state_key(job.owner().into());
-    let record =
-        group.read_bounded_with_probe(&owner_key, cells::MAX_OWNER_STATE_BYTES, &mut |point| {
-            let header = cells::MAX_OWNER_STATE_BYTES - cells::MAX_TARGET_BYTES;
-            let width = point
-                .len()
-                .checked_sub(header)
-                .filter(|n| *n > 0)
-                .ok_or_else(|| super::corrupt("short cleanup owner state"))?;
-            Ok(Vm::<G>::debit(fuel, width as u64).is_ok())
-        })?;
-    let bytes = match record {
-        PrecopyRead::Present(bytes) => bytes,
-        PrecopyRead::Missing => return Err(invalid_code("missing cleanup owner state")),
-        PrecopyRead::Refused => return Err(Stop::Fuel),
-    };
+    let bytes = group
+        .read_bounded(&owner_key, length)?
+        .filter(|bytes| bytes.len() == length)
+        .ok_or_else(|| invalid_code("cleanup owner state changed after framing"))?;
     let (realm, callback) = cells::decode_owner_state(&bytes)?;
     let callback = weak::canonical_payload(profile, callback)?;
     let global =
@@ -85,23 +78,34 @@ fn execute<G: StoreGroup>(
     // The next selection must observe the same view as those edits.
     heap.cleanup_index = Some(index);
     let mut vm = Vm::without_script(heap, realm, global, profile, *fuel);
-    let completion = vm.invoke_finalizers(job, &callback);
+    let completion = vm.invoke_finalizers(job, first, &callback);
     let result = vm.drain_promise_delivery(completion);
     *fuel = vm.fuel;
     result.map(|_| ())
 }
 
 impl<G: StoreGroup> Vm<'_, G> {
-    fn invoke_finalizers(&mut self, mut job: Job, callback: &Value) -> VmResult<Value> {
+    fn invoke_finalizers(
+        &mut self,
+        mut job: Job,
+        first: Cell,
+        callback: &Value,
+    ) -> VmResult<Value> {
         if !self.is_callable(callback)? {
             return Err(invalid_code("invalid saved registry callback"));
         }
+        let mut first = Some(first);
         while job.remaining() != 0 {
             self.charge(1)?;
-            let Some((cell, next)) = job
+            let selection = job
                 .next(|range| self.heap.next_eligible(range))
-                .map_err(query)?
-            else {
+                .map_err(query)?;
+            if let Some(expected) = first.take() {
+                if selection.map(|(cell, _)| cell) != Some(expected) {
+                    return Err(invalid_code("vat and owner cleanup seeks disagree"));
+                }
+            }
+            let Some((cell, next)) = selection else {
                 break;
             };
             self.charge(1)?;
@@ -196,6 +200,10 @@ fn run_attempt<G: StoreGroup>(
     };
     group.begin_delivery()?;
     let result = execute(group, index, limit, &mut fuel, profile);
-    let (progress, _) = complete_delivery(group, fuel, result.map(|()| None), true)?;
-    Ok(progress)
+    // Once execution has begun, a store or VM failure cannot leave a
+    // half-consumed delivery available to the next caller. Ordinary fuel
+    // and resource refusal already discard only the current input.
+    complete_delivery(group, fuel, result.map(|()| None), true)
+        .map(|(progress, _)| progress)
+        .inspect_err(|_| group.fail_group())
 }

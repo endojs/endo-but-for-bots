@@ -65,6 +65,57 @@ pub(crate) fn pending(db: &Connection, ordinal: NonZeroU64) -> Result<Option<Cel
         .transpose()
 }
 
+// CLEANUP69-HISTORY-1: the temporary journal follows the same savepoints as
+// pending history. Every history edit must have a corresponding logical frame
+// edit, even in an otherwise empty delivery. Only addresses are kept.
+#[cfg(test)]
+pub(super) fn track_pending_edits(db: &Connection) -> Result<(), StoreError> {
+    db.execute_batch(
+        "CREATE TEMP TABLE pigiron_gc_changed (
+            owner BLOB NOT NULL, ordinal BLOB NOT NULL, PRIMARY KEY (owner, ordinal)
+         ) STRICT, WITHOUT ROWID;
+         CREATE TEMP TRIGGER pigiron_gc_changed_insert AFTER INSERT ON main.pigiron_gc_pending
+         BEGIN
+            INSERT OR IGNORE INTO pigiron_gc_changed VALUES (NEW.owner, NEW.ordinal);
+         END;
+         CREATE TEMP TRIGGER pigiron_gc_changed_delete AFTER DELETE ON main.pigiron_gc_pending
+         BEGIN
+            INSERT OR IGNORE INTO pigiron_gc_changed VALUES (OLD.owner, OLD.ordinal);
+         END;
+         CREATE TEMP TRIGGER pigiron_gc_changed_update AFTER UPDATE ON main.pigiron_gc_pending
+         BEGIN
+            INSERT OR IGNORE INTO pigiron_gc_changed VALUES (OLD.owner, OLD.ordinal);
+            INSERT OR IGNORE INTO pigiron_gc_changed VALUES (NEW.owner, NEW.ordinal);
+         END;",
+    )
+    .map_err(database_error)
+}
+
+#[cfg(test)]
+pub(super) fn check_pending_edits(
+    db: &Connection,
+    has_frame_edit: impl Fn(&crate::store::PointKey) -> bool,
+) -> Result<(), StoreError> {
+    use crate::heap::finalization_cells::cell_key;
+
+    let mut query = db
+        .prepare_cached("SELECT owner, ordinal FROM temp.pigiron_gc_changed")
+        .map_err(database_error)?;
+    let mut rows = query.query([]).map_err(database_error)?;
+    while let Some(row) = rows.next().map_err(database_error)? {
+        let owner: [u8; 8] = row.get(0).map_err(database_error)?;
+        let ordinal: [u8; 8] = row.get(1).map_err(database_error)?;
+        let owner =
+            word(&owner).ok_or_else(|| corrupt("invalid owner in eligibility history edit"))?;
+        let ordinal =
+            word(&ordinal).ok_or_else(|| corrupt("invalid ordinal in eligibility history edit"))?;
+        if !has_frame_edit(&cell_key(owner.into(), ordinal)) {
+            return Err(corrupt("eligibility history edit has no registration edit"));
+        }
+    }
+    Ok(())
+}
+
 const VAT: &str = "SELECT ordering, owner FROM pigiron_gc_pending
     WHERE ordering > ?1 ORDER BY ordering LIMIT 1";
 const OWNER: &str = "SELECT ordering, owner FROM pigiron_gc_pending

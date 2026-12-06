@@ -1,4 +1,5 @@
 //! FINREACH-COVERAGE-1 and CLEANUP69-TUPLE-1 on private native writers.
+mod entry;
 #[cfg(feature = "native-sqlite")]
 mod process;
 #[cfg(feature = "native-sqlite")]
@@ -47,7 +48,7 @@ fn bootstrap(writer: &mut impl StoreGroup) -> DeliveryProgress {
     setup(writer, CREATE, RELEASE)
 }
 
-fn setup(writer: &mut impl StoreGroup, create: &str, edit: &str) -> DeliveryProgress {
+fn provision(writer: &mut impl StoreGroup, create: &str, edit: &str) {
     assert_eq!(writer.checkpoint_format(), FINALIZATION_CLEANUP_FORMAT);
     assert!(!writer.supports_consumer_message_delivery());
     provision_cleanup_trial(
@@ -63,6 +64,10 @@ fn setup(writer: &mut impl StoreGroup, create: &str, edit: &str) -> DeliveryProg
         let code = compile_artifact_for_profile(source, PROFILE_69).unwrap();
         install_for_profile(writer, COMPARTMENT, &code, PROFILE_69).unwrap();
     }
+}
+
+fn setup(writer: &mut impl StoreGroup, create: &str, edit: &str) -> DeliveryProgress {
+    provision(writer, create, edit);
     let progress = run_delivery(writer, COMPARTMENT, create, BUDGET).unwrap();
     assert!(
         matches!(progress, DeliveryProgress::Quiescent { fuel } if fuel.schedule == PROFILE_69.schedule()),
@@ -252,6 +257,63 @@ fn ordinary_script_and_reaction_unregister_are_one_replayable_input() {
     quiescent(index.collect(&mut writer, CollectionInput, BUDGET).unwrap());
     quiescent(cleanup(&mut writer, &mut index, 10, BUDGET));
     check_outputs(&writer, &[0, 7, 9, 4]);
+    writer.check_trial_points().unwrap();
+    writer.discard().unwrap();
+}
+
+#[test]
+fn cleanup_output_byte_limit_is_shared_with_fifo_and_rolls_back_the_call() {
+    const CREATE: &str = r#"
+        let overflow = true;
+        const registry = new FinalizationRegistry(() => {
+            const bytes = new Uint8Array(32768);
+            out(bytes);
+            Promise.resolve().then(() => {
+                out(bytes);
+                if (overflow) out(new Uint8Array([1]));
+            });
+            throw 'drain after the throw';
+        });
+        registry.register({}, undefined);
+        out(new Uint8Array([0]));
+    "#;
+    const DISABLE_OVERFLOW: &str = "overflow = false;";
+    let memory = MemoryStore::new();
+    let mut writer = memory.begin(None).unwrap();
+    writer.select_cleanup_trial().unwrap();
+    setup(&mut writer, CREATE, DISABLE_OVERFLOW);
+    let mut index = clear(&mut writer);
+
+    let outcome = cleanup(&mut writer, &mut index, 1, BUDGET);
+    assert!(
+        matches!(
+            outcome,
+            DeliveryProgress::ResourceExhausted {
+                resource: "output-bytes",
+                ..
+            }
+        ),
+        "{outcome:?}"
+    );
+    check_outputs(&writer, &[0]);
+    assert_eq!(writer.completed_inputs(), 2);
+    writer.check_trial_points().unwrap();
+
+    quiescent(
+        index
+            .script(&mut writer, COMPARTMENT, DISABLE_OVERFLOW, BUDGET)
+            .unwrap(),
+    );
+    quiescent(cleanup(&mut writer, &mut index, 1, BUDGET));
+    let outputs = writer.staged_outputs();
+    assert_eq!(outputs.len(), 3);
+    assert_eq!(outputs[0].payload, [0]);
+    for output in &outputs[1..] {
+        assert_eq!(output.tag, 69);
+        assert_eq!(output.payload, vec![0; 32768]);
+    }
+    assert_eq!(quiescent(cleanup(&mut writer, &mut index, 1, BUDGET)), 2);
+    assert_eq!(writer.staged_outputs().len(), 3);
     writer.check_trial_points().unwrap();
     writer.discard().unwrap();
 }

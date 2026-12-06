@@ -7,7 +7,7 @@ use crate::{
         Reconciliation,
     },
     vm::{
-        finalizer_job::{run_attempt, run_script},
+        finalizer_job::native::{run_cleanup_delivery, run_collection, run_script_delivery},
         CleanupDeliveryInput,
     },
 };
@@ -41,16 +41,24 @@ fn publish(writer: SqliteGroup<'_>, revision: &str) {
     assert!(matches!(result, Publication::Committed(_)), "{result:?}");
 }
 
-fn clear_target(writer: &mut SqliteGroup<'_>) -> CleanupIndex {
+fn seed_trial(writer: &mut SqliteGroup<'_>, create: &str, edit: &str) {
+    writer.select_cleanup_trial().unwrap();
+    provision(writer, create, edit);
+    let progress = run_script_delivery(writer, COMPARTMENT, create, BUDGET).unwrap();
+    assert!(
+        matches!(progress, DeliveryProgress::Quiescent { fuel } if fuel.schedule == PROFILE_69.schedule()),
+        "{progress:?}"
+    );
+}
+
+fn clear_target(writer: &mut SqliteGroup<'_>) {
     assert_eq!(writer.checkpoint_format(), FINALIZATION_CLEANUP_FORMAT);
     assert!(!writer.supports_consumer_message_delivery());
-    let mut index = CleanupIndex::bind(writer).unwrap();
-    quiescent(run_script(writer, &mut index, COMPARTMENT, UNROOT, BUDGET).unwrap());
-    quiescent(index.collect(writer, CollectionInput, BUDGET).unwrap());
+    quiescent(run_script_delivery(writer, COMPARTMENT, UNROOT, BUDGET).unwrap());
+    quiescent(run_collection(writer, CollectionInput, BUDGET).unwrap());
     assert_eq!(CleanupIndex::completed(writer), 2);
     assert!(CleanupIndex::outputs(writer).unwrap().is_empty());
     writer.check_trial_points().unwrap();
-    index
 }
 
 fn outputs() -> [Output; 2] {
@@ -62,10 +70,10 @@ fn outputs() -> [Output; 2] {
 
 fn replay(store: &SqliteStore, exact: u64) -> SqliteGroup<'_> {
     let mut writer = store.begin(Some(BASE)).unwrap();
-    let mut index = clear_target(&mut writer);
+    clear_target(&mut writer);
     let eligible = rows(&writer.registration_inventory().unwrap());
     let short = exact - 1;
-    let exhausted = run_attempt(&mut writer, &mut index, CALL, short).unwrap();
+    let exhausted = run_cleanup_delivery(&mut writer, CALL, short).unwrap();
     assert!(
         matches!(exhausted, DeliveryProgress::FuelExhausted { fuel }
             if fuel.initial == short && fuel.schedule == PROFILE_69.schedule()),
@@ -77,7 +85,7 @@ fn replay(store: &SqliteStore, exact: u64) -> SqliteGroup<'_> {
     writer.check_trial_points().unwrap();
 
     assert_eq!(
-        quiescent(run_attempt(&mut writer, &mut index, CALL, exact).unwrap()),
+        quiescent(run_cleanup_delivery(&mut writer, CALL, exact).unwrap()),
         exact
     );
     assert_eq!(CleanupIndex::outputs(&mut writer).unwrap(), outputs());
@@ -122,17 +130,15 @@ fn precommit_loss_replays_and_postcommit_loss_recovers_the_batch() {
     let (base, active, exact) = {
         let store = SqliteStore::open_cleanup_trial(&path).unwrap();
         let mut seed = store.begin(None).unwrap();
-        seed.select_cleanup_trial().unwrap();
-        setup(&mut seed, SEED, UNROOT);
-        CleanupIndex::bind(&mut seed).unwrap();
+        seed_trial(&mut seed, SEED, UNROOT);
         let active = rows(&seed.registration_inventory().unwrap());
         publish(seed, BASE);
         let base = store.snapshot().unwrap().unwrap();
         assert_eq!(base.frontier, "1");
         assert_eq!(base.format_version, FINALIZATION_CLEANUP_FORMAT);
         let mut control = store.begin(Some(BASE)).unwrap();
-        let mut index = clear_target(&mut control);
-        let exact = quiescent(run_attempt(&mut control, &mut index, CALL, BUDGET).unwrap());
+        clear_target(&mut control);
+        let exact = quiescent(run_cleanup_delivery(&mut control, CALL, BUDGET).unwrap());
         assert_eq!(CleanupIndex::outputs(&mut control).unwrap(), outputs());
         control.discard().unwrap();
         (base, active, exact)
@@ -149,7 +155,6 @@ fn precommit_loss_replays_and_postcommit_loss_recovers_the_batch() {
         assert_eq!(store.batch(&base, ATTEMPT).unwrap(), None);
         assert_eq!(store.read(&base, &[collection_key()]).unwrap(), [None]);
         let mut writer = store.begin(Some(BASE)).unwrap();
-        CleanupIndex::bind(&mut writer).unwrap();
         assert_eq!(rows(&writer.registration_inventory().unwrap()), active);
         assert_eq!(CleanupIndex::completed(&writer), 0);
         assert!(CleanupIndex::outputs(&mut writer).unwrap().is_empty());
@@ -177,9 +182,8 @@ fn precommit_loss_replays_and_postcommit_loss_recovers_the_batch() {
     assert_eq!(store.batch(&head, ATTEMPT).unwrap().unwrap(), expected);
 
     let mut writer = store.begin(Some(ATTEMPT)).unwrap();
-    let mut index = CleanupIndex::bind(&mut writer).unwrap();
     assert_eq!(
-        quiescent(run_attempt(&mut writer, &mut index, CALL, BUDGET).unwrap()),
+        quiescent(run_cleanup_delivery(&mut writer, CALL, BUDGET).unwrap()),
         2
     );
     assert!(CleanupIndex::outputs(&mut writer).unwrap().is_empty());
@@ -197,13 +201,10 @@ fn published_collection_restores_pending_cells_for_unregister_and_cleanup() {
     let (collected, eligible) = {
         let store = SqliteStore::open_cleanup_trial(&path).unwrap();
         let mut seed = store.begin(None).unwrap();
-        seed.select_cleanup_trial().unwrap();
-        setup(&mut seed, MIXED, REMOVE);
-        CleanupIndex::bind(&mut seed).unwrap();
+        seed_trial(&mut seed, MIXED, REMOVE);
         publish(seed, BASE);
         let mut writer = store.begin(Some(BASE)).unwrap();
-        let mut index = CleanupIndex::bind(&mut writer).unwrap();
-        quiescent(index.collect(&mut writer, CollectionInput, BUDGET).unwrap());
+        quiescent(run_collection(&mut writer, CollectionInput, BUDGET).unwrap());
         assert!(CleanupIndex::outputs(&mut writer).unwrap().is_empty());
         let eligible = rows(&writer.registration_inventory().unwrap());
         publish(writer, "collected");
@@ -217,9 +218,8 @@ fn published_collection_restores_pending_cells_for_unregister_and_cleanup() {
     for commit in [false, true] {
         let mut writer = store.begin(Some("collected")).unwrap();
         assert_eq!(rows(&writer.registration_inventory().unwrap()), eligible);
-        let mut index = CleanupIndex::bind(&mut writer).unwrap();
-        quiescent(run_script(&mut writer, &mut index, COMPARTMENT, REMOVE, BUDGET).unwrap());
-        quiescent(run_attempt(&mut writer, &mut index, CALL, BUDGET).unwrap());
+        quiescent(run_script_delivery(&mut writer, COMPARTMENT, REMOVE, BUDGET).unwrap());
+        quiescent(run_cleanup_delivery(&mut writer, CALL, BUDGET).unwrap());
         assert_eq!(
             CleanupIndex::outputs(&mut writer).unwrap(),
             [7, 9, 4].map(|byte| Output {

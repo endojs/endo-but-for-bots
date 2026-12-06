@@ -14,6 +14,13 @@ pub(super) struct Index {
 }
 
 impl Index {
+    pub(super) fn current(group: &mut MemoryGroup<'_>) -> Result<Self, StoreError> {
+        Ok(Self {
+            binding: group.current_trial_eligibility()?,
+            owner_seeks: 0,
+        })
+    }
+
     pub(super) fn bind(group: &mut MemoryGroup<'_>) -> Result<Self, StoreError> {
         Ok(Self {
             binding: group.bind_trial_eligibility()?,

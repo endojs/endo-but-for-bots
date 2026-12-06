@@ -75,6 +75,7 @@ fn clear(group: &mut MemoryGroup<'_>) -> Index {
 
 #[cfg(feature = "native-sqlite")]
 mod collection;
+mod held_fuel;
 mod successor;
 mod unregister;
 

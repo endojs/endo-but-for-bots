@@ -36,6 +36,18 @@ pub(crate) struct CleanupIndex {
 }
 
 impl CleanupIndex {
+    pub(crate) fn current(group: &mut SqliteGroup<'_>) -> Result<Self, StoreError> {
+        let Some(writer) = group.cleanup_fixture.clone() else {
+            return Self::bind(group);
+        };
+        let index = Self {
+            writer,
+            owner_seeks: 0,
+        };
+        index.check_entry(group)?;
+        Ok(index)
+    }
+
     pub(crate) fn bind(group: &mut SqliteGroup<'_>) -> Result<Self, StoreError> {
         group.store.layout.check_profile(group.format)?;
         let fresh = match group.format {
@@ -57,7 +69,12 @@ impl CleanupIndex {
         if fresh {
             group.apply(create)?;
         } else {
-            group.apply(super::check_schema)?;
+            let store = group.store;
+            group.apply(|db| {
+                super::check_schema(db)?;
+                store.check_cleanup_clock(db)?;
+                super::track_pending_edits(db)
+            })?;
         }
         Ok(Self {
             writer,
@@ -139,7 +156,10 @@ impl CleanupIndex {
     }
 
     pub(crate) fn outputs(group: &mut SqliteGroup<'_>) -> Result<Vec<Output>, StoreError> {
-        if group.connection.is_none() || group.delivery.is_some() || group.cleanup_fixture.is_none()
+        if group.connection.is_none()
+            || group.delivery.is_some()
+            || (group.cleanup_fixture.is_none()
+                && group.format != crate::store::FINALIZATION_CLEANUP_FORMAT)
         {
             return Err(problem(
                 StoreErrorKind::Conflict,

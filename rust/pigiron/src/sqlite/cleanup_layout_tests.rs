@@ -206,3 +206,88 @@ fn durable_trial_reopens_with_the_sealed_regexp_proof() {
     let error = SqliteStore::open_cleanup_trial(&path).err().unwrap();
     assert_eq!(error.kind, StoreErrorKind::Corrupt);
 }
+
+#[test]
+fn trial_rejects_history_only_consumption_and_rolls_back_its_edit_tracking() {
+    use crate::{
+        compiler::ScriptProfile,
+        program_wire::{compile_artifact_for_profile, install_for_profile},
+        store::finalization_eligibility::CurrentIndex,
+        vm::{provision_cleanup_trial, run_delivery, CollectionInput, DeliveryProgress},
+    };
+
+    let fixture = layout_tests::Fixture::new();
+    let path = fixture.database();
+    let store = SqliteStore::open_cleanup_trial(&path).unwrap();
+    let next = |revision: &str| NextHead {
+        revision: revision.into(),
+        format_version: FINALIZATION_CLEANUP_FORMAT.into(),
+        consumer: Vec::new(),
+    };
+    let mut seed = store.begin(None).unwrap();
+    seed.select_cleanup_trial().unwrap();
+    provision_cleanup_trial(&mut seed, 1, &[]).unwrap();
+    let script = "const owner = new FinalizationRegistry(() => {}); owner.register({}, 0);";
+    let profile = ScriptProfile::FinalizationRegistry69;
+    let code = compile_artifact_for_profile(script, profile).unwrap();
+    install_for_profile(&mut seed, 1, &code, profile).unwrap();
+    assert!(matches!(
+        run_delivery(&mut seed, 1, script, u64::MAX).unwrap(),
+        DeliveryProgress::Quiescent { .. }
+    ));
+    let mut index = CleanupIndex::bind(&mut seed).unwrap();
+    assert!(matches!(
+        index.collect(&mut seed, CollectionInput, u64::MAX).unwrap(),
+        DeliveryProgress::Quiescent { .. }
+    ));
+    let cell = eligibility_history::next(seed.connection.as_ref().unwrap(), None)
+        .unwrap()
+        .unwrap();
+    assert!(matches!(
+        seed.commit_cleanup_trial(next("base"), &[]),
+        Publication::Committed(_)
+    ));
+
+    let mut trial = store.begin(Some("base")).unwrap();
+    let mut index = CleanupIndex::current(&mut trial).unwrap();
+    trial.begin_delivery().unwrap();
+    index.consumed(&mut trial, cell).unwrap();
+    trial.discard_delivery().unwrap();
+    trial.check_trial_points().unwrap();
+    assert_eq!(
+        eligibility_history::next(trial.connection.as_ref().unwrap(), None).unwrap(),
+        Some(cell)
+    );
+
+    trial.begin_delivery().unwrap();
+    index.consumed(&mut trial, cell).unwrap();
+    trial.finish_delivery().unwrap();
+    assert!(matches!(
+        trial.commit_cleanup_trial(next("bad"), &[]),
+        Publication::Failed(error)
+            if error.kind == StoreErrorKind::Corrupt
+                && error.diagnostic.contains("history edit has no registration edit")
+    ));
+
+    let mut original = store.begin(Some("base")).unwrap();
+    CleanupIndex::bind(&mut original).unwrap();
+    assert_eq!(
+        eligibility_history::next(original.connection.as_ref().unwrap(), None).unwrap(),
+        Some(cell)
+    );
+    original.discard().unwrap();
+    drop(store);
+
+    // A larger physical clock still covers this pending row. The bound
+    // logical clock must independently match on reopen.
+    let db = Connection::open(&path).unwrap();
+    db.execute(
+        "UPDATE pigiron_gc_clock SET last = ?1",
+        [2u64.to_be_bytes()],
+    )
+    .unwrap();
+    drop(db);
+    let error = SqliteStore::open_cleanup_trial(&path).err().unwrap();
+    assert_eq!(error.kind, StoreErrorKind::Corrupt);
+    assert!(error.diagnostic.contains("history clock mismatch"));
+}

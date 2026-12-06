@@ -103,6 +103,26 @@ pub(crate) fn inspect_with(
     cell: Cell,
     reader: &mut impl LocatorReader,
 ) -> Result<LocatorCompanions, StoreError> {
+    let companions = inspect_metadata(cell, reader)?;
+    if reader.length(&companions.held)? != Some(companions.held_width) {
+        return Err(corrupt("mismatched eligibility held width"));
+    }
+    Ok(companions)
+}
+
+/// Validate the first vat hit without probing its held companion.
+#[cfg(test)]
+pub(crate) fn inspect_admission(
+    cell: Cell,
+    reader: &mut impl LocatorReader,
+) -> Result<(), StoreError> {
+    inspect_metadata(cell, reader).map(|_| ())
+}
+
+fn inspect_metadata(
+    cell: Cell,
+    reader: &mut impl LocatorReader,
+) -> Result<LocatorCompanions, StoreError> {
     let mut required = |key: &PointKey, max: usize| {
         let bytes = reader
             .read(key, max)?
@@ -156,9 +176,6 @@ pub(crate) fn inspect_with(
         None => None,
     };
     let held = cells::held_key(owner, ordinal);
-    if reader.length(&held)? != Some(cleared.held_width) {
-        return Err(corrupt("mismatched eligibility held width"));
-    }
     Ok(LocatorCompanions {
         frame,
         held,

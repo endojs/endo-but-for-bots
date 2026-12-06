@@ -166,19 +166,27 @@ Follow the [indexed GC store decision](../decisions/indexed-gc-store.md) for que
 and the [finalization delivery decision](../decisions/finalization-delivery.md) for the
 consumer input boundary.
 
+The [native successor](finalization-native69-cleanup.md) defines the physical
+layout, cleared-cell encoding and two ordered consumer inputs.
+Publish the eligibility rows and their history with the guest heap.
+The VM keeps a running cleanup job private to its delivery and discards the
+continuation on failure.
+Recovery starts at the committed input frontier.
+
 ## Open questions
 
-The successor's physical layout, cleared-cell encoding and durable cleanup job codec
-remain to be specified.
+Which record and byte allowances guarantee progress for each native discovery
+step at maximum frame width and fanout?
 
-### Next implementation unit
+### Native qualification
 
-Implement a private native Rust source-bound active-cell projection and by-target successor.
-Reuse the format-68 bounded cell codec to read an explicitly authorized diagnostic source
-without changing its checkpoint or adding guest admission.
-Start with the memory and SQLite views of the same quiescent group, including earlier sealed
-deliveries. Implement one charged projection transition, its atomic cursor update and a seek
-that requires an authenticated, sealed source binding. Qualify both adapter paths with the
-completeness, interruption and indexed-work vectors above.
-Successor clearing, eligibility installation and guest delivery depend on separately admitted
-state and complete root, edge and weak-closure proofs.
+Exercise post-mark discovery, the prior eligibility walk and ordered edit
+validation with bounded internal record and byte grants.
+Compare the proposed changes and fuel at every debit boundary across a single
+advancing quantum and larger grants.
+Include a high-fanout target, a marked target with a dead owner or token, and
+a group with earlier sealed inputs.
+A deferred step must preserve its position and unspent fuel.
+A failed call discards scratch and conveys no authority to publish a partial edit.
+See the [native workspace registry](../registries/native-ephemeron-workspace.md)
+for the source, rollback and publication checks.

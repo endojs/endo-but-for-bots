@@ -31,6 +31,11 @@ impl PublicationChecks {
         self.pending.keys()
     }
 
+    #[cfg(all(test, feature = "gc-queries"))]
+    pub(super) fn changed(&self, key: &PointKey) -> bool {
+        self.pending.contains_key(key)
+    }
+
     // req: ARRSEARCH65-STATE-1, NUMGLOBAL66-STATE-1
     pub(super) fn stage(&mut self, profile: ScriptProfile, changes: &[Change], in_delivery: bool) {
         let check_code = checks_code_and_grants(profile);

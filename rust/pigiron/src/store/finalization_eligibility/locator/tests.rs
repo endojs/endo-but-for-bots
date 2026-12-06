@@ -115,6 +115,29 @@ struct MutableView {
     lengths: Vec<PointKey>,
 }
 
+#[test]
+fn vat_admission_checks_reciprocal_metadata_without_probing_held() {
+    let (cell, image) = sample();
+    let held = cells::held_key(cell.owner.into(), cell.order.ordinal);
+    let mut view = MutableView {
+        image,
+        reads: Vec::new(),
+        lengths: Vec::new(),
+    };
+    let keys: Vec<_> = view.image.keys().cloned().collect();
+    for key in keys {
+        let value = view.image.remove(&key).unwrap();
+        let admitted = inspect_admission(cell, &mut view);
+        if key == held {
+            admitted.unwrap();
+        } else {
+            assert_eq!(admitted.unwrap_err().kind, StoreErrorKind::Corrupt);
+        }
+        view.image.insert(key, value);
+    }
+    assert!(view.lengths.is_empty());
+}
+
 impl LocatorReader for MutableView {
     fn read(&mut self, key: &PointKey, max: usize) -> Result<Option<Vec<u8>>, StoreError> {
         assert!(!self.lengths.iter().any(|held| held == key));
