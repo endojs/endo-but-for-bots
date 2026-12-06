@@ -7,7 +7,7 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
-pigiron = HERE.parents[3]
+pigiron = HERE.parents[2]
 ironhorse = Path(sys.argv[1]).resolve(strict=True)
 with tempfile.TemporaryDirectory(prefix="paired-rollback-") as tmp:
     root = Path(tmp)

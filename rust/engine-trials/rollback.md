@@ -6,7 +6,7 @@ Both reached the same value after the consumer replayed the necessary inputs.
 
 The [driver](rollback/main.rs) uses strict scripts with the same state changes and a finite
 5,000-iteration loop.
-It links the pinned engines in the [comparison](../COMPARISON.md#revisions-and-evidence)
+It links the pinned engines in the [comparison](../pigiron/COMPARISON.md#revisions-and-evidence)
 against one bundled SQLite 3.45.0, with Rust 1.91.1 in release mode on macOS arm64.
 It uses PigIron profile 69 on SQLite layout 6 and IronHorse's Endo `PersistentMachine`
 with `checkpoint_every = 10`, `consensus` and `store-integrity`.
@@ -42,5 +42,5 @@ From the repository root, supply a checkout of IronHorse at `017ebfbe424f`.
 Cargo needs the dependencies cached for offline use.
 
 ```sh
-python3 rust/pigiron/trials/rollback/run.py ../endo-hardener-index-keys
+python3 rust/engine-trials/rollback/run.py ../endo-hardener-index-keys
 ```

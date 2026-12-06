@@ -5,7 +5,7 @@ Script profile 69, SQLite layout 6, bundled SQLite 3.45.0.
 The fixture uses the opt-in native finalization writer and its normal transaction and
 publication paths.
 Only a disposable database was modified.
-[Trial 2](../ENGINE-DECISION.md#how-to-decide-without-funding-two-complete-engines)
+[Trial 2](../pigiron/ENGINE-DECISION.md#how-to-decide-without-funding-two-complete-engines)
 does not pass its replay gate.
 
 **SQLite reused space for the identified garbage, but sweeping changed whether a subsequent
@@ -43,8 +43,8 @@ The same churn delivery consumed 6,459 guest credits in both arms in all eight r
 A quiet sweep wrote 308 adapter-counted records and about 6,056 counted bytes.
 That byte counter includes delete keys and publication writes, while the WAL included
 20 frames or 82,432 bytes per sweep.
-This measures WAL payload and framing before checkpoint, rather than filesystem or
-device write amplification.
+This measures WAL payload and framing before checkpoint.
+Filesystem and device write amplification were outside the measurement.
 Wall time for six uninterrupted publications was about 5.4–10.4 ms apiece in the local
 unoptimized run, including reopen and publication but excluding fixture census and plan
 construction.
@@ -137,8 +137,8 @@ for arbitrarily large linked components.
 The trial has no allowance or publication-progress proof, no cross-process source
 pin covering plan construction and no million-entry wake control.
 The strong-only profile 61 transfer and publication candidate was not exercised here.
-See the [reclamation requirements](../spec/nodes/heap-reclamation.md) and
-[weak deletion gap](../spec/holes/weak-reclamation-certification.md).
+See the [reclamation requirements](../pigiron/spec/nodes/heap-reclamation.md) and
+[weak deletion gap](../pigiron/spec/holes/weak-reclamation-certification.md).
 
 The fuel result rules out retaining the profile 69 tariff for optional sweeping.
 A new profile needs writer-side tracking debits with rolled-back edits and outstanding
@@ -148,7 +148,7 @@ It must bound historical garbage overhead even when maintenance is disabled and 
 the foreground point path independent of unrelated durable state.
 Those are changes to accounting, publication and both storage adapters.
 This trial uses the existing tariff and changes no engine code.
-See the [accounting decision](../spec/decisions/reclamation-gc-accounting.md).
+See the [accounting decision](../pigiron/spec/decisions/reclamation-gc-accounting.md).
 
 ## Reproduce
 
@@ -162,7 +162,7 @@ The ignored test entry is run by the parent fixture at the interruption points.
 trial_root=$(mktemp -d)
 cp -R rust/pigiron "$trial_root/pigiron"
 cp Cargo.lock "$trial_root/pigiron/Cargo.lock"
-cp rust/pigiron/trials/pigiron-reclamation/reclamation_trial.rs \
+cp rust/engine-trials/pigiron-reclamation/reclamation_trial.rs \
   "$trial_root/pigiron/tests/"
 cd "$trial_root/pigiron"
 PI_RECLAIM_SCRATCH="$trial_root" CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 \

@@ -1,0 +1,1505 @@
+diff --git a/rust/endo/ironhorse-store-sqlite/Cargo.toml b/rust/endo/ironhorse-store-sqlite/Cargo.toml
+--- a/rust/endo/ironhorse-store-sqlite/Cargo.toml
++++ b/rust/endo/ironhorse-store-sqlite/Cargo.toml
+@@ -21,3 +21,8 @@
+ # checkpoint locks) instantiated against this backend in
+ # tests/store_suite.rs.
+ ironhorse-snapshot = { path = "../../engine/ironhorse-snapshot", features = ["store-suite"] }
++
++[workspace]
++
++[profile.release]
++overflow-checks = true
+diff --git a/rust/endo/ironhorse-store-sqlite/src/lib.rs b/rust/endo/ironhorse-store-sqlite/src/lib.rs
+--- a/rust/endo/ironhorse-store-sqlite/src/lib.rs
++++ b/rust/endo/ironhorse-store-sqlite/src/lib.rs
+@@ -1,3 +1,4 @@
++#![forbid(unsafe_code)]
+ //! [`SqliteHeapStore`]: the daemon-side SQLite backend of the Ironhorse
+ //! snapshot store seam (design
+ //! `designs/ironhorse-snapshot-store-seam.md` § SQLite schema and
+@@ -31,7 +32,10 @@
+ //! layout); SQLite's C is the same bundled `rusqlite` the daemon
+ //! already compiles.
+
++use std::cell::Cell;
+ use std::path::Path;
++
++pub mod trial_map;
+
+ use ironhorse_snapshot::store::{
+     check_migration_baseline, chunk_extent_count, free_seg_count, slot_page_count, HeapStore,
+@@ -259,6 +263,7 @@
+ #[derive(Debug)]
+ pub struct SqliteHeapStore {
+     conn: Connection,
++    trial_counts: Cell<trial_map::TrialReadCounts>,
+ }
+
+ impl SqliteHeapStore {
+@@ -492,7 +497,10 @@
+         // restamp on the callback-table signature this connection has no
+         // way to know (review wave 4, F2). The EXCLUSIVE locking taken
+         // above still makes that later in-place restamp safe.
+-        Ok(SqliteHeapStore { conn })
++        Ok(SqliteHeapStore {
++            conn,
++            trial_counts: Cell::default(),
++        })
+     }
+
+     /// Rebuild `edge_pairs` from the `page_edges` rows. Open runs this
+@@ -665,6 +673,44 @@
+ }
+
+ impl HeapStore for SqliteHeapStore {
++    fn trial_map_headers(
++        &self,
++    ) -> Result<Vec<ironhorse_vm::trial_map::TrialMapHeader>, StoreError> {
++        trial_map::headers(&self.conn)
++    }
++
++    fn trial_map_by_key(
++        &self,
++        owner: u32,
++        key: ironhorse_vm::trial_map::TrialMapKey,
++    ) -> Result<Option<ironhorse_vm::trial_map::TrialMapRow>, StoreError> {
++        trial_map::read_row(&self.conn, &self.trial_counts, owner, Some(key), 0)
++    }
++
++    fn trial_map_order_block(
++        &self,
++        owner: u32,
++        first: u32,
++        count: u32,
++    ) -> Result<Vec<ironhorse_vm::trial_map::TrialMapRow>, StoreError> {
++        trial_map::order_block(&self.conn, &self.trial_counts, owner, first, count)
++    }
++    fn visit_trial_map_order(
++        &self,
++        owner: u32,
++        visit: &mut dyn FnMut(ironhorse_vm::trial_map::TrialMapRow),
++    ) -> Result<(), StoreError> {
++        trial_map::visit_order(&self.conn, &self.trial_counts, owner, visit)
++    }
++    fn trial_map_by_ordinal(
++        &self,
++        owner: u32,
++        ordinal: u32,
++    ) -> Result<ironhorse_vm::trial_map::TrialMapRow, StoreError> {
++        trial_map::read_row(&self.conn, &self.trial_counts, owner, None, ordinal)?
++            .ok_or(StoreError::MissingRow("trial map order", ordinal))
++    }
++
+     fn manifest(&self) -> Result<StoreManifest, StoreError> {
+         Self::stored_manifest(&self.conn)?.ok_or(StoreError::Empty)
+     }
+@@ -1120,6 +1166,8 @@
+             // The common verifier runs inside this writer transaction.
+             let stored = Self::stored_manifest(&tx)?;
+             let batch = verify(stored.as_ref())?.batch();
++            trial_map::retire(&tx, &batch.retired_trial_maps)?;
++            trial_map::update(&tx, &batch.trial_map_updates)?;
+             let pages = slot_page_count(batch.manifest.slot_count);
+             let exts = chunk_extent_count(batch.manifest.chunk_len);
+
+diff --git a/rust/endo/ironhorse-store-sqlite/src/trial_map.rs b/rust/endo/ironhorse-store-sqlite/src/trial_map.rs
+new file mode 100644
+--- /dev/null
++++ b/rust/endo/ironhorse-store-sqlite/src/trial_map.rs
+@@ -0,0 +1,371 @@
++//! Temporary SQLite layouts for the IronHorse indexed Map experiment.
++use std::cell::Cell;
++
++use ironhorse_snapshot::store::{CommitTokenSource, RandomTokens};
++use ironhorse_snapshot::store_sections::{section_hash, SmallSection};
++use ironhorse_snapshot::{
++    decode_slot, encode_slot, HeapStore, Signature, SmallState, StoreError, SLOT_RECORD_BYTES,
++};
++use ironhorse_vm::trial_map::{
++    trial_map_key, trial_map_value_allowed, TrialMapHeader, TrialMapKey, TrialMapRow,
++    TrialMapUpdate,
++};
++use rusqlite::{params, Connection, OptionalExtension, StatementStatus};
++
++use super::{sql_err, SqliteHeapStore, META_MANIFEST};
++
++pub fn trial_signature() -> Signature {
++    Signature::new("ironhorse-map-trial-v1")
++}
++
++#[derive(Clone, Copy, Debug, Default)]
++pub struct TrialReadCounts {
++    pub key_reads: u64,
++    pub order_reads: u64,
++    pub rows: u64,
++    pub vm_steps: u64,
++    pub full_scan_steps: u64,
++    pub trace_rows: u64,
++}
++
++pub(crate) fn headers(conn: &Connection) -> Result<Vec<TrialMapHeader>, StoreError> {
++    let table_exists: bool = conn
++        .query_row(
++            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name = 'trial_map_header')",
++            [],
++            |row| row.get(0),
++        )
++        .map_err(sql_err)?;
++    if !table_exists {
++        return Ok(Vec::new());
++    }
++    let mut statement = conn
++        .prepare("SELECT owner, entry_count, table_length FROM trial_map_header ORDER BY owner")
++        .map_err(sql_err)?;
++    let rows = statement
++        .query_map([], |row| {
++            Ok(TrialMapHeader {
++                owner: row.get(0)?,
++                count: row.get(1)?,
++                table_length: row.get(2)?,
++            })
++        })
++        .map_err(sql_err)?;
++    rows.collect::<Result<_, _>>().map_err(sql_err)
++}
++
++fn bad_row() -> StoreError {
++    StoreError::EngineInvariant("invalid trial map row".into())
++}
++
++fn decoded_row(ordinal: u32, key: &[u8], value: &[u8]) -> Result<TrialMapRow, StoreError> {
++    if key.len() != SLOT_RECORD_BYTES || value.len() != SLOT_RECORD_BYTES {
++        return Err(bad_row());
++    }
++    let key = decode_slot(key).map_err(|_| bad_row())?;
++    let value = decode_slot(value).map_err(|_| bad_row())?;
++    if trial_map_key(key).is_none() || !trial_map_value_allowed(value) {
++        return Err(bad_row());
++    }
++    Ok(TrialMapRow {
++        ordinal,
++        key,
++        value,
++    })
++}
++
++pub(crate) fn read_row(
++    conn: &Connection,
++    counts: &Cell<TrialReadCounts>,
++    owner: u32,
++    key: Option<TrialMapKey>,
++    ordinal: u32,
++) -> Result<Option<TrialMapRow>, StoreError> {
++    let (sql, address): (_, &dyn rusqlite::ToSql) = match &key {
++        Some(key) => (
++            "SELECT ordinal, key_slot, value_slot FROM trial_map_row WHERE owner = ?1 AND key = ?2",
++            key,
++        ),
++        None => (
++            "SELECT ordinal, key_slot, value_slot FROM trial_map_row WHERE owner = ?1 AND ordinal = ?2",
++            &ordinal,
++        ),
++    };
++    let mut statement = conn.prepare_cached(sql).map_err(sql_err)?;
++    let raw: Option<(u32, Vec<u8>, Vec<u8>)> = statement
++        .query_row(params![owner, address], |row| {
++            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
++        })
++        .optional()
++        .map_err(sql_err)?;
++    let mut measured = counts.get();
++    measured.key_reads += u64::from(key.is_some());
++    measured.order_reads += u64::from(key.is_none());
++    measured.rows += u64::from(raw.is_some());
++    measured.vm_steps += statement.reset_status(StatementStatus::VmStep) as u64;
++    measured.full_scan_steps += statement.reset_status(StatementStatus::FullscanStep) as u64;
++    counts.set(measured);
++    let Some((ordinal, key_slot, value_slot)) = raw else {
++        return Ok(None);
++    };
++    let row = decoded_row(ordinal, &key_slot, &value_slot)?;
++    if key.is_some() && trial_map_key(row.key) != key {
++        return Err(bad_row());
++    }
++    Ok(Some(row))
++}
++
++pub(crate) fn order_block(
++    conn: &Connection,
++    counts: &Cell<TrialReadCounts>,
++    owner: u32,
++    first: u32,
++    count: u32,
++) -> Result<Vec<TrialMapRow>, StoreError> {
++    let mut statement = conn
++        .prepare_cached(
++            "SELECT ordinal, key_slot, value_slot FROM trial_map_row
++         WHERE owner = ?1 AND ordinal >= ?2 ORDER BY ordinal LIMIT ?3",
++        )
++        .map_err(sql_err)?;
++    let rows = read_order_rows(&mut statement, params![owner, first, count])?;
++    let mut measured = counts.get();
++    measured.order_reads += 1;
++    measured.rows += rows.len() as u64;
++    measured.vm_steps += statement.reset_status(StatementStatus::VmStep) as u64;
++    measured.full_scan_steps += statement.reset_status(StatementStatus::FullscanStep) as u64;
++    counts.set(measured);
++    Ok(rows)
++}
++
++fn read_order_rows(
++    statement: &mut rusqlite::Statement,
++    parameters: impl rusqlite::Params,
++) -> Result<Vec<TrialMapRow>, StoreError> {
++    let mut output = Vec::new();
++    let mut rows = statement.query(parameters).map_err(sql_err)?;
++    while let Some(row) = rows.next().map_err(sql_err)? {
++        output.push(decode_sql_order_row(row)?);
++    }
++    Ok(output)
++}
++
++fn decode_sql_order_row(row: &rusqlite::Row<'_>) -> Result<TrialMapRow, StoreError> {
++    decoded_row(
++        row.get(0).map_err(sql_err)?,
++        row.get_ref(1)
++            .map_err(sql_err)?
++            .as_blob()
++            .map_err(|_| bad_row())?,
++        row.get_ref(2)
++            .map_err(sql_err)?
++            .as_blob()
++            .map_err(|_| bad_row())?,
++    )
++}
++
++pub(crate) fn visit_order(
++    conn: &Connection,
++    counts: &Cell<TrialReadCounts>,
++    owner: u32,
++    visit: &mut dyn FnMut(TrialMapRow),
++) -> Result<(), StoreError> {
++    let mut statement = conn.prepare_cached(
++        "SELECT ordinal, key_slot, value_slot FROM trial_map_row WHERE owner = ?1 ORDER BY ordinal",
++    ).map_err(sql_err)?;
++    let mut rows = statement.query(params![owner]).map_err(sql_err)?;
++    let mut measured = counts.get();
++    while let Some(row) = rows.next().map_err(sql_err)? {
++        visit(decode_sql_order_row(row)?);
++        measured.trace_rows += 1;
++    }
++    drop(rows);
++    measured.vm_steps += statement.reset_status(StatementStatus::VmStep) as u64;
++    counts.set(measured);
++    Ok(())
++}
++
++pub(crate) fn retire(conn: &Connection, owners: &[u32]) -> Result<(), StoreError> {
++    if owners.is_empty() {
++        return Ok(());
++    }
++    let mut rows = conn
++        .prepare_cached("DELETE FROM trial_map_row WHERE owner = ?1")
++        .map_err(sql_err)?;
++    let mut header = conn
++        .prepare_cached("DELETE FROM trial_map_header WHERE owner = ?1")
++        .map_err(sql_err)?;
++    for owner in owners {
++        rows.execute(params![owner]).map_err(sql_err)?;
++        if header.execute(params![owner]).map_err(sql_err)? != 1 {
++            return Err(bad_row());
++        }
++    }
++    Ok(())
++}
++
++pub(crate) fn update(conn: &Connection, batch: &[TrialMapUpdate]) -> Result<(), StoreError> {
++    if batch.is_empty() {
++        return Ok(());
++    }
++    let mut header_write = conn
++        .prepare_cached(
++            "UPDATE trial_map_header SET entry_count = ?2, table_length = ?3 WHERE owner = ?1",
++        )
++        .map_err(sql_err)?;
++    let mut submit = conn
++        .prepare_cached(
++            "INSERT INTO trial_map_row (owner, ordinal, key, key_slot, value_slot)
++         VALUES (?1, ?2, ?3, ?4, ?5)
++         ON CONFLICT(owner, ordinal) DO UPDATE SET value_slot = excluded.value_slot
++         WHERE key = excluded.key",
++        )
++        .map_err(sql_err)?;
++    let mut key_slot = Vec::with_capacity(SLOT_RECORD_BYTES);
++    let mut value_slot = Vec::with_capacity(SLOT_RECORD_BYTES);
++    for update in batch {
++        let header = update.header;
++        if header_write
++            .execute(params![header.owner, header.count, header.table_length])
++            .map_err(sql_err)?
++            != 1
++        {
++            return Err(bad_row());
++        }
++        for row in &update.rows {
++            if row.ordinal >= header.count {
++                return Err(bad_row());
++            }
++            let key = trial_map_key(row.key).ok_or_else(bad_row)?;
++            key_slot.clear();
++            value_slot.clear();
++            encode_slot(&row.key, &mut key_slot);
++            encode_slot(&row.value, &mut value_slot);
++            if submit
++                .execute(params![
++                    header.owner,
++                    row.ordinal,
++                    key,
++                    key_slot,
++                    value_slot
++                ])
++                .map_err(sql_err)?
++                != 1
++            {
++                return Err(bad_row());
++            }
++        }
++    }
++    Ok(())
++}
++
++impl SqliteHeapStore {
++    pub fn arm_trial_commit_failure(&self) -> Result<(), StoreError> {
++        self.conn
++            .execute_batch(
++                "CREATE TEMP TRIGGER fail_trial_manifest BEFORE UPDATE OF value ON meta
++             WHEN new.key = 'manifest'
++             BEGIN SELECT RAISE(ABORT, 'trial forced failure before commit'); END",
++            )
++            .map_err(sql_err)
++    }
++
++    pub fn disarm_trial_commit_failure(&self) -> Result<(), StoreError> {
++        self.conn
++            .execute_batch("DROP TRIGGER fail_trial_manifest")
++            .map_err(sql_err)
++    }
++
++    pub fn trial_read_counts(&self) -> TrialReadCounts {
++        self.trial_counts.get()
++    }
++
++    /// One-time conversion of a closed, trusted benchmark fixture.
++    pub fn convert_trial_maps(&mut self, expected: &Signature) -> Result<usize, StoreError> {
++        let mut manifest = self.manifest()?;
++        ironhorse_snapshot::store::check_open_gates(&manifest, expected)?;
++        let mut state = SmallState::decode(&self.read_small_state()?)?;
++        let maps = std::mem::take(&mut state.collections);
++        let tx = self
++            .conn
++            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
++            .map_err(sql_err)?;
++        if Self::stored_manifest(&tx)?.as_ref() != Some(&manifest) {
++            return Err(StoreError::Unsupported(
++                "trial map conversion requires sole ownership",
++            ));
++        }
++        tx.execute_batch(
++            "CREATE TABLE trial_map_header (
++               owner INTEGER PRIMARY KEY, entry_count INTEGER NOT NULL, table_length INTEGER NOT NULL
++             );
++             CREATE TABLE trial_map_row (
++               owner INTEGER NOT NULL REFERENCES trial_map_header(owner),
++               ordinal INTEGER NOT NULL, key BLOB NOT NULL CHECK (length(key) = 9),
++               key_slot BLOB NOT NULL CHECK (length(key_slot) = 20),
++               value_slot BLOB NOT NULL CHECK (length(value_slot) = 20),
++               PRIMARY KEY (owner, ordinal), UNIQUE (owner, key)
++             ) WITHOUT ROWID;",
++        ).map_err(sql_err)?;
++        let mut count = 0;
++        {
++            let mut put_header = tx.prepare(
++                "INSERT INTO trial_map_header (owner, entry_count, table_length) VALUES (?1, ?2, ?3)",
++            ).map_err(sql_err)?;
++            let mut put_row = tx
++                .prepare(
++                    "INSERT INTO trial_map_row (owner, ordinal, key, key_slot, value_slot)
++                 VALUES (?1, ?2, ?3, ?4, ?5)",
++                )
++                .map_err(sql_err)?;
++            let mut key_slot = Vec::with_capacity(SLOT_RECORD_BYTES);
++            let mut value_slot = Vec::with_capacity(SLOT_RECORD_BYTES);
++            for map in maps {
++                // The ordinary COLL section still holds unrelated maps/sets.
++                if map.kind != 0 || map.entries.is_empty() {
++                    state.collections.push(map);
++                    continue;
++                }
++                put_header
++                    .execute(params![map.owner, map.entries.len(), map.table_length])
++                    .map_err(sql_err)?;
++                for (ordinal, (key, value)) in map.entries.into_iter().enumerate() {
++                    let canonical = trial_map_key(key).ok_or_else(bad_row)?;
++                    if !trial_map_value_allowed(value) {
++                        return Err(bad_row());
++                    }
++                    key_slot.clear();
++                    value_slot.clear();
++                    encode_slot(&key, &mut key_slot);
++                    encode_slot(&value, &mut value_slot);
++                    put_row
++                        .execute(params![map.owner, ordinal, canonical, key_slot, value_slot])
++                        .map_err(sql_err)?;
++                    count += 1;
++                }
++            }
++        }
++        if count == 0 {
++            return Err(StoreError::Unsupported(
++                "fixture contains no indexable strong Map",
++            ));
++        }
++        let section = SmallSection::Collections;
++        let bytes = state.encode_section(section);
++        let hash = section_hash(section, &bytes);
++        tx.execute(
++            "UPDATE small_sections SET bytes = ?2, hash = ?3 WHERE id = ?1",
++            params![section.id(), bytes, &hash[..]],
++        )
++        .map_err(sql_err)?;
++        manifest.signature = trial_signature();
++        manifest.token = RandomTokens.next_token()?;
++        tx.execute(
++            "UPDATE meta SET value = ?2 WHERE key = ?1",
++            params![META_MANIFEST, manifest.encode()],
++        )
++        .map_err(sql_err)?;
++        tx.commit().map_err(sql_err)?;
++        Ok(count)
++    }
++}
+diff --git a/rust/engine/ironhorse-snapshot/src/image.rs b/rust/engine/ironhorse-snapshot/src/image.rs
+--- a/rust/engine/ironhorse-snapshot/src/image.rs
++++ b/rust/engine/ironhorse-snapshot/src/image.rs
+@@ -4711,21 +4711,23 @@
+         $($rest:tt)*
+     })*) => {
+         pub(crate) struct BoundsTables<'a> {
++            pub trial_maps: &'a [ironhorse_vm::trial_map::TrialMapHeader],
+             $($(pub $bounds_field: &'a $ty,)?) *
+         }
+         impl MachineImage {
+             pub(crate) fn bounds_tables(&self) -> BoundsTables<'_> {
+-                BoundsTables { $($($bounds_field: &self.$bounds_field,)?) * }
++                BoundsTables { trial_maps: &[], $($($bounds_field: &self.$bounds_field,)?) * }
+             }
+         }
+         impl crate::store::SmallState {
+             pub(crate) fn bounds_tables(&self) -> BoundsTables<'_> {
+-                BoundsTables { $($($bounds_field: &self.$bounds_field,)?) * }
++                BoundsTables { trial_maps: &[], $($($bounds_field: &self.$bounds_field,)?) * }
+             }
+         }
+         #[cfg(test)]
+         impl BoundsTables<'_> {
+             pub(crate) const EMPTY: BoundsTables<'static> = BoundsTables {
++                trial_maps: &[],
+                 $($($bounds_field: $empty,)?) *
+             };
+         }
+@@ -4984,11 +4986,22 @@
+     slot_count: u32,
+     chunk_len: usize,
+ ) -> Result<(), SnapshotError> {
++    check_small_state_bounds_with_trial_maps(small, slot_count, chunk_len, &[])
++}
++
++pub(crate) fn check_small_state_bounds_with_trial_maps(
++    small: &crate::store::SmallState,
++    slot_count: u32,
++    chunk_len: usize,
++    trial_maps: &[ironhorse_vm::trial_map::TrialMapHeader],
++) -> Result<(), SnapshotError> {
+     use crate::stored_slots::VisitSlots;
++    let mut tables = small.bounds_tables();
++    tables.trial_maps = trial_maps;
+     check_stored_bounds(
+         &[],
+         |f| small.visit(f),
+-        &small.bounds_tables(),
++        &tables,
+         small.names.len(),
+         &small.symbols,
+         slot_count,
+diff --git a/rust/engine/ironhorse-snapshot/src/machine.rs b/rust/engine/ironhorse-snapshot/src/machine.rs
+--- a/rust/engine/ironhorse-snapshot/src/machine.rs
++++ b/rust/engine/ironhorse-snapshot/src/machine.rs
+@@ -720,6 +720,7 @@
+ }
+
+ struct StoreTracking {
++    durable_trial_maps: std::collections::BTreeSet<u32>,
+     backing_authority: Option<ironhorse_vm::BackingCommitAuthority>,
+     snapshot_baseline: ironhorse_vm::SnapshotBaseline,
+     epoch: u64,
+@@ -1007,6 +1008,7 @@
+         (0..crate::store::slot_page_count(batch.manifest.slot_count)).collect();
+     let snapshot_baseline = interp.acknowledge_snapshot();
+     Ok(StoreTracking {
++        durable_trial_maps: Default::default(),
+         snapshot_baseline,
+         gen_dirty,
+         epoch: 1,
+@@ -1049,6 +1051,18 @@
+     signature: &Signature,
+     store: &mut dyn HeapStore,
+ ) -> Result<u64, StoreError> {
++    let phase_trace = std::env::var_os("IRONHORSE_MAP_TRIAL_PHASES").is_some();
++    let mut phase_time = phase_trace.then(std::time::Instant::now);
++    let mut phase = |label| {
++        if let Some(begin) = phase_time {
++            let now = std::time::Instant::now();
++            eprintln!(
++                "checkpoint_phase {label} {:.3}",
++                (now - begin).as_secs_f64() * 1000.0
++            );
++            phase_time = Some(now);
++        }
++    };
+     signature.check_boot()?;
+     if let Some(authority) = &tracking.backing_authority {
+         interp.check_backing_authority(authority).map_err(|_| {
+@@ -1084,6 +1098,7 @@
+     if let Some(row) = interp.stored_unpersistable_row_at_checkpoint() {
+         return Err(StoreError::PendingStateUnsupported { row });
+     }
++    phase("admission");
+     let stored = store.manifest()?;
+     if stored.epoch != tracking.epoch {
+         return Err(StoreError::EpochMismatch {
+@@ -1125,6 +1140,7 @@
+     // the geometry today (slot space never shrinks), so it is the
+     // same belt-and-braces, an unindexable panic traded for a row the
+     // commit's row-index check would refuse.
++    phase("header");
+     let page_count = slot_page_count(manifest.slot_count);
+     let mut page_edges: Vec<(u32, Vec<u32>)> = Vec::new();
+     let slot_pages: Vec<(u32, Vec<u8>)> = interp
+@@ -1157,9 +1173,21 @@
+         .map(|e| (e, interp.chunks().extent_bytes(e)))
+         .collect();
+
++    phase("arena-rows");
+     // Select before extraction and encoding; hash only dirty candidates.
+     let dirty = interp.snapshot_dirty_sections(&tracking.snapshot_baseline);
+     let small = small_state_of(interp, dirty);
++    phase("section-extraction");
++    if phase_trace && dirty.contains(ironhorse_vm::SnapshotSection::Collections) {
++        eprintln!(
++            "checkpoint_collection_entries_extracted {}",
++            small
++                .collections
++                .iter()
++                .map(|collection| collection.entries.len())
++                .sum::<usize>()
++        );
++    }
+     let mut next_sections = prior_sections;
+     let small_updates = crate::store_sections::SmallSection::ALL
+         .into_iter()
+@@ -1174,8 +1202,16 @@
+             })
+         })
+         .collect();
++    phase("encode-and-hash");
+     let free_segs = changed_free_segs(interp.slots(), &tracking.free_ack, tracking.free_len);
++    let trial_owners = interp.trial_map_owners();
+     let batch = CheckpointBatch {
++        retired_trial_maps: tracking
++            .durable_trial_maps
++            .difference(&trial_owners)
++            .copied()
++            .collect(),
++        trial_map_updates: interp.trial_map_updates(),
+         prev_token: tracking.token,
+         manifest,
+         small: Vec::new(),
+@@ -1185,7 +1221,21 @@
+         free_segs,
+         page_edges,
+     };
++    if (!trial_owners.is_empty() || !tracking.durable_trial_maps.is_empty())
++        && !tracking.pin.as_ref().is_some_and(|pin| {
++            let committed: *const dyn HeapStore = &*store;
++            committed.cast::<()>() == pin.store_addr
++        })
++    {
++        return Err(StoreError::Unsupported(
++            "trial maps require same-store checkpoint",
++        ));
++    }
++    phase("map-edits-and-free-list");
+     store.commit(&batch)?;
++    phase("commit");
++    interp.acknowledge_trial_maps();
++    tracking.durable_trial_maps = trial_owners;
+     tracking.section_digests = Some(next_sections);
+     tracking.free_ack = interp.acknowledge_free_list();
+     tracking.free_len = batch.manifest.free_len;
+@@ -1239,6 +1289,7 @@
+                 ))
+             })?;
+     }
++    phase("acknowledge");
+     Ok(epoch)
+ }
+
+@@ -1309,6 +1360,7 @@
+     Ok(StoreSession {
+         interp,
+         tracking: StoreTracking {
++            durable_trial_maps: Default::default(),
+             snapshot_baseline,
+             gen_dirty: std::collections::BTreeSet::new(),
+             epoch: manifest.epoch,
+@@ -1393,6 +1445,41 @@
+     }
+ }
+
++impl<S: HeapStore> ironhorse_vm::trial_map::TrialMapSource for StorePageSource<S> {
++    fn by_key(
++        &self,
++        owner: u32,
++        key: ironhorse_vm::trial_map::TrialMapKey,
++    ) -> Option<ironhorse_vm::trial_map::TrialMapRow> {
++        self.store()
++            .trial_map_by_key(owner, key)
++            .unwrap_or_else(|error| raise_store_fault(error))
++    }
++
++    fn order_block(
++        &self,
++        owner: u32,
++        first: u32,
++        count: u32,
++    ) -> Vec<ironhorse_vm::trial_map::TrialMapRow> {
++        self.store()
++            .trial_map_order_block(owner, first, count)
++            .unwrap_or_else(|error| raise_store_fault(error))
++    }
++
++    fn visit_order(&self, owner: u32, visit: &mut dyn FnMut(ironhorse_vm::trial_map::TrialMapRow)) {
++        self.store()
++            .visit_trial_map_order(owner, visit)
++            .unwrap_or_else(|error| raise_store_fault(error));
++    }
++
++    fn by_ordinal(&self, owner: u32, ordinal: u32) -> ironhorse_vm::trial_map::TrialMapRow {
++        self.store()
++            .trial_map_by_ordinal(owner, ordinal)
++            .unwrap_or_else(|error| raise_store_fault(error))
++    }
++}
++
+ impl<S: HeapStore> ironhorse_vm::PageSource for StorePageSource<S> {
+     fn slot_page(&self, page: u32) -> Vec<ironhorse_vm::Slot> {
+         let bytes = match self.store().read_slot_page(page) {
+@@ -1437,14 +1524,26 @@
+ ) -> Result<StoreSession, StoreError> {
+     let crate::store::OpenedStore { manifest, small } =
+         crate::store::open_store(&*store.borrow(), expected_sig)?;
++    let trial_maps = store.borrow().trial_map_headers()?;
++    if trial_maps.iter().any(|header| {
++        small
++            .collections
++            .binary_search_by_key(&header.owner, |collection| collection.owner)
++            .is_ok()
++    }) {
++        return Err(StoreError::Snapshot(SnapshotError::Corrupt(
++            "trial map also present in COLL",
++        )));
++    }
+     // The small state's semantic bounds against the manifest's geometry,
+     // the gate the eager path runs inside `store_to_image`: a side-table
+     // reference out of range, or owned by a free slot, is refused before
+     // anything is restored. Heap records are checked as they fault.
+-    crate::image::check_small_state_bounds(
++    crate::image::check_small_state_bounds_with_trial_maps(
+         &small,
+         manifest.slot_count,
+         manifest.chunk_len as usize,
++        &trial_maps,
+     )
+     .map_err(StoreError::Snapshot)?;
+     let unbound = std::rc::Rc::new(std::cell::Cell::new(None));
+@@ -1463,7 +1562,7 @@
+             small.slot_free.clone(),
+             manifest.slot_live,
+             manifest.chunk_len as usize,
+-            source,
++            source.clone(),
+         )
+         .map_err(|_| StoreError::Snapshot(SnapshotError::Corrupt("invalid lazy arena metadata")))?;
+         let mut interp = Interp::begin_restore();
+@@ -1498,6 +1597,11 @@
+         // The ledger side tables ride the small state, so a LAZY resume
+         // restores them eagerly like everything else small — only arena
+         // rows fault on demand.
++        interp
++            .restore_trial_maps(&trial_maps, source.clone())
++            .map_err(|_| {
++                StoreError::Snapshot(SnapshotError::Corrupt("invalid trial map header"))
++            })?;
+         restore_side_tables(&mut interp, side_tables_from!(small)).map_err(StoreError::Snapshot)?;
+         let interp = finish_restore(interp).map_err(StoreError::Snapshot)?;
+         Ok((interp, backing_authority))
+@@ -1513,6 +1617,7 @@
+     Ok(StoreSession {
+         interp,
+         tracking: StoreTracking {
++            durable_trial_maps: trial_maps.iter().map(|header| header.owner).collect(),
+             snapshot_baseline,
+             gen_dirty: std::collections::BTreeSet::new(),
+             epoch: manifest.epoch,
+@@ -1634,6 +1739,11 @@
+     tracking: &mut StoreTracking,
+     store: &dyn HeapStore,
+ ) -> Result<u32, StoreError> {
++    if interp.has_trial_maps() || !tracking.durable_trial_maps.is_empty() {
++        return Err(StoreError::Unsupported(
++            "trial maps need page-ref projections",
++        ));
++    }
+     if !interp.is_quiescent() {
+         return Err(StoreError::MachineNotQuiescent);
+     }
+@@ -1744,6 +1854,11 @@
+     tracking: &mut StoreTracking,
+     store: &dyn HeapStore,
+ ) -> Result<u32, StoreError> {
++    if interp.has_trial_maps() || !tracking.durable_trial_maps.is_empty() {
++        return Err(StoreError::Unsupported(
++            "trial maps need page-ref projections",
++        ));
++    }
+     if !interp.is_quiescent() {
+         return Err(StoreError::MachineNotQuiescent);
+     }
+diff --git a/rust/engine/ironhorse-snapshot/src/snapshot_roster.rs b/rust/engine/ironhorse-snapshot/src/snapshot_roster.rs
+--- a/rust/engine/ironhorse-snapshot/src/snapshot_roster.rs
++++ b/rust/engine/ironhorse-snapshot/src/snapshot_roster.rs
+@@ -1263,7 +1263,9 @@
+                                 .binary_search_by_key(&r.iterable, |c| c.owner);
+                             let covered = match row {
+                                 Ok(k) => r.index as usize <= tables.collections[k].entries.len(),
+-                                Err(_) => false,
++                                Err(_) => tables.trial_maps.binary_search_by_key(
++                                    &r.iterable, |header| header.owner,
++                                ).is_ok_and(|at| r.index <= tables.trial_maps[at].count),
+                             };
+                             if !covered {
+                                 return Err(SnapshotError::Corrupt(
+diff --git a/rust/engine/ironhorse-snapshot/src/store.rs b/rust/engine/ironhorse-snapshot/src/store.rs
+--- a/rust/engine/ironhorse-snapshot/src/store.rs
++++ b/rust/engine/ironhorse-snapshot/src/store.rs
+@@ -1365,7 +1365,7 @@
+ /// stored row beyond the new geometry (a chunk arena may shrink across
+ /// a GC compaction; stale rows must not survive to satisfy a later,
+ /// larger geometry).
+-#[derive(Clone, Debug, PartialEq, Eq)]
++#[derive(Clone, Debug, PartialEq)]
+ pub struct CheckpointBatch {
+     /// The commit token of the store state this batch was computed
+     /// against ([`CommitToken::ZERO`] for the epoch-1 full write into an
+@@ -1376,6 +1376,8 @@
+     pub manifest: StoreManifest,
+     /// Full encoded [`SmallState`] when `small_updates` is absent.
+     pub small: Vec<u8>,
++    pub trial_map_updates: Vec<ironhorse_vm::trial_map::TrialMapUpdate>,
++    pub retired_trial_maps: Vec<u32>,
+     /// Sparse section replacements. When present, `small` must be empty.
+     /// Omission preserves a section; an explicit empty payload replaces it.
+     pub small_updates: Option<Vec<crate::store_sections::SectionUpdate>>,
+@@ -1406,7 +1408,7 @@
+
+ impl<'a> VerifiedCommit<'a> {
+     /// Consume admission, yielding the immutable batch.
+-    pub fn batch(self) -> &'a CheckpointBatch {
++    pub fn batch(&self) -> &'a CheckpointBatch {
+         self.batch
+     }
+ }
+@@ -1426,6 +1428,13 @@
+     /// store is trusted (the store-seam design's trust model), and the
+     /// succession check pairs the batch with the stored state by its token.
+     fn commit(&mut self, batch: &CheckpointBatch) -> Result<(), StoreError> {
++        if (!batch.trial_map_updates.is_empty() || !batch.retired_trial_maps.is_empty())
++            && self.trial_map_headers()?.is_empty()
++        {
++            return Err(StoreError::Unsupported(
++                "trial map commit without an indexed map store",
++            ));
++        }
+         self.commit_verified(&mut |stored| {
+             check_succession(stored, batch)?;
+             check_batch(stored, batch).map_err(reject_batch)?;
+@@ -1463,6 +1472,41 @@
+         .hashes())
+     }
+     /// The raw bytes of slot page `page`.
++    fn trial_map_headers(
++        &self,
++    ) -> Result<Vec<ironhorse_vm::trial_map::TrialMapHeader>, StoreError> {
++        Ok(Vec::new())
++    }
++    fn trial_map_by_key(
++        &self,
++        _owner: u32,
++        _key: ironhorse_vm::trial_map::TrialMapKey,
++    ) -> Result<Option<ironhorse_vm::trial_map::TrialMapRow>, StoreError> {
++        Err(StoreError::Unsupported("trial map storage"))
++    }
++    fn trial_map_order_block(
++        &self,
++        _owner: u32,
++        _first: u32,
++        _count: u32,
++    ) -> Result<Vec<ironhorse_vm::trial_map::TrialMapRow>, StoreError> {
++        Err(StoreError::Unsupported("trial map storage"))
++    }
++    fn visit_trial_map_order(
++        &self,
++        _owner: u32,
++        _visit: &mut dyn FnMut(ironhorse_vm::trial_map::TrialMapRow),
++    ) -> Result<(), StoreError> {
++        Err(StoreError::Unsupported("trial map storage"))
++    }
++    fn trial_map_by_ordinal(
++        &self,
++        _owner: u32,
++        _ordinal: u32,
++    ) -> Result<ironhorse_vm::trial_map::TrialMapRow, StoreError> {
++        Err(StoreError::Unsupported("trial map storage"))
++    }
++
+     fn read_slot_page(&self, page: u32) -> Result<Vec<u8>, StoreError>;
+     /// The raw bytes of chunk extent `ext`.
+     fn read_chunk_extent(&self, ext: u32) -> Result<Vec<u8>, StoreError>;
+@@ -2096,6 +2140,8 @@
+         })
+         .collect();
+     CheckpointBatch {
++        trial_map_updates: Vec::new(),
++        retired_trial_maps: Vec::new(),
+         prev_token,
+         manifest,
+         small: small_bytes,
+@@ -2303,6 +2349,11 @@
+     store: &dyn HeapStore,
+     manifest: &StoreManifest,
+ ) -> Result<MachineImage, StoreError> {
++    if !store.trial_map_headers()?.is_empty() {
++        return Err(StoreError::Unsupported(
++            "trial map image export or eager restore",
++        ));
++    }
+     // Schema gate first: an older store needs migrating, and its small
+     // state would not decode under the current section layout.
+     // `root_hash` and `export_to_container` ride this path, so they must
+diff --git a/rust/engine/ironhorse-snapshot/src/store_file.rs b/rust/engine/ironhorse-snapshot/src/store_file.rs
+--- a/rust/engine/ironhorse-snapshot/src/store_file.rs
++++ b/rust/engine/ironhorse-snapshot/src/store_file.rs
+@@ -867,6 +867,8 @@
+         let prev = store.manifest().unwrap().token;
+         let full = image_to_batch_unchecked(&changed, 2, prev);
+         let one_page = CheckpointBatch {
++            trial_map_updates: Vec::new(),
++            retired_trial_maps: Vec::new(),
+             prev_token: prev,
+             manifest: full.manifest.clone(),
+             small: full.small.clone(),
+diff --git a/rust/engine/ironhorse-snapshot/src/stored_slots.rs b/rust/engine/ironhorse-snapshot/src/stored_slots.rs
+--- a/rust/engine/ironhorse-snapshot/src/stored_slots.rs
++++ b/rust/engine/ironhorse-snapshot/src/stored_slots.rs
+@@ -516,7 +516,7 @@
+
+         impl VisitSlots for crate::image::BoundsTables<'_> {
+             fn visit(&self, f: &mut dyn FnMut(&Slot)) {
+-                let Self { $($($bounds_field,)?) * } = self;
++                let Self { $($($bounds_field,)?) * .. } = self;
+                 $($(visit_payload!($visit, *$bounds_field, f);)?) *
+             }
+         }
+diff --git a/rust/engine/ironhorse-snapshot/tests/store_hardening.rs b/rust/engine/ironhorse-snapshot/tests/store_hardening.rs
+--- a/rust/engine/ironhorse-snapshot/tests/store_hardening.rs
++++ b/rust/engine/ironhorse-snapshot/tests/store_hardening.rs
+@@ -322,6 +322,8 @@
+             .filter(|(i, bytes)| store.read_free_seg(*i).ok().as_ref() != Some(bytes))
+             .collect();
+     CheckpointBatch {
++        trial_map_updates: Vec::new(),
++        retired_trial_maps: Vec::new(),
+         prev_token,
+         manifest,
+         small: small_bytes,
+diff --git a/rust/engine/ironhorse-vm/src/bulk.rs b/rust/engine/ironhorse-vm/src/bulk.rs
+--- a/rust/engine/ironhorse-vm/src/bulk.rs
++++ b/rust/engine/ironhorse-vm/src/bulk.rs
+@@ -524,6 +524,7 @@
+ pub(crate) struct CollectionData {
+     pub(crate) kind: CollKind,
+     entries: Vec<CollEntry>,
++    pub(crate) trial: Option<crate::trial_map::TrialMap>,
+     live_count: usize,
+     /// The sequence number the next appended entry takes.
+     next_seq: u64,
+@@ -548,6 +549,7 @@
+         CollectionData {
+             kind,
+             entries: Vec::new(),
++            trial: None,
+             live_count: 0,
+             next_seq: 0,
+             index: std::cell::RefCell::default(),
+@@ -556,6 +558,17 @@
+         }
+     }
+
++    pub(crate) fn from_trial(
++        header: crate::trial_map::TrialMapHeader,
++        source: std::rc::Rc<dyn crate::trial_map::TrialMapSource>,
++    ) -> Self {
++        let mut map = Self::new(CollKind::Map, header.table_length);
++        map.live_count = header.count as usize;
++        map.next_seq = u64::from(header.count);
++        map.trial = Some(crate::trial_map::TrialMap::new(header.owner, source));
++        map
++    }
++
+     /// The clear-generation a cursor captures at creation; see the
+     /// field doc.
+     pub(crate) fn generation(&self) -> u32 {
+@@ -564,7 +577,9 @@
+
+     /// The physical list length, tombstones included.
+     pub(crate) fn physical_len(&self) -> usize {
+-        self.entries.len()
++        self.trial
++            .as_ref()
++            .map_or(self.entries.len(), |_| self.live_count)
+     }
+
+     /// The live entries in insertion order (what `size`, `forEach`,
+@@ -586,6 +601,9 @@
+     /// The value half of the live entry at physical index `at`, which the
+     /// caller found with [`Self::find`].
+     pub(crate) fn value_at(&self, at: usize) -> Slot {
++        if let Some(trial) = &self.trial {
++            return trial.at(at as u32).value;
++        }
+         self.entries[at].kv.expect("value_at on tombstone").1
+     }
+
+@@ -606,6 +624,15 @@
+     /// The next live entry at or after `cursor`, advancing it past that
+     /// entry; `None` (with the cursor past every current entry) at the end.
+     pub(crate) fn next_live(&self, cursor: &mut CollCursor) -> Option<(Slot, Slot)> {
++        if let Some(trial) = &self.trial {
++            if cursor.seq >= self.next_seq {
++                return None;
++            }
++            let row = trial.ordered_at(cursor.seq as u32);
++            cursor.seq += 1;
++            cursor.hint = cursor.seq as u32;
++            return Some((row.key, row.value));
++        }
+         let mut at = self.cursor_position(cursor);
+         while let Some(entry) = self.entries.get(at) {
+             if let Some(kv) = entry.kv {
+@@ -623,6 +650,9 @@
+     /// How many live entries precede `cursor`: its position in the
+     /// compacted list a snapshot writes.
+     pub(crate) fn live_ordinal(&self, cursor: &CollCursor) -> u32 {
++        if self.trial.is_some() {
++            return cursor.seq as u32;
++        }
+         let end = self.cursor_position(cursor);
+         self.entries[..end]
+             .iter()
+@@ -640,6 +670,9 @@
+         mut canonicalize: impl FnMut(&Slot) -> CollKey,
+         mut same: impl FnMut(&Slot) -> bool,
+     ) -> Option<usize> {
++        if let Some(trial) = &self.trial {
++            return trial.find(*key);
++        }
+         let mut guard = self.index.borrow_mut();
+         let index = &mut *guard;
+         let pending = self.entries.len() - index.keys.len();
+@@ -699,6 +732,16 @@
+             0
+         };
+         chunks.reserve_side(growth);
++        if let Some(trial) = &mut self.trial {
++            trial.write(crate::trial_map::TrialMapRow {
++                ordinal: self.next_seq as u32,
++                key,
++                value,
++            });
++            self.next_seq += 1;
++            self.live_count += 1;
++            return;
++        }
+         if !self.grow_for_push() {
+             chunks.release_side(growth);
+             crate::value::host_allocation_failed();
+@@ -730,6 +773,13 @@
+     /// `at`. The caller found `at` via the key index, so a
+     /// tombstone here is a logic error.
+     pub(crate) fn set_entry_value(&mut self, at: usize, value: Slot, refs: &mut SideRefCounts) {
++        if let Some(trial) = &mut self.trial {
++            trial.write(crate::trial_map::TrialMapRow {
++                value,
++                ..trial.at(at as u32)
++            });
++            return;
++        }
+         refs.add_slot(&value);
+         let entry = self.entries[at]
+             .kv
+diff --git a/rust/engine/ironhorse-vm/src/compartment.rs b/rust/engine/ironhorse-vm/src/compartment.rs
+--- a/rust/engine/ironhorse-vm/src/compartment.rs
++++ b/rust/engine/ironhorse-vm/src/compartment.rs
+@@ -1249,6 +1249,9 @@
+             .map_err(|_| Halt::MachineBusy)?;
+         machine.prepare_collection()?;
+         let stats = machine.collect_garbage().map_err(|error| match error {
++            crate::gc::GcAdmissionError::TrialMapUnsupported => {
++                Halt::EngineInvariant("gc:trial-map")
++            }
+             crate::gc::GcAdmissionError::NotQuiescent => Halt::MachineBusy,
+             crate::gc::GcAdmissionError::PreviousCollectionFailed => {
+                 Halt::EngineInvariant("gc:previous-collection-failed")
+diff --git a/rust/engine/ironhorse-vm/src/gc.rs b/rust/engine/ironhorse-vm/src/gc.rs
+--- a/rust/engine/ironhorse-vm/src/gc.rs
++++ b/rust/engine/ironhorse-vm/src/gc.rs
+@@ -26,12 +26,14 @@
+     NotQuiescent,
+     /// A previous collector failure permanently disqualified this machine.
+     PreviousCollectionFailed,
++    TrialMapUnsupported,
+ }
+
+ impl std::fmt::Display for GcAdmissionError {
+     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+         f.write_str(match self {
+             Self::NotQuiescent => "collection requires a quiescent machine",
++            Self::TrialMapUnsupported => "trial map collection is outside the profile",
+             Self::PreviousCollectionFailed => "collection after failed garbage collection",
+         })
+     }
+diff --git a/rust/engine/ironhorse-vm/src/interp/gc.rs b/rust/engine/ironhorse-vm/src/interp/gc.rs
+--- a/rust/engine/ironhorse-vm/src/interp/gc.rs
++++ b/rust/engine/ironhorse-vm/src/interp/gc.rs
+@@ -323,6 +323,9 @@
+     /// Requires quiescence in addition to the caller's reachability proof.
+     /// Admission refusal occurs before any mutation, including dirty flags.
+     pub fn free_pages(&mut self, pages: &[u32]) -> Result<u32, crate::gc::GcAdmissionError> {
++        if self.has_trial_maps() {
++            return Err(crate::gc::GcAdmissionError::TrialMapUnsupported);
++        }
+         use crate::value::{SlotIndex, SLOTS_PER_PAGE};
+         self.admit_collection()?;
+         self.gc_failed = true;
+diff --git a/rust/engine/ironhorse-vm/src/interp/gc_tables.rs b/rust/engine/ironhorse-vm/src/interp/gc_tables.rs
+--- a/rust/engine/ironhorse-vm/src/interp/gc_tables.rs
++++ b/rust/engine/ironhorse-vm/src/interp/gc_tables.rs
+@@ -570,6 +570,11 @@
+         $emit! {
+             // Full tracing keeps weak entries only through ephemerons. The partial
+             // collector conservatively pins their pages through SideRefCounts.
++            if $full {
++                if let Some(indexed) = &$row.trial {
++                    indexed.visit_references(&mut *$visit);
++                }
++            }
+             if !$full || matches!($row.kind, CollKind::Map | CollKind::Set) {
+                 for (k, v) in $row.live_entries() {
+                     k.each_ref_slot(&mut *$visit);
+diff --git a/rust/engine/ironhorse-vm/src/interp/natives/collection.rs b/rust/engine/ironhorse-vm/src/interp/natives/collection.rs
+--- a/rust/engine/ironhorse-vm/src/interp/natives/collection.rs
++++ b/rust/engine/ironhorse-vm/src/interp/natives/collection.rs
+@@ -80,6 +80,12 @@
+         {
+             return Err(self.collection_brand_error(expected_kind, true));
+         }
++        let trial = self.collections[&inst].trial.is_some();
++        if trial && m == NativeMethod::MapDelete {
++            return Err(Step::Host(Halt::EngineInvariant(
++                "trial map: delete is outside the profile",
++            )));
++        }
+         let weak = matches!(kind, CollKind::WeakMap | CollKind::WeakSet);
+         match m {
+             NativeMethod::MapSet | NativeMethod::WeakMapSet => {
+@@ -91,6 +97,14 @@
+                 let key = self.normalize_coll_key(arg0);
+                 if weak && key.kind != Kind::Reference {
+                     return Err(self.catchable_type_error_msg("key: not an object".into()));
++                }
++                if trial
++                    && (crate::trial_map::trial_map_key(key).is_none()
++                        || !crate::trial_map::trial_map_value_allowed(val))
++                {
++                    return Err(Step::Host(Halt::EngineInvariant(
++                        "trial map: unsupported key/value",
++                    )));
+                 }
+                 match self.collection_find(inst, &key) {
+                     Some(p) => {
+@@ -2562,6 +2576,12 @@
+             Some(i) if self.collections[&i].kind == expected_kind => i,
+             _ => return Err(self.collection_brand_error(expected_kind, false)),
+         };
++        if self.collections[&inst].trial.is_some() {
++            return Err(Step::Host(Halt::EngineInvariant(
++                "trial map: getOrInsert is outside the profile",
++            )));
++        }
++
+         if self.slots.get(inst).flag & XS_DONT_MODIFY_FLAG != 0 {
+             return Err(self.collection_brand_error(expected_kind, true));
+         }
+diff --git a/rust/engine/ironhorse-vm/src/interp/natives/dispatch.rs b/rust/engine/ironhorse-vm/src/interp/natives/dispatch.rs
+--- a/rust/engine/ironhorse-vm/src/interp/natives/dispatch.rs
++++ b/rust/engine/ironhorse-vm/src/interp/natives/dispatch.rs
+@@ -5750,6 +5750,11 @@
+                     if self.slots.get(inst).flag & XS_DONT_MODIFY_FLAG != 0 {
+                         return Err(self.collection_brand_error(expected, true));
+                     }
++                    if self.collections[&inst].trial.is_some() {
++                        return Err(Step::Host(Halt::EngineInvariant(
++                            "trial map: clear is outside the profile",
++                        )));
++                    }
+                     self.meter.tick_raw(COLLECTION_CLEAR_FRAME_METERING);
+                     self.collections
+                         .get_mut(&inst)
+diff --git a/rust/engine/ironhorse-vm/src/interp/persist.rs b/rust/engine/ironhorse-vm/src/interp/persist.rs
+--- a/rust/engine/ironhorse-vm/src/interp/persist.rs
++++ b/rust/engine/ironhorse-vm/src/interp/persist.rs
+@@ -458,6 +458,7 @@
+         let mut out: Vec<CollectionSnapshot> = self
+             .collections
+             .iter()
++            .filter(|(_, c)| c.trial.is_none())
+             .map(|(owner, c)| {
+                 (
+                     owner.0,
+@@ -555,7 +556,39 @@
+     /// `non_persisting_functions`; free-listed owners are skipped.
+     /// `pending_row_gates.rs` and `persist_gates.rs` exercise these refusals.
+     pub fn stored_unpersistable_row(&self) -> Option<&'static str> {
++        if self.has_trial_maps() {
++            return Some("indexed trial maps require the bound store");
++        }
+         self.stored_unpersistable_row_inner(false)
++    }
++
++    pub fn has_trial_maps(&self) -> bool {
++        self.collections.values().any(|map| map.trial.is_some())
++    }
++
++    pub fn trial_map_owners(&self) -> std::collections::BTreeSet<u32> {
++        self.collections
++            .iter()
++            .filter_map(|(owner, map)| map.trial.as_ref().map(|_| owner.0))
++            .collect()
++    }
++
++    pub fn trial_map_updates(&self) -> Vec<crate::trial_map::TrialMapUpdate> {
++        let mut results: Vec<_> = self
++            .collections
++            .values()
++            .filter_map(|map| map.trial.as_ref()?.update(map.live_len(), map.table_length))
++            .collect();
++        results.sort_unstable_by_key(|update| update.header.owner);
++        results
++    }
++
++    pub fn acknowledge_trial_maps(&mut self) {
++        for map in self.collections.values_mut() {
++            if let Some(trial) = &mut map.trial {
++                trial.acknowledge();
++            }
++        }
+     }
+
+     /// The checkpoint form: identical, except the heap walk covers only
+@@ -759,7 +792,13 @@
+             return Some("a stored reference to a non-persisted native function");
+         }
+
+-        if self.persisted_holders_contain(&names, &|i| doomed.contains(&i)) {
++        if self
++            .trial_map_updates()
++            .iter()
++            .flat_map(|update| &update.rows)
++            .any(|row| names(&row.key) || names(&row.value))
++            || self.persisted_holders_contain(&names, &|i| doomed.contains(&i))
++        {
+             return Some("a stored reference to a non-persisted native function");
+         }
+         None
+diff --git a/rust/engine/ironhorse-vm/src/interp/restore.rs b/rust/engine/ironhorse-vm/src/interp/restore.rs
+--- a/rust/engine/ironhorse-vm/src/interp/restore.rs
++++ b/rust/engine/ironhorse-vm/src/interp/restore.rs
+@@ -585,6 +585,33 @@
+         self.failed = result.err();
+         result
+     }
++    pub fn restore_trial_maps(
++        &mut self,
++        headers: &[crate::trial_map::TrialMapHeader],
++        source: std::rc::Rc<dyn crate::trial_map::TrialMapSource>,
++    ) -> Result<(), RestoreError> {
++        const ROW: &str = "trial map";
++        self.interp
++            .validate_restore_owners(headers.iter().map(|row| row.owner), ROW)?;
++        for &header in headers {
++            let owner = crate::SlotIndex(header.owner);
++            if self.interp.slots.get(owner).kind != crate::Kind::Instance
++                || !header.table_length.is_power_of_two()
++                || header.table_length > 1024 * 1024
++                || self.interp.collections.contains_key(&owner)
++            {
++                return Err(RestoreError {
++                    row: ROW,
++                    reason: "malformed trial header",
++                });
++            }
++            let data = crate::bulk::CollectionData::from_trial(header, source.clone());
++            self.interp.collections.insert(owner, data);
++        }
++        self.interp.rederive_side_reserved();
++        Ok(())
++    }
++
+     pub fn restore_bulk_side_tables(
+         &mut self,
+         arrays: Vec<ArraySnapshot>,
+diff --git a/rust/engine/ironhorse-vm/src/lib.rs b/rust/engine/ironhorse-vm/src/lib.rs
+--- a/rust/engine/ironhorse-vm/src/lib.rs
++++ b/rust/engine/ironhorse-vm/src/lib.rs
+@@ -302,3 +302,5 @@
+         assert!(!Halt::Return.is_panic());
+     }
+ }
++
++pub mod trial_map;
+diff --git a/rust/engine/ironhorse-vm/src/trial_map.rs b/rust/engine/ironhorse-vm/src/trial_map.rs
+new file mode 100644
+--- /dev/null
++++ b/rust/engine/ironhorse-vm/src/trial_map.rs
+@@ -0,0 +1,200 @@
++//! Experimental native storage seam for append-ordered strong Maps.
++//! Keys are Number or object identity. Entry slots cannot hold chunk offsets.
++use std::cell::{Cell, RefCell};
++use std::collections::BTreeMap;
++use std::rc::Rc;
++
++use crate::bulk::CollKey;
++use crate::{Kind, Payload, Slot};
++
++pub type TrialMapKey = [u8; 9];
++
++pub fn trial_map_key(slot: Slot) -> Option<TrialMapKey> {
++    let class = match (slot.kind, slot.value) {
++        (Kind::Integer, Payload::Integer(n)) => CollKey::Number(f64::from(n).to_bits()),
++        (Kind::Number, Payload::Number(n)) => {
++            let bits = if n == 0.0 {
++                0
++            } else {
++                crate::value::canonicalize_nan(n).to_bits()
++            };
++            CollKey::Number(bits)
++        }
++        (Kind::Reference, Payload::Reference(index)) => CollKey::Reference(index),
++        _ => return None,
++    };
++    key_of_class(class)
++}
++
++fn key_of_class(class: CollKey) -> Option<TrialMapKey> {
++    let (tag, payload) = match class {
++        CollKey::Number(bits) => (0, bits),
++        CollKey::Reference(index) => (1, u64::from(index.0)),
++        _ => return None,
++    };
++    let mut bytes = [tag; 9];
++    bytes[1..].copy_from_slice(&payload.to_be_bytes());
++    Some(bytes)
++}
++
++pub fn trial_map_value_allowed(value: Slot) -> bool {
++    matches!(
++        (value.kind, value.value),
++        (Kind::Integer, Payload::Integer(_))
++            | (Kind::Number, Payload::Number(_))
++            | (Kind::Boolean, Payload::Boolean(_))
++            | (Kind::Null | Kind::Undefined, Payload::None)
++            | (Kind::Reference, Payload::Reference(_))
++    )
++}
++
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub struct TrialMapHeader {
++    pub owner: u32,
++    pub count: u32,
++    pub table_length: u32,
++}
++
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub struct TrialMapRow {
++    pub ordinal: u32,
++    pub key: Slot,
++    pub value: Slot,
++}
++
++#[derive(Clone, Debug, PartialEq)]
++pub struct TrialMapUpdate {
++    pub header: TrialMapHeader,
++    pub rows: Vec<TrialMapRow>,
++}
++
++pub trait TrialMapSource {
++    fn by_key(&self, owner: u32, key: TrialMapKey) -> Option<TrialMapRow>;
++    fn by_ordinal(&self, owner: u32, ordinal: u32) -> TrialMapRow;
++    fn order_block(&self, owner: u32, first: u32, count: u32) -> Vec<TrialMapRow>;
++    fn visit_order(&self, owner: u32, visit: &mut dyn FnMut(TrialMapRow));
++}
++
++pub(crate) struct TrialMap {
++    owner: u32,
++    source: Rc<dyn TrialMapSource>,
++    // One point result bridges the existing find/value_at interface.
++    last: Cell<Option<TrialMapRow>>,
++    order_page: Option<RefCell<Vec<TrialMapRow>>>,
++    // Both indexes cover edits since the last acknowledged checkpoint.
++    keys: BTreeMap<TrialMapKey, u32>,
++    edits: BTreeMap<u32, TrialMapRow>,
++}
++
++impl std::fmt::Debug for TrialMap {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.debug_struct("TrialMap")
++            .field("owner", &self.owner)
++            .finish_non_exhaustive()
++    }
++}
++
++impl TrialMap {
++    pub(crate) fn new(owner: u32, source: Rc<dyn TrialMapSource>) -> Self {
++        Self {
++            owner,
++            source,
++            last: Cell::new(None),
++            order_page: std::env::var_os("IRONHORSE_MAP_TRIAL_ORDER_BLOCK")
++                .is_some()
++                .then(RefCell::default),
++            keys: BTreeMap::new(),
++            edits: BTreeMap::new(),
++        }
++    }
++
++    pub(crate) fn find(&self, class: CollKey) -> Option<usize> {
++        let key = key_of_class(class)?;
++        if let Some(&ordinal) = self.keys.get(&key) {
++            return Some(ordinal as usize);
++        }
++        let row = self.source.by_key(self.owner, key)?;
++        self.last.set(Some(row));
++        Some(row.ordinal as usize)
++    }
++
++    pub(crate) fn at(&self, ordinal: u32) -> TrialMapRow {
++        if let Some(&row) = self.edits.get(&ordinal) {
++            return row;
++        }
++        if let Some(row) = self.last.get().filter(|row| row.ordinal == ordinal) {
++            return row;
++        }
++        self.source.by_ordinal(self.owner, ordinal)
++    }
++
++    pub(crate) fn ordered_at(&self, ordinal: u32) -> TrialMapRow {
++        if let Some(&row) = self.edits.get(&ordinal) {
++            return row;
++        }
++        let Some(page) = &self.order_page else {
++            return self.at(ordinal);
++        };
++        let mut page = page.borrow_mut();
++        let slot = page
++            .first()
++            .and_then(|first| ordinal.checked_sub(first.ordinal));
++        if let Some(&row) = slot.and_then(|slot| page.get(slot as usize)) {
++            assert_eq!(row.ordinal, ordinal);
++            return row;
++        }
++        *page = self.source.order_block(self.owner, ordinal, 64);
++        let row = *page.first().expect("the ordered Map position must exist");
++        assert_eq!(row.ordinal, ordinal);
++        row
++    }
++
++    pub(crate) fn write(&mut self, row: TrialMapRow) {
++        self.keys.insert(
++            trial_map_key(row.key).expect("admitted trial key"),
++            row.ordinal,
++        );
++        self.edits.insert(row.ordinal, row);
++    }
++
++    pub(crate) fn update(&self, count: usize, table_length: u32) -> Option<TrialMapUpdate> {
++        (!self.edits.is_empty()).then(|| TrialMapUpdate {
++            header: TrialMapHeader {
++                owner: self.owner,
++                count: count.try_into().expect("trial count"),
++                table_length,
++            },
++            rows: self.edits.values().copied().collect(),
++        })
++    }
++
++    pub(crate) fn visit_references(&self, visit: &mut dyn FnMut(crate::SlotIndex)) {
++        let mut visited = 0;
++        let mut visit_row = |row: TrialMapRow| {
++            row.key.each_ref_slot(&mut *visit);
++            row.value.each_ref_slot(&mut *visit);
++        };
++        self.source.visit_order(self.owner, &mut |original| {
++            assert_eq!(original.ordinal, visited);
++            visited += 1;
++            visit_row(
++                self.edits
++                    .get(&original.ordinal)
++                    .copied()
++                    .unwrap_or(original),
++            );
++        });
++        for &appended in self.edits.range(visited..).map(|(_, row)| row) {
++            visit_row(appended);
++        }
++    }
++
++    pub(crate) fn acknowledge(&mut self) {
++        self.edits.clear();
++        self.keys.clear();
++        self.last.set(None);
++        if let Some(page) = &mut self.order_page {
++            page.get_mut().clear();
++        }
++    }
++}
