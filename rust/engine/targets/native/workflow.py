@@ -263,6 +263,8 @@ DELIVERY_CASES = {
     "publication::tests::publication_crash_before_and_after_commit",
     "publication::tests::publication_faults_and_disposition",
 }
+GUEST_ROOT_SMALL = "persisted_guest_root_preserves_indexed_map_identity_after_reopen"
+GUEST_ROOT_LARGE = "million_entry_guest_root_preserves_indexed_map_identity_after_reopen"
 MAP_CONTROL_SUITES = {
     "interp/restore.rs": {
         "interp::restore::tests::successor_cursor_restore_checks_issuer_owner_and_live_fence_without_seeking",
@@ -327,7 +329,7 @@ MAP_CONTROL_SUITES = {
         "retained_history_ceiling_and_capacity_are_checked_before_debit",
     },
     "ironhorse_indexed_wake": {"indexed_wake_matrix"},
-    "ironhorse_reference_wake": {"reference_wake_matrix"},
+    "ironhorse_reference_wake": {"reference_wake_matrix", GUEST_ROOT_SMALL, GUEST_ROOT_LARGE},
     "publication-unit": {
         "publication::indexed_tests::indexed_bootstrap_stamp_and_seed_cross_commit_together",
         "publication::indexed_tests::mutable_reattachment_refreshes_geometry_after_an_uncertain_commit",
@@ -660,6 +662,11 @@ def audit_recipe(recipe, owned, witness_modes=MODES, review=None):
     require({name for names in map_controls for name in names} ==
             recipe["map_controls"].keys() == map_cases and all(map_controls),
             "required Map controls missing or mapped differently")
+    for case in (GUEST_ROOT_SMALL, GUEST_ROOT_LARGE):
+        require({req for req, obligation in requirements.items()
+                 if case in obligation.get("map_controls", [])} ==
+                {"IH-MAP-KEY-1", "IH-WAKE-ACCOUNTING-1", "IH-WAKE-RELEASE-1"},
+                f"{case}: incorrect guest root witness mapping")
     mappings = {**owned, **(review or {})}
     for path, mapping in mappings.items():
         ids = mapping["requirements"]
@@ -721,8 +728,9 @@ def audit_map_control(name, witness):
             "case": name, "features": ["native-delivery"],
             "lock": "Cargo.lock", "manifest": "Cargo.toml", "package": "endo",
             "source": f"rust/endo/tests/{suite}.rs", "suite": suite,
-            "ignored": True, "release": True,
         }
+        if name != GUEST_ROOT_SMALL:
+            expected.update(ignored=True, release=True)
     elif suite in ("publication-unit", "mutable-unit"):
         module = "publication" if suite == "publication-unit" else "mutable_map"
         expected = {

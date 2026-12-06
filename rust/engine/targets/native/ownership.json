@@ -2056,7 +2056,8 @@
         "IH-WAKE-ACCOUNTING-1",
         "IH-WAKE-FIXTURE-1",
         "IH-WAKE-POINT-1",
-        "IH-WAKE-QUIET-1"
+        "IH-WAKE-QUIET-1",
+        "IH-WAKE-RELEASE-1"
       ]
     },
     "rust/engine/ironhorse-runtime/tests/runtime_compile_meter.rs": {

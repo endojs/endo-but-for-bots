@@ -37,7 +37,9 @@
         "reference_wake_matrix",
         "same_value_zero_and_identity_survive_cold_resume",
         "store::tests::sparse_publication_preserves_unchanged_edge_allocations",
-        "value::dirty_tests::point_slot_fault_isolates_reads_from_neighbor_records"
+        "value::dirty_tests::point_slot_fault_isolates_reads_from_neighbor_records",
+        "persisted_guest_root_preserves_indexed_map_identity_after_reopen",
+        "million_entry_guest_root_preserves_indexed_map_identity_after_reopen"
       ]
     },
     "IH-WAKE-QUIET-1": {
@@ -71,7 +73,9 @@
         "same_value_zero_and_identity_survive_cold_resume",
         "selected_corruption_and_source_faults_preserve_state",
         "selected_range_and_neighbor_queries_preserve_wide_ordinals_and_faults",
-        "store::tests::resident_reference_selection_rejects_invalid_locators"
+        "store::tests::resident_reference_selection_rejects_invalid_locators",
+        "persisted_guest_root_preserves_indexed_map_identity_after_reopen",
+        "million_entry_guest_root_preserves_indexed_map_identity_after_reopen"
       ]
     },
     "IH-MAP-EDIT-1": {
@@ -246,7 +250,9 @@
         "indexed::map_pub_wake",
         "indexed::point_publication_leaves_index_rows_clean",
         "indexed_reconcile::indexed_reconciliation_freezes_on_inconsistent_selected_batch",
-        "indexed_wake_matrix"
+        "indexed_wake_matrix",
+        "persisted_guest_root_preserves_indexed_map_identity_after_reopen",
+        "million_entry_guest_root_preserves_indexed_map_identity_after_reopen"
       ]
     }
   },
@@ -1041,6 +1047,19 @@
       "source": "rust/engine/ironhorse-vm/tests/number_overlay.rs",
       "suite": "number_overlay"
     },
+    "million_entry_guest_root_preserves_indexed_map_identity_after_reopen": {
+      "features": [
+        "native-delivery"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_reference_wake.rs",
+      "suite": "ironhorse_reference_wake",
+      "ignored": true,
+      "release": true,
+      "case": "million_entry_guest_root_preserves_indexed_map_identity_after_reopen"
+    },
     "mutable_catalog_and_backings_are_explicit": {
       "case": "mutable_catalog_and_backings_are_explicit",
       "features": [
@@ -1195,6 +1214,17 @@
       "package": "ironhorse-store-sqlite",
       "source": "rust/endo/ironhorse-store-sqlite/tests/indexed_publication.rs",
       "suite": "indexed_publication"
+    },
+    "persisted_guest_root_preserves_indexed_map_identity_after_reopen": {
+      "features": [
+        "native-delivery"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_reference_wake.rs",
+      "suite": "ironhorse_reference_wake",
+      "case": "persisted_guest_root_preserves_indexed_map_identity_after_reopen"
     },
     "publication::indexed_tests::indexed_bootstrap_stamp_and_seed_cross_commit_together": {
       "case": "publication::indexed_tests::indexed_bootstrap_stamp_and_seed_cross_commit_together",
