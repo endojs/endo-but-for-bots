@@ -16,7 +16,7 @@ Use the [specification](spec/nodes/native-uint8array-harden.md) for the pilot co
 | M0 | Upstream baseline recorded | [Native evidence](targets/native/evidence/README.md) covers the paired workloads, rollback, Map, strict Script and application results. Full-profile ratchets and idle-machine limits remain open. |
 | M1 | Operational for the pilot | [Trace](targets/native/evidence/impact-integrity.json) connects owned paths, requirements and tests. The gate rejects stale, empty and misidentified runs. Independent qualification is open. |
 | M2 | [Experimental U1 pilot passes](targets/native/evidence/native-hardening.md) | Both 100 MiB shapes publish and reopen. M3 adds consumer rollback. Complete scratch and resumed work accounting and independent qualification remain open. |
-| M3 | [94 native delivery checks verified](targets/native/evidence/m3/README.md#relinking-known-names) | Grouped rollback, process-kill recovery, exact async prices, combined sort and discovery prices, and closure-independent admission pass. Independent qualification and physical bounds for restore, relink and interruption remain open. |
+| M3 | [97 native delivery checks verified](targets/native/evidence/m3/README.md#split-publication-crash-control) | The tested consumer preserves a staged prefix, publishes heap and outbox together, and detects a deliberately split commit. Independent qualification of one meter and physical bounds for restore, relink and interruption remain open. |
 | M4 | [Object keys and values](targets/native/evidence/m4/README.md#object-keys-and-values) pass 103 checks, including 16 object probes and 38 Number probes in fresh processes | Resolve startup and physical accounting, then verify typed pin recovery and exact tracing through publication. |
 | M5 | [Compiler-free literal trial](targets/native/evidence/m5/README.md) passed 81 frozen admission cases | Verify portable code admission and resume compartments, shared captures, pending promises and async frames with identical behavior and fuel. |
 | M6 | Pending | Complete logical GC before explicit consumer-requested cleanup. Keep fuel and reachability invariant under optional physical reclamation. |
@@ -40,6 +40,22 @@ migration that can read them.
 
 ## Next change
 
+The native consumer demonstrates the handoff's M3 transaction outcome on the tested profile.
+It publishes only on request after quiescence, preserves A when B runs out of
+fuel, and recovers the input frontier and ordered output together after a crash.
+The [split publication control](targets/native/evidence/m3/README.md#split-publication-crash-control)
+shows that the reader detects a missing outbox even when the guest heap and cursor
+already reflect both inputs.
+
+The next qualification step is to bound work between meter checks on one selected catalog.
+Start with [iterator readiness and ordinary method lookup](spec/registries/native-combined-source-work.md#remaining-qualification-work).
+Hold the Array and its output fixed while varying the prototype chain.
+Measure visits before the next check in the locked consumer.
+Compare warm delivery, restart and replay on memory and SQLite.
+A change to guest prices needs a distinct schedule identity.
+
+### M3 measurements
+
 The [S1 trial](spec/registries/native-sort-s1.md) prices the
 [previously uncharged growth](targets/native/evidence/m3/sort/README.md)
 in native sort work under a separate catalog.
@@ -60,11 +76,12 @@ The [eager restore measurements](targets/native/evidence/m3/README.md#restore-an
 attribute 110,175 additional logical image bytes to the 512-closure seed.
 [Known-name relinking](targets/native/evidence/m3/README.md#relinking-known-names)
 now makes four name lookups for the four-name control, even with 512 unrelated names.
-The first startup comparison can reuse the byte length of the image just validated by
-the ordinary restore path. Check whether this removes the second read of the small-state
-frame on memory and SQLite while preserving the exact recovery reserve and its refusal
-boundary at all three fixture sizes.
-Private replay already avoids that second read.
+[Ordinary resume and reset](targets/native/evidence/m3/README.md#one-frame-read-on-ordinary-resume-and-reset)
+now each read the framed side tables once. Both stores saved 48,864 logical bytes
+in the 512-closure fixture with identical reserve and refusal boundaries.
+The next [function validation comparison](targets/native/evidence/m3/README.md#validation-of-repeated-function-bodies)
+starts from 3,072 instruction visits per pass for 512 closures sharing six instructions.
+Measure the cost for distinct bodies as well as shared ones before changing that path.
 Compare selective reconstruction against the eager reader separately and measure physical
 store reads.
 Name-table extension still performs a full rebind.
@@ -98,7 +115,9 @@ guest closures.
 The combined catalog prices authoritative prototype and property walks during selection
 and capture. Price the remaining iterator readiness, intrinsic installation and ordinary
 iterator fallback before qualifying the complete guard.
-Continue independent meter qualification and measurement of recovery and interruption bounds.
+The recovery experiment and the independent accounting checks have separate exit conditions.
+
+### M4 measurements
 
 The M4P1 consumer uses an exclusive SQLite connection and indexed restore on open,
 abort and private prefix reconstruction.

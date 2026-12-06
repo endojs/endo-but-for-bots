@@ -809,3 +809,76 @@ checks, 103 Map checks and three native hardening checks, including the 100 MiB 
 All 200 verdicts verified against their recorded inputs.
 The full deterministic-math VM suite passed 1,444 tests with 25 ignored.
 The packet also includes all 48 workflow tests and the Rust 1.88 VM Clippy run.
+
+### One frame read on ordinary resume and reset
+
+At `f412319b6`, the ordinary restore returns the length of the encoded small-state
+frame it just validated. The adapter uses that length to price the recovery reserve.
+It still checks the final publication head and rereads the manifest to check its heap token.
+Bootstrap and an acknowledged publication on a resident session read the frame for the
+committed head they are pricing.
+
+| Retained closures | Frame bytes saved on each resume or reset | Logical reserve for the committed seed |
+| ---: | ---: | ---: |
+| 0 | 12,417 | 288,774,408 |
+| 32 | 14,783 | 288,788,356 |
+| 512 | 48,864 | 288,994,758 |
+
+On each seed, both memory and reopened SQLite returned one frame on resume and one
+on abort. The previous reader returned two in each operation.
+Private prefix replay used one frame in both builds.
+The comparison covers bytes returned by the store interface.
+
+The [paired measurements and reproduction commands](recovery-reserve-reuse.tar.xz)
+include both recovery-capacity checks at one unit below, exactly at and one unit above
+the reserve. At the exact extended reserve, a fuel-refused B replayed A in 32 dispatches
+at 2,658,448 raw units. Publication produced one byte, 41.
+A later guest probe read 41 after reopen.
+The [public-entry tests](../../../../../endo/tests/ironhorse_recovery_reserve.rs)
+also reject an unreadable or inconsistent final manifest and a malformed first frame.
+A displaced head stopped private replay before its first heap body read.
+
+### Validation of repeated function bodies
+
+The [baseline trace](retained-body-baseline.tar.gz) at `f412319b6` counted instructions
+visited by snapshot validation and by the VM when it restored the function table.
+The counts below are per pass. They reproduced during cold open, abort and private replay
+on both memory and SQLite.
+
+| Retained closures | Rows with a body | Distinct bytecode ranges | Instructions visited per pass |
+| ---: | ---: | ---: | ---: |
+| 0 | 0 | 0 | 0 |
+| 32 | 32 | 1 | 192 |
+| 512 | 512 | 1 | 3,072 |
+
+Each nonempty seed shares the same six-instruction range across distinct closures.
+The [trial contract](../../../../spec/registries/native-recovery-admission-work.md#trial-of-repeated-retained-function-body-validation)
+requires checking every closure's owner and captures even when a body walk can be reused.
+It also calls for a distinct-body control to measure the extra cost when there is little
+sharing. The trace establishes the baseline for that comparison.
+
+### Split publication crash control
+
+The [crash vector](../../../../spec/registries/native-delivery-vectors.md#r1--store-failure-crash-and-reconciliation)
+asks whether an observer can detect a deliberately split publication.
+The [SQLite test](../../../../../endo/tests/ironhorse_delivery/boundary.rs) at `94cdfd366`
+stages A and B through the consumer. A fixture trigger defers the outbox row to a second
+transaction. The child signals the parent once the first transaction has committed.
+The parent then opens an independent reader and reads the guest marker from a cold VM.
+
+| Durable boundary | Guest marker | Input frontier | Ordered output bytes | Oracle |
+| --- | ---: | ---: | --- | --- |
+| Original publication | 7 | 1 | Empty | Accepts original tuple |
+| Killed after heap/control commit, before outbox commit | 42 | 3 | Empty | Rejects mixed tuple |
+| Child released to commit the outbox | 42 | 3 | 41, 42 | Accepts complete tuple |
+
+At the mixed boundary, the committed consumer cursor already covered input 3.
+Reopening the database after killing the child reproduced the same tuple.
+In the completion arm, the oracle checked the publication proof and the two tagged
+outputs against the submitted request. The ordinary atomic writer retains its separate
+before-commit and after-commit process controls.
+
+The [gate observations](ordinary-recovery-gates.tar.xz) at `a5d6840dd` recorded and
+verified 97 M3 delivery checks, 103 M4 Map checks and all three U1 hardening checks.
+The packet also contains the full snapshot suite (751 passed, 22 ignored), the
+33 delivery-boundary tests, the 48 workflow tests and the pinned snapshot Clippy run.

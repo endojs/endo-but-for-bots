@@ -1,6 +1,6 @@
 # IronHorse branch selector inventory
 
-This audit compares `codex/ironhorse-persistent-vm` through `3c6a8d9c3` with its fork,
+This audit compares `codex/ironhorse-persistent-vm` through `a5d6840dd` with its fork,
 `372e6adc087e4ca66700caa6380001a5b6cffc73` (`bots/llm`).
 It follows manifest and build changes, runtime entry points, store constructors and their callers,
 and the probe and CI configurations.
@@ -44,12 +44,18 @@ Keep transaction fault hooks in test builds.
 
 ## Pinned selections
 
-This is the promotion checklist for the audited revision, `3c6a8d9c3`.
+This is the promotion checklist for the audited revision, `a5d6840dd`.
 The [delivery admission change](m3/README.md#delivery-admission-during-private-replay)
 at `f5016cfbf` and [name relinking change](m3/README.md#relinking-known-names) at
 `41ca1162a` apply across delivery catalogs.
 Both enter the existing VM source fingerprint and add no selector.
 The test observer changes at `3c6a8d9c3` also enter that fingerprint.
+At `f412319b6` ordinary delivery automatically reuses the encoded frame length from
+its [freshly restored session](m3/README.md#one-frame-read-on-ordinary-resume-and-reset).
+Its adapter edit enters the same fingerprint. The existing eager restore entry points
+remain available. The new snapshot API returns the length with the same restored session.
+At `94cdfd366`, `IH_M3_SPLIT_PUBLICATION_DB` identifies a child process's disposable
+database for the [split publication check](m3/README.md#split-publication-crash-control).
 The defaults refer to the indicated entry point.
 Update the selected values, their code definitions and the corresponding receipts or format
 fixtures together in the promotion commit. Add a row here when a new trial introduces a choice.
