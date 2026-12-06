@@ -1,0 +1,14 @@
+{
+  "bootstrap": {
+    "source": "globalThis.integrationMap = new Map(); integrationMap.set(1, 41); 0;",
+    "artifact_sha256": "3a9689983995375ab2fffceac70dba457c6c2a12e43001d7297965a3fe1c48d3"
+  },
+  "observe": {
+    "source": "emit(new Uint8Array([integrationMap.get(1)]));",
+    "artifact_sha256": "e4e8df49c5e9762fe70ca9821a491bcd0036fc03df6c039f81fa5a7247ba2138"
+  },
+  "edit": {
+    "source": "integrationMap.set(1, 42);",
+    "artifact_sha256": "f3bdd5d5c53b72c974bec11c258e1824c51c5fe4101fadc63bba9d94b0045384"
+  }
+}
