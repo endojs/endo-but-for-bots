@@ -20,7 +20,7 @@ Use the [specification](spec/nodes/native-uint8array-harden.md) for the pilot co
 | M4 | [140 native Map, heap and collection checks verified](targets/native/evidence/m4/README.md#sparse-backing-on-native-wake). A [17-case M4R1 experiment](targets/native/evidence/m4/README.md#marking-the-mutable-map-after-publication) traced current edges and skipped an unreachable indexed owner after cold reopen. | Qualify startup and physical reads, additional key types and exact collection with slot reuse on the admitted mutable format. |
 | M5 | [Compiler-free literal trial](targets/native/evidence/m5/README.md) passed 81 frozen admission cases. [Native restart control](targets/native/evidence/m5/README.md#native-delivery-baseline-for-guest-compartments) reproduced same-compartment closures and pending await; guest child construction still refuses. | Verify portable code admission and resume compartments, shared captures, pending promises and async frames with identical behavior and fuel. |
 | M6 | Logical collection and separately requested finalizers publish on memory and SQLite. [Optional SQLite reclamation](targets/native/evidence/m6/README.md#physical-reclamation-on-sqlite) preserves guest receipts and quota decisions in paired histories. | Qualify logical collection on larger heaps, publication write limits and complete maintenance cost on the release configuration. |
-| M7 | [Combined native history specified](spec/registries/native-combined-release-vector.md) | Qualify one native memory and SQLite configuration, then verify browser restart independently. |
+| M7 | [Combined native history exercised](targets/native/evidence/m7/combined/README.md) on memory and SQLite | Full-scale collection, verified artifact admission, retained child compartments and browser restart remain open. |
 
 The graph starts with a single behavior and its restart dependency.
 Keep the existing compiler, interpreter, collector and store implementations wherever they
@@ -234,6 +234,12 @@ M6P1 can reclaim retired SQLite Map rows in bounded transactions.
 At the history quota, deferred and immediate pruning both refused the same insertion.
 The [physical work measurements](targets/native/evidence/m6/README.md#physical-reclamation-on-sqlite)
 cover small and large live tails.
+The [combined native history](targets/native/evidence/m7/combined/README.md) now exercises
+these boundaries alongside aliased views, a suspended await, closure state and loss of
+a successful SQLite commit reply. With one million Map entries the cold point fetched
+one selected row. One full slot page also transferred 68 unrelated object roots.
+Collection refused the 4,097-entry and million-entry seeds under the current geometry
+limits. Both predecessors remained usable.
 The original wake limits remain open.
 Keep earlier readers available.
 Track the upstream global Proxy setter failure separately in the

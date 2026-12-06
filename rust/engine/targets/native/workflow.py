@@ -394,12 +394,32 @@ CHUNK_SUMMARY_HELPERS = [
     "rust/endo/src/ironhorse_delivery.rs",
     CHUNK_SUMMARY_CONTRACT,
 ]
+COMBINED_HISTORY_SUITE = "ironhorse_combined_history"
+COMBINED_HISTORY_SMALL = "combined_histories_memory_and_sqlite"
+COMBINED_HISTORY_LOST_REPLY = "combined_reopens_after_lost_sqlite_publish_reply"
+COMBINED_HISTORY_LARGE = "combined_million_entry_point_then_geometry_refusal"
+COMBINED_HISTORY_GEOMETRY = {
+    "combined_geometry_refuses_row_4097_and_keeps_predecessor", COMBINED_HISTORY_LARGE,
+}
+COMBINED_HISTORY_REQUIREMENTS = {
+    "IH-MAP-TRACE-1": {COMBINED_HISTORY_SMALL},
+    "IH-RECLAIM-EQUIVALENCE-1": {COMBINED_HISTORY_SMALL},
+    "IH-MAP-PUBLISH-1": {COMBINED_HISTORY_LOST_REPLY},
+    "IH-WAKE-POINT-1": COMBINED_HISTORY_GEOMETRY,
+    "IH-WAKE-ACCOUNTING-1": COMBINED_HISTORY_GEOMETRY,
+}
+COMBINED_HISTORY_HELPERS = [
+    "rust/endo/src/ironhorse_delivery.rs",
+    "rust/engine/spec/registries/native-combined-release-vector.md",
+]
+
 RECLAMATION_CASES = {
     "IH-RECLAIM-ATOMIC-1": {
         "reclaiming_collection_requires_its_own_format_and_no_attached_vm",
         "maintenance_process_exit_preserves_publication_and_recovers_whole_slices",
     },
     "IH-RECLAIM-EQUIVALENCE-1": {
+        COMBINED_HISTORY_SMALL,
         "production_history_quota_fixture_preserves_refusal_and_delete_credit",
         "prune_schedules_preserve_collection_and_notification_after_owner_slot_reuse",
     },
@@ -409,6 +429,7 @@ RECLAMATION_CASES = {
     },
 }
 MAP_CONTROL_SUITES = {
+    COMBINED_HISTORY_SUITE: set().union(*COMBINED_HISTORY_REQUIREMENTS.values()),
     "interp/gc.rs": {
         "interp::gc::native_collection_tests::short_mark_leaves_attached_state_unchanged_and_notification_is_explicit",
     },
@@ -433,7 +454,7 @@ MAP_CONTROL_SUITES = {
         "store::tests::resident_checkpoint_removes_only_rows_beyond_shrunken_geometry",
         "mutable_map::tests::seed_entries_use_canonical_point_slots",
     },
-    "ironhorse_reclamation": RECLAMATION_CASES["IH-RECLAIM-EQUIVALENCE-1"],
+    "ironhorse_reclamation": RECLAMATION_CASES["IH-RECLAIM-EQUIVALENCE-1"] - {COMBINED_HISTORY_SMALL},
     "ironhorse_reclamation_crash": {
         "maintenance_process_exit_preserves_publication_and_recovers_whole_slices",
     },
@@ -834,6 +855,8 @@ def audit_recipe(recipe, owned, witness_modes=MODES, review=None):
         if "map_controls" in obligation
     ]
     map_cases = set().union(*MAP_CONTROL_SUITES.values())
+    require(len(map_cases) == sum(map(len, MAP_CONTROL_SUITES.values())),
+            "Map controls must belong to exactly one suite")
     require({name for names in map_controls for name in names} ==
             recipe["map_controls"].keys() == map_cases and all(map_controls),
             "required Map controls missing or mapped differently")
@@ -856,6 +879,12 @@ def audit_recipe(recipe, owned, witness_modes=MODES, review=None):
         for req, obligation in requirements.items()
         if chunk_cases.intersection(obligation.get("map_controls", []))
     } == CHUNK_SUMMARY_REQUIREMENTS, "incorrect chunk summary witness mapping")
+    combined_cases = MAP_CONTROL_SUITES[COMBINED_HISTORY_SUITE]
+    require({
+        req: set(obligation["map_controls"]) & combined_cases
+        for req, obligation in requirements.items()
+        if combined_cases.intersection(obligation.get("map_controls", []))
+    } == COMBINED_HISTORY_REQUIREMENTS, "incorrect combined history witness mapping")
     mappings = {**owned, **(review or {})}
     for path, mapping in mappings.items():
         ids = mapping["requirements"]
@@ -886,6 +915,16 @@ def audit_map_control(name, witness):
             "lock": "Cargo.lock", "manifest": "Cargo.toml", "package": "endo",
             "source": f"rust/endo/tests/{suite}.rs", "suite": suite, "ignored": True, "release": True,
         }
+    elif suite == COMBINED_HISTORY_SUITE:
+        expected = {
+            "case": name, "features": ["native-delivery"], "helpers": COMBINED_HISTORY_HELPERS,
+            "lock": "Cargo.lock", "manifest": "Cargo.toml", "package": "endo",
+            "source": f"rust/endo/tests/{suite}.rs", "suite": suite,
+        }
+        if name == COMBINED_HISTORY_LOST_REPLY:
+            expected["features"].append("publication-test-hooks")
+        if name == COMBINED_HISTORY_LARGE:
+            expected.update(ignored=True, release=True)
     elif suite == CHUNK_SUMMARY_SUITE:
         expected = {
             "case": name, "features": ["native-delivery"], "helpers": CHUNK_SUMMARY_HELPERS,

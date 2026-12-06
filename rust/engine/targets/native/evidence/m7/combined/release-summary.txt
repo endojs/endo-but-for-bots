@@ -1,0 +1,15 @@
+old independent optimized Cargo artifacts: {'endo': False, 'ironhorse_vm': False, 'ironhorse_combined_history': False}
+old pin=d319452f9356789b2c22025987286e6f082646d9 binary_sha256=677c57d1d7fd73eb5d0d1a81337c9f04f54a29c32ae04a60ad5104a1a1130a0a
+old cold point object roots n=4097 records_selected=1 records_unrelated=0 page_selected=0 page_unrelated=70
+old geometry refusal n=4097 body_reads=0
+old geometry seed n=1000000 profile=[218, 51, 200, 55, 251, 215, 192, 117, 207, 82, 104, 98, 158, 6, 194, 218, 36, 111, 124, 249, 82, 22, 174, 153, 133, 152, 252, 90, 27, 62, 233, 198] slots=4003279 chunks=92458 epoch=1 file=320114688
+old cold point object roots n=1000000 records_selected=1 records_unrelated=0 page_selected=0 page_unrelated=68
+old geometry refusal n=1000000 body_reads=0
+new independent optimized Cargo artifacts: {'endo': False, 'ironhorse_vm': False, 'ironhorse_combined_history': False}
+new pin=3a46b34102770fee91902db231894f123f44849b binary_sha256=1dbd94c9a6705461f27e68921e7e24c63f000c80f233135410eb7c0b56dbbbe1
+new cold point object roots n=4097 records_selected=1 records_unrelated=0 page_selected=0 page_unrelated=70
+new geometry refusal n=4097 body_reads=0
+new geometry seed n=1000000 profile=[120, 19, 8, 60, 145, 50, 38, 116, 56, 191, 35, 192, 213, 188, 103, 242, 117, 185, 184, 92, 199, 73, 107, 64, 240, 138, 123, 139, 33, 124, 32, 29] slots=4003279 chunks=92458 epoch=1 file=320114688
+new cold point object roots n=1000000 records_selected=1 records_unrelated=0 page_selected=0 page_unrelated=68
+new geometry refusal n=1000000 body_reads=0
+All small-history outputs, fuel receipts, and first-refusal fields match.

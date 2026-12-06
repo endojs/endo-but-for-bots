@@ -229,6 +229,15 @@ class InventoryTests(unittest.TestCase):
         with self.assertRaisesRegex(workflow.GateError, "required Map controls missing"):
             workflow.audit_recipe(recipe, self.inventory["owned_paths"])
 
+    def test_map_controls_refuse_duplicate_suite_membership(self):
+        suites = copy.deepcopy(workflow.MAP_CONTROL_SUITES)
+        suites["ironhorse_reclamation"].add(workflow.COMBINED_HISTORY_SMALL)
+        with patch.object(workflow, "MAP_CONTROL_SUITES", suites):
+            with self.assertRaisesRegex(workflow.GateError, "exactly one suite"):
+                workflow.audit_recipe(
+                    self.recipe, self.inventory["owned_paths"], review=self.inventory["review_paths"]
+                )
+
     def test_map_controls_refuse_feature_drift(self):
         name = "conversion_is_explicit_and_records_are_addressable"
         control = copy.deepcopy(self.recipe["map_controls"][name])

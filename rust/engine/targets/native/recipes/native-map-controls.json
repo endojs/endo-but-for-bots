@@ -5,6 +5,8 @@
   "requirements": {
     "IH-WAKE-POINT-1": {
       "map_controls": [
+        "combined_geometry_refuses_row_4097_and_keeps_predecessor",
+        "combined_million_entry_point_then_geometry_refusal",
         "a_corrupt_selected_marker_refuses_instead_of_becoming_a_miss",
         "conversion_is_explicit_and_records_are_addressable",
         "corrupt_references_and_order_fail_at_the_adapter",
@@ -23,6 +25,8 @@
     },
     "IH-WAKE-ACCOUNTING-1": {
       "map_controls": [
+        "combined_geometry_refuses_row_4097_and_keeps_predecessor",
+        "combined_million_entry_point_then_geometry_refusal",
         "conversion_is_explicit_and_records_are_addressable",
         "cursor::recovery_projection_boundary",
         "cursor_matrix",
@@ -193,6 +197,7 @@
     },
     "IH-MAP-PUBLISH-1": {
       "map_controls": [
+        "combined_reopens_after_lost_sqlite_publish_reply",
         "a_second_attachment_or_equal_token_copy_cannot_share_a_live_session",
         "cursor::brand_survives_a_guest_prototype_change",
         "cursor::dropping_private_prefix_leaves_the_original_head",
@@ -243,6 +248,7 @@
     },
     "IH-MAP-TRACE-1": {
       "map_controls": [
+        "combined_histories_memory_and_sqlite",
         "collector_refuses_unpublished_indexed_replacement",
         "collector_traces_current_indexed_edges_after_cold_reopen",
         "interp::tests::indexed_map_marks_only_current_entries_of_live_owners",
@@ -320,6 +326,7 @@
       "node": "native-physical-reclamation",
       "pending": "Compare additional heap geometries and quota boundaries on the release profile.",
       "map_controls": [
+        "combined_histories_memory_and_sqlite",
         "production_history_quota_fixture_preserves_refusal_and_delete_credit",
         "prune_schedules_preserve_collection_and_notification_after_owner_slot_reuse"
       ]
@@ -334,6 +341,69 @@
     }
   },
   "map_controls": {
+    "combined_geometry_refuses_row_4097_and_keeps_predecessor": {
+      "case": "combined_geometry_refuses_row_4097_and_keeps_predecessor",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/spec/registries/native-combined-release-vector.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_combined_history.rs",
+      "suite": "ironhorse_combined_history"
+    },
+    "combined_histories_memory_and_sqlite": {
+      "case": "combined_histories_memory_and_sqlite",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/spec/registries/native-combined-release-vector.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_combined_history.rs",
+      "suite": "ironhorse_combined_history"
+    },
+    "combined_million_entry_point_then_geometry_refusal": {
+      "case": "combined_million_entry_point_then_geometry_refusal",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/spec/registries/native-combined-release-vector.md"
+      ],
+      "ignored": true,
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "release": true,
+      "source": "rust/endo/tests/ironhorse_combined_history.rs",
+      "suite": "ironhorse_combined_history"
+    },
+    "combined_reopens_after_lost_sqlite_publish_reply": {
+      "case": "combined_reopens_after_lost_sqlite_publish_reply",
+      "features": [
+        "native-delivery",
+        "publication-test-hooks"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/spec/registries/native-combined-release-vector.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_combined_history.rs",
+      "suite": "ironhorse_combined_history"
+    },
     "a_corrupt_selected_marker_refuses_instead_of_becoming_a_miss": {
       "case": "a_corrupt_selected_marker_refuses_instead_of_becoming_a_miss",
       "features": [
