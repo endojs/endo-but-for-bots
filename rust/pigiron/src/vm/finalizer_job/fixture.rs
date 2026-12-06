@@ -1,5 +1,7 @@
 //! Isolate the memory writer’s eligibility history for each attempt. A failed
 //! guest call cannot consume a cell in a later delivery.
+mod late_install;
+
 use super::*;
 use crate::store::{
     finalization_eligibility::{history::Removals, Cell, OwnerRange},
@@ -59,14 +61,8 @@ impl Index {
             return Ok(progress);
         };
         group.begin_trial_collection(&self.binding)?;
-        let result = history.apply_collection_recording(
-            prepared.iter().map(|edit| {
-                let edit = edit?;
-                group.stage_trial_collection(&edit)?;
-                Ok(edit)
-            }),
-            undo,
-        );
+        let result =
+            prepared.install_memory(history, undo, |edit| group.stage_trial_collection(edit));
         if let Err(error) = result {
             if let Err(rollback) = group.discard_delivery() {
                 group.fail_group();

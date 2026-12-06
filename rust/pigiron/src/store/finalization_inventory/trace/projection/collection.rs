@@ -71,6 +71,22 @@ pub(crate) struct PreparedEdits {
 }
 
 impl PreparedEdits {
+    /// The memory writer can seek exact companions in the frozen index
+    /// without copying the proposed stream into a second pairing table.
+    #[cfg(test)]
+    pub(crate) fn install_memory(
+        self,
+        history: &mut History,
+        undo: &mut crate::store::finalization_eligibility::history::Undo,
+        stage: impl FnMut(&Change) -> Result<(), StoreError>,
+    ) -> Result<(), StoreError> {
+        match self.rows {
+            FrozenEdits::Memory(rows) => history.install_indexed(&rows, undo, stage),
+            #[cfg(feature = "native-sqlite")]
+            FrozenEdits::Sqlite(_) => Err(corrupt("unexpected SQLite edits on memory writer")),
+        }
+    }
+
     fn next(&self, after: Option<&PointKey>) -> Result<Option<Change>, StoreError> {
         match &self.rows {
             FrozenEdits::Memory(rows) => {

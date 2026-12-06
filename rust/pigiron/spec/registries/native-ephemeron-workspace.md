@@ -466,6 +466,22 @@ Stream bounded edits without retaining a second list of changed points in the VM
 The stream stays private to the exclusive call that prepared it.
 No caller can submit its own edits or move a prepared result to a different writer.
 
+For memory installation, use the frozen point index itself for reciprocal
+eligibility probes.
+Validate each changed vat locator against the exact owner edit and the unchanged
+prior history, and exclude unmatched owner edits before changing history.
+Stage one bounded point at a time in the private delivery.
+Each validation step may inspect its current edit, its exact reciprocal edit
+and the three prior history indexes for one ordinal.
+Never accumulate a second map or vector of all changed eligibility pairs.
+Once all fallible checks and staging finish, apply one validated registration
+at a time with its inverse for group rollback.
+Seal one delivery point at a time, updating the inventory and overlay together.
+Keep the writer exclusive throughout and advance the completed input count only
+after the last point.
+A late staging failure must preserve the prior history, input position and outbox.
+Test the last point of a high-fanout collection and replay with exact fuel.
+
 On the exact quiescent source, account for the ordinary input position and GC
 ordinal separately.
 Stage the point changes, clock and matching eligibility history as one delivery.

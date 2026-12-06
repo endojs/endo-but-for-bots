@@ -2,6 +2,9 @@
 //! The caller binds this history to a writer and authenticates the edits and
 //! the candidate image. These indexes convey no source or selection authority.
 
+#[cfg(test)]
+mod indexed;
+
 use core::{num::NonZeroU64, ops::Bound};
 use std::collections::{BTreeMap, BTreeSet};
 

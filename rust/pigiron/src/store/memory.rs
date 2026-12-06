@@ -142,6 +142,8 @@ struct Image {
     eligibility: Option<super::finalization_eligibility::history::History>,
     writer: bool,
     fault: Option<MemoryFault>,
+    #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+    collection_fault: Option<PointKey>,
     pending: Option<Prepared>,
 }
 
@@ -202,6 +204,11 @@ impl MemoryStore {
 
     pub fn inject_fault(&self, fault: MemoryFault) {
         self.image.borrow_mut().fault = Some(fault);
+    }
+
+    #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+    pub(crate) fn inject_stage_write_fault_at(&self, key: PointKey) {
+        self.image.borrow_mut().collection_fault = Some(key);
     }
 
     /// Settle a simulated timeout by either publishing or dropping its prepared writes.
@@ -554,7 +561,19 @@ impl MemoryGroup<'_> {
             self.format,
             &mut delivery.records,
             std::slice::from_ref(change),
-        )
+        )?;
+        let key = match change {
+            Change::Put(key, _) | Change::Delete(key) => key,
+        };
+        let mut image = self.store.image.borrow_mut();
+        if image.collection_fault.as_ref() == Some(key) {
+            image.collection_fault = None;
+            return Err(problem(
+                StoreErrorKind::Storage,
+                "injected collection staging failure",
+            ));
+        }
+        Ok(())
     }
 
     fn current_point_len(&self, key: &PointKey) -> Option<usize> {
@@ -1823,15 +1842,18 @@ impl StoreGroup for MemoryGroup<'_> {
             ));
         };
         let delivery = self.delivery.take().expect("no active delivery");
-        self.completed = completed;
+        // The writer stays exclusive. Move each point into the sealed
+        // overlay with its inventory update before advancing the frontier.
         #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
-        if registration_format(self.format) {
-            let image = self.store.image.borrow();
-            for (key, value) in &delivery.records {
-                self.inventory.edit(&image.records, key, value.is_some());
+        let base = registration_format(self.format).then(|| self.store.image.borrow());
+        for (key, value) in delivery.records {
+            #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+            if let Some(image) = &base {
+                self.inventory.edit(&image.records, &key, value.is_some());
             }
+            self.sealed.insert(key, value);
         }
-        self.sealed.extend(delivery.records);
+        self.completed = completed;
         Ok(())
     }
 
