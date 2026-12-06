@@ -2505,7 +2505,7 @@
       ]
     },
     "rust/engine/targets/native/fixtures/native-sort-s1/oracle.rs": {
-      "scope": "prospective-source",
+      "scope": "retained-review",
       "owner": "M3 native sort trial",
       "requirements": [
         "IH-ACC-PROFILE-1",

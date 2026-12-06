@@ -25,3 +25,10 @@ The source fingerprint changes when charging points change.
 A store created with the previous executable requires that executable or reconstruction
 from consumer input.
 No production migration is part of the trial.
+
+The Sol 6.2 author `s1_oracle` received only the pinned interface in a separate
+directory. The author reported no engine access and checked Rust syntax independently.
+The [submission digest](submission.sha256) covers the unmodified [first draft](oracle.rs).
+The expected price is a differential against the original schedule.
+Absolute setup and guest conversion prices need independent evidence.
+The shared development machine provided no enforced filesystem isolation.
