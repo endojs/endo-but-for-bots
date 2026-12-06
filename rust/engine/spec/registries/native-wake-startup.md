@@ -160,3 +160,28 @@ Verify selection against the original encoded free markers with an independent o
 Account for building, updating and consulting any derived metadata.
 Include physical cost at close or publication if a change moves work out of first use.
 Keep the existing reader for historical stores and qualify any conversion separately.
+
+### Native empty free-space summary
+
+A paired indexed session may report that the committed chunk arena contains no encoded
+reusable spans when its allocator already has a complete empty free-space index.
+Querying that fact at publication must perform no header scan.
+An unbuilt index, a partially rebuilt index, a nonempty index and an arbitrary public
+checkpoint batch carry no assertion of emptiness.
+Publish the optional summary in the same transaction as the chunk rows, bound to the
+epoch, commit token and chunk length.
+An indexed attachment may use it only for that exact head under its exclusive lease.
+Capture the result at attachment so a later publication cannot change an older arena's
+initial view.
+Absence, an obsolete generation or an unrecognized encoding selects ordinary discovery.
+Readers for historical formats may ignore this derived information.
+
+With a matching summary the first capacity check and allocation must skip the header walk.
+An append beside a partially filled last extent still reads that extent to preserve its bytes.
+With real holes, choose the original smallest fitting span and lowest address, including
+the existing split and remainder rules.
+Exercise bootstrap, publication, failed delivery, private replay, and fresh store reopen.
+Check marker introduction by local compaction, removal by full compaction, and loss or
+replacement of the summary on an unproved write.
+Compare bounded dirty export and clear against the actual touched extents, including clean
+export, repeated writes, truncation and eviction after commit.
