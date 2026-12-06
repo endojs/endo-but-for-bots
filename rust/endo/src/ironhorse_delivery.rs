@@ -1,6 +1,6 @@
 //! Opt-in, single-owner native delivery for trusted strict Script fixtures.
 //! The owner retains its inputs until the corresponding frontier is durable.
-//! No caller-supplied host functions, bytecode or live guest handles cross this API.
+//! Only verified code may be supplied in advance. Guest handles and host callbacks stay private.
 #![forbid(unsafe_code)]
 
 use ironhorse_compile::{compile_atoms_goal, Goal};
@@ -22,6 +22,9 @@ use ironhorse_snapshot::store::{
     STORE_SCHEMA_VERSION,
 };
 use ironhorse_snapshot::{Signature, Version};
+use ironhorse_vm::aot::{
+    NativeChildCatalog, OwnedAuthorizedCombinedScript, MAX_ARTIFACT_BYTES, MAX_CATALOG_ARTIFACTS,
+};
 use ironhorse_vm::{
     cost_table, parse_symbols, DeliveryCompletion, DeliveryControl, DeliveryError, DeliveryLimits,
     DeliveryOutcome, DeliveryQuota, DeliveryReceipt, Halt, Interp, NativeCollectionGeometry,
@@ -96,9 +99,9 @@ impl From<StoreError> for Error {
     }
 }
 
-struct Entry {
-    code: Vec<u8>,
-    symbols: Vec<u8>,
+enum Entry {
+    Compiled { code: Vec<u8>, symbols: Vec<u8> },
+    AuthorizedChild(OwnedAuthorizedCombinedScript),
 }
 
 fn field(hash: &mut Sha256, bytes: &[u8]) {
@@ -110,12 +113,34 @@ impl Entry {
     fn compile(source: &str) -> Result<Self, Error> {
         let (code, symbols) = compile_atoms_goal(source, Goal::Script, true)
             .map_err(|_| Error::Rejected("invalid strict Script"))?;
-        Ok(Self { code, symbols })
+        Ok(Self::Compiled { code, symbols })
     }
 
     fn bind(&self, hash: &mut Sha256) {
-        field(hash, &self.code);
-        field(hash, &self.symbols);
+        match self {
+            Self::Compiled { code, symbols } => {
+                field(hash, code);
+                field(hash, symbols);
+            }
+            Self::AuthorizedChild(script) => field(hash, script.artifact_id()),
+        }
+    }
+
+    fn compiled(&self) -> (&[u8], &[u8]) {
+        match self {
+            Self::Compiled { code, symbols } => (code, symbols),
+            Self::AuthorizedChild(_) => unreachable!("authorized entry on source-compiled path"),
+        }
+    }
+
+    fn relink_work(&self) -> u128 {
+        let symbol_search = 1 + u128::from(u16::MAX);
+        match self {
+            Self::Compiled { code, symbols } => {
+                2 * code.len() as u128 + symbol_search * symbols.len() as u128
+            }
+            Self::AuthorizedChild(script) => symbol_search * script.linkage_bytes() as u128,
+        }
     }
 }
 
@@ -129,6 +154,10 @@ enum Initializer {
     Collection(Entry),
     LargeCollection(Entry),
     AllocatorCollection(Entry),
+    AuthorizedChildAllocatorCollection {
+        seed: Entry,
+        catalog: NativeChildCatalog,
+    },
 }
 
 impl Initializer {
@@ -141,6 +170,7 @@ impl Initializer {
             | Self::Collection(entry)
             | Self::LargeCollection(entry)
             | Self::AllocatorCollection(entry) => entry,
+            Self::AuthorizedChildAllocatorCollection { seed, .. } => seed,
         }
     }
 
@@ -152,6 +182,7 @@ impl Initializer {
                 | Self::Collection(_)
                 | Self::LargeCollection(_)
                 | Self::AllocatorCollection(_)
+                | Self::AuthorizedChildAllocatorCollection { .. }
         )
     }
 
@@ -162,7 +193,9 @@ impl Initializer {
     fn collection_geometry(&self) -> Option<NativeCollectionGeometry> {
         match self {
             Self::Collection(_) => Some(NativeCollectionGeometry::Trial),
-            Self::LargeCollection(_) | Self::AllocatorCollection(_) => {
+            Self::LargeCollection(_)
+            | Self::AllocatorCollection(_)
+            | Self::AuthorizedChildAllocatorCollection { .. } => {
                 Some(NativeCollectionGeometry::Large)
             }
             _ => None,
@@ -170,12 +203,19 @@ impl Initializer {
     }
 
     fn storage_domain(&self) -> &'static str {
-        if matches!(self, Self::LargeCollection(_)) {
+        match self {
             // M6G2 changes the catalog identity, using the M6G1 SQLite format.
-            "IH-M6G-1"
-        } else {
-            self.domain()
+            Self::LargeCollection(_) => "IH-M6G-1",
+            Self::AuthorizedChildAllocatorCollection { .. } => "IH-M6A-1",
+            _ => self.domain(),
         }
+    }
+
+    fn allocator_collection(&self) -> bool {
+        matches!(
+            self,
+            Self::AllocatorCollection(_) | Self::AuthorizedChildAllocatorCollection { .. }
+        )
     }
 
     fn domain(&self) -> &'static str {
@@ -187,6 +227,7 @@ impl Initializer {
             Self::Collection(_) => "IH-M6G-1",
             Self::LargeCollection(_) => "IH-M6G-2",
             Self::AllocatorCollection(_) => "IH-M6A-1",
+            Self::AuthorizedChildAllocatorCollection { .. } => "IH-M6A-1/authorized-child",
         }
     }
 }
@@ -276,7 +317,7 @@ impl StandaloneSchedule {
 
 /// An immutable catalog built by the trusted fixture owner before boot.
 pub struct Program {
-    boot: Entry,
+    boot: Option<Entry>,
     initializer: Option<Initializer>,
     entries: BTreeMap<String, Entry>,
     tag: u32,
@@ -442,8 +483,69 @@ impl Program {
         )
     }
 
+    /// Admit a trusted catalog and named root Scripts for indexed child delivery.
+    ///
+    /// The seed is executed once, during initialization, without output or
+    /// runnable jobs. It must initialize the retained Map for the allocator
+    /// publication store. Create and reopen with the indexed entry points.
+    pub fn authorized_child_allocator_collection(
+        entries: Vec<(&str, OwnedAuthorizedCombinedScript)>,
+        tag: u32,
+        catalog: NativeChildCatalog,
+        seed: OwnedAuthorizedCombinedScript,
+    ) -> Result<Self, Error> {
+        if !catalog.has_combined_profile() {
+            return Err(Error::Rejected("wrong child catalog verification profile"));
+        }
+        // Independently verified handles can come from different verification
+        // budgets. Apply the packet's count and canonical-byte ceilings to the
+        // combined program before copying any name into the adapter.
+        if entries.len() >= MAX_CATALOG_ARTIFACTS - catalog.mapped_artifact_count() {
+            return Err(Error::Capacity("authorized child entry count"));
+        }
+        let mut remaining = MAX_ARTIFACT_BYTES
+            .checked_sub(catalog.admitted_wire_bytes())
+            .and_then(|remaining| remaining.checked_sub(catalog.retained_source_bytes()))
+            .and_then(|remaining| remaining.checked_sub(seed.wire_bytes()))
+            .ok_or(Error::Capacity("authorized child artifact bytes"))?;
+        for (name, entry) in &entries {
+            remaining = remaining
+                .checked_sub(entry.wire_bytes())
+                .ok_or(Error::Capacity("authorized child artifact bytes"))?;
+            remaining = remaining
+                .checked_sub(name.len())
+                .and_then(|remaining| remaining.checked_sub(size_of::<u64>()))
+                .ok_or(Error::Capacity("authorized child entry name bytes"))?;
+        }
+        let mut named = BTreeMap::new();
+        for (name, entry) in entries {
+            Self::check_entry_name(&named, name)?;
+            named.insert(name.to_owned(), Entry::AuthorizedChild(entry));
+        }
+        Ok(Self::from_entries(
+            None,
+            named,
+            tag,
+            env!("IH_M3_SCHEDULE"),
+            Some(Initializer::AuthorizedChildAllocatorCollection {
+                seed: Entry::AuthorizedChild(seed),
+                catalog,
+            }),
+            StandaloneSchedule::Baseline,
+        ))
+    }
+
+    fn child_catalog(&self) -> Option<&NativeChildCatalog> {
+        match &self.initializer {
+            Some(Initializer::AuthorizedChildAllocatorCollection { catalog, .. }) => Some(catalog),
+            _ => None,
+        }
+    }
+
     fn is_allocator_collection(&self) -> bool {
-        matches!(self.initializer, Some(Initializer::AllocatorCollection(_)))
+        self.initializer
+            .as_ref()
+            .is_some_and(Initializer::allocator_collection)
     }
 
     fn collection_geometry(&self) -> Option<NativeCollectionGeometry> {
@@ -486,11 +588,34 @@ impl Program {
         let boot = Entry::compile("lockdown();")?;
         let mut entries = BTreeMap::new();
         for &(name, source) in scripts {
-            if name.is_empty() || !name.is_ascii() || entries.contains_key(name) {
-                return Err(Error::Rejected("missing, duplicate or non-ASCII entry"));
-            }
+            Self::check_entry_name(&entries, name)?;
             entries.insert(name.to_owned(), Entry::compile(source)?);
         }
+        Ok(Self::from_entries(
+            Some(boot),
+            entries,
+            tag,
+            schedule,
+            initializer,
+            standalone,
+        ))
+    }
+
+    fn check_entry_name(entries: &BTreeMap<String, Entry>, name: &str) -> Result<(), Error> {
+        if name.is_empty() || !name.is_ascii() || entries.contains_key(name) {
+            return Err(Error::Rejected("missing, duplicate or non-ASCII entry"));
+        }
+        Ok(())
+    }
+
+    fn from_entries(
+        boot: Option<Entry>,
+        entries: BTreeMap<String, Entry>,
+        tag: u32,
+        schedule: &str,
+        initializer: Option<Initializer>,
+        standalone: StandaloneSchedule,
+    ) -> Self {
         let mut hash = Sha256::new();
         hash.update(b"IH-M3-1/strict-Script/lockdown/no-compiler/emit-u32/16.16-floor");
         if let Some((domain, definitions)) = standalone.trial() {
@@ -522,7 +647,7 @@ impl Program {
                     hash.update(collection_recovery_work(geometry).to_be_bytes());
                 }
             }
-            if matches!(seed, Initializer::AllocatorCollection(_)) {
+            if seed.allocator_collection() {
                 field(
                     &mut hash,
                     include_bytes!(
@@ -586,6 +711,12 @@ impl Program {
                 include_bytes!("../../engine/spec/nodes/native-durable-map.md"),
             );
             seed.entry().bind(&mut hash);
+            if let Initializer::AuthorizedChildAllocatorCollection { catalog, .. } = seed {
+                field(&mut hash, &catalog.digest());
+                hash.update((MAX_ARTIFACT_BYTES as u64).to_be_bytes());
+                hash.update((MAX_CATALOG_ARTIFACTS as u64).to_be_bytes());
+                hash.update((catalog.max_linkage_bytes_per_lookup_raw() as u64).to_be_bytes());
+            }
         }
         hash.update(tag.to_be_bytes());
         hash.update(SLOTS.to_be_bytes());
@@ -605,19 +736,21 @@ impl Program {
             &mut hash,
             include_bytes!("../../engine/spec/nodes/native-uint8array-harden.md"),
         );
-        boot.bind(&mut hash);
+        if let Some(boot) = &boot {
+            boot.bind(&mut hash);
+        }
         for (name, entry) in &entries {
             field(&mut hash, name.as_bytes());
             entry.bind(&mut hash);
         }
-        Ok(Self {
+        Self {
             boot,
             initializer,
             entries,
             tag,
             standalone,
             identity: hash.finalize().into(),
-        })
+        }
     }
 
     pub fn profile(&self) -> PublicationProfile {
@@ -672,42 +805,80 @@ impl Program {
     }
 
     fn boot(&self) -> Result<Interp, Error> {
+        if let Some(Initializer::AuthorizedChildAllocatorCollection {
+            seed: Entry::AuthorizedChild(seed),
+            catalog,
+        }) = &self.initializer
+        {
+            let mut vm = Interp::new_native_child_delivery();
+            self.apply_arena_ceilings(&mut vm)?;
+            vm.install_native_child_delivery_emit(self.tag)
+                .map_err(|_| Error::Engine("emit binding"))?;
+            vm.initialize_native_child_history(catalog)
+                .map_err(|_| Error::Rejected("child catalog initialization failed"))?;
+            let outcome = seed
+                .run_child_delivery_controlled(
+                    &mut vm,
+                    initializer_limits(),
+                    initializer_control(),
+                    Rc::new(catalog.clone()),
+                )
+                .map_err(|_| Error::Rejected("authorized child initializer failed"))?;
+            check_initializer(&vm, &outcome)?;
+            return Ok(vm);
+        }
+
         let mut vm = Interp::new();
         self.apply_arena_ceilings(&mut vm)?;
-        vm.link_intrinsics(&parse_symbols(&self.boot.symbols));
+        let (boot_code, boot_symbols) = self.boot.as_ref().expect("compiled boot").compiled();
+        vm.link_intrinsics(&parse_symbols(boot_symbols));
         vm.install_native_delivery_emit(self.tag)
             .map_err(|_| Error::Engine("emit binding"))?;
-        if !vm.run(&self.boot.code).completed || !vm.is_quiescent() {
+        if !vm.run(boot_code).completed || !vm.is_quiescent() {
             return Err(Error::Engine("lockdown"));
         }
         if let Some(seed) = self.initializer.as_ref().map(Initializer::entry) {
+            let (code, symbols) = seed.compiled();
             let code = vm
-                .relink_native_delivery(&seed.code, &parse_symbols(&seed.symbols))
+                .relink_native_delivery(code, &parse_symbols(symbols))
                 .map_err(|_| Error::Rejected("indexed initializer relink failed"))?;
             let outcome = vm
                 .run_native_delivery_controlled(
                     code.into(),
-                    DeliveryLimits {
-                        fuel: MAX_FUEL,
-                        max_output_records: 0,
-                        max_output_bytes: 0,
-                    },
-                    DeliveryControl {
-                        max_dispatches: Some(INITIALIZER_DISPATCHES),
-                        ..DeliveryControl::default()
-                    },
+                    initializer_limits(),
+                    initializer_control(),
                 )
                 .map_err(|_| Error::Rejected("indexed initializer failed"))?;
-            if outcome.completion != DeliveryCompletion::Return
-                || !outcome.outputs.is_empty()
-                || !vm.is_quiescent()
-                || vm.has_pending_jobs()
-            {
-                return Err(Error::Rejected("indexed initializer must complete quietly"));
-            }
+            check_initializer(&vm, &outcome)?;
         }
         Ok(vm)
     }
+}
+
+fn initializer_limits() -> DeliveryLimits {
+    DeliveryLimits {
+        fuel: MAX_FUEL,
+        max_output_records: 0,
+        max_output_bytes: 0,
+    }
+}
+
+fn initializer_control() -> DeliveryControl {
+    DeliveryControl {
+        max_dispatches: Some(INITIALIZER_DISPATCHES),
+        ..DeliveryControl::default()
+    }
+}
+
+fn check_initializer(vm: &Interp, outcome: &DeliveryOutcome) -> Result<(), Error> {
+    if outcome.completion != DeliveryCompletion::Return
+        || !outcome.outputs.is_empty()
+        || !vm.is_quiescent()
+        || vm.has_pending_jobs()
+    {
+        return Err(Error::Rejected("indexed initializer must complete quietly"));
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -779,6 +950,7 @@ pub struct DeliveryMachine<S> {
     store: Rc<RefCell<S>>,
     attach: Option<Attach<S>>,
     program: Program,
+    child_catalog: Option<Rc<NativeChildCatalog>>,
     limits: Limits,
     profile: PublicationProfile,
     session: Option<StoreSession>,
@@ -803,14 +975,15 @@ fn execute_script(
     limits: DeliveryLimits,
     control: DeliveryControl,
 ) -> Result<DeliveryOutcome, ExecuteError> {
-    let names = parse_symbols(&entry.symbols);
+    let (code, symbols) = entry.compiled();
+    let names = parse_symbols(symbols);
     let execution = if indexed {
         session
-            .run_indexed_delivery(&entry.code, &names, limits, control)
+            .run_indexed_delivery(code, &names, limits, control)
             .map_err(|error| ExecuteError::Other(error.into()))?
     } else {
         let vm = session.machine_mut();
-        vm.relink_native_delivery(&entry.code, &names)
+        vm.relink_native_delivery(code, &names)
             .and_then(|code| match standalone {
                 StandaloneSchedule::Baseline => {
                     vm.run_native_delivery_controlled(code.into(), limits, control)
@@ -1059,6 +1232,7 @@ impl<S: HeapStore> DeliveryMachine<S> {
         let mut machine = Self {
             store: Rc::new(RefCell::new(store)),
             attach,
+            child_catalog: program.child_catalog().cloned().map(Rc::new),
             program,
             limits,
             profile,
@@ -1097,6 +1271,12 @@ impl<S: HeapStore> DeliveryMachine<S> {
         };
         if self.program.initializer.is_some() {
             self.program.apply_arena_ceilings(session.machine_mut())?;
+        }
+        if let Some(catalog) = &self.child_catalog {
+            session
+                .machine()
+                .validate_native_child_history(catalog)
+                .map_err(|_| Error::Rejected("child history catalog mismatch"))?;
         }
         Ok((session, small_state_len))
     }
@@ -1255,6 +1435,7 @@ impl<S: HeapStore> DeliveryMachine<S> {
         limits: DeliveryLimits,
         control: DeliveryControl,
     ) -> Result<DeliveryOutcome, ExecuteError> {
+        let catalog = self.child_catalog.as_ref();
         let result = match input {
             Input::Script(name) => {
                 let entry = self
@@ -1262,28 +1443,47 @@ impl<S: HeapStore> DeliveryMachine<S> {
                     .entries
                     .get(name)
                     .ok_or(ExecuteError::UnchangedAdmission)?;
-                return execute_script(
-                    session,
-                    self.attach.is_some(),
-                    self.program.standalone,
-                    entry,
-                    limits,
-                    control,
-                );
+                if let Entry::AuthorizedChild(script) = entry {
+                    let catalog = catalog.expect("authorized child entry catalog");
+                    session.run_indexed_owned_child_delivery(
+                        script,
+                        limits,
+                        control,
+                        Rc::clone(catalog),
+                    )
+                } else {
+                    return execute_script(
+                        session,
+                        self.attach.is_some(),
+                        self.program.standalone,
+                        entry,
+                        limits,
+                        control,
+                    );
+                }
             }
             Input::Collect => {
                 let geometry = self
                     .program
                     .collection_geometry()
                     .ok_or(ExecuteError::UnchangedAdmission)?;
-                session.run_indexed_collection_with_geometry(
-                    &*self.store.borrow(),
-                    self.head,
-                    limits,
-                    geometry,
-                )
+                let store = self.store.borrow();
+                if let Some(catalog) = catalog {
+                    session.run_indexed_child_collection_with_geometry(
+                        &*store, self.head, limits, geometry, catalog,
+                    )
+                } else {
+                    session
+                        .run_indexed_collection_with_geometry(&*store, self.head, limits, geometry)
+                }
             }
-            Input::Notify => session.run_indexed_notification(limits, control),
+            Input::Notify => {
+                if let Some(catalog) = catalog {
+                    session.run_indexed_child_notification(limits, control, Rc::clone(catalog))
+                } else {
+                    session.run_indexed_notification(limits, control)
+                }
+            }
         };
         finish_execution(result.map_err(|error| ExecuteError::Other(error.into()))?)
     }
@@ -1387,11 +1587,7 @@ impl<S: HeapStore> DeliveryMachine<S> {
                     .entries
                     .get(name)
                     .ok_or(Error::Rejected("unknown entry"))?;
-                (
-                    name.len() as u64,
-                    2 * entry.code.len() as u128
-                        + (1 + u128::from(u16::MAX)) * entry.symbols.len() as u128,
-                )
+                (name.len() as u64, entry.relink_work())
             }
             Input::Collect | Input::Notify if !self.program.is_collection() => {
                 return Err(Error::Rejected("collection profile required"))
@@ -1491,6 +1687,26 @@ impl<S: HeapStore> DeliveryMachine<S> {
             + u128::from(journal)
             + relink_work
             + 2 * (12 * limits.max_output_records as u128 + limits.max_output_bytes as u128);
+        if let Some(catalog) = self
+            .child_catalog
+            .as_ref()
+            .filter(|_| !matches!(input, Input::Collect))
+        {
+            // Mapped evaluation debits for the exact source before entering its
+            // relinker. Bound host relinking from those charges independently
+            // of net guest fuel, including temporary charges later refunded.
+            let per_raw =
+                (1 + u128::from(u16::MAX)) * catalog.max_linkage_bytes_per_lookup_raw() as u128;
+            let Some(reserve) = outcome
+                .gross_raw
+                .checked_mul(per_raw)
+                .and_then(|work| next.recovery_reserve.checked_add(work))
+            else {
+                self.reconstruct()?;
+                return Err(Error::Capacity("mapped relink work"));
+            };
+            next.recovery_reserve = reserve;
+        }
         if next.recovery_reserve > self.limits.max_recovery_work - next.recovery_spent {
             self.reconstruct()?;
             return Err(Error::Capacity("extended recovery work"));

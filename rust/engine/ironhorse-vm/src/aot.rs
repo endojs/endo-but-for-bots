@@ -12,13 +12,14 @@ use crate::{parse_symbols_checked, Interp, Opcode, RunOutcome, SymbolName};
 mod catalog;
 pub use catalog::{
     mapped_script_lookup_raw, ChildCatalogArtifact, ChildGrant, ColdVerificationBudget,
-    NativeChildCatalog, NativeChildScript,
+    NativeChildCatalog, NativeChildScript, MAX_CATALOG_ARTIFACTS,
 };
 mod closures;
 mod combined;
 pub use combined::{
     combined_source_digest, compiled_combined_metadata, AuthorizedCombinedScript, AwaitBinding,
-    AwaitCompletion, CombinedProfile, SuspensionSite, VerifiedCombinedScript, COMBINED_PROFILE,
+    AwaitCompletion, CombinedProfile, OwnedAuthorizedCombinedScript, SuspensionSite,
+    VerifiedCombinedScript, COMBINED_PROFILE,
 };
 mod linkage;
 mod rooted;

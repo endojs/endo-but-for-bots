@@ -1,13 +1,24 @@
 //! The disposable combined strict Script profile and checked await table.
 use super::{
     compiler_symbol_count, digest_source, parse_symbols_checked, rooted, AuthorizedScript, Refusal,
-    VerificationUsage, VerifiedScript, MAX_VERIFIER_SCRATCH, MAX_VERIFIER_WORK,
+    SymbolName, VerificationUsage, VerifiedScript, MAX_VERIFIER_SCRATCH, MAX_VERIFIER_WORK,
 };
 
 pub const COMBINED_PROFILE: u16 = 5;
 pub struct CombinedProfile;
 pub type VerifiedCombinedScript<'a> = VerifiedScript<'a, CombinedProfile>;
 pub type AuthorizedCombinedScript<'v, 'a> = AuthorizedScript<'v, 'a, CombinedProfile>;
+
+/// A verified and root-authorized combined Script retained by a trusted consumer.
+/// The owned data is immutable and can be linked repeatedly without the envelope.
+#[derive(Debug)]
+pub struct OwnedAuthorizedCombinedScript {
+    artifact_id: [u8; 32],
+    code: Box<[u8]>,
+    names: Vec<SymbolName>,
+    linkage_bytes: usize,
+    wire_bytes: usize,
+}
 
 pub fn compiled_combined_metadata(code: &[u8], symbols: &[u8]) -> Result<Vec<u8>, Refusal> {
     let (count, mut budget) = compiler_symbol_count(code, symbols)?;
@@ -76,6 +87,20 @@ impl<'a> VerifiedCombinedScript<'a> {
 }
 
 impl AuthorizedCombinedScript<'_, '_> {
+    /// Retain the executable data after verification and exact root authorization.
+    pub fn to_owned_entry(&self) -> OwnedAuthorizedCombinedScript {
+        OwnedAuthorizedCombinedScript {
+            artifact_id: *self.0.artifact_id(),
+            code: self.0.code.into(),
+            names: parse_symbols_checked(self.0.symbols).expect("verified symbol atom"),
+            linkage_bytes: self.0.code.len() + self.0.symbols.len(),
+            wire_bytes: super::HEADER_BYTES
+                + self.0.code.len()
+                + self.0.symbols.len()
+                + self.0.metadata.len(),
+        }
+    }
+
     pub fn run_child_delivery(
         &self,
         vm: &mut crate::Interp,
@@ -112,6 +137,56 @@ impl AuthorizedCombinedScript<'_, '_> {
         vm.run_indexed_native_child_delivery(
             authority,
             (self.0.code, &names),
+            limits,
+            control,
+            catalog,
+            store_fault,
+        )
+    }
+}
+
+impl OwnedAuthorizedCombinedScript {
+    pub fn artifact_id(&self) -> &[u8; 32] {
+        &self.artifact_id
+    }
+
+    /// Combined length of the verified unlinked code and encoded symbol atom.
+    pub fn linkage_bytes(&self) -> usize {
+        self.linkage_bytes
+    }
+
+    /// Length of the verified canonical envelope before extracting its linkage.
+    pub fn wire_bytes(&self) -> usize {
+        self.wire_bytes
+    }
+
+    /// Run or replay the retained root under the supplied child catalog and limits.
+    pub fn run_child_delivery_controlled(
+        &self,
+        vm: &mut crate::Interp,
+        limits: crate::DeliveryLimits,
+        control: crate::DeliveryControl,
+        catalog: std::rc::Rc<super::NativeChildCatalog>,
+    ) -> Result<crate::DeliveryOutcome, crate::DeliveryError> {
+        vm.validate_native_child_history(&catalog)
+            .map_err(crate::DeliveryError::UnchangedAdmission)?;
+        let linked = vm.relink_native_delivery(&self.code, &self.names)?;
+        vm.run_native_child_delivery_controlled(linked.into(), limits, control, catalog)
+    }
+
+    /// Run the retained root on the indexed path using its trusted backing authority.
+    pub fn run_indexed_child_delivery(
+        &self,
+        vm: &mut crate::Interp,
+        authority: &crate::BackingCommitAuthority,
+        limits: crate::DeliveryLimits,
+        control: crate::DeliveryControl,
+        catalog: std::rc::Rc<super::NativeChildCatalog>,
+        store_fault: fn(&(dyn std::any::Any + Send)) -> bool,
+    ) -> Result<crate::DeliveryOutcome, crate::DeliveryError> {
+        vm.run_indexed_native_child_delivery(
+            authority,
+            (&self.code, &self.names),
             limits,
             control,
             catalog,

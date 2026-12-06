@@ -5,6 +5,11 @@ use super::{
     MAX_GRANTS, MAX_SOURCE_UNITS, MAX_VERIFIER_SCRATCH, MAX_VERIFIER_WORK,
 };
 
+use std::sync::Arc;
+
+/// Maximum number of mapped artifacts in one admitted catalog.
+pub const MAX_CATALOG_ARTIFACTS: usize = 64;
+
 /// Remaining verification resources for one cold open. Reusing verified handles
 /// has no verification cost. A rejected verification exhausts this admission.
 pub struct ColdVerificationBudget {
@@ -90,11 +95,15 @@ pub struct NativeChildScript<'a> {
 }
 
 /// Owned mappings and pregrants shared by deliveries in one trial history.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct NativeChildCatalog {
-    artifacts: Vec<Artifact>,
-    grants: Vec<ChildGrant>,
+    artifacts: Arc<[Artifact]>,
+    grants: Arc<[ChildGrant]>,
     digest: [u8; 32],
+    combined_profile: bool,
+    max_linkage_bytes_per_lookup_raw: usize,
+    admitted_wire_bytes: usize,
+    retained_source_bytes: usize,
 }
 
 /// Receipt for a hit or miss, in raw fuel units, charged before source matching.
@@ -125,6 +134,7 @@ impl NativeChildCatalog {
             grants,
             budget,
             ColdVerificationBudget::verify_rooted_script,
+            false,
         )
     }
 
@@ -139,6 +149,7 @@ impl NativeChildCatalog {
             grants,
             budget,
             ColdVerificationBudget::verify_combined_script,
+            true,
         )
     }
 
@@ -150,18 +161,27 @@ impl NativeChildCatalog {
             &mut ColdVerificationBudget,
             &'a [u8],
         ) -> Result<super::VerifiedScript<'a, P>, Refusal>,
+        combined_profile: bool,
     ) -> Result<Self, Refusal> {
-        if inputs.len() > 64 || grants.len() > MAX_GRANTS {
+        if inputs.len() > MAX_CATALOG_ARTIFACTS || grants.len() > MAX_GRANTS {
             return Err(Refusal::Limit);
         }
         let mut bytes = budget.remaining_bytes;
         for input in inputs {
             bytes = bytes.checked_sub(input.wire.len()).ok_or(Refusal::Limit)?;
         }
+        let admitted_wire_bytes = budget.remaining_bytes - bytes;
         let mut artifacts = Vec::with_capacity(inputs.len());
+        let mut max_linkage_bytes_per_lookup_raw = 0;
+        let mut retained_source_bytes = 0;
         for input in inputs {
             let verified = verify(budget, input.wire)?;
             verified.check_binding(&input.binding, MAPPED_SCRIPT_CONTEXT, input.binding.source)?;
+            let lookup_raw = mapped_script_lookup_raw(input.binding.source.len())? as usize;
+            retained_source_bytes += size_of_val(input.binding.source);
+            let linkage_bytes = verified.code.len() + verified.symbols.len();
+            max_linkage_bytes_per_lookup_raw =
+                max_linkage_bytes_per_lookup_raw.max(linkage_bytes.div_ceil(lookup_raw));
             let id = *verified.artifact_id();
             if artifacts
                 .iter()
@@ -202,14 +222,44 @@ impl NativeChildCatalog {
             hash.update(&g.artifact_id);
         }
         Ok(Self {
-            artifacts,
-            grants,
+            artifacts: artifacts.into(),
+            grants: grants.into(),
             digest: hash.finalize(),
+            combined_profile,
+            max_linkage_bytes_per_lookup_raw,
+            admitted_wire_bytes,
+            retained_source_bytes,
         })
     }
 
     pub fn digest(&self) -> [u8; 32] {
         self.digest
+    }
+
+    /// Whether the catalog was admitted using the combined Script verifier.
+    pub fn has_combined_profile(&self) -> bool {
+        self.combined_profile
+    }
+
+    /// An upper bound on encoded linkage bytes per raw lookup unit for any hit.
+    /// A catalog with no mapped artifacts needs no mapped linkage allowance.
+    pub fn max_linkage_bytes_per_lookup_raw(&self) -> usize {
+        self.max_linkage_bytes_per_lookup_raw
+    }
+
+    /// Number of verified mappings in this catalog.
+    pub fn mapped_artifact_count(&self) -> usize {
+        self.artifacts.len()
+    }
+
+    /// Sum of the verified canonical mapped envelopes, including metadata.
+    pub fn admitted_wire_bytes(&self) -> usize {
+        self.admitted_wire_bytes
+    }
+
+    /// Bytes of exact UTF-16 source bindings retained for dynamic lookup.
+    pub fn retained_source_bytes(&self) -> usize {
+        self.retained_source_bytes
     }
 
     pub fn lookup(&self, child: u32, source: &[u16]) -> Option<NativeChildScript<'_>> {

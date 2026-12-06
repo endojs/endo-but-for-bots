@@ -944,6 +944,48 @@ impl StoreSession {
         catalog: std::rc::Rc<ironhorse_vm::aot::NativeChildCatalog>,
     ) -> Result<Result<ironhorse_vm::DeliveryOutcome, ironhorse_vm::DeliveryError>, StoreError>
     {
+        self.run_authorized_indexed_child(|interp, authority| {
+            script.run_indexed_child_delivery(
+                interp,
+                authority,
+                limits,
+                control,
+                catalog,
+                |payload| payload.is::<StoreFault>(),
+            )
+        })
+    }
+
+    /// Run or replay a retained authorized child delivery on the attached history.
+    /// The backing and recovery rules are the same as for a borrowed entry.
+    pub fn run_indexed_owned_child_delivery(
+        &mut self,
+        script: &ironhorse_vm::aot::OwnedAuthorizedCombinedScript,
+        limits: ironhorse_vm::DeliveryLimits,
+        control: ironhorse_vm::DeliveryControl,
+        catalog: std::rc::Rc<ironhorse_vm::aot::NativeChildCatalog>,
+    ) -> Result<Result<ironhorse_vm::DeliveryOutcome, ironhorse_vm::DeliveryError>, StoreError>
+    {
+        self.run_authorized_indexed_child(|interp, authority| {
+            script.run_indexed_child_delivery(
+                interp,
+                authority,
+                limits,
+                control,
+                catalog,
+                |payload| payload.is::<StoreFault>(),
+            )
+        })
+    }
+
+    fn run_authorized_indexed_child(
+        &mut self,
+        run: impl FnOnce(
+            &mut Interp,
+            &ironhorse_vm::BackingCommitAuthority,
+        ) -> Result<ironhorse_vm::DeliveryOutcome, ironhorse_vm::DeliveryError>,
+    ) -> Result<Result<ironhorse_vm::DeliveryOutcome, ironhorse_vm::DeliveryError>, StoreError>
+    {
         let Some(authority) = self
             .tracking
             .backing_authority
@@ -954,16 +996,7 @@ impl StoreSession {
                 "indexed publication session required",
             ));
         };
-        catch_store_fault(|| {
-            Ok(script.run_indexed_child_delivery(
-                &mut self.interp,
-                authority,
-                limits,
-                control,
-                catalog,
-                |payload| payload.is::<StoreFault>(),
-            ))
-        })
+        catch_store_fault(|| Ok(run(&mut self.interp, authority)))
     }
 
     /// Stage an exact collection at the committed head of a collection trial.
