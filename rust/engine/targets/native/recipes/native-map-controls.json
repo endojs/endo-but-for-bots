@@ -21,7 +21,8 @@
         "reference_wake_matrix",
         "store::tests::resident_reference_selection_rejects_invalid_locators",
         "value::dirty_tests::point_slot_fault_isolates_reads_from_neighbor_records",
-        "indexed_array::tests::sparse_reads_and_layout_gate_are_independent_of_other_owners"
+        "indexed_array::tests::sparse_reads_and_layout_gate_are_independent_of_other_owners",
+        "machine::tests::indexed_array_restore_respects_default_and_persisted_array_prototype"
       ]
     },
     "IH-WAKE-ACCOUNTING-1": {
@@ -75,7 +76,8 @@
         "selective::selective_free_inventory_fresh_process_million",
         "trial_map::free_membership_tests::sqlite_free_inventory_audit_rejects_membership_outside_segment_geometry",
         "machine::tests::invalid_free_inventory_faults_keep_their_corruption_labels",
-        "machine::tests::selective_free_inventory_streams_full_container_identically"
+        "machine::tests::selective_free_inventory_streams_full_container_identically",
+        "machine::extraction_counts::indexed_resume_reuses_admitted_array_section_length"
       ]
     },
     "IH-WAKE-QUIET-1": {
@@ -3202,6 +3204,30 @@
       "source": "rust/endo/ironhorse-store-sqlite/src/indexed_array.rs",
       "suite": "ironhorse_store_sqlite",
       "target_source": "rust/endo/ironhorse-store-sqlite/src/lib.rs"
+    },
+    "machine::tests::indexed_array_restore_respects_default_and_persisted_array_prototype": {
+      "case": "machine::tests::indexed_array_restore_respects_default_and_persisted_array_prototype",
+      "cwd": "rust/engine",
+      "features": [],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-snapshot",
+      "source": "rust/engine/ironhorse-snapshot/src/machine.rs",
+      "suite": "ironhorse_snapshot",
+      "target_source": "rust/engine/ironhorse-snapshot/src/lib.rs"
+    },
+    "machine::extraction_counts::indexed_resume_reuses_admitted_array_section_length": {
+      "case": "machine::extraction_counts::indexed_resume_reuses_admitted_array_section_length",
+      "cwd": "rust/engine",
+      "features": [],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-snapshot",
+      "source": "rust/engine/ironhorse-snapshot/src/machine.rs",
+      "suite": "ironhorse_snapshot",
+      "target_source": "rust/engine/ironhorse-snapshot/src/lib.rs"
     }
   }
 }

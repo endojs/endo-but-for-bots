@@ -56,6 +56,9 @@ Array and a live instance without an Array row.
 Check membership through identity, property and prototype operations and after owner
 retirement or reuse.
 An Array with a changed prototype retains its Array identity.
+When the committed state omits the canonical empty `Array.prototype` row, use the boot
+prototype. When it includes an admitted prototype row, restore its length and own items.
+Check inherited index lookup after reopen and reject duplicate stored owners.
 Restore branded Arguments through their existing semantics, including mapped cells,
 and reject inconsistent membership or dependent rows when they are validated.
 

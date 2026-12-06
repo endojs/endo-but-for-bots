@@ -2230,8 +2230,8 @@ impl<S: HeapStore> ironhorse_vm::indexed_array::IndexedArraySource for StorePage
         self.canonical_array(owner).items.clone()
     }
 
-    fn corrupt(&self, _owner: u32, reason: &'static str) -> ! {
-        raise_store_fault(StoreError::Snapshot(SnapshotError::Corrupt(reason)))
+    fn corrupt(&self, _owner: u32, array_reason: &'static str) -> ! {
+        raise_store_fault(StoreError::Snapshot(SnapshotError::Corrupt(array_reason)))
     }
 }
 
@@ -2482,6 +2482,7 @@ fn attach_lazy_store<S: HeapStore + 'static>(
     crate::store::OpenedStore {
         manifest,
         mut small,
+        small_section_lengths,
         verified_free_inventory,
     }: crate::store::OpenedStore,
     publication_lease: Option<std::sync::Arc<()>>,
@@ -2509,13 +2510,7 @@ fn attach_lazy_store<S: HeapStore + 'static>(
     let cursor_publication = store.borrow().supports_cursor_publication();
     let reference_publication = store.borrow().supports_reference_publication();
     let collection_publication = store.borrow().supports_collection_publication();
-    let mutable_small_lengths = mutable_publication.then(|| {
-        crate::store_sections::SmallSection::ALL.map(|section| {
-            small
-                .encode_section_for_profile(section, cursor_publication)
-                .len()
-        })
-    });
+    let mutable_small_lengths = mutable_publication.then_some(small_section_lengths);
     let mutable_maps = if mutable_publication {
         if !indexed_publication || record_lease.is_none() {
             return Err(StoreError::Unsupported(
@@ -3623,14 +3618,15 @@ mod tests {
         u64::from_be_bytes(file[entry..entry + 8].try_into().unwrap()) as usize
     }
 
-    /// A store whose reads of one slot page fail with an injected I/O error;
-    /// every other read is the inner store's.
-    struct FailingPage {
+    struct RestoreProbeStore {
         inner: crate::store::MemoryStore,
-        page: u32,
+        failing_page: Option<u32>,
+        array_publication: bool,
+        array_header: Option<ironhorse_vm::indexed_array::IndexedArrayHeader>,
+        array_items: Vec<(u32, ironhorse_vm::Slot)>,
     }
 
-    impl HeapStore for FailingPage {
+    impl HeapStore for RestoreProbeStore {
         fn manifest(&self) -> Result<StoreManifest, StoreError> {
             self.inner.manifest()
         }
@@ -3638,7 +3634,7 @@ mod tests {
             self.inner.read_small_state()
         }
         fn read_slot_page(&self, page: u32) -> Result<Vec<u8>, StoreError> {
-            if page == self.page {
+            if Some(page) == self.failing_page {
                 return Err(StoreError::Io("injected read failure".to_string()));
             }
             self.inner.read_slot_page(page)
@@ -3655,11 +3651,210 @@ mod tests {
         fn page_edges(&self) -> Result<Vec<Vec<u32>>, StoreError> {
             self.inner.page_edges()
         }
+        fn supports_array_publication(&self) -> bool {
+            self.array_publication
+        }
+        fn indexed_array_headers(
+            &self,
+        ) -> Result<Vec<ironhorse_vm::indexed_array::IndexedArrayHeader>, StoreError> {
+            Ok(self.array_header.iter().cloned().collect())
+        }
+        fn indexed_array_point(
+            &self,
+            _owner: u32,
+            index: u32,
+        ) -> Result<crate::store::StoredArrayPoint, StoreError> {
+            use crate::store::StoredArrayPoint;
+            Ok(self
+                .array_items
+                .iter()
+                .find(|&&(key, _)| key == index)
+                .map_or(StoredArrayPoint::Hole, |&(_, value)| {
+                    StoredArrayPoint::Present(value)
+                }))
+        }
+        fn indexed_array_items(
+            &self,
+            _owner: u32,
+        ) -> Result<Vec<(u32, ironhorse_vm::Slot)>, StoreError> {
+            Ok(self.array_items.clone())
+        }
         fn commit_verified(
             &mut self,
             verify: &mut crate::store::CommitVerifier<'_>,
         ) -> Result<(), StoreError> {
             self.inner.commit_verified(verify)
+        }
+    }
+
+    #[test]
+    fn indexed_array_adapter_rejects_missing_admitted_owner_items() {
+        use ironhorse_vm::{indexed_array::IndexedArraySource, Slot};
+        use std::{
+            cell::{Cell, RefCell},
+            rc::Rc,
+        };
+
+        let source = StorePageSource {
+            empty_chunk_free_list: false,
+            record_lease: None,
+            indexed_chunk_len: None,
+            store: Rc::new(RefCell::new(RestoreProbeStore {
+                inner: crate::store::MemoryStore::new(),
+                failing_page: None,
+                array_publication: true,
+                array_header: None,
+                array_items: vec![],
+            })),
+            indexed_arrays: [(
+                42,
+                crate::image::ArrayImage {
+                    owner: 42,
+                    length: 2,
+                    items: vec![(0, Slot::integer(17))],
+                },
+            )]
+            .into(),
+            unbound: Rc::new(Cell::new(None)),
+        };
+        // Both indices are absent in storage, but only index 1 is a hole.
+        assert_eq!(source.item(42, 1), None);
+        assert_eq!(
+            catch_store_fault(|| Ok(source.item(42, 0))),
+            Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                "indexed array point disagrees with ARRY"
+            )))
+        );
+        assert_eq!(
+            catch_store_fault(|| Ok(source.items(42))),
+            Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                "indexed array row disagrees with ARRY"
+            )))
+        );
+        assert_eq!(
+            catch_store_fault(|| Ok(source.item(43, 0))),
+            Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                "array source is missing an admitted owner"
+            )))
+        );
+    }
+
+    #[test]
+    fn indexed_array_restore_checks_directory_and_owner_shape() {
+        use crate::store::{HeapStoreCommit, MemoryStore};
+        use ironhorse_vm::{indexed_array::IndexedArrayHeader, Kind, Slot};
+        use std::{cell::RefCell, rc::Rc, sync::Arc};
+
+        let mut image = Interp::new().snapshot_image_for_testing(&sig()).unwrap();
+        let owner = (0..image.slots.len() as u32)
+            .find(|&i| {
+                !image.slot_free.contains(&i) && image.slots[i as usize].kind != Kind::Instance
+            })
+            .unwrap();
+        image.arrays.push(crate::image::ArrayImage {
+            owner,
+            length: 1,
+            items: vec![(0, Slot::integer(17))],
+        });
+        let header = IndexedArrayHeader {
+            owner,
+            length: 1,
+            item_count: 1,
+            attributed_count: 0,
+            refs_by_page: vec![],
+        };
+        let mut inner = MemoryStore::new();
+        inner
+            .commit(&image_to_batch(&image, 1, CommitToken::ZERO))
+            .unwrap();
+        let store = Rc::new(RefCell::new(RestoreProbeStore {
+            inner,
+            failing_page: None,
+            array_publication: true,
+            array_header: Some(IndexedArrayHeader {
+                length: 2,
+                ..header.clone()
+            }),
+            array_items: vec![],
+        }));
+        let attach = || {
+            let opened = crate::store::open_store(&*store.borrow(), &sig()).unwrap();
+            attach_lazy_store(store.clone(), opened, Some(Arc::new(())))
+        };
+        assert!(matches!(
+            attach(),
+            Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                "indexed array directory disagrees with ARRY"
+            )))
+        ));
+        store.borrow_mut().array_header = Some(header);
+        assert!(matches!(
+            attach(),
+            Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                "invalid indexed array header"
+            )))
+        ));
+    }
+
+    #[test]
+    fn indexed_array_restore_respects_default_and_persisted_array_prototype() {
+        use crate::store::{HeapStoreCommit, MemoryStore};
+        use ironhorse_vm::indexed_array::IndexedArrayHeader;
+        use std::{cell::RefCell, rc::Rc, sync::Arc};
+
+        let runs = [
+            (
+                "0;",
+                "Array.isArray(Array.prototype) && Array.prototype.length === 0;",
+            ),
+            (
+                "Array.prototype[3] = 42;",
+                "Array.isArray(Array.prototype) && Array.prototype.length === 4 \
+                    && !(2 in Array.prototype) && Array.prototype[3] === 42 && [][3] === 42;",
+            ),
+        ];
+        for (seed, observation) in runs {
+            let mut interp = Interp::new();
+            let execute = |vm: &mut Interp, script| {
+                let (code, names) = ironhorse_compile::compile_atoms(script).unwrap();
+                let code = vm
+                    .relink_crank(&code, &ironhorse_vm::parse_symbols(&names))
+                    .unwrap();
+                let outcome = vm.run(&code);
+                assert!(outcome.completed);
+                outcome
+            };
+            execute(&mut interp, seed);
+            let image = interp.snapshot_image_for_testing(&sig()).unwrap();
+            let (array_header, array_items) = if let Some(array) = image.arrays.first() {
+                assert_eq!(image.arrays.len(), 1);
+                (
+                    Some(IndexedArrayHeader {
+                        owner: array.owner,
+                        length: array.length,
+                        item_count: 1,
+                        attributed_count: 0,
+                        refs_by_page: vec![],
+                    }),
+                    array.items.clone(),
+                )
+            } else {
+                (None, vec![])
+            };
+            let mut inner = MemoryStore::new();
+            inner
+                .commit(&image_to_batch(&image, 1, CommitToken::ZERO))
+                .unwrap();
+            let store = Rc::new(RefCell::new(RestoreProbeStore {
+                inner,
+                failing_page: None,
+                array_publication: true,
+                array_header,
+                array_items,
+            }));
+            let opened = crate::store::open_store(&*store.borrow(), &sig()).unwrap();
+            let mut resumed = attach_lazy_store(store, opened, Some(Arc::new(()))).unwrap();
+            assert_eq!(execute(resumed.machine_mut(), observation).result, "true");
         }
     }
 
@@ -3682,7 +3877,13 @@ mod tests {
         inner
             .commit(&image_to_batch(&image, 1, CommitToken::ZERO))
             .unwrap();
-        let store = FailingPage { inner, page: 0 };
+        let store = RestoreProbeStore {
+            inner,
+            failing_page: Some(0),
+            array_publication: false,
+            array_header: None,
+            array_items: vec![],
+        };
         let injected = || Some(StoreError::Io("injected read failure".to_string()));
         assert_eq!(resume_from_store(&store, &sig()).err(), injected());
         let lazy = resume_from_store_lazy(std::rc::Rc::new(std::cell::RefCell::new(store)), &sig());
@@ -4360,6 +4561,44 @@ pub(crate) mod extraction_counts {
     fn reset() {
         EXTRACT.set([0; crate::store_sections::SMALL_SECTION_COUNT]);
         ENCODE.set([0; crate::store_sections::SMALL_SECTION_COUNT]);
+    }
+
+    #[test]
+    fn indexed_resume_reuses_admitted_array_section_length() {
+        use super::*;
+        use crate::store::MemoryStore;
+        use crate::store_sections::{split_small_state, SmallSection};
+        use std::{cell::RefCell, rc::Rc};
+
+        let profile = [7; 32];
+        let signature = crate::mutable_map::signature(&profile, crate::mutable_map::Mode::Point);
+        let (code, names) = ironhorse_compile::compile_atoms(
+            "var m = new Map([[1, 11]]); var a = []; for (var i = 0; i < 1024; i++) a[i] = i;",
+        )
+        .unwrap();
+        let mut interp = Interp::new();
+        let code = interp
+            .relink_crank(&code, &ironhorse_vm::parse_symbols(&names))
+            .unwrap();
+        assert!(interp.run(&code).completed);
+        let mut store = MemoryStore::new_mutable_publication();
+        bootstrap_mutable_publication(interp, &signature, &mut store, profile, b"").unwrap();
+        let bytes = store.read_small_state().unwrap();
+        let lengths = split_small_state(&bytes).unwrap().map(<[u8]>::len);
+        let arrays = SmallSection::Arrays.id() as usize;
+        assert!(lengths[arrays] > 1024);
+
+        let metadata = store.read_publication_metadata(profile).unwrap();
+        let store = Rc::new(RefCell::new(store));
+        reset();
+        let resumed = resume_indexed_publication_at(store, &signature, &metadata).unwrap();
+        assert_eq!(resumed.tracking.mutable_small_lengths, Some(lengths));
+        assert_eq!(EXTRACT.get()[arrays], 0);
+        assert_eq!(
+            ENCODE.get()[arrays],
+            1,
+            "the Array payload should only be encoded for canonical validation"
+        );
     }
 
     #[test]

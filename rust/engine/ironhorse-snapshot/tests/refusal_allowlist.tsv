@@ -2,3 +2,4 @@
 # These are coverage debt, not permission to accept the corrupt input.
 # The registry removes an exception when a direct literal assertion is added.
 # New labels require a regression assertion or an individually reviewed entry.
+array reference count overflow	A checked ordinary Array has at most u32::MAX item indices and each admitted compact item has at most one reference.

@@ -516,6 +516,8 @@ MAP_CONTROL_SUITES = {
         "interp::delivery::tests::map_cursor_native_debits_are_checked_before_effects",
     },
     "snapshot-unit": {
+        "machine::tests::indexed_array_restore_respects_default_and_persisted_array_prototype",
+        "machine::extraction_counts::indexed_resume_reuses_admitted_array_section_length",
         "machine::tests::selective_free_inventory_streams_full_container_identically",
         "machine::tests::invalid_free_inventory_faults_keep_their_corruption_labels",
         "mutable_map::tests::allocator_membership_quote_counts_removed_and_replaced_segments",
@@ -691,6 +693,7 @@ M5_PLANS = {
         "R3-pending-finally", "R3-verified-bytes", "R3-cold-body", "R2-proxy-and-adoption",
         "F1-inverse-compatibility", "F1-crash-matrix", "F1-resume-job-short", "F1-grouped-profile-5",
         "F1-local-group-commit", "R3-indexed-child", "R3-indexed-closure", "R3-selective-arrays",
+        "R3-closure-recovery", "R3-array-construction-scale",
     },
 }
 M5_SUFFIXES = {

@@ -52,6 +52,7 @@ pub struct RestoreSession {
     seen: u32,
     shared_pending: Option<SharedMachineSnapshot>,
     publication: bool,
+    bulk_restored_array_prototype: bool,
 }
 
 impl Interp {
@@ -73,6 +74,7 @@ impl Interp {
             seen: 0,
             shared_pending: None,
             publication,
+            bulk_restored_array_prototype: false,
         }
     }
 }
@@ -813,7 +815,14 @@ impl RestoreSession {
                 .iter()
                 .map(|&(_, count)| u64::from(count))
                 .sum();
-            if self.interp.arrays.contains_key(&owner)
+            let duplicate = self.interp.arrays.get(&owner).is_some_and(|data| {
+                // The empty boot default is implicit in canonical ARRY. A
+                // persisted row replaces it, just as in the bulk restore.
+                owner != self.interp.array_proto
+                    || self.bulk_restored_array_prototype
+                    || data.is_indexed()
+            });
+            if duplicate
                 || header.item_count > header.length
                 || header.attributed_count > header.item_count
                 || header
@@ -850,6 +859,9 @@ impl RestoreSession {
         registry: Vec<(Vec<u8>, u32)>,
     ) -> Result<(), RestoreError> {
         self.admit("bulk_side_tables")?;
+        self.bulk_restored_array_prototype = arrays
+            .iter()
+            .any(|(owner, _, _)| *owner == self.interp.array_proto.0);
         let result =
             self.interp
                 .restore_bulk_side_tables(arrays, index_props, collections, registry);
@@ -861,6 +873,9 @@ impl RestoreSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[derive(Debug, PartialEq, Eq)]
+    struct Corrupt(&'static str);
 
     struct ArrayProbe {
         owner: u32,
@@ -891,7 +906,8 @@ mod tests {
         }
 
         fn corrupt(&self, owner: u32, reason: &'static str) -> ! {
-            panic!("array {owner}: {reason}")
+            assert_eq!(owner, self.owner);
+            std::panic::panic_any(Corrupt(reason));
         }
     }
 
@@ -1002,10 +1018,90 @@ mod tests {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             vm.property_at_get(&[], receiver, key)
         }));
-        assert!(result.is_err());
+        let fault = result.unwrap_err().downcast::<Corrupt>().unwrap();
+        assert_eq!(*fault, Corrupt("mapped argument in ordinary array"));
         assert_eq!(vm.dispatch_count(), dispatch);
         assert_eq!(&*source.points.borrow(), &[0]);
         assert_eq!(source.materializations.get(), 0);
+    }
+
+    #[test]
+    fn indexed_array_rejects_bad_materialization_geometry_and_projection() {
+        let load = |rows, attributed_count| {
+            let mut session = Interp::begin_publication_restore();
+            session.seen |= restore_row_bit("bulk_side_tables");
+            let owner = session.interp.new_array_unmetered();
+            session.interp.arrays.remove(&owner).unwrap();
+            let source = std::rc::Rc::new(ArrayProbe {
+                owner: owner.0,
+                rows,
+                points: Default::default(),
+                materializations: Default::default(),
+            });
+            session
+                .restore_indexed_arrays(
+                    vec![crate::indexed_array::IndexedArrayHeader {
+                        owner: owner.0,
+                        length: 2,
+                        item_count: 1,
+                        attributed_count,
+                        refs_by_page: vec![],
+                    }],
+                    source,
+                )
+                .unwrap();
+            let fault = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                session.interp.arrays[&owner].items();
+            }))
+            .unwrap_err();
+            *fault.downcast::<Corrupt>().unwrap()
+        };
+        assert_eq!(load(vec![], 0), Corrupt("array item geometry"));
+        assert_eq!(
+            load(vec![(2, Slot::integer(42))], 0),
+            Corrupt("array item geometry")
+        );
+        assert_eq!(
+            load(vec![(1, Slot::integer(42))], 1),
+            Corrupt("array item projection mismatch")
+        );
+    }
+
+    #[test]
+    fn indexed_array_restore_rejects_an_explicit_eager_owner_collision() {
+        for boot_prototype in [false, true] {
+            let mut session = Interp::begin_publication_restore();
+            session.seen |= restore_row_bit("snapshot_state") | restore_row_bit("native_names");
+            let owner = if boot_prototype {
+                session.interp.array_proto
+            } else {
+                session.interp.new_array_unmetered()
+            };
+            session
+                .restore_bulk_side_tables(vec![(owner.0, 0, vec![])], vec![], vec![], vec![])
+                .unwrap();
+            assert_eq!(
+                session.restore_indexed_arrays(
+                    vec![crate::indexed_array::IndexedArrayHeader {
+                        owner: owner.0,
+                        length: 0,
+                        item_count: 0,
+                        attributed_count: 0,
+                        refs_by_page: vec![],
+                    }],
+                    std::rc::Rc::new(ArrayProbe {
+                        owner: owner.0,
+                        rows: vec![],
+                        points: Default::default(),
+                        materializations: Default::default(),
+                    }),
+                ),
+                Err(RestoreError {
+                    row: "IndexedArrays",
+                    reason: "invalid indexed array header",
+                })
+            );
+        }
     }
 
     #[test]

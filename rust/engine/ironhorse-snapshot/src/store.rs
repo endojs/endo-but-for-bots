@@ -2888,6 +2888,8 @@ pub fn check_open_gates(
 pub(crate) struct OpenedStore {
     pub(crate) manifest: StoreManifest,
     pub(crate) small: SmallState,
+    /// Exact payload sizes in the admitted frame, before restore-time changes.
+    pub(crate) small_section_lengths: [usize; crate::store_sections::SMALL_SECTION_COUNT],
     pub(crate) verified_free_inventory: bool,
 }
 
@@ -2992,17 +2994,18 @@ fn open_state(
 fn decode_open_state(
     store: &dyn HeapStore,
     manifest: StoreManifest,
-    small: &[u8],
+    frame: &[u8],
     cursor_publication: bool,
     verified_free_inventory: bool,
 ) -> Result<OpenedStore, StoreError> {
-    let mut small = SmallState::decode_for_profile(small, cursor_publication)?;
+    let mut small = SmallState::decode_for_profile(frame, cursor_publication)?;
     if manifest.cost_gate_mismatch(&small) {
         return Err(StoreError::Snapshot(SnapshotError::CostTableMismatch {
             expected: COST_TABLE_VERSION.to_string(),
             found: small.meter.cost_table_version.clone(),
         }));
     }
+    let small_section_lengths = crate::store_sections::split_small_state(frame)?.map(<[u8]>::len);
     if !verified_free_inventory {
         small.slot_free = read_free_list(store, &manifest)?;
     }
@@ -3010,6 +3013,7 @@ fn decode_open_state(
     Ok(OpenedStore {
         manifest,
         small,
+        small_section_lengths,
         verified_free_inventory,
     })
 }

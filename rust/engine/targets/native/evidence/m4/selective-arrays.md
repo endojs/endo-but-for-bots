@@ -46,6 +46,21 @@ Initial attachment transferred 88 canonical Array bytes on both indexed paths an
 Both paths transferred 364 canonical Array bytes at the next fresh attachment.
 The [baseline](../../fixtures/native-selective-arrays/baseline.json) records each frontier.
 
+The SQLite row counters distinguish attaching a directory, reading selected items, and
+visiting an owner during a change.
+The first attachment returned one header and one reference-page summary.
+It decoded zero projected items and separately transferred 88 canonical Array bytes.
+The first guest observation issued ten scalar queries, returning ten header lengths and
+four item records across repeated selected accesses. SQLite reported 200 VM steps and
+zero full-scan steps for those queries.
+The explicit index 6 input issued two queries, returned two projected item records, and
+read the cold object's own property.
+Truncation visited its selected owner.
+The subsequent publication used two aggregate queries, each processing the same three
+removed items.
+The [scale control](array-construction-scale.md) measures the full canonical ingress
+and publication reads as the unrelated Array population increases.
+
 Three separate stores exercised a missing indexed item, an unsupported stored value tag
 and a reference outside the live heap, each at index 6.
 The unrelated delivery committed in all three stores.
@@ -68,3 +83,5 @@ The SQLite point-query control covers 50,000 unrelated owners, but that result m
 the keyed query alone.
 End-to-end wake bounds still need a reader independent of the full Array inventory,
 measurement of pager and device reads, and integrated collection on the child history.
+The [restore design and size-accounting test](array-owner-restore.md) identify the current
+work and the consistency requirements for keyed owner lookup.

@@ -295,16 +295,28 @@ fn backing_commit_label(prefix: &[Token]) -> Option<&str> {
 }
 
 fn inventory(tokens: &[Token]) -> (BTreeSet<String>, BTreeMap<String, usize>) {
-    inventory_in(tokens, false)
+    inventory_in(tokens, CorruptCalls::None)
 }
+
+#[derive(Clone, Copy)]
+enum CorruptCalls {
+    None,
+    FreeFunction,
+    IndexedArrayMethod,
+}
+
 fn inventory_in(
     tokens: &[Token],
-    has_corrupt_wrapper: bool,
+    corrupt_calls: CorruptCalls,
 ) -> (BTreeSet<String>, BTreeMap<String, usize>) {
     let mut names = BTreeSet::new();
     let mut forwarded = BTreeMap::new();
     for i in 0..tokens.len().saturating_sub(1) {
         let direct = word(&tokens[i], "Corrupt");
+        let indexed_array_call = matches!(corrupt_calls, CorruptCalls::IndexedArrayMethod)
+            && word(&tokens[i], "corrupt")
+            && ((i > 0 && tokens[i - 1] == Token::Punct('.'))
+                || (i >= 3 && tokens[i - 3..i] == lex("IndexedArraySource::")));
         let wrapper = [
             "file_corrupt",
             "invalid_free_slot_segment",
@@ -319,7 +331,8 @@ fn inventory_in(
         ]
         .iter()
         .any(|w| word(&tokens[i], w))
-            || (has_corrupt_wrapper && word(&tokens[i], "corrupt"));
+            || (matches!(corrupt_calls, CorruptCalls::FreeFunction) && word(&tokens[i], "corrupt"))
+            || indexed_array_call;
         let cursor = i >= 3 && tokens[i - 3..=i] == lex("Cursor::new");
         assert!(
             !direct || tokens[i + 1] == Token::Punct('('),
@@ -365,6 +378,7 @@ fn inventory_in(
         }
         let all_args = arguments(&tokens[i + 2..end]);
         let label_index = if cursor
+            || indexed_array_call
             || [
                 "invalid_free_slot_segment",
                 "invalid_slot_record",
@@ -399,6 +413,7 @@ fn inventory_in(
             // another expression must extend this registry's data-flow model.
             let dynamic = if direct {
                 [
+                    "array_reason",
                     "self.what",
                     "what",
                     "name",
@@ -502,6 +517,8 @@ fn every_named_corruption_is_asserted_or_explicitly_allowlisted() {
     // StorePageSource forwards the VM arena's literal slot and allocator
     // fault labels into SnapshotError::Corrupt for indexed attachments.
     files.push(root.join("../ironhorse-vm/src/value.rs"));
+    // ArrayData uses the ordinary Array adapter's managed store-fault path.
+    files.push(root.join("../ironhorse-vm/src/bulk.rs"));
     let mut names = BTreeSet::new();
     let mut coverage = BTreeSet::new();
     for path in files {
@@ -511,15 +528,16 @@ fn every_named_corruption_is_asserted_or_explicitly_allowlisted() {
         } else {
             production
         };
-        let (found, forwarded) = inventory_in(
-            &production,
-            matches!(
-                path.file_name().unwrap().to_str(),
-                Some("mutable_map.rs" | "publication.rs" | "store_sections.rs")
-            ),
-        );
+        let corrupt_calls = match path.file_name().unwrap().to_str() {
+            Some("mutable_map.rs" | "publication.rs" | "store_sections.rs") => {
+                CorruptCalls::FreeFunction
+            }
+            Some("machine.rs" | "bulk.rs") => CorruptCalls::IndexedArrayMethod,
+            _ => CorruptCalls::None,
+        };
+        let (found, forwarded) = inventory_in(&production, corrupt_calls);
         let expected: &[(&str, &str, usize)] = match path.file_name().unwrap().to_str().unwrap() {
-            "machine.rs" => &[("Corrupt", "reason", 2)],
+            "machine.rs" => &[("Corrupt", "reason", 2), ("Corrupt", "array_reason", 1)],
             "mutable_map.rs" => &[("Corrupt", "reason", 1)],
             "image.rs" => &[("Corrupt", "self.what", 7), ("Corrupt", "what", 2)],
             "store.rs" => &[("Corrupt", "name", 2)],
@@ -551,6 +569,12 @@ fn every_named_corruption_is_asserted_or_explicitly_allowlisted() {
         names.extend(found);
         coverage.extend(asserted(&tests));
     }
+    // The VM tests exercise ArrayData's own checked source boundary. Its fake
+    // source preserves the specific reason in the test's Corrupt payload.
+    let (_, array_restore_tests) = split_tests(&lex(include_str!(
+        "../../ironhorse-vm/src/interp/restore.rs"
+    )));
+    coverage.extend(asserted(&array_restore_tests));
     let mut tests = Vec::new();
     source_files(&root.join("tests"), &mut tests);
     for path in tests {
@@ -657,7 +681,11 @@ fn negative_assertions_and_wrapper_aliases_do_not_count() {
 #[test]
 fn corrupt_wrapper_literal_labels_are_inventoried() {
     assert_eq!(
-        inventory_in(&lex("corrupt(\"section refusal\")"), true).0,
+        inventory_in(
+            &lex("corrupt(\"section refusal\")"),
+            CorruptCalls::FreeFunction
+        )
+        .0,
         BTreeSet::from(["section refusal".into()])
     );
 }
@@ -669,7 +697,11 @@ fn corrupt_wrapper_dynamic_labels_and_aliases_are_rejected() {
         "corrupt(message)",
         "let fail = corrupt; fail(\"x\")",
     ] {
-        assert!(std::panic::catch_unwind(|| inventory_in(&lex(source), true)).is_err());
+        assert!(std::panic::catch_unwind(|| inventory_in(
+            &lex(source),
+            CorruptCalls::FreeFunction
+        ))
+        .is_err());
     }
 }
 
@@ -682,10 +714,24 @@ fn indexed_record_wrappers_inventory_literal_labels_and_reject_unknown_paths() {
         .0,
         BTreeSet::from(["invalid reference".into()])
     );
+    assert_eq!(
+        inventory_in(
+            &lex(r#"self.source.corrupt(owner, "invalid item")"#),
+            CorruptCalls::IndexedArrayMethod
+        )
+        .0,
+        BTreeSet::from(["invalid item".into()])
+    );
     for source in [
         "self.source.invalid_slot_record(index, reason)",
         "let wrapper = PageSource::invalid_slot_record;",
+        "self.source.corrupt(owner, reason)",
+        "let wrapper = IndexedArraySource::corrupt;",
     ] {
-        assert!(std::panic::catch_unwind(|| inventory(&lex(source))).is_err());
+        assert!(std::panic::catch_unwind(|| inventory_in(
+            &lex(source),
+            CorruptCalls::IndexedArrayMethod
+        ))
+        .is_err());
     }
 }

@@ -1,0 +1,82 @@
+# Array owner restore and publication
+
+This note traces M4A1 and proposes a first implementation slice for the
+[end-to-end owner-selection contract](../../../../spec/registries/native-selective-arrays.md#end-to-end-owner-selection).
+The [M4A1 evidence](selective-arrays.md) measured fewer cold object body reads and
+still recorded reads of the canonical Array payload.
+
+## Current eager work
+
+| Boundary | Code and work |
+| --- | --- |
+| Read and decode | [`open_indexed_publication_state`](../../../../ironhorse-snapshot/src/store.rs#L2949) reads the whole framed small state. Canonical validation still decodes and re-encodes the payload. |
+| Admit ordinary owners | [`partition_indexed_arrays`](../../../../ironhorse-snapshot/src/machine.rs#L2433) compares all stored headers and page counts with the decoded `ARRY` items. [`restore_headers`](../../../../../endo/ironhorse-store-sqlite/src/indexed_array.rs#L410) scans the header and reference-summary tables. [`install_indexed_arrays`](../../../../ironhorse-vm/src/interp/restore.rs#L792) validates every owner instance and installs an `ArrayData` per header. |
+| Read a point | [`StorePageSource::item`](../../../../ironhorse-snapshot/src/machine.rs#L2185) compares the keyed record or absence with the retained canonical owner row. [`check_value`](../../../../../endo/ironhorse-store-sqlite/src/array_projection.rs#L106) checks selected value shape, live target kind, and chunk coordinates. |
+| Publish a changed Array | [`checkpoint_to_store`](../../../../ironhorse-snapshot/src/machine.rs#L1673) selects dirty sections. [`arrays_snapshot`](../../../../ironhorse-vm/src/interp/persist.rs#L550) enumerates every owner when the Array section is extracted. [`array_projection::update`](../../../../../endo/ironhorse-store-sqlite/src/array_projection.rs#L63) reads and decodes the previous payload and compares it to the successor. |
+
+## Implemented size-accounting reduction
+
+Mutable publication now takes its initial size accounting from the admitted frame's
+section boundaries. It previously serialized every decoded section again for its byte
+length. The indexed-resume regression uses a committed 1,024-item Array and counts one
+Array encode for canonical validation, down from two with the previous accounting.
+The canonical payload transfer and ordinary owner directory scan still occur on M4A1.
+[`decode_open_state`](../../../../ironhorse-snapshot/src/store.rs#L2994)
+[`attach_lazy_store`](../../../../ironhorse-snapshot/src/machine.rs#L2480)
+
+## First VM implementation slice
+
+Introduce a VM owner lookup that can resolve and cache a selected ordinary Array header.
+Exercise it first with the already admitted M4A1 rows as a test source and retain the
+existing store format and its admission checks for that slice.
+Keep branded Arguments eager so mapped cells still use the bulk restore path.
+Keep guest reads and cache fills separate from mutation tracking.
+Pass guest lookups and restore checks through the same owner view, including Array
+identity, length, index access, enumeration, and write paths.
+Keep an explicit distinction between an absent owner, an empty owner, and a failed read.
+The existing Array constructor creates an ordinary instance and inserts a side row.
+The presence of the side row remains significant even when the instance's prototype changes.
+[`Interp::arrays`](../../../../ironhorse-vm/src/interp/state.rs#L1749)
+[`array_from_slots`](../../../../ironhorse-vm/src/interp/property/object.rs#L597)
+
+Keep the Array prototype's boot row and its persisted override in the same owner view.
+The canonical writer omits the empty boot row.
+The indexed restore now lets a persisted override replace that implicit boot row.
+The regression checks the default length and a sparse persisted override, including
+Array identity, a hole, the stored item, and lookup through the prototype.
+An Array row explicitly restored with the eager bulk tables still collides with an
+indexed row for the same owner.
+Cover the Promise result length gate, iterator helper holders and the
+`Array.fromAsync` target flag before removing eager header registration.
+These consumers need point membership or length during restore.
+[`arrays_snapshot`](../../../../ironhorse-vm/src/interp/persist.rs#L550)
+[Promise result gate](../../../../ironhorse-snapshot/src/snapshot_roster.rs#L2447)
+[VM Promise restore](../../../../ironhorse-vm/src/interp/persist.rs#L3317)
+[Iterator restore](../../../../ironhorse-vm/src/interp/persist.rs#L4263)
+[`Array.fromAsync` validation](../../../../ironhorse-vm/src/interp/persist.rs#L3890)
+
+## Prerequisites for a selective store profile
+
+- Give the selected owner and item a checked durable source tied to the record lease and
+  head. The M4A1 generation check alone cannot distinguish a missing committed item from
+  a legitimate hole. Preserve the deletion witness when the canonical payload leaves the
+  wake path. [`array_projection`](../../../../../endo/ironhorse-store-sqlite/src/array_projection.rs)
+- Represent the charge of unvisited owners in the VM's side-storage ledger.
+  The current charge is a sum of capacity-class charges calculated per owner.
+  Account for edits and retirement exactly once, including after a cache fill.
+  If using page-based collection, preserve the existing counted page-root invariant.
+  The mutable Map profile currently returns a conservative all-pages result from that
+  function. Full collection still needs exact edges from marked owners and visits
+  surviving item values for chunk remapping.
+  [Side-storage ledger](../../../../ironhorse-vm/src/interp/side_ledger.rs)
+  [Page roots](../../../../ironhorse-vm/src/interp/gc.rs#L697)
+  [Full owner tracing and sweep](../../../../ironhorse-vm/src/interp/gc_tables.rs)
+  [Chunk remap](../../../../ironhorse-vm/src/bulk.rs#L552)
+- Send touched owner changes and retirements through checkpoint admission and commit
+  them atomically with the head, frontier and outbox.
+  Prepare any fallible VM-side source reads before taking the writer borrow, or perform
+  keyed reads within the writer transaction. The current snapshot adapter retains
+  canonical baseline bytes specifically to avoid reborrowing the writer.
+  Keep complete ordered Array reconstruction on explicit canonical export and conversion
+  paths. [`IndexedArraySource`](../../../../ironhorse-vm/src/indexed_array.rs)
+  [Store export](../../../../ironhorse-snapshot/src/store.rs#L3411)
