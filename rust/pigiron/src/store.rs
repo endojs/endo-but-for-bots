@@ -734,6 +734,8 @@ pub(crate) fn selected_format(head: Option<&Head>) -> &'static str {
         Some(NUMERIC_GLOBALS_FORMAT) => NUMERIC_GLOBALS_FORMAT,
         Some(WEAK_COLLECTIONS_FORMAT) => WEAK_COLLECTIONS_FORMAT,
         Some(FINALIZATION_CELLS_FORMAT) => FINALIZATION_CELLS_FORMAT,
+        #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+        Some(FINALIZATION_CLEANUP_FORMAT) => FINALIZATION_CLEANUP_FORMAT,
         Some(EXPONENTIATION_FORMAT) => EXPONENTIATION_FORMAT,
         Some(EXACT_MATH_FORMAT) => EXACT_MATH_FORMAT,
         Some(OBJECT_METHODS_FORMAT) => OBJECT_METHODS_FORMAT,

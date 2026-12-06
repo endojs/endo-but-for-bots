@@ -5,7 +5,7 @@ use rusqlite::{params, Connection, Statement};
 use crate::{
     compiler::ScriptProfile,
     heap::{object_key, regexp, ObjectId},
-    program_wire::profile_for_format,
+    program_wire::execution_profile_for_format,
 };
 
 use super::inventory::Meter;
@@ -23,7 +23,7 @@ const JOURNAL: &str = "CREATE TABLE pigiron_regexp_dirty (
 ) STRICT, WITHOUT ROWID";
 
 pub(super) fn profile(format: &str) -> Option<ScriptProfile> {
-    profile_for_format(format).filter(|profile| profile.has_regexp())
+    execution_profile_for_format(format).filter(|profile| profile.has_regexp())
 }
 
 fn corrupt(message: &str) -> StoreError {

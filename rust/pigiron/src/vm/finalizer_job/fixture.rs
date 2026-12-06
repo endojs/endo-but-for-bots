@@ -1,5 +1,5 @@
-//! Unpublished fixture only. Isolate the independent eligibility history for
-//! each attempt so a failed guest call cannot consume a cell in a later test.
+//! Isolate the memory writer’s eligibility history for each attempt. A failed
+//! guest call cannot consume a cell in a later delivery.
 use super::*;
 use crate::store::{
     finalization_eligibility::{history::Removals, Cell, OwnerRange},
@@ -16,13 +16,13 @@ pub(super) struct Index {
 impl Index {
     pub(super) fn bind(group: &mut MemoryGroup<'_>) -> Result<Self, StoreError> {
         Ok(Self {
-            binding: group.bind_disposable_eligibility()?,
+            binding: group.bind_trial_eligibility()?,
             owner_seeks: 0,
         })
     }
 
     pub(super) fn check_group(&self, group: &MemoryGroup<'_>) -> Result<(), StoreError> {
-        group.check_disposable_eligibility(&self.binding)
+        group.check_trial_eligibility(&self.binding)
     }
 
     pub(super) fn script(
@@ -51,11 +51,11 @@ impl Index {
         let Some(prepared) = prepared else {
             return Ok(progress);
         };
-        group.begin_disposable_collection(&self.binding)?;
+        group.begin_trial_collection(&self.binding)?;
         let result = history.apply_collection_recording(
             prepared.iter().map(|edit| {
                 let edit = edit?;
-                group.stage_disposable_collection(&edit)?;
+                group.stage_trial_collection(&edit)?;
                 Ok(edit)
             }),
             undo,
@@ -102,7 +102,7 @@ impl Index {
 
 impl CurrentIndex<MemoryGroup<'_>> for Attempt<'_> {
     fn check_entry(&self, group: &MemoryGroup<'_>) -> Result<(), StoreError> {
-        group.check_disposable_eligibility(self.binding)
+        group.check_trial_eligibility(self.binding)
     }
 
     fn collection(&mut self, _: &mut MemoryGroup<'_>) -> Result<Option<NonZeroU64>, StoreError> {

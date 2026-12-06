@@ -52,7 +52,7 @@ impl SqliteStore {
                 "missing PigIron SQLite application ID",
             ));
         }
-        check_format(&connection)?;
+        check_format(&connection, false)?;
         check_schema(&connection, "pigiron_meta", META)?;
         if !matches!(
             Layout::check(&connection, false)?,

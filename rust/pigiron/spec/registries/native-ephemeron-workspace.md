@@ -397,7 +397,8 @@ A second collection must consult the resulting writer history and all later
 registration edits, including consumption by a separate cleanup input.
 Never derive the history from a rescan of the candidate rows.
 
-Qualify this path on disposable writers until successor publication is admitted.
+Use disposable writers for historical rehearsals and the private qualification path
+below for native successor publication.
 Reject attempts to publish even an ordinal-only change through a historical format.
 Exercise short fuel, exact replay, a later collection, independent cleanup,
 an empty result and outer discard on both native backends.
@@ -451,7 +452,8 @@ Before activating the public tuple, exercise newly compiled successor programs
 on fresh private memory and layout 6 writers.
 Verify identical collection fuel and logical edits, with separate controls for
 crossed Code and prior format interpretation.
-Refuse publication through these private entry points.
+Refuse publication through the ordinary commit entry point on these private writers.
+Use the distinct qualification path below for durable restart tests.
 
 ### Ordinary unregister between collection and cleanup
 
@@ -500,3 +502,40 @@ Reject both cases even when the structural checks pass.
 On SQLite verify that the ordinal query uses the unique pending ordinal index.
 This incremental check assumes a previously certified base and that only sealed
 GC, unregister and consumption operations can edit the independent history.
+
+### Durable qualification before public admission
+
+Exercise CLEANUP69-ROLLBACK-1 and CLEANUP69-HISTORY-1 through a separate native
+test entry point for committing a profile 69 writer.
+Require a quiescent group, a bound independent history and the normal publication
+checks against the base and final private view.
+Use the same transaction, publication marker, frontier and outbox as ordinary
+publication.
+Preserve opaque consumer metadata as specified by the
+[checkpoint store](checkpoint-store.md), independent of guest invocation support.
+Never admit profile 68 history through this path or reopen a layout 6 lineage
+under a different format.
+Keep the trial outside release provisioning, transfer and consumer invocation.
+
+After publication bind the next group to the committed history, including an
+empty pending set with a nonzero collection clock.
+On the memory store, transfer the history and its undo record with an unsettled
+publication until the outcome is known.
+On SQLite, reopen the stored history with the same transaction as the heap.
+Neither replay nor a fresh process may reconstruct pending callbacks by scanning
+the guest heap or rerunning collection.
+Reading the published head must not run callbacks.
+
+Compare the exact logical points, fuel charges and ordered outputs against a
+single uninterrupted group after each input.
+Publish between GC and cleanup, between limited callbacks, and after consuming
+the last callback.
+Abort a group after unregister and callback execution, then reopen and replay.
+Verify that the earlier committed batch remains intact and that failed cleanup
+leaves no output or consumed registration.
+Compare the two choices after dropping a registry's last guest reference.
+Calling cleanup directly can still run its pending callback.
+Calling GC first must retire it without guest execution.
+Exercise process loss immediately before publication and after the transaction
+commits but before acknowledgement.
+Reconcile the chosen revision before replaying any input or releasing its batch.

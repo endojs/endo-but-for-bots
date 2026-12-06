@@ -1,6 +1,6 @@
 //! CLEANUP69-CALL-1 and CLEANUP69-DRAIN-1. Qualify ordinary guest dispatch
-//! independently of admission. Only the unpublished test fixture supplies a
-//! current index until the successor writer and authenticated history exist.
+//! independently of public admission. Native trials bind the current index
+//! to the exclusive writer and its independent eligibility history.
 mod fixture;
 mod tests;
 

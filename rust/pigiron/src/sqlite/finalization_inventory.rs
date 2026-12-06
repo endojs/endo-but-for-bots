@@ -50,7 +50,10 @@ impl SqliteGroup<'_> {
         if application(connection)? != APPLICATION {
             return Err(corrupt("missing PigIron SQLite application ID"));
         }
-        check_format(connection)?;
+        check_format(
+            connection,
+            matches!(self.store.layout, Layout::FinalizationCleanup),
+        )?;
         check_schema(connection, "pigiron_meta", META)?;
         let layout = Layout::check(connection, false)?;
         layout.check_profile(self.format)?;

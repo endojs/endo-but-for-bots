@@ -142,3 +142,67 @@ fn reopen_checks_schema_and_unpublished_history_even_without_logical_points() {
         assert!(open(&path).is_err(), "{sql}");
     }
 }
+
+#[test]
+fn durable_trial_reopens_with_the_sealed_regexp_proof() {
+    let fixture = layout_tests::Fixture::new();
+    let path = fixture.database();
+    let store = SqliteStore::open_cleanup_trial(&path).unwrap();
+    let mut writer = store.begin(None).unwrap();
+    writer.select_cleanup_trial().unwrap();
+    CleanupIndex::bind(&mut writer).unwrap();
+    assert!(matches!(
+        writer.commit(
+            NextHead {
+                revision: "blocked".into(),
+                format_version: FINALIZATION_CLEANUP_FORMAT.into(),
+                consumer: Vec::new(),
+            },
+            &[],
+        ),
+        Publication::Failed(StoreError {
+            kind: StoreErrorKind::UnsupportedFormat,
+            ..
+        })
+    ));
+    assert!(store.snapshot().unwrap().is_none());
+
+    let mut writer = store.begin(None).unwrap();
+    writer.select_cleanup_trial().unwrap();
+    CleanupIndex::bind(&mut writer).unwrap();
+    let next = NextHead {
+        revision: "trial".into(),
+        format_version: FINALIZATION_CLEANUP_FORMAT.into(),
+        consumer: b"opaque trial metadata".to_vec(),
+    };
+    assert!(matches!(
+        writer.commit_cleanup_trial(next, &[]),
+        Publication::Committed(_)
+    ));
+    drop(store);
+
+    assert!(SqliteStore::open(&path).is_err());
+    assert!(SqliteStore::open_weak_collections(&path).is_err());
+    assert!(SqliteStore::open_finalization_cells(&path).is_err());
+    let store = SqliteStore::open_cleanup_trial(&path).unwrap();
+    assert_eq!(
+        store.snapshot().unwrap().unwrap().consumer,
+        b"opaque trial metadata"
+    );
+    let mut writer = store.begin(Some("trial")).unwrap();
+    assert_eq!(writer.checkpoint_format(), FINALIZATION_CLEANUP_FORMAT);
+    CleanupIndex::bind(&mut writer).unwrap();
+    writer.check_trial_points().unwrap();
+    writer.discard().unwrap();
+    drop(store);
+
+    let db = Connection::open(&path).unwrap();
+    assert_eq!(
+        db.execute("DELETE FROM pigiron_regexp_dirty WHERE kind = 4", [])
+            .unwrap(),
+        1
+    );
+    drop(db);
+    let error = SqliteStore::open_cleanup_trial(&path).err().unwrap();
+    assert_eq!(error.kind, StoreErrorKind::Corrupt);
+}

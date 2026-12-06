@@ -122,7 +122,9 @@ Both operations remain under development for the
 [native successor](spec/nodes/finalization-native69-cleanup.md).
 Native tools can compile and verify standalone `ScriptProfile::FinalizationRegistry69`
 artifacts with manifest v34 and a distinct source digest.
-No existing checkpoint accepts these artifacts for installation or execution.
+Only the [private native trials](#native-heap-maintenance) install and execute these
+artifacts on an explicitly provisioned profile 69 lineage.
+Ordinary checkpoint entry points continue to reject them.
 With `gc-queries` enabled, the native `vm::CollectionInput` and
 `vm::CleanupDeliveryInput` codecs handle the two separate payloads.
 The consumer supplies the enclosing message type and controls its log.
@@ -751,7 +753,7 @@ empty eligibility history.
 Running out of fuel preserves earlier staged outputs and both input positions.
 A second GC can precede the separate cleanup call without running guest callbacks.
 A later GC sees the consumption of those registrations.
-These test writers cannot publish a profile-69 checkpoint.
+These format 68 rehearsals cannot publish a profile 69 checkpoint.
 
 After the trace completes, `verify_collection_edits()` checks a hypothetical first
 collection and discards every proposed change.
@@ -775,7 +777,7 @@ The [memory history tests](src/store/finalization_eligibility/history/tests.rs)
 check that group rollback restores the prior clock and locators using only changed
 registrations.
 The [successor guest tests](src/vm/finalizer_job/tests/successor.rs) install
-actual profile 69 artifacts on disposable writers and run ordinary scripts,
+actual profile 69 artifacts on private writers and run ordinary scripts,
 GC and separate finalizer calls.
 They compare logical points, fuel and ordered outputs across memory and layout 6.
 They also exercise a failed ordinary input that unregisters both synchronously
@@ -790,8 +792,29 @@ A mismatched owner, missing index or extra pair of locators fails on both stores
 The trials also check each changed registration against independent writer history.
 Deleting an entire pending registration with all its companions still fails.
 The SQLite query uses the unique ordinal index.
-Public activation still requires preserving that history across publication and
-reopen, along with complete source and metering checks.
+
+The [restart trials](src/vm/finalizer_job/tests/successor/restart.rs) use a
+test-only commit entry point for native profile 69.
+They compare a continuously running group with memory and SQLite groups that publish
+and reopen between inputs.
+The trials check every logical point, exact fuel accounting, opaque consumer markers,
+the input frontier and retained output batches.
+They cover limited cleanup, token loss, suspended guest code, loss of the last registry
+reference and abort of a group that unregisters and consumes pending cells.
+The [process tests](src/vm/finalizer_job/tests/successor/process.rs) exit a SQLite
+writer before commit and after commit without acknowledging the result to its parent.
+Reconciliation distinguishes replay from recovery of the already committed batch.
+The [memory tests](src/store/memory/cleanup_publication_tests.rs) exercise settlement
+in both directions with the eligibility history and its undo record.
+Public profile 69 provisioning and ordinary publication remain disabled pending
+complete source and metering checks.
+
+Run the native restart and recovery tests from the repository root.
+
+```sh
+cargo test --offline --locked -p pigiron --features native-sqlite,gc-queries \
+  --lib finalizer_job::tests::successor
+```
 
 The [paired native diagnostics](src/sqlite/finalization_trace_tests.rs) exercise closures,
 weak cycles, registry holdings, Promise captures, suspended functions and generators,

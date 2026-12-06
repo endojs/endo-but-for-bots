@@ -505,8 +505,8 @@ pub(crate) fn execution_profile(group: &mut impl StoreGroup) -> Result<ScriptPro
     })
 }
 
-// Disposable trials exercise the real guest profile without adding it to
-// the checkpoint profile map used by publication and transfer.
+// Native trials exercise the real guest profile without adding it to
+// the public checkpoint profile map used by provisioning and transfer.
 pub(crate) fn execution_profile_for_format(format: &str) -> Option<ScriptProfile> {
     #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
     if format == crate::store::FINALIZATION_CLEANUP_FORMAT {

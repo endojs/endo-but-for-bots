@@ -927,7 +927,7 @@ pub fn create_finalization_cells_compartment(
     )
 }
 
-/// Provision a compartment inside a preselected disposable cleanup writer.
+/// Provision a compartment inside a preselected native cleanup trial writer.
 #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
 pub(crate) fn provision_cleanup_trial(
     group: &mut impl StoreGroup,

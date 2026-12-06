@@ -1,4 +1,8 @@
-//! FINREACH-COVERAGE-1 and CLEANUP69-TUPLE-1 on fresh disposable writers.
+//! FINREACH-COVERAGE-1 and CLEANUP69-TUPLE-1 on private native writers.
+#[cfg(feature = "native-sqlite")]
+mod process;
+#[cfg(feature = "native-sqlite")]
+mod restart;
 use super::*;
 use crate::{
     program_wire::code_key,

@@ -732,7 +732,7 @@ fn uninitialized(connection: &Connection) -> Result<bool, StoreError> {
 
 // STORE-COMPATIBILITY-1: id and version are the stable format discriminator.
 // Read them before making any assumptions about the remainder of the schema.
-fn check_format(connection: &Connection) -> Result<(), StoreError> {
+fn check_format(connection: &Connection, cleanup_trial: bool) -> Result<(), StoreError> {
     let version: String = connection
         .query_row("SELECT version FROM pigiron_meta WHERE id = 1", [], |row| {
             row.get(0)
@@ -748,6 +748,9 @@ fn check_format(connection: &Connection) -> Result<(), StoreError> {
             }
             _ => database_error(error),
         })?;
+    if version == FINALIZATION_CLEANUP_FORMAT && !cleanup_trial {
+        return Err(incompatible_format());
+    }
     validate_format(&version)
 }
 
@@ -821,6 +824,8 @@ fn validate_format(version: &str) -> Result<(), StoreError> {
         | PROMISE_METHODS_FORMAT
         | STRING_ITERATORS_FORMAT
         | BINDING_PATTERNS_FORMAT => Ok(()),
+        #[cfg(all(test, feature = "gc-queries"))]
+        FINALIZATION_CLEANUP_FORMAT => Ok(()),
         "" => Err(problem(StoreErrorKind::Corrupt, "empty format version")),
         version if consumer_format(version).is_some() => Ok(()),
         _ => Err(problem(
@@ -928,7 +933,10 @@ impl SqliteStore {
             ));
         }
         if !fresh {
-            check_format(&connection)?;
+            check_format(
+                &connection,
+                required_layout == Some(FINALIZATION_CLEANUP_LAYOUT),
+            )?;
             // Reject a crossed layout before changing the journal mode.
             let physical = physical_version(&connection)?;
             if required_layout.is_some_and(|required| physical != required)
@@ -1030,7 +1038,10 @@ impl SqliteStore {
                     "missing PigIron SQLite application ID",
                 ));
             }
-            check_format(transaction)?;
+            check_format(
+                transaction,
+                required_layout == Some(FINALIZATION_CLEANUP_LAYOUT),
+            )?;
             check_schema(transaction, "pigiron_meta", META)?;
             if let Some(required) = required_layout {
                 if physical_version(transaction)? != required {
@@ -1681,24 +1692,43 @@ impl SqliteGroup<'_> {
         connection.execute_batch("ROLLBACK").map_err(database_error)
     }
 
-    pub fn commit(mut self, next: NextHead, retire: &[String]) -> Publication {
+    pub fn commit(self, next: NextHead, retire: &[String]) -> Publication {
         #[cfg(all(test, feature = "gc-queries"))]
         if self.cleanup_fixture.is_some()
             || matches!(self.store.layout, Layout::FinalizationCleanup)
         {
             return known_failure(problem(
                 StoreErrorKind::UnsupportedFormat,
-                "unpublished SQLite cleanup fixture cannot commit",
+                "SQLite cleanup requires private trial publication",
             ));
         }
+        self.commit_group(next, retire)
+    }
+
+    #[cfg(all(test, feature = "gc-queries"))]
+    pub(crate) fn commit_cleanup_trial(self, next: NextHead, retire: &[String]) -> Publication {
+        if !matches!(self.store.layout, Layout::FinalizationCleanup)
+            || self.format != FINALIZATION_CLEANUP_FORMAT
+            || self.cleanup_fixture.is_none()
+        {
+            return known_failure(incompatible_format());
+        }
+        if self.connection.is_none() || self.delivery.is_some() {
+            return Publication::Conflict;
+        }
+        self.commit_group(next, retire)
+    }
+
+    fn commit_group(mut self, next: NextHead, retire: &[String]) -> Publication {
         assert!(self.delivery.is_none(), "delivery is active");
-        let connection = self.connection.take().expect("group is closed");
+        let connection = self.connection.as_ref().expect("group is closed");
         let expected = revision(self.expected.as_ref());
-        let result = self.publish(&connection, expected, &next, retire);
+        let result = self.publish(connection, expected, &next, retire);
         if let Err(error) = result {
             // COMMIT was never submitted. Connection close discards its private writes.
             return known_failure(error);
         }
+        let connection = self.connection.take().expect("group is closed");
         match connection.execute_batch("COMMIT") {
             Ok(()) => Publication::Committed(Checkpoint {
                 revision: next.revision,
@@ -1778,6 +1808,13 @@ impl SqliteGroup<'_> {
             ));
         }
         self.store.layout.check_profile(self.format)?;
+        #[cfg(all(test, feature = "gc-queries"))]
+        if self.format == FINALIZATION_CLEANUP_FORMAT {
+            self.check_trial_points()?;
+        } else {
+            self.validate_profile_points(connection)?;
+        }
+        #[cfg(not(all(test, feature = "gc-queries")))]
         self.validate_profile_points(connection)?;
         if let Some(profile) = regexp::profile(&next.format_version) {
             self.store

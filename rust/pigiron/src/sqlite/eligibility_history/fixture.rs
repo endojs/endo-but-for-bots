@@ -1,4 +1,4 @@
-//! Unpublished cleanup against the real SQLite writer and its delivery savepoint.
+//! Private cleanup against the real SQLite writer and its delivery savepoint.
 
 use std::{num::NonZeroU64, rc::Rc};
 
@@ -51,8 +51,8 @@ impl CleanupIndex {
             ));
         }
         let writer = Rc::new(());
-        // Mark the writer disposable before staging anything, including on
-        // the path that only installs the collection ordinal.
+        // Bind the exact writer before creating or reattaching to history.
+        // The ordinary publication entry refuses every bound writer.
         group.cleanup_fixture = Some(Rc::clone(&writer));
         if fresh {
             group.apply(create)?;
@@ -143,7 +143,7 @@ impl CleanupIndex {
         {
             return Err(problem(
                 StoreErrorKind::Conflict,
-                "cleanup outputs require a quiescent disposable writer",
+                "cleanup outputs require a quiescent trial writer",
             ));
         }
         group.apply(|connection| {
