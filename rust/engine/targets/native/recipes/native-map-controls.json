@@ -45,7 +45,18 @@
         "sqlite_chunk_summary_falls_back_when_missing_or_mismatched",
         "value::chunk_free_summary_tests::aligned_append_leaves_the_previous_extent_cold",
         "value::chunk_free_summary_tests::empty_summary_skips_header_reads_but_loads_the_partial_append_extent",
-        "value::chunk_free_summary_tests::interrupted_header_walk_does_not_certify_partial_knowledge"
+        "value::chunk_free_summary_tests::interrupted_header_walk_does_not_certify_partial_knowledge",
+        "value::sparse_chunk_ranges_tests::simultaneous_sparse_ranges_survive_overlap_and_a_disjoint_cold_fault",
+        "value::sparse_chunk_ranges_tests::split_chunk_header_resolves_only_its_rows_and_selected_range",
+        "value::sparse_chunk_ranges_tests::cross_extent_write_fault_preserves_both_rows_and_dirty_state",
+        "value::sparse_chunk_ranges_tests::hundred_mib_suffix_faults_only_header_and_touched_rows",
+        "value::sparse_chunks::tests::small_appends_keep_one_tail_and_reserve_geometrically",
+        "value::sparse_chunks::tests::evicting_a_joined_span_only_splits_its_neighbors_once",
+        "value::sparse_chunks::tests::final_partial_extent_joins_and_evicts_without_dense_top_address_storage",
+        "value::sparse_chunks::tests::repeated_resident_reads_reuse_the_active_pin_storage",
+        "value::sparse_chunks::tests::regional_row_install_preserves_joined_storage_in_place",
+        "value::sparse_chunks::tests::span_lookup_refuses_an_out_of_range_extent_without_overflow",
+        "sparse_short_views_replay_and_reopen"
       ]
     },
     "IH-WAKE-QUIET-1": {
@@ -65,7 +76,18 @@
         "value::chunk_free_summary_tests::local_compaction_invalidates_empty_summary_and_full_compaction_reestablishes_it",
         "value::chunk_free_summary_tests::unproved_holes_keep_smallest_fit_ties_splits_and_exact_reuse",
         "value::dirty_tests::chunk_compaction_discards_dirty_extents_past_the_new_tail",
-        "value::dirty_tests::chunk_sparse_dirt_survives_refresh_and_controls_eviction"
+        "value::dirty_tests::chunk_sparse_dirt_survives_refresh_and_controls_eviction",
+        "value::sparse_chunk_ranges_tests::simultaneous_sparse_ranges_survive_overlap_and_a_disjoint_cold_fault",
+        "value::sparse_chunk_ranges_tests::split_chunk_header_resolves_only_its_rows_and_selected_range",
+        "value::sparse_chunk_ranges_tests::cross_extent_write_fault_preserves_both_rows_and_dirty_state",
+        "value::sparse_chunk_ranges_tests::hundred_mib_suffix_faults_only_header_and_touched_rows",
+        "value::sparse_chunks::tests::small_appends_keep_one_tail_and_reserve_geometrically",
+        "value::sparse_chunks::tests::evicting_a_joined_span_only_splits_its_neighbors_once",
+        "value::sparse_chunks::tests::final_partial_extent_joins_and_evicts_without_dense_top_address_storage",
+        "value::sparse_chunks::tests::repeated_resident_reads_reuse_the_active_pin_storage",
+        "value::sparse_chunks::tests::regional_row_install_preserves_joined_storage_in_place",
+        "value::sparse_chunks::tests::span_lookup_refuses_an_out_of_range_extent_without_overflow",
+        "sparse_short_views_replay_and_reopen"
       ]
     },
     "IH-MAP-KEY-1": {
@@ -2168,6 +2190,211 @@
       "package": "endo",
       "source": "rust/endo/tests/ironhorse_chunk_allocation.rs",
       "suite": "ironhorse_chunk_allocation"
+    },
+    "value::sparse_chunk_ranges_tests::simultaneous_sparse_ranges_survive_overlap_and_a_disjoint_cold_fault": {
+      "case": "value::sparse_chunk_ranges_tests::simultaneous_sparse_ranges_survive_overlap_and_a_disjoint_cold_fault",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "kind": "lib",
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/value.rs",
+        "rust/engine/ironhorse-vm/src/value/sparse_chunks.rs",
+        "rust/engine/spec/registries/native-sparse-chunk-storage.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/value/sparse_chunk_ranges_tests.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "value::sparse_chunk_ranges_tests::split_chunk_header_resolves_only_its_rows_and_selected_range": {
+      "case": "value::sparse_chunk_ranges_tests::split_chunk_header_resolves_only_its_rows_and_selected_range",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "kind": "lib",
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/value.rs",
+        "rust/engine/ironhorse-vm/src/value/sparse_chunks.rs",
+        "rust/engine/spec/registries/native-sparse-chunk-storage.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/value/sparse_chunk_ranges_tests.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "value::sparse_chunk_ranges_tests::cross_extent_write_fault_preserves_both_rows_and_dirty_state": {
+      "case": "value::sparse_chunk_ranges_tests::cross_extent_write_fault_preserves_both_rows_and_dirty_state",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "kind": "lib",
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/value.rs",
+        "rust/engine/ironhorse-vm/src/value/sparse_chunks.rs",
+        "rust/engine/spec/registries/native-sparse-chunk-storage.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/value/sparse_chunk_ranges_tests.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "value::sparse_chunk_ranges_tests::hundred_mib_suffix_faults_only_header_and_touched_rows": {
+      "case": "value::sparse_chunk_ranges_tests::hundred_mib_suffix_faults_only_header_and_touched_rows",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "kind": "lib",
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/value.rs",
+        "rust/engine/ironhorse-vm/src/value/sparse_chunks.rs",
+        "rust/engine/spec/registries/native-sparse-chunk-storage.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/value/sparse_chunk_ranges_tests.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "value::sparse_chunks::tests::small_appends_keep_one_tail_and_reserve_geometrically": {
+      "case": "value::sparse_chunks::tests::small_appends_keep_one_tail_and_reserve_geometrically",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "kind": "lib",
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/value.rs",
+        "rust/engine/spec/registries/native-sparse-chunk-storage.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/value/sparse_chunks.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "value::sparse_chunks::tests::evicting_a_joined_span_only_splits_its_neighbors_once": {
+      "case": "value::sparse_chunks::tests::evicting_a_joined_span_only_splits_its_neighbors_once",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "kind": "lib",
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/value.rs",
+        "rust/engine/spec/registries/native-sparse-chunk-storage.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/value/sparse_chunks.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "value::sparse_chunks::tests::final_partial_extent_joins_and_evicts_without_dense_top_address_storage": {
+      "case": "value::sparse_chunks::tests::final_partial_extent_joins_and_evicts_without_dense_top_address_storage",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "kind": "lib",
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/value.rs",
+        "rust/engine/spec/registries/native-sparse-chunk-storage.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/value/sparse_chunks.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "value::sparse_chunks::tests::repeated_resident_reads_reuse_the_active_pin_storage": {
+      "case": "value::sparse_chunks::tests::repeated_resident_reads_reuse_the_active_pin_storage",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "kind": "lib",
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/value.rs",
+        "rust/engine/spec/registries/native-sparse-chunk-storage.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/value/sparse_chunks.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "value::sparse_chunks::tests::regional_row_install_preserves_joined_storage_in_place": {
+      "case": "value::sparse_chunks::tests::regional_row_install_preserves_joined_storage_in_place",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "kind": "lib",
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/value.rs",
+        "rust/engine/spec/registries/native-sparse-chunk-storage.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/value/sparse_chunks.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "value::sparse_chunks::tests::span_lookup_refuses_an_out_of_range_extent_without_overflow": {
+      "case": "value::sparse_chunks::tests::span_lookup_refuses_an_out_of_range_extent_without_overflow",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "kind": "lib",
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/value.rs",
+        "rust/engine/spec/registries/native-sparse-chunk-storage.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/value/sparse_chunks.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "sparse_short_views_replay_and_reopen": {
+      "features": [
+        "native-delivery"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_sparse_view.rs",
+      "suite": "ironhorse_sparse_view",
+      "ignored": true,
+      "release": true,
+      "case": "sparse_short_views_replay_and_reopen",
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/value.rs",
+        "rust/engine/ironhorse-vm/src/value/sparse_chunks.rs",
+        "rust/engine/spec/registries/native-sparse-chunk-storage.md",
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/buffer.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/base64.rs"
+      ]
     }
   }
 }

@@ -2072,6 +2072,52 @@
       "package": "ironhorse-snapshot",
       "source": "rust/engine/ironhorse-snapshot/tests/shared_machine.rs",
       "suite": "shared_machine"
+    },
+    "interp::delivery::buffer_range_tests::short_buffer_views_fault_only_the_header_and_selected_ranges": {
+      "case": "interp::delivery::buffer_range_tests::short_buffer_views_fault_only_the_header_and_selected_ranges",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/value.rs",
+        "rust/engine/ironhorse-vm/src/value/sparse_chunks.rs",
+        "rust/engine/spec/registries/native-sparse-chunk-storage.md",
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/buffer.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/base64.rs"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/fixtures/delivery_buffer_ranges.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "interp::delivery::buffer_range_tests::short_emit_refuses_before_reading_the_selected_cold_extents": {
+      "case": "interp::delivery::buffer_range_tests::short_emit_refuses_before_reading_the_selected_cold_extents",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/value.rs",
+        "rust/engine/ironhorse-vm/src/value/sparse_chunks.rs",
+        "rust/engine/spec/registries/native-sparse-chunk-storage.md",
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/buffer.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/base64.rs"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/fixtures/delivery_buffer_ranges.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
     }
   },
   "id": "native-delivery",
@@ -2086,7 +2132,9 @@
         "outbound_copy_prices_only_the_current_length",
         "matched_emit::matched_emit_margins_survive_memory_resume",
         "matched_emit::matched_emit_margins_survive_sqlite_reopen",
-        "q1_unpublished_replay"
+        "q1_unpublished_replay",
+        "interp::delivery::buffer_range_tests::short_buffer_views_fault_only_the_header_and_selected_ranges",
+        "interp::delivery::buffer_range_tests::short_emit_refuses_before_reading_the_selected_cold_extents"
       ],
       "node": "native-delivery-accounting",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -2396,7 +2444,9 @@
         "interp::link::prepared_iterator_tests::certified_suffix_updates_the_same_floor_and_global_cache_without_installer_lookup",
         "interp::link::prepared_iterator_tests::append_only_relink_retains_certificate_but_general_binding_invalidates_it",
         "interp::link::prepared_iterator_tests::iterator_surface_rechecks_cached_ids_and_allows_legacy_repairs",
-        "interp::link::prepared_iterator_tests::shared_reference_machine_skips_standalone_iterator_preparation"
+        "interp::link::prepared_iterator_tests::shared_reference_machine_skips_standalone_iterator_preparation",
+        "interp::delivery::buffer_range_tests::short_buffer_views_fault_only_the_header_and_selected_ranges",
+        "interp::delivery::buffer_range_tests::short_emit_refuses_before_reading_the_selected_cold_extents"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."

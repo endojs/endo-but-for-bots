@@ -179,7 +179,7 @@ pub const SLOTS_PER_PAGE: u32 = 256;
 /// versioning discipline as [`SLOTS_PER_PAGE`]).
 pub const CHUNK_EXTENT_BYTES: u32 = 64 * 1024;
 
-use std::cell::{Cell, Ref, RefCell};
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
@@ -2044,32 +2044,13 @@ type FreeChunks = std::collections::BTreeMap<usize, std::collections::BTreeSet<u
 /// An enum rather than an always-on `RefCell` so the detached read
 /// path is a plain slice borrow behind one discriminant branch, with
 /// zero borrow bookkeeping.
+mod sparse_chunks;
+pub use sparse_chunks::SparseChunkSlice;
+use sparse_chunks::SparseChunks;
+
 enum ChunkBytes {
     Plain(Vec<u8>),
-    Lazy {
-        /// The byte space, pre-sized to the snapshot length with
-        /// placeholder zeros; extents fault in on demand. `RefCell`
-        /// because reads (`payload`/`len_of`/`slice`) are `&self` deep
-        /// under the interpreter's borrow chains — a fault takes a
-        /// short `borrow_mut`, installs, drops it, and the read then
-        /// hands out a shared [`Ref`] guard.
-        cell: RefCell<Vec<u8>>,
-        /// One residency bit per attach-time extent; bytes past
-        /// `snapshot_len` are locally allocated and implicitly
-        /// resident.
-        resident: Vec<Cell<bool>>,
-        source: Rc<dyn PageSource>,
-        /// The chunk length at attach — the byte range the source can
-        /// serve; a fault never writes past it (locally appended bytes
-        /// are not the store's to overwrite).
-        snapshot_len: usize,
-    },
-}
-
-impl Default for ChunkBytes {
-    fn default() -> ChunkBytes {
-        ChunkBytes::Plain(Vec::new())
-    }
+    Lazy(SparseChunks),
 }
 
 /// Read compaction input without changing arena residency. At most one cold
@@ -2083,30 +2064,19 @@ impl ChunkReader<'_> {
     fn copy_into(&mut self, mut start: usize, mut out: &mut [u8]) {
         match self.bytes {
             ChunkBytes::Plain(bytes) => out.copy_from_slice(&bytes[start..start + out.len()]),
-            ChunkBytes::Lazy {
-                cell,
-                resident,
-                source,
-                snapshot_len,
-            } => {
+            ChunkBytes::Lazy(sparse) => {
                 let per = CHUNK_EXTENT_BYTES as usize;
                 while !out.is_empty() {
                     let ext = start / per;
                     let within = start % per;
                     let count = out.len().min(per - within);
-                    if resident.get(ext).is_none_or(|bit| bit.get()) {
-                        out[..count].copy_from_slice(&cell.borrow()[start..start + count]);
-                    } else {
+                    if !sparse.copy_resident(start, &mut out[..count]) {
                         if self
                             .cached
                             .as_ref()
                             .is_none_or(|(cached, _)| *cached != ext)
                         {
-                            let bytes = source.chunk_extent(ext as u32);
-                            let expected = (*snapshot_len).min(ext * per + per) - ext * per;
-                            assert_eq!(bytes.len(), expected,
-                                "compaction source returned wrong extent length (corrupt or torn store row)");
-                            self.cached = Some((ext, bytes));
+                            self.cached = Some((ext, sparse.read_backing(ext)));
                         }
                         let bytes = &self.cached.as_ref().unwrap().1;
                         out[..count].copy_from_slice(&bytes[within..within + count]);
@@ -2229,7 +2199,7 @@ impl ChunkReader<'_> {
             let ext = destination / per;
             let original = prepared.entry(ext).or_insert_with(|| {
                 let start = ext * per;
-                let mut original = vec![0; total.min(start + per) - start];
+                let mut original = vec![0; total.min(start.saturating_add(per)) - start];
                 self.copy_into(start, &mut original);
                 original
             });
@@ -2312,13 +2282,11 @@ impl ChunkRegion {
     }
 }
 
-/// A read guard over chunk bytes: a plain borrow on a resident arena,
-/// a [`Ref`] on a lazy one. Derefs to `[u8]`, so existing byte-slice
-/// consumers keep working; the discriminant branch is the whole
-/// detached cost.
+/// A read guard over chunk bytes. Lazy ranges pin resident spans or own
+/// their contiguous projection, leaving unrelated extents free to fault.
 pub enum ChunkSlice<'a> {
     Plain(&'a [u8]),
-    Guard(Ref<'a, [u8]>),
+    Guard(SparseChunkSlice<'a>),
 }
 
 impl std::ops::Deref for ChunkSlice<'_> {
@@ -2382,7 +2350,7 @@ pub struct ChunkArena {
     /// resident by construction: every dirtying path faults first.
     dirty: BTreeSet<usize>,
     /// Per-extent twin of [`SlotArena`]'s `unbacked`; see its doc.
-    unbacked: Vec<bool>,
+    unbacked: BTreeSet<usize>,
     /// Rebuilt from encoded free markers once on the first allocation or
     /// capacity query after restore. Scanning headers uses bounded scratch and
     /// preserves residency.
@@ -2413,131 +2381,58 @@ impl ChunkArena {
             commit_identity: None,
             bytes: ChunkBytes::Plain(Vec::new()),
             dirty: BTreeSet::new(),
-            unbacked: Vec::new(),
+            unbacked: BTreeSet::new(),
             free_chunks: RefCell::new(Some(FreeChunks::new())),
             side_reserved: 0,
         }
     }
 
-    /// Construct a lazily-backed arena over `source` (store seam
-    /// design, phase 3): `snapshot_len` placeholder bytes, extents
-    /// faulting in on first touch.
+    /// Construct a lazily-backed arena. The logical length is independent
+    /// of storage for extents, which the arena acquires on demand.
     pub fn lazy_from_parts(snapshot_len: usize, source: Rc<dyn PageSource>) -> ChunkArena {
-        let exts = snapshot_len.div_ceil(CHUNK_EXTENT_BYTES as usize);
         let free_chunks = source.has_no_reusable_chunks().then(FreeChunks::new);
         ChunkArena {
             ceiling: DEFAULT_CHUNK_CEILING,
             commit_identity: None,
-            bytes: ChunkBytes::Lazy {
-                cell: RefCell::new(vec![0u8; snapshot_len]),
-                resident: (0..exts).map(|_| Cell::new(false)).collect(),
-                source,
-                snapshot_len,
-            },
+            bytes: ChunkBytes::Lazy(SparseChunks::new(snapshot_len, source)),
             dirty: BTreeSet::new(),
-            unbacked: vec![false; exts],
+            unbacked: BTreeSet::new(),
             free_chunks: RefCell::new(free_chunks),
             side_reserved: 0,
         }
     }
 
     /// Fault every extent covering byte range `[start, end)` in.
-    /// `&self`: takes a short `borrow_mut` per missing extent. Callers
-    /// holding a [`ChunkSlice`] guard must not call this (single-
-    /// threaded `RefCell` discipline; the read paths fault **before**
-    /// taking their guard). `#[cold]`/`#[inline(never)]` for the same
-    /// icache reason as `SlotArena::ensure_page_resident` — though the
-    /// chunk read path only reaches here through the `Lazy` enum arm,
-    /// so the detached path never even branches to it.
     #[cold]
     #[inline(never)]
     fn ensure_range_resident(&self, start: usize, end: usize) {
-        let ChunkBytes::Lazy {
-            cell,
-            resident,
-            source,
-            snapshot_len,
-        } = &self.bytes
-        else {
-            return;
-        };
-        if start >= *snapshot_len || end <= start {
-            return;
-        }
-        let per = CHUNK_EXTENT_BYTES as usize;
-        let first = start / per;
-        let last = (end.min(*snapshot_len) - 1) / per;
-        for ext in first..=last {
-            let Some(bit) = resident.get(ext) else {
-                continue;
-            };
-            if bit.get() {
-                continue;
-            }
-            let bytes = source.chunk_extent(ext as u32);
-            let ext_start = ext * per;
-            let expected = (*snapshot_len).min(ext_start + per) - ext_start;
-            assert!(
-                bytes.len() == expected,
-                "extent source returned {} bytes for extent {ext}, expected {expected} (corrupt or torn store row)",
-                bytes.len(),
-            );
-            let mut v = cell.borrow_mut();
-            v[ext_start..ext_start + bytes.len()].copy_from_slice(&bytes);
-            drop(v);
-            bit.set(true);
+        if let ChunkBytes::Lazy(sparse) = &self.bytes {
+            sparse.ensure_range(start, end);
         }
     }
 
-    /// **Evict** a clean, source-backed, resident extent (store seam
-    /// phase 8) — same contract as [`SlotArena::evict_page`], plus:
-    /// refused while any chunk guard is live (the bytes must not
-    /// vanish under a reader).
+    /// Evict a clean source-backed extent that has no active read guard.
     #[must_use = "a false return means the extent was NOT evicted (dirty, unbacked, non-resident, or guarded)"]
     pub fn evict_extent(&self, ext: u32) -> bool {
-        let ChunkBytes::Lazy { cell, resident, .. } = &self.bytes else {
+        let ChunkBytes::Lazy(sparse) = &self.bytes else {
             return false;
         };
-        let Some(bit) = resident.get(ext as usize) else {
-            return false;
-        };
-        if !bit.get() || self.dirty.contains(&(ext as usize)) {
-            return false;
-        }
-        // Clean is not the same as backed — see `SlotArena::evict_page`.
-        if self.unbacked.get(ext as usize).copied().unwrap_or(true) {
-            return false;
-        }
-        // A live ChunkSlice guard borrows the cell; never evict under
-        // a reader.
-        if cell.try_borrow_mut().is_err() {
-            return false;
-        }
-        bit.set(false);
-        true
+        let ext = ext as usize;
+        ext < sparse.snapshot_len.div_ceil(CHUNK_EXTENT_BYTES as usize)
+            && !self.dirty.contains(&ext)
+            && !self.unbacked.contains(&ext)
+            && sparse.evict(ext)
     }
 
     pub(crate) fn has_external_backing(&self) -> bool {
-        matches!(self.bytes, ChunkBytes::Lazy { .. })
+        matches!(self.bytes, ChunkBytes::Lazy(_))
     }
 
-    /// Advance the lazy backing to the CURRENT geometry after the
-    /// session's own checkpoint — the extent-space twin of
-    /// [`SlotArena::advance_backing`]. No-op when detached.
+    /// Advance the lazy backing to the CURRENT geometry after the session's
+    /// own checkpoint. No-op when detached.
     pub fn advance_backing(&mut self) {
-        let len = self.len();
-        if let ChunkBytes::Lazy {
-            resident,
-            snapshot_len,
-            ..
-        } = &mut self.bytes
-        {
-            *snapshot_len = len;
-            let exts = len.div_ceil(CHUNK_EXTENT_BYTES as usize);
-            resident.truncate(exts);
-            while resident.len() < exts {
-                resident.push(Cell::new(true));
-            }
+        if let ChunkBytes::Lazy(sparse) = &mut self.bytes {
+            sparse.snapshot_len = sparse.len;
         }
     }
 
@@ -2545,129 +2440,124 @@ impl ChunkArena {
     /// detached or already resident).
     pub fn touch_extent(&self, ext: u32) {
         let per = CHUNK_EXTENT_BYTES as usize;
-        self.ensure_range_resident(ext as usize * per, (ext as usize + 1) * per);
+        let start = (ext as usize).saturating_mul(per);
+        self.ensure_range_resident(start, (start.saturating_add(per)).min(self.len()));
     }
 
-    /// Compare two chunk payloads — the ONLY sanctioned way to read
-    /// two chunks at once. Pre-faults BOTH before taking the two
-    /// guards: on a lazy heap, constructing the second guard over a
-    /// non-resident extent would `borrow_mut` under the first guard's
-    /// live `Ref` and panic. New two-chunk comparisons go through here, never
-    /// through two bare [`Self::payload`] calls.
+    /// Compare UTF-16BE payloads lexicographically, streaming lazy ranges
+    /// in extent-sized steps so a cold prefix decides without touching a tail.
     pub fn compare_payloads(&self, a: ChunkOffset, b: ChunkOffset) -> std::cmp::Ordering {
-        self.ensure_payload_resident(a);
-        self.ensure_payload_resident(b);
-        self.payload(a).cmp(&self.payload(b))
+        if matches!(self.bytes, ChunkBytes::Plain(_)) {
+            return self.payload(a).cmp(&self.payload(b));
+        }
+        let a_len = self.len_of(a);
+        let b_len = self.len_of(b);
+        let mut a_pos = a.0 as usize;
+        let mut b_pos = b.0 as usize;
+        assert!(
+            a_len <= self.len() - a_pos && b_len <= self.len() - b_pos,
+            "chunk comparison outside arena"
+        );
+        let mut remaining = a_len.min(b_len);
+        let per = CHUNK_EXTENT_BYTES as usize;
+        while remaining != 0 {
+            let count = remaining.min(per - a_pos % per).min(per - b_pos % per);
+            let ordering = self
+                .view(a_pos, a_pos + count)
+                .cmp(&self.view(b_pos, b_pos + count));
+            if ordering != std::cmp::Ordering::Equal {
+                return ordering;
+            }
+            a_pos += count;
+            b_pos += count;
+            remaining -= count;
+        }
+        a_len.cmp(&b_len)
     }
 
-    /// Fault the header and payload extents of the block at `off` in,
-    /// WITHOUT taking a read guard. Callers that hold two
-    /// [`ChunkSlice`] guards at once (the string comparison opcodes)
-    /// MUST pre-fault every operand through this before taking the
-    /// first guard: constructing a second guard whose extents are
-    /// non-resident would otherwise `borrow_mut` under the first
-    /// guard's live `Ref`, crashing a lazily resumed machine on
-    /// `a === b` across extents. [`Self::compare_payloads`] enforces this order.
+    /// Explicitly fault a complete payload and its header.
     pub fn ensure_payload_resident(&self, off: ChunkOffset) {
         if matches!(self.bytes, ChunkBytes::Plain(_)) || off.is_null() {
             return;
         }
-        let h = (off.0 as usize)
-            .checked_sub(CHUNK_HEADER)
-            .expect("chunk offset below header (corrupt heap)");
-        self.ensure_range_resident(h, h + CHUNK_HEADER);
         let len = self.len_of(off);
         let start = off.0 as usize;
-        self.ensure_range_resident(start, start + len);
+        let end = start.checked_add(len).expect("chunk range outside arena");
+        self.ensure_range_resident(start, end);
     }
 
     /// Fault every attach-time extent in (`&self`).
     pub fn ensure_all_resident(&self) {
-        if let ChunkBytes::Lazy { snapshot_len, .. } = &self.bytes {
-            self.ensure_range_resident(0, *snapshot_len);
+        if let ChunkBytes::Lazy(sparse) = &self.bytes {
+            sparse.ensure_range(0, sparse.snapshot_len.min(sparse.len));
         }
     }
 
-    /// The extent-space twin of [`SlotArena::abandon_backing`]: fault
-    /// every attach-time extent in and mark every extent unbacked. No-op
-    /// on a detached arena.
+    /// Fault every attach-time extent and exclude all local rows from future
+    /// eviction to the old backing. No-op on a detached arena.
     pub fn abandon_backing(&mut self) {
-        if matches!(self.bytes, ChunkBytes::Lazy { .. }) {
+        if let ChunkBytes::Lazy(sparse) = &self.bytes {
             self.ensure_all_resident();
-            let exts = self
-                .len()
-                .div_ceil(CHUNK_EXTENT_BYTES as usize)
-                .max(self.unbacked.len());
-            self.unbacked.clear();
-            self.unbacked.resize(exts, true);
+            self.unbacked
+                .extend(0..sparse.len.div_ceil(CHUNK_EXTENT_BYTES as usize));
         }
     }
 
-    /// Whether every attach-time extent is resident (trivially true
-    /// when detached).
+    /// Whether every attach-time extent is resident (trivially true when detached).
     pub fn is_fully_resident(&self) -> bool {
         match &self.bytes {
             ChunkBytes::Plain(_) => true,
-            ChunkBytes::Lazy { resident, .. } => resident.iter().all(|c| c.get()),
+            ChunkBytes::Lazy(sparse) => {
+                sparse.resident_count()
+                    == sparse
+                        .snapshot_len
+                        .min(sparse.len)
+                        .div_ceil(CHUNK_EXTENT_BYTES as usize)
+            }
         }
     }
 
-    /// How many attach-time extents are resident (all of them when
-    /// detached).
+    /// How many attach-time extents are resident (all of them when detached).
     pub fn resident_extent_count(&self) -> u32 {
         match &self.bytes {
             ChunkBytes::Plain(v) => v.len().div_ceil(CHUNK_EXTENT_BYTES as usize) as u32,
-            ChunkBytes::Lazy { resident, .. } => resident.iter().filter(|c| c.get()).count() as u32,
+            ChunkBytes::Lazy(sparse) => sparse.resident_count() as u32,
         }
     }
 
-    /// A shared view of byte range `[start, end)`, faulting it in
-    /// first on a lazy arena.
+    /// A shared view of byte range `[start, end)`, faulting it in first.
     #[inline]
     fn view(&self, start: usize, end: usize) -> ChunkSlice<'_> {
         #[cfg(test)]
         crate::interp::view_work::backing_read(start, end);
         match &self.bytes {
             ChunkBytes::Plain(v) => ChunkSlice::Plain(&v[start..end]),
-            ChunkBytes::Lazy { cell, .. } => {
-                self.ensure_range_resident(start, end);
-                ChunkSlice::Guard(Ref::map(cell.borrow(), |v| &v[start..end]))
-            }
+            ChunkBytes::Lazy(sparse) => sparse.view(start, end),
         }
     }
 
-    /// The current logical byte length.
     #[inline]
     fn len(&self) -> usize {
         match &self.bytes {
             ChunkBytes::Plain(v) => v.len(),
-            ChunkBytes::Lazy { cell, .. } => cell.borrow().len(),
+            ChunkBytes::Lazy(sparse) => sparse.len,
         }
     }
 
-    /// The byte vector, for the `&mut` mutation paths (no runtime
-    /// borrow cost: `RefCell::get_mut` is compile-time exclusive).
-    #[inline]
-    fn bytes_mut(&mut self) -> &mut Vec<u8> {
+    fn write_loaded(&mut self, start: usize, data: &[u8]) {
         match &mut self.bytes {
-            ChunkBytes::Plain(v) => v,
-            ChunkBytes::Lazy { cell, .. } => cell.get_mut(),
+            ChunkBytes::Plain(bytes) => bytes[start..start + data.len()].copy_from_slice(data),
+            ChunkBytes::Lazy(sparse) => sparse.write_loaded(start, data),
         }
     }
 
     /// Mark every extent covering byte range `[start, end)` dirty.
     #[inline]
-    fn mark_dirty_range(&mut self, start: usize, end: usize) {
-        if end <= start {
-            return;
+    fn mark_dirty_range(dirty: &mut BTreeSet<usize>, start: usize, end: usize) {
+        if end > start {
+            let per = CHUNK_EXTENT_BYTES as usize;
+            dirty.extend(start / per..=(end - 1) / per);
         }
-        let per = CHUNK_EXTENT_BYTES as usize;
-        let first = start / per;
-        let last = (end - 1) / per;
-        if last >= self.unbacked.len() {
-            self.unbacked.resize(last + 1, false);
-        }
-        self.dirty.extend(first..=last);
     }
 
     /// Configure the chunk-address-space ceiling, capped by its u32 format.
@@ -2845,20 +2735,15 @@ impl ChunkArena {
             // Fault every byte before mutation: splitting may write a header in
             // another extent, whose untouched bytes must survive checkpoint.
             self.ensure_range_resident(header, changed_end);
-            let bytes = self.bytes_mut();
-            bytes[header..header + CHUNK_HEADER]
-                .copy_from_slice(&(data.len() as u32).to_le_bytes());
-            bytes[header + CHUNK_HEADER..header + size].copy_from_slice(data);
+            self.write_loaded(header, &(data.len() as u32).to_le_bytes());
+            self.write_loaded(header + CHUNK_HEADER, data);
             if rest >= FREE_CHUNK_HEADER {
-                bytes[header + size..header + size + CHUNK_HEADER]
-                    .copy_from_slice(&u32::MAX.to_le_bytes());
-                bytes[header + size + CHUNK_HEADER..header + size + FREE_CHUNK_HEADER]
-                    .copy_from_slice(&(rest as u32).to_le_bytes());
+                self.write_loaded(header + size, &u32::MAX.to_le_bytes());
+                self.write_loaded(header + size + CHUNK_HEADER, &(rest as u32).to_le_bytes());
             } else if rest >= CHUNK_HEADER {
-                // Tiny remnants have an ordinary dead-block header and are NOT
-                // indexed, either now or after restore. A later GC may merge them.
-                bytes[header + size..header + size + CHUNK_HEADER]
-                    .copy_from_slice(&((rest - CHUNK_HEADER) as u32).to_le_bytes());
+                // Tiny remnants remain ordinary dead blocks, without an
+                // index entry, until a later collection can merge them.
+                self.write_loaded(header + size, &((rest - CHUNK_HEADER) as u32).to_le_bytes());
             }
             let free = self.free_chunks.get_mut().as_mut().unwrap();
             let addresses = free.get_mut(&span).unwrap();
@@ -2869,7 +2754,7 @@ impl ChunkArena {
             if rest >= FREE_CHUNK_HEADER {
                 free.entry(rest).or_default().insert(header + size);
             }
-            self.mark_dirty_range(header, changed_end);
+            Self::mark_dirty_range(&mut self.dirty, header, changed_end);
             return ChunkOffset((header + CHUNK_HEADER) as u32);
         }
         let header = self.len();
@@ -2886,19 +2771,22 @@ impl ChunkArena {
         if header % CHUNK_EXTENT_BYTES as usize != 0 {
             self.ensure_range_resident(header - 1, header);
         }
-        let v = self.bytes_mut();
-        // `can_allocate` admitted the bytes; a failure to grow the arena
-        // now is the host allocator's.
-        if v.try_reserve(CHUNK_HEADER + data.len()).is_err() {
-            host_allocation_failed();
+        let prefix = (data.len() as u32).to_le_bytes();
+        match &mut self.bytes {
+            ChunkBytes::Plain(bytes) => {
+                // Addressability and the heap ceiling have already admitted
+                // the requested bytes, so this is a host allocator refusal.
+                if bytes.try_reserve(CHUNK_HEADER + data.len()).is_err() {
+                    host_allocation_failed();
+                }
+                bytes.extend_from_slice(&prefix);
+                bytes.extend_from_slice(data);
+            }
+            ChunkBytes::Lazy(sparse) => sparse.append(prefix, data),
         }
-        v.extend_from_slice(&(data.len() as u32).to_le_bytes());
-        let off = v.len() as u32;
-        v.extend_from_slice(data);
-        let end = v.len();
-        debug_assert_eq!(off as usize, header + CHUNK_HEADER);
-        self.mark_dirty_range(header, end);
-        ChunkOffset(off)
+        let end = self.len();
+        Self::mark_dirty_range(&mut self.dirty, header, end);
+        ChunkOffset((header + CHUNK_HEADER) as u32)
     }
 
     /// The stored length of the block whose payload begins at `off`.
@@ -2946,15 +2834,14 @@ impl ChunkArena {
 
     /// A shared view of `len` bytes of the block whose payload begins
     /// at `off`, faulting the covering extents in on a lazy arena. The
-    /// guard derefs to `[u8]`; callers must not hold it across a
-    /// mutation of this arena (the compiler enforces that for the
-    /// plain arm, and the `RefCell` enforces it deterministically for
-    /// the lazy arm).
+    /// guard derefs to `[u8]` and borrows the arena, so callers cannot
+    /// hold it across a mutation.
     #[inline]
     pub fn slice(&self, off: ChunkOffset, len: usize) -> ChunkSlice<'_> {
         assert!(len <= self.len_of(off), "chunk slice exceeds allocation");
         let start = off.0 as usize;
-        self.view(start, start + len)
+        let end = start.checked_add(len).expect("chunk range outside arena");
+        self.view(start, end)
     }
 
     /// A bounded subrange of one payload. Validate against the block header,
@@ -2970,6 +2857,51 @@ impl ChunkArena {
         Some(self.view(bytes.start, bytes.end))
     }
 
+    /// Copy a selected range straight into caller-owned storage without
+    /// creating a contiguous temporary read guard for fragmented backing.
+    pub(crate) fn copy_payload_range(
+        &self,
+        off: ChunkOffset,
+        start: usize,
+        output: &mut [u8],
+    ) -> Option<()> {
+        let range = self.payload_byte_range(off, start..start.checked_add(output.len())?)?;
+        #[cfg(test)]
+        crate::interp::view_work::backing_read(range.start, range.end);
+        match &self.bytes {
+            ChunkBytes::Plain(bytes) => output.copy_from_slice(&bytes[range]),
+            ChunkBytes::Lazy(sparse) => {
+                sparse.ensure_range(range.start, range.end);
+                sparse.copy_loaded(range.start, output);
+            }
+        }
+        Some(())
+    }
+
+    /// Preflight the whole selected range before handing its bytes to the
+    /// caller in ascending contiguous pieces. An empty range has no pieces.
+    pub(crate) fn visit_payload_range(
+        &self,
+        off: ChunkOffset,
+        range: std::ops::Range<usize>,
+        mut visit: impl FnMut(&[u8]),
+    ) -> Option<()> {
+        let bytes = self.payload_byte_range(off, range)?;
+        if bytes.is_empty() {
+            return Some(());
+        }
+        #[cfg(test)]
+        crate::interp::view_work::backing_read(bytes.start, bytes.end);
+        match &self.bytes {
+            ChunkBytes::Plain(storage) => visit(&storage[bytes]),
+            ChunkBytes::Lazy(sparse) => {
+                sparse.ensure_range(bytes.start, bytes.end);
+                sparse.visit_loaded(bytes.start, bytes.end, visit);
+            }
+        }
+        Some(())
+    }
+
     fn payload_byte_range(
         &self,
         off: ChunkOffset,
@@ -2980,6 +2912,7 @@ impl ChunkArena {
         }
         let start = (off.0 as usize).checked_add(range.start)?;
         let end = (off.0 as usize).checked_add(range.end)?;
+        assert!(end <= self.len(), "chunk range outside arena");
         Some(start..end)
     }
 
@@ -2992,8 +2925,73 @@ impl ChunkArena {
     ) -> Option<&mut [u8]> {
         let bytes = self.payload_byte_range(off, range)?;
         self.ensure_range_resident(bytes.start, bytes.end);
-        self.mark_dirty_range(bytes.start, bytes.end);
-        Some(&mut self.bytes_mut()[bytes])
+        let view = match &mut self.bytes {
+            ChunkBytes::Plain(storage) => &mut storage[bytes.clone()],
+            ChunkBytes::Lazy(sparse) => sparse.view_mut_loaded(bytes.start, bytes.end),
+        };
+        Self::mark_dirty_range(&mut self.dirty, bytes.start, bytes.end);
+        Some(view)
+    }
+
+    /// Write exactly the selected payload range without requiring a shared
+    /// contiguous allocation for all destination extents.
+    pub(crate) fn write_payload_range(
+        &mut self,
+        off: ChunkOffset,
+        start: usize,
+        data: &[u8],
+    ) -> Option<()> {
+        self.write_payload_ranges(off, &[(start, data)])
+    }
+
+    /// Preflight every destination before the first write. Overlapping writes
+    /// are applied in the order supplied.
+    pub(crate) fn write_payload_ranges(
+        &mut self,
+        off: ChunkOffset,
+        writes: &[(usize, &[u8])],
+    ) -> Option<()> {
+        let len = self.len_of(off);
+        let base = off.0 as usize;
+        for &(start, bytes) in writes {
+            let end = start.checked_add(bytes.len()).filter(|&end| end <= len)?;
+            let end = base.checked_add(end)?;
+            assert!(end <= self.len(), "chunk range outside arena");
+            self.ensure_range_resident(base + start, end);
+        }
+        for &(start, bytes) in writes {
+            let start = base + start;
+            self.write_loaded(start, bytes);
+            Self::mark_dirty_range(&mut self.dirty, start, start + bytes.len());
+        }
+        Some(())
+    }
+
+    /// Copy in ascending byte order. A forward overlap can read bytes that
+    /// were already overwritten, unlike a snapshot or memmove.
+    pub(crate) fn copy_payload_ascending(
+        &mut self,
+        off: ChunkOffset,
+        source: usize,
+        destination: usize,
+        count: usize,
+    ) -> Option<()> {
+        let src = self.payload_byte_range(off, source..source.checked_add(count)?)?;
+        let dst = self.payload_byte_range(off, destination..destination.checked_add(count)?)?;
+        self.ensure_range_resident(src.start, src.end);
+        self.ensure_range_resident(dst.start, dst.end);
+        match &mut self.bytes {
+            ChunkBytes::Plain(bytes) => {
+                for offset in 0..count {
+                    bytes[dst.start + offset] = bytes[src.start + offset];
+                }
+            }
+            ChunkBytes::Lazy(sparse) => {
+                sparse.copy_ascending_loaded(src.start, dst.start, count);
+            }
+        }
+        Self::mark_dirty_range(&mut self.dirty, dst.start, dst.end);
+        Some(())
     }
 
     /// The whole payload of the block at `off`, using its stored length.
@@ -3001,7 +2999,8 @@ impl ChunkArena {
     pub fn payload(&self, off: ChunkOffset) -> ChunkSlice<'_> {
         let len = self.len_of(off);
         let start = off.0 as usize;
-        self.view(start, start + len)
+        let end = start.checked_add(len).expect("chunk range outside arena");
+        self.view(start, end)
     }
 
     /// A mutable view of `len` bytes of the block whose payload begins at
@@ -3123,14 +3122,14 @@ impl ChunkArena {
             // Read before truncation so a failed fault cannot lose the tail.
             prepared.entry(ext).or_insert_with(|| {
                 let start = ext * per;
-                let mut bytes = vec![0; total.min(start + per) - start];
+                let mut bytes = vec![0; total.min(start.saturating_add(per)) - start];
                 reader.copy_into(start, &mut bytes);
                 bytes
             });
         }
         prepared.retain(|&ext, bytes| {
             let start = ext * per;
-            bytes.truncate(new_len.min(start + per) - start);
+            bytes.truncate(new_len.min(start.saturating_add(per)) - start);
             reader.copy_into(start, &mut scratch[..bytes.len()]);
             Some(ext) == shortened_tail || bytes.as_slice() != &scratch[..bytes.len()]
         });
@@ -3142,23 +3141,21 @@ impl ChunkArena {
         // No fallible source access remains. Preserve untouched bytes, dirty
         // bits and unbacked ownership; changed extents become resident before
         // the next read can consult the older source snapshot.
-        for (&ext, bytes) in &prepared {
-            let start = ext * per;
-            self.bytes_mut()[start..start + bytes.len()].copy_from_slice(bytes);
+        let changed: Vec<_> = prepared.keys().copied().collect();
+        match &mut self.bytes {
+            ChunkBytes::Plain(storage) => {
+                for (ext, bytes) in prepared {
+                    let start = ext * per;
+                    storage[start..start + bytes.len()].copy_from_slice(&bytes);
+                }
+                storage.truncate(new_len);
+            }
+            ChunkBytes::Lazy(sparse) => sparse.install_rows(new_len, prepared),
         }
-        self.bytes_mut().truncate(new_len);
         let exts = new_len.div_ceil(per);
         self.dirty.retain(|&ext| ext < exts);
-        self.unbacked.truncate(exts);
-        if let ChunkBytes::Lazy { resident, .. } = &mut self.bytes {
-            resident.truncate(exts);
-            for &ext in prepared.keys() {
-                if let Some(bit) = resident.get(ext) {
-                    bit.set(true);
-                }
-            }
-        }
-        self.dirty.extend(prepared.keys().copied());
+        self.dirty.extend(changed);
+        self.unbacked.retain(|&ext| ext < exts);
         *self.free_chunks.get_mut() = None;
         remap
     }
@@ -3206,16 +3203,15 @@ impl ChunkArena {
         }
         let per = CHUNK_EXTENT_BYTES as usize;
         let exts = new_len.div_ceil(per);
-        let mut fresh = vec![0; new_len];
+        let mut fresh = matches!(self.bytes, ChunkBytes::Plain(_)).then(|| vec![0; new_len]);
+        let mut rows = std::collections::BTreeMap::new();
         let mut dirty = BTreeSet::new();
-        let mut unbacked = Vec::with_capacity(exts);
-        let mut residency = Vec::with_capacity(exts);
         let mut run_index = 0;
         let mut next = vec![0; per];
         let mut previous = vec![0; per];
         for ext in 0..exts {
             let start = ext * per;
-            let end = new_len.min(start + per);
+            let end = new_len.min(start.saturating_add(per));
             let count = end - start;
             let mut position = start;
             while position < end {
@@ -3234,40 +3230,31 @@ impl ChunkArena {
             reader.copy_into(start, &mut previous[..count]);
             let changed = next[..count] != previous[..count];
             let was_dirty = self.dirty.contains(&ext);
-            let was_unbacked = self.unbacked.get(ext).copied().unwrap_or(true);
-            let tail_shrunk = ext == exts - 1 && total.min(start + per) > new_len;
+            let was_unbacked = self.unbacked.contains(&ext);
+            let tail_shrunk = ext == exts - 1 && total.min(start.saturating_add(per)) > new_len;
             let is_dirty = changed || was_dirty || tail_shrunk;
             let was_resident = match &self.bytes {
                 ChunkBytes::Plain(_) => true,
-                ChunkBytes::Lazy { resident, .. } => resident.get(ext).is_none_or(|bit| bit.get()),
+                ChunkBytes::Lazy(sparse) => sparse.resident(ext),
             };
             let keep = was_resident || is_dirty || was_unbacked;
-            if keep {
-                fresh[start..end].copy_from_slice(&next[..count]);
+            if let Some(bytes) = &mut fresh {
+                bytes[start..end].copy_from_slice(&next[..count]);
+            } else if keep {
+                rows.insert(ext, next[..count].to_vec());
             }
             if is_dirty {
                 dirty.insert(ext);
             }
-            unbacked.push(was_unbacked);
-            residency.push(Cell::new(keep));
         }
         // All source reads and validation finish before replacing storage.
         // A source failure cannot empty or partially relocate the arena.
         drop(reader);
-        self.bytes = match std::mem::take(&mut self.bytes) {
-            ChunkBytes::Plain(_) => ChunkBytes::Plain(fresh),
-            ChunkBytes::Lazy {
-                source,
-                snapshot_len,
-                ..
-            } => ChunkBytes::Lazy {
-                cell: RefCell::new(fresh),
-                resident: residency,
-                source,
-                snapshot_len,
-            },
-        };
-        self.unbacked = unbacked;
+        match &mut self.bytes {
+            ChunkBytes::Plain(bytes) => *bytes = fresh.unwrap(),
+            ChunkBytes::Lazy(sparse) => sparse.replace_rows(new_len, rows),
+        }
+        self.unbacked.retain(|&ext| ext < exts);
         self.dirty = dirty;
         *self.free_chunks.get_mut() = Some(FreeChunks::new());
         remap
@@ -3289,19 +3276,20 @@ impl ChunkArena {
     /// needs the whole byte space); the incremental checkpoint uses
     /// [`ChunkArena::extent_bytes`] instead.
     pub fn raw_vec(&self) -> Vec<u8> {
-        self.ensure_all_resident();
         match &self.bytes {
             ChunkBytes::Plain(v) => v.clone(),
-            ChunkBytes::Lazy { cell, .. } => cell.borrow().clone(),
+            ChunkBytes::Lazy(sparse) => {
+                sparse.ensure_range(0, self.len());
+                let mut output = vec![0; self.len()];
+                sparse.copy_loaded(0, &mut output);
+                output
+            }
         }
     }
 
-    /// The whole backing byte vector as a shared view, header discipline
-    /// included: [`ChunkArena::raw_vec`] without the copy, for the streaming
-    /// `BLOC` writer. Faults everything in first on a lazy arena. The guard
-    /// borrows the arena, so nothing can mutate the bytes while it lives.
+    /// Provide the canonical BLOC image. A detached arena borrows its
+    /// bytes and a lazy arena materializes a contiguous snapshot view.
     pub fn raw_bytes(&self) -> ChunkSlice<'_> {
-        self.ensure_all_resident();
         self.view(0, self.len())
     }
 
@@ -3311,20 +3299,19 @@ impl ChunkArena {
     /// callers.
     pub fn extent_bytes(&self, ext: u32) -> Vec<u8> {
         let per = CHUNK_EXTENT_BYTES as usize;
-        let start = ext as usize * per;
-        let end = (start + per).min(self.len());
+        let start = (ext as usize).saturating_mul(per);
+        let end = (start.saturating_add(per)).min(self.len());
         self.view(start, end).to_vec()
     }
 
     /// Rebuild a clean chunk arena from a serialized `BLOC` image.
     pub fn from_image(bytes: Vec<u8>) -> ChunkArena {
-        let exts = bytes.len().div_ceil(CHUNK_EXTENT_BYTES as usize);
         ChunkArena {
             ceiling: DEFAULT_CHUNK_CEILING,
             commit_identity: None,
             bytes: ChunkBytes::Plain(bytes),
             dirty: BTreeSet::new(),
-            unbacked: vec![false; exts],
+            unbacked: BTreeSet::new(),
             free_chunks: RefCell::new(None),
             side_reserved: 0,
         }
@@ -3351,7 +3338,11 @@ impl ChunkArena {
     /// reasoning; this is the same property one extent at a time.
     pub fn clear_dirty_after_commit(&mut self, landed_in_backing: bool) {
         for ext in std::mem::take(&mut self.dirty) {
-            self.unbacked[ext] = !landed_in_backing;
+            if landed_in_backing {
+                self.unbacked.remove(&ext);
+            } else {
+                self.unbacked.insert(ext);
+            }
         }
     }
 }
@@ -3436,6 +3427,9 @@ pub fn number_to_ecma_string(n: f64) -> String {
 
 #[cfg(test)]
 mod chunk_free_summary_tests;
+
+#[cfg(test)]
+mod sparse_chunk_ranges_tests;
 
 #[cfg(test)]
 mod dirty_tests {
@@ -3679,7 +3673,7 @@ mod dirty_tests {
         let empty = arena.alloc_with_address_ceiling(b"", 12);
         assert_eq!(empty.0, 11);
         arena.clear_dirty();
-        let before = arena.bytes_mut().clone();
+        let before = arena.raw_vec();
         let unbacked = arena.unbacked.clone();
         let refusal = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             arena.alloc_with_address_ceiling(b"x", 12)
@@ -3689,7 +3683,7 @@ mod dirty_tests {
             refusal.downcast_ref::<&str>(),
             Some(&"chunk:address-space-exhausted")
         );
-        assert_eq!(arena.bytes_mut(), &before);
+        assert_eq!(arena.raw_vec(), before);
         assert!(arena.dirty_extents().is_empty());
         assert_eq!(arena.unbacked, unbacked);
         assert_eq!(&*arena.payload(first), b"abc");
@@ -3719,7 +3713,7 @@ mod dirty_tests {
         assert_eq!(arena.len(), 7);
         assert_eq!(arena.resident_extent_count(), 0);
         assert!(arena.dirty_extents().is_empty());
-        assert!(arena.unbacked.iter().all(|flag| !flag));
+        assert!(arena.unbacked.is_empty());
     }
 
     /// The free-list low-water mark: pops lower it, pushes (a free, a

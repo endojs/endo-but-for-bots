@@ -102,6 +102,18 @@ INTRINSIC_HELPERS = [f"{VM}/src/interp/{path}" for path in (
     "tests.rs", "boot.rs", "intrinsic_order.rs", "link.rs", "natives/array.rs",
     "persist.rs", "roots.rs", "state.rs",
 )]
+SPARSE_CHUNK_HELPERS = [
+    f"{VM}/src/value.rs", f"{VM}/src/value/sparse_chunks.rs",
+    "rust/engine/spec/registries/native-sparse-chunk-storage.md",
+]
+SPARSE_VIEW_HELPERS = SPARSE_CHUNK_HELPERS + [
+    f"{VM}/src/interp/{path}" for path in ("delivery.rs", "natives/buffer.rs", "natives/base64.rs")
+]
+SPARSE_VIEW_SOURCE = f"{VM}/tests/fixtures/delivery_buffer_ranges.rs"
+SPARSE_VIEW_CASES = {"interp::delivery::buffer_range_tests::" + name for name in (
+    "short_buffer_views_fault_only_the_header_and_selected_ranges",
+    "short_emit_refuses_before_reading_the_selected_cold_extents",
+)}
 HOST_ADMISSION_CASES = {
     "interp::delivery::host_admission_tests::delivery_host_admission_" + case for case in (
         "matches_with_retained_guest_closures", "restored_and_reserved_owners",
@@ -278,7 +290,7 @@ BOUNDARY_CASES = ARRAY_SOURCE_BOUNDARY_CASES | TYPED_SORT_BOUNDARY_CASES | COMBI
 }
 DELIVERY_CASES = {
     *ITERATOR_LOOKUP_WORK, ITERATOR_LOOKUP_PROFILE, *PREPARED_ITERATOR_CASES,
-    *RESTORE_RESERVE_REQUIREMENTS, *RELINK_CASES, *HOST_ADMISSION_CASES,
+    *RESTORE_RESERVE_REQUIREMENTS, *RELINK_CASES, *HOST_ADMISSION_CASES, *SPARSE_VIEW_CASES,
     *BOUNDARY_CASES, *TYPED_SORT_CASES, *PENDING_NAME_CASES, *INTRINSIC_CASES,
     *COMBINED_VM_CASES, *FUNCTION_RESTORE_CASES, *SHARED_EVALUATOR_CASES,
     ARRAY_INDEX_CASE,
@@ -314,6 +326,21 @@ DELIVERY_CASES = {
 }
 GUEST_ROOT_SMALL = "persisted_guest_root_preserves_indexed_map_identity_after_reopen"
 GUEST_ROOT_LARGE = "million_entry_guest_root_preserves_indexed_map_identity_after_reopen"
+SPARSE_RANGE_UNITS = {"value::sparse_chunk_ranges_tests::" + name for name in (
+    "simultaneous_sparse_ranges_survive_overlap_and_a_disjoint_cold_fault",
+    "split_chunk_header_resolves_only_its_rows_and_selected_range",
+    "cross_extent_write_fault_preserves_both_rows_and_dirty_state",
+    "hundred_mib_suffix_faults_only_header_and_touched_rows",
+)}
+SPARSE_STORAGE_UNITS = {"value::sparse_chunks::tests::" + name for name in (
+    "small_appends_keep_one_tail_and_reserve_geometrically",
+    "evicting_a_joined_span_only_splits_its_neighbors_once",
+    "final_partial_extent_joins_and_evicts_without_dense_top_address_storage",
+    "repeated_resident_reads_reuse_the_active_pin_storage",
+    "regional_row_install_preserves_joined_storage_in_place",
+    "span_lookup_refuses_an_out_of_range_extent_without_overflow",
+)}
+SPARSE_PUBLICATION_CASE = "sparse_short_views_replay_and_reopen"
 CHUNK_SUMMARY_SOURCE = f"{VM}/src/value/chunk_free_summary_tests.rs"
 CHUNK_SUMMARY_SUITE = "ironhorse_chunk_allocation"
 CHUNK_SUMMARY_PREFIX = "value::chunk_free_summary_tests::"
@@ -522,6 +549,9 @@ MAP_CONTROL_SUITES = {
     },
     "value/chunk_free_summary_tests.rs": CHUNK_SUMMARY_UNITS,
     CHUNK_SUMMARY_SUITE: CHUNK_SUMMARY_CONSUMERS,
+    "value/sparse_chunk_ranges_tests.rs": SPARSE_RANGE_UNITS,
+    "value/sparse_chunks.rs": SPARSE_STORAGE_UNITS,
+    "ironhorse_sparse_view": {SPARSE_PUBLICATION_CASE},
     "interp/tests.rs": {"interp::tests::indexed_map_marks_only_current_entries_of_live_owners"},
 }
 MAP_CONTROL_RECIPE = "recipes/native-map-controls.json"
@@ -790,6 +820,14 @@ def audit_recipe(recipe, owned, witness_modes=MODES, review=None):
                  if case in obligation.get("map_controls", [])} ==
                 {"IH-MAP-KEY-1", "IH-WAKE-ACCOUNTING-1", "IH-WAKE-RELEASE-1"},
                 f"{case}: incorrect guest root witness mapping")
+    for case in SPARSE_RANGE_UNITS | SPARSE_STORAGE_UNITS | {SPARSE_PUBLICATION_CASE}:
+        require({req for req, obligation in requirements.items()
+                 if case in obligation.get("map_controls", [])} ==
+                {"IH-WAKE-ACCOUNTING-1", "IH-WAKE-QUIET-1"},
+                f"{case}: incorrect sparse backing witness mapping")
+    for case in SPARSE_VIEW_CASES:
+        require({req for req, cases in delivery.items() if case in cases}
+                == {"IH-ACC-COPY-1", "IH-DLV-WORK-1"}, f"{case}: incorrect range witness mapping")
     chunk_cases = set().union(*CHUNK_SUMMARY_REQUIREMENTS.values())
     require({
         req: set(obligation["map_controls"]) & chunk_cases
@@ -820,7 +858,13 @@ def witness_paths(witness):
 
 def audit_map_control(name, witness):
     suite = next(suite for suite, cases in MAP_CONTROL_SUITES.items() if name in cases)
-    if suite == CHUNK_SUMMARY_SUITE:
+    if name == SPARSE_PUBLICATION_CASE:
+        expected = {
+            "case": name, "features": ["native-delivery"], "helpers": SPARSE_VIEW_HELPERS,
+            "lock": "Cargo.lock", "manifest": "Cargo.toml", "package": "endo",
+            "source": f"rust/endo/tests/{suite}.rs", "suite": suite, "ignored": True, "release": True,
+        }
+    elif suite == CHUNK_SUMMARY_SUITE:
         expected = {
             "case": name, "features": ["native-delivery"], "helpers": CHUNK_SUMMARY_HELPERS,
             "lock": "Cargo.lock", "manifest": "Cargo.toml", "package": "endo",
@@ -913,6 +957,11 @@ def audit_map_control(name, witness):
         }
         if name in CHUNK_SUMMARY_UNITS:
             expected["helpers"] = [f"{VM}/src/value.rs", CHUNK_SUMMARY_CONTRACT]
+        elif name in SPARSE_RANGE_UNITS:
+            expected["helpers"] = SPARSE_CHUNK_HELPERS
+        elif name in SPARSE_STORAGE_UNITS:
+            expected["helpers"] = [path for path in SPARSE_CHUNK_HELPERS
+                                   if path != expected["source"]]
         elif name in CHUNK_DIRTY_CASES:
             expected["helpers"] = [CHUNK_SUMMARY_CONTRACT]
     else:
@@ -1050,8 +1099,10 @@ def audit_witnesses(recipe, mode):
                 if name in TYPED_SORT_UNIT_CASES:
                     expected["helpers"] = TYPED_SORT_UNIT_HELPERS
                 require(witness == expected, f"{name}: T1 unit configuration changed")
-            if name in INTRINSIC_CASES | COMBINED_VM_CASES | HOST_ADMISSION_CASES | RELINK_CASES:
-                if name in HOST_ADMISSION_CASES:
+            if name in INTRINSIC_CASES | COMBINED_VM_CASES | HOST_ADMISSION_CASES | RELINK_CASES | SPARSE_VIEW_CASES:
+                if name in SPARSE_VIEW_CASES:
+                    source, helpers = SPARSE_VIEW_SOURCE, SPARSE_VIEW_HELPERS
+                elif name in HOST_ADMISSION_CASES:
                     source = HOST_ADMISSION_SOURCE
                     helpers = HOST_ADMISSION_HELPERS
                 elif name in RELINK_CASES:

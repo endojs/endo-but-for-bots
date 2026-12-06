@@ -322,8 +322,8 @@ impl Interp {
         let buffer = self.alloc_array_buffer(length)?;
         let data = self.array_buffers[&buffer].data;
         self.chunks
-            .slice_mut(data, bytes.len())
-            .copy_from_slice(bytes);
+            .write_payload_range(data, 0, bytes)
+            .expect("fresh Uint8Array destination");
         let inst = self.slots.alloc(Slot::instance(proto));
         self.typed_arrays.insert(
             inst,
@@ -403,8 +403,9 @@ impl Interp {
                 if written > 0 {
                     let data = self.array_buffers[&ta.buffer].data;
                     let start = ta.offset as usize;
-                    self.chunks.slice_mut(data, start + written)[start..start + written]
-                        .copy_from_slice(&decoded.bytes);
+                    self.chunks
+                        .write_payload_range(data, start, &decoded.bytes)
+                        .expect("validated Uint8Array destination");
                 }
                 if decoded.error {
                     return Err(self.catchable_syntax_error_with_message("invalid string".into()));

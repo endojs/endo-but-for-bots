@@ -5,6 +5,36 @@ use super::super::*;
 mod typed_sort_t1;
 
 impl Interp {
+    /// Capture only the selected bytes before an aliasing destination can
+    /// change them. A nonzero view offset leaves its preceding bytes untouched.
+    fn snapshot_buffer_range(
+        &self,
+        data: crate::value::ChunkOffset,
+        start: usize,
+        count: usize,
+    ) -> Result<Vec<u8>, Step> {
+        let mut bytes = Self::reserved_vec(count)?;
+        self.chunks
+            .visit_payload_range(data, start..start + count, |range| {
+                bytes.extend_from_slice(range);
+            })
+            .expect("validated buffer range");
+        Ok(bytes)
+    }
+
+    fn read_buffer_element(
+        &self,
+        data: crate::value::ChunkOffset,
+        start: usize,
+        size: usize,
+    ) -> [u8; 8] {
+        let mut bytes = [0; 8];
+        self.chunks
+            .copy_payload_range(data, start, &mut bytes[..size])
+            .expect("validated buffer element");
+        bytes
+    }
+
     /// The ArrayBuffer instance a receiver names (XS's
     /// `fxCheckArrayBufferInstance`), or `None` when the receiver is not an
     /// ArrayBuffer.
@@ -291,12 +321,12 @@ impl Interp {
         let count = new_length.min(current_length.saturating_sub(first));
         if count > 0 {
             let source_buffer = self.array_buffers[&source];
-            let bytes = self.chunks.payload(source_buffer.data)
-                [first as usize..(first + count) as usize]
-                .to_vec();
+            let bytes =
+                self.snapshot_buffer_range(source_buffer.data, first as usize, count as usize)?;
             let target_buffer = self.array_buffers[&result_ref];
-            let out = self.chunks.slice_mut(target_buffer.data, count as usize);
-            out[..count as usize].copy_from_slice(&bytes);
+            self.chunks
+                .write_payload_range(target_buffer.data, 0, &bytes)
+                .expect("validated ArrayBuffer destination");
         }
         Ok(result)
     }
@@ -364,10 +394,11 @@ impl Interp {
             let record = self.array_buffers[&buffer];
             let count = (record.length as usize).min(room - at);
             if count > 0 {
-                let bytes = self.chunks.payload(record.data)[..count].to_vec();
+                let bytes = self.snapshot_buffer_range(record.data, 0, count)?;
                 let target = self.array_buffers[&result_ref];
-                let out = self.chunks.slice_mut(target.data, at + count);
-                out[at..at + count].copy_from_slice(&bytes);
+                self.chunks
+                    .write_payload_range(target.data, at, &bytes)
+                    .expect("validated ArrayBuffer destination");
             }
             at += count;
         }
@@ -420,14 +451,12 @@ impl Interp {
             .expect("a fresh ArrayBuffer is branded")
             .max_length = max_length;
         let source_buffer = self.array_buffers[&source];
-        let mut bytes = Self::reserved_vec(copy_length as usize)?;
-        bytes.extend_from_slice(&self.chunks.payload(source_buffer.data)[..copy_length as usize]);
         if copy_length > 0 {
+            let bytes = self.snapshot_buffer_range(source_buffer.data, 0, copy_length as usize)?;
             let target_buffer = self.array_buffers[&result];
-            let out = self
-                .chunks
-                .slice_mut(target_buffer.data, new_length as usize);
-            out[..copy_length as usize].copy_from_slice(&bytes);
+            self.chunks
+                .write_payload_range(target_buffer.data, 0, &bytes)
+                .expect("validated ArrayBuffer destination");
         }
         self.detach_array_buffer(source);
         Ok(Slot::of(Kind::Reference, Payload::Reference(result)))
@@ -450,7 +479,11 @@ impl Interp {
         let old = self.array_buffers[&buffer];
         let copy_length = old.length.min(new_length) as usize;
         let mut bytes = Self::reserved_vec(new_length as usize)?;
-        bytes.extend_from_slice(&self.chunks.payload(old.data)[..copy_length]);
+        self.chunks
+            .visit_payload_range(old.data, 0..copy_length, |range| {
+                bytes.extend_from_slice(range);
+            })
+            .expect("validated ArrayBuffer prefix");
         bytes.resize(new_length as usize, 0);
         let data = self.chunks.alloc(&bytes);
         let record = self
@@ -605,14 +638,15 @@ impl Interp {
         }
         if new_length > 0 {
             let source_buffer = self.array_buffers[&source];
-            let bytes = self.chunks.payload(source_buffer.data)
-                [first as usize..(first + new_length) as usize]
-                .to_vec();
+            let bytes = self.snapshot_buffer_range(
+                source_buffer.data,
+                first as usize,
+                new_length as usize,
+            )?;
             let target_buffer = self.array_buffers[&result_ref];
-            let out = self
-                .chunks
-                .slice_mut(target_buffer.data, new_length as usize);
-            out.copy_from_slice(&bytes);
+            self.chunks
+                .write_payload_range(target_buffer.data, 0, &bytes)
+                .expect("validated SharedArrayBuffer destination");
         }
         Ok(result)
     }
@@ -1211,23 +1245,21 @@ impl Interp {
                 // ascending order (and XS's `fx_TypedArray_prototype_slice`
                 // matches), so an overlapping forward copy re-reads bytes
                 // it already wrote rather than behaving like `memmove`.
-                let out = self.chunks.slice_mut(
-                    source_buffer.data,
-                    (source_start + byte_count).max(target_start + byte_count),
-                );
-                for offset in 0..byte_count {
-                    out[target_start + offset] = out[source_start + offset];
-                }
+                self.chunks
+                    .copy_payload_ascending(
+                        source_buffer.data,
+                        source_start,
+                        target_start,
+                        byte_count,
+                    )
+                    .expect("validated TypedArray slice ranges");
                 return Ok(result);
             }
-            let bytes = self.chunks.payload(source_buffer.data)
-                [source_start..source_start + byte_count]
-                .to_vec();
+            let bytes = self.snapshot_buffer_range(source_buffer.data, source_start, byte_count)?;
             let target_buffer = self.array_buffers[&target.buffer];
-            let out = self
-                .chunks
-                .slice_mut(target_buffer.data, target_start + byte_count);
-            out[target_start..target_start + byte_count].copy_from_slice(&bytes);
+            self.chunks
+                .write_payload_range(target_buffer.data, target_start, &bytes)
+                .expect("validated TypedArray destination");
         } else {
             for offset in 0..count {
                 let value = self
@@ -1451,23 +1483,21 @@ impl Interp {
         target: TypedArrayData,
         to: u32,
         count: u32,
-    ) {
+    ) -> Result<(), Step> {
         if count == 0 {
-            return;
+            return Ok(());
         }
         let size = TYPED_ARRAY_TYPES[source.kind as usize].size as usize;
         let source_buffer = self.array_buffers[&source.buffer];
         let source_start = source.offset as usize + from as usize * size;
         let byte_count = count as usize * size;
-        let bytes = self.chunks.payload(source_buffer.data)
-            [source_start..source_start + byte_count]
-            .to_vec();
+        let bytes = self.snapshot_buffer_range(source_buffer.data, source_start, byte_count)?;
         let target_buffer = self.array_buffers[&target.buffer];
         let target_start = target.offset as usize + to as usize * size;
-        let out = self
-            .chunks
-            .slice_mut(target_buffer.data, target_start + byte_count);
-        out[target_start..target_start + byte_count].copy_from_slice(&bytes);
+        self.chunks
+            .write_payload_range(target_buffer.data, target_start, &bytes)
+            .expect("validated TypedArray destination");
+        Ok(())
     }
 
     /// The change-array-by-copy family on `%TypedArray%.prototype`
@@ -1495,7 +1525,7 @@ impl Interp {
                 // Constructing the intrinsic runs no guest code, so the
                 // receiver still has every element.
                 for index in 0..length {
-                    self.typed_array_copy_same_type(source, length - 1 - index, target, index, 1);
+                    self.typed_array_copy_same_type(source, length - 1 - index, target, index, 1)?;
                 }
                 Ok(result)
             }
@@ -1511,7 +1541,7 @@ impl Interp {
                     self.typed_sort_t1(source, target, length)?;
                     return Ok(result);
                 }
-                self.typed_array_copy_same_type(source, 0, target, 0, length);
+                self.typed_array_copy_same_type(source, 0, target, 0, length)?;
                 // Sorting the copy reads the same values in the same order
                 // as sorting a list read from the receiver, and only writes
                 // the result.
@@ -1540,7 +1570,7 @@ impl Interp {
                 let actual = actual as u32;
                 let current = current.unwrap_or(0).min(length);
                 let (result, target) = self.typed_array_create_same_type(code, source, length)?;
-                self.typed_array_copy_same_type(source, 0, target, 0, current);
+                self.typed_array_copy_same_type(source, 0, target, 0, current)?;
                 // Elements a shrink removed read `undefined`, which a BigInt
                 // view rejects and a Number view stores as NaN (or 0).
                 for index in current..length {
@@ -1553,8 +1583,9 @@ impl Interp {
                     let size = bytes.len();
                     let buffer = self.array_buffers[&target.buffer];
                     let position = target.offset as usize + actual as usize * size;
-                    let out = self.chunks.slice_mut(buffer.data, position + size);
-                    out[position..position + size].copy_from_slice(&bytes);
+                    self.chunks
+                        .write_payload_range(buffer.data, position, &bytes)
+                        .expect("validated TypedArray element");
                 }
                 Ok(result)
             }
@@ -1827,10 +1858,10 @@ impl Interp {
                         let src = ta.offset as usize + from as usize * size;
                         let dst = ta.offset as usize + to as usize * size;
                         let byte_count = count as usize * size;
-                        let snapshot =
-                            self.chunks.payload(buffer.data)[src..src + byte_count].to_vec();
-                        let out = self.chunks.slice_mut(buffer.data, dst + byte_count);
-                        out[dst..dst + byte_count].copy_from_slice(&snapshot);
+                        let snapshot = self.snapshot_buffer_range(buffer.data, src, byte_count)?;
+                        self.chunks
+                            .write_payload_range(buffer.data, dst, &snapshot)
+                            .expect("validated TypedArray destination");
                     }
                 }
                 Ok(this)
@@ -1855,8 +1886,9 @@ impl Interp {
                 let buffer = self.array_buffers[&ta.buffer];
                 for i in start..end {
                     let pos = ta.offset as usize + i as usize * size;
-                    let out = self.chunks.slice_mut(buffer.data, pos + size);
-                    out[pos..pos + size].copy_from_slice(&bytes);
+                    self.chunks
+                        .write_payload_range(buffer.data, pos, &bytes)
+                        .expect("validated TypedArray element");
                 }
                 Ok(this)
             }
@@ -1868,11 +1900,14 @@ impl Interp {
                     while lo < hi {
                         let lpos = ta.offset as usize + lo as usize * size;
                         let hpos = ta.offset as usize + hi as usize * size;
-                        let left = self.chunks.payload(buffer.data)[lpos..lpos + size].to_vec();
-                        let right = self.chunks.payload(buffer.data)[hpos..hpos + size].to_vec();
-                        let out = self.chunks.slice_mut(buffer.data, hpos + size);
-                        out[lpos..lpos + size].copy_from_slice(&right);
-                        out[hpos..hpos + size].copy_from_slice(&left);
+                        let left = self.read_buffer_element(buffer.data, lpos, size);
+                        let right = self.read_buffer_element(buffer.data, hpos, size);
+                        self.chunks
+                            .write_payload_ranges(
+                                buffer.data,
+                                &[(lpos, &right[..size]), (hpos, &left[..size])],
+                            )
+                            .expect("validated TypedArray elements");
                         lo += 1;
                         hi -= 1;
                     }
@@ -1915,15 +1950,13 @@ impl Interp {
                             let src_buffer = self.array_buffers[&src.buffer];
                             let src_start = src.offset as usize;
                             let byte_count = src_length as usize * src_size;
-                            let snapshot = self.chunks.payload(src_buffer.data)
-                                [src_start..src_start + byte_count]
-                                .to_vec();
+                            let snapshot =
+                                self.snapshot_buffer_range(src_buffer.data, src_start, byte_count)?;
                             let target_buffer = self.array_buffers[&ta.buffer];
                             let target_start = ta.offset as usize + offset as usize * size;
-                            let out = self
-                                .chunks
-                                .slice_mut(target_buffer.data, target_start + byte_count);
-                            out[target_start..target_start + byte_count].copy_from_slice(&snapshot);
+                            self.chunks
+                                .write_payload_range(target_buffer.data, target_start, &snapshot)
+                                .expect("validated TypedArray destination");
                         } else {
                             // Different element types convert source values. Read
                             // the complete list first so overlapping views behave
@@ -2004,8 +2037,8 @@ impl Interp {
         let size = TYPED_ARRAY_TYPES[ta.kind as usize].size as usize;
         let buf = self.array_buffers[&ta.buffer];
         let base = ta.offset as usize + index as usize * size;
-        let bytes = self.chunks.payload(buf.data);
-        decode_element_le(ta.kind, &bytes[base..base + size])
+        let bytes = self.read_buffer_element(buf.data, base, size);
+        decode_element_le(ta.kind, &bytes[..size])
     }
 
     /// The decimal string of a BigInt64/BigUint64 TypedArray element (kinds
@@ -2020,10 +2053,7 @@ impl Interp {
     ) -> String {
         let buf = self.array_buffers[&ta.buffer];
         let base = ta.offset as usize + index as usize * 8;
-        let bytes = self.chunks.payload(buf.data);
-        let mut b = [0u8; 8];
-        b.copy_from_slice(&bytes[base..base + 8]);
-        let u = u64::from_le_bytes(b);
+        let u = u64::from_le_bytes(self.read_buffer_element(buf.data, base, 8));
         // kind 0 = BigInt64Array (signed two's complement), 1 = BigUint64Array.
         if ta.kind == 0 {
             (u as i64).to_string()
@@ -2120,8 +2150,9 @@ impl Interp {
         let size = le.len();
         let buf = self.array_buffers[&ta.buffer];
         let base = ta.offset as usize + index as usize * size;
-        let out = self.chunks.slice_mut(buf.data, base + size);
-        out[base..base + size].copy_from_slice(&le);
+        self.chunks
+            .write_payload_range(buf.data, base, &le)
+            .expect("validated TypedArray element");
         Ok(())
     }
 
@@ -2135,12 +2166,7 @@ impl Interp {
     ) -> Slot {
         let buf = self.array_buffers[&ta.buffer];
         let base = ta.offset as usize + index as usize * 8;
-        let mut b = [0u8; 8];
-        {
-            let bytes = self.chunks.payload(buf.data);
-            b.copy_from_slice(&bytes[base..base + 8]);
-        }
-        let u = u64::from_le_bytes(b);
+        let u = u64::from_le_bytes(self.read_buffer_element(buf.data, base, 8));
         let (neg, mag) = u64_to_signed_limbs(ta.kind == 0, u);
         self.make_bigint(neg, mag)
     }
@@ -2252,8 +2278,9 @@ impl Interp {
             if let Some(index) = self.ta_valid_index(ta, n) {
                 let base = ta.offset as usize + index as usize * 8;
                 let buf = self.array_buffers[&ta.buffer];
-                let out = self.chunks.slice_mut(buf.data, base + 8);
-                out[base..base + 8].copy_from_slice(&u.to_le_bytes());
+                self.chunks
+                    .write_payload_range(buf.data, base, &u.to_le_bytes())
+                    .expect("validated BigInt TypedArray element");
                 self.meter.tick_raw(TYPED_ARRAY_ELEMENT_METERING);
             }
             return Ok(());
@@ -2297,8 +2324,9 @@ impl Interp {
             let le = encode_element_le(ta.kind, num)
                 .ok_or(Step::Host(Halt::NotImplemented("typed-array-set:bigint")))?;
             let buf = self.array_buffers[&ta.buffer];
-            let out = self.chunks.slice_mut(buf.data, base + size);
-            out[base..base + size].copy_from_slice(&le);
+            self.chunks
+                .write_payload_range(buf.data, base, &le)
+                .expect("validated TypedArray element");
             self.meter.tick_raw(TYPED_ARRAY_ELEMENT_METERING);
         }
         Ok(())
@@ -2444,8 +2472,7 @@ impl Interp {
         let size = TYPED_ARRAY_TYPES[ta.kind as usize].size as usize;
         let data = self.array_buffers[&ta.buffer].data;
         let bpos = ta.offset as usize + index as usize * size;
-        let mut old_bytes = [0u8; 8];
-        old_bytes[..size].copy_from_slice(&self.chunks.payload(data)[bpos..bpos + size]);
+        let old_bytes = self.read_buffer_element(data, bpos, size);
         let old = u64::from_le_bytes(old_bytes);
         let mask = if size == 8 {
             u64::MAX
@@ -2465,8 +2492,9 @@ impl Interp {
             _ => return Err(Step::Host(Halt::EngineInvariant("atomics:op"))),
         };
         if let Some(new) = new {
-            let out = self.chunks.slice_mut(data, bpos + size);
-            out[bpos..bpos + size].copy_from_slice(&new.to_le_bytes()[..size]);
+            self.chunks
+                .write_payload_range(data, bpos, &new.to_le_bytes()[..size])
+                .expect("validated Atomics element");
         }
         self.meter.tick_raw(ATOMICS_OP_METERING);
         if op == 6 {
@@ -2566,12 +2594,12 @@ impl Interp {
     ) -> Result<Slot, Step> {
         let size = TYPED_ARRAY_TYPES[kind as usize].size as usize;
         let buf = self.array_buffers[&buffer];
-        let bytes = self.chunks.payload(buf.data);
-        let mut b = bytes[abs as usize..abs as usize + size].to_vec();
+        let mut bytes = self.read_buffer_element(buf.data, abs as usize, size);
+        let b = &mut bytes[..size];
         if !little {
             b.reverse();
         }
-        decode_element_le(kind, &b).ok_or(Step::Host(Halt::NotImplemented("data-view-get:bigint")))
+        decode_element_le(kind, b).ok_or(Step::Host(Halt::NotImplemented("data-view-get:bigint")))
     }
 
     /// Coerce `value` to the raw endianness-ordered bytes of a numeric
@@ -2601,10 +2629,10 @@ impl Interp {
         abs: u32,
         le: &[u8],
     ) {
-        let size = le.len();
         let buf = self.array_buffers[&buffer];
-        let out = self.chunks.slice_mut(buf.data, abs as usize + size);
-        out[abs as usize..abs as usize + size].copy_from_slice(le);
+        self.chunks
+            .write_payload_range(buf.data, abs as usize, le)
+            .expect("validated DataView element");
     }
 
     /// Read a `getBigInt64`/`getBigUint64` element (`kind` 0 signed, 1
@@ -2620,11 +2648,7 @@ impl Interp {
         little: bool,
     ) -> Slot {
         let buf = self.array_buffers[&buffer];
-        let mut b = [0u8; 8];
-        {
-            let bytes = self.chunks.payload(buf.data);
-            b.copy_from_slice(&bytes[abs as usize..abs as usize + 8]);
-        }
+        let mut b = self.read_buffer_element(buf.data, abs as usize, 8);
         if !little {
             b.reverse();
         }

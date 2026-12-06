@@ -831,12 +831,17 @@ impl Interp {
         }
         let start = ta.offset as usize;
         let buffer = self.array_buffers[&ta.buffer].data;
-        let bytes = self
-            .chunks
-            .payload_range(buffer, start..start + length)
+        // The visitor faults all selected bytes before the first callback.
+        // Reserve the output at that point and fill it directly by extent.
+        let mut copy = None;
+        self.chunks
+            .visit_payload_range(buffer, start..start + length, |range| {
+                if let Ok(copy) = copy.get_or_insert_with(|| Self::reserved_vec(length)) {
+                    copy.extend_from_slice(range);
+                }
+            })
             .ok_or(Step::Host(Halt::EngineInvariant("delivery:emit-span")))?;
-        let mut copy = Self::reserved_vec(length)?;
-        copy.extend_from_slice(&bytes);
+        let copy = copy.transpose()?.unwrap_or_default();
         runtime
             .outputs
             .try_reserve(1)
@@ -857,6 +862,10 @@ pub(super) mod q1;
 #[cfg(all(test, feature = "deterministic-math"))]
 #[path = "../../tests/fixtures/delivery_host_admission.rs"]
 mod host_admission_tests;
+
+#[cfg(all(test, feature = "deterministic-math"))]
+#[path = "../../tests/fixtures/delivery_buffer_ranges.rs"]
+mod buffer_range_tests;
 
 #[cfg(test)]
 mod tests {
