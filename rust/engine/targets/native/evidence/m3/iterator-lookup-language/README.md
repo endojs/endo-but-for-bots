@@ -31,6 +31,22 @@ differences in completion, outputs, or dispatch count.
 D2 increased the receipt in 32 cases.
 A guest throw here is an abrupt completion of the positive Test262 script under native
 lockdown.
-The delivery API exposes the completion kind without the thrown value, so this comparison
-records the abrupt completion without assigning an error identity or cause.
+The unmodified-subject run reports the completion kind and receipt.
 The [per-case results](observed.tsv) give all names and both raw receipts.
+
+## Why the 13 subjects throw
+
+A separate diagnostic run marks the operation reached in each failing script, records
+the caught error and rethrows it. Both schedules reproduced the original completion.
+The diagnostic also reads the relevant descriptor or the host method's type.
+
+| Subjects | First failing operation on D1 and D2 | What the test reached |
+| ---: | --- | --- |
+| 10 | Assigning `sample.valueOf` raises TypeError. The inherited method on `Object.prototype` is read-only. | The setup fails before the subject tests coercion. In separate controls that first define writable own methods on the sample, all ten scripts finish and their original conversion assertions pass. |
+| 1 | Assigning `ArrayIteratorPrototype.next` raises TypeError. Its descriptor is read-only after lockdown. | The subject stops before constructing its TypedArray. |
+| 2 | Calling `$262.createRealm()` raises TypeError. The host member is `undefined`. | Neither subject reaches its cross-realm prototype assertion. |
+
+The [VM test host](../../../../../ironhorse-vm/src/interp/boot.rs) provides
+`detachArrayBuffer`. The two cross-realm assertions still need a host with real realms.
+These controls leave the unmodified-subject count at 46 of 59.
+The command above runs both the original subjects and the diagnostic controls.

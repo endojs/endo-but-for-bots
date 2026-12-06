@@ -80,7 +80,7 @@ fn harness(corpus: &Path, source: &str) -> String {
 
 type Atoms = (Vec<u8>, Vec<u8>);
 
-fn delivery(setup: &Atoms, subject: &Atoms, d2: bool) -> Result<DeliveryOutcome, String> {
+fn execute(setup: &Atoms, subject: &Atoms, d2: bool) -> Result<(DeliveryOutcome, Interp), String> {
     let mut vm = Interp::new();
     vm.set_slot_ceiling(1_000_000).unwrap();
     vm.set_chunk_ceiling(256 * 1024 * 1024).unwrap();
@@ -104,7 +104,13 @@ fn delivery(setup: &Atoms, subject: &Atoms, d2: bool) -> Result<DeliveryOutcome,
     } else {
         vm.run_combined_delivery_controlled(code, limits, DeliveryControl::default())
     };
-    result.map_err(|error| format!("delivery-error {error:?}"))
+    result
+        .map(|outcome| (outcome, vm))
+        .map_err(|error| format!("delivery-error {error:?}"))
+}
+
+fn delivery(setup: &Atoms, subject: &Atoms, d2: bool) -> Result<DeliveryOutcome, String> {
+    execute(setup, subject, d2).map(|(outcome, _)| outcome)
 }
 
 fn classification(completion: DeliveryCompletion) -> &'static str {
@@ -184,4 +190,103 @@ fn typed_array_object_test262_strict() {
         differences.is_empty(),
         "D1/D2 differences or lost passes: {differences:?}"
     );
+}
+
+// A separate diagnostic run marks the next operation before it executes. The
+// unmodified subjects above supply the conformance verdicts and fuel receipts.
+fn marked_source(source: &str, own_methods: bool) -> String {
+    let mut body = source.to_owned();
+    for (text, phase) in [
+        ("sample.valueOf = function", "assign-valueOf"),
+        ("sample.toString = function", "assign-toString"),
+        (
+            "sample[Symbol.toPrimitive] = function",
+            "assign-toPrimitive",
+        ),
+        (
+            "ArrayIteratorPrototype.next = function",
+            "replace-intrinsic-next",
+        ),
+        ("var other = $262.createRealm()", "create-realm"),
+        ("var C = new other.Function()", "foreign-function"),
+    ] {
+        let evidence = match phase {
+            "assign-valueOf" => {
+                "Object.getOwnPropertyDescriptor(Object.prototype, 'valueOf').writable"
+            }
+            "replace-intrinsic-next" => {
+                "Object.getOwnPropertyDescriptor(ArrayIteratorPrototype, 'next').writable"
+            }
+            "create-realm" => "typeof $262.createRealm",
+            _ => "''",
+        };
+        let preparation = match (own_methods, phase) {
+            (true, "assign-valueOf") => {
+                "Object.defineProperty(sample, 'valueOf', { writable: true, configurable: true });"
+            }
+            (true, "assign-toString") => {
+                "Object.defineProperty(sample, 'toString', { writable: true, configurable: true });"
+            }
+            _ => "",
+        };
+        body = body.replace(
+            text,
+            &format!("probePhase = '{phase}:' + ({evidence}); {preparation}\n{text}"),
+        );
+    }
+    format!("var probePhase = 'start'; var probeCause; try {{\n{body}\n}} catch (error) {{ probeCause = probePhase + '|' + error.name + '|' + error.message; throw error; }}")
+}
+
+#[test]
+#[ignore = "diagnostic companions to the pinned strict Test262 subjects"]
+fn explain_typed_array_constructor_throws() {
+    let corpus = std::env::var_os("IRONHORSE_TEST262_CORPUS").expect("IRONHORSE_TEST262_CORPUS");
+    for name in KNOWN_THROWS {
+        let source = blob(
+            Path::new(&corpus),
+            &format!("test/built-ins/TypedArrayConstructors/{name}"),
+        );
+        let setup =
+            compile_atoms_goal(&harness(Path::new(&corpus), &source), Goal::Script, false).unwrap();
+        let original = compile_atoms_goal(&source, Goal::Script, true).unwrap();
+        let original_completion = delivery(&setup, &original, true).unwrap().completion;
+        let properties = name.contains("/throws-setting-obj-");
+        let cause_prefix = if properties {
+            "assign-valueOf:false|TypeError|set valueOf: not writable"
+        } else if name.ends_with("/proto-from-ctor-realm.js") {
+            "create-realm:undefined|TypeError|call: not a function"
+        } else {
+            assert!(name.ends_with("/iterated-array-with-modified-array-iterator.js"));
+            "replace-intrinsic-next:false|TypeError|set next: not writable"
+        };
+        for own_methods in [false, true] {
+            if own_methods && !properties {
+                continue;
+            }
+            let subject =
+                compile_atoms_goal(&marked_source(&source, own_methods), Goal::Script, true)
+                    .unwrap();
+            let inspect = |d2| {
+                let (outcome, vm) = execute(&setup, &subject, d2).unwrap();
+                (outcome.completion, vm.global_string("probeCause"))
+            };
+            let result = inspect(false);
+            assert_eq!(result, inspect(true), "{name}");
+            if own_methods {
+                assert_eq!(result, (DeliveryCompletion::Return, None), "{name}");
+            } else {
+                assert_eq!(result.0, original_completion, "marker changed {name}");
+                if result.0 == DeliveryCompletion::Throw {
+                    assert!(
+                        result
+                            .1
+                            .as_deref()
+                            .is_some_and(|message| message.starts_with(cause_prefix)),
+                        "{name}: {result:?}"
+                    );
+                }
+            }
+            println!("{name}\t{own_methods}\t{result:?}");
+        }
+    }
 }
