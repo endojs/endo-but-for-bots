@@ -1,0 +1,5 @@
+IronHorse retry=false reopened=42
+PigIron retry=false reopened=42 outputs=[[41], [42]]
+IronHorse after abort: 7
+IronHorse retry=true reopened=42
+PigIron retry=true reopened=42 outputs=[[41], [42]]
