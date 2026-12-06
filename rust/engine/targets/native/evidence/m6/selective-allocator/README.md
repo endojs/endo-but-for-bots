@@ -30,6 +30,15 @@ OS file-cache contents and storage-device work are uncontrolled. The segment byt
 the table count packed payload transferred to Rust. They exclude pager and WAL traffic.
 The [initial runs](initial-measurements.tar.xz) retain the paired readings.
 
+The [native qualification archive](native-gates.tar.xz) contains the run at
+`746bb8abe`, its exact source fingerprints, individual logs and replayed verdicts.
+All 182 Map, heap and collection checks, 127 delivery checks and three pilot
+checks passed. The snapshot suite passed 759 with 22 ignored and SQLite passed
+164 with seven ignored. The native workflow passed 50 tests and the separate literal
+artifact gate verified all 81 independent verdicts. The fresh-process million-entry
+point in this release run used 15,187,968 bytes peak RSS with selective restore and
+111,788,032 bytes with eager restore.
+
 ## Allocation, replay and collection
 
 The second large fixture uses 1,000,445 entries and leaves 4,001,795 free IDs. Three
