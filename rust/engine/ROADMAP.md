@@ -20,7 +20,7 @@ Use the [specification](spec/nodes/native-uint8array-harden.md) for the pilot co
 | M4 | The million-entry Map point reads one selected Map row. The [Array-filled construction trial](targets/native/evidence/m4/array-construction-scale.md) kept the same point cost through 40,256 entries, but attachment and publication each read 1,026,664 canonical Array bytes. The next batch exceeded bootstrap limits. | Remove the full Array section and directory scans from the [wake and publication paths](targets/native/evidence/m4/array-owner-restore.md). Measure pager and device work and qualify remaining key types and wake budgets. |
 | M5 | [Both awaits](targets/native/evidence/m5/combined-restart.md) survive restart, and [grouped crash and fuel tests](targets/native/evidence/m5/grouped-restart.md) pass. Fresh processes [invoke a retained child closure](targets/native/evidence/m5/indexed-closure.md) from one selected row at 1,024 and one million distinct values. | Resolve unnecessary cold heap and code reads. Qualify tracing after dropping the Map edge, the independent fuel schedule, additional Promise and Proxy cases, and the integrated recovery and compatibility matrix. |
 | M6 | MemoryStore and SQLite agree on [million-entry live collection](targets/native/evidence/m6/large-collection/README.md), [slot reuse after four million slots die](targets/native/evidence/m6/allocator-publication/README.md), and separate finalization. Certified SQLite histories read only touched allocator segments on small subsequent edits. | Measure full collection and maintenance scratch space and device work, and qualify reclamation for additional record types. |
-| M7 | [Grouped live-Map recovery](targets/native/evidence/m7/live-staged-recovery.md) verifies staged refusal, retry, writer exits, collection and finalization against uninterrupted MemoryStore. [Physical pruning](targets/native/evidence/m7/live-staged-recovery.md#physical-pruning-while-the-million-entries-stay-live) preserves the same guest results with one million live values. | Qualify the [normal consumer entry point for verified child code](spec/registries/native-authorized-child-consumer.md), the named profile’s compatibility and physical work bounds, then the browser-worker restart. |
+| M7 | [Grouped live-Map recovery](targets/native/evidence/m7/live-staged-recovery.md) verifies staged refusal, retry, writer exits, collection and finalization against uninterrupted MemoryStore. [Physical pruning](targets/native/evidence/m7/live-staged-recovery.md#physical-pruning-while-the-million-entries-stay-live) preserves the same guest results with one million live values. | The [Endo adapter](targets/native/evidence/m7/authorized-consumer.md) now replays a small authorized child group and reconciles its committed output. Run the full [two-scale consumer vector](spec/registries/native-authorized-child-consumer.md), qualify the named profile’s compatibility and physical work bounds, then test browser-worker restart. |
 
 The graph starts with a single behavior and its restart dependency.
 Keep the existing compiler, interpreter, collector and store implementations wherever they
@@ -259,6 +259,13 @@ the Map keeps all one million entries through refusal, retry and publication of 
 The later cold point reads one indexed row. Explicit collection reads all one million.
 Forking a populated generation with two obsolete rows, pruning just one copy and continuing
 through collection and notification produced the same receipts and ordered effects.
+With the [public Endo adapter](targets/native/evidence/m7/authorized-consumer.md), the
+two-entry seed exercises the same private replay through the normal delivery API.
+MemoryStore and SQLite agree on receipts, ordered output and subsequent guest observations
+through input 5. Separate SQLite writers exited immediately before and after commit.
+Fresh processes recovered frontiers 0 and 2 respectively, and matched the funded
+continuation after replaying or skipping the group.
+The larger histories above still exercise the lower-level engine and store entry points.
 The [allocator publication repair](spec/registries/native-selective-free-inventory.md#publishing-promise-state-after-collection)
 lets the checked writer service membership lookups while saving dirty Promise state.
 

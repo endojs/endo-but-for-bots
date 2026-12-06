@@ -4927,6 +4927,75 @@
         "IH-PUB-RECONCILE-1",
         "IH-RSM-HOME-1"
       ]
+    },
+    "rust/endo/tests/ironhorse_authorized_child_delivery.rs": {
+      "scope": "retained-review",
+      "owner": "IronHorse native qualification",
+      "requirements": [
+        "IH-ACC-PROFILE-1",
+        "IH-ACC-RECEIPT-1",
+        "IH-AOT-RESTORE-1",
+        "IH-DLV-IDENTITY-1",
+        "IH-DLV-QUIESCENCE-1",
+        "IH-DLV-ROLLBACK-1",
+        "IH-DLV-STAGE-1",
+        "IH-DLV-WORK-1",
+        "IH-PUB-ATOMIC-1",
+        "IH-PUB-OUTBOX-1",
+        "IH-PUB-RECONCILE-1",
+        "IH-RSM-HOME-1"
+      ]
+    },
+    "rust/endo/tests/ironhorse_authorized_child_delivery/admission.rs": {
+      "scope": "retained-review",
+      "owner": "IronHorse native qualification",
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-DLV-IDENTITY-1",
+        "IH-DLV-ROLLBACK-1",
+        "IH-DLV-STAGE-1",
+        "IH-RSM-HOME-1"
+      ]
+    },
+    "rust/engine/ironhorse-vm/tests/native_owned_root.rs": {
+      "scope": "retained-review",
+      "owner": "IronHorse native qualification",
+      "requirements": [
+        "IH-ACC-RECEIPT-1",
+        "IH-AOT-RESTORE-1",
+        "IH-DLV-IDENTITY-1",
+        "IH-DLV-WORK-1",
+        "IH-RSM-HOME-1"
+      ]
+    },
+    "rust/engine/targets/native/evidence/m7/authorized-consumer.md": {
+      "scope": "retained-review",
+      "owner": "IronHorse native qualification",
+      "requirements": [
+        "IH-ACC-PROFILE-1",
+        "IH-ACC-RECEIPT-1",
+        "IH-AOT-RESTORE-1",
+        "IH-DLV-IDENTITY-1",
+        "IH-DLV-QUIESCENCE-1",
+        "IH-DLV-ROLLBACK-1",
+        "IH-DLV-STAGE-1",
+        "IH-DLV-WORK-1",
+        "IH-PUB-ATOMIC-1",
+        "IH-PUB-OUTBOX-1",
+        "IH-PUB-RECONCILE-1",
+        "IH-RSM-HOME-1"
+      ]
+    },
+    "rust/endo/tests/ironhorse_authorized_child_delivery/writer_exit.rs": {
+      "scope": "retained-review",
+      "owner": "IronHorse native qualification",
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-PUB-ATOMIC-1",
+        "IH-PUB-OUTBOX-1",
+        "IH-PUB-RECONCILE-1",
+        "IH-RSM-HOME-1"
+      ]
     }
   }
 }

@@ -76,6 +76,15 @@ fixtures together in the promotion commit. Add a row here when a new trial intro
 | Compiler-free artifact | Existing execution path. Loader invoked explicitly | `IHAOT001`, version 1. Profile 1 accepts mapped context 1 and trusted context 2. Profiles 2 and 3 accept trusted context 2. | [Artifact definitions](../../../ironhorse-vm/src/aot.rs), [admission recipe](../recipes/native-aot-trial.json) |
 | Endo and SQLite transaction fault injection | `publication-test-hooks` off | On in the designated fault tests | [Endo features](../../../../endo/Cargo.toml), [SQLite features](../../../../endo/ironhorse-store-sqlite/Cargo.toml), [native harness](../workflow.py) |
 
+At `6c5fb8517`, `Program::authorized_child_allocator_collection` adds an opt-in catalog for
+previously verified Scripts on the existing allocator store and `native-delivery` build.
+Select it with `create_indexed` or `resume_indexed`.
+Its history identity binds the root entries, mapped catalog and quotas alongside the meter
+and store format. Existing source-based constructors still select their ordinary paths.
+A prior source fingerprint requires its matching reader.
+The [small consumer qualification](m7/authorized-consumer.md) covers this constructor on
+MemoryStore and SQLite and the ordinary reader's refusal of a shared-child history.
+
 When a price or format changes, assign the new release identity and retain the old ledger
 entry. Record which saved histories use a compatible reader, which have a tested migration,
 and which are disposable fixtures. Verify exact fuel, one-short rollback, reopen and private

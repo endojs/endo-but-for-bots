@@ -288,6 +288,63 @@ TYPED_SORT_REQUIREMENTS = {
 }
 TYPED_SORT_CASES = set().union(*TYPED_SORT_REQUIREMENTS.values())
 TYPED_SORT_BOUNDARY_CASES = TYPED_SORT_CASES - TYPED_SORT_UNIT_SOURCES.keys()
+AUTHORIZED_CHILD_SUITE = "ironhorse_authorized_child_delivery"
+AUTHORIZED_CHILD_SOURCE = f"rust/endo/tests/{AUTHORIZED_CHILD_SUITE}.rs"
+AUTHORIZED_CHILD_ADMISSION = f"rust/endo/tests/{AUTHORIZED_CHILD_SUITE}/admission.rs"
+AUTHORIZED_CHILD_WRITER = f"rust/endo/tests/{AUTHORIZED_CHILD_SUITE}/writer_exit.rs"
+AUTHORIZED_CHILD_MODULES = {
+    "admission": AUTHORIZED_CHILD_ADMISSION,
+    "writer_exit": AUTHORIZED_CHILD_WRITER,
+}
+AUTHORIZED_CHILD_REGISTRY = "rust/engine/spec/registries/native-authorized-child-consumer.md"
+AUTHORIZED_CHILD_EVIDENCE = "rust/engine/targets/native/evidence/m7/authorized-consumer.md"
+AUTHORIZED_CHILD_FIXTURES = [
+    f"rust/engine/targets/native/fixtures/{path}" for path in (
+        "native-aot-trial/combined-inputs.json",
+        "native-aot-indexed-closure/inputs.json",
+        "native-aot-indexed-closure-live/inputs.json",
+        "native-aot-indexed-closure-pruning/inputs.json",
+    )
+]
+OWNED_ROOT_SOURCE = f"{VM}/tests/native_owned_root.rs"
+OWNED_ROOT_HELPERS = [f"{VM}/src/{path}" for path in ("aot.rs", "aot/catalog.rs", "aot/combined.rs")]
+AUTHORIZED_CHILD_HELPERS = [
+    "rust/endo/src/ironhorse_delivery.rs", "rust/engine/ironhorse-snapshot/src/machine.rs",
+    *OWNED_ROOT_HELPERS, AUTHORIZED_CHILD_REGISTRY, *AUTHORIZED_CHILD_FIXTURES,
+]
+AUTHORIZED_CHILD_CASES = {
+    "authorized_child_group_retries_and_reconciles_through_the_public_adapter": {
+        "IH-ACC-RECEIPT-1", "IH-DLV-IDENTITY-1", "IH-DLV-ROLLBACK-1", "IH-DLV-STAGE-1",
+        "IH-DLV-WORK-1", "IH-PUB-ATOMIC-1", "IH-PUB-OUTBOX-1", "IH-PUB-RECONCILE-1",
+    },
+    "authorized_child_collection_leaves_cleanup_for_a_later_published_input": {
+        "IH-ACC-PROFILE-1", "IH-DLV-IDENTITY-1", "IH-DLV-QUIESCENCE-1", "IH-DLV-STAGE-1",
+        "IH-PUB-OUTBOX-1",
+    },
+    "admission::authorized_child_program_admits_one_packet_even_with_separately_verified_handles": {
+        "IH-DLV-IDENTITY-1",
+    },
+    "admission::unauthorized_route_and_seed_leave_no_bootstrap_or_resume_write": {
+        "IH-DLV-IDENTITY-1",
+    },
+    "admission::child_staging_respects_existing_group_limit_and_leaves_prefix_publishable": {
+        "IH-DLV-STAGE-1",
+    },
+    "admission::mapped_relink_reserve_has_an_exact_public_capacity_boundary": {
+        "IH-DLV-ROLLBACK-1", "IH-DLV-STAGE-1",
+    },
+    "writer_exit::authorized_child_writer_exit_before_and_after_atomic_commit": {
+        "IH-PUB-ATOMIC-1", "IH-PUB-OUTBOX-1", "IH-PUB-RECONCILE-1",
+    },
+}
+OWNED_ROOT_CASES = {
+    "owned_root_matches_borrowed_relink_output_and_fuel_boundaries": {
+        "IH-ACC-RECEIPT-1", "IH-DLV-IDENTITY-1", "IH-DLV-WORK-1",
+    },
+    "mapped_grants_and_mismatched_sources_cannot_confer_root_authority": {
+        "IH-DLV-IDENTITY-1",
+    },
+}
 TRANSACTION_CRASH_CASES = {"consumer_transaction_crash", "consumer_split_publication_crash"}
 BOUNDARY_CASES = ARRAY_SOURCE_BOUNDARY_CASES | TYPED_SORT_BOUNDARY_CASES | COMBINED_BOUNDARY_CASES | {
     *TRANSACTION_CRASH_CASES,
@@ -325,6 +382,7 @@ REGISTERED_WEAK_INPUTS = [
     "rust/engine/spec/registries/native-registered-weak-constructor.md",
 ]
 DELIVERY_CASES = {
+    *AUTHORIZED_CHILD_CASES, *OWNED_ROOT_CASES,
     *REGISTERED_WEAK_CASES,
     *ITERATOR_LOOKUP_WORK, ITERATOR_LOOKUP_PROFILE, *PREPARED_ITERATOR_CASES,
     *COMPUTED_KEY_GUEST, *COMPUTED_KEY_UNITS,
@@ -750,6 +808,7 @@ M5_PLANS = {
         "R3-closure-recovery", "R3-array-construction-scale", "R3-shared-child-collection",
         "R3-shared-child-collection-scale", "R3-shared-child-pruning", "R3-shared-child-pruning-scale",
         "R3-live-staged-recovery", "R3-live-staged-physical", "R3-authorized-child-consumer",
+        "R3-authorized-child-consumer-small",
     },
 }
 M5_SUFFIXES = {
@@ -939,6 +998,9 @@ def audit_recipe(recipe, owned, witness_modes=MODES, review=None):
     named = {name for names in delivery.values() for name in names}
     require(named == recipe["delivery"].keys() == DELIVERY_CASES and
             all(delivery.values()), "required delivery controls missing or mapped differently")
+    for case, expected in (AUTHORIZED_CHILD_CASES | OWNED_ROOT_CASES).items():
+        require({req for req, cases in delivery.items() if case in cases} == expected,
+                f"{case}: authorized child consumer requirements changed")
     for case, expected in REGISTERED_WEAK_CASES.items():
         require({req for req, cases in delivery.items() if case in cases} == expected,
                 f"{case}: registered weak constructor requirements changed")
@@ -1290,6 +1352,27 @@ def audit_witnesses(recipe, mode):
                     "manifest": "Cargo.toml", "lock": "Cargo.lock",
                     "helpers": ITERATOR_LOOKUP_HELPERS + ["rust/endo/src/ironhorse_delivery.rs"],
                 }, f"{name}: iterator lookup consumer configuration changed")
+            elif name in AUTHORIZED_CHILD_CASES:
+                module, nested, _ = name.partition("::")
+                source = AUTHORIZED_CHILD_MODULES[module] if nested else AUTHORIZED_CHILD_SOURCE
+                suite_sources = [AUTHORIZED_CHILD_SOURCE, *AUTHORIZED_CHILD_MODULES.values()]
+                expected = {
+                    "case": name, "features": ["native-delivery", "publication-test-hooks"],
+                    "manifest": "Cargo.toml", "lock": "Cargo.lock", "package": "endo",
+                    "source": source, "suite": AUTHORIZED_CHILD_SUITE,
+                    "helpers": AUTHORIZED_CHILD_HELPERS + [path for path in suite_sources if path != source],
+                }
+                if nested:
+                    expected["target_source"] = AUTHORIZED_CHILD_SOURCE
+                require(witness == expected, f"{name}: authorized child consumer configuration changed")
+            elif name in OWNED_ROOT_CASES:
+                require(witness == {
+                    "case": name, "cwd": "rust/engine",
+                    "features": ["consensus", "native-view-harden"],
+                    "manifest": "rust/engine/Cargo.toml", "lock": "rust/engine/Cargo.lock",
+                    "package": "ironhorse-vm", "source": OWNED_ROOT_SOURCE,
+                    "suite": "native_owned_root", "helpers": OWNED_ROOT_HELPERS,
+                }, f"{name}: owned root configuration changed")
             elif name in REGISTERED_WEAK_CASES:
                 stored = name == REGISTERED_WEAK_STORED
                 expected = {

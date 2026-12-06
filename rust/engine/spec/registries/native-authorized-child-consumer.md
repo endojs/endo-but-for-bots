@@ -15,15 +15,16 @@ The guest engine owns execution, Promise jobs and finalizer eligibility.
 The trusted consumer owns ordered inputs, the private group and publication decisions.
 External delivery scheduling, dispatch and acknowledgement remain consumer responsibilities.
 
-## Current evidence and gap
+## Current evidence
 
 The [live-Map fixture](../../targets/native/evidence/m7/live-staged-recovery.md) exercises
 authorized child execution and paired publication through the public engine and store interfaces.
 The fixture reconstructs A, assembles the publication request and observes the committed batch.
-Endo's opt-in [delivery adapter](../../../endo/src/ironhorse_delivery.rs) already stages, replays,
-publishes and reconciles ordinary deliveries with finite limits.
-Its indexed path executes ordinary entries and calls catalog-free collection and notification.
-Running the authorized-child matrix through a normal consumer remains open.
+Through Endo's [delivery adapter](../../../endo/src/ironhorse_delivery.rs), the
+[small native pilot](../../targets/native/evidence/m7/authorized-consumer.md) now runs
+A, refuses B on fuel, reconstructs A, retries B and reconciles publication.
+It also runs collection and a later finalizer input through the same child catalog.
+The two-scale matrix in step 5 remains open on this adapter.
 The existing [ordinary delivery control](../../../endo/tests/native_aot_child_delivery.rs)
 records the refusal when an ordinary catalog attempts to enter a shared-child history.
 
@@ -70,12 +71,10 @@ records the refusal when an ordinary catalog attempts to enter a shared-child hi
    Keep logical collection and notification independently ordered and check the cold
    point reads and repeated notification against the combined vector.
 
-An additive Endo implementation can reuse the existing staging journal, recovery
-reserve, publication and reconciliation paths.
-A child-capable program would supply verified startup and entry resolution plus
-catalog-aware execution, collection and notification to those paths.
-An initial SQLite check can commit a small A/B group but lose the return from publication,
-then call the adapter's own reconciliation entry point and compare its recovered batch.
+The adapter admits owned, previously authorized Scripts and a verified mapped catalog
+through `Program::authorized_child_allocator_collection`.
+The indexed machine reuses the existing private journal, replay and publication paths.
+The consumer chooses the input order and explicitly requests publication.
 After a process exit the local store supplies the authoritative transition and frontier.
 The [reader policy](native-iterator-ready-surface.md#qualification) retains a pinned
 historical reader when an adapter source change advances the ordinary profile fingerprint.

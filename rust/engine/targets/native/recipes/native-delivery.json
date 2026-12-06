@@ -2408,6 +2408,229 @@
       "package": "endo",
       "source": "rust/endo/tests/ironhorse_registered_weak_constructor.rs",
       "suite": "ironhorse_registered_weak_constructor"
+    },
+    "admission::authorized_child_program_admits_one_packet_even_with_separately_verified_handles": {
+      "case": "admission::authorized_child_program_admits_one_packet_even_with_separately_verified_handles",
+      "features": [
+        "native-delivery",
+        "publication-test-hooks"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/ironhorse-snapshot/src/machine.rs",
+        "rust/engine/ironhorse-vm/src/aot.rs",
+        "rust/engine/ironhorse-vm/src/aot/catalog.rs",
+        "rust/engine/ironhorse-vm/src/aot/combined.rs",
+        "rust/engine/spec/registries/native-authorized-child-consumer.md",
+        "rust/engine/targets/native/fixtures/native-aot-trial/combined-inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-live/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-pruning/inputs.json",
+        "rust/endo/tests/ironhorse_authorized_child_delivery.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/writer_exit.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_authorized_child_delivery/admission.rs",
+      "suite": "ironhorse_authorized_child_delivery",
+      "target_source": "rust/endo/tests/ironhorse_authorized_child_delivery.rs"
+    },
+    "admission::child_staging_respects_existing_group_limit_and_leaves_prefix_publishable": {
+      "case": "admission::child_staging_respects_existing_group_limit_and_leaves_prefix_publishable",
+      "features": [
+        "native-delivery",
+        "publication-test-hooks"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/ironhorse-snapshot/src/machine.rs",
+        "rust/engine/ironhorse-vm/src/aot.rs",
+        "rust/engine/ironhorse-vm/src/aot/catalog.rs",
+        "rust/engine/ironhorse-vm/src/aot/combined.rs",
+        "rust/engine/spec/registries/native-authorized-child-consumer.md",
+        "rust/engine/targets/native/fixtures/native-aot-trial/combined-inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-live/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-pruning/inputs.json",
+        "rust/endo/tests/ironhorse_authorized_child_delivery.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/writer_exit.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_authorized_child_delivery/admission.rs",
+      "suite": "ironhorse_authorized_child_delivery",
+      "target_source": "rust/endo/tests/ironhorse_authorized_child_delivery.rs"
+    },
+    "admission::mapped_relink_reserve_has_an_exact_public_capacity_boundary": {
+      "case": "admission::mapped_relink_reserve_has_an_exact_public_capacity_boundary",
+      "features": [
+        "native-delivery",
+        "publication-test-hooks"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/ironhorse-snapshot/src/machine.rs",
+        "rust/engine/ironhorse-vm/src/aot.rs",
+        "rust/engine/ironhorse-vm/src/aot/catalog.rs",
+        "rust/engine/ironhorse-vm/src/aot/combined.rs",
+        "rust/engine/spec/registries/native-authorized-child-consumer.md",
+        "rust/engine/targets/native/fixtures/native-aot-trial/combined-inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-live/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-pruning/inputs.json",
+        "rust/endo/tests/ironhorse_authorized_child_delivery.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/writer_exit.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_authorized_child_delivery/admission.rs",
+      "suite": "ironhorse_authorized_child_delivery",
+      "target_source": "rust/endo/tests/ironhorse_authorized_child_delivery.rs"
+    },
+    "admission::unauthorized_route_and_seed_leave_no_bootstrap_or_resume_write": {
+      "case": "admission::unauthorized_route_and_seed_leave_no_bootstrap_or_resume_write",
+      "features": [
+        "native-delivery",
+        "publication-test-hooks"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/ironhorse-snapshot/src/machine.rs",
+        "rust/engine/ironhorse-vm/src/aot.rs",
+        "rust/engine/ironhorse-vm/src/aot/catalog.rs",
+        "rust/engine/ironhorse-vm/src/aot/combined.rs",
+        "rust/engine/spec/registries/native-authorized-child-consumer.md",
+        "rust/engine/targets/native/fixtures/native-aot-trial/combined-inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-live/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-pruning/inputs.json",
+        "rust/endo/tests/ironhorse_authorized_child_delivery.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/writer_exit.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_authorized_child_delivery/admission.rs",
+      "suite": "ironhorse_authorized_child_delivery",
+      "target_source": "rust/endo/tests/ironhorse_authorized_child_delivery.rs"
+    },
+    "authorized_child_collection_leaves_cleanup_for_a_later_published_input": {
+      "case": "authorized_child_collection_leaves_cleanup_for_a_later_published_input",
+      "features": [
+        "native-delivery",
+        "publication-test-hooks"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/ironhorse-snapshot/src/machine.rs",
+        "rust/engine/ironhorse-vm/src/aot.rs",
+        "rust/engine/ironhorse-vm/src/aot/catalog.rs",
+        "rust/engine/ironhorse-vm/src/aot/combined.rs",
+        "rust/engine/spec/registries/native-authorized-child-consumer.md",
+        "rust/engine/targets/native/fixtures/native-aot-trial/combined-inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-live/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-pruning/inputs.json",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/admission.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/writer_exit.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_authorized_child_delivery.rs",
+      "suite": "ironhorse_authorized_child_delivery"
+    },
+    "authorized_child_group_retries_and_reconciles_through_the_public_adapter": {
+      "case": "authorized_child_group_retries_and_reconciles_through_the_public_adapter",
+      "features": [
+        "native-delivery",
+        "publication-test-hooks"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/ironhorse-snapshot/src/machine.rs",
+        "rust/engine/ironhorse-vm/src/aot.rs",
+        "rust/engine/ironhorse-vm/src/aot/catalog.rs",
+        "rust/engine/ironhorse-vm/src/aot/combined.rs",
+        "rust/engine/spec/registries/native-authorized-child-consumer.md",
+        "rust/engine/targets/native/fixtures/native-aot-trial/combined-inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-live/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-pruning/inputs.json",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/admission.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/writer_exit.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_authorized_child_delivery.rs",
+      "suite": "ironhorse_authorized_child_delivery"
+    },
+    "mapped_grants_and_mismatched_sources_cannot_confer_root_authority": {
+      "case": "mapped_grants_and_mismatched_sources_cannot_confer_root_authority",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/aot.rs",
+        "rust/engine/ironhorse-vm/src/aot/catalog.rs",
+        "rust/engine/ironhorse-vm/src/aot/combined.rs"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/native_owned_root.rs",
+      "suite": "native_owned_root"
+    },
+    "owned_root_matches_borrowed_relink_output_and_fuel_boundaries": {
+      "case": "owned_root_matches_borrowed_relink_output_and_fuel_boundaries",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/aot.rs",
+        "rust/engine/ironhorse-vm/src/aot/catalog.rs",
+        "rust/engine/ironhorse-vm/src/aot/combined.rs"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/native_owned_root.rs",
+      "suite": "native_owned_root"
+    },
+    "writer_exit::authorized_child_writer_exit_before_and_after_atomic_commit": {
+      "case": "writer_exit::authorized_child_writer_exit_before_and_after_atomic_commit",
+      "features": [
+        "native-delivery",
+        "publication-test-hooks"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/ironhorse-snapshot/src/machine.rs",
+        "rust/engine/ironhorse-vm/src/aot.rs",
+        "rust/engine/ironhorse-vm/src/aot/catalog.rs",
+        "rust/engine/ironhorse-vm/src/aot/combined.rs",
+        "rust/engine/spec/registries/native-authorized-child-consumer.md",
+        "rust/engine/targets/native/fixtures/native-aot-trial/combined-inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-live/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-pruning/inputs.json",
+        "rust/endo/tests/ironhorse_authorized_child_delivery.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/admission.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_authorized_child_delivery/writer_exit.rs",
+      "suite": "ironhorse_authorized_child_delivery",
+      "target_source": "rust/endo/tests/ironhorse_authorized_child_delivery.rs"
     }
   },
   "id": "native-delivery",
@@ -2441,7 +2664,8 @@
         "combined_lookup_rejects_cross_profile_resume",
         "only_registry_membership_selects_the_new_completion",
         "shared_child_catalog_retains_its_historical_symbol_refusal",
-        "unmetered_execution_retains_its_historical_symbol_refusal"
+        "unmetered_execution_retains_its_historical_symbol_refusal",
+        "authorized_child_collection_leaves_cleanup_for_a_later_published_input"
       ],
       "node": "native-delivery-accounting",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -2492,7 +2716,9 @@
         "locked_computed_key_readiness_crossstore",
         "computed_key_coercion_and_accessor_order_crossstore",
         "uncaught_registered_symbol_type_error_still_drains_jobs",
-        "persisted_registered_symbol_throws_after_reopen_and_replay"
+        "persisted_registered_symbol_throws_after_reopen_and_replay",
+        "authorized_child_group_retries_and_reconciles_through_the_public_adapter",
+        "owned_root_matches_borrowed_relink_output_and_fuel_boundaries"
       ],
       "node": "native-delivery-accounting",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -2587,7 +2813,13 @@
         "interp::link::prepared_iterator_tests::native_relink_prepares_only_certified_suffixes",
         "interp::link::prepared_iterator_tests::native_relink_installs_pending_method_before_guest_dispatch",
         "interp::link::prepared_iterator_tests::positional_relink_repairs_special_ids_and_keeps_template_order",
-        "interp::tests::delivery_relink::generic_crank_keeps_positional_relink_receipts"
+        "interp::tests::delivery_relink::generic_crank_keeps_positional_relink_receipts",
+        "authorized_child_group_retries_and_reconciles_through_the_public_adapter",
+        "authorized_child_collection_leaves_cleanup_for_a_later_published_input",
+        "admission::authorized_child_program_admits_one_packet_even_with_separately_verified_handles",
+        "admission::unauthorized_route_and_seed_leave_no_bootstrap_or_resume_write",
+        "owned_root_matches_borrowed_relink_output_and_fuel_boundaries",
+        "mapped_grants_and_mismatched_sources_cannot_confer_root_authority"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -2618,7 +2850,8 @@
         "reaction_work::frozen_promise_reaction_price_survives_replay_and_reopen",
         "invalid_registered_symbols_complete_through_catch_and_finally",
         "uncaught_registered_symbol_type_error_still_drains_jobs",
-        "custom_iterable_closes_at_failed_adder_and_object_keys_are_admitted"
+        "custom_iterable_closes_at_failed_adder_and_object_keys_are_admitted",
+        "authorized_child_collection_leaves_cleanup_for_a_later_published_input"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -2653,7 +2886,9 @@
         "ordinary_iterator_lookup_prices_and_replay",
         "locked_computed_key_readiness_crossstore",
         "computed_key_coercion_and_accessor_order_crossstore",
-        "persisted_registered_symbol_throws_after_reopen_and_replay"
+        "persisted_registered_symbol_throws_after_reopen_and_replay",
+        "authorized_child_group_retries_and_reconciles_through_the_public_adapter",
+        "admission::mapped_relink_reserve_has_an_exact_public_capacity_boundary"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -2680,7 +2915,11 @@
         "interp::link::prepared_iterator_tests::positional_relink_repairs_special_ids_and_keeps_template_order",
         "interp::tests::delivery_relink::generic_crank_keeps_positional_relink_receipts",
         "ironhorse_delivery::tests::collection_recovery_reserves_match_catalog_geometry",
-        "persisted_registered_symbol_throws_after_reopen_and_replay"
+        "persisted_registered_symbol_throws_after_reopen_and_replay",
+        "authorized_child_group_retries_and_reconciles_through_the_public_adapter",
+        "authorized_child_collection_leaves_cleanup_for_a_later_published_input",
+        "admission::child_staging_respects_existing_group_limit_and_leaves_prefix_publishable",
+        "admission::mapped_relink_reserve_has_an_exact_public_capacity_boundary"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -2770,7 +3009,9 @@
         "interp::link::prepared_iterator_tests::native_relink_installs_pending_method_before_guest_dispatch",
         "interp::link::prepared_iterator_tests::positional_relink_repairs_special_ids_and_keeps_template_order",
         "interp::tests::delivery_relink::generic_crank_keeps_positional_relink_receipts",
-        "ironhorse_delivery::tests::collection_recovery_reserves_match_catalog_geometry"
+        "ironhorse_delivery::tests::collection_recovery_reserves_match_catalog_geometry",
+        "authorized_child_group_retries_and_reconciles_through_the_public_adapter",
+        "owned_root_matches_borrowed_relink_output_and_fuel_boundaries"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -2792,7 +3033,9 @@
         "interp::delivery::q1::q1_publication_refuses_each_in_flight_boundary",
         "q1_unpublished_replay",
         "recovery_read_failure_preserves_both_causes",
-        "write_and_restore_failures"
+        "write_and_restore_failures",
+        "authorized_child_group_retries_and_reconciles_through_the_public_adapter",
+        "writer_exit::authorized_child_writer_exit_before_and_after_atomic_commit"
       ],
       "node": "native-publication",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -2810,7 +3053,10 @@
         "reject_commit_proof_with_missing_batch",
         "unexpected_batch_at_the_selected_revision_keeps_attempt_unresolved",
         "sqlite_silent_publication_reconciles_without_retiring_an_older_batch",
-        "write_and_restore_failures"
+        "write_and_restore_failures",
+        "authorized_child_group_retries_and_reconciles_through_the_public_adapter",
+        "authorized_child_collection_leaves_cleanup_for_a_later_published_input",
+        "writer_exit::authorized_child_writer_exit_before_and_after_atomic_commit"
       ],
       "node": "native-publication",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -2828,7 +3074,9 @@
         "process_exits_after_sqlite_commit_before_delivery_adapter_reply",
         "reject_commit_proof_with_missing_batch",
         "unexpected_batch_at_the_selected_revision_keeps_attempt_unresolved",
-        "sqlite_silent_publication_reconciles_without_retiring_an_older_batch"
+        "sqlite_silent_publication_reconciles_without_retiring_an_older_batch",
+        "authorized_child_group_retries_and_reconciles_through_the_public_adapter",
+        "writer_exit::authorized_child_writer_exit_before_and_after_atomic_commit"
       ],
       "node": "native-publication",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
