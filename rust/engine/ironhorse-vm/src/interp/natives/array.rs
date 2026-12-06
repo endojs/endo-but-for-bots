@@ -3122,6 +3122,131 @@ impl Interp {
             && self.chain_resolves_native_data_method(array, iterator_id, NativeMethod::ArrayValues)
     }
 
+    /// Named, non-internal slots that spell canonical Array indices.
+    fn named_array_index_slots(
+        &self,
+        inst: crate::value::SlotIndex,
+    ) -> impl Iterator<Item = (u32, Slot)> + '_ {
+        std::iter::successors(Some(self.slots.get(inst).next), |&next| {
+            (!next.is_null()).then(|| self.slots.get(next).next)
+        })
+        .take_while(|next| !next.is_null())
+        .filter_map(|next| {
+            let slot = self.slots.get(next);
+            if slot.flag & XS_INTERNAL_FLAG != 0 {
+                return None;
+            }
+            self.key_id_index(slot.id).map(|index| (index, slot))
+        })
+    }
+
+    /// Whether a TypedArray constructor can snapshot the intrinsic iterator's
+    /// values without invoking guest code.
+    pub(in crate::interp) fn array_can_snapshot_intrinsic_values(
+        &mut self,
+        inst: crate::value::SlotIndex,
+    ) -> bool {
+        if !self.arrays.contains_key(&inst)
+            || self.arguments_objects.contains(&inst)
+            || !self.array_iterates_intrinsically(inst)
+        {
+            return false;
+        }
+        let array = &self.arrays[&inst];
+        let length = array.length;
+        let items = array.items();
+        if items.len() as u32 == length {
+            return true;
+        }
+        let mut own_count = items.len() as u32;
+        for (index, slot) in self.named_array_index_slots(inst) {
+            if index < length && !items.contains_key(&index) {
+                if slot.flag & (XS_GETTER_FLAG | XS_SETTER_FLAG) != 0 {
+                    return false;
+                }
+                own_count += 1;
+            }
+        }
+        if own_count == length {
+            return true;
+        }
+
+        // Only named slots can carry accessors. If a nearer owner answers the
+        // index, the iterator would never reach the prototype's accessor.
+        let mut proto = self.instance_prototype(inst);
+        while !proto.is_null() {
+            if self.proxies.contains_key(&proto)
+                || self.typed_arrays.contains_key(&proto)
+                || self
+                    .wrapper_data
+                    .get(&proto)
+                    .is_some_and(|value| value.kind == Kind::String)
+            {
+                return false;
+            }
+            for (index, slot) in self.named_array_index_slots(proto) {
+                if index >= length || slot.flag & (XS_GETTER_FLAG | XS_SETTER_FLAG) == 0 {
+                    continue;
+                }
+                let mut owner = inst;
+                while owner != proto {
+                    if self
+                        .arrays
+                        .get(&owner)
+                        .is_some_and(|data| data.items().contains_key(&index))
+                        || self.index_prop_item(owner, index).is_some()
+                        || self.find_property(owner, slot.id).is_some()
+                    {
+                        break;
+                    }
+                    owner = self.instance_prototype(owner);
+                }
+                if owner == proto {
+                    return false;
+                }
+            }
+            proto = self.instance_prototype(proto);
+        }
+        true
+    }
+
+    /// Collect a proven side-effect-free Array source after backing-store
+    /// admission. The intrinsic iterator reads compact items before consulting
+    /// the named property path.
+    pub(in crate::interp) fn array_snapshot_index_values(
+        &self,
+        inst: crate::value::SlotIndex,
+    ) -> std::collections::BTreeMap<u32, Slot> {
+        let array = &self.arrays[&inst];
+        let mut values = array.items().clone();
+        let mut owner = inst;
+        while !owner.is_null() && (values.len() as u32) < array.length {
+            // Nearest properties win. The source's compact values are already
+            // in the map; at a prototype, Get checks a named slot first.
+            for (index, slot) in self.named_array_index_slots(owner) {
+                if index < array.length {
+                    values
+                        .entry(index)
+                        .or_insert_with(|| Slot::of(slot.kind, slot.value));
+                }
+            }
+            if owner != inst {
+                for data in [self.arrays.get(&owner), self.index_props.get(&owner)]
+                    .into_iter()
+                    .flatten()
+                {
+                    for (&index, &slot) in data.items().range(..array.length) {
+                        values
+                            .entry(index)
+                            .or_insert_with(|| self.array_item_value(owner, slot));
+                    }
+                }
+            }
+            owner = self.instance_prototype(owner);
+        }
+        values
+    }
+
     /// The element a dense fast path's callback visits at `index`, or `None`
     /// to skip it: the item itself while it is still a plain own element,
     /// otherwise what HasProperty and Get answer. The array is dense when

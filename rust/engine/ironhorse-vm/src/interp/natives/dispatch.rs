@@ -833,22 +833,11 @@ impl Interp {
                         );
                         Slot::of(Kind::Reference, Payload::Reference(inst))
                     }
-                    // `new TA(source)` from a **dense Array** (`new Uint8Array([
-                    // 1,2,3])`, the common boot-bundle form) or a **source
-                    // TypedArray** (`new Int16Array(u8)`): allocate a fresh
-                    // backing store of `length << shift` and copy each element,
-                    // coercing per the destination element type. A plain array
-                    // literal carries the default `Symbol.iterator`, so its
-                    // direct dense element sequence IS the iterator result the
-                    // spec-mandated protocol would yield — result-faithful. An
-                    // element needing `ToPrimitive`/`valueOf` (an object member)
-                    // takes the general coercion path. BigInt-element sources
-                    // materialize real BigInt values so same-domain copies work
-                    // and cross-domain copies throw the required TypeError.
+                    // A source TypedArray or an Array whose intrinsic iterator
+                    // can be snapshotted without observable indexed reads.
                     Payload::Reference(r)
                         if self.typed_arrays.contains_key(&r)
-                            || (self.arrays.contains_key(&r)
-                                && self.array_iterates_intrinsically(r)) =>
+                            || self.array_can_snapshot_intrinsic_values(r) =>
                     {
                         self.typed_array_from_source(code, idx, proto, r)?
                     }
@@ -1085,7 +1074,7 @@ impl Interp {
         // element coercion runs, so a `valueOf` that mutates the
         // source mid-copy (`iterated-array-changed-by-tonumber`)
         // must not change later reads. The snapshot CLONES the
-        // source's sparse `items()` map (present entries only),
+        // source's sparse item map and any named index data (present entries only),
         // NOT a dense `0..length` `Vec<Slot>`: the declared
         // length is guest-controlled and unbounded up to the
         // arm's own cap, so a dense snapshot would re-arm the
@@ -1108,10 +1097,9 @@ impl Interp {
         // guest code, so nothing can mutate it between reads. A
         // hole reads `undefined` (-> NaN -> 0 for an integer
         // view), matching the default-iterator result.
-        let snapshot: Option<std::collections::BTreeMap<u32, Slot>> = source_ta.map_or_else(
-            || self.arrays.get(&r).map(|src| src.items().clone()),
-            |_| None,
-        );
+        let snapshot = source_ta
+            .is_none()
+            .then(|| self.array_snapshot_index_values(r));
         for i in 0..length {
             let v = match source_ta {
                 Some(src) if src.kind <= 1 => self.typed_array_element_get_bigint(src, i),
@@ -4228,12 +4216,9 @@ impl Interp {
                 }
                 for (i, a) in args.into_iter().enumerate() {
                     let idx = length + i as u32;
-                    let mut v = a;
-                    v.id = 0;
-                    v.next = crate::value::SlotIndex::NULL;
                     self.arrays.get_mut(&inst).unwrap().insert_item(
                         idx,
-                        v,
+                        Slot::of(a.kind, a.value),
                         &mut self.side_refs,
                         &mut self.chunks,
                     );

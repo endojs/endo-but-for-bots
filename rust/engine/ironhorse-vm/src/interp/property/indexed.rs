@@ -23,14 +23,11 @@ impl Interp {
         Slot::of(item.kind, item.value)
     }
 
-    /// Set array item `index = value` (XS's `fxSetIndexProperty` +
-    /// `fxRunDefine`). Grows the item chunk when the index is new (metered by
-    /// [`Self::array_item_grow_metering`]) and bumps `length` when the index
-    /// reaches past the end; `define` adds the `fxRunDefine` built-in step.
     /// Whether defining a fresh data item at `index` (CreateDataProperty)
-    /// can take [`Self::array_item_set`]: the array is extensible, the index
-    /// fits a writable length, and any item already there carries no
-    /// attribute flags.
+    /// can take [`Self::array_item_set`]. An absent index requires an
+    /// extensible array and a writable length if the index extends it.
+    /// Existing items must have default attributes, with a separate path
+    /// for arguments objects.
     pub(in crate::interp) fn array_item_define_is_plain(
         &self,
         inst: crate::value::SlotIndex,
@@ -48,6 +45,10 @@ impl Interp {
         }
     }
 
+    /// Set array item `index = value` (XS's `fxSetIndexProperty` +
+    /// `fxRunDefine`). Grows the item chunk when the index is new (metered by
+    /// [`Self::array_item_grow_metering`]) and bumps `length` when the index
+    /// reaches past the end. `define` adds the `fxRunDefine` built-in step.
     pub(in crate::interp) fn array_item_set(
         &mut self,
         inst: crate::value::SlotIndex,
@@ -87,19 +88,10 @@ impl Interp {
             let mut v = value;
             v.id = 0;
             v.next = crate::value::SlotIndex::NULL;
-            // A write to an EXISTING item replaces its value and leaves its
-            // attributes alone, as XS's `fxOrdinarySetProperty` writes
-            // `kind`/`value` into the slot it found without touching `flag`.
-            //
-            // Taking the incoming value's flag (always the default 0) instead
-            // is a SEAL BYPASS: `Object.seal` marks each element
-            // non-configurable, and a sealed element is still writable, so
-            // `a[1] = 9` would clear the very `XS_DONT_DELETE_FLAG` that seal
-            // had just stamped and `delete a[1]` would then succeed —
-            // `false|9` on XS, `true|undefined` here. It was unreachable
-            // while sealing PROMOTED each element out of the item map; making
-            // seal stamp items in place is what exposed it.
-            v.flag = a.items().get(&index).map_or(v.flag, |item| item.flag);
+            // New items are writable, enumerable, and configurable.
+            // Replacements keep the destination's attributes, including
+            // non-configurability on a sealed array.
+            v.flag = a.items().get(&index).map_or(0, |item| item.flag);
             a.insert_item(index, v, &mut self.side_refs, &mut self.chunks);
             if index + 1 > a.length {
                 a.length = index + 1;
