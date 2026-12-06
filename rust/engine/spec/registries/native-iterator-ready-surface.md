@@ -64,6 +64,9 @@ relink and other installer users keep their established effects and receipts.
   Account separately for work to establish or reconstruct the proof and for work per
   delivery. Vary unrelated names, retained functions and heap history independently.
   If admission moves a roster walk earlier, count it there, including private replay.
+  Count preparation on temporary reference machines used to validate an attachment.
+  A reference machine that cannot use the standalone shortcut should perform zero
+  vocabulary and binding-history probes for it.
 - Use the same 0, 1, 32 and 128 name cases across source miss, acquired iterator and
   intrinsic Array paths. Compare funded, exact and one-short budgets on memory and
   SQLite, including a failed successor, private reconstruction and cold reopen.
