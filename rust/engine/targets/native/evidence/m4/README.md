@@ -508,3 +508,29 @@ The probe measures the VM arena and its backing interface with a resident oracle
 Complete SQLite publication, allocator traffic and device I/O remain separate.
 The [startup criteria](../../../../spec/registries/native-wake-startup.md#first-allocation-after-a-cold-wake)
 cover qualification of a successor allocator lookup.
+
+## Cold allocation and sparse dirty export
+
+The [native publication fixtures](chunk-summary/README.md) at `61e0af390` compare a
+valid empty free-list summary with four independent fallback cases on closed SQLite stores.
+With the same 64 historical strings, a cold delivery read 223,858 logical chunk bytes
+with the summary and 4,418,162 bytes on each fallback.
+Both stores reproduced the same staged effects, publication and later read after replay.
+The [arena observation](chunk-history/aligned-append/README.md) isolates the adjacent
+tail read on an extent-aligned append.
+At 128 MiB an admitted empty summary produced zero backing reads on either layout.
+A missing summary still required 2,048 discovery reads on the dense layout.
+Across those four layouts clean dirty export visited zero entries and an edited extent
+visited one. Contiguous placeholder allocation and physical storage traffic have separate
+qualification criteria.
+
+The [mixed free-space fixtures](chunk-free-spans/README.md) establish a separate baseline.
+Even with one near or far fitting hole, preflight visited all 4,096 headers in the dense
+128 MiB layout. The [native process observations](chunk-residency/README.md) separate
+allocator ownership, vector capacity, logical residency and process peak resident memory.
+
+The [native gate archive](../m3/prepared-and-chunk-gates.tar.xz) includes a fresh release
+run of the million-entry reference Map at `61e0af390`.
+Each hit selected one Map row and only the requested instance and marker at both scales.
+A miss visited zero value bodies and took 1,046 direct slot reads at either scale.
+The idle control still took 1,041 direct slot reads.

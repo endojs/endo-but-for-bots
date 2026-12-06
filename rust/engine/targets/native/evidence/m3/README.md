@@ -970,3 +970,25 @@ The consensus VM library passed 380 tests with one ignored. All 49 workflow test
 The [constructor language checks](iterator-lookup-language/README.md) reproduced
 every original D1/D2 receipt in the locked 59-file comparison and all 738 file records
 in the separate XS-oracle constructor subtree.
+
+## Prepared iterator construction
+
+The [independent qualification](ready-qualification/README.md) compared 24 cold memory
+and SQLite cases, including a failed successor, private replay and a later cold read.
+The prepared standalone path saved 822 installer roster visits and 140 global queries
+per nonempty iterator conversion while preserving the existing guest checks and receipts.
+At `541e3efac` each cold attachment derived the proof once.
+An intermediate build also derived it for a temporary reference machine.
+The disabled shortcut restored the physical work, and the unconditional shortcut changed
+the later guest result on an unlocked machine.
+The accepted duplicate and partial histories used the full installer.
+The [capacity controls](ready-qualification/capacity-refusal/README.md) interrupted a
+required installation at real slot and chunk limits. Retrying from the checkpoint at
+exact fuel produced byte-identical successor snapshots.
+
+The [native gate archive](prepared-and-chunk-gates.tar.xz) records 114 delivery,
+129 Map and reclamation, and three hardening verdicts at `61e0af390`.
+All 391 enabled consensus VM library tests, 754 snapshot tests and 160 SQLite tests passed.
+The focused strict Test262 run repeated 46 normal completions and the 13 previously
+classified throws on both delivery schedules.
+The archive includes the release million-entry Map observations.

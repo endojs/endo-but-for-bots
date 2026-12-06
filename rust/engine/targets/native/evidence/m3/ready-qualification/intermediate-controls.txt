@@ -1,0 +1,50 @@
+retained:
+ready cancellation ordinal=897 raw=23097432 gross=23097432
+cancellation retry_raw=25672232 frontier=2
+history case=none phase=cold
+history result=none raw=18261328 emitted=[7,1,3]
+history case=closures phase=cold
+history result=closures raw=18261328 emitted=[7,1,3]
+history case=objects phase=cold
+history result=objects raw=18261328 emitted=[7,1,3]
+profile retained_reader_frontier=1
+locked=false enabled=true next=2 get_before=None get_after=93 novel=94 floor_before=92 floor_after=94 tag=7 byte=31 raw=9830040 dispatched=117
+
+intermediate:
+ready cancellation ordinal=897 raw=23097432 gross=23097432
+cancellation retry_raw=25672232 frontier=2
+history case=none phase=cold
+ready proof established=true floor=594 table=594 lookups=1024 history=70
+ready proof established=true floor=469 table=470 lookups=1024 history=70
+history result=none raw=18261328 emitted=[7,1,3]
+history case=closures phase=cold
+ready proof established=true floor=594 table=594 lookups=1024 history=70
+ready proof established=true floor=471 table=472 lookups=1024 history=70
+history result=closures raw=18261328 emitted=[7,1,3]
+history case=objects phase=cold
+ready proof established=true floor=594 table=594 lookups=1024 history=70
+ready proof established=true floor=472 table=473 lookups=1024 history=70
+history result=objects raw=18261328 emitted=[7,1,3]
+test refuse_sqlite_profile_from_the_other_build ... profile foreign_reader_refused=true boundary=sqlite-open
+locked=false enabled=true next=2 get_before=None get_after=93 novel=94 floor_before=92 floor_after=94 tag=7 byte=31 raw=9830040 dispatched=117
+
+disabled:
+ready cancellation ordinal=897 raw=23097432 gross=23097432
+cancellation retry_raw=25672232 frontier=2
+history case=none phase=cold
+ready proof established=true floor=594 table=594 lookups=1024 history=70
+ready proof established=true floor=469 table=470 lookups=1024 history=70
+history result=none raw=18261328 emitted=[7,1,3]
+history case=closures phase=cold
+ready proof established=true floor=594 table=594 lookups=1024 history=70
+ready proof established=true floor=471 table=472 lookups=1024 history=70
+history result=closures raw=18261328 emitted=[7,1,3]
+history case=objects phase=cold
+ready proof established=true floor=594 table=594 lookups=1024 history=70
+ready proof established=true floor=472 table=473 lookups=1024 history=70
+history result=objects raw=18261328 emitted=[7,1,3]
+locked=false enabled=true next=2 get_before=None get_after=93 novel=94 floor_before=92 floor_after=94 tag=7 byte=31 raw=9830040 dispatched=117
+
+unsafe:
+  left: [7]
+ right: [31]

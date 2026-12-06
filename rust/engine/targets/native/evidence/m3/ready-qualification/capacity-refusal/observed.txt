@@ -1,0 +1,37 @@
+reference site=acquired-next
+install enter resource=funded limit=0 raw=7957496 floor=93 names=96 slots=1135 live=1135 bytes=17606 Map.get=false WeakMap.get=false Intl.__ironhorseDataVersion=false
+install leave resource=funded refused=false raw=7957496 floor=96 names=96 slots=1139 live=1139 bytes=17650 Map.get=true WeakMap.get=true Intl.__ironhorseDataVersion=true
+reference site=acquired-next raw=11698656 gross=11698656 floor=96
+trial site=acquired-next resource=slot
+install enter resource=slot limit=1136 raw=7957496 floor=93 names=96 slots=1135 live=1135 bytes=17606 Map.get=false WeakMap.get=false Intl.__ironhorseDataVersion=false
+install leave resource=slot refused=true raw=7957496 floor=93 names=96 slots=1136 live=1136 bytes=17606 Map.get=true WeakMap.get=false Intl.__ironhorseDataVersion=false
+refusal site=acquired-next quota=HeapSlots limit=1136 raw=7957496 whole=121 remaining=999879 quiescent=false floor=93 names=96 slots=1136 live=1136 bytes=17606 Map.get=true WeakMap.get=false Intl.__ironhorseDataVersion=false
+install enter resource=funded limit=0 raw=7957496 floor=93 names=96 slots=1135 live=1135 bytes=17606 Map.get=false WeakMap.get=false Intl.__ironhorseDataVersion=false
+install leave resource=funded refused=false raw=7957496 floor=96 names=96 slots=1139 live=1139 bytes=17650 Map.get=true WeakMap.get=true Intl.__ironhorseDataVersion=true
+retry site=acquired-next resource=slot raw=11698656 gross=11698656 remaining=0 byte=31 identical_snapshot=true
+trial site=acquired-next resource=chunk
+install enter resource=chunk limit=18118 raw=7957496 floor=93 names=96 slots=1135 live=1135 bytes=17606 Map.get=false WeakMap.get=false Intl.__ironhorseDataVersion=false
+install leave resource=chunk refused=true raw=7957496 floor=93 names=96 slots=1138 live=1138 bytes=17606 Map.get=true WeakMap.get=true Intl.__ironhorseDataVersion=false
+refusal site=acquired-next quota=Heap limit=18118 raw=7957496 whole=121 remaining=999879 quiescent=false floor=93 names=96 slots=1138 live=1138 bytes=17606 Map.get=true WeakMap.get=true Intl.__ironhorseDataVersion=false
+install enter resource=funded limit=0 raw=7957496 floor=93 names=96 slots=1135 live=1135 bytes=17606 Map.get=false WeakMap.get=false Intl.__ironhorseDataVersion=false
+install leave resource=funded refused=false raw=7957496 floor=96 names=96 slots=1139 live=1139 bytes=17650 Map.get=true WeakMap.get=true Intl.__ironhorseDataVersion=true
+retry site=acquired-next resource=chunk raw=11698656 gross=11698656 remaining=0 byte=31 identical_snapshot=true
+reference site=intrinsic-array
+install enter resource=funded limit=0 raw=6019192 floor=92 names=95 slots=1124 live=1124 bytes=17564 Map.get=false WeakMap.get=false Intl.__ironhorseDataVersion=false
+install leave resource=funded refused=false raw=6019192 floor=95 names=95 slots=1128 live=1128 bytes=17608 Map.get=true WeakMap.get=true Intl.__ironhorseDataVersion=true
+reference site=intrinsic-array raw=9694256 gross=9694256 floor=95
+trial site=intrinsic-array resource=slot
+install enter resource=slot limit=1125 raw=6019192 floor=92 names=95 slots=1124 live=1124 bytes=17564 Map.get=false WeakMap.get=false Intl.__ironhorseDataVersion=false
+install leave resource=slot refused=true raw=6019192 floor=92 names=95 slots=1125 live=1125 bytes=17564 Map.get=true WeakMap.get=false Intl.__ironhorseDataVersion=false
+refusal site=intrinsic-array quota=HeapSlots limit=1125 raw=6019192 whole=91 remaining=999909 quiescent=false floor=92 names=95 slots=1125 live=1125 bytes=17564 Map.get=true WeakMap.get=false Intl.__ironhorseDataVersion=false
+install enter resource=funded limit=0 raw=6019192 floor=92 names=95 slots=1124 live=1124 bytes=17564 Map.get=false WeakMap.get=false Intl.__ironhorseDataVersion=false
+install leave resource=funded refused=false raw=6019192 floor=95 names=95 slots=1128 live=1128 bytes=17608 Map.get=true WeakMap.get=true Intl.__ironhorseDataVersion=true
+retry site=intrinsic-array resource=slot raw=9694256 gross=9694256 remaining=0 byte=31 identical_snapshot=true
+trial site=intrinsic-array resource=chunk
+install enter resource=chunk limit=18076 raw=6019192 floor=92 names=95 slots=1124 live=1124 bytes=17564 Map.get=false WeakMap.get=false Intl.__ironhorseDataVersion=false
+install leave resource=chunk refused=true raw=6019192 floor=92 names=95 slots=1127 live=1127 bytes=17564 Map.get=true WeakMap.get=true Intl.__ironhorseDataVersion=false
+refusal site=intrinsic-array quota=Heap limit=18076 raw=6019192 whole=91 remaining=999909 quiescent=false floor=92 names=95 slots=1127 live=1127 bytes=17564 Map.get=true WeakMap.get=true Intl.__ironhorseDataVersion=false
+install enter resource=funded limit=0 raw=6019192 floor=92 names=95 slots=1124 live=1124 bytes=17564 Map.get=false WeakMap.get=false Intl.__ironhorseDataVersion=false
+install leave resource=funded refused=false raw=6019192 floor=95 names=95 slots=1128 live=1128 bytes=17608 Map.get=true WeakMap.get=true Intl.__ironhorseDataVersion=true
+retry site=intrinsic-array resource=chunk raw=9694256 gross=9694256 remaining=0 byte=31 identical_snapshot=true
+id-control exhausted=true floor=86 names=86 all=84 resolve=86 then=87 raw=0

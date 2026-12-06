@@ -106,8 +106,9 @@ Use safe Rust throughout. Do not invoke operations that load a record solely to 
   and reads payload lengths. Count repeated extent reads, including header walks.
   Check that unrelated large prefixes cannot make a selected length check linear.
 - VM `ChunkArena::lazy_from_parts` reserves snapshot-length placeholder storage
-  and initializes per-extent resident, dirty and backing state.
-  `dirty_extents` scans that directory.
+  and initializes per-extent resident and backing state.
+  The historical dirty bitmap scanned the whole directory.
+  In the indexed-allocator trial, dirty export enumerates only recorded edits.
   Measure cold creation, first allocation, repeated writes, dirty export and close
   as independent functions of tracked length and touched extent count.
 
@@ -185,3 +186,8 @@ Check marker introduction by local compaction, removal by full compaction, and l
 replacement of the summary on an unproved write.
 Compare bounded dirty export and clear against the actual touched extents, including clean
 export, repeated writes, truncation and eviction after commit.
+
+For nonempty allocator state, the [lookup qualification](native-chunk-free-spans.md)
+defines the admitted selection, transaction and recovery checks.
+The [cold process observations](../../targets/native/evidence/m4/chunk-residency/README.md)
+measure the owned allocation and resident cost of the current contiguous backing.

@@ -1,0 +1,9 @@
+geometry	hint	build	header_blocks	reader_rows	arena_rows	backing_bytes	old_tail_resident	placeholder_bytes	directory_entries	clean_scan	edit_scan	clear_scan	append_export_scan	append_export_bytes	selected_payload_bytes
+sparse	false	before	3	2	1	196608	true	134217728	4096	0	1	1	1	24	8
+sparse	false	after	3	2	0	131072	false	134217728	4096	0	1	1	1	24	8
+sparse	true	before	0	0	1	65536	true	134217728	4096	0	1	1	1	24	8
+sparse	true	after	0	0	0	0	false	134217728	4096	0	1	1	1	24	8
+dense	false	before	2049	2048	1	134283264	true	134217728	4096	0	1	1	1	24	8
+dense	false	after	2049	2048	0	134217728	false	134217728	4096	0	1	1	1	24	8
+dense	true	before	0	0	1	65536	true	134217728	4096	0	1	1	1	24	8
+dense	true	after	0	0	0	0	false	134217728	4096	0	1	1	1	24	8

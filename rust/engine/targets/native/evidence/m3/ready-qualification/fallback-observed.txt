@@ -1,0 +1,14 @@
+historical case=canonical
+ready proof established=true floor=467 table=467 lookups=1024 history=70
+ready preparation armed=true floor=468->469 table=469->469 bindings=467->467 raw=0 gross=0 polls=0
+historical accepted=canonical restored=467:467 relinked=468 end=469 raw=6448992 gross=6448992
+historical case=duplicate
+ready proof established=false floor=467 table=468 lookups=0 history=0
+ready installer armed=true floor=469->470 table=470->470 bindings=467->467 live=3215->3215 surface_rows=822 global_rows=140 raw=0 gross=0 polls=0
+ready preparation armed=true floor=469->470 table=470->470 bindings=467->467 raw=0 gross=0 polls=0
+historical accepted=duplicate restored=467:468 relinked=469 end=470 raw=6448992 gross=6448992
+historical case=partial
+ready proof established=false floor=278 table=467 lookups=7 history=0
+ready installer armed=true floor=468->469 table=469->469 bindings=278->278 live=3215->3215 surface_rows=822 global_rows=140 raw=0 gross=0 polls=0
+ready preparation armed=true floor=468->469 table=469->469 bindings=278->278 raw=0 gross=0 polls=0
+historical accepted=partial restored=278:467 relinked=468 end=469 raw=6448992 gross=6448992
