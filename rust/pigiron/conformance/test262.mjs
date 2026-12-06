@@ -1063,23 +1063,37 @@ const main = async () => {
       report: { type: 'string' },
       inventory: { type: 'boolean' },
       'diagnose-own-method': { type: 'boolean', default: false },
+      'diagnose-own-method-all': { type: 'boolean', default: false },
     },
   });
   if (!values.corpus || (!values.inventory && !values.engine)) {
     throw Error(
-      `Usage: node test262.mjs --corpus DIR (--inventory | --engine PATH) [--target native|browser] [--script-profile ${scriptProfiles.join('|')}] [--shard NAME | --case PATH#VARIANT] [--report PATH]`,
+      `Usage: node test262.mjs --corpus DIR (--inventory | --engine PATH) [--target native|browser] [--script-profile ${scriptProfiles.join('|')}] [--shard NAME | --case PATH#VARIANT] [--diagnose-own-method | --diagnose-own-method-all] [--report PATH]`,
     );
   }
   const scriptProfile = values['script-profile'];
-  const diagnoseOwnMethod = values['diagnose-own-method'];
+  const diagnoseOwnMethodAll = values['diagnose-own-method-all'];
   if (
-    diagnoseOwnMethod &&
+    diagnoseOwnMethodAll &&
+    (values.inventory ||
+      values.shard ||
+      values.case ||
+      values['diagnose-own-method'])
+  ) {
+    throw Error(
+      'The full-selection own-method diagnostic requires an engine and a standalone --diagnose-own-method-all mode',
+    );
+  }
+  if (
+    values['diagnose-own-method'] &&
     (values.inventory || !values.engine || (!values.shard && !values.case))
   ) {
     throw Error(
       'The own-method diagnostic requires an engine and a named shard or case',
     );
   }
+  const diagnoseOwnMethod =
+    diagnoseOwnMethodAll || values['diagnose-own-method'];
   if (scriptProfile !== undefined && !scriptProfiles.includes(scriptProfile))
     throw Error(`Script profile must be one of ${scriptProfiles.join(', ')}`);
   if (
@@ -1174,8 +1188,8 @@ const main = async () => {
       );
     }
   }
-  const release = summarize(cases);
   const targetConformant =
+    !diagnoseOwnMethod &&
     scriptProfile !== '68' &&
     profile.exclusionLedgerReviewed &&
     engine &&
@@ -1206,7 +1220,8 @@ const main = async () => {
     timeoutMs: timeout,
     ...(diagnoseOwnMethod
       ? { diagnostic: 'sta.js own Test262Error.prototype.toString' }
-      : { release }),
+      : { release: summarize(cases) }),
+    ...(diagnoseOwnMethodAll ? { diagnosticScope: 'all-selected' } : {}),
     executionScope: summarize(scope),
     cases: diagnoseOwnMethod ? scope : cases,
   };
@@ -1222,7 +1237,7 @@ const main = async () => {
   const counts = report.executionScope.outcomes;
   if (values.report) {
     console.error(
-      `${diagnoseOwnMethod ? 'Own-method diagnostic: ' : ''}${values.inventory ? 'Inventory' : values.shard || values.case || 'Release scope'} ${JSON.stringify(counts)}`,
+      `${diagnoseOwnMethod ? 'Own-method diagnostic: ' : ''}${values.inventory ? 'Inventory' : values.shard || values.case || (diagnoseOwnMethodAll ? 'All selected variants' : 'Release scope')} ${JSON.stringify(counts)}`,
     );
     if (profile.exclusionLedgerReviewed === false)
       console.error('Exclusion ledger review is pending.');
@@ -1230,7 +1245,7 @@ const main = async () => {
   if (
     engine &&
     (scope.some(entry => entry.outcome !== 'passed') ||
-      (!ids && !targetConformant))
+      (!diagnoseOwnMethod && !ids && !targetConformant))
   ) {
     process.exitCode = 1;
   }

@@ -48,6 +48,84 @@ The recorded Darwin arm64 adapter SHA-256 was
 The selector SHA-256 was `63ef113242f9c8e198c013fc2e7528fded46ff58f5d166ff7ba9d9a9fd6fbac5`.
 The complete report SHA-256 was `66bf3c15d6434b88ba323a1f6295c7e7272b362ae02cf30059256ab304c2b7ad`.
 
+## Full-selection own-method diagnostic
+
+Use `--diagnose-own-method-all` with a native adapter and the pinned corpus to
+measure what happens after the `sta.js` initialization blocker.
+The runner uses the same selection as the corresponding original-harness run
+and replaces the assignment in the in-memory `sta.js` source with
+`Object.defineProperty` on `Test262Error.prototype`.
+The own property keeps the assignment's writable, enumerable and configurable
+attributes, and the inherited frozen `Object.prototype.toString` stays in place.
+Raw cases and parse negatives retain their usual harness-free execution.
+See the [diagnostic registry](../spec/registries/full-selection-own-method-test262.md).
+
+```sh
+node rust/pigiron/conformance/test262.mjs --corpus "$corpus" --script-profile 68 \
+  --engine target/release/pigiron-test262 --timeout 30000 --diagnose-own-method-all \
+  --report /tmp/pigiron-profile68-own-method-all.json
+```
+
+The report identifies `diagnosticScope: "all-selected"` and records outcomes
+under `executionScope` and `diagnosticCases`.
+The report has `targetConformant: false` and omits the original-harness
+`release` totals and `cases` array.
+The diagnostic exits with status 0 when every attempt passes, status 1 when
+any attempt has another outcome, and status 2 for invocation or corpus errors.
+Use `--diagnose-own-method` with a named shard or single case.
+The full-selection option is a standalone execution mode and rejects
+`--inventory`, `--shard`, `--case` and `--diagnose-own-method`.
+
+### Native profile 68 diagnostic results
+
+On December 6, 2026 the diagnostic used the same pinned source tree, Darwin arm64
+adapter, profile, fuel and timeout as the December 4 original run.
+All 38,207 selected paths and variants matched in order.
+The original 3,547 passes, 620 unimplemented cases and 23 failures retained their
+outcomes.
+Of the 34,017 original harness errors, 21,419 passed, 5,877 failed, 49 reported
+unimplemented behavior and 6,672 still had harness errors.
+Neither run timed out.
+
+| Directory | Attempted | Passed | Harness error | Unimplemented | Failed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Language | 19,764 | 17,157 | 1,840 | 376 | 391 |
+| Built-ins | 17,057 | 7,302 | 4,645 | 282 | 4,828 |
+| Staging | 1,048 | 426 | 85 | 4 | 533 |
+| Annex B | 223 | 15 | 64 | 7 | 137 |
+| Harness self-tests | 115 | 66 | 38 | 0 | 11 |
+| **Diagnostic total** | **38,207** | **24,966** | **6,672** | **669** | **5,900** |
+
+The diagnostic passes include 21,412 positive cases, 3,543 expected parse errors
+and 11 expected runtime errors.
+The original-harness counts above remain the release evidence.
+
+Resolve the reported failing harness index against the prescribed include order
+to locate the first failing helper.
+Of the remaining harness errors, 4,127 reported a ReferenceError while loading
+`propertyHelper.js` and 1,749 while loading `testTypedArray.js`.
+The first helper reads the absent `Function` global to capture primordial methods.
+The [locked realm decision](../spec/decisions/realm-capabilities.md) omits this global.
+The second helper names several unavailable typed array constructors, starting with
+`Float64Array`.
+Direct profile 68 probes reproduced both missing bindings.
+These counts describe blocked cases and do not predict how many would pass.
+Of the failures, 4,828 are in built-ins, including 874 under Array and 866 under String.
+
+Compare the two completed reports with the [comparison tool](compare-own-method.mjs).
+It checks the corpus and execution metadata, the ordered selection, outcome totals
+and the separation of release and diagnostic results.
+
+```sh
+node rust/pigiron/conformance/compare-own-method.mjs \
+  /tmp/pigiron-profile68-full.json /tmp/pigiron-profile68-own-method-all.json
+```
+
+The diagnostic selector SHA-256 was
+`af6b6a515f12261d29464a6609daa4e07c52df56c20e2ff1c557684d01c8a71d`.
+The diagnostic report SHA-256 was
+`ffee71ac81d9f9ea5cb2a39f496961e63056379d671c9d4fd86b51b1959f16c0`.
+
 ## Historical native runs
 
 Native profile 43 and its retained profile 42 replay have a

@@ -44,6 +44,10 @@ export type CaseResult =
   with individually reproducible failures. A release requires all selected variants to pass,
   zero unclassified cases, and a reviewed exclusion ledger.
   Report an explicitly named development shard separately from the release denominator.
+  A separately requested own-method diagnostic may attempt every selected variant with
+  the pinned `sta.js` assignment replaced by explicit definition of the same own method.
+  Use the original selection and report only diagnostic outcomes, without qualifying the
+  target or changing the original-harness release gate.
   Keep orthogonal persistence, metering, authority and cold I/O acceptance under their
   PigIron requirements; Test262 supplies language conformance evidence.
 
@@ -65,6 +69,9 @@ export type CaseResult =
 - **TEST262-REPORT-1** — Omit a selected case from a shard and remove the runner's completion
   record for another. Both remain visible as unexecuted or incomplete in release reporting.
   Repeat the same pinned selection on native and browser.
+  Run the full-selection diagnostic and compare its attempted IDs with the original
+  selection. Require separate report fields and an exit status based on diagnostic
+  outcomes. Reject invocations that combine this mode with inventory, a shard or a case.
 
 ## Decisions
 
