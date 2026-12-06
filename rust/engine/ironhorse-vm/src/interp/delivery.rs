@@ -14,6 +14,8 @@ const EMIT_SERVICE: &str = "ironhorse.native-delivery.emit.v1";
 const EMIT_NAME: &str = "emit";
 const MAX_FUEL: u64 = u64::MAX >> 16;
 
+type StoreFaultCheck = fn(&(dyn std::any::Any + Send)) -> bool;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DeliveryLimits {
     pub fuel: u64,
@@ -324,6 +326,15 @@ impl Interp {
         bytecode: &[u8],
         names: &[SymbolName],
     ) -> Result<Vec<u8>, DeliveryError> {
+        self.relink_native_delivery_core(bytecode, names, None)
+    }
+
+    fn relink_native_delivery_core(
+        &mut self,
+        bytecode: &[u8],
+        names: &[SymbolName],
+        store_fault: Option<StoreFaultCheck>,
+    ) -> Result<Vec<u8>, DeliveryError> {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.relink_crank(bytecode, names)
         }));
@@ -335,6 +346,9 @@ impl Interp {
             Ok(Err(RelinkError::TableFull)) => Err(DeliveryError::Admission(Halt::Refused(
                 "property-key:id-space-exhausted",
             ))),
+            Err(payload) if store_fault.is_some_and(|check| check(&*payload)) => {
+                std::panic::resume_unwind(payload)
+            }
             Err(payload) => match resource_halt(&*payload) {
                 Some(Halt::HeapExhausted) => Err(DeliveryError::Admission(Halt::HeapExhausted)),
                 Some(halt) => Err(DeliveryError::Operational(halt)),
@@ -363,6 +377,39 @@ impl Interp {
         limits: DeliveryLimits,
         control: DeliveryControl,
     ) -> Result<DeliveryOutcome, DeliveryError> {
+        self.run_native_delivery_core(code, limits, control, None)
+    }
+
+    /// Link and run a delivery for the trusted owner of these indexed arenas.
+    /// Its typed storage fault must cross the VM panic boundary intact so
+    /// the store session can recover it and discard the provisional machine.
+    pub fn run_indexed_native_delivery(
+        &mut self,
+        authority: &crate::BackingCommitAuthority,
+        bytecode: &[u8],
+        names: &[SymbolName],
+        limits: DeliveryLimits,
+        control: DeliveryControl,
+        store_fault: StoreFaultCheck,
+    ) -> Result<DeliveryOutcome, DeliveryError> {
+        if self.slots.slot_record_residency().is_none()
+            || self.check_backing_authority(authority).is_err()
+        {
+            return Err(DeliveryError::Admission(Halt::Refused(
+                "delivery:attached-backing",
+            )));
+        }
+        let code = self.relink_native_delivery_core(bytecode, names, Some(store_fault))?;
+        self.run_native_delivery_core(Rc::from(code), limits, control, Some(store_fault))
+    }
+
+    fn run_native_delivery_core(
+        &mut self,
+        code: Rc<[u8]>,
+        limits: DeliveryLimits,
+        control: DeliveryControl,
+        store_fault: Option<StoreFaultCheck>,
+    ) -> Result<DeliveryOutcome, DeliveryError> {
         let refuse = |halt| Err(DeliveryError::Admission(halt));
         if limits.fuel > MAX_FUEL {
             return refuse(Halt::Refused("delivery:fuel-out-of-range"));
@@ -373,7 +420,9 @@ impl Interp {
         if !self.is_quiescent() || self.has_pending_jobs() || self.shared_compartments {
             return refuse(Halt::Refused("delivery:not-quiescent-standalone"));
         }
-        if self.slots.has_external_backing() || self.chunks.has_external_backing() {
+        if store_fault.is_none()
+            && (self.slots.has_external_backing() || self.chunks.has_external_backing())
+        {
             return refuse(Halt::Refused("delivery:attached-backing"));
         }
         if self.environment.source_compiler.is_some() || self.environment.shared_compiler.is_some()
@@ -405,6 +454,9 @@ impl Interp {
         let mut runtime = self.meter.delivery.take().expect("active delivery");
         let result = match result {
             Ok(result) => result,
+            Err(payload) if store_fault.is_some_and(|check| check(&*payload)) => {
+                std::panic::resume_unwind(payload)
+            }
             Err(payload) => {
                 self.native_depth = 0;
                 self.clear_held();

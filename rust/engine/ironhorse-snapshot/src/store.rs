@@ -1687,6 +1687,12 @@ pub trait HeapStore {
         Ok(false)
     }
 
+    /// A disposable in-memory reference implementation for indexed
+    /// publication receipts. Persistent adapters keep their own store mode.
+    fn supports_resident_publication_oracle(&self) -> bool {
+        false
+    }
+
     fn read_publication_metadata(
         &self,
         profile: crate::publication::PublicationProfile,
@@ -1699,6 +1705,24 @@ pub trait HeapStore {
         _profile: crate::publication::PublicationProfile,
     ) -> Result<crate::publication::PublicationSnapshot, StoreError> {
         Err(StoreError::Unsupported("native publication"))
+    }
+
+    /// Fetch only the requested occurrence batch. Record-backed publication
+    /// stores must supply an indexed lookup. The resident oracle can use
+    /// its resident snapshot without changing historical implementations.
+    fn read_publication_batch(
+        &self,
+        profile: crate::publication::PublicationProfile,
+        head: crate::publication::PublicationHead,
+    ) -> Result<Option<crate::publication::PendingBatch>, StoreError> {
+        if self.supports_slot_records() {
+            return Err(StoreError::Unsupported("indexed publication batch lookup"));
+        }
+        Ok(self
+            .read_publication(profile)?
+            .pending
+            .into_iter()
+            .find(|batch| batch.proof.committed == head))
     }
 
     fn dispose_publication(
@@ -2017,6 +2041,9 @@ pub fn migrate_store(
     store: &mut dyn HeapStore,
     expected_sig: &Signature,
 ) -> Result<bool, StoreError> {
+    if store.supports_slot_records() && store.is_publication_store()? {
+        return Err(StoreError::Unsupported("indexed publication migration"));
+    }
     // DURABLE, not the handle's cached view: another handle may have
     // upgraded the store since this one opened it.
     let from = match store.reread_manifest() {
@@ -2528,6 +2555,38 @@ pub(crate) fn open_store(
     open_state(store, manifest, &small, expected_sig)
 }
 
+/// Bound the resident allocator metadata and section inventory for M4P1.
+pub const INDEXED_PUBLICATION_MAX_FREE_ENTRIES: u32 = 4096;
+pub const INDEXED_PUBLICATION_MAX_SMALL_BYTES: usize = 1024 * 1024;
+pub const INDEXED_PUBLICATION_MAX_MAP_HEADERS: usize = 64;
+pub const INDEXED_PUBLICATION_MAX_TRANSACTION_BYTES: usize = 64 * 1024;
+pub const INDEXED_PUBLICATION_MAX_OUTPUT_BYTES: usize = 128 * 1024 * 1024;
+pub const INDEXED_PUBLICATION_MAX_OUTPUT_RECORDS: usize = 4096;
+
+/// Attach with bounded roots and allocator metadata; individual arena
+/// records are validated when selected. The adapter admits the index and
+/// limits each control read before transferring its rows.
+pub(crate) fn open_indexed_publication_state(
+    store: &dyn HeapStore,
+    manifest: StoreManifest,
+    expected_sig: &Signature,
+) -> Result<OpenedStore, StoreError> {
+    check_open_gates(&manifest, expected_sig)?;
+    check_accounting(&manifest)?;
+    if manifest.free_len > INDEXED_PUBLICATION_MAX_FREE_ENTRIES {
+        return Err(StoreError::Unsupported(
+            "indexed publication free-list limit",
+        ));
+    }
+    let small = store.read_small_state()?;
+    if small.len() > INDEXED_PUBLICATION_MAX_SMALL_BYTES {
+        return Err(StoreError::Unsupported(
+            "indexed publication small-state limit",
+        ));
+    }
+    decode_open_state(store, manifest, &small)
+}
+
 /// [`open_store`] over a manifest and an encoded small state the caller
 /// supplies, with the store's rows: a migration opens its in-memory result
 /// this way before writing it.
@@ -2538,6 +2597,16 @@ fn open_state(
     expected_sig: &Signature,
 ) -> Result<OpenedStore, StoreError> {
     check_open_gates(&manifest, expected_sig)?;
+    let opened = decode_open_state(store, manifest, small)?;
+    check_tail_rows(store, &opened.manifest)?;
+    Ok(opened)
+}
+
+fn decode_open_state(
+    store: &dyn HeapStore,
+    manifest: StoreManifest,
+    small: &[u8],
+) -> Result<OpenedStore, StoreError> {
     let mut small = SmallState::decode(small)?;
     if manifest.cost_gate_mismatch(&small) {
         return Err(StoreError::Snapshot(SnapshotError::CostTableMismatch {
@@ -2547,7 +2616,6 @@ fn open_state(
     }
     small.slot_free = read_free_list(store, &manifest)?;
     check_accounting(&manifest)?;
-    check_tail_rows(store, &manifest)?;
     Ok(OpenedStore { manifest, small })
 }
 
@@ -2640,7 +2708,9 @@ pub(crate) fn store_to_image_at(
     store: &dyn HeapStore,
     manifest: &StoreManifest,
 ) -> Result<MachineImage, StoreError> {
-    if store.supports_slot_records() && !store.trial_map_headers()?.is_empty() {
+    if store.supports_slot_records()
+        && (store.is_publication_store()? || !store.trial_map_headers()?.is_empty())
+    {
         return Err(StoreError::Unsupported(
             "indexed Maps require bound lazy restore",
         ));
@@ -2962,6 +3032,11 @@ pub fn import_from_container(
     expected_sig: &Signature,
     store: &mut dyn HeapStore,
 ) -> Result<(), StoreError> {
+    if store.supports_slot_records() && store.is_publication_store()? {
+        return Err(StoreError::Unsupported(
+            "indexed publication portable import",
+        ));
+    }
     let image = crate::image::read_validated_machine(bytes, expected_sig)?.into_image();
     // The blob half of the id-space audit: nothing may ADOPT a
     // container whose heap stores a property id outside both key
@@ -3236,6 +3311,10 @@ impl HeapStore for MemoryStore {
 
     fn is_publication_store(&self) -> Result<bool, StoreError> {
         Ok(self.publication.is_some())
+    }
+
+    fn supports_resident_publication_oracle(&self) -> bool {
+        true
     }
 
     fn read_publication_metadata(

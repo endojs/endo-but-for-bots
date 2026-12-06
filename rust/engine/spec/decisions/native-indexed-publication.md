@@ -268,3 +268,15 @@ Check them before accepting bootstrap or publication and refuse oversized attach
 A failed publication must leave the prior history recoverable.
 Check boundary and one-over cases independently of the numeric matrix.
 These limits do not change the original work budgets or establish a production capacity.
+
+The trial reserves 64 KiB for the consumer's opaque transaction cursor, independent of
+the outbox, and 512 additional bytes for metadata framing and the fixed proofs.
+Use the same limit at creation, publication and disposition.
+Refuse over-limit cursor data before consuming a live journal or changing durable metadata.
+Cap a batch at the existing default 4,096 output records and 128 MiB of copied bytes.
+Read the single submitted batch by its committed identity during reconciliation.
+Confirm its proof and output bytes against the request before clearing uncertainty.
+Require absence for a zero-effect transition or the disposed batch.
+The transaction control and outbox caps apply separately from the measured wake budgets.
+The trusted seed runs under a temporary ceiling of 2^30 dispatches to contain a runaway
+fixture and the existing maximum whole fuel bound.

@@ -1,0 +1,332 @@
+//! Explicit successor admission and an indexed heap/outbox checkpoint.
+#![forbid(unsafe_code)]
+
+mod common;
+
+use std::cell::RefCell;
+use std::path::Path;
+use std::rc::Rc;
+
+use ironhorse_compile::{compile_atoms_goal, Goal};
+use ironhorse_snapshot::machine::{
+    begin_publication_store_session, checkpoint_publication_to_store, checkpoint_to_store,
+    resume_indexed_publication_at, StoreSession,
+};
+use ironhorse_snapshot::publication::{
+    Effect, PublicationHead, PublicationRequest, Reconciliation,
+};
+use ironhorse_snapshot::{store_to_image, HeapStore, StoreError};
+use ironhorse_store_sqlite::{indexed_publication_signature, SqliteHeapStore};
+use ironhorse_vm::{parse_symbols, Interp};
+
+const PROFILE: [u8; 32] = [0xa4; 32];
+
+fn seed_vm(source: &str) -> Interp {
+    let (code, names) = compile_atoms_goal(source, Goal::Script, true).unwrap();
+    let mut vm = Interp::new();
+    vm.set_slot_ceiling(16_000_000).unwrap();
+    vm.set_chunk_ceiling(512 * 1024 * 1024).unwrap();
+    vm.link_intrinsics(&parse_symbols(&names));
+    let out = vm.run(&code);
+    assert!(out.completed, "{:?}", out.halt);
+    vm
+}
+
+fn seed(path: &Path) -> PublicationHead {
+    let vm = seed_vm("lockdown(); var m = new Map(); m.set(1, 41); m.set(2, 42);");
+    let mut store = SqliteHeapStore::create_indexed_publication(path, PROFILE).unwrap();
+    assert!(store.is_publication_store().unwrap());
+    assert!(store.supports_slot_records());
+    let signature = indexed_publication_signature(PROFILE);
+    begin_publication_store_session(vm, &signature, &mut store, PROFILE, b"seed")
+        .map_err(|(_, error)| error)
+        .unwrap();
+    let metadata = store.read_publication_metadata(PROFILE).unwrap();
+    assert_eq!(metadata.frontier, 0);
+    assert_eq!(metadata.transaction, b"seed");
+    store.close().unwrap();
+    metadata.head
+}
+
+#[test]
+fn only_explicit_creation_initializes_a_fresh_private_file() {
+    let dir = common::TempDir::new("indexed-publication-create");
+    let path = dir.join("indexed");
+    assert!(SqliteHeapStore::open_indexed_publication(&path, PROFILE).is_err());
+    assert!(!path.exists());
+
+    let mut uninitialized = SqliteHeapStore::create_indexed_publication(&path, PROFILE).unwrap();
+    assert!(matches!(uninitialized.manifest(), Err(StoreError::Empty)));
+    let vm = seed_vm("lockdown();");
+    let result = begin_publication_store_session(
+        vm,
+        &indexed_publication_signature(PROFILE),
+        &mut uninitialized,
+        PROFILE,
+        b"no-map",
+    );
+    assert!(matches!(result, Err((_, StoreError::Unsupported(_)))));
+    uninitialized.close().unwrap();
+    assert!(SqliteHeapStore::open_indexed_publication(&path, PROFILE).is_err());
+    let clean = rusqlite::Connection::open(&path).unwrap();
+    let app_id: i32 = clean
+        .query_row("PRAGMA application_id", [], |row| row.get(0))
+        .unwrap();
+    let schema_count: usize = clean
+        .query_row("SELECT count(*) FROM sqlite_schema", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!((app_id, schema_count), (0, 0));
+}
+
+#[test]
+fn incompatible_modes_and_damaged_index_admission_leave_clean_files_unchanged() {
+    let dir = common::TempDir::new("indexed-publication-admission");
+    let path = dir.join("indexed");
+    seed(&path);
+    let before = std::fs::read(&path).unwrap();
+    assert!(SqliteHeapStore::create_indexed_publication(&path, PROFILE).is_err());
+    assert!(SqliteHeapStore::open(&path).is_err());
+    assert!(SqliteHeapStore::open_publication(&path, PROFILE).is_err());
+    assert!(SqliteHeapStore::open_trial_maps(&path).is_err());
+    assert!(SqliteHeapStore::open_indexed_publication(&path, [0; 32]).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+
+    for damage in [
+        "DROP INDEX indexed_publication_by_marker",
+        "DROP INDEX trial_map_by_key",
+        "DROP INDEX indexed_publication_by_marker;
+         CREATE UNIQUE INDEX indexed_publication_by_marker ON meta (value)
+         WHERE key >= 'native-publication:fixture-v1:batch:'
+           AND key < 'native-publication:fixture-v1:batch;'",
+        "DROP INDEX trial_map_by_key;
+         CREATE UNIQUE INDEX trial_map_by_key ON trial_map_row (owner, ordinal)",
+        "DROP INDEX trial_free_by_segment;
+         CREATE INDEX trial_free_by_segment ON trial_free_slot (slot)",
+        "DELETE FROM meta WHERE key = 'native-publication:indexed-v1:generation'",
+        "PRAGMA journal_mode=DELETE",
+    ] {
+        let copy = dir.join("damaged");
+        std::fs::copy(&path, &copy).unwrap();
+        let conn = rusqlite::Connection::open(&copy).unwrap();
+        conn.execute_batch(damage).unwrap();
+        conn.close().unwrap();
+        let before = std::fs::read(&copy).unwrap();
+        assert!(
+            SqliteHeapStore::open_indexed_publication(&copy, PROFILE).is_err(),
+            "{damage}"
+        );
+        assert_eq!(std::fs::read(&copy).unwrap(), before);
+    }
+
+    let ordinary = dir.join("ordinary");
+    SqliteHeapStore::open(&ordinary).unwrap().close().unwrap();
+    assert!(SqliteHeapStore::open_indexed_publication(&ordinary, PROFILE).is_err());
+    let m3 = dir.join("m3");
+    SqliteHeapStore::open_publication(&m3, PROFILE)
+        .unwrap()
+        .close()
+        .unwrap();
+    assert!(SqliteHeapStore::open_indexed_publication(&m3, PROFILE).is_err());
+}
+
+type Backing = Rc<RefCell<SqliteHeapStore>>;
+
+fn attach(path: &Path) -> (Backing, StoreSession) {
+    let store = Rc::new(RefCell::new(
+        SqliteHeapStore::open_indexed_publication(path, PROFILE).unwrap(),
+    ));
+    let metadata = store.borrow().read_publication_metadata(PROFILE).unwrap();
+    let session = resume_indexed_publication_at(
+        store.clone(),
+        &indexed_publication_signature(PROFILE),
+        &metadata,
+    )
+    .unwrap();
+    (store, session)
+}
+
+fn run(session: &mut StoreSession, source: &str, expected: &str) {
+    let (code, symbols) = compile_atoms_goal(source, Goal::Script, true).unwrap();
+    let vm = session.machine_mut();
+    let code = vm.relink_crank(&code, &parse_symbols(&symbols)).unwrap();
+    let result = vm.run(&code);
+    assert!(result.completed, "{:?}", result.halt);
+    assert_eq!(result.result, expected);
+}
+
+fn close(store: Backing, session: StoreSession) {
+    drop(session);
+    Rc::try_unwrap(store).unwrap().into_inner().close().unwrap();
+}
+
+#[test]
+fn exclusive_owner_publishes_map_and_outbox_then_reopens_the_same_tuple() {
+    let dir = common::TempDir::new("indexed-publication-pair");
+    let path = dir.join("indexed");
+    let head = seed(&path);
+    let signature = indexed_publication_signature(PROFILE);
+    let (store, mut session) = attach(&path);
+    assert!(SqliteHeapStore::open_indexed_publication(&path, PROFILE).is_err());
+    #[cfg(unix)]
+    {
+        let alias = dir.join("indexed-alias");
+        std::os::unix::fs::symlink(&path, &alias).unwrap();
+        assert!(SqliteHeapStore::open_indexed_publication(&alias, PROFILE).is_err());
+    }
+    assert!(store_to_image(&*store.borrow()).is_err());
+    run(&mut session, "var m; m.set(1, 99); m.get(1);", "99");
+    session.set_cranks(1);
+    assert!(checkpoint_to_store(&mut session, &signature, &mut *store.borrow_mut()).is_err());
+
+    let request = PublicationRequest {
+        expected: head,
+        profile: PROFILE,
+        id: [7; 16],
+        input_count: 1,
+        input_digest: [15; 32],
+        effects: vec![Effect {
+            tag: 7,
+            bytes: vec![99],
+        }],
+        transaction: b"one".to_vec(),
+    };
+    let mut stale = request.clone();
+    stale.expected.revision += 1;
+    assert!(checkpoint_publication_to_store(
+        &mut session,
+        &signature,
+        &mut *store.borrow_mut(),
+        &stale,
+    )
+    .is_err());
+    assert_eq!(
+        store
+            .borrow()
+            .read_publication_metadata(PROFILE)
+            .unwrap()
+            .head,
+        head
+    );
+    assert!(store
+        .borrow()
+        .read_publication(PROFILE)
+        .unwrap()
+        .pending
+        .is_empty());
+    checkpoint_publication_to_store(&mut session, &signature, &mut *store.borrow_mut(), &request)
+        .unwrap();
+    close(store, session);
+
+    let (store, mut session) = attach(&path);
+    run(&mut session, "var m; m.get(1) + m.get(2);", "141");
+    let snapshot = store.borrow().read_publication(PROFILE).unwrap();
+    assert_eq!(snapshot.frontier, 1);
+    assert_eq!(
+        snapshot.reconcile(&request, true),
+        Reconciliation::Committed
+    );
+    assert_eq!(snapshot.pending.len(), 1);
+    let batch = store
+        .borrow()
+        .read_indexed_publication_batch(PROFILE, snapshot.head)
+        .unwrap()
+        .unwrap();
+    assert_eq!(snapshot.pending[0], batch);
+    assert_eq!(batch.occurrence_id(0), Some((snapshot.head.heap, 0)));
+    session.set_cranks(2);
+    let mut next = PublicationRequest {
+        expected: snapshot.head,
+        input_digest: [23; 32],
+        effects: vec![Effect {
+            tag: 7,
+            bytes: vec![42],
+        }],
+        ..request
+    };
+    assert!(checkpoint_publication_to_store(
+        &mut session,
+        &signature,
+        &mut *store.borrow_mut(),
+        &next,
+    )
+    .is_err());
+    next.id = [8; 16];
+    checkpoint_publication_to_store(&mut session, &signature, &mut *store.borrow_mut(), &next)
+        .unwrap();
+    let latest_head = store
+        .borrow()
+        .read_publication_metadata(PROFILE)
+        .unwrap()
+        .head;
+    session.set_cranks(3);
+    let older_marker = PublicationRequest {
+        expected: latest_head,
+        id: [7; 16],
+        ..next
+    };
+    assert!(checkpoint_publication_to_store(
+        &mut session,
+        &signature,
+        &mut *store.borrow_mut(),
+        &older_marker,
+    )
+    .is_err());
+    assert_eq!(
+        store
+            .borrow()
+            .read_publication_metadata(PROFILE)
+            .unwrap()
+            .head,
+        latest_head
+    );
+    let counts = store.borrow().trial_read_counts();
+    assert_eq!(counts.key_reads, 2);
+    assert_eq!(counts.entry_update_attempts, 0);
+    assert_eq!(counts.header_update_attempts, 0);
+    assert_eq!(counts.owner_retire_attempts, 0);
+    close(store, session);
+
+    let mut store = SqliteHeapStore::open_indexed_publication(&path, PROFILE).unwrap();
+    let snapshot = store.read_publication(PROFILE).unwrap();
+    assert_eq!(snapshot.frontier, 2);
+    assert_eq!(snapshot.pending.len(), 2);
+    assert_eq!(snapshot.pending[0], batch);
+    let latest = store
+        .read_indexed_publication_batch(PROFILE, snapshot.head)
+        .unwrap()
+        .unwrap();
+    assert_eq!(snapshot.pending[1], latest);
+    store
+        .dispose_publication(PROFILE, snapshot.head, batch.proof.committed, b"ack")
+        .unwrap();
+    store.close().unwrap();
+
+    let store = SqliteHeapStore::open_indexed_publication(&path, PROFILE).unwrap();
+    assert!(store
+        .read_indexed_publication_batch(PROFILE, batch.proof.committed)
+        .unwrap()
+        .is_none());
+    assert_eq!(
+        store.read_publication(PROFILE).unwrap().pending,
+        vec![latest]
+    );
+    store.close().unwrap();
+
+    // The newest disposition proof binds the control transaction even
+    // when its predecessor's output is no longer pending.
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    const STATE: &str = "native-publication:fixture-v1:state";
+    let mut state: Vec<u8> = conn
+        .query_row("SELECT value FROM meta WHERE key = ?1", [STATE], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    *state.last_mut().unwrap() ^= 1;
+    conn.execute(
+        "UPDATE meta SET value = ?2 WHERE key = ?1",
+        rusqlite::params![STATE, state],
+    )
+    .unwrap();
+    conn.close().unwrap();
+    assert!(SqliteHeapStore::open_indexed_publication(&path, PROFILE).is_err());
+}

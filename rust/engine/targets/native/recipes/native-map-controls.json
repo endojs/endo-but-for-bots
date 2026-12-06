@@ -1,7 +1,7 @@
 {
   "id": "native-map-controls",
   "state": "provisional",
-  "scope": "Exact Rust unit and integration controls for the trial Map and slot paths. The independent numeric matrix is run separately.",
+  "scope": "Exact Rust controls for the indexed slot, Map and delivery paths. The cold-process scale matrix is separate.",
   "requirements": {
     "IH-WAKE-POINT-1": {
       "map_controls": [
@@ -9,12 +9,16 @@
         "conversion_is_explicit_and_records_are_addressable",
         "corrupt_references_and_order_fail_at_the_adapter",
         "dirty_checkpoint_retries_without_faulting_a_cold_sibling",
+        "indexed::map_pub_wake",
+        "indexed::point_publication_leaves_index_rows_clean",
+        "indexed_wake_matrix",
         "value::dirty_tests::point_slot_fault_isolates_reads_from_neighbor_records"
       ]
     },
     "IH-WAKE-ACCOUNTING-1": {
       "map_controls": [
         "conversion_is_explicit_and_records_are_addressable",
+        "indexed_wake_matrix",
         "same_value_zero_and_identity_survive_cold_resume",
         "value::dirty_tests::point_slot_fault_isolates_reads_from_neighbor_records"
       ]
@@ -22,6 +26,7 @@
     "IH-WAKE-QUIET-1": {
       "map_controls": [
         "dirty_checkpoint_retries_without_faulting_a_cold_sibling",
+        "indexed_wake_matrix",
         "value::dirty_tests::point_slot_eviction_waits_for_the_authoritative_checkpoint",
         "value::dirty_tests::point_slot_writes_preserve_cold_tail_and_exact_export"
       ]
@@ -33,6 +38,9 @@
     },
     "IH-MAP-EDIT-1": {
       "map_controls": [
+        "indexed::exit_around_publish_preserves_map_and_occurrence",
+        "indexed::map_pub_rollback",
+        "indexed::map_pub_rollback_inspect",
         "replacement_append_and_iterator_progress_commit_together_or_rewind",
         "retiring_last_owner_survives_close_and_commit_failure"
       ]
@@ -47,6 +55,16 @@
       "map_controls": [
         "a_second_attachment_or_equal_token_copy_cannot_share_a_live_session",
         "dirty_checkpoint_retries_without_faulting_a_cold_sibling",
+        "exclusive_owner_publishes_map_and_outbox_then_reopens_the_same_tuple",
+        "incompatible_modes_and_damaged_index_admission_leave_clean_files_unchanged",
+        "indexed::exit_around_publish_preserves_map_and_occurrence",
+        "indexed::map_pub_abort",
+        "indexed::map_pub_backlog",
+        "indexed::map_pub_rollback",
+        "indexed::map_pub_rollback_inspect",
+        "indexed::transaction_limit_refuses_before_publication_or_disposition",
+        "indexed_reconcile::indexed_reconciliation_freezes_on_inconsistent_selected_batch",
+        "publication::indexed_tests::indexed_bootstrap_stamp_and_seed_cross_commit_together",
         "replacement_append_and_iterator_progress_commit_together_or_rewind",
         "retiring_last_owner_survives_close_and_commit_failure",
         "value::dirty_tests::point_slot_eviction_waits_for_the_authoritative_checkpoint"
@@ -66,8 +84,25 @@
         "conversion_is_explicit_and_records_are_addressable",
         "conversion_refuses_a_historical_map_cursor",
         "corrupt_references_and_order_fail_at_the_adapter",
+        "incompatible_modes_and_damaged_index_admission_leave_clean_files_unchanged",
+        "indexed::initializer_and_indexed_domain_are_bound_before_reopen",
+        "indexed::private_initializer_cannot_throw_or_emit",
+        "only_explicit_creation_initializes_a_fresh_private_file",
+        "publication::indexed_tests::indexed_bootstrap_stamp_and_seed_cross_commit_together",
         "successor_checkpoint_rejects_another_boot_compatible_signature",
         "value::dirty_tests::point_slot_writes_preserve_cold_tail_and_exact_export"
+      ]
+    },
+    "IH-WAKE-RELEASE-1": {
+      "map_controls": [
+        "exclusive_owner_publishes_map_and_outbox_then_reopens_the_same_tuple",
+        "indexed::exit_around_publish_preserves_map_and_occurrence",
+        "indexed::map_pub_backlog",
+        "indexed::map_pub_emit",
+        "indexed::map_pub_wake",
+        "indexed::point_publication_leaves_index_rows_clean",
+        "indexed_reconcile::indexed_reconciliation_freezes_on_inconsistent_selected_batch",
+        "indexed_wake_matrix"
       ]
     }
   },
@@ -170,6 +205,249 @@
       "source": "rust/endo/ironhorse-store-sqlite/tests/trial_map_format.rs",
       "suite": "trial_map_format"
     },
+    "exclusive_owner_publishes_map_and_outbox_then_reopens_the_same_tuple": {
+      "case": "exclusive_owner_publishes_map_and_outbox_then_reopens_the_same_tuple",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/tests/indexed_publication.rs",
+      "suite": "indexed_publication"
+    },
+    "incompatible_modes_and_damaged_index_admission_leave_clean_files_unchanged": {
+      "case": "incompatible_modes_and_damaged_index_admission_leave_clean_files_unchanged",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/tests/indexed_publication.rs",
+      "suite": "indexed_publication"
+    },
+    "indexed::exit_around_publish_preserves_map_and_occurrence": {
+      "case": "indexed::exit_around_publish_preserves_map_and_occurrence",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery.rs",
+        "rust/endo/tests/ironhorse_delivery/checks.rs",
+        "rust/engine/targets/native/fixtures/native-indexed-publication/checks.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/indexed.rs",
+      "suite": "ironhorse_delivery",
+      "target_source": "rust/endo/tests/ironhorse_delivery.rs"
+    },
+    "indexed::initializer_and_indexed_domain_are_bound_before_reopen": {
+      "case": "indexed::initializer_and_indexed_domain_are_bound_before_reopen",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery.rs",
+        "rust/endo/tests/ironhorse_delivery/checks.rs",
+        "rust/engine/targets/native/fixtures/native-indexed-publication/checks.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/indexed.rs",
+      "suite": "ironhorse_delivery",
+      "target_source": "rust/endo/tests/ironhorse_delivery.rs"
+    },
+    "indexed::map_pub_abort": {
+      "case": "indexed::map_pub_abort",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery.rs",
+        "rust/endo/tests/ironhorse_delivery/checks.rs",
+        "rust/engine/targets/native/fixtures/native-indexed-publication/checks.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/indexed.rs",
+      "suite": "ironhorse_delivery",
+      "target_source": "rust/endo/tests/ironhorse_delivery.rs"
+    },
+    "indexed::map_pub_backlog": {
+      "case": "indexed::map_pub_backlog",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery.rs",
+        "rust/endo/tests/ironhorse_delivery/checks.rs",
+        "rust/engine/targets/native/fixtures/native-indexed-publication/checks.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/indexed.rs",
+      "suite": "ironhorse_delivery",
+      "target_source": "rust/endo/tests/ironhorse_delivery.rs"
+    },
+    "indexed::map_pub_emit": {
+      "case": "indexed::map_pub_emit",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery.rs",
+        "rust/endo/tests/ironhorse_delivery/checks.rs",
+        "rust/engine/targets/native/fixtures/native-indexed-publication/checks.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/indexed.rs",
+      "suite": "ironhorse_delivery",
+      "target_source": "rust/endo/tests/ironhorse_delivery.rs"
+    },
+    "indexed::map_pub_rollback": {
+      "case": "indexed::map_pub_rollback",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery.rs",
+        "rust/endo/tests/ironhorse_delivery/checks.rs",
+        "rust/engine/targets/native/fixtures/native-indexed-publication/checks.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/indexed.rs",
+      "suite": "ironhorse_delivery",
+      "target_source": "rust/endo/tests/ironhorse_delivery.rs"
+    },
+    "indexed::map_pub_rollback_inspect": {
+      "case": "indexed::map_pub_rollback_inspect",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery.rs",
+        "rust/endo/tests/ironhorse_delivery/checks.rs",
+        "rust/engine/targets/native/fixtures/native-indexed-publication/checks.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/indexed.rs",
+      "suite": "ironhorse_delivery",
+      "target_source": "rust/endo/tests/ironhorse_delivery.rs"
+    },
+    "indexed::map_pub_wake": {
+      "case": "indexed::map_pub_wake",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery.rs",
+        "rust/endo/tests/ironhorse_delivery/checks.rs",
+        "rust/engine/targets/native/fixtures/native-indexed-publication/checks.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/indexed.rs",
+      "suite": "ironhorse_delivery",
+      "target_source": "rust/endo/tests/ironhorse_delivery.rs"
+    },
+    "indexed::point_publication_leaves_index_rows_clean": {
+      "case": "indexed::point_publication_leaves_index_rows_clean",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery.rs",
+        "rust/endo/tests/ironhorse_delivery/checks.rs",
+        "rust/engine/targets/native/fixtures/native-indexed-publication/checks.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/indexed.rs",
+      "suite": "ironhorse_delivery",
+      "target_source": "rust/endo/tests/ironhorse_delivery.rs"
+    },
+    "indexed::private_initializer_cannot_throw_or_emit": {
+      "case": "indexed::private_initializer_cannot_throw_or_emit",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery.rs",
+        "rust/endo/tests/ironhorse_delivery/checks.rs",
+        "rust/engine/targets/native/fixtures/native-indexed-publication/checks.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/indexed.rs",
+      "suite": "ironhorse_delivery",
+      "target_source": "rust/endo/tests/ironhorse_delivery.rs"
+    },
+    "indexed::transaction_limit_refuses_before_publication_or_disposition": {
+      "case": "indexed::transaction_limit_refuses_before_publication_or_disposition",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery.rs",
+        "rust/endo/tests/ironhorse_delivery/checks.rs",
+        "rust/engine/targets/native/fixtures/native-indexed-publication/checks.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/indexed.rs",
+      "suite": "ironhorse_delivery",
+      "target_source": "rust/endo/tests/ironhorse_delivery.rs"
+    },
+    "indexed_reconcile::indexed_reconciliation_freezes_on_inconsistent_selected_batch": {
+      "case": "indexed_reconcile::indexed_reconciliation_freezes_on_inconsistent_selected_batch",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/indexed_reconcile.rs",
+      "suite": "ironhorse_delivery",
+      "target_source": "rust/endo/tests/ironhorse_delivery.rs"
+    },
+    "indexed_wake_matrix": {
+      "features": [
+        "native-delivery"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_indexed_wake.rs",
+      "suite": "ironhorse_indexed_wake",
+      "ignored": true,
+      "release": true,
+      "case": "indexed_wake_matrix"
+    },
     "interp::tests::indexed_map_marks_only_current_entries_of_live_owners": {
       "case": "interp::tests::indexed_map_marks_only_current_entries_of_live_owners",
       "cwd": "rust/engine",
@@ -183,6 +461,36 @@
       "source": "rust/engine/ironhorse-vm/src/interp/tests.rs",
       "suite": "ironhorse_vm",
       "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "only_explicit_creation_initializes_a_fresh_private_file": {
+      "case": "only_explicit_creation_initializes_a_fresh_private_file",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/tests/indexed_publication.rs",
+      "suite": "indexed_publication"
+    },
+    "publication::indexed_tests::indexed_bootstrap_stamp_and_seed_cross_commit_together": {
+      "case": "publication::indexed_tests::indexed_bootstrap_stamp_and_seed_cross_commit_together",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/src/publication.rs",
+      "suite": "ironhorse_store_sqlite",
+      "kind": "lib",
+      "target_source": "rust/endo/ironhorse-store-sqlite/src/lib.rs"
     },
     "replacement_append_and_iterator_progress_commit_together_or_rewind": {
       "case": "replacement_append_and_iterator_progress_commit_together_or_rewind",

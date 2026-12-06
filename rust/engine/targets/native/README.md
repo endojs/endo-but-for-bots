@@ -95,8 +95,13 @@ isolation, independent evidence and qualification.
 
 ## Record native Map controls
 
-The [M4 controls recipe](recipes/native-map-controls.json) registers 15 exact VM and SQLite
-cases for record isolation, staged edits and retry, compatibility and retained-edge tracing.
+The [M4 controls recipe](recipes/native-map-controls.json) registers 32 exact VM, SQLite and
+Endo cases for record isolation, staged edits and retry, compatibility and retained-edge tracing.
+The indexed publication controls include six paired independent checks, transaction faults
+and a release-mode matrix with fourteen fresh probe processes.
+The matrix checks cross-scale slot counts, fuel and selected records through publication.
+It cannot certify the independent startup, SQLite pager or allocation budgets.
+Generate the same four XS bundles as for the delivery gate before running this recipe.
 The gate fingerprints the checked inputs, build configuration, executable digests and logs.
 Use the [pilot observation interface](../../spec/registries/native-map-pilot-harness.md)
 for independent checks and the [M4 review ledger](../../spec/registries/native-map-review.md)

@@ -39,18 +39,20 @@ mod publication;
 pub mod trial_map;
 
 use ironhorse_snapshot::publication::{
-    PublicationCommit, PublicationHead, PublicationMetadata, PublicationProfile,
-    PublicationSnapshot,
+    PendingBatch, PublicationCommit, PublicationHead, PublicationMetadata, PublicationProfile,
+    PublicationSnapshot, Reconciliation,
 };
 use ironhorse_snapshot::store::{
     check_migration_baseline, chunk_extent_count, free_seg_count, slot_page_count, HeapStore,
-    StoreError, StoreManifest,
+    StoreError, StoreManifest, INDEXED_PUBLICATION_MAX_FREE_ENTRIES,
+    INDEXED_PUBLICATION_MAX_MAP_HEADERS, INDEXED_PUBLICATION_MAX_SMALL_BYTES,
+    INDEXED_PUBLICATION_MAX_TRANSACTION_BYTES,
 };
 use ironhorse_snapshot::store_sections::{
     frame_small_state_at, section_count_at, section_hash, split_small_state_at, SectionUpdate,
     SmallSection, SECTIONED_SCHEMA, SMALL_SECTION_COUNT, WEAK_SECTIONS_SCHEMA,
 };
-use ironhorse_snapshot::SnapshotError;
+use ironhorse_snapshot::{Signature, SnapshotError};
 use rusqlite::{params, Connection, OptionalExtension};
 
 /// Map a rusqlite failure into the store vocabulary. SQLite errors are
@@ -268,6 +270,25 @@ fn read_sectioned_state(
     frame_small_state_at(&refs, schema)
 }
 
+const INDEXED_PUBLICATION_GENERATION: &str = "native-publication:indexed-v1:generation";
+
+fn indexed_publication_generation(manifest: &StoreManifest) -> [u8; 24] {
+    let mut generation = [0; 24];
+    generation[..8].copy_from_slice(&manifest.epoch.to_be_bytes());
+    generation[8..].copy_from_slice(&manifest.token.0);
+    generation
+}
+
+/// Storage signature for the exclusive indexed native-delivery profile.
+pub fn indexed_publication_signature(profile: PublicationProfile) -> Signature {
+    use std::fmt::Write as _;
+    let mut signature = String::from("IH-M4P-1/");
+    for byte in profile {
+        write!(signature, "{byte:02x}").expect("write to a String");
+    }
+    Signature::new(signature)
+}
+
 /// A SQLite-backed [`HeapStore`]. One store per database file; the
 /// worker's heap database is daemon-private state in the same trust
 /// class as `endo.sqlite`.
@@ -315,6 +336,214 @@ impl SqliteHeapStore {
         Self::init(conn, false, None, true)
     }
 
+    /// Reserve a fresh private path for one verified indexed bootstrap.
+    /// Use a daemon-private directory. The reservation never truncates an
+    /// existing file. A failed bootstrap can leave the reserved file unstamped.
+    pub fn create_indexed_publication(
+        path: impl AsRef<Path>,
+        profile: PublicationProfile,
+    ) -> Result<Self, StoreError> {
+        let path = path.as_ref();
+        let _reservation = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
+            .map_err(|err| StoreError::Io(err.to_string()))?;
+        let conn = Self::indexed_connection(path)?;
+        Self::lock_indexed_connection(&conn, true)?;
+        Ok(Self::indexed_store(conn, profile, 0))
+    }
+
+    /// Open an initialized successor history, with exclusive ownership
+    /// until the returned connection closes. This takes the ordinary
+    /// SQLite WAL locks on a private local path. Use the original path
+    /// without hard-link aliases. Let SQLite manage the WAL/SHM files
+    /// and close the owner before copying the database.
+    pub fn open_indexed_publication(
+        path: impl AsRef<Path>,
+        profile: PublicationProfile,
+    ) -> Result<Self, StoreError> {
+        let conn = Self::indexed_connection(path.as_ref())?;
+        Self::check_indexed_publication(&conn, profile)?;
+        Self::lock_indexed_connection(&conn, false)?;
+        let manifest = Self::check_indexed_publication(&conn, profile)?;
+        Ok(Self::indexed_store(conn, profile, manifest.slot_count))
+    }
+
+    fn indexed_connection(path: &Path) -> Result<Connection, StoreError> {
+        // No SQLITE_OPEN_CREATE or SQLITE_OPEN_URI. Both entry points
+        // take an ordinary filesystem path.
+        let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)
+            .map_err(sql_err)?;
+        if conn
+            .is_readonly(rusqlite::DatabaseName::Main)
+            .map_err(sql_err)?
+        {
+            return Err(StoreError::Unsupported(
+                "read-only indexed publication store",
+            ));
+        }
+        conn.busy_timeout(std::time::Duration::ZERO)
+            .map_err(sql_err)?;
+        Ok(conn)
+    }
+
+    fn lock_indexed_connection(conn: &Connection, create: bool) -> Result<(), StoreError> {
+        let locking: String = conn
+            .query_row("PRAGMA locking_mode=EXCLUSIVE", [], |r| r.get(0))
+            .map_err(sql_err)?;
+        if locking != "exclusive" {
+            return Err(StoreError::Unsupported(
+                "indexed publication requires exclusive locking",
+            ));
+        }
+        let journal = if create {
+            "PRAGMA journal_mode=WAL"
+        } else {
+            "PRAGMA journal_mode"
+        };
+        let journal: String = conn.query_row(journal, [], |r| r.get(0)).map_err(sql_err)?;
+        if journal != "wal" {
+            return Err(StoreError::Unsupported("indexed publication requires WAL"));
+        }
+        conn.execute_batch(
+            "PRAGMA synchronous=FULL;
+             PRAGMA wal_autocheckpoint=1000;
+             PRAGMA foreign_keys=ON;
+             BEGIN IMMEDIATE;
+             COMMIT;",
+        )
+        .map_err(sql_err)?;
+        Ok(())
+    }
+
+    fn check_indexed_publication(
+        conn: &Connection,
+        profile: PublicationProfile,
+    ) -> Result<StoreManifest, StoreError> {
+        let read = conn.unchecked_transaction().map_err(sql_err)?;
+        let app_id: i32 = read
+            .query_row("PRAGMA application_id", [], |r| r.get(0))
+            .map_err(sql_err)?;
+        if app_id != Self::INDEXED_PUBLICATION_ID {
+            return Err(StoreError::Unsupported(
+                "incompatible indexed publication open mode",
+            ));
+        }
+        let manifest =
+            publication::read_bounded_meta(&read, META_MANIFEST, 512)?.ok_or(StoreError::Empty)?;
+        let manifest = StoreManifest::decode(&manifest)?;
+        Self::check_indexed_envelope(&manifest, profile)?;
+        trial_map::check_format(
+            &read,
+            &manifest,
+            &indexed_publication_signature(profile),
+            true,
+        )?;
+        let generation = indexed_publication_generation(&manifest);
+        let current: bool = read
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM meta WHERE key = ?1 AND value = ?2)",
+                params![INDEXED_PUBLICATION_GENERATION, &generation[..]],
+                |row| row.get(0),
+            )
+            .map_err(sql_err)?;
+        if !current {
+            return Err(StoreError::Unsupported(
+                "indexed publication generation is stale",
+            ));
+        }
+        Self::check_indexed_layout(&read)?;
+        publication::check_marker_index(&read)?;
+        Self::read_indexed_metadata_at(&read, &manifest, profile)?;
+        read.commit().map_err(sql_err)?;
+        Ok(manifest)
+    }
+
+    fn check_indexed_layout(conn: &Connection) -> Result<(), StoreError> {
+        let (sections, bytes): (usize, usize) = conn
+            .query_row(
+                "SELECT count(*), coalesce(sum(width), 0) FROM
+             (SELECT length(bytes) + 4 AS width FROM small_sections LIMIT ?1)",
+                [SMALL_SECTION_COUNT + 1],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .map_err(sql_err)?;
+        if sections != SMALL_SECTION_COUNT || bytes > INDEXED_PUBLICATION_MAX_SMALL_BYTES {
+            return Err(StoreError::Unsupported(
+                "indexed publication small-state limits",
+            ));
+        }
+        let meter = ironhorse_snapshot::MeterImage::current();
+        let mut expected = Vec::new();
+        expected.extend_from_slice(&(meter.cost_table_version.len() as u32).to_be_bytes());
+        expected.extend_from_slice(meter.cost_table_version.as_bytes());
+        expected.extend_from_slice(&meter.cost_table_digest);
+        let valid_meter: bool = conn
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM small_sections WHERE id = ?1
+             AND length(bytes) = 24 + length(?2) AND substr(bytes, 25) = ?2)",
+                params![SmallSection::Meter.id(), expected],
+                |row| row.get(0),
+            )
+            .map_err(sql_err)?;
+        if !valid_meter {
+            return Err(StoreError::Unsupported(
+                "indexed publication meter mismatch",
+            ));
+        }
+        let excess_headers: bool = conn
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM trial_map_header LIMIT 1 OFFSET ?1)",
+                [INDEXED_PUBLICATION_MAX_MAP_HEADERS],
+                |row| row.get(0),
+            )
+            .map_err(sql_err)?;
+        if excess_headers {
+            return Err(StoreError::Unsupported(
+                "indexed publication Map header limit",
+            ));
+        }
+        Ok(())
+    }
+
+    fn check_indexed_envelope(
+        manifest: &StoreManifest,
+        profile: PublicationProfile,
+    ) -> Result<(), StoreError> {
+        if manifest.store_schema != 38
+            || manifest.version != ironhorse_snapshot::Version::current()
+            || manifest.slot_count > 16_000_000
+            || manifest.chunk_len > 512 * 1024 * 1024
+            || manifest.free_len > INDEXED_PUBLICATION_MAX_FREE_ENTRIES
+            || manifest.collect_every != 0
+        {
+            return Err(StoreError::Unsupported(
+                "unexpected indexed publication envelope",
+            ));
+        }
+        ironhorse_snapshot::store::check_open_gates(
+            manifest,
+            &indexed_publication_signature(profile),
+        )
+    }
+
+    fn indexed_store(conn: Connection, profile: PublicationProfile, trial_slot_count: u32) -> Self {
+        Self {
+            conn,
+            publication_profile: Some(profile),
+            trial_maps: true,
+            trial_slot_count,
+            trial_counts: Cell::default(),
+            trial_accesses: RefCell::default(),
+            trial_lease: RefCell::default(),
+        }
+    }
+
+    fn indexed_publication(&self) -> Option<PublicationProfile> {
+        self.publication_profile.filter(|_| self.trial_maps)
+    }
+
     /// The `PRAGMA application_id` stamp: `IRON` as a big-endian u32 —
     /// the SQLite analogue of the file store's magic. A SQLite database
     /// that is not a heap store fails closed at open instead of being
@@ -324,6 +553,8 @@ impl SqliteHeapStore {
     // Fixture-only discriminator. An older ordinary heap reader must
     // refuse the file before it can overlook the native publication rows.
     const PUBLICATION_FIXTURE_ID: i32 = i32::from_be_bytes(*b"M3T1");
+
+    const INDEXED_PUBLICATION_ID: i32 = i32::from_be_bytes(*b"M4P1");
 
     const TRIAL_MAP_ID: i32 = i32::from_be_bytes(*b"M4T1");
 
@@ -360,7 +591,9 @@ impl SqliteHeapStore {
         } else {
             Self::APPLICATION_ID
         };
-        if (trial_maps || app_id == Self::TRIAL_MAP_ID) && app_id != expected_app_id {
+        if (trial_maps || matches!(app_id, Self::TRIAL_MAP_ID | Self::INDEXED_PUBLICATION_ID))
+            && app_id != expected_app_id
+        {
             return Err(StoreError::Unsupported("incompatible native Map open mode"));
         }
         if app_id == 0 {
@@ -396,7 +629,7 @@ impl SqliteHeapStore {
 
         if trial_maps {
             let manifest = Self::stored_manifest(&conn)?.ok_or(StoreError::Empty)?;
-            trial_map::check_format(&conn, &manifest)?;
+            trial_map::check_format(&conn, &manifest, &trial_map::trial_signature(), false)?;
         } else if trial_map::has_layout(&conn)? {
             return Err(StoreError::Unsupported("legacy open of native Map fixture"));
         }
@@ -480,7 +713,7 @@ impl SqliteHeapStore {
                 return Err(StoreError::Unsupported("incompatible native Map open mode"));
             }
             let manifest = Self::stored_manifest(&conn)?.ok_or(StoreError::Empty)?;
-            trial_map::check_format(&conn, &manifest)?;
+            trial_map::check_format(&conn, &manifest, &trial_map::trial_signature(), false)?;
             conn.execute_batch("PRAGMA foreign_keys=ON")
                 .map_err(sql_err)?;
             return Ok(SqliteHeapStore {
@@ -493,66 +726,9 @@ impl SqliteHeapStore {
                 trial_lease: RefCell::default(),
             });
         }
-        conn.execute_batch(
-            "PRAGMA foreign_keys=ON;
-             CREATE TABLE IF NOT EXISTS meta (
-               key   TEXT PRIMARY KEY,
-               value BLOB NOT NULL
-             );
-             CREATE TABLE IF NOT EXISTS slot_pages (
-               page  INTEGER PRIMARY KEY,
-               bytes BLOB NOT NULL
-             );
-             CREATE TABLE IF NOT EXISTS chunk_exts (
-               ext   INTEGER PRIMARY KEY,
-               bytes BLOB NOT NULL
-             );
-             CREATE TABLE IF NOT EXISTS small_state (
-               name  TEXT PRIMARY KEY,
-               bytes BLOB NOT NULL
-             );
-             -- Page-edge summaries (store seam phase 6): the sorted
-             -- outgoing page targets per slot page, as big-endian u32s.
-             CREATE TABLE IF NOT EXISTS page_edges (
-               page    INTEGER PRIMARY KEY,
-               targets BLOB NOT NULL
-             );
-             -- Free-list segments (store seam phase 9): big-endian u32
-             -- entries.
-             CREATE TABLE IF NOT EXISTS free_segs (
-               seg   INTEGER PRIMARY KEY,
-               bytes BLOB NOT NULL
-             );
-             -- One row set per side-table ledger row, populated as the
-             -- Pending atoms land paired with their store rows (design
-             -- § Side tables: the ledger governs the schema).
-             CREATE TABLE IF NOT EXISTS side_tables (
-               name  TEXT NOT NULL,
-               key   BLOB NOT NULL,
-               bytes BLOB NOT NULL,
-               PRIMARY KEY (name, key)
-             );
-             -- Normalized page-edge pairs (the query-driven GC layer,
-             -- store seam phase 10): one row per (target, page) edge,
-             -- DERIVED from page_edges — rebuildable —
-             -- maintained in the same commit transaction. Open trusts
-             -- it while meta.edge_pairs_epoch names the committed
-             -- epoch, so an edit here that leaves that marker in place
-             -- is trusted by the collectors that read it. The primary
-             -- key answers \"which pages reference target?\" (the
-             -- reverse index no blob encoding can); the page index
-             -- answers forward adjacency, which is what lets
-             -- reachability run as a recursive CTE inside SQLite
-             -- instead of reifying the whole edge set into Rust.
-             CREATE TABLE IF NOT EXISTS edge_pairs (
-               target INTEGER NOT NULL,
-               page   INTEGER NOT NULL,
-               PRIMARY KEY (target, page)
-             ) WITHOUT ROWID;
-             CREATE INDEX IF NOT EXISTS edge_pairs_by_page
-               ON edge_pairs (page);",
-        )
-        .map_err(sql_err)?;
+        conn.execute_batch("PRAGMA foreign_keys=ON")
+            .map_err(sql_err)?;
+        Self::create_heap_layout(&conn)?;
         // Fail closed on an unsupported schema BEFORE the derived-table
         // rebuild below can write anything: a store this build cannot
         // use — too new to decode, or too old to migrate — must be
@@ -609,6 +785,68 @@ impl SqliteHeapStore {
             trial_accesses: RefCell::default(),
             trial_lease: RefCell::default(),
         })
+    }
+
+    fn create_heap_layout(conn: &Connection) -> Result<(), StoreError> {
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS meta (
+               key   TEXT PRIMARY KEY,
+               value BLOB NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS slot_pages (
+               page  INTEGER PRIMARY KEY,
+               bytes BLOB NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS chunk_exts (
+               ext   INTEGER PRIMARY KEY,
+               bytes BLOB NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS small_state (
+               name  TEXT PRIMARY KEY,
+               bytes BLOB NOT NULL
+             );
+             -- Page-edge summaries (store seam phase 6): the sorted
+             -- outgoing page targets per slot page, as big-endian u32s.
+             CREATE TABLE IF NOT EXISTS page_edges (
+               page    INTEGER PRIMARY KEY,
+               targets BLOB NOT NULL
+             );
+             -- Free-list segments (store seam phase 9): big-endian u32
+             -- entries.
+             CREATE TABLE IF NOT EXISTS free_segs (
+               seg   INTEGER PRIMARY KEY,
+               bytes BLOB NOT NULL
+             );
+             -- One row set per side-table ledger row, populated as the
+             -- Pending atoms land paired with their store rows (design
+             -- § Side tables: the ledger governs the schema).
+             CREATE TABLE IF NOT EXISTS side_tables (
+               name  TEXT NOT NULL,
+               key   BLOB NOT NULL,
+               bytes BLOB NOT NULL,
+               PRIMARY KEY (name, key)
+             );
+             -- Normalized page-edge pairs (the query-driven GC layer,
+             -- store seam phase 10): one row per (target, page) edge,
+             -- DERIVED from page_edges — rebuildable —
+             -- maintained in the same commit transaction. Open trusts
+             -- it while meta.edge_pairs_epoch names the committed
+             -- epoch, so an edit here that leaves that marker in place
+             -- is trusted by the collectors that read it. The primary
+             -- key answers \"which pages reference target?\" (the
+             -- reverse index no blob encoding can); the page index
+             -- answers forward adjacency, which is what lets
+             -- reachability run as a recursive CTE inside SQLite
+             -- instead of reifying the whole edge set into Rust.
+             CREATE TABLE IF NOT EXISTS edge_pairs (
+               target INTEGER NOT NULL,
+               page   INTEGER NOT NULL,
+               PRIMARY KEY (target, page)
+             ) WITHOUT ROWID;
+             CREATE INDEX IF NOT EXISTS edge_pairs_by_page
+               ON edge_pairs (page);",
+        )
+        .map_err(sql_err)
     }
 
     /// Rebuild `edge_pairs` from the `page_edges` rows. Open runs this
@@ -863,6 +1101,9 @@ impl HeapStore for SqliteHeapStore {
     }
 
     fn manifest(&self) -> Result<StoreManifest, StoreError> {
+        if self.indexed_publication().is_some() && self.trial_slot_count == 0 {
+            return Err(StoreError::Empty);
+        }
         Self::stored_manifest(&self.conn)?.ok_or(StoreError::Empty)
     }
 
@@ -880,10 +1121,6 @@ impl HeapStore for SqliteHeapStore {
         to: &StoreManifest,
         small: &[u8],
     ) -> Result<(), StoreError> {
-        let tx = self
-            .conn
-            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-            .map_err(sql_err)?;
         if self.trial_maps {
             return Err(StoreError::Unsupported("migration of a native Map fixture"));
         }
@@ -892,6 +1129,10 @@ impl HeapStore for SqliteHeapStore {
                 "migration of a native publication store",
             ));
         }
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(sql_err)?;
         let durable = Self::stored_manifest(&tx)?.ok_or(StoreError::Empty)?;
         check_migration_baseline(&durable, from)?;
         // The section table's DDL bounds the ids at its roster: a store
@@ -1356,7 +1597,12 @@ impl HeapStore for SqliteHeapStore {
     ) -> Result<PublicationMetadata, StoreError> {
         self.check_publication_mode(profile)?;
         let read = self.conn.unchecked_transaction().map_err(sql_err)?;
-        let metadata = publication::read_current_metadata(&read, profile)?;
+        let metadata = if self.indexed_publication().is_some() {
+            let manifest = Self::stored_manifest(&read)?.ok_or(StoreError::Empty)?;
+            Self::read_indexed_metadata_at(&read, &manifest, profile)?
+        } else {
+            publication::read_current_metadata(&read, profile)?
+        };
         read.commit().map_err(sql_err)?;
         Ok(metadata)
     }
@@ -1372,6 +1618,22 @@ impl HeapStore for SqliteHeapStore {
         Ok(snapshot)
     }
 
+    fn read_publication_batch(
+        &self,
+        profile: PublicationProfile,
+        head: PublicationHead,
+    ) -> Result<Option<PendingBatch>, StoreError> {
+        if self.indexed_publication().is_some() {
+            self.read_indexed_publication_batch(profile, head)
+        } else {
+            Ok(self
+                .read_publication(profile)?
+                .pending
+                .into_iter()
+                .find(|batch| batch.proof.committed == head))
+        }
+    }
+
     fn dispose_publication(
         &mut self,
         profile: PublicationProfile,
@@ -1380,18 +1642,30 @@ impl HeapStore for SqliteHeapStore {
         transaction: &[u8],
     ) -> Result<(), StoreError> {
         self.check_publication_mode(profile)?;
+        let indexed = self.indexed_publication().is_some();
+        if indexed {
+            Self::check_indexed_transaction(transaction)?;
+        }
         let tx = self
             .conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(sql_err)?;
         let result = (|| {
             let manifest = Self::stored_manifest(&tx)?.ok_or(StoreError::Empty)?;
-            let metadata = publication::read_metadata(&tx)?.ok_or(StoreError::Unsupported(
-                "legacy store has no native publication state",
-            ))?;
+            let metadata = if indexed {
+                Self::read_indexed_metadata_at(&tx, &manifest, profile)?
+            } else {
+                publication::read_metadata(&tx)?.ok_or(StoreError::Unsupported(
+                    "legacy store has no native publication state",
+                ))?
+            };
             metadata.check_checkpoint(manifest.token, manifest.cranks)?;
             let next = metadata.dispose(profile, expected, batch, transaction)?;
-            publication::delete_batch(&tx, batch)?;
+            if indexed {
+                publication::delete_indexed_batch(&tx, batch)?;
+            } else {
+                publication::delete_batch(&tx, batch)?;
+            }
             publication::write_metadata(&tx, &next)?;
             Ok(())
         })();
@@ -1400,6 +1674,104 @@ impl HeapStore for SqliteHeapStore {
 }
 
 impl SqliteHeapStore {
+    /// Read one pending batch by exact commit identity without walking the backlog.
+    pub fn read_indexed_publication_batch(
+        &self,
+        profile: PublicationProfile,
+        head: PublicationHead,
+    ) -> Result<Option<PendingBatch>, StoreError> {
+        if self.indexed_publication() != Some(profile) {
+            return Err(StoreError::Unsupported(
+                "incompatible indexed publication open mode",
+            ));
+        }
+        let read = self.conn.unchecked_transaction().map_err(sql_err)?;
+        let manifest = Self::stored_manifest(&read)?.ok_or(StoreError::Empty)?;
+        let metadata = Self::read_indexed_metadata_at(&read, &manifest, profile)?;
+        if head.revision > metadata.head.revision {
+            return Err(StoreError::Unsupported(
+                "indexed publication batch is ahead of the head",
+            ));
+        }
+        let batch = publication::read_batch(&read, head)?;
+        if let (Some(pending), Some(proof)) = (&batch, metadata.last_proof) {
+            if proof.committed.revision == head.revision && pending.proof != proof {
+                return Err(StoreError::Unsupported(
+                    "indexed publication batch disagrees with latest proof",
+                ));
+            }
+        }
+        read.commit().map_err(sql_err)?;
+        Ok(batch)
+    }
+
+    fn read_indexed_metadata_at(
+        conn: &Connection,
+        manifest: &StoreManifest,
+        profile: PublicationProfile,
+    ) -> Result<PublicationMetadata, StoreError> {
+        let metadata = publication::read_indexed_metadata(conn)?.ok_or(StoreError::Unsupported(
+            "missing indexed publication metadata",
+        ))?;
+        metadata.check_profile(profile)?;
+        metadata.check_checkpoint(manifest.token, manifest.cranks)?;
+        Self::check_indexed_transaction(&metadata.transaction)?;
+
+        let checkpoints = manifest
+            .epoch
+            .checked_sub(1)
+            .ok_or(StoreError::Unsupported("indexed publication epoch is zero"))?;
+        let bad_head = StoreError::Unsupported("indexed publication proof/head mismatch");
+        if checkpoints > metadata.frontier || (checkpoints == 0) != (metadata.frontier == 0) {
+            return Err(bad_head);
+        }
+        let Some(publication) = metadata.last_proof else {
+            return Ok(metadata);
+        };
+        let revision = publication.committed.revision;
+        if revision < checkpoints {
+            return Err(bad_head);
+        }
+        if let Some(disposition) = metadata.last_disposition {
+            if disposition.committed.revision == revision {
+                return Err(bad_head);
+            }
+            if disposition.committed.revision > revision {
+                if disposition.committed != metadata.head {
+                    return Err(bad_head);
+                }
+                let state = PublicationSnapshot {
+                    metadata,
+                    pending: Vec::new(),
+                };
+                return if state.reconcile_disposition(
+                    disposition.expected,
+                    disposition.batch,
+                    &state.transaction,
+                    false,
+                ) == Reconciliation::Committed
+                {
+                    Ok(state.metadata)
+                } else {
+                    Err(bad_head)
+                };
+            }
+        }
+        if publication.committed != metadata.head {
+            return Err(bad_head);
+        }
+        Ok(metadata)
+    }
+
+    fn check_indexed_transaction(transaction: &[u8]) -> Result<(), StoreError> {
+        if transaction.len() > INDEXED_PUBLICATION_MAX_TRANSACTION_BYTES {
+            return Err(StoreError::Unsupported(
+                "indexed publication transaction limit",
+            ));
+        }
+        Ok(())
+    }
+
     fn check_publication_mode(&self, profile: PublicationProfile) -> Result<(), StoreError> {
         if self.publication_profile != Some(profile) {
             return Err(StoreError::Unsupported(
@@ -1428,6 +1800,21 @@ impl SqliteHeapStore {
             }
             None => {}
         }
+        let indexed_profile = self.indexed_publication();
+        if indexed_profile.is_some() {
+            match publication {
+                Some(PublicationCommit::Bootstrap { transaction, .. }) => {
+                    Self::check_indexed_transaction(transaction)?;
+                }
+                Some(PublicationCommit::Publish(request)) => {
+                    Self::check_indexed_transaction(&request.transaction)?;
+                    publication::check_indexed_outbox(&request.effects)?;
+                }
+                None => {}
+            }
+        }
+        let indexed_bootstrap = indexed_profile.is_some()
+            && matches!(publication, Some(PublicationCommit::Bootstrap { .. }));
         // IMMEDIATE: take the writer lock up front so a concurrent
         // commit serializes under busy_timeout instead of surfacing
         // SQLITE_BUSY_SNAPSHOT on the mid-transaction read-to-write
@@ -1439,16 +1826,91 @@ impl SqliteHeapStore {
             .map_err(sql_err)?;
         let mut next_trial_slot_count = self.trial_slot_count;
         let result = (|| {
-            let stored = Self::stored_manifest(&tx)?;
+            let reserved = indexed_bootstrap && self.trial_slot_count == 0;
+            let stored = if reserved {
+                let empty: bool = tx
+                    .query_row(
+                        "SELECT NOT EXISTS (SELECT 1 FROM sqlite_schema)",
+                        [],
+                        |row| row.get(0),
+                    )
+                    .map_err(sql_err)?;
+                let app_id: i32 = tx
+                    .query_row("PRAGMA application_id", [], |row| row.get(0))
+                    .map_err(sql_err)?;
+                if !empty || app_id != 0 {
+                    return Err(StoreError::Unsupported(
+                        "indexed bootstrap requires a reserved empty file",
+                    ));
+                }
+                None
+            } else {
+                Self::stored_manifest(&tx)?
+            };
             let admitted = verify(stored.as_ref())?;
             let (updates, retired) = admitted.trial_map_changes();
             let indexed_slots = admitted.indexed_slot_changes();
             let batch = admitted.batch();
-            if self.trial_maps {
-                ironhorse_snapshot::store::check_open_gates(
-                    &batch.manifest,
-                    &trial_map::trial_signature(),
+            if let Some(profile) = indexed_profile {
+                Self::check_indexed_envelope(&batch.manifest, profile)?;
+            }
+            let plan = if let Some(publication) = publication {
+                let metadata = if reserved {
+                    None
+                } else if let (Some(profile), Some(manifest)) = (indexed_profile, stored.as_ref()) {
+                    Some(Self::read_indexed_metadata_at(&tx, manifest, profile)?)
+                } else {
+                    publication::read_metadata(&tx)?
+                };
+                match (publication, stored.as_ref()) {
+                    (PublicationCommit::Bootstrap { .. }, Some(manifest)) => {
+                        return Err(StoreError::NotEmpty {
+                            epoch: manifest.epoch,
+                        });
+                    }
+                    (PublicationCommit::Publish(request), Some(manifest)) => {
+                        if let Some(metadata) = &metadata {
+                            metadata.check_checkpoint(manifest.token, manifest.cranks)?;
+                        }
+                        let pending = if indexed_profile.is_some() {
+                            publication::indexed_marker_pending(&tx, &request.id)?
+                        } else {
+                            publication::marker_pending(&tx, &request.id)?
+                        };
+                        if pending {
+                            return Err(StoreError::Unsupported(
+                                "reuse of a native publication marker",
+                            ));
+                        }
+                    }
+                    _ => {}
+                }
+                Some(publication.plan(metadata.as_ref(), &batch.manifest)?)
+            } else {
+                None
+            };
+            if indexed_bootstrap {
+                if let Some(manifest) = &stored {
+                    return Err(StoreError::NotEmpty {
+                        epoch: manifest.epoch,
+                    });
+                }
+                Self::create_heap_layout(&tx)?;
+                trial_map::create_layout(&tx)?;
+                publication::create_marker_index(&tx)?;
+                trial_map::seed_slot_pages(&tx, &batch.slot_pages)?;
+                trial_map::sync_free_slots(
+                    &tx,
+                    &batch.free_segs,
+                    0,
+                    batch.manifest.free_len,
+                    batch.manifest.slot_count,
                 )?;
+                next_trial_slot_count = batch.manifest.slot_count;
+            } else if self.trial_maps {
+                let signature = indexed_profile
+                    .map_or_else(trial_map::trial_signature, indexed_publication_signature);
+                ironhorse_snapshot::store::check_open_gates(&batch.manifest, &signature)?;
                 let indexed_slots = indexed_slots.ok_or(StoreError::Unsupported(
                     "native Map fixture requires an attached indexed checkpoint",
                 ))?;
@@ -1456,8 +1918,12 @@ impl SqliteHeapStore {
                 counts.slot_record_update_attempts += indexed_slots.len() as u64;
                 self.trial_counts.set(counts);
                 trial_map::record_write_attempt(&self.trial_counts, updates, retired);
-                trial_map::retire(&tx, retired)?;
-                trial_map::update(&tx, updates)?;
+                if !retired.is_empty() {
+                    trial_map::retire(&tx, retired)?;
+                }
+                if !updates.is_empty() {
+                    trial_map::update(&tx, updates)?;
+                }
                 trial_map::sync_slot_records(
                     &tx,
                     indexed_slots,
@@ -1477,30 +1943,6 @@ impl SqliteHeapStore {
                     "indexed Map changes on legacy store",
                 ));
             }
-            let plan = if let Some(publication) = publication {
-                let metadata = publication::read_metadata(&tx)?;
-                match (publication, stored.as_ref()) {
-                    (PublicationCommit::Bootstrap { .. }, Some(manifest)) => {
-                        return Err(StoreError::NotEmpty {
-                            epoch: manifest.epoch,
-                        });
-                    }
-                    (PublicationCommit::Publish(request), Some(manifest)) => {
-                        if let Some(metadata) = &metadata {
-                            metadata.check_checkpoint(manifest.token, manifest.cranks)?;
-                        }
-                        if publication::marker_pending(&tx, &request.id)? {
-                            return Err(StoreError::Unsupported(
-                                "reuse of a native publication marker",
-                            ));
-                        }
-                    }
-                    _ => {}
-                }
-                Some(publication.plan(metadata.as_ref(), &batch.manifest)?)
-            } else {
-                None
-            };
             let pages = slot_page_count(batch.manifest.slot_count);
             let exts = chunk_extent_count(batch.manifest.chunk_len);
 
@@ -1628,7 +2070,12 @@ impl SqliteHeapStore {
             if stored.is_none() {
                 // Initial sparse writes require all sections, so framing here is
                 // bounded by the initial full snapshot, never a warmed checkpoint.
-                let small = ironhorse_snapshot::store_sections::merge_framed(None, batch)?;
+                let mut small = ironhorse_snapshot::store_sections::merge_framed(None, batch)?;
+                if indexed_bootstrap {
+                    let mut state = ironhorse_snapshot::SmallState::decode(&small)?;
+                    trial_map::seed_maps(&tx, &mut state)?;
+                    small = state.encode();
+                }
                 write_small_state(&tx, batch.manifest.store_schema, &small)?;
             } else {
                 let updates = ironhorse_snapshot::store_sections::batch_updates(batch)?;
@@ -1646,10 +2093,36 @@ impl SqliteHeapStore {
                 }
                 publication::write_metadata(&tx, &metadata)?;
             }
+            if indexed_profile.is_some() {
+                Self::check_indexed_layout(&tx)?;
+                let generation = indexed_publication_generation(&batch.manifest);
+                tx.execute(
+                    "INSERT INTO meta (key, value) VALUES (?1, ?2)
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    params![INDEXED_PUBLICATION_GENERATION, &generation[..]],
+                )
+                .map_err(sql_err)?;
+            }
+            if indexed_bootstrap {
+                tx.pragma_update(None, "application_id", Self::INDEXED_PUBLICATION_ID)
+                    .map_err(sql_err)?;
+            }
             Ok(())
         })();
         if publication.is_some() {
-            finish_publication_transaction(tx, result)
+            let finished = finish_publication_transaction(tx, result);
+            if finished.is_ok() {
+                self.trial_slot_count = next_trial_slot_count;
+            } else if indexed_profile.is_some()
+                && matches!(finished, Err(StoreError::PublicationUncertain(_)))
+            {
+                // The writer has settled. Refresh only the cached geometry
+                // if the acknowledgement was lost after the durable write.
+                if let Ok(Some(manifest)) = Self::stored_manifest(&self.conn) {
+                    self.trial_slot_count = manifest.slot_count;
+                }
+            }
+            finished
         } else {
             result?;
             tx.commit().map_err(sql_err)?;

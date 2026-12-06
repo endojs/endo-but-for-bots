@@ -5,25 +5,35 @@
 
 use ironhorse_compile::{compile_atoms_goal, Goal};
 use ironhorse_snapshot::machine::{
-    begin_publication_store_session, checkpoint_publication_to_store, resume_publication_at,
-    resume_publication_machine_from_store, StoreSession,
+    begin_publication_store_session, catch_store_fault, checkpoint_publication_to_store,
+    resume_indexed_publication_at, resume_publication_at, StoreSession,
 };
 use ironhorse_snapshot::publication::{
     Effect, PublicationHead, PublicationId, PublicationMetadata, PublicationProfile,
     PublicationRequest, PublicationSnapshot, Reconciliation,
 };
-use ironhorse_snapshot::store::{HeapStore, StoreError, STORE_SCHEMA_VERSION};
+use ironhorse_snapshot::store::{
+    HeapStore, StoreError, INDEXED_PUBLICATION_MAX_FREE_ENTRIES,
+    INDEXED_PUBLICATION_MAX_MAP_HEADERS, INDEXED_PUBLICATION_MAX_OUTPUT_BYTES,
+    INDEXED_PUBLICATION_MAX_OUTPUT_RECORDS, INDEXED_PUBLICATION_MAX_SMALL_BYTES,
+    INDEXED_PUBLICATION_MAX_TRANSACTION_BYTES, STORE_SCHEMA_VERSION,
+};
 use ironhorse_snapshot::{Signature, Version};
 use ironhorse_vm::{
-    cost_table, parse_symbols, DeliveryControl, DeliveryError, DeliveryLimits, DeliveryOutcome,
-    DeliveryQuota, DeliveryReceipt, Halt, Interp, MATH_PROVIDER,
+    cost_table, parse_symbols, DeliveryCompletion, DeliveryControl, DeliveryError, DeliveryLimits,
+    DeliveryOutcome, DeliveryQuota, DeliveryReceipt, Halt, Interp, MATH_PROVIDER,
 };
 use sha2::{Digest, Sha256};
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 const SLOTS: u32 = 1_000_000;
 const CHUNKS: usize = 256 * 1024 * 1024;
+const INDEXED_SLOTS: u32 = 16_000_000;
+const INDEXED_CHUNKS: usize = 512 * 1024 * 1024;
+const INITIALIZER_DISPATCHES: u64 = 1 << 30;
 const MAX_FUEL: u64 = u64::MAX >> 16;
 
 /// Admission and retention limits for one unpublished group. Changing a limit
@@ -104,6 +114,7 @@ impl Entry {
 /// An immutable catalog built by the trusted fixture owner before boot.
 pub struct Program {
     boot: Entry,
+    initializer: Option<Entry>,
     entries: BTreeMap<String, Entry>,
     tag: u32,
     identity: PublicationProfile,
@@ -114,10 +125,33 @@ impl Program {
         Self::compile_for_schedule(scripts, tag, env!("IH_M3_SCHEDULE"))
     }
 
+    /// Compile a separate M4P1 catalog and its private, one-time initializer.
+    pub fn compile_indexed(
+        scripts: &[(&str, &str)],
+        tag: u32,
+        initializer: &str,
+    ) -> Result<Self, Error> {
+        Self::compile_profile(
+            scripts,
+            tag,
+            env!("IH_M3_SCHEDULE"),
+            Some(Entry::compile(initializer)?),
+        )
+    }
+
     fn compile_for_schedule(
         scripts: &[(&str, &str)],
         tag: u32,
         schedule: &str,
+    ) -> Result<Self, Error> {
+        Self::compile_profile(scripts, tag, schedule, None)
+    }
+
+    fn compile_profile(
+        scripts: &[(&str, &str)],
+        tag: u32,
+        schedule: &str,
+        initializer: Option<Entry>,
     ) -> Result<Self, Error> {
         let boot = Entry::compile("lockdown();")?;
         let mut entries = BTreeMap::new();
@@ -129,6 +163,24 @@ impl Program {
         }
         let mut hash = Sha256::new();
         hash.update(b"IH-M3-1/strict-Script/lockdown/no-compiler/emit-u32/16.16-floor");
+        if let Some(seed) = &initializer {
+            hash.update(b"IH-M4P-1");
+            hash.update((INDEXED_PUBLICATION_MAX_TRANSACTION_BYTES as u64).to_be_bytes());
+            hash.update((INDEXED_PUBLICATION_MAX_OUTPUT_BYTES as u64).to_be_bytes());
+            hash.update((INDEXED_PUBLICATION_MAX_OUTPUT_RECORDS as u64).to_be_bytes());
+            hash.update(INDEXED_SLOTS.to_be_bytes());
+            hash.update((INDEXED_CHUNKS as u64).to_be_bytes());
+            hash.update(MAX_FUEL.to_be_bytes());
+            hash.update(INITIALIZER_DISPATCHES.to_be_bytes());
+            hash.update(INDEXED_PUBLICATION_MAX_FREE_ENTRIES.to_be_bytes());
+            hash.update((INDEXED_PUBLICATION_MAX_SMALL_BYTES as u64).to_be_bytes());
+            hash.update((INDEXED_PUBLICATION_MAX_MAP_HEADERS as u64).to_be_bytes());
+            field(
+                &mut hash,
+                include_bytes!("../../engine/spec/nodes/native-durable-map.md"),
+            );
+            seed.bind(&mut hash);
+        }
         hash.update(tag.to_be_bytes());
         hash.update(SLOTS.to_be_bytes());
         hash.update((CHUNKS as u64).to_be_bytes());
@@ -154,6 +206,7 @@ impl Program {
         }
         Ok(Self {
             boot,
+            initializer,
             entries,
             tag,
             identity: hash.finalize().into(),
@@ -175,17 +228,74 @@ impl Program {
         hash.finalize().into()
     }
 
+    fn arena(&self) -> (u32, usize) {
+        if self.initializer.is_some() {
+            (INDEXED_SLOTS, INDEXED_CHUNKS)
+        } else {
+            (SLOTS, CHUNKS)
+        }
+    }
+
+    fn arena_units(&self) -> u128 {
+        let (slots, chunks) = self.arena();
+        u128::from(slots) * u128::from(Version::current().slot_width) + chunks as u128
+    }
+
+    fn signature(&self, profile: PublicationProfile) -> Signature {
+        let domain = if self.initializer.is_some() {
+            "IH-M4P-1"
+        } else {
+            "IH-M3-1"
+        };
+        Signature::new(format!("{domain}/{}", hex::encode(profile)))
+    }
+
+    fn apply_arena_ceilings(&self, vm: &mut Interp) -> Result<(), Error> {
+        let (slots, chunks) = self.arena();
+        if vm.slots().capacity() > slots || vm.chunks().byte_size() > chunks {
+            return Err(Error::Rejected("history exceeds native delivery ceilings"));
+        }
+        vm.set_slot_ceiling(slots)
+            .map_err(|_| Error::Engine("slot ceiling"))?;
+        vm.set_chunk_ceiling(chunks)
+            .map_err(|_| Error::Engine("chunk ceiling"))?;
+        Ok(())
+    }
+
     fn boot(&self) -> Result<Interp, Error> {
         let mut vm = Interp::new();
-        vm.set_slot_ceiling(SLOTS)
-            .map_err(|_| Error::Engine("slot ceiling"))?;
-        vm.set_chunk_ceiling(CHUNKS)
-            .map_err(|_| Error::Engine("chunk ceiling"))?;
+        self.apply_arena_ceilings(&mut vm)?;
         vm.link_intrinsics(&parse_symbols(&self.boot.symbols));
         vm.install_native_delivery_emit(self.tag)
             .map_err(|_| Error::Engine("emit binding"))?;
         if !vm.run(&self.boot.code).completed || !vm.is_quiescent() {
             return Err(Error::Engine("lockdown"));
+        }
+        if let Some(seed) = &self.initializer {
+            let code = vm
+                .relink_native_delivery(&seed.code, &parse_symbols(&seed.symbols))
+                .map_err(|_| Error::Rejected("indexed initializer relink failed"))?;
+            let outcome = vm
+                .run_native_delivery_controlled(
+                    code.into(),
+                    DeliveryLimits {
+                        fuel: MAX_FUEL,
+                        max_output_records: 0,
+                        max_output_bytes: 0,
+                    },
+                    DeliveryControl {
+                        max_dispatches: Some(INITIALIZER_DISPATCHES),
+                        ..DeliveryControl::default()
+                    },
+                )
+                .map_err(|_| Error::Rejected("indexed initializer failed"))?;
+            if outcome.completion != DeliveryCompletion::Return
+                || !outcome.outputs.is_empty()
+                || !vm.is_quiescent()
+                || vm.has_pending_jobs()
+            {
+                return Err(Error::Rejected("indexed initializer must complete quietly"));
+            }
         }
         Ok(vm)
     }
@@ -218,8 +328,12 @@ enum Submitted {
     Dispose(PublicationHead, Vec<u8>),
 }
 
+type Attach<S> =
+    fn(Rc<RefCell<S>>, &Signature, &PublicationMetadata) -> Result<StoreSession, StoreError>;
+
 pub struct DeliveryMachine<S> {
-    store: S,
+    store: Rc<RefCell<S>>,
+    attach: Option<Attach<S>>,
     program: Program,
     limits: Limits,
     profile: PublicationProfile,
@@ -231,23 +345,21 @@ pub struct DeliveryMachine<S> {
     submitted: Option<Submitted>,
 }
 
-fn arena_units() -> u128 {
-    u128::from(SLOTS) * u128::from(Version::current().slot_width) + CHUNKS as u128
-}
-
-fn signature(profile: PublicationProfile) -> Signature {
-    Signature::new(format!("IH-M3-1/{}", hex::encode(profile)))
-}
-
 fn execute(
-    vm: &mut Interp,
+    session: &mut StoreSession,
+    indexed: bool,
     entry: &Entry,
     limits: DeliveryLimits,
     control: DeliveryControl,
 ) -> Result<DeliveryOutcome, Error> {
-    let execution = vm
-        .relink_native_delivery(&entry.code, &parse_symbols(&entry.symbols))
-        .and_then(|code| vm.run_native_delivery_controlled(code.into(), limits, control));
+    let names = parse_symbols(&entry.symbols);
+    let execution = if indexed {
+        session.run_indexed_delivery(&entry.code, &names, limits, control)?
+    } else {
+        let vm = session.machine_mut();
+        vm.relink_native_delivery(&entry.code, &names)
+            .and_then(|code| vm.run_native_delivery_controlled(code.into(), limits, control))
+    };
     match execution {
         Err(DeliveryError::DispatchLimit { .. }) => Err(Error::Engine("dispatch bound exceeded")),
         Err(DeliveryError::Cancelled) => Err(Error::Cancelled),
@@ -281,78 +393,214 @@ fn execute(
     }
 }
 
-impl<S: HeapStore> DeliveryMachine<S> {
-    pub fn create(
-        mut store: S,
+impl<S: HeapStore + 'static> DeliveryMachine<S> {
+    /// Bootstrap an M4P1 history on either the resident oracle or an indexed store.
+    pub fn create_indexed(
+        store: S,
         program: Program,
         limits: Limits,
         transaction: &[u8],
     ) -> Result<Self, Error> {
+        Self::create_with(
+            store,
+            program,
+            limits,
+            transaction,
+            Some(resume_indexed_publication_at::<S>),
+        )
+    }
+
+    /// Reopen an existing M4P1 history with its exact catalog and limits.
+    pub fn resume_indexed(store: S, program: Program, limits: Limits) -> Result<Self, Error> {
+        Self::resume_with(
+            store,
+            program,
+            limits,
+            Some(resume_indexed_publication_at::<S>),
+        )
+    }
+}
+
+impl<S: HeapStore> DeliveryMachine<S> {
+    pub fn create(
+        store: S,
+        program: Program,
+        limits: Limits,
+        transaction: &[u8],
+    ) -> Result<Self, Error> {
+        Self::create_with(store, program, limits, transaction, None)
+    }
+
+    pub fn resume(store: S, program: Program, limits: Limits) -> Result<Self, Error> {
+        Self::resume_with(store, program, limits, None)
+    }
+
+    fn check_trial_limits(
+        program: &Program,
+        limits: Limits,
+        transaction: &[u8],
+    ) -> Result<(), Error> {
+        if program.initializer.is_some() {
+            if limits.max_output_records > INDEXED_PUBLICATION_MAX_OUTPUT_RECORDS
+                || limits.max_output_bytes > INDEXED_PUBLICATION_MAX_OUTPUT_BYTES
+            {
+                return Err(Error::Rejected("indexed outbox capacity"));
+            }
+            if transaction.len() > INDEXED_PUBLICATION_MAX_TRANSACTION_BYTES {
+                return Err(Error::Capacity("indexed transaction bytes"));
+            }
+        }
+        Ok(())
+    }
+
+    fn select_attachment(
+        store: &S,
+        program: &Program,
+        indexed: Option<Attach<S>>,
+    ) -> Result<Option<Attach<S>>, Error> {
+        if program.initializer.is_some() != indexed.is_some() {
+            return Err(Error::Rejected(
+                "wrong native delivery entry point for program",
+            ));
+        }
+        match (indexed, store.supports_slot_records()) {
+            (None, false) => Ok(None),
+            (Some(_), false) if store.supports_resident_publication_oracle() => Ok(None),
+            (Some(attach), true) if store.is_publication_store()? => Ok(Some(attach)),
+            _ => Err(Error::Rejected("incompatible native delivery store mode")),
+        }
+    }
+
+    fn create_with(
+        mut store: S,
+        program: Program,
+        limits: Limits,
+        transaction: &[u8],
+        indexed: Option<Attach<S>>,
+    ) -> Result<Self, Error> {
+        Self::check_trial_limits(&program, limits, transaction)?;
+        let attach = Self::select_attachment(&store, &program, indexed)?;
         let profile = program.profile_for(limits);
         let session = begin_publication_store_session(
             program.boot()?,
-            &signature(profile),
+            &program.signature(profile),
             &mut store,
             profile,
             transaction,
         )
         .map_err(|(_, error)| Error::Store(error))?;
-        let snapshot = store.read_publication_metadata(profile)?;
-        Self::open(store, program, limits, session, snapshot)
+        let bootstrap = if attach.is_some() {
+            drop(session);
+            None
+        } else {
+            Some(session)
+        };
+        Self::open(store, program, limits, attach, bootstrap)
     }
 
-    pub fn resume(store: S, program: Program, limits: Limits) -> Result<Self, Error> {
-        let profile = program.profile_for(limits);
-        let (session, snapshot) =
-            resume_publication_machine_from_store(&store, &signature(profile), profile)?;
-        Self::open(store, program, limits, session, snapshot)
+    fn resume_with(
+        store: S,
+        program: Program,
+        limits: Limits,
+        indexed: Option<Attach<S>>,
+    ) -> Result<Self, Error> {
+        Self::check_trial_limits(&program, limits, &[])?;
+        let attach = Self::select_attachment(&store, &program, indexed)?;
+        Self::open(store, program, limits, attach, None)
     }
 
     fn open(
         store: S,
         program: Program,
         limits: Limits,
-        session: StoreSession,
-        snapshot: PublicationMetadata,
+        attach: Option<Attach<S>>,
+        bootstrap: Option<StoreSession>,
     ) -> Result<Self, Error> {
         let profile = program.profile_for(limits);
-        snapshot.check_profile(profile)?;
-        snapshot.check_heap(session.token())?;
-        if session.machine().native_delivery_emit_tag() != Some(program.tag) {
-            return Err(Error::Rejected("mismatched emit binding"));
-        }
-        if snapshot.frontier != session.cranks() {
-            return Err(Error::Engine("frontier mismatch"));
-        }
-        let usage = Self::baseline(&store, &snapshot)?;
-        Ok(Self {
-            store,
+        let snapshot = store.read_publication_metadata(profile)?;
+        let mut machine = Self {
+            store: Rc::new(RefCell::new(store)),
+            attach,
             program,
             limits,
             profile,
-            session: Some(session),
+            session: None,
             head: snapshot.head,
             frontier: snapshot.frontier,
             journal: Vec::new(),
-            usage,
+            usage: GroupUsage::default(),
             submitted: None,
-        })
+        };
+        let session = match bootstrap {
+            Some(session) => session,
+            None => machine.attach_at(&snapshot)?,
+        };
+        machine.adopt(session, &snapshot)?;
+        Ok(machine)
     }
 
-    // Price reconstruction separately from guest execution. Charge the encoded
-    // baseline, both consistent publication reads, and the bounded replay ledger.
-    fn baseline(store: &S, snapshot: &PublicationMetadata) -> Result<GroupUsage, Error> {
-        let manifest = store.manifest()?;
-        snapshot.check_heap(manifest.token)?;
-        let encoded = 1
-            + u128::from(manifest.chunk_len)
-            + u128::from(manifest.slot_count) * u128::from(manifest.version.slot_width)
-            + u128::from(manifest.free_len) * 4
-            + store.read_small_state()?.len() as u128;
-        // One full read and one validation pass. Reserve both arenas for
-        // materializing the interpreter, including boot/root reconstruction.
-        // Two control reads bracket the restore.
-        let units = 2 * encoded + arena_units() + 2 * (snapshot.transaction.len() as u128 + 512);
+    fn attach_at(&self, snapshot: &PublicationMetadata) -> Result<StoreSession, Error> {
+        let signature = self.program.signature(self.profile);
+        let mut session = match self.attach {
+            Some(attach) => attach(Rc::clone(&self.store), &signature, snapshot)?,
+            None => resume_publication_at(&*self.store.borrow(), &signature, snapshot)?,
+        };
+        if self.program.initializer.is_some() {
+            self.program.apply_arena_ceilings(session.machine_mut())?;
+        }
+        Ok(session)
+    }
+
+    fn check_session(
+        &self,
+        session: &StoreSession,
+        snapshot: &PublicationMetadata,
+    ) -> Result<(), Error> {
+        snapshot.check_profile(self.profile)?;
+        snapshot.check_checkpoint(session.token(), session.cranks())?;
+        if session.machine().native_delivery_emit_tag() != Some(self.program.tag) {
+            return Err(Error::Rejected("mismatched emit binding"));
+        }
+        Ok(())
+    }
+
+    fn adopt(
+        &mut self,
+        session: StoreSession,
+        snapshot: &PublicationMetadata,
+    ) -> Result<(), Error> {
+        self.check_session(&session, snapshot)?;
+        self.usage = self.baseline(snapshot)?;
+        self.head = snapshot.head;
+        self.frontier = snapshot.frontier;
+        self.session = Some(session);
+        Ok(())
+    }
+
+    // Price reconstruction separately from guest execution. The resident
+    // route charges the encoded baseline. Indexed attachment instead reserves
+    // from the admitted geometry without loading an inventory from the store.
+    fn baseline(&self, snapshot: &PublicationMetadata) -> Result<GroupUsage, Error> {
+        let arenas = self.program.arena_units();
+        let control = 2 * (snapshot.transaction.len() as u128 + 512);
+        let units = if self.attach.is_some() {
+            // Reserve scratch and selected bodies against the admitted arenas.
+            // Section decoding uses the independently bounded attachment data.
+            let sections = INDEXED_PUBLICATION_MAX_SMALL_BYTES as u128
+                + u128::from(INDEXED_PUBLICATION_MAX_FREE_ENTRIES) * 4
+                + INDEXED_PUBLICATION_MAX_MAP_HEADERS as u128 * 512;
+            3 * arenas + 2 * sections + control
+        } else {
+            let store = self.store.borrow();
+            let manifest = store.manifest()?;
+            snapshot.check_heap(manifest.token)?;
+            let encoded = 1
+                + u128::from(manifest.chunk_len)
+                + u128::from(manifest.slot_count) * u128::from(manifest.version.slot_width)
+                + u128::from(manifest.free_len) * 4
+                + store.read_small_state()?.len() as u128;
+            2 * encoded + arenas + control
+        };
         Ok(GroupUsage {
             recovery_reserve: units,
             ..GroupUsage::default()
@@ -364,8 +612,11 @@ impl<S: HeapStore> DeliveryMachine<S> {
     }
 
     /// Dropping a group, including by extracting its store, never publishes it.
-    pub fn into_store(self) -> S {
-        self.store
+    pub fn into_store(mut self) -> S {
+        self.session = None;
+        Rc::try_unwrap(self.store)
+            .unwrap_or_else(|_| panic!("store still attached after dropping delivery session"))
+            .into_inner()
     }
 
     fn ready(&self) -> Result<(), Error> {
@@ -380,29 +631,28 @@ impl<S: HeapStore> DeliveryMachine<S> {
 
     pub fn committed(&self) -> Result<PublicationSnapshot, Error> {
         self.ready()?;
-        Ok(self.store.read_publication(self.profile)?)
+        Ok(self.store.borrow().read_publication(self.profile)?)
+    }
+
+    /// Read the durable control envelope without enumerating pending output.
+    pub fn committed_metadata(&self) -> Result<PublicationMetadata, Error> {
+        self.ready()?;
+        Ok(self
+            .store
+            .borrow()
+            .read_publication_metadata(self.profile)?)
     }
 
     fn reset(&mut self) -> Result<(), Error> {
         self.session = None;
         self.journal.clear();
         self.usage = GroupUsage::default();
-        let (session, snapshot) = resume_publication_machine_from_store(
-            &self.store,
-            &signature(self.profile),
-            self.profile,
-        )?;
-        if snapshot.frontier != session.cranks() {
-            return Err(Error::Engine("frontier mismatch"));
-        }
-        if session.machine().native_delivery_emit_tag() != Some(self.program.tag) {
-            return Err(Error::Rejected("mismatched emit binding"));
-        }
-        self.head = snapshot.head;
-        self.frontier = snapshot.frontier;
-        self.usage = Self::baseline(&self.store, &snapshot)?;
-        self.session = Some(session);
-        Ok(())
+        let snapshot = self
+            .store
+            .borrow()
+            .read_publication_metadata(self.profile)?;
+        let session = self.attach_at(&snapshot)?;
+        self.adopt(session, &snapshot)
     }
 
     pub fn abort(&mut self) -> Result<(), Error> {
@@ -432,19 +682,21 @@ impl<S: HeapStore> DeliveryMachine<S> {
     fn replay(&mut self) -> Result<StoreSession, Error> {
         // Check the head before decoding *any* heap body. The new history
         // might be much larger than the one covered by this reservation.
-        let snapshot = self.store.read_publication_metadata(self.profile)?;
+        let snapshot = self
+            .store
+            .borrow()
+            .read_publication_metadata(self.profile)?;
         snapshot.check_head(self.head)?;
-        let mut session = resume_publication_at(&self.store, &signature(self.profile), &snapshot)?;
-        if session.machine().native_delivery_emit_tag() != Some(self.program.tag) {
-            return Err(Error::Rejected("mismatched emit binding"));
-        }
-        if snapshot.frontier != self.frontier || session.cranks() != self.frontier {
+        let mut session = self.attach_at(&snapshot)?;
+        self.check_session(&session, &snapshot)?;
+        if snapshot.frontier != self.frontier {
             return Err(Error::Engine("displaced frontier"));
         }
         for step in &self.journal {
             self.usage.replay_executions += 1;
             let replay = execute(
-                session.machine_mut(),
+                &mut session,
+                self.attach.is_some(),
                 &self.program.entries[&step.name],
                 step.limits,
                 DeliveryControl {
@@ -517,7 +769,8 @@ impl<S: HeapStore> DeliveryMachine<S> {
             max_output_bytes: self.limits.max_output_bytes - next.output_bytes,
         };
         let outcome = match execute(
-            self.session.as_mut().unwrap().machine_mut(),
+            self.session.as_mut().unwrap(),
+            self.attach.is_some(),
             entry,
             limits,
             control,
@@ -543,7 +796,7 @@ impl<S: HeapStore> DeliveryMachine<S> {
         // copying plus comparison of the entire permitted output.
         next.recovery_reserve += outcome.gross_raw.div_ceil(65536)
             + u128::from(outcome.dispatched)
-            + arena_units()
+            + self.program.arena_units()
             + u128::from(journal)
             + 2 * entry.code.len() as u128
             + (1 + u128::from(u16::MAX)) * entry.symbols.len() as u128
@@ -566,6 +819,7 @@ impl<S: HeapStore> DeliveryMachine<S> {
     /// transaction and supplies a fresh ID for every new attempt.
     pub fn publish(&mut self, id: PublicationId, transaction: &[u8]) -> Result<(), Error> {
         self.ready()?;
+        Self::check_trial_limits(&self.program, self.limits, transaction)?;
         if self.journal.is_empty() {
             return Err(Error::Rejected("empty group"));
         }
@@ -595,23 +849,29 @@ impl<S: HeapStore> DeliveryMachine<S> {
         };
         let session = self.session.as_mut().unwrap();
         session.set_cranks(self.frontier + self.usage.inputs);
-        let result = checkpoint_publication_to_store(
-            session,
-            &signature(self.profile),
-            &mut self.store,
-            &request,
-        );
+        let result = catch_store_fault(|| {
+            checkpoint_publication_to_store(
+                session,
+                &self.program.signature(self.profile),
+                &mut *self.store.borrow_mut(),
+                &request,
+            )
+        });
         self.finish(result, Submitted::Publish(request))
     }
 
     pub fn dispose(&mut self, batch: PublicationHead, transaction: &[u8]) -> Result<(), Error> {
         self.ready()?;
+        Self::check_trial_limits(&self.program, self.limits, transaction)?;
         if !self.journal.is_empty() {
             return Err(Error::Rejected("resolve live group first"));
         }
-        let result = self
-            .store
-            .dispose_publication(self.profile, self.head, batch, transaction);
+        let result = self.store.borrow_mut().dispose_publication(
+            self.profile,
+            self.head,
+            batch,
+            transaction,
+        );
         self.finish(result, Submitted::Dispose(batch, transaction.to_vec()))
     }
 
@@ -642,13 +902,73 @@ impl<S: HeapStore> DeliveryMachine<S> {
             .submitted
             .as_ref()
             .ok_or(Error::Rejected("no submission"))?;
-        let snapshot = self.store.read_publication(self.profile)?;
+        let indexed = self.program.initializer.is_some();
+        let snapshot = if indexed {
+            PublicationSnapshot {
+                metadata: self
+                    .store
+                    .borrow()
+                    .read_publication_metadata(self.profile)?,
+                pending: Vec::new(),
+            }
+        } else {
+            self.store.borrow().read_publication(self.profile)?
+        };
         let decision = match attempt {
             Submitted::Publish(request) => snapshot.reconcile(request, writer_settled),
             Submitted::Dispose(batch, data) => {
                 snapshot.reconcile_disposition(self.head, *batch, data, writer_settled)
             }
         };
+        // The exclusive successor owner can use the latest proof without a
+        // pending-batch search. Confirm that proof describes the current state.
+        if indexed && decision == Reconciliation::Committed {
+            let current = match attempt {
+                Submitted::Publish(request) => {
+                    self.frontier.checked_add(request.input_count) == Some(snapshot.frontier)
+                        && self.head.revision.checked_add(1) == Some(snapshot.head.revision)
+                        && snapshot.head.heap != self.head.heap
+                        && snapshot.transaction == request.transaction
+                        && snapshot
+                            .last_proof
+                            .is_some_and(|proof| proof.committed == snapshot.head)
+                }
+                Submitted::Dispose(_, data) => {
+                    snapshot.frontier == self.frontier
+                        && self.head.revision.checked_add(1) == Some(snapshot.head.revision)
+                        && snapshot.head.heap == self.head.heap
+                        && snapshot.transaction == *data
+                        && snapshot
+                            .last_disposition
+                            .is_some_and(|proof| proof.committed == snapshot.head)
+                }
+            };
+            if !current {
+                return Ok(Reconciliation::Unresolved);
+            }
+            // A proof alone cannot show the outbox was written atomically.
+            // Cross-check the one batch identified by this transition.
+            let store = self.store.borrow();
+            let consistent = match attempt {
+                Submitted::Publish(request) => {
+                    let stored = store.read_publication_batch(self.profile, snapshot.head)?;
+                    match stored {
+                        None => request.effects.is_empty(),
+                        Some(batch) => {
+                            !request.effects.is_empty()
+                                && Some(batch.proof) == snapshot.last_proof
+                                && batch.effects == request.effects
+                        }
+                    }
+                }
+                Submitted::Dispose(batch, _) => store
+                    .read_publication_batch(self.profile, *batch)?
+                    .is_none(),
+            };
+            if !consistent {
+                return Ok(Reconciliation::Unresolved);
+            }
+        }
         if decision != Reconciliation::Unresolved {
             // An acknowledged commit advances the existing session in place.
             // If its reply went missing, only the durable machine is authoritative.
@@ -657,7 +977,7 @@ impl<S: HeapStore> DeliveryMachine<S> {
                     session.token() == snapshot.head.heap && session.cranks() == snapshot.frontier
                 })
             {
-                self.usage = Self::baseline(&self.store, &snapshot)?;
+                self.usage = self.baseline(&snapshot)?;
                 self.head = snapshot.head;
                 self.frontier = snapshot.frontier;
             } else {
@@ -711,7 +1031,10 @@ mod tests {
             assert_eq!(m.usage().recovery_attempts, 1);
             assert!(m.usage().recovery_spent > 0);
             assert!(m.publish([1; 16], b"invalid").is_err());
-            assert_eq!(m.store.read_publication(m.profile).unwrap(), original);
+            assert_eq!(
+                m.store.borrow().read_publication(m.profile).unwrap(),
+                original
+            );
         }
     }
 }

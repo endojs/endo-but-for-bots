@@ -96,8 +96,36 @@ pub(crate) fn has_layout(conn: &Connection) -> Result<bool, StoreError> {
     .map_err(sql_err)
 }
 
-pub(crate) fn check_format(conn: &Connection, manifest: &StoreManifest) -> Result<(), StoreError> {
-    ironhorse_snapshot::store::check_open_gates(manifest, &trial_signature())?;
+const MAP_KEY_INDEX: &str = "CREATE UNIQUE INDEX trial_map_by_key ON trial_map_row (owner, key)";
+const FREE_SEGMENT_INDEX: &str = "CREATE INDEX trial_free_by_segment ON trial_free_slot (seg)";
+
+fn check_index_definition(
+    conn: &Connection,
+    name: &str,
+    definition: &str,
+) -> Result<(), StoreError> {
+    let expected: bool = conn
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type='index' AND name=?1 AND sql=?2)",
+            params![name, definition],
+            |row| row.get(0),
+        )
+        .map_err(sql_err)?;
+    if !expected {
+        return Err(StoreError::Unsupported(
+            "invalid native Map index definition",
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn check_format(
+    conn: &Connection,
+    manifest: &StoreManifest,
+    signature: &Signature,
+    paired_publication: bool,
+) -> Result<(), StoreError> {
+    ironhorse_snapshot::store::check_open_gates(manifest, signature)?;
     if manifest.store_schema != 38 {
         return Err(StoreError::Unsupported(
             "unexpected native Map fixture envelope",
@@ -111,10 +139,14 @@ pub(crate) fn check_format(conn: &Connection, manifest: &StoreManifest) -> Resul
             |row| row.get(0),
         )
         .map_err(sql_err)?;
-    if table_count != 4 || super::publication::exists(conn)? {
+    if table_count != 4 || super::publication::exists(conn)? != paired_publication {
         return Err(StoreError::Unsupported(
             "incomplete or mixed native Map fixture",
         ));
+    }
+    if paired_publication {
+        check_index_definition(conn, "trial_map_by_key", MAP_KEY_INDEX)?;
+        check_index_definition(conn, "trial_free_by_segment", FREE_SEGMENT_INDEX)?;
     }
     // Preparing the forced lookup checks its index without inspecting entries.
     conn.prepare(
@@ -136,6 +168,91 @@ pub(crate) fn check_format(conn: &Connection, manifest: &StoreManifest) -> Resul
         return Err(StoreError::Unsupported(
             "native Map fixture edge index is stale",
         ));
+    }
+    Ok(())
+}
+
+pub(crate) fn create_layout(conn: &Connection) -> Result<(), StoreError> {
+    conn.execute_batch(&format!(
+            "CREATE TABLE trial_map_header (
+               owner INTEGER PRIMARY KEY, entry_count INTEGER NOT NULL, table_length INTEGER NOT NULL
+             );
+             CREATE TABLE trial_map_row (
+               owner INTEGER NOT NULL REFERENCES trial_map_header(owner),
+               ordinal INTEGER NOT NULL, key BLOB NOT NULL CHECK (length(key) = 9),
+               key_slot BLOB NOT NULL CHECK (length(key_slot) = 20),
+               value_slot BLOB NOT NULL CHECK (length(value_slot) = 20),
+               PRIMARY KEY (owner, ordinal)
+             ) WITHOUT ROWID;
+             {MAP_KEY_INDEX};
+             CREATE TABLE trial_slot_record (
+               slot INTEGER PRIMARY KEY,
+               kind INTEGER NOT NULL CHECK (kind BETWEEN 0 AND 255),
+               bytes BLOB NOT NULL CHECK (length(bytes) = 20),
+               page_targets BLOB NOT NULL CHECK (length(page_targets) IN (0, 4, 8))
+             );
+             CREATE TABLE trial_free_slot (slot INTEGER PRIMARY KEY, seg INTEGER NOT NULL);
+             {FREE_SEGMENT_INDEX};",
+        )).map_err(sql_err)
+}
+
+pub(crate) fn seed_maps(conn: &Connection, state: &mut SmallState) -> Result<usize, StoreError> {
+    let maps = std::mem::take(&mut state.collections);
+    let mut count = 0;
+    {
+        let mut put_header = conn.prepare(
+                "INSERT INTO trial_map_header (owner, entry_count, table_length) VALUES (?1, ?2, ?3)",
+            ).map_err(sql_err)?;
+        let mut put_row = conn
+            .prepare(
+                "INSERT INTO trial_map_row (owner, ordinal, key, key_slot, value_slot)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+            )
+            .map_err(sql_err)?;
+        let mut key_slot = Vec::with_capacity(SLOT_RECORD_BYTES);
+        let mut value_slot = Vec::with_capacity(SLOT_RECORD_BYTES);
+        for map in maps {
+            // The ordinary COLL section still holds unrelated maps/sets.
+            if map.kind != 0 || map.entries.is_empty() {
+                state.collections.push(map);
+                continue;
+            }
+            put_header
+                .execute(params![map.owner, map.entries.len(), map.table_length])
+                .map_err(sql_err)?;
+            for (ordinal, (key, value)) in map.entries.into_iter().enumerate() {
+                let canonical = trial_map_key(key).ok_or_else(bad_row)?;
+                if !key.next.is_null() || !value.next.is_null() || !trial_map_value_allowed(value) {
+                    return Err(bad_row());
+                }
+                key_slot.clear();
+                value_slot.clear();
+                encode_slot(&key, &mut key_slot);
+                encode_slot(&value, &mut value_slot);
+                put_row
+                    .execute(params![map.owner, ordinal, canonical, key_slot, value_slot])
+                    .map_err(sql_err)?;
+                count += 1;
+            }
+        }
+    }
+    if count == 0 {
+        return Err(StoreError::Unsupported(
+            "fixture contains no indexable strong Map",
+        ));
+    }
+    Ok(count)
+}
+
+pub(crate) fn seed_slot_pages(
+    conn: &Connection,
+    pages: &[(u32, Vec<u8>)],
+) -> Result<(), StoreError> {
+    let mut put = conn.prepare(
+        "INSERT INTO trial_slot_record (slot, kind, bytes, page_targets) VALUES (?1, ?2, ?3, ?4)"
+    ).map_err(sql_err)?;
+    for (page, bytes) in pages {
+        put_slot_page(&mut put, *page, bytes)?;
     }
     Ok(())
 }
@@ -840,7 +957,6 @@ impl SqliteHeapStore {
                 "historical collection cursor in native Map fixture",
             ));
         }
-        let maps = std::mem::take(&mut state.collections);
         let tx = self
             .conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -850,73 +966,8 @@ impl SqliteHeapStore {
                 "trial map conversion requires sole ownership",
             ));
         }
-        tx.execute_batch(
-            "CREATE TABLE trial_map_header (
-               owner INTEGER PRIMARY KEY, entry_count INTEGER NOT NULL, table_length INTEGER NOT NULL
-             );
-             CREATE TABLE trial_map_row (
-               owner INTEGER NOT NULL REFERENCES trial_map_header(owner),
-               ordinal INTEGER NOT NULL, key BLOB NOT NULL CHECK (length(key) = 9),
-               key_slot BLOB NOT NULL CHECK (length(key_slot) = 20),
-               value_slot BLOB NOT NULL CHECK (length(value_slot) = 20),
-               PRIMARY KEY (owner, ordinal)
-             ) WITHOUT ROWID;
-             CREATE UNIQUE INDEX trial_map_by_key ON trial_map_row (owner, key);
-             CREATE TABLE trial_slot_record (
-               slot INTEGER PRIMARY KEY,
-               kind INTEGER NOT NULL CHECK (kind BETWEEN 0 AND 255),
-               bytes BLOB NOT NULL CHECK (length(bytes) = 20),
-               page_targets BLOB NOT NULL CHECK (length(page_targets) IN (0, 4, 8))
-             );
-             CREATE TABLE trial_free_slot (slot INTEGER PRIMARY KEY, seg INTEGER NOT NULL);
-             CREATE INDEX trial_free_by_segment ON trial_free_slot (seg);",
-        ).map_err(sql_err)?;
-        let mut count = 0;
-        {
-            let mut put_header = tx.prepare(
-                "INSERT INTO trial_map_header (owner, entry_count, table_length) VALUES (?1, ?2, ?3)",
-            ).map_err(sql_err)?;
-            let mut put_row = tx
-                .prepare(
-                    "INSERT INTO trial_map_row (owner, ordinal, key, key_slot, value_slot)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                )
-                .map_err(sql_err)?;
-            let mut key_slot = Vec::with_capacity(SLOT_RECORD_BYTES);
-            let mut value_slot = Vec::with_capacity(SLOT_RECORD_BYTES);
-            for map in maps {
-                // The ordinary COLL section still holds unrelated maps/sets.
-                if map.kind != 0 || map.entries.is_empty() {
-                    state.collections.push(map);
-                    continue;
-                }
-                put_header
-                    .execute(params![map.owner, map.entries.len(), map.table_length])
-                    .map_err(sql_err)?;
-                for (ordinal, (key, value)) in map.entries.into_iter().enumerate() {
-                    let canonical = trial_map_key(key).ok_or_else(bad_row)?;
-                    if !key.next.is_null()
-                        || !value.next.is_null()
-                        || !trial_map_value_allowed(value)
-                    {
-                        return Err(bad_row());
-                    }
-                    key_slot.clear();
-                    value_slot.clear();
-                    encode_slot(&key, &mut key_slot);
-                    encode_slot(&value, &mut value_slot);
-                    put_row
-                        .execute(params![map.owner, ordinal, canonical, key_slot, value_slot])
-                        .map_err(sql_err)?;
-                    count += 1;
-                }
-            }
-        }
-        if count == 0 {
-            return Err(StoreError::Unsupported(
-                "fixture contains no indexable strong Map",
-            ));
-        }
+        create_layout(&tx)?;
+        let count = seed_maps(&tx, &mut state)?;
         {
             let mut get = tx
                 .prepare("SELECT page, bytes FROM slot_pages ORDER BY page")

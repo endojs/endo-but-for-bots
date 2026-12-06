@@ -786,3 +786,10 @@ fn harden_with_prefix() {
         );
     }
 }
+
+#[path = "ironhorse_delivery/indexed.rs"]
+mod indexed;
+#[path = "../../engine/targets/native/fixtures/native-indexed-publication/checks.rs"]
+mod indexed_checks;
+#[path = "ironhorse_delivery/indexed_reconcile.rs"]
+mod indexed_reconcile;

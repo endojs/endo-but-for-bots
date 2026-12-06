@@ -112,6 +112,21 @@ class InventoryTests(unittest.TestCase):
                 self.assertIn("R3-verified-bytes", result["planned_cases"][restart])
                 self.assertNotIn("R3-pending-finally", result["planned_cases"][restart])
 
+    def test_indexed_matrix_refuses_incomplete_or_scale_dependent_reports(self):
+        rows = [dict(case=case, size=size, raw=41, slotReads=8)
+                for size in (1024, 1_000_000)
+                for case in ("first", "middle", "last", "sample", "gap", "outside", "plain")]
+
+        def check(reports):
+            workflow.require_indexed_matrix("\n".join("M4P1 " + json.dumps(r) for r in reports))
+
+        check(rows)
+        for altered in ([], rows[:-1], rows + rows[:1], rows[:-1] + rows[:1],
+                        [*rows[:-1], dict(rows[-1], raw=42)],
+                        [*rows[:-1], dict(rows[-1], slotReads=1_000_000)]):
+            with self.assertRaises(workflow.GateError):
+                check(altered)
+
     def test_map_controls_refuse_missing_case(self):
         recipe = copy.deepcopy(self.recipe)
         del recipe["map_controls"]["conversion_is_explicit_and_records_are_addressable"]

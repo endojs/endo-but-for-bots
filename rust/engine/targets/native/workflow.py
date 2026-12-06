@@ -49,6 +49,27 @@ DELIVERY_CASES = {
     "publication::tests::publication_faults_and_disposition",
 }
 MAP_CONTROL_SUITES = {
+    "ironhorse_indexed_wake": {"indexed_wake_matrix"},
+    "publication-unit": {"publication::indexed_tests::indexed_bootstrap_stamp_and_seed_cross_commit_together"},
+    "indexed_publication": {
+        "only_explicit_creation_initializes_a_fresh_private_file",
+        "incompatible_modes_and_damaged_index_admission_leave_clean_files_unchanged",
+        "exclusive_owner_publishes_map_and_outbox_then_reopens_the_same_tuple",
+    },
+    "ironhorse_delivery": {
+        "indexed_reconcile::indexed_reconciliation_freezes_on_inconsistent_selected_batch",
+        "indexed::transaction_limit_refuses_before_publication_or_disposition",
+        "indexed::exit_around_publish_preserves_map_and_occurrence",
+        "indexed::initializer_and_indexed_domain_are_bound_before_reopen",
+        "indexed::map_pub_abort",
+        "indexed::map_pub_backlog",
+        "indexed::map_pub_emit",
+        "indexed::map_pub_rollback",
+        "indexed::map_pub_rollback_inspect",
+        "indexed::map_pub_wake",
+        "indexed::point_publication_leaves_index_rows_clean",
+        "indexed::private_initializer_cannot_throw_or_emit",
+    },
     "trial_map_format": {
         "conversion_is_explicit_and_records_are_addressable",
         "conversion_refuses_a_historical_map_cursor",
@@ -266,7 +287,34 @@ def witness_paths(witness):
 
 def audit_map_control(name, witness):
     suite = next(suite for suite, cases in MAP_CONTROL_SUITES.items() if name in cases)
-    if suite.endswith(".rs"):
+    if suite == "ironhorse_indexed_wake":
+        expected = {
+            "case": name, "features": ["native-delivery"],
+            "lock": "Cargo.lock", "manifest": "Cargo.toml", "package": "endo",
+            "source": "rust/endo/tests/ironhorse_indexed_wake.rs", "suite": suite,
+            "ignored": True, "release": True,
+        }
+    elif suite == "publication-unit":
+        expected = {
+            "case": name, "features": ["ironhorse-vm/consensus"], "kind": "lib",
+            "helpers": [f"{SQLITE}/tests/common/mod.rs"], "lock": "Cargo.lock",
+            "manifest": "Cargo.toml", "package": "ironhorse-store-sqlite",
+            "source": f"{SQLITE}/src/publication.rs", "suite": "ironhorse_store_sqlite",
+            "target_source": f"{SQLITE}/src/lib.rs",
+        }
+    elif suite == "ironhorse_delivery":
+        expected = {
+            "case": name, "features": ["native-delivery"],
+            "helpers": [DELIVERY_TEST, "rust/endo/tests/ironhorse_delivery/checks.rs",
+                        "rust/engine/targets/native/fixtures/native-indexed-publication/checks.rs"],
+            "lock": "Cargo.lock", "manifest": "Cargo.toml", "package": "endo",
+            "source": "rust/endo/tests/ironhorse_delivery/indexed.rs",
+            "suite": suite, "target_source": DELIVERY_TEST,
+        }
+        if name.startswith("indexed_reconcile::"):
+            expected["source"] = "rust/endo/tests/ironhorse_delivery/indexed_reconcile.rs"
+            expected["helpers"] = [DELIVERY_TEST]
+    elif suite.endswith(".rs"):
         expected = {
             "case": name, "cwd": "rust/engine", "features": ["consensus"], "kind": "lib",
             "lock": "rust/engine/Cargo.lock", "manifest": "rust/engine/Cargo.toml",
@@ -317,7 +365,7 @@ def audit_witnesses(recipe, mode):
         source = (ROOT / witness["source"]).read_text()
         case = witness["case"].split("::")[-1]
         declaration = rf"\bfn\s+{re.escape(case)}\s*\("
-        if mode == "delivery" and witness["source"] == DELIVERY_TEST:
+        if mode in ("delivery", "map_controls") and witness["suite"] == "ironhorse_delivery":
             declaration += rf"|^paired!\({re.escape(case)}\);"
         require(re.search(declaration, source, re.MULTILINE),
                 f"{name}: named {mode} test missing from source")
@@ -513,6 +561,20 @@ def cargo_test(witness):
     return args
 
 
+def require_indexed_matrix(output):
+    cases = {"first", "middle", "last", "sample", "gap", "outside", "plain"}
+    expected = {(size, case) for size in (1024, 1_000_000) for case in cases}
+    rows = [json.loads(line[5:]) for line in output.splitlines() if line.startswith("M4P1 ")]
+    require(len(rows) == len(expected)
+            and {(row.get("size"), row.get("case")) for row in rows} == expected,
+            "indexed wake requires all 14 distinct child cases")
+    for case in cases:
+        pair = [r for r in rows if r["case"] == case]
+        require(pair[0]["slotReads"] == pair[1]["slotReads"]
+                and pair[0]["raw"] == pair[1]["raw"],
+                f"{case}: direct slot count or raw receipt changed across scales")
+
+
 def verdict(witness, output, status):
     case = witness["case"]
     require(status == 0, f"{case}: Cargo exited {status}")
@@ -523,6 +585,8 @@ def verdict(witness, output, status):
     require(re.search(r"^test result: ok\. 1 passed; 0 failed; 0 ignored;", output, re.MULTILINE),
             f"{case}: unexpected test summary")
 
+    if case == "indexed_wake_matrix":
+        require_indexed_matrix(output)
     artifacts = []
     features = {}
     kind = witness.get("kind", "test")
@@ -572,7 +636,7 @@ def tracked_inputs():
 
 def fingerprint(output, mode="smoke"):
     paths = current_sources() | tracked_inputs()
-    if mode == "delivery":
+    if mode in ("delivery", "map_controls"):
         paths |= DELIVERY_GENERATED
         paths |= set(command([
             "git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",

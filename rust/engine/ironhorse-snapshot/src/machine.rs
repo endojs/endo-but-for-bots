@@ -34,9 +34,9 @@ use crate::sink::WriteSink;
 #[cfg(test)]
 use crate::store::image_to_batch_unchecked as image_to_batch;
 use crate::store::{
-    chunk_extent_count, derive_page_edges, encode_free_seg, free_seg_count, mint_token,
-    slot_page_count, CheckpointBatch, CommitToken, CommitTokenSource, HeapStore, RandomTokens,
-    SmallState, StoreError, StoreManifest, FREE_SEG_ENTRIES, STORE_SCHEMA_VERSION,
+    chunk_extent_count, chunk_extent_len, derive_page_edges, encode_free_seg, free_seg_count,
+    mint_token, slot_page_count, CheckpointBatch, CommitToken, CommitTokenSource, HeapStore,
+    RandomTokens, SmallState, StoreError, StoreManifest, FREE_SEG_ENTRIES, STORE_SCHEMA_VERSION,
 };
 use crate::store_sections::SMALL_SECTION_COUNT;
 use crate::stream::LiveSnapshot;
@@ -656,6 +656,8 @@ struct LazyPin {
     /// resident and unevictable instead of being re-faulted from a
     /// backing that does not hold them.
     store_addr: *const (),
+    /// Committed extent geometry for typed point validation on M4P1.
+    indexed_chunk_len: Option<std::rc::Rc<std::cell::Cell<u64>>>,
 }
 
 /// The store states an unbound machine may fault from: its backing's, then
@@ -735,6 +737,7 @@ impl Drop for StoreTracking {
 }
 
 struct StoreTracking {
+    indexed_publication: bool,
     // Only indexed sessions retain an owner set. A collected owner is
     // retired before a later incarnation can reuse its stored rows.
     durable_trial_maps: std::collections::BTreeSet<u32>,
@@ -853,6 +856,39 @@ impl StoreSession {
     /// The bound machine, mutably (run cranks through this).
     pub fn machine_mut(&mut self) -> &mut Interp {
         &mut self.interp
+    }
+
+    /// Run a provisional delivery on an attached indexed publication history.
+    /// The caller must discard this session on failure and reconstruct it
+    /// from the committed publication head before retrying.
+    pub fn run_indexed_delivery(
+        &mut self,
+        bytecode: &[u8],
+        names: &[ironhorse_vm::SymbolName],
+        limits: ironhorse_vm::DeliveryLimits,
+        control: ironhorse_vm::DeliveryControl,
+    ) -> Result<Result<ironhorse_vm::DeliveryOutcome, ironhorse_vm::DeliveryError>, StoreError>
+    {
+        let Some(authority) = self
+            .tracking
+            .backing_authority
+            .as_ref()
+            .filter(|_| self.tracking.indexed_publication)
+        else {
+            return Err(StoreError::Unsupported(
+                "indexed publication session required",
+            ));
+        };
+        catch_store_fault(|| {
+            Ok(self.interp.run_indexed_native_delivery(
+                authority,
+                bytecode,
+                names,
+                limits,
+                control,
+                |payload| payload.is::<StoreFault>(),
+            ))
+        })
     }
 
     /// Unbind, discarding the store baseline. The returned machine's
@@ -981,6 +1017,11 @@ fn begin_store_core(
     mut tokens: Box<dyn CommitTokenSource>,
     publication: Option<&crate::publication::PublicationCommit<'_>>,
 ) -> Result<StoreTracking, StoreError> {
+    if publication.is_none() && store.supports_slot_records() && store.is_publication_store()? {
+        return Err(StoreError::Unsupported(
+            "indexed publication bootstrap required",
+        ));
+    }
     if publication.is_some() && interp.has_pending_jobs() {
         return Err(StoreError::MachineNotQuiescent);
     }
@@ -1057,6 +1098,7 @@ fn begin_store_core(
         (0..crate::store::slot_page_count(batch.manifest.slot_count)).collect();
     let snapshot_baseline = interp.acknowledge_snapshot();
     Ok(StoreTracking {
+        indexed_publication: false,
         durable_trial_maps: Default::default(),
         snapshot_baseline,
         gen_dirty,
@@ -1127,6 +1169,15 @@ fn checkpoint_to_store_core(
     store: &mut dyn HeapStore,
     publication: Option<&crate::publication::PublicationCommit<'_>>,
 ) -> Result<u64, StoreError> {
+    let indexed_publication_store =
+        store.supports_slot_records() && store.is_publication_store()?;
+    if indexed_publication_store != tracking.indexed_publication
+        || (indexed_publication_store && publication.is_none())
+    {
+        return Err(StoreError::Unsupported(
+            "indexed publication checkpoint required",
+        ));
+    }
     signature.check_boot()?;
     if let Some(authority) = &tracking.backing_authority {
         interp.check_backing_authority(authority).map_err(|_| {
@@ -1353,6 +1404,9 @@ fn checkpoint_to_store_core(
     if landed_in_backing {
         if let Some(pin) = tracking.pin.as_mut() {
             pin.backed = (epoch, batch.manifest.token);
+            if let Some(len) = &pin.indexed_chunk_len {
+                len.set(batch.manifest.chunk_len);
+            }
         }
         // The arenas' lazy backing advances to the committed geometry:
         // rows appended past the attach-time range are now store-backed
@@ -1439,6 +1493,7 @@ pub fn resume_publication_from_store(
     expected_sig: &Signature,
     profile: crate::publication::PublicationProfile,
 ) -> Result<(StoreSession, crate::publication::PublicationSnapshot), StoreError> {
+    refuse_eager_indexed_publication(store)?;
     let publication = store.read_publication(profile)?;
     let session = resume_publication_at(store, expected_sig, &publication.metadata)?;
     Ok((session, publication))
@@ -1450,6 +1505,7 @@ pub fn resume_publication_machine_from_store(
     expected_sig: &Signature,
     profile: crate::publication::PublicationProfile,
 ) -> Result<(StoreSession, crate::publication::PublicationMetadata), StoreError> {
+    refuse_eager_indexed_publication(store)?;
     let metadata = store.read_publication_metadata(profile)?;
     let session = resume_publication_at(store, expected_sig, &metadata)?;
     Ok((session, metadata))
@@ -1462,6 +1518,7 @@ pub fn resume_publication_at(
     expected_sig: &Signature,
     metadata: &crate::publication::PublicationMetadata,
 ) -> Result<StoreSession, StoreError> {
+    refuse_eager_indexed_publication(store)?;
     let session = resume_store_core(store, expected_sig, Some(metadata))?;
     metadata.check_checkpoint(session.token(), session.cranks())?;
     // Under the trusted single-owner contract the head stays fixed.
@@ -1470,6 +1527,54 @@ pub fn resume_publication_at(
     let after = store.read_publication_metadata(metadata.profile)?;
     after.check_head(metadata.head)?;
     Ok(session)
+}
+
+/// Restore the exclusive record-backed publication history at a checked
+/// head. Read control before any heap bodies and confirm it after attaching.
+pub fn resume_indexed_publication_at<S: HeapStore + 'static>(
+    store: std::rc::Rc<std::cell::RefCell<S>>,
+    expected_sig: &Signature,
+    metadata: &crate::publication::PublicationMetadata,
+) -> Result<StoreSession, StoreError> {
+    let opened = {
+        let store = store.borrow();
+        if !store.supports_slot_records() || !store.is_publication_store()? {
+            return Err(StoreError::Unsupported(
+                "indexed publication store required",
+            ));
+        }
+        let before = store.read_publication_metadata(metadata.profile)?;
+        before.check_profile(metadata.profile)?;
+        before.check_head(metadata.head)?;
+        let manifest = store.manifest()?;
+        metadata.check_checkpoint(manifest.token, manifest.cranks)?;
+        before.check_checkpoint(manifest.token, manifest.cranks)?;
+        crate::store::open_indexed_publication_state(&*store, manifest, expected_sig)?
+    };
+    let session = attach_lazy_store(store.clone(), opened, true)?;
+    metadata.check_checkpoint(session.token(), session.cranks())?;
+    let store = store.borrow();
+    let after = store.read_publication_metadata(metadata.profile)?;
+    after.check_profile(metadata.profile)?;
+    after.check_head(metadata.head)?;
+    let manifest = store.manifest()?;
+    after.check_checkpoint(manifest.token, manifest.cranks)?;
+    if manifest.epoch != session.epoch() {
+        return Err(StoreError::EpochMismatch {
+            expected: session.epoch(),
+            found: manifest.epoch,
+        });
+    }
+    Ok(session)
+}
+
+fn refuse_eager_indexed_publication(store: &dyn HeapStore) -> Result<(), StoreError> {
+    if store.supports_slot_records() && store.is_publication_store()? {
+        return Err(StoreError::Unsupported(
+            "indexed publication requires record-backed restore",
+        ));
+    }
+    Ok(())
 }
 
 fn refuse_trial_restore(store: &dyn HeapStore) -> Result<(), StoreError> {
@@ -1505,6 +1610,7 @@ fn resume_store_core(
     Ok(StoreSession {
         interp,
         tracking: StoreTracking {
+            indexed_publication: false,
             durable_trial_maps: Default::default(),
             snapshot_baseline,
             gen_dirty: std::collections::BTreeSet::new(),
@@ -1541,6 +1647,7 @@ fn resume_store_core(
 /// the [`ironhorse_vm::PageSource`] contract describes.
 struct StorePageSource<S: HeapStore> {
     record_lease: Option<std::sync::Arc<()>>,
+    indexed_chunk_len: Option<std::rc::Rc<std::cell::Cell<u64>>>,
     store: std::rc::Rc<std::cell::RefCell<S>>,
     /// [`LazyPin::unbound`]: the states an unbound machine's faults check
     /// the store against.
@@ -1672,10 +1779,22 @@ impl<S: HeapStore> ironhorse_vm::PageSource for StorePageSource<S> {
     }
 
     fn chunk_extent(&self, ext: u32) -> Vec<u8> {
-        match self.store().read_chunk_extent(ext) {
-            Ok(bytes) => bytes,
-            Err(error) => raise_store_fault(error),
+        let bytes = self
+            .store()
+            .read_chunk_extent(ext)
+            .unwrap_or_else(|error| raise_store_fault(error));
+        if let Some(len) = &self.indexed_chunk_len {
+            let expected = chunk_extent_len(len.get(), ext);
+            if expected == 0 || bytes.len() != expected {
+                raise_store_fault(StoreError::RowLength {
+                    kind: "chunk extent",
+                    index: ext,
+                    expected,
+                    found: bytes.len(),
+                });
+            }
         }
+        bytes
     }
 }
 
@@ -1704,14 +1823,26 @@ pub fn resume_from_store_lazy<S: HeapStore + 'static>(
     expected_sig: &Signature,
 ) -> Result<StoreSession, StoreError> {
     refuse_trial_restore(&*store.borrow())?;
-    let crate::store::OpenedStore { manifest, small } =
-        crate::store::open_store(&*store.borrow(), expected_sig)?;
+    let opened = crate::store::open_store(&*store.borrow(), expected_sig)?;
+    attach_lazy_store(store, opened, false)
+}
+
+fn attach_lazy_store<S: HeapStore + 'static>(
+    store: std::rc::Rc<std::cell::RefCell<S>>,
+    crate::store::OpenedStore { manifest, small }: crate::store::OpenedStore,
+    indexed_publication: bool,
+) -> Result<StoreSession, StoreError> {
     let record_lease = if store.borrow().supports_slot_records() {
         Some(store.borrow().acquire_record_lease()?)
     } else {
         None
     };
     let trial_maps = store.borrow().trial_map_headers()?;
+    if indexed_publication && trial_maps.len() > crate::store::INDEXED_PUBLICATION_MAX_MAP_HEADERS {
+        return Err(StoreError::Unsupported(
+            "indexed publication Map header limit",
+        ));
+    }
     if !trial_maps.is_empty() && record_lease.is_none() {
         return Err(StoreError::Unsupported(
             "indexed Maps require exclusive record access",
@@ -1739,9 +1870,12 @@ pub fn resume_from_store_lazy<S: HeapStore + 'static>(
     )
     .map_err(StoreError::Snapshot)?;
     let unbound = std::rc::Rc::new(std::cell::Cell::new(None));
+    let indexed_chunk_len =
+        indexed_publication.then(|| std::rc::Rc::new(std::cell::Cell::new(manifest.chunk_len)));
     let pin = LazyPin {
         backed: (manifest.epoch, manifest.token),
         unbound: unbound.clone(),
+        indexed_chunk_len: indexed_chunk_len.clone(),
         // `RefCell::as_ptr` addresses the `S` itself — the same address
         // a later `&mut *store.borrow_mut()` coerced to
         // `&mut dyn HeapStore` carries into [`checkpoint_to_store`].
@@ -1751,6 +1885,7 @@ pub fn resume_from_store_lazy<S: HeapStore + 'static>(
         store,
         unbound,
         record_lease,
+        indexed_chunk_len,
     });
     let (interp, backing_authority) = catch_store_fault(|| {
         let (slots, chunks, backing_authority) = ironhorse_vm::BackingCommitAuthority::lazy_arenas(
@@ -1816,6 +1951,7 @@ pub fn resume_from_store_lazy<S: HeapStore + 'static>(
     Ok(StoreSession {
         interp,
         tracking: StoreTracking {
+            indexed_publication,
             durable_trial_maps: trial_maps.iter().map(|header| header.owner).collect(),
             snapshot_baseline,
             gen_dirty: std::collections::BTreeSet::new(),
@@ -1868,6 +2004,9 @@ fn full_collect_core(
     tracking: &mut StoreTracking,
     store: &dyn HeapStore,
 ) -> Result<ironhorse_vm::gc::GcStats, StoreError> {
+    if tracking.indexed_publication {
+        return Err(StoreError::Unsupported("indexed publication maintenance"));
+    }
     if !interp.is_quiescent() {
         return Err(StoreError::MachineNotQuiescent);
     }
@@ -1956,6 +2095,9 @@ fn partial_collect_core(
     tracking: &mut StoreTracking,
     store: &dyn HeapStore,
 ) -> Result<u32, StoreError> {
+    if tracking.indexed_publication {
+        return Err(StoreError::Unsupported("indexed publication maintenance"));
+    }
     if !tracking.durable_trial_maps.is_empty() {
         return Err(StoreError::Unsupported(
             "indexed Maps require exact collection",
@@ -2071,6 +2213,9 @@ fn generational_collect_core(
     tracking: &mut StoreTracking,
     store: &dyn HeapStore,
 ) -> Result<u32, StoreError> {
+    if tracking.indexed_publication {
+        return Err(StoreError::Unsupported("indexed publication maintenance"));
+    }
     if !tracking.durable_trial_maps.is_empty() {
         return Err(StoreError::Unsupported(
             "indexed Maps require exact collection",

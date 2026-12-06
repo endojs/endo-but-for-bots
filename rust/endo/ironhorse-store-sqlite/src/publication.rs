@@ -7,12 +7,60 @@ use ironhorse_snapshot::publication::{
     DispositionProof, Effect, PendingBatch, PublicationHead, PublicationMetadata,
     PublicationProfile, PublicationProof, PublicationSnapshot,
 };
-use ironhorse_snapshot::store::{CommitToken, StoreError};
+use ironhorse_snapshot::store::{
+    CommitToken, StoreError, INDEXED_PUBLICATION_MAX_OUTPUT_BYTES,
+    INDEXED_PUBLICATION_MAX_OUTPUT_RECORDS, INDEXED_PUBLICATION_MAX_TRANSACTION_BYTES,
+};
 use ironhorse_snapshot::SnapshotError;
 use rusqlite::{params, Connection, OptionalExtension};
 
 const STATE: &str = "native-publication:fixture-v1:state";
 const BATCH: &str = "native-publication:fixture-v1:batch:";
+
+// A bound on application-supplied cursor data plus the fixed proof/control
+// fields, independent of the number and sizes of older pending batches.
+const MAX_INDEXED_CONTROL_BYTES: usize = INDEXED_PUBLICATION_MAX_TRANSACTION_BYTES + 512;
+const MAX_INDEXED_BATCH_BYTES: usize =
+    INDEXED_PUBLICATION_MAX_OUTPUT_BYTES + INDEXED_PUBLICATION_MAX_OUTPUT_RECORDS * 12 + 128;
+
+pub(super) fn read_bounded_meta(
+    conn: &Connection,
+    key: &str,
+    max: usize,
+) -> Result<Option<Vec<u8>>, StoreError> {
+    let bounded: Option<Option<Vec<u8>>> = conn
+        .query_row(
+            "SELECT CASE WHEN length(value) <= ?2 THEN value END FROM meta WHERE key = ?1",
+            params![key, max],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(sql_err)?;
+    bounded.map(|bytes| bytes.ok_or_else(corrupt)).transpose()
+}
+
+pub(super) fn read_indexed_metadata(
+    conn: &Connection,
+) -> Result<Option<PublicationMetadata>, StoreError> {
+    read_bounded_meta(conn, STATE, MAX_INDEXED_CONTROL_BYTES)?
+        .as_deref()
+        .map(decode_metadata)
+        .transpose()
+}
+
+pub(super) fn check_indexed_outbox(effects: &[Effect]) -> Result<(), StoreError> {
+    if effects.len() > INDEXED_PUBLICATION_MAX_OUTPUT_RECORDS
+        || !effects
+            .iter()
+            .try_fold(0usize, |total, effect| {
+                total.checked_add(effect.bytes.len())
+            })
+            .is_some_and(|bytes| bytes <= INDEXED_PUBLICATION_MAX_OUTPUT_BYTES)
+    {
+        return Err(StoreError::Unsupported("indexed publication outbox limits"));
+    }
+    Ok(())
+}
 
 fn corrupt() -> StoreError {
     StoreError::Snapshot(SnapshotError::Corrupt(
@@ -123,6 +171,81 @@ pub(super) fn marker_pending(conn: &Connection, id: &[u8; 16]) -> Result<bool, S
         params![BATCH, end, id],
         |row| row.get(0),
     ).map_err(sql_err)
+}
+
+// In the successor the same atomic meta insert/delete updates the unique
+// pending-marker index. The partial predicate excludes every control row.
+fn marker_probe() -> String {
+    format!(
+        "SELECT EXISTS(SELECT 1 FROM meta INDEXED BY indexed_publication_by_marker
+         WHERE key >= '{BATCH}' AND key < '{end}' AND substr(value, 1, 16) = ?1)",
+        end = format_args!("{};", BATCH.trim_end_matches(':')),
+    )
+}
+
+fn marker_index_definition() -> String {
+    let end = format!("{};", BATCH.trim_end_matches(':'));
+    format!(
+        "CREATE UNIQUE INDEX indexed_publication_by_marker ON meta (substr(value, 1, 16))
+         WHERE key >= '{BATCH}' AND key < '{end}'"
+    )
+}
+
+pub(super) fn create_marker_index(conn: &Connection) -> Result<(), StoreError> {
+    conn.execute_batch(&marker_index_definition())
+        .map_err(sql_err)
+}
+
+pub(super) fn check_marker_index(conn: &Connection) -> Result<(), StoreError> {
+    let definition: bool = conn
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'index'
+         AND name = 'indexed_publication_by_marker' AND sql = ?1)",
+            [marker_index_definition()],
+            |row| row.get(0),
+        )
+        .map_err(sql_err)?;
+    if !definition {
+        return Err(StoreError::Unsupported(
+            "invalid indexed publication marker index",
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn indexed_marker_pending(conn: &Connection, id: &[u8; 16]) -> Result<bool, StoreError> {
+    conn.query_row(&marker_probe(), [id], |row| row.get(0))
+        .map_err(sql_err)
+}
+
+pub(super) fn read_batch(
+    conn: &Connection,
+    batch: PublicationHead,
+) -> Result<Option<PendingBatch>, StoreError> {
+    let Some(bytes) = read_bounded_meta(conn, &batch_key(batch), MAX_INDEXED_BATCH_BYTES)? else {
+        return Ok(None);
+    };
+    let pending = decode_batch_with_limits(&bytes, true)?;
+    if pending.proof.committed != batch {
+        return Err(StoreError::Unsupported(
+            "native publication batch identity does not match",
+        ));
+    }
+    Ok(Some(pending))
+}
+
+pub(super) fn delete_indexed_batch(
+    conn: &Connection,
+    batch: PublicationHead,
+) -> Result<(), StoreError> {
+    if read_batch(conn, batch)?.is_none() {
+        return Err(StoreError::Unsupported(
+            "native publication batch is not pending",
+        ));
+    }
+    conn.execute("DELETE FROM meta WHERE key = ?1", [batch_key(batch)])
+        .map_err(sql_err)?;
+    Ok(())
 }
 
 pub(super) fn delete_batch(conn: &Connection, batch: PublicationHead) -> Result<(), StoreError> {
@@ -238,13 +361,28 @@ fn decode_metadata(bytes: &[u8]) -> Result<PublicationMetadata, StoreError> {
 }
 
 fn decode_batch(bytes: &[u8]) -> Result<PendingBatch, StoreError> {
+    decode_batch_with_limits(bytes, false)
+}
+
+fn decode_batch_with_limits(bytes: &[u8], indexed: bool) -> Result<PendingBatch, StoreError> {
     let mut input = Input(bytes);
     let proof = input.proof()?;
     let mut effects = Vec::new();
+    let mut remaining_bytes = INDEXED_PUBLICATION_MAX_OUTPUT_BYTES;
     while !input.0.is_empty() {
+        let tag = u32::from_be_bytes(input.read()?);
+        let bytes = input.bytes()?;
+        if indexed {
+            if effects.len() == INDEXED_PUBLICATION_MAX_OUTPUT_RECORDS {
+                return Err(corrupt());
+            }
+            remaining_bytes = remaining_bytes
+                .checked_sub(bytes.len())
+                .ok_or_else(corrupt)?;
+        }
         effects.push(Effect {
-            tag: u32::from_be_bytes(input.read()?),
-            bytes: input.bytes()?.to_vec(),
+            tag,
+            bytes: bytes.to_vec(),
         });
     }
     if effects.is_empty() {
@@ -325,3 +463,78 @@ pub(super) fn notify_fault(committed: bool) -> Result<(), StoreError> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "../tests/common/mod.rs"]
+mod indexed_test_common;
+
+#[cfg(test)]
+mod indexed_tests {
+    use super::*;
+    use crate::indexed_publication_signature;
+    use ironhorse_snapshot::machine::begin_publication_store_session;
+    use ironhorse_snapshot::HeapStore;
+    use ironhorse_vm::{parse_symbols, Interp};
+
+    fn before_commit(committed: bool) -> Result<(), StoreError> {
+        if committed {
+            return Ok(());
+        }
+        Err(StoreError::Io("interrupted bootstrap".into()))
+    }
+
+    fn after_commit(committed: bool) -> Result<(), StoreError> {
+        if committed {
+            return Err(StoreError::Io("lost bootstrap acknowledgement".into()));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn indexed_bootstrap_stamp_and_seed_cross_commit_together() {
+        let dir = indexed_test_common::TempDir::new("indexed-publication-bootstrap-fault");
+        let profile = [0x71; 32];
+        for (name, fault, committed) in [
+            ("before", before_commit as Fault, false),
+            ("after", after_commit as Fault, true),
+        ] {
+            let path = dir.join(name);
+            let mut store = SqliteHeapStore::create_indexed_publication(&path, profile).unwrap();
+            let mut vm = Interp::new();
+            let (code, names) =
+                ironhorse_compile::compile_atoms("lockdown(); var m = new Map(); m.set(1, 41);")
+                    .unwrap();
+            vm.link_intrinsics(&parse_symbols(&names));
+            assert!(vm.run(&code).completed);
+            FAULT.set(Some(fault));
+            let result = begin_publication_store_session(
+                vm,
+                &indexed_publication_signature(profile),
+                &mut store,
+                profile,
+                b"initial",
+            );
+            FAULT.set(None);
+            match result {
+                Err((_, StoreError::PublicationUncertain(_))) => assert!(committed),
+                Err((_, StoreError::Io(_))) => assert!(!committed),
+                _ => panic!("unexpected bootstrap result"),
+            }
+            store.close().unwrap();
+            let reopened = SqliteHeapStore::open_indexed_publication(&path, profile);
+            if committed {
+                let store = reopened.unwrap();
+                let state = store.read_publication(profile).unwrap();
+                assert_eq!(state.frontier, 0);
+                assert_eq!(state.transaction, b"initial");
+                assert!(state.pending.is_empty());
+                let headers = store.trial_map_headers().unwrap();
+                assert_eq!(headers.len(), 1);
+                assert_eq!(headers[0].count, 1);
+                assert_eq!(store.manifest().unwrap().token, state.head.heap);
+            } else {
+                assert!(reopened.is_err());
+            }
+        }
+    }
+}
