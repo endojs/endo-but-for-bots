@@ -137,3 +137,18 @@ The complete [selective wake contract](../../spec/nodes/native-selective-wake.md
 consumer-routed identity keys, a committed marker and authorized reference recovery.
 [Durable Map](../../spec/nodes/native-durable-map.md) has separate edit, iteration, publication,
 tracing and compatibility witnesses.
+
+## M5 strict literal pilot
+
+Run the locked producer and compiler-free loader in separate build directories.
+Keep the output outside the repository and use the same checkout for replay.
+
+```sh
+out=$(mktemp -d)
+python3 -B rust/engine/targets/native/aot.py run "$out/literal"
+python3 -B rust/engine/targets/native/aot.py verify "$out/literal"
+```
+
+This pilot covers literal admission, execution, source lookup and cross-wiring.
+The [full trial](../../spec/registries/native-code-restart-review.md) still needs
+general instruction verification and an integrated restart.

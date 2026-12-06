@@ -115,13 +115,21 @@
       "ironhorse-vm/src/interp/snapshot_rows.rs"
     ],
     "harness": [
+      "targets/native/aot.py",
       "targets/native/fixtures/native-aot-trial/child.js",
       "targets/native/fixtures/native-aot-trial/combined-expected.json",
       "targets/native/fixtures/native-aot-trial/combined-inputs.json",
       "targets/native/fixtures/native-aot-trial/combined_inputs.py",
+      "targets/native/fixtures/native-aot-trial/independent/README.md",
+      "targets/native/fixtures/native-aot-trial/independent/SHA256SUMS",
+      "targets/native/fixtures/native-aot-trial/independent/cases.py",
+      "targets/native/fixtures/native-aot-trial/independent/literal-wire.json",
+      "targets/native/fixtures/native-aot-trial/independent/run.py",
+      "targets/native/fixtures/native-aot-trial/independent/specification.sha256",
       "targets/native/fixtures/native-aot-trial/literal-wire.json",
       "targets/native/fixtures/native-aot-trial/literal_wire.py",
-      "targets/native/fixtures/native-aot-trial/packet.sha256"
+      "targets/native/fixtures/native-aot-trial/packet.sha256",
+      "targets/native/test_aot.py"
     ],
     "loader": [
       "ironhorse-vm/src/opcode.rs",

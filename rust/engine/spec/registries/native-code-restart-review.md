@@ -100,3 +100,18 @@ cp -R "$packet/." "$out/"
 The process protocol tests admission, literal execution and immutable grant lookup.
 The receipt, provenance, general control-flow, combined restart and legacy-reader vectors
 remain separate obligations.
+
+## Literal pilot limits
+
+The pilot admits a single strict entry with no arguments or captures.
+BEGIN_STRICT establishes the frame, INTEGER_1 pushes a signed byte, SET_RESULT
+consumes it and RETURN terminates with an empty operand stack.
+Require three fall-through edges, the exact section boundaries and no trailing instruction.
+The internal work probe counts bytes each time they are inspected, plus records,
+instructions, edges and abstract slots.
+Test exact and one-short work and explicit buffer limits on fresh verification.
+Report the capacity of those buffers separately from unmeasured compiler-generated
+stack and process overhead.
+The isolated CLI exercises a trusted lookup fixture.
+Guest compartment authority, cached verification and continuation recovery still
+require the integrated checks above.

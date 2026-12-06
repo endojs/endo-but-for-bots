@@ -32,6 +32,7 @@ mod side_storage;
 mod side_tables;
 mod snapshot_dirty;
 pub use snapshot_dirty::{SnapshotBaseline, SnapshotDirty, SnapshotSection};
+pub mod aot;
 pub mod compartment;
 pub mod cost;
 pub mod default_keys;
