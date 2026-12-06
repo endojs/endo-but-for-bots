@@ -838,6 +838,10 @@ fn harden_with_prefix() {
     }
 }
 
+#[path = "ironhorse_delivery/cursor.rs"]
+mod cursor;
+#[path = "../../engine/targets/native/fixtures/native-map-cursor/checks.rs"]
+mod cursor_checks;
 #[path = "ironhorse_delivery/indexed.rs"]
 mod indexed;
 #[path = "../../engine/targets/native/fixtures/native-indexed-publication/checks.rs"]

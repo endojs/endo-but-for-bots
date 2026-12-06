@@ -684,6 +684,184 @@ mod tests {
     }
 
     #[test]
+    fn map_cursor_native_debits_are_checked_before_effects() {
+        use crate::trial_map::{
+            successor::{Base, Group, Header, Inventory, Order, Row, Scope, Source, SourceFault},
+            TrialMapKey,
+        };
+        use std::cell::Cell;
+
+        struct CursorSource {
+            fault: Cell<bool>,
+            seeks: Cell<u32>,
+            row: Row,
+        }
+
+        impl Source for CursorSource {
+            fn by_key(&self, _: Base, _: TrialMapKey) -> Result<Option<Row>, SourceFault> {
+                unreachable!()
+            }
+
+            fn at_or_after(&self, _: Base, q: u64) -> Result<Option<Row>, SourceFault> {
+                self.seeks.set(self.seeks.get() + 1);
+                if self.fault.get() {
+                    return Err(SourceFault::Unavailable);
+                }
+                Ok((self.row.order.ordinal >= q).then_some(self.row))
+            }
+
+            fn predecessor(&self, _: Base, _: u64) -> Result<Option<Order>, SourceFault> {
+                unreachable!()
+            }
+
+            fn successor(&self, _: Base, _: u64) -> Result<Option<Order>, SourceFault> {
+                unreachable!()
+            }
+        }
+
+        fn attempt<T>(
+            vm: &mut Interp,
+            charge: u64,
+            fuel: u64,
+            act: impl FnOnce(&mut Interp) -> Result<T, Step>,
+        ) -> Result<T, Step> {
+            let prefix = (1 << 16) - charge;
+            let mut runtime = zero_budget();
+            runtime.limits.fuel = fuel;
+            runtime.charge(prefix.into());
+            vm.meter.delivery = Some(Box::new(runtime));
+            let result = act(vm);
+            let mut runtime = vm.meter.delivery.take().unwrap();
+            assert_eq!(runtime.raw, 1 << 16);
+            assert_eq!(runtime.gross_raw, runtime.raw);
+            if fuel == 0 {
+                assert!(matches!(runtime.error, Some(DeliveryError::Fuel { .. })));
+            } else {
+                assert_eq!(runtime.check(), MeterCheck::Continue);
+            }
+            result
+        }
+
+        let mut vm = Interp::new();
+        let owner = vm.slots.alloc(Slot::instance(vm.map_proto));
+        let scope = Scope {
+            namespace: 1,
+            generation: 0,
+        };
+        let ordinal = u64::from(u32::MAX) + 42;
+        let header = Header {
+            owner: owner.0,
+            scope,
+            count: 1,
+            next_ordinal: ordinal + 2,
+        };
+        let mut canonical_key = [0; 9];
+        canonical_key[1..].copy_from_slice(&1.0_f64.to_bits().to_be_bytes());
+        let source = Rc::new(CursorSource {
+            fault: Cell::new(false),
+            seeks: Cell::new(0),
+            row: Row {
+                order: Order { scope, ordinal },
+                canonical_key,
+                key: Slot::integer(1),
+                value: Slot::integer(11),
+            },
+        });
+        vm.mutable_maps = Some(
+            Group::new_cursor(
+                source.clone(),
+                0,
+                &[header],
+                Inventory { rows: 1, bytes: 65 },
+            )
+            .unwrap(),
+        );
+
+        let slots = vm.slots.live_count();
+        assert!(matches!(
+            attempt(&mut vm, 16_384, 0, |vm| vm
+                .make_collection_iterator(owner, 7)),
+            Err(Step::Host(Halt::MeterAbort))
+        ));
+        assert_eq!(vm.slots.live_count(), slots);
+        assert!(vm.iterators_snapshot().is_empty());
+
+        let new_cursor = |vm: &mut Interp| {
+            let cursor = attempt(vm, 16_384, 1, |vm| vm.make_collection_iterator(owner, 7))
+                .unwrap_or_else(|_| panic!("exact cursor creation was refused"));
+            let Payload::Reference(iter) = cursor.value else {
+                panic!("expected iterator reference")
+            };
+            iter
+        };
+        let iter = new_cursor(&mut vm);
+        let other = new_cursor(&mut vm);
+        assert_eq!(source.seeks.get(), 0);
+
+        let next = |vm: &mut Interp| vm.collection_iterator_next(iter);
+        let slots = vm.slots.live_count();
+        let before = vm.iterators_snapshot();
+        assert!(matches!(
+            attempt(&mut vm, 16_496, 0, next),
+            Err(Step::Host(Halt::MeterAbort))
+        ));
+        assert_eq!(source.seeks.get(), 1);
+        assert_eq!(vm.slots.live_count(), slots);
+        assert_eq!(vm.iterators_snapshot(), before);
+
+        let first = attempt(&mut vm, 16_496, 1, next)
+            .unwrap_or_else(|_| panic!("exact entries yield was refused"));
+        let second = attempt(&mut vm, 16_496, 1, |vm| vm.collection_iterator_next(other))
+            .unwrap_or_else(|_| panic!("exact entries yield was refused"));
+        assert_ne!(first.value, second.value);
+        let value_id = vm.intern_static_key("value");
+        let pair = |vm: &Interp, result: Slot| {
+            let Payload::Reference(result) = result.value else {
+                panic!("expected result reference")
+            };
+            vm.slots
+                .get(vm.find_property(result, value_id).unwrap())
+                .value
+        };
+        assert_ne!(pair(&vm, first), pair(&vm, second));
+        let active = vm.iterators_snapshot();
+        assert_eq!(active[0].map_cursor(), Some(ordinal + 1));
+        assert!(!active[0].done);
+
+        source.fault.set(true);
+        let slots = vm.slots.live_count();
+        assert!(matches!(
+            attempt(&mut vm, 16_440, 1, next),
+            Err(Step::Host(Halt::EngineInvariant(
+                "mutable-map:invalid-source"
+            )))
+        ));
+        assert_eq!(vm.slots.live_count(), slots);
+        assert_eq!(vm.iterators_snapshot(), active);
+
+        source.fault.set(false);
+        assert!(matches!(
+            attempt(&mut vm, 16_440, 0, next),
+            Err(Step::Host(Halt::MeterAbort))
+        ));
+        assert_eq!(vm.slots.live_count(), slots);
+        assert_eq!(vm.iterators_snapshot(), active);
+
+        let done = attempt(&mut vm, 16_440, 1, next)
+            .unwrap_or_else(|_| panic!("exact exhaustion was refused"));
+        let seeks = source.seeks.get();
+        let repeated = attempt(&mut vm, 16_440, 1, next)
+            .unwrap_or_else(|_| panic!("exact repeated done was refused"));
+        assert_eq!(source.seeks.get(), seeks);
+        assert_ne!(done.value, repeated.value);
+        let exhausted = &vm.iterators_snapshot()[0];
+        assert!(exhausted.done);
+        assert_eq!(exhausted.iterable, crate::SlotIndex::NULL.0);
+        assert_eq!(exhausted.result, crate::SlotIndex::NULL.0);
+        assert_eq!(exhausted.map_cursor(), Some(0));
+    }
+
+    #[test]
     fn delivery_error_in_meter_is_outside_collection_and_snapshot() {
         use crate::gc::GcAdmissionError::NotQuiescent;
 

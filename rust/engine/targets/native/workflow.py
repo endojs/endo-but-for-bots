@@ -63,7 +63,19 @@ DELIVERY_CASES = BOUNDARY_CASES | {
     "publication::tests::publication_faults_and_disposition",
 }
 MAP_CONTROL_SUITES = {
+    "interp/restore.rs": {
+        "interp::restore::tests::successor_cursor_restore_checks_issuer_owner_and_live_fence_without_seeking",
+    },
+    "mutable-unit": {
+        "mutable_map::tests::cursor_seeks_use_bounded_generation_ordinal_index_searches",
+    },
+    "interp/delivery.rs": {
+        "interp::delivery::tests::map_cursor_native_debits_are_checked_before_effects",
+    },
     "snapshot-unit": {
+        "store_sections::tests::cursor_publication_small_state_requires_its_codec_for_full_and_sparse_writes",
+        "image::tests::cursor_publication_iterator_bounds_follow_the_selected_header",
+        "image::tests::cursor_publication_iterator_wire_is_profile_scoped",
         "store::tests::sparse_publication_preserves_unchanged_edge_allocations",
         "store::tests::resident_checkpoint_removes_only_rows_beyond_shrunken_geometry",
         "mutable_map::tests::seed_entries_use_canonical_point_slots",
@@ -79,17 +91,22 @@ MAP_CONTROL_SUITES = {
     },
     "ironhorse_mutable_scale": {
         "mutable_point_matrix",
+        "cursor_matrix",
     },
     "native_publication": {
+        "cursor_publication_requires_matching_mode_even_without_iterator_rows",
         "mutable_seed_partition_and_lease_are_required_for_restore",
     },
     "mutable_map_format": {
+        "cursor_seeks_have_constant_sql_work_over_sparse_and_retired_histories",
+        "cursor_format_fences_hold_without_cursor_records",
         "format_gates_refuse_mixed_tuples_without_rewriting_the_file",
         "selected_range_and_neighbor_queries_preserve_wide_ordinals_and_faults",
         "delete_reinsert_and_generation_clear_share_the_publication_rollback_boundary",
     },
 
     "number_overlay": {
+        "durable_cursor_preserves_primitive_gate_and_sparse_successor",
         "malformed_stored_numbers_and_short_inventory_fail_closed",
         "rejected_clear_keeps_the_other_owner_and_replay_matches",
         "sparse_masks_deltas_and_fresh_group_match_an_ordered_model",
@@ -111,6 +128,21 @@ MAP_CONTROL_SUITES = {
         "exclusive_owner_publishes_map_and_outbox_then_reopens_the_same_tuple",
     },
     "ironhorse_delivery": {
+        "cursor::dropping_private_prefix_leaves_the_original_head",
+        "cursor::helper_close_and_job_leave_the_underlying_cursor_live",
+        "cursor::brand_survives_a_guest_prototype_change",
+        "cursor::selected_row_fault_is_not_exhaustion",
+        "cursor::resumed_bound_above_u32_skips_prior_yield",
+        "cursor::ordered_edits",
+        "cursor::live_and_exhausted",
+        "cursor::persisted_result_identity",
+        "cursor::iterator_protocol",
+        "cursor::suffix_retry_same_group",
+        "cursor::suffix_retry_published_prefix",
+        "cursor::rolled_back_exhaustion",
+        "cursor::reject_wrong_mode_without_iterators",
+        "cursor::lost_ack_keeps_cursor_and_batch",
+        "cursor::recovery_projection_boundary",
         "indexed_reconcile::indexed_reconciliation_freezes_on_inconsistent_selected_batch",
         "indexed::transaction_limit_refuses_before_publication_or_disposition",
         "indexed::exit_around_publish_preserves_map_and_occurrence",
@@ -380,12 +412,13 @@ def audit_map_control(name, witness):
             "source": f"rust/endo/tests/{suite}.rs", "suite": suite,
             "ignored": True, "release": True,
         }
-    elif suite == "publication-unit":
+    elif suite in ("publication-unit", "mutable-unit"):
+        module = "publication" if suite == "publication-unit" else "mutable_map"
         expected = {
             "case": name, "features": ["ironhorse-vm/consensus"], "kind": "lib",
             "helpers": [f"{SQLITE}/tests/common/mod.rs"], "lock": "Cargo.lock",
             "manifest": "Cargo.toml", "package": "ironhorse-store-sqlite",
-            "source": f"{SQLITE}/src/publication.rs", "suite": "ironhorse_store_sqlite",
+            "source": f"{SQLITE}/src/{module}.rs", "suite": "ironhorse_store_sqlite",
             "target_source": f"{SQLITE}/src/lib.rs",
         }
     elif suite == "ironhorse_delivery":
@@ -397,6 +430,13 @@ def audit_map_control(name, witness):
             "source": "rust/endo/tests/ironhorse_delivery/indexed.rs",
             "suite": suite, "target_source": DELIVERY_TEST,
         }
+        if name.startswith("cursor::"):
+            expected["source"] = "rust/endo/tests/ironhorse_delivery/cursor.rs"
+            expected["helpers"][-1] = (
+                "rust/engine/targets/native/fixtures/native-map-cursor/checks.rs"
+            )
+            if name == "cursor::lost_ack_keeps_cursor_and_batch":
+                expected["features"].append("publication-test-hooks")
         if name.startswith("indexed_reconcile::"):
             expected["source"] = "rust/endo/tests/ironhorse_delivery/indexed_reconcile.rs"
             expected["helpers"] = [DELIVERY_TEST]
@@ -706,6 +746,37 @@ def require_mutable_matrix(output):
                 f"{case}: unexpected charge or direct slot count across scales")
 
 
+def require_cursor_matrix(output):
+    # Counts include resume, publication, and the proof read in each child.
+    cases = {
+        #          ordered, projections, keys, rows, writes
+        "create": (0, 0, 0, 0, 0),
+        "first": (2, 0, 0, 2, 0),
+        "delete": (1025, 1024, 512, 513, 512),
+        "gap": (1, 0, 0, 1, 0),
+        "clear": (0, 0, 0, 0, 1),
+        "retired": (1, 0, 0, 1, 0),
+        "done": (0, 0, 0, 0, 0),
+    }
+    rows = [json.loads(line[5:]) for line in output.splitlines() if line.startswith("M4C1 ")]
+    expected = {(size, name) for size in (1024, 1_000_000) for name in cases}
+    by_case = {(row.get("size"), row.get("case")): row for row in rows}
+    require(len(rows) == len(expected) and by_case.keys() == expected,
+            "cursor publication requires all fourteen distinct child cases")
+    fields = ("ordered", "projections", "keys", "rows", "writes")
+    for name, counts in cases.items():
+        small, large = (by_case[size, name] for size in (1024, 1_000_000))
+        footprint = dict(zip(fields, counts), trace=0, scans=0)
+        for row in (small, large):
+            require(all(type(row.get(k)) is int and row[k] == v for k, v in footprint.items())
+                    and all(type(row.get(k)) is int and row[k] > 0
+                            for k in ("raw", "slots", "steps", "logicalBytes")),
+                    f"{name}: unexpected cursor footprint")
+        surcharge = 8 * (1_000_000 - 1024) if name == "clear" else 0
+        require(small["raw"] + surcharge == large["raw"] and small["slots"] == large["slots"],
+                f"{name}: cursor charge or direct slot count changed across scales")
+
+
 def verdict(witness, output, status):
     case = witness["case"]
     require(status == 0, f"{case}: Cargo exited {status}")
@@ -720,6 +791,8 @@ def verdict(witness, output, status):
         require_indexed_matrix(output)
     if case == "mutable_point_matrix":
         require_mutable_matrix(output)
+    if case == "cursor_matrix":
+        require_cursor_matrix(output)
     artifacts = []
     features = {}
     kind = witness.get("kind", "test")

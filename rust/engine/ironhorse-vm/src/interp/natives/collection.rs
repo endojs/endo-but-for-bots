@@ -777,18 +777,29 @@ impl Interp {
         inst: crate::value::SlotIndex,
         kind: u8,
     ) -> Result<Slot, Step> {
-        if self.is_mutable_map(inst) {
-            return Err(Step::Host(Halt::Refused(
-                "mutable-map:unsupported-operation",
-            )));
-        }
-        self.meter.tick_raw(COLLECTION_ITERATOR_CREATE_METERING);
-        let coll_generation = self.collections.get(&inst).map_or(0, |c| c.generation());
-        let result = self.new_reused_iterator_result();
-        let proto = match self.collections.get(&inst).map(|c| c.kind) {
-            Some(CollKind::Map) => self.map_iterator_proto,
-            Some(CollKind::Set) => self.set_iterator_proto,
-            _ => self.array_iterator_proto,
+        let (kind, generation, result, proto) = if self.is_mutable_map(inst) {
+            if !self.mutable_maps.as_ref().unwrap().admits_map_cursors() {
+                return Err(Step::Host(Halt::Refused(
+                    "mutable-map:unsupported-operation",
+                )));
+            }
+            self.charge_and_check(MAP_CURSOR_CREATE_METERING)?;
+            (
+                kind + 11,
+                0,
+                crate::SlotIndex::NULL,
+                self.map_iterator_proto,
+            )
+        } else {
+            self.meter.tick_raw(COLLECTION_ITERATOR_CREATE_METERING);
+            let generation = self.collections.get(&inst).map_or(0, |c| c.generation());
+            let result = self.new_reused_iterator_result();
+            let proto = match self.collections.get(&inst).map(|c| c.kind) {
+                Some(CollKind::Map) => self.map_iterator_proto,
+                Some(CollKind::Set) => self.set_iterator_proto,
+                _ => self.array_iterator_proto,
+            };
+            (kind, generation, result, proto)
         };
         let iter = self.slots.alloc(Slot::instance(proto));
         self.iterators.insert(
@@ -798,7 +809,7 @@ impl Interp {
                 index: 0,
                 kind,
                 coll_seq: 0,
-                generation: coll_generation,
+                generation,
                 result,
                 done: false,
                 enum_keys: std::rc::Rc::default(),
@@ -2101,6 +2112,52 @@ impl Interp {
         Err(Step::Host(Halt::StepLimit(self.n_dispatched)))
     }
 
+    /// Advance a successor Map cursor after admitting its entire native charge.
+    fn map_cursor_next(&mut self, iter: crate::SlotIndex, st: IterState) -> Result<Slot, Step> {
+        self.charge_and_check(MAP_CURSOR_NEXT_METERING)?;
+        let next = if st.done {
+            None
+        } else {
+            self.mutable_maps
+                .as_ref()
+                .ok_or(Step::Host(Halt::EngineInvariant(
+                    "mutable-map:invalid-source",
+                )))?
+                .next(st.iterable.0, st.coll_seq)
+                .map_err(mutable_map_read_error)?
+        };
+        if st.kind == 18 && next.is_some() {
+            self.charge_and_check(MAP_CURSOR_ENTRY_METERING)?;
+        }
+        let Some(row) = next else {
+            let result = self.helper_iter_result(Slot::undefined(), true);
+            if !st.done {
+                let state = self.iterators.get_mut(&iter).unwrap();
+                state.iterable = crate::SlotIndex::NULL;
+                state.coll_seq = 0;
+                state.done = true;
+            }
+            return Ok(result);
+        };
+        let value = match st.kind {
+            16 => row.key,
+            17 => row.value,
+            18 => {
+                let pair = self.new_array_unmetered();
+                let arr = self.arrays.get_mut(&pair).unwrap();
+                arr.length = 2;
+                arr.insert_item(0, row.key, &mut self.side_refs, &mut self.chunks);
+                arr.insert_item(1, row.value, &mut self.side_refs, &mut self.chunks);
+                Slot::of(Kind::Reference, Payload::Reference(pair))
+            }
+            _ => unreachable!("successor Map cursor kind"),
+        };
+        let result = self.helper_iter_result(value, false);
+        // The source validates the ordinal against its exclusive fence.
+        self.iterators.get_mut(&iter).unwrap().coll_seq = row.order.ordinal + 1;
+        Ok(result)
+    }
+
     /// `fx_MapIterator_prototype_next` / `fx_SetIterator_prototype_next`: yield
     /// the collection's next live entry in insertion order, mutating and
     /// returning the reused result object. `kind` is 5 = keys (the entry key),
@@ -2114,8 +2171,11 @@ impl Interp {
     pub(in crate::interp) fn collection_iterator_next(
         &mut self,
         iter: crate::value::SlotIndex,
-    ) -> Slot {
+    ) -> Result<Slot, Step> {
         let st = self.iterators[&iter].clone();
+        if (16..=18).contains(&st.kind) {
+            return self.map_cursor_next(iter, st);
+        }
         let result = st.result;
         // A `clear()` since this cursor was created retires it for good
         // (XS's purge frees the node chain the cursor walked; it never
@@ -2193,7 +2253,7 @@ impl Interp {
         let (vid, did) = self.iterator_result_ids();
         self.set_own_unmetered(result, vid, Slot::of(new_value.kind, new_value.value));
         self.set_own_unmetered(result, did, Slot::boolean(new_done));
-        Slot::of(Kind::Reference, Payload::Reference(result))
+        Ok(Slot::of(Kind::Reference, Payload::Reference(result)))
     }
 
     /// The strong-collection brand declared by the native method function in

@@ -156,3 +156,140 @@ fn mutable_point_matrix() {
         }
     }
 }
+
+// Keep one iterator before the gap and move a second across it in the deleting group.
+// The next process must cross the same gap through the committed ordinal index.
+const CURSOR_STEPS: [(&str, &str, &[u8]); 7] = [
+    (
+        "create",
+        "globalThis.a=m.values(); globalThis.b=m.values(); emit(new Uint8Array([1]));",
+        &[1],
+    ),
+    (
+        "first",
+        "emit(new Uint8Array([a.next().value,b.next().value]));",
+        &[1, 1],
+    ),
+    (
+        "delete",
+        "for(let i=1;i<=512;++i)m.delete(i); emit(new Uint8Array([a.next().value===514]));",
+        &[1],
+    ),
+    ("gap", "emit(new Uint8Array([b.next().value===514]));", &[1]),
+    (
+        "clear",
+        "m.clear(); m.set(7,78); emit(new Uint8Array([m.size]));",
+        &[1],
+    ),
+    (
+        "retired",
+        "emit(new Uint8Array([a.next().value,a.next().done]));",
+        &[78, 1],
+    ),
+    (
+        "done",
+        "emit(new Uint8Array([a.next().done,a.next().done]));",
+        &[1, 1],
+    ),
+];
+
+fn cursor_child(path: &Path, n: u64, step: usize) {
+    let seed = format!("globalThis.m=new Map(); for(let i=0;i<{n};++i) m.set(i,i+1);");
+    let scripts = CURSOR_STEPS.map(|(name, code, _)| (name, code));
+    let program = Program::compile_cursor(&scripts, 7, &seed).unwrap();
+    let profile = program.profile();
+    if step == 0 {
+        let store = SqliteHeapStore::create_cursor_publication(path, profile).unwrap();
+        DeliveryMachine::create_indexed(store, program, Limits::default(), b"seed")
+            .unwrap()
+            .into_store()
+            .close()
+            .unwrap();
+        return;
+    }
+    let store = SqliteHeapStore::open_cursor_publication(path, profile).unwrap();
+    let mut m = DeliveryMachine::resume_indexed(store, program, Limits::default()).unwrap();
+    let (name, _, expected) = CURSOR_STEPS[step - 1];
+    let receipt = m.deliver(step as u64, name, 1_000_000).unwrap();
+    m.publish([step as u8; 16], name.as_bytes()).unwrap();
+    let meta = m.committed_metadata().unwrap();
+    assert_eq!(meta.frontier, step as u64);
+    assert_eq!(meta.transaction, name.as_bytes());
+    let store = m.into_store();
+    let batch = store
+        .read_indexed_publication_batch(profile, meta.head)
+        .unwrap()
+        .unwrap();
+    assert_eq!(Some(batch.proof), meta.last_proof);
+    assert_eq!(batch.effects.len(), 1);
+    assert_eq!(batch.effects[0].tag, 7);
+    assert_eq!(batch.effects[0].bytes, expected);
+    let c = store.trial_read_counts();
+    store.close().unwrap();
+    let row = json!({"case": name, "size": n, "raw":receipt.raw, "ordered":c.order_reads,
+        "keys":c.key_reads,"rows":c.rows,"projections":c.mutable_order_projections,
+        "writes":c.entry_update_attempts, "scans":c.full_scan_steps, "trace":c.trace_rows,
+        "slots":c.slot_records,"steps":c.vm_steps,"logicalBytes":c.logical_bytes});
+    println!("M4C1 {row}");
+    // Includes open, projection at publication and proof lookup.
+    assert_eq!((c.full_scan_steps, c.trace_rows), (0, 0));
+    assert_eq!(c.order_reads, [0, 2, 1025, 1, 0, 1, 0][step - 1]);
+    assert_eq!(
+        c.mutable_order_projections,
+        if step == 3 { 1024 } else { 0 }
+    );
+    assert_eq!(c.rows, [0, 2, 513, 1, 0, 1, 0][step - 1]);
+    assert_eq!(c.key_reads, if step == 3 { 512 } else { 0 });
+    assert_eq!(c.entry_update_attempts, [0, 0, 512, 0, 1, 0, 0][step - 1]);
+}
+
+#[test]
+#[ignore = "seeds one million entries and respawns across sparse cursor transitions"]
+fn cursor_matrix() {
+    if let Some(path) = std::env::var_os("IH_M4C1_PATH") {
+        cursor_child(
+            path.as_ref(),
+            std::env::var("IH_M4C1_N").unwrap().parse().unwrap(),
+            std::env::var("IH_M4C1_STEP").unwrap().parse().unwrap(),
+        );
+        return;
+    }
+    let mut small = Vec::new();
+    for n in [1024u64, 1_000_000] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cursor.db");
+        for step in 0..=CURSOR_STEPS.len() {
+            let out = Command::new(std::env::current_exe().unwrap())
+                .args(["--ignored", "--exact", "cursor_matrix", "--show-output"])
+                .env("IH_M4C1_PATH", &path)
+                .env("IH_M4C1_N", n.to_string())
+                .env("IH_M4C1_STEP", step.to_string())
+                .output()
+                .unwrap();
+            let stdout = String::from_utf8(out.stdout).unwrap();
+            assert!(
+                out.status.success(),
+                "{n} {step} {stdout} {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            if step == 0 {
+                continue;
+            }
+            let mut reports = stdout.lines().filter_map(|l| l.strip_prefix("M4C1 "));
+            let row: Value = serde_json::from_str(reports.next().unwrap()).unwrap();
+            assert!(reports.next().is_none());
+            println!("M4C1 {row}");
+            assert_eq!(row["size"], n);
+            assert_eq!(row["case"], CURSOR_STEPS[step - 1].0);
+            let raw = row["raw"].as_u64().unwrap();
+            if n == 1024 {
+                small.push(raw);
+            } else {
+                assert_eq!(
+                    raw,
+                    small[step - 1] + if step == 5 { 8 * (n - 1024) } else { 0 }
+                );
+            }
+        }
+    }
+}

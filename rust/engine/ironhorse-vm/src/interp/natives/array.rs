@@ -1419,8 +1419,8 @@ impl Interp {
         if self.iterators[&iter].kind == 4 {
             return self.string_iterator_next(iter);
         }
-        if (5..=7).contains(&self.iterators[&iter].kind) {
-            return Ok(self.collection_iterator_next(iter));
+        if matches!(self.iterators[&iter].kind, 5..=7 | 16..=18) {
+            return self.collection_iterator_next(iter);
         }
         let st = self.iterators[&iter].clone();
         let result = st.result;

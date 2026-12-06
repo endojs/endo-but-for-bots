@@ -890,3 +890,58 @@ fn rejected_clear_keeps_the_other_owner_and_replay_matches() {
     drop(g);
     assert_eq!(prefix().deltas(), before);
 }
+
+#[test]
+fn durable_cursor_preserves_primitive_gate_and_sparse_successor() {
+    let high = u64::from(u32::MAX) + 100;
+    let one = header(1, 2, high + 1);
+    let source = Fixture::new(
+        &[one],
+        vec![
+            row(one, 0, 1, Slot::integer(11)),
+            row(one, high, 2, Slot::integer(22)),
+        ],
+    );
+    let mut group = Group::new_cursor(source.clone(), EPOCH, &[one], inventory(2)).unwrap();
+    assert_eq!(source.take_seeks(), []);
+    assert_eq!(group.next(1, 0).unwrap().unwrap().order.ordinal, 0);
+    assert_eq!(source.take_seeks(), [Seek::Lower(0)]);
+    let key = Slot::integer(1);
+    apply(&mut group, 1, Edit::Delete { key }, 32_777);
+    assert_eq!(
+        source.take_seeks(),
+        [Seek::Point, Seek::Previous(0), Seek::Following(0)]
+    );
+    assert_eq!(group.next(1, 0).unwrap().unwrap().order.ordinal, high);
+    assert_eq!(source.take_seeks(), [Seek::Lower(high)]);
+
+    let reference = Slot::of(Kind::Reference, Payload::Reference(SlotIndex(42)));
+    assert_eq!(
+        group.edit(
+            1,
+            Edit::Set {
+                key,
+                value: reference
+            },
+            |_| { panic!("a reference must be rejected before admission") }
+        ),
+        Err::<_, Error<Infallible>>(Error::Refused(Refusal::Value))
+    );
+    assert!(source.take_seeks().is_empty());
+
+    let source = Fixture::new(&[one], vec![row(one, high, 1, reference)]);
+    source.live_reference.set(Some(SlotIndex(42)));
+    let group = Group::new_cursor(source.clone(), EPOCH, &[one], inventory(2)).unwrap();
+    assert_eq!(
+        group.point(1, key),
+        Err(Error::Source(SourceFault::Corrupt))
+    );
+    assert_eq!(group.next(1, 0), Err(Error::Source(SourceFault::Corrupt)));
+    assert_eq!(source.take_seeks(), [Seek::Point, Seek::Lower(0)]);
+
+    let two = header(2, 0, 0);
+    assert!(matches!(
+        Group::new_cursor(source, EPOCH, &[one, two], inventory(2)),
+        Err(Error::Refused(Refusal::Header))
+    ));
+}

@@ -869,6 +869,40 @@ impl Interp {
             && state.current_global == crate::SlotIndex::NULL.0
     }
 
+    /// Instance brands that are incompatible with native functions and Map cursors.
+    /// Iterators and callables validate their own table membership separately.
+    pub(super) fn has_conflicting_instance_brand(&self, owner: crate::SlotIndex) -> bool {
+        self.proxies.contains_key(&owner)
+            || self.arrays.contains_key(&owner)
+            || self.collections.contains_key(&owner)
+            || self.typed_arrays.contains_key(&owner)
+            || self.data_views.contains_key(&owner)
+            || self.wrapper_data.contains_key(&owner)
+            || self.promises.contains_key(&owner)
+            || self.generators.contains_key(&owner)
+            || self.async_instances.contains_key(&owner)
+            || self.regexps.contains_key(&owner)
+            || self.disposable_stacks.contains_key(&owner)
+            || self.bound_functions.contains_key(&owner)
+            || self.array_buffers.contains_key(&owner)
+            || self.dates.contains_key(&owner)
+            || self.temporal_instants.contains_key(&owner)
+            || self.temporal_durations.contains_key(&owner)
+            || self.temporal_plains.contains_key(&owner)
+            || self.temporal_zoneds.contains_key(&owner)
+            || self.number_formats.contains_key(&owner)
+            || self.collators.contains_key(&owner)
+            || self.date_time_formats.contains_key(&owner)
+            || self.list_formats.contains_key(&owner)
+            || self.plural_rules.contains_key(&owner)
+            || self.segmenters.contains_key(&owner)
+            || self.segments.contains_key(&owner)
+            || self.segment_iterators.contains_key(&owner)
+            || self.locales.contains_key(&owner)
+            || self.error_data.contains_key(&owner)
+            || self.arguments_objects.contains(&owner)
+    }
+
     fn validate_host_function_owners(&self, rows: &[HostFunctionRow]) -> Result<(), RestoreError> {
         let refuse = |reason| RestoreError {
             row: "host_function",
@@ -876,37 +910,7 @@ impl Interp {
         };
         for row in rows {
             let owner = crate::SlotIndex(row.owner);
-            if self.proxies.contains_key(&owner)
-                || self.arrays.contains_key(&owner)
-                || self.collections.contains_key(&owner)
-                || self.typed_arrays.contains_key(&owner)
-                || self.data_views.contains_key(&owner)
-                || self.wrapper_data.contains_key(&owner)
-                || self.promises.contains_key(&owner)
-                || self.generators.contains_key(&owner)
-                || self.async_instances.contains_key(&owner)
-                || self.iterators.contains_key(&owner)
-                || self.regexps.contains_key(&owner)
-                || self.disposable_stacks.contains_key(&owner)
-                || self.bound_functions.contains_key(&owner)
-                || self.array_buffers.contains_key(&owner)
-                || self.dates.contains_key(&owner)
-                || self.temporal_instants.contains_key(&owner)
-                || self.temporal_durations.contains_key(&owner)
-                || self.temporal_plains.contains_key(&owner)
-                || self.temporal_zoneds.contains_key(&owner)
-                || self.number_formats.contains_key(&owner)
-                || self.collators.contains_key(&owner)
-                || self.date_time_formats.contains_key(&owner)
-                || self.list_formats.contains_key(&owner)
-                || self.plural_rules.contains_key(&owner)
-                || self.segmenters.contains_key(&owner)
-                || self.segments.contains_key(&owner)
-                || self.segment_iterators.contains_key(&owner)
-                || self.locales.contains_key(&owner)
-                || self.error_data.contains_key(&owner)
-                || self.arguments_objects.contains(&owner)
-            {
+            if self.has_conflicting_instance_brand(owner) || self.iterators.contains_key(&owner) {
                 return Err(refuse("host function owner has conflicting metadata"));
             }
         }

@@ -1345,15 +1345,33 @@ impl SmallState {
     }
 
     pub fn encode_section(&self, section: crate::store_sections::SmallSection) -> Vec<u8> {
+        self.encode_section_for_profile(section, false)
+    }
+
+    pub(crate) fn encode_section_for_profile(
+        &self,
+        section: crate::store_sections::SmallSection,
+        cursor_publication: bool,
+    ) -> Vec<u8> {
         #[cfg(test)]
         crate::machine::extraction_counts::encode(section);
+        if cursor_publication && section == crate::store_sections::SmallSection::Iterators {
+            let mut out = Vec::new();
+            crate::image::encode_iterators_for_profile(&self.iterators, &mut out, true);
+            return out;
+        }
         crate::snapshot_roster::encode_payload(self, section)
     }
 
     /// Encode all section payloads with the legacy framing, byte-for-byte.
     pub fn encode(&self) -> Vec<u8> {
+        self.encode_for_profile(false)
+    }
+
+    fn encode_for_profile(&self, cursor_publication: bool) -> Vec<u8> {
         let mut v = Vec::new();
-        for s in self.encode_sections() {
+        for section in crate::store_sections::SmallSection::ALL {
+            let s = self.encode_section_for_profile(section, cursor_publication);
             v.extend_from_slice(&(s.len() as u32).to_be_bytes());
             v.extend_from_slice(&s);
         }
@@ -1365,15 +1383,22 @@ impl SmallState {
     /// bounds-checked against the remaining payload before it is
     /// sliced.
     pub fn decode(p: &[u8]) -> Result<SmallState, StoreError> {
-        let small = Self::decode_legacy(p)?;
-        if small.encode() != p {
+        Self::decode_for_profile(p, false)
+    }
+
+    pub(crate) fn decode_for_profile(
+        p: &[u8],
+        cursor_publication: bool,
+    ) -> Result<Self, StoreError> {
+        let small = crate::snapshot_roster::decode_legacy_payloads(p, cursor_publication)?;
+        if small.encode_for_profile(cursor_publication) != p {
             return Err(SnapshotError::Corrupt("non-canonical small state").into());
         }
         Ok(small)
     }
 
     fn decode_legacy(p: &[u8]) -> Result<SmallState, StoreError> {
-        crate::snapshot_roster::decode_legacy_payloads(p)
+        crate::snapshot_roster::decode_legacy_payloads(p, false)
     }
 }
 
@@ -1709,9 +1734,10 @@ pub(crate) fn commit_mutable(
             "mutable publication store required",
         ));
     }
-    crate::mutable_map::check_write_set(batch, seed, maps, slots, publication)?;
+    let cursor_publication = store.supports_cursor_publication();
+    crate::mutable_map::check_write_set(batch, seed, maps, slots, publication, cursor_publication)?;
     store.commit_publication_verified(publication, &mut |stored| {
-        check_succession(stored, batch)?;
+        check_succession_for_profile(stored, batch, cursor_publication)?;
         check_batch_with_slot_projections(stored, batch, slots).map_err(reject_batch)?;
         Ok(VerifiedCommit {
             batch,
@@ -1817,8 +1843,13 @@ pub trait HeapStore {
         false
     }
 
-    /// This backend was explicitly opened as an M4P2 history.
+    /// This backend was explicitly opened as a mutable Map publication history.
     fn supports_mutable_publication(&self) -> bool {
+        false
+    }
+
+    /// This mutable publication backend admits M4C1 iterator records.
+    fn supports_cursor_publication(&self) -> bool {
         false
     }
 
@@ -2341,6 +2372,14 @@ pub fn check_succession(
     stored: Option<&StoreManifest>,
     batch: &CheckpointBatch,
 ) -> Result<(), StoreError> {
+    check_succession_for_profile(stored, batch, false)
+}
+
+fn check_succession_for_profile(
+    stored: Option<&StoreManifest>,
+    batch: &CheckpointBatch,
+    cursor_publication: bool,
+) -> Result<(), StoreError> {
     // The batch's own token is the caller's defect (a broken token source,
     // a hand-built batch), not the store's.
     if batch.manifest.token.is_zero() {
@@ -2395,7 +2434,7 @@ pub fn check_succession(
     // each must decode and re-encode to itself, because resume refuses a
     // non-canonical one, so an engine bug here would otherwise write a
     // store its own resume cannot read.
-    crate::store_sections::validate_batch(batch, stored.is_none())?;
+    crate::store_sections::validate_batch_for_profile(batch, stored.is_none(), cursor_publication)?;
     Ok(())
 }
 
@@ -2682,7 +2721,7 @@ pub(crate) fn open_indexed_publication_state(
             "indexed publication small-state limit",
         ));
     }
-    decode_open_state(store, manifest, &small)
+    decode_open_state(store, manifest, &small, store.supports_cursor_publication())
 }
 
 /// [`open_store`] over a manifest and an encoded small state the caller
@@ -2695,7 +2734,7 @@ fn open_state(
     expected_sig: &Signature,
 ) -> Result<OpenedStore, StoreError> {
     check_open_gates(&manifest, expected_sig)?;
-    let opened = decode_open_state(store, manifest, small)?;
+    let opened = decode_open_state(store, manifest, small, false)?;
     check_tail_rows(store, &opened.manifest)?;
     Ok(opened)
 }
@@ -2704,8 +2743,9 @@ fn decode_open_state(
     store: &dyn HeapStore,
     manifest: StoreManifest,
     small: &[u8],
+    cursor_publication: bool,
 ) -> Result<OpenedStore, StoreError> {
-    let mut small = SmallState::decode(small)?;
+    let mut small = SmallState::decode_for_profile(small, cursor_publication)?;
     if manifest.cost_gate_mismatch(&small) {
         return Err(StoreError::Snapshot(SnapshotError::CostTableMismatch {
             expected: COST_TABLE_VERSION.to_string(),
@@ -3213,6 +3253,7 @@ pub fn check_migration_baseline(
 /// must match, and the store the crate's own tests run against.
 #[derive(Default)]
 pub struct MemoryStore {
+    cursor_publication: bool,
     mutable_map: Option<crate::mutable_map::ResidentMap>,
     record_lease: std::sync::Mutex<std::sync::Weak<()>>,
     publication: Option<crate::publication::PublicationMetadata>,
@@ -3246,6 +3287,14 @@ impl MemoryStore {
         }
     }
 
+    /// Empty M4C1 reference backend.
+    pub fn new_cursor_publication() -> Self {
+        Self {
+            cursor_publication: true,
+            ..Self::new_mutable_publication()
+        }
+    }
+
     /// Row counts written by the most recent commit.
     pub fn last_commit_stats(&self) -> CommitStats {
         self.last_commit
@@ -3253,6 +3302,10 @@ impl MemoryStore {
 }
 
 impl HeapStore for MemoryStore {
+    fn supports_cursor_publication(&self) -> bool {
+        self.cursor_publication
+    }
+
     fn supports_mutable_publication(&self) -> bool {
         self.mutable_map.is_some()
     }

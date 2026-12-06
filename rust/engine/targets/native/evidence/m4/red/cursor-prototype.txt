@@ -1,0 +1,15 @@
+running 1 test
+
+thread 'cursor::brand_survives_a_guest_prototype_change' (128925300) panicked at rust/endo/tests/ironhorse_delivery/cursor.rs:269:87:
+called `Result::unwrap()` on an `Err` value: Store(Snapshot(Corrupt("side-table restore: malformed iterator cursor")))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test cursor::brand_survives_a_guest_prototype_change ... FAILED
+
+failures:
+
+failures:
+    cursor::brand_survives_a_guest_prototype_change
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 34 filtered out; finished in 0.22s
+
+error: test failed, to rerun pass `-p endo --test ironhorse_delivery`

@@ -253,3 +253,44 @@ iteration in `mutable_primitive_keys_jobs_and_unsupported_paths`.
   guest controls. Compare the same sequence of submitted inputs on the two backends.
 - The existing iterator carry, compacted tombstone, clear retirement, reused result and
   point-profile refusal controls stay on their own historical paths.
+
+### M4C1 physical read accounting
+
+Count one logical inclusive lookup for each active step.
+The next-ordinal fence, an empty base or a private clear can prove that no eligible
+base row exists. Charge the same step in those cases and skip the storage query.
+An eligible private append still wins over exhaustion.
+Record ordered SQL attempts separately from returned rows and ordinal-only projections.
+The two neighbor reads for each committed-row deletion are ordered attempts as well.
+
+The cold matrix crosses a 512-row gap twice, first while the deletions are private
+and then in a new process with the deletion batch committed.
+Use 512 deletions to stay below the smaller 1,024-entry fixture while leaving live
+neighbors at both ends. Each deletion reads its key and its two neighbors.
+Creation, projection, a private clear and repeated done need no ordered SQL queries.
+The first step after reopening a populated new generation needs just one.
+
+### Guest changes to the prototype
+
+IH-MAP-ITER-1 distinguishes a cursor's internal brand from its ordinary prototype.
+Create with the native Map iterator prototype. A guest can subsequently change the
+prototype and call the original next method with the cursor as its receiver.
+Preserve both that prototype and the internal brand across publication.
+Validate a live, distinct iterator owner and the selected source using their typed state.
+Do not infer the internal brand from prototype equality.
+The [pre-fix check](../../targets/native/evidence/m4/red/cursor-prototype.txt) emitted
+the first key with a null prototype but could not reopen the resulting history.
+
+### Compatibility with the shared row API
+
+The first integration added a field to the public iterator row.
+The row release check rejected the changed declarations, which would require advancing
+both the portable and store formats even for consumers that never use this trial.
+Keep the release-six declarations and the existing portable encoding unchanged.
+Expose the optional u64 bound through a typed iterator-row accessor.
+For tags 16 through 18 only, the existing variable byte payload field, historically
+named `str_bytes`, holds exactly eight big-endian bytes in transit.
+These tags carry no text. Check the tag and width before using the accessor.
+Restore the bound to the VM's sequence field and leave the live text buffer empty.
+On disk emit those eight bytes directly after the source, with no length, string,
+index, result or other legacy field. The M4C1 signature remains mandatory.

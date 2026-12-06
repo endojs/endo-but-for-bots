@@ -4113,7 +4113,11 @@ impl Interp {
                 done,
                 result: st.result.0,
                 enum_keys: st.enum_keys.as_ref().clone(),
-                str_bytes: st.str_bytes.as_ref().clone(),
+                str_bytes: if matches!(st.kind, 16..=18) {
+                    st.coll_seq.to_be_bytes().to_vec()
+                } else {
+                    st.str_bytes.as_ref().clone()
+                },
             });
         }
         out.sort_unstable_by_key(|r| r.owner);
@@ -4157,13 +4161,26 @@ impl Interp {
         }
 
         for r in &rows {
-            if r.kind > 15 {
+            if r.kind > 18 || r.map_cursor().is_some() != (16..=18).contains(&r.kind) {
                 return Err(RestoreError {
                     row: ROW,
                     reason: "malformed iterator state",
                 });
             }
             match r.kind {
+                16..=18 => {
+                    if r.result != crate::SlotIndex::NULL.0
+                        || r.index != 0
+                        || !r.enum_keys.is_empty()
+                        || r.done != (r.iterable == crate::SlotIndex::NULL.0)
+                        || (r.done && r.map_cursor() != Some(0))
+                    {
+                        return Err(RestoreError {
+                            row: ROW,
+                            reason: "malformed successor Map cursor",
+                        });
+                    }
+                }
                 // The five lazy Iterator helpers. `iterable` is the underlying
                 // iterator and `result` the holder array carrying the captured
                 // `next`, the mapper/predicate or remaining count, and
@@ -4286,16 +4303,22 @@ impl Interp {
                     // A collection cursor's persisted index is a live-entry
                     // ordinal, which is the sequence number the restored
                     // list gives that entry (`CollectionData::restored_cursor`).
-                    coll_seq: if (5..=7).contains(&r.kind) {
-                        u64::from(r.index)
-                    } else {
-                        0
-                    },
+                    coll_seq: r.map_cursor().unwrap_or_else(|| {
+                        if (5..=7).contains(&r.kind) {
+                            u64::from(r.index)
+                        } else {
+                            0
+                        }
+                    }),
                     generation: 0,
                     result: crate::value::SlotIndex(r.result),
                     done: r.done,
                     enum_keys: std::rc::Rc::new(r.enum_keys),
-                    str_bytes: std::rc::Rc::new(r.str_bytes),
+                    str_bytes: if matches!(r.kind, 16..=18) {
+                        std::rc::Rc::default()
+                    } else {
+                        std::rc::Rc::new(r.str_bytes)
+                    },
                     enum_visited: None,
                 },
             );

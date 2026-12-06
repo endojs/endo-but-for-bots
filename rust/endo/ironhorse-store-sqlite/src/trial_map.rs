@@ -25,6 +25,7 @@ pub fn trial_signature() -> Signature {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TrialReadCounts {
     pub key_reads: u64,
+    /// Includes mutable inclusive and strict-neighbor queries, including misses.
     pub order_reads: u64,
     pub mutable_order_projections: u64,
     pub rows: u64,
@@ -45,7 +46,7 @@ pub struct TrialReadCounts {
     pub mutable_row_delete_attempts: u64,
     pub mutable_row_put_attempts: u64,
     pub mutable_control_update_attempts: u64,
-    /// Attempted M4P2 Map header and row payload, excluding SQL framing and control writes.
+    /// Attempted mutable Map header and row payload, excluding SQL framing and control writes.
     pub mutable_write_payload_bytes: u64,
     pub logical_bytes: u64,
 }

@@ -154,6 +154,33 @@ class InventoryTests(unittest.TestCase):
             with self.assertRaises(workflow.GateError):
                 check(altered)
 
+    def test_cursor_matrix_checks_seeks_at_both_scales(self):
+        rows = [
+            dict(size=size, case=case, ordered=ordered, rows=reads, writes=writes,
+                 keys=512 if case == "delete" else 0, trace=0, scans=0,
+                 projections=1024 if case == "delete" else 0,
+                 raw=20 + (8 * size if case == "clear" else 0),
+                 slots=50, steps=100, logicalBytes=2000)
+            for size in (1024, 1_000_000)
+            for case, ordered, reads, writes in (
+                ("create", 0, 0, 0), ("first", 2, 2, 0), ("delete", 1025, 513, 512),
+                ("gap", 1, 1, 0), ("clear", 0, 0, 1), ("retired", 1, 1, 0),
+                ("done", 0, 0, 0))
+        ]
+
+        def check(reports):
+            workflow.require_cursor_matrix("\n".join("M4C1 " + json.dumps(r) for r in reports))
+
+        check(rows)
+        for altered in (rows[:-1], rows + rows[:1], rows[:-1] + rows[:1],
+                        [*rows[:-1], dict(rows[-1], ordered=1)],
+                        [dict(rows[0], scans=False), *rows[1:]],
+                        [*rows[:2], dict(rows[2], projections=1023), *rows[3:]],
+                        [*rows[:-1], dict(rows[-1], slots=1_000_000)],
+                        [*rows[:-2], dict(rows[-2], raw=1), rows[-1]]):
+            with self.assertRaises(workflow.GateError):
+                check(altered)
+
     def test_map_controls_refuse_missing_case(self):
         recipe = copy.deepcopy(self.recipe)
         del recipe["map_controls"]["conversion_is_explicit_and_records_are_addressable"]

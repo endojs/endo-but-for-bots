@@ -740,6 +740,7 @@ impl Drop for StoreTracking {
 struct StoreTracking {
     indexed_publication: bool,
     mutable_publication: bool,
+    cursor_publication: bool,
     mutable_small_lengths: Option<[usize; SMALL_SECTION_COUNT]>,
     // Only indexed sessions retain an owner set. A collected owner is
     // retired before a later incarnation can reuse its stored rows.
@@ -1064,11 +1065,7 @@ fn begin_store_core(
         ));
     }
     if let Some(crate::publication::PublicationCommit::Bootstrap { profile, .. }) = publication {
-        if store.supports_mutable_publication()
-            != (*signature == crate::mutable_map::signature(profile))
-        {
-            return Err(StoreError::Unsupported("mutable publication mode mismatch"));
-        }
+        crate::mutable_map::check_mode(store, signature, profile)?;
     }
     if publication.is_some() && interp.has_pending_jobs() {
         return Err(StoreError::MachineNotQuiescent);
@@ -1152,6 +1149,7 @@ fn begin_store_core(
     Ok(StoreTracking {
         indexed_publication: false,
         mutable_publication: false,
+        cursor_publication: false,
         mutable_small_lengths: None,
         durable_trial_maps: Default::default(),
         snapshot_baseline,
@@ -1227,6 +1225,7 @@ fn checkpoint_to_store_core(
         store.supports_slot_records() && store.is_publication_store()?;
     if indexed_publication_store != tracking.indexed_publication
         || store.supports_mutable_publication() != tracking.mutable_publication
+        || store.supports_cursor_publication() != tracking.cursor_publication
         || (indexed_publication_store && publication.is_none())
     {
         return Err(StoreError::Unsupported(
@@ -1387,7 +1386,7 @@ fn checkpoint_to_store_core(
         .into_iter()
         .filter(|section| dirty.contains(section.vm_section()))
         .filter_map(|section| {
-            let bytes = small.encode_section(section);
+            let bytes = small.encode_section_for_profile(section, tracking.cursor_publication);
             let digest = crate::store_sections::section_hash(section, &bytes);
             let id = section.id() as usize;
             (digest != prior_sections[id]).then(|| {
@@ -1629,10 +1628,7 @@ pub fn resume_indexed_publication_at<S: HeapStore + 'static>(
                 "indexed publication store required",
             ));
         }
-        let mutable_signature = crate::mutable_map::signature(&metadata.profile);
-        if store.supports_mutable_publication() != (*expected_sig == mutable_signature) {
-            return Err(StoreError::Unsupported("mutable publication mode mismatch"));
-        }
+        crate::mutable_map::check_mode(&*store, expected_sig, &metadata.profile)?;
         let before = store.read_publication_metadata(metadata.profile)?;
         before.check_profile(metadata.profile)?;
         before.check_head(metadata.head)?;
@@ -1702,6 +1698,7 @@ fn resume_store_core(
         tracking: StoreTracking {
             indexed_publication: false,
             mutable_publication: false,
+            cursor_publication: false,
             mutable_small_lengths: None,
             durable_trial_maps: Default::default(),
             snapshot_baseline,
@@ -1976,8 +1973,14 @@ fn attach_lazy_store<S: HeapStore + 'static>(
         None
     };
     let mutable_publication = store.borrow().supports_mutable_publication();
-    let mutable_small_lengths =
-        mutable_publication.then(|| small.encode_sections().map(|bytes| bytes.len()));
+    let cursor_publication = store.borrow().supports_cursor_publication();
+    let mutable_small_lengths = mutable_publication.then(|| {
+        crate::store_sections::SmallSection::ALL.map(|section| {
+            small
+                .encode_section_for_profile(section, cursor_publication)
+                .len()
+        })
+    });
     let mutable_maps = if mutable_publication {
         if !indexed_publication || record_lease.is_none() {
             return Err(StoreError::Unsupported(
@@ -2041,6 +2044,10 @@ fn attach_lazy_store<S: HeapStore + 'static>(
         manifest.slot_count,
         manifest.chunk_len as usize,
         &trial_maps,
+        mutable_maps
+            .as_ref()
+            .filter(|_| cursor_publication)
+            .map(|(headers, _)| &headers[0]),
     )
     .map_err(StoreError::Snapshot)?;
     let unbound = std::rc::Rc::new(std::cell::Cell::new(None));
@@ -2104,12 +2111,12 @@ fn attach_lazy_store<S: HeapStore + 'static>(
         // rows fault on demand.
         restore_with_indexed_maps(&mut interp, side_tables_from!(small), |session| {
             if let Some((headers, inventory)) = mutable_maps {
-                let group = ironhorse_vm::trial_map::successor::Group::new_point_only(
-                    source,
-                    manifest.epoch,
-                    &headers,
-                    inventory,
-                )
+                use ironhorse_vm::trial_map::successor::Group;
+                let group = if cursor_publication {
+                    Group::new_cursor(source, manifest.epoch, &headers, inventory)
+                } else {
+                    Group::new_point_only(source, manifest.epoch, &headers, inventory)
+                }
                 .map_err(|_| SnapshotError::Corrupt("invalid mutable Map group baseline"))?;
                 session
                     .restore_mutable_maps(&headers, group)
@@ -2138,6 +2145,7 @@ fn attach_lazy_store<S: HeapStore + 'static>(
         tracking: StoreTracking {
             indexed_publication,
             mutable_publication,
+            cursor_publication,
             mutable_small_lengths,
             durable_trial_maps: trial_maps.iter().map(|header| header.owner).collect(),
             snapshot_baseline,

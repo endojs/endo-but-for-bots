@@ -5535,15 +5535,20 @@ impl Interp {
                             // sibling brands already gate this way (`kind <= 4`
                             // above, `kind == 8` on the `Iterator.from` wrapper,
                             // `kind == 9` on the RegExp String Iterator).
-                            .filter(|state| (5..=7).contains(&state.kind))
-                            .and_then(|state| self.collections.get(&state.iterable))
-                            .is_some_and(|collection| collection.kind == expected) =>
+                            .is_some_and(|state| match state.kind {
+                                5..=7 => self
+                                    .collections
+                                    .get(&state.iterable)
+                                    .is_some_and(|collection| collection.kind == expected),
+                                16..=18 => expected == CollKind::Map,
+                                _ => false,
+                            }) =>
                     {
                         i
                     }
                     _ => return Err(self.catchable_type_error_msg("this: not an iterator".into())),
                 };
-                self.collection_iterator_next(iter)
+                self.collection_iterator_next(iter)?
             }
             NativeMethod::RegExpStringIteratorNext => {
                 self.regexp_string_iterator_next(code, this)?

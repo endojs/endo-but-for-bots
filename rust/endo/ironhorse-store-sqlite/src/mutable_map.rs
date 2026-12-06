@@ -1,4 +1,4 @@
-//! Generation-qualified Number Map rows for the exclusive point profile.
+//! Generation-qualified Number Map rows for the exclusive mutable publication profiles.
 
 use std::cell::Cell;
 
@@ -607,4 +607,36 @@ pub(crate) fn update(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cursor_seeks_use_bounded_generation_ordinal_index_searches() {
+        let conn = Connection::open_in_memory().unwrap();
+        create_layout(&conn).unwrap();
+        for (query, constraint) in [
+            (RANGE_QUERY, "ordinal>?"),
+            (PREDECESSOR_QUERY, "ordinal<?"),
+            (SUCCESSOR_QUERY, "ordinal>?"),
+        ] {
+            let mut explain = conn
+                .prepare(&format!("EXPLAIN QUERY PLAN {query}"))
+                .unwrap();
+            let plan = explain
+                .query_map([1, 1, 17], |row| row.get::<_, String>(3))
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap();
+            assert_eq!(plan.len(), 1, "{plan:?}");
+            assert!(
+                plan[0].contains(&format!(
+                    "SEARCH mutable_map_row USING PRIMARY KEY (namespace=? AND generation=? AND {constraint})"
+                )),
+                "{plan:?}"
+            );
+        }
+    }
 }

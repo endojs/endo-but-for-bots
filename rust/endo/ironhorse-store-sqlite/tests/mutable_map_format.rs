@@ -1,4 +1,4 @@
-//! Storage-specific coverage for the M4P2 tuple and bounded SQL projections.
+//! Storage-specific coverage for the M4P2 and M4C1 tuples and bounded SQL projections.
 #![forbid(unsafe_code)]
 
 mod common;
@@ -6,16 +6,19 @@ mod common;
 use std::path::Path;
 
 use ironhorse_compile::{compile_atoms_goal, Goal};
-use ironhorse_snapshot::machine::bootstrap_mutable_publication;
-use ironhorse_snapshot::{HeapStore, StoreError};
-use ironhorse_store_sqlite::{mutable_publication_signature, SqliteHeapStore};
+use ironhorse_snapshot::machine::{bootstrap_mutable_publication, resume_indexed_publication_at};
+use ironhorse_snapshot::{HeapStore, Signature, StoreError};
+use ironhorse_store_sqlite::{
+    cursor_publication_signature, indexed_publication_signature, mutable_publication_signature,
+    SqliteHeapStore,
+};
 use ironhorse_vm::trial_map::successor::Base;
 use ironhorse_vm::trial_map::trial_map_key;
 use ironhorse_vm::{parse_symbols, Interp, Slot};
 
 const PROFILE: [u8; 32] = [0xa5; 32];
 
-fn seed(path: &Path) {
+fn seed_vm() -> Interp {
     let (code, names) = compile_atoms_goal(
         "lockdown(); var m = new Map(); m.set(1, 41); m.set(2, 42); m.set(3, 43);",
         Goal::Script,
@@ -28,9 +31,13 @@ fn seed(path: &Path) {
     vm.link_intrinsics(&parse_symbols(&names));
     let out = vm.run(&code);
     assert!(out.completed, "{:?}", out.halt);
+    vm
+}
+
+fn seed(path: &Path) {
     let mut store = SqliteHeapStore::create_mutable_publication(path, PROFILE).unwrap();
     bootstrap_mutable_publication(
-        vm,
+        seed_vm(),
         &mutable_publication_signature(PROFILE),
         &mut store,
         PROFILE,
@@ -38,6 +45,234 @@ fn seed(path: &Path) {
     )
     .unwrap();
     store.close().unwrap();
+}
+
+fn seed_cursor(path: &Path) {
+    let mut store = SqliteHeapStore::create_cursor_publication(path, PROFILE).unwrap();
+    bootstrap_mutable_publication(
+        seed_vm(),
+        &cursor_publication_signature(PROFILE),
+        &mut store,
+        PROFILE,
+        b"seed",
+    )
+    .unwrap();
+    store.close().unwrap();
+}
+
+#[test]
+fn cursor_format_fences_hold_without_cursor_records() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    let dir = common::TempDir::new("cursor-format");
+    let cursor = dir.join("cursor");
+    let point = dir.join("point");
+    let cursor_signature = cursor_publication_signature(PROFILE);
+    assert_eq!(
+        cursor_signature,
+        Signature::new(format!("IH-M4C-1/{}", "a5".repeat(32)))
+    );
+    assert!(SqliteHeapStore::open_cursor_publication(&cursor, PROFILE).is_err());
+    assert!(!cursor.exists());
+    let mut reserved_cursor =
+        SqliteHeapStore::create_cursor_publication(dir.join("reserved-cursor"), PROFILE).unwrap();
+    let mut reserved_point =
+        SqliteHeapStore::create_mutable_publication(dir.join("reserved-point"), PROFILE).unwrap();
+    for (store, wrong_signature) in [
+        (&mut reserved_cursor, mutable_publication_signature(PROFILE)),
+        (&mut reserved_point, cursor_signature),
+    ] {
+        assert!(bootstrap_mutable_publication(
+            seed_vm(),
+            &wrong_signature,
+            store,
+            PROFILE,
+            b"cross-mode",
+        )
+        .is_err());
+        assert!(matches!(store.manifest(), Err(StoreError::Empty)));
+    }
+    seed_cursor(&cursor);
+    seed(&point);
+    let before = std::fs::read(&cursor).unwrap();
+
+    assert!(SqliteHeapStore::open_cursor_publication(&cursor, [0; 32]).is_err());
+    assert!(SqliteHeapStore::open_cursor_publication(&point, PROFILE).is_err());
+    assert!(SqliteHeapStore::open_mutable_publication(&cursor, PROFILE).is_err());
+    assert!(SqliteHeapStore::open_indexed_publication(&cursor, PROFILE).is_err());
+    assert!(SqliteHeapStore::open_trial_maps(&cursor).is_err());
+    assert!(SqliteHeapStore::open_publication(&cursor, PROFILE).is_err());
+    assert!(SqliteHeapStore::open(&cursor).is_err());
+    assert!(SqliteHeapStore::create_cursor_publication(&point, PROFILE).is_err());
+    assert!(SqliteHeapStore::create_mutable_publication(&cursor, PROFILE).is_err());
+    assert!(SqliteHeapStore::create_indexed_publication(&cursor, PROFILE).is_err());
+    assert_eq!(std::fs::read(&cursor).unwrap(), before);
+
+    let conn = rusqlite::Connection::open(&cursor).unwrap();
+    let app_id: i32 = conn
+        .query_row("PRAGMA application_id", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(app_id.to_be_bytes(), *b"M4C1");
+    conn.close().unwrap();
+
+    let point_store = Rc::new(RefCell::new(
+        SqliteHeapStore::open_mutable_publication(&point, PROFILE).unwrap(),
+    ));
+    let metadata = point_store
+        .borrow()
+        .read_publication_metadata(PROFILE)
+        .unwrap();
+    assert!(resume_indexed_publication_at(
+        point_store,
+        &cursor_publication_signature(PROFILE),
+        &metadata,
+    )
+    .is_err());
+
+    let store = Rc::new(RefCell::new(
+        SqliteHeapStore::open_cursor_publication(&cursor, PROFILE).unwrap(),
+    ));
+    assert!(store.borrow().supports_slot_records());
+    assert!(store.borrow().supports_mutable_publication());
+    assert!(store.borrow().supports_cursor_publication());
+    assert_eq!(store.borrow().manifest().unwrap().store_schema, 38);
+    assert_eq!(
+        store.borrow().manifest().unwrap().signature,
+        cursor_publication_signature(PROFILE),
+    );
+    let metadata = store.borrow().read_publication_metadata(PROFILE).unwrap();
+    for signature in [
+        mutable_publication_signature(PROFILE),
+        indexed_publication_signature(PROFILE),
+        cursor_publication_signature([0; 32]),
+    ] {
+        assert!(resume_indexed_publication_at(store.clone(), &signature, &metadata).is_err());
+    }
+    resume_indexed_publication_at(
+        store.clone(),
+        &cursor_publication_signature(PROFILE),
+        &metadata,
+    )
+    .unwrap();
+    let counts = store.borrow().trial_read_counts();
+    assert_eq!(
+        (counts.key_reads, counts.order_reads, counts.rows),
+        (0, 0, 0)
+    );
+}
+
+#[test]
+fn cursor_seeks_have_constant_sql_work_over_sparse_and_retired_histories() {
+    let dir = common::TempDir::new("cursor-sparse");
+    let measure = |name, gap: u64, retired: u64| {
+        let path = dir.join(name);
+        seed_cursor(&path);
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        // Seed one row per retired generation, followed by three live rows
+        // with monotonic ordinals, without performing intervening deliveries.
+        let first = retired;
+        let middle = first + gap;
+        let last = middle + gap;
+        conn.execute(
+            "UPDATE mutable_map_row SET generation = ?1, ordinal = ?1 + ordinal * ?2",
+            [retired, gap],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE mutable_map_header SET generation = ?1, next_ordinal = ?2",
+            [retired, last + 1],
+        )
+        .unwrap();
+        conn.execute(
+            "WITH RECURSIVE ordinals(n) AS (
+               SELECT 0 UNION ALL SELECT n + 1 FROM ordinals WHERE n + 1 < ?1
+             )
+             INSERT INTO mutable_map_row
+             SELECT namespace, n, n, key, key_slot, value_slot
+             FROM ordinals CROSS JOIN mutable_map_row
+             WHERE namespace = 1 AND generation = ?1 AND ordinal = ?1",
+            [retired],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE mutable_map_control SET retained_rows = ?1, retained_bytes = ?1 * 65",
+            [retired + 3],
+        )
+        .unwrap();
+        conn.close().unwrap();
+
+        let store = SqliteHeapStore::open_cursor_publication(&path, PROFILE).unwrap();
+        let (headers, inventory) = store.mutable_map_directory().unwrap();
+        assert_eq!(inventory.rows, retired + 3);
+        let base = Base {
+            epoch: store.manifest().unwrap().epoch,
+            header: headers[0],
+        };
+        assert_eq!(base.header.scope.generation, retired);
+        let before = store.trial_read_counts();
+        store.start_trial_read_trace();
+        let key = trial_map_key(Slot::integer(2)).unwrap();
+        assert_eq!(
+            store
+                .mutable_map_by_key(base, key)
+                .unwrap()
+                .unwrap()
+                .order
+                .ordinal,
+            middle
+        );
+        let missing = trial_map_key(Slot::integer(41)).unwrap();
+        assert_eq!(store.mutable_map_by_key(base, missing).unwrap(), None);
+        assert_eq!(
+            store
+                .mutable_map_at_or_after(base, first + 1)
+                .unwrap()
+                .unwrap()
+                .order
+                .ordinal,
+            middle
+        );
+        assert_eq!(store.mutable_map_at_or_after(base, last + 1).unwrap(), None);
+        assert_eq!(
+            store
+                .mutable_map_predecessor(base, middle)
+                .unwrap()
+                .unwrap()
+                .ordinal,
+            first
+        );
+        assert_eq!(
+            store
+                .mutable_map_successor(base, middle)
+                .unwrap()
+                .unwrap()
+                .ordinal,
+            last
+        );
+        assert_eq!(store.mutable_map_predecessor(base, 0).unwrap(), None);
+        assert_eq!(store.mutable_map_successor(base, last).unwrap(), None);
+
+        let counts = store.trial_read_counts();
+        assert_eq!(counts.key_reads - before.key_reads, 2);
+        assert_eq!(counts.order_reads - before.order_reads, 6);
+        assert_eq!(counts.rows - before.rows, 2);
+        assert_eq!(
+            counts.mutable_order_projections - before.mutable_order_projections,
+            2
+        );
+        assert_eq!(counts.full_scan_steps - before.full_scan_steps, 0);
+        assert_eq!(
+            counts.logical_bytes - before.logical_bytes,
+            8 * 32 + 2 * (24 + 9 + 20 + 20) + 2 * 24
+        );
+        assert_eq!(store.take_trial_read_trace().len(), 12);
+        counts.vm_steps - before.vm_steps
+    };
+    let short_steps = measure("short", 1, 1);
+    let long_steps = measure("long", u64::from(u32::MAX) + 1, 4096);
+    assert!(short_steps > 0);
+    assert_eq!(short_steps, long_steps);
 }
 
 #[test]

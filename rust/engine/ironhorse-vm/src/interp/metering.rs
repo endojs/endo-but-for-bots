@@ -1400,6 +1400,11 @@ pub(super) use ironhorse_meter::COLLECTION_FOREACH_PER_ENTRY_METERING;
 /// integer slot. Calibrated computron-exact against the pin `48ee02d8cfe0`.
 pub(super) use ironhorse_meter::COLLECTION_ITERATOR_CREATE_METERING;
 
+/// The checked successor Map cursor admission schedule.
+pub(super) const MAP_CURSOR_CREATE_METERING: u64 = 16_384;
+pub(super) const MAP_CURSOR_NEXT_METERING: u64 = 16_440;
+pub(super) const MAP_CURSOR_ENTRY_METERING: u64 = 56;
+
 /// The per-yield residual an ENTRIES-kind `%MapIteratorPrototype%.next()` /
 /// `%SetIteratorPrototype%.next()` charges to build its `[k, v]` pair
 /// (`fxConstructArrayEntry` → `fxNewArrayInstance`) BEYOND the two-element

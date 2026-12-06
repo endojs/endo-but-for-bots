@@ -207,6 +207,14 @@ pub fn validate_batch(
     batch: &crate::store::CheckpointBatch,
     initial: bool,
 ) -> Result<(), StoreError> {
+    validate_batch_for_profile(batch, initial, false)
+}
+
+pub(crate) fn validate_batch_for_profile(
+    batch: &crate::store::CheckpointBatch,
+    initial: bool,
+    cursor_publication: bool,
+) -> Result<(), StoreError> {
     if let Some(updates) = &batch.small_updates {
         if !batch.small.is_empty() {
             return Err(corrupt("conflicting small-state representations"));
@@ -214,18 +222,30 @@ pub fn validate_batch(
         validate_updates(updates, initial)?;
         for update in updates {
             checked_section_length(update.bytes.len())?;
-            validate_payload(update.section, &update.bytes)?;
+            validate_payload_for_profile(update.section, &update.bytes, cursor_publication)?;
         }
     } else {
-        crate::store::SmallState::decode(&batch.small)?;
+        crate::store::SmallState::decode_for_profile(&batch.small, cursor_publication)?;
     }
     Ok(())
 }
 
 /// Decode only supplied payloads, not retained sections. Cross-section reference
 /// admission remains the complete-image validator's responsibility.
-fn validate_payload(section: SmallSection, bytes: &[u8]) -> Result<(), StoreError> {
-    let decoded = crate::snapshot_roster::canonical_payload(section, bytes);
+fn validate_payload_for_profile(
+    section: SmallSection,
+    bytes: &[u8],
+    cursor_publication: bool,
+) -> Result<(), StoreError> {
+    let decoded = if cursor_publication && section == SmallSection::Iterators {
+        crate::image::decode_iterators_for_profile(bytes, true).map(|rows| {
+            let mut out = Vec::new();
+            crate::image::encode_iterators_for_profile(&rows, &mut out, true);
+            out
+        })
+    } else {
+        crate::snapshot_roster::canonical_payload(section, bytes)
+    };
     if decoded.map_err(StoreError::Snapshot)? != bytes {
         return Err(corrupt("noncanonical small section payload"));
     }
@@ -534,9 +554,10 @@ mod tests {
             )))
         ));
         assert!(matches!(
-            validate_payload(
+            validate_payload_for_profile(
                 SmallSection::RetiredFreeList,
-                &crate::image::encode_u32s(&[7])
+                &crate::image::encode_u32s(&[7]),
+                false,
             ),
             Err(StoreError::Snapshot(crate::format::SnapshotError::Corrupt(
                 "noncanonical small section payload"
@@ -555,6 +576,34 @@ mod tests {
                 "conflicting small-state representations"
             )))
         ));
+    }
+
+    #[test]
+    fn cursor_publication_small_state_requires_its_codec_for_full_and_sparse_writes() {
+        let signature = crate::Signature::new("cursor codec fixture");
+        let machine = ironhorse_vm::Interp::new();
+        let image = crate::machine::MachineSnapshot::snapshot_image(&machine, &signature).unwrap();
+        let mut batch =
+            crate::store::image_to_batch_unchecked(&image, 1, crate::store::CommitToken::ZERO);
+        let cursor = [
+            0, 0, 0, 1, // count
+            0, 0, 0, 2, 17, // owner and values kind
+            255, 255, 255, 255, // done source
+            0, 0, 0, 0, 0, 0, 0, 0, // done lower bound
+        ];
+        let mut sections = split_small_state(&batch.small).unwrap();
+        sections[SmallSection::Iterators.id() as usize] = &cursor;
+        batch.small = frame_small_state(&sections).unwrap();
+        assert!(validate_batch_for_profile(&batch, true, true).is_ok());
+        assert!(validate_batch(&batch, true).is_err());
+
+        batch.small.clear();
+        batch.small_updates = Some(vec![SectionUpdate {
+            section: SmallSection::Iterators,
+            bytes: cursor.to_vec(),
+        }]);
+        assert!(validate_batch_for_profile(&batch, false, true).is_ok());
+        assert!(validate_batch(&batch, false).is_err());
     }
 
     /// The digest formula is the one schemas 28 through 35 used: this pins

@@ -26,7 +26,9 @@ pub type CollectionSnapshot = (u32, u8, u32, Vec<(Slot, Slot)>);
 /// keys/values/entries, 8 for an `Iterator.from` generic wrapper, 9 for a
 /// RegExp String Iterator, and 10-14 for the five lazy Iterator helpers
 /// (map, filter, take, drop, flatMap), whose `result` names an internal holder
-/// array rather than a reused iteration result. Two boundary
+/// array rather than a reused iteration result. The cursor publication profile
+/// adds kinds 16 through 18 for successor Map keys, values and entries. These
+/// carry an inclusive ordinal and a source until exhaustion. Two legacy boundary
 /// normalizations make the row pure data: a collection cursor's `index` is the
 /// LIVE-ENTRY ORDINAL (the
 /// `COLL` row compacts tombstones, so the ordinal IS the physical index
@@ -51,8 +53,22 @@ pub struct IteratorRow {
     /// order, where a key that was gone at its turn is `(0, u32::MAX)`.
     pub enum_keys: Vec<(u16, u32)>,
     /// A String or RegExp String Iterator's UTF-16BE input; kind 4 uses `index`
-    /// as a byte offset.
+    /// as a byte offset. For M4C1 tags 16 through 18 this is instead the
+    /// eight-byte ordinal payload, never text. See [`Self::map_cursor`].
     pub str_bytes: Vec<u8>,
+}
+
+impl IteratorRow {
+    /// Decode a full-width inclusive bound for a successor Map iterator.
+    /// Other kinds and malformed payloads have no such bound.
+    pub fn map_cursor(&self) -> Option<u64> {
+        if !matches!(self.kind, 16..=18) {
+            return None;
+        }
+        Some(u64::from_be_bytes(
+            self.str_bytes.as_slice().try_into().ok()?,
+        ))
+    }
 }
 
 /// One guest or bound function's serializable metadata.

@@ -1253,6 +1253,31 @@ macro_rules! snapshot_payloads {
                     // the restored name table.
                     for r in iterators {
                         owned(r.owner)?;
+                        if (16..=18).contains(&r.kind) {
+                            let header = tables.cursor_map.ok_or(SnapshotError::Corrupt(
+                                "iterator cursors: Map cursor requires cursor publication",
+                            ))?;
+                            let q = r.map_cursor().ok_or(SnapshotError::Corrupt(
+                                "iterator cursors: invalid Map cursor state",
+                            ))?;
+                            if r.index != 0
+                                || r.result != u32::MAX
+                                || !r.enum_keys.is_empty()
+                                || if r.done {
+                                    r.iterable != u32::MAX || q != 0
+                                } else {
+                                    r.iterable != header.owner || q > header.next_ordinal
+                                }
+                            {
+                                return Err(SnapshotError::Corrupt(
+                                    "iterator cursors: invalid Map cursor state",
+                                ));
+                            }
+                            if !r.done {
+                                owned(r.iterable)?;
+                            }
+                            continue;
+                        }
                         owned(r.result)?;
                         if r.iterable != u32::MAX {
                             owned(r.iterable)?;
@@ -2925,7 +2950,7 @@ macro_rules! define_payloads {
 
         /// Preserve section-ID order and permissive migration decoding. Later
         /// sections can extend earlier fields (error frames and async state).
-        pub(crate) fn decode_legacy_payloads(p: &[u8]) -> Result<crate::store::SmallState, StoreError> {
+        pub(crate) fn decode_legacy_payloads(p: &[u8], cursor_publication: bool) -> Result<crate::store::SmallState, StoreError> {
             let mut i = 0usize;
             let mut read_small_section = |name: &'static str| -> Result<&[u8], StoreError> {
                 if p.len() - i < 4 {
@@ -2946,6 +2971,13 @@ macro_rules! define_payloads {
                 $($($init_field: $init,)?) *
             };
             for section in SmallSection::ALL {
+                if cursor_publication && section == SmallSection::Iterators {
+                    state.iterators = crate::image::decode_iterators_for_profile(
+                        read_small_section("small state iterators section")?,
+                        true,
+                    )?;
+                    continue;
+                }
                 match section {
                     $(SmallSection::$section => {
                         let $input = read_small_section($legacy_label)?;

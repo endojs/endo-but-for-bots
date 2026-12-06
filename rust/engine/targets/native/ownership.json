@@ -824,6 +824,7 @@
       "requirements": [
         "IH-AOT-RESTORE-1",
         "IH-MAP-FORMAT-1",
+        "IH-MAP-ITER-1",
         "IH-MAP-TRACE-1",
         "IH-RSM-FRAME-1",
         "IH-RSM-FUEL-1",
@@ -958,6 +959,7 @@
         "IH-DLV-ROLLBACK-1",
         "IH-DLV-STAGE-1",
         "IH-DLV-WORK-1",
+        "IH-MAP-ITER-1",
         "IH-U8H-WORK-1"
       ]
     },
@@ -1015,6 +1017,7 @@
         "IH-DLV-WORK-1",
         "IH-MAP-EDIT-1",
         "IH-MAP-FORMAT-1",
+        "IH-MAP-ITER-1",
         "IH-MAP-KEY-1",
         "IH-MAP-PUBLISH-1",
         "IH-PUB-ATOMIC-1",
@@ -1129,6 +1132,7 @@
         "IH-ACC-PROFILE-1",
         "IH-ACC-RECEIPT-1",
         "IH-DLV-WORK-1",
+        "IH-MAP-ITER-1",
         "IH-RSM-FRAME-1",
         "IH-RSM-FUEL-1",
         "IH-RSM-JOBS-1",
@@ -1145,6 +1149,7 @@
         "IH-ACC-RECEIPT-1",
         "IH-DLV-WORK-1",
         "IH-MAP-EDIT-1",
+        "IH-MAP-ITER-1",
         "IH-MAP-PUBLISH-1"
       ]
     },
@@ -1385,6 +1390,7 @@
         "IH-AOT-RESTORE-1",
         "IH-DLV-IDENTITY-1",
         "IH-DLV-ROLLBACK-1",
+        "IH-MAP-ITER-1",
         "IH-RSM-FRAME-1",
         "IH-RSM-FUEL-1",
         "IH-RSM-HOME-1",
@@ -1644,6 +1650,7 @@
         "IH-DLV-ROLLBACK-1",
         "IH-MAP-EDIT-1",
         "IH-MAP-FORMAT-1",
+        "IH-MAP-ITER-1",
         "IH-MAP-KEY-1",
         "IH-MAP-PUBLISH-1",
         "IH-PUB-ATOMIC-1",
@@ -1695,6 +1702,7 @@
         "IH-DLV-ROLLBACK-1",
         "IH-DLV-STAGE-1",
         "IH-DLV-WORK-1",
+        "IH-MAP-ITER-1",
         "IH-MAP-PUBLISH-1",
         "IH-PUB-ATOMIC-1",
         "IH-PUB-OUTBOX-1",
@@ -1708,6 +1716,18 @@
       "requirements": [
         "IH-MAP-PUBLISH-1",
         "IH-WAKE-RELEASE-1"
+      ]
+    },
+    "rust/endo/tests/ironhorse_delivery/cursor.rs": {
+      "scope": "retained-review",
+      "owner": "M4C1 cursor publication",
+      "requirements": [
+        "IH-ACC-PROFILE-1",
+        "IH-DLV-ROLLBACK-1",
+        "IH-MAP-ITER-1",
+        "IH-MAP-PUBLISH-1",
+        "IH-MAP-FORMAT-1",
+        "IH-WAKE-ACCOUNTING-1"
       ]
     },
     "rust/endo/tests/ironhorse_delivery/indexed.rs": {
@@ -1811,6 +1831,7 @@
         "IH-DLV-ROLLBACK-1",
         "IH-MAP-EDIT-1",
         "IH-MAP-FORMAT-1",
+        "IH-MAP-ITER-1",
         "IH-MAP-KEY-1",
         "IH-MAP-PUBLISH-1",
         "IH-PUB-ATOMIC-1",
@@ -1871,6 +1892,7 @@
         "IH-DLV-ROLLBACK-1",
         "IH-MAP-EDIT-1",
         "IH-MAP-FORMAT-1",
+        "IH-MAP-ITER-1",
         "IH-MAP-KEY-1",
         "IH-MAP-PUBLISH-1",
         "IH-PUB-ATOMIC-1",
@@ -1884,6 +1906,7 @@
       "owner": "ironhorse-snapshot",
       "requirements": [
         "IH-MAP-FORMAT-1",
+        "IH-MAP-ITER-1",
         "IH-PUB-ATOMIC-1"
       ]
     },

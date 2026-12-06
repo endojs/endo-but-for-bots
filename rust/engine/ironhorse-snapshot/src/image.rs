@@ -4502,11 +4502,23 @@ pub(crate) fn encode_iterators(rows: &[IteratorRow]) -> Vec<u8> {
 }
 
 pub(crate) fn encode_iterators_into<S: Sink>(rows: &[IteratorRow], v: &mut S) {
+    encode_iterators_for_profile(rows, v, false);
+}
+
+pub(crate) fn encode_iterators_for_profile<S: Sink>(
+    rows: &[IteratorRow],
+    v: &mut S,
+    cursor_publication: bool,
+) {
     v.put(&(rows.len() as u32).to_be_bytes());
     for r in rows {
         v.put(&r.owner.to_be_bytes());
         v.put_u8(r.kind);
         v.put(&r.iterable.to_be_bytes());
+        if let Some(q) = r.map_cursor().filter(|_| cursor_publication) {
+            v.put(&q.to_be_bytes());
+            continue;
+        }
         v.put(&r.index.to_be_bytes());
         v.put_u8(r.done as u8);
         v.put(&r.result.to_be_bytes());
@@ -4588,9 +4600,16 @@ fn regexp_string_iterator_malformed(
 }
 
 pub(crate) fn decode_iterators(p: &[u8]) -> Result<Vec<IteratorRow>, SnapshotError> {
+    decode_iterators_for_profile(p, false)
+}
+
+pub(crate) fn decode_iterators_for_profile(
+    p: &[u8],
+    cursor_publication: bool,
+) -> Result<Vec<IteratorRow>, SnapshotError> {
     let mut c = Cursor::new(p, "iterator cursors");
     let count = c.u32()? as usize;
-    let mut out: Vec<IteratorRow> = Vec::with_capacity(count.min(p.len() / 19));
+    let mut out: Vec<IteratorRow> = Vec::with_capacity(count.min(p.len() / 17));
     for _ in 0..count {
         let owner = c.u32()?;
         if out.last().is_some_and(|prev| owner <= prev.owner) {
@@ -4599,7 +4618,28 @@ pub(crate) fn decode_iterators(p: &[u8]) -> Result<Vec<IteratorRow>, SnapshotErr
             ));
         }
         let kind = c.u8()?;
-        // The engine's cursor kinds are 0..=15 (array values/keys/entries,
+        if cursor_publication && (16..=18).contains(&kind) {
+            let iterable = c.u32()?;
+            let q = u64::from_be_bytes(c.bytes(8)?.try_into().expect("eight-byte bound"));
+            let done = iterable == u32::MAX;
+            if done && q != 0 {
+                return Err(SnapshotError::Corrupt(
+                    "iterator cursors: completed Map cursor has a bound",
+                ));
+            }
+            out.push(IteratorRow {
+                owner,
+                kind,
+                iterable,
+                index: 0,
+                done,
+                result: u32::MAX,
+                enum_keys: Vec::new(),
+                str_bytes: q.to_be_bytes().to_vec(),
+            });
+            continue;
+        }
+        // The legacy cursor kinds are 0..=15 (array values/keys/entries,
         // for-in, string, collection keys/values/entries, Iterator.from
         // generic wrappers, RegExp String Iterator, the five lazy Iterator
         // helpers map/filter/take/drop/flatMap, and Iterator.concat).
@@ -4711,22 +4751,24 @@ macro_rules! define_bounds_tables {
         $($rest:tt)*
     })*) => {
         pub(crate) struct BoundsTables<'a> {
+            pub cursor_map: Option<&'a ironhorse_vm::trial_map::successor::Header>,
             pub trial_maps: &'a [ironhorse_vm::trial_map::TrialMapHeader],
             $($(pub $bounds_field: &'a $ty,)?) *
         }
         impl MachineImage {
             pub(crate) fn bounds_tables(&self) -> BoundsTables<'_> {
-                BoundsTables { trial_maps: &[], $($($bounds_field: &self.$bounds_field,)?) * }
+                BoundsTables { cursor_map: None, trial_maps: &[], $($($bounds_field: &self.$bounds_field,)?) * }
             }
         }
         impl crate::store::SmallState {
             pub(crate) fn bounds_tables(&self) -> BoundsTables<'_> {
-                BoundsTables { trial_maps: &[], $($($bounds_field: &self.$bounds_field,)?) * }
+                BoundsTables { cursor_map: None, trial_maps: &[], $($($bounds_field: &self.$bounds_field,)?) * }
             }
         }
         #[cfg(test)]
         impl BoundsTables<'_> {
             pub(crate) const EMPTY: BoundsTables<'static> = BoundsTables {
+                cursor_map: None,
                 trial_maps: &[],
                 $($($bounds_field: $empty,)?) *
             };
@@ -4986,7 +5028,7 @@ pub(crate) fn check_small_state_bounds(
     slot_count: u32,
     chunk_len: usize,
 ) -> Result<(), SnapshotError> {
-    check_small_state_bounds_with_trial_maps(small, slot_count, chunk_len, &[])
+    check_small_state_bounds_with_trial_maps(small, slot_count, chunk_len, &[], None)
 }
 
 pub(crate) fn check_small_state_bounds_with_trial_maps(
@@ -4994,10 +5036,12 @@ pub(crate) fn check_small_state_bounds_with_trial_maps(
     slot_count: u32,
     chunk_len: usize,
     trial_maps: &[ironhorse_vm::trial_map::TrialMapHeader],
+    cursor_map: Option<&ironhorse_vm::trial_map::successor::Header>,
 ) -> Result<(), SnapshotError> {
     use crate::stored_slots::VisitSlots;
     let mut tables = small.bounds_tables();
     tables.trial_maps = trial_maps;
+    tables.cursor_map = cursor_map;
     check_stored_bounds(
         &[],
         |f| small.visit(f),
@@ -6376,6 +6420,161 @@ mod tests {
             check(&t).is_ok(),
             "a covering row with an in-range cursor passes"
         );
+    }
+
+    #[test]
+    fn cursor_publication_iterator_wire_is_profile_scoped() {
+        let q = u64::from(u32::MAX) + 73;
+        let active = IteratorRow {
+            owner: 2,
+            kind: 16,
+            iterable: 1,
+            index: 0,
+            done: false,
+            result: u32::MAX,
+            enum_keys: Vec::new(),
+            str_bytes: q.to_be_bytes().to_vec(),
+        };
+        let done = IteratorRow {
+            owner: 3,
+            kind: 18,
+            iterable: u32::MAX,
+            done: true,
+            str_bytes: 0u64.to_be_bytes().to_vec(),
+            ..active.clone()
+        };
+        let legacy = IteratorRow {
+            owner: 4,
+            kind: 0,
+            iterable: 1,
+            result: 5,
+            str_bytes: Vec::new(),
+            ..active.clone()
+        };
+        let encode = |rows: &[IteratorRow]| {
+            let mut bytes = Vec::new();
+            encode_iterators_for_profile(rows, &mut bytes, true);
+            bytes
+        };
+        let bytes = encode(&[active.clone(), done.clone(), legacy.clone()]);
+        let mut expected = 3u32.to_be_bytes().to_vec();
+        expected.extend_from_slice(&[0, 0, 0, 2, 16, 0, 0, 0, 1]);
+        expected.extend_from_slice(&q.to_be_bytes());
+        expected.extend_from_slice(&[0, 0, 0, 3, 18, 255, 255, 255, 255]);
+        expected.extend_from_slice(&0u64.to_be_bytes());
+        expected.extend_from_slice(&encode_iterators(&[legacy.clone()])[4..]);
+        assert_eq!(bytes, expected);
+        assert_eq!(
+            decode_iterators_for_profile(&bytes, true).unwrap(),
+            vec![active.clone(), done.clone(), legacy],
+        );
+        assert!(decode_iterators(&bytes).is_err());
+        for cut in 0..bytes.len() {
+            assert!(decode_iterators_for_profile(&bytes[..cut], true).is_err());
+        }
+        assert!(decode_iterators_for_profile(&encode(&[active.clone(), active]), true).is_err());
+        let mut invalid_done = encode(&[done]);
+        invalid_done[20] = 1;
+        assert_eq!(
+            decode_iterators_for_profile(&invalid_done, true),
+            Err(SnapshotError::Corrupt(
+                "iterator cursors: completed Map cursor has a bound"
+            ))
+        );
+        invalid_done[20] = 0;
+        invalid_done.extend_from_slice(&5u32.to_be_bytes());
+        assert!(decode_iterators_for_profile(&invalid_done, true).is_err());
+        invalid_done.truncate(21);
+        invalid_done[8] = 19;
+        assert!(decode_iterators_for_profile(&invalid_done, true).is_err());
+    }
+
+    #[test]
+    fn cursor_publication_iterator_bounds_follow_the_selected_header() {
+        use ironhorse_vm::trial_map::successor::{Header, Scope};
+
+        let fence = u64::from(u32::MAX) + 73;
+        let header = Header {
+            owner: 1,
+            scope: Scope {
+                namespace: 1,
+                generation: 5,
+            },
+            count: 2,
+            next_ordinal: fence,
+        };
+        let active = IteratorRow {
+            owner: 2,
+            kind: 17,
+            iterable: 1,
+            index: 0,
+            done: false,
+            result: u32::MAX,
+            enum_keys: Vec::new(),
+            str_bytes: fence.to_be_bytes().to_vec(),
+        };
+        let check = |row: &IteratorRow, cursor_map, free: &[u32]| {
+            check_image_slot_bounds(
+                &[],
+                &[],
+                &BoundsTables {
+                    cursor_map,
+                    iterators: std::slice::from_ref(row),
+                    ..BoundsTables::EMPTY
+                },
+                0,
+                &SymbolKeyImage::default(),
+                8,
+                64,
+                free,
+            )
+        };
+        assert!(check(&active, Some(&header), &[]).is_ok());
+        assert_eq!(
+            check(&active, None, &[]),
+            Err(SnapshotError::Corrupt(
+                "iterator cursors: Map cursor requires cursor publication"
+            ))
+        );
+        assert!(check(&active, Some(&header), &[2]).is_err());
+        assert!(check(&active, Some(&header), &[1]).is_err());
+        let done = IteratorRow {
+            done: true,
+            iterable: u32::MAX,
+            str_bytes: 0u64.to_be_bytes().to_vec(),
+            ..active.clone()
+        };
+        assert!(check(&done, Some(&header), &[]).is_ok());
+        for invalid in [
+            IteratorRow {
+                str_bytes: vec![0; 7],
+                ..active.clone()
+            },
+            IteratorRow {
+                str_bytes: vec![0; 9],
+                ..active.clone()
+            },
+            IteratorRow {
+                iterable: 3,
+                ..active.clone()
+            },
+            IteratorRow {
+                str_bytes: (fence + 1).to_be_bytes().to_vec(),
+                ..active.clone()
+            },
+            IteratorRow {
+                iterable: 1,
+                ..done.clone()
+            },
+            IteratorRow { result: 3, ..done },
+        ] {
+            assert_eq!(
+                check(&invalid, Some(&header), &[]),
+                Err(SnapshotError::Corrupt(
+                    "iterator cursors: invalid Map cursor state"
+                ))
+            );
+        }
     }
 
     #[test]

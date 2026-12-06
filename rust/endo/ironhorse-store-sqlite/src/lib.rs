@@ -299,17 +299,28 @@ pub fn mutable_publication_signature(profile: PublicationProfile) -> Signature {
     IndexedFormat::Mutable.signature(profile)
 }
 
+/// Storage signature for the exclusive Number Map cursor profile.
+pub fn cursor_publication_signature(profile: PublicationProfile) -> Signature {
+    IndexedFormat::Cursor.signature(profile)
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum IndexedFormat {
     Original,
     Mutable,
+    Cursor,
 }
 
 impl IndexedFormat {
+    fn supports_mutable_maps(self) -> bool {
+        matches!(self, Self::Mutable | Self::Cursor)
+    }
+
     fn signature(self, profile: PublicationProfile) -> Signature {
         let prefix = match self {
             Self::Original => "IH-M4P-1/",
             Self::Mutable => "IH-M4P-2/",
+            Self::Cursor => "IH-M4C-1/",
         };
         use std::fmt::Write as _;
         let mut signature = String::from(prefix);
@@ -323,6 +334,7 @@ impl IndexedFormat {
         match self {
             Self::Original => SqliteHeapStore::INDEXED_PUBLICATION_ID,
             Self::Mutable => SqliteHeapStore::MUTABLE_PUBLICATION_ID,
+            Self::Cursor => SqliteHeapStore::CURSOR_PUBLICATION_ID,
         }
     }
 }
@@ -394,6 +406,14 @@ impl SqliteHeapStore {
         Self::create_indexed(path.as_ref(), profile, IndexedFormat::Mutable)
     }
 
+    /// Reserve a fresh history for a private Number Map cursor bootstrap.
+    pub fn create_cursor_publication(
+        path: impl AsRef<Path>,
+        profile: PublicationProfile,
+    ) -> Result<Self, StoreError> {
+        Self::create_indexed(path.as_ref(), profile, IndexedFormat::Cursor)
+    }
+
     fn create_indexed(
         path: &Path,
         profile: PublicationProfile,
@@ -427,6 +447,14 @@ impl SqliteHeapStore {
         profile: PublicationProfile,
     ) -> Result<Self, StoreError> {
         Self::open_indexed(path.as_ref(), profile, IndexedFormat::Mutable)
+    }
+
+    /// Open an initialized Number Map cursor history with exclusive writer ownership.
+    pub fn open_cursor_publication(
+        path: impl AsRef<Path>,
+        profile: PublicationProfile,
+    ) -> Result<Self, StoreError> {
+        Self::open_indexed(path.as_ref(), profile, IndexedFormat::Cursor)
     }
 
     fn open_indexed(
@@ -513,7 +541,9 @@ impl SqliteHeapStore {
                 }
                 trial_map::check_format(&read, &manifest, &format.signature(profile), true)?;
             }
-            IndexedFormat::Mutable => mutable_map::check_format(&read, &manifest)?,
+            IndexedFormat::Mutable | IndexedFormat::Cursor => {
+                mutable_map::check_format(&read, &manifest)?;
+            }
         }
         Self::check_indexed_generation(&read, &manifest)?;
         Self::check_indexed_layout(&read, format)?;
@@ -575,7 +605,7 @@ impl SqliteHeapStore {
                 "indexed publication meter mismatch",
             ));
         }
-        if format == IndexedFormat::Mutable {
+        if format.supports_mutable_maps() {
             return Ok(());
         }
         let excess_headers: bool = conn
@@ -657,6 +687,8 @@ impl SqliteHeapStore {
 
     const MUTABLE_PUBLICATION_ID: i32 = i32::from_be_bytes(*b"M4P2");
 
+    const CURSOR_PUBLICATION_ID: i32 = i32::from_be_bytes(*b"M4C1");
+
     const TRIAL_MAP_ID: i32 = i32::from_be_bytes(*b"M4T1");
 
     fn init(
@@ -695,7 +727,10 @@ impl SqliteHeapStore {
         if (trial_maps
             || matches!(
                 app_id,
-                Self::TRIAL_MAP_ID | Self::INDEXED_PUBLICATION_ID | Self::MUTABLE_PUBLICATION_ID
+                Self::TRIAL_MAP_ID
+                    | Self::INDEXED_PUBLICATION_ID
+                    | Self::MUTABLE_PUBLICATION_ID
+                    | Self::CURSOR_PUBLICATION_ID
             ))
             && app_id != expected_app_id
         {
@@ -1200,7 +1235,12 @@ impl HeapStore for SqliteHeapStore {
     }
 
     fn supports_mutable_publication(&self) -> bool {
-        self.indexed_format == Some(IndexedFormat::Mutable)
+        self.indexed_format
+            .is_some_and(IndexedFormat::supports_mutable_maps)
+    }
+
+    fn supports_cursor_publication(&self) -> bool {
+        self.indexed_format == Some(IndexedFormat::Cursor)
     }
 
     fn mutable_map_directory(&self) -> Result<(Vec<MutableHeader>, MutableInventory), StoreError> {
@@ -1777,7 +1817,7 @@ impl HeapStore for SqliteHeapStore {
         if let Some(format) = self.indexed_format {
             let manifest = Self::stored_manifest(&read)?.ok_or(StoreError::Empty)?;
             let metadata = Self::read_indexed_metadata_at(&read, &manifest, profile)?;
-            let refresh = format == IndexedFormat::Mutable
+            let refresh = format.supports_mutable_maps()
                 && (self.mutable_epoch.get() != manifest.epoch
                     || self.trial_slot_count.get() != manifest.slot_count);
             if refresh {
@@ -2007,6 +2047,7 @@ impl SqliteHeapStore {
         }
         let indexed_bootstrap = indexed_profile.is_some()
             && matches!(publication, Some(PublicationCommit::Bootstrap { .. }));
+        let mutable = self.supports_mutable_publication();
         // IMMEDIATE: take the writer lock up front so a concurrent
         // commit serializes under busy_timeout instead of surfacing
         // SQLITE_BUSY_SNAPSHOT on the mid-transaction read-to-write
@@ -2046,7 +2087,6 @@ impl SqliteHeapStore {
             let mutable_seed = admitted.mutable_map_seed();
             let mutable_changes = admitted.mutable_map_changes();
             let batch = admitted.batch();
-            let mutable = self.indexed_format == Some(IndexedFormat::Mutable);
             if mutable {
                 next_mutable_epoch = batch.manifest.epoch;
             }
@@ -2345,7 +2385,7 @@ impl SqliteHeapStore {
                 && matches!(finished, Err(StoreError::PublicationUncertain(_)))
             {
                 // Preserve the historical geometry refresh on a lost reply.
-                // M4P2 refreshes when reconciliation validates the durable head.
+                // Mutable Map histories refresh when reconciliation validates the durable head.
                 if let Ok(Some(manifest)) = Self::stored_manifest(&self.conn) {
                     self.trial_slot_count.set(manifest.slot_count);
                 }

@@ -1572,8 +1572,9 @@ struct IterState {
     /// (see [`crate::bulk::CollCursor`]).
     index: u32,
     /// For a collection cursor (kinds 5-7): the least entry sequence number
-    /// not yet visited, which survives the entry list compacting. Zero for
-    /// every other kind.
+    /// not yet visited, which survives the entry list compacting. Successor Map
+    /// cursors (kinds 16-18) use the inclusive ordinal bound, or zero once done.
+    /// Zero for every other kind.
     coll_seq: u64,
     kind: u8,
     result: crate::value::SlotIndex,

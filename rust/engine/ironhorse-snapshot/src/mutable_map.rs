@@ -28,12 +28,33 @@ pub struct MutableMapSeed {
     pub rows: Vec<Row>,
 }
 
-pub(crate) fn signature(profile: &PublicationProfile) -> Signature {
+pub(crate) fn signature(profile: &PublicationProfile, cursor_publication: bool) -> Signature {
+    let protocol = if cursor_publication {
+        "IH-M4C-1"
+    } else {
+        "IH-M4P-2"
+    };
     let hex = profile
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect::<String>();
-    Signature::new(format!("IH-M4P-2/{hex}"))
+    Signature::new(format!("{protocol}/{hex}"))
+}
+
+pub(crate) fn check_mode(
+    store: &dyn crate::store::HeapStore,
+    expected: &Signature,
+    profile: &PublicationProfile,
+) -> Result<(), StoreError> {
+    let point_signature = signature(profile, false);
+    let cursor_signature = signature(profile, true);
+    if store.supports_cursor_publication() != (*expected == cursor_signature)
+        || store.supports_mutable_publication()
+            != (*expected == cursor_signature || *expected == point_signature)
+    {
+        return Err(StoreError::Unsupported("mutable publication mode mismatch"));
+    }
+    Ok(())
 }
 
 fn corrupt(reason: &'static str) -> StoreError {
@@ -114,6 +135,7 @@ pub(crate) fn check_write_set(
     deltas: &[Delta],
     slots: Option<&IndexedSlotChanges>,
     publication: &PublicationCommit<'_>,
+    cursor_publication: bool,
 ) -> Result<(), StoreError> {
     let (profile, transaction) = match publication {
         PublicationCommit::Bootstrap {
@@ -125,7 +147,7 @@ pub(crate) fn check_write_set(
         }
         _ => return Err(StoreError::Unsupported("mutable publication write mode")),
     };
-    if batch.manifest.signature != signature(profile) {
+    if batch.manifest.signature != signature(profile, cursor_publication) {
         return Err(StoreError::Unsupported("mutable publication signature"));
     }
     let small_bytes = batch.small.len()

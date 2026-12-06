@@ -79,7 +79,7 @@ Among the 43 delivery controls, only the consumer transaction crash test enables
 `publication-test-hooks`.
 It suspends a child on either side of a real SQLite commit and the parent kills it.
 Ordinary delivery builds omit the hook.
-The separate Map recipe enables it for the mutable writer fault control.
+The Map recipe enables it for the mutable writer fault and cursor reply-loss controls.
 The paired guest controls compare each input position, name, allowance and result between
 memory and SQLite, including after closing and reopening the database.
 The delivery input fingerprint includes the four generated XS bundles linked by Endo.
@@ -102,9 +102,14 @@ isolation, independent evidence and qualification.
 
 ## Record native Map controls
 
-The [M4 controls recipe](recipes/native-map-controls.json) registers 57 exact VM, SQLite and
+The [M4 controls recipe](recipes/native-map-controls.json) registers 83 exact VM, SQLite and
 Endo cases for record isolation, staged edits and retry, compatibility and retained-edge tracing.
-Nine controls run the standalone Number edit model with an indexed test source.
+The cursor extension adds 26 cases to the earlier 57.
+Seven paired guest checks use a [frozen packet](fixtures/native-map-cursor/README.md).
+The release matrix runs fourteen fresh processes across two scales.
+It measures creation, live reads, staged and committed gaps, clear, retirement and exhaustion.
+The verifier checks each case, including exact ordered attempts and returned rows.
+The earlier nine standalone Number edit controls use an indexed test source.
 Sixteen controls cover the mutable Number publication profile, including writer failure,
 lost reply, process exit on both sides of commit and ten fresh-process edit probes.
 These probes count Map reads, writes and encoded row bytes separately from ordinary slots.

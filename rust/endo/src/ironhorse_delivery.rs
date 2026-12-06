@@ -116,17 +116,18 @@ impl Entry {
     }
 }
 
-// Both indexed modes use the same delivery and publication machinery. A
+// All indexed modes use the same delivery and publication machinery. A
 // mutable seed also selects the sparse Map codec and a distinct charge domain.
 enum Initializer {
     Indexed(Entry),
     Mutable(Entry),
+    Cursor(Entry),
 }
 
 impl Initializer {
     fn entry(&self) -> &Entry {
         match self {
-            Self::Indexed(entry) | Self::Mutable(entry) => entry,
+            Self::Indexed(entry) | Self::Mutable(entry) | Self::Cursor(entry) => entry,
         }
     }
 
@@ -134,6 +135,7 @@ impl Initializer {
         match self {
             Self::Indexed(_) => "IH-M4P-1",
             Self::Mutable(_) => "IH-M4P-2",
+            Self::Cursor(_) => "IH-M4C-1",
         }
     }
 }
@@ -186,8 +188,29 @@ impl Program {
         )
     }
 
+    /// Compile an M4C1 catalog with the same seed limits and live Map iterators.
+    pub fn compile_cursor(
+        scripts: &[(&str, &str)],
+        tag: u32,
+        initializer: &str,
+    ) -> Result<Self, Error> {
+        Self::compile_profile(
+            scripts,
+            tag,
+            env!("IH_M3_SCHEDULE"),
+            Some(Initializer::Cursor(Entry::compile(initializer)?)),
+        )
+    }
+
+    fn is_cursor(&self) -> bool {
+        matches!(self.initializer, Some(Initializer::Cursor(_)))
+    }
+
     fn is_mutable(&self) -> bool {
-        matches!(self.initializer, Some(Initializer::Mutable(_)))
+        matches!(
+            self.initializer,
+            Some(Initializer::Mutable(_) | Initializer::Cursor(_))
+        )
     }
 
     fn compile_for_schedule(
@@ -216,7 +239,13 @@ impl Program {
         hash.update(b"IH-M3-1/strict-Script/lockdown/no-compiler/emit-u32/16.16-floor");
         if let Some(seed) = &initializer {
             hash.update(seed.domain().as_bytes());
-            if matches!(seed, Initializer::Mutable(_)) {
+            if matches!(seed, Initializer::Cursor(_)) {
+                field(
+                    &mut hash,
+                    include_bytes!("../../engine/spec/registries/native-map-cursor-publication.md"),
+                );
+            }
+            if matches!(seed, Initializer::Mutable(_) | Initializer::Cursor(_)) {
                 field(
                     &mut hash,
                     include_bytes!("../../engine/spec/registries/native-map-point-publication.md"),
@@ -549,7 +578,8 @@ impl<S: HeapStore> DeliveryMachine<S> {
                 "wrong native delivery entry point for program",
             ));
         }
-        if program.is_mutable() != store.supports_mutable_publication()
+        if program.is_cursor() != store.supports_cursor_publication()
+            || program.is_mutable() != store.supports_mutable_publication()
             || (program.is_mutable() && !store.supports_slot_records())
         {
             return Err(Error::Rejected("wrong Map publication mode"));
@@ -933,7 +963,9 @@ impl<S: HeapStore> DeliveryMachine<S> {
             // A single native Set operation can invoke Map.has for many keys.
             // Each admitted lookup cost at least 16,384 raw before refunds.
             let probes = u128::from(outcome.dispatched).max(outcome.gross_raw.div_ceil(16_384));
-            next.recovery_reserve += MUTABLE_POINT_WORK * probes;
+            // Cursor-mode deletes can also read two neighboring ordinals.
+            let projections = if self.program.is_cursor() { 3 } else { 1 };
+            next.recovery_reserve += projections * MUTABLE_POINT_WORK * probes;
         }
         // Gross work includes temporary charges that net guest fuel
         // omits. Independently bound the dispatch loop, the arena scan and

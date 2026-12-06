@@ -88,14 +88,7 @@ impl RestoreSession {
         self.interp
             .restore_shared_machine(self.shared_pending.take())?;
         self.validate_suspended_cursors()?;
-        if self.interp.iterators.values().any(|iterator| {
-            (5..=7).contains(&iterator.kind) && self.interp.is_mutable_map(iterator.iterable)
-        }) {
-            return Err(RestoreError {
-                row: "iterators",
-                reason: "mutable Maps do not admit cursors",
-            });
-        }
+        self.validate_map_cursors()?;
         self.validate_accessor_backing()?;
         self.validate_mapped_arguments()?;
         if !self.interp.restored_promise_capabilities_are_valid() {
@@ -654,7 +647,55 @@ impl RestoreSession {
         Ok(())
     }
 
-    /// Attach the already checked primitive point-only Map after ordinary bulk rows.
+    fn validate_map_cursors(&self) -> Result<(), RestoreError> {
+        let reject = |reason| RestoreError {
+            row: "iterators",
+            reason,
+        };
+        for (owner, iterator) in self.interp.iterators.iter() {
+            match iterator.kind {
+                5..=7 if self.interp.is_mutable_map(iterator.iterable) => {
+                    return Err(reject("legacy cursor targets a mutable Map"));
+                }
+                16..=18 => {
+                    let vm = &self.interp;
+                    if owner.0 < vm.boot_slot_count
+                        || vm.has_conflicting_instance_brand(*owner)
+                        || vm.functions.contains_key(owner)
+                        || vm.promise_functions.contains_key(owner)
+                        || vm.async_generators.contains_key(owner)
+                        || vm.weak_refs.contains_key(owner)
+                        || vm.finalization_registries.contains_key(owner)
+                        || vm.guest_compartments.contains_key(owner)
+                        || *owner == vm.environment.global_obj
+                        || vm.inactive_environments.contains_key(owner)
+                    {
+                        return Err(reject(
+                            "successor Map cursor owner has conflicting metadata",
+                        ));
+                    }
+                    let group = self
+                        .interp
+                        .mutable_maps
+                        .as_ref()
+                        .filter(|group| group.admits_map_cursors())
+                        .ok_or_else(|| reject("successor Map cursors require cursor mode"))?;
+                    if !iterator.done {
+                        let header = group
+                            .header(iterator.iterable.0)
+                            .map_err(|_| reject("successor Map cursor has an invalid source"))?;
+                        if iterator.coll_seq > header.next_ordinal {
+                            return Err(reject("successor Map cursor exceeds the ordinal fence"));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// Attach the already checked durable primitive Map after ordinary bulk rows.
     pub fn restore_mutable_maps(
         &mut self,
         headers: &[crate::trial_map::successor::Header],
@@ -684,7 +725,7 @@ impl RestoreSession {
         };
         self.interp.validate_restore_owner(header.owner, ROW)?;
         let owner = crate::SlotIndex(header.owner);
-        if self.interp.collections.contains_key(&owner) || !group.matches_point_header(*header) {
+        if self.interp.collections.contains_key(&owner) || !group.matches_durable_header(*header) {
             return Err(refuse("malformed mutable Map header"));
         }
         self.interp.collections.insert(
@@ -1408,6 +1449,114 @@ mod tests {
                 "TemporalRecords"
             );
             assert_eq!(interp.temporal_snapshot(), before);
+        }
+    }
+
+    #[test]
+    fn successor_cursor_restore_checks_issuer_owner_and_live_fence_without_seeking() {
+        use crate::trial_map::{
+            successor::{Base, Group, Header, Inventory, Order, Row, Scope, Source, SourceFault},
+            TrialMapKey,
+        };
+
+        struct NoReads;
+
+        impl Source for NoReads {
+            fn by_key(&self, _: Base, _: TrialMapKey) -> Result<Option<Row>, SourceFault> {
+                unreachable!()
+            }
+
+            fn at_or_after(&self, _: Base, _: u64) -> Result<Option<Row>, SourceFault> {
+                unreachable!()
+            }
+
+            fn predecessor(&self, _: Base, _: u64) -> Result<Option<Order>, SourceFault> {
+                unreachable!()
+            }
+
+            fn successor(&self, _: Base, _: u64) -> Result<Option<Order>, SourceFault> {
+                unreachable!()
+            }
+        }
+
+        let fence = u64::from(u32::MAX) + 17;
+        for case in [
+            "gap",
+            "fence",
+            "done",
+            "over-fence",
+            "other-source",
+            "point",
+            "self",
+            "array",
+            "date",
+            "intrinsic",
+        ] {
+            let mut session = Interp::begin_restore();
+            let owner = match case {
+                "array" => session.interp.new_array(),
+                "date" => {
+                    let date = session.interp.new_object();
+                    session.interp.dates.insert(date, 0.0);
+                    date
+                }
+                "intrinsic" => session.interp.map_iterator_proto,
+                _ => session.interp.new_object(),
+            };
+            let map = session.interp.new_object();
+            let null = crate::SlotIndex::NULL.0;
+            let header = Header {
+                owner: map.0,
+                scope: Scope {
+                    namespace: 1,
+                    generation: 9,
+                },
+                count: 0,
+                next_ordinal: fence,
+            };
+            session.seen |= restore_row_bit("bulk_side_tables");
+            let attach = if case == "point" {
+                Group::new_point_only
+            } else {
+                Group::new_cursor
+            };
+            let group = attach(
+                std::rc::Rc::new(NoReads),
+                0,
+                &[header],
+                Inventory { rows: 0, bytes: 0 },
+            )
+            .unwrap();
+            session.restore_mutable_map_group(&[header], group).unwrap();
+
+            let row = IteratorRow {
+                owner: if case == "self" { map.0 } else { owner.0 },
+                kind: 16,
+                iterable: match case {
+                    "done" => null,
+                    "other-source" => session.interp.new_object().0,
+                    _ => map.0,
+                },
+                index: 0,
+                str_bytes: (match case {
+                    "done" => 0,
+                    "gap" => fence - 1,
+                    "over-fence" => fence + 1,
+                    _ => fence,
+                })
+                .to_be_bytes()
+                .to_vec(),
+                done: case == "done",
+                result: null,
+                enum_keys: vec![],
+            };
+            session.interp.restore_iterators(vec![row.clone()]).unwrap();
+            if matches!(case, "gap" | "fence" | "done") {
+                session.validate_map_cursors().unwrap();
+                assert_eq!(session.interp.iterators_snapshot(), [row]);
+            } else {
+                assert_eq!(session.validate_map_cursors().unwrap_err().row, "iterators");
+            }
         }
     }
 
