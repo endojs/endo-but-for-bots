@@ -2458,7 +2458,7 @@
       ]
     },
     "rust/engine/targets/native/map/startup/check.py": {
-      "scope": "prospective-source",
+      "scope": "retained-review",
       "owner": "M4 startup observation",
       "requirements": [
         "IH-WAKE-ACCOUNTING-1",
