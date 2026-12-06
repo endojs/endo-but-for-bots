@@ -206,7 +206,7 @@ rows, pages or slots remains separate from that contract.
 | `compile_large_collection` (M6G2), `b1cf002be` | Uses the same logical collector and collection stores. The [catalog](../../../spec/registries/native-large-collection.md) binds the million-row ceiling, slot ceiling and host replay allowance. The original constructor selects G1. The Cargo feature set and store constructors are the same. |
 | `compile_allocator_collection`, `new_allocator_collection_publication`, SQLite `create/open_allocator_collection_publication` (M6A1), `8df1be818` | A fresh catalog and matching M6A1 SQLite application ID admit wide allocator updates and bounded pruning. The physical tables are shared with the prior design. The [trial contract](../../../spec/registries/native-allocator-collection-trial.md) binds the group limits. The [release fixtures](m6/allocator-publication/README.md) measure the cold allocator reads that still prevent default promotion. |
 | `create/open_reclaiming_collection_publication` (M6P1) | A fresh SQLite format with consumer-requested removal of retired Map rows. G1 and G2 can each use this format with their own catalog digest. See the [physical maintenance contract](../../../spec/nodes/native-physical-reclamation.md). |
-| `create/open_array_publication` (M4A1) | Fresh SQLite store with an ordinary Array item index. The directory and item rows commit with the canonical heap. Each reader checks its own store identity. See the [Array trial](m4/selective-arrays.md). |
+| `create/open_array_publication` (M4A1) | Introduced at `212fb8da5` for fresh SQLite stores with an ordinary Array item index. The directory and item rows commit with the canonical heap. Each reader checks its own store identity. See the [Array trial](m4/selective-arrays.md). |
 
 At `8ac12a59b` the A1 delivery consumer uses paired selective attachment automatically
 when its SQLite history carries a current ordered-inventory marker. Verified bootstrap
@@ -294,7 +294,8 @@ The commit-boundary runner enables the existing SQLite `publication-test-hooks` 
 only on its disposable writer. Both modes use the profile 5 meter and store identity.
 [Grouped restart and process exits](m5/grouped-restart.md)
 
-The [closure recovery check](m7/closure-recovery.md) also uses this writer feature.
+Revision `3f2a6f5ae` enables this writer feature in the
+[closure recovery check](m7/closure-recovery.md).
 `IH_COMBINED_COMMIT_EXIT` selects the instant before or after SQLite COMMIT.
 `IH_CLOSURE_REFUSAL_FUEL` runs the closure observation with a short budget and exits after
 verifying the VM's fuel refusal. The ordinary fixture uses its funded delivery path.
