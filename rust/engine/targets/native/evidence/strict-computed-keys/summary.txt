@@ -1,0 +1,21 @@
+Roster: 300
+test/built-ins/Reflect/defineProperty: 12
+test/built-ins/Reflect/set: 18
+test/language/expressions/assignment: 109
+test/language/expressions/delete: 69
+test/language/expressions/object: 43
+test/language/expressions/property-accessors: 21
+test/language/expressions/super: 28
+old subject-completion-with-receipt: 241
+old excluded-mode: 39
+old expected-parse-error: 16
+old native-unsupported-after-dispatch: 4
+old pass: 230
+old unexpected-throw: 11
+new subject-completion-with-receipt: 241
+new excluded-mode: 39
+new expected-parse-error: 16
+new native-unsupported-after-dispatch: 4
+new pass: 230
+new unexpected-throw: 11
+Cases changed: 0

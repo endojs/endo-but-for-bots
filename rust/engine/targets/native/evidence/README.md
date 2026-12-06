@@ -139,6 +139,11 @@ To reproduce the whole-tree comparison, run the
 
 ### Paired strict Script comparison
 
+The [native locked computed-property run](strict-computed-keys/README.md) records
+300 Test262 files at `56b88a88c` under the D2 delivery schedule.
+It gives outcomes and fuel for strict native execution alongside explicit mode exclusions,
+expected parse errors and unsupported runtime evaluation.
+
 I compared the historical IronHorse `017ebfbe424fdb575b5e151d6496b8ef79774171`
 with the unmodified upstream base above.
 Both runs use PigIron `efcc278d14db35747edaa42bb299a534eaf45c01` and Test262

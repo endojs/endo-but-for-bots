@@ -1,0 +1,103 @@
+build	case	phase	site	floor	table	installer_calls	surface	globals	raw	gross	polls
+baseline	locked site=computed-read count=0	delivery	resolve_at_key	472->472	472->472	1	0	0	0	0	0
+baseline	locked site=computed-read count=0	one-short	resolve_at_key	472->472	472->472	1	0	0	0	0	0
+baseline	locked site=computed-read count=0	exact	resolve_at_key	472->472	472->472	1	0	0	0	0	0
+baseline	locked site=computed-read count=0	recovery	resolve_at_key	472->472	472->472	1	0	0	0	0	0
+baseline	locked site=computed-read count=1	delivery	resolve_at_key	472->473	473->473	1	822	140	0	0	0
+baseline	locked site=computed-read count=1	one-short	resolve_at_key	472->473	473->473	1	822	140	0	0	0
+baseline	locked site=computed-read count=1	exact	resolve_at_key	472->473	473->473	1	822	140	0	0	0
+baseline	locked site=computed-read count=1	recovery	resolve_at_key	472->473	473->473	1	822	140	0	0	0
+baseline	locked site=computed-read count=128	delivery	resolve_at_key	472->600	600->600	1	822	140	0	0	0
+baseline	locked site=computed-read count=128	one-short	resolve_at_key	472->600	600->600	1	822	140	0	0	0
+baseline	locked site=computed-read count=128	exact	resolve_at_key	472->600	600->600	1	822	140	0	0	0
+baseline	locked site=computed-read count=128	recovery	resolve_at_key	472->600	600->600	1	822	140	0	0	0
+baseline	locked site=computed-write count=0	delivery	resolve_at_key	472->472	472->472	1	0	0	0	0	0
+baseline	locked site=computed-write count=0	one-short	resolve_at_key	472->472	472->472	1	0	0	0	0	0
+baseline	locked site=computed-write count=0	exact	resolve_at_key	472->472	472->472	1	0	0	0	0	0
+baseline	locked site=computed-write count=0	recovery	resolve_at_key	472->472	472->472	1	0	0	0	0	0
+baseline	locked site=computed-write count=1	delivery	resolve_at_key	472->473	473->473	1	822	140	0	0	0
+baseline	locked site=computed-write count=1	one-short	resolve_at_key	472->473	473->473	1	822	140	0	0	0
+baseline	locked site=computed-write count=1	exact	resolve_at_key	472->473	473->473	1	822	140	0	0	0
+baseline	locked site=computed-write count=1	recovery	resolve_at_key	472->473	473->473	1	822	140	0	0	0
+baseline	locked site=computed-write count=128	delivery	resolve_at_key	472->600	600->600	1	822	140	0	0	0
+baseline	locked site=computed-write count=128	one-short	resolve_at_key	472->600	600->600	1	822	140	0	0	0
+baseline	locked site=computed-write count=128	exact	resolve_at_key	472->600	600->600	1	822	140	0	0	0
+baseline	locked site=computed-write count=128	recovery	resolve_at_key	472->600	600->600	1	822	140	0	0	0
+baseline	historical layout=canonical	funded	resolve_at_key	472->473	473->473	1	822	140	0	0	0
+baseline	historical layout=canonical	one-short	resolve_at_key	472->473	473->473	1	822	140	0	0	0
+baseline	historical layout=canonical	exact	resolve_at_key	472->473	473->473	1	822	140	0	0	0
+baseline	historical layout=duplicate	funded	resolve_at_key	472->474	474->474	1	822	140	0	0	0
+baseline	historical layout=duplicate	one-short	resolve_at_key	472->474	474->474	1	822	140	0	0	0
+baseline	historical layout=duplicate	exact	resolve_at_key	472->474	474->474	1	822	140	0	0	0
+baseline	historical layout=reduced-floor	funded	resolve_at_key	280->473	473->473	1	822	140	0	0	0
+baseline	historical layout=reduced-floor	one-short	resolve_at_key	280->473	473->473	1	822	140	0	0	0
+baseline	historical layout=reduced-floor	exact	resolve_at_key	280->473	473->473	1	822	140	0	0	0
+baseline	unlocked computed=true	delivery	resolve_at_key	91->93	93->93	1	822	140	0	0	0
+candidate	locked site=computed-read count=0	delivery	resolve_at_key	472->472	472->472	0	0	0	0	0	0
+candidate	locked site=computed-read count=0	one-short	resolve_at_key	472->472	472->472	0	0	0	0	0	0
+candidate	locked site=computed-read count=0	exact	resolve_at_key	472->472	472->472	0	0	0	0	0	0
+candidate	locked site=computed-read count=0	recovery	resolve_at_key	472->472	472->472	0	0	0	0	0	0
+candidate	locked site=computed-read count=1	delivery	resolve_at_key	472->473	473->473	0	0	0	0	0	0
+candidate	locked site=computed-read count=1	one-short	resolve_at_key	472->473	473->473	0	0	0	0	0	0
+candidate	locked site=computed-read count=1	exact	resolve_at_key	472->473	473->473	0	0	0	0	0	0
+candidate	locked site=computed-read count=1	recovery	resolve_at_key	472->473	473->473	0	0	0	0	0	0
+candidate	locked site=computed-read count=128	delivery	resolve_at_key	472->600	600->600	0	0	0	0	0	0
+candidate	locked site=computed-read count=128	one-short	resolve_at_key	472->600	600->600	0	0	0	0	0	0
+candidate	locked site=computed-read count=128	exact	resolve_at_key	472->600	600->600	0	0	0	0	0	0
+candidate	locked site=computed-read count=128	recovery	resolve_at_key	472->600	600->600	0	0	0	0	0	0
+candidate	locked site=computed-write count=0	delivery	resolve_at_key	472->472	472->472	0	0	0	0	0	0
+candidate	locked site=computed-write count=0	one-short	resolve_at_key	472->472	472->472	0	0	0	0	0	0
+candidate	locked site=computed-write count=0	exact	resolve_at_key	472->472	472->472	0	0	0	0	0	0
+candidate	locked site=computed-write count=0	recovery	resolve_at_key	472->472	472->472	0	0	0	0	0	0
+candidate	locked site=computed-write count=1	delivery	resolve_at_key	472->473	473->473	0	0	0	0	0	0
+candidate	locked site=computed-write count=1	one-short	resolve_at_key	472->473	473->473	0	0	0	0	0	0
+candidate	locked site=computed-write count=1	exact	resolve_at_key	472->473	473->473	0	0	0	0	0	0
+candidate	locked site=computed-write count=1	recovery	resolve_at_key	472->473	473->473	0	0	0	0	0	0
+candidate	locked site=computed-write count=128	delivery	resolve_at_key	472->600	600->600	0	0	0	0	0	0
+candidate	locked site=computed-write count=128	one-short	resolve_at_key	472->600	600->600	0	0	0	0	0	0
+candidate	locked site=computed-write count=128	exact	resolve_at_key	472->600	600->600	0	0	0	0	0	0
+candidate	locked site=computed-write count=128	recovery	resolve_at_key	472->600	600->600	0	0	0	0	0	0
+candidate	historical layout=canonical	funded	resolve_at_key	472->473	473->473	0	0	0	0	0	0
+candidate	historical layout=canonical	one-short	resolve_at_key	472->473	473->473	0	0	0	0	0	0
+candidate	historical layout=canonical	exact	resolve_at_key	472->473	473->473	0	0	0	0	0	0
+candidate	historical layout=duplicate	funded	resolve_at_key	472->474	474->474	1	822	140	0	0	0
+candidate	historical layout=duplicate	one-short	resolve_at_key	472->474	474->474	1	822	140	0	0	0
+candidate	historical layout=duplicate	exact	resolve_at_key	472->474	474->474	1	822	140	0	0	0
+candidate	historical layout=reduced-floor	funded	resolve_at_key	280->473	473->473	1	822	140	0	0	0
+candidate	historical layout=reduced-floor	one-short	resolve_at_key	280->473	473->473	1	822	140	0	0	0
+candidate	historical layout=reduced-floor	exact	resolve_at_key	280->473	473->473	1	822	140	0	0	0
+candidate	unlocked computed=true	delivery	resolve_at_key	91->93	93->93	1	822	140	0	0	0
+disabled	locked site=computed-read count=0	delivery	resolve_at_key	472->472	472->472	1	0	0	0	0	0
+disabled	locked site=computed-read count=0	one-short	resolve_at_key	472->472	472->472	1	0	0	0	0	0
+disabled	locked site=computed-read count=0	exact	resolve_at_key	472->472	472->472	1	0	0	0	0	0
+disabled	locked site=computed-read count=0	recovery	resolve_at_key	472->472	472->472	1	0	0	0	0	0
+disabled	locked site=computed-read count=1	delivery	resolve_at_key	472->473	473->473	1	822	140	0	0	0
+disabled	locked site=computed-read count=1	one-short	resolve_at_key	472->473	473->473	1	822	140	0	0	0
+disabled	locked site=computed-read count=1	exact	resolve_at_key	472->473	473->473	1	822	140	0	0	0
+disabled	locked site=computed-read count=1	recovery	resolve_at_key	472->473	473->473	1	822	140	0	0	0
+disabled	locked site=computed-read count=128	delivery	resolve_at_key	472->600	600->600	1	822	140	0	0	0
+disabled	locked site=computed-read count=128	one-short	resolve_at_key	472->600	600->600	1	822	140	0	0	0
+disabled	locked site=computed-read count=128	exact	resolve_at_key	472->600	600->600	1	822	140	0	0	0
+disabled	locked site=computed-read count=128	recovery	resolve_at_key	472->600	600->600	1	822	140	0	0	0
+disabled	locked site=computed-write count=0	delivery	resolve_at_key	472->472	472->472	1	0	0	0	0	0
+disabled	locked site=computed-write count=0	one-short	resolve_at_key	472->472	472->472	1	0	0	0	0	0
+disabled	locked site=computed-write count=0	exact	resolve_at_key	472->472	472->472	1	0	0	0	0	0
+disabled	locked site=computed-write count=0	recovery	resolve_at_key	472->472	472->472	1	0	0	0	0	0
+disabled	locked site=computed-write count=1	delivery	resolve_at_key	472->473	473->473	1	822	140	0	0	0
+disabled	locked site=computed-write count=1	one-short	resolve_at_key	472->473	473->473	1	822	140	0	0	0
+disabled	locked site=computed-write count=1	exact	resolve_at_key	472->473	473->473	1	822	140	0	0	0
+disabled	locked site=computed-write count=1	recovery	resolve_at_key	472->473	473->473	1	822	140	0	0	0
+disabled	locked site=computed-write count=128	delivery	resolve_at_key	472->600	600->600	1	822	140	0	0	0
+disabled	locked site=computed-write count=128	one-short	resolve_at_key	472->600	600->600	1	822	140	0	0	0
+disabled	locked site=computed-write count=128	exact	resolve_at_key	472->600	600->600	1	822	140	0	0	0
+disabled	locked site=computed-write count=128	recovery	resolve_at_key	472->600	600->600	1	822	140	0	0	0
+disabled	historical layout=canonical	funded	resolve_at_key	472->473	473->473	1	822	140	0	0	0
+disabled	historical layout=canonical	one-short	resolve_at_key	472->473	473->473	1	822	140	0	0	0
+disabled	historical layout=canonical	exact	resolve_at_key	472->473	473->473	1	822	140	0	0	0
+disabled	historical layout=duplicate	funded	resolve_at_key	472->474	474->474	1	822	140	0	0	0
+disabled	historical layout=duplicate	one-short	resolve_at_key	472->474	474->474	1	822	140	0	0	0
+disabled	historical layout=duplicate	exact	resolve_at_key	472->474	474->474	1	822	140	0	0	0
+disabled	historical layout=reduced-floor	funded	resolve_at_key	280->473	473->473	1	822	140	0	0	0
+disabled	historical layout=reduced-floor	one-short	resolve_at_key	280->473	473->473	1	822	140	0	0	0
+disabled	historical layout=reduced-floor	exact	resolve_at_key	280->473	473->473	1	822	140	0	0	0
+disabled	unlocked computed=true	delivery	resolve_at_key	91->93	93->93	1	822	140	0	0	0

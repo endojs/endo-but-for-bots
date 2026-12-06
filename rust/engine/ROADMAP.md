@@ -13,14 +13,14 @@ Use the [specification](spec/nodes/native-uint8array-harden.md) for the pilot co
 
 | Step | State | Exit condition |
 | --- | --- | --- |
-| M0 | Upstream baseline recorded and [native whole-tree Test262 expectations verified](targets/native/evidence/README.md#native-whole-tree-test262-ratchet) | The native run covers 51,976 test files with SES disabled. Hardened release qualification and idle-machine limits remain open. |
+| M0 | [Native whole-tree Test262 baseline](targets/native/evidence/README.md#native-whole-tree-test262-ratchet) and [300-file locked property-key comparison](targets/native/evidence/strict-computed-keys/README.md) recorded | The whole-tree run covers 51,976 files with SES disabled. Full hardened release qualification and idle-machine limits remain open. |
 | M1 | Operational for the pilot | [Trace](targets/native/evidence/impact-integrity.json) connects owned paths, requirements and tests. The gate rejects stale, empty and misidentified runs. Independent qualification is open. |
 | M2 | [Experimental U1 pilot passes](targets/native/evidence/native-hardening.md) | Both 100 MiB shapes publish and reopen. M3 adds consumer rollback. Complete scratch and resumed work accounting and independent qualification remain open. |
-| M3 | [118 native delivery checks verified](targets/native/evidence/m4/chunk-sparse/qualification.md) | The tested consumer preserves a staged prefix, publishes heap and outbox together, and detects a deliberately split commit. Independent qualification of one meter and physical bounds for restore, relink and interruption remain open. |
+| M3 | [122 native delivery checks verified](targets/native/evidence/m3/computed-key-install/native.md) | The tested consumer preserves a staged prefix, publishes heap and outbox together, and detects a deliberately split commit. Independent qualification of one meter and physical bounds for restore, relink and interruption remain open. |
 | M4 | [140 native Map, heap and collection checks verified](targets/native/evidence/m4/README.md#sparse-backing-on-native-wake). A [17-case M4R1 experiment](targets/native/evidence/m4/README.md#marking-the-mutable-map-after-publication) traced current edges and skipped an unreachable indexed owner after cold reopen. | Qualify startup and physical reads, additional key types and exact collection with slot reuse on the admitted mutable format. |
 | M5 | [Compiler-free literal trial](targets/native/evidence/m5/README.md) passed 81 frozen admission cases. [Native restart control](targets/native/evidence/m5/README.md#native-delivery-baseline-for-guest-compartments) reproduced same-compartment closures and pending await; guest child construction still refuses. | Verify portable code admission and resume compartments, shared captures, pending promises and async frames with identical behavior and fuel. |
 | M6 | Logical collection and separately requested finalizers publish on memory and SQLite. [Optional SQLite reclamation](targets/native/evidence/m6/README.md#physical-reclamation-on-sqlite) preserves guest receipts and quota decisions in paired histories. | Qualify logical collection on larger heaps, publication write limits and complete maintenance cost on the release configuration. |
-| M7 | Pending | Qualify one native memory and SQLite configuration, then verify browser restart independently. |
+| M7 | [Combined native history specified](spec/registries/native-combined-release-vector.md) | Qualify one native memory and SQLite configuration, then verify browser restart independently. |
 
 The graph starts with a single behavior and its restart dependency.
 Keep the existing compiler, interpreter, collector and store implementations wherever they
@@ -76,8 +76,12 @@ The [computed-key baseline](targets/native/evidence/m3/computed-key-install/READ
 also found 822 surface visits and 140 global visits during an ordinary computed property
 read after one new JSON name. A static read at the same point made zero such visits.
 On an unlocked machine, skipping the installer changed the emitted byte from 31 to 7.
-The next trial can reuse the proven fast path at this call site and measure the original
-fallback separately.
+At `56b88a88c` the [paired computed-key trial](targets/native/evidence/m3/computed-key-install/paired.md)
+removed all 962 of those visits during execution and private replay on a prepared locked
+machine. The unlocked guest and accepted historical layouts still ran the necessary installer.
+A [native release loop](targets/native/evidence/m3/computed-key-install/native.md) that
+introduced a fresh JSON name before each of 256 reads fell from 8.34 ms to 0.45 ms
+on the measured machine. Guest fuel and dispatch count agreed.
 See the [readiness requirements](spec/registries/native-iterator-ready-surface.md).
 
 ### M3 measurements
@@ -111,7 +115,9 @@ With 512 distinct bodies, both versions made 3,072 visits and the new pass kept 
 temporary tree entries in addition to its first inline key.
 Compare selective reconstruction against the eager reader separately and measure physical
 store reads.
-Name-table extension still performs a full rebind.
+Adding one new artifact name during relink still copies the historical name table and
+performs a full rebind. The [extension requirements](spec/registries/native-recovery-relink-work.md#extending-a-positional-table)
+cover first-use costs, name order, special interpreter caches and recovery.
 The [Promise reaction price check](targets/native/evidence/m3/README.md#independent-promise-reaction-prices)
 reproduces independently calculated absolute fuel through a script throw, one
 job and its settlement, including one-short rollback and replay on both stores.
