@@ -1,0 +1,10 @@
+Disposable git archive of 0d24d60843189953acf37198c09058c0157541ac under rust/engine.
+Only edit in ironhorse-regexp/src/matcher.rs changes MATCH_CHECK_STRIDE from 1024 to 2048.
+The wider interval should fail a witness for the 1,024 charged-dispatch bound.
+
+cargo +1.91.1 test --locked --offline --release -p ironhorse-vm --features consensus,native-view-harden --test native_delivery fuel_interrupts_regexp_work_before_the_match_completes -- --exact
+
+running 1 test
+test fuel_interrupts_regexp_work_before_the_match_completes ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.00s

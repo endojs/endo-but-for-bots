@@ -2011,6 +2011,22 @@
       ],
       "scope": "retained-review"
     },
+    "rust/engine/ironhorse-vm/tests/native_delivery.rs": {
+      "scope": "retained-review",
+      "owner": "IronHorse native delivery checks",
+      "requirements": [
+        "IH-ACC-COPY-1",
+        "IH-ACC-PROFILE-1",
+        "IH-ACC-RECEIPT-1",
+        "IH-DLV-EFFECT-1",
+        "IH-DLV-IDENTITY-1",
+        "IH-DLV-ORDER-1",
+        "IH-DLV-QUIESCENCE-1",
+        "IH-DLV-ROLLBACK-1",
+        "IH-DLV-STAGE-1",
+        "IH-DLV-WORK-1"
+      ]
+    },
     "rust/engine/ironhorse-vm/tests/number_overlay.rs": {
       "scope": "retained-review",
       "owner": "IronHorse VM Number Map trial",
