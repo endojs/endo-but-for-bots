@@ -11,7 +11,8 @@ depends: [heap, store, turn, sqlite, vat-wake, workload-measurement]
 
 The trusted consumer may request a native maintenance slice at a resolved, committed boundary
 with exclusive vat ownership and no private delivery group.
-Private maintenance work may span slices.
+The consumer runs one operation at a time per vat.
+Private maintenance work may span slices, with no intervening guest input required.
 One pass covers the entire finite inventory at its bound source, including dead records
 that never had a durable root. A key range or record family alone cannot certify a pass.
 An explicit logical GC still runs to completion or failure as one replayable input.
@@ -173,6 +174,8 @@ this inventory, point validation, and scoped removal paths.
   pin or expose an unpublished identity.
 - **RECLAIM-FUEL-1** — For a tuple combining logical GC and reclamation, define the
   canonical debit sequence and logical quota inputs independently of physical retention.
+  Charge each input for tracking its own allocations and edits as they occur.
+  Charge logical GC for its remaining deterministic work without rebilling those updates.
   Identical delivery history with and without maintenance must produce identical charges
   in order, including the first unfunded debit, remaining balance and resource outcomes.
   This applies to subsequent GC and cleanup as well as ordinary execution.
@@ -216,7 +219,7 @@ this inventory, point validation, and scoped removal paths.
 | RECLAIM-RACE-1 | Interrupt between proof and removal, then pin, repoint or admit through an authorized path, or allocate into the coverage range. Old work cannot sweep resulting live state. Compare fresh and stale expected heads. |
 | RECLAIM-DURABLE-1 | Fault the native adapter before, during and after maintenance publication. Reconcile any lost acknowledgement. Probe old snapshots and native export/import after every durable step in a dead cross-referenced graph. Continue guest delivery from each recovered head. |
 | RECLAIM-INVISIBLE-1 | Compare disabled, sliced, cold and crash/retry schedules using exact and one-short guest budgets. Their fuel, rollback, frontier, output disposition and identity observations agree. Previously published IDs remain unchanged across maintenance. |
-| RECLAIM-FUEL-1 | Delete a dead cycle with a large payload in only one of two otherwise identical histories. Run two logical GCs and a cleanup at each debit boundary, including exact and one-short budgets. Compare the entire transcript, exhaustion, rollback and retry after reopen. A counter charging remaining physical rows must fail this comparison. |
+| RECLAIM-FUEL-1 | Create, mutate and drop a large cycle. Verify the tracking debits in those deliveries. Physically sweep in only one of two otherwise identical histories. Run two logical GCs and a cleanup at exact and one-short budgets. Compare the entire transcript, exhaustion, rollback and retry after reopen. Reject charging for remaining physical rows or billing old tracking work again. |
 | RECLAIM-WAKE-1 | Run the native small and million-entry Map hit, miss and point mutation probes with maintenance pending or interrupted. Keep every existing wake limit, including the independently metered seek path and the absence of decoded unrelated value records. |
 | RECLAIM-COMPAT-1 | Reopen a historical layout and both plain and resolver-capable profiles. Compare authorized deliveries and transfer against controls. Exercise explicit compatible enrollment if needed, and verify unsupported maintenance leaves the head unchanged. |
 
@@ -232,5 +235,5 @@ this inventory, point validation, and scoped removal paths.
 The [weak reclamation qualification gap](../holes/weak-reclamation-certification.md)
 remains open. The [profile 61 candidate](../registries/native-reclamation-profile-61.md)
 has separate inventory evidence.
-The [accounting decision](../decisions/reclamation-gc-accounting.md) concerns a future
-profile admitting both reclamation and replayable logical GC.
+An exact tariff implementing the [accounting decision](../decisions/reclamation-gc-accounting.md)
+remains to be qualified for a combined profile.

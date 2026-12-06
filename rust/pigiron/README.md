@@ -716,6 +716,12 @@ evidence for every supported adapter.
 
 ## Native heap maintenance
 
+For [native profile 69](tests/native_finalization.rs), the consumer calls
+`run_collection` to completion and can later call `run_cleanup_delivery` to run finalizers.
+Neither call sweeps unreachable heap records.
+The [roadmap](ROADMAP.md) tracks physical reclamation separately from logical GC
+and the read-only diagnostics below.
+
 With `gc-queries` enabled, a quiescent profile-68 memory or SQLite group exposes
 `finalization_inventory()` over its committed base and sealed edits.
 Use `FinalizationInventorySource::next_point` with the preceding cursor and an explicit
@@ -861,7 +867,7 @@ out-of-fuel rollback and exact replay.
 The [SQLite tests](src/vm/finalizer_job/tests/unregister/sqlite.rs) also exit
 a process before publication and replay from the unchanged active registration image.
 Run these with `cargo test -p pigiron --features native-sqlite,gc-queries --lib finalizer_job`.
-The diagnostic walks the logical inventory and retains relationship summaries in memory.
+The profile 68 diagnostic walks the logical inventory and retains relationship summaries in memory.
 It does not establish completeness for arbitrary heaps, meter all scratch operations,
 or authorize clearing and delivery.
 The [reachability contract](spec/nodes/finalization-native-reachability.md) defines

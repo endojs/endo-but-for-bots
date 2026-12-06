@@ -302,7 +302,5 @@ implemented access paths, their controls, and outstanding qualification.
 
 ## Open questions
 
-- [Incremental reuse across publications](../decisions/incremental-gc-reuse.md)
-  records which qualification level the first release should require.
 - Which physical layout and index maintenance strategy qualify every access path for the
   first GC-enabled release tuple, including the private overlay and cold SQLite vectors?

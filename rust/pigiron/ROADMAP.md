@@ -14,9 +14,11 @@ An ordinary cold wake can still read just the data needed for a lookup.
 
 The 2026-12-06 [reclamation review](spec/registries/native-reclamation-checks.md)
 added acceptance criteria for the native stores.
-Two decisions remain for a future release.
-Should [progress across unrelated edits](spec/decisions/incremental-gc-reuse.md)
-be required, and [when should the VM charge for churn](spec/decisions/reclamation-gc-accounting.md)?
+The consumer runs one operation at a time and can fund reclamation to completion
+before the next delivery.
+[Progress across unrelated edits](spec/decisions/incremental-gc-reuse.md) is optional.
+A future combined profile will [charge for tracking changes as they happen](spec/decisions/reclamation-gc-accounting.md)
+and bill remaining deterministic work at logical GC.
 The review leaves profile 69 and its fuel schedule unchanged.
 
 ## Latest milestone
@@ -87,7 +89,7 @@ The order is a planning recommendation and work has not resumed.
    Compare incremental approaches against the full inventory walk and recheck the
    [cold-wake budget](spec/decisions/cold-read-budget.md).
    Preserve identical weak-reference outcomes and replay under different maintenance schedules.
-   Test [incremental reuse](spec/registries/native-reclamation-checks.md#incremental-work-across-publications)
+   Qualify any claim of [incremental reuse](spec/registries/native-reclamation-checks.md#incremental-work-across-publications)
    by reclaiming a small cycle beside a million-entry Map while unrelated edits continue.
 3. **Close native compatibility gaps.**
    Review the [Test262 selection](spec/nodes/test262.md) and harness assumptions against

@@ -1,7 +1,7 @@
 ---
 id: incremental-gc-reuse
 kind: decision
-status: needs-owner
+status: decided
 affects: [GCQUERY-REUSE-1, RECLAIM-PROGRESS-1]
 ---
 
@@ -9,12 +9,20 @@ affects: [GCQUERY-REUSE-1, RECLAIM-PROGRESS-1]
 
 ## Decision
 
-Require bounded slices and finite completion during a stable guest window for every
-native collector. Require the [interleaved-edit test](../registries/native-reclamation-checks.md#incremental-work-across-publications)
-for a claim of incremental reuse. A baseline collector may restart on a changed
-checkpoint if it reports the repeated work and makes no such claim.
-This permits a consumer that can arrange stable windows to use a simpler collector.
-A busy vat may otherwise never finish reclaiming a cycle.
+The consumer runs one operation at a time per vat.
+A delivery drains to quiescence or fails, logical GC finishes without running
+callbacks, and the consumer invokes cleanup separately.
+The consumer can fund successive physical maintenance slices to completion
+at a committed boundary without running another guest input between them.
+Require bounded slices and finite completion in that stable window for the first
+native release with reclamation.
+
+If the consumer stops granting slices and later publishes a guest edit, the
+collector must establish a valid proof for the changed checkpoint.
+It may restart and report the repeated work.
+Require the [interleaved-edit test](../registries/native-reclamation-checks.md#incremental-work-across-publications)
+only for a claim of incremental reuse.
+This test sequences completed operations and never runs a writer concurrently with GC.
 
 ## Alternatives
 
