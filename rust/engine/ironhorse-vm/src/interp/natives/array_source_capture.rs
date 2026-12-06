@@ -9,39 +9,38 @@ const BLOCK: usize = 1_024;
 const ENTRY_BYTES: usize = <Entry as ScratchElement>::CHARGE;
 
 #[cfg(test)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum CaptureEvent {
-    Start(usize),
-    Block {
-        growth: bool,
-        count: usize,
-        outstanding: usize,
-    },
-    Released(usize),
-}
+mod observation {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(super) enum CaptureEvent {
+        Start(usize),
+        Block {
+            growth: bool,
+            count: usize,
+            outstanding: usize,
+        },
+        Released(usize),
+    }
 
-#[cfg(test)]
-type CaptureObserver = Box<dyn FnMut(CaptureEvent)>;
+    type CaptureObserver = Box<dyn FnMut(CaptureEvent)>;
 
-#[cfg(test)]
-thread_local! {
-    static CAPTURE_OBSERVER: std::cell::RefCell<Option<CaptureObserver>> = const {
-        std::cell::RefCell::new(None)
-    };
-}
+    thread_local! {
+        pub(super) static CAPTURE_OBSERVER: std::cell::RefCell<Option<CaptureObserver>> = const {
+            std::cell::RefCell::new(None)
+        };
+    }
 
-#[cfg(test)]
-fn observe(event: CaptureEvent) {
-    CAPTURE_OBSERVER.with(|observer| {
-        if let Some(observe) = observer.borrow_mut().as_mut() {
-            observe(event);
-        }
-    });
+    pub(super) fn observe(event: CaptureEvent) {
+        CAPTURE_OBSERVER.with(|observer| {
+            if let Some(observe) = observer.borrow_mut().as_mut() {
+                observe(event);
+            }
+        });
+    }
 }
 
 #[cfg(test)]
 pub(super) fn observe_release(outstanding: usize) {
-    observe(CaptureEvent::Released(outstanding));
+    observation::observe(observation::CaptureEvent::Released(outstanding));
 }
 
 #[derive(Default)]
@@ -88,11 +87,13 @@ impl Capture {
                 Interp::charge_delivery_builtin_work(delivery, 0)?;
                 replacement.extend_from_slice(block);
                 #[cfg(test)]
-                observe(CaptureEvent::Block {
-                    growth: true,
-                    count: block.len(),
-                    outstanding: delivery.sort_scratch,
-                });
+                {
+                    observation::observe(observation::CaptureEvent::Block {
+                        growth: true,
+                        count: block.len(),
+                        outstanding: delivery.sort_scratch,
+                    });
+                }
             }
             self.entries = replacement;
             // Old capacity was admitted on the previous growth; drop it
@@ -106,9 +107,8 @@ impl Capture {
             let mut end = len;
             while lo < end {
                 Interp::charge_delivery_builtin_work(delivery, 0)?;
-                let start = end - (end - lo).min(BLOCK);
-                #[cfg(test)]
-                let count = end - start;
+                let count = (end - lo).min(BLOCK);
+                let start = end - count;
                 if end == len {
                     self.entries.push(self.entries[len - 1]);
                     end -= 1;
@@ -116,11 +116,13 @@ impl Capture {
                 self.entries.copy_within(start..end, start + 1);
                 end = start;
                 #[cfg(test)]
-                observe(CaptureEvent::Block {
-                    growth: false,
-                    count,
-                    outstanding: delivery.sort_scratch,
-                });
+                {
+                    observation::observe(observation::CaptureEvent::Block {
+                        growth: false,
+                        count,
+                        outstanding: delivery.sort_scratch,
+                    });
+                }
             }
         }
 
@@ -144,9 +146,11 @@ impl Interp {
         source: SlotIndex,
     ) -> Result<Vec<Entry>, Step> {
         #[cfg(test)]
-        observe(CaptureEvent::Start(
-            self.meter.delivery.as_ref().unwrap().sort_scratch,
-        ));
+        {
+            observation::observe(observation::CaptureEvent::Start(
+                self.meter.delivery.as_ref().unwrap().sort_scratch,
+            ));
+        }
         let array = &self.arrays[&source];
         let length = array.length;
         if length == 0 {
@@ -198,6 +202,7 @@ impl Interp {
 
 #[cfg(all(test, feature = "deterministic-math"))]
 mod tests {
+    use super::observation::{CaptureEvent, CAPTURE_OBSERVER};
     use super::*;
     use crate::bulk::ArrayData;
     use crate::interp::delivery::{

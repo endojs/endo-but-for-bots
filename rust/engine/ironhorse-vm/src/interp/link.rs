@@ -23,6 +23,24 @@ pub(super) fn take_relink_work() -> RelinkWork {
     RELINK_WORK.with_borrow_mut(std::mem::take)
 }
 
+#[cfg(test)]
+mod intrinsic_link_observation {
+    pub(in crate::interp) type LookupRequests = std::cell::Cell<usize>;
+
+    pub(super) fn record(requests: &LookupRequests) {
+        requests.set(requests.get() + 1);
+    }
+}
+
+#[cfg(not(test))]
+mod intrinsic_link_observation {
+    #[derive(Default)]
+    pub(in crate::interp) struct LookupRequests;
+
+    #[inline(always)]
+    pub(super) fn record(_: &LookupRequests) {}
+}
+
 /// Coordinates allocated by fresh boot, including when restoring a snapshot.
 /// These do not keep their targets alive. Linking checks the live metadata
 /// because restore can prune it and a guest function can occupy the slot.
@@ -32,8 +50,7 @@ pub(super) struct IntrinsicLinkSlots {
     pub(super) promise_species_getter: SlotIndex,
     pub(super) regexp_species_getter: SlotIndex,
     pub(super) array_buffer_species_getter: SlotIndex,
-    #[cfg(test)]
-    pub(super) lookup_requests: std::cell::Cell<usize>,
+    pub(super) lookup_requests: intrinsic_link_observation::LookupRequests,
 }
 
 impl Default for IntrinsicLinkSlots {
@@ -44,19 +61,14 @@ impl Default for IntrinsicLinkSlots {
             promise_species_getter: SlotIndex::NULL,
             regexp_species_getter: SlotIndex::NULL,
             array_buffer_species_getter: SlotIndex::NULL,
-            #[cfg(test)]
-            lookup_requests: std::cell::Cell::new(0),
+            lookup_requests: Default::default(),
         }
     }
 }
 
 impl Interp {
     fn link_function_info(&self, function: SlotIndex) -> Option<&FuncInfo> {
-        #[cfg(test)]
-        {
-            let requests = &self.intrinsic_link_slots.lookup_requests;
-            requests.set(requests.get() + 1);
-        }
+        intrinsic_link_observation::record(&self.intrinsic_link_slots.lookup_requests);
         self.functions.get(&function)
     }
 
