@@ -182,3 +182,19 @@ compare their captured values and receipts. Report existing backend row and byte
 beside instruction visits so a reduction in decoding cannot stand in for a read saving.
 Elapsed time is descriptive. A useful result needs measured savings on the shared-body
 history and an account of the additional work on distinct bodies before any rollout.
+
+## Restoring an empty evaluator table
+
+A standalone checkpoint with a host emitter can include the shared-machine envelope
+without any guest evaluator rows.
+Restoring that table should construct zero reference machines for evaluator recipes.
+Continue restoring the other fields of the envelope, including the host emitter.
+For nonempty evaluator tables, preserve the existing owner, kind and value checks,
+the selected evaluator and its original constructor prototype.
+Independent validation of the shared realm's saved primordial roots still applies.
+
+Count evaluator rows presented and reference machines built at the recipe lookup site,
+including cold attachment, abort and private replay on memory and SQLite.
+Compare original fuel, emitted bytes, input frontier and repeat access after publication.
+Restore nonempty evaluator tables in an actual shared machine, exercise the restored
+functions, and verify that a malformed kind still refuses restoration.
