@@ -28,3 +28,6 @@ small allocation crossing a segment boundary, rollback/replay and a later full c
 Require identical guest receipts and next slot choices at each size.
 The [selective free-inventory trial](../registries/native-selective-free-inventory.md)
 specifies the evidence for trusting an untouched prefix and the reference comparisons.
+The [native fresh-process comparison](../../targets/native/evidence/m6/selective-allocator/README.md)
+finds zero ordered segment reads and 5,067 point membership probes at both measured
+sizes. Attributing and reducing fixed root work and measuring physical I/O remain open.

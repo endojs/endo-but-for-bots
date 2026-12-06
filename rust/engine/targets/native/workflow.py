@@ -436,12 +436,22 @@ COMBINED_HISTORY_HELPERS = [
 ]
 LARGE_COLLECTION_CONTRACT = "rust/engine/spec/registries/native-large-collection.md"
 ALLOCATOR_CONTRACT = "rust/engine/spec/registries/native-allocator-collection-trial.md"
+SELECTIVE_FREE_CONTRACT = "rust/engine/spec/registries/native-selective-free-inventory.md"
+SELECTIVE_FREE_CASES = {
+    "selective::selective_free_inventory_fresh_process_small",
+    "selective::selective_free_inventory_fresh_process_million",
+    "selective::selective_free_inventory_rejects_damaged_tail_and_free_owner",
+    "selective::selective_free_inventory_small",
+    "selective::selective_free_inventory_million",
+}
 ALLOCATOR_CRASH_SUITE = "ironhorse_allocator_crash"
 ALLOCATOR_INTEGRATION_SUITE = "ironhorse_allocator_collection"
 ALLOCATOR_MILLION_CRASH = "allocator_million_publication_survives_writer_exit"
 ALLOCATOR_MILLION_CASES = {
+    "selective::selective_free_inventory_fresh_process_million",
     ALLOCATOR_MILLION_CRASH, "allocator_collection_million_cleared_map",
     "allocator_collection_million_dead_owner",
+    "selective::selective_free_inventory_million",
 }
 ALLOCATOR_POLICY_CASES = {
     "policy::a1_and_g2_refuse_crossed_programs_and_stores",
@@ -450,6 +460,8 @@ ALLOCATOR_POLICY_CASES = {
 }
 ALLOCATOR_SQLITE_SWAP = "trial_map::free_membership_tests::sqlite_free_membership_moves_across_segments_atomically"
 ALLOCATOR_SQLITE_READ = "trial_map::free_membership_tests::sqlite_exact_free_segment_read_bounds_payload_without_manifest_query"
+SELECTIVE_FREE_SEGMENT = "trial_map::free_membership_tests::sqlite_selective_free_segment_preserves_order_and_checks_membership"
+SELECTIVE_FREE_AUDIT = "trial_map::free_membership_tests::sqlite_free_inventory_audit_rejects_membership_outside_segment_geometry"
 LARGE_GC_FIXTURES = {
     "gc::indexed_owner_order_tests::indexed_owner_radix_matches_historical_slot_order": "order",
     "interp::gc::native_collection_tests::collection_indexed_owner_expands_once_even_after_ephemerons": "geometry",
@@ -476,12 +488,13 @@ MAP_CONTROL_SUITES = {
     ALLOCATOR_CRASH_SUITE: {"allocator_publication_survives_writer_exit", ALLOCATOR_MILLION_CRASH},
     ALLOCATOR_INTEGRATION_SUITE: {
         *ALLOCATOR_POLICY_CASES,
+        *SELECTIVE_FREE_CASES,
         "allocator_collection_parity_and_lifo_reuse",
         "allocator_collection_g2_legacy_wide_write_remains_rejected",
         "allocator_collection_in_process_writer_faults",
         "allocator_collection_million_cleared_map", "allocator_collection_million_dead_owner",
     },
-    "free-membership-unit": {ALLOCATOR_SQLITE_SWAP, ALLOCATOR_SQLITE_READ},
+    "free-membership-unit": {ALLOCATOR_SQLITE_SWAP, ALLOCATOR_SQLITE_READ, SELECTIVE_FREE_SEGMENT, SELECTIVE_FREE_AUDIT},
     "allocator-delivery-unit": {
         "ironhorse_delivery::tests::allocator_recovery_quotes_match_catalog_geometry",
         "ironhorse_delivery::tests::allocator_attachment_admits_exactly_before_bootstrap",
@@ -503,6 +516,8 @@ MAP_CONTROL_SUITES = {
         "interp::delivery::tests::map_cursor_native_debits_are_checked_before_effects",
     },
     "snapshot-unit": {
+        "machine::tests::selective_free_inventory_streams_full_container_identically",
+        "machine::tests::invalid_free_inventory_faults_keep_their_corruption_labels",
         "mutable_map::tests::allocator_membership_quote_counts_removed_and_replaced_segments",
         "mutable_map::tests::allocator_membership_quote_rejects_duplicate_segment_indices",
         "store::tests::memory_reference_free_changes_replace_only_touched_memberships",
@@ -641,6 +656,7 @@ MAP_CONTROL_SUITES = {
         "a_corrupt_selected_marker_refuses_instead_of_becoming_a_miss",
     },
     "value.rs": {
+        "value::dirty_tests::ordered_free_stages_cross_segment_pops_and_appends_locally",
         *CHUNK_DIRTY_CASES,
         "value::dirty_tests::point_slot_fault_isolates_reads_from_neighbor_records",
         "value::dirty_tests::point_slot_writes_preserve_cold_tail_and_exact_export",
@@ -986,10 +1002,13 @@ def audit_map_control(name, witness):
         }
         if suite == ALLOCATOR_CRASH_SUITE or name == "allocator_collection_in_process_writer_faults":
             expected["features"].append("publication-test-hooks")
-        if name in ALLOCATOR_POLICY_CASES:
+        if name in ALLOCATOR_POLICY_CASES | SELECTIVE_FREE_CASES:
             expected["target_source"] = expected["source"]
             expected["helpers"] = [*expected["helpers"], expected["target_source"]]
-            expected["source"] = f"rust/endo/tests/{suite}/policy.rs"
+            module = name.split("::")[0]
+            expected["source"] = f"rust/endo/tests/{suite}/{module}.rs"
+            if name in SELECTIVE_FREE_CASES:
+                expected["helpers"].append(SELECTIVE_FREE_CONTRACT)
         if name in ALLOCATOR_MILLION_CASES:
             expected.update(ignored=True, release=True)
     elif suite == "free-membership-unit":
@@ -1000,6 +1019,8 @@ def audit_map_control(name, witness):
             "source": f"{SQLITE}/tests/fixtures/free_membership.rs", "suite": "ironhorse_store_sqlite",
             "target_source": f"{SQLITE}/src/lib.rs",
         }
+        if name in (SELECTIVE_FREE_SEGMENT, SELECTIVE_FREE_AUDIT):
+            expected["helpers"].append(SELECTIVE_FREE_CONTRACT)
     elif suite == "allocator-delivery-unit":
         expected = {
             "case": name, "features": ["native-delivery"], "kind": "lib",

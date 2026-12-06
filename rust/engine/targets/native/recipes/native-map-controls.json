@@ -64,7 +64,17 @@
         "trial_map::free_membership_tests::sqlite_exact_free_segment_read_bounds_payload_without_manifest_query",
         "ironhorse_delivery::tests::allocator_recovery_quotes_match_catalog_geometry",
         "ironhorse_delivery::tests::allocator_attachment_admits_exactly_before_bootstrap",
-        "policy::collection_requires_the_exact_host_recovery_allowance"
+        "policy::collection_requires_the_exact_host_recovery_allowance",
+        "selective::selective_free_inventory_small",
+        "selective::selective_free_inventory_million",
+        "trial_map::free_membership_tests::sqlite_selective_free_segment_preserves_order_and_checks_membership",
+        "value::dirty_tests::ordered_free_stages_cross_segment_pops_and_appends_locally",
+        "selective::selective_free_inventory_rejects_damaged_tail_and_free_owner",
+        "selective::selective_free_inventory_fresh_process_small",
+        "selective::selective_free_inventory_fresh_process_million",
+        "trial_map::free_membership_tests::sqlite_free_inventory_audit_rejects_membership_outside_segment_geometry",
+        "machine::tests::invalid_free_inventory_faults_keep_their_corruption_labels",
+        "machine::tests::selective_free_inventory_streams_full_container_identically"
       ]
     },
     "IH-WAKE-QUIET-1": {
@@ -95,7 +105,14 @@
         "value::sparse_chunks::tests::repeated_resident_reads_reuse_the_active_pin_storage",
         "value::sparse_chunks::tests::regional_row_install_preserves_joined_storage_in_place",
         "value::sparse_chunks::tests::span_lookup_refuses_an_out_of_range_extent_without_overflow",
-        "sparse_short_views_replay_and_reopen"
+        "sparse_short_views_replay_and_reopen",
+        "selective::selective_free_inventory_small",
+        "selective::selective_free_inventory_million",
+        "trial_map::free_membership_tests::sqlite_selective_free_segment_preserves_order_and_checks_membership",
+        "value::dirty_tests::ordered_free_stages_cross_segment_pops_and_appends_locally",
+        "selective::selective_free_inventory_rejects_damaged_tail_and_free_owner",
+        "selective::selective_free_inventory_fresh_process_small",
+        "selective::selective_free_inventory_fresh_process_million"
       ]
     },
     "IH-MAP-KEY-1": {
@@ -266,7 +283,14 @@
         "mutable_map::tests::allocator_membership_quote_counts_removed_and_replaced_segments",
         "mutable_map::tests::allocator_membership_quote_rejects_duplicate_segment_indices",
         "policy::pruning_keeps_allocator_order_and_following_guest_receipts",
-        "policy::collection_requires_the_exact_host_recovery_allowance"
+        "policy::collection_requires_the_exact_host_recovery_allowance",
+        "selective::selective_free_inventory_small",
+        "selective::selective_free_inventory_million",
+        "selective::selective_free_inventory_rejects_damaged_tail_and_free_owner",
+        "selective::selective_free_inventory_fresh_process_small",
+        "selective::selective_free_inventory_fresh_process_million",
+        "trial_map::free_membership_tests::sqlite_free_inventory_audit_rejects_membership_outside_segment_geometry",
+        "machine::tests::invalid_free_inventory_faults_keep_their_corruption_labels"
       ]
     },
     "IH-MAP-TRACE-1": {
@@ -2959,6 +2983,174 @@
       "source": "rust/endo/tests/ironhorse_allocator_collection/policy.rs",
       "suite": "ironhorse_allocator_collection",
       "target_source": "rust/endo/tests/ironhorse_allocator_collection.rs"
+    },
+    "selective::selective_free_inventory_small": {
+      "case": "selective::selective_free_inventory_small",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/spec/registries/native-allocator-collection-trial.md",
+        "rust/endo/tests/ironhorse_allocator_collection.rs",
+        "rust/engine/spec/registries/native-selective-free-inventory.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_allocator_collection/selective.rs",
+      "suite": "ironhorse_allocator_collection",
+      "target_source": "rust/endo/tests/ironhorse_allocator_collection.rs"
+    },
+    "selective::selective_free_inventory_million": {
+      "case": "selective::selective_free_inventory_million",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/spec/registries/native-allocator-collection-trial.md",
+        "rust/endo/tests/ironhorse_allocator_collection.rs",
+        "rust/engine/spec/registries/native-selective-free-inventory.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_allocator_collection/selective.rs",
+      "suite": "ironhorse_allocator_collection",
+      "target_source": "rust/endo/tests/ironhorse_allocator_collection.rs",
+      "ignored": true,
+      "release": true
+    },
+    "trial_map::free_membership_tests::sqlite_selective_free_segment_preserves_order_and_checks_membership": {
+      "case": "trial_map::free_membership_tests::sqlite_selective_free_segment_preserves_order_and_checks_membership",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/src/trial_map.rs",
+        "rust/engine/spec/registries/native-allocator-collection-trial.md",
+        "rust/engine/spec/registries/native-selective-free-inventory.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/tests/fixtures/free_membership.rs",
+      "suite": "ironhorse_store_sqlite",
+      "kind": "lib",
+      "target_source": "rust/endo/ironhorse-store-sqlite/src/lib.rs"
+    },
+    "value::dirty_tests::ordered_free_stages_cross_segment_pops_and_appends_locally": {
+      "case": "value::dirty_tests::ordered_free_stages_cross_segment_pops_and_appends_locally",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/value.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "selective::selective_free_inventory_rejects_damaged_tail_and_free_owner": {
+      "case": "selective::selective_free_inventory_rejects_damaged_tail_and_free_owner",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/spec/registries/native-allocator-collection-trial.md",
+        "rust/endo/tests/ironhorse_allocator_collection.rs",
+        "rust/engine/spec/registries/native-selective-free-inventory.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_allocator_collection/selective.rs",
+      "suite": "ironhorse_allocator_collection",
+      "target_source": "rust/endo/tests/ironhorse_allocator_collection.rs"
+    },
+    "selective::selective_free_inventory_fresh_process_small": {
+      "case": "selective::selective_free_inventory_fresh_process_small",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/spec/registries/native-allocator-collection-trial.md",
+        "rust/endo/tests/ironhorse_allocator_collection.rs",
+        "rust/engine/spec/registries/native-selective-free-inventory.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_allocator_collection/selective.rs",
+      "suite": "ironhorse_allocator_collection",
+      "target_source": "rust/endo/tests/ironhorse_allocator_collection.rs"
+    },
+    "selective::selective_free_inventory_fresh_process_million": {
+      "case": "selective::selective_free_inventory_fresh_process_million",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/spec/registries/native-allocator-collection-trial.md",
+        "rust/endo/tests/ironhorse_allocator_collection.rs",
+        "rust/engine/spec/registries/native-selective-free-inventory.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_allocator_collection/selective.rs",
+      "suite": "ironhorse_allocator_collection",
+      "target_source": "rust/endo/tests/ironhorse_allocator_collection.rs",
+      "ignored": true,
+      "release": true
+    },
+    "trial_map::free_membership_tests::sqlite_free_inventory_audit_rejects_membership_outside_segment_geometry": {
+      "case": "trial_map::free_membership_tests::sqlite_free_inventory_audit_rejects_membership_outside_segment_geometry",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/src/trial_map.rs",
+        "rust/engine/spec/registries/native-allocator-collection-trial.md",
+        "rust/engine/spec/registries/native-selective-free-inventory.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/tests/fixtures/free_membership.rs",
+      "suite": "ironhorse_store_sqlite",
+      "kind": "lib",
+      "target_source": "rust/endo/ironhorse-store-sqlite/src/lib.rs"
+    },
+    "machine::tests::invalid_free_inventory_faults_keep_their_corruption_labels": {
+      "case": "machine::tests::invalid_free_inventory_faults_keep_their_corruption_labels",
+      "cwd": "rust/engine",
+      "features": [],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-snapshot",
+      "source": "rust/engine/ironhorse-snapshot/src/machine.rs",
+      "suite": "ironhorse_snapshot",
+      "target_source": "rust/engine/ironhorse-snapshot/src/lib.rs"
+    },
+    "machine::tests::selective_free_inventory_streams_full_container_identically": {
+      "case": "machine::tests::selective_free_inventory_streams_full_container_identically",
+      "cwd": "rust/engine",
+      "features": [],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-snapshot",
+      "source": "rust/engine/ironhorse-snapshot/src/machine.rs",
+      "suite": "ironhorse_snapshot",
+      "target_source": "rust/engine/ironhorse-snapshot/src/lib.rs"
     }
   }
 }

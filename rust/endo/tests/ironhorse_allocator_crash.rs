@@ -3,7 +3,7 @@
 
 use endo::ironhorse_delivery::{DeliveryMachine, Limits, Program};
 use ironhorse_snapshot::publication::Effect;
-use ironhorse_snapshot::store::StoreError;
+use ironhorse_snapshot::store::{HeapStore, StoreError};
 use ironhorse_store_sqlite::{set_publication_test_hook, SqliteHeapStore};
 use rusqlite::{Connection, OpenFlags};
 use sha2::{Digest, Sha256};
@@ -39,6 +39,9 @@ fn reopen(path: &Path, population: usize) -> DeliveryMachine<SqliteHeapStore> {
     let program = program(population);
     let store =
         SqliteHeapStore::open_allocator_collection_publication(path, program.profile()).unwrap();
+    assert!(store
+        .has_verified_free_inventory(&store.manifest().unwrap())
+        .unwrap());
     DeliveryMachine::resume_indexed(store, program, Limits::default()).unwrap()
 }
 

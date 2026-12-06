@@ -35,10 +35,10 @@ const SCRIPTS: &[(&str, &str)] = &[
     ),
 ];
 
-fn catalog(size: usize, allocator: bool) -> Program {
+fn allocator_initializer(size: usize) -> String {
     // Allocate the indexed owner last so even the million-entry test can
     // reuse its physical slot without filling the entire free inventory.
-    let initializer = format!(
+    format!(
         r#"
         globalThis.registry = new FinalizationRegistry(held => {{
             if (held !== hold) throw 91;
@@ -64,7 +64,11 @@ fn catalog(size: usize, allocator: bool) -> Program {
         }})();
         0;
     "#
-    );
+    )
+}
+
+fn catalog(size: usize, allocator: bool) -> Program {
+    let initializer = allocator_initializer(size);
     if allocator {
         Program::compile_allocator_collection(SCRIPTS, TAG, &initializer).unwrap()
     } else {
@@ -538,3 +542,6 @@ fn allocator_collection_in_process_writer_faults() {
 
 #[path = "ironhorse_allocator_collection/policy.rs"]
 mod policy;
+
+#[path = "ironhorse_allocator_collection/selective.rs"]
+mod selective;

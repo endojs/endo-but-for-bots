@@ -3806,6 +3806,122 @@ mod tests {
         0x04, 0x28, 0xab, 0x00, 0xbb, 0xa9,
     ];
 
+    #[test]
+    fn selective_free_inventory_streams_full_container_identically() {
+        use ironhorse_vm::{BackingCommitAuthority, PageSource, Slot, FREE_SLOTS_PER_SEGMENT};
+        use std::cell::RefCell;
+        use std::rc::Rc;
+
+        struct ImageSource {
+            image: MachineImage,
+            segment_reads: RefCell<Vec<u32>>,
+        }
+
+        impl PageSource for ImageSource {
+            fn supports_slot_records(&self) -> bool {
+                true
+            }
+
+            fn slot_page(&self, _: u32) -> Vec<Slot> {
+                panic!("expected point reads")
+            }
+
+            fn slot_record(&self, index: u32) -> Slot {
+                self.image.slots[index as usize]
+            }
+
+            fn chunk_extent(&self, extent: u32) -> Vec<u8> {
+                let start = extent as usize * ironhorse_vm::CHUNK_EXTENT_BYTES as usize;
+                let end = start
+                    .saturating_add(ironhorse_vm::CHUNK_EXTENT_BYTES as usize)
+                    .min(self.image.chunks.len());
+                self.image.chunks[start..end].to_vec()
+            }
+
+            fn free_slot_segment(&self, segment: u32, entries: usize) -> Vec<u32> {
+                self.segment_reads.borrow_mut().push(segment);
+                let start = segment as usize * FREE_SLOTS_PER_SEGMENT;
+                self.image.slot_free[start..start + entries].to_vec()
+            }
+
+            fn is_committed_slot_free(&self, index: u32) -> bool {
+                self.image
+                    .slot_free
+                    .binary_search_by(|slot| index.cmp(slot))
+                    .is_ok()
+            }
+        }
+
+        let signature = sig();
+        let mut image = Interp::new()
+            .snapshot_image_for_testing(&signature)
+            .unwrap();
+        assert!(image.slot_free.is_empty());
+        let start = image.slots.len();
+        let end = start + FREE_SLOTS_PER_SEGMENT + 1;
+        image.slots.resize(end, Slot::undefined());
+        image.slot_free = (start as u32..end as u32).rev().collect();
+        let source = Rc::new(ImageSource {
+            image,
+            segment_reads: RefCell::default(),
+        });
+        let image = &source.image;
+        let fixture = crate::image::write_machine_unchecked(image);
+        let mut eager = from_snapshot_bytes(&fixture, &signature).unwrap();
+        let reference = eager.write_snapshot(&signature).unwrap();
+        let (slots, chunks, _) = BackingCommitAuthority::lazy_arenas_with_ordered_free(
+            end as u32,
+            image.slot_free.len(),
+            image.slot_live,
+            image.chunks.len(),
+            source.clone(),
+        )
+        .unwrap();
+        let mut restore = Interp::begin_restore();
+        restore
+            .restore_snapshot_state(
+                slots,
+                chunks,
+                image.stack.clone(),
+                image.names.clone(),
+                image.meter.to_state(),
+            )
+            .unwrap();
+        if let Some(floor) = image.name_floor {
+            restore.restore_installed_names_floor(floor).unwrap();
+        }
+        restore
+            .restore_symbol_key_table(image.symbols.next_id, &image.symbols.pairs)
+            .unwrap();
+        let restore_image = image.clone();
+        restore_side_tables(&mut restore, side_tables_from!(restore_image)).unwrap();
+        let mut selective = finish_restore(restore).unwrap();
+        assert!(source.segment_reads.borrow().is_empty());
+
+        let mut streamed = Vec::new();
+        selective
+            .write_snapshot_to(&signature, &mut streamed)
+            .unwrap();
+        assert!(streamed == reference, "cold selective container differs");
+        assert_eq!(*source.segment_reads.borrow(), [0, 1]);
+
+        let (code, symbols) = ironhorse_compile::compile_atoms("globalThis.reused = {};").unwrap();
+        for machine in [&mut eager, &mut selective] {
+            let code = machine
+                .relink_crank(&code, &ironhorse_vm::parse_symbols(&symbols))
+                .unwrap();
+            assert!(machine.run(&code).completed);
+        }
+        let free = selective.slots().free_list();
+        assert!(free.len() < image.slot_free.len());
+        assert_eq!(free, &image.slot_free[..free.len()]);
+        assert!(
+            selective.write_snapshot(&signature).unwrap()
+                == eager.write_snapshot(&signature).unwrap(),
+            "post-allocation container differs"
+        );
+    }
+
     /// Round-trip the bytes: a machine that ran a program serializes and
     /// deserializes to a byte-identical container, and the restored image
     /// carries the same meter.

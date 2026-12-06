@@ -205,6 +205,13 @@ rows, pages or slots remains separate from that contract.
 | `compile_allocator_collection`, `new_allocator_collection_publication`, SQLite `create/open_allocator_collection_publication` (M6A1), `8df1be818` | A fresh catalog and matching M6A1 SQLite application ID admit wide allocator updates and bounded pruning. The physical tables are shared with the prior design. The [trial contract](../../../spec/registries/native-allocator-collection-trial.md) binds the group limits. The [release fixtures](m6/allocator-publication/README.md) measure the cold allocator reads that still prevent default promotion. |
 | `create/open_reclaiming_collection_publication` (M6P1) | A fresh SQLite format with consumer-requested removal of retired Map rows. G1 and G2 can each use this format with their own catalog digest. See the [physical maintenance contract](../../../spec/nodes/native-physical-reclamation.md). |
 
+At `8ac12a59b` the A1 delivery consumer uses paired selective attachment automatically
+when its SQLite history carries a current ordered-inventory marker. Verified bootstrap
+establishes the marker. A verified successor maintains it in its heap transaction.
+Histories with absent or stale markers, the general-purpose attachment API and the
+MemoryStore reference use eager checks. The [selection and measurements](m6/selective-allocator/README.md)
+use the same program catalog, guest meter and physical tables in both cases.
+
 [Disposable conversion](../../../../endo/ironhorse-store-sqlite/src/trial_map.rs) ·
 [Numeric matrix](m4/README.md#native-sqlite-numeric-trial) ·
 [Indexed publication](m4/README.md#indexed-publication) ·
