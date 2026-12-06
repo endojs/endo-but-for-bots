@@ -56,6 +56,9 @@ impl Interp {
         argc: usize,
         options: Slot,
     ) -> Result<Slot, Step> {
+        if self.meter.delivery.is_some() {
+            return Err(Step::Host(Halt::Refused("delivery:guest-compartment")));
+        }
         let options = if argc == 0 {
             None
         } else {

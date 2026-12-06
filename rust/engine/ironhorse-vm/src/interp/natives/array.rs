@@ -1452,11 +1452,21 @@ impl Interp {
                 // indexed storage. Keeping that fallback bounded to the
                 // resident u32 key space makes the persisted cursor
                 // representation honest rather than allowing it to wrap.
-                let length = self.array_iterator_generic_length(code, st.iterable)?;
+                let credit = if self.arguments_objects.contains(&st.iterable) {
+                    ARRAY_ITERATOR_WIDE_ARGUMENTS_CREDIT
+                } else {
+                    0
+                };
+                self.meter.defer_delivery_credit(credit);
+                let length = self.array_iterator_generic_length(code, st.iterable);
+                self.meter.settle_delivery_credit(
+                    credit,
+                    length
+                        .as_ref()
+                        .is_ok_and(|&length| length > u64::from(u32::MAX)),
+                );
+                let length = length?;
                 if length > u64::from(u32::MAX) {
-                    if self.arguments_objects.contains(&st.iterable) {
-                        self.meter.untick_raw(ARRAY_ITERATOR_WIDE_ARGUMENTS_CREDIT);
-                    }
                     u64::from(self.resident_indexed_limit(st.iterable))
                 } else {
                     length

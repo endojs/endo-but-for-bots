@@ -220,11 +220,23 @@ impl Interp {
         let mut pc: usize = start_pc;
 
         loop {
-            if self.n_dispatched != 0
-                && self.n_dispatched.is_multiple_of(4096)
+            let dispatched = self
+                .meter
+                .delivery
+                .as_ref()
+                .map_or(self.n_dispatched, |delivery| {
+                    self.n_dispatched - delivery.dispatch_start
+                });
+            if dispatched != 0
+                && dispatched.is_multiple_of(4096)
                 && self.check_meter() == MeterCheck::Abort
             {
                 return Step::Host(Halt::MeterAbort);
+            }
+            if let Some(delivery) = &mut self.meter.delivery {
+                if !delivery.check_dispatch_limit(dispatched) {
+                    return Step::Host(Halt::MeterAbort);
+                }
             }
             // Bounded-execution guard (default `u64::MAX` = unbounded, so the
             // oracle-differential paths are untouched). A finite ceiling makes

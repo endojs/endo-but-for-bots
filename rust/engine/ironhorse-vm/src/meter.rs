@@ -93,6 +93,7 @@ pub struct Meter {
     /// The last computron value the host callback was shown, for
     /// reporting.
     last_reported: u64,
+    pub(crate) delivery: Option<Box<crate::interp::delivery::DeliveryRuntime>>,
 }
 
 impl Default for Meter {
@@ -130,6 +131,7 @@ impl Meter {
             interval: 0,
             count: 0,
             last_reported: 0,
+            delivery: None,
         }
     }
 
@@ -185,7 +187,7 @@ impl Meter {
     /// in `mxBreak`).
     #[inline]
     pub fn tick_code(&mut self) {
-        self.index += CODE_METERING;
+        self.tick_raw(CODE_METERING);
     }
 
     /// Undo one bytecode dispatch's metering (`meterIndex -=
@@ -196,7 +198,11 @@ impl Meter {
     /// [`crate::interp::THROW_HOST_ESCAPE_METERING`].
     #[inline]
     pub fn untick_code(&mut self) {
-        self.index -= CODE_METERING;
+        if let Some(delivery) = &mut self.delivery {
+            delivery.raw -= u128::from(CODE_METERING);
+        } else {
+            self.index -= CODE_METERING;
+        }
     }
 
     /// Add `n` bytecode-equivalent units in one step (the explicit
@@ -204,19 +210,19 @@ impl Meter {
     /// element-access path).
     #[inline]
     pub fn tick_code_n(&mut self, n: u64) {
-        self.index += n * CODE_METERING;
+        self.tick_product(n, CODE_METERING);
     }
 
     /// Add one built-in step (`mxMeterOne`).
     #[inline]
     pub fn tick_builtin(&mut self) {
-        self.index += BUILTIN_METERING;
+        self.tick_raw(BUILTIN_METERING);
     }
 
     /// Add `k` built-in steps (`mxMeterSome(k)`).
     #[inline]
     pub fn tick_builtin_some(&mut self, k: u64) {
-        self.index += k * BUILTIN_METERING;
+        self.tick_product(k, BUILTIN_METERING);
     }
 
     /// Meter one slot allocation (`fxNewSlot`'s
@@ -225,14 +231,14 @@ impl Meter {
     /// what makes computrons allocation-dependent.
     #[inline]
     pub fn tick_slot_alloc(&mut self) {
-        self.index += SLOT_ALLOCATION_METERING;
+        self.tick_raw(SLOT_ALLOCATION_METERING);
     }
 
     /// Meter a chunk allocation of `size` bytes (`fxNewChunk`'s
     /// `meterIndex += size * XS_CHUNK_ALLOCATION_METERING`).
     #[inline]
     pub fn tick_chunk_alloc(&mut self, size: u64) {
-        self.index += size * CHUNK_ALLOCATION_METERING;
+        self.tick_product(size, CHUNK_ALLOCATION_METERING);
     }
 
     /// Meter one `fxNewChunk(size)` allocation **faithfully**: XS meters
@@ -265,7 +271,20 @@ impl Meter {
     /// cluster.
     #[inline]
     pub fn tick_raw(&mut self, n: u64) {
-        self.index += n;
+        if let Some(delivery) = &mut self.delivery {
+            delivery.charge(u128::from(n));
+        } else {
+            self.index += n;
+        }
+    }
+
+    #[inline]
+    fn tick_product(&mut self, count: u64, weight: u64) {
+        if let Some(delivery) = &mut self.delivery {
+            delivery.charge(u128::from(count) * u128::from(weight));
+        } else {
+            self.index += count * weight;
+        }
     }
 
     /// Admit work before it allocates or executes. `n` is a raw 16.16
@@ -292,12 +311,36 @@ impl Meter {
     /// wrapping the index to `u64::MAX` rather than a case that occurs.
     #[inline]
     pub fn untick_raw(&mut self, n: u64) {
+        if let Some(delivery) = &mut self.delivery {
+            delivery.raw -= u128::from(n);
+            return;
+        }
         debug_assert!(
             self.index >= n,
             "untick_raw({n}) below the index {}",
             self.index
         );
         self.index = self.index.saturating_sub(n);
+    }
+
+    /// Hold back the reversible portion of a charge at checks inside the
+    /// operation. The ordinary execution accounting retains its original timing.
+    pub(crate) fn defer_delivery_credit(&mut self, amount: u64) {
+        if let Some(delivery) = &mut self.delivery {
+            delivery.defer_credit(amount);
+        }
+    }
+
+    pub(crate) fn settle_delivery_credit(&mut self, amount: u64, refund: bool) {
+        if let Some(delivery) = &mut self.delivery {
+            delivery.settle_credit(amount, refund);
+        } else if refund {
+            self.untick_raw(amount);
+        }
+    }
+
+    pub(crate) fn commit_delivery_raw(&mut self, raw: u64) {
+        self.index = self.index.saturating_add(raw);
     }
 
     /// Raw fixed-point index (`the->meterIndex`).
