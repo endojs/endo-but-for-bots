@@ -3,7 +3,7 @@
 
 mod common;
 
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, fs, path::Path, rc::Rc};
 
 use ironhorse_compile::{aot_producer::envelope, compile_atoms_units_with_meter, Goal, ParseMeter};
 use ironhorse_snapshot::{
@@ -11,10 +11,12 @@ use ironhorse_snapshot::{
         bootstrap_mutable_publication, checkpoint_publication_to_store,
         resume_paired_indexed_publication_at, StoreSession,
     },
-    publication::{Effect, PublicationProfile, PublicationRequest, Reconciliation},
+    publication::{
+        Effect, PublicationProfile, PublicationRequest, PublicationSnapshot, Reconciliation,
+    },
     store::{
-        chunk_extent_count, free_seg_count, slot_page_count, HeapStore, MemoryStore, StoreError,
-        StoreManifest, STORE_SCHEMA_VERSION,
+        chunk_extent_count, free_seg_count, slot_page_count, CommitToken, HeapStore, MemoryStore,
+        StoreError, StoreManifest, STORE_SCHEMA_VERSION,
     },
     Signature, Version,
 };
@@ -29,8 +31,10 @@ use ironhorse_vm::{
     sha256::{hex, Sha256},
     trial_map::successor::{reference_key, Base, Row},
     ChunkOffset, DeliveryCompletion, DeliveryControl, DeliveryError, DeliveryLimits,
-    DeliveryOutput, Halt, Interp, NativeCollectionGeometry, Payload, Slot, SlotIndex,
+    DeliveryOutcome, DeliveryOutput, Halt, Interp, NativeCollectionGeometry, Payload, Slot,
+    SlotIndex,
 };
+use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
 
 const INPUTS: &str =
@@ -150,6 +154,7 @@ const OBSERVE_CHILD: &str = r#"
     integrationPromise.finish();
 "#;
 const COLLECTION_FUEL: u64 = 3_382;
+const PRUNE_COLLECTION_FUEL: u64 = 3_385;
 const NO_FUEL: DeliveryLimits = DeliveryLimits {
     fuel: 0,
     max_output_records: 0,
@@ -713,37 +718,7 @@ fn check_record_backed<S: CollectionFixtureStore + 'static>(
         .unwrap()
         .unwrap();
     assert_eq!(outcome.completion, DeliveryCompletion::Return);
-    let [observation, payload, overlap, written, frame, finally, queued, continued, resolved, capture] =
-        outcome.outputs.as_slice()
-    else {
-        panic!(
-            "expected observations and resumed frame effects, got {:?}",
-            outcome.outputs
-        );
-    };
-    assert_eq!(
-        (observation.tag, observation.bytes.as_slice()),
-        (TAG, &[41, 7, 1, 7, 1, 1, 0][..])
-    );
-    assert_eq!(
-        (payload.tag, payload.bytes.as_slice()),
-        (TAG, &[17, 19, 23][..])
-    );
-    assert_eq!(
-        (overlap.tag, overlap.bytes.as_slice()),
-        (TAG, &[19, 23][..])
-    );
-    assert_eq!(
-        (written.tag, written.bytes.as_slice()),
-        (TAG, &[17, 19, 31][..])
-    );
-    assert_eq!((capture.tag, capture.bytes.as_slice()), (TAG, &[1, 0][..]));
-    for (output, byte) in [frame, finally, queued, continued, resolved]
-        .into_iter()
-        .zip([11, 13, 14, 15, 21])
-    {
-        assert_eq!((output.tag, output.bytes.as_slice()), (TAG, &[byte][..]));
-    }
+    assert_child_observation(&outcome.outputs);
     publish_input(
         &store,
         &mut later,
@@ -796,14 +771,7 @@ fn check_record_backed<S: CollectionFixtureStore + 'static>(
         .unwrap()
         .unwrap();
     assert_eq!(outcome.completion, DeliveryCompletion::Return);
-    let [callback, job] = outcome.outputs.as_slice() else {
-        panic!("expected one child cleanup callback and its queued job");
-    };
-    assert_eq!(
-        (callback.tag, callback.bytes.as_slice()),
-        (TAG, &[11, 7][..])
-    );
-    assert_eq!((job.tag, job.bytes.as_slice()), (TAG, &[111, 7][..]));
+    assert_child_notification(&outcome.outputs);
     publish_input(
         &store,
         &mut later,
@@ -832,8 +800,61 @@ fn check_record_backed<S: CollectionFixtureStore + 'static>(
     assert!(outcome.outputs.is_empty());
 }
 
-#[test]
-fn shared_child_survives_indexed_collection_and_reopen() {
+fn assert_child_observation(outputs: &[DeliveryOutput]) {
+    let [observation, payload, overlap, written, frame, finally, queued, continued, resolved, capture] =
+        outputs
+    else {
+        panic!(
+            "expected observations and resumed frame effects, got {:?}",
+            outputs
+        );
+    };
+    assert_eq!(
+        (observation.tag, observation.bytes.as_slice()),
+        (TAG, &[41, 7, 1, 7, 1, 1, 0][..])
+    );
+    assert_eq!(
+        (payload.tag, payload.bytes.as_slice()),
+        (TAG, &[17, 19, 23][..])
+    );
+    assert_eq!(
+        (overlap.tag, overlap.bytes.as_slice()),
+        (TAG, &[19, 23][..])
+    );
+    assert_eq!(
+        (written.tag, written.bytes.as_slice()),
+        (TAG, &[17, 19, 31][..])
+    );
+    assert_eq!((capture.tag, capture.bytes.as_slice()), (TAG, &[1, 0][..]));
+    for (output, byte) in [frame, finally, queued, continued, resolved]
+        .into_iter()
+        .zip([11, 13, 14, 15, 21])
+    {
+        assert_eq!((output.tag, output.bytes.as_slice()), (TAG, &[byte][..]));
+    }
+}
+
+fn assert_child_notification(outputs: &[DeliveryOutput]) {
+    let [callback, job] = outputs else {
+        panic!("expected one child cleanup callback and its queued job");
+    };
+    assert_eq!(
+        (callback.tag, callback.bytes.as_slice()),
+        (TAG, &[11, 7][..])
+    );
+    assert_eq!((job.tag, job.bytes.as_slice()), (TAG, &[111, 7][..]));
+}
+
+struct ChildFixture<'a> {
+    profile: PublicationProfile,
+    catalog: Rc<NativeChildCatalog>,
+    bootstrap: AuthorizedCombinedScript<'a, 'a>,
+    observe: AuthorizedCombinedScript<'a, 'a>,
+    retain_child: AuthorizedCombinedScript<'a, 'a>,
+    observe_child: AuthorizedCombinedScript<'a, 'a>,
+}
+
+fn with_child_fixture(test: impl FnOnce(ChildFixture<'_>)) {
     let fixture: Value = serde_json::from_str(INPUTS).unwrap();
     let child_fixture: Value = serde_json::from_str(CHILD_INPUTS).unwrap();
     let mapped = Script::compile(
@@ -930,11 +951,31 @@ fn shared_child_survives_indexed_collection_and_reopen() {
     let observe_artifact = cold.verify_combined_script(&observe.wire).unwrap();
     let retain_child_artifact = cold.verify_combined_script(&retain_child.wire).unwrap();
     let observe_child_artifact = cold.verify_combined_script(&observe_child.wire).unwrap();
-    let bootstrap = bootstrap.authorize(&bootstrap_artifact);
-    let observe = observe.authorize(&observe_artifact);
-    let retain_child = retain_child.authorize(&retain_child_artifact);
-    let observe_child = observe_child.authorize(&observe_child_artifact);
+    test(ChildFixture {
+        profile,
+        catalog,
+        bootstrap: bootstrap.authorize(&bootstrap_artifact),
+        observe: observe.authorize(&observe_artifact),
+        retain_child: retain_child.authorize(&retain_child_artifact),
+        observe_child: observe_child.authorize(&observe_child_artifact),
+    });
+}
 
+#[test]
+fn shared_child_survives_indexed_collection_and_reopen() {
+    with_child_fixture(check_collection_baseline);
+}
+
+fn check_collection_baseline(
+    ChildFixture {
+        profile,
+        catalog,
+        bootstrap,
+        observe,
+        retain_child,
+        observe_child,
+    }: ChildFixture<'_>,
+) {
     let signature = collection_publication_signature(profile);
     let mut memory = MemoryStore::new_collection_publication();
     let machine = initialize(&catalog, &bootstrap, &retain_child, &observe);
@@ -971,4 +1012,431 @@ fn shared_child_survives_indexed_collection_and_reopen() {
             SqliteHeapStore::open_reclaiming_collection_publication(&path, profile).unwrap()
         },
     );
+}
+
+const SEED_SELECTED_KEY: &str = r#"
+    globalThis.selectedKey = {};
+    integrationMap.set(selectedKey, integrationMap.get(2));
+    0;
+"#;
+const CLEAR_REINSERT: &str = r#"
+    (function () {
+        const marker = integrationMap.get(1);
+        const closure = integrationMap.get(selectedKey);
+        integrationMap.clear();
+        integrationMap.set(1, marker);
+        integrationMap.set(2, closure);
+        integrationMap.set(selectedKey, closure);
+    })();
+    0;
+"#;
+const CHECK_SELECTED_KEY: &str = r#"
+    emit(new Uint8Array([integrationMap.get(selectedKey) === integrationMap.get(2), integrationMap.size]));
+"#;
+
+#[derive(Debug, PartialEq, Eq)]
+struct PhysicalRow {
+    namespace: u64,
+    generation: u64,
+    ordinal: u64,
+    key: Vec<u8>,
+    key_slot: Vec<u8>,
+    value_slot: Vec<u8>,
+}
+
+fn physical_rows(path: &Path) -> Vec<PhysicalRow> {
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    let mut query = db
+        .prepare(
+            "SELECT namespace, generation, ordinal, key, key_slot, value_slot
+             FROM mutable_map_row ORDER BY namespace, generation, ordinal",
+        )
+        .unwrap();
+    query
+        .query_map([], |row| {
+            Ok(PhysicalRow {
+                namespace: row.get(0)?,
+                generation: row.get(1)?,
+                ordinal: row.get(2)?,
+                key: row.get(3)?,
+                key_slot: row.get(4)?,
+                value_slot: row.get(5)?,
+            })
+        })
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+fn without_pairing_tokens(mut publication: PublicationSnapshot) -> PublicationSnapshot {
+    // Each arm mints independent commit tokens. The transition digest includes
+    // the predecessor token, so compare the other proof fields directly.
+    publication.metadata.head.heap = CommitToken::ZERO;
+    for proof in publication
+        .metadata
+        .last_proof
+        .iter_mut()
+        .chain(publication.pending.iter_mut().map(|batch| &mut batch.proof))
+    {
+        proof.expected.heap = CommitToken::ZERO;
+        proof.committed.heap = CommitToken::ZERO;
+        proof.transition_digest = [0; 32];
+    }
+    publication
+}
+
+#[test]
+fn shared_child_collection_matches_after_pruning_retired_rows() {
+    with_child_fixture(|fixture| {
+        let seed = Script::compile(TRUSTED_SCRIPT_CONTEXT, SEED_SELECTED_KEY);
+        let clear = Script::compile(TRUSTED_SCRIPT_CONTEXT, CLEAR_REINSERT);
+        let observe = Script::compile(
+            TRUSTED_SCRIPT_CONTEXT,
+            &format!("{CHECK_SELECTED_KEY}{OBSERVE_CHILD}"),
+        );
+        let mut cold = ColdVerificationBudget::default();
+        let artifacts = [&seed, &clear, &observe]
+            .map(|script| cold.verify_combined_script(&script.wire).unwrap());
+        let [seed, clear, observe] = [
+            seed.authorize(&artifacts[0]),
+            clear.authorize(&artifacts[1]),
+            observe.authorize(&artifacts[2]),
+        ];
+        let mut profile = Sha256::new();
+        profile.update(b"ironhorse:verified-indexed-child-prune:v1\0");
+        profile.update(&fixture.profile);
+        for artifact in &artifacts {
+            profile.update(artifact.artifact_id());
+        }
+        let profile = profile.finalize();
+        let signature = collection_publication_signature(profile);
+
+        let directory = common::TempDir::new("native-aot-indexed-child-prune");
+        let deferred = directory.join("deferred.sqlite");
+        let pruned = directory.join("pruned.sqlite");
+        let open = |path: &Path| {
+            SqliteHeapStore::open_reclaiming_collection_publication(path, profile).unwrap()
+        };
+        let close = |store: Rc<RefCell<SqliteHeapStore>>| {
+            Rc::try_unwrap(store)
+                .unwrap_or_else(|_| panic!("record lease survived"))
+                .into_inner()
+                .close()
+                .unwrap();
+        };
+        let mut store =
+            SqliteHeapStore::create_reclaiming_collection_publication(&deferred, profile).unwrap();
+        let mut machine = initialize(
+            &fixture.catalog,
+            &fixture.bootstrap,
+            &fixture.retain_child,
+            &fixture.observe,
+        );
+        let outcome = seed
+            .run_child_delivery(&mut machine, LIMITS, fixture.catalog.clone())
+            .unwrap();
+        assert_eq!(outcome.completion, DeliveryCompletion::Return);
+        assert!(outcome.outputs.is_empty());
+        bootstrap_mutable_publication(machine, &signature, &mut store, profile, b"").unwrap();
+        let old_header = store.mutable_map_directory().unwrap().0[0];
+        let initial = store.read_publication_metadata(profile).unwrap();
+        let store = Rc::new(RefCell::new(store));
+        let mut session =
+            resume_paired_indexed_publication_at(store.clone(), &signature, &initial).unwrap();
+        let outcome = session
+            .run_indexed_child_delivery(
+                &clear,
+                LIMITS,
+                DeliveryControl::default(),
+                fixture.catalog.clone(),
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(outcome.completion, DeliveryCompletion::Return);
+        assert!(outcome.outputs.is_empty());
+        publish_input(
+            &store,
+            &mut session,
+            &signature,
+            profile,
+            1,
+            b"clear and reinsert",
+            &[],
+        );
+        drop(session);
+        let predecessor = store.borrow().read_publication(profile).unwrap();
+        let manifest = store.borrow().manifest().unwrap();
+        let map = store.borrow().mutable_map_directory().unwrap();
+        let sections = store.borrow().small_section_hashes().unwrap();
+        let arena = committed_arena(&*store.borrow(), &manifest);
+        assert!(predecessor.pending.is_empty());
+        let [current] = map.0.as_slice() else {
+            panic!("expected one indexed Map after clear");
+        };
+        assert_eq!(current.count, 3);
+        assert_eq!(current.scope.namespace, old_header.scope.namespace);
+        assert_eq!(current.scope.generation, old_header.scope.generation + 1);
+        close(store);
+
+        // Copy the closed checkpoint after ensuring the main file contains the whole head.
+        let db = Connection::open(&deferred).unwrap();
+        let checkpoint: (i64, i64, i64) = db
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })
+            .unwrap();
+        assert_eq!(checkpoint, (0, 0, 0));
+        drop(db);
+        fs::copy(&deferred, &pruned).unwrap();
+
+        let rows = physical_rows(&deferred);
+        assert_eq!(rows.len(), 6);
+        let (retired, retained) = rows.split_at(3);
+        for (index, (old, new)) in retired.iter().zip(retained).enumerate() {
+            assert_eq!(
+                (old.namespace, old.generation),
+                (old_header.scope.namespace, old_header.scope.generation)
+            );
+            assert_eq!(
+                (new.namespace, new.generation),
+                (current.scope.namespace, current.scope.generation)
+            );
+            assert_eq!(old.ordinal, index as u64);
+            assert_eq!(new.ordinal, old_header.next_ordinal + index as u64);
+            assert_eq!(old.key, new.key);
+            assert_eq!(old.key_slot, new.key_slot);
+            assert_eq!(old.value_slot, new.value_slot);
+        }
+        assert_eq!(physical_rows(&pruned), rows);
+        let assert_predecessor = |store: &SqliteHeapStore| {
+            assert_eq!(store.read_publication(profile).unwrap(), predecessor);
+            assert_eq!(store.manifest().unwrap(), manifest);
+            assert_eq!(store.mutable_map_directory().unwrap(), map);
+            assert_eq!(store.small_section_hashes().unwrap(), sections);
+            assert_eq!(committed_arena(store, &manifest), arena);
+        };
+        let wal = pruned.with_extension("sqlite-wal");
+        let wal_bytes = || fs::metadata(&wal).map_or(0, |file| file.len());
+        let mut wal_growth = Vec::new();
+        for (removed, expected) in [(1, 1), (2, 1), (3, 1), (3, 0)] {
+            let mut maintenance = open(&pruned);
+            let before_wal = wal_bytes();
+            assert_eq!(
+                maintenance
+                    .prune_retired_map_rows(profile, predecessor.head, 1)
+                    .unwrap(),
+                expected
+            );
+            let growth = wal_bytes() - before_wal;
+            if expected == 1 {
+                assert!(growth > 0);
+            }
+            wal_growth.push(growth);
+            assert_predecessor(&maintenance);
+            maintenance.close().unwrap();
+            // The backend takes an exclusive lock. Inspect each persisted
+            // slice after releasing it.
+            assert_eq!(&physical_rows(&pruned), &rows[removed..]);
+        }
+
+        let run_arm = |path: &Path, physical: &[PhysicalRow]| {
+            assert_eq!(physical_rows(path), physical);
+            let store = Rc::new(RefCell::new(open(path)));
+            assert_predecessor(&store.borrow());
+            let attach = || {
+                resume_paired_indexed_publication_at(
+                    store.clone(),
+                    &signature,
+                    &store.borrow().read_publication_metadata(profile).unwrap(),
+                )
+                .unwrap()
+            };
+            let collect = |session: &mut StoreSession, fuel| {
+                session
+                    .run_indexed_child_collection_with_geometry(
+                        &*store.borrow(),
+                        predecessor.head,
+                        DeliveryLimits {
+                            fuel,
+                            ..COLLECTION_LIMITS
+                        },
+                        NativeCollectionGeometry::Trial,
+                        &fixture.catalog,
+                    )
+                    .unwrap()
+            };
+            let warm = collect(&mut attach(), LIMITS.fuel).unwrap();
+            let fuel = PRUNE_COLLECTION_FUEL;
+            assert_eq!(warm.receipt.whole, fuel);
+            assert_eq!(warm.receipt.raw, fuel << 16);
+            let short = collect(&mut attach(), fuel - 1).unwrap_err();
+            assert_eq!(
+                short,
+                DeliveryError::Fuel {
+                    attempted_raw: Some(fuel << 16),
+                    attempted_whole: Some(fuel),
+                    last_settled_raw: (fuel - 1) << 16,
+                }
+            );
+            assert_predecessor(&store.borrow());
+
+            let mut session = attach();
+            let collection = collect(&mut session, fuel).unwrap();
+            assert_eq!(
+                collection,
+                DeliveryOutcome {
+                    receipt: ironhorse_vm::DeliveryReceipt {
+                        remaining: 0,
+                        ..warm.receipt
+                    },
+                    ..warm
+                }
+            );
+            assert_eq!(collection.completion, DeliveryCompletion::Return);
+            assert_eq!(collection.dispatched, 0);
+            assert!(collection.outputs.is_empty());
+            publish_input(
+                &store,
+                &mut session,
+                &signature,
+                profile,
+                2,
+                b"collect child",
+                &[],
+            );
+            drop(session);
+            let collected = store.borrow().read_publication(profile).unwrap();
+            let compacted = store.borrow().manifest().unwrap();
+            assert_eq!(compacted.collections, manifest.collections + 1);
+            assert_eq!(compacted.cranks, manifest.cranks + 1);
+            assert!(compacted.chunk_len < manifest.chunk_len);
+            close(store);
+
+            let store = Rc::new(RefCell::new(open(path)));
+            assert_eq!(store.borrow().read_publication(profile).unwrap(), collected);
+            let mut session = resume_paired_indexed_publication_at(
+                store.clone(),
+                &signature,
+                &collected.metadata,
+            )
+            .unwrap();
+            assert_eq!(
+                session
+                    .machine()
+                    .promise_cluster_snapshot()
+                    .async_instances
+                    .len(),
+                1
+            );
+            let observed = session
+                .run_indexed_child_delivery(
+                    &observe,
+                    DeliveryLimits {
+                        max_output_records: 11,
+                        max_output_bytes: 24,
+                        ..LIMITS
+                    },
+                    DeliveryControl::default(),
+                    fixture.catalog.clone(),
+                )
+                .unwrap()
+                .unwrap();
+            assert_eq!(observed.completion, DeliveryCompletion::Return);
+            let (selected, observations) = observed.outputs.split_first().unwrap();
+            assert_eq!(
+                (selected.tag, selected.bytes.as_slice()),
+                (TAG, &[1, 3][..])
+            );
+            assert_child_observation(observations);
+            publish_input(
+                &store,
+                &mut session,
+                &signature,
+                profile,
+                3,
+                b"resume child",
+                &observed.outputs,
+            );
+            let resumed = store.borrow().read_publication(profile).unwrap();
+            let notified = session
+                .run_indexed_child_notification(
+                    DeliveryLimits {
+                        max_output_records: 2,
+                        max_output_bytes: 4,
+                        ..LIMITS
+                    },
+                    DeliveryControl::default(),
+                    fixture.catalog.clone(),
+                )
+                .unwrap()
+                .unwrap();
+            assert_eq!(notified.completion, DeliveryCompletion::Return);
+            assert_child_notification(&notified.outputs);
+            publish_input(
+                &store,
+                &mut session,
+                &signature,
+                profile,
+                4,
+                b"notify child",
+                &notified.outputs,
+            );
+            drop(session);
+            let final_publication = store.borrow().read_publication(profile).unwrap();
+            close(store);
+
+            let store = Rc::new(RefCell::new(open(path)));
+            assert_eq!(
+                store.borrow().read_publication(profile).unwrap(),
+                final_publication
+            );
+            let mut session = resume_paired_indexed_publication_at(
+                store.clone(),
+                &signature,
+                &final_publication.metadata,
+            )
+            .unwrap();
+            let repeated = session
+                .run_indexed_child_notification(
+                    COLLECTION_LIMITS,
+                    DeliveryControl::default(),
+                    fixture.catalog.clone(),
+                )
+                .unwrap()
+                .unwrap();
+            assert_eq!(repeated.completion, DeliveryCompletion::Return);
+            assert!(repeated.outputs.is_empty());
+            drop(session);
+            close(store);
+            assert_eq!(physical_rows(path), physical);
+
+            (
+                short,
+                [collection, observed, notified, repeated],
+                [collected, resumed, final_publication].map(without_pairing_tokens),
+                compacted.chunk_len,
+            )
+        };
+        let deferred = run_arm(&deferred, &rows);
+        let pruned = run_arm(&pruned, retained);
+        assert_eq!(deferred, pruned);
+        let [collection, observation, notification, _] = &deferred.1;
+        eprintln!(
+            "shared-child prune profile {}: {} slots, {} to {} chunk bytes, {} to {} physical Map rows \
+             with WAL growth {wal_growth:?}; raw/whole fuel collection {}/{}, observation {}/{}, \
+             notification {}/{}",
+            hex(&profile),
+            manifest.slot_count,
+            manifest.chunk_len,
+            deferred.3,
+            rows.len(),
+            retained.len(),
+            collection.receipt.raw,
+            collection.receipt.whole,
+            observation.receipt.raw,
+            observation.receipt.whole,
+            notification.receipt.raw,
+            notification.receipt.whole,
+        );
+    });
 }
