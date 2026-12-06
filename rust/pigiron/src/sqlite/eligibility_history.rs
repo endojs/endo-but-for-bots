@@ -2,6 +2,10 @@
 //! and the binding to the candidate writer. No historical layout installs it.
 mod edits;
 #[cfg(test)]
+mod fixture;
+#[cfg(test)]
+pub(crate) use fixture::CleanupIndex;
+#[cfg(test)]
 mod tests;
 
 use core::num::NonZeroU64;

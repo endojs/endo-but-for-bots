@@ -559,7 +559,7 @@ pub struct Heap<'a, G> {
     // Only an unpublished successor fixture can attach pending eligibility.
     #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
     pub(crate) cleanup_index:
-        Option<&'a mut dyn crate::store::finalization_eligibility::CurrentIndex>,
+        Option<&'a mut dyn crate::store::finalization_eligibility::CurrentIndex<G>>,
 }
 
 impl<'a, G: StoreGroup> Heap<'a, G> {

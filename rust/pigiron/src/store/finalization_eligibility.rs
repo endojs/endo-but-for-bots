@@ -26,9 +26,13 @@ pub(crate) use locator::{inspect_with, GroupReader};
 /// The delivery's pending locators, shared by owner selection, consumption
 /// and guest unregister. No pending state is supplied by the guest.
 #[cfg(test)]
-pub(crate) trait CurrentIndex {
-    fn collection(&self) -> Option<core::num::NonZeroU64>;
-    fn first(&mut self, through: Order) -> Result<Option<Cell>, super::StoreError>;
-    fn next(&mut self, range: OwnerRange) -> Result<Option<Cell>, super::StoreError>;
-    fn consumed(&mut self, cell: Cell) -> Result<(), super::StoreError>;
+pub(crate) trait CurrentIndex<G> {
+    fn collection(
+        &mut self,
+        group: &mut G,
+    ) -> Result<Option<core::num::NonZeroU64>, super::StoreError>;
+    fn first(&mut self, group: &mut G, through: Order) -> Result<Option<Cell>, super::StoreError>;
+    fn next(&mut self, group: &mut G, range: OwnerRange)
+        -> Result<Option<Cell>, super::StoreError>;
+    fn consumed(&mut self, group: &mut G, cell: Cell) -> Result<(), super::StoreError>;
 }

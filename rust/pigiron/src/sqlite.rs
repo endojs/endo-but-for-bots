@@ -77,6 +77,8 @@ pub use crate::heap::inventory::{
 pub(crate) mod collection_edits;
 #[cfg(feature = "gc-queries")]
 pub(crate) mod eligibility_history;
+#[cfg(all(test, feature = "gc-queries"))]
+pub(crate) use eligibility_history::CleanupIndex;
 #[cfg(feature = "gc-queries")]
 pub mod ephemeron;
 #[cfg(feature = "gc-queries")]
@@ -92,7 +94,7 @@ mod finalization_layout_tests;
 mod finalization_trace_tests;
 mod inventory;
 #[cfg(test)]
-mod layout_tests;
+pub(crate) mod layout_tests;
 mod logical_inventory;
 pub mod mark;
 mod mask_pack;
@@ -570,6 +572,8 @@ pub struct SqliteGroup<'a> {
     output_bytes: u64,
     mask_cache: mask_pack::Cache,
     profile_checks: profile_publication::PublicationChecks,
+    #[cfg(all(test, feature = "gc-queries"))]
+    cleanup_fixture: Option<std::rc::Rc<()>>,
 }
 
 struct Delivery {
@@ -1132,6 +1136,8 @@ impl SqliteStore {
             output_bytes: 0,
             mask_cache: mask_pack::Cache::default(),
             profile_checks: profile_publication::PublicationChecks::default(),
+            #[cfg(all(test, feature = "gc-queries"))]
+            cleanup_fixture: None,
         })
     }
 
@@ -1589,6 +1595,13 @@ impl SqliteGroup<'_> {
     }
 
     pub fn commit(mut self, next: NextHead, retire: &[String]) -> Publication {
+        #[cfg(all(test, feature = "gc-queries"))]
+        if self.cleanup_fixture.is_some() {
+            return known_failure(problem(
+                StoreErrorKind::UnsupportedFormat,
+                "unpublished SQLite cleanup fixture cannot commit",
+            ));
+        }
         assert!(self.delivery.is_none(), "delivery is active");
         let connection = self.connection.take().expect("group is closed");
         let expected = revision(self.expected.as_ref());

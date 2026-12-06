@@ -47,12 +47,12 @@ impl Attempt<'_> {
     }
 }
 
-impl CurrentIndex for Attempt<'_> {
-    fn collection(&self) -> Option<NonZeroU64> {
-        self.removals.current().collection()
+impl<G: StoreGroup> CurrentIndex<G> for Attempt<'_> {
+    fn collection(&mut self, _: &mut G) -> Result<Option<NonZeroU64>, StoreError> {
+        Ok(self.removals.current().collection())
     }
 
-    fn first(&mut self, through: Order) -> Result<Option<Cell>, StoreError> {
+    fn first(&mut self, _: &mut G, through: Order) -> Result<Option<Cell>, StoreError> {
         Ok(self
             .removals
             .current()
@@ -60,12 +60,12 @@ impl CurrentIndex for Attempt<'_> {
             .filter(|cell| cell.order <= through))
     }
 
-    fn next(&mut self, range: OwnerRange) -> Result<Option<Cell>, StoreError> {
+    fn next(&mut self, _: &mut G, range: OwnerRange) -> Result<Option<Cell>, StoreError> {
         self.owner_seeks += 1;
         Ok(self.removals.current().next_owner(range))
     }
 
-    fn consumed(&mut self, cell: Cell) -> Result<(), StoreError> {
+    fn consumed(&mut self, _: &mut G, cell: Cell) -> Result<(), StoreError> {
         self.removals.remove(cell)
     }
 }

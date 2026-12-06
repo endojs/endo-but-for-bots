@@ -28,7 +28,7 @@ fn query(error: QueryError<StoreError>) -> Stop {
 
 fn execute<G: StoreGroup>(
     group: &mut G,
-    index: &mut impl CurrentIndex,
+    index: &mut impl CurrentIndex<G>,
     limit: NonZeroU64,
     fuel: &mut FuelAccounting,
     profile: ScriptProfile,
@@ -42,13 +42,13 @@ fn execute<G: StoreGroup>(
         .as_deref()
         .map(cells::decode_cell_id)
         .transpose()?;
-    if index.collection() != ordinal {
+    if index.collection(group)? != ordinal {
         return Err(invalid_code("wrong cleanup eligibility history position"));
     }
     Vm::<G>::debit(fuel, 1)?;
     let through = Order::end_of(ordinal.unwrap_or(NonZeroU64::MAX));
     let job = Job::admit(through, limit, |bound| {
-        let first = index.first(bound)?;
+        let first = index.first(group, bound)?;
         if let Some(cell) = first {
             inspect_with(cell, &mut GroupReader(group))?;
         }
@@ -92,21 +92,16 @@ fn execute<G: StoreGroup>(
 }
 
 impl<G: StoreGroup> Vm<'_, G> {
-    fn cleanup_index(&mut self) -> VmResult<&mut dyn CurrentIndex> {
-        match self.heap.cleanup_index.as_deref_mut() {
-            Some(index) => Ok(index),
-            None => Err(invalid_code("missing cleanup delivery index")),
-        }
-    }
-
     fn invoke_finalizers(&mut self, mut job: Job, callback: &Value) -> VmResult<Value> {
         if !self.is_callable(callback)? {
             return Err(invalid_code("invalid saved registry callback"));
         }
         while job.remaining() != 0 {
             self.charge(1)?;
-            let index = self.cleanup_index()?;
-            let Some((cell, next)) = job.next(|range| index.next(range)).map_err(query)? else {
+            let Some((cell, next)) = job
+                .next(|range| self.heap.next_eligible(range))
+                .map_err(query)?
+            else {
                 break;
             };
             self.charge(1)?;
@@ -123,7 +118,7 @@ impl<G: StoreGroup> Vm<'_, G> {
             )?;
             self.charge(1)?;
             self.heap.group().stage(&companions.into_deletions(), &[])?;
-            self.cleanup_index()?.consumed(cell)?;
+            self.heap.consume_eligible(cell)?;
             job = next;
             self.charge(1)?;
             self.call(&Value::Undefined, callback, &[held])?;
@@ -138,24 +133,44 @@ fn run<G: StoreGroup>(
     limit: NonZeroU64,
     budget: u64,
 ) -> Result<DeliveryProgress, StoreError> {
+    let mut private = index.begin();
+    let progress = run_attempt(
+        group,
+        &mut private,
+        super::CleanupDeliveryInput {
+            callback_limit: limit.get(),
+        },
+        budget,
+    )?;
+    if matches!(progress, DeliveryProgress::Quiescent { .. }) {
+        index.owner_seeks = private.seal();
+    }
+    Ok(progress)
+}
+
+fn run_attempt<G: StoreGroup>(
+    group: &mut G,
+    index: &mut impl CurrentIndex<G>,
+    input: super::CleanupDeliveryInput,
+    budget: u64,
+) -> Result<DeliveryProgress, StoreError> {
+    let Some(limit) = input.limit() else {
+        return Ok(DeliveryProgress::Rejected);
+    };
     let mut fuel = FuelAccounting {
-        schedule: "pigiron-script-work-69",
+        schedule: ScriptProfile::FinalizationRegistry69.schedule(),
         initial: budget,
         consumed: 0,
         remaining: budget,
     };
-    let mut private = index.begin();
     group.begin_delivery()?;
     let result = execute(
         group,
-        &mut private,
+        index,
         limit,
         &mut fuel,
         ScriptProfile::FinalizationRegistry68,
     );
     let (progress, _) = complete_delivery(group, fuel, result.map(|()| None), true)?;
-    if matches!(progress, DeliveryProgress::Quiescent { .. }) {
-        index.owner_seeks = private.seal();
-    }
     Ok(progress)
 }

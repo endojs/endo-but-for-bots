@@ -52,12 +52,12 @@ fn seed(group: &mut MemoryGroup<'_>) -> Index {
     clear(group)
 }
 
-fn install(group: &mut MemoryGroup<'_>, source: &str) {
+fn install(group: &mut impl StoreGroup, source: &str) {
     let artifact = compile_artifact_for_profile(source, PROFILE).unwrap();
     install_for_profile(group, COMPARTMENT, &artifact, PROFILE).unwrap();
 }
 
-fn prepare(group: &mut MemoryGroup<'_>, source: &str) {
+fn prepare(group: &mut impl StoreGroup, source: &str) {
     create_finalization_cells_compartment(
         group,
         COMPARTMENT,
@@ -92,7 +92,7 @@ fn cleanup(
     run(group, index, NonZeroU64::new(limit).unwrap(), budget).unwrap()
 }
 
-fn guest_state(group: &mut MemoryGroup<'_>, expected_events: &str, expected_hits: u32) {
+fn guest_state(group: &mut impl StoreGroup, expected_events: &str, expected_hits: u32) {
     let global = compartment_global(group, COMPARTMENT).unwrap().unwrap();
     let key = |text: &str| text.encode_utf16().collect::<Vec<_>>();
     let mut heap = Heap::new(group);

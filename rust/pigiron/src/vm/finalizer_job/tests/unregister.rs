@@ -7,6 +7,9 @@ use crate::{
     },
 };
 
+#[cfg(feature = "native-sqlite")]
+mod sqlite;
+
 const UNREGISTER: &str = r#"
     globalThis.events = 'start;';
     globalThis.alias = { id: 1, hits: 0 };
@@ -47,7 +50,7 @@ const UNREGISTER: &str = r#"
     }
 "#;
 
-fn owner(group: &mut MemoryGroup<'_>, name: &str) -> ObjectId {
+fn owner(group: &mut impl StoreGroup, name: &str) -> ObjectId {
     let global = compartment_global(group, COMPARTMENT).unwrap().unwrap();
     let key = name.encode_utf16().collect::<Vec<_>>();
     match Heap::new(group).get_property(global, &key).unwrap() {
@@ -77,7 +80,7 @@ fn pending_keys(owner: ObjectId, cell: u64) -> [PointKey; 4] {
     ]
 }
 
-fn token_key(group: &mut MemoryGroup<'_>, owner_id: ObjectId, name: &str, cell: u64) -> PointKey {
+fn token_key(group: &mut impl StoreGroup, owner_id: ObjectId, name: &str, cell: u64) -> PointKey {
     let token = owner(group, name);
     let mut heap = Heap::new(group);
     let token = heap.weak_key(&Value::Object(token)).unwrap().unwrap();
@@ -86,7 +89,7 @@ fn token_key(group: &mut MemoryGroup<'_>, owner_id: ObjectId, name: &str, cell: 
         .index_key(ordinal(cell))
 }
 
-fn mixed_token_keys(group: &mut MemoryGroup<'_>, a: ObjectId, b: ObjectId) -> [PointKey; 4] {
+fn mixed_token_keys(group: &mut impl StoreGroup, a: ObjectId, b: ObjectId) -> [PointKey; 4] {
     [
         token_key(group, b, "sharedToken", 2),
         token_key(group, a, "sharedToken", 3),
@@ -95,7 +98,7 @@ fn mixed_token_keys(group: &mut MemoryGroup<'_>, a: ObjectId, b: ObjectId) -> [P
     ]
 }
 
-fn assert_pending(group: &mut MemoryGroup<'_>, owner: ObjectId, cell: u64, expected: bool) {
+fn assert_pending(group: &mut impl StoreGroup, owner: ObjectId, cell: u64, expected: bool) {
     for record in group.read(&pending_keys(owner, cell)).unwrap() {
         assert_eq!(record.is_some(), expected, "registration {cell}");
     }

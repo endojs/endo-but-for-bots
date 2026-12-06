@@ -279,17 +279,17 @@ fn cleared_token_deletion_requires_cleanup_and_exact_companions() {
     struct Index {
         pending: Option<Cell>,
     }
-    impl CurrentIndex for Index {
-        fn collection(&self) -> Option<NonZeroU64> {
-            Some(cell_id(1))
+    impl<G: StoreGroup> CurrentIndex<G> for Index {
+        fn collection(&mut self, _: &mut G) -> Result<Option<NonZeroU64>, StoreError> {
+            Ok(Some(cell_id(1)))
         }
-        fn first(&mut self, _: Order) -> Result<Option<Cell>, StoreError> {
+        fn first(&mut self, _: &mut G, _: Order) -> Result<Option<Cell>, StoreError> {
             unreachable!("unregister uses the token index")
         }
-        fn next(&mut self, _: OwnerRange) -> Result<Option<Cell>, StoreError> {
+        fn next(&mut self, _: &mut G, _: OwnerRange) -> Result<Option<Cell>, StoreError> {
             unreachable!("unregister uses the token index")
         }
-        fn consumed(&mut self, cell: Cell) -> Result<(), StoreError> {
+        fn consumed(&mut self, _: &mut G, cell: Cell) -> Result<(), StoreError> {
             assert_eq!(self.pending.take(), Some(cell));
             Ok(())
         }

@@ -450,13 +450,35 @@ impl<G: StoreGroup> Heap<'_, G> {
         // Both mutations belong to the disposable delivery. Its caller
         // discards the index alongside the writer edits on failure.
         self.stage(&companions.into_deletions())?;
-        self.cleanup_index
-            .as_deref_mut()
-            .expect("cleanup index was checked before deleting")
-            .consumed(cell)?;
+        self.consume_eligible(cell)?;
         Ok(ordinal)
     }
 }
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+mod cleanup {
+    use super::*;
+    use crate::store::finalization_eligibility::{Cell, OwnerRange};
+
+    impl<G: StoreGroup> Heap<'_, G> {
+        pub(crate) fn next_eligible(
+            &mut self,
+            range: OwnerRange,
+        ) -> Result<Option<Cell>, StoreError> {
+            self.cleanup_index
+                .as_deref_mut()
+                .ok_or_else(|| corrupt("missing cleanup delivery index"))?
+                .next(self.group, range)
+        }
+
+        pub(crate) fn consume_eligible(&mut self, cell: Cell) -> Result<(), StoreError> {
+            self.cleanup_index
+                .as_deref_mut()
+                .ok_or_else(|| corrupt("missing cleanup delivery index"))?
+                .consumed(self.group, cell)
+        }
+    }
+}
