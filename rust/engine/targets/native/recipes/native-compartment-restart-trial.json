@@ -556,6 +556,9 @@
     ],
     "indexed_closure": [
       "spec/registries/native-aot-indexed-child.md",
+      "targets/native/fixtures/native-aot-indexed-closure-objects/bindings.sha256",
+      "targets/native/fixtures/native-aot-indexed-closure-objects/expected.json",
+      "targets/native/fixtures/native-aot-indexed-closure-objects/inputs.json",
       "targets/native/fixtures/native-aot-indexed-closure/bindings.sha256",
       "targets/native/fixtures/native-aot-indexed-closure/expected.json",
       "targets/native/fixtures/native-aot-indexed-closure/inputs.json"

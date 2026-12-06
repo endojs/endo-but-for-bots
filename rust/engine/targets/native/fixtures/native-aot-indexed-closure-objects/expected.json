@@ -1,0 +1,35 @@
+{
+  "sizes": [
+    1024,
+    1000000
+  ],
+  "selected_key": 1,
+  "cold_object_key": 2,
+  "filler": {
+    "first_key": 3,
+    "last_key": "size",
+    "own_data_property": "marker",
+    "value_equals_key": true,
+    "distinct_object_per_key": true
+  },
+  "effects": [
+    [
+      [
+        2,
+        2,
+        0,
+        7,
+        1
+      ]
+    ],
+    [
+      [
+        3,
+        3,
+        0,
+        7,
+        1
+      ]
+    ]
+  ]
+}

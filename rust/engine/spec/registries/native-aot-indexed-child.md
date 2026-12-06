@@ -60,6 +60,16 @@ Measure from open through close as well as within the guest point operation.
 Distinguish a Map row lookup, a direct object record read, an encompassing page read
 and a read of unrelated code. A single matching key lookup proves only the row access.
 
+Run the scale comparison with scalar filler values and with independently allocated guest
+objects. A scalar filler at numeric key `k` has value `k`. Each object filler has a
+distinct identity and an own data property `marker` equal to its key.
+Keep key 1 and key 2 fixed in both shapes. At one million entries the object shape thus
+contains one selected callable, one cold sentinel object and 999,998 additional objects.
+Check the actual published row count and reference identities outside the measured process.
+For the cold point, count distinct filler object records fetched during restore as well
+as Map rows fetched during execution. Report any refusal at the actual admission,
+construction, publication or wake boundary, with the limit and the observed scale.
+
 ## Cold catalog control
 
 The retained frame uses the `child` artifact. The separately mapped `homeProbe`
