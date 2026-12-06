@@ -1,0 +1,4 @@
+locked=false enabled=false next=2 get_before=None get_after=93 novel=94 floor_before=92 floor_after=92 tag=7 byte=7 raw=6216456 dispatched=72
+locked=false enabled=true next=2 get_before=None get_after=93 novel=94 floor_before=92 floor_after=94 tag=7 byte=31 raw=9830040 dispatched=117
+locked=true enabled=false next=3 get_before=Some(281) get_after=281 novel=475 floor_before=474 floor_after=474 tag=7 byte=31 raw=6216480 dispatched=72
+locked=true enabled=true next=3 get_before=Some(281) get_after=281 novel=475 floor_before=474 floor_after=475 tag=7 byte=31 raw=9830040 dispatched=117
