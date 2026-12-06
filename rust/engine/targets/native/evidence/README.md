@@ -171,6 +171,9 @@ The aggregate improvement includes losses that need individual review.
 This comparison uses PigIron's selection and the native meter-10 baseline.
 The native whole-tree comparison above uses a different corpus pin and harness.
 The experimental schedule and hardened release profile need their own qualification.
+The [native recheck of the historical differences](strict-historical-gaps/README.md)
+tracks all 317 earlier PigIron-only passes through the upstream baseline and strict-mode
+native execution with trusted harness setup.
 
 See the [verdict matrix](verdicts.tsv.gz), [all 296 outcome changes](verdict-changes.tsv)
 and [category counts and binary digests](strict-summary.json).
