@@ -22,6 +22,13 @@ reconciliation of their authoritative machine state, frontier, proof and ordered
 The same transaction can carry bounded opaque data supplied by the consumer.
 IronHorse treats it as bytes and gives it no guest-root or access semantics.
 
+For example, a process can exit after SQLite commits and before the caller receives
+the acknowledgement.
+On reopen, IronHorse exposes the committed input frontier and the ordered output recorded
+with that heap.
+The consumer uses its own input and delivery records to decide which work to retry or send.
+Acknowledgement by a remote peer is a messaging-layer event.
+
 ## Alternatives
 
 The [retired M4H1 proposal](../registries/native-map-pin-publication.md) considered an
