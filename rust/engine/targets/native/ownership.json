@@ -661,6 +661,7 @@
         "IH-DLV-ORDER-1",
         "IH-DLV-QUIESCENCE-1",
         "IH-DLV-ROLLBACK-1",
+        "IH-DLV-WORK-1",
         "IH-MAP-EDIT-1",
         "IH-MAP-FORMAT-1",
         "IH-MAP-ITER-1",
@@ -2032,6 +2033,15 @@
         "IH-PUB-RECONCILE-1",
         "IH-WAKE-ACCOUNTING-1",
         "IH-WAKE-POINT-1"
+      ]
+    },
+    "rust/endo/tests/ironhorse_recovery_reserve.rs": {
+      "scope": "retained-review",
+      "owner": "Endo ordinary recovery reserve",
+      "requirements": [
+        "IH-DLV-IDENTITY-1",
+        "IH-DLV-ROLLBACK-1",
+        "IH-DLV-WORK-1"
       ]
     },
     "rust/endo/tests/ironhorse_reference_wake.rs": {

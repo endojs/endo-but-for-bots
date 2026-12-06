@@ -3,7 +3,7 @@ id: native-recovery-admission-work
 kind: registry
 target: rust
 depends: [native-delivery, native-delivery-accounting, native-reconstruction-failure]
-affects: [IH-DLV-STAGE-1, IH-DLV-ROLLBACK-1, IH-DLV-WORK-1]
+affects: [IH-DLV-STAGE-1, IH-DLV-IDENTITY-1, IH-DLV-ROLLBACK-1, IH-DLV-WORK-1]
 ---
 
 # Separate standalone admission work from private replay work

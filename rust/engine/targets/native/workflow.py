@@ -103,6 +103,19 @@ RELINK_CONSUMER = "relink_admission::known_and_novel_names_keep_their_prices_thr
 RELINK_SOURCE = f"{VM}/tests/fixtures/delivery_relink.rs"
 RELINK_HELPERS = [f"{VM}/src/interp/link.rs", f"{VM}/src/symbols.rs",
                   "rust/engine/spec/registries/native-recovery-relink-work.md"]
+RESTORE_RESERVE_SUITE = "ironhorse_recovery_reserve"
+RESTORE_RESERVE_REQUIREMENTS = {
+    "ordinary_restore_reuses_small_state_length": {"IH-DLV-ROLLBACK-1", "IH-DLV-WORK-1"},
+    "ordinary_restore_checks_final_manifest": {"IH-DLV-IDENTITY-1", "IH-DLV-ROLLBACK-1"},
+}
+RESTORE_RESERVE_HELPERS = [
+    "rust/endo/src/ironhorse_delivery.rs",
+    "rust/engine/ironhorse-snapshot/src/machine.rs",
+    "rust/engine/ironhorse-snapshot/src/store.rs",
+    "rust/engine/spec/registries/native-recovery-admission-work.md",
+    *(f"rust/engine/targets/native/fixtures/native-recovery-reserve/{name}.js"
+      for name in ("a", "b", "probe", "seed-0", "seed-32", "seed-512")),
+]
 COMBINED_FIXTURES = "rust/engine/targets/native/fixtures/native-combined-discovery"
 COMBINED_CONTRACT = "rust/engine/spec/registries/native-combined-discovery-trial"
 # The executed scripts and prices were frozen before D1 at 9ff1e9acf.
@@ -204,7 +217,10 @@ BOUNDARY_CASES = ARRAY_SOURCE_BOUNDARY_CASES | TYPED_SORT_BOUNDARY_CASES | COMBI
     "matched_emit::matched_emit_margins_survive_sqlite_reopen",
     "relink_admission::a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation",
 }
-DELIVERY_CASES = RELINK_CASES | HOST_ADMISSION_CASES | BOUNDARY_CASES | TYPED_SORT_CASES | PENDING_NAME_CASES | INTRINSIC_CASES | COMBINED_VM_CASES | {
+DELIVERY_CASES = {
+    *RESTORE_RESERVE_REQUIREMENTS, *RELINK_CASES, *HOST_ADMISSION_CASES,
+    *BOUNDARY_CASES, *TYPED_SORT_CASES, *PENDING_NAME_CASES, *INTRINSIC_CASES,
+    *COMBINED_VM_CASES,
     ARRAY_INDEX_CASE,
     "interp::natives::array::sort_s1_tests::interruption_points",
     "interp::natives::array::sort_s1_tests::native_prices",
@@ -601,6 +617,9 @@ def audit_recipe(recipe, owned, witness_modes=MODES, review=None):
             expected_requirements.add("IH-DLV-IDENTITY-1")
         require({req for req, cases in delivery.items() if case in cases} == expected_requirements,
                 f"incorrect delivery relinking witness mapping: {case}")
+    for case, expected_requirements in RESTORE_RESERVE_REQUIREMENTS.items():
+        require({req for req, cases in delivery.items() if case in cases} == expected_requirements,
+                f"incorrect recovery reserve witness mapping: {case}")
     for case in HOST_ADMISSION_CASES:
         require({req for req, cases in delivery.items() if case in cases} == {
             "IH-DLV-STAGE-1", "IH-DLV-WORK-1",
@@ -749,6 +768,13 @@ def audit_witnesses(recipe, mode):
                     "lock": "Cargo.lock", "package": "endo", "features": ["native-delivery"],
                     "suite": "endo",
                 }, f"{name}: Endo unit control changed")
+            elif name in RESTORE_RESERVE_REQUIREMENTS:
+                require(witness == {
+                    "case": name, "features": ["native-delivery"], "helpers": RESTORE_RESERVE_HELPERS,
+                    "lock": "Cargo.lock", "manifest": "Cargo.toml", "package": "endo",
+                    "source": f"rust/endo/tests/{RESTORE_RESERVE_SUITE}.rs",
+                    "suite": RESTORE_RESERVE_SUITE,
+                }, f"{name}: recovery reserve configuration changed")
             elif name in BOUNDARY_CASES:
                 target = "rust/endo/tests/ironhorse_delivery_boundaries.rs"
                 expected = {

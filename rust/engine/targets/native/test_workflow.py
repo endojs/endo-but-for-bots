@@ -321,6 +321,7 @@ class InventoryTests(unittest.TestCase):
     def test_combined_and_intrinsic_witnesses_require_the_correct_obligations(self):
         for req, name, label in (
             ("IH-DLV-ROLLBACK-1", workflow.COMBINED_MIXED_CASE, "combined discovery"),
+            ("IH-DLV-IDENTITY-1", "ordinary_restore_checks_final_manifest", "recovery reserve"),
             ("IH-DLV-IDENTITY-1", sorted(workflow.INTRINSIC_RESTORE_CASES)[0],
              "intrinsic identity"),
         ):
@@ -350,6 +351,7 @@ class InventoryTests(unittest.TestCase):
                      *workflow.REACTION_PACKETS,
                      *workflow.HOST_ADMISSION_CASES,
                      *workflow.RELINK_CASES, workflow.RELINK_CONSUMER,
+                     *workflow.RESTORE_RESERVE_REQUIREMENTS,
                      "interp::natives::array::sort_s1_tests::scratch_lifetime"):
             witness = copy.deepcopy(self.recipe["delivery"][name])
             witness["helpers"].pop()
