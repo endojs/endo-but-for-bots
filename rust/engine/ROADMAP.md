@@ -16,7 +16,7 @@ Use the [specification](spec/nodes/native-uint8array-harden.md) for the pilot co
 | M0 | Upstream baseline recorded | [Native evidence](targets/native/evidence/README.md) covers the paired workloads, rollback, Map, strict Script and application results. Full-profile ratchets and idle-machine limits remain open. |
 | M1 | Operational for the pilot | [Trace](targets/native/evidence/impact-integrity.json) connects owned paths, requirements and tests. The gate rejects stale, empty and misidentified runs. Independent qualification is open. |
 | M2 | [Experimental U1 pilot passes](targets/native/evidence/native-hardening.md) | Both 100 MiB shapes publish and reopen. M3 adds consumer rollback. Complete scratch and resumed work accounting and independent qualification remain open. |
-| M3 | [Opt-in native integration passes](targets/native/evidence/m3/README.md) | 45 checks verified, including B-only retry with two awaits, failed recovery after cancellation or a write error, process kills inside publication and disposition, and retained output validation. The [matcher interval](targets/native/evidence/m3/README.md#matcher-interruption) passed three adverse controls. Independent qualification and wider recovery and interruption bounds remain open. |
+| M3 | [Opt-in native integration passes](targets/native/evidence/m3/README.md) | 52 checks verified, including B-only retry with two awaits, failed recovery, process kills inside publication and disposition, retained output validation and the [S1 sort trial](targets/native/evidence/m3/README.md#opt-in-sort-accounting). The [matcher interval](targets/native/evidence/m3/README.md#matcher-interruption) passed three adverse controls. Independent qualification and wider recovery and interruption bounds remain open. |
 | M4 | [Object keys and values](targets/native/evidence/m4/README.md#object-keys-and-values) pass 103 checks, including 16 object probes and 38 Number probes in fresh processes | Resolve startup and physical accounting, then verify typed pin recovery and exact tracing through publication. |
 | M5 | [Compiler-free literal trial](targets/native/evidence/m5/README.md) passed 81 frozen admission cases | Verify portable code admission and resume compartments, shared captures, pending promises and async frames with identical behavior and fuel. |
 | M6 | Pending | Complete logical GC before explicit consumer-requested cleanup. Keep fuel and reachability invariant under optional physical reclamation. |
@@ -32,10 +32,16 @@ Escalate a forced migration or a change that requires replacing an engine subsys
 
 ## Next change
 
-The M3 [sort diagnostic](targets/native/evidence/m3/sort/README.md) confirmed a fixed
-fuel charge as the number of decoded UTF-16 units increased 4,096-fold.
-Check a separate experimental schedule against the [sort packet](spec/registries/native-sort-work.md),
-including observable coercions, before any change to the existing profile.
+The [S1 trial](spec/registries/native-sort-s1.md) prices the
+[previously uncharged growth](targets/native/evidence/m3/sort/README.md)
+in native sort work under a separate catalog.
+All eleven altered implementations failed the corresponding checks.
+The original catalog retains its old prices.
+The next language regression is an
+[inherited Array assignment failure](targets/native/evidence/m3/README.md#inherited-array-assignment-failure).
+Check the new element's attributes before any sort, preserve intentional restrictions
+and repeat the observations after publication and reopen.
+Continue independent meter qualification and measurement of recovery and interruption bounds.
 
 The M4P1 consumer uses an exclusive SQLite connection and indexed restore on open,
 abort and private prefix reconstruction.

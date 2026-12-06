@@ -326,4 +326,74 @@ do not exercise.
 Both default array methods decoded 12,058,624 UTF-16 units when sorting 256 strings
 of length 4,096.
 Their individual charges stayed identical to those for length one.
-Keep the existing price profile as the control for a separate schedule experiment.
+The following experiment keeps the existing price profile as its control.
+
+## Opt-in sort accounting
+
+The [delivery archive](sort-s1.tar.xz) records the 52 checks at
+`8512c274a57133659bdb6e2796956ac1e40bb837`.
+Run the [delivery commands](../../README.md#record-native-delivery-controls)
+at that revision to reproduce them.
+Seven added checks cover the separate [S1 schedule](../../../../spec/registries/native-sort-s1.md).
+Only `Program::compile_sort` selects it.
+The ordinary catalog retains the original sort prices.
+The trial binds execution sources to admission, so retain the matching executable
+for any previously created store.
+
+For 256 alternating strings, both methods paid 134,217,728 extra raw units at
+one UTF-16 code unit per string and 296,414,609,408 extra at 4,096.
+The [independent calculation](../../fixtures/native-sort-s1/README.md)
+prices the difference between catalogs.
+The native samples also reproduce the earlier absolute charges for the original catalog.
+Early and late mismatches pay the same upper bound for pair comparisons.
+The VM traces distinguish the actual pairs examined.
+The checks cover exact budgets, one-short refusals, nested scratch,
+warm and reopened decode checkpoints, and a failed B followed by B-only retry
+with A still staged on memory and SQLite.
+
+Eight VM mutations and three guest mutations each failed a previously passing witness.
+The VM controls altered the poll stride, decode price or timing, pair price,
+initial or tail moves, nested admission and surviving buffer capacity.
+Two guest controls incorrectly charged default work for a custom comparator
+or an undefined operand.
+Calling the right conversion first changed the observable trace from
+`01LlRrxyRL` to `01RrLlxyRL`.
+
+The ordinary unlocked Test262 runner used the original harness and the native
+evidence pin `380d42b73e4b386bdd4364655ca130b03c3ba735`.
+Of 169 strict cases, 49 sort, 21 toSorted and 94 conversion cases passed.
+Four resizable-buffer fixtures and one cross-realm case were shared skips.
+All 168 cases in the previous selection retained their pass status.
+The cross-realm case was outside that selection.
+This comparison covers shared language behavior.
+It cannot establish delivery prices, lockdown compatibility or full-suite parity.
+
+A disposable build in the archive adds a cancellation signal after the first
+1,024 left decode units and reduces the chunk ceiling to 2 MiB.
+On memory and SQLite, cancellation discarded the unpublished group.
+Submitting the prefix and the cancelled input again published the expected bytes.
+In a different run, a nested right decode needed 2,097,156 cumulative scratch bytes.
+The Heap refusal preserved the staged prefix and prior committed output.
+A replacement B observed the original receiver and trace.
+The instrumentation changes the build identity.
+These observations establish the fault paths at that ceiling.
+End-to-end interruption latency and the production price choice remain open.
+
+The archive includes `reproduce.sh`, test inputs, commands, observations and
+digests, with no executable or Test262 checkout.
+Extract it outside the checkout and run the script from the repository root at
+the recorded revision with `corpus` pointing at the pinned Test262 directory.
+The isolated guest controls use the real interpreter, adapter and SQLite crates
+in a minimal Cargo workspace.
+The unmodified full delivery gate runs in the repository workspace.
+
+### Inherited array assignment failure
+
+The diagnostic `seed_descriptor_probe.rs` in the archive also reproduces a
+separate failure at `a2e1d93db` and the S1 revision using ordinary delivery.
+After `const x = 'x'; const a = []; a[0] = x;`, the new element is already
+read-only before a sort.
+Direct strict assignment and a mutating sort then throw.
+An array literal containing the same value produces a writable element.
+The price fixture uses the existing diagnostic's global properties.
+Its success leaves this language failure open.
