@@ -244,6 +244,10 @@ a successful SQLite commit reply. With one million Map entries the cold point fe
 one selected row. One full slot page also transferred 68 unrelated object roots.
 Collection refused the 4,097-entry and million-entry seeds under the current geometry
 limits. Both predecessors remained usable.
+In a [disposable 4,097-row collection trial](targets/native/evidence/m6/row-limit/README.md),
+raising only the row ceiling by one let the existing collector publish with default
+consumer limits. It read 4,097 Map rows and 19,650 slot records and submitted 78,460
+heap bytes for publication. Wider heaps and larger write sets still need qualification.
 The original wake limits remain open.
 Keep earlier readers available.
 Track the upstream global Proxy setter failure separately in the

@@ -60,3 +60,20 @@ guest code. Before enabling it, demonstrate that different physical maintenance 
 produce the same guest fuel, quota decisions, weak transitions, output and replay.
 In particular, the mutable Map trial currently admits edits using retained row and
 byte inventory. Deleting those rows can change a later admission decision.
+
+## Qualifying the next collection geometry
+
+Start with the [combined point and collection history](native-combined-release-vector.md).
+Use the 4,097-row SQLite seed to isolate the first indexed-row refusal while the
+allocated slots and chunk arena still fit their current limits.
+Record the replay allowance the adapter reserves, actual guest fuel consumed, indexed
+rows visited, dirty slot pages and chunk extents submitted, and publication limits separately.
+A successful mark alone does not establish that the consumer can publish its result.
+For each refusal, inspect the committed predecessor and run an ordinary point delivery.
+
+For a disposable comparison, change one geometry limit while keeping the program, default
+consumer limits and guest operations fixed. Report the first limit reached at every phase
+from collection admission through publication. Qualify the resulting weak transitions
+and later notification against the existing exact collector before proposing a new range.
+The consumer requests one exclusive logical collection and separately requests notification.
+Internal storage batches must preserve those operation boundaries.
