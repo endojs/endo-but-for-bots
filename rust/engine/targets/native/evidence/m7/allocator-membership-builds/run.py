@@ -36,6 +36,8 @@ def compare_size(pruning, directory, size, binaries, atoms, bindings):
     for label, binary in binaries.items():
         working = directory / f"working-{size}-{label}.sqlite"
         pruning["copy_closed"](seed, working)
+        if label == second:
+            seed.unlink()
         chain, effects, receipts = [predecessor], [], []
         traces = {}
         transactions = []
@@ -77,7 +79,6 @@ def compare_size(pruning, directory, size, binaries, atoms, bindings):
         "closureClear", "closurePruneCollect", "closurePruneObserve", "closurePruneNotify",
         "closurePruneReobserve", "closurePruneNotify",
     ]
-    seed.unlink()
     print(f"Matched all six receipts and verified frontiers 0 through 6 at population {size}")
 
 

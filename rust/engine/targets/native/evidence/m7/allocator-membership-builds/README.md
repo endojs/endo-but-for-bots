@@ -98,11 +98,12 @@ and a subsequent allocate, free, publish and reopen sequence.
 Compare the resulting LIFO reuse order, allocator metadata, dirty checkpoint contents, fuel
 and effects with the original path on both SQLite and MemoryStore.
 
-### Small release comparison
+### Direct and memoized release comparison
 
 On arm64 macOS with Rust 1.91.1, the direct-query baseline at
 `0474e9b4a5620de76abdec5c4f297acf81aa7872` reproduced the release counts above at 1,024
-objects.
+and 1,000,000 objects.
+The memoized consumer was built at `bf00a821f55d02c9052a89b572f79d10f271bb6c`.
 The attachment probes repeatedly check committed membership during side-table admission
 and again while restoring the lazy arena.
 The snapshot attachment now shares one exact memo across those two callers after the store
@@ -110,6 +111,8 @@ accepts the leased generation.
 It retains the first 4,096 successful answers, including both live and free slots.
 An uncached slot goes through the original point query even after the memo fills.
 The attachment owns the only strong reference and drops it before execution.
+
+Both population sizes produced the same membership query totals and distinct-ID counts.
 
 | Cold point | Release path | Attachment | Guest | Publication | Total queries |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -121,8 +124,11 @@ The attachment owns the only strong reference and drops it before execution.
 Attachment executed about 74% fewer membership queries in both points.
 SQLite's indexed Array value validation still makes its own membership queries.
 Attachment and publication each read zero ordered free segments.
-The guest read exactly one ordered segment, with the same segment ID and bytes in each
-build, and made one indexed Map key lookup and row read at each cold point.
+The guest read exactly one ordered segment and made one indexed Map key lookup and row
+read at each cold point.
+Both builds loaded segment 0 at 1,024 objects, with 8,428 bytes at settle and 8,228 after
+notification.
+At 1,000,000 objects both builds loaded segment 488, with 4,844 and 4,644 bytes respectively.
 
 The paired comparison matched all six receipts, dispatch counts, effects, allocator geometry,
 section fingerprints and consumer transaction bytes.
@@ -133,7 +139,6 @@ the capacity, and a probe through the same page source after memo expiry.
 The small allocator controls passed on SQLite and the eager MemoryStore reference, including
 LIFO reuse after collection, allocation and publication, cold reopen, malformed free owner,
 malformed ordered segment and stale generation cases.
-The million-object memo comparison remains pending.
 
 Build the direct release executable from the pinned baseline before running the candidate.
 Keep its executable at a separate path when reusing the Cargo target directory.
@@ -145,8 +150,10 @@ cargo build --locked --release --no-default-features -p ironhorse-store-sqlite \
 ```
 
 From the candidate checkout, pass that copied executable to the same runner.
+It processes the sizes serially and releases the seed as soon as it has made the last copy.
+The release comparison retains the final direct-query database until the table comparison.
 
 ```sh
 python3 -B rust/engine/targets/native/evidence/m7/allocator-membership-builds/run.py \
-  --repo . --sizes 1024 --release-baseline /path/to/direct-release-executable
+  --repo . --sizes 1024 1000000 --release-baseline /path/to/direct-release-executable
 ```
