@@ -47,10 +47,12 @@ struct Transcript {
     edits: Vec<Change>,
     fuel: u64,
     steps: Vec<(Budget, u64)>,
+    debits: Vec<u64>,
 }
 
 fn transcript(source: &impl InventoryReader, history: &History, exact: bool) -> Transcript {
-    let fuel = Fuel::new(FUEL);
+    let fuel = Fuel::recording(FUEL);
+    fuel.unit().unwrap(); // Admitted input, before the first inventory successor.
     let scan = Projection::with_fuel(source, fuel.clone(), Some(history)).unwrap();
     let scan = super::super::finish_scan(scan, directory_budget(256, 1 << 20).unwrap()).unwrap();
     let initial = fuel.remaining();
@@ -111,6 +113,7 @@ fn transcript(source: &impl InventoryReader, history: &History, exact: bool) -> 
                     edits,
                     fuel: initial - fuel.remaining(),
                     steps,
+                    debits: fuel.debits(),
                 };
             }
         }
@@ -124,19 +127,37 @@ fn check(source: &impl InventoryReader, history: &History) -> Transcript {
     assert_eq!(exact, larger);
     assert!(exact.steps.len() > FANOUT);
 
-    let fuel = Fuel::new(FUEL);
-    let scan = Projection::with_fuel(source, fuel.clone(), Some(history)).unwrap();
-    let scan = super::super::finish_scan(scan, directory_budget(256, 1 << 20).unwrap()).unwrap();
-    let initial = fuel.remaining();
-    let edits: Vec<_> = scan
-        .prepare_edits()
-        .unwrap()
-        .unwrap()
-        .iter()
-        .collect::<Result<_, _>>()
-        .unwrap();
-    assert_eq!(exact.edits, edits);
-    assert_eq!(exact.fuel, initial - fuel.remaining());
+    // The actual driver adapts its inventory grants. Compare each debit
+    // with the independently driven projection and post-mark steps above.
+    let total = exact.debits.iter().sum::<u64>();
+    for budget in [total, total - 1] {
+        let fuel = Fuel::recording(budget);
+        let (measurement, edits) =
+            super::super::measurement::prepare(source, Some(history), fuel.clone(), |_, _| {})
+                .unwrap();
+        use crate::store::finalization_inventory::CollectionMeasurement;
+        if budget == total {
+            assert!(matches!(
+                measurement,
+                CollectionMeasurement::Complete { .. }
+            ));
+            assert_eq!(fuel.debits(), exact.debits);
+            let edits = edits
+                .unwrap()
+                .iter()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap();
+            assert_eq!(edits, exact.edits);
+        } else {
+            assert!(matches!(
+                measurement,
+                CollectionMeasurement::FuelExhausted { .. }
+            ));
+            assert!(edits.is_none());
+            assert_eq!(fuel.debits(), exact.debits[..exact.debits.len() - 1]);
+        }
+        assert_eq!(fuel.remaining(), 0);
+    }
 
     // Fail on the final charged successor after the preceding edits have
     // reached scratch. No second advance can recover or expose those edits.
@@ -262,5 +283,6 @@ fn sqlite_preparation_matches_memory_edits_and_fuel() {
     for (sqlite, memory) in sqlite.iter().zip(&memory) {
         assert_eq!(sqlite.edits, memory.edits);
         assert_eq!(sqlite.fuel, memory.fuel);
+        assert_eq!(sqlite.debits, memory.debits);
     }
 }

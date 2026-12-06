@@ -35,7 +35,7 @@ pub(crate) fn measure(
     budget: u64,
     boundary: impl FnMut(ProjectionProgress, u64),
 ) -> Result<CollectionMeasurement, StoreError> {
-    prepare(source, history, budget, boundary).map(|(measurement, _)| measurement)
+    prepare(source, history, Fuel::new(budget), boundary).map(|(measurement, _)| measurement)
 }
 
 #[cfg(test)]
@@ -45,7 +45,7 @@ pub(crate) fn prepare_collection(
     budget: u64,
 ) -> Result<(crate::vm::DeliveryProgress, Option<PreparedEdits>), StoreError> {
     use crate::vm::DeliveryProgress;
-    let (measurement, edits) = prepare(source, Some(history), budget, |_, _| {})?;
+    let (measurement, edits) = prepare(source, Some(history), Fuel::new(budget), |_, _| {})?;
     let progress = match measurement {
         CollectionMeasurement::Complete { fuel } => DeliveryProgress::Quiescent { fuel },
         CollectionMeasurement::FuelExhausted { fuel } => DeliveryProgress::FuelExhausted { fuel },
@@ -56,13 +56,13 @@ pub(crate) fn prepare_collection(
     Ok((progress, edits))
 }
 
-fn prepare(
+pub(super) fn prepare(
     source: &impl InventoryReader,
     history: Option<&dyn HistoryView>,
-    budget: u64,
+    fuel: Fuel,
     mut boundary: impl FnMut(ProjectionProgress, u64),
 ) -> Result<(CollectionMeasurement, Option<PreparedEdits>), StoreError> {
-    let fuel = Fuel::new(budget);
+    let budget = fuel.remaining();
     let attempt = (|| {
         fuel.unit()?;
         if let Some(view) = history {

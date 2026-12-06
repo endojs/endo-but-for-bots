@@ -409,6 +409,14 @@ The read-only qualification path uses advancing internal grants and starts with 
 fresh balance on every replay.
 Compare both stores at the first debit, a payload boundary, marking, clearing,
 one credit short of completion and exact completion.
+In the qualification harness record each accepted debit width, in order,
+from input admission through completion of the prepared stream.
+Keep provisional directory charges out of this transcript until accepted.
+Compare the whole sequence across memory, SQLite, adaptive inventory grants,
+and repeated short grants during discovery, including a second collection
+over earlier staged eligibility.
+A one-credit-short run must have the exact successful prefix and no prepared edits.
+Do not retain a transcript in the production engine.
 A diagnostic result cannot authorize publishing the candidate or releasing outputs.
 
 ### Internal grants after marking
@@ -490,6 +498,8 @@ Keep the writer exclusive throughout and advance the completed input count only
 after the last point.
 A late staging failure must preserve the prior history, input position and outbox.
 Test the last point of a high-fanout collection and replay with exact fuel.
+Repeat on SQLite after updating independent eligibility history in the delivery
+savepoint, checking both the logical points and the history after rollback.
 
 On the exact quiescent source, account for the ordinary input position and GC
 ordinal separately.

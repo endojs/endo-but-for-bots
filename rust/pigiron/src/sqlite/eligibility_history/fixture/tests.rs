@@ -1,3 +1,5 @@
+mod late_install;
+
 use super::*;
 use crate::{
     sqlite::{layout_tests::Fixture, NextHead, Publication, SqliteStore},

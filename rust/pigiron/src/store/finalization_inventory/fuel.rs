@@ -12,6 +12,8 @@ use crate::store::{problem, StoreError, StoreErrorKind};
 struct Balance {
     remaining: AtomicU64,
     exhausted: AtomicBool,
+    #[cfg(test)]
+    transcript: Option<std::sync::Mutex<Vec<u64>>>,
 }
 
 /// Default is the existing unmetered path for independent host diagnostics.
@@ -43,7 +45,24 @@ impl Fuel {
         Self(Some(Arc::new(Balance {
             remaining: AtomicU64::new(budget),
             exhausted: AtomicBool::new(false),
+            #[cfg(test)]
+            transcript: None,
         })))
+    }
+
+    #[cfg(test)]
+    pub(super) fn recording(budget: u64) -> Self {
+        let mut fuel = Self::new(budget);
+        let balance = Arc::get_mut(fuel.0.as_mut().unwrap()).unwrap();
+        balance.transcript = Some(std::sync::Mutex::default());
+        fuel
+    }
+
+    #[cfg(test)]
+    pub(super) fn debits(&self) -> Vec<u64> {
+        let balance = self.0.as_ref().unwrap();
+        let trace = balance.transcript.as_ref().unwrap();
+        trace.lock().unwrap().clone()
     }
 
     pub(crate) fn remaining(&self) -> u64 {
@@ -73,6 +92,8 @@ impl Fuel {
         Probe {
             state: self.0.as_deref(),
             remaining: self.remaining(),
+            #[cfg(test)]
+            charges: Vec::new(),
         }
     }
 }
@@ -84,6 +105,8 @@ impl Fuel {
 pub(super) struct Probe<'a> {
     state: Option<&'a Balance>,
     remaining: u64,
+    #[cfg(test)]
+    charges: Vec<u64>,
 }
 
 impl Probe<'_> {
@@ -100,12 +123,20 @@ impl Probe<'_> {
                 "collection fuel exhausted",
             ));
         }
+        #[cfg(test)]
+        if state.transcript.is_some() {
+            self.charges.push(width);
+        }
         Ok(())
     }
 
     pub(super) fn commit(self) {
         if let Some(state) = self.state {
             state.remaining.store(self.remaining, Relaxed);
+            #[cfg(test)]
+            if let Some(trace) = &state.transcript {
+                trace.lock().unwrap().extend(self.charges);
+            }
         }
     }
 }
