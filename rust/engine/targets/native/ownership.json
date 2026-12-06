@@ -258,6 +258,7 @@
         "IH-DLV-ROLLBACK-1",
         "IH-MAP-EDIT-1",
         "IH-MAP-FORMAT-1",
+        "IH-MAP-ITER-1",
         "IH-MAP-KEY-1",
         "IH-MAP-PUBLISH-1",
         "IH-PUB-ATOMIC-1",
@@ -281,6 +282,7 @@
         "IH-DLV-ROLLBACK-1",
         "IH-MAP-EDIT-1",
         "IH-MAP-FORMAT-1",
+        "IH-MAP-ITER-1",
         "IH-MAP-KEY-1",
         "IH-MAP-PUBLISH-1",
         "IH-PUB-ATOMIC-1",
@@ -322,6 +324,7 @@
         "IH-DLV-ROLLBACK-1",
         "IH-MAP-EDIT-1",
         "IH-MAP-FORMAT-1",
+        "IH-MAP-ITER-1",
         "IH-MAP-KEY-1",
         "IH-MAP-PUBLISH-1",
         "IH-PUB-ATOMIC-1",
@@ -350,6 +353,7 @@
         "IH-DLV-WORK-1",
         "IH-MAP-EDIT-1",
         "IH-MAP-FORMAT-1",
+        "IH-MAP-ITER-1",
         "IH-MAP-KEY-1",
         "IH-MAP-PUBLISH-1",
         "IH-PUB-ATOMIC-1",
@@ -661,6 +665,7 @@
         "IH-DLV-ROLLBACK-1",
         "IH-MAP-EDIT-1",
         "IH-MAP-FORMAT-1",
+        "IH-MAP-ITER-1",
         "IH-MAP-KEY-1",
         "IH-MAP-PUBLISH-1",
         "IH-MAP-TRACE-1",
@@ -688,6 +693,7 @@
         "IH-DLV-WORK-1",
         "IH-MAP-EDIT-1",
         "IH-MAP-FORMAT-1",
+        "IH-MAP-ITER-1",
         "IH-MAP-KEY-1",
         "IH-MAP-PUBLISH-1",
         "IH-PUB-ATOMIC-1",
@@ -752,6 +758,7 @@
       "owner": "ironhorse-snapshot",
       "requirements": [
         "IH-MAP-FORMAT-1",
+        "IH-MAP-ITER-1",
         "IH-MAP-TRACE-1",
         "IH-WAKE-POINT-1",
         "IH-WAKE-QUIET-1"
@@ -772,6 +779,7 @@
         "IH-DLV-WORK-1",
         "IH-MAP-EDIT-1",
         "IH-MAP-FORMAT-1",
+        "IH-MAP-ITER-1",
         "IH-MAP-KEY-1",
         "IH-MAP-PUBLISH-1",
         "IH-PUB-ATOMIC-1",
@@ -803,6 +811,7 @@
       "owner": "ironhorse-snapshot",
       "requirements": [
         "IH-MAP-FORMAT-1",
+        "IH-MAP-ITER-1",
         "IH-MAP-PUBLISH-1",
         "IH-U8H-RESUME-1",
         "IH-WAKE-POINT-1",
@@ -1037,6 +1046,7 @@
       "baseline_blob": "ecb2b2a191133181dfc28fa5d9a0d5113b6aa8b4",
       "requirements": [
         "IH-MAP-EDIT-1",
+        "IH-MAP-ITER-1",
         "IH-MAP-PUBLISH-1"
       ]
     },
@@ -1240,6 +1250,7 @@
         "IH-DLV-ROLLBACK-1",
         "IH-MAP-EDIT-1",
         "IH-MAP-FORMAT-1",
+        "IH-MAP-ITER-1",
         "IH-MAP-KEY-1",
         "IH-MAP-PUBLISH-1",
         "IH-MAP-TRACE-1",
@@ -1389,6 +1400,7 @@
         "IH-AOT-RESTORE-1",
         "IH-AOT-VERIFY-1",
         "IH-MAP-FORMAT-1",
+        "IH-MAP-ITER-1",
         "IH-MAP-TRACE-1",
         "IH-RSM-FRAME-1",
         "IH-RSM-FUEL-1",
@@ -2260,6 +2272,16 @@
         "IH-MAP-PUBLISH-1",
         "IH-PUB-OUTBOX-1",
         "IH-WAKE-RELEASE-1"
+      ]
+    },
+    "rust/engine/targets/native/fixtures/native-map-cursor/checks.rs": {
+      "scope": "retained-review",
+      "owner": "Native Map checks",
+      "requirements": [
+        "IH-DLV-ROLLBACK-1",
+        "IH-MAP-EDIT-1",
+        "IH-MAP-ITER-1",
+        "IH-MAP-PUBLISH-1"
       ]
     },
     "rust/engine/targets/native/fixtures/native-map-mutation/README.md": {

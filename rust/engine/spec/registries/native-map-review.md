@@ -230,3 +230,26 @@ At the SQLite boundary, reject substitution of a different in-range header owner
 The first lost-reply test recovered 3,208 durable slots but still cached only 3,203.
 Refresh the selected geometry when reconciliation reads the authoritative head.
 Retain the unmodified history on every rejected open.
+
+## Live cursor packet
+
+The [M4C1 packet](native-map-cursor-publication.md) starts after the point and replay
+controls at `9595e6752`. The earlier application ID and meter identity remain separate.
+The [admission check](../../targets/native/evidence/m4/red/cursor-admission.rs) used
+the three library artifacts from that revision's `q1_unpublished_replay` log with
+`rustc +1.91.1 --edition=2021 --emit=metadata`.
+All [four entry points](../../targets/native/evidence/m4/red/cursor-admission.txt)
+were absent. The probe never opened a file.
+The earlier mutable consumer also rejects both native cursor creation and implicit
+iteration in `mutable_primitive_keys_jobs_and_unsupported_paths`.
+
+- The VM owns the one-owner primitive successor mode, deletion masks, native dispatch,
+  fresh result allocation, iterator state and reachability classification.
+- Snapshot owns typed cursor transfer, section encoding and admission, restore ordering
+  and checkpoint inclusion. Validate the whole bounded iterator section on update.
+- The two stores own discriminator checks, lease and generation fences, and point,
+  ordinal and successor projections.
+- The Endo adapter owns catalog and meter identity, replay reservation and the paired
+  guest controls. Compare the same sequence of submitted inputs on the two backends.
+- The existing iterator carry, compacted tombstone, clear retirement, reused result and
+  point-profile refusal controls stay on their own historical paths.

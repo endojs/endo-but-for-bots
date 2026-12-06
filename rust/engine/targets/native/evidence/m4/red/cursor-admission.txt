@@ -1,0 +1,127 @@
+error[E0599]: no function or associated item named `compile_cursor` found for struct `Program` in the current scope
+   --> cursor-admission.rs:10:22
+    |
+ 10 |     let p = Program::compile_cursor(&[("step", "m.keys().next();")], 7, seed).unwrap();
+    |                      ^^^^^^^^^^^^^^ function or associated item not found in `Program`
+    |
+note: if you're trying to build a new `Program` consider using one of the following associated functions:
+      Program::compile
+      Program::compile_indexed
+      Program::compile_mutable
+   --> rust/endo/src/ironhorse_delivery.rs:156:5
+    |
+156 |       pub fn compile(scripts: &[(&str, &str)], tag: u32) -> Result<Self, Error> {
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+161 | /     pub fn compile_indexed(
+162 | |         scripts: &[(&str, &str)],
+163 | |         tag: u32,
+164 | |         initializer: &str,
+165 | |     ) -> Result<Self, Error> {
+    | |____________________________^
+...
+176 | /     pub fn compile_mutable(
+177 | |         scripts: &[(&str, &str)],
+178 | |         tag: u32,
+179 | |         initializer: &str,
+180 | |     ) -> Result<Self, Error> {
+    | |____________________________^
+help: there is an associated function `compile` with a similar name
+   --> rust/endo/src/ironhorse_delivery.rs:156:5
+    |
+156 |     pub fn compile(scripts: &[(&str, &str)], tag: u32) -> Result<Self, Error> {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0599]: no function or associated item named `new_cursor_publication` found for struct `MemoryStore` in the current scope
+    --> cursor-admission.rs:11:32
+     |
+  11 |     let _memory = MemoryStore::new_cursor_publication();
+     |                                ^^^^^^^^^^^^^^^^^^^^^^ function or associated item not found in `MemoryStore`
+     |
+note: if you're trying to build a new `MemoryStore` consider using one of the following associated functions:
+      MemoryStore::new
+      MemoryStore::new_mutable_publication
+    --> rust/engine/ironhorse-snapshot/src/store.rs:3236:5
+     |
+3236 |     pub fn new() -> MemoryStore {
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+3242 |     pub fn new_mutable_publication() -> Self {
+     |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+help: there is an associated function `new_mutable_publication` with a similar name
+     |
+  11 -     let _memory = MemoryStore::new_cursor_publication();
+  11 +     let _memory = MemoryStore::new_mutable_publication();
+     |
+
+error[E0599]: no function or associated item named `create_cursor_publication` found for struct `SqliteHeapStore` in the current scope
+   --> cursor-admission.rs:13:37
+    |
+ 13 |     let _created = SqliteHeapStore::create_cursor_publication(path, p.profile());
+    |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^ function or associated item not found in `SqliteHeapStore`
+    |
+note: if you're trying to build a new `SqliteHeapStore` consider using one of the following associated functions:
+      SqliteHeapStore::open
+      SqliteHeapStore::open_in_memory
+      SqliteHeapStore::open_publication
+      SqliteHeapStore::open_trial_maps
+      and 4 others
+   --> rust/endo/ironhorse-store-sqlite/src/lib.rs:350:5
+    |
+350 |       pub fn open(path: impl AsRef<Path>) -> Result<SqliteHeapStore, StoreError> {
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+357 |       pub fn open_in_memory() -> Result<SqliteHeapStore, StoreError> {
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+364 | /     pub fn open_publication(
+365 | |         path: impl AsRef<Path>,
+366 | |         profile: PublicationProfile,
+367 | |     ) -> Result<Self, StoreError> {
+    | |_________________________________^
+...
+373 |       pub fn open_trial_maps(path: impl AsRef<Path>) -> Result<Self, StoreError> {
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+help: there is an associated function `create_mutable_publication` with a similar name
+    |
+ 13 -     let _created = SqliteHeapStore::create_cursor_publication(path, p.profile());
+ 13 +     let _created = SqliteHeapStore::create_mutable_publication(path, p.profile());
+    |
+
+error[E0599]: no function or associated item named `open_cursor_publication` found for struct `SqliteHeapStore` in the current scope
+   --> cursor-admission.rs:14:38
+    |
+ 14 |     let _restored = SqliteHeapStore::open_cursor_publication(path, p.profile());
+    |                                      ^^^^^^^^^^^^^^^^^^^^^^^ function or associated item not found in `SqliteHeapStore`
+    |
+note: if you're trying to build a new `SqliteHeapStore` consider using one of the following associated functions:
+      SqliteHeapStore::open
+      SqliteHeapStore::open_in_memory
+      SqliteHeapStore::open_publication
+      SqliteHeapStore::open_trial_maps
+      and 4 others
+   --> rust/endo/ironhorse-store-sqlite/src/lib.rs:350:5
+    |
+350 |       pub fn open(path: impl AsRef<Path>) -> Result<SqliteHeapStore, StoreError> {
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+357 |       pub fn open_in_memory() -> Result<SqliteHeapStore, StoreError> {
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+364 | /     pub fn open_publication(
+365 | |         path: impl AsRef<Path>,
+366 | |         profile: PublicationProfile,
+367 | |     ) -> Result<Self, StoreError> {
+    | |_________________________________^
+...
+373 |       pub fn open_trial_maps(path: impl AsRef<Path>) -> Result<Self, StoreError> {
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+help: there is an associated function `open_publication` with a similar name
+    |
+ 14 -     let _restored = SqliteHeapStore::open_cursor_publication(path, p.profile());
+ 14 +     let _restored = SqliteHeapStore::open_publication(path, p.profile());
+    |
+
+error: aborting due to 4 previous errors
+
+For more information about this error, try `rustc --explain E0599`.

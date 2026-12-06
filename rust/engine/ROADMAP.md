@@ -40,6 +40,9 @@ The [primitive edit profile](spec/registries/native-map-point-publication.md) no
 publication, rollback and reattachment on the memory and SQLite backends.
 The [recovery controls](targets/native/evidence/m3/README.md#reconstruction-follow-up)
 cover replay failure and A's suspended continuation.
+The [live cursor packet](spec/registries/native-map-cursor-publication.md) and
+[seven guest controls](targets/native/fixtures/native-map-cursor/README.md)
+are ready for the next implementation.
 Extend the cold matrix to live iterators, identity keys, committed pins and exact tracing
 while keeping the older readers available.
 Track the upstream global Proxy setter failure separately in the
