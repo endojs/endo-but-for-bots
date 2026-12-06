@@ -108,13 +108,26 @@
         "harness"
       ],
       "baseline": "missing"
+    },
+    "A2-child-delivery": {
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1"
+      ],
+      "areas": [
+        "child_delivery"
+      ],
+      "baseline": "missing"
     }
   },
   "reverse_requirements": {
     "IH-AOT-RESTORE-1": [
       "R3-verified-bytes",
       "R3-cold-body",
-      "F1-inverse-compatibility"
+      "F1-inverse-compatibility",
+      "A2-child-delivery"
     ],
     "IH-RSM-FRAME-1": [
       "R3-pending-finally",
@@ -125,11 +138,13 @@
     "IH-RSM-FUEL-1": [
       "R2-proxy-and-adoption",
       "F1-crash-matrix",
-      "F1-resume-job-short"
+      "F1-resume-job-short",
+      "A2-child-delivery"
     ],
     "IH-RSM-HOME-1": [
       "R3-pending-finally",
-      "R3-cold-body"
+      "R3-cold-body",
+      "A2-child-delivery"
     ],
     "IH-RSM-JOBS-1": [
       "R3-pending-finally",
@@ -139,6 +154,9 @@
     ],
     "IH-RSM-PROXY-1": [
       "R2-proxy-and-adoption"
+    ],
+    "IH-AOT-AUTHORITY-1": [
+      "A2-child-delivery"
     ]
   },
   "areas": {
@@ -207,6 +225,14 @@
       "ironhorse-vm/src/interp/gc.rs",
       "ironhorse-vm/src/interp/natives/collection.rs",
       "ironhorse-snapshot/src/stored_slots.rs"
+    ],
+    "child_delivery": [
+      "../endo/tests/native_aot_child_delivery.rs",
+      "ironhorse-vm/src/interp/delivery.rs",
+      "ironhorse-vm/src/interp/natives/compartment.rs",
+      "ironhorse-vm/src/interp/persist.rs",
+      "ironhorse-vm/src/interp/shared_persist.rs",
+      "spec/registries/native-aot-child-delivery.md"
     ]
   },
   "reverse_areas": {
@@ -252,6 +278,9 @@
     "durable_map": [
       "R3-cold-body",
       "F1-crash-matrix"
+    ],
+    "child_delivery": [
+      "A2-child-delivery"
     ]
   },
   "activation_inputs": [

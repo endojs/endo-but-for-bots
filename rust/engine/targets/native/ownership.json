@@ -1394,8 +1394,12 @@
       "owner": "ironhorse-vm",
       "requirements": [
         "IH-ACC-PROFILE-1",
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-RESTORE-1",
         "IH-DLV-IDENTITY-1",
-        "IH-DLV-ORDER-1"
+        "IH-DLV-ORDER-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/interp/natives/dispatch.rs": {
@@ -1647,15 +1651,15 @@
         "IH-ARR-SOURCE-1",
         "IH-DLV-IDENTITY-1",
         "IH-DLV-ROLLBACK-1",
+        "IH-DLV-STAGE-1",
+        "IH-DLV-WORK-1",
         "IH-MAP-ITER-1",
         "IH-RSM-FRAME-1",
         "IH-RSM-FUEL-1",
         "IH-RSM-HOME-1",
         "IH-RSM-JOBS-1",
         "IH-RSM-PROXY-1",
-        "IH-U8H-RESUME-1",
-        "IH-DLV-STAGE-1",
-        "IH-DLV-WORK-1"
+        "IH-U8H-RESUME-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/interp/snapshot_rows.rs": {
@@ -2292,6 +2296,16 @@
         "IH-WAKE-RELEASE-1"
       ]
     },
+    "rust/endo/tests/native_aot_child_delivery.rs": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1"
+      ],
+      "scope": "retained-review"
+    },
     "rust/endo/tests/native_aot_rooted_ordinary.rs": {
       "owner": "IronHorse M5 review",
       "requirements": [
@@ -2616,6 +2630,16 @@
         "IH-RSM-HOME-1",
         "IH-RSM-JOBS-1",
         "IH-RSM-PROXY-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/spec/registries/native-aot-child-delivery.md": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1"
       ],
       "scope": "retained-review"
     },
@@ -3256,6 +3280,7 @@
     "rust/engine/targets/native/recipes/native-compartment-restart-trial.json": {
       "owner": "IronHorse M5 review",
       "requirements": [
+        "IH-AOT-AUTHORITY-1",
         "IH-AOT-RESTORE-1",
         "IH-RSM-FRAME-1",
         "IH-RSM-FUEL-1",
