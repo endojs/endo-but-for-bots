@@ -157,6 +157,7 @@ impl Initializer {
 // delta. Each replayed dispatch may additionally select a point record.
 const MUTABLE_GROUP_WORK: u128 = 4 * 1024 * 1024 + 96 * 1024;
 const MUTABLE_POINT_WORK: u128 = 512;
+const SORT_DOMAIN: &str = "IH-M3-S1";
 
 /// An immutable catalog built by the trusted fixture owner before boot.
 pub struct Program {
@@ -164,12 +165,18 @@ pub struct Program {
     initializer: Option<Initializer>,
     entries: BTreeMap<String, Entry>,
     tag: u32,
+    sort_s1: bool,
     identity: PublicationProfile,
 }
 
 impl Program {
     pub fn compile(scripts: &[(&str, &str)], tag: u32) -> Result<Self, Error> {
         Self::compile_for_schedule(scripts, tag, env!("IH_M3_SCHEDULE"))
+    }
+
+    /// Compile an ordinary delivery catalog with the experimental S1 sort schedule.
+    pub fn compile_sort(scripts: &[(&str, &str)], tag: u32) -> Result<Self, Error> {
+        Self::compile_profile(scripts, tag, env!("IH_M3_SCHEDULE"), None, true)
     }
 
     /// Compile a separate M4P1 catalog and its private, one-time initializer.
@@ -183,6 +190,7 @@ impl Program {
             tag,
             env!("IH_M3_SCHEDULE"),
             Some(Initializer::Indexed(Entry::compile(initializer)?)),
+            false,
         )
     }
 
@@ -198,6 +206,7 @@ impl Program {
             tag,
             env!("IH_M3_SCHEDULE"),
             Some(Initializer::Mutable(Entry::compile(initializer)?)),
+            false,
         )
     }
 
@@ -212,6 +221,7 @@ impl Program {
             tag,
             env!("IH_M3_SCHEDULE"),
             Some(Initializer::Cursor(Entry::compile(initializer)?)),
+            false,
         )
     }
 
@@ -227,6 +237,7 @@ impl Program {
             tag,
             env!("IH_M3_SCHEDULE"),
             Some(Initializer::Reference(Entry::compile(initializer)?)),
+            false,
         )
     }
 
@@ -247,7 +258,7 @@ impl Program {
         tag: u32,
         schedule: &str,
     ) -> Result<Self, Error> {
-        Self::compile_profile(scripts, tag, schedule, None)
+        Self::compile_profile(scripts, tag, schedule, None, false)
     }
 
     fn compile_profile(
@@ -255,6 +266,7 @@ impl Program {
         tag: u32,
         schedule: &str,
         initializer: Option<Initializer>,
+        sort_s1: bool,
     ) -> Result<Self, Error> {
         let boot = Entry::compile("lockdown();")?;
         let mut entries = BTreeMap::new();
@@ -266,6 +278,13 @@ impl Program {
         }
         let mut hash = Sha256::new();
         hash.update(b"IH-M3-1/strict-Script/lockdown/no-compiler/emit-u32/16.16-floor");
+        if sort_s1 {
+            field(&mut hash, SORT_DOMAIN.as_bytes());
+            field(
+                &mut hash,
+                include_bytes!("../../engine/spec/registries/native-sort-s1.md"),
+            );
+        }
         if let Some(seed) = &initializer {
             hash.update(seed.domain().as_bytes());
             if matches!(seed, Initializer::Reference(_)) {
@@ -342,6 +361,7 @@ impl Program {
             initializer,
             entries,
             tag,
+            sort_s1,
             identity: hash.finalize().into(),
         })
     }
@@ -375,10 +395,13 @@ impl Program {
     }
 
     fn signature(&self, profile: PublicationProfile) -> Signature {
-        let domain = self
-            .initializer
-            .as_ref()
-            .map_or("IH-M3-1", Initializer::domain);
+        let domain = if self.sort_s1 {
+            SORT_DOMAIN
+        } else {
+            self.initializer
+                .as_ref()
+                .map_or("IH-M3-1", Initializer::domain)
+        };
         Signature::new(format!("{domain}/{}", hex::encode(profile)))
     }
 
@@ -494,6 +517,7 @@ enum ExecuteError {
 fn execute(
     session: &mut StoreSession,
     indexed: bool,
+    sort_s1: bool,
     entry: &Entry,
     limits: DeliveryLimits,
     control: DeliveryControl,
@@ -506,7 +530,13 @@ fn execute(
     } else {
         let vm = session.machine_mut();
         vm.relink_native_delivery(&entry.code, &names)
-            .and_then(|code| vm.run_native_delivery_controlled(code.into(), limits, control))
+            .and_then(|code| {
+                if sort_s1 {
+                    vm.run_sort_delivery_controlled(code.into(), limits, control)
+                } else {
+                    vm.run_native_delivery_controlled(code.into(), limits, control)
+                }
+            })
     };
     match execution {
         Err(DeliveryError::DispatchLimit { .. }) => Err(Error::Engine("dispatch bound exceeded")),
@@ -893,6 +923,7 @@ impl<S: HeapStore> DeliveryMachine<S> {
             let replay = execute(
                 &mut session,
                 self.attach.is_some(),
+                self.program.sort_s1,
                 &self.program.entries[&step.name],
                 step.limits,
                 DeliveryControl {
@@ -973,6 +1004,7 @@ impl<S: HeapStore> DeliveryMachine<S> {
         let outcome = match execute(
             self.session.as_mut().unwrap(),
             self.attach.is_some(),
+            self.program.sort_s1,
             entry,
             limits,
             control,

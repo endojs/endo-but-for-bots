@@ -22,7 +22,10 @@ DELIVERY_GENERATED = {
         "ses_boot", "worker_bootstrap", "archive_text_endowments", "daemon_bootstrap",
     )
 }
+SORT_ORACLE = "rust/engine/targets/native/fixtures/native-sort-s1/oracle.rs"
 BOUNDARY_CASES = {
+    "sort_s1::price_matrix", "sort_s1::observable_coercions",
+    "sort_s1::profile_isolation", "sort_s1::staged_sort_replay",
     "interruption_and_restore_failures",
     "write_and_restore_failures",
     "recovery_read_failure_preserves_both_causes",
@@ -37,6 +40,9 @@ BOUNDARY_CASES = {
     "relink_admission::a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation",
 }
 DELIVERY_CASES = BOUNDARY_CASES | {
+    "interp::natives::array::sort_s1_tests::interruption_points",
+    "interp::natives::array::sort_s1_tests::native_prices",
+    "interp::natives::array::sort_s1_tests::scratch_lifetime",
     "ironhorse_delivery::tests::failed_authoritative_restore_blocks_work",
     "interp::delivery::q1::q1_publication_refuses_each_in_flight_boundary",
     "ironhorse_delivery::tests::changed_charging_points_refuse_restore_with_identical_weights",
@@ -264,6 +270,17 @@ def write_json(path, value):
 def digest(path):
     with path.open("rb") as source:
         return hashlib.file_digest(source, "sha256").hexdigest()
+
+
+def audit_sort_packet():
+    directory = (ROOT / SORT_ORACLE).parent
+    for manifest, paths in (
+        ("packet.sha256", ["interface.md", "../../../../spec/registries/native-sort-s1.md"]),
+        ("submission.sha256", ["oracle.rs"]),
+    ):
+        expected = [f"{digest(directory / path)}  {path}" for path in paths]
+        require((directory / manifest).read_text().splitlines() == expected,
+                f"S1 frozen input changed: {manifest}")
 
 
 def current_sources():
@@ -513,6 +530,8 @@ def audit_witnesses(recipe, mode):
                     module = name.split("::")[0]
                     expected.update(target_source=target, helpers=[target],
                                     source=f"rust/endo/tests/ironhorse_delivery/{module}.rs")
+                    if module == "sort_s1":
+                        expected["helpers"].append(SORT_ORACLE)
                 require(witness == expected, f"{name}: delivery boundary configuration changed")
             elif witness["package"] == "endo":
                 helpers = [] if name == "harden_with_prefix" else [
@@ -527,6 +546,16 @@ def audit_witnesses(recipe, mode):
                         and witness["lock"] == "Cargo.lock"
                         and witness.get("helpers", []) == helpers,
                         f"{name}: Endo delivery configuration changed")
+            if name.startswith("interp::natives::array::sort_s1_tests::"):
+                require(witness == {
+                    "case": name, "kind": "lib", "cwd": "rust/engine",
+                    "source": f"{VM}/tests/fixtures/sort_s1.rs",
+                    "helpers": [f"{VM}/src/interp/{path}" for path in
+                                ("natives/array.rs", "coerce.rs", "delivery.rs")],
+                    "target_source": f"{VM}/src/lib.rs", "manifest": "rust/engine/Cargo.toml",
+                    "lock": "rust/engine/Cargo.lock", "package": "ironhorse-vm",
+                    "features": ["consensus", "native-view-harden"], "suite": "ironhorse_vm",
+                }, f"{name}: S1 interruption configuration changed")
             if witness["package"] == "ironhorse-vm":
                 require(witness["features"] == ["consensus", "native-view-harden"],
                         f"{name}: VM delivery configuration changed")
@@ -703,6 +732,7 @@ def native_recipe():
 
 
 def load(witness_modes=MODES):
+    audit_sort_packet()
     inventory = read_json(NATIVE / "ownership.json")
     recipe = native_recipe()
     audit_inventory(inventory, current_sources())

@@ -180,23 +180,21 @@ impl Interp {
     /// `ToPrimitive` machinery; null and undefined are allowed here because
     /// this helper is also used for ordinary arguments.
     pub(super) fn to_string_units(&mut self, code: &[u8], value: Slot) -> Result<Vec<u16>, Step> {
-        let primitive = if value.kind == Kind::Reference {
-            self.to_primitive(code, value, true)?
-        } else {
-            value
-        };
-        if primitive.kind == Kind::Symbol {
-            return Err(self.catchable_type_error_msg("cannot coerce symbol to string".into()));
-        }
-        if let Payload::String(off) = primitive.value {
-            return Ok(self.str_units(off));
-        }
+        let primitive = self.to_string_primitive(code, value)?;
         Ok(self.to_string_units_metered(primitive))
     }
 
     /// ECMAScript `ToString`, retaining the resulting primitive as a String
     /// slot so callers can pass it to user code without a lossy text roundtrip.
     pub(super) fn to_string_slot(&mut self, code: &[u8], value: Slot) -> Result<Slot, Step> {
+        let primitive = self.to_string_primitive(code, value)?;
+        Ok(self.to_string_slot_metered(primitive))
+    }
+
+    /// The observable part of `ToString` shared by the String renderers.
+    /// Sort also uses this boundary to meter decoding before accessing the
+    /// payload of a String returned by a coercion hook.
+    pub(super) fn to_string_primitive(&mut self, code: &[u8], value: Slot) -> Result<Slot, Step> {
         let primitive = if value.kind == Kind::Reference {
             self.to_primitive(code, value, true)?
         } else {
@@ -205,7 +203,7 @@ impl Interp {
         if primitive.kind == Kind::Symbol {
             return Err(self.catchable_type_error_msg("cannot coerce symbol to string".into()));
         }
-        Ok(self.to_string_slot_metered(primitive))
+        Ok(primitive)
     }
 
     /// `? ToPropertyKey(key)` reduced to the canonical property-key VALUE (a

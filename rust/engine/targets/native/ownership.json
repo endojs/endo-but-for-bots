@@ -1807,7 +1807,7 @@
       ]
     },
     "rust/endo/tests/ironhorse_delivery/sort_s1.rs": {
-      "scope": "prospective-source",
+      "scope": "retained-review",
       "owner": "M3 native sort trial",
       "requirements": [
         "IH-ACC-PROFILE-1",
@@ -2005,7 +2005,7 @@
       ]
     },
     "rust/engine/ironhorse-vm/tests/fixtures/sort_s1.rs": {
-      "scope": "prospective-source",
+      "scope": "retained-review",
       "owner": "M3 sort interruption",
       "requirements": [
         "IH-ACC-RECEIPT-1",

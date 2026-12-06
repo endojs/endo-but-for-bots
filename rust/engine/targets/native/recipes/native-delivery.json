@@ -213,6 +213,66 @@
       "suite": "ironhorse_vm",
       "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
     },
+    "interp::natives::array::sort_s1_tests::interruption_points": {
+      "case": "interp::natives::array::sort_s1_tests::interruption_points",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/natives/array.rs",
+        "rust/engine/ironhorse-vm/src/interp/coerce.rs",
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/fixtures/sort_s1.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "interp::natives::array::sort_s1_tests::native_prices": {
+      "case": "interp::natives::array::sort_s1_tests::native_prices",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/natives/array.rs",
+        "rust/engine/ironhorse-vm/src/interp/coerce.rs",
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/fixtures/sort_s1.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "interp::natives::array::sort_s1_tests::scratch_lifetime": {
+      "case": "interp::natives::array::sort_s1_tests::scratch_lifetime",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/natives/array.rs",
+        "rust/engine/ironhorse-vm/src/interp/coerce.rs",
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/fixtures/sort_s1.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
     "interruption_and_restore_failures": {
       "case": "interruption_and_restore_failures",
       "features": [
@@ -544,6 +604,70 @@
       "source": "rust/engine/ironhorse-vm/tests/native_delivery.rs",
       "suite": "native_delivery"
     },
+    "sort_s1::observable_coercions": {
+      "case": "sort_s1::observable_coercions",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery_boundaries.rs",
+        "rust/engine/targets/native/fixtures/native-sort-s1/oracle.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/sort_s1.rs",
+      "suite": "ironhorse_delivery_boundaries",
+      "target_source": "rust/endo/tests/ironhorse_delivery_boundaries.rs"
+    },
+    "sort_s1::price_matrix": {
+      "case": "sort_s1::price_matrix",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery_boundaries.rs",
+        "rust/engine/targets/native/fixtures/native-sort-s1/oracle.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/sort_s1.rs",
+      "suite": "ironhorse_delivery_boundaries",
+      "target_source": "rust/endo/tests/ironhorse_delivery_boundaries.rs"
+    },
+    "sort_s1::profile_isolation": {
+      "case": "sort_s1::profile_isolation",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery_boundaries.rs",
+        "rust/engine/targets/native/fixtures/native-sort-s1/oracle.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/sort_s1.rs",
+      "suite": "ironhorse_delivery_boundaries",
+      "target_source": "rust/endo/tests/ironhorse_delivery_boundaries.rs"
+    },
+    "sort_s1::staged_sort_replay": {
+      "case": "sort_s1::staged_sort_replay",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery_boundaries.rs",
+        "rust/engine/targets/native/fixtures/native-sort-s1/oracle.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/sort_s1.rs",
+      "suite": "ironhorse_delivery_boundaries",
+      "target_source": "rust/endo/tests/ironhorse_delivery_boundaries.rs"
+    },
     "sqlite_late_failure_then_lost_publication_and_disposition_replies": {
       "case": "sqlite_late_failure_then_lost_publication_and_disposition_replies",
       "features": [
@@ -624,7 +748,8 @@
         "accounting_and_identity",
         "input_admission_and_operational_stops_leave_the_machine_untouched",
         "native_relink_slot_refusal_is_admission_before_guest_execution",
-        "ironhorse_delivery::tests::changed_charging_points_refuse_restore_with_identical_weights"
+        "ironhorse_delivery::tests::changed_charging_points_refuse_restore_with_identical_weights",
+        "sort_s1::profile_isolation"
       ],
       "node": "native-delivery-accounting",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -641,7 +766,12 @@
         "slot_exhaustion_uses_the_slot_limit_and_bypasses_guest_handlers",
         "matched_emit::matched_emit_margins_survive_memory_resume",
         "matched_emit::matched_emit_margins_survive_sqlite_reopen",
-        "q1_unpublished_replay"
+        "q1_unpublished_replay",
+        "sort_s1::price_matrix",
+        "sort_s1::observable_coercions",
+        "interp::natives::array::sort_s1_tests::interruption_points",
+        "interp::natives::array::sort_s1_tests::scratch_lifetime",
+        "interp::natives::array::sort_s1_tests::native_prices"
       ],
       "node": "native-delivery-accounting",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -671,7 +801,8 @@
         "ambiguous_submission",
         "input_admission_and_operational_stops_leave_the_machine_untouched",
         "ironhorse_delivery::tests::replay_detects_a_changed_receipt_or_effect",
-        "ironhorse_delivery::tests::changed_charging_points_refuse_restore_with_identical_weights"
+        "ironhorse_delivery::tests::changed_charging_points_refuse_restore_with_identical_weights",
+        "sort_s1::profile_isolation"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -683,7 +814,8 @@
         "silent_finalizers_and_pending_await_are_quiescent",
         "a_throw_from_a_jobs_custom_capability_does_not_stop_later_jobs",
         "interp::delivery::q1::q1_publication_refuses_each_in_flight_boundary",
-        "q1_unpublished_replay"
+        "q1_unpublished_replay",
+        "sort_s1::observable_coercions"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -716,7 +848,9 @@
         "recovery_read_failure_preserves_both_causes",
         "ironhorse_delivery::tests::failed_authoritative_restore_blocks_work",
         "interruption_and_restore_failures",
-        "write_and_restore_failures"
+        "write_and_restore_failures",
+        "sort_s1::price_matrix",
+        "sort_s1::staged_sort_replay"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -731,7 +865,8 @@
         "crash_recovery",
         "recovery_read_failure_preserves_both_causes",
         "ironhorse_delivery::tests::failed_authoritative_restore_blocks_work",
-        "interruption_and_restore_failures"
+        "interruption_and_restore_failures",
+        "sort_s1::staged_sort_replay"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -751,7 +886,12 @@
         "q1_unpublished_replay",
         "crash_recovery",
         "recovery_read_failure_preserves_both_causes",
-        "ironhorse_delivery::tests::failed_authoritative_restore_blocks_work"
+        "ironhorse_delivery::tests::failed_authoritative_restore_blocks_work",
+        "sort_s1::price_matrix",
+        "sort_s1::staged_sort_replay",
+        "interp::natives::array::sort_s1_tests::interruption_points",
+        "interp::natives::array::sort_s1_tests::scratch_lifetime",
+        "interp::natives::array::sort_s1_tests::native_prices"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."

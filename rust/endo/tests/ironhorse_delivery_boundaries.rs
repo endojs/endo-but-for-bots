@@ -696,6 +696,8 @@ fn reject_commit_proof_with_missing_batch() {
 mod matched_emit;
 #[path = "ironhorse_delivery/relink_admission.rs"]
 mod relink_admission;
+#[path = "ironhorse_delivery/sort_s1.rs"]
+mod sort_s1;
 
 #[cfg(feature = "publication-test-hooks")]
 #[path = "ironhorse_delivery/boundary.rs"]

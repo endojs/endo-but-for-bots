@@ -1,6 +1,57 @@
 //! Array construction, async drivers, iteration, and native array algorithms.
 use super::super::*;
 
+const SORT_S1_BLOCK: usize = 1_024;
+const SORT_S1_SLOT_BYTES: usize = 24;
+const SORT_S1_UNIT_BYTES: usize = 2;
+
+#[cfg(all(test, feature = "deterministic-math"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SortS1Event {
+    Check {
+        site: &'static str,
+        raw: u128,
+        passed: bool,
+    },
+    Reserve {
+        site: &'static str,
+        bytes: usize,
+        outstanding: usize,
+        admitted: bool,
+    },
+    Work {
+        site: &'static str,
+        count: usize,
+    },
+    Release {
+        outstanding: usize,
+    },
+}
+
+#[cfg(all(test, feature = "deterministic-math"))]
+type SortS1Observer = Box<dyn FnMut(SortS1Event)>;
+
+#[cfg(all(test, feature = "deterministic-math"))]
+thread_local! {
+    static SORT_S1_OBSERVER: std::cell::RefCell<Option<SortS1Observer>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+macro_rules! observe_sort_s1 {
+    ($event:expr) => {
+        #[cfg(all(test, feature = "deterministic-math"))]
+        SORT_S1_OBSERVER.with(|observer| {
+            if let Some(observer) = observer.borrow_mut().as_mut() {
+                observer($event);
+            }
+        });
+    };
+}
+
+#[cfg(all(test, feature = "deterministic-math"))]
+#[path = "../../../tests/fixtures/sort_s1.rs"]
+mod sort_s1_tests;
+
 /// One source array of the generic `FlattenIntoArray` walk: where its read
 /// stands, its remaining depth, and the value it was read as (the receiver of
 /// its `flatMap` callback when it is the outermost one).
@@ -4259,6 +4310,141 @@ impl Interp {
         }
     }
 
+    fn sort_s1_check(&mut self, _site: &'static str, count: usize) -> Result<(), Step> {
+        let checked = self.charge_builtin_work(count as u64);
+        observe_sort_s1!(SortS1Event::Check {
+            site: _site,
+            raw: self.meter.delivery.as_ref().unwrap().raw,
+            passed: checked.is_ok(),
+        });
+        checked?;
+        Ok(())
+    }
+
+    fn sort_s1_scratch(&self) -> usize {
+        self.meter.delivery.as_ref().unwrap().sort_scratch
+    }
+
+    fn sort_s1_release(&mut self, outstanding: usize) {
+        let scratch = &mut self.meter.delivery.as_mut().unwrap().sort_scratch;
+        debug_assert!(outstanding <= *scratch);
+        if outstanding != *scratch {
+            *scratch = outstanding;
+            observe_sort_s1!(SortS1Event::Release { outstanding });
+        }
+    }
+
+    /// Check S1's independent outstanding scratch budget. The caller has
+    /// already settled its fuel check and owns the reservation's lifetime.
+    fn sort_s1_reserve<T>(
+        &mut self,
+        _site: &'static str,
+        capacity: usize,
+        element_bytes: usize,
+    ) -> Result<Vec<T>, Step> {
+        let heap_limit = || Step::Host(Halt::HeapExhausted);
+        let bytes = capacity.checked_mul(element_bytes).ok_or_else(heap_limit)?;
+        let outstanding = self.sort_s1_scratch();
+        let next = outstanding.checked_add(bytes).ok_or_else(heap_limit)?;
+        let admitted = next <= self.chunks.ceiling();
+        observe_sort_s1!(SortS1Event::Reserve {
+            site: _site,
+            bytes,
+            outstanding,
+            admitted,
+        });
+        if !admitted {
+            return Err(heap_limit());
+        }
+        let buffer = Self::reserved_vec(capacity)?;
+        self.meter.delivery.as_mut().unwrap().sort_scratch = next;
+        Ok(buffer)
+    }
+
+    fn sort_s1_string_units(
+        &mut self,
+        code: &[u8],
+        value: Slot,
+        site: &'static str,
+    ) -> Result<Vec<u16>, Step> {
+        observe_sort_s1!(SortS1Event::Work {
+            site: if site == "left-decode" {
+                "left-coercion"
+            } else {
+                "right-coercion"
+            },
+            count: 1
+        });
+        let primitive = self.to_string_primitive(code, value)?;
+        let Payload::String(off) = primitive.value else {
+            return Ok(self.to_string_units_metered(primitive));
+        };
+        let len = self.str_len(off);
+        self.sort_s1_check(site, len)?;
+        let mut units = self.sort_s1_reserve(site, len, SORT_S1_UNIT_BYTES)?;
+        for start in (0..len).step_by(SORT_S1_BLOCK) {
+            if start != 0 {
+                self.sort_s1_check(site, 0)?;
+            }
+            let end = (start + SORT_S1_BLOCK).min(len);
+            let bytes = self
+                .chunks
+                .payload_range(off, start * SORT_S1_UNIT_BYTES..end * SORT_S1_UNIT_BYTES)
+                .expect("range within String payload");
+            units.extend(
+                bytes
+                    .chunks_exact(2)
+                    .map(|b| u16::from_be_bytes([b[0], b[1]])),
+            );
+            observe_sort_s1!(SortS1Event::Work {
+                site,
+                count: end - start
+            });
+        }
+        Ok(units)
+    }
+
+    fn sort_s1_compare_strings(
+        &mut self,
+        code: &[u8],
+        x: Slot,
+        y: Slot,
+    ) -> Result<std::cmp::Ordering, Step> {
+        // Keep the left reservation charged through possible right-hand
+        // guest reentry. Releasing the mark after the scope drops both
+        // buffers also handles guest throws and ordinary host halts.
+        let mark = self.sort_s1_scratch();
+        let result = (|| {
+            let left = self.sort_s1_string_units(code, x, "left-decode")?;
+            let right = self.sort_s1_string_units(code, y, "right-decode")?;
+            let pairs = left.len().min(right.len());
+            self.sort_s1_check("pairs", pairs)?;
+            for (block, (left, right)) in left[..pairs]
+                .chunks(SORT_S1_BLOCK)
+                .zip(right[..pairs].chunks(SORT_S1_BLOCK))
+                .enumerate()
+            {
+                if block != 0 {
+                    self.sort_s1_check("pairs", 0)?;
+                }
+                let difference = left.iter().zip(right).enumerate().find_map(|(i, (x, y))| {
+                    let ordering = x.cmp(y);
+                    (ordering != std::cmp::Ordering::Equal).then_some((i, ordering))
+                });
+                observe_sort_s1!(SortS1Event::Work {
+                    site: "pairs",
+                    count: difference.map_or(left.len(), |(i, _)| i + 1),
+                });
+                if let Some((_, ordering)) = difference {
+                    return Ok(ordering);
+                }
+            }
+            Ok(left.len().cmp(&right.len()))
+        })();
+        self.sort_s1_release(mark);
+        result
+    }
+
     /// `CompareArrayElements(x, y, comparator)`. Undefined values sort after
     /// every defined value without invoking the guest comparator. The default
     /// ordering compares the UTF-16 code-unit sequences produced by `ToString`;
@@ -4270,7 +4456,15 @@ impl Interp {
         comparator: Slot,
         x: Slot,
         y: Slot,
+        s1: bool,
     ) -> Result<std::cmp::Ordering, Step> {
+        if s1 {
+            self.sort_s1_check("dispatch", 1)?;
+            observe_sort_s1!(SortS1Event::Work {
+                site: "dispatch",
+                count: 1
+            });
+        }
         if x.kind == Kind::Undefined {
             return Ok(if y.kind == Kind::Undefined {
                 std::cmp::Ordering::Equal
@@ -4282,6 +4476,10 @@ impl Interp {
             return Ok(std::cmp::Ordering::Less);
         }
         if comparator.kind != Kind::Undefined {
+            observe_sort_s1!(SortS1Event::Work {
+                site: "comparator",
+                count: 1
+            });
             let result = self.call_any(code, comparator, Slot::undefined(), &[x, y])?;
             let number = self.to_number_f64(code, result)?;
             return Ok(if number < 0.0 {
@@ -4292,6 +4490,9 @@ impl Interp {
                 // `NaN`, +0, and -0 all compare equal.
                 std::cmp::Ordering::Equal
             });
+        }
+        if s1 {
+            return self.sort_s1_compare_strings(code, x, y);
         }
         let x_string = self.to_string_units(code, x)?;
         let y_string = self.to_string_units(code, y)?;
@@ -4306,11 +4507,35 @@ impl Interp {
         code: &[u8],
         comparator: Slot,
         mut values: Vec<Slot>,
+        collected_capacity: usize,
+        s1: bool,
     ) -> Result<Vec<Slot>, Step> {
         if values.len() < 2 {
             return Ok(values);
         }
-        let mut scratch = values.clone();
+        // The collected capacity can exceed the populated length when sort
+        // skips holes. Track each request through the pass swaps so writeback
+        // retains only the reservation of the surviving buffer.
+        let mut values_capacity = collected_capacity;
+        let mut scratch_capacity = values.len();
+        let mut scratch = if s1 {
+            self.sort_s1_check("initial-copy", values.len())?;
+            let mut scratch =
+                self.sort_s1_reserve("initial-copy", values.len(), SORT_S1_SLOT_BYTES)?;
+            for (block, slots) in values.chunks(SORT_S1_BLOCK).enumerate() {
+                if block != 0 {
+                    self.sort_s1_check("initial-copy", 0)?;
+                }
+                scratch.extend_from_slice(slots);
+                observe_sort_s1!(SortS1Event::Work {
+                    site: "initial-copy",
+                    count: slots.len()
+                });
+            }
+            scratch
+        } else {
+            values.clone()
+        };
         let mut width = 1usize;
         while width < values.len() {
             let mut start = 0usize;
@@ -4319,35 +4544,64 @@ impl Interp {
                 let end = middle.saturating_add(width).min(values.len());
                 let (mut left, mut right, mut out) = (start, middle, start);
                 while left < middle && right < end {
-                    let ordering =
-                        self.array_compare_elements(code, comparator, values[left], values[right])?;
+                    let ordering = self.array_compare_elements(
+                        code,
+                        comparator,
+                        values[left],
+                        values[right],
+                        s1,
+                    )?;
                     if ordering == std::cmp::Ordering::Greater {
-                        scratch[out] = values[right];
+                        self.array_sort_move(s1, &mut scratch[out], values[right])?;
                         right += 1;
                     } else {
                         // Choosing the left item on equality preserves the
                         // relative order mandated for a stable sort.
-                        scratch[out] = values[left];
+                        self.array_sort_move(s1, &mut scratch[out], values[left])?;
                         left += 1;
                     }
                     out += 1;
                 }
                 while left < middle {
-                    scratch[out] = values[left];
+                    self.array_sort_move(s1, &mut scratch[out], values[left])?;
                     left += 1;
                     out += 1;
                 }
                 while right < end {
-                    scratch[out] = values[right];
+                    self.array_sort_move(s1, &mut scratch[out], values[right])?;
                     right += 1;
                     out += 1;
                 }
                 start = end;
             }
             std::mem::swap(&mut values, &mut scratch);
+            std::mem::swap(&mut values_capacity, &mut scratch_capacity);
             width = width.saturating_mul(2);
         }
+        drop(scratch);
+        if s1 {
+            self.sort_s1_release(self.sort_s1_scratch() - scratch_capacity * SORT_S1_SLOT_BYTES);
+        }
         Ok(values)
+    }
+
+    fn array_sort_move(
+        &mut self,
+        s1: bool,
+        destination: &mut Slot,
+        value: Slot,
+    ) -> Result<(), Step> {
+        if s1 {
+            self.sort_s1_check("move", 1)?;
+        }
+        *destination = value;
+        if s1 {
+            observe_sort_s1!(SortS1Event::Work {
+                site: "move",
+                count: 1
+            });
+        }
+        Ok(())
     }
 
     /// Generic `Array.prototype.with`, `toReversed`, and `toSpliced` slow
@@ -4522,6 +4776,32 @@ impl Interp {
         code: &[u8],
         copying: bool,
     ) -> Result<Slot, Step> {
+        let s1 = self
+            .meter
+            .delivery
+            .as_ref()
+            .is_some_and(|delivery| delivery.sort_s1());
+        let mark = if s1 { self.sort_s1_scratch() } else { 0 };
+        #[cfg(all(test, feature = "deterministic-math"))]
+        sort_s1_tests::sample(self);
+        let result = self.array_sort_inner(this, base, argc, code, copying, s1);
+        #[cfg(all(test, feature = "deterministic-math"))]
+        sort_s1_tests::sample(self);
+        if s1 {
+            self.sort_s1_release(mark);
+        }
+        result
+    }
+
+    fn array_sort_inner(
+        &mut self,
+        this: Slot,
+        base: usize,
+        argc: usize,
+        code: &[u8],
+        copying: bool,
+        s1: bool,
+    ) -> Result<Slot, Step> {
         let comparator = if argc > 0 {
             self.stack
                 .get(base + 4)
@@ -4565,14 +4845,19 @@ impl Interp {
             })));
         }
 
-        self.charge_and_check(length * crate::meter::BUILTIN_METERING)?;
-        let mut values = self.reserve_scratch(length as usize)?;
+        let mut values = if s1 {
+            self.sort_s1_check("collect", length as usize)?;
+            self.sort_s1_reserve("collect", length as usize, SORT_S1_SLOT_BYTES)?
+        } else {
+            self.charge_and_check(length * crate::meter::BUILTIN_METERING)?;
+            self.reserve_scratch(length as usize)?
+        };
         for index in 0..length {
             if copying || self.array_generic_has(code, inst, index)? {
                 values.push(self.array_generic_get(code, inst, index)?);
             }
         }
-        let values = self.array_stable_sort(code, comparator, values)?;
+        let values = self.array_stable_sort(code, comparator, values, length as usize, s1)?;
 
         if let Some(result) = result {
             for (index, value) in values.into_iter().enumerate() {

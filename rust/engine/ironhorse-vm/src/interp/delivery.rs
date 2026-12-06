@@ -133,6 +133,8 @@ pub fn delivery_copy_debit(length: u64) -> Option<u64> {
 pub(crate) struct DeliveryRuntime {
     limits: DeliveryLimits,
     control: DeliveryControl,
+    sort_s1: bool,
+    pub(crate) sort_scratch: usize,
     pub(super) dispatch_start: u64,
     pub(crate) raw: u128,
     gross_raw: u128,
@@ -145,10 +147,17 @@ pub(crate) struct DeliveryRuntime {
 }
 
 impl DeliveryRuntime {
-    fn new(limits: DeliveryLimits, control: DeliveryControl, dispatch_start: u64) -> Self {
+    fn new(
+        limits: DeliveryLimits,
+        control: DeliveryControl,
+        dispatch_start: u64,
+        sort_s1: bool,
+    ) -> Self {
         Self {
             limits,
             control,
+            sort_s1,
+            sort_scratch: 0,
             dispatch_start,
             raw: 0,
             gross_raw: 0,
@@ -158,6 +167,10 @@ impl DeliveryRuntime {
             outputs: Vec::new(),
             output_bytes: 0,
         }
+    }
+
+    pub(crate) fn sort_s1(&self) -> bool {
+        self.sort_s1
     }
 
     pub(crate) fn charge(&mut self, raw: u128) {
@@ -392,7 +405,18 @@ impl Interp {
         limits: DeliveryLimits,
         control: DeliveryControl,
     ) -> Result<DeliveryOutcome, DeliveryError> {
-        self.run_native_delivery_core(code, limits, control, None)
+        self.run_native_delivery_core(code, limits, control, None, false)
+    }
+
+    /// Run a standalone delivery under the experimental S1 sort schedule.
+    /// The trusted catalog must bind this schedule to publication and replay.
+    pub fn run_sort_delivery_controlled(
+        &mut self,
+        code: Rc<[u8]>,
+        limits: DeliveryLimits,
+        control: DeliveryControl,
+    ) -> Result<DeliveryOutcome, DeliveryError> {
+        self.run_native_delivery_core(code, limits, control, None, true)
     }
 
     /// Link and run a delivery for the trusted owner of these indexed arenas.
@@ -415,7 +439,7 @@ impl Interp {
             )));
         }
         let code = self.relink_native_delivery_core(bytecode, names, Some(store_fault))?;
-        self.run_native_delivery_core(Rc::from(code), limits, control, Some(store_fault))
+        self.run_native_delivery_core(Rc::from(code), limits, control, Some(store_fault), false)
     }
 
     fn run_native_delivery_core(
@@ -424,6 +448,7 @@ impl Interp {
         limits: DeliveryLimits,
         control: DeliveryControl,
         store_fault: Option<StoreFaultCheck>,
+        sort_s1: bool,
     ) -> Result<DeliveryOutcome, DeliveryError> {
         let refuse = |halt| Err(DeliveryError::Admission(halt));
         if limits.fuel > MAX_FUEL {
@@ -461,6 +486,7 @@ impl Interp {
             limits,
             control,
             self.n_dispatched,
+            sort_s1,
         )));
         self.last_crank_completed = false;
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -680,6 +706,7 @@ mod tests {
             },
             DeliveryControl::default(),
             0,
+            false,
         )
     }
 
