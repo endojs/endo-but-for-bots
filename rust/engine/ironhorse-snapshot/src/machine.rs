@@ -982,6 +982,33 @@ impl StoreSession {
         geometry: ironhorse_vm::NativeCollectionGeometry,
     ) -> Result<Result<ironhorse_vm::DeliveryOutcome, ironhorse_vm::DeliveryError>, StoreError>
     {
+        self.run_indexed_collection_core(store, expected, limits, geometry, None)
+    }
+
+    /// Stage exact collection on a shared native child history bound to this
+    /// catalog. Publication and recovery use the same boundary as standalone
+    /// indexed collection.
+    pub fn run_indexed_child_collection_with_geometry(
+        &mut self,
+        store: &dyn HeapStore,
+        expected: PublicationHead,
+        limits: ironhorse_vm::DeliveryLimits,
+        geometry: ironhorse_vm::NativeCollectionGeometry,
+        catalog: &ironhorse_vm::aot::NativeChildCatalog,
+    ) -> Result<Result<ironhorse_vm::DeliveryOutcome, ironhorse_vm::DeliveryError>, StoreError>
+    {
+        self.run_indexed_collection_core(store, expected, limits, geometry, Some(catalog))
+    }
+
+    fn run_indexed_collection_core(
+        &mut self,
+        store: &dyn HeapStore,
+        expected: PublicationHead,
+        limits: ironhorse_vm::DeliveryLimits,
+        geometry: ironhorse_vm::NativeCollectionGeometry,
+        catalog: Option<&ironhorse_vm::aot::NativeChildCatalog>,
+    ) -> Result<Result<ironhorse_vm::DeliveryOutcome, ironhorse_vm::DeliveryError>, StoreError>
+    {
         use ironhorse_vm::{
             DeliveryCompletion, DeliveryError, DeliveryOutcome, NativeCollectionError,
         };
@@ -1040,12 +1067,22 @@ impl StoreSession {
             .checked_add(1)
             .ok_or(StoreError::Unsupported("collection count exhausted"))?;
         let result = catch_store_fault(|| {
-            Ok(self.interp.collect_native_indexed_with_geometry(
-                authority,
-                manifest.epoch,
-                geometry.limits(limits.fuel),
-                geometry,
-            ))
+            let limits = geometry.limits(limits.fuel);
+            Ok(match catalog {
+                Some(catalog) => self.interp.collect_native_indexed_child_with_geometry(
+                    authority,
+                    manifest.epoch,
+                    limits,
+                    geometry,
+                    catalog,
+                ),
+                None => self.interp.collect_native_indexed_with_geometry(
+                    authority,
+                    manifest.epoch,
+                    limits,
+                    geometry,
+                ),
+            })
         })?;
         let outcome = match result {
             Ok(outcome) => outcome,
@@ -1060,6 +1097,11 @@ impl StoreSession {
                 }));
             }
             Err(NativeCollectionError::Boundary) => return Err(StoreError::MachineNotQuiescent),
+            Err(NativeCollectionError::ChildHistory) => {
+                return Ok(Err(DeliveryError::UnchangedAdmission(
+                    ironhorse_vm::Halt::Refused("delivery:child-history"),
+                )));
+            }
             Err(NativeCollectionError::Attachment) => {
                 return Err(StoreError::Unsupported(
                     "collection backing authority mismatch",
@@ -1113,6 +1155,36 @@ impl StoreSession {
                 .run_indexed_native_notification(authority, limits, control, |payload| {
                     payload.is::<StoreFault>()
                 }))
+        })
+    }
+
+    /// Stage eligible callbacks and their jobs under the shared-child catalog.
+    /// As with ordinary notification, the caller owns publication and rewind.
+    pub fn run_indexed_child_notification(
+        &mut self,
+        limits: ironhorse_vm::DeliveryLimits,
+        control: ironhorse_vm::DeliveryControl,
+        catalog: std::rc::Rc<ironhorse_vm::aot::NativeChildCatalog>,
+    ) -> Result<Result<ironhorse_vm::DeliveryOutcome, ironhorse_vm::DeliveryError>, StoreError>
+    {
+        let Some(authority) = self
+            .tracking
+            .backing_authority
+            .as_ref()
+            .filter(|_| self.tracking.collection_profile.is_some())
+        else {
+            return Err(StoreError::Unsupported(
+                "collection publication session required",
+            ));
+        };
+        catch_store_fault(|| {
+            Ok(self.interp.run_indexed_native_child_notification(
+                authority,
+                limits,
+                control,
+                catalog,
+                |payload| payload.is::<StoreFault>(),
+            ))
         })
     }
 

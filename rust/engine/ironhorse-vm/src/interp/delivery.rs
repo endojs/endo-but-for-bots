@@ -143,7 +143,7 @@ pub fn delivery_copy_debit(length: u64) -> Option<u64> {
 enum DeliveryEntry {
     Script(Rc<[u8]>),
     ChildScript(Rc<[u8]>, Rc<NativeChildCatalog>),
-    Notify,
+    Notify(Option<Rc<NativeChildCatalog>>),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -680,6 +680,29 @@ impl Interp {
         control: DeliveryControl,
         store_fault: StoreFaultCheck,
     ) -> Result<DeliveryOutcome, DeliveryError> {
+        self.run_indexed_notification_core(authority, limits, control, None, store_fault)
+    }
+
+    /// Invoke pending callbacks in a catalog-validated shared child history.
+    pub fn run_indexed_native_child_notification(
+        &mut self,
+        authority: &crate::BackingCommitAuthority,
+        limits: DeliveryLimits,
+        control: DeliveryControl,
+        catalog: Rc<NativeChildCatalog>,
+        store_fault: StoreFaultCheck,
+    ) -> Result<DeliveryOutcome, DeliveryError> {
+        self.run_indexed_notification_core(authority, limits, control, Some(catalog), store_fault)
+    }
+
+    fn run_indexed_notification_core(
+        &mut self,
+        authority: &crate::BackingCommitAuthority,
+        limits: DeliveryLimits,
+        control: DeliveryControl,
+        catalog: Option<Rc<NativeChildCatalog>>,
+        store_fault: StoreFaultCheck,
+    ) -> Result<DeliveryOutcome, DeliveryError> {
         if self.slots.slot_record_residency().is_none()
             || self.check_backing_authority(authority).is_err()
             || !self.is_native_collection_profile()
@@ -688,12 +711,17 @@ impl Interp {
                 "delivery:collection-attachment",
             )));
         }
+        let schedule = if catalog.is_some() {
+            DeliverySchedule::NativeChild
+        } else {
+            DeliverySchedule::Baseline
+        };
         self.run_native_delivery_core(
-            DeliveryEntry::Notify,
+            DeliveryEntry::Notify(catalog),
             limits,
             control,
             Some(store_fault),
-            DeliverySchedule::Baseline,
+            schedule,
         )
     }
 
@@ -716,7 +744,7 @@ impl Interp {
             return refuse(Halt::Refused("delivery:not-quiescent-standalone"));
         }
         let child_catalog = match &entry {
-            DeliveryEntry::ChildScript(_, catalog) => {
+            DeliveryEntry::ChildScript(_, catalog) | DeliveryEntry::Notify(Some(catalog)) => {
                 self.validate_native_child_history(catalog)
                     .map_err(DeliveryError::UnchangedAdmission)?;
                 Some(catalog.clone())
@@ -867,7 +895,7 @@ impl Interp {
                 self.top_level_code = Some(code.clone());
                 (self.dispatch(&code), code)
             }
-            DeliveryEntry::Notify => {
+            DeliveryEntry::Notify(_) => {
                 let code = Rc::from([]);
                 let step = match self.cleanup_finalization_registries(&code) {
                     Ok(()) => Step::Returned,

@@ -22,7 +22,14 @@ macro_rules! gc_root {
     };
     ($emit:ident, $vm:ident, $field:ident, $roots:ident, environments) => {
         $emit! {
-            for realm in $vm.$field.values().filter(|env| env.unhandled_rejection.is_some() || env.owner.as_ref().is_none_or(|owner| owner.strong_count() != 0)) {
+            for realm in $vm.$field.values().filter(|env| {
+                // In the indexed child profile the Compartment's guest edge
+                // already traces its global. Rooting that global through the
+                // lease would keep an unreachable child's state for a sweep.
+                env.unhandled_rejection.is_some()
+                    || ((!$vm.is_native_collection_profile() || env.native_child_id.is_none())
+                        && env.owner.as_ref().is_none_or(|owner| owner.strong_count() != 0))
+            }) {
                 $roots.push(realm.global_obj);
                 $roots.extend(realm.global_props.values().copied());
                 $roots.extend(realm.global_lexicals.values().copied());

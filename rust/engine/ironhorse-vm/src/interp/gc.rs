@@ -2,6 +2,7 @@
 
 use super::{gc_tables, is_promise_resolving_guard, Interp, PromiseJob, ReactionKind};
 
+use crate::aot::NativeChildCatalog;
 use crate::gc::EdgeOrder;
 use crate::trial_map::successor;
 use crate::{BackingCommitAuthority, DeliveryReceipt, GcStats, Payload, SlotArena, SlotIndex};
@@ -50,6 +51,7 @@ pub struct NativeCollectionLimits {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NativeCollectionError {
     Boundary,
+    ChildHistory,
     Attachment,
     Geometry,
     Lookup(successor::Error<Infallible>),
@@ -176,9 +178,38 @@ impl Interp {
         limits: NativeCollectionLimits,
         geometry: NativeCollectionGeometry,
     ) -> Result<NativeCollectionOutcome, NativeCollectionError> {
+        self.collect_native_indexed_core(authority, epoch, limits, geometry, None)
+    }
+
+    /// Collect a shared native child history after checking its catalog binding.
+    pub fn collect_native_indexed_child_with_geometry(
+        &mut self,
+        authority: &BackingCommitAuthority,
+        epoch: u64,
+        limits: NativeCollectionLimits,
+        geometry: NativeCollectionGeometry,
+        catalog: &NativeChildCatalog,
+    ) -> Result<NativeCollectionOutcome, NativeCollectionError> {
+        self.collect_native_indexed_core(authority, epoch, limits, geometry, Some(catalog))
+    }
+
+    fn collect_native_indexed_core(
+        &mut self,
+        authority: &BackingCommitAuthority,
+        epoch: u64,
+        limits: NativeCollectionLimits,
+        geometry: NativeCollectionGeometry,
+        catalog: Option<&NativeChildCatalog>,
+    ) -> Result<NativeCollectionOutcome, NativeCollectionError> {
         use NativeCollectionError as Error;
 
-        if self.gc_failed || self.shared_compartments || !self.is_publication_quiescent() {
+        if self.gc_failed || !self.is_publication_quiescent() {
+            return Err(Error::Boundary);
+        }
+        if let Some(catalog) = catalog {
+            self.validate_native_child_history(catalog)
+                .map_err(|_| Error::ChildHistory)?;
+        } else if self.shared_compartments {
             return Err(Error::Boundary);
         }
         if self.slots.slot_record_residency().is_none()
@@ -851,6 +882,135 @@ mod native_collection_tests {
         max_rows: NATIVE_COLLECTION_MAX_ROWS,
         max_chunk_bytes: NATIVE_COLLECTION_MAX_CHUNK_BYTES,
     };
+
+    #[test]
+    fn indexed_child_collection_follows_escaped_functions_instead_of_guest_leases() {
+        use crate::aot::{
+            combined_source_digest, compiled_combined_metadata, ChildCatalogArtifact, ChildGrant,
+            ColdVerificationBudget, SourceBinding, VerifiedCombinedScript, COMBINED_PROFILE,
+            MAPPED_SCRIPT_CONTEXT,
+        };
+        use ironhorse_compile::{
+            aot_producer::envelope, compile_atoms, compile_atoms_units_with_meter, Goal, ParseMeter,
+        };
+
+        let source: Vec<_> = "(() => lexicalHome);".encode_utf16().collect();
+        let (code, symbols) =
+            compile_atoms_units_with_meter(&source, Goal::Script, true, ParseMeter::new()).unwrap();
+        let metadata = compiled_combined_metadata(&code, &symbols).unwrap();
+        let wire = envelope(
+            COMBINED_PROFILE,
+            combined_source_digest(MAPPED_SCRIPT_CONTEXT, &source).unwrap(),
+            &code,
+            &symbols,
+            &metadata,
+        );
+        let artifact_id = *VerifiedCombinedScript::verify(&wire).unwrap().artifact_id();
+        let catalog = Rc::new(
+            NativeChildCatalog::new_combined_with_budget(
+                &[ChildCatalogArtifact {
+                    wire: &wire,
+                    binding: SourceBinding {
+                        artifact_id,
+                        context: MAPPED_SCRIPT_CONTEXT,
+                        entry: 0,
+                        source: &source,
+                    },
+                }],
+                &[ChildGrant {
+                    child: 1,
+                    artifact_id,
+                }],
+                &mut ColdVerificationBudget::default(),
+            )
+            .unwrap(),
+        );
+        let mut vm = Interp::new_native_child_delivery();
+        vm.install_native_child_delivery_emit(7).unwrap();
+        vm.initialize_native_child_history(&catalog).unwrap();
+        let (code, names) = compile_atoms(
+            "'use strict';
+             const lexicalHome = 99;
+             {
+                 const child = new Compartment({ globalLexicals: { lexicalHome: 42 } });
+                 globalThis.escaped = child.evaluate('(() => lexicalHome);');
+                 new Compartment({ globals: { abandoned: {} } });
+             }",
+        )
+        .unwrap();
+        let code = vm
+            .relink_native_delivery(&code, &crate::parse_symbols(&names))
+            .unwrap();
+        let seed = vm
+            .run_native_child_delivery_controlled(
+                code.into(),
+                DELIVERY_LIMITS,
+                DeliveryControl::default(),
+                catalog.clone(),
+            )
+            .unwrap();
+        assert_eq!(seed.completion, DeliveryCompletion::Return);
+        let mut children: Vec<_> = vm
+            .guest_compartments
+            .iter()
+            .map(|(&owner, child)| (child.id.unwrap(), owner, child.global))
+            .collect();
+        children.sort_unstable_by_key(|&(id, _, _)| id);
+        let [(1, escaped_owner, escaped_global), (2, orphan_owner, orphan_global)] =
+            children.as_slice()
+        else {
+            panic!("expected two child compartments");
+        };
+        let authority = attach(&mut vm);
+        assert_eq!(
+            vm.collect_native_indexed(&authority, 7, COLLECTION_LIMITS),
+            Err(NativeCollectionError::Boundary)
+        );
+        let wrong_catalog = NativeChildCatalog::new(&[], &[]).unwrap();
+        assert_eq!(
+            vm.collect_native_indexed_child_with_geometry(
+                &authority,
+                7,
+                COLLECTION_LIMITS,
+                NativeCollectionGeometry::Trial,
+                &wrong_catalog,
+            ),
+            Err(NativeCollectionError::ChildHistory)
+        );
+        vm.collect_native_indexed_child_with_geometry(
+            &authority,
+            7,
+            COLLECTION_LIMITS,
+            NativeCollectionGeometry::Trial,
+            &catalog,
+        )
+        .unwrap();
+        assert!(vm.slots.is_free_index(*escaped_owner));
+        assert!(vm.slots.is_free_index(*orphan_owner));
+        assert!(vm.slots.is_free_index(*orphan_global));
+        assert!(!vm.slots.is_free_index(*escaped_global));
+        assert!(vm.guest_compartments.is_empty());
+        assert!(vm.environment_context(*orphan_global).is_none());
+        assert!(vm.environment_context(*escaped_global).is_some());
+
+        let (code, names) =
+            compile_atoms("'use strict'; emit(new Uint8Array([escaped()]));").unwrap();
+        let outcome = vm
+            .run_indexed_native_child_delivery(
+                &authority,
+                (&code, &crate::parse_symbols(&names)),
+                DELIVERY_LIMITS,
+                DeliveryControl::default(),
+                catalog,
+                |_| false,
+            )
+            .unwrap();
+        assert_eq!(outcome.completion, DeliveryCompletion::Return);
+        let [output] = outcome.outputs.as_slice() else {
+            panic!("expected one child closure observation");
+        };
+        assert_eq!(output.bytes, [42]);
+    }
 
     #[test]
     fn short_mark_leaves_attached_state_unchanged_and_notification_is_explicit() {
