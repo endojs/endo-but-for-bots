@@ -81,7 +81,7 @@ pub(super) fn run(
     assert_ne!(begin, 1, "A is private");
     assert_ne!(end, 1, "publish A and B together");
     assert!(options.short.is_none() || (begin == 0 && end >= 2));
-    assert!(!options.warm || (db == Path::new(":memory:") && begin == 0 && end == END));
+    assert!(!options.warm || (db == Path::new(":memory:") && begin == 0 && end >= 2));
     let wires = DRIVERS.map(|name| read_atom(&directory.join(format!("{name}.aot")), remaining));
     let sources = bindings(
         &directory.join("indexed-closure-live-bindings.bin"),
