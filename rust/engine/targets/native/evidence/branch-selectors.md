@@ -38,7 +38,9 @@ For any history that must survive, preserve its compatible executable or qualify
 [Mixed delivery and replay](m3/README.md#combined-discovery-and-sort)
 
 The indexed Map trials and literal loader cover narrower inputs than the existing engine.
-Reference Maps still exclude collection. The loader admits a four-instruction program shape.
+Reference Maps still exclude collection.
+The literal loader admits a four-instruction program shape and the closure trial admits
+straight-line numeric functions.
 Both need broader behavior before they can serve as general defaults.
 Keep transaction fault hooks in test builds.
 
@@ -71,7 +73,7 @@ fixtures together in the promotion commit. Add a row here when a new trial intro
 | Endo delivery adapter | `native-delivery` off in the default `ironhorse-engine` build | On also selects native U1 hardening | [Endo features](../../../../endo/Cargo.toml), [module export](../../../../endo/src/lib.rs), [delivery recipe](../recipes/native-delivery.json) |
 | Standalone delivery pricing | `Program::compile` selects `IH-M3-1` | `IH-M3-S1`, `IH-M3-T1`, `IH-M3-S1-T1-D1`, `IH-M3-S1-T1-D2` | [Catalog and resume identity](../../../../endo/src/ironhorse_delivery.rs), [VM dispatch](../../../ironhorse-vm/src/interp/delivery.rs), [build fingerprint](../../../../endo/build.rs), [reference receipts](../fixtures/native-combined-discovery/receipts.json) |
 | Persistent Map layout | Ordinary store open and ordinary Maps. Indexed publication requires explicit selection | Offline numeric trial or matching catalog/store pair. The `IH-M6G-1` and `IH-M6G-2` collection catalogs use the same physical formats with distinct profile digests. Both support the M6P1 SQLite format. The A1 allocator catalog uses its own matching store identity. | [Indexed profiles](#indexed-store-and-map-profiles), [store constructors](../../../../endo/ironhorse-store-sqlite/src/lib.rs), [million-entry and reopen controls](../recipes/native-map-controls.json) |
-| Compiler-free artifact | Existing execution path. Loader invoked explicitly | `IHAOT001`, version 1, mapped context 1 or trusted context 2 | [Artifact definitions](../../../ironhorse-vm/src/aot.rs), [admission recipe](../recipes/native-aot-trial.json) |
+| Compiler-free artifact | Existing execution path. Loader invoked explicitly | `IHAOT001`, version 1. Profile 1 accepts mapped context 1 and trusted context 2. Profile 2 accepts trusted context 2. | [Artifact definitions](../../../ironhorse-vm/src/aot.rs), [admission recipe](../recipes/native-aot-trial.json) |
 | Endo and SQLite transaction fault injection | `publication-test-hooks` off | On in the designated fault tests | [Endo features](../../../../endo/Cargo.toml), [SQLite features](../../../../endo/ironhorse-store-sqlite/Cargo.toml), [native harness](../workflow.py) |
 
 When a price or format changes, assign the new release identity and retain the old ledger
@@ -250,6 +252,12 @@ There is no existing-history migration for this artifact path.
 [Loader](../../../ironhorse-vm/src/bin/ih_aot_loader.rs) ·
 [Verifier](../../../ironhorse-vm/src/aot.rs) ·
 [Build and admission evidence](m5/README.md)
+
+At `eed3ec872`, the offline `ih_aot_closure_compile` producer and the
+`ih_aot_loader admit-closure` command select profile 2 explicitly.
+This trial accepts the ordinary compiler's numeric closure family in the trusted root.
+Checkpointed closure execution and release format selection remain open.
+[Closure acceptance evidence](m5/README.md#verified-numeric-closures)
 
 ## Observation and build tooling
 

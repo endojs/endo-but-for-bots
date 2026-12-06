@@ -87,3 +87,21 @@ sources, commands, dependency lists, bytecode and results at `b1cf002be` and
 ranges and reproduces the seven dispatch totals. Only the existing literal packet
 has verified artifact admission. The observed raw-byte execution establishes a runtime
 baseline for the [portable closure trial](../../../../spec/registries/native-aot-closure-trial.md).
+
+## Verified numeric closures
+
+At `eed3ec872`, a fresh compiler-free consensus VM admitted the ordinary compiler's
+eight trusted-root Scripts under trial profile 2.
+The loader matched the ordinary VM on result, raw subject fuel and dispatch count
+for every case, including the exact entry and capture tables frozen before integration.
+The holdout exercised a nested function updating its grandparent's cell through its parent.
+It returned 14, consumed 4,944,096 raw fuel and dispatched 67 instructions.
+Its admission used 1,541 logical verifier work units and 964 bytes of accounted scratch.
+Each case passed at its measured limits and refused with either limit one unit lower.
+The original literal admission still passed all 81 independent vectors.
+
+The [acceptance runner](../../fixtures/native-aot-closure/README.md) reproduces the two
+builds, compares the boot and subject bytes and writes the per-program observations.
+The loader build uses the VM and software math and runs without the source compiler.
+The next gate retains guest closures across a checkpoint and compares their behavior
+after fresh-process reopen to uninterrupted execution.
