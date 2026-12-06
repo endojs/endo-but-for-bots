@@ -78,6 +78,7 @@ pub(super) fn exercise() {
             let original = raw_state(&path);
             let mut cmd = Command::new(std::env::current_exe().unwrap());
             cmd.args(["--exact", "consumer_transaction_crash"])
+                .stdout(std::process::Stdio::null())
                 .env(PATH_VAR, &path)
                 .env_remove(AFTER)
                 .env_remove(DISPOSE);

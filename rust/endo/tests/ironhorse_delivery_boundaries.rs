@@ -3,8 +3,8 @@
 
 use endo::ironhorse_delivery::{DeliveryMachine, Error, Limits, Program};
 use ironhorse_snapshot::publication::{
-    Effect, PublicationCommit, PublicationHead, PublicationMetadata, PublicationProfile,
-    PublicationRequest, PublicationSnapshot, Reconciliation,
+    Effect, PendingBatch, PublicationCommit, PublicationHead, PublicationMetadata,
+    PublicationProfile, PublicationRequest, PublicationSnapshot, Reconciliation,
 };
 use ironhorse_snapshot::store::{CommitVerifier, HeapStore, StoreError, StoreManifest};
 use ironhorse_store_sqlite::SqliteHeapStore;
@@ -37,6 +37,7 @@ enum Reply {
 
 #[derive(Default)]
 struct Capture {
+    forged: RefCell<Option<PendingBatch>>,
     reply: Cell<Reply>,
     publication: RefCell<Option<PublicationRequest>>,
 }
@@ -99,7 +100,11 @@ impl HeapStore for Treatment {
         &self,
         profile: PublicationProfile,
     ) -> Result<PublicationSnapshot, StoreError> {
-        self.store.read_publication(profile)
+        let mut snapshot = self.store.read_publication(profile)?;
+        if let Some(batch) = self.capture.forged.borrow().as_ref() {
+            snapshot.pending.push(batch.clone());
+        }
+        Ok(snapshot)
     }
     fn commit_verified(&mut self, verify: &mut CommitVerifier<'_>) -> Result<(), StoreError> {
         self.store.commit_verified(verify)
@@ -369,6 +374,10 @@ fn process_exits_after_sqlite_commit_before_delivery_adapter_reply() {
     let next = observe(&path);
     assert_eq!(next.pending[0].occurrence_id(0), Some(occurrence));
     assert_eq!(next.pending[1].effects[0].bytes, [43]);
+    assert_eq!(next.reconcile(&request, true), Reconciliation::Committed);
+    let mut torn = next;
+    torn.pending[0].effects[0].bytes[0] ^= 1;
+    assert_eq!(torn.reconcile(&request, true), Reconciliation::Unresolved);
 }
 
 #[test]
@@ -397,6 +406,8 @@ fn reject_commit_proof_with_missing_batch() {
     assert_eq!(mixed.frontier, 3);
     assert_eq!(mixed.transaction, b"source/3");
     assert!(mixed.pending.is_empty());
+    let request = capture.publication.borrow().clone().unwrap();
+    assert_eq!(mixed.reconcile(&request, true), Reconciliation::Unresolved);
     assert_eq!(machine.reconcile(true).unwrap(), Reconciliation::Unresolved);
 }
 
@@ -413,4 +424,47 @@ mod boundary;
 #[test]
 fn consumer_transaction_crash() {
     boundary::exercise()
+}
+
+#[test]
+fn unexpected_batch_at_the_selected_revision_keeps_attempt_unresolved() {
+    for disposing in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("machine.db");
+        let capture = Rc::new(Capture::default());
+        let mut machine = seed(&path, capture.clone());
+        let mut selected = if disposing {
+            stage_ab(&mut machine);
+            machine.publish([2; 16], b"source/3").unwrap();
+            let batch = observe(&path).pending.pop().unwrap();
+            capture.reply.set(Reply::Uncertain);
+            assert!(matches!(
+                machine.dispose(batch.proof.committed, b"sent"),
+                Err(Error::Unresolved)
+            ));
+            assert!(observe(&path).pending.is_empty());
+            batch
+        } else {
+            machine.deliver(2, "seed", FUEL).unwrap();
+            capture.reply.set(Reply::Uncertain);
+            assert!(matches!(
+                machine.publish([2; 16], b"source/2"),
+                Err(Error::Unresolved)
+            ));
+            let durable = observe(&path);
+            assert!(durable.pending.is_empty());
+            PendingBatch {
+                proof: durable.last_proof.unwrap(),
+                effects: vec![Effect {
+                    tag: 7,
+                    bytes: vec![41],
+                }],
+            }
+        };
+        selected.proof.committed.heap.0[0] ^= 1;
+        capture.forged.replace(Some(selected));
+
+        assert_eq!(machine.reconcile(true).unwrap(), Reconciliation::Unresolved);
+        assert!(matches!(machine.committed(), Err(Error::Unresolved)));
+    }
 }

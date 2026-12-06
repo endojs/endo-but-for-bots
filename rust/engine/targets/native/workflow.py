@@ -23,6 +23,7 @@ DELIVERY_GENERATED = {
     )
 }
 BOUNDARY_CASES = {
+    "unexpected_batch_at_the_selected_revision_keeps_attempt_unresolved",
     "consumer_transaction_crash",
     "sqlite_late_failure_then_lost_publication_and_disposition_replies",
     "process_exits_after_sqlite_commit_before_delivery_adapter_reply",

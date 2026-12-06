@@ -345,16 +345,23 @@ pub struct DeliveryMachine<S> {
     submitted: Option<Submitted>,
 }
 
+enum ExecuteError {
+    UnchangedAdmission,
+    Other(Error),
+}
+
 fn execute(
     session: &mut StoreSession,
     indexed: bool,
     entry: &Entry,
     limits: DeliveryLimits,
     control: DeliveryControl,
-) -> Result<DeliveryOutcome, Error> {
+) -> Result<DeliveryOutcome, ExecuteError> {
     let names = parse_symbols(&entry.symbols);
     let execution = if indexed {
-        session.run_indexed_delivery(&entry.code, &names, limits, control)?
+        session
+            .run_indexed_delivery(&entry.code, &names, limits, control)
+            .map_err(|error| ExecuteError::Other(error.into()))?
     } else {
         let vm = session.machine_mut();
         vm.relink_native_delivery(&entry.code, &names)
@@ -365,6 +372,9 @@ fn execute(
         Err(DeliveryError::Cancelled) => Err(Error::Cancelled),
         Err(DeliveryError::TimedOut) => Err(Error::TimedOut),
         Ok(outcome) => Ok(outcome),
+        Err(DeliveryError::UnchangedAdmission(_)) => {
+            return Err(ExecuteError::UnchangedAdmission);
+        }
         Err(DeliveryError::Admission(_)) => Err(Error::Rejected("VM entry refused")),
         Err(DeliveryError::Fuel {
             attempted_raw,
@@ -391,6 +401,7 @@ fn execute(
         )) => Err(Error::Engine(label)),
         Err(DeliveryError::Operational(_)) => Err(Error::Engine("native delivery failed")),
     }
+    .map_err(ExecuteError::Other)
 }
 
 impl<S: HeapStore + 'static> DeliveryMachine<S> {
@@ -776,11 +787,16 @@ impl<S: HeapStore> DeliveryMachine<S> {
             control,
         ) {
             Ok(outcome) => outcome,
-            Err(error @ (Error::Fuel { .. } | Error::Quota { .. } | Error::Rejected(_))) => {
+            Err(ExecuteError::UnchangedAdmission) => {
+                return Err(Error::Rejected("VM entry refused"))
+            }
+            Err(ExecuteError::Other(
+                error @ (Error::Fuel { .. } | Error::Quota { .. } | Error::Rejected(_)),
+            )) => {
                 self.reconstruct()?;
                 return Err(error);
             }
-            Err(error) => {
+            Err(ExecuteError::Other(error)) => {
                 self.reset()?;
                 return Err(error);
             }
@@ -904,13 +920,26 @@ impl<S: HeapStore> DeliveryMachine<S> {
             .ok_or(Error::Rejected("no submission"))?;
         let indexed = self.program.initializer.is_some();
         let snapshot = if indexed {
-            PublicationSnapshot {
-                metadata: self
-                    .store
-                    .borrow()
-                    .read_publication_metadata(self.profile)?,
-                pending: Vec::new(),
+            // The exclusive indexed owner can read just the selected row.
+            // Never infer absence from an empty placeholder pending list.
+            let store = self.store.borrow();
+            let metadata = store.read_publication_metadata(self.profile)?;
+            let mut pending = Vec::new();
+            if self.head.revision.checked_add(1) == Some(metadata.head.revision) {
+                let selected = match attempt {
+                    Submitted::Publish(_) => metadata.head,
+                    Submitted::Dispose(batch, _) => *batch,
+                };
+                if let Some(row) = store.read_publication_batch(self.profile, selected)? {
+                    if row.proof.committed != selected {
+                        return Ok(Reconciliation::Unresolved);
+                    }
+                    pending.push(row);
+                }
+            } else if metadata.head != self.head {
+                return Ok(Reconciliation::Unresolved);
             }
+            PublicationSnapshot { metadata, pending }
         } else {
             self.store.borrow().read_publication(self.profile)?
         };
@@ -920,52 +949,15 @@ impl<S: HeapStore> DeliveryMachine<S> {
                 snapshot.reconcile_disposition(self.head, *batch, data, writer_settled)
             }
         };
-        // The exclusive successor owner can use the latest proof without a
-        // pending-batch search. Confirm that proof describes the current state.
-        if indexed && decision == Reconciliation::Committed {
-            let current = match attempt {
-                Submitted::Publish(request) => {
-                    self.frontier.checked_add(request.input_count) == Some(snapshot.frontier)
-                        && self.head.revision.checked_add(1) == Some(snapshot.head.revision)
-                        && snapshot.head.heap != self.head.heap
-                        && snapshot.transaction == request.transaction
-                        && snapshot
-                            .last_proof
-                            .is_some_and(|proof| proof.committed == snapshot.head)
-                }
-                Submitted::Dispose(_, data) => {
-                    snapshot.frontier == self.frontier
-                        && self.head.revision.checked_add(1) == Some(snapshot.head.revision)
-                        && snapshot.head.heap == self.head.heap
-                        && snapshot.transaction == *data
-                        && snapshot
-                            .last_disposition
-                            .is_some_and(|proof| proof.committed == snapshot.head)
-                }
+        // Only this adapter has the starting frontier for the submitted group.
+        if decision == Reconciliation::Committed
+            && self.head.revision.checked_add(1) == Some(snapshot.head.revision)
+        {
+            let added = match attempt {
+                Submitted::Publish(request) => request.input_count,
+                Submitted::Dispose(..) => 0,
             };
-            if !current {
-                return Ok(Reconciliation::Unresolved);
-            }
-            // A proof alone cannot show the outbox was written atomically.
-            // Cross-check the one batch identified by this transition.
-            let store = self.store.borrow();
-            let consistent = match attempt {
-                Submitted::Publish(request) => {
-                    let stored = store.read_publication_batch(self.profile, snapshot.head)?;
-                    match stored {
-                        None => request.effects.is_empty(),
-                        Some(batch) => {
-                            !request.effects.is_empty()
-                                && Some(batch.proof) == snapshot.last_proof
-                                && batch.effects == request.effects
-                        }
-                    }
-                }
-                Submitted::Dispose(batch, _) => store
-                    .read_publication_batch(self.profile, *batch)?
-                    .is_none(),
-            };
-            if !consistent {
+            if self.frontier.checked_add(added) != Some(snapshot.frontier) {
                 return Ok(Reconciliation::Unresolved);
             }
         }

@@ -859,8 +859,9 @@ impl StoreSession {
     }
 
     /// Run a provisional delivery on an attached indexed publication history.
-    /// The caller must discard this session on failure and reconstruct it
-    /// from the committed publication head before retrying.
+    /// Only an explicit `DeliveryError::UnchangedAdmission` permits reusing
+    /// the session after refusal. Otherwise reconstruct it from the committed
+    /// publication head before retrying.
     pub fn run_indexed_delivery(
         &mut self,
         bytecode: &[u8],

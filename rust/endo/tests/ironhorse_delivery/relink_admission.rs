@@ -9,13 +9,17 @@ fn a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation() {
         .map(|i| format!("globalThis.admissionBoundaryFreshName{i};"))
         .collect::<String>();
     let entries = [
-            (
-                "fill_property_ids",
-                "for (let i = 0; i < 63000; ++i) {                     let object = {}; object[Symbol()] = 1;                 } emit(new Uint8Array([41]));",
-            ),
-            ("unknown_binding", many_new_names.as_str()),
-            ("work_exhaustion", "for (;;) {}"),
-        ];
+        (
+            "fill_property_ids",
+            "for (let i = 0; i < 63000; ++i) {
+                    let object = {};
+                    object[Symbol()] = 1;
+                }
+                emit(new Uint8Array([41]));",
+        ),
+        ("unknown_binding", many_new_names.as_str()),
+        ("work_exhaustion", "for (;;) {}"),
+    ];
     let fresh = |limits| {
         DeliveryMachine::create(
             MemoryStore::new(),

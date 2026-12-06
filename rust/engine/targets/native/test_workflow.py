@@ -227,6 +227,16 @@ class InventoryTests(unittest.TestCase):
         with self.assertRaisesRegex(workflow.GateError, "Endo delivery configuration changed"):
             workflow.audit_witnesses(recipe, "delivery")
 
+    def test_crash_hook_only_in_the_transaction_boundary_case(self):
+        for name in ("consumer_transaction_crash", "reject_commit_proof_with_missing_batch"):
+            witness = copy.deepcopy(self.recipe["delivery"][name])
+            if name == "consumer_transaction_crash":
+                witness["features"].remove("publication-test-hooks")
+            else:
+                witness["features"].append("publication-test-hooks")
+            with self.assertRaisesRegex(workflow.GateError, "boundary configuration changed"):
+                workflow.audit_witnesses({"delivery": {name: witness}}, "delivery")
+
     def test_delivery_witness_is_reported_in_both_directions(self):
         requirement = "IH-DLV-WORK-1"
         helper = "rust/endo/tests/ironhorse_delivery/checks.rs"

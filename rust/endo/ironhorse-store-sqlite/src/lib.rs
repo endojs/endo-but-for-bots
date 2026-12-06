@@ -36,6 +36,10 @@ use std::cell::{Cell, RefCell};
 use std::path::Path;
 
 mod publication;
+
+#[cfg(feature = "publication-test-hooks")]
+#[doc(hidden)]
+pub use publication::set_publication_test_hook;
 pub mod trial_map;
 
 use ironhorse_snapshot::publication::{
@@ -2136,7 +2140,7 @@ fn finish_publication_transaction(
     tx: rusqlite::Transaction<'_>,
     writes: Result<(), StoreError>,
 ) -> Result<(), StoreError> {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "publication-test-hooks"))]
     let writes = writes.and_then(|()| publication::notify_fault(false));
     if let Err(error) = writes {
         tx.rollback().map_err(|rollback| {
@@ -2146,7 +2150,7 @@ fn finish_publication_transaction(
     }
     tx.commit()
         .map_err(|error| StoreError::PublicationUncertain(error.to_string()))?;
-    #[cfg(test)]
+    #[cfg(any(test, feature = "publication-test-hooks"))]
     publication::notify_fault(true)
         .map_err(|error| StoreError::PublicationUncertain(error.to_string()))?;
     Ok(())

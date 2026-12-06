@@ -1,0 +1,43 @@
+running 8 tests
+test reject_commit_proof_with_missing_batch ... FAILED
+test unexpected_batch_at_the_selected_revision_keeps_attempt_unresolved ... FAILED
+test sqlite_late_failure_then_lost_publication_and_disposition_replies ... ok
+test process_exits_after_sqlite_commit_before_delivery_adapter_reply ... FAILED
+test matched_emit::matched_emit_margins_survive_memory_resume ... ok
+test relink_admission::a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation ... ok
+test consumer_transaction_crash ... ok
+test matched_emit::matched_emit_margins_survive_sqlite_reopen ... ok
+
+failures:
+
+---- reject_commit_proof_with_missing_batch stdout ----
+
+thread 'reject_commit_proof_with_missing_batch' (128601965) panicked at rust/endo/tests/ironhorse_delivery_boundaries.rs:410:5:
+assertion `left == right` failed
+  left: Committed
+ right: Unresolved
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- unexpected_batch_at_the_selected_revision_keeps_attempt_unresolved stdout ----
+
+thread 'unexpected_batch_at_the_selected_revision_keeps_attempt_unresolved' (128601968) panicked at rust/endo/tests/ironhorse_delivery_boundaries.rs:467:9:
+assertion `left == right` failed
+  left: Committed
+ right: Unresolved
+
+---- process_exits_after_sqlite_commit_before_delivery_adapter_reply stdout ----
+
+thread 'process_exits_after_sqlite_commit_before_delivery_adapter_reply' (128601964) panicked at rust/endo/tests/ironhorse_delivery_boundaries.rs:380:5:
+assertion `left == right` failed
+  left: Committed
+ right: Unresolved
+
+
+failures:
+    process_exits_after_sqlite_commit_before_delivery_adapter_reply
+    reject_commit_proof_with_missing_batch
+    unexpected_batch_at_the_selected_revision_keeps_attempt_unresolved
+
+test result: FAILED. 5 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.84s
+
+error: test failed, to rerun pass `-p endo --test ironhorse_delivery_boundaries`

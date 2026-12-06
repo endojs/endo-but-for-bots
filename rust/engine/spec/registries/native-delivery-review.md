@@ -176,3 +176,9 @@ Compare raw receipt differences from the empty view for 1, 2, 8 and 9 bytes.
 The expected differences are 16,392, 32,776, 131,080 and 147,472 raw units.
 Repeat nine bytes at another offset and verify the payload.
 A funded receipt supplies the common base and the one-short threshold only.
+
+Identify a selected batch by publication revision and validate the complete token.
+A different token in the selected row cannot establish absence.
+Check both the adapter and a fresh reader with the submitted request.
+A surviving historical batch must agree with its proof and exact effects.
+A subsequent disposition can retire a batch while leaving independent proof.
