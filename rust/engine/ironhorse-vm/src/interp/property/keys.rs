@@ -538,12 +538,11 @@ impl Interp {
                 } else {
                     let id = self.intern_key(&s)?;
                     // A runtime-computed name can be the first reference to a
-                    // standard global, method, or accessor. Complete the same
-                    // create-only lazy install used by reflective ToPropertyKey
-                    // operations before the following property opcode observes
+                    // standard global, method, or accessor. Bring the surface
+                    // up to date before the following property opcode observes
                     // the object. The shared surface floor and the current
                     // global's binding history preserve earlier guest edits.
-                    self.install_pending_intrinsics();
+                    self.prepare_pending_intrinsic_keys();
                     Some(Slot::of(Kind::At, Payload::At(id, 0)))
                 }
             }

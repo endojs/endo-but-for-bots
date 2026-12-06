@@ -3108,7 +3108,7 @@ impl Interp {
         // Runtime keys (for example from JSON.parse) can precede their lazy
         // intrinsic bindings. Complete that installation before inspecting
         // next.
-        self.prepare_typed_array_iterator_intrinsics();
+        self.prepare_pending_intrinsic_keys();
         let iterator_id = self
             .well_known_symbol_property_id("iterator")
             .expect("well-known iterator symbol");

@@ -216,7 +216,7 @@ mod prepared_iterator_tests {
         }
         let prepared_lookups = prepared.intrinsic_link_slots.lookup_requests.get();
         let legacy_lookups = legacy.intrinsic_link_slots.lookup_requests.get();
-        prepared.prepare_typed_array_iterator_intrinsics();
+        prepared.prepare_pending_intrinsic_keys();
         legacy.install_pending_intrinsics();
         assert_eq!(
             prepared.intrinsic_link_slots.lookup_requests.get(),
@@ -236,6 +236,135 @@ mod prepared_iterator_tests {
             legacy.environment.binding_names
         );
         assert_eq!(prepared.meter_state(), legacy.meter_state());
+    }
+
+    #[cfg(feature = "deterministic-math")]
+    fn relink_computed_key_delivery(vm: &mut Interp, source: &str) -> Vec<u8> {
+        use ironhorse_compile::{compile_atoms_goal, Goal};
+        let (code, names) = compile_atoms_goal(source, Goal::Script, true).unwrap();
+        vm.relink_native_delivery(&code, &crate::parse_symbols(&names))
+            .unwrap()
+    }
+
+    #[cfg(feature = "deterministic-math")]
+    fn run_computed_key_delivery(vm: &mut Interp, code: &[u8]) -> crate::DeliveryOutcome {
+        let outcome = vm
+            .run_combined_lookup_delivery_controlled(
+                code.into(),
+                crate::DeliveryLimits {
+                    fuel: 1_000_000,
+                    max_output_records: 1,
+                    max_output_bytes: 1,
+                },
+                crate::DeliveryControl::default(),
+            )
+            .unwrap();
+        assert_eq!(outcome.completion, crate::DeliveryCompletion::Return);
+        outcome
+    }
+
+    #[cfg(feature = "deterministic-math")]
+    #[test]
+    fn computed_name_proof_matches_ordered_install_and_fuel() {
+        let mut proved = locked_machine();
+        let mut unproved = locked_machine();
+        let source = r#"
+            globalThis.readyComputedGlobal = 1;
+            delete globalThis.readyComputedGlobal;
+            const target = {};
+            const out = new Uint8Array(1);
+            const key = { toString() {
+                JSON.parse('{"readyComputedPending":0}');
+                return 'readyComputedRuntime';
+            } };
+            target[key] = 7;
+            out[0] = target[key];
+            if ('readyComputedGlobal' in globalThis) throw 1;
+            emit(out);
+        "#;
+        for machine in [&mut proved, &mut unproved] {
+            machine.install_native_delivery_emit(7).unwrap();
+        }
+        let proved_code = relink_computed_key_delivery(&mut proved, source);
+        let unproved_code = relink_computed_key_delivery(&mut unproved, source);
+        assert!(proved
+            .intrinsic_link_slots
+            .prepared_iterator_surface
+            .is_some());
+        unproved.invalidate_prepared_iterator_surface();
+        let floor = proved.installed_names_floor() as usize;
+        assert_eq!(floor, unproved.installed_names_floor() as usize);
+        let proved_lookups = proved.intrinsic_link_slots.lookup_requests.get();
+        let unproved_lookups = unproved.intrinsic_link_slots.lookup_requests.get();
+
+        let fast = run_computed_key_delivery(&mut proved, &proved_code);
+        let ordered = run_computed_key_delivery(&mut unproved, &unproved_code);
+        assert_eq!(fast, ordered);
+        assert_eq!(fast.outputs[0].bytes, [7]);
+        assert_eq!(
+            proved.intrinsic_link_slots.lookup_requests.get(),
+            proved_lookups
+        );
+        assert_eq!(
+            unproved.intrinsic_link_slots.lookup_requests.get(),
+            unproved_lookups + 1
+        );
+        assert_eq!(
+            proved.program_symbol_names(),
+            unproved.program_symbol_names()
+        );
+        let appended: Vec<_> = proved.program_symbol_names()[floor..]
+            .iter()
+            .map(|name| name.as_str().unwrap())
+            .collect();
+        assert_eq!(appended, ["readyComputedPending", "readyComputedRuntime"]);
+        assert_eq!(
+            proved.installed_names_floor() as usize,
+            floor + appended.len()
+        );
+        assert_eq!(
+            proved.installed_names_floor(),
+            unproved.installed_names_floor()
+        );
+        assert_eq!(
+            proved.environment.binding_names,
+            unproved.environment.binding_names
+        );
+        assert_eq!(
+            proved.environment.global_props,
+            unproved.environment.global_props
+        );
+        assert_eq!(
+            proved.environment.globals_caught_up_at,
+            unproved.environment.globals_caught_up_at
+        );
+    }
+
+    #[cfg(feature = "deterministic-math")]
+    #[test]
+    fn computed_name_without_proof_installs_pending_method() {
+        let mut vm = Interp::new();
+        let source = r#"
+            const target = { probe: 7 };
+            const handler = new Map();
+            handler.set(target, 31);
+            const proxy = new Proxy(target, handler);
+            const out = new Uint8Array(1);
+            const key = 'probe';
+            JSON.parse('{"get":0}');
+            void target[key];
+            out[0] = proxy.probe;
+            emit(out);
+        "#;
+        let code = relink_computed_key_delivery(&mut vm, source);
+        vm.install_native_delivery_emit(7).unwrap();
+        assert!(vm.intrinsic_link_slots.prepared_iterator_surface.is_none());
+        assert!(!vm.symbol_ids.contains_key("get"));
+        let floor = vm.installed_names_floor();
+        let outcome = run_computed_key_delivery(&mut vm, &code);
+        assert_eq!(outcome.outputs[0].bytes, [31]);
+        assert_eq!(vm.installed_names_floor(), floor + 1);
+        assert_eq!(vm.symbol_ids.get("get"), Some(&((floor + 1) as u16)));
     }
 
     #[test]
@@ -268,7 +397,7 @@ mod prepared_iterator_tests {
         vm.then_id = None;
         vm.intern_key_reserved("readySurfaceRepair");
         let lookups = vm.intrinsic_link_slots.lookup_requests.get();
-        vm.prepare_typed_array_iterator_intrinsics();
+        vm.prepare_pending_intrinsic_keys();
         assert_eq!(vm.then_id, Some(expected));
         assert_eq!(vm.intrinsic_link_slots.lookup_requests.get(), lookups + 1);
     }
@@ -2074,11 +2203,18 @@ impl Interp {
         });
     }
 
-    /// The TypedArray-only readiness sites leave descriptor lookup to their
-    /// callers. After guest reentry, recheck the cheap live prerequisites
-    /// before advancing the floor. New spellings in a positional table can
-    /// neither be installer vocabulary nor repair a recorded global binding.
-    pub(super) fn prepare_typed_array_iterator_intrinsics(&mut self) {
+    /// Bring the intrinsic name floor and the current global up to date.
+    /// Recheck the live prerequisites after guest reentry or key coercion.
+    /// With the certificate, new positional names need no installer work.
+    /// The caller still performs the ordinary property operation.
+    pub(super) fn prepare_pending_intrinsic_keys(&mut self) {
+        let sizes = self.intrinsic_global_catch_up_sizes();
+        if self.installed_names_len == sizes.0
+            && self.environment.globals_caught_up_at == Some(sizes)
+        {
+            return;
+        }
+
         let prepared = self.intrinsic_link_slots.prepared_iterator_surface;
         if prepared.is_some_and(|proof| {
             self.can_prepare_iterator_surface()
@@ -2087,8 +2223,8 @@ impl Interp {
                 && proof.rosters == self.iterator_surface_rosters()
                 && proof.cached_ids == self.iterator_surface_cached_ids()
         }) {
-            self.installed_names_len = self.symbol_names.len();
-            self.environment.globals_caught_up_at = Some(self.intrinsic_global_catch_up_sizes());
+            self.installed_names_len = sizes.0;
+            self.environment.globals_caught_up_at = Some(sizes);
         } else {
             self.install_pending_intrinsics();
         }

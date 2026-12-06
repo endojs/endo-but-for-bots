@@ -164,7 +164,7 @@ impl Interp {
         // A `next` key interned here, not by the program, may still owe the
         // intrinsic iterator prototypes their lazily linked `next` methods.
         if typed_array_source {
-            self.prepare_typed_array_iterator_intrinsics();
+            self.prepare_pending_intrinsic_keys();
         } else {
             self.install_pending_intrinsics();
         }
