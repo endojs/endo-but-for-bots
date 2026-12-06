@@ -180,3 +180,114 @@ fn frozen_pending_finally_runs_via_ordinary_guest_compartments() {
         .join()
         .unwrap();
 }
+
+#[test]
+fn combined_artifacts_admit_the_frozen_sites_and_preserve_their_source_context() {
+    use ironhorse_compile::aot_producer::envelope;
+    use ironhorse_vm::aot::{
+        combined_source_digest, compiled_combined_metadata, ColdVerificationBudget, Refusal,
+        SourceBinding, SuspensionSite, VerifiedCombinedScript, COMBINED_PROFILE,
+        MAPPED_SCRIPT_CONTEXT, MAX_VERIFIER_SCRATCH, MAX_VERIFIER_WORK, TRUSTED_SCRIPT_CONTEXT,
+    };
+
+    let inputs = tokenize(INPUTS).unwrap();
+    let mut cold = ColdVerificationBudget::default();
+    for (name, context) in [
+        ("child", MAPPED_SCRIPT_CONTEXT),
+        ("homeProbe", MAPPED_SCRIPT_CONTEXT),
+        ("seed", TRUSTED_SCRIPT_CONTEXT),
+        ("prefix", TRUSTED_SCRIPT_CONTEXT),
+        ("fulfill", TRUSTED_SCRIPT_CONTEXT),
+        ("reject", TRUSTED_SCRIPT_CONTEXT),
+        ("finish", TRUSTED_SCRIPT_CONTEXT),
+        ("observe", TRUSTED_SCRIPT_CONTEXT),
+        ("mappedReopen", TRUSTED_SCRIPT_CONTEXT),
+    ] {
+        let source = fixture_value(&inputs, name)[0].string.as_deref().unwrap();
+        let (code, symbols) =
+            compile_atoms_units_with_meter(source, Goal::Script, true, ParseMeter::new()).unwrap();
+        let metadata = compiled_combined_metadata(&code, &symbols)
+            .unwrap_or_else(|err| panic!("{name} metadata: {err:?}"));
+        let wire = envelope(
+            COMBINED_PROFILE,
+            combined_source_digest(context, source).unwrap(),
+            &code,
+            &symbols,
+            &metadata,
+        );
+        let verified = cold
+            .verify_combined_script(&wire)
+            .unwrap_or_else(|err| panic!("{name} cold open: {err:?}"));
+        let root_binding = SourceBinding {
+            artifact_id: *verified.artifact_id(),
+            context: TRUSTED_SCRIPT_CONTEXT,
+            entry: 0,
+            source,
+        };
+        assert_eq!(
+            verified.authorize_root(&root_binding, source).is_ok(),
+            context == TRUSTED_SCRIPT_CONTEXT
+        );
+        let sites: Vec<_> = verified.suspension_sites().collect();
+        if name != "child" {
+            assert!(sites.is_empty(), "{name}");
+            continue;
+        }
+        // From ordinary disassembly of the child, including the lexical
+        // prefix at each AWAIT and the catch cut before the first one.
+        assert_eq!(verified.entry_for_body(312, 495).unwrap().index, 7);
+        assert_eq!(
+            sites,
+            [
+                SuspensionSite {
+                    entry: 7,
+                    instruction: 332,
+                    resume: 333,
+                    operands: 0,
+                    locals: 6,
+                    handlers: 1,
+                    pending_mask: 1
+                },
+                SuspensionSite {
+                    entry: 7,
+                    instruction: 742,
+                    resume: 743,
+                    operands: 0,
+                    locals: 6,
+                    handlers: 0,
+                    pending_mask: 6
+                },
+            ]
+        );
+        let (_, usage) = VerifiedCombinedScript::verify_with_limits(
+            &wire,
+            MAX_VERIFIER_WORK,
+            MAX_VERIFIER_SCRATCH,
+        )
+        .unwrap();
+        VerifiedCombinedScript::verify_with_limits(&wire, usage.work, usage.peak_scratch).unwrap();
+        for (work, scratch) in [
+            (usage.work - 1, usage.peak_scratch),
+            (usage.work, usage.peak_scratch - 1),
+        ] {
+            assert!(matches!(
+                VerifiedCombinedScript::verify_with_limits(&wire, work, scratch),
+                Err(Refusal::Limit)
+            ));
+        }
+        for row in 0..2 {
+            let start = wire.len() - (2 - row) * 20;
+            for offset in [0, 2, 3, 4, 8, 12, 14, 16, 18] {
+                let mut changed = wire.clone();
+                changed[start + offset] ^= 1;
+                assert!(
+                    matches!(
+                        VerifiedCombinedScript::verify(&changed),
+                        Err(Refusal::Malformed)
+                    ),
+                    "row {row} field {offset}"
+                );
+            }
+        }
+    }
+}

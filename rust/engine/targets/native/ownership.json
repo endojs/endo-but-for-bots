@@ -2400,8 +2400,11 @@
     "rust/engine/ironhorse-runtime/tests/native_aot_combined_ordinary.rs": {
       "owner": "IronHorse M5 review",
       "requirements": [
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
         "IH-AOT-VERIFY-1",
         "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
         "IH-RSM-HOME-1",
         "IH-RSM-JOBS-1"
       ],
@@ -2844,6 +2847,28 @@
         "IH-AOT-VERIFY-1",
         "IH-RSM-FUEL-1",
         "IH-RSM-HOME-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/spec/registries/native-aot-combined-continuations.md": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/spec/registries/native-aot-combined-values.md": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1"
       ],
       "scope": "retained-review"
     },

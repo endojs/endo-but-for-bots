@@ -16,6 +16,8 @@ For mapped entries, validate the exact trusted source binding and preassigned ch
 before linking in the target environment.
 Drive the root Scripts with the same native meter and bounded delivery operation as A3.
 
+Use the [ordinary value rules](native-aot-combined-values.md) and
+[continuation rules](native-aot-combined-continuations.md).
 Derive the entry, capture, handler and suspension tables from the ordinary bytecode and
 compare the complete supplied tables on acceptance.
 For each verified suspension, the descriptor names the owning entry, instruction and
