@@ -153,3 +153,45 @@ fn constructor_reads_every_index() {
         &[&[4, 5, 0], &[1, 1]],
     );
 }
+
+#[test]
+fn inherited_data_preserves_sparse_admission() {
+    const SETUP: &str = r#""use strict";
+        globalThis.source = new Array(1024);
+        globalThis.calls = 0;
+        const far = [];
+        const near = Object.create(far);
+        Object.defineProperty(far, "2", { get() { calls++; return 99; } });
+        source[2] = 6;
+        Object.setPrototypeOf(source, near);
+    "#;
+    const COPY: &str = r#""use strict";
+        const view = new Uint8Array(source);
+        emit(new Uint8Array([view[0], view[1], view[2], view[1023], calls]));
+    "#;
+    let run = |extra: &str, budget, expected: &[u8]| {
+        let seed = format!("{SETUP}\n{extra}");
+        let program = Program::compile(&[("setup", &seed), ("copy", COPY)], TAG).unwrap();
+        let mut machine =
+            DeliveryMachine::create(MemoryStore::new(), program, Limits::default(), b"").unwrap();
+        machine.deliver(1, "setup", FUEL).unwrap();
+        machine.publish([1; 16], b"setup").unwrap();
+        let receipt = machine.deliver(2, "copy", budget).unwrap();
+        machine.publish([2; 16], b"copy").unwrap();
+        let result = machine.committed().unwrap();
+        assert_eq!(
+            result.pending.last().unwrap().effects,
+            [Effect {
+                tag: TAG,
+                bytes: expected.to_vec(),
+            }]
+        );
+        receipt.whole
+    };
+    let budget = run("", FUEL, &[0, 0, 6, 0, 0]);
+    run(
+        "far[0] = 7; far[1] = 8; near[1] = 9; far[1023] = 5;",
+        budget,
+        &[7, 9, 6, 5, 0],
+    );
+}

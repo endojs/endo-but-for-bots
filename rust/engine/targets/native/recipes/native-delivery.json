@@ -72,6 +72,21 @@
       "suite": "ironhorse_delivery_boundaries",
       "target_source": "rust/endo/tests/ironhorse_delivery_boundaries.rs"
     },
+    "array_sources::inherited_data_preserves_sparse_admission": {
+      "case": "array_sources::inherited_data_preserves_sparse_admission",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery_boundaries.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/array_sources.rs",
+      "suite": "ironhorse_delivery_boundaries",
+      "target_source": "rust/endo/tests/ironhorse_delivery_boundaries.rs"
+    },
     "array_sources::push_creates_ordinary_items": {
       "case": "array_sources::push_creates_ordinary_items",
       "features": [
@@ -832,7 +847,8 @@
     "IH-ARR-SOURCE-1": {
       "delivery": [
         "array_sources::constructor_reads_every_index",
-        "array_sources::push_creates_ordinary_items"
+        "array_sources::push_creates_ordinary_items",
+        "array_sources::inherited_data_preserves_sparse_admission"
       ],
       "node": "native-array-item-attributes",
       "pending": "Independently verify push, indexed reads, sparse source admission and the cost of observable iteration."
@@ -954,7 +970,8 @@
         "interp::natives::array::sort_s1_tests::scratch_lifetime",
         "interp::natives::array::sort_s1_tests::native_prices",
         "array_sources::constructor_reads_every_index",
-        "array_sources::push_creates_ordinary_items"
+        "array_sources::push_creates_ordinary_items",
+        "array_sources::inherited_data_preserves_sparse_admission"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."

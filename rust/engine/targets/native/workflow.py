@@ -25,6 +25,7 @@ DELIVERY_GENERATED = {
 SORT_ORACLE = "rust/engine/targets/native/fixtures/native-sort-s1/oracle.rs"
 ARRAY_ORACLE = "rust/engine/targets/native/fixtures/native-array-item-attributes/oracle.rs"
 ARRAY_SOURCE_CASES = {
+    "array_sources::inherited_data_preserves_sparse_admission",
     "array_sources::constructor_reads_every_index",
     "array_sources::push_creates_ordinary_items",
 }

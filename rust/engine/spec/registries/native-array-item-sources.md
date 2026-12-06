@@ -48,3 +48,12 @@ Keep the in-bounds sparse hole and overlong-source refusal controls in
 [`typed_array_source_length.rs`](../../ironhorse-vm/tests/typed_array_source_length.rs).
 Preserve the existing charges on admitted packed and ordinary sparse paths.
 Account for observable iteration using the existing work allowance.
+
+For a sparse source with an ordinary prototype, also check passive data at a hole.
+Use the same conversion script and length for an absent value and an inherited one.
+A 1,024-element source keeps the fixture small while distinguishing a packed backing
+charge from allocating an iterator result object on every read.
+Publish setup separately so only conversion and fixed-size output enter the comparison.
+The inherited data must reach the destination within the ordinary sparse conversion budget.
+Check precedence among the receiver, a nearer ordinary object and a farther Array.
+An own item that shadows an inherited getter must leave that getter uncalled.
