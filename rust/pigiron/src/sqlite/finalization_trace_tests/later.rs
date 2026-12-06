@@ -16,7 +16,9 @@ use crate::{
             records::{owner_record, vat_record, ClearedFrame},
             Cell, Order,
         },
-        finalization_inventory::{InventoryDirectory, InventoryProgress, InventoryStep, Work},
+        finalization_inventory::{
+            CollectionMeasurement, InventoryDirectory, InventoryProgress, InventoryStep, Work,
+        },
         Change, PointKey, Space, StoreError, StoreErrorKind,
     },
 };
@@ -89,7 +91,12 @@ impl InventoryReader for Candidate {
         }
     }
 
-    fn read_after(&self, after: Option<&PointKey>, budget: Budget) -> InventoryStep {
+    fn read_after_with(
+        &self,
+        after: Option<&PointKey>,
+        budget: Budget,
+        before_copy: &mut dyn FnMut(&PointKey, u64) -> Result<(), StoreError>,
+    ) -> InventoryStep {
         let next = self
             .rows
             .range((after.map_or(Unbounded, Excluded), Unbounded))
@@ -107,16 +114,16 @@ impl InventoryReader for Candidate {
                 work: Work::default(),
             };
         }
-        let progress = next.map_or(InventoryProgress::Exhausted, |(key, value)| {
-            InventoryProgress::Point {
-                key: key.clone(),
-                value: value.clone(),
+        let outcome = match next {
+            Some((key, value)) => {
+                before_copy(key, value.len() as u64).map(|()| InventoryProgress::Point {
+                    key: key.clone(),
+                    value: value.clone(),
+                })
             }
-        });
-        InventoryStep {
-            outcome: Ok(progress),
-            work,
-        }
+            None => Ok(InventoryProgress::Exhausted),
+        };
+        InventoryStep { outcome, work }
     }
 }
 
@@ -276,7 +283,7 @@ impl CheckpointHistory {
     }
 }
 
-fn exercise(source: &impl InventoryReader, first: &[Change], sqlite_scratch: bool) -> Delta {
+fn exercise(source: &impl InventoryReader, first: &[Change], sqlite_scratch: bool) -> (Delta, u64) {
     let mut store = CheckpointHistory::new(sqlite_scratch);
     let ordinary = rows(source);
     let mut mixed = ordinary.clone();
@@ -288,7 +295,20 @@ fn exercise(source: &impl InventoryReader, first: &[Change], sqlite_scratch: boo
         trace::projected_edits(&candidate, directory_grant()).is_err(),
         "format 68 accepted a private successor frame"
     );
-    let second = store.apply_then(first, |history| {
+    let (second, spent) = store.apply_then(first, |history| {
+        let trial = |budget| trace::measure(&candidate, Some(history), budget, |_, _| {}).unwrap();
+        let CollectionMeasurement::Complete { fuel } = trial(u64::MAX) else {
+            panic!("subsequent collection did not finish")
+        };
+        let spent = fuel.consumed;
+        assert!(
+            matches!(trial(spent - 1), CollectionMeasurement::FuelExhausted { fuel }
+            if fuel.remaining == 0 && fuel.consumed == spent - 1)
+        );
+        assert!(
+            matches!(trial(spent), CollectionMeasurement::Complete { fuel }
+            if fuel.remaining == 0 && fuel.consumed == spent)
+        );
         let second = trace::subsequent_edits(&candidate, directory_grant(), history).unwrap();
         assert_eq!(delta(second.clone()), expected);
 
@@ -320,7 +340,7 @@ fn exercise(source: &impl InventoryReader, first: &[Change], sqlite_scratch: boo
             assert!(omitted.remove(&point).is_some());
         }
         reject(omitted, sqlite_scratch, history);
-        second
+        (second, spent)
     });
 
     let mut later = ordinary;
@@ -375,7 +395,7 @@ fn exercise(source: &impl InventoryReader, first: &[Change], sqlite_scratch: boo
         }
         reject(later, sqlite_scratch, history);
     });
-    expected
+    (expected, spent)
 }
 
 #[test]
@@ -425,10 +445,24 @@ fn exhausted_collection_ordinal_precedes_inventory_and_eligibility_work() {
         fn open_directory(&self) -> Result<InventoryDirectory<'_>, StoreError> {
             panic!("opened directory after collection ordinal exhaustion")
         }
-        fn read_after(&self, _: Option<&PointKey>, _: Budget) -> InventoryStep {
+        fn read_after_with(
+            &self,
+            _: Option<&PointKey>,
+            _: Budget,
+            _: &mut dyn FnMut(&PointKey, u64) -> Result<(), StoreError>,
+        ) -> InventoryStep {
             panic!("read exhausted source")
         }
     }
+    let trial = |budget| trace::measure(&Exhausted, Some(&Exhausted), budget, |_, _| {}).unwrap();
+    assert!(
+        matches!(trial(0), CollectionMeasurement::FuelExhausted { fuel } if fuel.consumed == 0)
+    );
+    assert!(
+        matches!(trial(1), CollectionMeasurement::ResourceExhausted {
+        resource: "finalization-collection-ordinal", fuel
+    } if fuel.consumed == 1 && fuel.remaining == 0)
+    );
     let error = trace::subsequent_edits(&Exhausted, directory_grant(), &Exhausted).unwrap_err();
     assert!(error.diagnostic.contains("finalization-collection-ordinal"));
 }

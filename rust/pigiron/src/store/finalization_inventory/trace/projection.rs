@@ -1,10 +1,14 @@
 //! One exclusively borrowed projection. A staging failure invalidates the
 //! entire private image, so partial facts and cursors cannot be reused.
 mod collection;
+mod measurement;
+use crate::store::finalization_inventory::fuel::Fuel;
 #[cfg(test)]
 pub(crate) use collection::projected_edits;
 #[cfg(all(test, feature = "native-sqlite"))]
 pub(crate) use collection::subsequent_edits;
+#[cfg(all(test, feature = "native-sqlite"))]
+pub(crate) use measurement::measure;
 use std::cell::Cell;
 
 use super::{
@@ -32,6 +36,7 @@ const MAX_LOOKUPS: u64 = 14;
 
 #[derive(Default)]
 pub(super) struct Reads {
+    pub(super) fuel: Fuel,
     max_key: u64,
     max_value: u64,
     remaining: Cell<u64>,
@@ -113,6 +118,7 @@ pub enum PathEvidence {
 /// All relationship summaries are private to this handle. Their in-memory
 /// footprint grows with the number of facts. No scratch state is published.
 pub struct Projection<'a> {
+    fuel: Fuel,
     verification: Box<Verification<'a>>,
     phase: ProjectionProgress,
     graph: Option<FrozenGraph>,
@@ -145,8 +151,16 @@ fn control(grant: Budget, work: &mut Work) -> Option<Budget> {
 
 impl<'a> Projection<'a> {
     pub(crate) fn new(source: &'a impl InventoryReader) -> Result<Self, StoreError> {
-        let directory = source.open_directory()?;
-        let graph = directory.projection_builder(PRIVATE)?;
+        Self::with_fuel(source, Fuel::default())
+    }
+
+    fn with_fuel(source: &'a impl InventoryReader, fuel: Fuel) -> Result<Self, StoreError> {
+        let mut directory = source.open_directory()?;
+        directory.set_fuel(fuel.clone());
+        let mut graph = directory.projection_builder(PRIVATE)?;
+        graph.set_fuel(fuel.clone());
+        let mut marks = Workspace::new(PRIVATE);
+        marks.set_fuel(fuel.clone());
         Ok(Self {
             verification: Box::new(Verification {
                 directory,
@@ -154,11 +168,15 @@ impl<'a> Projection<'a> {
                 image: ProjectionImage::new(graph),
                 current_code: None,
                 phase: Phase::Authority(None),
-                grant: Reads::default(),
+                grant: Reads {
+                    fuel: fuel.clone(),
+                    ..Reads::default()
+                },
             }),
             phase: ProjectionProgress::Inventory,
             graph: None,
-            marks: Workspace::new(PRIVATE),
+            marks,
+            fuel,
             audit: Audit::default(),
             failed: None,
         })
@@ -274,6 +292,10 @@ impl<'a> Projection<'a> {
                 })? {
                     Progress::Deferred => return Ok(Deferred),
                     Progress::More => {}
+                    // Rehearsal performs discovery and checks every incidence as
+                    // it prepares edits. Only standalone path diagnostics need
+                    // the separate pass that counts without preparing edits.
+                    Progress::Complete if self.fuel.enabled() => self.phase = Complete,
                     Progress::Complete => self.phase = CheckingReferences,
                 }
             }

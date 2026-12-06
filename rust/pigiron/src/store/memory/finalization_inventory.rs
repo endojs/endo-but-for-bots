@@ -152,7 +152,12 @@ impl InventoryReader for MemoryFinalizationInventory<'_> {
         Ok(InventoryDirectory::memory(self))
     }
 
-    fn read_after(&self, after: Option<&PointKey>, budget: Budget) -> InventoryStep {
+    fn read_after_with(
+        &self,
+        after: Option<&PointKey>,
+        budget: Budget,
+        before_copy: &mut dyn FnMut(&PointKey, u64) -> Result<(), StoreError>,
+    ) -> InventoryStep {
         // Reserve a base successor, run lookup, post-run successor, staged
         // successor and one selected point probe. The two input seeks use
         // the same bound. Reserve each result's namespace and width framing
@@ -198,6 +203,7 @@ impl InventoryReader for MemoryFinalizationInventory<'_> {
             if value.len() as u64 > budget.logical_bytes - work.logical_bytes {
                 return Ok(InventoryProgress::Deferred);
             }
+            before_copy(key, value.len() as u64)?;
             work.logical_bytes += value.len() as u64;
             Ok(InventoryProgress::Point {
                 key: key.clone(),

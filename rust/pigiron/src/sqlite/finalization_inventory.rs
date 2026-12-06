@@ -83,7 +83,12 @@ impl InventoryReader for SqliteFinalizationInventory<'_> {
         InventoryDirectory::sqlite(self)
     }
 
-    fn read_after(&self, after: Option<&PointKey>, budget: Budget) -> InventoryStep {
+    fn read_after_with(
+        &self,
+        after: Option<&PointKey>,
+        budget: Budget,
+        before_copy: &mut dyn FnMut(&PointKey, u64) -> Result<(), StoreError>,
+    ) -> InventoryStep {
         let mut meter = Meter {
             budget: super::InventoryBudget {
                 record_operations: budget.record_operations,
@@ -96,7 +101,7 @@ impl InventoryReader for SqliteFinalizationInventory<'_> {
         } else if self.connection.is_autocommit() {
             Err(stale())
         } else {
-            next(self.connection, after, &mut meter)
+            next(self.connection, after, &mut meter, before_copy)
         };
         InventoryStep {
             outcome,
@@ -141,7 +146,7 @@ struct PlainPoint {
 struct PackedPoint {
     key: PointKey,
     representative: Key,
-    inline: Option<[u8; 2]>,
+    inline: Option<(Pack, usize)>,
 }
 
 fn stale() -> StoreError {
@@ -271,7 +276,7 @@ fn pack_point(key: Key, pack: Pack, after: Option<&PointKey>, best: &mut Option<
             *best = Some(PackedPoint {
                 key: logical,
                 representative: key,
-                inline: (!pack.is_escaped(slot)).then(|| pack.inline_value(slot)),
+                inline: (!pack.is_escaped(slot)).then_some((pack, slot)),
             });
         }
     }
@@ -413,6 +418,7 @@ fn next(
     connection: &Connection,
     after: Option<&PointKey>,
     meter: &mut Meter,
+    before_copy: &mut dyn FnMut(&PointKey, u64) -> Result<(), StoreError>,
 ) -> Result<InventoryProgress, StoreError> {
     let plain = match plain_successor(connection, after, meter)? {
         Seek::Deferred => return Ok(InventoryProgress::Deferred),
@@ -432,27 +438,32 @@ fn next(
             if !check_pack_gap(connection, &packed, after, meter)? {
                 return Ok(InventoryProgress::Deferred);
             }
-            read_body(connection, plain, meter)
+            read_body(connection, plain, meter, before_copy)
         }
         (Some(plain), packed) if packed.as_ref().is_none_or(|packed| plain.key < packed.key) => {
             if mask_pack::is_packed_address(&plain.key) {
                 return Err(corrupt("orphan packed Set mask spill"));
             }
-            read_body(connection, plain, meter)
+            read_body(connection, plain, meter, before_copy)
         }
         (_, Some(packed)) => {
-            let value = packed
+            let (pack, slot) = packed
                 .inline
                 .ok_or_else(|| corrupt("missing packed Set mask spill"))?;
             if !check_pack_gap(connection, &packed, after, meter)? {
                 return Ok(InventoryProgress::Deferred);
             }
-            if !meter.reserve_probes(0, (1 + packed.key.key.len() + value.len()) as u64) {
+            const INLINE_BYTES: u64 = 2;
+            let charge = 1 + packed.key.key.len() as u64 + INLINE_BYTES;
+            if charge > meter.remaining_bytes() {
                 return Ok(InventoryProgress::Deferred);
             }
+            before_copy(&packed.key, INLINE_BYTES)?;
+            let charged = meter.reserve_probes(0, charge);
+            debug_assert!(charged);
             Ok(InventoryProgress::Point {
                 key: packed.key,
-                value: value.to_vec(),
+                value: pack.inline_value(slot).to_vec(),
             })
         }
         (None, None) => Ok(InventoryProgress::Exhausted),
@@ -464,16 +475,19 @@ fn read_body(
     connection: &Connection,
     point: PlainPoint,
     meter: &mut Meter,
+    before_copy: &mut dyn FnMut(&PointKey, u64) -> Result<(), StoreError>,
 ) -> Result<InventoryProgress, StoreError> {
     let width = usize::try_from(point.width)
         .map_err(|_| corrupt("finalization inventory value width overflows address space"))?;
-    if point
-        .width
-        .checked_add(9 + point.key.key.len() as u64)
-        .is_none_or(|bytes| bytes > meter.remaining_bytes())
+    if meter.budget.record_operations == meter.work.record_operations
+        || point
+            .width
+            .checked_add(9 + point.key.key.len() as u64)
+            .is_none_or(|bytes| bytes > meter.remaining_bytes())
     {
         return Ok(InventoryProgress::Deferred);
     }
+    before_copy(&point.key, point.width)?;
     match read_plain_point(
         connection,
         point.table,

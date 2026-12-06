@@ -193,3 +193,30 @@ fn weak_seek_resumes_at_high_fanout_and_stays_in_its_target_range() {
         );
     }
 }
+
+#[test]
+fn logical_projection_pays_per_fact_before_interning_or_installing() {
+    for mut builder in builders() {
+        let fuel = Fuel::new(4);
+        builder.set_fuel(fuel.clone());
+        let owner = object(1);
+        let owner_node = LocalNode::Object(owner);
+        let key = LocalNode::Object(object(2));
+        let value = LocalNode::Object(object(3));
+        builder.add_node(owner_node).unwrap();
+        builder.add_root(owner_node).unwrap();
+        builder.add_ephemeron(owner_node, key, value).unwrap();
+        builder
+            .add_weak_locator(key, WeakLocator::Map(owner))
+            .unwrap();
+        assert_eq!(fuel.remaining(), 0);
+        assert!(!fuel.exhausted());
+
+        let extra = LocalNode::Object(object(4));
+        let error = builder.add_strong(value, extra).unwrap_err();
+        assert!(fuel.exhausted());
+        assert_eq!(fuel.remaining(), 0);
+        assert!(!builder.names.identifiers.contains_key(&extra));
+        assert!(matches!(builder.freeze(), Err(rejected) if rejected == error));
+    }
+}

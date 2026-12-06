@@ -5,6 +5,7 @@
 use pigiron_ephemeron_mark::{mark_step, Binding, Cursor, Edit, EphemeronStore, Install, Update};
 use std::collections::BTreeSet;
 
+use super::finalization_inventory::fuel::Fuel;
 pub use super::mark_source::MarkSource;
 use super::{problem, StoreError, StoreErrorKind};
 pub use pigiron_ephemeron_mark::{
@@ -31,6 +32,7 @@ pub struct Workspace {
     cursor: Option<Cursor>,
     marked: BTreeSet<NodeId>,
     pending: BTreeSet<NodeId>,
+    fuel: Fuel,
 }
 
 impl Workspace {
@@ -40,7 +42,12 @@ impl Workspace {
             cursor: None,
             marked: BTreeSet::new(),
             pending: BTreeSet::new(),
+            fuel: Fuel::default(),
         }
+    }
+
+    pub(crate) fn set_fuel(&mut self, fuel: Fuel) {
+        self.fuel = fuel;
     }
 
     /// Perform at most one atomic transition under the kernel's logical
@@ -75,7 +82,11 @@ impl Workspace {
                 "ephemeron workspace snapshot mismatch",
             ));
         }
-        Ok((self.cursor == Some(Cursor::Complete)).then(|| self.marked.contains(&node)))
+        if !self.complete() {
+            return Ok(None);
+        }
+        self.fuel.unit()?;
+        Ok(Some(self.contains(node)))
     }
 
     pub(super) fn contains(&self, node: NodeId) -> bool {
@@ -93,6 +104,7 @@ struct Adapter<'a, S> {
     observed: Option<Option<Cursor>>,
 }
 
+// req: CLEANUP69-FUEL-1
 impl<S: EphemeronSource> EphemeronStore for Adapter<'_, S> {
     type Error = StoreError;
 
@@ -110,6 +122,7 @@ impl<S: EphemeronSource> EphemeronStore for Adapter<'_, S> {
     }
 
     fn next_root(&mut self, after: Option<NodeId>) -> Result<Option<NodeId>, StoreError> {
+        self.workspace.fuel.unit()?;
         self.source.next_root(after)
     }
 
@@ -118,6 +131,7 @@ impl<S: EphemeronSource> EphemeronStore for Adapter<'_, S> {
         source: NodeId,
         after: Option<NodeId>,
     ) -> Result<Option<NodeId>, StoreError> {
+        self.workspace.fuel.unit()?;
         self.source.next_edge(source, after)
     }
 
@@ -126,14 +140,17 @@ impl<S: EphemeronSource> EphemeronStore for Adapter<'_, S> {
         guard: NodeId,
         after: Option<EphemeronId>,
     ) -> Result<Option<Ephemeron>, StoreError> {
+        self.workspace.fuel.unit()?;
         self.source.next_ephemeron(guard, after)
     }
 
     fn is_marked(&mut self, node: NodeId) -> Result<bool, StoreError> {
-        Ok(self.workspace.marked.contains(&node))
+        self.workspace.fuel.unit()?;
+        Ok(self.workspace.contains(node))
     }
 
     fn first_pending(&mut self) -> Result<Option<NodeId>, StoreError> {
+        self.workspace.fuel.unit()?;
         Ok(self.workspace.pending.first().copied())
     }
 
@@ -156,10 +173,14 @@ impl<S: EphemeronSource> EphemeronStore for Adapter<'_, S> {
                         "duplicate ephemeron discovery",
                     ));
                 }
+                // Pay both row debits before changing either index.
+                workspace.fuel.unit()?;
+                workspace.fuel.unit()?;
                 workspace.marked.insert(node);
                 workspace.pending.insert(node);
             }
             Edit::RemovePending(node) => {
+                workspace.fuel.unit()?;
                 if !workspace.pending.remove(&node) {
                     return Err(problem(
                         StoreErrorKind::Corrupt,

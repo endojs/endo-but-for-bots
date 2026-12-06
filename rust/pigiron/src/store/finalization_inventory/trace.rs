@@ -59,11 +59,16 @@ fn reread(
     }
 }
 
+struct VerifiedCode {
+    program: ScriptProgram,
+    width: u64,
+}
+
 fn read_code(
     directory: &InventoryDirectory<'_>,
     grant: &Reads,
     artifact: [u8; 32],
-) -> Result<ScriptProgram, StoreError> {
+) -> Result<VerifiedCode, StoreError> {
     let value = reread(directory, grant, &code_key(&artifact), MAX_BYTES)?
         .ok_or_else(|| corrupt("missing suspension Code"))?;
     let program = load_for_profile(&value, ScriptProfile::FinalizationRegistry68)
@@ -71,22 +76,34 @@ fn read_code(
     if program.identity() != Some(artifact) {
         return Err(corrupt("wrong suspension Code identity"));
     }
-    Ok(program)
+    Ok(VerifiedCode {
+        program,
+        width: value.len() as u64,
+    })
 }
 
 // Consecutive plan and segment obligations may share their exact Code.
 // Limit retained decoded programs to one for this still-borrowed source.
 fn cached_code<'a>(
-    cache: &'a mut Option<ScriptProgram>,
+    cache: &'a mut Option<VerifiedCode>,
     directory: &InventoryDirectory<'_>,
     grant: &Reads,
     artifact: [u8; 32],
 ) -> Result<&'a ScriptProgram, StoreError> {
-    if cache.as_ref().and_then(ScriptProgram::identity) != Some(artifact) {
+    if let Some(hit) = cache
+        .as_ref()
+        .filter(|hit| hit.program.identity() == Some(artifact))
+    {
+        // A verified cache hit discharges the same logical point and payload
+        // as a cold reread. No private I/O grant is consumed by a hit.
+        grant.fuel.unit()?;
+        grant.fuel.payload(hit.width)?;
+    } else {
         *cache = Some(read_code(directory, grant, artifact)?);
     }
     cache
         .as_ref()
+        .map(|hit| &hit.program)
         .ok_or_else(|| corrupt("missing verified Code"))
 }
 
@@ -432,16 +449,20 @@ struct Verification<'a> {
     // Public format-68 inventories never enter the successor decoder.
     history: Option<&'a dyn HistoryView>,
     grant: Reads,
-    current_code: Option<ScriptProgram>,
+    current_code: Option<VerifiedCode>,
     image: ProjectionImage,
     phase: Phase,
 }
 
 impl Verification<'_> {
     fn advance(&mut self) -> Result<(), StoreError> {
+        // One canonical family successor (including its miss), or one
+        // continuation check for a plan, capture or prototype obligation.
+        self.grant.fuel.unit()?;
         self.phase = match self.phase.clone() {
             Phase::Authority(after) => match self.image.authority.next_key(after) {
                 Some(index) => {
+                    self.grant.fuel.unit()?;
                     self.check_authority(index)?;
                     Phase::Authority(Some(index))
                 }
@@ -449,6 +470,7 @@ impl Verification<'_> {
             },
             Phase::Weak(after) => match self.image.weak.next_key(after) {
                 Some(key) => {
+                    self.grant.fuel.unit()?;
                     self.check_weak(key)?;
                     Phase::Weak(Some(key))
                 }
@@ -460,9 +482,12 @@ impl Verification<'_> {
                     .history
                     .ok_or_else(|| corrupt("missing collection history"))?;
                 let observed = self.image.weak.next_eligible(after);
-                if history.last_collection()? != self.image.weak.collection()
-                    || history.next_pending(after)? != observed
-                {
+                self.grant.fuel.unit()?;
+                if history.last_collection()? != self.image.weak.collection() {
+                    return Err(corrupt("eligibility collection position changed"));
+                }
+                self.grant.fuel.unit()?;
+                if history.next_pending(after)? != observed {
                     return Err(corrupt(
                         "eligibility inventory disagrees with collection history",
                     ));
@@ -477,6 +502,7 @@ impl Verification<'_> {
             }
             Phase::Collections(after) => match self.image.collections.next_key(after) {
                 Some(index) => {
+                    self.grant.fuel.unit()?;
                     self.check_collections(index)?;
                     Phase::Collections(Some(index))
                 }
@@ -484,6 +510,7 @@ impl Verification<'_> {
             },
             Phase::Scheduler(after) => match self.image.scheduler.next_key(after) {
                 Some(index) => {
+                    self.grant.fuel.unit()?;
                     self.check_scheduler(index)?;
                     Phase::Scheduler(Some(index))
                 }
@@ -491,6 +518,7 @@ impl Verification<'_> {
             },
             Phase::Bridge(after) => match self.image.bridge.next_key(after) {
                 Some(index) => {
+                    self.grant.fuel.unit()?;
                     self.check_bridge(index)?;
                     Phase::Bridge(Some(index))
                 }
@@ -498,6 +526,7 @@ impl Verification<'_> {
             },
             Phase::Aggregate(after) => match self.image.aggregate.next_key(after) {
                 Some(index) => {
+                    self.grant.fuel.unit()?;
                     self.check_aggregate(index)?;
                     Phase::Aggregate(Some(index))
                 }
@@ -505,6 +534,7 @@ impl Verification<'_> {
             },
             Phase::Drains(after) => match self.image.drains.next_key(after) {
                 Some(index) => {
+                    self.grant.fuel.unit()?;
                     self.check_drains(index)?;
                     Phase::Drains(Some(index))
                 }
@@ -512,6 +542,7 @@ impl Verification<'_> {
             },
             Phase::Finally(after) => match self.image.finally.next_key(after) {
                 Some(owner) => {
+                    self.grant.fuel.unit()?;
                     self.check_finally(owner)?;
                     Phase::Finally(Some(owner))
                 }
@@ -519,6 +550,7 @@ impl Verification<'_> {
             },
             Phase::Frames(after) => match self.image.frames.next_key(after) {
                 Some(index) => {
+                    self.grant.fuel.unit()?;
                     self.check_frames(index)?;
                     Phase::Frames(Some(index))
                 }
@@ -526,13 +558,15 @@ impl Verification<'_> {
             },
             Phase::Generators(after) => match self.image.generators.next_key(after) {
                 Some(index) => {
+                    self.grant.fuel.unit()?;
                     let program =
                         if let Some(layout) = self.image.generators.required_code(index)? {
                             let grant = self
                                 .image
                                 .authority
                                 .require_grant(layout.home.0, layout.artifact)?;
-                            let program = read_code(&self.directory, &self.grant, layout.artifact)?;
+                            let program =
+                                read_code(&self.directory, &self.grant, layout.artifact)?.program;
                             if program.source_digest() != Some(grant.source)
                                 || self.image.authority.require_compartment(layout.home.0)?
                                     != layout.global
@@ -563,6 +597,7 @@ impl Verification<'_> {
             },
             Phase::Parked(after) => match self.image.parked.next_key(after) {
                 Some(key) => {
+                    self.grant.fuel.unit()?;
                     self.check_parked(key)?;
                     Phase::Parked(Some(key))
                 }
@@ -570,6 +605,7 @@ impl Verification<'_> {
             },
             Phase::Classes(after) => match self.image.classes.next_key(after) {
                 Some(index) => {
+                    self.grant.fuel.unit()?;
                     let artifact = self.image.classes.required_code(index)?;
                     let code = cached_code(
                         &mut self.current_code,
@@ -605,6 +641,7 @@ impl Verification<'_> {
             }
             Phase::Closures(after) => match self.image.closures.next_key(after.as_ref()) {
                 Some(index) => {
+                    self.grant.fuel.unit()?;
                     let joined = self.image.closures.verify(&index, &self.image.authority)?;
                     let mut next = Phase::Closures(Some(index));
                     if let Some(site) = joined.site {
@@ -635,6 +672,7 @@ impl Verification<'_> {
                 let program = self
                     .current_code
                     .as_ref()
+                    .map(|code| &code.program)
                     .filter(|program| program.identity() == Some(cursor.site.artifact))
                     .ok_or_else(|| corrupt("lost verified closure Code"))?;
                 match self.image.closures.check_capture(cursor, program)? {
@@ -644,6 +682,7 @@ impl Verification<'_> {
             }
             Phase::Iterators(after) => match self.image.iterators.next_key(after) {
                 Some(index) => {
+                    self.grant.fuel.unit()?;
                     match self.image.iterators.verify(index, &self.image.authority)? {
                         iterators::Joined::NoEdges
                         | iterators::Joined::ArrayIterator { receiver: None, .. } => {}
@@ -663,6 +702,7 @@ impl Verification<'_> {
             },
             Phase::Binary(after) => match self.image.binary.next_key(after) {
                 Some(index) => {
+                    self.grant.fuel.unit()?;
                     match self.image.binary.verify(index)? {
                         binary::Joined::View { owner, buffer } => {
                             self.image.edge(Object(owner), Object(buffer))?
@@ -676,6 +716,7 @@ impl Verification<'_> {
             },
             Phase::Proxies(after) => match self.image.proxies.next_key(after) {
                 Some(index) => {
+                    self.grant.fuel.unit()?;
                     let joined = self.image.proxies.verify(index, &self.image.authority)?;
                     for (from, to) in joined.edges() {
                         self.image.edge(from, to)?;
@@ -686,6 +727,7 @@ impl Verification<'_> {
             },
             Phase::Templates(after) => match self.image.templates.next_key(after) {
                 Some(index) => {
+                    self.grant.fuel.unit()?;
                     let artifact = index.artifact();
                     let code = cached_code(
                         &mut self.current_code,
@@ -715,6 +757,7 @@ impl Verification<'_> {
             },
             Phase::Spreads(after) => match self.image.spreads.next_key(after) {
                 Some(id) => {
+                    self.grant.fuel.unit()?;
                     self.image.spreads.verify(id)?;
                     Phase::Spreads(Some(id))
                 }
@@ -722,6 +765,7 @@ impl Verification<'_> {
             },
             Phase::Enumerations(after) => match self.image.enumerations.next_key(after) {
                 Some(index) => {
+                    self.grant.fuel.unit()?;
                     if let enumerations::Joined::Cursor { id, object } =
                         self.image.enumerations.verify(index)?
                     {
@@ -736,6 +780,7 @@ impl Verification<'_> {
             },
             Phase::Properties(after) => match self.image.properties.next_key(after.as_ref()) {
                 Some(index) => {
+                    self.grant.fuel.unit()?;
                     let joined = self
                         .image
                         .properties
@@ -760,6 +805,7 @@ impl Verification<'_> {
             }
             Phase::Scalars(after) => match self.image.scalars.next_key(after) {
                 Some(index) => {
+                    self.grant.fuel.unit()?;
                     match self.image.scalars.verify(index)? {
                         scalars::Joined::NoEdges => {}
                         scalars::Joined::SymbolWrapper { owner, symbol } => {
@@ -787,6 +833,7 @@ impl Verification<'_> {
             },
             Phase::Endpoints(after) => match self.image.graph.next_node(after) {
                 Some(node) => {
+                    self.grant.fuel.unit()?;
                     match node {
                         Object(id) => self.image.authority.require_object(id)?,
                         LocalNode::DynamicSymbol(id) => self.image.scalars.require_symbol(id)?,
@@ -1069,7 +1116,7 @@ impl Verification<'_> {
                     return Err(corrupt("wrong suspended function global"));
                 }
                 let code = image.authority.require_grant(home, header.artifact)?;
-                let program = read_code(&self.directory, &self.grant, header.artifact)?;
+                let program = read_code(&self.directory, &self.grant, header.artifact)?.program;
                 if program.source_digest() != Some(code.source) {
                     return Err(corrupt("wrong suspension Code source"));
                 }
@@ -1106,9 +1153,9 @@ impl Verification<'_> {
 #[cfg(test)]
 pub(crate) use projection::projected_edits;
 #[cfg(all(test, feature = "native-sqlite"))]
-pub(crate) use projection::subsequent_edits;
-#[cfg(all(test, feature = "native-sqlite"))]
 pub(crate) use projection::witnesses;
+#[cfg(all(test, feature = "native-sqlite"))]
+pub(crate) use projection::{measure, subsequent_edits};
 
 #[test]
 fn an_unknown_address_never_becomes_an_empty_edge_list() {

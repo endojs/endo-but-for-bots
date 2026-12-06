@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use super::{
-    advancing_budget, corrupt, Budget, FinalizationInventorySource, InventoryCursor,
+    advancing_budget, corrupt, fuel::Fuel, next_point_with, Budget, InventoryCursor,
     InventoryReader, InventoryResult, PointKey, StoreError, Work,
 };
 
@@ -59,6 +59,7 @@ pub struct InventoryDirectory<'a> {
     index: Index,
     after: Option<InventoryCursor>,
     complete: bool,
+    fuel: Fuel,
 }
 
 // Logical framing: namespace and u64 length, plus a presence byte for
@@ -104,8 +105,9 @@ impl Allowance {
         &mut self,
         source: &dyn InventoryReader,
         after: Option<&InventoryCursor>,
+        before_copy: &mut dyn FnMut(&PointKey, u64) -> Result<(), StoreError>,
     ) -> Result<InventoryResult, StoreError> {
-        let read = source.next_point(after, self.remaining);
+        let read = next_point_with(source, after, self.remaining, before_copy);
         if !self.take(read.work.record_operations, read.work.logical_bytes) {
             return Err(corrupt("inventory reader exceeded its grant"));
         }
@@ -135,6 +137,7 @@ impl<'a> InventoryDirectory<'a> {
             index: Index::Memory(BTreeMap::new()),
             after: None,
             complete: false,
+            fuel: Fuel::default(),
         }
     }
 
@@ -145,6 +148,7 @@ impl<'a> InventoryDirectory<'a> {
             index: Index::Sqlite(sqlite::Scratch::new()?),
             after: None,
             complete: false,
+            fuel: Fuel::default(),
         })
     }
 
@@ -162,6 +166,12 @@ impl<'a> InventoryDirectory<'a> {
             #[cfg(feature = "native-sqlite")]
             Index::Sqlite(_) => super::marker::GraphBuilder::sqlite(binding),
         }
+    }
+
+    /// Only the private collection driver supplies a fuel balance. Its
+    /// internal I/O grants must advance every funded attempt.
+    pub(crate) fn set_fuel(&mut self, fuel: Fuel) {
+        self.fuel = fuel;
     }
 
     pub(super) fn ready(&self) -> Result<(), StoreError> {
@@ -185,7 +195,10 @@ impl<'a> InventoryDirectory<'a> {
             if self.complete {
                 return Ok(Exhausted);
             }
-            let next = meter.next(self.source, self.after.as_ref())?;
+            self.fuel.unit()?;
+            let next = meter.next(self.source, self.after.as_ref(), &mut |_, width| {
+                self.fuel.payload(width)
+            })?;
             let after = self.after.as_ref().map(InventoryCursor::key);
             let prior = after.map_or(0, |key| key.key.len() as u64);
             match next {
@@ -211,6 +224,7 @@ impl<'a> InventoryDirectory<'a> {
                     if !charge.is_some_and(|bytes| meter.take(2, bytes)) {
                         return Ok(Deferred);
                     }
+                    self.fuel.unit()?;
                     self.index.install(after, Some((key, value.len() as u64)))?;
                     let key = key.clone();
                     self.after = Some(cursor);
@@ -240,6 +254,7 @@ impl<'a> InventoryDirectory<'a> {
             if !meter.take(1, LOCATOR + key.key.len() as u64) {
                 return Ok(Deferred);
             }
+            self.fuel.unit()?;
             let locator = match self.index.get(key, meter.remaining.logical_bytes)? {
                 Lookup::Deferred => return Ok(Deferred),
                 Lookup::Absent => return Ok(Absent),
@@ -258,7 +273,12 @@ impl<'a> InventoryDirectory<'a> {
                 source: self.source.identity().clone(),
                 key,
             });
-            match meter.next(self.source, after.as_ref())? {
+            match meter.next(self.source, after.as_ref(), &mut |selected, width| {
+                if selected != key || width != locator.value_bytes {
+                    return Err(corrupt("inventory point no longer matches directory"));
+                }
+                self.fuel.payload(width)
+            })? {
                 InventoryResult::Deferred => Ok(Deferred),
                 InventoryResult::Point { cursor, value }
                     if cursor.key() == key && value.len() as u64 == locator.value_bytes =>
@@ -321,3 +341,6 @@ impl Index {
         }
     }
 }
+
+#[cfg(all(test, feature = "native-sqlite"))]
+mod fuel_tests;

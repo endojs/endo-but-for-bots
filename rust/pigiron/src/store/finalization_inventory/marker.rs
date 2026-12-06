@@ -15,7 +15,7 @@ use crate::store::ephemeron::{
     Ephemeron, EphemeronId, EphemeronSource, MarkSource, NodeId, SnapshotId, Step, Workspace,
 };
 
-use super::{corrupt, problem, Budget, LocalNode, StoreError, StoreErrorKind, Work};
+use super::{corrupt, fuel::Fuel, problem, Budget, LocalNode, StoreError, StoreErrorKind, Work};
 use crate::heap::{DynamicSymbolId, ObjectId};
 
 const NODE_FIRST: NodeId = NodeId([0; 32]);
@@ -114,6 +114,7 @@ pub struct GraphBuilder {
     names: Names,
     index: Building,
     invalid: Option<StoreError>,
+    fuel: Fuel,
 }
 
 /// Immutable index over a supplied projection. Reuse a snapshot token only
@@ -139,7 +140,12 @@ impl GraphBuilder {
             names: Names::default(),
             index: Building::Memory(Memory::default()),
             invalid: None,
+            fuel: Fuel::default(),
         }
+    }
+
+    pub(crate) fn set_fuel(&mut self, fuel: Fuel) {
+        self.fuel = fuel;
     }
 
     /// Store roots, edges and conditional incidence in a private SQLite
@@ -154,6 +160,7 @@ impl GraphBuilder {
         })
     }
 
+    // req: CLEANUP69-FUEL-1
     fn stage(
         &mut self,
         insert: impl FnOnce(&mut Names, &mut Building) -> Result<(), StoreError>,
@@ -161,7 +168,10 @@ impl GraphBuilder {
         if let Some(error) = &self.invalid {
             return Err(error.clone());
         }
-        insert(&mut self.names, &mut self.index)
+        // One typed fact may fan out to multiple private index rows.
+        self.fuel
+            .unit()
+            .and_then(|()| insert(&mut self.names, &mut self.index))
             .inspect_err(|error| self.invalid = Some(error.clone()))
     }
 

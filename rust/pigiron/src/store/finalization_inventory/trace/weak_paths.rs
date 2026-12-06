@@ -8,6 +8,7 @@ use crate::{
     store::{
         ephemeron::Workspace,
         finalization_inventory::{
+            fuel::Fuel,
             marker::{is_weak_endpoint, FrozenGraph, WeakLocator},
             Budget,
         },
@@ -55,10 +56,12 @@ pub(super) struct Audit {
 }
 
 pub(super) fn observed(
+    fuel: &Fuel,
     graph: &FrozenGraph,
     marks: &Workspace,
     name: LocalNode,
 ) -> Result<bool, StoreError> {
+    fuel.unit()?;
     let id = graph
         .resolve(name)
         .ok_or_else(|| corrupt("unknown weak reference node"))?;
@@ -89,11 +92,19 @@ impl Audit {
         source: &Image,
         expected: u64,
     ) -> Result<bool, StoreError> {
-        self.visit(graph, marks, source, expected, |_, _, _, _| Ok(()))
+        self.visit(
+            &Fuel::default(),
+            graph,
+            marks,
+            source,
+            expected,
+            |_, _, _, _| Ok(()),
+        )
     }
 
     pub(super) fn visit(
         &mut self,
+        fuel: &Fuel,
         graph: &FrozenGraph,
         marks: &Workspace,
         source: &Image,
@@ -104,6 +115,7 @@ impl Audit {
             return Err(corrupt("weak reference check before completed marking"));
         }
         let Some(range) = self.range else {
+            fuel.unit()?;
             let Some(node) = graph.next_node(self.after) else {
                 if self.visited != expected {
                     return Err(corrupt("incomplete weak target index"));
@@ -116,13 +128,14 @@ impl Audit {
             if is_weak_endpoint(node) {
                 self.range = Some(Range {
                     target: node,
-                    observed: observed(graph, marks, node)?,
+                    observed: observed(fuel, graph, marks, node)?,
                     after: None,
                 });
             }
             self.after = Some(node);
             return Ok(false);
         };
+        fuel.unit()?;
         let Some(locator) = graph.next_weak_locator(range.target, range.after)? else {
             self.range = None;
             return Ok(false);
@@ -130,6 +143,7 @@ impl Audit {
         if range.after.is_some_and(|prior| prior >= locator) {
             return Err(corrupt("weak locator did not advance"));
         }
+        fuel.unit()?;
         let (owner, counts) = match locator {
             WeakLocator::Map(id) => {
                 source.verify(Key::WeakMap(id, range.target))?;
@@ -164,7 +178,7 @@ impl Audit {
                 }
             }
         };
-        let owner_seen = observed(graph, marks, LocalNode::Object(owner))?;
+        let owner_seen = observed(fuel, graph, marks, LocalNode::Object(owner))?;
         increment(&mut self.visited)?;
         if self.visited > expected {
             return Err(corrupt("surplus weak locators"));
@@ -264,6 +278,25 @@ mod tests {
                 .unwrap()
                 != Progress::Complete
             {}
+            if rows == [by_target, by_token] {
+                // Four typed names each need a seek, membership and range
+                // exhaustion. Two rows each need a seek, validation and
+                // owner membership. The final absent name costs one more.
+                for budget in [18, 19] {
+                    let fuel = Fuel::new(budget);
+                    let mut metered = Audit::default();
+                    let result = loop {
+                        match metered.visit(&fuel, &graph, &marks, &source, 2, |_, _, _, _| Ok(()))
+                        {
+                            Ok(false) => (),
+                            result => break result,
+                        }
+                    };
+                    assert_eq!(fuel.remaining(), 0);
+                    assert_eq!(fuel.exhausted(), budget == 18);
+                    assert_eq!(result.is_ok(), budget == 19);
+                }
+            }
             for _ in 0..16 {
                 if audit.step(&graph, &marks, &source, 2)? {
                     return Ok(audit.counts);

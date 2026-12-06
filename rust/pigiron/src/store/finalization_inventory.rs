@@ -8,9 +8,11 @@
 use std::rc::Rc;
 
 mod directory;
+pub(crate) mod fuel;
 pub use directory::{
     directory_budget, DirectoryProgress, DirectoryStep, InventoryDirectory, LookupProgress,
 };
+pub use fuel::CollectionMeasurement;
 
 pub mod marker;
 pub(crate) mod trace;
@@ -99,62 +101,82 @@ pub(crate) trait InventoryReader {
     fn identity(&self) -> &Rc<()>;
     fn check_current(&self) -> Result<(), StoreError>;
     fn open_directory(&self) -> Result<InventoryDirectory<'_>, StoreError>;
-    fn read_after(&self, after: Option<&PointKey>, budget: Budget) -> InventoryStep;
+    fn read_after_with(
+        &self,
+        after: Option<&PointKey>,
+        budget: Budget,
+        before_copy: &mut dyn FnMut(&PointKey, u64) -> Result<(), StoreError>,
+    ) -> InventoryStep;
+
+    #[cfg(all(test, feature = "native-sqlite"))]
+    fn read_after(&self, after: Option<&PointKey>, budget: Budget) -> InventoryStep {
+        self.read_after_with(after, budget, &mut |_, _| Ok(()))
+    }
 }
 
 impl<T: InventoryReader + ?Sized> FinalizationInventorySource for T {
     fn next_point(&self, after: Option<&InventoryCursor>, budget: Budget) -> InventoryAttempt {
-        if budget.record_operations == 0 || budget.logical_bytes == 0 {
-            return InventoryAttempt {
-                outcome: Ok(InventoryResult::Deferred),
-                work: Work::default(),
-            };
-        }
-        // Reserve the live source/cursor check, including a failed binding.
-        let mut work = Work {
-            record_operations: 1,
-            logical_bytes: 1,
-        };
-        if after.is_some_and(|cursor| !Rc::ptr_eq(&cursor.source, self.identity())) {
-            return InventoryAttempt {
-                outcome: Err(problem(
-                    StoreErrorKind::Stale,
-                    "different finalization inventory view",
-                )),
-                work,
-            };
-        }
-        let after = after.map(InventoryCursor::key);
-        let step = self.read_after(
-            after,
-            Budget {
-                record_operations: budget.record_operations - 1,
-                logical_bytes: budget.logical_bytes - 1,
-            },
-        );
-        work.record_operations += step.work.record_operations;
-        work.logical_bytes += step.work.logical_bytes;
-        let outcome = step.outcome.and_then(|progress| {
-            Ok(match progress {
-                InventoryProgress::Deferred => InventoryResult::Deferred,
-                InventoryProgress::Exhausted => InventoryResult::Exhausted,
-                InventoryProgress::Point { key, value } => {
-                    if after.is_some_and(|previous| previous >= &key) {
-                        return Err(problem(
-                            StoreErrorKind::Corrupt,
-                            "unordered finalization inventory",
-                        ));
-                    }
-                    InventoryResult::Point {
-                        cursor: InventoryCursor {
-                            source: self.identity().clone(),
-                            key,
-                        },
-                        value,
-                    }
-                }
-            })
-        });
-        InventoryAttempt { outcome, work }
+        next_point_with(self, after, budget, &mut |_, _| Ok(()))
     }
+}
+
+fn next_point_with(
+    source: &(impl InventoryReader + ?Sized),
+    after: Option<&InventoryCursor>,
+    budget: Budget,
+    before_copy: &mut dyn FnMut(&PointKey, u64) -> Result<(), StoreError>,
+) -> InventoryAttempt {
+    if budget.record_operations == 0 || budget.logical_bytes == 0 {
+        return InventoryAttempt {
+            outcome: Ok(InventoryResult::Deferred),
+            work: Work::default(),
+        };
+    }
+    // Reserve the live source/cursor check, including a failed binding.
+    let mut work = Work {
+        record_operations: 1,
+        logical_bytes: 1,
+    };
+    if after.is_some_and(|cursor| !Rc::ptr_eq(&cursor.source, source.identity())) {
+        return InventoryAttempt {
+            outcome: Err(problem(
+                StoreErrorKind::Stale,
+                "different finalization inventory view",
+            )),
+            work,
+        };
+    }
+    let after = after.map(InventoryCursor::key);
+    let step = source.read_after_with(
+        after,
+        Budget {
+            record_operations: budget.record_operations - 1,
+            logical_bytes: budget.logical_bytes - 1,
+        },
+        before_copy,
+    );
+    work.record_operations += step.work.record_operations;
+    work.logical_bytes += step.work.logical_bytes;
+    let outcome = step.outcome.and_then(|progress| {
+        Ok(match progress {
+            InventoryProgress::Deferred => InventoryResult::Deferred,
+            InventoryProgress::Exhausted => InventoryResult::Exhausted,
+            InventoryProgress::Point { key, value } => {
+                if after.is_some_and(|previous| previous >= &key) {
+                    return Err(problem(
+                        StoreErrorKind::Corrupt,
+                        "unordered finalization inventory",
+                    ));
+                }
+                InventoryResult::Point {
+                    cursor: InventoryCursor {
+                        source: source.identity().clone(),
+                        key,
+                    },
+                    value,
+                }
+            }
+        })
+    });
+    InventoryAttempt { outcome, work }
 }

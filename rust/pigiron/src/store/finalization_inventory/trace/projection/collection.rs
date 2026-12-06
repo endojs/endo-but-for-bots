@@ -142,7 +142,7 @@ impl Projection<'_> {
         self.rehearse(|_| {})
     }
 
-    fn rehearse(&self, visit: impl FnMut(Change)) -> Result<bool, StoreError> {
+    pub(super) fn rehearse(&self, visit: impl FnMut(Change)) -> Result<bool, StoreError> {
         self.ready()?;
         if self.phase != ProjectionProgress::Complete {
             return Ok(false);
@@ -162,6 +162,7 @@ impl Projection<'_> {
         };
         #[cfg(not(feature = "native-sqlite"))]
         let mut scratch = memory();
+        // The admitted input debit already covers the collection clock edit.
         scratch.stage(vec![Change::Put(
             collection_key(),
             collection.get().to_be_bytes().to_vec(),
@@ -169,6 +170,9 @@ impl Projection<'_> {
         let mut expected = 1u64;
         let mut stage = |batch: Vec<Change>| {
             if !batch.is_empty() {
+                for _ in &batch {
+                    self.fuel.unit()?;
+                }
                 expected = expected
                     .checked_add(batch.len() as u64)
                     .ok_or_else(|| corrupt("collection edit count overflow"))?;
@@ -179,6 +183,7 @@ impl Projection<'_> {
         let mut audit = Audit::default();
         let image = &self.verification.image;
         while !audit.visit(
+            &self.fuel,
             graph,
             &self.marks,
             &image.weak,
@@ -201,11 +206,15 @@ impl Projection<'_> {
                 stage(batch)
             },
         )? {}
-        if audit.counts != self.audit.counts {
+        if !self.fuel.enabled() && audit.counts != self.audit.counts {
             return Err(corrupt("collection path observations changed"));
         }
         let mut after = None;
-        while let Some(cell) = image.weak.next_eligible(after) {
+        loop {
+            self.fuel.unit()?;
+            let Some(cell) = image.weak.next_eligible(after) else {
+                break;
+            };
             if after.is_some_and(|previous| previous >= cell.order) {
                 return Err(corrupt("unordered prior eligibility"));
             }
@@ -267,6 +276,7 @@ impl Projection<'_> {
     ) -> Result<Vec<Change>, StoreError> {
         let current = &self.verification;
         let bytes = self.read_frame(owner, cell)?;
+        self.fuel.unit()?;
         let frame = CellFrame::decode(&bytes)?;
         let Joined::Cell { token, .. } = current.image.weak.verify(Key::Cell(cell))? else {
             return Err(corrupt("expected verified registration"));
@@ -287,7 +297,7 @@ impl Projection<'_> {
             cell,
             &bytes,
             collection,
-            |name| observed(graph, &self.marks, weak_identity(name)?.into()),
+            |name| observed(&self.fuel, graph, &self.marks, weak_identity(name)?.into()),
             owner_seen,
         )
     }
@@ -299,6 +309,7 @@ impl Projection<'_> {
         collection: NonZeroU64,
     ) -> Result<Vec<Change>, StoreError> {
         let cell = prior.order.ordinal;
+        self.fuel.unit()?;
         let Joined::Cleared {
             owner,
             collection: cleared,
@@ -331,8 +342,8 @@ impl Projection<'_> {
             cell,
             &bytes,
             collection,
-            |name| observed(graph, &self.marks, weak_identity(name)?.into()),
-            observed(graph, &self.marks, LocalNode::Object(owner))?,
+            |name| observed(&self.fuel, graph, &self.marks, weak_identity(name)?.into()),
+            observed(&self.fuel, graph, &self.marks, LocalNode::Object(owner))?,
         )
     }
 }

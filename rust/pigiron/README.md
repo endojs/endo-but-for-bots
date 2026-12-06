@@ -733,6 +733,17 @@ for WeakMap keys, WeakSet members, registration targets and unregister tokens.
 The [paired index tests](tests/finalization_weak_paths.rs) cover all four roles on one
 identity, including a primitive WeakMap value and a target used as its own token.
 
+Call `measure_collection(budget)` on a native inventory to measure a hypothetical
+first GC with the profile-69 fuel schedule.
+The [measurement driver](src/store/finalization_inventory/trace/projection/measurement.rs)
+uses a fresh private projection for each attempt.
+It charges logical payload widths before copying, counts the same Code probes on
+cache hits and misses, and meters marking, discovery and proposed row changes.
+A refused charge leaves the remaining credits intact.
+The result reports fuel only and leaves the writer and input frontier unchanged.
+The [paired tests](src/store/finalization_inventory/trace/projection/measurement/tests.rs)
+compare the sequence of charges across memory, staged SQLite and reopened SQLite.
+
 After the trace completes, `verify_collection_edits()` checks a hypothetical first
 collection and discards every proposed change.
 This unmetered host diagnostic runs synchronously and returns false for an incomplete trace.

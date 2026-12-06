@@ -341,3 +341,36 @@ This exercise grants no historical store the right to publish successor records.
 Also exit a child process after guest execution and before outer publication.
 Check the original head, guest state and outbox after reopen.
 Replay from the committed base and compare the same fuel and ordered effects.
+
+### Logical collection fuel
+
+Use CLEANUP69-FUEL-1 independently of the diagnostic I/O grants.
+One attempt owns a checked balance throughout preparation, marking and clearing.
+Debit one unit before each logical successor, including the terminating miss,
+and one unit before a membership check or validation probe.
+For a selected inventory point charge the logical value width in a single debit
+before copying its payload, including a logical packed Set mask.
+Charge the same logical width for an exact payload reread.
+A verified Code cache hit discharges the same probe and payload debits as a miss.
+One relationship-family successor locates the next validation obligation.
+A hit pays a separate unit for validating it.
+Each continuation step for a capture, prototype walk or class plan pays one unit.
+Charge each typed graph fact once on submission, independently of its fan-out
+to backend indexes.
+A length-only probe pays for the probe alone.
+Charge one logical installation for each projected fact and for each changed
+clearing or eligibility row, even when several changes form one atomic edit.
+The input debit includes the collection ordinal edit.
+In the marker, discovery inserts a mark and a pending row and completion removes
+a pending row.
+Charge each of those changes before applying the transition.
+The private cursor, backend work counters and physical table partitioning add no fuel.
+
+When a debit fails, stop before doing the corresponding work and preserve the
+remaining balance from immediately before that debit.
+Discard partial scratch, including any tentative indexes, on every failed attempt.
+The read-only qualification path uses advancing internal grants and starts with a
+fresh balance on every replay.
+Compare both stores at the first debit, a payload boundary, marking, clearing,
+one credit short of completion and exact completion.
+A diagnostic result cannot authorize publishing the candidate or releasing outputs.
