@@ -1,5 +1,34 @@
 # Native delivery controls
 
+## Preserving both failures
+
+The [verified M3 run](dual-evidence.tar.gz) at
+`cdf6ac9a9d31dce0d672655e9c61facb6a94ff02` covers 45 native delivery controls.
+All 36 Python workflow tests passed.
+The archive contains the input manifest, command lines, test logs and binary digests.
+Run the [delivery gate](../../README.md#record-native-delivery-controls) at that revision
+to reproduce the observation.
+
+A fresh review found two paths that lost the original operational error when
+reattaching to the authoritative state also failed.
+The [contract](../../../../spec/registries/native-reconstruction-failure.md)
+was extended before the [failing checks](dual-failure-before.txt) were recorded.
+Separate Sol agents wrote the tests and the adapter change.
+The implementation now preserves both causes in `Error::Recovery` for execution,
+private replay and known publication or disposition failure.
+A successful restore still reports the original error alone.
+An uncertain write still requires reconciliation before further work.
+
+The two new checks each cover four combinations.
+They exercise cancellation, an expired deadline, a failed batch insert transaction
+and a failed batch removal transaction, with and without loss of the restore read.
+In each case the private group disappeared, the previous durable history and pending
+occurrence survived, and the next input emitted 42.
+After a failed restore, further execution and publication required a fresh attachment.
+A direct reset consumed no private replay attempts.
+The interruption checks use an already-set cancellation or expired deadline.
+They do not establish a maximum response time inside a long native operation.
+
 ## Reconstruction follow-up
 
 The [verified run](replay-evidence.tar.gz) at
