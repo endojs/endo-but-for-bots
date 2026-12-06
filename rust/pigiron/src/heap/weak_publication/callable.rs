@@ -250,7 +250,7 @@ where
 
     pub(super) fn closure_scope(&mut self, id: ObjectId) -> Result<(), StoreError> {
         if !self.dirty_objects.contains(&id)
-            && self.profile != ScriptProfile::FinalizationRegistry68
+            && !self.profile.includes(ScriptProfile::FinalizationRegistry68)
         {
             return self.object_exists(id);
         }
@@ -324,7 +324,7 @@ where
         let valid = match value {
             Value::Object(id) => {
                 (!self.dirty_objects.contains(&id)
-                    && self.profile != ScriptProfile::FinalizationRegistry68)
+                    && !self.profile.includes(ScriptProfile::FinalizationRegistry68))
                     || self.header(id)?.is_callable()
             }
             Value::Native(native) => native.is_callable(self.profile),

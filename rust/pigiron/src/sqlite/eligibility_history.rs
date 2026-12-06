@@ -52,6 +52,19 @@ const SCHEMA: [(&str, &str, &str); 4] = [
 
 const LAST_PENDING: &str = "SELECT ordering FROM pigiron_gc_pending ORDER BY ordering DESC LIMIT 1";
 
+#[cfg(test)]
+const ORDINAL: &str = "SELECT ordering, owner FROM pigiron_gc_pending WHERE ordinal = ?1";
+
+#[cfg(test)]
+pub(crate) fn pending(db: &Connection, ordinal: NonZeroU64) -> Result<Option<Cell>, StoreError> {
+    db.prepare_cached(ORDINAL)
+        .map_err(database_error)?
+        .query_row(params![ordinal.get().to_be_bytes()], decode)
+        .optional()
+        .map_err(database_error)?
+        .transpose()
+}
+
 const VAT: &str = "SELECT ordering, owner FROM pigiron_gc_pending
     WHERE ordering > ?1 ORDER BY ordering LIMIT 1";
 const OWNER: &str = "SELECT ordering, owner FROM pigiron_gc_pending
@@ -197,6 +210,7 @@ fn history_seeks_use_bounded_order_ranges() {
     create(&tx).unwrap();
     for (sql, index, bounds) in [
         (VAT, "PRIMARY KEY", "ordering>?"),
+        (ORDINAL, "sqlite_autoindex_pigiron_gc_pending", "ordinal=?"),
         (
             OWNER,
             "pigiron_gc_pending_by_owner",

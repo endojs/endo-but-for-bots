@@ -94,6 +94,11 @@ struct Pair {
 }
 
 impl History {
+    #[cfg(test)]
+    pub(crate) fn pending(&self, ordinal: NonZeroU64) -> Option<Cell> {
+        self.by_ordinal.get(&ordinal).copied()
+    }
+
     pub(crate) fn collection(&self) -> Option<NonZeroU64> {
         self.collection
     }

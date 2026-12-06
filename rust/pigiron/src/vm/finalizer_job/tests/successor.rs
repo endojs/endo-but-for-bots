@@ -156,6 +156,8 @@ fn saved_code_preserves_targets_until_resume_on_both_successor_writers() {
         let gc = first.collect(&mut a, CollectionInput, BUDGET).unwrap();
         assert_eq!(gc, second.collect(&mut b, CollectionInput, BUDGET).unwrap());
         quiescent(gc);
+        a.check_trial_points().unwrap();
+        b.check_trial_points().unwrap();
         assert_eq!(
             rows(&a.registration_inventory().unwrap()),
             rows(&b.registration_inventory().unwrap())
@@ -169,6 +171,8 @@ fn saved_code_preserves_targets_until_resume_on_both_successor_writers() {
             run_attempt(&mut b, &mut second, input, budget).unwrap()
         );
         quiescent(callbacks);
+        a.check_trial_points().unwrap();
+        b.check_trial_points().unwrap();
         let expected: &[u8] = if round == 0 {
             &[0, 5, 15]
         } else {
@@ -231,6 +235,7 @@ fn ordinary_script_and_reaction_unregister_are_one_replayable_input() {
     assert!(matches!(short, DeliveryProgress::FuelExhausted { .. }));
     check_outputs(&writer, &[0]);
     assert_eq!(writer.completed_inputs(), 2);
+    writer.check_trial_points().unwrap();
     assert_eq!(
         quiescent(
             index
@@ -243,6 +248,7 @@ fn ordinary_script_and_reaction_unregister_are_one_replayable_input() {
     quiescent(index.collect(&mut writer, CollectionInput, BUDGET).unwrap());
     quiescent(cleanup(&mut writer, &mut index, 10, BUDGET));
     check_outputs(&writer, &[0, 7, 9, 4]);
+    writer.check_trial_points().unwrap();
     writer.discard().unwrap();
 }
 
@@ -288,6 +294,7 @@ fn sqlite_ordinary_unregister_rolls_back_the_exact_image_and_preserves_unrelated
     assert_eq!(before, rows(&writer.registration_inventory().unwrap()));
     assert_eq!(prior, CleanupIndex::outputs(&mut writer).unwrap());
     assert_eq!(CleanupIndex::completed(&writer), 2);
+    writer.check_trial_points().unwrap();
     assert_eq!(
         quiescent(run_script(&mut writer, &mut index, COMPARTMENT, REMOVE, exact).unwrap()),
         exact
@@ -295,6 +302,7 @@ fn sqlite_ordinary_unregister_rolls_back_the_exact_image_and_preserves_unrelated
     quiescent(index.collect(&mut writer, CollectionInput, BUDGET).unwrap());
     let input = CleanupDeliveryInput { callback_limit: 10 };
     quiescent(run_attempt(&mut writer, &mut index, input, BUDGET).unwrap());
+    writer.check_trial_points().unwrap();
     let outputs = CleanupIndex::outputs(&mut writer).unwrap();
     assert_eq!(outputs.len(), 4);
     for (output, expected) in outputs.iter().zip([0, 7, 9, 4]) {
@@ -302,4 +310,131 @@ fn sqlite_ordinary_unregister_rolls_back_the_exact_image_and_preserves_unrelated
         assert_eq!(output.payload, [expected]);
     }
     writer.discard().unwrap();
+}
+
+#[cfg(feature = "native-sqlite")]
+#[test]
+fn publication_checks_follow_both_writers_across_index_edits_and_rollback() {
+    use crate::{
+        sqlite::{layout_tests::Fixture, CleanupIndex, SqliteStore},
+        store::finalization_eligibility::{collection_key, records},
+    };
+    let fixture = Fixture::new();
+    let memory = MemoryStore::new();
+    let sql = SqliteStore::open_cleanup_trial(fixture.database()).unwrap();
+    let mut a = memory.begin(None).unwrap();
+    let mut b = sql.begin(None).unwrap();
+    a.select_cleanup_trial().unwrap();
+    b.select_cleanup_trial().unwrap();
+    assert_eq!(setup(&mut a, MIXED, REMOVE), setup(&mut b, MIXED, REMOVE));
+    let _index = clear(&mut a);
+    let mut sql_index = CleanupIndex::bind(&mut b).unwrap();
+    quiescent(sql_index.collect(&mut b, CollectionInput, BUDGET).unwrap());
+    let image = rows(&a.registration_inventory().unwrap());
+    assert_eq!(image, rows(&b.registration_inventory().unwrap()));
+    let first = image
+        .iter()
+        .find_map(|(key, value)| records::decode_vat(key, value).ok())
+        .unwrap();
+    // A whole pending registration can disappear without leaving a broken
+    // companion. Only the independent history distinguishes that from cleanup.
+    let last = image
+        .iter()
+        .filter_map(|(key, bytes)| records::decode_vat(key, bytes).ok())
+        .last()
+        .unwrap();
+    let companions = crate::store::finalization_eligibility::inspect_locator(
+        last,
+        |key, _| Ok(image.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())),
+        |key| Ok(image.iter().find(|(k, _)| k == key).map(|(_, v)| v.len())),
+    )
+    .unwrap();
+    let omitted = companions.into_deletions();
+    let restored: Vec<_> = omitted
+        .iter()
+        .map(|change| {
+            let Change::Delete(key) = change else {
+                panic!("expected deletion")
+            };
+            let (_, bytes) = image.iter().find(|(k, _)| k == key).unwrap();
+            Change::Put(key.clone(), bytes.clone())
+        })
+        .collect();
+    a.stage_group(&omitted).unwrap();
+    b.stage_group(&omitted).unwrap();
+    for error in [
+        a.check_trial_points().unwrap_err(),
+        b.check_trial_points().unwrap_err(),
+    ] {
+        assert_eq!(
+            error.diagnostic,
+            "registration disagrees with eligibility history"
+        );
+    }
+    a.stage_group(&restored).unwrap();
+    b.stage_group(&restored).unwrap();
+    let (vat, owner_id) = records::vat_record(first);
+    let (owner, marker) = records::owner_record(first);
+    let mut extra = first;
+    extra.order.ordinal = NonZeroU64::MAX;
+    let (extra_vat, other) = records::vat_record(extra);
+    let (extra_owner, extra_marker) = records::owner_record(extra);
+    for (bad, restore) in [
+        (
+            vec![Change::Put(collection_key(), 2u64.to_be_bytes().to_vec())],
+            vec![Change::Put(collection_key(), 1u64.to_be_bytes().to_vec())],
+        ),
+        (
+            vec![Change::Delete(vat.clone())],
+            vec![Change::Put(vat.clone(), owner_id.clone())],
+        ),
+        (
+            vec![Change::Delete(owner.clone())],
+            vec![Change::Put(owner, marker)],
+        ),
+        (
+            vec![Change::Put(vat.clone(), u64::MAX.to_be_bytes().to_vec())],
+            vec![Change::Put(vat, owner_id)],
+        ),
+        (
+            vec![Change::Delete(collection_key())],
+            vec![Change::Put(
+                collection_key(),
+                first.order.clearing_input.get().to_be_bytes().to_vec(),
+            )],
+        ),
+        (
+            vec![
+                Change::Put(extra_vat.clone(), other),
+                Change::Put(extra_owner.clone(), extra_marker),
+            ],
+            vec![Change::Delete(extra_vat), Change::Delete(extra_owner)],
+        ),
+    ] {
+        a.begin_delivery().unwrap();
+        b.begin_delivery().unwrap();
+        a.stage(&bad, &[]).unwrap();
+        b.stage(&bad, &[]).unwrap();
+        a.discard_delivery().unwrap();
+        b.discard_delivery().unwrap();
+        a.check_trial_points().unwrap();
+        b.check_trial_points().unwrap();
+
+        a.stage_group(&bad).unwrap();
+        b.stage_group(&bad).unwrap();
+        assert_eq!(
+            a.check_trial_points().unwrap_err().kind,
+            StoreErrorKind::Corrupt
+        );
+        assert_eq!(
+            b.check_trial_points().unwrap_err().kind,
+            StoreErrorKind::Corrupt
+        );
+        a.stage_group(&restore).unwrap();
+        b.stage_group(&restore).unwrap();
+        a.check_trial_points().unwrap();
+        b.check_trial_points().unwrap();
+    }
+    refuse_publication(a);
+    refuse_publication(b);
 }

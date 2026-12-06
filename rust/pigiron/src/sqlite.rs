@@ -1580,7 +1580,7 @@ impl SqliteGroup<'_> {
         self.apply_masks(|connection, cache| {
             Self::stage_records(store, connection, changes, cache)
         })?;
-        if let Some(profile) = crate::program_wire::profile_for_format(self.format) {
+        if let Some(profile) = crate::program_wire::execution_profile_for_format(self.format) {
             self.profile_checks.stage(profile, changes, false);
         }
         self.staged |= !changes.is_empty();
@@ -1630,7 +1630,7 @@ impl SqliteGroup<'_> {
             }
             Ok(())
         })?;
-        if let Some(profile) = crate::program_wire::profile_for_format(self.format) {
+        if let Some(profile) = crate::program_wire::execution_profile_for_format(self.format) {
             self.profile_checks.stage(profile, changes, true);
         }
         self.output_count = count;
@@ -1719,6 +1719,42 @@ impl SqliteGroup<'_> {
         }
     }
 
+    #[cfg(all(test, feature = "gc-queries"))]
+    pub(crate) fn check_trial_points(&self) -> Result<(), StoreError> {
+        assert_eq!(self.format, FINALIZATION_CLEANUP_FORMAT);
+        assert!(self.delivery.is_none());
+        let connection = self.connection.as_ref().expect("live trial writer");
+        self.validate_profile_points(connection)?;
+        crate::heap::weak_publication::eligibility::check_history(
+            self.profile_checks.changed_keys(),
+            |key, max| self.store.read_plain_bounded_record(connection, key, max),
+            eligibility_history::collection(connection)?,
+            |ordinal| eligibility_history::pending(connection, ordinal),
+        )
+    }
+
+    fn validate_profile_points(&self, connection: &Connection) -> Result<(), StoreError> {
+        if let Some(profile) = crate::program_wire::execution_profile_for_format(self.format) {
+            self.profile_checks.validate(
+                profile,
+                |key, max| self.store.read_plain_bounded_record(connection, key, max),
+                |key| self.store.read_point_length(connection, key),
+                // BEGIN IMMEDIATE keeps the published head stable until this writer commits.
+                |key| {
+                    Ok(self
+                        .store
+                        .read_artifact_length(&self.store.reader, key, usize::MAX)?
+                        .is_some())
+                },
+                |key, max| {
+                    self.store
+                        .read_plain_bounded_record(&self.store.reader, key, max)
+                },
+            )?;
+        }
+        Ok(())
+    }
+
     fn publish(
         &self,
         connection: &Connection,
@@ -1742,24 +1778,7 @@ impl SqliteGroup<'_> {
             ));
         }
         self.store.layout.check_profile(self.format)?;
-        if let Some(profile) = crate::program_wire::profile_for_format(self.format) {
-            self.profile_checks.validate(
-                profile,
-                |key, max| self.store.read_plain_bounded_record(connection, key, max),
-                |key| self.store.read_point_length(connection, key),
-                // BEGIN IMMEDIATE keeps the published head stable until this writer commits.
-                |key| {
-                    Ok(self
-                        .store
-                        .read_artifact_length(&self.store.reader, key, usize::MAX)?
-                        .is_some())
-                },
-                |key, max| {
-                    self.store
-                        .read_plain_bounded_record(&self.store.reader, key, max)
-                },
-            )?;
-        }
+        self.validate_profile_points(connection)?;
         if let Some(profile) = regexp::profile(&next.format_version) {
             self.store
                 .validate_regexp_publication(connection, profile)?;

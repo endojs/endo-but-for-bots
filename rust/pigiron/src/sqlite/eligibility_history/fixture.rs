@@ -87,7 +87,7 @@ impl CleanupIndex {
             apply_collection(connection, edits.iter())?;
             // Reuse normal record routing but leave recovery to the delivery
             // savepoint. The public stage path would close the outer writer.
-            let profile = crate::program_wire::profile_for_format(group.format);
+            let profile = crate::program_wire::execution_profile_for_format(group.format);
             for row in edits.iter() {
                 let change = row?;
                 let changes = std::slice::from_ref(&change);

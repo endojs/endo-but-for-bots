@@ -195,6 +195,82 @@ fn memory_weak_publication_checks_callable_companions() {
     exercise(&MemoryStore::new());
 }
 
+#[test]
+fn cleanup_publication_checks_clean_callable_target_and_scope_brands() {
+    use crate::heap::{encode_value, object_key, OBJECT_ALLOCATION_KEY};
+
+    let target = ObjectId::from_bytes(1u64.to_be_bytes());
+    let bound = ObjectId::from_bytes(2u64.to_be_bytes());
+    let allocation = PointKey {
+        space: Space::Allocation,
+        key: OBJECT_ALLOCATION_KEY.to_vec(),
+    };
+    for profile in [
+        ScriptProfile::WeakCollections67,
+        ScriptProfile::FinalizationRegistry68,
+        ScriptProfile::FinalizationRegistry69,
+    ] {
+        for object in [Object::Ordinary, Object::Function] {
+            let points = BTreeMap::from([
+                (allocation.clone(), 2u64.to_be_bytes().to_vec()),
+                (object_key(target, 1), object.encode()),
+                (bound_function::header_key(bound), vec![0; 8]),
+                (
+                    bound_function::point(bound, bound_function::TARGET, None),
+                    encode_value(&Value::Object(target)),
+                ),
+                (
+                    bound_function::bound_capture_key(bound, None),
+                    encode_value(&Value::Undefined),
+                ),
+            ]);
+            let mut proof = Proof {
+                profile,
+                read: |key: &PointKey, max| {
+                    assert!(points.get(key).is_none_or(|bytes| bytes.len() <= max));
+                    Ok(points.get(key).cloned())
+                },
+                length: |key: &PointKey| Ok(points.get(key).map(Vec::len)),
+                dirty_objects: BTreeSet::new(),
+                dirty_symbols: BTreeSet::new(),
+                dirty_closures: BTreeSet::new(),
+                scope_bindings: BTreeMap::new(),
+                promise_frontier: None,
+                staged_execution: Default::default(),
+                edges: BTreeMap::new(),
+                collection_cursors: BTreeMap::new(),
+                scalar_companions: BTreeMap::new(),
+                programs: BTreeMap::new(),
+                grants: BTreeSet::new(),
+                headers: BTreeMap::new(),
+                symbols: BTreeMap::new(),
+                checked: BTreeSet::new(),
+                pending: Vec::new(),
+                object_frontier: None,
+                symbol_frontier: None,
+            };
+            let result = proof.finalization_callback_companions(
+                bound,
+                Object::BoundFunction {
+                    constructible: false,
+                },
+            );
+            let strict = profile != ScriptProfile::WeakCollections67;
+            if strict && matches!(object, Object::Ordinary) {
+                assert_eq!(result.unwrap_err().kind, StoreErrorKind::Corrupt);
+            } else {
+                result.unwrap();
+            }
+            let result = proof.closure_scope(target);
+            if strict && matches!(object, Object::Function) {
+                assert_eq!(result.unwrap_err().kind, StoreErrorKind::Corrupt);
+            } else {
+                result.unwrap();
+            }
+        }
+    }
+}
+
 #[cfg(feature = "native-sqlite")]
 #[test]
 fn sqlite_weak_publication_checks_callable_companions() {

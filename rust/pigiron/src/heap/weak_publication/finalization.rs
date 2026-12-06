@@ -1,4 +1,4 @@
-//! Validate only registry points and identities reached by native format-68 edits.
+//! Validate registry points and identities reached by native publication edits.
 
 use core::num::NonZeroU64;
 
@@ -7,10 +7,13 @@ use crate::heap::finalization_cells::{
     MAX_OWNER_STATE_BYTES, OWNER_STATE, TOKEN_INDEX, TOKEN_INDEX_MARKER,
 };
 use crate::heap::FINALIZATION_REGISTRY_TAG;
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+use crate::store::finalization_eligibility::records::ClearedFrame;
 
 use super::*;
 
 const PROFILE: ScriptProfile = ScriptProfile::FinalizationRegistry68;
+const CLEANUP_PROFILE: ScriptProfile = ScriptProfile::FinalizationRegistry69;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Point {
@@ -35,7 +38,7 @@ pub(super) fn summarize(
     key: &PointKey,
     record: Option<&[u8]>,
 ) -> Option<Point> {
-    if profile != PROFILE {
+    if !matches!(profile, PROFILE | CLEANUP_PROFILE) {
         return None;
     }
     if key.space == Space::Allocation && *key == cells::allocation_key() {
@@ -69,17 +72,67 @@ pub(super) fn summarize(
     }
 }
 
-fn index_parts(key: &PointKey) -> Result<(ObjectId, &[u8], NonZeroU64), StoreError> {
-    let (owner, suffix) = weak::address(&key.key)?;
-    let [width, tail @ ..] = suffix else {
-        return Err(corrupt("short finalization token index"));
-    };
-    let (token, cell) = tail
-        .split_at_checked(usize::from(*width))
-        .ok_or_else(|| corrupt("short finalization token suffix"))?;
-    weak::decode_key(PROFILE, token)?;
-    let cell = cells::decode_cell_id(cell)?;
+fn index_parts(
+    profile: ScriptProfile,
+    key: &PointKey,
+) -> Result<(ObjectId, &[u8], NonZeroU64), StoreError> {
+    let (owner, token, cell) = cells::decode_token_index_key(&key.key)?;
+    weak::decode_key(profile, token)?;
     Ok((owner, token, cell))
+}
+
+struct Frame<'a> {
+    target: Option<&'a [u8]>,
+    token: Option<&'a [u8]>,
+    held_width: usize,
+    collection: Option<NonZeroU64>,
+}
+
+impl<'a> Frame<'a> {
+    fn decode(profile: ScriptProfile, bytes: &'a [u8]) -> Result<Self, StoreError> {
+        match CellFrame::decode(bytes) {
+            Ok(frame) => Ok(Self {
+                target: Some(frame.target),
+                token: frame.token,
+                held_width: frame.held_width,
+                collection: None,
+            }),
+            Err(error) => {
+                if profile == CLEANUP_PROFILE {
+                    #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+                    {
+                        let frame = ClearedFrame::decode(bytes)?;
+                        return Ok(Self {
+                            target: None,
+                            token: frame.token,
+                            held_width: frame.held_width,
+                            collection: Some(frame.collection),
+                        });
+                    }
+                }
+                Err(error)
+            }
+        }
+    }
+
+    fn check_successor(&self, current: &Self) -> Result<(), StoreError> {
+        // GC may drop either weak endpoint. In a cleared frame the target
+        // cannot return and its collection ordinal remains fixed.
+        let target_changed = current.target.is_some() && self.target != current.target;
+        let collection_changed = self.collection.is_some() && self.collection != current.collection;
+        let token_changed = current.token.is_some() && self.token != current.token;
+        let retained_cleared_target =
+            self.target.is_some() && current.target.is_none() && current.token == self.target;
+        if self.held_width != current.held_width
+            || target_changed
+            || collection_changed
+            || token_changed
+            || retained_cleared_target
+        {
+            return Err(corrupt("invalid finalization cell transition"));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Default)]
@@ -94,6 +147,7 @@ where
     R: FnMut(&PointKey, usize) -> Result<Option<Vec<u8>>, StoreError>,
     L: FnMut(&PointKey) -> Result<Option<usize>, StoreError>,
 {
+    // req: FINALIZE68-POINTS-1, CLEANUP69-RECORDS-1
     pub(super) fn finalization(
         &mut self,
         points: Vec<(&PointKey, &Point)>,
@@ -133,7 +187,7 @@ where
                     }
                 }
                 Point::Index { present } => {
-                    let (owner, token, cell) = index_parts(key)?;
+                    let (owner, token, cell) = index_parts(self.profile, key)?;
                     owners.insert(owner);
                     pairs
                         .entry((owner, cell))
@@ -210,6 +264,7 @@ where
         if issued.get() < old {
             return Err(corrupt("cannot rewind finalization cell allocator"));
         }
+        let cleanup = self.profile == CLEANUP_PROFILE;
         let mut new_cells = BTreeSet::new();
         for ((owner, cell), edits) in pairs {
             let key = cells::cell_key(owner, cell);
@@ -221,16 +276,29 @@ where
             let index_written = edits.indexes.iter().any(|(_, written)| *written);
             let cell_written = edits.cell_written == Some(true);
             let any_write = cell_written || edits.held_written || index_written;
-            if any_write && (prior.is_some() || cell.get() <= old) {
+            let existing = prior.is_some() || cell.get() <= old;
+            // Format 69 can update the frame in place while held bytes and a
+            // retained token index remain the original immutable companions.
+            if any_write
+                && existing
+                && (!cleanup || prior.is_none() || edits.held_written || index_written)
+            {
                 return Err(corrupt("cannot reuse finalization cell identity"));
+            }
+            if cleanup && prior.is_some() && cell.get() > old {
+                return Err(corrupt("unissued previous finalization cell"));
             }
             if cell.get() > old && edits.cell_written.is_some() && !new_cells.insert(cell) {
                 return Err(corrupt("cannot reuse finalization cell identity"));
             }
             let held_width = (self.length)(&cells::held_key(owner, cell))?;
-            if let Some(current) = current {
-                let frame = CellFrame::decode(&current)?;
+            let frame = current
+                .as_deref()
+                .map(|bytes| Frame::decode(self.profile, bytes))
+                .transpose()?;
+            if let Some(frame) = &frame {
                 if !complete
+                    && (!cleanup || !existing)
                     && any_write
                     && (!cell_written
                         || !edits.held_written
@@ -241,9 +309,11 @@ where
                 if held_width != Some(frame.held_width) {
                     return Err(corrupt("missing or mismatched finalization held companion"));
                 }
-                self.finalization_endpoint(frame.target)?;
+                if let Some(target) = frame.target {
+                    self.finalization_endpoint(target)?;
+                }
                 if let Some(token) = frame.token {
-                    if token != frame.target {
+                    if Some(token) != frame.target {
                         self.finalization_endpoint(token)?;
                     }
                     let index = TokenRange::new(owner, token)?.index_key(cell);
@@ -263,12 +333,19 @@ where
                 if index_written {
                     return Err(corrupt("orphan finalization token index"));
                 }
-                if let Some(prior) = prior {
-                    if let Some(token) = CellFrame::decode(&prior)?.token {
-                        let index = TokenRange::new(owner, token)?.index_key(cell);
-                        if (self.length)(&index)?.is_some() {
-                            return Err(corrupt("orphan previous finalization token index"));
-                        }
+            }
+            if let Some(prior) = prior.filter(|_| cleanup || frame.is_none()) {
+                let prior = Frame::decode(self.profile, &prior)?;
+                if let Some(frame) = &frame {
+                    prior.check_successor(frame)?;
+                }
+                if let Some(token) = prior
+                    .token
+                    .filter(|token| frame.as_ref().and_then(|frame| frame.token) != Some(*token))
+                {
+                    let index = TokenRange::new(owner, token)?.index_key(cell);
+                    if (self.length)(&index)?.is_some() {
+                        return Err(corrupt("orphan previous finalization token index"));
                     }
                 }
             }
@@ -291,7 +368,7 @@ where
         if !matches!(self.header(global)?, Object::Ordinary) {
             return Err(corrupt("invalid finalization realm global"));
         }
-        let callback = weak::canonical_payload(PROFILE, callback)?;
+        let callback = weak::canonical_payload(self.profile, callback)?;
         let callable = match callback {
             Value::Object(id) => {
                 let object = self.header(id)?;
@@ -300,7 +377,7 @@ where
                 }
                 object.is_callable()
             }
-            Value::Native(native) => native.is_callable(PROFILE),
+            Value::Native(native) => native.is_callable(self.profile),
             _ => false,
         };
         if !callable {
@@ -312,7 +389,7 @@ where
     }
 
     fn finalization_endpoint(&mut self, bytes: &[u8]) -> Result<(), StoreError> {
-        if let Some(edge) = Reference::from_value(weak::decode_key(PROFILE, bytes)?) {
+        if let Some(edge) = Reference::from_value(weak::decode_key(self.profile, bytes)?) {
             self.finalization_reference(edge, true)?;
         }
         Ok(())
@@ -386,6 +463,9 @@ impl ImageProof {
         )
     }
 }
+
+#[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+mod cleanup_tests;
 
 #[cfg(test)]
 mod tests {

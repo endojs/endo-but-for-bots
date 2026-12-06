@@ -782,7 +782,16 @@ They also exercise a failed ordinary input that unregisters both synchronously
 and from a Promise reaction, followed by exact replay.
 The writer selects the Code profile for all joins, including suspended functions,
 generators, class plans, closures and templates.
-Guest publication and restart on profile 69 remain open.
+The [publication checks](src/heap/weak_publication/eligibility.rs) compare the previous
+and staged registration frames with both sets of changed eligibility rows.
+The native trials run the same point checks used at publication after collection,
+failed delivery, replay and callback execution.
+A mismatched owner, missing index or extra pair of locators fails on both stores.
+The trials also check each changed registration against independent writer history.
+Deleting an entire pending registration with all its companions still fails.
+The SQLite query uses the unique ordinal index.
+Public activation still requires preserving that history across publication and
+reopen, along with complete source and metering checks.
 
 The [paired native diagnostics](src/sqlite/finalization_trace_tests.rs) exercise closures,
 weak cycles, registry holdings, Promise captures, suspended functions and generators,

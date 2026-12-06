@@ -4,6 +4,8 @@ mod async_generator_slots;
 mod callable;
 #[cfg(test)]
 mod callable_tests;
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+pub(crate) mod eligibility;
 mod finalization;
 mod frame_slots;
 mod function_slots;
@@ -50,6 +52,10 @@ pub(crate) enum DirtyPoint {
     ScalarCompanion(ObjectId, ScalarCompanion),
     Edges(Vec<Reference>),
     Finalization(finalization::Point),
+    #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+    Eligibility {
+        present: bool,
+    },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -99,6 +105,12 @@ pub(crate) fn summarize(
 ) -> Option<DirtyPoint> {
     if !profile.has_weak_collections() {
         return None;
+    }
+    #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+    if profile == ScriptProfile::FinalizationRegistry69 && eligibility::is_point(key) {
+        return Some(DirtyPoint::Eligibility {
+            present: record.is_some(),
+        });
     }
     if let Some(point) = finalization::summarize(profile, key, record) {
         return Some(DirtyPoint::Finalization(point));
@@ -170,7 +182,7 @@ pub(crate) fn summarize(
     if *prefix == 1 && rest.len() == 8 {
         return Some(DirtyPoint::Object {
             weak: matches!(record.first(), Some(&weak::MAP_TAG | &weak::SET_TAG)),
-            registry: profile == ScriptProfile::FinalizationRegistry68
+            registry: profile.includes(ScriptProfile::FinalizationRegistry68)
                 && record.first() == Some(&super::FINALIZATION_REGISTRY_TAG),
         });
     }
@@ -604,7 +616,7 @@ where
             }
             match reference {
                 Reference::Object(id) => {
-                    if self.profile == ScriptProfile::FinalizationRegistry68
+                    if self.profile.includes(ScriptProfile::FinalizationRegistry68)
                         && matches!(self.header(id)?, Object::DerivedScope)
                     {
                         return Err(corrupt("private scope in finalization reference"));
@@ -685,7 +697,7 @@ where
                 }
                 Reference::ByteOut(id, tag) => {
                     if self.dirty_objects.contains(&id)
-                        || self.profile == ScriptProfile::FinalizationRegistry68
+                        || self.profile.includes(ScriptProfile::FinalizationRegistry68)
                     {
                         if !matches!(self.header(id)?, Object::Function) {
                             return Err(corrupt("invalid weak ByteOut identity"));
@@ -751,8 +763,18 @@ fn validate_with_mode<'a>(
     };
     let mut entries = BTreeMap::new();
     let mut finalization = Vec::new();
+    #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+    let mut eligibility = Vec::new();
     let mut changed_headers = Vec::new();
     for (key, point) in delta {
+        #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+        if let DirtyPoint::Eligibility { present } = point {
+            if profile != ScriptProfile::FinalizationRegistry69 {
+                return Err(corrupt("eligibility edit outside cleanup profile"));
+            }
+            eligibility.push((key, *present));
+            continue;
+        }
         if let DirtyPoint::Finalization(point) = point {
             finalization.push((key, point));
             continue;
@@ -798,7 +820,7 @@ fn validate_with_mode<'a>(
             let (owner, _) = weak::address(&key.key)?;
             if let DirtyPoint::Object { weak, registry } = point {
                 proof.dirty_objects.insert(owner);
-                if profile == ScriptProfile::FinalizationRegistry68 {
+                if profile.includes(ScriptProfile::FinalizationRegistry68) {
                     changed_headers.push((owner, *registry));
                 }
                 if *weak {
@@ -873,6 +895,10 @@ fn validate_with_mode<'a>(
         }
     }
 
+    #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+    if profile == ScriptProfile::FinalizationRegistry69 {
+        proof.eligibility(&finalization, eligibility, &mut read_previous)?;
+    }
     proof.finalization(finalization, changed_headers, &mut read_previous, complete)?;
     proof.close(read_previous)
 }

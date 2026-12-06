@@ -520,6 +520,94 @@ impl MemoryGroup<'_> {
         }
     }
 
+    #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+    pub(crate) fn check_trial_points(&self) -> Result<(), StoreError> {
+        assert_eq!(self.format, super::FINALIZATION_CLEANUP_FORMAT);
+        assert!(self.delivery.is_none());
+        let image = self.store.image.borrow();
+        self.validate_profile_points(&image)?;
+        let state = self
+            .disposable_eligibility
+            .as_ref()
+            .ok_or_else(incompatible_format)?
+            .borrow();
+        crate::heap::weak_publication::eligibility::check_history(
+            self.sealed.keys(),
+            |key, limit| {
+                let bytes = self.sealed_record(&image, key);
+                if bytes.is_some_and(|bytes| bytes.len() > limit) {
+                    return Err(problem(
+                        StoreErrorKind::Corrupt,
+                        "oversized eligibility point",
+                    ));
+                }
+                Ok(bytes.map(<[u8]>::to_vec))
+            },
+            state.history.collection(),
+            |ordinal| Ok(state.history.pending(ordinal)),
+        )
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn validate_profile_points(&self, image: &Image) -> Result<(), StoreError> {
+        // req: ARRSEARCH65-STATE-1, NUMGLOBAL66-STATE-1
+        if let Some(profile) = crate::program_wire::execution_profile_for_format(self.format) {
+            let overlay = |key: &PointKey| self.sealed_record(image, key);
+            let read = |key: &PointKey, limit: usize| {
+                let value = overlay(key);
+                if value.is_some_and(|bytes| bytes.len() > limit) {
+                    return Err(problem(
+                        StoreErrorKind::Corrupt,
+                        "publication point exceeds its bound",
+                    ));
+                }
+                Ok(value.map(<[u8]>::to_vec))
+            };
+            for (key, value) in &self.sealed {
+                if let Some(value) = value {
+                    crate::heap::profile_publication::validate_point(profile, key, value, read)?;
+                } else if key.space == super::Space::Code
+                    && crate::heap::profile_publication::checks_code_and_grants(profile)
+                    && image.records.contains_key(key)
+                {
+                    return Err(problem(
+                        StoreErrorKind::Corrupt,
+                        "cannot remove published Code without retirement proof",
+                    ));
+                }
+            }
+            // req: WEAK67-DURABLE-1
+            if profile.has_weak_collections() {
+                use crate::heap::weak_publication::{summarize, validate};
+
+                let delta: Vec<_> = self
+                    .sealed
+                    .iter()
+                    .filter_map(|(key, value)| {
+                        summarize(profile, key, value.as_deref()).map(|point| (key, point))
+                    })
+                    .collect();
+                validate(
+                    profile,
+                    delta.iter().map(|(key, point)| (*key, point)),
+                    read,
+                    |key| Ok(overlay(key).map(<[u8]>::len)),
+                    |key, limit| {
+                        let value = image.records.get(key);
+                        if value.is_some_and(|bytes| bytes.len() > limit) {
+                            return Err(problem(
+                                StoreErrorKind::Corrupt,
+                                "committed publication point exceeds its bound",
+                            ));
+                        }
+                        Ok(value.cloned())
+                    },
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     /// Select the private native format for an empty checkpoint lineage.
     /// Heap operations and Script admission require their own authenticated tuple.
     #[cfg(not(target_arch = "wasm32"))]
@@ -1697,67 +1785,9 @@ impl StoreGroup for MemoryGroup<'_> {
                 "injected failure before publication",
             ));
         }
-        // req: ARRSEARCH65-STATE-1, NUMGLOBAL66-STATE-1
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(profile) = crate::program_wire::profile_for_format(self.format) {
-            let overlay = |key: &PointKey| self.sealed_record(&image, key);
-            let read = |key: &PointKey, limit: usize| {
-                let value = overlay(key);
-                if value.is_some_and(|bytes| bytes.len() > limit) {
-                    return Err(problem(
-                        StoreErrorKind::Corrupt,
-                        "publication point exceeds its bound",
-                    ));
-                }
-                Ok(value.map(<[u8]>::to_vec))
-            };
-            for (key, value) in &self.sealed {
-                if let Some(value) = value {
-                    if let Err(error) =
-                        crate::heap::profile_publication::validate_point(profile, key, value, read)
-                    {
-                        return Publication::Failed(error);
-                    }
-                } else if key.space == super::Space::Code
-                    && crate::heap::profile_publication::checks_code_and_grants(profile)
-                    && image.records.contains_key(key)
-                {
-                    return Publication::Failed(problem(
-                        StoreErrorKind::Corrupt,
-                        "cannot remove published Code without retirement proof",
-                    ));
-                }
-            }
-            // req: WEAK67-DURABLE-1
-            if profile.has_weak_collections() {
-                use crate::heap::weak_publication::{summarize, validate};
-
-                let delta: Vec<_> = self
-                    .sealed
-                    .iter()
-                    .filter_map(|(key, value)| {
-                        summarize(profile, key, value.as_deref()).map(|point| (key, point))
-                    })
-                    .collect();
-                if let Err(error) = validate(
-                    profile,
-                    delta.iter().map(|(key, point)| (*key, point)),
-                    read,
-                    |key| Ok(overlay(key).map(<[u8]>::len)),
-                    |key, limit| {
-                        let value = image.records.get(key);
-                        if value.is_some_and(|bytes| bytes.len() > limit) {
-                            return Err(problem(
-                                StoreErrorKind::Corrupt,
-                                "committed publication point exceeds its bound",
-                            ));
-                        }
-                        Ok(value.cloned())
-                    },
-                ) {
-                    return Publication::Failed(error);
-                }
-            }
+        if let Err(error) = self.validate_profile_points(&image) {
+            return Publication::Failed(error);
         }
         // req: REGUESTSCOPE-STATE-1
         #[cfg(not(target_arch = "wasm32"))]

@@ -26,6 +26,11 @@ pub(super) struct PublicationChecks {
 }
 
 impl PublicationChecks {
+    #[cfg(all(test, feature = "gc-queries"))]
+    pub(super) fn changed_keys(&self) -> impl Iterator<Item = &PointKey> {
+        self.pending.keys()
+    }
+
     // req: ARRSEARCH65-STATE-1, NUMGLOBAL66-STATE-1
     pub(super) fn stage(&mut self, profile: ScriptProfile, changes: &[Change], in_delivery: bool) {
         let check_code = checks_code_and_grants(profile);

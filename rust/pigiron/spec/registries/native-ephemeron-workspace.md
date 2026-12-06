@@ -462,3 +462,41 @@ A failed delivery must restore all of them and discard its own queued outputs.
 An exact replay must leave earlier sealed inputs intact, remove both order rows
 for each affected pending registration and leave unrelated pending cells eligible.
 Check both scopes against the next GC and the next separate finalizer call.
+
+### Registration changes at the publication boundary
+
+For CLEANUP69-RECORDS-1 compare the base checkpoint with the final private view
+of the whole group.
+Check each changed registration against its owner, issued identity, held width,
+token row and both eligibility indexes using bounded point reads.
+Preserve the callback, held value, active target and any retained token identity.
+A clearing may discard a target, and any GC may discard a token.
+Neither operation can restore a discarded identity or move an earlier clearing
+to a different collection.
+For a new clearing require an ordinal after the base clock and no later than the
+final clock, allowing several collections in one group.
+A clock edit must advance even if no registrations survive.
+
+Derive the two expected index changes from the frame transitions.
+Independently decode the changed vat and owner rows in both views and require
+the same changes in each scope.
+Include deletion of a previously pending registration and reject a changed index
+without the corresponding frame transition.
+A registration first cleared and then removed within one group can leave only
+tombstones in the final overlay.
+An unchanged clearing with a newly discarded token keeps its original indexes.
+Never read the held body to check an eligibility locator or enumerate unrelated
+registrations during this check.
+These structural checks complement the independent history in CLEANUP69-HISTORY-1.
+They cannot establish liveness or authorize publication by themselves.
+
+Before accepting the private writer's candidate, compare its collection clock
+and each changed registration ordinal with the same writer's sealed history.
+Use an exact ordinal lookup, including for deletions and active registrations.
+A coherent replacement of both indexes and the cleared frame can still cite
+the wrong clearing collection.
+A coherent removal of all companions can still omit a pending callback.
+Reject both cases even when the structural checks pass.
+On SQLite verify that the ordinal query uses the unique pending ordinal index.
+This incremental check assumes a previously certified base and that only sealed
+GC, unregister and consumption operations can edit the independent history.
