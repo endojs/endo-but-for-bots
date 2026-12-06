@@ -13,12 +13,12 @@ depends: [native-delivery-accounting, native-delivery]
 One authoritative durable head identifies the complete published state for the machine.
 The trusted consumer explicitly publishes a quiescent staged group against its expected head.
 The consumer owns input resubmission, external dispatch, acknowledgement and output disposition.
-The consumer's recoverable input source retains the original ordered inputs until covered
-by the committed frontier.
-Bind that frontier to the corresponding source identities or cursor in consumer transaction
-data or an equivalent recoverable mapping.
-IronHorse stores consumer transaction data as bounded opaque bytes. Persistent consumer
-object handles and their transport belong to the embedding and messaging boundaries.
+On reopen, IronHorse exposes the committed input frontier and any consumer transaction
+data saved with it.
+A consumer can use those bounded opaque bytes to record its input cursor.
+The consumer chooses how it retains inputs and recovers application requests.
+The embedding owns persistent consumer object handles and the messaging protocol defines
+their transport.
 The [consumer boundary decision](../decisions/native-pin-recovery.md) records that split.
 
 ## Requirements
@@ -62,9 +62,8 @@ The [consumer boundary decision](../decisions/native-pin-recovery.md) records th
   A different head alone proves neither inclusion nor exclusion.
   Require proof of exclusion to report a conflict after an ambiguous result.
   An unavailable or inconclusive read keeps the operation unresolved.
-  After commitment the consumer resumes at the durable frontier and skips its covered inputs.
-  After confirmed nonpublication the consumer can resubmit unpublished inputs from the durable
-  frontier.
+  Return the durable frontier so the consumer can distinguish the covered prefix from
+  inputs it may choose to resubmit.
   Reconciliation uses the authoritative tuple and consumer data, without an engine retry or
   receipt retention database.
 - **IH-PUB-OUTBOX-1** — Release outputs only from a confirmed committed tuple in delivery and
