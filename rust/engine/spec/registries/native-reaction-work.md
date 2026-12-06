@@ -6,7 +6,7 @@ depends: [native-delivery-accounting, native-delivery]
 affects: [IH-ACC-RECEIPT-1, IH-DLV-QUIESCENCE-1, IH-DLV-ROLLBACK-1, IH-DLV-WORK-1]
 ---
 
-# Price one Promise reaction after a script throws
+# Price Promise reactions and resumed awaits in native delivery
 
 The [Q1 delivery](native-delivery-vectors.md) drains runnable jobs after a
 top-level throw under the same delivery budget.
@@ -36,3 +36,27 @@ The [price worksheet](../../targets/native/fixtures/native-reaction-work/workshe
 predicts 1,717,576 raw units through the script throw.
 It assigns the subsequent reaction 1,147,136 or 1,278,208 raw units depending
 on the Boolean branch, a difference of two bytecode dispatches.
+
+## Nested reaction and later resolution
+
+Extend Q1's independent price check to two distinct job boundaries under ordinary M3.
+For the nested case, publish a fulfilled Promise, then execute a script that attaches
+a reaction and throws. That reaction queues another reaction on the fulfilled Promise.
+Both jobs must finish in the original delivery. Vary a Boolean used only by the inner
+reaction while keeping the measured script and catalog identical.
+Derive the script subtotal, debit of each job, cumulative raw receipt and first
+one-short crossing from the compiled instructions and native charging rules.
+Keep the cumulative fractional remainder when control passes from one job to the next.
+
+For the await case, publish an unresolved Promise, its resolver and an async function
+suspended on that Promise. Resolve it in the measured delivery.
+Price the resolving call and the resumed guest frame under the resolver delivery's budget.
+A subsequent, separately funded input emits the value written by the continuation.
+Check that value after publication. A successful delivery receipt alone cannot
+distinguish a completed guest throw from the intended state change.
+
+For both cases, freeze each oracle before comparing it with the running VM.
+Record any discrepancy and its cause with the original prediction.
+Use resident execution, reopen from the published seed and private replay after a refused
+successor to compare exact receipts, first refused debit, last settled debit and frontier.
+A refused resolution must leave the original awaiting continuation available for retry.
