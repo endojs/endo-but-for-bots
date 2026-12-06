@@ -359,6 +359,32 @@ The [startup measurements](#logical-wake-attribution) track the other work of at
 At `09611392d` the [native verification logs](../m3/retained-body-and-map-gates.tar.xz)
 record all 105 Map checks, 99 delivery checks and three hardening checks passing.
 
+## Exact collection on a reopened M4T1 Map
+
+The [SQLite control](../../../../../endo/ironhorse-store-sqlite/tests/trial_map_session.rs)
+at `7825a3c57` gives a Map one object key and replaces its object value with another
+having the same properties.
+Only the Map retains the key and replacement strongly.
+After checkpoint and cold reopen, the store reports zero Map rows traced before collection
+and one during collection.
+The weak reference to the old value clears.
+The surviving weak references resolve to the key and value returned by ordinary iteration,
+and their marker properties survive.
+An uninterrupted resident VM produces the same guest observations.
+
+Both machines have pending cleanup and an empty guest callback log immediately after
+collection. Explicit notification appends the old registration's held marker once.
+This control exercises the M4T1 indexed store.
+Exact collection of the later mutable M4R1 format remains open.
+
+The [independent controls](current-edge-controls.tar.gz) each omit one indexed edge
+visit in a disposable native debug build.
+Omitting the key visit clears the live key's weak reference.
+Omitting the value visit clears the live value's weak reference and makes notification
+run the current registration as well as the old one.
+The unchanged test rejects both results.
+All 106 [native Map checks](collection-gate.tar.xz) passed at `7190c8084`.
+
 ## Logical wake attribution
 
 The [paired release experiment](../../map/startup/README.md) used the runner from
@@ -397,3 +423,33 @@ The event vector itself reserved 14,680,064 bytes per observed probe.
 The disposable observer cannot establish production peak memory.
 Physical pager and WAL traffic, allocator use, crash recovery and the original limits in
 the [startup plan](../../../../spec/registries/native-wake-startup.md) remain open.
+
+## SQLite pager and file requests
+
+The [paired run](sqlite-pager.tar.xz) measures SQLite work from opening each connection
+through closing its exclusive writer. The [reproduction instructions](../../map/pager/README.md)
+identify the pinned engine, bundled SQLite and the events counted.
+Both native builds produced identical guest outputs, fuel and logical Map counters across
+all 16 cases. The checker reconciled 65,979 ordered observation records, including work
+on temporary pagers released before connection close.
+
+Each column shows the 1,024-entry result followed by the 1,000,000-entry result.
+Cache misses span open through close. The delivery column isolates the guest operation.
+The last column counts requested bytes at the SQLite file interface during close.
+
+| Guest operation | Total pager misses | Delivery pager misses | Main database bytes written at close |
+| --- | ---: | ---: | ---: |
+| Idle arithmetic | 47 / 54 | 0 / 0 | 8,192 / 8,192 |
+| Look up the first key | 59 / 70 | 5 / 8 | 73,728 / 73,728 |
+| Look up an absent key | 56 / 65 | 2 / 3 | 73,728 / 73,728 |
+| Edit the selected object's marker | 64 / 79 | 5 / 9 | 81,920 / 90,112 |
+| Read its alias after reopening the edit | 55 / 64 | 0 / 1 | 69,632 / 69,632 |
+
+Attachment alone incurred 28 and 32 misses at the two sizes.
+After the first-key lookup, close requested 73,728 bytes of WAL reads and the same
+number of main-database write bytes at either size, with zero close-time increments
+of the SQLite pager write counter.
+The parent audited and copied each seed before the fresh writer attached, so the
+operating system could serve requests from its cache.
+The experiment leaves storage-device I/O, memory-mapped accesses, allocations and
+recovery from an interrupted publication unmeasured. The wake ceilings remain open.

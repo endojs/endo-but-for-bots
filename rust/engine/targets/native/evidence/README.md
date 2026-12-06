@@ -110,6 +110,35 @@ The paired experiment uses the original driver with the revision substitution ab
 
 ## Strict Script and application comparisons
 
+### Native whole-tree Test262 ratchet
+
+At `7825a3c57` the native IronHorse release runner completed its own pinned corpus
+(`be13516fb6441b950ba8a3df97eb34062c186972`) with the XS oracle.
+All 1,930 batches passed the committed per-mode expectation check with strict skip-reason
+checking enabled. No batch was quarantined. The harness counted each test file once,
+combining the modes selected by its flags. This sweep runs with SES disabled.
+The [full results](native-test262.tar.xz) include all files, their classification,
+the batch logs, provenance and the runner's browsable report.
+
+| Outcome category | Test files |
+| --- | ---: |
+| Covered | 39,991 |
+| IronHorse failure | 896 |
+| Unsupported | 3,254 |
+| Refused | 5 |
+| Skipped | 7,614 |
+| Infrastructure | 216 |
+| **Total** | **51,976** |
+
+The Map built-in directory covered 203 of 204 files. WeakMap covered 123 of 141,
+WeakSet 77 of 85, and FinalizationRegistry 44 of 47. These are native language
+results. The [M4 store checks](m4/README.md) exercise restart and indexed storage.
+To reproduce the whole-tree comparison, run the
+[sweep](../../../ironhorse-262/scripts/README.md) with the committed
+`rust/engine/ironhorse-262/expectations/whole-tree` directory and the oracle enabled.
+
+### Paired strict Script comparison
+
 I compared the historical IronHorse `017ebfbe424fdb575b5e151d6496b8ef79774171`
 with the unmodified upstream base above.
 Both runs use PigIron `efcc278d14db35747edaa42bb299a534eaf45c01` and Test262
@@ -135,8 +164,8 @@ and 4,358 pass neither.
 IronHorse has 505 resource outcomes and one timeout in each of the last two arms.
 The aggregate improvement includes losses that need individual review.
 This comparison uses PigIron's selection and the native meter-10 baseline.
-IronHorse's own full-profile ratchets, the experimental schedule and release qualification
-remain separate work.
+The native whole-tree comparison above uses a different corpus pin and harness.
+The experimental schedule and hardened release profile need their own qualification.
 
 See the [verdict matrix](verdicts.tsv.gz), [all 296 outcome changes](verdict-changes.tsv)
 and [category counts and binary digests](strict-summary.json).

@@ -132,3 +132,5 @@ The [full wake contract](../nodes/native-selective-wake.md) still governs physic
 and startup bounds. The guest identity follow-up uses an ordinary persisted alias.
 Exact tracing of current reachable rows on clean copies and atomic collection with
 slot reuse require separate gates before qualification.
+The [clean mark experiment](native-map-clean-mark.md) defines the first M4R1
+fixture and its independent reachability oracle.

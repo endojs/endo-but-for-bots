@@ -13,11 +13,11 @@ Use the [specification](spec/nodes/native-uint8array-harden.md) for the pilot co
 
 | Step | State | Exit condition |
 | --- | --- | --- |
-| M0 | Upstream baseline recorded | [Native evidence](targets/native/evidence/README.md) covers the paired workloads, rollback, Map, strict Script and application results. Full-profile ratchets and idle-machine limits remain open. |
+| M0 | Upstream baseline recorded and [native whole-tree Test262 expectations verified](targets/native/evidence/README.md#native-whole-tree-test262-ratchet) | The native run covers 51,976 test files with SES disabled. Hardened release qualification and idle-machine limits remain open. |
 | M1 | Operational for the pilot | [Trace](targets/native/evidence/impact-integrity.json) connects owned paths, requirements and tests. The gate rejects stale, empty and misidentified runs. Independent qualification is open. |
 | M2 | [Experimental U1 pilot passes](targets/native/evidence/native-hardening.md) | Both 100 MiB shapes publish and reopen. M3 adds consumer rollback. Complete scratch and resumed work accounting and independent qualification remain open. |
 | M3 | [99 native delivery checks verified](targets/native/evidence/m3/README.md#validation-of-repeated-function-bodies) | The tested consumer preserves a staged prefix, publishes heap and outbox together, and detects a deliberately split commit. Independent qualification of one meter and physical bounds for restore, relink and interruption remain open. |
-| M4 | 105 native Map checks verified, including [guest object identity after cold reopen](targets/native/evidence/m4/README.md#guest-object-identity-after-cold-reopen) at 1,024 and 1,000,000 entries | Bound startup and physical reads, and trace every live Map edge during collection. |
+| M4 | [106 native Map checks verified](targets/native/evidence/m4/README.md#exact-collection-on-a-reopened-m4t1-map), including guest identity at 1,024 and 1,000,000 entries and exact collection on M4T1 | Qualify startup and physical reads. Trace every live Map edge on the mutable M4R1 format. |
 | M5 | [Compiler-free literal trial](targets/native/evidence/m5/README.md) passed 81 frozen admission cases | Verify portable code admission and resume compartments, shared captures, pending promises and async frames with identical behavior and fuel. |
 | M6 | Pending | Complete logical GC before explicit consumer-requested cleanup. Keep fuel and reachability invariant under optional physical reclamation. |
 | M7 | Pending | Qualify one native memory and SQLite configuration, then verify browser restart independently. |
@@ -139,8 +139,11 @@ row and decoded only the requested value and marker.
 The [paired release traces](targets/native/evidence/m4/README.md#logical-wake-attribution)
 locate all 1,041 idle slot reads in attachment, including 697 native-name owner checks.
 Even a miss visited 5,292 chunk blocks during delivery.
+The [SQLite pager measurements](targets/native/evidence/m4/README.md#sqlite-pager-and-file-requests)
+counted 59 and 70 misses from opening through closing the writer for a first-key lookup
+at 1,024 and 1,000,000 entries. Only five and eight of those misses occurred in delivery.
 The [startup investigation](spec/registries/native-wake-startup.md) still needs
-independent variation of ordinary heap and chunk history and physical work accounting.
+independent variation of ordinary heap and chunk history, allocator and device measurements.
 IronHorse preserves guest object identity across restart and traces references from the
 durable guest roots. For example, if two retained Maps refer to the same object before
 publication, both must resolve to that same object after reopen.
@@ -149,7 +152,12 @@ application's requests after a crash belong to the consumer and its messaging pr
 The [scope decision](spec/decisions/native-pin-recovery.md) supersedes the earlier handle trial.
 The [guest-root identity check](targets/native/evidence/m4/README.md#guest-object-identity-after-cold-reopen)
 passes at both fixture sizes, including one million entries.
-Exact tracing and the original wake limits remain open.
+The [M4T1 collection test](targets/native/evidence/m4/README.md#exact-collection-on-a-reopened-m4t1-map)
+shows that the reopened collector visits the current row and preserves both live objects.
+On the later M4R1 format, [compare the marked guest objects](spec/registries/native-map-clean-mark.md)
+on a clean disposable history with a resident VM and a known graph. Include deleted and replaced values,
+and leave the existing maintenance refusal in place until atomic collection is qualified.
+The original wake limits remain open.
 Keep earlier readers available.
 Track the upstream global Proxy setter failure separately in the
 [language baseline](targets/native/evidence/README.md#review-of-lost-passes).
