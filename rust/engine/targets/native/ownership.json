@@ -264,7 +264,8 @@
         "IH-AOT-RESTORE-1",
         "IH-AOT-VERIFY-1",
         "IH-RSM-FRAME-1",
-        "IH-RSM-FUEL-1"
+        "IH-RSM-FUEL-1",
+        "IH-RSM-JOBS-1"
       ]
     },
     "rust/endo/ironhorse-store-sqlite/src/bin/ih_aot_rooted_restart.rs": {
@@ -1041,7 +1042,8 @@
         "IH-AOT-RESTORE-1",
         "IH-AOT-VERIFY-1",
         "IH-RSM-FRAME-1",
-        "IH-RSM-FUEL-1"
+        "IH-RSM-FUEL-1",
+        "IH-RSM-JOBS-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/aot/linkage.rs": {
@@ -1184,6 +1186,7 @@
         "IH-RSM-FRAME-1",
         "IH-RSM-FUEL-1",
         "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1",
         "IH-U8H-WORK-1"
       ]
     },
@@ -2989,6 +2992,15 @@
       ],
       "scope": "retained-review"
     },
+    "rust/engine/spec/registries/native-aot-staged-resume.md": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "scope": "retained-review"
+    },
     "rust/engine/spec/registries/native-aot-suspended-admission.md": {
       "owner": "IronHorse M5 review",
       "requirements": [
@@ -3412,7 +3424,8 @@
         "IH-AOT-RESTORE-1",
         "IH-AOT-VERIFY-1",
         "IH-RSM-FRAME-1",
-        "IH-RSM-FUEL-1"
+        "IH-RSM-FUEL-1",
+        "IH-RSM-JOBS-1"
       ],
       "scope": "retained-review"
     },

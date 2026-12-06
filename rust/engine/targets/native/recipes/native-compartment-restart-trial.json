@@ -173,6 +173,17 @@
         "witness": "targets/native/fixtures/native-aot-combined-restart/run.py",
         "evidence": "targets/native/evidence/m5/combined-restart.md"
       }
+    },
+    "F1-grouped-profile-5": {
+      "requirements": [
+        "IH-RSM-FRAME-1",
+        "IH-RSM-JOBS-1",
+        "IH-RSM-FUEL-1"
+      ],
+      "areas": [
+        "staged_resume"
+      ],
+      "baseline": "missing"
     }
   },
   "reverse_requirements": {
@@ -189,7 +200,8 @@
       "R3-cold-body",
       "F1-crash-matrix",
       "R3-ordinary-control",
-      "R3-combined-admission"
+      "R3-combined-admission",
+      "F1-grouped-profile-5"
     ],
     "IH-RSM-FUEL-1": [
       "R2-proxy-and-adoption",
@@ -197,7 +209,8 @@
       "F1-resume-job-short",
       "A2-child-delivery",
       "A3-verified-root-drivers",
-      "R3-combined-admission"
+      "R3-combined-admission",
+      "F1-grouped-profile-5"
     ],
     "IH-RSM-HOME-1": [
       "R3-pending-finally",
@@ -210,7 +223,8 @@
       "R2-proxy-and-adoption",
       "F1-crash-matrix",
       "F1-resume-job-short",
-      "R3-ordinary-control"
+      "R3-ordinary-control",
+      "F1-grouped-profile-5"
     ],
     "IH-RSM-PROXY-1": [
       "R2-proxy-and-adoption"
@@ -420,6 +434,15 @@
       "targets/native/fixtures/native-aot-combined-restart/run.py",
       "targets/native/fixtures/native-aot-trial/combined-inputs.json",
       "targets/native/fixtures/native-aot-trial/probe_combined.py"
+    ],
+    "staged_resume": [
+      "../endo/ironhorse-store-sqlite/src/bin/ih_aot_combined_restart.rs",
+      "ironhorse-vm/src/aot.rs",
+      "ironhorse-vm/src/aot/combined.rs",
+      "ironhorse-vm/src/interp.rs",
+      "ironhorse-vm/src/interp/delivery.rs",
+      "spec/registries/native-aot-staged-resume.md",
+      "targets/native/fixtures/native-aot-combined-restart/run.py"
     ]
   },
   "reverse_areas": {
@@ -477,6 +500,9 @@
     ],
     "combined_admission": [
       "R3-combined-admission"
+    ],
+    "staged_resume": [
+      "F1-grouped-profile-5"
     ]
   },
   "activation_inputs": [
