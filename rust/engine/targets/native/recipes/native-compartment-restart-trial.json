@@ -998,6 +998,7 @@
       "../endo/tests/ironhorse_authorized_child_delivery.rs",
       "../endo/tests/ironhorse_authorized_child_delivery/admission.rs",
       "../endo/tests/ironhorse_authorized_child_delivery/writer_exit.rs",
+      "../endo/tests/ironhorse_authorized_child_delivery/reject_throw.rs",
       "ironhorse-snapshot/src/machine.rs",
       "ironhorse-vm/src/aot.rs",
       "ironhorse-vm/src/aot/catalog.rs",

@@ -4996,6 +4996,21 @@
         "IH-PUB-RECONCILE-1",
         "IH-RSM-HOME-1"
       ]
+    },
+    "rust/endo/tests/ironhorse_authorized_child_delivery/reject_throw.rs": {
+      "scope": "retained-review",
+      "owner": "IronHorse native qualification",
+      "requirements": [
+        "IH-ACC-RECEIPT-1",
+        "IH-AOT-RESTORE-1",
+        "IH-DLV-IDENTITY-1",
+        "IH-DLV-QUIESCENCE-1",
+        "IH-DLV-ROLLBACK-1",
+        "IH-DLV-STAGE-1",
+        "IH-PUB-ATOMIC-1",
+        "IH-PUB-OUTBOX-1",
+        "IH-RSM-HOME-1"
+      ]
     }
   }
 }

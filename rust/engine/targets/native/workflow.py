@@ -292,9 +292,11 @@ AUTHORIZED_CHILD_SUITE = "ironhorse_authorized_child_delivery"
 AUTHORIZED_CHILD_SOURCE = f"rust/endo/tests/{AUTHORIZED_CHILD_SUITE}.rs"
 AUTHORIZED_CHILD_ADMISSION = f"rust/endo/tests/{AUTHORIZED_CHILD_SUITE}/admission.rs"
 AUTHORIZED_CHILD_WRITER = f"rust/endo/tests/{AUTHORIZED_CHILD_SUITE}/writer_exit.rs"
+AUTHORIZED_CHILD_REJECT_THROW = f"rust/endo/tests/{AUTHORIZED_CHILD_SUITE}/reject_throw.rs"
 AUTHORIZED_CHILD_MODULES = {
     "admission": AUTHORIZED_CHILD_ADMISSION,
     "writer_exit": AUTHORIZED_CHILD_WRITER,
+    "reject_throw": AUTHORIZED_CHILD_REJECT_THROW,
 }
 AUTHORIZED_CHILD_REGISTRY = "rust/engine/spec/registries/native-authorized-child-consumer.md"
 AUTHORIZED_CHILD_EVIDENCE = "rust/engine/targets/native/evidence/m7/authorized-consumer.md"
@@ -332,6 +334,13 @@ AUTHORIZED_CHILD_CASES = {
     },
     "admission::mapped_relink_reserve_has_an_exact_public_capacity_boundary": {
         "IH-DLV-ROLLBACK-1", "IH-DLV-STAGE-1",
+    },
+    "reject_throw::authorized_child_reject_throw_jobs_and_cleanup_survive_reopen": {
+        "IH-ACC-RECEIPT-1", "IH-DLV-QUIESCENCE-1", "IH-DLV-ROLLBACK-1", "IH-DLV-STAGE-1",
+        "IH-PUB-ATOMIC-1", "IH-PUB-OUTBOX-1",
+    },
+    "reject_throw::profile_five_refuses_an_explicit_uncaught_throw": {
+        "IH-DLV-IDENTITY-1",
     },
     "writer_exit::authorized_child_writer_exit_before_and_after_atomic_commit": {
         "IH-PUB-ATOMIC-1", "IH-PUB-OUTBOX-1", "IH-PUB-RECONCILE-1",

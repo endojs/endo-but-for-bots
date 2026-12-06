@@ -48,10 +48,33 @@ behavior. A mapped Script cannot become a trusted root by requesting ownership.
 The ordinary Program retains its thread-sharing traits.
 A changed child grant is rejected when reopening a history.
 The [consumer vector](../../../spec/registries/native-authorized-child-consumer.md)
-also requires object keys, the rejected await, uncaught throw with pending jobs,
-physical pruning and both Map scales through this adapter.
+also requires object keys, general explicit throw admission, physical pruning and
+both Map scales through this adapter.
 The existing [million-entry observations](live-staged-recovery.md) exercise the underlying
 engine and store directly.
+
+## Rejected await and an admitted uncaught exception
+
+A two-entry history kept the funded MemoryStore attached and closed and reopened SQLite
+at each publication boundary.
+The SQLite retry refused the reject input at 324 whole units, settled 21,160,248 raw,
+restored the staged point and throw once each, then accepted the same input at 325 whole.
+A deliberate call to an undefined function raised the guest exception after a root write.
+Its queued jobs emitted `[31, 73]`, `[32, 73]` and `[33, 73]` in FIFO order.
+The effect after the failed call was unreachable, and publication added no exception record.
+
+The rejected child await emitted `[1]`, `[12]`, `[13]`, `[2]` and `[14]`.
+Collection advanced the history without emitting output, notification emitted the child
+callback and its queued job, and the repeated notification cost zero and emitted nothing.
+After reopen, the continuation emitted `[3]`, `[15]`, `[4]` and the rejection reason `[22]`.
+The guest probes confirmed the selected identity, cleared weak target and the earlier root write.
+Both stores reached frontier 10 with matching ordered occurrences, receipts, Map directory,
+allocator manifest fields other than pairing tokens and small-state hashes.
+
+A separate control retained the general literal `throw 93;` refusal during profile-5
+admission, both alone and in the original prethrow-write and FIFO-job source.
+The [admission proposal](../../../spec/registries/native-authorized-child-consumer.md#explicit-root-throw-admission)
+records the distinction and remaining controls.
 
 ## Admission and replay capacity
 

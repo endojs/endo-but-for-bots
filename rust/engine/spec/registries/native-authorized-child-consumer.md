@@ -80,3 +80,38 @@ The [reader policy](native-iterator-ready-surface.md#qualification) retains a pi
 historical reader when an adapter source change advances the ordinary profile fingerprint.
 The release decision still needs the supported opt-in entry point, artifact, meter and
 store tuple, the finite default limits and the compatibility policy for existing stores.
+
+
+## Explicit root throw admission
+
+The small consumer witness exercises an uncaught guest TypeError raised by a call to an
+undefined function.
+The FIFO jobs observe the write made before the exception, and the publication contains
+neither an exception record nor the effect following the failed call.
+That witness qualifies the delivery boundary for this admitted input.
+
+The distinct source `throw 93;` compiles as strict Script but current combined artifact
+profile 5 refuses its lowered code with `Malformed`.
+The same refusal occurs when the literal throw follows the write and FIFO job scheduling.
+The verifier recognizes the instruction width and admits a checked synthetic rethrow in
+its structured exception pattern.
+Its ordinary transfer refuses a general `THROW` instruction.
+The interpreter already implements the instruction, so this refusal occurs during artifact
+admission, before the adapter stages an input.
+
+The proposed first extension is a separately identified artifact admission profile for a
+reachable terminal throw in a trusted strict root with no active handler.
+Require one verified value operand, no pending linkage or control-flow joins, and validation
+of the complete compiler-emitted epilogue.
+Reject corrupted instruction boundaries, forged targets into the terminal sequence, missing
+operands, unexpected trailing instructions and mismatched source context or grants.
+Root authorization and mapped-child authority remain distinct.
+
+A successor qualification must exercise the literal source through the normal offline compiler,
+verifier, trusted root authorization and public consumer.
+Compare warm and reopened execution, one-short refusal and replay, the prethrow write,
+the FIFO job payloads and the absence of an exception effect.
+Retain a pinned reader for existing profile-5 histories and keep the profile-5 literal refusal.
+Use fresh histories for the successor and test bidirectional profile mismatch before any writes.
+Any broader throw control flow, conversion or new guest charge requires its own qualification.
+This proposal enables no producer or runtime flag and claims no historical migration.
