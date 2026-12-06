@@ -231,6 +231,18 @@ held marker exactly once.
 Keep the collection result on the disposable session for this control.
 The successor's durable maintenance and retired-generation cases have separate admission.
 
+Keep the six numeric fixture conversion checks and six session checks executable against
+the paired schema 38 writer and reader at `c3475cbfc9c656295c4b435eaec533dd2cc6f82f`.
+Record that revision, its build inputs and its test executable identities with the exact
+test results.
+Attribute each result to the source revision that executed it.
+On the current writer, verify that offline conversion of a fresh ordinary store refuses
+and preserves its contents.
+On the current reader, use copies of authentic ordinary and converted schema 38 stores,
+record the disposition for each open or conversion attempted and compare file contents
+after refusal.
+Run current heap publication, Map and collection checks against the current checkout.
+
 Run ordinary IRON v38 and M3T1 readers independently. Convert only eligible ordinary
 IRON v38 without Map-iterator records and prove the eligibility check offline.
 Reject IRON v38 fixtures with Map-iterator records, including ambiguous completed
