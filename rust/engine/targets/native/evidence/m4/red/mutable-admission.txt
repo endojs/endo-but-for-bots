@@ -1,0 +1,3 @@
+error[E0599]: no function or associated item named `compile_mutable` found for struct `Program` in the current scope
+error[E0599]: no function or associated item named `create_mutable_publication` found for struct `SqliteHeapStore` in the current scope
+error[E0599]: no function or associated item named `open_mutable_publication` found for struct `SqliteHeapStore` in the current scope

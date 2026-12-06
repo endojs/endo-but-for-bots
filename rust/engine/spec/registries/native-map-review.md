@@ -185,3 +185,21 @@ Check the stored key separately from its canonical point index.
 Keep signed zero in values and reject noncanonical stored NaNs.
 The additional cross-owner clear case checks the full retained inventory and fresh replay
 without granting any authority to persist this model.
+
+## Point publication
+
+The [M4P2 packet](native-map-point-publication.md) covers the first disposable writer.
+The VM owns native dispatch, refusal, prices and the staged edits.
+Snapshot owns directory admission, resident backing, verified batches and attachment.
+SQLite owns indexed projections, writer validation and transactional storage.
+The Endo adapter owns the exact catalog, profile, recovery reservation and grouped replay.
+Retain the original M4P1 witnesses alongside the new point publication checks.
+
+The [missing entry points](../../targets/native/evidence/m4/red/mutable-admission.txt)
+were checked against the pre-change Endo and SQLite libraries at `f1d1e936c`.
+The local snapshot library had already been invalidated by a rebuild.
+Its missing module and unavailable prior artifact are separate from these three
+compiler diagnostics.
+The graph packet and original checks predate the integrated implementation.
+Snapshot interface edits began during preparation of this baseline.
+Treat this as a missing-interface control and keep independent qualification open.

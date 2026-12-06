@@ -259,7 +259,10 @@
         "IH-AOT-AUTHORITY-1",
         "IH-AOT-RESTORE-1",
         "IH-DLV-IDENTITY-1",
+        "IH-DLV-ROLLBACK-1",
+        "IH-MAP-EDIT-1",
         "IH-MAP-FORMAT-1",
+        "IH-MAP-KEY-1",
         "IH-MAP-PUBLISH-1",
         "IH-PUB-ATOMIC-1",
         "IH-PUB-OUTBOX-1",
@@ -271,6 +274,7 @@
         "IH-RSM-PROXY-1",
         "IH-U8H-RESUME-1",
         "IH-WAKE-ACCOUNTING-1",
+        "IH-WAKE-POINT-1",
         "IH-WAKE-QUIET-1"
       ]
     },
@@ -299,8 +303,13 @@
     "rust/endo/ironhorse-store-sqlite/src/trial_map.rs": {
       "owner": "ironhorse-store-sqlite",
       "requirements": [
+        "IH-ACC-PROFILE-1",
+        "IH-DLV-ROLLBACK-1",
+        "IH-MAP-EDIT-1",
         "IH-MAP-FORMAT-1",
+        "IH-MAP-KEY-1",
         "IH-MAP-PUBLISH-1",
+        "IH-PUB-ATOMIC-1",
         "IH-WAKE-ACCOUNTING-1",
         "IH-WAKE-POINT-1",
         "IH-WAKE-QUIET-1"
@@ -323,12 +332,17 @@
         "IH-DLV-ROLLBACK-1",
         "IH-DLV-STAGE-1",
         "IH-DLV-WORK-1",
+        "IH-MAP-EDIT-1",
+        "IH-MAP-FORMAT-1",
+        "IH-MAP-KEY-1",
         "IH-MAP-PUBLISH-1",
         "IH-PUB-ATOMIC-1",
         "IH-PUB-OUTBOX-1",
         "IH-PUB-RECONCILE-1",
         "IH-RSM-FRAME-1",
         "IH-RSM-HOME-1",
+        "IH-WAKE-ACCOUNTING-1",
+        "IH-WAKE-POINT-1",
         "IH-WAKE-RELEASE-1"
       ]
     },
@@ -624,7 +638,9 @@
         "IH-DLV-ORDER-1",
         "IH-DLV-QUIESCENCE-1",
         "IH-DLV-ROLLBACK-1",
+        "IH-MAP-EDIT-1",
         "IH-MAP-FORMAT-1",
+        "IH-MAP-KEY-1",
         "IH-MAP-PUBLISH-1",
         "IH-MAP-TRACE-1",
         "IH-PUB-ATOMIC-1",
@@ -699,7 +715,9 @@
         "IH-DLV-IDENTITY-1",
         "IH-DLV-QUIESCENCE-1",
         "IH-DLV-ROLLBACK-1",
+        "IH-MAP-EDIT-1",
         "IH-MAP-FORMAT-1",
+        "IH-MAP-KEY-1",
         "IH-MAP-PUBLISH-1",
         "IH-PUB-ATOMIC-1",
         "IH-PUB-OUTBOX-1",
@@ -710,6 +728,7 @@
         "IH-RSM-JOBS-1",
         "IH-RSM-PROXY-1",
         "IH-U8H-RESUME-1",
+        "IH-WAKE-ACCOUNTING-1",
         "IH-WAKE-POINT-1"
       ]
     },
@@ -1053,14 +1072,20 @@
       "baseline_blob": "51bd87bd968ff74891b0c90fa9a9486abbdfd876",
       "owner": "ironhorse-vm",
       "requirements": [
+        "IH-ACC-PROFILE-1",
         "IH-AOT-RESTORE-1",
+        "IH-DLV-ROLLBACK-1",
         "IH-MAP-EDIT-1",
+        "IH-MAP-FORMAT-1",
         "IH-MAP-ITER-1",
         "IH-MAP-KEY-1",
+        "IH-MAP-PUBLISH-1",
+        "IH-PUB-ATOMIC-1",
         "IH-RSM-FRAME-1",
         "IH-RSM-FUEL-1",
         "IH-RSM-HOME-1",
         "IH-RSM-JOBS-1",
+        "IH-WAKE-ACCOUNTING-1",
         "IH-WAKE-POINT-1"
       ]
     },
@@ -1123,6 +1148,7 @@
       "baseline_blob": "e2eb81548e42cfd609e0edf346b0388db209bac9",
       "owner": "ironhorse-snapshot",
       "requirements": [
+        "IH-ACC-PROFILE-1",
         "IH-AOT-RESTORE-1",
         "IH-AOT-VERIFY-1",
         "IH-DLV-IDENTITY-1",
@@ -1130,6 +1156,8 @@
         "IH-DLV-QUIESCENCE-1",
         "IH-DLV-ROLLBACK-1",
         "IH-MAP-EDIT-1",
+        "IH-MAP-FORMAT-1",
+        "IH-MAP-KEY-1",
         "IH-MAP-PUBLISH-1",
         "IH-MAP-TRACE-1",
         "IH-PUB-ATOMIC-1",
@@ -1140,6 +1168,7 @@
         "IH-RSM-PROXY-1",
         "IH-U8H-RESUME-1",
         "IH-WAKE-ACCOUNTING-1",
+        "IH-WAKE-POINT-1",
         "IH-WAKE-QUIET-1"
       ]
     },
@@ -1231,17 +1260,23 @@
       "baseline_blob": "02c287ac70444839e372463f4963617b403fa70b",
       "owner": "ironhorse-snapshot",
       "requirements": [
+        "IH-ACC-PROFILE-1",
         "IH-AOT-RESTORE-1",
         "IH-AOT-VERIFY-1",
+        "IH-DLV-ROLLBACK-1",
+        "IH-MAP-EDIT-1",
         "IH-MAP-FORMAT-1",
         "IH-MAP-ITER-1",
         "IH-MAP-KEY-1",
+        "IH-MAP-PUBLISH-1",
+        "IH-PUB-ATOMIC-1",
         "IH-RSM-FRAME-1",
         "IH-RSM-FUEL-1",
         "IH-RSM-HOME-1",
         "IH-RSM-JOBS-1",
         "IH-RSM-PROXY-1",
         "IH-U8H-RESUME-1",
+        "IH-WAKE-ACCOUNTING-1",
         "IH-WAKE-POINT-1",
         "IH-WAKE-QUIET-1"
       ]
@@ -1398,12 +1433,15 @@
     "rust/engine/ironhorse-vm/src/trial_map.rs": {
       "owner": "ironhorse-vm",
       "requirements": [
+        "IH-ACC-PROFILE-1",
+        "IH-DLV-ROLLBACK-1",
         "IH-MAP-EDIT-1",
         "IH-MAP-FORMAT-1",
         "IH-MAP-ITER-1",
         "IH-MAP-KEY-1",
         "IH-MAP-PUBLISH-1",
         "IH-MAP-TRACE-1",
+        "IH-PUB-ATOMIC-1",
         "IH-WAKE-ACCOUNTING-1",
         "IH-WAKE-POINT-1",
         "IH-WAKE-QUIET-1"
@@ -1413,10 +1451,15 @@
       "owner": "IronHorse VM Number Map trial",
       "requirements": [
         "IH-ACC-PROFILE-1",
+        "IH-DLV-ROLLBACK-1",
         "IH-MAP-EDIT-1",
+        "IH-MAP-FORMAT-1",
         "IH-MAP-ITER-1",
         "IH-MAP-KEY-1",
-        "IH-MAP-PUBLISH-1"
+        "IH-MAP-PUBLISH-1",
+        "IH-PUB-ATOMIC-1",
+        "IH-WAKE-ACCOUNTING-1",
+        "IH-WAKE-POINT-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/value.rs": {
@@ -1453,6 +1496,21 @@
       "requirements": [
         "IH-WAKE-ACCOUNTING-1",
         "IH-WAKE-FIXTURE-1",
+        "IH-WAKE-POINT-1"
+      ]
+    },
+    "rust/endo/ironhorse-store-sqlite/src/mutable_map.rs": {
+      "scope": "prospective-source",
+      "owner": "M4P2 point publication",
+      "requirements": [
+        "IH-ACC-PROFILE-1",
+        "IH-DLV-ROLLBACK-1",
+        "IH-MAP-EDIT-1",
+        "IH-MAP-FORMAT-1",
+        "IH-MAP-KEY-1",
+        "IH-MAP-PUBLISH-1",
+        "IH-PUB-ATOMIC-1",
+        "IH-WAKE-ACCOUNTING-1",
         "IH-WAKE-POINT-1"
       ]
     },
@@ -1583,6 +1641,21 @@
         "IH-WAKE-RELEASE-1"
       ]
     },
+    "rust/endo/tests/ironhorse_mutable.rs": {
+      "scope": "retained-review",
+      "owner": "M4P2 point publication",
+      "requirements": [
+        "IH-ACC-PROFILE-1",
+        "IH-DLV-ROLLBACK-1",
+        "IH-MAP-EDIT-1",
+        "IH-MAP-FORMAT-1",
+        "IH-MAP-KEY-1",
+        "IH-MAP-PUBLISH-1",
+        "IH-PUB-ATOMIC-1",
+        "IH-WAKE-ACCOUNTING-1",
+        "IH-WAKE-POINT-1"
+      ]
+    },
     "rust/engine/ironhorse-runtime/tests/runtime_compile_meter.rs": {
       "owner": "IronHorse M5 review",
       "requirements": [
@@ -1595,6 +1668,21 @@
         "IH-RSM-PROXY-1"
       ],
       "scope": "retained-review"
+    },
+    "rust/engine/ironhorse-snapshot/src/mutable_map.rs": {
+      "scope": "prospective-source",
+      "owner": "M4P2 point publication",
+      "requirements": [
+        "IH-ACC-PROFILE-1",
+        "IH-DLV-ROLLBACK-1",
+        "IH-MAP-EDIT-1",
+        "IH-MAP-FORMAT-1",
+        "IH-MAP-KEY-1",
+        "IH-MAP-PUBLISH-1",
+        "IH-PUB-ATOMIC-1",
+        "IH-WAKE-ACCOUNTING-1",
+        "IH-WAKE-POINT-1"
+      ]
     },
     "rust/engine/ironhorse-snapshot/tests/full_collection.rs": {
       "scope": "retained-review",
@@ -1666,6 +1754,21 @@
       "owner": "ironhorse-snapshot",
       "requirements": [
         "IH-MAP-FORMAT-1"
+      ]
+    },
+    "rust/engine/ironhorse-vm/src/interp/natives/mutable_map.rs": {
+      "scope": "prospective-source",
+      "owner": "M4P2 point publication",
+      "requirements": [
+        "IH-ACC-PROFILE-1",
+        "IH-DLV-ROLLBACK-1",
+        "IH-MAP-EDIT-1",
+        "IH-MAP-FORMAT-1",
+        "IH-MAP-KEY-1",
+        "IH-MAP-PUBLISH-1",
+        "IH-PUB-ATOMIC-1",
+        "IH-WAKE-ACCOUNTING-1",
+        "IH-WAKE-POINT-1"
       ]
     },
     "rust/engine/ironhorse-vm/tests/guest_compartment.rs": {
