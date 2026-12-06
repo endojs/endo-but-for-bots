@@ -353,6 +353,12 @@ class InventoryTests(unittest.TestCase):
         with self.assertRaisesRegex(workflow.GateError, "incorrect Array attribute witness"):
             workflow.audit_recipe(recipe, self.inventory["owned_paths"])
 
+    def test_array_source_requires_both_observations(self):
+        recipe = copy.deepcopy(self.recipe)
+        recipe["requirements"]["IH-ARR-SOURCE-1"]["delivery"].pop()
+        with self.assertRaisesRegex(workflow.GateError, "incorrect Array source witness"):
+            workflow.audit_recipe(recipe, self.inventory["owned_paths"])
+
     def test_crash_hook_only_in_the_transaction_boundary_case(self):
         for name in ("consumer_transaction_crash", "reject_commit_proof_with_missing_batch"):
             witness = copy.deepcopy(self.recipe["delivery"][name])

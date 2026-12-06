@@ -57,6 +57,36 @@
       "suite": "ironhorse_delivery_boundaries",
       "target_source": "rust/endo/tests/ironhorse_delivery_boundaries.rs"
     },
+    "array_sources::constructor_reads_every_index": {
+      "case": "array_sources::constructor_reads_every_index",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery_boundaries.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/array_sources.rs",
+      "suite": "ironhorse_delivery_boundaries",
+      "target_source": "rust/endo/tests/ironhorse_delivery_boundaries.rs"
+    },
+    "array_sources::push_creates_ordinary_items": {
+      "case": "array_sources::push_creates_ordinary_items",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery_boundaries.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/array_sources.rs",
+      "suite": "ironhorse_delivery_boundaries",
+      "target_source": "rust/endo/tests/ironhorse_delivery_boundaries.rs"
+    },
     "byte_quota_and_fuel_both_refuse_before_copy": {
       "case": "byte_quota_and_fuel_both_refuse_before_copy",
       "cwd": "rust/engine",
@@ -800,6 +830,10 @@
       "pending": "Verify creation and replacement across publication and reopen with independent observations and adverse controls."
     },
     "IH-ARR-SOURCE-1": {
+      "delivery": [
+        "array_sources::constructor_reads_every_index",
+        "array_sources::push_creates_ordinary_items"
+      ],
       "node": "native-array-item-attributes",
       "pending": "Independently verify push, indexed reads, sparse source admission and the cost of observable iteration."
     },
@@ -918,7 +952,9 @@
         "sort_s1::staged_sort_replay",
         "interp::natives::array::sort_s1_tests::interruption_points",
         "interp::natives::array::sort_s1_tests::scratch_lifetime",
-        "interp::natives::array::sort_s1_tests::native_prices"
+        "interp::natives::array::sort_s1_tests::native_prices",
+        "array_sources::constructor_reads_every_index",
+        "array_sources::push_creates_ordinary_items"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."

@@ -24,7 +24,11 @@ DELIVERY_GENERATED = {
 }
 SORT_ORACLE = "rust/engine/targets/native/fixtures/native-sort-s1/oracle.rs"
 ARRAY_ORACLE = "rust/engine/targets/native/fixtures/native-array-item-attributes/oracle.rs"
-BOUNDARY_CASES = {
+ARRAY_SOURCE_CASES = {
+    "array_sources::constructor_reads_every_index",
+    "array_sources::push_creates_ordinary_items",
+}
+BOUNDARY_CASES = ARRAY_SOURCE_CASES | {
     "array_attributes::assignment_survives_publication",
     "sort_s1::price_matrix", "sort_s1::observable_coercions",
     "sort_s1::profile_isolation", "sort_s1::staged_sort_replay",
@@ -393,6 +397,9 @@ def audit_recipe(recipe, owned, witness_modes=MODES, review=None):
     require(delivery.get("IH-ARR-ATTR-1") ==
             ["array_attributes::assignment_survives_publication"],
             "incorrect Array attribute witness mapping")
+    require(set(delivery.get("IH-ARR-SOURCE-1", [])) == ARRAY_SOURCE_CASES and
+            ARRAY_SOURCE_CASES <= set(delivery["IH-DLV-WORK-1"]),
+            "incorrect Array source witness mapping")
     map_controls = [
         obligation["map_controls"] for obligation in requirements.values()
         if "map_controls" in obligation
