@@ -483,6 +483,17 @@
       "source": "rust/endo/tests/ironhorse_delivery_boundaries.rs",
       "suite": "ironhorse_delivery_boundaries"
     },
+    "sqlite_silent_publication_reconciles_without_retiring_an_older_batch": {
+      "case": "sqlite_silent_publication_reconciles_without_retiring_an_older_batch",
+      "features": [
+        "native-delivery"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery_boundaries.rs",
+      "suite": "ironhorse_delivery_boundaries"
+    },
     "throw_drains_fifo_and_current_view_bytes_are_copied": {
       "case": "throw_drains_fifo_and_current_view_bytes_are_copied",
       "cwd": "rust/engine",
@@ -651,7 +662,8 @@
         "harden_with_prefix",
         "consumer_transaction_crash",
         "sqlite_late_failure_then_lost_publication_and_disposition_replies",
-        "process_exits_after_sqlite_commit_before_delivery_adapter_reply"
+        "process_exits_after_sqlite_commit_before_delivery_adapter_reply",
+        "sqlite_silent_publication_reconciles_without_retiring_an_older_batch"
       ],
       "node": "native-publication",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -666,7 +678,8 @@
         "consumer_transaction_crash",
         "sqlite_late_failure_then_lost_publication_and_disposition_replies",
         "reject_commit_proof_with_missing_batch",
-        "unexpected_batch_at_the_selected_revision_keeps_attempt_unresolved"
+        "unexpected_batch_at_the_selected_revision_keeps_attempt_unresolved",
+        "sqlite_silent_publication_reconciles_without_retiring_an_older_batch"
       ],
       "node": "native-publication",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -683,7 +696,8 @@
         "sqlite_late_failure_then_lost_publication_and_disposition_replies",
         "process_exits_after_sqlite_commit_before_delivery_adapter_reply",
         "reject_commit_proof_with_missing_batch",
-        "unexpected_batch_at_the_selected_revision_keeps_attempt_unresolved"
+        "unexpected_batch_at_the_selected_revision_keeps_attempt_unresolved",
+        "sqlite_silent_publication_reconciles_without_retiring_an_older_batch"
       ],
       "node": "native-publication",
       "pending": "Independently execute and review the frozen controls and complete vector observations."

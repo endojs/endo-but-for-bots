@@ -20,6 +20,7 @@ fn program() -> Program {
         &[
             ("seed", "globalThis.n = 7;"),
             ("a", "globalThis.n = 41; emit(new Uint8Array([n]));"),
+            ("silent", "globalThis.n++; new Uint8Array([n]);"),
             ("next", "globalThis.n++; emit(new Uint8Array([n]));"),
         ],
         7,
@@ -39,6 +40,7 @@ enum Reply {
 struct Capture {
     forged: RefCell<Option<PendingBatch>>,
     reply: Cell<Reply>,
+    unavailable: Cell<bool>,
     publication: RefCell<Option<PublicationRequest>>,
 }
 
@@ -100,6 +102,9 @@ impl HeapStore for Treatment {
         &self,
         profile: PublicationProfile,
     ) -> Result<PublicationSnapshot, StoreError> {
+        if self.capture.unavailable.get() {
+            return Err(StoreError::Io("fixture reader unavailable".into()));
+        }
         let mut snapshot = self.store.read_publication(profile)?;
         if let Some(batch) = self.capture.forged.borrow().as_ref() {
             snapshot.pending.push(batch.clone());
@@ -467,4 +472,129 @@ fn unexpected_batch_at_the_selected_revision_keeps_attempt_unresolved() {
         assert_eq!(machine.reconcile(true).unwrap(), Reconciliation::Unresolved);
         assert!(matches!(machine.committed(), Err(Error::Unresolved)));
     }
+}
+
+#[test]
+fn sqlite_silent_publication_reconciles_without_retiring_an_older_batch() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("machine.db");
+    let capture = Rc::new(Capture::default());
+    let mut machine = seed(&path, capture.clone());
+    stage_ab(&mut machine);
+    machine.publish([2; 16], b"source/3").unwrap();
+    let before = observe(&path);
+    let first = &before.pending[0];
+    assert_eq!(before.pending.len(), 1);
+
+    let catalog = program();
+    let mut stale = DeliveryMachine::resume(
+        Treatment::open(&path, catalog.profile(), Rc::new(Capture::default())),
+        catalog,
+        Limits::default(),
+    )
+    .unwrap();
+
+    machine.deliver(4, "silent", FUEL).unwrap();
+    capture.reply.set(Reply::Uncertain);
+    assert!(matches!(
+        machine.publish([3; 16], b"source/4"),
+        Err(Error::Unresolved)
+    ));
+
+    let request = capture.publication.borrow().clone().unwrap();
+    assert_eq!(request.expected, before.head);
+    assert_eq!(request.input_count, 1);
+    assert!(request.effects.is_empty());
+    let committed = observe(&path);
+    assert_eq!(committed.frontier, 4);
+    assert_eq!(committed.transaction, b"source/4");
+    assert_eq!(committed.head.revision, before.head.revision + 1);
+    assert_ne!(committed.head.heap, before.head.heap);
+    let proof = committed.last_proof.unwrap();
+    assert_eq!(proof.id, [3; 16]);
+    assert_eq!(proof.expected, before.head);
+    assert_eq!(proof.committed, committed.head);
+    assert_eq!(committed.pending, before.pending);
+    assert_eq!(
+        committed.reconcile(&request, true),
+        Reconciliation::Committed
+    );
+    let committed_rows = pending_rows(&path);
+
+    capture.unavailable.set(true);
+    assert!(matches!(
+        machine.reconcile(true),
+        Err(Error::Store(StoreError::Io(message))) if message == "fixture reader unavailable"
+    ));
+    assert!(matches!(machine.committed(), Err(Error::Unresolved)));
+    assert!(matches!(
+        machine.deliver(5, "next", FUEL),
+        Err(Error::Unresolved)
+    ));
+    assert!(matches!(
+        machine.publish([4; 16], b"source/5"),
+        Err(Error::Unresolved)
+    ));
+    assert!(matches!(
+        machine.dispose(first.proof.committed, b"sent"),
+        Err(Error::Unresolved)
+    ));
+    assert_eq!(pending_rows(&path), committed_rows);
+
+    capture.unavailable.set(false);
+    capture.reply.set(Reply::Normal);
+    assert_eq!(machine.reconcile(true).unwrap(), Reconciliation::Committed);
+    assert_eq!(machine.committed().unwrap(), committed);
+    drop(machine);
+
+    let catalog = program();
+    let mut machine = DeliveryMachine::resume(
+        Treatment::open(&path, catalog.profile(), capture),
+        catalog,
+        Limits::default(),
+    )
+    .unwrap();
+    assert!(matches!(
+        machine.deliver(4, "silent", FUEL),
+        Err(Error::Rejected(_))
+    ));
+    machine.deliver(5, "next", FUEL).unwrap();
+    machine.publish([4; 16], b"source/5").unwrap();
+    let later = observe(&path);
+    assert_eq!(later.frontier, 5);
+    assert_eq!(later.transaction, b"source/5");
+    assert_eq!(later.pending.len(), 2);
+    assert_eq!(&later.pending[0], first);
+    let second = &later.pending[1];
+    assert_eq!(second.proof.id, [4; 16]);
+    assert_eq!(second.proof.expected, committed.head);
+    assert_eq!(second.proof.committed, later.head);
+    assert_eq!(
+        second.effects,
+        [Effect {
+            tag: 7,
+            bytes: vec![44]
+        }]
+    );
+    assert_ne!(second.occurrence_id(0), first.occurrence_id(0));
+
+    let later_rows = pending_rows(&path);
+    assert!(matches!(
+        stale.dispose(first.proof.committed, b"stale acknowledgement"),
+        Err(Error::Store(StoreError::BaselineMismatch { expected, found }))
+            if expected == format!("{:?}", before.head) && found == format!("{:?}", later.head)
+    ));
+    assert_eq!(observe(&path), later);
+    assert_eq!(pending_rows(&path), later_rows);
+
+    machine
+        .dispose(first.proof.committed, b"source/5+ack/3")
+        .unwrap();
+    let retired = observe(&path);
+    assert_eq!(retired.frontier, later.frontier);
+    assert_eq!(retired.head.heap, later.head.heap);
+    assert_eq!(retired.head.revision, later.head.revision + 1);
+    assert_eq!(retired.transaction, b"source/5+ack/3");
+    assert_eq!(retired.pending, later.pending[1..]);
+    assert_eq!(retired.pending[0].occurrence_id(0), second.occurrence_id(0));
 }
