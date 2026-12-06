@@ -114,6 +114,8 @@ mod derived_classes_tests;
 mod durable_set_tests;
 #[cfg(test)]
 mod exponentiation_tests;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod finalization_cleanup_tests;
 mod flow;
 #[cfg(test)]
 mod for_in_tests;
@@ -237,6 +239,8 @@ const ARRAY_SEARCH_HEADER: [u8; 12] = [2, 0, 65, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const NUMERIC_GLOBALS_HEADER: [u8; 12] = [2, 0, 66, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const WEAK_COLLECTIONS_HEADER: [u8; 12] = [2, 0, 67, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const FINALIZATION_REGISTRY_HEADER: [u8; 12] = [2, 0, 68, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+// req: CLEANUP69-TUPLE-1
+const FINALIZATION_CLEANUP_HEADER: [u8; 12] = [2, 0, 69, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const STRING_CODE_UNITS_HEADER: [u8; 12] = [2, 0, 45, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const ASYNC_GENERATORS_HEADER: [u8; 12] = [2, 0, 41, 0, 1, 0, 0, 0, 0, 0, 0, 0];
 const BASE_CLASSES_HEADER: [u8; 12] = [1, 0, 32, 0, 1, 0, 0, 0, 255, 255, 255, 255];
@@ -804,6 +808,7 @@ fn profile_header(profile: ScriptProfile) -> &'static [u8; 12] {
         ScriptProfile::NumericGlobals66 => &NUMERIC_GLOBALS_HEADER,
         ScriptProfile::WeakCollections67 => &WEAK_COLLECTIONS_HEADER,
         ScriptProfile::FinalizationRegistry68 => &FINALIZATION_REGISTRY_HEADER,
+        ScriptProfile::FinalizationRegistry69 => &FINALIZATION_CLEANUP_HEADER,
         ScriptProfile::PromiseMethods => &PROMISE_METHODS_HEADER,
         ScriptProfile::ForIn => &FOR_IN_HEADER,
         ScriptProfile::ReflectionKeys => &REFLECTION_KEYS_HEADER,

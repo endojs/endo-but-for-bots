@@ -490,7 +490,10 @@ pub(super) fn index(
     }
     let mut paths = CapturePaths::default();
     #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
-    if program.profile() == ScriptProfile::FinalizationRegistry68 {
+    if program
+        .profile()
+        .includes(ScriptProfile::FinalizationRegistry68)
+    {
         paths.lexical_links = Some(Vec::new());
     }
     let mut capture_paths = vec![None; entries];

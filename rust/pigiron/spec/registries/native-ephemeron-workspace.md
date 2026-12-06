@@ -315,3 +315,29 @@ seek at the callback limit, and rollback followed by exact-budget replay.
 The memory attempt records only removed locators for rollback.
 Beginning a cleanup must not copy the pending index or enumerate other owners.
 Use only disposable groups for these mixed images until successor admission.
+
+### Qualifying the native successor before activation
+
+Exercise the exact CLEANUP69-TUPLE-1 Script header, source digest, manifest,
+schedule and verified instructions independently of checkpoint provisioning.
+A standalone compiler or artifact reader must confer no installation or execution
+authority on a historical store.
+Keep default execution and all historical format mappings unchanged.
+
+For CLEANUP69-INPUT-1 use separate typed payload codecs for collection and cleanup.
+The consumer chooses the envelope and stores its own log.
+A valid cleanup payload carries the entire positive unsigned callback limit.
+A zero in a directly constructed input must still be rejected before execution.
+
+Repeat the mixed-owner cleanup vector on file-backed SQLite.
+On a disposable writer stage candidate points and independent eligibility history
+in the same SQLite transaction.
+Use that writer for every ordered seek, unregister and exact removal.
+Use the ordinary delivery savepoint for callback effects, index edits and outputs.
+Compare memory and SQLite fuel, output order and remaining registrations.
+Verify that short fuel restores the earlier staged GC and permits exact replay.
+Discard the outer transaction and reopen the original image to check isolation.
+This exercise grants no historical store the right to publish successor records.
+Also exit a child process after guest execution and before outer publication.
+Check the original head, guest state and outbox after reopen.
+Replay from the committed base and compare the same fuel and ordered effects.

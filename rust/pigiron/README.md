@@ -120,6 +120,12 @@ The consumer may publish and reopen before making a separate call to run finaliz
 The consumer owns the external queue and decides when to submit either input.
 Both operations remain under development for the
 [native successor](spec/nodes/finalization-native69-cleanup.md).
+Native tools can compile and verify standalone `ScriptProfile::FinalizationRegistry69`
+artifacts with manifest v34 and a distinct source digest.
+No existing checkpoint accepts these artifacts for installation or execution.
+With `gc-queries` enabled, the native `vm::CollectionInput` and
+`vm::CleanupDeliveryInput` codecs handle the two separate payloads.
+The consumer supplies the enclosing message type and controls its log.
 
 The [project charter](spec/decisions/project-charter.md) records the owner's requirements.
 The graph defines the release requirements. The Rust crate currently realizes the first slices.
@@ -750,9 +756,13 @@ member installation and private methods retained after a class definition throws
 For captured function-body and block declarations the trace checks the exact binding
 names and mutability against the creation path in verified Code.
 Run them with `cargo test -p pigiron --features native-sqlite,gc-queries --lib finalization_trace_tests`.
-The [separate callback tests](src/vm/finalizer_job/tests.rs) run guest functions in an
-unpublished memory fixture, including a throw, FIFO reactions and out-of-fuel replay.
-Run these with `cargo test -p pigiron --features gc-queries --lib finalizer_job`.
+The [separate callback tests](src/vm/finalizer_job/tests.rs) run guest functions
+in disposable memory and SQLite writers.
+They compare unregister during callbacks and FIFO reactions, a guest throw,
+out-of-fuel rollback and exact replay.
+The [SQLite tests](src/vm/finalizer_job/tests/unregister/sqlite.rs) also exit
+a process before publication and replay from the unchanged active registration image.
+Run these with `cargo test -p pigiron --features native-sqlite,gc-queries --lib finalizer_job`.
 The diagnostic walks the logical inventory and retains relationship summaries in memory.
 It does not establish completeness for arbitrary heaps, meter all scratch operations,
 or authorize clearing and delivery.

@@ -60,6 +60,10 @@ pub use consumer_pins::{
     initialize_consumer, initialize_consumer_for_profile, open_consumer, recover_resolver,
     release_resolver, retain_resolver, Lineage, Origin, PendingPin, PinEntropy, PinToken,
 };
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+mod finalization_input;
+#[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
+pub use finalization_input::{CleanupDeliveryInput, CollectionInput, FinalizationPayloadError};
 #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
 mod finalizer_job;
 mod for_await;

@@ -91,7 +91,8 @@ impl FrontendMeter {
             | ScriptProfile::ArraySearch65
             | ScriptProfile::NumericGlobals66
             | ScriptProfile::WeakCollections67
-            | ScriptProfile::FinalizationRegistry68 => {
+            | ScriptProfile::FinalizationRegistry68
+            | ScriptProfile::FinalizationRegistry69 => {
                 Self::Scoped(scoped_frontend::Meter::new(fuel, None))
             }
             _ => unreachable!("RegExp frontend requires a RegExp profile"),

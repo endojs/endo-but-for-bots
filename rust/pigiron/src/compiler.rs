@@ -92,6 +92,7 @@ pub enum ScriptProfile {
     NumericGlobals66 = 66,
     WeakCollections67 = 67,
     FinalizationRegistry68 = 68,
+    FinalizationRegistry69 = 69,
 }
 
 impl ScriptProfile {
@@ -171,6 +172,8 @@ impl ScriptProfile {
             67 => Self::WeakCollections67,
             #[cfg(not(target_arch = "wasm32"))]
             68 => Self::FinalizationRegistry68,
+            #[cfg(not(target_arch = "wasm32"))]
+            69 => Self::FinalizationRegistry69,
             _ => return None,
         })
     }
@@ -387,11 +390,11 @@ impl ScriptProfile {
     }
 
     pub(crate) const fn has_weak_collections(self) -> bool {
-        matches!(self, Self::WeakCollections67 | Self::FinalizationRegistry68)
+        self.includes(Self::WeakCollections67)
     }
 
     pub(crate) const fn manifest(self) -> crate::realm_manifest::RealmManifest {
-        if matches!(self, Self::FinalizationRegistry68) {
+        if self.includes(Self::FinalizationRegistry68) {
             crate::realm_manifest::RealmManifest::V34
         } else if self.has_weak_collections() {
             crate::realm_manifest::RealmManifest::V33
@@ -532,6 +535,7 @@ impl ScriptProfile {
             Self::NumericGlobals66 => "pigiron-script-work-66",
             Self::WeakCollections67 => "pigiron-script-work-67",
             Self::FinalizationRegistry68 => "pigiron-script-work-68",
+            Self::FinalizationRegistry69 => "pigiron-script-work-69",
         }
     }
 }
@@ -1416,7 +1420,7 @@ impl ScriptProgram {
             .copied()
     }
 
-    /// Innermost materialized capture in this verified native-68 Code entry.
+    /// Innermost materialized capture in this verified native finalization Code entry.
     #[cfg(all(feature = "gc-queries", not(target_arch = "wasm32")))]
     pub(crate) fn capture_path_head(&self, entry: u32) -> Option<usize> {
         self.class_element_indexes
