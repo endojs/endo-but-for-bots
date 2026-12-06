@@ -41,6 +41,11 @@ The [Array update](targets/native/evidence/m3/README.md#array-item-attributes-an
 corrects ordinary assignment, push and conversion from sparse Arrays.
 Memory and SQLite reproduce the same descriptor observations and per-catalog receipts
 after publication and reopen.
+The [TypedArray sort measurements](targets/native/evidence/m3/typed-sort/README.md)
+reproduce every comparison and shift during private replay.
+At length 16, ascending and descending inputs incurred equal fuel despite taking
+15 and 120 comparisons respectively.
+The recovery checks reconcile logical reserve and spend, including failed replays.
 Measure the cost of traversing unrelated named properties on short sparse Arrays.
 Continue independent meter qualification and measurement of recovery and interruption bounds.
 

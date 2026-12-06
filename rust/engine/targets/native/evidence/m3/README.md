@@ -445,3 +445,11 @@ The run used the original harness in the unlocked runner at Test262
 Review of total work for a short sparse Array with many unrelated named properties
 remains open. Old stores retain their original descriptors and require their matching
 executable under the trial's build-bound identity.
+
+## Default TypedArray sorting and replay
+
+The [native TypedArray measurements](typed-sort/README.md) cover 44 delivery
+cases, eight private replays, and reserve capacity and spend on failure.
+Sorting 16 descending Uint32 elements required 120 comparisons and 120 shifts
+without an interruption poll in the insertion loop.
+Both input orders used the same fuel on both stores.
