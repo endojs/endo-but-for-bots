@@ -58,6 +58,14 @@ The numeric pilot tests a subset of the [full vectors](registries/native-map-vec
 The [consumer boundary decision](decisions/native-pin-recovery.md) places persistent object
 handles and transport at the embedding and messaging boundaries.
 
+## M5 portable closures
+
+The [portable closure trial](registries/native-aot-closure-trial.md) checks ordinary
+inline entries and shared mutable cells in a compiler-free loader, then checks those
+callable references through a separately rooted checkpoint.
+The [compiler-free execution evidence](../targets/native/evidence/m5/README.md#executing-captured-code-without-the-compiler)
+includes ordinary compiler output and independently derived metadata for seven programs.
+
 ## Reading status
 
 The graph uses the [retained-code decision](decisions/retained-code-qualification.md).
