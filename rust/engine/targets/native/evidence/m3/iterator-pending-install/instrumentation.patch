@@ -1,0 +1,61 @@
+--- a/rust/engine/ironhorse-vm/src/interp/delivery.rs
++++ b/rust/engine/ironhorse-vm/src/interp/delivery.rs
+@@ -162,6 +162,7 @@
+     pub(super) dispatch_start: u64,
+     pub(crate) raw: u128,
+     gross_raw: u128,
++    probe_polls: u64,
+     last_settled_raw: u64,
+     // Only provisional amounts with an audited scheduled credit are deferred.
+     reserved_credit: u64,
+@@ -185,6 +186,7 @@
+             dispatch_start,
+             raw: 0,
+             gross_raw: 0,
++            probe_polls: 0,
+             last_settled_raw: 0,
+             reserved_credit: 0,
+             error: None,
+@@ -252,7 +254,12 @@
+         }
+     }
+
++    pub(super) fn probe_meter(&self) -> (u128, u128, u64) {
++        (self.raw, self.gross_raw, self.probe_polls)
++    }
++
+     pub(crate) fn check(&mut self) -> MeterCheck {
++        self.probe_polls += 1;
+         if self.error.is_some() {
+             return MeterCheck::Abort;
+         }
+--- a/rust/engine/ironhorse-vm/src/interp/link.rs
++++ b/rust/engine/ironhorse-vm/src/interp/link.rs
+@@ -1693,6 +1693,27 @@
+     /// so a sibling advancing the machine floor cannot suppress a missing
+     /// global here. Run on every relink, aligned or not.
+     pub(super) fn install_pending_intrinsics(&mut self) {
++        let start = self.meter.delivery.as_ref().map(|rt| rt.probe_meter());
++        let floor = self.installed_names_len;
++        let len = self.symbol_names.len();
++        let positional = self.symbol_ids.is_positional();
++        let unrecorded = self.environment.may_have_unrecorded_global_properties;
++        self.install_pending_intrinsics_probe_body();
++        if let Some((raw, gross, polls)) = start {
++            let (after_raw, after_gross, after_polls) = self.meter.delivery.as_ref().unwrap().probe_meter();
++            eprintln!(
++                "install suffix={} floor={floor}->{} table={len}->{} positional={positional} unrecorded={unrecorded} raw={} gross={} polls={}",
++                len - floor,
++                self.installed_names_len,
++                self.symbol_names.len(),
++                after_raw - raw,
++                after_gross - gross,
++                after_polls - polls,
++            );
++        }
++    }
++
++    fn install_pending_intrinsics_probe_body(&mut self) {
+         if self.symbol_names.len() > self.installed_names_len {
+             let floor = self.installed_names_len;
+             let installing = self.installing_intrinsics;

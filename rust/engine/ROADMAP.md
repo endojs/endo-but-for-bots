@@ -16,7 +16,7 @@ Use the [specification](spec/nodes/native-uint8array-harden.md) for the pilot co
 | M0 | Upstream baseline recorded and [native whole-tree Test262 expectations verified](targets/native/evidence/README.md#native-whole-tree-test262-ratchet) | The native run covers 51,976 test files with SES disabled. Hardened release qualification and idle-machine limits remain open. |
 | M1 | Operational for the pilot | [Trace](targets/native/evidence/impact-integrity.json) connects owned paths, requirements and tests. The gate rejects stale, empty and misidentified runs. Independent qualification is open. |
 | M2 | [Experimental U1 pilot passes](targets/native/evidence/native-hardening.md) | Both 100 MiB shapes publish and reopen. M3 adds consumer rollback. Complete scratch and resumed work accounting and independent qualification remain open. |
-| M3 | [99 native delivery checks verified](targets/native/evidence/m3/README.md#validation-of-repeated-function-bodies) | The tested consumer preserves a staged prefix, publishes heap and outbox together, and detects a deliberately split commit. Independent qualification of one meter and physical bounds for restore, relink and interruption remain open. |
+| M3 | [107 native delivery checks verified](targets/native/evidence/m3/README.md#ordinary-iterator-method-lookup) | The tested consumer preserves a staged prefix, publishes heap and outbox together, and detects a deliberately split commit. Independent qualification of one meter and physical bounds for restore, relink and interruption remain open. |
 | M4 | 120 native Map, collection and reclamation checks verified. A [17-case M4R1 experiment](targets/native/evidence/m4/README.md#marking-the-mutable-map-after-publication) traced current edges and skipped an unreachable indexed owner after cold reopen. | Qualify startup and physical reads, additional key types and exact collection with slot reuse on the admitted mutable format. |
 | M5 | [Compiler-free literal trial](targets/native/evidence/m5/README.md) passed 81 frozen admission cases. [Native restart control](targets/native/evidence/m5/README.md#native-delivery-baseline-for-guest-compartments) reproduced same-compartment closures and pending await; guest child construction still refuses. | Verify portable code admission and resume compartments, shared captures, pending promises and async frames with identical behavior and fuel. |
 | M6 | Logical collection and separately requested finalizers publish on memory and SQLite. [Optional SQLite reclamation](targets/native/evidence/m6/README.md#physical-reclamation-on-sqlite) preserves guest receipts and quota decisions in paired histories. | Qualify logical collection on larger heaps, publication write limits and complete maintenance cost on the release configuration. |
@@ -51,9 +51,14 @@ The [prototype-depth probe](targets/native/evidence/m3/iterator-depth/README.md)
 that looking up an iterator's inherited `next` method visited 514 owners and read 1,546
 slots with 512 extra prototypes. The conversion used the same 8,070,680 raw fuel as the
 shallow case and made no meter check during the lookup.
-Implement checked work for ordinary iterator lookup and verify that each lookup keeps
-the same receiver, accessor order and receipt across warm execution, restart and replay.
-A change to guest prices needs a distinct schedule identity.
+The [D2 catalog](targets/native/evidence/m3/README.md#ordinary-iterator-method-lookup)
+now charges before each ordinary owner and named slot read at both constructor lookup sites.
+The next measurable gap is intrinsic installation during iterator readiness.
+In the [native installer probe](targets/native/evidence/m3/iterator-pending-install/README.md),
+a delivery introducing 128 fresh names advanced the installation floor by 128 with zero
+fuel or interruption checks inside the installer.
+Measure the work of the common layout and the supported fallback layouts independently
+before choosing an installation price.
 
 ### M3 measurements
 
@@ -115,8 +120,8 @@ It now queries 18 fixed dependency names and 140 fixed global names on both stor
 Intrinsic selection now uses a fixed number of metadata lookups, independent of unrelated
 guest closures.
 The combined catalog prices authoritative prototype and property walks during selection
-and capture. Price the remaining iterator readiness, intrinsic installation and ordinary
-iterator fallback before qualifying the complete guard.
+and capture. D2 extends this to ordinary iterator method lookup.
+Qualification still needs the remaining readiness, installation and delegated lookup costs.
 The recovery experiment and the independent accounting checks have separate exit conditions.
 
 ### M4 measurements
@@ -148,8 +153,10 @@ independent variation of ordinary heap and chunk history, allocator and device m
 IronHorse preserves guest object identity across restart and traces references from the
 durable guest roots. For example, if two retained Maps refer to the same object before
 publication, both must resolve to that same object after reopen.
-External names for those objects, their lifetime on the wire, and reconciliation of an
-application's requests after a crash belong to the consumer and its messaging protocol.
+The embedding consumer owns external names for those objects and recovery of application
+requests after a crash. The messaging protocol defines how peers exchange references.
+On reopen, IronHorse exposes the locally committed input frontier, ordered output and
+any opaque transaction data the consumer supplied.
 The [scope decision](spec/decisions/native-pin-recovery.md) supersedes the earlier handle trial.
 The [guest-root identity check](targets/native/evidence/m4/README.md#guest-object-identity-after-cold-reopen)
 passes at both fixture sizes, including one million entries.

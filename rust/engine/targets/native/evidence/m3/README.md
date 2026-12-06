@@ -899,3 +899,38 @@ The [gate observations](ordinary-recovery-gates.tar.xz) at `a5d6840dd` recorded 
 verified 97 M3 delivery checks, 103 M4 Map checks and all three U1 hardening checks.
 The packet also contains the full snapshot suite (751 passed, 22 ignored), the
 33 delivery-boundary tests, the 48 workflow tests and the pinned snapshot Clippy run.
+
+### Ordinary iterator method lookup
+
+The [D2 schedule](../../../../spec/registries/native-iterator-lookup-trial.md)
+at `4e45b8894` charges 16,384 raw fuel before each ordinary owner and each examined
+named slot for two lookups during TypedArray construction from an object.
+They select the source's iterator method and the acquired iterator's `next` method.
+The [native tests](../../../../../endo/tests/ironhorse_iterator_lookup.rs)
+hold the guest's effects fixed while moving methods down a prototype chain or behind
+more property names. Inserting 96 visited names costs another 1,572,864 raw units.
+Inserting the same names after the first match adds zero.
+The tests check exact and one-short fuel, getters, nested calls and the same ordered
+effects after cold reopen and private replay on memory and SQLite.
+Two [mutation controls](iterator-lookup-controls/README.md) removed only the owner debit
+or only the named-slot debit. Each allowed the conversion at a budget of 529 where
+the unmodified VM refused it. The guest witness detected both changes.
+Three VM witnesses also check the first matching raw slot and stop on interruption or
+fuel exhaustion before reading a deliberately unreadable backing record.
+
+The [strict Test262 comparison](iterator-lookup-language/README.md) ran all 59 pinned
+numeric and BigInt TypedArray constructor object-argument cases on D1 and D2.
+Both returned normally in 46 cases and threw in the same 13 cases.
+D2 increased raw fuel for 32 cases. Completion class, output and dispatch count agreed
+for every case. The native delivery result exposes only the completion class of a throw.
+The test ratchets every passing case.
+
+The [installer probe](iterator-pending-install/README.md) isolates a later phase.
+It observed zero fuel and zero delivery polls inside one installation with 0, 1, 32 and
+128 new JSON names, including when the acquired iterator was an intrinsic Array iterator.
+The installer consumed every pending name in the nonempty cases.
+Measuring accepted restored layouts and bounding the physical work of installation remain open.
+
+The [native gate observations](iterator-lookup-gates.tar.xz) at `4e45b8894`
+verified 107 delivery checks, 120 Map checks and all three hardening checks.
+The native VM library suite passed 377 tests with one ignored, and all 49 workflow tests passed.

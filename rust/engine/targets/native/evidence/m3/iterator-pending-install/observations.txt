@@ -1,0 +1,66 @@
+delivery next=76 floor=467 table=468 raw=1362040 gross=1362040
+initial not-yet-considered dependencies: []
+site=source names=0 run=funded
+delivery next=76 floor=468 table=468 raw=2494584 gross=2494584
+site=source names=0 run=exact-replay
+delivery next=76 floor=468 table=468 raw=2494584 gross=2494584
+site=next names=0 run=funded
+install suffix=0 floor=469->469 table=469->469 positional=true unrecorded=false raw=0 gross=0 polls=0
+delivery next=76 floor=469 table=469 raw=5989640 gross=5989640
+site=next names=0 run=exact-replay
+install suffix=0 floor=469->469 table=469->469 positional=true unrecorded=false raw=0 gross=0 polls=0
+delivery next=76 floor=469 table=469 raw=5989640 gross=5989640
+site=array names=0 run=funded
+install suffix=0 floor=468->468 table=468->468 positional=true unrecorded=false raw=0 gross=0 polls=0
+delivery next=76 floor=468 table=468 raw=2805656 gross=2805656
+site=array names=0 run=exact-replay
+install suffix=0 floor=468->468 table=468->468 positional=true unrecorded=false raw=0 gross=0 polls=0
+delivery next=76 floor=468 table=468 raw=2805656 gross=2805656
+site=source names=1 run=funded
+delivery next=76 floor=468 table=469 raw=2806440 gross=2806440
+site=source names=1 run=exact-replay
+delivery next=76 floor=468 table=469 raw=2806440 gross=2806440
+site=next names=1 run=funded
+install suffix=1 floor=469->470 table=470->470 positional=true unrecorded=false raw=0 gross=0 polls=0
+delivery next=76 floor=470 table=470 raw=6301512 gross=6301512
+site=next names=1 run=exact-replay
+install suffix=1 floor=469->470 table=470->470 positional=true unrecorded=false raw=0 gross=0 polls=0
+delivery next=76 floor=470 table=470 raw=6301512 gross=6301512
+site=array names=1 run=funded
+install suffix=1 floor=468->469 table=469->469 positional=true unrecorded=false raw=0 gross=0 polls=0
+delivery next=76 floor=469 table=469 raw=3117512 gross=3117512
+site=array names=1 run=exact-replay
+install suffix=1 floor=468->469 table=469->469 positional=true unrecorded=false raw=0 gross=0 polls=0
+delivery next=76 floor=469 table=469 raw=3117512 gross=3117512
+site=source names=32 run=funded
+delivery next=76 floor=468 table=500 raw=13342344 gross=13342344
+site=source names=32 run=exact-replay
+delivery next=76 floor=468 table=500 raw=13342344 gross=13342344
+site=next names=32 run=funded
+install suffix=32 floor=469->501 table=501->501 positional=true unrecorded=false raw=0 gross=0 polls=0
+delivery next=76 floor=501 table=501 raw=16837936 gross=16837936
+site=next names=32 run=exact-replay
+install suffix=32 floor=469->501 table=501->501 positional=true unrecorded=false raw=0 gross=0 polls=0
+delivery next=76 floor=501 table=501 raw=16837936 gross=16837936
+site=array names=32 run=funded
+install suffix=32 floor=468->500 table=500->500 positional=true unrecorded=false raw=0 gross=0 polls=0
+delivery next=76 floor=500 table=500 raw=13653416 gross=13653416
+site=array names=32 run=exact-replay
+install suffix=32 floor=468->500 table=500->500 positional=true unrecorded=false raw=0 gross=0 polls=0
+delivery next=76 floor=500 table=500 raw=13653416 gross=13653416
+site=source names=128 run=funded
+delivery next=76 floor=468 table=596 raw=46885128 gross=46885128
+site=source names=128 run=exact-replay
+delivery next=76 floor=468 table=596 raw=46885128 gross=46885128
+site=next names=128 run=funded
+install suffix=128 floor=469->597 table=597->597 positional=true unrecorded=false raw=0 gross=0 polls=0
+delivery next=76 floor=597 table=597 raw=50382384 gross=50382384
+site=next names=128 run=exact-replay
+install suffix=128 floor=469->597 table=597->597 positional=true unrecorded=false raw=0 gross=0 polls=0
+delivery next=76 floor=597 table=597 raw=50382384 gross=50382384
+site=array names=128 run=funded
+install suffix=128 floor=468->596 table=596->596 positional=true unrecorded=false raw=0 gross=0 polls=0
+delivery next=76 floor=596 table=596 raw=47196200 gross=47196200
+site=array names=128 run=exact-replay
+install suffix=128 floor=468->596 table=596->596 positional=true unrecorded=false raw=0 gross=0 polls=0
+delivery next=76 floor=596 table=596 raw=47196200 gross=47196200
