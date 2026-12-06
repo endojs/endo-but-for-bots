@@ -1,0 +1,327 @@
+//! Trial-only publication metadata stored in existing SQLite meta rows.
+//! The transaction owner supplies a connection already scoped to its
+//! read snapshot or writer transaction.
+
+use super::{sql_err, SqliteHeapStore};
+use ironhorse_snapshot::publication::{
+    DispositionProof, Effect, PendingBatch, PublicationHead, PublicationMetadata,
+    PublicationProfile, PublicationProof, PublicationSnapshot,
+};
+use ironhorse_snapshot::store::{CommitToken, StoreError};
+use ironhorse_snapshot::SnapshotError;
+use rusqlite::{params, Connection, OptionalExtension};
+
+const STATE: &str = "native-publication:fixture-v1:state";
+const BATCH: &str = "native-publication:fixture-v1:batch:";
+
+fn corrupt() -> StoreError {
+    StoreError::Snapshot(SnapshotError::Corrupt(
+        "malformed native publication metadata",
+    ))
+}
+
+pub(super) fn exists(conn: &Connection) -> Result<bool, StoreError> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM meta WHERE key = ?1)",
+        [STATE],
+        |row| row.get(0),
+    )
+    .map_err(sql_err)
+}
+
+pub(super) fn read_metadata(conn: &Connection) -> Result<Option<PublicationMetadata>, StoreError> {
+    conn.query_row("SELECT value FROM meta WHERE key = ?1", [STATE], |row| {
+        row.get::<_, Vec<u8>>(0)
+    })
+    .optional()
+    .map_err(sql_err)?
+    .as_deref()
+    .map(decode_metadata)
+    .transpose()
+}
+
+pub(super) fn read_current_metadata(
+    conn: &Connection,
+    profile: PublicationProfile,
+) -> Result<PublicationMetadata, StoreError> {
+    let manifest = SqliteHeapStore::stored_manifest(conn)?.ok_or(StoreError::Empty)?;
+    let metadata = read_metadata(conn)?.ok_or(StoreError::Unsupported(
+        "legacy store has no native publication state",
+    ))?;
+    metadata.check_profile(profile)?;
+    metadata.check_checkpoint(manifest.token, manifest.cranks)?;
+    Ok(metadata)
+}
+
+pub(super) fn read_snapshot(
+    conn: &Connection,
+    profile: PublicationProfile,
+) -> Result<PublicationSnapshot, StoreError> {
+    let metadata = read_current_metadata(conn, profile)?;
+    let pending = read_batches(conn)?;
+    for batch in &pending {
+        if batch.proof.committed.revision > metadata.head.revision {
+            return Err(corrupt());
+        }
+    }
+    Ok(PublicationSnapshot { metadata, pending })
+}
+
+fn batch_key(head: PublicationHead) -> String {
+    format!("{BATCH}{:016x}", head.revision)
+}
+
+fn read_batches(conn: &Connection) -> Result<Vec<PendingBatch>, StoreError> {
+    let mut select = conn
+        .prepare("SELECT key, value FROM meta WHERE key >= ?1 AND key < ?2 ORDER BY key")
+        .map_err(sql_err)?;
+    // The prefix ends in ':' and ';' is its next byte in BINARY order.
+    let end = format!("{};", BATCH.trim_end_matches(':'));
+    let mut rows = select.query(params![BATCH, end]).map_err(sql_err)?;
+    let mut pending = Vec::new();
+    while let Some(row) = rows.next().map_err(sql_err)? {
+        let key: String = row.get(0).map_err(sql_err)?;
+        let bytes: Vec<u8> = row.get(1).map_err(sql_err)?;
+        let batch = decode_batch(&bytes)?;
+        if key != batch_key(batch.proof.committed) {
+            return Err(corrupt());
+        }
+        pending.push(batch);
+    }
+    Ok(pending)
+}
+
+pub(super) fn write_metadata(
+    conn: &Connection,
+    metadata: &PublicationMetadata,
+) -> Result<(), StoreError> {
+    let bytes = encode_metadata(metadata);
+    conn.execute(
+        "INSERT INTO meta (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![STATE, bytes],
+    )
+    .map_err(sql_err)?;
+    Ok(())
+}
+
+pub(super) fn write_batch(conn: &Connection, batch: &PendingBatch) -> Result<(), StoreError> {
+    let key = batch_key(batch.proof.committed);
+    conn.execute(
+        "INSERT INTO meta (key, value) VALUES (?1, ?2)",
+        params![key, encode_batch(batch)],
+    )
+    .map_err(sql_err)?;
+    Ok(())
+}
+
+pub(super) fn marker_pending(conn: &Connection, id: &[u8; 16]) -> Result<bool, StoreError> {
+    // The marker is the first fixed-width field of the encoded batch.
+    let end = format!("{};", BATCH.trim_end_matches(':'));
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM meta WHERE key >= ?1 AND key < ?2 AND substr(value, 1, 16) = ?3)",
+        params![BATCH, end, id],
+        |row| row.get(0),
+    ).map_err(sql_err)
+}
+
+pub(super) fn delete_batch(conn: &Connection, batch: PublicationHead) -> Result<(), StoreError> {
+    let key = batch_key(batch);
+    let bytes = conn
+        .query_row("SELECT value FROM meta WHERE key = ?1", [&key], |row| {
+            row.get::<_, Vec<u8>>(0)
+        })
+        .optional()
+        .map_err(sql_err)?
+        .ok_or(StoreError::Unsupported(
+            "native publication batch is not pending",
+        ))?;
+    if decode_batch(&bytes)?.proof.committed != batch {
+        return Err(StoreError::Unsupported(
+            "native publication batch identity does not match",
+        ));
+    }
+    conn.execute("DELETE FROM meta WHERE key = ?1", [key])
+        .map_err(sql_err)?;
+    Ok(())
+}
+
+fn encode_head(out: &mut Vec<u8>, head: PublicationHead) {
+    out.extend_from_slice(&head.heap.0);
+    out.extend_from_slice(&head.revision.to_be_bytes());
+}
+
+fn encode_proof(out: &mut Vec<u8>, proof: PublicationProof) {
+    out.extend_from_slice(&proof.id);
+    encode_head(out, proof.expected);
+    encode_head(out, proof.committed);
+    out.extend_from_slice(&proof.transition_digest);
+}
+
+fn encode_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
+    out.extend_from_slice(&(bytes.len() as u64).to_be_bytes());
+    out.extend_from_slice(bytes);
+}
+
+fn encode_metadata(metadata: &PublicationMetadata) -> Vec<u8> {
+    let mut out = b"M3-fixture-v1".to_vec();
+    encode_head(&mut out, metadata.head);
+    out.extend_from_slice(&metadata.profile);
+    out.extend_from_slice(&metadata.frontier.to_be_bytes());
+    encode_bytes(&mut out, &metadata.transaction);
+    out.push(u8::from(metadata.last_proof.is_some()));
+    if let Some(proof) = metadata.last_proof {
+        encode_proof(&mut out, proof);
+    }
+    out.push(u8::from(metadata.last_disposition.is_some()));
+    if let Some(proof) = metadata.last_disposition {
+        encode_head(&mut out, proof.expected);
+        encode_head(&mut out, proof.committed);
+        encode_head(&mut out, proof.batch);
+        out.extend_from_slice(&proof.transaction_digest);
+    }
+    out
+}
+
+fn encode_batch(batch: &PendingBatch) -> Vec<u8> {
+    let mut out = Vec::new();
+    encode_proof(&mut out, batch.proof);
+    for effect in &batch.effects {
+        out.extend_from_slice(&effect.tag.to_be_bytes());
+        encode_bytes(&mut out, &effect.bytes);
+    }
+    out
+}
+
+fn decode_metadata(bytes: &[u8]) -> Result<PublicationMetadata, StoreError> {
+    let mut input = Input(bytes.strip_prefix(b"M3-fixture-v1").ok_or_else(corrupt)?);
+    let head = input.head()?;
+    let profile = input.read()?;
+    let frontier = u64::from_be_bytes(input.read()?);
+    let transaction = input.bytes()?.to_vec();
+    let last_proof = input.optional(Input::proof)?;
+    let last_disposition = input.optional(|input| {
+        let expected = input.head()?;
+        let committed = input.head()?;
+        let batch = input.head()?;
+        if expected.revision.checked_add(1) != Some(committed.revision)
+            || expected.heap != committed.heap
+            || batch.revision > expected.revision
+            || committed.revision > head.revision
+        {
+            return Err(corrupt());
+        }
+        Ok(DispositionProof {
+            expected,
+            committed,
+            batch,
+            transaction_digest: input.read()?,
+        })
+    })?;
+    if !input.0.is_empty()
+        || (head.revision == 0) != last_proof.is_none()
+        || (head.revision == 0) != (frontier == 0)
+        || last_proof.is_some_and(|proof| {
+            proof.committed.revision > head.revision || proof.committed.heap != head.heap
+        })
+    {
+        return Err(corrupt());
+    }
+    Ok(PublicationMetadata {
+        head,
+        profile,
+        frontier,
+        transaction,
+        last_proof,
+        last_disposition,
+    })
+}
+
+fn decode_batch(bytes: &[u8]) -> Result<PendingBatch, StoreError> {
+    let mut input = Input(bytes);
+    let proof = input.proof()?;
+    let mut effects = Vec::new();
+    while !input.0.is_empty() {
+        effects.push(Effect {
+            tag: u32::from_be_bytes(input.read()?),
+            bytes: input.bytes()?.to_vec(),
+        });
+    }
+    if effects.is_empty() {
+        return Err(corrupt());
+    }
+    Ok(PendingBatch { proof, effects })
+}
+
+struct Input<'a>(&'a [u8]);
+
+impl<'a> Input<'a> {
+    fn read<const N: usize>(&mut self) -> Result<[u8; N], StoreError> {
+        self.take(N)?.try_into().map_err(|_| corrupt())
+    }
+
+    fn take(&mut self, count: usize) -> Result<&'a [u8], StoreError> {
+        let (field, rest) = self.0.split_at_checked(count).ok_or_else(corrupt)?;
+        self.0 = rest;
+        Ok(field)
+    }
+
+    fn bytes(&mut self) -> Result<&'a [u8], StoreError> {
+        let count = usize::try_from(u64::from_be_bytes(self.read()?)).map_err(|_| corrupt())?;
+        self.take(count)
+    }
+
+    fn head(&mut self) -> Result<PublicationHead, StoreError> {
+        let heap = CommitToken(self.read()?);
+        let revision = u64::from_be_bytes(self.read()?);
+        if heap.is_zero() {
+            return Err(corrupt());
+        }
+        Ok(PublicationHead { heap, revision })
+    }
+
+    fn proof(&mut self) -> Result<PublicationProof, StoreError> {
+        let id = self.read()?;
+        let expected = self.head()?;
+        let committed = self.head()?;
+        if id == [0; 16]
+            || expected.heap == committed.heap
+            || expected.revision.checked_add(1) != Some(committed.revision)
+        {
+            return Err(corrupt());
+        }
+        Ok(PublicationProof {
+            id,
+            expected,
+            committed,
+            transition_digest: self.read()?,
+        })
+    }
+
+    fn optional<T>(
+        &mut self,
+        read: impl FnOnce(&mut Self) -> Result<T, StoreError>,
+    ) -> Result<Option<T>, StoreError> {
+        match self.read()? {
+            [0] => Ok(None),
+            [1] => read(self).map(Some),
+            _ => Err(corrupt()),
+        }
+    }
+}
+
+#[cfg(test)]
+type Fault = fn(bool) -> Result<(), StoreError>;
+
+#[cfg(test)]
+thread_local! {
+    static FAULT: std::cell::Cell<Option<Fault>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+pub(super) fn notify_fault(committed: bool) -> Result<(), StoreError> {
+    FAULT.with(|fault| fault.get().map_or(Ok(()), |hook| hook(committed)))
+}
+
+#[cfg(test)]
+mod tests;

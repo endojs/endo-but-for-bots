@@ -33,6 +33,12 @@
 
 use std::path::Path;
 
+mod publication;
+
+use ironhorse_snapshot::publication::{
+    PublicationCommit, PublicationHead, PublicationMetadata, PublicationProfile,
+    PublicationSnapshot,
+};
 use ironhorse_snapshot::store::{
     check_migration_baseline, chunk_extent_count, free_seg_count, slot_page_count, HeapStore,
     StoreError, StoreManifest,
@@ -259,6 +265,7 @@ fn read_sectioned_state(conn: &Connection, schema: u32) -> Result<Vec<u8>, Store
 #[derive(Debug)]
 pub struct SqliteHeapStore {
     conn: Connection,
+    publication_profile: Option<PublicationProfile>,
 }
 
 impl SqliteHeapStore {
@@ -267,14 +274,24 @@ impl SqliteHeapStore {
     /// schema. A file that is not a SQLite database fails closed here.
     pub fn open(path: impl AsRef<Path>) -> Result<SqliteHeapStore, StoreError> {
         let conn = Connection::open(path).map_err(sql_err)?;
-        Self::init(conn, false)
+        Self::init(conn, false, None)
     }
 
     /// An in-memory store for tests and ephemeral use. Same schema and
     /// semantics; nothing durable.
     pub fn open_in_memory() -> Result<SqliteHeapStore, StoreError> {
         let conn = Connection::open_in_memory().map_err(sql_err)?;
-        Self::init(conn, true)
+        Self::init(conn, true, None)
+    }
+
+    /// Open an opt-in trial history. WAL readers may observe the previous
+    /// durable head while its owner holds an uncommitted writer transaction.
+    pub fn open_publication(
+        path: impl AsRef<Path>,
+        profile: PublicationProfile,
+    ) -> Result<Self, StoreError> {
+        let conn = Connection::open(path).map_err(sql_err)?;
+        Self::init(conn, false, Some(profile))
     }
 
     /// The `PRAGMA application_id` stamp: `IRON` as a big-endian u32 —
@@ -283,8 +300,15 @@ impl SqliteHeapStore {
     /// silently adopted as "empty" and grafted with our schema (the
     /// review's foreign-database finding).
     const APPLICATION_ID: i32 = i32::from_be_bytes(*b"IRON");
+    // Fixture-only discriminator. An older ordinary heap reader must
+    // refuse the file before it can overlook the native publication rows.
+    const PUBLICATION_FIXTURE_ID: i32 = i32::from_be_bytes(*b"M3T1");
 
-    fn init(conn: Connection, in_memory: bool) -> Result<SqliteHeapStore, StoreError> {
+    fn init(
+        conn: Connection,
+        in_memory: bool,
+        publication_profile: Option<PublicationProfile>,
+    ) -> Result<SqliteHeapStore, StoreError> {
         // A read-only database (a write-protected file, or a `mode=ro`
         // URI) cannot take the exclusive lock below: SQLite runs BEGIN
         // IMMEDIATE there as a plain read transaction, with no lock and no
@@ -305,6 +329,11 @@ impl SqliteHeapStore {
         let app_id: i32 = conn
             .query_row("PRAGMA application_id", [], |r| r.get(0))
             .map_err(sql_err)?;
+        let expected_app_id = if publication_profile.is_some() {
+            Self::PUBLICATION_FIXTURE_ID
+        } else {
+            Self::APPLICATION_ID
+        };
         if app_id == 0 {
             // Unstamped: acceptable only for a genuinely fresh database
             // (no tables at all) — an unstamped populated database is
@@ -321,9 +350,14 @@ impl SqliteHeapStore {
                     "sqlite: foreign database (populated, unstamped)",
                 )));
             }
-            conn.execute_batch(&format!("PRAGMA application_id = {}", Self::APPLICATION_ID))
+            conn.execute_batch(&format!("PRAGMA application_id = {expected_app_id}"))
                 .map_err(sql_err)?;
-        } else if app_id != Self::APPLICATION_ID {
+        } else if app_id != expected_app_id {
+            if matches!(app_id, Self::APPLICATION_ID | Self::PUBLICATION_FIXTURE_ID) {
+                return Err(StoreError::Unsupported(
+                    "incompatible native publication open mode",
+                ));
+            }
             // Not a heap store, which a retry cannot change: the file
             // store's foreign-magic refusal, in the same vocabulary.
             return Err(StoreError::Snapshot(SnapshotError::Corrupt(
@@ -348,13 +382,15 @@ impl SqliteHeapStore {
         // first query (our application_id gate) rather than silently
         // racing. In-memory databases report "exclusive" trivially
         // (nothing shares them).
-        let lock_mode: String = conn
-            .query_row("PRAGMA locking_mode=EXCLUSIVE", [], |r| r.get(0))
-            .map_err(sql_err)?;
-        if !lock_mode.eq_ignore_ascii_case("exclusive") {
-            return Err(StoreError::Io(format!(
-                "sqlite: locking_mode=EXCLUSIVE refused (got {lock_mode})"
-            )));
+        if publication_profile.is_none() {
+            let lock_mode: String = conn
+                .query_row("PRAGMA locking_mode=EXCLUSIVE", [], |r| r.get(0))
+                .map_err(sql_err)?;
+            if !lock_mode.eq_ignore_ascii_case("exclusive") {
+                return Err(StoreError::Io(format!(
+                    "sqlite: locking_mode=EXCLUSIVE refused (got {lock_mode})"
+                )));
+            }
         }
         let mode: String = conn
             .query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))
@@ -476,6 +512,20 @@ impl SqliteHeapStore {
         // that used to stand here was unreachable and is gone (review
         // wave 5).
         let manifest = Self::stored_manifest(&conn)?;
+        // Trial metadata and the heap must agree before compatibility
+        // checks can reach either guest restore or an index rebuild.
+        if let Some(profile) = publication_profile {
+            if manifest.is_some() || publication::exists(&conn)? {
+                let read = conn.unchecked_transaction().map_err(sql_err)?;
+                publication::read_current_metadata(&read, profile)?;
+                read.commit().map_err(sql_err)?;
+            }
+        } else if publication::exists(&conn)? {
+            return Err(StoreError::Unsupported(
+                "legacy open of a native publication store",
+            ));
+        }
+
         // Trust the edge index the file records as current for its epoch
         // (issue #1330): opening such a store reads one marker and
         // rewrites nothing. Only a store whose current rows no
@@ -492,7 +542,10 @@ impl SqliteHeapStore {
         // restamp on the callback-table signature this connection has no
         // way to know (review wave 4, F2). The EXCLUSIVE locking taken
         // above still makes that later in-place restamp safe.
-        Ok(SqliteHeapStore { conn })
+        Ok(SqliteHeapStore {
+            conn,
+            publication_profile,
+        })
     }
 
     /// Rebuild `edge_pairs` from the `page_edges` rows. Open runs this
@@ -687,6 +740,11 @@ impl HeapStore for SqliteHeapStore {
             .conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(sql_err)?;
+        if self.publication_profile.is_some() {
+            return Err(StoreError::Unsupported(
+                "migration of a native publication store",
+            ));
+        }
         let durable = Self::stored_manifest(&tx)?.ok_or(StoreError::Empty)?;
         check_migration_baseline(&durable, from)?;
         // The section table's DDL bounds the ids at its roster: a store
@@ -1107,6 +1165,99 @@ impl HeapStore for SqliteHeapStore {
         &mut self,
         verify: &mut ironhorse_snapshot::store::CommitVerifier<'_>,
     ) -> Result<(), StoreError> {
+        self.commit_checkpoint(verify, None)
+    }
+
+    fn commit_publication_verified(
+        &mut self,
+        publication: &PublicationCommit<'_>,
+        verify: &mut ironhorse_snapshot::store::CommitVerifier<'_>,
+    ) -> Result<(), StoreError> {
+        self.commit_checkpoint(verify, Some(publication))
+    }
+
+    fn is_publication_store(&self) -> Result<bool, StoreError> {
+        Ok(self.publication_profile.is_some())
+    }
+
+    fn read_publication_metadata(
+        &self,
+        profile: PublicationProfile,
+    ) -> Result<PublicationMetadata, StoreError> {
+        self.check_publication_mode(profile)?;
+        let read = self.conn.unchecked_transaction().map_err(sql_err)?;
+        let metadata = publication::read_current_metadata(&read, profile)?;
+        read.commit().map_err(sql_err)?;
+        Ok(metadata)
+    }
+
+    fn read_publication(
+        &self,
+        profile: PublicationProfile,
+    ) -> Result<PublicationSnapshot, StoreError> {
+        self.check_publication_mode(profile)?;
+        let read = self.conn.unchecked_transaction().map_err(sql_err)?;
+        let snapshot = publication::read_snapshot(&read, profile)?;
+        read.commit().map_err(sql_err)?;
+        Ok(snapshot)
+    }
+
+    fn dispose_publication(
+        &mut self,
+        profile: PublicationProfile,
+        expected: PublicationHead,
+        batch: PublicationHead,
+        transaction: &[u8],
+    ) -> Result<(), StoreError> {
+        self.check_publication_mode(profile)?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(sql_err)?;
+        let result = (|| {
+            let manifest = Self::stored_manifest(&tx)?.ok_or(StoreError::Empty)?;
+            let metadata = publication::read_metadata(&tx)?.ok_or(StoreError::Unsupported(
+                "legacy store has no native publication state",
+            ))?;
+            metadata.check_checkpoint(manifest.token, manifest.cranks)?;
+            let next = metadata.dispose(profile, expected, batch, transaction)?;
+            publication::delete_batch(&tx, batch)?;
+            publication::write_metadata(&tx, &next)?;
+            Ok(())
+        })();
+        finish_publication_transaction(tx, result)
+    }
+}
+
+impl SqliteHeapStore {
+    fn check_publication_mode(&self, profile: PublicationProfile) -> Result<(), StoreError> {
+        if self.publication_profile != Some(profile) {
+            return Err(StoreError::Unsupported(
+                "incompatible native publication open mode",
+            ));
+        }
+        Ok(())
+    }
+
+    fn commit_checkpoint(
+        &mut self,
+        verify: &mut ironhorse_snapshot::store::CommitVerifier<'_>,
+        publication: Option<&PublicationCommit<'_>>,
+    ) -> Result<(), StoreError> {
+        match publication {
+            Some(PublicationCommit::Bootstrap { profile, .. }) => {
+                self.check_publication_mode(*profile)?
+            }
+            Some(PublicationCommit::Publish(request)) => {
+                self.check_publication_mode(request.profile)?
+            }
+            None if self.publication_profile.is_some() => {
+                return Err(StoreError::Unsupported(
+                    "legacy commit to a native publication store",
+                ));
+            }
+            None => {}
+        }
         // IMMEDIATE: take the writer lock up front so a concurrent
         // commit serializes under busy_timeout instead of surfacing
         // SQLITE_BUSY_SNAPSHOT on the mid-transaction read-to-write
@@ -1116,10 +1267,33 @@ impl HeapStore for SqliteHeapStore {
             .conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(sql_err)?;
-        {
-            // The common verifier runs inside this writer transaction.
+        let result = (|| {
             let stored = Self::stored_manifest(&tx)?;
             let batch = verify(stored.as_ref())?.batch();
+            let plan = if let Some(publication) = publication {
+                let metadata = publication::read_metadata(&tx)?;
+                match (publication, stored.as_ref()) {
+                    (PublicationCommit::Bootstrap { .. }, Some(manifest)) => {
+                        return Err(StoreError::NotEmpty {
+                            epoch: manifest.epoch,
+                        });
+                    }
+                    (PublicationCommit::Publish(request), Some(manifest)) => {
+                        if let Some(metadata) = &metadata {
+                            metadata.check_checkpoint(manifest.token, manifest.cranks)?;
+                        }
+                        if publication::marker_pending(&tx, &request.id)? {
+                            return Err(StoreError::Unsupported(
+                                "reuse of a native publication marker",
+                            ));
+                        }
+                    }
+                    _ => {}
+                }
+                Some(publication.plan(metadata.as_ref(), &batch.manifest)?)
+            } else {
+                None
+            };
             let pages = slot_page_count(batch.manifest.slot_count);
             let exts = chunk_extent_count(batch.manifest.chunk_len);
 
@@ -1259,9 +1433,41 @@ impl HeapStore for SqliteHeapStore {
                 params![META_MANIFEST, batch.manifest.encode()],
             )
             .map_err(sql_err)?;
+            if let Some((metadata, pending)) = plan {
+                if let Some(batch) = &pending {
+                    publication::write_batch(&tx, batch)?;
+                }
+                publication::write_metadata(&tx, &metadata)?;
+            }
+            Ok(())
+        })();
+        if publication.is_some() {
+            finish_publication_transaction(tx, result)
+        } else {
+            result?;
+            tx.commit().map_err(sql_err)
         }
-        tx.commit().map_err(sql_err)
     }
+}
+
+fn finish_publication_transaction(
+    tx: rusqlite::Transaction<'_>,
+    writes: Result<(), StoreError>,
+) -> Result<(), StoreError> {
+    #[cfg(test)]
+    let writes = writes.and_then(|()| publication::notify_fault(false));
+    if let Err(error) = writes {
+        tx.rollback().map_err(|rollback| {
+            StoreError::PublicationUncertain(format!("{error}; rollback: {rollback}"))
+        })?;
+        return Err(error);
+    }
+    tx.commit()
+        .map_err(|error| StoreError::PublicationUncertain(error.to_string()))?;
+    #[cfg(test)]
+    publication::notify_fault(true)
+        .map_err(|error| StoreError::PublicationUncertain(error.to_string()))?;
+    Ok(())
 }
 
 #[cfg(test)]

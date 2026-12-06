@@ -6,7 +6,7 @@ use ironhorse_snapshot::machine::{
     resume_from_store, resume_publication_from_store,
 };
 use ironhorse_snapshot::publication::{Effect, PublicationRequest, Reconciliation};
-use ironhorse_snapshot::store::{HeapStore, MemoryStore};
+use ironhorse_snapshot::store::{HeapStore, MemoryStore, StoreError};
 use ironhorse_snapshot::Signature;
 use ironhorse_vm::Interp;
 
@@ -23,6 +23,7 @@ fn publication_binds_heap_frontier_proof_and_pending_batches() {
         PROFILE,
         b"cursor:0",
     )
+    .map_err(|(_, error)| error)
     .unwrap();
     let seed = store.read_publication(PROFILE).unwrap();
     assert_eq!(seed.frontier, 0);
@@ -53,12 +54,17 @@ fn publication_binds_heap_frontier_proof_and_pending_batches() {
     };
     assert_eq!(seed.reconcile(&request, false), Reconciliation::Unresolved);
     assert_eq!(seed.reconcile(&request, true), Reconciliation::Absent);
+    let mismatch = checkpoint_publication_to_store(&mut session, &signature, &mut store, &request);
+    assert!(matches!(mismatch, Err(StoreError::BatchRejected(_))));
+    assert_eq!(store.read_publication(PROFILE).unwrap(), seed);
+    session.set_cranks(2);
     checkpoint_publication_to_store(&mut session, &signature, &mut store, &request).unwrap();
     drop(session);
 
     let (mut session, first) = resume_publication_from_store(&store, &signature, PROFILE).unwrap();
     assert_eq!(first.head.heap, store.manifest().unwrap().token);
     assert_eq!(first.frontier, 2);
+    assert_eq!(session.cranks(), first.frontier);
     assert_eq!(first.transaction, b"cursor:2");
     assert_eq!(first.pending.len(), 1);
     assert_eq!(first.pending[0].effects, request.effects);
@@ -79,6 +85,7 @@ fn publication_binds_heap_frontier_proof_and_pending_batches() {
         transaction: b"cursor:3".to_vec(),
         ..request
     };
+    session.set_cranks(3);
     checkpoint_publication_to_store(&mut session, &signature, &mut store, &silent).unwrap();
     let second = store.read_publication(PROFILE).unwrap();
     assert_eq!(second.frontier, 3);

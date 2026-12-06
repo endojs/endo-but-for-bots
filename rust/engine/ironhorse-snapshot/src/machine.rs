@@ -924,7 +924,32 @@ pub fn begin_store_session_with_tokens(
     collect_every: u32,
     tokens: Box<dyn CommitTokenSource>,
 ) -> Result<StoreSession, (Interp, StoreError)> {
-    match begin_store_core(&mut interp, signature, store, collect_every, tokens) {
+    match begin_store_core(&mut interp, signature, store, collect_every, tokens, None) {
+        Ok(tracking) => Ok(StoreSession { interp, tracking }),
+        Err(error) => Err((interp, error)),
+    }
+}
+
+/// Initialize a fresh native-delivery trial history with frontier zero.
+pub fn begin_publication_store_session(
+    mut interp: Interp,
+    signature: &Signature,
+    store: &mut dyn HeapStore,
+    profile: crate::publication::PublicationProfile,
+    initial_transaction: &[u8],
+) -> Result<StoreSession, (Interp, StoreError)> {
+    let publication = crate::publication::PublicationCommit::Bootstrap {
+        profile,
+        transaction: initial_transaction,
+    };
+    match begin_store_core(
+        &mut interp,
+        signature,
+        store,
+        0,
+        Box::new(RandomTokens),
+        Some(&publication),
+    ) {
         Ok(tracking) => Ok(StoreSession { interp, tracking }),
         Err(error) => Err((interp, error)),
     }
@@ -936,7 +961,11 @@ fn begin_store_core(
     store: &mut dyn HeapStore,
     collect_every: u32,
     mut tokens: Box<dyn CommitTokenSource>,
+    publication: Option<&crate::publication::PublicationCommit<'_>>,
 ) -> Result<StoreTracking, StoreError> {
+    if publication.is_some() && interp.has_pending_jobs() {
+        return Err(StoreError::MachineNotQuiescent);
+    }
     match store.manifest() {
         Err(StoreError::Empty) => {}
         Ok(m) => return Err(StoreError::NotEmpty { epoch: m.epoch }),
@@ -991,7 +1020,10 @@ fn begin_store_core(
         token,
     );
     // A failed commit hands the machine back with its dirt intact.
-    store.commit(&batch)?;
+    match publication {
+        Some(publication) => store.commit_publication(&batch, publication)?,
+        None => store.commit(&batch)?,
+    }
     // Only a successful commit clears the bitmaps: a failed commit
     // forgets nothing and the next attempt re-offers the same dirt.
     interp.acknowledge_arena_commit();
@@ -1040,7 +1072,33 @@ pub fn checkpoint_to_store(
     signature: &Signature,
     store: &mut dyn HeapStore,
 ) -> Result<u64, StoreError> {
-    checkpoint_to_store_core(&mut session.interp, &mut session.tracking, signature, store)
+    checkpoint_to_store_core(
+        &mut session.interp,
+        &mut session.tracking,
+        signature,
+        store,
+        None,
+    )
+}
+
+/// Publish a quiescent trial session through the ordinary incremental heap
+/// checkpoint, atomically with its consumed frontier and staged effects.
+/// The session's crank count must equal that frontier after applying the
+/// request. The backend enforces the equality under its commit isolation.
+pub fn checkpoint_publication_to_store(
+    session: &mut StoreSession,
+    signature: &Signature,
+    store: &mut dyn HeapStore,
+    request: &crate::publication::PublicationRequest,
+) -> Result<(), StoreError> {
+    checkpoint_to_store_core(
+        &mut session.interp,
+        &mut session.tracking,
+        signature,
+        store,
+        Some(&crate::publication::PublicationCommit::Publish(request)),
+    )
+    .map(|_| ())
 }
 
 fn checkpoint_to_store_core(
@@ -1048,6 +1106,7 @@ fn checkpoint_to_store_core(
     tracking: &mut StoreTracking,
     signature: &Signature,
     store: &mut dyn HeapStore,
+    publication: Option<&crate::publication::PublicationCommit<'_>>,
 ) -> Result<u64, StoreError> {
     signature.check_boot()?;
     if let Some(authority) = &tracking.backing_authority {
@@ -1078,7 +1137,7 @@ fn checkpoint_to_store_core(
     // here: a live machine's stored ids come only from minting, and the
     // audit exists for bytes crossing into or out of a store, which
     // begin, import and publication run it on.
-    if !interp.is_quiescent() {
+    if !interp.is_quiescent() || (publication.is_some() && interp.has_pending_jobs()) {
         return Err(StoreError::MachineNotQuiescent);
     }
     if let Some(row) = interp.stored_unpersistable_row_at_checkpoint() {
@@ -1185,7 +1244,10 @@ fn checkpoint_to_store_core(
         free_segs,
         page_edges,
     };
-    store.commit(&batch)?;
+    match publication {
+        Some(publication) => store.commit_publication(&batch, publication)?,
+        None => store.commit(&batch)?,
+    }
     tracking.section_digests = Some(next_sections);
     tracking.free_ack = interp.acknowledge_free_list();
     tracking.free_len = batch.manifest.free_len;
@@ -1234,9 +1296,12 @@ fn checkpoint_to_store_core(
                     .expect("lazy session has backing authority"),
             )
             .map_err(|_| {
-                StoreError::Snapshot(SnapshotError::Corrupt(
-                    "commit authority does not match the machine's backing",
-                ))
+                let message = "commit authority does not match the machine's backing";
+                if publication.is_some() {
+                    StoreError::PublicationUncertain(message.into())
+                } else {
+                    StoreError::Snapshot(SnapshotError::Corrupt(message))
+                }
             })?;
     }
     Ok(epoch)
@@ -1293,7 +1358,67 @@ pub fn resume_from_store(
     store: &dyn HeapStore,
     expected_sig: &Signature,
 ) -> Result<StoreSession, StoreError> {
+    refuse_trial_restore(store)?;
+    resume_store_core(store, expected_sig, None)
+}
+
+/// Resume an opt-in history after checking the exact admitted profile.
+pub fn resume_publication_from_store(
+    store: &dyn HeapStore,
+    expected_sig: &Signature,
+    profile: crate::publication::PublicationProfile,
+) -> Result<(StoreSession, crate::publication::PublicationSnapshot), StoreError> {
+    let publication = store.read_publication(profile)?;
+    let session = resume_publication_at(store, expected_sig, &publication.metadata)?;
+    Ok((session, publication))
+}
+
+/// Restore the trial heap and control data without loading the pending outbox.
+pub fn resume_publication_machine_from_store(
+    store: &dyn HeapStore,
+    expected_sig: &Signature,
+    profile: crate::publication::PublicationProfile,
+) -> Result<(StoreSession, crate::publication::PublicationMetadata), StoreError> {
+    let metadata = store.read_publication_metadata(profile)?;
+    let session = resume_publication_at(store, expected_sig, &metadata)?;
+    Ok((session, metadata))
+}
+
+/// Restore from control data the caller has already checked against its
+/// expected head. Validate the actual manifest before reading heap bodies.
+pub fn resume_publication_at(
+    store: &dyn HeapStore,
+    expected_sig: &Signature,
+    metadata: &crate::publication::PublicationMetadata,
+) -> Result<StoreSession, StoreError> {
+    let session = resume_store_core(store, expected_sig, Some(metadata))?;
+    metadata.check_checkpoint(session.token(), session.cranks())?;
+    // Under the trusted single-owner contract the head stays fixed.
+    // Reject concurrent fault/control writers instead of returning a
+    // restore assembled from multiple durable states.
+    let after = store.read_publication_metadata(metadata.profile)?;
+    after.check_head(metadata.head)?;
+    Ok(session)
+}
+
+fn refuse_trial_restore(store: &dyn HeapStore) -> Result<(), StoreError> {
+    if store.is_publication_store()? {
+        return Err(StoreError::Unsupported(
+            "legacy restore of a native publication store",
+        ));
+    }
+    Ok(())
+}
+
+fn resume_store_core(
+    store: &dyn HeapStore,
+    expected_sig: &Signature,
+    expected: Option<&crate::publication::PublicationMetadata>,
+) -> Result<StoreSession, StoreError> {
     let manifest = store.manifest()?;
+    if let Some(metadata) = expected {
+        metadata.check_checkpoint(manifest.token, manifest.cranks)?;
+    }
     crate::store::check_open_gates(&manifest, expected_sig)?;
     let image = crate::store::store_to_image_at(store, &manifest)?;
     let interp = image_to_interp(ValidatedSnapshot::from_validated_image(image))
@@ -1435,6 +1560,7 @@ pub fn resume_from_store_lazy<S: HeapStore + 'static>(
     store: std::rc::Rc<std::cell::RefCell<S>>,
     expected_sig: &Signature,
 ) -> Result<StoreSession, StoreError> {
+    refuse_trial_restore(&*store.borrow())?;
     let crate::store::OpenedStore { manifest, small } =
         crate::store::open_store(&*store.borrow(), expected_sig)?;
     // The small state's semantic bounds against the manifest's geometry,
@@ -3042,7 +3168,7 @@ impl SharedStoreSession {
     ) -> Result<u64, StoreError> {
         self.machine
             .with_persistence(|interp| {
-                checkpoint_to_store_core(interp, &mut self.tracking, signature, store)
+                checkpoint_to_store_core(interp, &mut self.tracking, signature, store, None)
             })
             .map_err(shared_access_error)?
     }
@@ -3092,7 +3218,7 @@ pub fn begin_shared_store_session_with_tokens(
 ) -> Result<SharedStoreSession, (ironhorse_vm::Machine, StoreError)> {
     let result = machine
         .with_persistence(|interp| {
-            begin_store_core(interp, signature, store, collect_every, tokens)
+            begin_store_core(interp, signature, store, collect_every, tokens, None)
         })
         .map_err(shared_access_error)
         .and_then(|r| r);

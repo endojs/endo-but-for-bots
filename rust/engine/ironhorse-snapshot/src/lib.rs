@@ -29,6 +29,7 @@ pub mod sidetable;
 mod sink;
 pub mod slot_codec;
 mod snapshot_roster;
+pub mod publication;
 pub mod store;
 pub mod store_file;
 pub mod store_sections;

@@ -139,6 +139,8 @@ pub const STORE_SCHEMA_MIN_SUPPORTED: u32 = 5;
 #[derive(Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum StoreError {
+    /// A trial writer could have committed before reporting a failure.
+    PublicationUncertain(String),
     /// The machine is not at a quiescent crank boundary:
     /// its last crank halted. Rewind or complete a crank before
     /// persisting.
@@ -288,7 +290,7 @@ impl StoreError {
         match self {
             // The medium, and only the medium. A capability the backend does
             // not have is `Unsupported`, not this.
-            StoreError::Io(_) => StoreFailure::Transient,
+            StoreError::Io(_) | StoreError::PublicationUncertain(_) => StoreFailure::Transient,
 
             // Gates the caller can satisfy, and identities that will not
             // change: deterministic either way.
@@ -345,6 +347,9 @@ impl StoreError {
 impl std::fmt::Display for StoreError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::PublicationUncertain(message) => {
+                write!(f, "native publication outcome uncertain: {message}")
+            }
             StoreError::MachineNotQuiescent => {
                 write!(f, "machine is not at a quiescent crank boundary")
             }
@@ -1432,6 +1437,18 @@ pub trait HeapStoreCommit: HeapStore {
             Ok(VerifiedCommit { batch })
         })
     }
+
+    fn commit_publication(
+        &mut self,
+        batch: &CheckpointBatch,
+        publication: &crate::publication::PublicationCommit<'_>,
+    ) -> Result<(), StoreError> {
+        self.commit_publication_verified(publication, &mut |stored| {
+            check_succession(stored, batch)?;
+            check_batch(stored, batch).map_err(reject_batch)?;
+            Ok(VerifiedCommit { batch })
+        })
+    }
 }
 
 impl<S: HeapStore + ?Sized> HeapStoreCommit for S {}
@@ -1447,6 +1464,43 @@ impl<S: HeapStore + ?Sized> HeapStoreCommit for S {}
 /// resume path decode them through the shared codecs, so a backend
 /// never re-implements an encoding.
 pub trait HeapStore {
+    /// Trial stores require the explicit native-delivery restore path.
+    fn is_publication_store(&self) -> Result<bool, StoreError> {
+        Ok(false)
+    }
+
+    fn read_publication_metadata(
+        &self,
+        profile: crate::publication::PublicationProfile,
+    ) -> Result<crate::publication::PublicationMetadata, StoreError> {
+        Ok(self.read_publication(profile)?.metadata)
+    }
+
+    fn read_publication(
+        &self,
+        _profile: crate::publication::PublicationProfile,
+    ) -> Result<crate::publication::PublicationSnapshot, StoreError> {
+        Err(StoreError::Unsupported("native publication"))
+    }
+
+    fn dispose_publication(
+        &mut self,
+        _profile: crate::publication::PublicationProfile,
+        _expected: crate::publication::PublicationHead,
+        _batch: crate::publication::PublicationHead,
+        _transaction: &[u8],
+    ) -> Result<(), StoreError> {
+        Err(StoreError::Unsupported("native publication"))
+    }
+
+    fn commit_publication_verified(
+        &mut self,
+        _publication: &crate::publication::PublicationCommit<'_>,
+        _verify: &mut CommitVerifier<'_>,
+    ) -> Result<(), StoreError> {
+        Err(StoreError::Unsupported("native publication"))
+    }
+
     /// The current manifest, or [`StoreError::Empty`] before the first
     /// commit.
     fn manifest(&self) -> Result<StoreManifest, StoreError>;
@@ -2698,6 +2752,8 @@ pub fn check_migration_baseline(
 /// must match, and the store the crate's own tests run against.
 #[derive(Default)]
 pub struct MemoryStore {
+    publication: Option<crate::publication::PublicationMetadata>,
+    pending: Vec<crate::publication::PendingBatch>,
     manifest: Option<StoreManifest>,
     /// The framed small state of a store stamped before schema 37: whole,
     /// as the schemas before 28 kept it, or the 32 sections of 28 through
@@ -2735,6 +2791,11 @@ impl HeapStore for MemoryStore {
         to: &StoreManifest,
         small: &[u8],
     ) -> Result<(), StoreError> {
+        if self.publication.is_some() {
+            return Err(StoreError::Unsupported(
+                "migration of a native publication store",
+            ));
+        }
         check_migration_baseline(&self.manifest()?, from)?;
         let sections = if to.store_schema >= crate::store_sections::WEAK_SECTIONS_SCHEMA {
             let refs = crate::store_sections::split_small_state(small)?;
@@ -2847,8 +2908,109 @@ impl HeapStore for MemoryStore {
             .ok_or(StoreError::MissingRow("free segment", seg))
     }
 
-    fn commit_verified(&mut self, verify: &mut CommitVerifier<'_>) -> Result<(), StoreError> {
+    fn commit_publication_verified(
+        &mut self,
+        publication: &crate::publication::PublicationCommit<'_>,
+        verify: &mut CommitVerifier<'_>,
+    ) -> Result<(), StoreError> {
+        use crate::publication::PublicationCommit;
         let batch = verify(self.manifest.as_ref())?.batch();
+        match (publication, self.manifest.as_ref()) {
+            (PublicationCommit::Bootstrap { .. }, Some(manifest)) => {
+                return Err(StoreError::NotEmpty {
+                    epoch: manifest.epoch,
+                });
+            }
+            (PublicationCommit::Publish(request), Some(manifest)) => {
+                if let Some(metadata) = &self.publication {
+                    metadata.check_checkpoint(manifest.token, manifest.cranks)?;
+                }
+                if self
+                    .pending
+                    .iter()
+                    .any(|batch| batch.proof.id == request.id)
+                {
+                    return Err(StoreError::Unsupported(
+                        "reuse of a native publication marker",
+                    ));
+                }
+            }
+            _ => {}
+        }
+        let (metadata, pending) = publication.plan(self.publication.as_ref(), &batch.manifest)?;
+        // apply_verified performs all fallible checks before updating heap rows.
+        // The exclusive borrow is the reference backend's transaction boundary.
+        self.apply_verified(batch)?;
+        self.publication = Some(metadata);
+        self.pending.extend(pending);
+        Ok(())
+    }
+
+    fn is_publication_store(&self) -> Result<bool, StoreError> {
+        Ok(self.publication.is_some())
+    }
+
+    fn read_publication_metadata(
+        &self,
+        profile: crate::publication::PublicationProfile,
+    ) -> Result<crate::publication::PublicationMetadata, StoreError> {
+        let manifest = self.manifest()?;
+        let metadata = self.publication.as_ref().ok_or(StoreError::Unsupported(
+            "legacy store has no native publication state",
+        ))?;
+        metadata.check_profile(profile)?;
+        metadata.check_checkpoint(manifest.token, manifest.cranks)?;
+        Ok(metadata.clone())
+    }
+
+    fn read_publication(
+        &self,
+        profile: crate::publication::PublicationProfile,
+    ) -> Result<crate::publication::PublicationSnapshot, StoreError> {
+        Ok(crate::publication::PublicationSnapshot {
+            metadata: self.read_publication_metadata(profile)?,
+            pending: self.pending.clone(),
+        })
+    }
+
+    fn dispose_publication(
+        &mut self,
+        profile: crate::publication::PublicationProfile,
+        expected: crate::publication::PublicationHead,
+        batch: crate::publication::PublicationHead,
+        transaction: &[u8],
+    ) -> Result<(), StoreError> {
+        let manifest = self.manifest()?;
+        let metadata = self.publication.as_ref().ok_or(StoreError::Unsupported(
+            "legacy store has no native publication state",
+        ))?;
+        metadata.check_checkpoint(manifest.token, manifest.cranks)?;
+        let next = metadata.dispose(profile, expected, batch, transaction)?;
+        let index = self
+            .pending
+            .iter()
+            .position(|pending| pending.proof.committed == batch)
+            .ok_or(StoreError::Unsupported(
+                "native publication batch is not pending",
+            ))?;
+        self.pending.remove(index);
+        self.publication = Some(next);
+        Ok(())
+    }
+
+    fn commit_verified(&mut self, verify: &mut CommitVerifier<'_>) -> Result<(), StoreError> {
+        if self.publication.is_some() {
+            return Err(StoreError::Unsupported(
+                "legacy commit to a native publication store",
+            ));
+        }
+        let batch = verify(self.manifest.as_ref())?.batch();
+        self.apply_verified(batch)
+    }
+}
+
+impl MemoryStore {
+    fn apply_verified(&mut self, batch: &CheckpointBatch) -> Result<(), StoreError> {
         let pages = slot_page_count(batch.manifest.slot_count);
         let exts = chunk_extent_count(batch.manifest.chunk_len);
         let next_sections =
