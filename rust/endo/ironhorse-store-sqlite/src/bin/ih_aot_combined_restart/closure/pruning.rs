@@ -147,7 +147,7 @@ pub(super) fn run(options: Run<'_, '_, '_>, mut budget: ColdVerificationBudget) 
         assert_eq!(begin, 0);
         assert!(maintenance.prune.is_none());
         let mut store = MemoryStore::new_allocator_collection_publication();
-        bootstrap(&history, &scripts[0], &mut store);
+        bootstrap(&history, &scripts[0], &mut store, true);
         run_inputs(&history, &scripts, store, begin, end, None);
         return;
     }
@@ -159,7 +159,7 @@ pub(super) fn run(options: Run<'_, '_, '_>, mut budget: ColdVerificationBudget) 
     }
     .expect("open closure pruning publication");
     if create {
-        bootstrap(&history, &scripts[0], &mut store);
+        bootstrap(&history, &scripts[0], &mut store, true);
     }
     if let Some((expected_heap, limit, drain)) = maintenance.prune {
         assert_eq!((begin, end), (1, 1));
@@ -207,6 +207,7 @@ pub(super) fn bootstrap(
     history: &History<'_, '_, '_>,
     weak_seed: &AuthorizedCombinedScript<'_, '_>,
     store: &mut dyn HeapStore,
+    full_size: bool,
 ) {
     let mut machine = fresh_machine(&history.catalog);
     history.ceilings(&mut machine);
@@ -220,12 +221,14 @@ pub(super) fn bootstrap(
         .run_child_delivery(&mut machine, quiet, history.catalog.clone())
         .expect("seed shared-child closure");
     assert_eq!(outcome.completion, DeliveryCompletion::Return);
-    history.fill.run(&mut machine, history.catalog.clone());
+    if full_size {
+        history.fill.run(&mut machine, history.catalog.clone());
+    }
     let outcome = weak_seed
         .run_child_delivery(&mut machine, quiet, history.catalog.clone())
         .expect("seed weak references and finalizer");
     assert_eq!(outcome.completion, DeliveryCompletion::Return);
-    history.bootstrap_filled(store, machine);
+    history.bootstrap_filled(store, machine, if full_size { history.size } else { 2 });
 }
 
 type SqliteDiagnostics<S> = Option<fn(&S) -> &SqliteHeapStore>;

@@ -1,10 +1,10 @@
 //! Grouped delivery, retry and collection with all indexed Map values live.
 use super::{
-    authorize_roots, base_profile, bindings, delivery_limits, edge, pruning, publication_request,
-    read_atom, report_publication, report_reads, Accesses, History, PointWitness, ReadBitmaps,
-    ScaleSeed, GC_BUDGET, GC_GEOMETRY, GC_LIMITS, OBJECT_SLOTS, POINT_ENCODING,
+    authorize_roots, base_profile, bindings, delivery_limits, edge, pruning, read_atom,
+    report_publication, report_reads, Accesses, History, PointWitness, ReadBitmaps, ScaleSeed,
+    GC_BUDGET, GC_GEOMETRY, GC_LIMITS, OBJECT_SLOTS, POINT_ENCODING,
 };
-use crate::{digest, Delivery, FUNDED, TAG};
+use crate::{digest, publication_request_with_ordinals, Delivery, FUNDED, TAG, USAGE};
 use ironhorse_snapshot::{
     format::Version,
     machine::{
@@ -20,15 +20,23 @@ use ironhorse_vm::{
         VerifiedCombinedScript,
     },
     sha256::hex,
+    value::Kind,
     DeliveryCompletion, DeliveryControl, DeliveryError, DeliveryOutcome, Interp, Payload,
     SlotIndex,
 };
 use std::{
     cell::RefCell,
+    ffi::OsString,
     io::{self, Write},
     path::Path,
     rc::Rc,
 };
+
+#[path = "staged_live/history.rs"]
+mod history;
+
+pub(crate) use history::publication_id as physical_publication_id;
+use history::{Physical, PhysicalAction};
 
 pub(super) const END: usize = 6;
 const DOMAIN: &str = "IH-AOT-NATIVE-COMBINED-M6A1-CLOSURE-LIVE-1";
@@ -43,6 +51,50 @@ pub(crate) struct StagedLive<'a> {
     pub warm: bool,
     pub short: Option<u64>,
     pub exact: Option<u64>,
+    physical: Option<Physical<'a>>,
+}
+
+impl<'a> StagedLive<'a> {
+    pub(crate) fn parse(trust: &'a str, tail: &'a [OsString]) -> Self {
+        let (physical, tail) = match tail {
+            [mode, binding, options @ ..] if mode == "physical" => {
+                let (action, remaining) = match options {
+                    [command] if command == "prepare" => (PhysicalAction::Prepare, &[][..]),
+                    [command] if command == "prune" => (PhysicalAction::Prune, &[][..]),
+                    _ => (PhysicalAction::Run, options),
+                };
+                (
+                    Some(Physical {
+                        trust: binding.to_str().unwrap(),
+                        action,
+                    }),
+                    remaining,
+                )
+            }
+            _ => (None, tail),
+        };
+        let (warm, short, exact) = match tail {
+            [] => (false, None, None),
+            [warm] if warm == "warm" && physical.is_none() => (true, None, None),
+            [short, exact] => (
+                false,
+                Some(short.to_str().unwrap().parse().unwrap()),
+                Some(exact.to_str().unwrap().parse().unwrap()),
+            ),
+            _ => panic!("{USAGE}"),
+        };
+        Self {
+            trust,
+            warm,
+            short,
+            exact,
+            physical,
+        }
+    }
+
+    pub(crate) fn admits_physical_size(self, size: u32) -> bool {
+        self.physical.is_some() && history::admits_size(size)
+    }
 }
 
 pub(super) struct Run<'a, 'v, 'w> {
@@ -77,7 +129,17 @@ pub(super) fn run(
         fill,
         settle,
     } = options;
-    assert!(matches!(size, 1024 | 1_000_000));
+    assert!(matches!(size, 1024 | 1_000_000) || options.admits_physical_size(size));
+    if let Some(physical) = options.physical {
+        assert_ne!(
+            db,
+            Path::new(":memory:"),
+            "physical history requires SQLite"
+        );
+        if physical.action != PhysicalAction::Run {
+            assert_eq!((begin, end), (0, 0));
+        }
+    }
     assert_ne!(begin, 1, "A is private");
     assert_ne!(end, 1, "publish A and B together");
     assert!(options.short.is_none() || (begin == 0 && end >= 2));
@@ -98,6 +160,16 @@ pub(super) fn run(
         })
         .collect();
     let scripts = authorize_roots(&verified, &sources);
+    let history_atoms = options
+        .physical
+        .map(|mode| history::Atoms::load(directory, mode.trust, remaining));
+    let history_verified = history_atoms
+        .as_ref()
+        .map(|atoms| atoms.verify(&mut budget));
+    let history_scripts = history_atoms
+        .as_ref()
+        .zip(history_verified.as_ref())
+        .map(|(atoms, verified)| atoms.authorize(verified));
 
     let mut profile = base_profile(DOMAIN, &catalog);
     for label in [COLLECT, NOTIFY, POINT_ENCODING] {
@@ -117,6 +189,12 @@ pub(super) fn run(
         profile.update(script.verified().artifact_id());
     }
     fill.bind(&mut profile);
+    let base_frontier = if let Some(scripts) = &history_scripts {
+        history::bind(&mut profile, size, scripts);
+        usize::try_from(history::base_frontier(size)).unwrap()
+    } else {
+        0
+    };
     let profile = profile.finalize();
     println!("closure profile size={size} digest={}", hex(&profile));
     let history = History {
@@ -136,15 +214,27 @@ pub(super) fn run(
         a: &scripts[1],
         settle,
         options,
+        base_frontier,
     };
     if db == Path::new(":memory:") {
         assert_eq!(begin, 0);
         let mut store = MemoryStore::new_allocator_collection_publication();
-        pruning::bootstrap(&history, &scripts[0], &mut store);
+        pruning::bootstrap(&history, &scripts[0], &mut store, true);
         live.execute(Rc::new(RefCell::new(store)), None, begin, end);
         return;
     }
-    let create = begin == 0 && !db.exists();
+    let physical_action = options.physical.map(|mode| mode.action);
+    let create = if let Some(action) = physical_action {
+        let create = action == PhysicalAction::Prepare;
+        assert_eq!(
+            create,
+            !db.exists(),
+            "physical preparation requires a new database"
+        );
+        create
+    } else {
+        begin == 0 && !db.exists()
+    };
     let mut store = if create {
         SqliteHeapStore::create_allocator_collection_publication(db, profile)
     } else {
@@ -152,10 +242,21 @@ pub(super) fn run(
     }
     .expect("open live closure publication");
     if create {
-        pruning::bootstrap(&history, &scripts[0], &mut store);
+        pruning::bootstrap(
+            &history,
+            &scripts[0],
+            &mut store,
+            options.physical.is_none(),
+        );
     }
     let store = Rc::new(RefCell::new(store));
-    live.execute(store.clone(), Some((|store| store, db)), begin, end);
+    match physical_action {
+        Some(PhysicalAction::Prepare) => {
+            history::prepare(&live, store.clone(), history_scripts.as_ref().unwrap());
+        }
+        Some(PhysicalAction::Prune) => history::prune(&mut store.borrow_mut(), profile, size),
+        _ => live.execute(store.clone(), Some((|store| store, db)), begin, end),
+    }
     Rc::try_unwrap(store)
         .unwrap_or_else(|_| panic!("live closure session still attached"))
         .into_inner()
@@ -168,6 +269,7 @@ struct Live<'a, 'v, 'w> {
     a: &'a AuthorizedCombinedScript<'v, 'w>,
     settle: &'a AuthorizedCombinedScript<'v, 'w>,
     options: StagedLive<'a>,
+    base_frontier: usize,
 }
 
 impl Live<'_, '_, '_> {
@@ -176,16 +278,26 @@ impl Live<'_, '_, '_> {
         store: Rc<RefCell<S>>,
         frontier: usize,
     ) -> (StoreSession, PointWitness) {
+        self.attach_at(store, frontier, self.base_frontier)
+    }
+
+    fn attach_at<S: HeapStore + 'static>(
+        &self,
+        store: Rc<RefCell<S>>,
+        frontier: usize,
+        base: usize,
+    ) -> (StoreSession, PointWitness) {
+        let absolute = base + frontier;
         let before = store
             .borrow()
             .read_publication_metadata(self.history.profile)
             .unwrap();
-        assert_eq!(before.frontier, frontier as u64);
+        assert_eq!(before.frontier, absolute as u64);
         let witness = PointWitness::from_transaction(&before.transaction);
         let mut session =
             resume_paired_indexed_publication_at(store.clone(), &self.history.signature, &before)
                 .expect("attach live closure publication");
-        assert_eq!(session.cranks(), frontier as u64);
+        assert_eq!(session.cranks(), absolute as u64);
         let machine = session.machine_mut();
         self.history.ceilings(machine);
         machine
@@ -203,10 +315,21 @@ impl Live<'_, '_, '_> {
             before.transaction
         );
         self.check_cell(machine, if frontier == 0 { 1 } else { 3 }, frontier >= 2);
+        self.check_view_extensible(machine, frontier == 0);
         if frontier == 2 {
             let committed = before.last_proof.expect("group proof on reopen");
-            assert_eq!(committed.id, [2; 16]);
-            assert_eq!(committed.expected.revision, 0);
+            let marker = if base > 0 {
+                history::publication_id(absolute as u64)
+            } else {
+                [2; 16]
+            };
+            assert_eq!(committed.id, marker);
+            let revision = if base > 0 {
+                history::base_revision(self.history.size)
+            } else {
+                0
+            };
+            assert_eq!(committed.expected.revision, revision);
             assert_eq!(committed.committed, before.head);
             let publication = store
                 .borrow()
@@ -235,9 +358,9 @@ impl Live<'_, '_, '_> {
                     .collect::<Vec<_>>(),
                 expected
             );
-            println!("closure live recovered frontier=2 inputs=2");
+            println!("closure live recovered frontier={absolute} inputs=2");
         }
-        println!("validated combined frontier={frontier}");
+        println!("validated combined frontier={absolute}");
         (session, witness)
     }
 
@@ -264,6 +387,21 @@ impl Live<'_, '_, '_> {
     fn check_cell(&self, machine: &Interp, expected: i32, wrote_witness: bool) {
         let (cell, home) = self.capture_cell(machine);
         self.check_cell_slots(machine, cell, home, expected, wrote_witness);
+    }
+
+    fn check_view_extensible(&self, machine: &Interp, expected: bool) {
+        // XS_DONT_PATCH_FLAG on the instance record is the bit read by
+        // ordinary Object.isExtensible. Inspect it without guest execution.
+        const DONT_PATCH: u8 = 16;
+        let root = machine.native_child_snapshot_root().unwrap();
+        let live = edge(machine, edge(machine, root, "weakState"), "live");
+        let record = machine.slots().get(live);
+        assert_eq!(record.kind, Kind::Instance);
+        assert_eq!(
+            record.flag & DONT_PATCH == 0,
+            expected,
+            "live view extensibility"
+        );
     }
 
     fn check_cell_slots(
@@ -312,12 +450,14 @@ impl Live<'_, '_, '_> {
         let transaction = witness.transaction_at(session.machine(), self.history.child, phase);
         let mut store = store.borrow_mut();
         let before = store.read_publication(self.history.profile).unwrap();
-        let request = publication_request(
+        let first = self.base_frontier + first;
+        let request = publication_request_with_ordinals(
             &before,
             self.history.profile,
             first,
             deliveries,
             transaction,
+            self.base_frontier > 0,
         );
         session.set_cranks(before.frontier + request.input_count);
         #[cfg(feature = "publication-test-hooks")]
@@ -352,6 +492,7 @@ impl Live<'_, '_, '_> {
         check_outputs(&a, &[&[2, 2, 0, 7, 1], &[17, 19, 31], &[19, 31]]);
         let (cell, home) = self.capture_cell(session.machine());
         self.check_cell_slots(session.machine(), cell, home, 2, false);
+        self.check_view_extensible(session.machine(), false);
         let staged = witness.transaction_at(session.machine(), self.history.child, 2);
         check_private();
 
@@ -396,8 +537,12 @@ impl Live<'_, '_, '_> {
                 staged
             );
             self.check_cell(session.machine(), 2, false);
+            self.check_view_extensible(session.machine(), false);
             check_private();
-            println!("combined replayed prefix frontier=1");
+            println!(
+                "combined replayed prefix frontier={}",
+                self.base_frontier + 1
+            );
         }
         let b = self
             .deliver(
@@ -439,6 +584,7 @@ impl Live<'_, '_, '_> {
             None
         };
         for frontier in (begin + 1).max(3)..=end {
+            let absolute = self.base_frontier + frontier;
             let cold = frontier == 6;
             let measure = || sqlite.map(|(sqlite, _)| sqlite(&store.borrow()).trial_read_counts());
             if cold {
@@ -450,7 +596,7 @@ impl Live<'_, '_, '_> {
             let (mut session, witness) = warm
                 .take()
                 .unwrap_or_else(|| self.attach(store.clone(), frontier - 1));
-            assert_eq!(session.cranks(), (frontier - 1) as u64);
+            assert_eq!(session.cranks(), (absolute - 1) as u64);
             let committed = store.borrow().manifest().unwrap();
             let (name, input, outcome) = match frontier {
                 3 => {
@@ -498,7 +644,7 @@ impl Live<'_, '_, '_> {
                         )
                         .expect("store fault in cold live closure probe");
                     if let (Some(start), Some(end)) = (point_start, measure()) {
-                        report_reads("map", frontier, start, end);
+                        report_reads("map", absolute, start, end);
                         assert_eq!(end.key_reads - start.key_reads, 1);
                         assert_eq!(end.rows - start.rows, 1);
                     }
@@ -529,7 +675,7 @@ impl Live<'_, '_, '_> {
             if frontier == 3 {
                 assert_eq!(outcome.dispatched, 0);
                 if let (Some(start), Some(end)) = (start, measure()) {
-                    report_reads("collect", frontier, start, end);
+                    report_reads("collect", absolute, start, end);
                     assert_eq!(end.rows - start.rows, self.history.size as u64);
                 }
             }
@@ -543,7 +689,7 @@ impl Live<'_, '_, '_> {
                 &[(name, &input, &outcome)],
             );
             let after = store.borrow().manifest().unwrap();
-            assert_eq!(after.cranks, frontier as u64);
+            assert_eq!(after.cranks, absolute as u64);
             assert_eq!(
                 after.collections,
                 committed.collections + u64::from(frontier == 3)
@@ -561,18 +707,19 @@ impl Live<'_, '_, '_> {
             }
             if cold {
                 if let (Some(start), Some(end)) = (start, measure()) {
-                    report_reads("cold", frontier, start, end);
+                    report_reads("cold", absolute, start, end);
                 }
                 if let Some((sqlite, db)) = sqlite {
                     let store = store.borrow();
                     let events = sqlite(&store).take_trial_read_trace();
                     let mut bitmaps = ReadBitmaps::new();
                     bitmaps.record(&events);
-                    bitmaps.write(db, frontier - 1, frontier);
-                    let totals: Accesses = witness.accesses(&events);
+                    bitmaps.write(db, absolute - 1, absolute);
+                    let first_ordinal = if self.base_frontier > 0 { 2 } else { 0 };
+                    let totals: Accesses = witness.accesses_at(&events, first_ordinal);
                     assert_eq!(totals.selected_rows, 1);
                     assert_eq!(totals.cold_owner_records + totals.cold_property_records, 0);
-                    witness.report_trace(frontier, totals);
+                    witness.report_trace(absolute, totals);
                 }
             }
         }

@@ -1,0 +1,6 @@
+{
+  "closureLiveRetire": {
+    "source": "\"use strict\";\nconst selected = kept.get(1);\nconst cold = kept.get(2);\nkept.clear();\nkept.set(1, selected);\nkept.set(2, cold);\n0;\n",
+    "artifact_sha256": "d1cb15cb62b465c2ed294192fa0afa6b8bd4f38e67b09742957f8f00e9761a8c"
+  }
+}

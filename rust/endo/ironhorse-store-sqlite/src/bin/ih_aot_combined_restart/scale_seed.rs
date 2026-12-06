@@ -44,6 +44,14 @@ impl<'a, 'v, 'w> ScaleSeed<'a, 'v, 'w> {
         profile.update(self.batch.verified().artifact_id());
     }
 
+    pub(super) fn deliveries(&self) -> impl Iterator<Item = &'a AuthorizedCombinedScript<'v, 'w>> {
+        let batches = self.size.saturating_sub(BATCH_ENTRIES) / BATCH_ENTRIES;
+        (self.size != INITIAL_ENTRIES)
+            .then_some(self.tail)
+            .into_iter()
+            .chain(std::iter::repeat_n(self.batch, batches))
+    }
+
     pub(super) fn run(&self, machine: &mut Interp, catalog: Rc<NativeChildCatalog>) {
         assert_eq!(map_size(machine), INITIAL_ENTRIES);
         if self.size == INITIAL_ENTRIES {
@@ -51,8 +59,7 @@ impl<'a, 'v, 'w> ScaleSeed<'a, 'v, 'w> {
         }
 
         // Both Scripts start at kept.size and append entries at new integer keys.
-        let batches = (self.size - BATCH_ENTRIES) / BATCH_ENTRIES;
-        let fills = std::iter::once(self.tail).chain(std::iter::repeat_n(self.batch, batches));
+        let fills = self.deliveries();
         let mut raw = 0;
         let mut dispatched = 0;
         for fill in fills {
@@ -81,7 +88,7 @@ impl<'a, 'v, 'w> ScaleSeed<'a, 'v, 'w> {
         println!(
             "indexed closure fill entries={} batches={} dispatched={dispatched} raw={raw}",
             self.size,
-            batches + 1,
+            self.size / BATCH_ENTRIES,
         );
     }
 }

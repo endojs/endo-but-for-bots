@@ -37,7 +37,7 @@ mod pruning;
 mod staged_live;
 
 pub(super) use pruning::{Maintenance, MaintenanceAtoms};
-pub(super) use staged_live::StagedLive;
+pub(super) use staged_live::{physical_publication_id, StagedLive};
 
 const DRIVERS: [&str; 5] = [
     "closureSeed",
@@ -131,6 +131,7 @@ pub(super) fn run<'w>(
     let collection_first = mode == Mode::Collect;
     assert!(
         matches!(size, 2 | 1024 | 1_000_000)
+            || live.is_some_and(|options| options.admits_physical_size(size))
             || (array_projection
                 && object_trust.is_some()
                 && (64..=ARRAY_SCALE_MAX).contains(&size)
@@ -482,17 +483,21 @@ impl PointWitness {
     }
 
     fn accesses(self, trace: &[TrialReadAccess]) -> Accesses {
+        self.accesses_at(trace, 0)
+    }
+
+    fn accesses_at(self, trace: &[TrialReadAccess], first_ordinal: u64) -> Accesses {
         let mut result = Accesses::default();
         for access in trace {
             match *access {
-                TrialReadAccess::MutableRow {
-                    owner, ordinal: 0, ..
-                } if owner == self.map => {
+                TrialReadAccess::MutableRow { owner, ordinal, .. }
+                    if owner == self.map && ordinal == first_ordinal =>
+                {
                     result.selected_rows += 1;
                 }
-                TrialReadAccess::MutableRow {
-                    owner, ordinal: 1, ..
-                } if owner == self.map => {
+                TrialReadAccess::MutableRow { owner, ordinal, .. }
+                    if owner == self.map && ordinal == first_ordinal + 1 =>
+                {
                     result.cold_rows += 1;
                 }
                 TrialReadAccess::MutableRow { .. } => result.other_rows += 1,
@@ -575,10 +580,10 @@ impl History<'_, '_, '_> {
         assert_eq!(result.completion, DeliveryCompletion::Return);
         assert!(result.outputs.is_empty());
         self.fill.run(&mut machine, self.catalog.clone());
-        self.bootstrap_filled(store, machine);
+        self.bootstrap_filled(store, machine, self.size);
     }
 
-    fn bootstrap_filled(&self, store: &mut dyn HeapStore, machine: Interp) {
+    fn bootstrap_filled(&self, store: &mut dyn HeapStore, machine: Interp, size: u32) {
         assert!(machine.is_publication_quiescent());
         let root = machine.native_child_snapshot_root().unwrap();
         let map = edge(&machine, root, "kept");
@@ -587,7 +592,7 @@ impl History<'_, '_, '_> {
             .iter()
             .find(|collection| collection.owner == map.0)
             .unwrap();
-        assert_eq!(collection.entry_count(), self.size as usize);
+        assert_eq!(collection.entry_count(), size as usize);
         let mut entries = collection.entries();
         let (selected_key, selected) = entries.next().unwrap();
         let (cold_key, cold) = entries.next().unwrap();
@@ -618,9 +623,7 @@ impl History<'_, '_, '_> {
         };
         let transaction = witness.transaction(&machine, self.child);
         bootstrap_mutable_publication(machine, &self.signature, store, self.profile, &transaction)
-            .unwrap_or_else(|error| {
-                panic!("bootstrap closure point size {}: {error:?}", self.size)
-            });
+            .unwrap_or_else(|error| panic!("bootstrap closure point size {size}: {error:?}"));
     }
 
     fn collect<S: HeapStore + 'static>(

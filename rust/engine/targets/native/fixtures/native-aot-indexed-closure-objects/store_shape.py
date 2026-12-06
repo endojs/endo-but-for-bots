@@ -6,7 +6,7 @@ import sqlite3
 import struct
 
 
-def check_store(database, size, *, point_frontiers=(1, 2)):
+def check_store(database, size, *, point_frontiers=(1, 2), ordinal_base=0):
     uri = database.resolve().as_uri() + "?mode=ro"
     observations = []
     for end in point_frontiers:
@@ -26,7 +26,7 @@ def check_store(database, size, *, point_frontiers=(1, 2)):
             "SELECT namespace, generation, entry_count, next_ordinal FROM mutable_map_header"
         ).fetchall()
         namespace, generation, count, next_ordinal = header
-        assert count == next_ordinal == size
+        assert count == size and next_ordinal == ordinal_base + size
         row_count, identities = conn.execute(
             "SELECT count(*), count(DISTINCT substr(value_slot, 11, 4))"
             " FROM mutable_map_row WHERE namespace = ? AND generation = ?",
@@ -65,7 +65,7 @@ def check_store(database, size, *, point_frontiers=(1, 2)):
             (namespace, generation),
         )
         for key, (ordinal, encoded_key, reference) in enumerate(rows, start=1):
-            assert ordinal == key - 1 and encoded_key == b"\0" + struct.pack(">d", key)
+            assert ordinal == ordinal_base + key - 1 and encoded_key == b"\0" + struct.pack(">d", key)
             assert len(reference) == 20 and (reference[0], reference[8]) == (10, 5)
             owner_index = int.from_bytes(reference[10:14], "big")
             if key == 1:

@@ -51,7 +51,7 @@ const DRIVERS: [&str; 7] = [
     "mappedReopen",
 ];
 const PROFILE: &str = "IH-AOT-NATIVE-COMBINED-SQLITE-1";
-const USAGE: &str = "usage: ih_aot_combined_restart DB ATOMS BRANCH BEGIN END BINDING_SHA [EXACT_FUEL|grouped|staged SHORT_FUEL [EXACT_FUEL]|indexed BINDING_SHA [EXACT_FUEL]|(indexed-closure|projected-closure|collect-closure) BINDING_SHA SIZE [objects FILL_BINDING_SHA]|staged-live-closure BINDING_SHA SIZE objects FILL_BINDING_SHA maintenance MAINT_BINDING_SHA LIVE_BINDING_SHA [warm|SHORT_FUEL EXACT_FUEL]|pruning-closure BINDING_SHA SIZE objects FILL_BINDING_SHA maintenance MAINT_BINDING_SHA [(prune|drain) HEAD_HEX LIMIT]|resident-arrays BINDING_SHA|indexed-arrays BINDING_SHA|projection-arrays BINDING_SHA [guest-only]]";
+const USAGE: &str = "usage: ih_aot_combined_restart DB ATOMS BRANCH BEGIN END BINDING_SHA [EXACT_FUEL|grouped|staged SHORT_FUEL [EXACT_FUEL]|indexed BINDING_SHA [EXACT_FUEL]|(indexed-closure|projected-closure|collect-closure) BINDING_SHA SIZE [objects FILL_BINDING_SHA]|staged-live-closure BINDING_SHA SIZE objects FILL_BINDING_SHA maintenance MAINT_BINDING_SHA LIVE_BINDING_SHA [warm|SHORT_FUEL EXACT_FUEL|physical PREP_BINDING_SHA [prepare|prune|SHORT_FUEL EXACT_FUEL]]|pruning-closure BINDING_SHA SIZE objects FILL_BINDING_SHA maintenance MAINT_BINDING_SHA [(prune|drain) HEAD_HEX LIMIT]|resident-arrays BINDING_SHA|indexed-arrays BINDING_SHA|projection-arrays BINDING_SHA [guest-only]]";
 const RECORDS: usize = 5;
 const BYTES: usize = 64;
 
@@ -303,13 +303,29 @@ fn publication_request(
     deliveries: &[Delivery<'_>],
     transaction: Vec<u8>,
 ) -> PublicationRequest {
+    publication_request_with_ordinals(before, profile, first, deliveries, transaction, false)
+}
+
+fn publication_request_with_ordinals(
+    before: &PublicationSnapshot,
+    profile: PublicationProfile,
+    first: usize,
+    deliveries: &[Delivery<'_>],
+    transaction: Vec<u8>,
+    physical: bool,
+) -> PublicationRequest {
     assert_eq!(before.frontier + 1, first as u64);
     let ordinal = first + deliveries.len() - 1;
     let mut input_bytes = Vec::new();
     let mut effects = Vec::new();
     for (offset, (_, artifact, outcome)) in deliveries.iter().enumerate() {
         assert_eq!(outcome.completion, DeliveryCompletion::Return);
-        input_bytes.push(u8::try_from(first + offset).unwrap());
+        let input = first + offset;
+        if physical {
+            input_bytes.extend_from_slice(&(input as u64).to_be_bytes());
+        } else {
+            input_bytes.push(u8::try_from(input).unwrap());
+        }
         input_bytes.extend_from_slice(*artifact);
         effects.extend(outcome.outputs.iter().map(|row| {
             assert_eq!(row.tag, TAG);
@@ -322,7 +338,11 @@ fn publication_request(
     PublicationRequest {
         expected: before.head,
         profile,
-        id: [u8::try_from(ordinal).unwrap(); 16],
+        id: if physical {
+            closure::physical_publication_id(ordinal as u64)
+        } else {
+            [u8::try_from(ordinal).unwrap(); 16]
+        },
         input_count: deliveries.len() as u64,
         input_digest: digest(&input_bytes),
         effects,
@@ -706,28 +726,13 @@ fn run(db: &Path, directory: &Path, rest: &[OsString]) {
                             && shape == "objects"
                             && option == "maintenance" =>
                     {
-                        let (warm, short, exact) = match fuel {
-                            [] => (false, None, None),
-                            [warm] if warm == "warm" => (true, None, None),
-                            [short, exact] => (
-                                false,
-                                Some(short.to_str().unwrap().parse().unwrap()),
-                                Some(exact.to_str().unwrap().parse().unwrap()),
-                            ),
-                            _ => panic!("{USAGE}"),
-                        };
                         (
                             Some(trust.to_str().unwrap()),
                             Some(closure::Maintenance {
                                 trust: binding.to_str().unwrap(),
                                 prune: None,
                             }),
-                            Some(closure::StagedLive {
-                                trust: live.to_str().unwrap(),
-                                warm,
-                                short,
-                                exact,
-                            }),
+                            Some(closure::StagedLive::parse(live.to_str().unwrap(), fuel)),
                         )
                     }
                     [shape, trust, option, binding, prune @ ..]
