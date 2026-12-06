@@ -347,7 +347,7 @@ class InventoryTests(unittest.TestCase):
                      sorted(workflow.INTRINSIC_CASES)[0],
                      "sort_s1::price_matrix",
                      "typed_sort::price_and_fuel_matrix",
-                     workflow.REACTION_CASE,
+                     *workflow.REACTION_PACKETS,
                      "interp::natives::array::sort_s1_tests::scratch_lifetime"):
             witness = copy.deepcopy(self.recipe["delivery"][name])
             witness["helpers"].pop()
@@ -394,17 +394,22 @@ class InventoryTests(unittest.TestCase):
     def test_reaction_packet_detects_drift(self):
         workflow.audit_reaction_packet()
         original = workflow.digest
-        for name in workflow.REACTION_DIGESTS:
-            with self.subTest(name=name), patch.object(
-                workflow, "digest", lambda path: "changed" if path.name == name else original(path)
-            ), self.assertRaisesRegex(workflow.GateError, "Promise reaction frozen input changed"):
-                workflow.audit_reaction_packet()
+        for directory, digests in workflow.REACTION_PACKETS.values():
+            for name in digests:
+                target = workflow.ROOT / directory / name
+                with self.subTest(path=target), patch.object(
+                    workflow, "digest", lambda path: "changed" if path == target else original(path)
+                ), self.assertRaisesRegex(workflow.GateError, "Promise reaction frozen input changed"):
+                    workflow.audit_reaction_packet()
 
     def test_reaction_case_must_belong_to_its_requirements(self):
-        recipe = copy.deepcopy(self.recipe)
-        recipe["requirements"]["IH-DLV-WORK-1"]["delivery"].remove(workflow.REACTION_CASE)
-        with self.assertRaisesRegex(workflow.GateError, "incorrect Promise reaction witness"):
-            workflow.audit_recipe(recipe, self.inventory["owned_paths"])
+        for case in workflow.REACTION_PACKETS:
+            recipe = copy.deepcopy(self.recipe)
+            recipe["requirements"]["IH-DLV-WORK-1"]["delivery"].remove(case)
+            with self.subTest(case=case), self.assertRaisesRegex(
+                workflow.GateError, "incorrect Promise reaction witness"
+            ):
+                workflow.audit_recipe(recipe, self.inventory["owned_paths"])
 
     def test_array_case_must_belong_to_its_requirement(self):
         recipe = copy.deepcopy(self.recipe)

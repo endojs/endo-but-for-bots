@@ -36,6 +36,24 @@ REACTION_DIGESTS = {
     "setup-false.js": "89f03d50faef805251db2cc7d3a81580eac6d4dc0943ff88fdd83dc91d476f58",
     "setup-true.js": "078ed31c0e7344d864c1d3075090c5a797d280ab9612cab99e4dda2e1c818210",
 }
+NESTED_REACTION_CASE = "async_prices::frozen_nested_promise_price_survives_replay_and_reopen"
+RESUMED_AWAIT_CASE = "async_prices::frozen_resumed_await_price_survives_replay_and_reopen"
+# The nested and resumed predictions were frozen at c9b1e0309.
+REACTION_PACKETS = {
+    REACTION_CASE: (REACTION_FIXTURES, REACTION_DIGESTS),
+    NESTED_REACTION_CASE: ("rust/engine/targets/native/fixtures/native-nested-reaction", {
+        "expected.json": "261a8646c2c06f0e75600cac3a15c253510d4c5e68f6602929d702a2b8d4d41a",
+        "input.js": "027ee79c0281b8f4e694a260dd50b301e75c0749349cfccb19ea737da96daf80",
+        "setup-false.js": "89f03d50faef805251db2cc7d3a81580eac6d4dc0943ff88fdd83dc91d476f58",
+        "setup-true.js": "078ed31c0e7344d864c1d3075090c5a797d280ab9612cab99e4dda2e1c818210",
+    }),
+    RESUMED_AWAIT_CASE: ("rust/engine/targets/native/fixtures/native-resumed-await", {
+        "expected.json": "54c6d3d6cf2800eca914da30b218fb110035ae70b2f554da4efc58ffa8434b6c",
+        "input.js": "57229af6567222b12ab7692ae4a31e389426bf55bb8bc1cde37dcefff090d591",
+        "probe.js": "953d83ae3f29bf7f4c00fd876e7375c3643486198324053292c07b5dafb6b2aa",
+        "setup.js": "8ce6dcbfc2865f3f8d74dd95854b77d5ab1699029a3fa0ce904351d0a3137000",
+    }),
+}
 ARRAY_INDEX_CASE = "interp::tests::canonical_array_index_key_ids_use_agreeing_symbol_tables"
 PENDING_JSON_CASE = "array_sources::pending_json_names_preserve_conversion_receipts"
 ARRAY_SOURCE_BOUNDARY_CASES = {
@@ -148,7 +166,7 @@ TYPED_SORT_REQUIREMENTS = {
 TYPED_SORT_CASES = set().union(*TYPED_SORT_REQUIREMENTS.values())
 TYPED_SORT_BOUNDARY_CASES = TYPED_SORT_CASES - TYPED_SORT_UNIT_SOURCES.keys()
 BOUNDARY_CASES = ARRAY_SOURCE_BOUNDARY_CASES | TYPED_SORT_BOUNDARY_CASES | COMBINED_BOUNDARY_CASES | {
-    REACTION_CASE,
+    *REACTION_PACKETS,
     "array_attributes::assignment_survives_publication",
     "sort_s1::price_matrix", "sort_s1::observable_coercions",
     "sort_s1::profile_isolation", "sort_s1::staged_sort_replay",
@@ -423,10 +441,12 @@ def audit_array_packet():
 
 
 def audit_reaction_packet():
-    for name, expected in REACTION_DIGESTS.items():
-        path = ROOT / REACTION_FIXTURES / name
-        require(path.is_file() and digest(path) == expected,
-                f"Promise reaction frozen input changed: {name}")
+    for directory, digests in REACTION_PACKETS.values():
+        require("expected.json" in digests, f"missing Promise price oracle: {directory}")
+        for name, expected in digests.items():
+            path = ROOT / directory / name
+            require(path.is_file() and digest(path) == expected,
+                    f"Promise reaction frozen input changed: {directory}/{name}")
 
 
 def audit_combined_packet():
@@ -552,9 +572,10 @@ def audit_recipe(recipe, owned, witness_modes=MODES, review=None):
         req: set(cases) & combined_cases
         for req, cases in delivery.items() if combined_cases.intersection(cases)
     } == COMBINED_REQUIREMENTS, "incorrect combined discovery witness mapping")
-    require({req for req, cases in delivery.items() if REACTION_CASE in cases} == {
-        "IH-ACC-RECEIPT-1", "IH-DLV-QUIESCENCE-1", "IH-DLV-ROLLBACK-1", "IH-DLV-WORK-1",
-    }, "incorrect Promise reaction witness mapping")
+    for case in REACTION_PACKETS:
+        require({req for req, cases in delivery.items() if case in cases} == {
+            "IH-ACC-RECEIPT-1", "IH-DLV-QUIESCENCE-1", "IH-DLV-ROLLBACK-1", "IH-DLV-WORK-1",
+        }, f"incorrect Promise reaction witness mapping: {case}")
     require({
         req: set(cases) & TYPED_SORT_CASES
         for req, cases in delivery.items() if TYPED_SORT_CASES.intersection(cases)
@@ -728,10 +749,9 @@ def audit_witnesses(recipe, mode):
                         else:
                             expected["helpers"].append(f"{VM}/src/interp/delivery.rs")
                             expected["helpers"].append(f"{COMBINED_CONTRACT}.md")
-                    if name == REACTION_CASE:
-                        expected["helpers"].extend(
-                            f"{REACTION_FIXTURES}/{file}" for file in sorted(REACTION_DIGESTS)
-                        )
+                    if name in REACTION_PACKETS:
+                        directory, digests = REACTION_PACKETS[name]
+                        expected["helpers"].extend(f"{directory}/{file}" for file in sorted(digests))
                 require(witness == expected, f"{name}: delivery boundary configuration changed")
             elif witness["package"] == "endo":
                 helpers = [] if name == "harden_with_prefix" else [

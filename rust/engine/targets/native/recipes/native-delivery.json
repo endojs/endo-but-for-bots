@@ -120,6 +120,44 @@
       "suite": "ironhorse_delivery_boundaries",
       "target_source": "rust/endo/tests/ironhorse_delivery_boundaries.rs"
     },
+    "async_prices::frozen_nested_promise_price_survives_replay_and_reopen": {
+      "case": "async_prices::frozen_nested_promise_price_survives_replay_and_reopen",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery_boundaries.rs",
+        "rust/engine/targets/native/fixtures/native-nested-reaction/expected.json",
+        "rust/engine/targets/native/fixtures/native-nested-reaction/input.js",
+        "rust/engine/targets/native/fixtures/native-nested-reaction/setup-false.js",
+        "rust/engine/targets/native/fixtures/native-nested-reaction/setup-true.js"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/async_prices.rs",
+      "suite": "ironhorse_delivery_boundaries",
+      "target_source": "rust/endo/tests/ironhorse_delivery_boundaries.rs"
+    },
+    "async_prices::frozen_resumed_await_price_survives_replay_and_reopen": {
+      "case": "async_prices::frozen_resumed_await_price_survives_replay_and_reopen",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery_boundaries.rs",
+        "rust/engine/targets/native/fixtures/native-resumed-await/expected.json",
+        "rust/engine/targets/native/fixtures/native-resumed-await/input.js",
+        "rust/engine/targets/native/fixtures/native-resumed-await/probe.js",
+        "rust/engine/targets/native/fixtures/native-resumed-await/setup.js"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_delivery/async_prices.rs",
+      "suite": "ironhorse_delivery_boundaries",
+      "target_source": "rust/endo/tests/ironhorse_delivery_boundaries.rs"
+    },
     "byte_quota_and_fuel_both_refuse_before_copy": {
       "case": "byte_quota_and_fuel_both_refuse_before_copy",
       "cwd": "rust/engine",
@@ -1506,6 +1544,8 @@
         "matched_emit::matched_emit_margins_survive_memory_resume",
         "matched_emit::matched_emit_margins_survive_sqlite_reopen",
         "q1_unpublished_replay",
+        "async_prices::frozen_nested_promise_price_survives_replay_and_reopen",
+        "async_prices::frozen_resumed_await_price_survives_replay_and_reopen",
         "reaction_work::frozen_promise_reaction_price_survives_replay_and_reopen",
         "sort_s1::price_matrix",
         "sort_s1::observable_coercions",
@@ -1621,6 +1661,8 @@
         "a_throw_from_a_jobs_custom_capability_does_not_stop_later_jobs",
         "interp::delivery::q1::q1_publication_refuses_each_in_flight_boundary",
         "q1_unpublished_replay",
+        "async_prices::frozen_nested_promise_price_survives_replay_and_reopen",
+        "async_prices::frozen_resumed_await_price_survives_replay_and_reopen",
         "reaction_work::frozen_promise_reaction_price_survives_replay_and_reopen"
       ],
       "node": "native-delivery",
@@ -1638,6 +1680,8 @@
         "native_relink_slot_refusal_is_admission_before_guest_execution",
         "relink_admission::a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation",
         "q1_unpublished_replay",
+        "async_prices::frozen_nested_promise_price_survives_replay_and_reopen",
+        "async_prices::frozen_resumed_await_price_survives_replay_and_reopen",
         "reaction_work::frozen_promise_reaction_price_survives_replay_and_reopen",
         "crash_recovery",
         "recovery_read_failure_preserves_both_causes",
@@ -1681,6 +1725,8 @@
         "periodic_and_recovery_dispatch_checks_start_at_the_current_delivery",
         "relink_admission::a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation",
         "q1_unpublished_replay",
+        "async_prices::frozen_nested_promise_price_survives_replay_and_reopen",
+        "async_prices::frozen_resumed_await_price_survives_replay_and_reopen",
         "reaction_work::frozen_promise_reaction_price_survives_replay_and_reopen",
         "crash_recovery",
         "recovery_read_failure_preserves_both_causes",
