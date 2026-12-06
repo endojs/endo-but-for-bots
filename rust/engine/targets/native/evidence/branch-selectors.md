@@ -1,6 +1,6 @@
 # IronHorse branch selector inventory
 
-This audit compares `codex/ironhorse-persistent-vm` through `4b82bea3e` with its fork,
+This audit compares `codex/ironhorse-persistent-vm` through `3c6a8d9c3` with its fork,
 `372e6adc087e4ca66700caa6380001a5b6cffc73` (`bots/llm`).
 It follows manifest and build changes, runtime entry points, store constructors and their callers,
 and the probe and CI configurations.
@@ -44,10 +44,12 @@ Keep transaction fault hooks in test builds.
 
 ## Pinned selections
 
-This is the promotion checklist for the audited revision, `4b82bea3e`.
-The later [delivery admission change](m3/README.md#delivery-admission-during-private-replay)
-at `f5016cfbf` uses the host-owner index across delivery catalogs.
-It adds no selector. Its VM source changes enter the existing schedule fingerprint.
+This is the promotion checklist for the audited revision, `3c6a8d9c3`.
+The [delivery admission change](m3/README.md#delivery-admission-during-private-replay)
+at `f5016cfbf` and [name relinking change](m3/README.md#relinking-known-names) at
+`41ca1162a` apply across delivery catalogs.
+Both enter the existing VM source fingerprint and add no selector.
+The test observer changes at `3c6a8d9c3` also enter that fingerprint.
 The defaults refer to the indicated entry point.
 Update the selected values, their code definitions and the corresponding receipts or format
 fixtures together in the promotion commit. Add a row here when a new trial introduces a choice.
@@ -59,7 +61,7 @@ fixtures together in the promotion commit. Add a row here when a new trial intro
 | Standalone delivery pricing | `Program::compile` selects `IH-M3-1` | `IH-M3-S1`, `IH-M3-T1`, `IH-M3-S1-T1-D1` | [Catalog and resume identity](../../../../endo/src/ironhorse_delivery.rs), [VM dispatch](../../../ironhorse-vm/src/interp/delivery.rs), [build fingerprint](../../../../endo/build.rs), [reference receipts](../fixtures/native-combined-discovery/receipts.json) |
 | Persistent Map layout | Ordinary store open and ordinary Maps. Indexed publication requires explicit selection | Offline numeric trial, or matching catalog/store pair `IH-M4P-1`, `IH-M4P-2`, `IH-M4C-1`, `IH-M4R-1` | [Store constructors](../../../../endo/ironhorse-store-sqlite/src/lib.rs), [catalog domains](../../../../endo/src/ironhorse_delivery.rs), [million-entry and reopen controls](../recipes/native-map-controls.json) |
 | Compiler-free artifact | Existing execution path. Loader invoked explicitly | `IHAOT001`, version 1, mapped context 1 or trusted context 2 | [Artifact definitions](../../../ironhorse-vm/src/aot.rs), [admission recipe](../recipes/native-aot-trial.json) |
-| SQLite transaction fault injection | `publication-test-hooks` off | On in the designated fault tests | [SQLite features](../../../../endo/ironhorse-store-sqlite/Cargo.toml), [native harness](../workflow.py) |
+| Endo and SQLite transaction fault injection | `publication-test-hooks` off | On in the designated fault tests | [Endo features](../../../../endo/Cargo.toml), [SQLite features](../../../../endo/ironhorse-store-sqlite/Cargo.toml), [native harness](../workflow.py) |
 
 When a price or format changes, assign the new release identity and retain the old ledger
 entry. Record which saved histories use a compatible reader, which have a tested migration,

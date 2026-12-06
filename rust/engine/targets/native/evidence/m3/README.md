@@ -748,3 +748,64 @@ also exercise indexed delivery, host row restoration and reuse of a collected sl
 The [verified native gates](async-admission-gate.tar.xz) at `abf8c1b56` cover 91 delivery
 checks and 103 Map controls. The VM unit suite passed 371 tests with one ignored.
 The 48 workflow checks and the pinned VM Clippy checks also passed.
+
+### Restore and relink work
+
+A second [phase measurement](recovery-restore.tar.xz) at `abf8c1b56` used the same six
+inputs and counted what the eager publication reader actually returned when reconstructing
+A. Both stores returned these logical image sizes at startup and during private replay.
+
+| Retained closures | Slot pages | Slot bytes | Chunk bytes | Framed side tables | Total bytes |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 13 | 64,140 | 92,402 | 12,417 | 168,959 |
+| 32 | 14 | 68,620 | 92,530 | 14,783 | 175,933 |
+| 512 | 27 | 135,820 | 94,450 | 48,864 | 279,134 |
+
+The 512-closure seed transferred 110,175 more bytes than the empty seed.
+Slot pages accounted for 71,680 of those bytes. The Arrays and Functions sections added
+36,447 bytes, and chunk storage added 2,048.
+The SQLite reader queried the manifest 19 times for the empty seed and 33 times for
+the largest seed.
+Startup also reread the framed side tables once to compute the recovery reserve.
+The measurements count backend results, without measuring SQLite pager or disk traffic.
+
+Relinking A on this revision made 755 name comparisons; relinking B made 544.
+The closure count left the name table almost identical across seeds, so it could not
+establish how this cost scales with historical names.
+The [relinking contract](../../../../spec/registries/native-recovery-relink-work.md)
+varies the name table independently.
+
+### Relinking known names
+
+The [name-table comparison](relink-names.tar.xz) varies the number of unrelated names
+on the durable seed at baseline `abf8c1b56` and candidate `41ca1162a`.
+Its measured known-name script reads a global and emits byte `40`.
+A second script introduces one property name and emits byte `41`.
+
+| Extra names | Baseline historical entries copied during preflight | Baseline name comparisons for four known names | Revised historical entries copied or scanned during known-name lookup |
+| ---: | ---: | ---: | ---: |
+| 0 | 469 | 681 | 0 |
+| 32 | 501 | 713 | 0 |
+| 512 | 981 | 1,193 | 0 |
+
+On each positional table the revised known-name script queried the inverse name table
+four times. These counts exclude hashing the incoming spellings and the separate
+aligned-table equality check.
+Introducing a new name used five lookups, followed by the existing table
+extension and full rebind. Growth can still copy and scan the historical name table.
+For legacy tables with inconsistent or duplicate name positions, the linker searches the
+forward table once for the requested spellings and preserves their first positions.
+It skips byte-level comparisons with names of unrequested lengths.
+A missing spelling can still require a full forward traversal on that path.
+
+The [consumer test](../../../../../endo/tests/ironhorse_delivery/relink_admission.rs)
+reopened both stores, rejected the second script at 46 whole fuel, replayed the first
+at 2,461,336 raw and accepted the second at 3,084,720 raw.
+Publication contained exactly two effects, in the order `40`, `41`.
+After reopening, the second script ran again at the same price.
+
+The [native gate packet](relink-gate.tar.xz) at `3c6a8d9c3` records 94 delivery
+checks, 103 Map checks and three native hardening checks, including the 100 MiB matrix.
+All 200 verdicts verified against their recorded inputs.
+The full deterministic-math VM suite passed 1,444 tests with 25 ignored.
+The packet also includes all 48 workflow tests and the Rust 1.88 VM Clippy run.
