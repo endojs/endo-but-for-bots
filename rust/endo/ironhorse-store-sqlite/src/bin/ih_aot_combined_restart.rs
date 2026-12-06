@@ -51,7 +51,7 @@ const DRIVERS: [&str; 7] = [
     "mappedReopen",
 ];
 const PROFILE: &str = "IH-AOT-NATIVE-COMBINED-SQLITE-1";
-const USAGE: &str = "usage: ih_aot_combined_restart DB ATOMS BRANCH BEGIN END BINDING_SHA [EXACT_FUEL|grouped|staged SHORT_FUEL [EXACT_FUEL]|indexed BINDING_SHA [EXACT_FUEL]|(indexed-closure|projected-closure|collect-closure) BINDING_SHA SIZE [objects FILL_BINDING_SHA]|pruning-closure BINDING_SHA SIZE objects FILL_BINDING_SHA maintenance MAINT_BINDING_SHA [(prune|drain) HEAD_HEX LIMIT]|resident-arrays BINDING_SHA|indexed-arrays BINDING_SHA|projection-arrays BINDING_SHA [guest-only]]";
+const USAGE: &str = "usage: ih_aot_combined_restart DB ATOMS BRANCH BEGIN END BINDING_SHA [EXACT_FUEL|grouped|staged SHORT_FUEL [EXACT_FUEL]|indexed BINDING_SHA [EXACT_FUEL]|(indexed-closure|projected-closure|collect-closure) BINDING_SHA SIZE [objects FILL_BINDING_SHA]|staged-live-closure BINDING_SHA SIZE objects FILL_BINDING_SHA maintenance MAINT_BINDING_SHA LIVE_BINDING_SHA [warm|SHORT_FUEL EXACT_FUEL]|pruning-closure BINDING_SHA SIZE objects FILL_BINDING_SHA maintenance MAINT_BINDING_SHA [(prune|drain) HEAD_HEX LIMIT]|resident-arrays BINDING_SHA|indexed-arrays BINDING_SHA|projection-arrays BINDING_SHA [guest-only]]";
 const RECORDS: usize = 5;
 const BYTES: usize = 64;
 
@@ -696,9 +696,40 @@ fn run(db: &Path, directory: &Path, rest: &[OsString]) {
     let closure = match retry {
         [mode, binding, size, options @ ..] => {
             mode.to_str().and_then(closure::Mode::parse).map(|mode| {
-                let (object_trust, maintenance) = match options {
-                    [] => (None, None),
-                    [shape, trust] if shape == "objects" => (Some(trust.to_str().unwrap()), None),
+                let (object_trust, maintenance, live) = match options {
+                    [] => (None, None, None),
+                    [shape, trust] if shape == "objects" => {
+                        (Some(trust.to_str().unwrap()), None, None)
+                    }
+                    [shape, trust, option, binding, live, fuel @ ..]
+                        if mode == closure::Mode::StagedLive
+                            && shape == "objects"
+                            && option == "maintenance" =>
+                    {
+                        let (warm, short, exact) = match fuel {
+                            [] => (false, None, None),
+                            [warm] if warm == "warm" => (true, None, None),
+                            [short, exact] => (
+                                false,
+                                Some(short.to_str().unwrap().parse().unwrap()),
+                                Some(exact.to_str().unwrap().parse().unwrap()),
+                            ),
+                            _ => panic!("{USAGE}"),
+                        };
+                        (
+                            Some(trust.to_str().unwrap()),
+                            Some(closure::Maintenance {
+                                trust: binding.to_str().unwrap(),
+                                prune: None,
+                            }),
+                            Some(closure::StagedLive {
+                                trust: live.to_str().unwrap(),
+                                warm,
+                                short,
+                                exact,
+                            }),
+                        )
+                    }
                     [shape, trust, option, binding, prune @ ..]
                         if mode == closure::Mode::Pruning
                             && shape == "objects"
@@ -721,16 +752,17 @@ fn run(db: &Path, directory: &Path, rest: &[OsString]) {
                                 trust: binding.to_str().unwrap(),
                                 prune,
                             }),
+                            None,
                         )
                     }
                     _ => panic!("{USAGE}"),
                 };
                 assert_eq!(
-                    mode == closure::Mode::Pruning,
+                    matches!(mode, closure::Mode::Pruning | closure::Mode::StagedLive),
                     maintenance.is_some(),
                     "{USAGE}"
                 );
-                (binding, size, object_trust, mode, maintenance)
+                (binding, size, object_trust, mode, maintenance, live)
             })
         }
         _ => None,
@@ -741,6 +773,12 @@ fn run(db: &Path, directory: &Path, rest: &[OsString]) {
         _ => (None, retry),
     };
     let branch = branch.to_str().unwrap();
+    if closure.is_some_and(|(_, _, _, _, _, live)| live.is_some()) {
+        assert_eq!(
+            branch, "fulfill",
+            "staged live fixture only admits fulfillment"
+        );
+    }
     let settle = match branch {
         "fulfill" => 2,
         "reject" => 3,
@@ -750,7 +788,7 @@ fn run(db: &Path, directory: &Path, rest: &[OsString]) {
     let end: usize = end.to_str().unwrap().parse().unwrap();
     let limit = if array.is_some() {
         arrays::END
-    } else if let Some((_, _, _, mode, _)) = closure {
+    } else if let Some((_, _, _, mode, _, _)) = closure {
         mode.end()
     } else if indexed.is_some() {
         indexed::END
@@ -800,7 +838,7 @@ fn run(db: &Path, directory: &Path, rest: &[OsString]) {
     let (mapped, roots) = wires.split_at(MAPPED.len());
     let (mapped_sources, root_sources) = sources.split_at(MAPPED.len());
     let maintenance_atoms = closure
-        .and_then(|(_, _, _, _, maintenance)| maintenance)
+        .and_then(|(_, _, _, _, maintenance, _)| maintenance)
         .map(|options| closure::MaintenanceAtoms::load(directory, options.trust, &mut remaining));
     let mut mapped: Vec<_> = mapped
         .iter()
@@ -860,7 +898,7 @@ fn run(db: &Path, directory: &Path, rest: &[OsString]) {
         })
         .collect();
     let drivers = authorize_roots(&verified, root_sources);
-    if let Some((trust, size, object_trust, mode, maintenance)) = closure {
+    if let Some((trust, size, object_trust, mode, maintenance, live)) = closure {
         println!(
             "closure mapped-artifact eager={} bytes={}",
             MAPPED[1],
@@ -874,6 +912,7 @@ fn run(db: &Path, directory: &Path, rest: &[OsString]) {
                 object_trust,
                 mode,
                 maintenance: maintenance.zip(maintenance_atoms.as_ref()),
+                live,
                 size: size.to_str().unwrap().parse().unwrap(),
                 begin,
                 end,
@@ -882,6 +921,7 @@ fn run(db: &Path, directory: &Path, rest: &[OsString]) {
             budget,
             catalog,
             &child,
+            &drivers,
         );
         return;
     }

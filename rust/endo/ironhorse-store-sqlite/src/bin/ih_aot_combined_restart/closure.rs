@@ -33,8 +33,11 @@ use std::{cell::RefCell, fs, path::Path, rc::Rc};
 
 #[path = "closure/pruning.rs"]
 mod pruning;
+#[path = "closure/staged_live.rs"]
+mod staged_live;
 
 pub(super) use pruning::{Maintenance, MaintenanceAtoms};
+pub(super) use staged_live::StagedLive;
 
 const DRIVERS: [&str; 5] = [
     "closureSeed",
@@ -66,6 +69,7 @@ pub(super) enum Mode {
     Projected,
     Collect,
     Pruning,
+    StagedLive,
 }
 
 impl Mode {
@@ -75,6 +79,7 @@ impl Mode {
             "projected-closure" => Some(Self::Projected),
             "collect-closure" => Some(Self::Collect),
             "pruning-closure" => Some(Self::Pruning),
+            "staged-live-closure" => Some(Self::StagedLive),
             _ => None,
         }
     }
@@ -82,6 +87,7 @@ impl Mode {
     pub(super) fn end(self) -> usize {
         match self {
             Self::Pruning => pruning::END,
+            Self::StagedLive => staged_live::END,
             Self::Collect => END + 1,
             Self::Indexed | Self::Projected => END,
         }
@@ -95,17 +101,19 @@ pub(super) struct Run<'a> {
     pub object_trust: Option<&'a str>,
     pub mode: Mode,
     pub maintenance: Option<(Maintenance<'a>, &'a MaintenanceAtoms)>,
+    pub live: Option<StagedLive<'a>>,
     pub size: u32,
     pub begin: usize,
     pub end: usize,
 }
 
-pub(super) fn run(
+pub(super) fn run<'w>(
     options: Run<'_>,
     remaining: &mut usize,
     mut budget: ColdVerificationBudget,
     catalog: Rc<NativeChildCatalog>,
-    child: &VerifiedCombinedScript<'_>,
+    child: &VerifiedCombinedScript<'w>,
+    combined: &[AuthorizedCombinedScript<'_, 'w>],
 ) {
     let Run {
         db,
@@ -114,6 +122,7 @@ pub(super) fn run(
         object_trust,
         mode,
         maintenance,
+        live,
         size,
         begin,
         end,
@@ -193,6 +202,27 @@ pub(super) fn run(
                 seed: &authorized[0],
                 fill,
             },
+            budget,
+        );
+        return;
+    }
+    if mode == Mode::StagedLive {
+        assert!(object_trust.is_some());
+        staged_live::run(
+            staged_live::Run {
+                db,
+                directory,
+                options: live.expect("staged live bindings required"),
+                size,
+                begin,
+                end,
+                catalog,
+                child,
+                seed: &authorized[0],
+                fill,
+                settle: &combined[2],
+            },
+            remaining,
             budget,
         );
         return;

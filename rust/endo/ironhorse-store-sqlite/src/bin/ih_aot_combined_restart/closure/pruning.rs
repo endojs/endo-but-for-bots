@@ -203,7 +203,7 @@ pub(super) fn run(options: Run<'_, '_, '_>, mut budget: ColdVerificationBudget) 
         .expect("close closure pruning publication");
 }
 
-fn bootstrap(
+pub(super) fn bootstrap(
     history: &History<'_, '_, '_>,
     weak_seed: &AuthorizedCombinedScript<'_, '_>,
     store: &mut dyn HeapStore,
