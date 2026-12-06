@@ -484,6 +484,48 @@ ordinary data, inherited accessors, coercion order and early size refusal.
 To check the archived observations, extract it and run
 `python3 -B verify.py logs` from its directory.
 
+### Bound the work for each property name
+
+At `98cfd1e68`, the classifier reads a key's stored byte length first.
+A name longer than ten bytes cannot spell a canonical Array index.
+For a shorter name, the classifier checks its decimal spelling and range
+before consulting the reverse symbol table.
+This also covers a raw index spelling that conflicts with the reverse mapping.
+The [classification experiment](index-name.tar.gz) records the byte counts
+at the reverse lookup and UTF-8 validation calls.
+
+| Key | Original bytes submitted to hash / validation | New bytes submitted to hash / validation | Result |
+| --- | ---: | ---: | --- |
+| `4294967294` | 10 / 10 | 10 / 10 | Largest Array index |
+| `4294967295` | 10 / 10 | 0 / 10 | Ordinary property |
+| 32,778-byte nonindex name | 32,778 / 32,778 | 0 / 0 | Ordinary property |
+| 1 MiB nonindex name | 1,048,576 / 1,048,576 | 0 / 0 | Ordinary property |
+
+The regression covers canonical and noncanonical names, non-ASCII keys,
+missing and conflicting IDs, cold and warm property lookup, and restoration
+of the same symbol layout.
+The trial bounds bytes examined per visited slot. The number of slots visited
+still grows with unrelated properties in the guard and both discovery passes.
+
+Eight [iterator accessor controls](source-iterator.tar.gz) matched Node and
+IronHorse before and after lockdown. For the locked prototype cases, setup
+installs the accessor before lockdown and conversion runs afterward.
+Using `Array.prototype.values` itself as a getter produced a TypeError.
+A getter that appended a value and returned the intrinsic method ran exactly
+once and the conversion included that value.
+The [combined catalog requirements](../../../../spec/registries/native-combined-source-work.md)
+retain these observations during future accounting changes.
+
+The [native regression archive](index-name-gates.tar.xz) records 69 verified
+delivery checks and 103 verified Map checks at `d6eed5c0b`.
+The million-entry SQLite fixture hit one row and decoded the selected value
+and marker at each tested location. Misses decoded zero entry bodies.
+The hit used 1,048 slot reads at both 1,024 and 1,000,000 entries.
+The explicit 100 MiB Uint8Array hardening matrix also passed.
+A full view and an eight-byte subview over the 100 MiB buffer made zero
+indexed reads and interned zero index names, including with an extra
+ordinary property on the view.
+
 ## Independent Promise reaction prices
 
 The [worksheet](../../fixtures/native-reaction-work/worksheet.md) was frozen
