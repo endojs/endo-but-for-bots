@@ -1397,14 +1397,23 @@ def read_m5_plans(requirements):
         by_requirement = {}
         by_area = {}
         for case, entry in plan["cases"].items():
-            require(isinstance(entry, dict) and entry.keys() == {
-                "requirements", "areas", "baseline",
-            } and entry["baseline"] == "missing"
+            fields = {"requirements", "areas", "baseline"}
+            require(isinstance(entry, dict) and entry.keys() in (fields, fields | {"observation"})
+                and entry["baseline"] == "missing"
                 and distinct_strings(entry["requirements"])
                 and set(entry["requirements"]) <= M5_NODES.keys()
                 and distinct_strings(entry["areas"])
                 and set(entry["areas"]) <= plan["areas"].keys(),
                 f"{name}/{case}: invalid M5 planned case")
+            if "observation" in entry:
+                observation = entry["observation"]
+                require(isinstance(observation, dict) and observation.keys() == {"witness", "evidence"}
+                        and all(isinstance(p, str) for p in observation.values())
+                        and observation["witness"] in {
+                            path for area in entry["areas"] for path in plan["areas"][area]
+                        } and observation["evidence"].startswith("targets/native/evidence/")
+                        and all((ROOT / engine_path(p)).is_file() for p in observation.values()),
+                        f"{name}/{case}: invalid M5 observation")
             for req in entry["requirements"]:
                 by_requirement.setdefault(req, []).append(case)
             for area in entry["areas"]:
@@ -1846,7 +1855,7 @@ def impact(query, inventory, recipe):
     else:
         raise GateError(f"unknown requirement or mapped path: {query}")
 
-    planned_cases = {
+    matching_cases = {
         plan: {
             case: entry for case, entry in data["cases"].items()
             if query in entry["requirements"] or query in entry["paths"] or query in data["paths"]
@@ -1873,7 +1882,12 @@ def impact(query, inventory, recipe):
         "query": query,
         "direct": sorted(direct),
         "dependent": sorted(affected - direct),
-        "planned_cases": {plan: cases for plan, cases in planned_cases.items() if cases},
+        "planned_cases": {plan: pending for plan, cases in matching_cases.items()
+                          if (pending := {key: entry for key, entry in cases.items()
+                                         if "observation" not in entry})},
+        "observed_cases": {plan: observed for plan, cases in matching_cases.items()
+                           if (observed := {key: entry["observation"] for key, entry in cases.items()
+                                            if "observation" in entry})},
         "requirements": {
             req: {
                 "owned_paths": {

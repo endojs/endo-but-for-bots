@@ -1,6 +1,18 @@
 //! VM image conversion, restore repair, and persistence admission.
 //! The snapshot crate owns wire formats and store orchestration.
 use super::*;
+use crate::SlotIndex;
+
+/// Live bytecode body coordinates for a standalone provenance comparison.
+#[derive(Clone, Copy, Debug)]
+pub struct StandaloneBodyBinding {
+    pub owner: SlotIndex,
+    pub environment: SlotIndex,
+    pub home: SlotIndex,
+    pub start: usize,
+    pub length: usize,
+    pub arity: u32,
+}
 
 /// A VM restore refusal, identifying the persisted row and violated invariant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -213,6 +225,79 @@ impl Interp {
     /// atom at [`Self::link_intrinsics`].
     pub fn program_symbol_names(&self) -> &[SymbolName] {
         &self.symbol_names
+    }
+
+    /// Identify the effective root for a standalone checkpoint. Shared
+    /// machines persist the callable environment through their own ledger.
+    pub fn standalone_snapshot_global(&self) -> Option<SlotIndex> {
+        (!self.shared_compartments).then_some(self.environment.global_obj)
+    }
+
+    /// Borrow the single retained code segment and inspect its live guest
+    /// body coordinates. Do not copy linked bytes, names, or unrelated tables.
+    pub fn standalone_body_bindings(
+        &self,
+        max_bodies: usize,
+    ) -> Option<(&[u8], Vec<StandaloneBodyBinding>)> {
+        if self.shared_compartments || !self.is_publication_quiescent() {
+            return None;
+        }
+        if self.func_segments.len() > max_bodies {
+            return None;
+        }
+        let segment_id = *self.func_segments.values().next()?;
+        let segment = self.code_segments.get(segment_id)?;
+        let mut rows = Vec::with_capacity(self.func_segments.len());
+        for (&owner, &code) in self.func_segments.iter() {
+            let info = self.functions.get(&owner)?;
+            if code != segment_id
+                || !info.global_env.is_null()
+                || info.native.is_some()
+                || info.method.is_some()
+                || info.host.is_some()
+                || info.is_generator
+                || info.class_derived.is_some()
+                || self.bound_functions.contains_key(&owner)
+            {
+                return None;
+            }
+            rows.push(StandaloneBodyBinding {
+                owner,
+                environment: info.closures,
+                home: info.home,
+                start: info.body_start?,
+                length: info.body_len,
+                arity: info.arity,
+            });
+        }
+        rows.sort_unstable_by_key(|row| row.owner.0);
+        Some((segment, rows))
+    }
+
+    /// Inspect one ordinary own data property for a local restart witness,
+    /// without invoking guest behavior or walking a prototype chain.
+    pub fn snapshot_own_data_property(&self, owner: SlotIndex, name: &str) -> Option<Slot> {
+        let id = *self.symbol_ids.get(name)?;
+        let live = |index: SlotIndex| -> Option<Slot> {
+            (index.0 < self.slots.capacity() && !self.slots.is_free_index(index))
+                .then(|| self.slots.get(index))
+        };
+        let owner_slot = live(owner)?;
+        if owner_slot.kind != Kind::Instance || !self.is_ordinary_object(owner) {
+            return None;
+        }
+        let mut next = owner_slot.next;
+        // This eager trial uses ordinary root and object property lists. A
+        // corrupt or unexpectedly large list cannot make the witness loop.
+        for _ in 0..4096 {
+            let slot = live(next)?;
+            if slot.id == id {
+                let excluded = XS_GETTER_FLAG | XS_SETTER_FLAG | XS_INTERNAL_FLAG;
+                return (slot.flag & excluded == 0).then_some(slot);
+            }
+            next = slot.next;
+        }
+        None
     }
 
     /// The machine's serializable metering state (design row 6): the

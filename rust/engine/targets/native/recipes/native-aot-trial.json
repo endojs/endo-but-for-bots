@@ -76,7 +76,11 @@
       "areas": [
         "closure"
       ],
-      "baseline": "missing"
+      "baseline": "missing",
+      "observation": {
+        "witness": "targets/native/fixtures/native-aot-closure/run.py",
+        "evidence": "targets/native/evidence/m5/README.md"
+      }
     },
     "C2-rooted-closure-restart": {
       "requirements": [
@@ -90,7 +94,11 @@
       "areas": [
         "rooted_restart"
       ],
-      "baseline": "missing"
+      "baseline": "missing",
+      "observation": {
+        "witness": "targets/native/fixtures/native-aot-closure-restart/run.py",
+        "evidence": "targets/native/evidence/m5/rooted-restart.md"
+      }
     }
   },
   "reverse_requirements": {
@@ -206,12 +214,27 @@
       "targets/native/fixtures/native-aot-closure/run.py"
     ],
     "rooted_restart": [
+      "../endo/ironhorse-store-sqlite/Cargo.toml",
+      "../endo/ironhorse-store-sqlite/src/bin/ih_aot_rooted_restart.rs",
+      "../endo/ironhorse-store-sqlite/src/bin/ih_aot_rooted_restart/binding.rs",
       "../endo/tests/native_aot_rooted_ordinary.rs",
+      "ironhorse-runtime/src/bin/ih_aot_rooted_compile.rs",
+      "ironhorse-runtime/tests/rooted_artifact.rs",
+      "ironhorse-snapshot/src/closure_checkpoint.rs",
+      "ironhorse-snapshot/src/lib.rs",
+      "ironhorse-vm/src/aot.rs",
+      "ironhorse-vm/src/aot/linkage.rs",
+      "ironhorse-vm/src/aot/rooted.rs",
+      "ironhorse-vm/src/interp.rs",
+      "ironhorse-vm/src/interp/link.rs",
+      "ironhorse-vm/src/interp/persist.rs",
+      "ironhorse-vm/src/lib.rs",
       "spec/registries/native-aot-closure-restart.md",
       "spec/registries/native-aot-rooted-entries.md",
       "targets/native/fixtures/native-aot-closure-restart/ordinary-invoke.js",
       "targets/native/fixtures/native-aot-closure-restart/ordinary-seed.js",
-      "targets/native/fixtures/native-aot-closure-restart/ordinary.md"
+      "targets/native/fixtures/native-aot-closure-restart/ordinary.md",
+      "targets/native/fixtures/native-aot-closure-restart/run.py"
     ]
   },
   "reverse_areas": {

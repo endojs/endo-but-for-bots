@@ -38,6 +38,12 @@ Leave the restored table, cache and segment bytes untouched.
 A tiny artifact needs scratch proportional to its own symbol set and code, with a scan of
 the restored name table when necessary.
 Charge or report the restore-specific work separately from verifier and subject totals.
+For this fixture, cap the retained segment's callable roster and any single ordinary
+own-property chain inspection at 4,096 items.
+These are provisional harness limits for bounded admission, well above the measured
+five guest function bodies and their two properties per result object.
+Check the roster length before allocating the binding rows, borrow the retained code
+and compare the segment once for all its functions.
 
 Guest function rows carry compact segment indices, body offsets and lengths.
 Check each bound row against the verified **non-root** entry for that owner, requiring the

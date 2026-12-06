@@ -10,11 +10,15 @@ use crate::sha256::Sha256;
 use crate::{parse_symbols_checked, Interp, Opcode, RunOutcome, SymbolName};
 
 mod closures;
+mod linkage;
+mod rooted;
+pub use linkage::{CaptureSource, ClosureCapture, ClosureEntry};
 
 const MAGIC: &[u8; 8] = b"IHAOT001";
 const VERSION: u16 = 1;
 const PROFILE: u16 = 1;
 pub const CLOSURE_PROFILE: u16 = 2;
+pub const ROOTED_PROFILE: u16 = 3;
 const GOAL: u16 = 1;
 pub const MAPPED_SCRIPT_CONTEXT: u16 = 1;
 pub const TRUSTED_SCRIPT_CONTEXT: u16 = 2;
@@ -334,27 +338,84 @@ fn artifact_identity(
     Ok((hash.finalize(), source_digest))
 }
 
-/// A numeric strict Script verified for the native closure execution trial.
-pub struct VerifiedClosureScript<'a> {
-    code: &'a [u8],
-    symbols: &'a [u8],
-    artifact_id: [u8; 32],
-    source_digest: [u8; 32],
+/// Proof attached to a straight-line numeric closure Script.
+pub struct NumericClosureProfile {
     dispatches: u64,
 }
 
+/// Proof attached to a Script executed under the native delivery meter.
+pub struct RootedProfile;
+
+pub type VerifiedClosureScript<'a> = VerifiedScript<'a, NumericClosureProfile>;
+pub type VerifiedRootedScript<'a> = VerifiedScript<'a, RootedProfile>;
+pub type AuthorizedClosureScript<'v, 'a> = AuthorizedScript<'v, 'a, NumericClosureProfile>;
+pub type AuthorizedRootedScript<'v, 'a> = AuthorizedScript<'v, 'a, RootedProfile>;
+
+/// A verified portable Script and its profile-specific execution proof.
+pub struct VerifiedScript<'a, P> {
+    code: &'a [u8],
+    symbols: &'a [u8],
+    metadata: &'a [u8],
+    artifact_id: [u8; 32],
+    source_digest: [u8; 32],
+    profile_id: u16,
+    proof: P,
+}
+
 impl<'a> VerifiedClosureScript<'a> {
-    /// Verify under the trial's inclusive resource caps.
     pub fn verify(wire: &'a [u8]) -> Result<Self, Refusal> {
         Self::verify_with_limits(wire, MAX_VERIFIER_WORK, MAX_VERIFIER_SCRATCH)
             .map(|(script, _)| script)
     }
 
-    /// Run a fresh verification request under the requested, capped limits.
     pub fn verify_with_limits(
         wire: &'a [u8],
         work_limit: usize,
         scratch_limit: usize,
+    ) -> Result<(Self, VerificationUsage), Refusal> {
+        Self::verify_profile(
+            wire,
+            CLOSURE_PROFILE,
+            work_limit,
+            scratch_limit,
+            |code, count, budget| {
+                let (metadata, dispatches) = closures::closure_metadata(code, count, budget)?;
+                Ok((metadata, NumericClosureProfile { dispatches }))
+            },
+        )
+    }
+}
+
+impl<'a> VerifiedRootedScript<'a> {
+    pub fn verify(wire: &'a [u8]) -> Result<Self, Refusal> {
+        Self::verify_with_limits(wire, MAX_VERIFIER_WORK, MAX_VERIFIER_SCRATCH)
+            .map(|(script, _)| script)
+    }
+
+    pub fn verify_with_limits(
+        wire: &'a [u8],
+        work_limit: usize,
+        scratch_limit: usize,
+    ) -> Result<(Self, VerificationUsage), Refusal> {
+        Self::verify_profile(
+            wire,
+            ROOTED_PROFILE,
+            work_limit,
+            scratch_limit,
+            |code, count, budget| {
+                Ok((rooted::rooted_metadata(code, count, budget)?, RootedProfile))
+            },
+        )
+    }
+}
+
+impl<'a, P> VerifiedScript<'a, P> {
+    fn verify_profile(
+        wire: &'a [u8],
+        profile_id: u16,
+        work_limit: usize,
+        scratch_limit: usize,
+        reconstruct: impl FnOnce(&[u8], usize, &mut VerifierBudget) -> Result<(Vec<u8>, P), Refusal>,
     ) -> Result<(Self, VerificationUsage), Refusal> {
         let mut budget = VerifierBudget::new(work_limit, scratch_limit);
         let Envelope {
@@ -363,10 +424,10 @@ impl<'a> VerifiedClosureScript<'a> {
             metadata,
             digest_bytes,
             symbol_count,
-        } = Envelope::parse(wire, CLOSURE_PROFILE, &mut budget)?;
+        } = Envelope::parse(wire, profile_id, &mut budget)?;
         preflight_metadata(metadata, &mut budget)?;
-        let symbol_count = verify_closure_symbols(symbols, symbol_count, &mut budget)?;
-        let (expected, dispatches) = closures::closure_metadata(code, symbol_count, &mut budget)?;
+        let count = verify_closure_symbols(symbols, symbol_count, &mut budget)?;
+        let (expected, proof) = reconstruct(code, count, &mut budget)?;
         if !budget.equal(metadata, &expected)? {
             return Err(Refusal::Malformed);
         }
@@ -376,9 +437,11 @@ impl<'a> VerifiedClosureScript<'a> {
             Self {
                 code,
                 symbols,
+                metadata,
                 artifact_id,
                 source_digest,
-                dispatches,
+                profile_id,
+                proof,
             },
             budget.usage,
         ))
@@ -393,7 +456,7 @@ impl<'a> VerifiedClosureScript<'a> {
         &self,
         binding: &SourceBinding<'_>,
         request_source: &[u16],
-    ) -> Result<AuthorizedClosureScript<'_, 'a>, Refusal> {
+    ) -> Result<AuthorizedScript<'_, 'a, P>, Refusal> {
         if request_source.len() > MAX_SOURCE_UNITS || binding.source.len() > MAX_SOURCE_UNITS {
             return Err(Refusal::Limit);
         }
@@ -401,37 +464,68 @@ impl<'a> VerifiedClosureScript<'a> {
             || binding.context != TRUSTED_SCRIPT_CONTEXT
             || binding.entry != 0
             || request_source != binding.source
-            || closure_source_digest(binding.source)? != self.source_digest
+            || digest_source(self.profile_id, TRUSTED_SCRIPT_CONTEXT, binding.source)?
+                != self.source_digest
         {
             return Err(Refusal::Authority);
         }
-        Ok(AuthorizedClosureScript(self))
+        Ok(AuthorizedScript(self))
     }
 }
 
-/// A verified closure artifact admitted by the trusted root catalog.
-pub struct AuthorizedClosureScript<'verified, 'wire>(&'verified VerifiedClosureScript<'wire>);
+/// Execution requires a verified artifact and its trusted catalog binding.
+pub struct AuthorizedScript<'verified, 'wire, P>(&'verified VerifiedScript<'wire, P>);
+
+impl<'verified, 'wire, P> AuthorizedScript<'verified, 'wire, P> {
+    pub fn verified(&self) -> &'verified VerifiedScript<'wire, P> {
+        self.0
+    }
+
+    fn linked(&self, vm: &mut Interp) -> Result<Vec<u8>, crate::DeliveryError> {
+        let names = parse_symbols_checked(self.0.symbols).expect("verified symbol atom");
+        vm.relink_native_delivery(self.0.code, &names)
+    }
+}
 
 impl AuthorizedClosureScript<'_, '_> {
-    /// Relocate all verified entries and run root entry zero in the supplied VM.
-    /// The caller establishes trusted boot first.
+    /// Run the numeric Script under its statically established dispatch bound.
     pub fn run(&self, vm: &mut Interp) -> Result<RunOutcome, Refusal> {
-        let artifact = self.0;
         let limit = vm
             .dispatch_count()
-            .checked_add(artifact.dispatches)
+            .checked_add(self.0.proof.dispatches)
             .ok_or(Refusal::Limit)?;
-        let names = parse_symbols_checked(artifact.symbols).expect("verified symbol atom");
-        let linked = vm
-            .relink_native_delivery(artifact.code, &names)
-            .map_err(|_| Refusal::Authority)?;
+        let linked = self.linked(vm).map_err(|_| Refusal::Authority)?;
         Ok(vm.run_bounded(&linked, limit))
+    }
+}
+
+impl AuthorizedRootedScript<'_, '_> {
+    /// Execute through the ordinary native delivery boundary, including its job queue
+    /// and limits. The owner discards provisional state on a failed delivery.
+    pub fn run_delivery(
+        &self,
+        vm: &mut Interp,
+        limits: crate::DeliveryLimits,
+    ) -> Result<crate::DeliveryOutcome, crate::DeliveryError> {
+        let linked = self.linked(vm)?;
+        vm.run_native_delivery(linked.into(), limits)
     }
 }
 
 /// Derive canonical closure metadata for already compiled code and symbols.
 /// The loader independently verifies all the artifact's sections.
 pub fn compiled_closure_metadata(code: &[u8], symbols: &[u8]) -> Result<Vec<u8>, Refusal> {
+    let (count, mut budget) = compiler_symbol_count(code, symbols)?;
+    closures::closure_metadata(code, count, &mut budget).map(|(metadata, _)| metadata)
+}
+
+/// Derive the profile-3 tables for the ordinary strict Script compiler output.
+pub fn compiled_rooted_metadata(code: &[u8], symbols: &[u8]) -> Result<Vec<u8>, Refusal> {
+    let (count, mut budget) = compiler_symbol_count(code, symbols)?;
+    rooted::rooted_metadata(code, count, &mut budget)
+}
+
+fn compiler_symbol_count(code: &[u8], symbols: &[u8]) -> Result<(usize, VerifierBudget), Refusal> {
     if code.len() > MAX_CODE_BYTES || symbols.len() > MAX_SYMBOL_BYTES {
         return Err(Refusal::Limit);
     }
@@ -439,7 +533,7 @@ pub fn compiled_closure_metadata(code: &[u8], symbols: &[u8]) -> Result<Vec<u8>,
     let header = symbols.get(..2).ok_or(Refusal::Malformed)?;
     let count = usize::from(budget.read_u16(header, 0)?);
     let count = verify_closure_symbols(symbols, count, &mut budget)?;
-    closures::closure_metadata(code, count, &mut budget).map(|(metadata, _)| metadata)
+    Ok((count, budget))
 }
 
 fn verify_closure_symbols(
@@ -502,6 +596,11 @@ fn verify_closure_symbols(
         return Err(Refusal::Malformed);
     }
     Ok(count)
+}
+
+/// Digest the exact trusted-root Script source for the rooted delivery profile.
+pub fn rooted_source_digest(source: &[u16]) -> Result<[u8; 32], Refusal> {
+    digest_source(ROOTED_PROFILE, TRUSTED_SCRIPT_CONTEXT, source)
 }
 
 /// Digest the exact trusted-root Script source for the closure profile.

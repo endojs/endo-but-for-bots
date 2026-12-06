@@ -15,6 +15,7 @@ type Witness = {
 };
 type NativeRecipe = {
   requirements?: Record<string, Partial<Record<WitnessMode, string[]>>>;
+  cases?: Record<string, { observation?: { witness: string; evidence: string } }>;
   reverse_requirements?: Record<string, string[]>;
   activation?: 'planned';
   deferred_requirements?: Record<string, { pending: string }>;
@@ -86,7 +87,12 @@ export function retainedTraceNotes(root: string, id: string): string[] {
       return `native recipe: ${file}`;
     }),
     ...related.flatMap(({ file, data }) =>
-      (data.reverse_requirements?.[id] ?? []).map(name => `planned native case: ${file} (${name})`),
+      (data.reverse_requirements?.[id] ?? []).map(name => {
+        const observation = data.cases?.[name]?.observation;
+        return observation
+          ? `provisional native observation: ${name} (${observation.witness}, ${observation.evidence})`
+          : `planned native case: ${file} (${name})`;
+      }),
     ),
     ...related.flatMap(({ data }) => witnesses(data))
       .filter(({ ids }) => ids.includes(id))

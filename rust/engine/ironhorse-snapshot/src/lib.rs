@@ -22,6 +22,7 @@ mod mutable_map;
 mod stored_slots;
 
 pub mod atom;
+pub mod closure_checkpoint;
 pub mod format;
 pub mod image;
 pub mod machine;

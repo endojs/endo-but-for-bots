@@ -13,6 +13,10 @@ edition = "2021"
 [features]
 publication-test-hooks = []
 
+[[bin]]
+name = "ih_aot_rooted_restart"
+required-features = ["ironhorse-vm/consensus", "ironhorse-vm/native-view-harden"]
+
 [dependencies]
 rusqlite = { version = "0.31", features = ["bundled"] }
 ironhorse-snapshot = { path = "../../engine/ironhorse-snapshot" }

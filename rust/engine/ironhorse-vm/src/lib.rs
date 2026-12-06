@@ -79,7 +79,7 @@ pub use interp::{
     NATIVE_COLLECTION_MAX_ROWS, NATIVE_COLLECTION_MAX_SLOTS, TYPED_ARRAY_TYPES,
     VIEW_LENGTH_TRACKING,
 };
-pub use interp::{CompartmentEnvironment, DecodeError, Realm};
+pub use interp::{CompartmentEnvironment, DecodeError, Realm, StandaloneBodyBinding};
 pub use interp::{HEAVY_FRAME_COST, LIGHT_FRAME_COST, NATIVE_DEPTH_LIMIT};
 pub use meter::{Meter, MeterCheck, MeterState, COST_TABLE_VERSION};
 pub use module::{

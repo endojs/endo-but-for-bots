@@ -101,6 +101,8 @@ Scope indices are one-based and address live slots.
 Require the appropriate kind for every read, initialization and update.
 Before using compact symbol operands validate against the atom.
 EVAL_REFERENCE must be paired immediately with its matching load.
+Before GET_THIS_VARIABLE the operand beneath the private reference must be an ordinary
+receiver, which the VM can revise when resolving a call binding.
 Only a complete call quartet can be consumed by RUN_1.
 Frame markers cannot be duplicated, assigned, passed as arguments or used in arithmetic.
 Only forward branches are admitted.
@@ -111,11 +113,26 @@ operand categories, live scope kinds, initialization, and result readiness at jo
 Every instruction needs a reachable state in its entry.
 Ordinary values are merged as ordinary values regardless of dynamic type.
 Keep code construction and scope geometry out of open branch arms for the trial.
-Apply existing per-entry operand and scope caps and account for actual decoder, verifier
-and join work and intermediate storage under the packet's bounds.
+Cap lexical analysis depth at 32 entries including the root.
+A forward branch can span at most 127 bytes, which also bounds open branch edges.
+Apply existing per-entry operand and scope caps and account for decoder, verifier and join
+work and intermediate storage under the packet's bounds.
 
 Qualify exact ordinary seed and invocation through separate fresh producer and loader
 processes.
+The independent ordinary disassembly gives these entry controls.
+
+| Script | Start | End | Parent | Owned slots | Captures | Maximum operands | First capture |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Seed root | 0 | 215 | 65535 | 1 | 0 | 6 | 0 |
+| Factory | 26 | 139 | 0 | 5 | 0 | 3 | 0 |
+| Mutator | 57 | 74 | 1 | 0 | 1 | 2 | 0 |
+| Reader | 86 | 106 | 1 | 0 | 1 | 2 | 1 |
+| Invocation root | 0 | 366 | 65535 | 7 | 0 | 6 | 0 |
+
+Each seed capture names factory entry 1, local ordinal 1.
+The invocation has an empty capture table.
+
 In addition to the restart witness, exercise a branch into an operand, mismatched stack
 at a join, malformed call frame, incorrect capture source and a child range ending
 inside a nested operand.

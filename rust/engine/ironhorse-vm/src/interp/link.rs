@@ -2019,8 +2019,8 @@ impl Interp {
     /// may contain old rebind entries or exhaustion placeholders, or the
     /// forward table contains duplicate spellings. Store only names the
     /// artifact asks for. A length mismatch rules out a byte-level lookup.
-    fn first_relink_ids<'a>(
-        &self,
+    pub(crate) fn first_relink_ids<'a>(
+        stored_names: &[SymbolName],
         crank_names: &'a [SymbolName],
     ) -> std::collections::HashMap<&'a SymbolName, Option<u16>> {
         let mut ids: std::collections::HashMap<_, _> =
@@ -2031,7 +2031,7 @@ impl Interp {
         }
         let lengths: std::collections::HashSet<_> =
             ids.keys().map(|name| name.as_bytes().len()).collect();
-        for (position, stored) in self.symbol_names.iter().enumerate() {
+        for (position, stored) in stored_names.iter().enumerate() {
             #[cfg(all(test, feature = "deterministic-math"))]
             RELINK_WORK.with_borrow_mut(|work| work.historical_probes += 1);
             let len = stored.as_bytes().len();
@@ -2083,7 +2083,8 @@ impl Interp {
             self.prepare_pending_intrinsic_keys();
             return Ok(remapped);
         }
-        let first_positions = (!positional).then(|| self.first_relink_ids(crank_names));
+        let first_positions =
+            (!positional).then(|| Self::first_relink_ids(&self.symbol_names, crank_names));
         let mut novel_names = Vec::new();
         let mut novel_ids = std::collections::HashMap::new();
         let mut map: Vec<u16> = Vec::with_capacity(crank_names.len());

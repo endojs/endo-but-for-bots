@@ -81,7 +81,7 @@ mod natives;
 pub use natives::JsonSourceTree;
 mod persist;
 mod shared_persist;
-pub use persist::RestoreError;
+pub use persist::{RestoreError, StandaloneBodyBinding};
 mod restore;
 pub use restore::RestoreSession;
 mod property;
