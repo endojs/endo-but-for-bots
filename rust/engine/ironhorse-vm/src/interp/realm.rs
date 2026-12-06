@@ -57,6 +57,10 @@ pub struct CompartmentEnvironment {
     /// That walk ran on every computed key and cost about 10 us each
     /// (Thixotrope harness JOURNAL J-0190).
     pub(super) globals_caught_up_at: Option<(usize, usize, usize)>,
+    /// Shared snapshots can supply existing global properties separately from
+    /// binding history. Keep the positional linker for those environments so
+    /// it records history at the same point as before.
+    pub(super) may_have_unrecorded_global_properties: bool,
     pub(super) global_props: std::collections::HashMap<u16, crate::value::SlotIndex>,
     /// The compartment's `globalLexicals` (`fx_Compartment`,
     /// `xsModule.c:3030`), by interned key id.
@@ -113,6 +117,7 @@ impl CompartmentEnvironment {
             global_lexicals: Default::default(),
             binding_names: Default::default(),
             globals_caught_up_at: None,
+            may_have_unrecorded_global_properties: false,
             modules: Default::default(),
             source_compiler: None,
             shared_compiler: None,

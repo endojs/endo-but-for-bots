@@ -43,7 +43,15 @@ ARRAY_SOURCE_BOUNDARY_CASES = {
     "array_sources::constructor_reads_every_index",
     "array_sources::push_creates_ordinary_items",
 }
-ARRAY_SOURCE_CASES = ARRAY_SOURCE_BOUNDARY_CASES | {ARRAY_INDEX_CASE}
+PENDING_NAME_CASES = {
+    "interp::tests::pending_names_install_the_same_descriptors_as_a_full_link",
+    "interp::tests::restored_duplicate_trigger_still_installs_its_implicit_dependency",
+    "interp::tests::pending_names_repair_omitted_history_for_an_existing_ordinary_global",
+}
+PENDING_NAME_HELPERS = [f"{VM}/src/{path}" for path in (
+    "interp/link.rs", "interp/realm.rs", "interp/shared_persist.rs", "symbols.rs",
+)]
+ARRAY_SOURCE_CASES = ARRAY_SOURCE_BOUNDARY_CASES | PENDING_NAME_CASES | {ARRAY_INDEX_CASE}
 TYPED_SORT_EXTENTS = "value::dirty_tests::typed_sort_subrange_loads_and_dirties_only_covering_extents"
 TYPED_SORT_UNIT_PREFIX = "interp::natives::buffer::typed_sort_t1::typed_sort_t1_tests::"
 TYPED_SORT_UNIT_CASES = {
@@ -95,7 +103,7 @@ BOUNDARY_CASES = ARRAY_SOURCE_BOUNDARY_CASES | TYPED_SORT_BOUNDARY_CASES | {
     "matched_emit::matched_emit_margins_survive_sqlite_reopen",
     "relink_admission::a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation",
 }
-DELIVERY_CASES = BOUNDARY_CASES | TYPED_SORT_CASES | {
+DELIVERY_CASES = BOUNDARY_CASES | TYPED_SORT_CASES | PENDING_NAME_CASES | {
     ARRAY_INDEX_CASE,
     "interp::natives::array::sort_s1_tests::interruption_points",
     "interp::natives::array::sort_s1_tests::native_prices",
@@ -664,15 +672,16 @@ def audit_witnesses(recipe, mode):
                 if name in TYPED_SORT_UNIT_CASES:
                     expected["helpers"] = TYPED_SORT_UNIT_HELPERS
                 require(witness == expected, f"{name}: T1 unit configuration changed")
-            if name == ARRAY_INDEX_CASE:
+            if name == ARRAY_INDEX_CASE or name in PENDING_NAME_CASES:
+                helpers = PENDING_NAME_HELPERS if name in PENDING_NAME_CASES else [f"{VM}/src/interp/property.rs"]
                 require(witness == {
                     "case": name, "kind": "lib", "cwd": "rust/engine",
                     "source": f"{VM}/src/interp/tests.rs",
-                    "helpers": [f"{VM}/src/interp/property.rs"],
+                    "helpers": helpers,
                     "target_source": f"{VM}/src/lib.rs", "manifest": "rust/engine/Cargo.toml",
                     "lock": "rust/engine/Cargo.lock", "package": "ironhorse-vm",
                     "features": ["consensus", "native-view-harden"], "suite": "ironhorse_vm",
-                }, f"{name}: Array index classification configuration changed")
+                }, f"{name}: Array source configuration changed")
             if witness["package"] == "ironhorse-vm":
                 require(witness["features"] == ["consensus", "native-view-harden"],
                         f"{name}: VM delivery configuration changed")

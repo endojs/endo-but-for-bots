@@ -1535,6 +1535,148 @@ fn compiler_registry_is_host_owned_and_weak() {
 }
 
 #[test]
+fn pending_names_install_the_same_descriptors_as_a_full_link() {
+    let (code, symbols) = ironhorse_compile::compile_atoms(
+        r#"JSON.parse('{"irrelevant":0,"map":0,"all":0,"PI":0,"byteLength":0}'); 0"#,
+    )
+    .unwrap();
+    let names = crate::parse_symbols(&symbols);
+    let runtime_with_pending_names = || {
+        let mut vm = Interp::new();
+        vm.link_intrinsics(&names);
+        let outcome = vm.run(&code);
+        assert!(outcome.completed, "{:?}", outcome.halt);
+        vm
+    };
+    let mut runtime = runtime_with_pending_names();
+    let floor = runtime.installed_names_len;
+    for name in ["irrelevant", "map", "all", "PI", "byteLength"] {
+        assert!(
+            usize::from(*runtime.symbol_ids.get(name).unwrap()) > floor,
+            "{name}"
+        );
+    }
+    let map_id = *runtime.symbol_ids.get("map").unwrap();
+    assert!(runtime
+        .ordinary_get_own_descriptor(runtime.array_proto, map_id)
+        .is_none());
+    assert!(!runtime.symbol_ids.contains_key("resolve"));
+
+    // Bulk link supplies the same names up front. In both realms inspect the
+    // ordinary own slots directly so lazy lookup cannot install a missing
+    // descriptor and hide an omission in the pending path.
+    let mut bulk = Interp::new();
+    let mut bulk_names = names.clone();
+    bulk_names.extend(["irrelevant", "map", "all", "PI", "byteLength"].map(SymbolName::from));
+    bulk.link_intrinsics(&bulk_names);
+    let raw = runtime.meter.raw();
+    runtime.install_pending_intrinsics();
+    assert_eq!(runtime.meter.raw(), raw);
+    let irrelevant_id = *runtime.symbol_ids.get("irrelevant").unwrap();
+    assert!(usize::from(irrelevant_id) <= runtime.installed_names_len);
+    assert!(!runtime.environment.binding_names.contains(&irrelevant_id));
+
+    // Run the positional installer on the same suffix. It must allocate
+    // exactly the same name ids and advance the floor by the same amount.
+    let mut positional = runtime_with_pending_names();
+    positional.environment.may_have_unrecorded_global_properties = true;
+    positional.install_pending_intrinsics();
+    assert_eq!(
+        positional.program_symbol_names(),
+        runtime.program_symbol_names()
+    );
+    assert_eq!(positional.installed_names_len, runtime.installed_names_len);
+    assert_eq!(positional.meter.raw(), raw);
+
+    for (holder, key) in [
+        ("Array.prototype", "map"),
+        ("Promise", "all"),
+        ("Promise", "resolve"),
+        ("Math", "PI"),
+        ("ArrayBuffer.prototype", "byteLength"),
+    ] {
+        let descriptor = |vm: &Interp| {
+            let owner = if let Some(ctor) = holder.strip_suffix(".prototype") {
+                vm.intrinsic_prototype(ctor)
+            } else {
+                vm.intrinsics[holder]
+            };
+            vm.ordinary_get_own_descriptor(owner, *vm.symbol_ids.get(key).unwrap())
+                .unwrap_or_else(|| panic!("missing {holder}.{key}"))
+        };
+        let actual = descriptor(&runtime);
+        for (route, vm) in [("full", &bulk), ("positional", &positional)] {
+            let expected = descriptor(vm);
+            assert_eq!(
+                (actual.value, actual.get, actual.set),
+                (expected.value, expected.get, expected.set),
+                "{route}: {holder}.{key}"
+            );
+            assert_eq!(
+                (actual.writable, actual.enumerable, actual.configurable),
+                (
+                    expected.writable,
+                    expected.enumerable,
+                    expected.configurable
+                ),
+                "{route}: {holder}.{key}"
+            );
+        }
+    }
+}
+
+#[test]
+fn restored_duplicate_trigger_still_installs_its_implicit_dependency() {
+    let mut machine = Interp::new();
+    machine.link_intrinsics(&[]);
+    let first = machine.intern_static_key_unmetered("all");
+    let mut names = machine.program_symbol_names().to_vec();
+    names.push("all".into());
+    let slots = std::mem::take(&mut machine.slots);
+    let chunks = std::mem::take(&mut machine.chunks);
+    let meter = machine.meter_state();
+    machine
+        .restore_snapshot_state(slots, chunks, vec![], names, meter)
+        .unwrap();
+    assert!(machine.restore_installed_names_floor(u32::from(first)));
+    assert_eq!(machine.symbol_ids.get("all"), Some(&first));
+    assert!(!machine.symbol_ids.contains_key("resolve"));
+
+    // The second spelling triggers dependency expansion even though only
+    // the first spelling can name Promise.all's actual property slot.
+    machine.install_pending_intrinsics();
+    let resolve = *machine.symbol_ids.get("resolve").unwrap();
+    let promise = machine.intrinsics["Promise"];
+    assert!(machine
+        .ordinary_get_own_descriptor(promise, resolve)
+        .is_some());
+    assert!(machine
+        .ordinary_get_own_descriptor(promise, first)
+        .is_none());
+}
+
+#[test]
+fn pending_names_repair_omitted_history_for_an_existing_ordinary_global() {
+    let mut machine = Interp::new_shared_realm_machine();
+    let floor = machine.installed_names_len;
+    let key = machine.intern_key_unmetered("ordinaryGlobal").unwrap();
+    let property = machine.create_global_property(key, (Kind::Integer, Payload::Integer(42)));
+    let mut snapshot = machine.shared_machine_snapshot().unwrap();
+    snapshot.environments[0]
+        .binding_names
+        .retain(|&id| id != key);
+    machine.restore_shared_machine(Some(snapshot)).unwrap();
+    assert_eq!(machine.environment.global_props.get(&key), Some(&property));
+    assert!(!machine.environment.binding_names.contains(&key));
+    assert_eq!(machine.installed_names_len, floor);
+
+    machine.install_pending_intrinsics();
+    assert!(machine.environment.binding_names.contains(&key));
+    assert_eq!(machine.environment.global_props.get(&key), Some(&property));
+    assert_eq!(machine.slots.get(property).value, Payload::Integer(42));
+}
+
+#[test]
 fn a_failed_pending_global_install_remains_retryable() {
     let mut interp = Interp::new();
     interp.link_intrinsics(&[]);

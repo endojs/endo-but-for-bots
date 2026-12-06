@@ -131,7 +131,6 @@
     "rust/engine/ironhorse-vm/src/side_tables.rs": "51ca218919c7238b0eadc42e426fd33f068a72b3",
     "rust/engine/ironhorse-vm/src/snapshot_api.rs": "62561fa634660aa4e66d9b4a1133d857879b6d34",
     "rust/engine/ironhorse-vm/src/source_scan.rs": "75521b2704d04bc48b29531e4575a82cbaecd9fc",
-    "rust/engine/ironhorse-vm/src/symbols.rs": "7d476353da487bc47b3fb6da792e7b498b59da20",
     "rust/engine/xs-oracle/Cargo.toml": "9144fb6bfb35dfdde666897a4c935dd78e1fd6be",
     "rust/engine/xs-oracle/build.rs": "3cd74514f1e55849218bb1739099589a472bc353",
     "rust/engine/xs-oracle/csrc/xs_shim.c": "ed167a31a9e07033980196bcf511a7ec9f215575",
@@ -1396,6 +1395,7 @@
         "IH-AOT-IDENTITY-1",
         "IH-AOT-RESTORE-1",
         "IH-AOT-VERIFY-1",
+        "IH-ARR-SOURCE-1",
         "IH-RSM-FRAME-1",
         "IH-RSM-HOME-1"
       ]
@@ -1433,6 +1433,7 @@
         "IH-ACC-PROFILE-1",
         "IH-AOT-AUTHORITY-1",
         "IH-AOT-RESTORE-1",
+        "IH-ARR-SOURCE-1",
         "IH-DLV-IDENTITY-1",
         "IH-DLV-ROLLBACK-1",
         "IH-MAP-ITER-1",
@@ -1585,6 +1586,14 @@
         "IH-MAP-PUBLISH-1",
         "IH-WAKE-ACCOUNTING-1",
         "IH-WAKE-QUIET-1"
+      ]
+    },
+    "rust/engine/ironhorse-vm/src/symbols.rs": {
+      "baseline_blob": "7d476353da487bc47b3fb6da792e7b498b59da20",
+      "owner": "ironhorse-vm",
+      "requirements": [
+        "IH-ARR-SOURCE-1",
+        "IH-DLV-WORK-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/trial_map.rs": {

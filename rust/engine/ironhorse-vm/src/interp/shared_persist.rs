@@ -486,8 +486,12 @@ impl Interp {
             let mut prop = self.slots.get(global).next;
             while !prop.is_null() {
                 let slot = self.slots.get(prop);
-                if slot.id != 0 && env.global_props.insert(slot.id, prop).is_some() {
-                    return Err(refuse("duplicate global property"));
+                if slot.id != 0 {
+                    if env.global_props.insert(slot.id, prop).is_some() {
+                        return Err(refuse("duplicate global property"));
+                    }
+                    env.may_have_unrecorded_global_properties |=
+                        !env.binding_names.contains(&slot.id);
                 }
                 prop = slot.next;
             }

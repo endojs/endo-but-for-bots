@@ -19,8 +19,20 @@
 
 pub use ironhorse_text::SymbolName;
 
-#[derive(Clone, Default)]
-pub(crate) struct SymbolIds(std::collections::HashMap<SymbolName, u16>);
+#[derive(Clone)]
+pub(crate) struct SymbolIds {
+    ids: std::collections::HashMap<SymbolName, u16>,
+    positional: bool,
+}
+
+impl Default for SymbolIds {
+    fn default() -> Self {
+        Self {
+            ids: Default::default(),
+            positional: true,
+        }
+    }
+}
 
 /// A name [`SymbolIds`] can look up. Text whose encoding is its UTF-8 is
 /// looked up by those bytes, without building a [`SymbolName`].
@@ -57,19 +69,31 @@ impl SymbolIds {
     // included (`benches/stack_height.py`).
     #[inline(never)]
     pub fn get(&self, name: impl SymbolKey) -> Option<&u16> {
-        name.find_in(&self.0)
+        name.find_in(&self.ids)
     }
     pub fn contains_key(&self, name: impl SymbolKey) -> bool {
         self.get(name).is_some()
     }
     pub fn insert(&mut self, name: impl Into<SymbolName>, id: u16) -> Option<u16> {
-        self.0.insert(name.into(), id)
+        let previous = self.ids.insert(name.into(), id);
+        self.positional &= previous.is_none_or(|previous| previous == id);
+        previous
     }
-    pub fn entry(
-        &mut self,
-        name: SymbolName,
-    ) -> std::collections::hash_map::Entry<'_, SymbolName, u16> {
-        self.0.entry(name)
+
+    pub fn bind(&mut self, names: &[SymbolName]) {
+        self.positional = true;
+        for (index, name) in names.iter().enumerate() {
+            let id = (index + 1) as u16;
+            let first = self.ids.entry(name.clone()).or_insert(id);
+            self.positional &= *first == id && id != 0;
+        }
+        self.positional &= self.ids.len() == names.len();
+    }
+
+    /// Whether the reverse map identifies every table entry by its position.
+    /// Duplicate spellings in imported tables retain their first id.
+    pub fn is_positional(&self) -> bool {
+        self.positional
     }
 }
 

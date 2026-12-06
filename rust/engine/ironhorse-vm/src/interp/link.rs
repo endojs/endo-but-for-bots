@@ -66,10 +66,7 @@ impl Interp {
         // matching the compiler's numbering), so a native built-in can relink
         // a well-known property name (`message`, `name`, …) to the id the
         // compiler assigned it in this program.
-        for (k, name) in names.iter().enumerate() {
-            let id = (k + 1) as u16;
-            self.symbol_ids.entry(name.clone()).or_insert(id);
-        }
+        self.symbol_ids.bind(names);
     }
 
     /// Fill any special-name id cache (`length_id`/`name_id`/… and the RegExp
@@ -178,7 +175,7 @@ impl Interp {
         self.install_standard_globals();
         let names = self.symbol_names.clone();
         self.install_named_intrinsic_bindings(
-            &names,
+            Some(&names),
             0,
             true,
             |_| true,
@@ -187,12 +184,24 @@ impl Interp {
     }
 
     /// Reify boot-default properties used implicitly by newly linked natives.
-    /// Inspect only the pending suffix so aligned relinks remain constant-time.
-    fn intern_intrinsic_dependencies(&mut self, names: &[SymbolName]) {
-        let names_method = |method: &str| names.iter().any(|name| name.as_str() == Some(method));
+    /// Only triggers spelled in this pass count. A dependency may append a
+    /// name, so pin the end before interning any of them.
+    fn intern_intrinsic_dependencies(
+        &mut self,
+        names: Option<&[SymbolName]>,
+        start: usize,
+        end: usize,
+    ) {
+        let names_method = |vm: &Self, method: &str| match names {
+            Some(names) => names.iter().any(|name| name.as_str() == Some(method)),
+            None => vm.symbol_ids.get(method).is_some_and(|&id| {
+                let id = usize::from(id);
+                start < id && id <= end
+            }),
+        };
         if ["slice", "concat", "map", "filter"]
             .iter()
-            .any(|name| names_method(name))
+            .any(|name| names_method(self, name))
         {
             self.intern_static_key_unmetered("constructor");
         }
@@ -208,7 +217,7 @@ impl Interp {
             "isDisjointFrom",
         ]
         .iter()
-        .any(|name| names_method(name))
+        .any(|name| names_method(self, name))
         {
             for name in ["size", "has", "keys", "next", "value", "done"] {
                 self.intern_static_key_unmetered(name);
@@ -216,17 +225,20 @@ impl Interp {
         }
         if ["all", "allSettled", "race", "any"]
             .iter()
-            .any(|name| names_method(name))
+            .any(|name| names_method(self, name))
         {
             for name in ["resolve", "then", "next", "value", "done", "constructor"] {
                 self.intern_static_key_unmetered(name);
             }
         }
-        if ["catch", "finally"].iter().any(|name| names_method(name)) {
+        if ["catch", "finally"]
+            .iter()
+            .any(|name| names_method(self, name))
+        {
             self.intern_static_key_unmetered("then");
             self.intern_static_key_unmetered("constructor");
         }
-        if names_method("resolve") {
+        if names_method(self, "resolve") {
             self.intern_static_key_unmetered("constructor");
             self.intern_static_key_unmetered("then");
         }
@@ -312,7 +324,10 @@ impl Interp {
     /// This roster is engine-bounded. Do not scan or clone the guest-growing
     /// `symbol_names` table here: computed property operations invoke catch-up,
     /// and a full scan per novel ordinary key would make that path quadratic.
-    fn missing_environment_global_bindings(&self) -> Vec<(u16, SymbolName)> {
+    fn missing_environment_global_bindings(
+        &self,
+        keep: impl Fn(u16) -> bool,
+    ) -> Vec<(u16, SymbolName)> {
         let mut missing: Vec<_> = self
             .intrinsics
             .keys()
@@ -320,13 +335,13 @@ impl Interp {
                 self.symbol_ids
                     .get(*name)
                     .copied()
-                    .filter(|id| !self.environment.binding_names.contains(id))
+                    .filter(|id| keep(*id) && !self.environment.binding_names.contains(id))
                     .map(|id| (id, SymbolName::from(*name)))
             })
             .collect();
         for name in ["undefined", "NaN", "Infinity", "globalThis"] {
             if let Some(&id) = self.symbol_ids.get(name) {
-                if !self.environment.binding_names.contains(&id) {
+                if keep(id) && !self.environment.binding_names.contains(&id) {
                     missing.push((id, name.into()));
                 }
             }
@@ -374,7 +389,7 @@ impl Interp {
         full: bool,
         keep: impl Fn(u16) -> bool,
     ) {
-        self.install_named_intrinsic_bindings(names, names_start, full, &keep, &keep);
+        self.install_named_intrinsic_bindings(Some(names), names_start, full, &keep, &keep);
     }
 
     /// [`Self::install_intrinsic_bindings`], where `named` admits the ids a
@@ -383,9 +398,11 @@ impl Interp {
     /// that whole surface at once, a convenience for programs that reflect on
     /// it by runtime strings; the link pass interns every standard global's
     /// name for its binding, and that alone must not count as naming them.
-    pub(super) fn install_named_intrinsic_bindings(
+    /// Without an explicit list, `names_start` begins a positional suffix and
+    /// the current environment has binding history for every existing global.
+    fn install_named_intrinsic_bindings(
         &mut self,
-        names: &[SymbolName],
+        names: Option<&[SymbolName]>,
         names_start: usize,
         full: bool,
         keep: impl Fn(u16) -> bool,
@@ -398,31 +415,31 @@ impl Interp {
         // can introduce catch/finally without ever spelling their implicit
         // `then` lookup, just as a fresh realm can.
         let before = self.symbol_names.len();
-        self.intern_intrinsic_dependencies(names);
-        let expanded;
-        let names = if self.symbol_names.len() == before {
-            names
-        } else {
-            expanded = names
-                .iter()
-                .chain(self.symbol_names[before..].iter())
-                .cloned()
-                .collect::<Vec<_>>();
-            &expanded
-        };
+        self.intern_intrinsic_dependencies(names, names_start, before);
+        let after = self.symbol_names.len();
 
-        // Consider exactly this suffix, retaining its absolute realm offset.
-        // Names interned during installation remain above the new floor.
-        // Copying/scanning the preceding names per runtime key was quadratic.
-        self.installed_names_len = names_start + names.len();
-        for name in names.iter() {
-            let Some(&id) = self.symbol_ids.get(name) else {
-                continue;
-            };
-            if !keep(id) {
-                continue;
+        // Dependencies just interned belong to this pass. Names interned
+        // further down during surface installation stay above the new floor.
+        if let Some(names) = names {
+            self.installed_names_len = names_start + names.len() + (after - before);
+            let appended = self.symbol_names[before..after].to_vec();
+            for name in names.iter().chain(&appended) {
+                if let Some(&id) = self.symbol_ids.get(name) {
+                    if keep(id) {
+                        self.install_global_intrinsic_binding(name, id);
+                    }
+                }
             }
-            self.install_global_intrinsic_binding(name, id);
+        } else {
+            self.installed_names_len = after;
+            // Ordinary names can neither add a standard binding nor repair
+            // its history in an environment whose property index is recorded.
+            // Consider only the standard globals, in their original ID order.
+            for (id, name) in
+                self.missing_environment_global_bindings(|id| keep(id) && usize::from(id) <= after)
+            {
+                self.install_global_intrinsic_binding(&name, id);
+            }
         }
         // The seven ES2025 "new Set methods" reach the ARGUMENT's `has`/`keys`
         // members and (through the returned iterator) `next` via `GetSetRecord`,
@@ -1550,11 +1567,21 @@ impl Interp {
         if self.symbol_names.len() > self.installed_names_len {
             let floor = self.installed_names_len;
             let installing = self.installing_intrinsics;
-            let names = self.symbol_names[floor..].to_vec();
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                self.install_intrinsic_bindings(&names, floor, false, move |id| {
-                    (id as usize) > floor
-                });
+                let keep = |id| usize::from(id) > floor;
+                // Imported tables can repeat a spelling after its canonical
+                // ID, and imported global indexes can contain properties
+                // outside their recorded history. Keep the positional scan
+                // for those cases, including their allocation order.
+                if !self.symbol_ids.is_positional()
+                    || self.environment.may_have_unrecorded_global_properties
+                    || self.id_space_exhausted
+                {
+                    let names = self.symbol_names[floor..].to_vec();
+                    self.install_intrinsic_bindings(&names, floor, false, keep);
+                } else {
+                    self.install_named_intrinsic_bindings(None, floor, false, keep, keep);
+                }
             }));
             if let Err(payload) = result {
                 // A host ceiling can abort a create-only pass. Leave the
@@ -1574,7 +1601,7 @@ impl Interp {
         if self.environment.globals_caught_up_at == Some(sizes) {
             return;
         }
-        let missing = self.missing_environment_global_bindings();
+        let missing = self.missing_environment_global_bindings(|_| true);
         if missing.is_empty() {
             self.environment.globals_caught_up_at = Some(sizes);
             return;
