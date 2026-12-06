@@ -31,8 +31,12 @@ use std::{
     rc::Rc,
 };
 
+#[path = "ih_aot_combined_restart/closure.rs"]
+mod closure;
 #[path = "ih_aot_combined_restart/indexed.rs"]
 mod indexed;
+#[path = "ih_aot_combined_restart/scale_seed.rs"]
+mod scale_seed;
 
 const MAPPED: [&str; 2] = ["child", "homeProbe"];
 const DRIVERS: [&str; 7] = [
@@ -45,6 +49,7 @@ const DRIVERS: [&str; 7] = [
     "mappedReopen",
 ];
 const PROFILE: &str = "IH-AOT-NATIVE-COMBINED-SQLITE-1";
+const USAGE: &str = "usage: ih_aot_combined_restart DB ATOMS BRANCH BEGIN END BINDING_SHA [EXACT_FUEL|grouped|staged SHORT_FUEL [EXACT_FUEL]|indexed BINDING_SHA [EXACT_FUEL]|indexed-closure BINDING_SHA SIZE [objects FILL_BINDING_SHA]]";
 const RECORDS: usize = 5;
 const BYTES: usize = 64;
 
@@ -668,7 +673,18 @@ fn base_profile(domain: &str, catalog: &NativeChildCatalog) -> Sha256 {
 
 fn run(db: &Path, directory: &Path, rest: &[OsString]) {
     let [branch, begin, end, trust, retry @ ..] = rest else {
-        panic!("usage: ih_aot_combined_restart DB ATOMS BRANCH BEGIN END BINDING_SHA [EXACT_FUEL|grouped|staged SHORT_FUEL [EXACT_FUEL]|indexed BINDING_SHA [EXACT_FUEL]]");
+        panic!("{USAGE}");
+    };
+    let (closure, retry) = match retry {
+        [mode, binding, size, options @ ..] if mode == "indexed-closure" => {
+            let object_trust = match options {
+                [] => None,
+                [shape, trust] if shape == "objects" => Some(trust.to_str().unwrap()),
+                _ => panic!("{USAGE}"),
+            };
+            (Some((binding, size, object_trust)), &[][..])
+        }
+        _ => (None, retry),
     };
     let (indexed, retry) = match retry {
         [mode, binding, exact @ ..] if mode == "indexed" => (Some((binding, exact)), &[][..]),
@@ -682,7 +698,14 @@ fn run(db: &Path, directory: &Path, rest: &[OsString]) {
     };
     let begin: usize = begin.to_str().unwrap().parse().unwrap();
     let end: usize = end.to_str().unwrap().parse().unwrap();
-    assert!(begin <= end && end <= if indexed.is_some() { indexed::END } else { 6 });
+    let limit = if closure.is_some() {
+        closure::END
+    } else if indexed.is_some() {
+        indexed::END
+    } else {
+        6
+    };
+    assert!(begin <= end && end <= limit);
     let fuel = |argument: &OsString| argument.to_str().unwrap().parse::<u64>().unwrap();
     let trial = match retry {
         [] => Trial::Ordinary(None),
@@ -762,6 +785,29 @@ fn run(db: &Path, directory: &Path, rest: &[OsString]) {
         })
         .collect();
     let drivers = authorize_roots(&verified, root_sources);
+    if let Some((trust, size, object_trust)) = closure {
+        println!(
+            "closure mapped-artifact eager={} bytes={}",
+            MAPPED[1],
+            mapped[1].wire.len(),
+        );
+        closure::run(
+            closure::Run {
+                db,
+                directory,
+                trust: trust.to_str().unwrap(),
+                object_trust,
+                size: size.to_str().unwrap().parse().unwrap(),
+                begin,
+                end,
+            },
+            &mut remaining,
+            budget,
+            catalog,
+            &child,
+        );
+        return;
+    }
     if let Some((trust, exact)) = indexed {
         let exact = match exact {
             [] => None,
@@ -874,7 +920,7 @@ fn run(db: &Path, directory: &Path, rest: &[OsString]) {
 fn main() {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let [_, _, ..] = &args[..] else {
-        panic!("usage: ih_aot_combined_restart DB ATOMS BRANCH BEGIN END BINDING_SHA [EXACT_FUEL|grouped|staged SHORT_FUEL [EXACT_FUEL]|indexed BINDING_SHA [EXACT_FUEL]]");
+        panic!("{USAGE}");
     };
     std::thread::Builder::new()
         .stack_size(ironhorse_vm::NATIVE_STACK_BYTES)

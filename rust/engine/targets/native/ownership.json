@@ -2085,6 +2085,22 @@
         "IH-WAKE-ACCOUNTING-1",
         "IH-WAKE-QUIET-1"
       ]
+    },
+    "rust/endo/ironhorse-store-sqlite/src/bin/ih_aot_combined_restart/closure.rs": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-HOME-1"
+      ]
+    },
+    "rust/endo/ironhorse-store-sqlite/src/bin/ih_aot_combined_restart/scale_seed.rs": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-HOME-1"
+      ]
     }
   },
   "review_paths": {
@@ -4217,6 +4233,42 @@
       "scope": "retained-review"
     },
     "rust/engine/targets/native/fixtures/native-aot-indexed-closure-objects/inputs.json": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-HOME-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/evidence/m5/indexed-closure.md": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-HOME-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/fixtures/native-aot-indexed-closure-objects/run.py": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-HOME-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/fixtures/native-aot-indexed-closure-objects/store_shape.py": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-HOME-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/fixtures/native-aot-indexed-closure/run.py": {
       "owner": "IronHorse M5 review",
       "requirements": [
         "IH-AOT-RESTORE-1",

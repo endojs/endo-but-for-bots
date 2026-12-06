@@ -315,7 +315,12 @@ fn measure<S>(
     counts.map(|counts| counts(&*store.borrow()))
 }
 
-fn report_reads(phase: &str, frontier: usize, start: TrialReadCounts, end: TrialReadCounts) {
+pub(super) fn report_reads(
+    phase: &str,
+    frontier: usize,
+    start: TrialReadCounts,
+    end: TrialReadCounts,
+) {
     println!(
         "indexed {phase} frontier={frontier} header_rows={} key_reads={} rows={} slot_records={} slot_pages={} chunk_extents={} logical_bytes={}",
         end.header_rows - start.header_rows,

@@ -299,6 +299,14 @@ The trial uses a fresh M6P1 SQLite history with its own profile digest.
 The offline numeric Map conversion remains tied to its historical schema 38 reader.
 [Indexed child contract](../../../spec/registries/native-aot-indexed-child.md)
 
+The same compiler-free witness accepts `indexed-closure BINDING_SHA SIZE` for
+a closure-valued Map and `objects OBJECT_FILL_SHA` as the additional fixture arguments
+for distinct object values. The profile digest binds the size, filler programs, fill
+limits and shape. The object fixture uses a three-million-slot ceiling so its million
+entries can each own a property slot. The indexed SQLite format already accepts up to
+sixteen million slots. These are test driver selections for freshly seeded stores.
+[Closure-valued point criteria](../../../spec/registries/native-aot-indexed-child.md#closure-valued-point)
+
 ## Observation and build tooling
 
 - `668b5b173`, `d9c6162f3`, `6a52af6b3` and `a6b0e7d0e` establish

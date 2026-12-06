@@ -234,7 +234,11 @@
       "areas": [
         "indexed_closure"
       ],
-      "baseline": "missing"
+      "baseline": "missing",
+      "observation": {
+        "witness": "targets/native/fixtures/native-aot-indexed-closure-objects/run.py",
+        "evidence": "targets/native/evidence/m5/indexed-closure.md"
+      }
     }
   },
   "reverse_requirements": {
@@ -555,13 +559,21 @@
       "targets/native/fixtures/native-aot-indexed-child/run.py"
     ],
     "indexed_closure": [
+      "../endo/ironhorse-store-sqlite/src/bin/ih_aot_combined_restart.rs",
+      "../endo/ironhorse-store-sqlite/src/bin/ih_aot_combined_restart/closure.rs",
+      "../endo/ironhorse-store-sqlite/src/bin/ih_aot_combined_restart/indexed.rs",
+      "../endo/ironhorse-store-sqlite/src/bin/ih_aot_combined_restart/scale_seed.rs",
       "spec/registries/native-aot-indexed-child.md",
+      "targets/native/evidence/m5/indexed-closure.md",
       "targets/native/fixtures/native-aot-indexed-closure-objects/bindings.sha256",
       "targets/native/fixtures/native-aot-indexed-closure-objects/expected.json",
       "targets/native/fixtures/native-aot-indexed-closure-objects/inputs.json",
+      "targets/native/fixtures/native-aot-indexed-closure-objects/run.py",
+      "targets/native/fixtures/native-aot-indexed-closure-objects/store_shape.py",
       "targets/native/fixtures/native-aot-indexed-closure/bindings.sha256",
       "targets/native/fixtures/native-aot-indexed-closure/expected.json",
-      "targets/native/fixtures/native-aot-indexed-closure/inputs.json"
+      "targets/native/fixtures/native-aot-indexed-closure/inputs.json",
+      "targets/native/fixtures/native-aot-indexed-closure/run.py"
     ]
   },
   "reverse_areas": {
