@@ -1,5 +1,8 @@
 # PigIron spec graph
 
+See the [roadmap](ROADMAP.md) for current progress, verified milestones, open gaps and
+the proposed order of work.
+
 PigIron is a proposed Rust engine for deterministic, metered Hardened JavaScript.
 A program should be able to create a closure, give it to another compartment, reach quiescence,
 and call that same closure after a process restart.
