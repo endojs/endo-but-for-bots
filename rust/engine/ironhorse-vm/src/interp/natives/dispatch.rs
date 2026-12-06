@@ -1170,9 +1170,11 @@ impl Interp {
         let iterator_id = self
             .well_known_symbol_property_id("iterator")
             .expect("well-known iterator symbol");
-        let using_iterator = self.mop_get(code, source, iterator_id, source_slot)?;
+        let using_iterator =
+            self.typed_array_iterator_get(code, source, iterator_id, source_slot)?;
         if !matches!(using_iterator.kind, Kind::Undefined | Kind::Null) {
-            let values = self.iterable_method_to_list(code, source_slot, using_iterator)?;
+            let values =
+                self.typed_array_iterable_method_to_list(code, source_slot, using_iterator)?;
             let list = self.array_from_slots(&values);
             let Payload::Reference(list_ref) = list.value else {
                 unreachable!("array_from_slots returns an Array")

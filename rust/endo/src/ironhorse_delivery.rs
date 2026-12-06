@@ -170,6 +170,7 @@ enum StandaloneSchedule {
     SortS1,
     TypedSortT1,
     CombinedDiscovery,
+    CombinedLookup,
 }
 
 impl StandaloneSchedule {
@@ -178,11 +179,14 @@ impl StandaloneSchedule {
         const TYPED: &[u8] = include_bytes!("../../engine/spec/registries/native-typed-sort-t1.md");
         const DISCOVERY: &[u8] =
             include_bytes!("../../engine/spec/registries/native-combined-discovery-trial.md");
+        const LOOKUP: &[u8] =
+            include_bytes!("../../engine/spec/registries/native-iterator-lookup-trial.md");
         match self {
             Self::Baseline => None,
             Self::SortS1 => Some(("IH-M3-S1", &[ARRAY])),
             Self::TypedSortT1 => Some(("IH-M3-T1", &[TYPED])),
             Self::CombinedDiscovery => Some(("IH-M3-S1-T1-D1", &[ARRAY, TYPED, DISCOVERY])),
+            Self::CombinedLookup => Some(("IH-M3-S1-T1-D2", &[ARRAY, TYPED, DISCOVERY, LOOKUP])),
         }
     }
 }
@@ -232,6 +236,17 @@ impl Program {
             env!("IH_M3_SCHEDULE"),
             None,
             StandaloneSchedule::CombinedDiscovery,
+        )
+    }
+
+    /// Compile the combined native catalog with checked ordinary iterator method lookup.
+    pub fn compile_combined_lookup(scripts: &[(&str, &str)], tag: u32) -> Result<Self, Error> {
+        Self::compile_profile(
+            scripts,
+            tag,
+            env!("IH_M3_SCHEDULE"),
+            None,
+            StandaloneSchedule::CombinedLookup,
         )
     }
 
@@ -656,6 +671,9 @@ fn execute_script(
                 }
                 StandaloneSchedule::CombinedDiscovery => {
                     vm.run_combined_delivery_controlled(code.into(), limits, control)
+                }
+                StandaloneSchedule::CombinedLookup => {
+                    vm.run_combined_lookup_delivery_controlled(code.into(), limits, control)
                 }
             })
     };

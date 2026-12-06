@@ -108,13 +108,12 @@ impl Interp {
                 }
             }
         };
-        self.iterable_method_to_list_inner(code, items, iterator_method)
+        self.iterable_method_to_list_inner(code, items, iterator_method, false)
     }
 
-    /// `IteratorToList(GetIteratorFromMethod(items, method))`, for a caller
-    /// that has already read `items[@@iterator]` (once, as the specification
-    /// does) and decided to iterate.
-    pub(super) fn iterable_method_to_list(
+    /// `IteratorToList(GetIteratorFromMethod(items, method))` for the
+    /// TypedArray constructor that has already read `items[@@iterator]`.
+    pub(super) fn typed_array_iterable_method_to_list(
         &mut self,
         code: &[u8],
         items: Slot,
@@ -125,7 +124,7 @@ impl Interp {
             let done_id = machine.intern_static_key("done");
             machine.value_id = Some(value_id);
             machine.done_id = Some(done_id);
-            machine.iterable_method_to_list_inner(code, items, iterator_method)
+            machine.iterable_method_to_list_inner(code, items, iterator_method, true)
         });
         match outcome {
             Ok(Ok(values)) => Ok(values),
@@ -139,6 +138,7 @@ impl Interp {
         code: &[u8],
         items: Slot,
         iterator_method: Slot,
+        typed_array_source: bool,
     ) -> Result<Result<Vec<Slot>, Slot>, Step> {
         let value_id = self.intern_static_key("value");
         let done_id = self.intern_static_key("done");
@@ -164,9 +164,13 @@ impl Interp {
         // A `next` key interned here, not by the program, may still owe the
         // intrinsic iterator prototypes their lazily linked `next` methods.
         self.install_pending_intrinsics();
-        let next = match self
-            .array_from_try(|this| this.mop_get(code, iterator_inst, next_id, iterator))?
-        {
+        let next = match self.array_from_try(|this| {
+            if typed_array_source {
+                this.typed_array_iterator_get(code, iterator_inst, next_id, iterator)
+            } else {
+                this.mop_get(code, iterator_inst, next_id, iterator)
+            }
+        })? {
             Ok(next) if self.is_callable_value(next) => next,
             Ok(_) => {
                 return Ok(Err(

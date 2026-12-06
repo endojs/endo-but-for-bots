@@ -10,6 +10,10 @@ mod ordinary;
 mod proxy;
 mod read_index;
 
+#[cfg(test)]
+#[path = "../../tests/fixtures/iterator_lookup_d2.rs"]
+mod tests_d2;
+
 /// Where the ordinary levels of a `[[HasProperty]]` walk end: an answer and
 /// its `fxOrdinaryHasProperty` frame count, or a Proxy (and the frames
 /// counted before it), whose own internal method takes over.
@@ -1460,6 +1464,92 @@ impl Interp {
             false,
             false,
         )
+    }
+
+    /// Read either the source's @@iterator or the iterator's next for the
+    /// object fallback of a TypedArray constructor.
+    pub(super) fn typed_array_iterator_get(
+        &mut self,
+        code: &[u8],
+        inst: crate::value::SlotIndex,
+        id: u16,
+        receiver: Slot,
+    ) -> Result<Slot, Step> {
+        let key = ReadKey::Id(id);
+        if !self
+            .meter
+            .delivery
+            .as_ref()
+            .is_some_and(|delivery| delivery.combined_lookup())
+            || self.proxies.contains_key(&inst)
+            || self.get_entry_metering(inst, key).after_active_trap
+        {
+            return self.mop_get(code, inst, id, receiver);
+        }
+        self.with_native_frame(LIGHT_FRAME_COST, |vm| {
+            vm.typed_array_iterator_get_ordinary(code, inst, id, receiver)
+        })
+    }
+
+    fn typed_array_iterator_get_ordinary(
+        &mut self,
+        code: &[u8],
+        mut owner: crate::value::SlotIndex,
+        id: u16,
+        receiver: Slot,
+    ) -> Result<Slot, Step> {
+        while !owner.is_null() {
+            self.charge_builtin_work(1)?;
+            let owner_slot = self.slots.get(owner);
+            let mut next = owner_slot.next;
+            let mut named = None;
+            while !next.is_null() {
+                self.charge_builtin_work(1)?;
+                let slot = self.slots.get(next);
+                if slot.id == id {
+                    named = Some(slot);
+                    break;
+                }
+                next = slot.next;
+            }
+            if named.is_none() {
+                // Keep the ordinary MOP's exotic precedence on a named miss.
+                if let Some(&typed_array) = self.typed_arrays.get(&owner) {
+                    if let Some(index) = self.ta_numeric_index_at(id, 0) {
+                        return Ok(self.ta_indexed_element_get(typed_array, index));
+                    }
+                }
+                if let Some(d) = self.exotic_own_descriptor(owner, id) {
+                    if d.is_data() {
+                        return Ok(d.value.unwrap_or_else(Slot::undefined));
+                    }
+                }
+            }
+            if let Some(descriptor) = self.ordinary_get_own_descriptor_from_slot(owner, id, named) {
+                if descriptor.is_accessor() {
+                    let getter = descriptor.get.unwrap_or_else(Slot::undefined);
+                    if getter.kind != Kind::Undefined {
+                        return self.invoke_getter(code, getter, receiver);
+                    }
+                    return Ok(Slot::undefined());
+                }
+                return Ok(descriptor.value.unwrap_or_else(Slot::undefined));
+            }
+            let Payload::Reference(parent) = owner_slot.value else {
+                break;
+            };
+            owner = parent;
+            if owner.is_null() {
+                break;
+            }
+            let key = ReadKey::Id(id);
+            if self.proxies.contains_key(&owner)
+                || self.get_entry_metering(owner, key).after_active_trap
+            {
+                return self.get_from(code, GetLeg::Prototype(owner), key, receiver);
+            }
+        }
+        Ok(Slot::undefined())
     }
 
     /// `O.[[Get]](P, Receiver)` with a caller-owned residual for each Proxy

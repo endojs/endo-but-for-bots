@@ -150,6 +150,7 @@ pub(super) enum DeliverySchedule {
     SortS1,
     TypedSortT1,
     CombinedDiscovery,
+    CombinedLookup,
 }
 
 #[derive(Clone, Debug)]
@@ -195,19 +196,30 @@ impl DeliveryRuntime {
     pub(crate) fn sort_s1(&self) -> bool {
         matches!(
             self.schedule,
-            DeliverySchedule::SortS1 | DeliverySchedule::CombinedDiscovery
+            DeliverySchedule::SortS1
+                | DeliverySchedule::CombinedDiscovery
+                | DeliverySchedule::CombinedLookup
         )
     }
 
     pub(crate) fn typed_sort_t1(&self) -> bool {
         matches!(
             self.schedule,
-            DeliverySchedule::TypedSortT1 | DeliverySchedule::CombinedDiscovery
+            DeliverySchedule::TypedSortT1
+                | DeliverySchedule::CombinedDiscovery
+                | DeliverySchedule::CombinedLookup
         )
     }
 
     pub(crate) fn combined_discovery(&self) -> bool {
-        self.schedule == DeliverySchedule::CombinedDiscovery
+        matches!(
+            self.schedule,
+            DeliverySchedule::CombinedDiscovery | DeliverySchedule::CombinedLookup
+        )
+    }
+
+    pub(crate) fn combined_lookup(&self) -> bool {
+        self.schedule == DeliverySchedule::CombinedLookup
     }
 
     pub(crate) fn charge(&mut self, raw: u128) {
@@ -498,6 +510,22 @@ impl Interp {
             control,
             None,
             DeliverySchedule::CombinedDiscovery,
+        )
+    }
+
+    /// Run a standalone delivery under S1, T1, D1 and D2 using a single catalog.
+    pub fn run_combined_lookup_delivery_controlled(
+        &mut self,
+        code: Rc<[u8]>,
+        limits: DeliveryLimits,
+        control: DeliveryControl,
+    ) -> Result<DeliveryOutcome, DeliveryError> {
+        self.run_native_delivery_core(
+            DeliveryEntry::Script(code),
+            limits,
+            control,
+            None,
+            DeliverySchedule::CombinedLookup,
         )
     }
 

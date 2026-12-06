@@ -144,8 +144,20 @@ impl Interp {
         inst: crate::value::SlotIndex,
         id: u16,
     ) -> Option<OrdinaryDescriptor> {
-        let property = match self.find_property(inst, id) {
-            Some(property) => property,
+        let slot = self
+            .find_property(inst, id)
+            .map(|property| self.slots.get(property));
+        self.ordinary_get_own_descriptor_from_slot(inst, id, slot)
+    }
+
+    pub(in crate::interp::property) fn ordinary_get_own_descriptor_from_slot(
+        &self,
+        inst: crate::value::SlotIndex,
+        id: u16,
+        slot: Option<Slot>,
+    ) -> Option<OrdinaryDescriptor> {
+        let slot = match slot {
+            Some(slot) => slot,
             // No ordinary own slot. An index property lives in the index
             // store instead of the named chain, and most callers arrive here
             // having interned its name (`getOwnPropertyDescriptor(o, '0')`),
@@ -157,7 +169,6 @@ impl Interp {
                     .or_else(|| self.function_meta_own_descriptor(inst, id))
             }
         };
-        let slot = self.slots.get(property);
         let enumerable = Some(slot.flag & XS_DONT_ENUM_FLAG == 0);
         let configurable = Some(slot.flag & XS_DONT_DELETE_FLAG == 0);
         if slot.flag & (XS_GETTER_FLAG | XS_SETTER_FLAG) != 0 {

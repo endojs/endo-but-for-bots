@@ -171,8 +171,26 @@ COMBINED_REQUIREMENTS = {
     "IH-DLV-ROLLBACK-1": {COMBINED_MIXED_CASE},
     "IH-DLV-WORK-1": COMBINED_VM_CASES | {COMBINED_MIXED_CASE},
 }
+ITERATOR_LOOKUP_UNIT_PREFIX = "interp::property::tests_d2::"
+ITERATOR_LOOKUP_UNITS = {ITERATOR_LOOKUP_UNIT_PREFIX + case for case in (
+    "cancellation_precedes_the_first_ordinary_owner_load",
+    "fuel_exhaustion_precedes_the_unfunded_named_record_load",
+    "first_matching_raw_id_wins_even_with_an_internal_flag",
+)}
+ITERATOR_LOOKUP_RECEIPT = "ordinary_iterator_lookup_prices_and_replay"
+ITERATOR_LOOKUP_PROFILE = "combined_lookup_rejects_cross_profile_resume"
+ITERATOR_LOOKUP_GUEST = {
+    ITERATOR_LOOKUP_RECEIPT, "intrinsic_iterator_path_keeps_its_combined_price",
+    "static_typed_array_from_keeps_its_combined_price", "proxy_handoff_preserves_receivers_and_effect_order",
+}
+ITERATOR_LOOKUP_WORK = ITERATOR_LOOKUP_GUEST | ITERATOR_LOOKUP_UNITS
+ITERATOR_LOOKUP_HELPERS = ["rust/engine/spec/registries/native-iterator-lookup-trial.md"] + [
+    f"{VM}/src/interp/{name}" for name in (
+        "delivery.rs", "property.rs", "property/ordinary.rs", "iterable.rs", "natives/dispatch.rs",
+    )
+]
 ARRAY_SOURCE_CASES = (
-    ARRAY_SOURCE_BOUNDARY_CASES | PENDING_NAME_CASES | INTRINSIC_CASES
+    ARRAY_SOURCE_BOUNDARY_CASES | PENDING_NAME_CASES | INTRINSIC_CASES | ITERATOR_LOOKUP_WORK
     | COMBINED_REQUIREMENTS["IH-ARR-SOURCE-1"] | {ARRAY_INDEX_CASE}
 )
 TYPED_SORT_EXTENTS = "value::dirty_tests::typed_sort_subrange_loads_and_dirties_only_covering_extents"
@@ -229,6 +247,7 @@ BOUNDARY_CASES = ARRAY_SOURCE_BOUNDARY_CASES | TYPED_SORT_BOUNDARY_CASES | COMBI
     "relink_admission::a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation",
 }
 DELIVERY_CASES = {
+    *ITERATOR_LOOKUP_WORK, ITERATOR_LOOKUP_PROFILE,
     *RESTORE_RESERVE_REQUIREMENTS, *RELINK_CASES, *HOST_ADMISSION_CASES,
     *BOUNDARY_CASES, *TYPED_SORT_CASES, *PENDING_NAME_CASES, *INTRINSIC_CASES,
     *COMBINED_VM_CASES, *FUNCTION_RESTORE_CASES,
@@ -833,6 +852,21 @@ def audit_witnesses(recipe, mode):
                     "lock": "Cargo.lock", "package": "endo", "features": ["native-delivery"],
                     "suite": "endo",
                 }, f"{name}: Endo unit control changed")
+            elif name in ITERATOR_LOOKUP_GUEST or name == ITERATOR_LOOKUP_PROFILE:
+                require(witness == {
+                    "case": name, "features": ["native-delivery"], "package": "endo",
+                    "suite": "ironhorse_iterator_lookup", "source": "rust/endo/tests/ironhorse_iterator_lookup.rs",
+                    "manifest": "Cargo.toml", "lock": "Cargo.lock",
+                    "helpers": ITERATOR_LOOKUP_HELPERS + ["rust/endo/src/ironhorse_delivery.rs"],
+                }, f"{name}: iterator lookup consumer configuration changed")
+            elif name in ITERATOR_LOOKUP_UNITS:
+                require(witness == {
+                    "case": name, "features": ["consensus", "native-view-harden"], "package": "ironhorse-vm",
+                    "suite": "ironhorse_vm", "kind": "lib", "cwd": "rust/engine",
+                    "target_source": f"{VM}/src/lib.rs", "source": f"{VM}/tests/fixtures/iterator_lookup_d2.rs",
+                    "manifest": "rust/engine/Cargo.toml", "lock": "rust/engine/Cargo.lock",
+                    "helpers": ITERATOR_LOOKUP_HELPERS,
+                }, f"{name}: iterator lookup VM configuration changed")
             elif name in FUNCTION_RESTORE_CASES:
                 require(witness == {
                     "case": name, "cwd": "rust/engine",
