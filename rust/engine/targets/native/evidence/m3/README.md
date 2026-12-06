@@ -21,3 +21,121 @@ The one-short tests measure a funded probe and therefore cannot establish the ab
 cost of a guest computation independently.
 
 [checks]: ../../../../../endo/tests/ironhorse_delivery/checks.rs
+
+## What the trial admits
+
+The Endo feature `native-delivery` selects consensus Math, the U1 hardener and a trusted
+catalog compiled as strict Scripts before the first delivery.
+`DeliveryMachine` owns the store, interpreter, input journal and private outbox.
+It installs a fixed-tag native byte-copy operation and runs native lockdown at boot.
+The consumer supplies the next ordinal, entry name and whole budget.
+A successful input returns only its accounting receipt.
+`committed()` reads the durable tuple, even when the session has more work staged.
+The consumer supplies a fresh publication ID and its recoverable input cursor on publish.
+A missing acknowledgement blocks new work until reconciliation.
+After process loss the exclusive owner uses the authoritative proof and durable cursor.
+An explicit disposition records the consumer's handoff of one batch.
+The persistent machine and legacy reader continue to use their original APIs.
+
+The experiment admits neither external host functions nor dynamic compilation.
+The existing bytecode compiler and trusted fixture catalog provide the entry bytes.
+General portable verification and combined compartment restart belong to M5.
+The [meter notes](meter.md) describe the interruption points and [storage notes](storage.md)
+describe the transaction, compatibility boundary and independent readers.
+The profile binds the exact bytecode, names, binding tag, boot fingerprint, Math provider,
+formats, U1 weights, policies, logical limits and a build-time SHA-256 over sorted paths and
+contents of the VM, meter, RegExp and delivery adapter Rust sources.
+A source-only change can invalidate a fixture even if it preserves semantics.
+This conservative policy applies to disposable trial stores.
+
+## Recovery model
+
+The fixture caps the resident interpreter at 1,000,000 slots and 256 MiB of chunk space.
+The latter accommodates the 100 MiB fixture, its side storage and temporary work.
+One group defaults to 256 inputs, 1 MiB of logical journal records, 4,096 output records,
+128 MiB of copied payload and 2^51 recovery units.
+These are configurable experiment settings for a short burst with one large payload.
+They are separate from both a production resource recommendation and the consumer's policy
+for committed backlog.
+The VM checks remaining record and byte capacity before copying.
+Publishing or aborting releases the private ledger.
+
+One recovery unit represents one logical byte processed, one dispatch or one whole unit of
+gross work rounded up per input.
+The reserve includes two passes over the encoded slot, chunk, free-list and small-state
+payloads, room for the two arenas, and two metadata reads including transaction data.
+The trial reserves 512 fixed bytes per control record for its framing and proofs.
+Each step adds its journal bytes (89 plus ASCII name length), gross work before credits,
+dispatch count, an arena allowance, two passes over bytecode, a worst-case 16-bit lookup
+per symbol byte, and two passes over remaining output capacity including 12 framing bytes
+per record.
+The charge is intentionally conservative for these fixtures.
+It measures logical recovery capacity, with elapsed time reported separately.
+A worst-case bound on CPU work for every admitted native operation, relink and restore
+still needs evidence.
+
+Before accepting an input the adapter checks the whole previous reserve against remaining
+capacity. It repeats the check on tentative success using the enlarged reserve.
+It charges the old reserve before every reconstruction, including a failed one.
+Reconstruction verifies the original head and manifest before loading heap bodies, then
+checks the head again after restore, under the sole-writer contract.
+The replay loop has a pre-opcode dispatch limit for each recorded input.
+It compares completion, receipt, dispatch count, gross charges and every effect.
+A displaced head or a mismatched replay invalidates the group.
+The consumer can publish or abort a valid prefix even when the next input cannot fit.
+The current scheme eagerly restores the whole heap on rollback.
+It provides the comparison case for selective wake in M4.
+
+## Review findings
+
+The independent review found a missing charge-point identity, a matcher that consulted
+the lifetime meter, unguarded symbol linking, a frontier that could disagree with the
+heap's crank count, and insufficient accounting for reconstruction.
+The build digest, delivery-local RegExp checks, admission boundary, transaction-time
+frontier check, head guard and revised reserve address those findings in the trial.
+The relink test triggers a real slot-ceiling refusal before the guest marker can run.
+See the [adjudicator's observations](adjudication.md) for the review before final fixes.
+The concurrent-writer scenario in that report remains outside the supported ownership model.
+
+For the independent arithmetic control, the old non-strict example predicted 443,672 raw
+units for `throw 7;` and the strict fixture disproved that prediction.
+Disassembly shows BEGIN_STRICT, INTEGER, THROW and an unreachable RETURN.
+Only the first two instructions pay the full dispatch charge.
+Three invocation charges, those two dispatches, the 17,688 setup residual and 32,768 escape
+replacement give 378,136 raw units and five whole credits.
+The test pins the sequence as well as the receipt.
+Independent phase-by-phase prices for the larger job and hardening fixtures remain open.
+
+## Verified observations
+
+At `7e0e96b9b06ec40709a46cc011793806600a75fc` the gate recorded and verified 30
+delivery tests, three hardening pilot tests and two inherited smoke tests.
+The [result index](results.json) includes exact commands, toolchains, effective engine
+features, binary and log digests and the SHA-256 of each sorted input hash map.
+The [captured test output](observations.txt.gz) includes the recovery and hardening
+observations. The full logs and machine-specific manifests are in the run directories
+`delivery-2`, `pilot-2` and `smoke-2` under `/private/tmp/ih-m3-fb3d` on the build host.
+Recreate them with [the gate commands](../../README.md) at the recorded revision before
+checking the fingerprints. The 21 gate tests and both directions of impact and trace passed.
+The unchanged default Endo controls passed again, 15 meter and 13 store worker cases.
+No dependency or lockfile change was required.
+
+A first pass at `6a52af6b3` recorded 30 successful verdicts but failed verification.
+Cargo was tracking a missing XS fallback archive during source builds, relinking the
+consumer test binary on every invocation. The nine consumer cases had nine different
+executable hashes. Tracking the actual inputs gave all nine tests one binary digest
+and the verifier accepted the new run without changing its checks.
+
+| Observation | Result |
+| --- | --- |
+| B exhausts after A stages | Resubmitting B alone published 41 and 42 once each, in order. |
+| Top-level throw, nested jobs and sleeping await | Published 10, 20 and 30, then 40 after the authorized reply. |
+| Sender process ends before acknowledging the first send | Two processes transmitted 41, 41, 42 and 43. The durable receiver accepted 41, 42 and 43. |
+| Three failed inputs after an inexpensive prefix | Three private replays, 183 dispatches, 13,777,752 raw units, 97 journal bytes and one payload byte. |
+| Three failures after the expensive prefix | Three private replays, 209,232 dispatches, 13,713,912,336 raw units, the same retained byte counts. |
+| Whole 100 MiB view and shifted eight-byte view in a 100 MiB buffer | Each checked hardening delivery with output cost 4,626,648 raw units, or 70 whole credits. Each refused 69 and survived exact retry, publication and reopen. |
+
+The trial uses a separate SQLite application identity.
+Rollback to the previous runtime uses its earlier store and consumer replay source.
+Keep independent qualification open for the missing observations in the graph holes.
+This record establishes native integration for the tested configuration.

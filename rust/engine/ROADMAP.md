@@ -15,9 +15,9 @@ Use the [specification](spec/nodes/native-uint8array-harden.md) for the pilot co
 | --- | --- | --- |
 | M0 | Upstream baseline recorded | [Native evidence](targets/native/evidence/README.md) covers the paired workloads, rollback, Map, strict Script and application results. Full-profile ratchets and idle-machine limits remain open. |
 | M1 | Operational for the pilot | [Trace](targets/native/evidence/impact-integrity.json) connects owned paths, requirements and tests. The gate rejects stale, empty and misidentified runs. Independent qualification is open. |
-| M2 | [Experimental U1 pilot passes](targets/native/evidence/native-hardening.md) | Both 100 MiB shapes publish and reopen. Complete scratch and resumed work accounting, independent adjudication and consumer-level rollback remain open. |
-| M3 | [Contract and vectors reviewed](spec/registries/native-delivery-review.md), implementation paused | Prove B-only retry, quiescence and atomic publication of the heap, input frontier and ordered outputs. |
-| M4 | Pending | Read one marker in a million-entry Map without decoding unrelated bodies. Verify edits, live iteration, pins and exact tracing across restart. |
+| M2 | [Experimental U1 pilot passes](targets/native/evidence/native-hardening.md) | Both 100 MiB shapes publish and reopen. M3 adds consumer rollback. Complete scratch and resumed work accounting and independent qualification remain open. |
+| M3 | [Opt-in native integration passes](targets/native/evidence/m3/README.md) | 30 checks verified, including B-only retry, quiescence, atomic publication and disposition. Independent qualification and full recovery and interruption bounds remain open. |
+| M4 | Baseline reproduced, graph under review | Read one marker in a million-entry Map without decoding unrelated bodies. Verify edits, live iteration, pins and exact tracing across restart. |
 | M5 | Pending | Verify portable code admission and resume compartments, shared captures, pending promises and async frames with identical behavior and fuel. |
 | M6 | Pending | Complete logical GC before explicit consumer-requested cleanup. Keep fuel and reachability invariant under optional physical reclamation. |
 | M7 | Pending | Qualify one native memory and SQLite configuration, then verify browser restart independently. |
@@ -32,17 +32,14 @@ Escalate a forced migration or a change that requires replacing an engine subsys
 
 ## Next change
 
-M3 covers [accounting](spec/nodes/native-delivery-accounting.md),
-[delivery](spec/nodes/native-delivery.md) and [publication](spec/nodes/native-publication.md).
-The [test packet](spec/registries/native-delivery-vectors.md) describes expected outcomes.
-No M3 checks have run.
-When implementation resumes, extend the existing gate to cover the Endo adapter and M3
-requirements, then freeze the trial configuration and obtain independent checks.
-Start from the [grouped rollback failure](targets/native/evidence/paired/README.md).
-Have A stage an edit and output, exhaust B, then retry only B.
-Require the same state, ordered outputs and input frontier as uninterrupted execution.
-Crash on both sides of publication and open a fresh process to determine what is visible.
-Keep receipt enforcement distinct from the VM's periodic meter check.
+M4 must eliminate full-heap loading for a single Map lookup.
+The M3 consumer currently restores all collection bytes on open and private rollback.
+Keep the existing reader for legacy histories.
+Start with a fixed-width numeric key and a reference to an ordinary marker object.
+Include hit, miss and arithmetic-only inputs at 1,024 and 1,000,000 entries.
+Require zero unrelated decoded bodies through publication and close.
+Add identity keys, edits, live iterators, committed pins and exact trace coverage before
+qualifying durable Map behavior.
 Track the upstream global Proxy setter failure separately in the
 [language baseline](targets/native/evidence/README.md#review-of-lost-passes).
 
@@ -66,6 +63,9 @@ python3 "$gate" run "$out/observation"
 python3 "$gate" verify "$out/observation"
 python3 "$gate" run "$out/pilot" --pilot
 python3 "$gate" verify "$out/pilot" --pilot
+# Generate the four XS bundles using the commands in .github/workflows/ironhorse-spec.yml.
+python3 "$gate" run "$out/delivery" --m3
+python3 "$gate" verify "$out/delivery" --m3
 ```
 
 The upstream graph reports generation status.

@@ -1,0 +1,2253 @@
+{
+  "smoke": {
+    "build_environment": {
+      "RUST_MIN_STACK": "33554432"
+    },
+    "cargo": "cargo 1.91.1 (ea2d97820 2025-10-10)\nrelease: 1.91.1\ncommit-hash: ea2d97820c16195b0ca3fadb4319fe512c199a43\ncommit-date: 2025-10-10\nhost: aarch64-apple-darwin\nlibgit2: 1.9.1 (sys:0.20.2 vendored)\nlibcurl: 8.7.1 (sys:0.4.83+curl-8.15.0 system ssl:(SecureTransport) LibreSSL/3.3.6)\nssl: OpenSSL 3.5.2 5 Aug 2025\nos: Mac OS 26.6.2 [64-bit]",
+    "head": "7e0e96b9b06ec40709a46cc011793806600a75fc",
+    "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+    "rustc": "rustc 1.91.1 (ed61e7d7e 2025-11-07)\nbinary: rustc\ncommit-hash: ed61e7d7e242494fb7057f2657300d9e77bb4fcb\ncommit-date: 2025-11-07\nhost: aarch64-apple-darwin\nrelease: 1.91.1\nLLVM version: 21.1.2",
+    "submodules": "23b4d6b0a65f35209d9118c4c13c6c9b3e68784d c/moddable (8.3.1)",
+    "input_count": 880,
+    "inputs_sha256": "e1cfa82de6ba61d43eeb2fe0bfc7a35e6074c1823e8c833f9ba5228ac3ad39d3",
+    "witnesses": {
+      "native-semantics": {
+        "case": "harden_skips_typed_array_elements_but_freezes_expandos",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "rust/engine/Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "ironhorse-262",
+          "--test",
+          "harden_exotics",
+          "harden_skips_typed_array_elements_but_freezes_expandos",
+          "--",
+          "--exact"
+        ],
+        "cwd": ".",
+        "executable_sha256": "a86aa0f06a6078404fbaa51660d0d65056e267a196acfab4bb39e28795f6b945",
+        "exit": 0,
+        "log_sha256": "22f60e9e3d4d8e06aaab75c8245e6e00dc7bb1b93138fa4c3ed77b8fcc5dd2ec",
+        "result": "ok",
+        "features": {
+          "ironhorse-262#0.0.2": [
+            []
+          ],
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            []
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-runtime#0.0.2": [
+            []
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "default"
+            ]
+          ]
+        }
+      },
+      "sqlite-lifecycle": {
+        "case": "harden_and_petrify_survive_sqlite_sleep_cycles",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "ironhorse-store-sqlite",
+          "--test",
+          "engine_lifecycle",
+          "harden_and_petrify_survive_sqlite_sleep_cycles",
+          "--",
+          "--exact"
+        ],
+        "cwd": ".",
+        "executable_sha256": "1c85b2c6c6b353863ac18cf51a107d333642317ad800141c1e6e19a66eef1218",
+        "exit": 0,
+        "log_sha256": "8e04ac11ed0d7b30c3b3afcddeb31ce85198cccba3981f5e9824fd7ad013c15d",
+        "result": "ok",
+        "features": {
+          "ironhorse-store-sqlite#0.1.0": [
+            []
+          ],
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            []
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-snapshot#0.0.2": [
+            [
+              "store-suite",
+              "unchecked-tooling"
+            ]
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "default"
+            ]
+          ]
+        }
+      }
+    }
+  },
+  "pilot": {
+    "build_environment": {
+      "RUST_MIN_STACK": "33554432"
+    },
+    "cargo": "cargo 1.91.1 (ea2d97820 2025-10-10)\nrelease: 1.91.1\ncommit-hash: ea2d97820c16195b0ca3fadb4319fe512c199a43\ncommit-date: 2025-10-10\nhost: aarch64-apple-darwin\nlibgit2: 1.9.1 (sys:0.20.2 vendored)\nlibcurl: 8.7.1 (sys:0.4.83+curl-8.15.0 system ssl:(SecureTransport) LibreSSL/3.3.6)\nssl: OpenSSL 3.5.2 5 Aug 2025\nos: Mac OS 26.6.2 [64-bit]",
+    "head": "7e0e96b9b06ec40709a46cc011793806600a75fc",
+    "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+    "rustc": "rustc 1.91.1 (ed61e7d7e 2025-11-07)\nbinary: rustc\ncommit-hash: ed61e7d7e242494fb7057f2657300d9e77bb4fcb\ncommit-date: 2025-11-07\nhost: aarch64-apple-darwin\nrelease: 1.91.1\nLLVM version: 21.1.2",
+    "submodules": "23b4d6b0a65f35209d9118c4c13c6c9b3e68784d c/moddable (8.3.1)",
+    "input_count": 880,
+    "inputs_sha256": "e1cfa82de6ba61d43eeb2fe0bfc7a35e6074c1823e8c833f9ba5228ac3ad39d3",
+    "witnesses": {
+      "sqlite-large": {
+        "case": "native_view_large",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "ironhorse-store-sqlite",
+          "--release",
+          "--features",
+          "ironhorse-vm/consensus,ironhorse-vm/native-view-harden",
+          "--test",
+          "native_view",
+          "native_view_large",
+          "--",
+          "--exact",
+          "--ignored",
+          "--show-output"
+        ],
+        "cwd": ".",
+        "executable_sha256": "0fd4dc885b9c2dc2688f2de847d2c9a78ae2bf06e766a27fad781fb35cb22eaf",
+        "exit": 0,
+        "log_sha256": "dc03dc8e3e7653f499a8ef32d541421fb318e93b6c797461b70551ad78e2e7d9",
+        "result": "ok",
+        "features": {
+          "ironhorse-store-sqlite#0.1.0": [
+            []
+          ],
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            [
+              "native-view-harden"
+            ]
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-snapshot#0.0.2": [
+            [
+              "store-suite",
+              "unchecked-tooling"
+            ]
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "consensus",
+              "default",
+              "deterministic-math",
+              "native-view-harden"
+            ]
+          ]
+        }
+      },
+      "sqlite-small": {
+        "case": "native_view_small",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "ironhorse-store-sqlite",
+          "--release",
+          "--features",
+          "ironhorse-vm/consensus,ironhorse-vm/native-view-harden",
+          "--test",
+          "native_view",
+          "native_view_small",
+          "--",
+          "--exact",
+          "--ignored",
+          "--show-output"
+        ],
+        "cwd": ".",
+        "executable_sha256": "0fd4dc885b9c2dc2688f2de847d2c9a78ae2bf06e766a27fad781fb35cb22eaf",
+        "exit": 0,
+        "log_sha256": "969ca769d882f80c9b6b0ff6c201f30eb3d4b0af97cc1fed63e06ad50baf86cb",
+        "result": "ok",
+        "features": {
+          "ironhorse-store-sqlite#0.1.0": [
+            []
+          ],
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            [
+              "native-view-harden"
+            ]
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-snapshot#0.0.2": [
+            [
+              "store-suite",
+              "unchecked-tooling"
+            ]
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "consensus",
+              "default",
+              "deterministic-math",
+              "native-view-harden"
+            ]
+          ]
+        }
+      },
+      "vm-work": {
+        "case": "interp::view_work::hardening_work_is_independent_of_indexed_storage",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "ironhorse-vm",
+          "--release",
+          "--features",
+          "consensus,native-view-harden",
+          "--lib",
+          "interp::view_work::hardening_work_is_independent_of_indexed_storage",
+          "--",
+          "--exact",
+          "--ignored",
+          "--show-output"
+        ],
+        "cwd": "rust/engine",
+        "executable_sha256": "f8cf46a7617801ee6adf90bf9b8983a9298173aa1e29e0a82f8d6bedbc5bfec6",
+        "exit": 0,
+        "log_sha256": "0fb58464b8b14fabfd0ac652cb7dbacde7f8d57c2de50df3a41ba39bfc495087",
+        "result": "ok",
+        "features": {
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            [
+              "native-view-harden"
+            ]
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-runtime#0.0.2": [
+            []
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "consensus",
+              "default",
+              "deterministic-math",
+              "native-view-harden"
+            ]
+          ]
+        }
+      }
+    }
+  },
+  "delivery": {
+    "build_environment": {
+      "RUST_MIN_STACK": "33554432"
+    },
+    "cargo": "cargo 1.91.1 (ea2d97820 2025-10-10)\nrelease: 1.91.1\ncommit-hash: ea2d97820c16195b0ca3fadb4319fe512c199a43\ncommit-date: 2025-10-10\nhost: aarch64-apple-darwin\nlibgit2: 1.9.1 (sys:0.20.2 vendored)\nlibcurl: 8.7.1 (sys:0.4.83+curl-8.15.0 system ssl:(SecureTransport) LibreSSL/3.3.6)\nssl: OpenSSL 3.5.2 5 Aug 2025\nos: Mac OS 26.6.2 [64-bit]",
+    "head": "7e0e96b9b06ec40709a46cc011793806600a75fc",
+    "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+    "rustc": "rustc 1.91.1 (ed61e7d7e 2025-11-07)\nbinary: rustc\ncommit-hash: ed61e7d7e242494fb7057f2657300d9e77bb4fcb\ncommit-date: 2025-11-07\nhost: aarch64-apple-darwin\nrelease: 1.91.1\nLLVM version: 21.1.2",
+    "submodules": "23b4d6b0a65f35209d9118c4c13c6c9b3e68784d c/moddable (8.3.1)",
+    "input_count": 958,
+    "inputs_sha256": "49264cca386df9ad004f42ed1c44fc286ed5c86d092e8f6874948ab5d7647606",
+    "witnesses": {
+      "a_throw_from_a_jobs_custom_capability_does_not_stop_later_jobs": {
+        "case": "a_throw_from_a_jobs_custom_capability_does_not_stop_later_jobs",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "ironhorse-vm",
+          "--features",
+          "consensus,native-view-harden",
+          "--test",
+          "native_delivery",
+          "a_throw_from_a_jobs_custom_capability_does_not_stop_later_jobs",
+          "--",
+          "--exact"
+        ],
+        "cwd": "rust/engine",
+        "executable_sha256": "91c69eb82b5a8a057540964a924f6c11198ee80e35d1df24c07b47809d51c14f",
+        "exit": 0,
+        "log_sha256": "1396842d223056b33ab62af6dd7dfd81530f0ef99618d63eb052349de21ad85d",
+        "result": "ok",
+        "features": {
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            [
+              "native-view-harden"
+            ]
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-runtime#0.0.2": [
+            []
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "consensus",
+              "default",
+              "deterministic-math",
+              "native-view-harden"
+            ]
+          ]
+        }
+      },
+      "accounting_and_identity": {
+        "case": "accounting_and_identity",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "endo",
+          "--features",
+          "native-delivery",
+          "--test",
+          "ironhorse_delivery",
+          "accounting_and_identity",
+          "--",
+          "--exact"
+        ],
+        "cwd": ".",
+        "executable_sha256": "70359be9c95114474d52c827888804ebe912f16067caa145d6166c8597087318",
+        "exit": 0,
+        "log_sha256": "aced49dbb87cf6331f105d656dd573d3f677d72936cabab04df0e4acfdfcafb3",
+        "result": "ok",
+        "features": {
+          "endo#0.1.0": [
+            [
+              "default",
+              "ironhorse-compile",
+              "ironhorse-engine",
+              "ironhorse-runtime",
+              "ironhorse-snapshot",
+              "ironhorse-store-sqlite",
+              "ironhorse-vm",
+              "native-delivery"
+            ]
+          ],
+          "ironhorse-store-sqlite#0.1.0": [
+            []
+          ],
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            [
+              "native-view-harden"
+            ]
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-runtime#0.0.2": [
+            []
+          ],
+          "ironhorse-snapshot#0.0.2": [
+            []
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "consensus",
+              "default",
+              "deterministic-math",
+              "native-view-harden",
+              "store-integrity"
+            ]
+          ]
+        }
+      },
+      "ambiguous_submission": {
+        "case": "ambiguous_submission",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "endo",
+          "--features",
+          "native-delivery",
+          "--test",
+          "ironhorse_delivery",
+          "ambiguous_submission",
+          "--",
+          "--exact"
+        ],
+        "cwd": ".",
+        "executable_sha256": "70359be9c95114474d52c827888804ebe912f16067caa145d6166c8597087318",
+        "exit": 0,
+        "log_sha256": "88bd9ec50a56924a02f89d4004806960c7d342e1178cc04c805d27fc15c3c748",
+        "result": "ok",
+        "features": {
+          "endo#0.1.0": [
+            [
+              "default",
+              "ironhorse-compile",
+              "ironhorse-engine",
+              "ironhorse-runtime",
+              "ironhorse-snapshot",
+              "ironhorse-store-sqlite",
+              "ironhorse-vm",
+              "native-delivery"
+            ]
+          ],
+          "ironhorse-store-sqlite#0.1.0": [
+            []
+          ],
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            [
+              "native-view-harden"
+            ]
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-runtime#0.0.2": [
+            []
+          ],
+          "ironhorse-snapshot#0.0.2": [
+            []
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "consensus",
+              "default",
+              "deterministic-math",
+              "native-view-harden",
+              "store-integrity"
+            ]
+          ]
+        }
+      },
+      "byte_quota_and_fuel_both_refuse_before_copy": {
+        "case": "byte_quota_and_fuel_both_refuse_before_copy",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "ironhorse-vm",
+          "--features",
+          "consensus,native-view-harden",
+          "--test",
+          "native_delivery",
+          "byte_quota_and_fuel_both_refuse_before_copy",
+          "--",
+          "--exact"
+        ],
+        "cwd": "rust/engine",
+        "executable_sha256": "91c69eb82b5a8a057540964a924f6c11198ee80e35d1df24c07b47809d51c14f",
+        "exit": 0,
+        "log_sha256": "5b9bd82464db5d7e3c7a2b881f96499c7d6700ea20ab764d8e90b834252200ae",
+        "result": "ok",
+        "features": {
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            [
+              "native-view-harden"
+            ]
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-runtime#0.0.2": [
+            []
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "consensus",
+              "default",
+              "deterministic-math",
+              "native-view-harden"
+            ]
+          ]
+        }
+      },
+      "crash_recovery": {
+        "case": "crash_recovery",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "endo",
+          "--features",
+          "native-delivery",
+          "--test",
+          "ironhorse_delivery",
+          "crash_recovery",
+          "--",
+          "--exact"
+        ],
+        "cwd": ".",
+        "executable_sha256": "70359be9c95114474d52c827888804ebe912f16067caa145d6166c8597087318",
+        "exit": 0,
+        "log_sha256": "632723a063f99332e2297f21eee31c19ad505d63d66d629339dde2d931e00a97",
+        "result": "ok",
+        "features": {
+          "endo#0.1.0": [
+            [
+              "default",
+              "ironhorse-compile",
+              "ironhorse-engine",
+              "ironhorse-runtime",
+              "ironhorse-snapshot",
+              "ironhorse-store-sqlite",
+              "ironhorse-vm",
+              "native-delivery"
+            ]
+          ],
+          "ironhorse-store-sqlite#0.1.0": [
+            []
+          ],
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            [
+              "native-view-harden"
+            ]
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-runtime#0.0.2": [
+            []
+          ],
+          "ironhorse-snapshot#0.0.2": [
+            []
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "consensus",
+              "default",
+              "deterministic-math",
+              "native-view-harden",
+              "store-integrity"
+            ]
+          ]
+        }
+      },
+      "disposition": {
+        "case": "disposition",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "endo",
+          "--features",
+          "native-delivery",
+          "--test",
+          "ironhorse_delivery",
+          "disposition",
+          "--",
+          "--exact"
+        ],
+        "cwd": ".",
+        "executable_sha256": "70359be9c95114474d52c827888804ebe912f16067caa145d6166c8597087318",
+        "exit": 0,
+        "log_sha256": "dd6f511061326d6904a61601dbd5f1465eea562c2977308c110eb1a9ead50934",
+        "result": "ok",
+        "features": {
+          "endo#0.1.0": [
+            [
+              "default",
+              "ironhorse-compile",
+              "ironhorse-engine",
+              "ironhorse-runtime",
+              "ironhorse-snapshot",
+              "ironhorse-store-sqlite",
+              "ironhorse-vm",
+              "native-delivery"
+            ]
+          ],
+          "ironhorse-store-sqlite#0.1.0": [
+            []
+          ],
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            [
+              "native-view-harden"
+            ]
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-runtime#0.0.2": [
+            []
+          ],
+          "ironhorse-snapshot#0.0.2": [
+            []
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "consensus",
+              "default",
+              "deterministic-math",
+              "native-view-harden",
+              "store-integrity"
+            ]
+          ]
+        }
+      },
+      "empty_views_consume_record_quota_and_invalid_views_do_not": {
+        "case": "empty_views_consume_record_quota_and_invalid_views_do_not",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "ironhorse-vm",
+          "--features",
+          "consensus,native-view-harden",
+          "--test",
+          "native_delivery",
+          "empty_views_consume_record_quota_and_invalid_views_do_not",
+          "--",
+          "--exact"
+        ],
+        "cwd": "rust/engine",
+        "executable_sha256": "91c69eb82b5a8a057540964a924f6c11198ee80e35d1df24c07b47809d51c14f",
+        "exit": 0,
+        "log_sha256": "07dc97921c3ac3aa3c4b1a940486729cab8ce5e1ab5d772b2548e7837804d954",
+        "result": "ok",
+        "features": {
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            [
+              "native-view-harden"
+            ]
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-runtime#0.0.2": [
+            []
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "consensus",
+              "default",
+              "deterministic-math",
+              "native-view-harden"
+            ]
+          ]
+        }
+      },
+      "fuel_counts_script_and_jobs_with_a_final_settled_check": {
+        "case": "fuel_counts_script_and_jobs_with_a_final_settled_check",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "ironhorse-vm",
+          "--features",
+          "consensus,native-view-harden",
+          "--test",
+          "native_delivery",
+          "fuel_counts_script_and_jobs_with_a_final_settled_check",
+          "--",
+          "--exact"
+        ],
+        "cwd": "rust/engine",
+        "executable_sha256": "91c69eb82b5a8a057540964a924f6c11198ee80e35d1df24c07b47809d51c14f",
+        "exit": 0,
+        "log_sha256": "d3a1b20f4e2d5bcf20e5d65b0e0ce7a551bd0c0a64e8d11df3cebda671801199",
+        "result": "ok",
+        "features": {
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            [
+              "native-view-harden"
+            ]
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-runtime#0.0.2": [
+            []
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "consensus",
+              "default",
+              "deterministic-math",
+              "native-view-harden"
+            ]
+          ]
+        }
+      },
+      "fuel_interrupts_regexp_work_before_the_match_completes": {
+        "case": "fuel_interrupts_regexp_work_before_the_match_completes",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "ironhorse-vm",
+          "--features",
+          "consensus,native-view-harden",
+          "--test",
+          "native_delivery",
+          "fuel_interrupts_regexp_work_before_the_match_completes",
+          "--",
+          "--exact"
+        ],
+        "cwd": "rust/engine",
+        "executable_sha256": "91c69eb82b5a8a057540964a924f6c11198ee80e35d1df24c07b47809d51c14f",
+        "exit": 0,
+        "log_sha256": "d6a6e606c87fade48c24b857323f11fbcfa48df04948ad40176ebc4d11018854",
+        "result": "ok",
+        "features": {
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            [
+              "native-view-harden"
+            ]
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-runtime#0.0.2": [
+            []
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "consensus",
+              "default",
+              "deterministic-math",
+              "native-view-harden"
+            ]
+          ]
+        }
+      },
+      "harden_with_prefix": {
+        "case": "harden_with_prefix",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "endo",
+          "--features",
+          "native-delivery",
+          "--test",
+          "ironhorse_delivery",
+          "harden_with_prefix",
+          "--",
+          "--exact",
+          "--show-output"
+        ],
+        "cwd": ".",
+        "executable_sha256": "70359be9c95114474d52c827888804ebe912f16067caa145d6166c8597087318",
+        "exit": 0,
+        "log_sha256": "98aac863a5af7d97535755c4263ea5b18b6ec9660344b71aa04faf96fac09f8f",
+        "result": "ok",
+        "features": {
+          "endo#0.1.0": [
+            [
+              "default",
+              "ironhorse-compile",
+              "ironhorse-engine",
+              "ironhorse-runtime",
+              "ironhorse-snapshot",
+              "ironhorse-store-sqlite",
+              "ironhorse-vm",
+              "native-delivery"
+            ]
+          ],
+          "ironhorse-store-sqlite#0.1.0": [
+            []
+          ],
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            [
+              "native-view-harden"
+            ]
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-runtime#0.0.2": [
+            []
+          ],
+          "ironhorse-snapshot#0.0.2": [
+            []
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "consensus",
+              "default",
+              "deterministic-math",
+              "native-view-harden",
+              "store-integrity"
+            ]
+          ]
+        }
+      },
+      "input_admission_and_operational_stops_leave_the_machine_untouched": {
+        "case": "input_admission_and_operational_stops_leave_the_machine_untouched",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "ironhorse-vm",
+          "--features",
+          "consensus,native-view-harden",
+          "--test",
+          "native_delivery",
+          "input_admission_and_operational_stops_leave_the_machine_untouched",
+          "--",
+          "--exact"
+        ],
+        "cwd": "rust/engine",
+        "executable_sha256": "91c69eb82b5a8a057540964a924f6c11198ee80e35d1df24c07b47809d51c14f",
+        "exit": 0,
+        "log_sha256": "db085835ea552286b9310f10d11739882367ac4f2a289375c44b451ae35df4ee",
+        "result": "ok",
+        "features": {
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            [
+              "native-view-harden"
+            ]
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-runtime#0.0.2": [
+            []
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "consensus",
+              "default",
+              "deterministic-math",
+              "native-view-harden"
+            ]
+          ]
+        }
+      },
+      "interp::delivery::tests::provisional_credit_settles_once_before_comparing_whole_fuel": {
+        "case": "interp::delivery::tests::provisional_credit_settles_once_before_comparing_whole_fuel",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "ironhorse-vm",
+          "--features",
+          "consensus,native-view-harden",
+          "--lib",
+          "interp::delivery::tests::provisional_credit_settles_once_before_comparing_whole_fuel",
+          "--",
+          "--exact"
+        ],
+        "cwd": "rust/engine",
+        "executable_sha256": "27620a7db98459636b06f4bb622d3c24936e796f437740c1c1f095425f9b4c8b",
+        "exit": 0,
+        "log_sha256": "f0748e3dbfe254afae28c608f538d5e45e8e110a1c3176980ea266e569dc33ab",
+        "result": "ok",
+        "features": {
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            [
+              "native-view-harden"
+            ]
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-runtime#0.0.2": [
+            []
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "consensus",
+              "default",
+              "deterministic-math",
+              "native-view-harden"
+            ]
+          ]
+        }
+      },
+      "interp::delivery::tests::unrepresentable_delivery_debit_keeps_the_last_settled_total": {
+        "case": "interp::delivery::tests::unrepresentable_delivery_debit_keeps_the_last_settled_total",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "ironhorse-vm",
+          "--features",
+          "consensus,native-view-harden",
+          "--lib",
+          "interp::delivery::tests::unrepresentable_delivery_debit_keeps_the_last_settled_total",
+          "--",
+          "--exact"
+        ],
+        "cwd": "rust/engine",
+        "executable_sha256": "27620a7db98459636b06f4bb622d3c24936e796f437740c1c1f095425f9b4c8b",
+        "exit": 0,
+        "log_sha256": "4e97d0fe4612059de7fbaa89aba459b7ac1194a8b1299445108628321f58e5d6",
+        "result": "ok",
+        "features": {
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            [
+              "native-view-harden"
+            ]
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-runtime#0.0.2": [
+            []
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "consensus",
+              "default",
+              "deterministic-math",
+              "native-view-harden"
+            ]
+          ]
+        }
+      },
+      "interruptions_discard_the_group": {
+        "case": "interruptions_discard_the_group",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "endo",
+          "--features",
+          "native-delivery",
+          "--test",
+          "ironhorse_delivery",
+          "interruptions_discard_the_group",
+          "--",
+          "--exact"
+        ],
+        "cwd": ".",
+        "executable_sha256": "70359be9c95114474d52c827888804ebe912f16067caa145d6166c8597087318",
+        "exit": 0,
+        "log_sha256": "16e0a938144275f66cccbd3c08d28bce55544dbd7061ab3a2ff1ed4fc74e14a1",
+        "result": "ok",
+        "features": {
+          "endo#0.1.0": [
+            [
+              "default",
+              "ironhorse-compile",
+              "ironhorse-engine",
+              "ironhorse-runtime",
+              "ironhorse-snapshot",
+              "ironhorse-store-sqlite",
+              "ironhorse-vm",
+              "native-delivery"
+            ]
+          ],
+          "ironhorse-store-sqlite#0.1.0": [
+            []
+          ],
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            [
+              "native-view-harden"
+            ]
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-runtime#0.0.2": [
+            []
+          ],
+          "ironhorse-snapshot#0.0.2": [
+            []
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "consensus",
+              "default",
+              "deterministic-math",
+              "native-view-harden",
+              "store-integrity"
+            ]
+          ]
+        }
+      },
+      "ironhorse_delivery::tests::changed_charging_points_refuse_restore_with_identical_weights": {
+        "case": "ironhorse_delivery::tests::changed_charging_points_refuse_restore_with_identical_weights",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "endo",
+          "--features",
+          "native-delivery",
+          "--lib",
+          "ironhorse_delivery::tests::changed_charging_points_refuse_restore_with_identical_weights",
+          "--",
+          "--exact"
+        ],
+        "cwd": ".",
+        "executable_sha256": "20de314e41a1494fccdb1bd6cd96fc57e275f3ac5d6e762ddbdfc09df4e4ee3f",
+        "exit": 0,
+        "log_sha256": "d0c280cc59d24ff1308f81c73dad4f4f1770d86be195c44e01ccf4885c03504f",
+        "result": "ok",
+        "features": {
+          "endo#0.1.0": [
+            [
+              "default",
+              "ironhorse-compile",
+              "ironhorse-engine",
+              "ironhorse-runtime",
+              "ironhorse-snapshot",
+              "ironhorse-store-sqlite",
+              "ironhorse-vm",
+              "native-delivery"
+            ]
+          ],
+          "ironhorse-store-sqlite#0.1.0": [
+            []
+          ],
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            [
+              "native-view-harden"
+            ]
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-runtime#0.0.2": [
+            []
+          ],
+          "ironhorse-snapshot#0.0.2": [
+            []
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "consensus",
+              "default",
+              "deterministic-math",
+              "native-view-harden",
+              "store-integrity"
+            ]
+          ]
+        }
+      },
+      "ironhorse_delivery::tests::replay_detects_a_changed_receipt_or_effect": {
+        "case": "ironhorse_delivery::tests::replay_detects_a_changed_receipt_or_effect",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "endo",
+          "--features",
+          "native-delivery",
+          "--lib",
+          "ironhorse_delivery::tests::replay_detects_a_changed_receipt_or_effect",
+          "--",
+          "--exact"
+        ],
+        "cwd": ".",
+        "executable_sha256": "20de314e41a1494fccdb1bd6cd96fc57e275f3ac5d6e762ddbdfc09df4e4ee3f",
+        "exit": 0,
+        "log_sha256": "59e9af43a6b041ae0f6b895f41cb885691ba7d3256bd8765bc227d5ce748bedd",
+        "result": "ok",
+        "features": {
+          "endo#0.1.0": [
+            [
+              "default",
+              "ironhorse-compile",
+              "ironhorse-engine",
+              "ironhorse-runtime",
+              "ironhorse-snapshot",
+              "ironhorse-store-sqlite",
+              "ironhorse-vm",
+              "native-delivery"
+            ]
+          ],
+          "ironhorse-store-sqlite#0.1.0": [
+            []
+          ],
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            [
+              "native-view-harden"
+            ]
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-runtime#0.0.2": [
+            []
+          ],
+          "ironhorse-snapshot#0.0.2": [
+            []
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "consensus",
+              "default",
+              "deterministic-math",
+              "native-view-harden",
+              "store-integrity"
+            ]
+          ]
+        }
+      },
+      "jobs_and_effects": {
+        "case": "jobs_and_effects",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "endo",
+          "--features",
+          "native-delivery",
+          "--test",
+          "ironhorse_delivery",
+          "jobs_and_effects",
+          "--",
+          "--exact"
+        ],
+        "cwd": ".",
+        "executable_sha256": "70359be9c95114474d52c827888804ebe912f16067caa145d6166c8597087318",
+        "exit": 0,
+        "log_sha256": "e06b1bad885e02deafb42671ba3c2f2ceec973ef98cff699366b7889811865da",
+        "result": "ok",
+        "features": {
+          "endo#0.1.0": [
+            [
+              "default",
+              "ironhorse-compile",
+              "ironhorse-engine",
+              "ironhorse-runtime",
+              "ironhorse-snapshot",
+              "ironhorse-store-sqlite",
+              "ironhorse-vm",
+              "native-delivery"
+            ]
+          ],
+          "ironhorse-store-sqlite#0.1.0": [
+            []
+          ],
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            [
+              "native-view-harden"
+            ]
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-runtime#0.0.2": [
+            []
+          ],
+          "ironhorse-snapshot#0.0.2": [
+            []
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "consensus",
+              "default",
+              "deterministic-math",
+              "native-view-harden",
+              "store-integrity"
+            ]
+          ]
+        }
+      },
+      "legacy_credit_paths_keep_the_same_settled_bill": {
+        "case": "legacy_credit_paths_keep_the_same_settled_bill",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "ironhorse-vm",
+          "--features",
+          "consensus,native-view-harden",
+          "--test",
+          "native_delivery",
+          "legacy_credit_paths_keep_the_same_settled_bill",
+          "--",
+          "--exact"
+        ],
+        "cwd": "rust/engine",
+        "executable_sha256": "91c69eb82b5a8a057540964a924f6c11198ee80e35d1df24c07b47809d51c14f",
+        "exit": 0,
+        "log_sha256": "b2de32ea55e9d411a25e2ac0d333eef6c502629ea0995a2cfafe8512ac982aff",
+        "result": "ok",
+        "features": {
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            [
+              "native-view-harden"
+            ]
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-runtime#0.0.2": [
+            []
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "consensus",
+              "default",
+              "deterministic-math",
+              "native-view-harden"
+            ]
+          ]
+        }
+      },
+      "native_relink_slot_refusal_is_admission_before_guest_execution": {
+        "case": "native_relink_slot_refusal_is_admission_before_guest_execution",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "ironhorse-vm",
+          "--features",
+          "consensus,native-view-harden",
+          "--test",
+          "native_delivery",
+          "native_relink_slot_refusal_is_admission_before_guest_execution",
+          "--",
+          "--exact"
+        ],
+        "cwd": "rust/engine",
+        "executable_sha256": "91c69eb82b5a8a057540964a924f6c11198ee80e35d1df24c07b47809d51c14f",
+        "exit": 0,
+        "log_sha256": "21ea59fe946df9ec6e2b1c590fc7413ce53a66d71eff88b03de2399225551120",
+        "result": "ok",
+        "features": {
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            [
+              "native-view-harden"
+            ]
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-runtime#0.0.2": [
+            []
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "consensus",
+              "default",
+              "deterministic-math",
+              "native-view-harden"
+            ]
+          ]
+        }
+      },
+      "outbound_copy_prices_only_the_current_length": {
+        "case": "outbound_copy_prices_only_the_current_length",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "ironhorse-vm",
+          "--features",
+          "consensus,native-view-harden",
+          "--test",
+          "native_delivery",
+          "outbound_copy_prices_only_the_current_length",
+          "--",
+          "--exact"
+        ],
+        "cwd": "rust/engine",
+        "executable_sha256": "91c69eb82b5a8a057540964a924f6c11198ee80e35d1df24c07b47809d51c14f",
+        "exit": 0,
+        "log_sha256": "9fa07307f9421e2041f67f6fdc7265e986490a86d72635c7e09af8ee039cecad",
+        "result": "ok",
+        "features": {
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            [
+              "native-view-harden"
+            ]
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-runtime#0.0.2": [
+            []
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "consensus",
+              "default",
+              "deterministic-math",
+              "native-view-harden"
+            ]
+          ]
+        }
+      },
+      "outbound_validation_rejects_shared_detached_and_out_of_bounds_views": {
+        "case": "outbound_validation_rejects_shared_detached_and_out_of_bounds_views",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "ironhorse-vm",
+          "--features",
+          "consensus,native-view-harden",
+          "--test",
+          "native_delivery",
+          "outbound_validation_rejects_shared_detached_and_out_of_bounds_views",
+          "--",
+          "--exact"
+        ],
+        "cwd": "rust/engine",
+        "executable_sha256": "91c69eb82b5a8a057540964a924f6c11198ee80e35d1df24c07b47809d51c14f",
+        "exit": 0,
+        "log_sha256": "80c740eec3239d4e687bec35c574cb49c677117bdf0310e98281b4bfb09f5e61",
+        "result": "ok",
+        "features": {
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            [
+              "native-view-harden"
+            ]
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-runtime#0.0.2": [
+            []
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "consensus",
+              "default",
+              "deterministic-math",
+              "native-view-harden"
+            ]
+          ]
+        }
+      },
+      "periodic_and_recovery_dispatch_checks_start_at_the_current_delivery": {
+        "case": "periodic_and_recovery_dispatch_checks_start_at_the_current_delivery",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "ironhorse-vm",
+          "--features",
+          "consensus,native-view-harden",
+          "--test",
+          "native_delivery",
+          "periodic_and_recovery_dispatch_checks_start_at_the_current_delivery",
+          "--",
+          "--exact"
+        ],
+        "cwd": "rust/engine",
+        "executable_sha256": "91c69eb82b5a8a057540964a924f6c11198ee80e35d1df24c07b47809d51c14f",
+        "exit": 0,
+        "log_sha256": "b9d3eab7ab9d105656e3633c7e4ff912a43a7825df789b7fbf42ad10c71649e3",
+        "result": "ok",
+        "features": {
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            [
+              "native-view-harden"
+            ]
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-runtime#0.0.2": [
+            []
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "consensus",
+              "default",
+              "deterministic-math",
+              "native-view-harden"
+            ]
+          ]
+        }
+      },
+      "prefix_rollback": {
+        "case": "prefix_rollback",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "endo",
+          "--features",
+          "native-delivery",
+          "--test",
+          "ironhorse_delivery",
+          "prefix_rollback",
+          "--",
+          "--exact"
+        ],
+        "cwd": ".",
+        "executable_sha256": "70359be9c95114474d52c827888804ebe912f16067caa145d6166c8597087318",
+        "exit": 0,
+        "log_sha256": "d9f5830780d45ee7f916267b63835350dd599bc4bdcefe73ba484e43a2e1ad74",
+        "result": "ok",
+        "features": {
+          "endo#0.1.0": [
+            [
+              "default",
+              "ironhorse-compile",
+              "ironhorse-engine",
+              "ironhorse-runtime",
+              "ironhorse-snapshot",
+              "ironhorse-store-sqlite",
+              "ironhorse-vm",
+              "native-delivery"
+            ]
+          ],
+          "ironhorse-store-sqlite#0.1.0": [
+            []
+          ],
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            [
+              "native-view-harden"
+            ]
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-runtime#0.0.2": [
+            []
+          ],
+          "ironhorse-snapshot#0.0.2": [
+            []
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "consensus",
+              "default",
+              "deterministic-math",
+              "native-view-harden",
+              "store-integrity"
+            ]
+          ]
+        }
+      },
+      "publication::tests::publication_crash_before_and_after_commit": {
+        "case": "publication::tests::publication_crash_before_and_after_commit",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "ironhorse-store-sqlite",
+          "--lib",
+          "publication::tests::publication_crash_before_and_after_commit",
+          "--",
+          "--exact"
+        ],
+        "cwd": ".",
+        "executable_sha256": "fc4cf0616f76078387aacd865c66de37e2fe41e13e99c96d0e0af87884bfdc45",
+        "exit": 0,
+        "log_sha256": "15fb94ff5d6b3cd70d5e2dc355fb9b1faccf43987d26325f8082abbd305c6d7c",
+        "result": "ok",
+        "features": {
+          "ironhorse-store-sqlite#0.1.0": [
+            []
+          ],
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            []
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-snapshot#0.0.2": [
+            [
+              "store-suite",
+              "unchecked-tooling"
+            ]
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "default"
+            ]
+          ]
+        }
+      },
+      "publication::tests::publication_faults_and_disposition": {
+        "case": "publication::tests::publication_faults_and_disposition",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "ironhorse-store-sqlite",
+          "--lib",
+          "publication::tests::publication_faults_and_disposition",
+          "--",
+          "--exact"
+        ],
+        "cwd": ".",
+        "executable_sha256": "fc4cf0616f76078387aacd865c66de37e2fe41e13e99c96d0e0af87884bfdc45",
+        "exit": 0,
+        "log_sha256": "745d2248dbfeb7ec8a697c64a41e15831026f2fb37f59513987f9a9455ccfaf5",
+        "result": "ok",
+        "features": {
+          "ironhorse-store-sqlite#0.1.0": [
+            []
+          ],
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            []
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-snapshot#0.0.2": [
+            [
+              "store-suite",
+              "unchecked-tooling"
+            ]
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "default"
+            ]
+          ]
+        }
+      },
+      "publication_binds_heap_frontier_proof_and_pending_batches": {
+        "case": "publication_binds_heap_frontier_proof_and_pending_batches",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "ironhorse-snapshot",
+          "--test",
+          "native_publication",
+          "publication_binds_heap_frontier_proof_and_pending_batches",
+          "--",
+          "--exact"
+        ],
+        "cwd": "rust/engine",
+        "executable_sha256": "738b6c2fe6e4f83d30039eddcf5aaa2a1f23c0e0c73082a471f6882132d3b0fa",
+        "exit": 0,
+        "log_sha256": "fb40e3ad8621f8f42eed783ecd2015901ee299b8571a56c85ed116f3dfd2b6f2",
+        "result": "ok",
+        "features": {
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            []
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-snapshot#0.0.2": [
+            [
+              "store-suite",
+              "unchecked-tooling"
+            ]
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "default"
+            ]
+          ]
+        }
+      },
+      "recovery_capacity": {
+        "case": "recovery_capacity",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "endo",
+          "--features",
+          "native-delivery",
+          "--test",
+          "ironhorse_delivery",
+          "recovery_capacity",
+          "--",
+          "--exact",
+          "--show-output"
+        ],
+        "cwd": ".",
+        "executable_sha256": "70359be9c95114474d52c827888804ebe912f16067caa145d6166c8597087318",
+        "exit": 0,
+        "log_sha256": "b45f51fc1245bc5ed6dc4883041ca750aca495c3a507572a416d6bac392ec40b",
+        "result": "ok",
+        "features": {
+          "endo#0.1.0": [
+            [
+              "default",
+              "ironhorse-compile",
+              "ironhorse-engine",
+              "ironhorse-runtime",
+              "ironhorse-snapshot",
+              "ironhorse-store-sqlite",
+              "ironhorse-vm",
+              "native-delivery"
+            ]
+          ],
+          "ironhorse-store-sqlite#0.1.0": [
+            []
+          ],
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            [
+              "native-view-harden"
+            ]
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-runtime#0.0.2": [
+            []
+          ],
+          "ironhorse-snapshot#0.0.2": [
+            []
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "consensus",
+              "default",
+              "deterministic-math",
+              "native-view-harden",
+              "store-integrity"
+            ]
+          ]
+        }
+      },
+      "silent_finalizers_and_pending_await_are_quiescent": {
+        "case": "silent_finalizers_and_pending_await_are_quiescent",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "ironhorse-vm",
+          "--features",
+          "consensus,native-view-harden",
+          "--test",
+          "native_delivery",
+          "silent_finalizers_and_pending_await_are_quiescent",
+          "--",
+          "--exact"
+        ],
+        "cwd": "rust/engine",
+        "executable_sha256": "91c69eb82b5a8a057540964a924f6c11198ee80e35d1df24c07b47809d51c14f",
+        "exit": 0,
+        "log_sha256": "78dbd7d878cc4a703026012a097014e513282c9bf988e03a5e59aef87a423b3a",
+        "result": "ok",
+        "features": {
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            [
+              "native-view-harden"
+            ]
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-runtime#0.0.2": [
+            []
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "consensus",
+              "default",
+              "deterministic-math",
+              "native-view-harden"
+            ]
+          ]
+        }
+      },
+      "slot_exhaustion_uses_the_slot_limit_and_bypasses_guest_handlers": {
+        "case": "slot_exhaustion_uses_the_slot_limit_and_bypasses_guest_handlers",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "ironhorse-vm",
+          "--features",
+          "consensus,native-view-harden",
+          "--test",
+          "native_delivery",
+          "slot_exhaustion_uses_the_slot_limit_and_bypasses_guest_handlers",
+          "--",
+          "--exact"
+        ],
+        "cwd": "rust/engine",
+        "executable_sha256": "91c69eb82b5a8a057540964a924f6c11198ee80e35d1df24c07b47809d51c14f",
+        "exit": 0,
+        "log_sha256": "5d2eced23d04fef8cdff6cda5854f28249cd2210fc49379ce765c2db8a193722",
+        "result": "ok",
+        "features": {
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            [
+              "native-view-harden"
+            ]
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-runtime#0.0.2": [
+            []
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "consensus",
+              "default",
+              "deterministic-math",
+              "native-view-harden"
+            ]
+          ]
+        }
+      },
+      "throw_drains_fifo_and_current_view_bytes_are_copied": {
+        "case": "throw_drains_fifo_and_current_view_bytes_are_copied",
+        "command": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "ironhorse-vm",
+          "--features",
+          "consensus,native-view-harden",
+          "--test",
+          "native_delivery",
+          "throw_drains_fifo_and_current_view_bytes_are_copied",
+          "--",
+          "--exact"
+        ],
+        "cwd": "rust/engine",
+        "executable_sha256": "91c69eb82b5a8a057540964a924f6c11198ee80e35d1df24c07b47809d51c14f",
+        "exit": 0,
+        "log_sha256": "ae316e55abf179e4fd0935558f8eb5914531b1a64b9949e53c33e74ab6270f20",
+        "result": "ok",
+        "features": {
+          "ironhorse-compile#0.0.2": [
+            []
+          ],
+          "ironhorse-meter#0.0.2": [
+            [
+              "native-view-harden"
+            ]
+          ],
+          "ironhorse-regexp#0.0.2": [
+            []
+          ],
+          "ironhorse-runtime#0.0.2": [
+            []
+          ],
+          "ironhorse-text#0.0.2": [
+            []
+          ],
+          "ironhorse-unicode#0.0.2": [
+            []
+          ],
+          "ironhorse-vm#0.0.2": [
+            [
+              "consensus",
+              "default",
+              "deterministic-math",
+              "native-view-harden"
+            ]
+          ]
+        }
+      }
+    }
+  }
+}
