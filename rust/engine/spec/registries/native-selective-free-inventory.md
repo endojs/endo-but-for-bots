@@ -50,3 +50,23 @@ when the paired heap commit succeeds. A lost reply uses authoritative store reco
   expected width and contain distinct in-range IDs consistent with its index. A
   certified, untouched portion inherits its validity under the trusted-store contract.
   Keep comprehensive validation available to audit the complete stored representation.
+
+### Publishing Promise state after collection
+
+Open a certified A1 checkpoint with free slots from a completed collection and a
+retained child whose async function is suspended.
+Settle its Promise, drain its jobs and publish through the ordinary indexed session.
+Selection of live Promise records during publication must observe the candidate's
+allocator state, including slots reused since the committed checkpoint.
+A lookup that needs an unchanged slot's committed membership must use the same backing
+and generation as the rest of the checkpoint operation.
+A store error leaves the committed heap, frontier and output available for recovery.
+
+Check the observation and receipt against a fresh reopen.
+Count membership lookups and ordered free-list segment reads separately for guest work
+and publication.
+Compare small and million-entry histories at equivalent input boundaries.
+Hosts using the ordinary checkpoint entry point need no preliminary materialization of
+the free list for this operation.
+The [paired pruning trial](native-combined-release-vector.md#physical-pruning-with-a-retained-child)
+exercises this publication after a wide collection and again after a finalizer's Promise job.

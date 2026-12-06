@@ -11,6 +11,10 @@ affects: [IH-RECLAIM-SLICE-1, IH-RECLAIM-EQUIVALENCE-1, IH-RECLAIM-ATOMIC-1, IH-
 Admit a fresh, distinguishable SQLite storage format M6P1 using the
 [M6G1 guest profile](native-collection-trial.md).
 The ordinary opener and the existing collection format keep their respective identities.
+The M6A1 allocator profile and the M4A1 Array profile reuse this maintenance operation
+with their own publication signatures and SQLite format identifiers.
+The [shared-child vector](native-combined-release-vector.md#physical-pruning-with-a-retained-child)
+compares deferred and eager pruning after a guest Map clear.
 Use the established store transaction and exclusive writer.
 An attached guest session, a different format, a wrong profile or a displaced publication
 head must refuse the operation before any deletion.

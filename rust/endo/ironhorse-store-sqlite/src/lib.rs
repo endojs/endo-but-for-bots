@@ -620,7 +620,8 @@ impl SqliteHeapStore {
 
     /// Remove up to `limit` retired physical Map rows at the exact published head.
     ///
-    /// The M6P1 store must have no attached VM. The limit is 1 through 1,024.
+    /// Reclaiming, allocator and array publication stores accept this operation
+    /// when the VM is detached. The limit is 1 through 1,024 rows.
     /// The publication head and the logical retained-history quota are preserved.
     pub fn prune_retired_map_rows(
         &mut self,
