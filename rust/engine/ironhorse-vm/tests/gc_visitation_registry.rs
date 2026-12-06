@@ -70,8 +70,12 @@ fn src_dir() -> PathBuf {
 /// [`every_source_file_is_a_declared_module_or_a_listed_test_include`].
 const TEST_ONLY_INCLUDES: &[&str] = &["meter_consistency.rs"];
 
-/// Every `include!("FILE.rs")` in `code`, as the included path and whether
-/// the site sits inside an inline `#[cfg(test)] mod` block.
+fn is_test_cfg(attribute: &str) -> bool {
+    attribute == "cfg(test)" || attribute.starts_with("cfg(all(test,")
+}
+
+/// Resolve literal and manifest-relative includes and report whether the
+/// site sits inside an inline test-only module.
 fn include_sites(code: &[Token<'_>], file: &Path) -> Vec<(PathBuf, bool)> {
     let dir = file.parent().expect("module has a directory");
     // One flag per open brace: whether it opened a `#[cfg(test)] mod`.
@@ -106,7 +110,7 @@ fn include_sites(code: &[Token<'_>], file: &Path) -> Vec<(PathBuf, bool)> {
                     }
                     preceding_attributes(code, start)
                         .iter()
-                        .any(|a| a == "cfg(test)")
+                        .any(|a| is_test_cfg(a))
                 };
                 frames.push(opens_test_mod);
             }
@@ -117,20 +121,27 @@ fn include_sites(code: &[Token<'_>], file: &Path) -> Vec<(PathBuf, bool)> {
                 if code.get(i + 1).is_some_and(|t| t.text == "!")
                     && code.get(i + 2).is_some_and(|t| t.text == "(") =>
             {
-                let literal = code.get(i + 3).map_or("", |t| t.text);
-                let relative = literal
-                    .strip_prefix('"')
-                    .and_then(|s| s.strip_suffix('"'))
-                    .unwrap_or_else(|| {
-                        panic!("unsupported include! operand in {file:?}: {literal}")
-                    });
+                let close = source_scan::matching_delimiter(code, i + 2);
+                let operand: Vec<_> = code[i + 3..close].iter().map(|t| t.text).collect();
+                fn unquote(literal: &str) -> Option<&str> {
+                    literal.strip_prefix('"')?.strip_suffix('"')
+                }
+                let target = match operand.as_slice() {
+                    [literal] => unquote(literal).map(|path| dir.join(path)),
+                    ["concat", "!", "(", "env", "!", "(", "\"CARGO_MANIFEST_DIR\"", ")", ",", literal, ")"] => {
+                        unquote(literal)
+                            .and_then(|path| path.strip_prefix('/'))
+                            .map(|path| Path::new(env!("CARGO_MANIFEST_DIR")).join(path))
+                    }
+                    _ => None,
+                }
+                .unwrap_or_else(|| panic!("unsupported include! operand in {file:?}: {operand:?}"));
                 // Canonical, so a `..` in the operand cannot dodge the
                 // listed-path comparison; a missing target fails loudly.
-                let target = dir.join(relative);
                 let target = std::fs::canonicalize(&target)
                     .unwrap_or_else(|e| panic!("include! target {target:?} in {file:?}: {e}"));
                 out.push((target, frames.iter().any(|&test| test)));
-                i += 3;
+                i = close;
             }
             _ => {}
         }
@@ -193,7 +204,7 @@ fn has_inner_cfg_test(code: &[Token<'_>]) -> bool {
     {
         let close = source_scan::matching_delimiter(code, at + 2);
         let text: String = code[at + 3..close].iter().map(|t| t.text).collect();
-        if text == "cfg(test)" {
+        if is_test_cfg(&text) {
             return true;
         }
         at = close + 1;
@@ -255,7 +266,7 @@ fn declared_modules(file: &Path, test_only: bool) -> Vec<(PathBuf, bool)> {
             vis_start = i - 1;
         }
         let attrs = preceding_attributes(&tokens, vis_start);
-        let cfg_test = attrs.iter().any(|a| a == "cfg(test)");
+        let cfg_test = attrs.iter().any(|a| is_test_cfg(a));
         let explicit = attrs.iter().find_map(|a| {
             a.strip_prefix("path=\"")
                 .and_then(|rest| rest.strip_suffix('"'))
@@ -383,15 +394,13 @@ fn every_source_file_is_a_declared_module_or_a_listed_test_include() {
         let code = source_scan::code_only(&text);
         let tokens = source_scan::tokens(&code);
         for (target, in_test_module) in include_sites(&tokens, file) {
-            if !listed_canonical.contains(&target) {
-                continue;
-            }
             assert!(
                 file_is_test_only || in_test_module,
-                "{target:?} is listed in TEST_ONLY_INCLUDES but {file:?} pulls it in outside a \
-                 #[cfg(test)] module"
+                "{file:?} pulls in {target:?} outside a test module, hiding it from the type graph"
             );
-            pulled_in.insert(target);
+            if listed_canonical.contains(&target) {
+                pulled_in.insert(target);
+            }
         }
     }
     for p in &listed_canonical {
@@ -669,8 +678,8 @@ fn mentions(hay: &str, word: &str) -> bool {
 /// definition of that name is: the conservative direction, which can
 /// demand a classification but never exempt a field. A unit struct
 /// (`struct Marker;`) has no body and names no slot.
-fn type_defs(src: &str) -> BTreeMap<&str, String> {
-    let mut out: BTreeMap<&str, String> = BTreeMap::new();
+fn type_defs(src: &str) -> BTreeMap<&str, Vec<&str>> {
+    let mut out: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     let mut i = 0;
     while i < src.len() {
         let rest = &src[i..];
@@ -724,8 +733,7 @@ fn type_defs(src: &str) -> BTreeMap<&str, String> {
                 _ => continue,
             }
         };
-        out.entry(name).or_default().push_str(body);
-        out.get_mut(name).unwrap().push('\n');
+        out.entry(name).or_default().push(body);
     }
     out
 }
@@ -829,6 +837,7 @@ const EXTERNAL_TYPES: &[(&str, &str)] = &[
     ("Arc", "std container; its payload is walked"),
     ("RefCell", "std container; its payload is walked"),
     ("Cell", "std container; its payload is walked"),
+    ("OnceCell", "std container; its payload is walked"),
     ("Weak", "std container; its payload is walked"),
     ("Range", "std container; its bound type is walked"),
     ("Result", "std container; both halves are walked"),
@@ -876,6 +885,10 @@ const EXTERNAL_TYPES: &[(&str, &str)] = &[
         "trait object: indexed backing; its stored edges are reported by the collection row walk",
     ),
     (
+        "IndexedArraySource",
+        "trait object: indexed backing; its stored edges are reported by the array row walk",
+    ),
+    (
         "Source",
         "trait object: the bound point-only Map source serves only primitive entry payloads",
     ),
@@ -906,7 +919,7 @@ const EXTERNAL_TYPES: &[(&str, &str)] = &[
 /// definition three hops from `Interp` cannot hide an unresolvable name.
 fn assert_every_reachable_type_resolves(
     fields: &[(String, String)],
-    defs: &BTreeMap<&str, String>,
+    defs: &BTreeMap<&str, Vec<&str>>,
 ) {
     let external: BTreeMap<&str, &str> = EXTERNAL_TYPES.iter().copied().collect();
     let mut seen: BTreeSet<String> = BTreeSet::new();
@@ -918,8 +931,8 @@ fn assert_every_reachable_type_resolves(
             if !seen.insert(name.clone()) {
                 continue;
             }
-            if let Some(body) = defs.get(name.as_str()) {
-                queue.push(type_position_text(body));
+            if let Some(bodies) = defs.get(name.as_str()) {
+                queue.extend(bodies.iter().map(|body| type_position_text(body)));
             } else if !external.contains_key(name.as_str()) {
                 unresolved.insert(name, compact(&text));
             }
@@ -1149,18 +1162,20 @@ fn named_types(ty: &str) -> Vec<String> {
 /// its body mentions `Slot`/`SlotIndex`/`ChunkOffset` (`SlotIndex`
 /// contains `Slot`, so one primitive check covers both) or another
 /// slot-bearing type.
-fn slot_bearing_types<'s>(defs: &BTreeMap<&'s str, String>) -> Vec<&'s str> {
+fn slot_bearing_types<'s>(defs: &BTreeMap<&'s str, Vec<&str>>) -> Vec<&'s str> {
     let mut bearing: Vec<&'s str> = Vec::new();
     loop {
         let mut changed = false;
-        for (name, body) in defs {
+        for (name, bodies) in defs {
             if bearing.contains(name) {
                 continue;
             }
-            let hit = mentions(body, "Slot")
-                || mentions(body, "SlotIndex")
-                || mentions(body, "ChunkOffset")
-                || bearing.iter().any(|t| mentions(body, t));
+            let hit = bodies.iter().any(|body| {
+                mentions(body, "Slot")
+                    || mentions(body, "SlotIndex")
+                    || mentions(body, "ChunkOffset")
+                    || bearing.iter().any(|t| mentions(body, t))
+            });
             if hit {
                 bearing.push(name);
                 changed = true;
@@ -1693,7 +1708,7 @@ fn the_walk_reaches_through_every_definition_shape() {
         ("enum struct variant", "{ A, B { f: Missing }, C }"),
     ] {
         let mut defs = type_defs(src());
-        defs.insert("AReviewHop", body.to_string());
+        defs.insert("AReviewHop", vec![body]);
         let field = vec![("a_field".to_string(), "AReviewHop".to_string())];
         let caught = std::panic::catch_unwind(|| {
             assert_every_reachable_type_resolves(&field, &defs);
@@ -1710,9 +1725,9 @@ fn the_walk_reaches_through_every_definition_shape() {
 #[test]
 fn the_walk_reaches_three_hops_down() {
     let mut defs = type_defs(src());
-    defs.insert("HopOne", "(HopTwo)".to_string());
-    defs.insert("HopTwo", "= HopThree".to_string());
-    defs.insert("HopThree", "{ f: StillMissing }".to_string());
+    defs.insert("HopOne", vec!["(HopTwo)"]);
+    defs.insert("HopTwo", vec!["= HopThree"]);
+    defs.insert("HopThree", vec!["{ f: StillMissing }"]);
     let field = vec![("a_field".to_string(), "Vec<HopOne>".to_string())];
     let caught = std::panic::catch_unwind(|| {
         assert_every_reachable_type_resolves(&field, &defs);
@@ -2572,8 +2587,7 @@ fn the_type_graph_spans_the_whole_production_crate() {
         assert!(defs.contains_key(ty), "{ty} is not in the type graph");
         assert_eq!(bearing.contains(&ty), expected, "{ty}");
     }
-    let mut merged = BTreeMap::new();
-    merged.insert("Twice", "{ a: u32 }\n{ b: Slot }\n".to_string());
+    let merged = type_defs("struct Twice { a: u32 }\nstruct Twice { b: Slot }");
     assert!(slot_bearing_types(&merged).contains(&"Twice"));
     let doubled = format!("{}\nstruct Meter {{ hidden: Slot }}\n", src());
     assert!(slot_bearing_types(&type_defs(&doubled)).contains(&"Meter"));
@@ -2596,7 +2610,7 @@ fn the_type_graph_spans_the_whole_production_crate() {
     // field typed by a unit struct this crate defines was reported as
     // unresolvable, with advice to define it.
     assert!(defs.contains_key("Unit"));
-    assert_eq!(defs["Unit"].trim(), "");
+    assert_eq!(defs["Unit"], [""]);
     assert!(!bearing.contains(&"Unit"));
     assert!(bearing.contains(&"Assoc"));
     // The real crate's aliases and tuple structs are covered.
