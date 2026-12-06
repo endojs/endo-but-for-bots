@@ -333,3 +333,42 @@ The idle probe still exceeds the original startup limits.
 These results leave physical reads, WAL, allocations, peak memory, adverse histories,
 typed pin recovery and exact collection open.
 The profile excludes collection and reuse of collected instance identities.
+
+## Logical wake attribution
+
+The [paired release experiment](../../map/startup/README.md) used the runner from
+`0d24d6084` and disposable copies of `4b435848d`.
+The [archive](startup.tar.xz) contains both Cargo reports, raw logs, hashes and the
+summary derived by the previously frozen checker.
+All 16 instrumented cases reproduced every original field except elapsed times.
+The original gate and the additional logical ledger agreed at both scales.
+The observations below cover the original adapter counters from attachment through proof.
+The two scales had identical byte totals in each row.
+
+| Operation | Attach | Deliver | Publish |
+| --- | ---: | ---: | ---: |
+| Idle arithmetic | 164,264 | 0 | 0 |
+| Hit | 164,264 | 53,981 | 3,596 |
+| Miss | 164,264 | 53,864 | 3,596 |
+| Edit selected marker | 164,264 | 53,981 | 10,260 |
+| Read alias after edit | 191,346 | 140 | 3,680 |
+
+Attachment accounts for all 1,041 idle slot transfers.
+Native-name owner checks read 697, prototype chains read 235 and globals read 78.
+The remaining 31 came from snapshot adoption, final checks and other restore work.
+The native-name boundary walk and the subsequent length checks each fetched extent
+zero, adding 131,072 bytes to the 20,820 slot bytes, 12,340 section bytes and 32 header bytes.
+Shared-machine reconstruction also visited 54,807 property-chain nodes and appended
+5,291 chunks.
+These are logical events and can overlap the work represented by the byte totals.
+
+Each first lookup, including a miss, visited 5,292 chunk blocks during delivery and
+transferred extent one twice.
+A change that defers scanning until the first allocation could pass an idle-only check.
+Vary chunk history separately and measure attachment, first use and publication together.
+The fixture holds ordinary heap history fixed as Map cardinality grows.
+
+The event vector itself reserved 14,680,064 bytes per observed probe.
+The disposable observer cannot establish production peak memory.
+Physical pager and WAL traffic, allocator use, crash recovery and the original limits in
+the [startup plan](../../../../spec/registries/native-wake-startup.md) remain open.
