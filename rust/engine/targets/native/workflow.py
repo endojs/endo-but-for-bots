@@ -62,7 +62,17 @@ ARRAY_SOURCE_BOUNDARY_CASES = {
     "array_sources::constructor_reads_every_index",
     "array_sources::push_creates_ordinary_items",
 }
+PENDING_DEPENDENCY_PREFIX = "interp::link::pending_dependency_tests::"
+DUPLICATE_NAME_SOURCES = {
+    PENDING_DEPENDENCY_PREFIX + "dependency_vocabulary_fits_the_byte_limit_and_has_one_group_per_name":
+        f"{VM}/src/interp/link.rs",
+    PENDING_DEPENDENCY_PREFIX + "repeated_suffix_that_exhausts_during_expansion_preserves_legacy_installation":
+        f"{VM}/src/interp/link.rs",
+    "interp::tests::repeated_pending_names::repeated_pending_names_match_legacy_positional_installation":
+        f"{VM}/src/interp/tests/repeated_pending_names.rs",
+}
 PENDING_NAME_CASES = {
+    *DUPLICATE_NAME_SOURCES,
     "interp::tests::pending_names_install_the_same_descriptors_as_a_full_link",
     "interp::tests::restored_duplicate_trigger_still_installs_its_implicit_dependency",
     "interp::tests::pending_names_repair_omitted_history_for_an_existing_ordinary_global",
@@ -987,9 +997,14 @@ def audit_witnesses(recipe, mode):
                 }, f"{name}: intrinsic/discovery unit configuration changed")
             if name == ARRAY_INDEX_CASE or name in PENDING_NAME_CASES:
                 helpers = PENDING_NAME_HELPERS if name in PENDING_NAME_CASES else [f"{VM}/src/interp/property.rs"]
+                source = DUPLICATE_NAME_SOURCES.get(name, f"{VM}/src/interp/tests.rs")
+                if name in DUPLICATE_NAME_SOURCES:
+                    helpers = [path for path in helpers if path != source]
+                    helpers += [f"{VM}/src/interp/tests.rs",
+                                "rust/engine/spec/registries/native-combined-source-work.md"]
                 require(witness == {
                     "case": name, "kind": "lib", "cwd": "rust/engine",
-                    "source": f"{VM}/src/interp/tests.rs",
+                    "source": source,
                     "helpers": helpers,
                     "target_source": f"{VM}/src/lib.rs", "manifest": "rust/engine/Cargo.toml",
                     "lock": "rust/engine/Cargo.lock", "package": "ironhorse-vm",

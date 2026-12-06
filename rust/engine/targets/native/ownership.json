@@ -1603,6 +1603,13 @@
         "IH-DLV-WORK-1"
       ]
     },
+    "rust/engine/ironhorse-vm/src/interp/tests/repeated_pending_names.rs": {
+      "owner": "IronHorse pending intrinsic name tests",
+      "requirements": [
+        "IH-ARR-SOURCE-1",
+        "IH-DLV-WORK-1"
+      ]
+    },
     "rust/engine/ironhorse-vm/src/interp/view_work.rs": {
       "baseline_blob": null,
       "owner": "ironhorse-vm",

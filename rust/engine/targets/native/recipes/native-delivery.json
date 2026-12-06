@@ -1873,6 +1873,73 @@
         "rust/engine/ironhorse-vm/src/interp/natives/dispatch.rs",
         "rust/endo/src/ironhorse_delivery.rs"
       ]
+    },
+    "interp::link::pending_dependency_tests::dependency_vocabulary_fits_the_byte_limit_and_has_one_group_per_name": {
+      "case": "interp::link::pending_dependency_tests::dependency_vocabulary_fits_the_byte_limit_and_has_one_group_per_name",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/realm.rs",
+        "rust/engine/ironhorse-vm/src/interp/shared_persist.rs",
+        "rust/engine/ironhorse-vm/src/symbols.rs",
+        "rust/engine/ironhorse-vm/src/interp/tests.rs",
+        "rust/engine/spec/registries/native-combined-source-work.md"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/interp/link.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "interp::link::pending_dependency_tests::repeated_suffix_that_exhausts_during_expansion_preserves_legacy_installation": {
+      "case": "interp::link::pending_dependency_tests::repeated_suffix_that_exhausts_during_expansion_preserves_legacy_installation",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/realm.rs",
+        "rust/engine/ironhorse-vm/src/interp/shared_persist.rs",
+        "rust/engine/ironhorse-vm/src/symbols.rs",
+        "rust/engine/ironhorse-vm/src/interp/tests.rs",
+        "rust/engine/spec/registries/native-combined-source-work.md"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/interp/link.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "interp::tests::repeated_pending_names::repeated_pending_names_match_legacy_positional_installation": {
+      "case": "interp::tests::repeated_pending_names::repeated_pending_names_match_legacy_positional_installation",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/link.rs",
+        "rust/engine/ironhorse-vm/src/interp/realm.rs",
+        "rust/engine/ironhorse-vm/src/interp/shared_persist.rs",
+        "rust/engine/ironhorse-vm/src/symbols.rs",
+        "rust/engine/ironhorse-vm/src/interp/tests.rs",
+        "rust/engine/spec/registries/native-combined-source-work.md"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/interp/tests/repeated_pending_names.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
     }
   },
   "id": "native-delivery",
@@ -1986,7 +2053,10 @@
         "intrinsic_iterator_path_keeps_its_combined_price",
         "ordinary_iterator_lookup_prices_and_replay",
         "proxy_handoff_preserves_receivers_and_effect_order",
-        "static_typed_array_from_keeps_its_combined_price"
+        "static_typed_array_from_keeps_its_combined_price",
+        "interp::link::pending_dependency_tests::dependency_vocabulary_fits_the_byte_limit_and_has_one_group_per_name",
+        "interp::link::pending_dependency_tests::repeated_suffix_that_exhausts_during_expansion_preserves_legacy_installation",
+        "interp::tests::repeated_pending_names::repeated_pending_names_match_legacy_positional_installation"
       ],
       "node": "native-array-item-attributes",
       "pending": "Independently verify push, indexed reads, sparse source admission and the cost of observable iteration."
@@ -2180,7 +2250,10 @@
         "intrinsic_iterator_path_keeps_its_combined_price",
         "ordinary_iterator_lookup_prices_and_replay",
         "proxy_handoff_preserves_receivers_and_effect_order",
-        "static_typed_array_from_keeps_its_combined_price"
+        "static_typed_array_from_keeps_its_combined_price",
+        "interp::link::pending_dependency_tests::dependency_vocabulary_fits_the_byte_limit_and_has_one_group_per_name",
+        "interp::link::pending_dependency_tests::repeated_suffix_that_exhausts_during_expansion_preserves_legacy_installation",
+        "interp::tests::repeated_pending_names::repeated_pending_names_match_legacy_positional_installation"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."

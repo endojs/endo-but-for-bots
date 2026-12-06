@@ -2,6 +2,140 @@
 use super::*;
 use crate::value::SlotIndex;
 
+#[derive(Clone, Copy)]
+enum IntrinsicBindingNames<'a> {
+    Explicit(&'a [SymbolName]),
+    PendingPositional,
+    PendingRepeated,
+}
+
+const MAX_DEPENDENCY_SPELLING: &str = "symmetricDifference";
+
+#[derive(Clone, Copy)]
+enum DependencyGroup {
+    ArraySpecies,
+    SetRecord,
+    PromiseCombinator,
+    PromiseHandler,
+    PromiseResolve,
+}
+
+impl DependencyGroup {
+    const ALL: [Self; 5] = [
+        Self::ArraySpecies,
+        Self::SetRecord,
+        Self::PromiseCombinator,
+        Self::PromiseHandler,
+        Self::PromiseResolve,
+    ];
+
+    fn spellings(self) -> &'static [&'static str] {
+        match self {
+            Self::ArraySpecies => &["slice", "concat", "map", "filter"],
+            Self::SetRecord => &[
+                "union",
+                "intersection",
+                "difference",
+                MAX_DEPENDENCY_SPELLING,
+                "isSubsetOf",
+                "isSupersetOf",
+                "isDisjointFrom",
+            ],
+            Self::PromiseCombinator => &["all", "allSettled", "race", "any"],
+            Self::PromiseHandler => &["catch", "finally"],
+            Self::PromiseResolve => &["resolve"],
+        }
+    }
+
+    fn bit(self) -> u8 {
+        1 << (self as u8)
+    }
+}
+
+/// Classify a positional suffix when the reverse index cannot tell whether a
+/// spelling recurs above the floor. Prefilter by encoded length and compare
+/// only against the bounded ASCII trigger vocabulary.
+fn repeated_suffix_dependencies(names: &[SymbolName]) -> u8 {
+    let mut groups = 0;
+    for name in names {
+        let bytes = name.as_bytes();
+        if bytes.len() > MAX_DEPENDENCY_SPELLING.len() {
+            continue;
+        }
+        for group in DependencyGroup::ALL {
+            if group
+                .spellings()
+                .iter()
+                .any(|spelling| spelling.as_bytes() == bytes)
+            {
+                groups |= group.bit();
+                break;
+            }
+        }
+    }
+    groups
+}
+
+#[cfg(test)]
+mod pending_dependency_tests {
+    use super::*;
+
+    #[test]
+    fn dependency_vocabulary_fits_the_byte_limit_and_has_one_group_per_name() {
+        let mut seen = std::collections::HashSet::new();
+        for group in DependencyGroup::ALL {
+            for &spelling in group.spellings() {
+                assert!(spelling.is_ascii() && spelling.len() <= MAX_DEPENDENCY_SPELLING.len());
+                assert!(seen.insert(spelling));
+                assert_eq!(
+                    repeated_suffix_dependencies(&[SymbolName::from(spelling)]),
+                    group.bit()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn repeated_suffix_that_exhausts_during_expansion_preserves_legacy_installation() {
+        fn machine() -> Interp {
+            let mut vm = Interp::new();
+            vm.link_intrinsics(&[]);
+            let first = vm.intern_static_key_unmetered("all");
+            let mut names = vm.program_symbol_names().to_vec();
+            names.push("all".into());
+            vm.bind_program_symbols(&names);
+            vm.installed_names_len = usize::from(first);
+            // Leave one real ID before the symbol floor. Promise combinator
+            // expansion inserts resolve, then latches exhaustion at then.
+            vm.next_symbol_key_id = u16::try_from(names.len() + 2).unwrap();
+            assert!(!vm.symbol_ids.is_positional());
+            assert!(!vm.id_space_exhausted);
+            vm
+        }
+
+        let mut legacy = machine();
+        legacy.environment.may_have_unrecorded_global_properties = true;
+        legacy.install_pending_intrinsics();
+        let mut repeated = machine();
+        repeated.install_pending_intrinsics();
+
+        assert!(legacy.id_space_exhausted && repeated.id_space_exhausted);
+        assert_eq!(
+            legacy.program_symbol_names(),
+            repeated.program_symbol_names()
+        );
+        assert_eq!(legacy.installed_names_len, repeated.installed_names_len);
+        for name in ["all", "resolve", "then"] {
+            assert_eq!(legacy.symbol_ids.get(name), repeated.symbol_ids.get(name));
+        }
+        assert_eq!(legacy.meter.raw(), repeated.meter.raw());
+        assert_eq!(
+            legacy.environment.binding_names,
+            repeated.environment.binding_names
+        );
+    }
+}
+
 #[cfg(all(test, feature = "deterministic-math"))]
 #[derive(Default)]
 pub(super) struct RelinkWork {
@@ -254,7 +388,7 @@ impl Interp {
         self.install_standard_globals();
         let names = self.symbol_names.clone();
         self.install_named_intrinsic_bindings(
-            Some(&names),
+            IntrinsicBindingNames::Explicit(&names),
             0,
             true,
             |_| true,
@@ -267,57 +401,49 @@ impl Interp {
     /// name, so pin the end before interning any of them.
     fn intern_intrinsic_dependencies(
         &mut self,
-        names: Option<&[SymbolName]>,
+        names: IntrinsicBindingNames<'_>,
         start: usize,
         end: usize,
     ) {
-        let names_method = |vm: &Self, method: &str| match names {
-            Some(names) => names.iter().any(|name| name.as_str() == Some(method)),
-            None => vm.symbol_ids.get(method).is_some_and(|&id| {
-                let id = usize::from(id);
-                start < id && id <= end
-            }),
+        let repeated = match names {
+            IntrinsicBindingNames::PendingRepeated => {
+                repeated_suffix_dependencies(&self.symbol_names[start..end])
+            }
+            _ => 0,
         };
-        if ["slice", "concat", "map", "filter"]
-            .iter()
-            .any(|name| names_method(self, name))
-        {
+        let names_group = |vm: &Self, group: DependencyGroup| match names {
+            IntrinsicBindingNames::Explicit(names) => group
+                .spellings()
+                .iter()
+                .any(|method| names.iter().any(|name| name.as_str() == Some(method))),
+            IntrinsicBindingNames::PendingPositional => group.spellings().iter().any(|method| {
+                vm.symbol_ids.get(*method).is_some_and(|&id| {
+                    let id = usize::from(id);
+                    start < id && id <= end
+                })
+            }),
+            IntrinsicBindingNames::PendingRepeated => repeated & group.bit() != 0,
+        };
+        if names_group(self, DependencyGroup::ArraySpecies) {
             self.intern_static_key_unmetered("constructor");
         }
         // GetSetRecord and iterator stepping perform these observable reads
         // even when source names only the Set operation itself.
-        if [
-            "union",
-            "intersection",
-            "difference",
-            "symmetricDifference",
-            "isSubsetOf",
-            "isSupersetOf",
-            "isDisjointFrom",
-        ]
-        .iter()
-        .any(|name| names_method(self, name))
-        {
+        if names_group(self, DependencyGroup::SetRecord) {
             for name in ["size", "has", "keys", "next", "value", "done"] {
                 self.intern_static_key_unmetered(name);
             }
         }
-        if ["all", "allSettled", "race", "any"]
-            .iter()
-            .any(|name| names_method(self, name))
-        {
+        if names_group(self, DependencyGroup::PromiseCombinator) {
             for name in ["resolve", "then", "next", "value", "done", "constructor"] {
                 self.intern_static_key_unmetered(name);
             }
         }
-        if ["catch", "finally"]
-            .iter()
-            .any(|name| names_method(self, name))
-        {
+        if names_group(self, DependencyGroup::PromiseHandler) {
             self.intern_static_key_unmetered("then");
             self.intern_static_key_unmetered("constructor");
         }
-        if names_method(self, "resolve") {
+        if names_group(self, DependencyGroup::PromiseResolve) {
             self.intern_static_key_unmetered("constructor");
             self.intern_static_key_unmetered("then");
         }
@@ -468,7 +594,13 @@ impl Interp {
         full: bool,
         keep: impl Fn(u16) -> bool,
     ) {
-        self.install_named_intrinsic_bindings(Some(names), names_start, full, &keep, &keep);
+        self.install_named_intrinsic_bindings(
+            IntrinsicBindingNames::Explicit(names),
+            names_start,
+            full,
+            &keep,
+            &keep,
+        );
     }
 
     /// [`Self::install_intrinsic_bindings`], where `named` admits the ids a
@@ -477,11 +609,11 @@ impl Interp {
     /// that whole surface at once, a convenience for programs that reflect on
     /// it by runtime strings; the link pass interns every standard global's
     /// name for its binding, and that alone must not count as naming them.
-    /// Without an explicit list, `names_start` begins a positional suffix and
+    /// Without an explicit list, `names_start` begins the pending suffix and
     /// the current environment has binding history for every existing global.
     fn install_named_intrinsic_bindings(
         &mut self,
-        names: Option<&[SymbolName]>,
+        names: IntrinsicBindingNames<'_>,
         names_start: usize,
         full: bool,
         keep: impl Fn(u16) -> bool,
@@ -499,7 +631,18 @@ impl Interp {
 
         // Dependencies just interned belong to this pass. Names interned
         // further down during surface installation stay above the new floor.
-        if let Some(names) = names {
+        let exhausted_names;
+        let explicit_names = match names {
+            IntrinsicBindingNames::Explicit(names) => Some(names),
+            IntrinsicBindingNames::PendingRepeated if self.id_space_exhausted => {
+                // Expansion can consume the last real ID and enter the
+                // legacy placeholder layout before globals are attempted.
+                exhausted_names = self.symbol_names[names_start..before].to_vec();
+                Some(exhausted_names.as_slice())
+            }
+            _ => None,
+        };
+        if let Some(names) = explicit_names {
             self.installed_names_len = names_start + names.len() + (after - before);
             let appended = self.symbol_names[before..after].to_vec();
             for name in names.iter().chain(&appended) {
@@ -1698,18 +1841,19 @@ impl Interp {
             let installing = self.installing_intrinsics;
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let keep = |id| usize::from(id) > floor;
-                // Imported tables can repeat a spelling after its canonical
-                // ID, and imported global indexes can contain properties
-                // outside their recorded history. Keep the positional scan
-                // for those cases, including their allocation order.
-                if !self.symbol_ids.is_positional()
-                    || self.environment.may_have_unrecorded_global_properties
-                    || self.id_space_exhausted
+                // An imported global index may carry unrecorded ordinary
+                // globals that the standard roster cannot discover.
+                if self.environment.may_have_unrecorded_global_properties || self.id_space_exhausted
                 {
                     let names = self.symbol_names[floor..].to_vec();
                     self.install_intrinsic_bindings(&names, floor, false, keep);
                 } else {
-                    self.install_named_intrinsic_bindings(None, floor, false, keep, keep);
+                    let names = if self.symbol_ids.is_positional() {
+                        IntrinsicBindingNames::PendingPositional
+                    } else {
+                        IntrinsicBindingNames::PendingRepeated
+                    };
+                    self.install_named_intrinsic_bindings(names, floor, false, keep, keep);
                 }
             }));
             if let Err(payload) = result {
