@@ -564,7 +564,7 @@ macro_rules! define_image_constructor {
     ($($section:ident {
         image_field: $field:ident,
         builder: $builder:ident,
-        live: [$($live_field:ident: $ty:ty => ($interp:ident, $dirty:ident) $extract:block)?],
+        live: [$($live_field:ident: $ty:ty => ($interp:ident, $dirty:ident $(, $membership:ident)?) $extract:block)?],
         $($rest:tt)*
     })*) => {
         /// Build an image straight from a pair of arenas plus the stack and

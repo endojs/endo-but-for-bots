@@ -1779,6 +1779,17 @@ impl SlotArena {
     /// never-live record). The separate membership index avoids walking
     /// the ordered free list, which the collector queries once per record.
     fn is_free(&self, i: u32) -> bool {
+        self.is_free_with(i, None)
+    }
+
+    /// Checkpoint serializers can already hold the paired writer borrow.
+    /// In that case read committed membership through that writer, while
+    /// still honoring this arena's local allocation and sweep changes.
+    pub(crate) fn is_free_with(
+        &self,
+        i: u32,
+        committed_is_free: Option<&dyn Fn(u32) -> bool>,
+    ) -> bool {
         if let Some(order) = &self.ordered_free {
             if !order.hydrated {
                 if let Some((_, marks)) = order.full.get() {
@@ -1791,7 +1802,11 @@ impl SlotArena {
                     return false;
                 }
                 let backing = self.lazy.as_ref().expect("ordered free backing");
-                return i < backing.snapshot_count && backing.source.is_committed_slot_free(i);
+                return i < backing.snapshot_count
+                    && match committed_is_free {
+                        Some(lookup) => lookup(i),
+                        None => backing.source.is_committed_slot_free(i),
+                    };
             }
         }
         self.free_marks.contains(i)

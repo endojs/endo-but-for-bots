@@ -1236,9 +1236,9 @@ macro_rules! snapshot_payloads {
             Iterators {
                 image_field: iterators,
                 builder: none,
-                live: [iterators: Vec<ironhorse_vm::snapshot_api::IteratorRow> => (interp, dirty) {
+                live: [iterators: Vec<ironhorse_vm::snapshot_api::IteratorRow> => (interp, dirty, membership) {
                     if dirty.contains(ironhorse_vm::SnapshotSection::Iterators) {
-                        interp.iterators_snapshot()
+                        interp.iterators_snapshot_with_membership(membership)
                     } else {
                         Default::default()
                     }
@@ -2234,11 +2234,11 @@ macro_rules! snapshot_payloads {
             Promises {
                 image_field: promise_cluster,
                 builder: none,
-                live: [promise_cluster: ironhorse_vm::snapshot_api::PromiseClusterSnapshot => (interp, dirty) {
+                live: [promise_cluster: ironhorse_vm::snapshot_api::PromiseClusterSnapshot => (interp, dirty, membership) {
                     if dirty.contains(ironhorse_vm::SnapshotSection::Promises)
                         || dirty.contains(ironhorse_vm::SnapshotSection::AsyncInstances)
                     {
-                        interp.promise_cluster_snapshot()
+                        interp.promise_cluster_snapshot_with_membership(membership)
                     } else {
                         Default::default()
                     }
@@ -2899,7 +2899,7 @@ macro_rules! define_payloads {
     ($($section:ident {
         image_field: $field:ident,
         builder: $builder:ident,
-        live: [$($live_field:ident: $ty:ty => ($interp:ident, $dirty:ident) $extract:block)?],
+        live: [$($live_field:ident: $ty:ty => ($interp:ident, $dirty:ident $(, $membership:ident)?) $extract:block)?],
         bounds: [$($bounds_field:ident: $bounds_ty:ty = $bounds_empty:expr)?],
         gate: [$($gate_next:ident, [$($gated_field:ident),+], ([$($gate_tables:ident)?], [$($gate_owned:ident)?], [$($gate_check:ident)?], [$($gate_names:ident)?], [$($gate_slots:ident)?], [$($gate_chunks:ident)?], [$($gate_symbols:ident)?], [$($gate_oob:ident)?], [$($gate_ooc:ident)?], [$($gate_heap:ident)?]) $gate:block)?],
         restore: [$($next:ident, [$($consumed:ident),+], ($restore_interp:ident) $restore:block)?],

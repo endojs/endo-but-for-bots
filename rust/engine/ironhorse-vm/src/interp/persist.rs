@@ -685,7 +685,7 @@ impl Interp {
         if self.has_trial_maps() || self.has_mutable_maps() {
             return Some("indexed trial maps require the bound store");
         }
-        self.stored_unpersistable_row_inner(false, false)
+        self.stored_unpersistable_row_inner(false, false, None)
     }
 
     pub fn has_trial_maps(&self) -> bool {
@@ -779,7 +779,7 @@ impl Interp {
     /// the old one. The side tables are walked in FULL regardless —
     /// they are small state, re-serialized on every checkpoint anyway.
     pub fn stored_unpersistable_row_at_checkpoint(&self) -> Option<&'static str> {
-        self.stored_unpersistable_row_inner(true, false)
+        self.stored_unpersistable_row_inner(true, false, None)
     }
 
     #[doc(hidden)]
@@ -787,16 +787,28 @@ impl Interp {
         &self,
         dirty_heap_only: bool,
     ) -> Option<&'static str> {
+        self.stored_unpersistable_row_for_publication_with_membership(dirty_heap_only, None)
+    }
+
+    /// Audit publication state using the paired checkpoint writer for any
+    /// committed free-slot membership queries.
+    #[doc(hidden)]
+    pub fn stored_unpersistable_row_for_publication_with_membership(
+        &self,
+        dirty_heap_only: bool,
+        committed_is_free: Option<&dyn Fn(u32) -> bool>,
+    ) -> Option<&'static str> {
         if !dirty_heap_only && (self.has_trial_maps() || self.has_mutable_maps()) {
             return Some("indexed trial maps require the bound store");
         }
-        self.stored_unpersistable_row_inner(dirty_heap_only, true)
+        self.stored_unpersistable_row_inner(dirty_heap_only, true, committed_is_free)
     }
 
     pub(super) fn stored_unpersistable_row_inner(
         &self,
         dirty_heap_only: bool,
         publication: bool,
+        committed_is_free: Option<&dyn Fn(u32) -> bool>,
     ) -> Option<&'static str> {
         let child_trial = self.native_child_history.is_some();
         if child_trial
@@ -932,8 +944,12 @@ impl Interp {
         let mut page_hit = false;
         if let Some(indices) = dirty_records {
             page_hit = indices.into_iter().any(|i| {
-                let idx = crate::value::SlotIndex(i);
-                !self.slots.is_free_index(idx) && names(&self.slots.get(idx))
+                !self.slots.is_free_with(i, committed_is_free)
+                    && self
+                        .slots
+                        .slot_record_for_checkpoint(i)
+                        .as_ref()
+                        .is_some_and(names)
             });
         } else if dirty_heap_only {
             for page in self.slots.dirty_pages() {
@@ -2980,17 +2996,29 @@ impl Interp {
     /// completed ones included, owner-ascending). Array.fromAsync
     /// reactions still refuse at the persistence boundary.
     pub fn promise_cluster_snapshot(&self) -> PromiseClusterSnapshot {
+        self.promise_cluster_snapshot_with_membership(None)
+    }
+
+    /// Serialize promise and async owner rows with the paired checkpoint writer
+    /// supplying committed free-slot membership.
+    #[doc(hidden)]
+    pub fn promise_cluster_snapshot_with_membership(
+        &self,
+        committed_is_free: Option<&dyn Fn(u32) -> bool>,
+    ) -> PromiseClusterSnapshot {
+        let is_free =
+            |owner: crate::value::SlotIndex| self.slots.is_free_with(owner.0, committed_is_free);
         let mut promises: Vec<(crate::value::SlotIndex, &PromiseData)> = self
             .promises
             .iter()
-            .filter(|(owner, _)| !self.slots.is_free_index(**owner))
+            .filter(|(owner, _)| !is_free(**owner))
             .map(|(owner, data)| (*owner, data))
             .collect();
         promises.sort_unstable_by_key(|(owner, _)| owner.0);
         let mut functions: Vec<(crate::value::SlotIndex, &PromiseFnData)> = self
             .promise_functions
             .iter()
-            .filter(|(owner, _)| !self.slots.is_free_index(**owner))
+            .filter(|(owner, _)| !is_free(**owner))
             .map(|(owner, data)| (*owner, data))
             .collect();
         functions.sort_unstable_by_key(|(owner, _)| owner.0);
@@ -3046,7 +3074,7 @@ impl Interp {
         let mut async_generators: Vec<AsyncGeneratorRow> = self
             .async_generators
             .iter()
-            .filter(|(owner, _)| !self.slots.is_free_index(**owner))
+            .filter(|(owner, _)| !is_free(**owner))
             .map(|(owner, data)| AsyncGeneratorRow {
                 owner: owner.0,
                 state: match data.state {
@@ -3068,7 +3096,7 @@ impl Interp {
         let mut async_instances: Vec<_> = self
             .async_instances
             .iter()
-            .filter(|(owner, data)| !self.slots.is_free_index(**owner) && !data.done)
+            .filter(|(owner, data)| !is_free(**owner) && !data.done)
             .filter_map(|(owner, data)| {
                 data.frame.as_ref().map(|frame| AsyncRow {
                     owner: owner.0,
@@ -4213,9 +4241,19 @@ impl Interp {
     /// (its collection's clear-generation moved) emits `done: true`,
     /// exactly the latch its next `next()` would have set.
     pub fn iterators_snapshot(&self) -> Vec<IteratorRow> {
+        self.iterators_snapshot_with_membership(None)
+    }
+
+    /// Serialize iterator owners with the paired checkpoint writer supplying
+    /// committed free-slot membership.
+    #[doc(hidden)]
+    pub fn iterators_snapshot_with_membership(
+        &self,
+        committed_is_free: Option<&dyn Fn(u32) -> bool>,
+    ) -> Vec<IteratorRow> {
         let mut out: Vec<IteratorRow> = Vec::new();
         for (owner, st) in &self.iterators {
-            if self.slots.is_free_index(*owner) {
+            if self.slots.is_free_with(owner.0, committed_is_free) {
                 continue;
             }
             let (index, done) = if (5..=7).contains(&st.kind) {

@@ -355,7 +355,7 @@ macro_rules! define_live_side_tables {
     ($($section:ident {
         image_field: $field:ident,
         builder: $builder:ident,
-        live: [$($live_field:ident: $ty:ty => ($interp:ident, $dirty:ident) $extract:block)?],
+        live: [$($live_field:ident: $ty:ty => ($interp:ident, $dirty:ident $(, $membership:ident)?) $extract:block)?],
         $($rest:tt)*
     })*) => {
         struct SideTableImages {
@@ -371,11 +371,13 @@ macro_rules! define_live_side_tables {
         fn side_tables_of_selected(
             interp: &Interp,
             dirty: ironhorse_vm::SnapshotDirty,
+            committed_is_free: Option<&dyn Fn(u32) -> bool>,
         ) -> SideTableImages {
             SideTableImages {
                 $($($live_field: {
                     let $interp = interp;
                     let $dirty = dirty;
+                    $(let $membership = committed_is_free;)?
                     $extract
                 },)?) *
             }
@@ -387,7 +389,15 @@ macro_rules! define_live_side_tables {
         /// travel alongside, and the symbol-key table travels in the symbols
         /// section).
         pub(crate) fn small_state_of(interp: &Interp, dirty: ironhorse_vm::SnapshotDirty) -> SmallState {
-            let tables = side_tables_of_selected(interp, dirty);
+            small_state_with_membership(interp, dirty, None)
+        }
+
+        fn small_state_with_membership(
+            interp: &Interp,
+            dirty: ironhorse_vm::SnapshotDirty,
+            committed_is_free: Option<&dyn Fn(u32) -> bool>,
+        ) -> SmallState {
+            let tables = side_tables_of_selected(interp, dirty, committed_is_free);
             let (next_id, pairs) = if dirty.contains(ironhorse_vm::SnapshotSection::Symbols) {
                 interp.symbol_key_table()
             } else {
@@ -421,7 +431,7 @@ macro_rules! define_live_side_tables {
 crate::snapshot_roster::snapshot_payloads!(define_live_side_tables);
 
 fn side_tables_of(interp: &Interp) -> SideTableImages {
-    side_tables_of_selected(interp, ironhorse_vm::SnapshotDirty::all())
+    side_tables_of_selected(interp, ironhorse_vm::SnapshotDirty::all(), None)
 }
 
 /// Reinstate the ledger side tables on a restored machine from their
@@ -1572,12 +1582,11 @@ fn checkpoint_to_store_core(
             .as_ref()
             .is_some_and(|pin| committed.cast::<()>() == pin.store_addr)
     };
-    if tracking
+    let verified_free_inventory = tracking
         .pin
         .as_ref()
-        .is_some_and(|pin| pin.verified_free_inventory)
-        && !landed_in_backing
-    {
+        .is_some_and(|pin| pin.verified_free_inventory);
+    if verified_free_inventory && !landed_in_backing {
         return Err(StoreError::Unsupported(
             "verified free inventory requires checkpoint into its backing store",
         ));
@@ -1628,14 +1637,6 @@ fn checkpoint_to_store_core(
     if !quiescent {
         return Err(StoreError::MachineNotQuiescent);
     }
-    let unpersistable = if publication.is_some() {
-        interp.stored_unpersistable_row_for_publication(true)
-    } else {
-        interp.stored_unpersistable_row_at_checkpoint()
-    };
-    if let Some(row) = unpersistable {
-        return Err(StoreError::PendingStateUnsupported { row });
-    }
     let stored = store.manifest()?;
     if stored.epoch != tracking.epoch {
         return Err(StoreError::EpochMismatch {
@@ -1650,6 +1651,31 @@ fn checkpoint_to_store_core(
             expected: tracking.token.to_hex(),
             found: stored.token.to_hex(),
         });
+    }
+    // The paired writer already holds the backing's exclusive borrow. Use
+    // its verified membership projection for point queries during the gate
+    // and dirty-section extraction. The arena still decides when to query
+    // committed membership and applies local allocation/sweep state first.
+    if verified_free_inventory && !store.has_verified_free_inventory(&stored)? {
+        return Err(StoreError::Unsupported(
+            "verified free inventory is no longer available",
+        ));
+    }
+    let lookup = |index| {
+        store
+            .committed_slot_is_free(index)
+            .unwrap_or_else(|error| raise_store_fault(error))
+    };
+    let committed_is_free = verified_free_inventory.then_some(&lookup as &dyn Fn(u32) -> bool);
+    let unpersistable = catch_store_fault(|| {
+        Ok(if publication.is_some() {
+            interp.stored_unpersistable_row_for_publication_with_membership(true, committed_is_free)
+        } else {
+            interp.stored_unpersistable_row_at_checkpoint()
+        })
+    })?;
+    if let Some(row) = unpersistable {
+        return Err(StoreError::PendingStateUnsupported { row });
     }
     let epoch = tracking.epoch.checked_add(1).ok_or(StoreError::Snapshot(
         crate::format::SnapshotError::Corrupt("store epoch exhausted"),
@@ -1743,7 +1769,13 @@ fn checkpoint_to_store_core(
 
     // Select before extraction and encoding; hash only dirty candidates.
     let dirty = interp.snapshot_dirty_sections(&tracking.snapshot_baseline);
-    let small = small_state_of(interp, dirty);
+    let small = catch_store_fault(|| {
+        Ok(small_state_with_membership(
+            interp,
+            dirty,
+            committed_is_free,
+        ))
+    })?;
     let mut next_sections = prior_sections;
     let mut next_mutable_lengths = tracking.mutable_small_lengths;
     let small_updates = crate::store_sections::SmallSection::ALL
@@ -1770,10 +1802,7 @@ fn checkpoint_to_store_core(
             "mutable publication small-state limit",
         ));
     }
-    if tracking
-        .pin
-        .as_ref()
-        .is_some_and(|pin| pin.verified_free_inventory)
+    if verified_free_inventory
         && interp
             .slots()
             .free_list_unchanged_prefix(&tracking.free_ack)

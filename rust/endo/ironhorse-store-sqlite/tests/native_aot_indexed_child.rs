@@ -619,6 +619,10 @@ fn check_record_backed<S: CollectionFixtureStore + 'static>(
         .into_inner();
     let collected = store.read_publication(profile).unwrap();
     let compacted = store.manifest().unwrap();
+    if store.supports_allocator_publication() {
+        assert!(compacted.free_len > 0);
+        assert!(store.has_verified_free_inventory(&compacted).unwrap());
+    }
     assert_eq!(collected.frontier, 1);
     assert!(collected.pending.is_empty());
     assert_eq!(compacted.collections, manifest.collections + 1);
@@ -989,16 +993,55 @@ fn check_collection_baseline(
         &observe_child,
         |store| store,
     );
+    check_sqlite_collection(
+        ChildFixture {
+            profile,
+            catalog,
+            bootstrap,
+            observe,
+            retain_child,
+            observe_child,
+        },
+        signature,
+        |path, profile| SqliteHeapStore::create_reclaiming_collection_publication(path, profile),
+        |path, profile| SqliteHeapStore::open_reclaiming_collection_publication(path, profile),
+    );
+}
 
+#[test]
+fn allocator_checkpoint_serializes_async_state_with_lazy_free_inventory() {
+    with_child_fixture(|fixture| {
+        let signature = Signature::new(format!("IH-M6A-1/{}", hex(&fixture.profile)));
+        check_sqlite_collection(
+            fixture,
+            signature,
+            |path, profile| SqliteHeapStore::create_allocator_collection_publication(path, profile),
+            |path, profile| SqliteHeapStore::open_allocator_collection_publication(path, profile),
+        );
+    });
+}
+
+fn check_sqlite_collection(
+    ChildFixture {
+        profile,
+        catalog,
+        bootstrap,
+        observe,
+        retain_child,
+        observe_child,
+    }: ChildFixture<'_>,
+    signature: Signature,
+    create: impl Fn(&Path, PublicationProfile) -> Result<SqliteHeapStore, StoreError>,
+    open: impl Fn(&Path, PublicationProfile) -> Result<SqliteHeapStore, StoreError>,
+) {
     let directory = common::TempDir::new("native-aot-indexed-child");
     let path = directory.join("history.sqlite");
-    let mut store =
-        SqliteHeapStore::create_reclaiming_collection_publication(&path, profile).unwrap();
+    let mut store = create(&path, profile).unwrap();
     let machine = initialize(&catalog, &bootstrap, &retain_child, &observe);
     bootstrap_mutable_publication(machine, &signature, &mut store, profile, b"").unwrap();
     let manifest = store.manifest().unwrap();
     store.close().unwrap();
-    let reopened = SqliteHeapStore::open_reclaiming_collection_publication(&path, profile).unwrap();
+    let reopened = open(&path, profile).unwrap();
     assert_eq!(reopened.manifest().unwrap(), manifest);
     check_record_backed(
         reopened,
@@ -1009,7 +1052,7 @@ fn check_collection_baseline(
         &observe_child,
         |store| {
             store.close().unwrap();
-            SqliteHeapStore::open_reclaiming_collection_publication(&path, profile).unwrap()
+            open(&path, profile).unwrap()
         },
     );
 }
