@@ -10,7 +10,12 @@ depends: [heap, store, turn, sqlite, vat-wake, workload-measurement]
 ## Contract
 
 The trusted consumer may request a native maintenance slice at a resolved, committed boundary
-with exclusive vat ownership and no private group.
+with exclusive vat ownership and no private delivery group.
+Private maintenance work may span slices.
+One pass covers the entire finite inventory at its bound source, including dead records
+that never had a durable root. A key range or record family alone cannot certify a pass.
+An explicit logical GC still runs to completion or failure as one replayable input.
+Maintenance grants never split that input or authorize a guest callback.
 The consumer chooses whether and when to grant a slice and authorize any publication.
 A slice takes the expected head and caller-supplied `u64` limits on record operations and
 logical bytes. It reports actual work within both limits.
@@ -22,14 +27,22 @@ export interface MaintenanceBudget {
   readonly recordOperations: bigint;
   readonly logicalBytes: bigint;
 }
-export type MaintenanceProgress = "deferred" | "more" | "complete";
+export type MaintenanceProgress = "deferred" | "more" | "awaiting-publication" | "complete";
 ```
 
-`Deferred` means that the supplied allowance cannot cover the next safe quantum.
-`More` means the slice advanced and work remains against its coverage boundary.
-`Complete` certifies completion for that boundary.
-A reply reports any resulting committed head or attempted publication identity under the
-existing store contract. Existing store outcomes cover operational failures and publication reconciliation.
+`Deferred` means insufficient allowance and no certified progress in this call.
+`More` means the call advanced a certified position and work remains.
+`Complete` certifies that the authoritative result meets RECLAIM-DEAD-1 for this pass.
+Private staging, mark completion and a submitted publication alone cannot certify it.
+`Awaiting-publication` means further progress needs consumer publication authority.
+Waiting alone supplies no progress. The consumer may withhold authorization indefinitely.
+Each result identifies the covered source, charged work, any changed head and any
+attempted publication marker with its outcome. Report failed attempts' work too.
+With zero allowance, perform no probes and distinguish the caller's expected
+source from verified coverage.
+Distinguish unsupported maintenance, stale source, invalid evidence, corrupt records,
+contention and storage failure from progress. An uncertain publication requires
+reconciliation under the [store contract](store.md), even after process loss.
 The [native root and edge registry](../registries/native-reclamation-roots.md) defines the
 inventory. The [native qualification registry](../registries/native-reclamation-checks.md)
 defines the accounting and fixtures.
@@ -38,19 +51,32 @@ this inventory, point validation, and scoped removal paths.
 
 ## Requirements
 
-- **RECLAIM-LIVE-1** — Compute the live set for one coherent authoritative graph from its
+- **RECLAIM-LIVE-1** — Compute semantic liveness for one coherent authoritative graph from its
   complete root inventory.
   Close the set over strong references and, in any admitted weak collection profile, apply
   the WeakMap ephemeron rule to a fixed point.
-  A retained point includes any validation, dispatch or index companion needed to operate
-  on the live state. Preserve live identity, aliasing, ordering, brands, authority and all
+  Only logical GC can clear targets or create eligibility in a profile that
+  admits [finalizers](finalization-registry.md). Consumption and unregister can
+  still remove registrations.
+  Preserve live identity, aliasing, ordering, brands, authority and all
   profile-specific invariants.
   Reachability follows typed record roles across namespaces, including references in keys
   or derived indexes. Unknown roles or malformed data encountered before proving safety
   prevent destructive progress based on those data.
-- **RECLAIM-DEAD-1** — Once a full collection completes against an unchanged finite graph,
-  its unreachable heap and execution records and their dead owned index points are absent
-  from the current logical record inventory, including pre-existing unreachable cycles
+- **RECLAIM-RETAIN-1** — Separately compute the least set of records needed to preserve
+  semantic liveness, outstanding authorized operations and the selected format's
+  validation obligations. Include pending finalizers even when their owners have
+  since lost their last guest path. Close over everything those operations can
+  observe, including strong and conditional paths, and required owned companions
+  under the [retention rules](../registries/native-reclamation-roots.md#storage-retention-between-logical-inputs).
+  Preserve active weak references and their required evidence until their authorized
+  removal. A storage obligation alone cannot mark an identity in logical GC.
+  Reevaluate obligations after consumption, unregister, logical GC and other edits.
+  Require an independent reason to keep each shared companion after its last owner dies.
+- **RECLAIM-DEAD-1** — Once a full maintenance pass completes against an unchanged finite
+  guest graph, all heap and execution records outside RECLAIM-RETAIN-1 and their
+  exclusively owned index points are absent from the authoritative inventory.
+  This includes pre-existing unreachable cycles
   and allocations that never became durably rooted.
   Retired artifacts become reclaimable only after all authority and execution paths to them
   are gone. Byte-only output and opaque consumer data retain no heap state.
@@ -71,18 +97,38 @@ this inventory, point validation, and scoped removal paths.
   record, including publication metadata. Any work to determine that allowance is charged.
   A zero allowance on either dimension returns `Deferred` with zero charged work. Smaller
   positive allowances may defer, but an allowance meeting both documented conditions must
-  advance or complete on a stable valid checkpoint when no operational failure occurs.
+  advance or complete on a stable valid checkpoint when no operational failure occurs
+  and the necessary publication authority is available.
   Document native index and decode bounds in terms of charged operations, bytes and index
   depth. A single statement or packed row cannot hide a scan or uncharged logical work.
   Long scans, large families and cycles must allow interruption between bounded quanta.
-  A finite unchanged valid checkpoint completes after finitely many successful slices
-  supplied the documented allowances. Successful slices cannot indefinitely repeat the
-  same work. An interrupted attempt may repeat its unfinished work.
+  Stop before either counter would overflow or exceed its allowance.
+  Reserve work to settle or safely invalidate a partial step before issuing it.
+  Count private indexes, cursor updates, discarded work and cleanup of obsolete scratch.
+  A bounded visibility change cannot hide uncharged work on another path.
+- **RECLAIM-PROGRESS-1** — Given a finite stable guest graph, sufficient grants,
+  authorization for each needed publication and no further faults, finish in finitely
+  many slices. Give a per-phase advancing bound and a finite measure of remaining work
+  across phases, including preparation and retirement of obsolete private state
+  once independent readers release their snapshots.
+  Identify what each successful slice covers. No empty cursor churn counts as progress.
+  A pass's own maintenance publications preserve this guarantee. Account for their
+  removals and rebind remaining work to the new head before further use.
+  A restarted or invalidated pass cannot claim another pass's coverage.
+  Report work repeated after interruption. A stable window suffices for this guarantee.
+  Separately qualify [reuse across guest edits](gc-store-queries.md#requirements).
 - **RECLAIM-RACE-1** — A destructive action requires a proof still valid for the revision
   against which it is installed. If a consumer publishes between slices, reconcile or
   invalidate carried work before using it, including changes to pins, roots, edges,
   admissions, and allocations. A stale expected head yields a conflict or stale outcome
   without changing guest state.
+  Bind coverage to the authoritative lineage, checkpoint instance, complete head, layout,
+  execution tuple, classifier version and private workspace generation.
+  Recheck that binding atomically with publication.
+  Equal labels, paths or serialized heads alone cannot reattach an old proof.
+  After reopen, continue only from verified contiguous progress on the same source
+  or a certified transition under [the query contract](gc-store-queries.md).
+  Otherwise discard its authority and start fresh. A lost process-local pin expires.
   A proof from an older snapshot alone gives no authority to remove records from the head.
 - **RECLAIM-DURABLE-1** — Reclamation is atomic with respect to each exposed snapshot.
   Use the existing expected-head and marker rules and a consumer-authorized unique
@@ -92,8 +138,14 @@ this inventory, point validation, and scoped removal paths.
   bytes and every retained output batch and creates no output or retirement.
   The head and inventory changes are visible to the trusted store consumer. The consumer
   retains sole authority over output dispatch and durable disposition.
-  Release exclusive ownership or retry an indeterminate publication only after the original
-  attempt can no longer publish and the consumer reconciles its marker.
+  After an indeterminate publication the exclusive driver or its recovery successor
+  must ensure the original attempt can no longer publish and reconcile its marker.
+  Reconcile by the unique attempt identity even when the old and new frontiers and
+  consumer bytes are identical. Until resolved, do not retry the attempt, advance
+  the head or infer output disposition from it.
+  A private scratch transaction cannot settle an authoritative commit.
+  Install certified progress with its changes or recover it from the confirmed head.
+  Never resume past an unconfirmed deletion.
   An old snapshot reads a coherent old view or yields stale.
   Every published intermediate view independently passes the admitted checkpoint and transfer
   invariants, even where dead records have cross-references.
@@ -119,6 +171,15 @@ this inventory, point validation, and scoped removal paths.
   absent dead points through its trusted store operations.
   Copying or holding host bytes grants no authority. Reclamation cannot reactivate a retired
   pin or expose an unpublished identity.
+- **RECLAIM-FUEL-1** — For a tuple combining logical GC and reclamation, define the
+  canonical debit sequence and logical quota inputs independently of physical retention.
+  Identical delivery history with and without maintenance must produce identical charges
+  in order, including the first unfunded debit, remaining balance and resource outcomes.
+  This applies to subsequent GC and cleanup as well as ordinary execution.
+  Bound all data-dependent work under the [metering contract](meter.md), including
+  validation of records left behind when maintenance is disabled.
+  Charge private maintenance to its own allowances. Evicting its caches must preserve
+  the logical sequence. A change to the fuel schedule requires a new execution profile.
 - **RECLAIM-WAKE-1** — Ordinary open, wake, delivery, point update, commit, output read and
   close require no collection slice, inventory, rebuild, catch-up or wait for pending
   collection work under the embedding's scheduling.
@@ -126,6 +187,9 @@ this inventory, point validation, and scoped removal paths.
   maintenance present. Changes to track reclamation in foreground delivery or publication,
   if any, have bounded cost in affected records and bytes, independent of untouched durable
   state. The consumer can leave collection disabled indefinitely.
+  Between grants release any writer lock that would block ordinary execution.
+  Bound or separately retire abandoned scratch, private versions and snapshot pins
+  without forcing a foreground scan or unbounded WAL retention by the collector.
 - **RECLAIM-COMPAT-1** — Apply removal only to explicitly supported native format and
   layout combinations with a complete record-role classifier for the admitted tuple.
   Existing admitted checkpoints still open, run and transfer under their current compatibility
@@ -134,17 +198,25 @@ this inventory, point validation, and scoped removal paths.
   separately with the existing atomic format checks, preserving the execution tuple,
   authorized state, frontier and output retention.
   Unsupported maintenance leaves the checkpoint usable under its existing execution contract.
+  A read-only inventory, a positive mark or a demonstration on a closed record family
+  never establishes general reclamation support.
+  [Profile 69](finalization-native69-cleanup.md) charges a full logical inventory
+  and rejects destructive maintenance. Its tariff cannot simply be applied to fewer
+  stored rows after a sweep.
 
 ## Vectors
 
 | Requirement | Native Rust probe and result |
 | --- | --- |
 | RECLAIM-LIVE-1 | Test every owner and edge family in the root registry using sole-path live witnesses and otherwise identical dead companions. Cold wake reads live witnesses through the original authority with exact identity and order. Include ephemeron chains and self-retaining value/key cycles when weak collections are admitted. |
+| RECLAIM-RETAIN-1 | Drop an eligible registry's last guest path, sweep, then reopen. Direct cleanup can observe a held key's original WeakMap value. In a separate run a logical GC before cleanup retires that owner and invalidates the dead key. See the [paired fixture](../registries/native-reclamation-checks.md#pending-callback-and-weak-identity). |
 | RECLAIM-DEAD-1 | Run the 8- and 16-input history fixture, reclaim before and after settlement, and independently inventory all attributable heap and execution subrecords. Pending captures remain before settlement, and dead cycles and settled captures have zero remaining records after coverage completes. |
 | RECLAIM-BOUNDS-1 | Give zero, undersized and sufficient allowances to graphs with unrelated live growth, a high-fanout object, and a large dead strongly connected component. An independent counter shows every slice within both limits. Sufficient grants reach completion on a stable graph. |
+| RECLAIM-PROGRESS-1 | Fund a pass in minimum advancing grants. Withhold publication at a prepared change, then permit multiple maintenance revisions on the same guest graph. Verify finite completion, including obsolete scratch retirement. No withheld or ambiguous change contributes a published removal. |
 | RECLAIM-RACE-1 | Interrupt between proof and removal, then pin, repoint or admit through an authorized path, or allocate into the coverage range. Old work cannot sweep resulting live state. Compare fresh and stale expected heads. |
 | RECLAIM-DURABLE-1 | Fault the native adapter before, during and after maintenance publication. Reconcile any lost acknowledgement. Probe old snapshots and native export/import after every durable step in a dead cross-referenced graph. Continue guest delivery from each recovered head. |
 | RECLAIM-INVISIBLE-1 | Compare disabled, sliced, cold and crash/retry schedules using exact and one-short guest budgets. Their fuel, rollback, frontier, output disposition and identity observations agree. Previously published IDs remain unchanged across maintenance. |
+| RECLAIM-FUEL-1 | Delete a dead cycle with a large payload in only one of two otherwise identical histories. Run two logical GCs and a cleanup at each debit boundary, including exact and one-short budgets. Compare the entire transcript, exhaustion, rollback and retry after reopen. A counter charging remaining physical rows must fail this comparison. |
 | RECLAIM-WAKE-1 | Run the native small and million-entry Map hit, miss and point mutation probes with maintenance pending or interrupted. Keep every existing wake limit, including the independently metered seek path and the absence of decoded unrelated value records. |
 | RECLAIM-COMPAT-1 | Reopen a historical layout and both plain and resolver-capable profiles. Compare authorized deliveries and transfer against controls. Exercise explicit compatible enrollment if needed, and verify unsupported maintenance leaves the head unchanged. |
 
@@ -153,8 +225,12 @@ this inventory, point validation, and scoped removal paths.
 - [Consumer-controlled native maintenance](../decisions/native-reclamation-boundary.md)
 - [Store authority](../decisions/store-authority.md)
 - [Commit boundary](../decisions/commit-boundary.md)
+- [Logical GC accounting after reclamation](../decisions/reclamation-gc-accounting.md)
 
 ## Open questions
 
-The first native implementation will identify which checkpoint formats have complete
-root and edge coverage. Each supported format requires its own qualification evidence.
+The [weak reclamation qualification gap](../holes/weak-reclamation-certification.md)
+remains open. The [profile 61 candidate](../registries/native-reclamation-profile-61.md)
+has separate inventory evidence.
+The [accounting decision](../decisions/reclamation-gc-accounting.md) concerns a future
+profile admitting both reclamation and replayable logical GC.

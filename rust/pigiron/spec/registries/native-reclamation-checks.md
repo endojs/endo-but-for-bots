@@ -3,7 +3,7 @@ id: native-reclamation-checks
 kind: registry
 target: rust
 depends: [heap-reclamation, native-reclamation-roots, native-workload-history]
-affects: [RECLAIM-LIVE-1, RECLAIM-DEAD-1, RECLAIM-BOUNDS-1, RECLAIM-RACE-1, RECLAIM-DURABLE-1, RECLAIM-INVISIBLE-1, RECLAIM-WAKE-1, RECLAIM-COMPAT-1, PERF-HISTORY-1, PERF-PUBLICATION-1]
+affects: [RECLAIM-LIVE-1, RECLAIM-RETAIN-1, RECLAIM-DEAD-1, RECLAIM-BOUNDS-1, RECLAIM-PROGRESS-1, RECLAIM-RACE-1, RECLAIM-DURABLE-1, RECLAIM-INVISIBLE-1, RECLAIM-FUEL-1, RECLAIM-WAKE-1, RECLAIM-COMPAT-1, GCQUERY-REUSE-1, PERF-HISTORY-1, PERF-PUBLICATION-1]
 ---
 
 # Native reclamation qualification
@@ -12,6 +12,18 @@ Run the checks against the native Rust runtime and SQLite adapter with recovery 
 fresh process. Use a read-only inventory independent of the collector, outside its budget
 and timed window. Use the memory adapter for a second snapshot and fault oracle where
 applicable. Existing baseline success supplies no reclamation qualification.
+
+## Qualification boundaries
+
+| Scope | Evidence required |
+| --- | --- |
+| Historical control | Reproduce the format 16 history fixture and unchanged foreground behavior. Use its fixed fuel figures only on that format. |
+| First native candidate | Qualify [`61+consumer-invoke-1`, SQLite layout 3](native-reclamation-profile-61.md) against its exact role census, admitted pins, recovery and transfer. Its bounded inventory alone establishes no deletion authority. |
+| Weak and finalization successor | Require the following weak and fuel probes on the same admitted execution profile and each claiming adapter. Profiles 67, 68 and 69 remain ineligible for destructive maintenance. |
+| General native qualification | Cover the history fixture and explicitly name supported plain and resolver-capable combinations, with direct support or separately authorized compatible promotion. Run transfer only where admitted and verify rejection elsewhere. |
+
+Record the exact execution profile, manifest, schedule, checkpoint format, adapter,
+layout and proof policy for every result. A pass in one row cannot fill another.
 
 ## Acceptance checks
 
@@ -37,7 +49,8 @@ applicable. Existing baseline success supplies no reclamation qualification.
    private-field values, template sites and an externally resolved async frame.
    Exercise mixed strong and weak edges when weak collections are admitted.
    A positive witness remains callable, observable or valid through the original path.
-   A paired dead witness and unneeded companions have zero surviving logical points.
+   Once independent retention obligations end, a paired dead witness and its unneeded
+   companions have zero surviving logical points.
    Verify total classifier coverage independently against the selected tuple's key writers,
    decoders, payload variants and supported layouts. An unknown role or malformed edge
    blocks destructive work that depends on it.
@@ -70,10 +83,93 @@ applicable. Existing baseline success supplies no reclamation qualification.
 6. Exercise historical format 16 behavior and current admitted plain and resolver-capable
    checkpoint tuples, including native transfer and older SQLite layout behavior.
    Qualify every tuple and layout claiming maintenance support against its profile inventory.
-   Unsupported maintenance preserves current execution and transfer behavior. First
-   qualification includes the format 16 history workload and the current plain and
-   resolver-capable graph under compatible execution tuples, either directly or through
-   explicit compatible promotion.
+   Unsupported maintenance preserves existing execution and transfer behavior.
+   Apply the scope distinctions above.
+
+## Pending callback and weak identity
+
+Keep registries A and B, WeakMap W and WeakSet S rooted.
+Use a fresh object K as A's holding, a key in W, a member of S and the unregister
+token of B's first cell. W maps K to V. A's callback checks the member, reads V
+and unregisters B's first cell with K. B's second cell has K as its target.
+Use separate unreachable targets for A and B's first cell. Register A first.
+Keep no other path to K or V. Use a scalar property on V to check the lookup
+without capturing V independently.
+
+1. Run logical GC and publish. A and B's first cells are eligible in that order.
+   K remains live through A. Drop A's last guest root and publish again.
+   Run physical maintenance to completion and reopen. No eligibility changes.
+2. In one branch call cleanup directly. A observes S membership and V and gets
+   true from unregister. B's first cell disappears from both orders.
+   Roll back a one-short attempt, reopen the original head and retry at exact fuel.
+3. In a separate branch issue logical GC before cleanup.
+   A loses its eligibility. The W and S rows disappear, B's first cell loses its
+   token while keeping its original order, and B's second cell becomes eligible.
+   No A callback runs. Complete maintenance again and verify that all unneeded
+   K and V records disappear. Keep B's holdings independent of K and V.
+4. Repeat with K also serving as the token of B's second cell.
+   Direct cleanup now unregisters both B cells. With logical GC first, both
+   B cells lose their tokens and remain eligible in the order above.
+   Check both roles and indexes after each transition, including failed collection.
+   Compare with no maintenance, interrupted maintenance and cold restart.
+
+## Publication and restart
+
+Choose a dead cross-family cycle larger than an advancing grant, with a shared
+companion used by a live control. Exercise a large buffer with two aliasing views.
+Keep the backing pages while either view lives and verify their absence after both die.
+Verify every visible revision independently. Neither partial references nor missing
+live companions are permitted. Measure preparation, installation and disposal separately.
+If publication switches versions, bound lookup through old versions and tombstones.
+Include overflow pages, index edits, temporary space, pinned WAL and last close.
+Withhold authorization for a prepared change. Open and run an ordinary delivery
+without waiting for maintenance. A new publication invalidates the old plan unless
+its remaining coverage is reverified.
+
+Interrupt a private progress write separately from an authoritative publication.
+Lose each acknowledgement. Reconcile the former against its workspace or discard it.
+Reconcile the latter against its unique publication marker before resuming or retrying.
+Use unchanged input frontier and consumer bytes on both sides.
+Test restart from authenticated progress and safe restart from zero separately.
+Reopen a different source with copied head fields and try to reuse the old cursor.
+Require rejection even with the same path and label.
+An adapter relying on trusted freshness must establish that guarantee across handoff.
+The [layout 4 pin](../nodes/weak-incidence-projection.md) expires with its process.
+
+## Incremental work across publications
+
+Use a small fixed cycle with a sole root and a separate scalar binding.
+Scale an unrelated live Map from 1,024 to 1,000,000 distinct object values.
+Independently vary prior allocation history with fixed live state.
+Measure initial indexing, a no-change pass, then repeated removal and recreation
+of the small component. Run the same sequence with physical maintenance disabled
+and with the same logical GC inputs. Report logical fuel separately from actual work.
+Hold key and payload widths fixed or account explicitly for any width changes.
+
+For a reuse claim, document a sufficient grant and an upper bound on slices to
+retire the fixed component, independent of the untouched Map and prior cycles.
+Drop the sole path. After each nonterminal slice commit one replacement of the
+unrelated, fixed-width scalar without allocating new guest objects.
+Authorize all necessary maintenance publications.
+The grant must cover handling that change and advancing the original pass.
+Require confirmed removal within the bound despite those publications.
+In a separate control, copy the live reference into an already visited parent
+and drop the original root in the same delivery. The cycle must survive.
+Never manufacture a reference to a dead guest identity.
+Also change a WeakMap guard, drop a pin, replace a held reference and unregister
+an eligible cell where supported. Include rollback and lost acknowledgement.
+Compare the result with an independent full fixed-point computation at the same head.
+
+Count aggregate visits, bytes, index work, discarded preparation, repeated proofs,
+publication and eventual scratch cleanup through each completed cycle.
+Record peak and residual scratch and pinned storage with old readers released.
+Require a bound on residual private history independent of the number of completed
+cycles at fixed live and affected sizes. Isolate required monotone protocol state.
+A repeated full inventory must fail the unrelated-work bound.
+Discarding the pass on every scalar publication must fail the progress bound.
+Report the same measurements for baseline collectors without claiming reuse.
+Recheck cold Map access, weak hits and misses, unregister and empty and selected
+cleanup where admitted, with maintenance pending and interrupted.
 
 ## Implementation units
 

@@ -128,7 +128,8 @@ and authorize sweep before it may remove committed data.
   Reopen, and transfer where admitted, preserve collection, key and value identities,
   entry state and persisted bound methods through the exact compatible tuple.
   Lost acknowledgements reconcile by the existing marker protocol.
-- **WEAK-LIVE-1** — For one verified committed source, begin with its complete
+- **WEAK-LIVE-1** — For one verified source, including earlier sealed deliveries
+  for a logical GC input, begin with its complete
   root inventory and close over strong edges, including ordinary wrapper
   properties, prototypes, execution references and any independently reachable
   type companions. Then take the least fixed point of adding a WeakMap
@@ -139,8 +140,8 @@ and authorize sweep before it may remove committed data.
   stored pointer to those identities. Registered Symbols retain their existing
   registry roots and cannot be weak keys. A value does not establish a key's
   liveness solely through the entry being considered. Preserve a membership and
-  its required points iff both owner and key are live in the completed
-  collection. A value independently live gives no protection to a dead-key
+  its required points in the live graph iff both owner and key are live at
+  logical collection. A value independently live gives no protection to a dead-key
   entry. An authorized new reference comes only from existing authority, never
   a guessed ID, a weak row, an old proof or a retired pin.
 - **WEAK-COLLECT-1** — Qualify incremental closure and removal separately from
@@ -154,9 +155,17 @@ and authorize sweep before it may remove committed data.
   indexes, pending work and cursor edits in both maintenance budgets. No
   activation may hide a full fanout scan. Check sufficient advancing allowances
   for each phase. Unknown or malformed records and incomplete proof cannot
-  authorize deletion. Source changes invalidate unfinished proof before a
-  destructive step. Remove dead weak rows and only proved dead endpoints and
-  owned companions, with a publication plan that preserves checkpoint and
+  authorize deletion. After a source change, rebuild or revalidate the proof
+  against the new source before any destructive step under
+  [GCQUERY-AUTHORITY-1](gc-store-queries.md#requirements).
+  In a profile with replayable logical GC, only that input
+  performs GC invalidations, together with target and token clearing.
+  Between inputs apply [RECLAIM-RETAIN-1](heap-reclamation.md#requirements),
+  including entries observable by pending callbacks. Ordinary guest changes
+  retain their usual semantics. Where a weak-only tuple separately admits
+  maintenance removal, require proof that the affected entries are unobservable.
+  Remove only discharged rows, proved dead endpoints and exclusively dead
+  companions, with a publication plan that preserves checkpoint and
   transfer validation at each visible head. Use the consumer's exclusive,
   expected-head boundary and unique marker. Maintenance advances no guest
   frontier, changes no delivery budget, and executes no guest code or hooks.
@@ -198,7 +207,8 @@ an entry is a strong edge. Graph outputs list newly relevant identities only.
 
 G1–G5 cover WEAK-SURFACE-1, WEAK-CONSTRUCT-1, WEAK-KEY-1 and WEAK-POINT-1.
 P1 covers WEAK-BOUNDS-1. F1 covers WEAK-METER-1. D1 covers WEAK-STATE-1.
-L1 and L2 cover WEAK-LIVE-1. C1 covers WEAK-COLLECT-1.
+L1 and L2 cover WEAK-LIVE-1 at logical clearing.
+C1 covers WEAK-COLLECT-1 on a tuple admitting those operations.
 X1 covers WEAK-COMPAT-1. Native and browser qualification adds the pinned
 WeakMap and WeakSet Test262 constructor and prototype shards plus stratified
 strict Script class, proxy, compartment and restart probes. Use reviewed

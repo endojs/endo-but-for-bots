@@ -328,8 +328,10 @@ An explicit development entry never changes a default profile or upgrades a stor
   the replay, lose its acknowledgement, and reopen. Reconcile the committed
   attempt and recover exactly `01`, `02` with the original stable IDs.
   Submit another cleanup and verify the previously consumed cell cannot emit
-  again. Vary physical sweep timing or omit sweep entirely and obtain the same
-  selections, fuel, logical state and committed output.
+  again. Verify that profile 69 rejects destructive maintenance without changing
+  selections, fuel, logical state or committed output.
+  Run the paired swept and unswept [fuel checks](heap-reclamation.md#vectors)
+  only on a successor that admits both operations.
 
 ## Decisions
 
@@ -344,3 +346,5 @@ covers the current adapters and the shared sequence of logical debits.
 Alternative physical layouts and proof workspaces remain open under the
 [indexed discovery contract](finalization-indexed-discovery.md).
 Format 68 to 69 conversion requires a separate contract.
+The [future accounting decision](../decisions/reclamation-gc-accounting.md)
+does not change the profile 69 schedule.

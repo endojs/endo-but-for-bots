@@ -12,6 +12,13 @@ An explicit GC walks the stored inventory, so accumulated garbage can also make 
 calls more expensive.
 An ordinary cold wake can still read just the data needed for a lookup.
 
+The 2026-12-06 [reclamation review](spec/registries/native-reclamation-checks.md)
+added acceptance criteria for the native stores.
+Two decisions remain for a future release.
+Should [progress across unrelated edits](spec/decisions/incremental-gc-reuse.md)
+be required, and [when should the VM charge for churn](spec/decisions/reclamation-gc-accounting.md)?
+The review leaves profile 69 and its fuel schedule unchanged.
+
 ## Latest milestone
 
 Native development profile 69 is available with `native-finalization` on memory and,
@@ -52,7 +59,7 @@ Results from different development profiles cannot be combined into a release cl
 | Native Map point access                   | Verified for [million-entry cold lookups](tests/vat_wake.rs)                                                                             | Preserve selective reads through publication and maintenance.                                                 |
 | Arrays and binary data                    | Partial. [100 MiB views](spec/registries/native-uint8array-hardening.md) have native hardening and restart evidence.                     | Close [Array gaps](spec/holes/array-compatibility-frontier.md) and remaining typed array and buffer behavior. |
 | WeakMap, WeakSet and finalizers           | Verified for [weak collections](tests/weak_collections.rs) and [profile 69 logical GC](tests/native_finalization.rs)                     | Qualify interactions with reclamation and release checkpoint formats.                                         |
-| Incremental GC                            | Partial. [Indexed queries](spec/registries/gc-query-qualification.md) and [marking](spec/registries/native-ephemeron-workspace.md) work. | Bound work per maintenance slice and measure repeated collections.                                            |
+| Incremental GC                            | Partial. [Indexed queries](spec/registries/gc-query-qualification.md) and [marking](spec/registries/native-ephemeron-workspace.md) work. | Prove finite completion in bounded slices and measure reuse across guest edits.                               |
 | General heap reclamation                  | Open                                                                                                                                     | Remove dead records safely under the [reclamation contract](spec/nodes/heap-reclamation.md).                  |
 | Lockdown and compartments                 | Partial. [Compartment execution](tests/compartment_execution.rs) and shared intrinsics work on development profiles.                     | Audit the full [release intrinsic inventory](spec/registries/intrinsic-release.md) and authority boundaries.  |
 | Broad strict ES2025 compatibility         | Partial. See [Test262 results](#test262-baselines).                                                                                      | Review exclusions, unblock the harness and close language and library gaps.                                   |
@@ -65,18 +72,23 @@ These milestones describe what would count as done.
 The order is a planning recommendation and work has not resumed.
 
 1. **Reclaim unreachable heap storage on native stores.**
-   Resolve the [weak-reference deletion proof](spec/holes/weak-reclamation-certification.md).
-   Demonstrate removal of dead cycles, execution records, indexes and large buffer pages
-   while preserving live aliases, suspended jobs and pending finalizers.
+   Start with the [strong-only SQLite layout 3 candidate](spec/registries/native-reclamation-profile-61.md)
+   on `61+consumer-invoke-1`.
+   Demonstrate bounded removal of dead cycles, execution records, indexes and buffer
+   pages while preserving live aliases and suspended jobs.
    Compare interrupted and uninterrupted runs, including stale checkpoint rejection.
    Measure reclaimed records and bytes separately from SQLite file size.
-   See the [reclamation acceptance criteria](spec/nodes/heap-reclamation.md).
+   Separately qualify a successor with weak references and finalizers on memory and SQLite.
+   Resolve the [weak-reference deletion proof](spec/holes/weak-reclamation-certification.md)
+   and preserve pending callbacks and identical fuel outcomes with and without sweeping.
 2. **Bound GC costs over long vat lifetimes.**
    Measure repeated collections with a fixed live set and increasing allocation history.
    Track records and bytes visited, scratch space, latency and fuel.
    Compare incremental approaches against the full inventory walk and recheck the
    [cold-wake budget](spec/decisions/cold-read-budget.md).
    Preserve identical weak-reference outcomes and replay under different maintenance schedules.
+   Test [incremental reuse](spec/registries/native-reclamation-checks.md#incremental-work-across-publications)
+   by reclaiming a small cycle beside a million-entry Map while unrelated edits continue.
 3. **Close native compatibility gaps.**
    Review the [Test262 selection](spec/nodes/test262.md) and harness assumptions against
    the [locked realm](spec/decisions/realm-capabilities.md).

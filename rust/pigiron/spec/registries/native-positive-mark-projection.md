@@ -251,6 +251,9 @@ invalidates use for deletion. An old graph can remain a historical diagnostic.
 
 Only after that promotion, derive candidate removals from unmarked typed owners and
 their exclusively dead companions.
+For any successor admitting pending cleanup, also exclude the full
+[storage retention set](native-reclamation-roots.md#storage-retention-between-logical-inputs)
+before planning removals.
 Enumerate candidate records with a durable cursor and compare exact expected values or a
 stronger admitted validity proof before staging removal.
 Keep shared points, protocol state and monotone frontiers unless their separate

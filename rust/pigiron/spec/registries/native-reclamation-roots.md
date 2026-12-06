@@ -3,7 +3,7 @@ id: native-reclamation-roots
 kind: registry
 target: rust
 depends: [heap, store, heap-reclamation, bigint-guest-objects]
-affects: [RECLAIM-LIVE-1, RECLAIM-DEAD-1, RECLAIM-BOUNDS-1, RECLAIM-RACE-1, RECLAIM-COMPAT-1]
+affects: [RECLAIM-LIVE-1, RECLAIM-RETAIN-1, RECLAIM-DEAD-1, RECLAIM-BOUNDS-1, RECLAIM-RACE-1, RECLAIM-COMPAT-1]
 ---
 
 # Native checkpoint root and edge inventory
@@ -123,9 +123,9 @@ WeakMap's key are weak. From the strong closure, repeatedly retain a reachable W
 value if its key is already live. Propagate strong edges from each added value and continue
 until no entry adds reachable state. Neither an unreachable map nor a value reachable only
 through its own entry establishes the relevant path. Apply this rule to every admitted key
-kind, including an unregistered symbol where supported. Weak membership and ephemeron rows
-for dead keys need no live membership record. Manifest-backed identities follow the profile's
-key admissibility rules.
+kind, including an unregistered symbol where supported.
+At logical clearing, dead keys lose membership.
+Manifest-backed identities follow the profile's key admissibility rules.
 
 Profiles exposing neither weak collection supply evidence for the strong-edge contract.
 A profile exposing weak collections qualifies the fixed-point and membership checks before
@@ -134,6 +134,41 @@ The [FinalizationRegistry contract](../nodes/finalization-registry.md) supplies 
 release requirements for registration edges and cleanup state.
 Any future reclamation support for a tuple that admits registries must qualify those
 record roles and edges before permitting deletion.
+
+## Storage retention between logical inputs
+
+Compute two results for the same authenticated state.
+The first answers which guest identities are live for a logical GC at this boundary.
+Start with the semantic roots and follow strong and conditional edges to a fixed point.
+Eligibility indexes, token rows, reverse owners and the existence of stored records
+supply no additional semantic roots.
+
+The second answers which records must remain usable if the next input is **not** GC.
+Start with the live graph, protocol obligations and every still-eligible registration.
+For each such registration retain its owner, callback, home realm, closure, held aliases,
+order, unregister state and the validation and history records needed to select it.
+Follow strong paths from these additional identities too.
+Whenever both a WeakMap and a key are accessible through any combination of those
+paths and the live graph, preserve that entry and follow its value.
+Repeat to a fixed point, including paths through other registries.
+Keep corresponding WeakSet membership without deriving a path to a key from the set.
+A callback can publish a path to its holding or use it to unregister another cell.
+
+Preserve each remaining weak relationship until its authorized removal, including
+an active target, a present token and their distinct incidences even when they alias.
+Keep the exact endpoint records and companions required by the admitted codecs.
+For instance, if validation requires a real issued object header, retaining just
+its number fails validation. Follow mandatory validation dependencies transitively.
+Keep these dependencies separate from paths accessible to guest code.
+An index or a cycle of references entirely inside an otherwise removable component
+does not on its own justify retaining that component.
+The tuple must enumerate its obligations and the transitions that discharge each one.
+
+For the next logical GC start from the first result on its exact input state.
+Do not seed it with the second result. A previously eligible owner can now die.
+After any authorized edit recompute or repair both results before relying on them.
+The [paired qualification case](native-reclamation-checks.md#pending-callback-and-weak-identity)
+distinguishes dropping pending work from inadvertently keeping a dead owner live.
 
 ## Read-only format 16 classifier coverage
 

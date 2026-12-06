@@ -103,9 +103,11 @@ An exact probe uses this model with at most one row and a null continuation.
   A registered cell remains a distinct identity after target clearing.
   For collection or cell removal, resolve the required companions and incident rows through
   bounded operations and validate all required roles before relying on absence or deleting.
-  Removing a target, token, or cell updates the affected relationships according to its
-  own semantics. For example, a target can become empty while its cell and held value
-  remain registered.
+  At logical GC a target can become empty while its cell and held value remain registered.
+  Maintenance cannot perform that transition. Preserve the separate storage obligations
+  of [RECLAIM-RETAIN-1](heap-reclamation.md#requirements), including weak memberships
+  accessible from a still-eligible callback. An incident-row lookup supplies no
+  permission to edit the row.
   Use the complete reachability proof and current revision checks required by
   [heap reclamation](heap-reclamation.md) before deleting any candidate.
   Large removal families advance in bounded quanta compatible with atomic publication.
@@ -178,12 +180,34 @@ An exact probe uses this model with at most one row and a null continuation.
   The ordinary wake and unrelated point-operation paths do not start a collection,
   project a graph, rebuild indexes, validate the inventory, or deliver cleanup.
 
-  If an adapter reuses GC work across publications, it must account for intervening
-  root, strong-edge and weak-relationship changes. It can retain an exact version,
-  track affected identities at write time, or revalidate them from a bounded change
-  index. A newly added edge to a previously unmarked object invalidates any old
-  deadness conclusion about that object. An adapter that discards stale work reports
-  the work it repeats when measuring collection under changing checkpoints.
+  Reuse across publications requires a complete, ordered account of intervening changes
+  or an equivalent proof against the new source. A pinned old snapshot alone proves
+  nothing about a new head. Cover insertions, replacements and removals of roots, pins,
+  admissions, allocations, strong edges, weak guards and values, cells, eligibility,
+  companions and indexes. Changes include identities present only in keys.
+  Evidence advances atomically with the changes it certifies, including group rollback,
+  GC, unregister, consumption and maintenance publication.
+  A gap or uncertain transition prevents reuse until reconciled or rebuilt.
+  Recheck transitive consequences in both directions. An added edge can rescue a
+  previously unmarked component. Removing its only path must allow an entire cycle to die.
+  Reevaluate conditional edges when either guard changes.
+  A stale mark cannot establish current membership or current absence.
+
+- **GCQUERY-REUSE-1** — Distinguish a bounded full pass from incremental reuse.
+  Both must report total work, including discarded work, across changing checkpoints.
+  An adapter claiming incremental reuse must also qualify the
+  [repeated-pass and interleaved-edit probes](../registries/native-reclamation-checks.md#incremental-work-across-publications).
+  After initial indexing, for the fixed local changes in those probes, bound aggregate
+  logical visits and bytes by the affected records, edges, incidences, required proof
+  changes and outputs, independently of unrelated live state or prior churn.
+  Declare the bound before running the probes. Derive affected work independently
+  from the fixture's changes and their transitive consequences.
+  Include foreground tracking, revalidation, marking, sweeping, publication and scratch
+  retirement. Report native index depth separately.
+  One small edit may legitimately affect a large transitive closure.
+  A charged full rescan on every edit satisfies neither the reuse bound nor its
+  progress test. General completion under arbitrary continuing writes is outside
+  the [stable-window guarantee](../decisions/native-reclamation-boundary.md).
 
 ### SQLite qualification
 
@@ -234,11 +258,17 @@ An exact probe uses this model with at most one row and a null continuation.
   and a miss at exhaustion. Verify bounded seek work and query visibility before commit,
   with no row-by-row tombstone skipping or forced publication.
   Report per-query work and full-pass totals separately.
-- **GCQUERY-AUTHORITY-1 / GCQUERY-BOUND-1** — Between mark slices, publish a root or
-  edge to a previously unreachable object, then advance several checkpoints with small
-  unrelated edits. The now-reachable object survives. Compare against the same heap at
+- **GCQUERY-AUTHORITY-1 / GCQUERY-BOUND-1** — Between mark slices, publish a new
+  object through an already visited parent, then advance several checkpoints with small
+  unrelated edits. The new object survives. Compare against the same heap at
   a stable head and report repeated reads, write-side index work and foreground
   publication cost, including the case where the adapter chooses to restart marking.
+- **GCQUERY-REUSE-1** — Remove the sole root of a fixed cycle beside a large unchanged
+  Map. Interleave unrelated scalar updates with funded slices. Require the cycle to
+  disappear within the declared bound for the reuse claim. In a separate run,
+  move the sole path to an already visited parent in the same guest delivery
+  that drops the original root and require survival. Reject a full replay of the
+  unchanged Map and a restart at every revision as controls.
 - **GCQUERY-CONTINUE-1 / GCQUERY-AUTHORITY-1** — Pin, page, interrupt, reopen, and
   resume. Change the head, query scope, and overlay independently and test stale
   cursors. Seal an earlier delivery that drops the last strong reference to one registry
@@ -268,8 +298,11 @@ implemented access paths, their controls, and outstanding qualification.
 - [Indexed ephemeron mark workspace](../decisions/indexed-ephemeron-mark-workspace.md)
 - [Weak incidence workspace](../decisions/weak-incidence-workspace.md)
 - [Finalization delivery](../decisions/finalization-delivery.md)
+- [Incremental reuse across publications](../decisions/incremental-gc-reuse.md)
 
 ## Open questions
 
+- [Incremental reuse across publications](../decisions/incremental-gc-reuse.md)
+  records which qualification level the first release should require.
 - Which physical layout and index maintenance strategy qualify every access path for the
   first GC-enabled release tuple, including the private overlay and cold SQLite vectors?
