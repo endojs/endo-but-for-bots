@@ -136,3 +136,37 @@ On each point delivery verify one selected indexed lookup and zero direct filler
 reads through close.
 This witness qualifies collection at these sizes for the retained closure and indexed
 Map shape.
+
+### Physical pruning with a retained child
+
+Publish a delivery that keeps a reference to the selected guest closure, clears a
+nonempty indexed Map and puts the saved closure back.
+Keep the suspended activation and its pending reaction alive across that publication.
+Record the Map owner, the original and new generations and their row counts.
+For the scale case, verify the initial population of distinct object values independently.
+Report the live entry count at collection separately from the original population.
+
+Start both SQLite runs from copies of that same closed checkpoint.
+In the first run leave the retired generation in place.
+In the second, detach the VM and call the store's bounded row-pruning operation at the
+committed publication head.
+Use a small slice to check the physical row delta, then prune to exhaustion and repeat
+the call once to check that it returns zero.
+Read the database independently and check that each removed row belongs to the retired
+generation and that the current rows and live Map directory still match.
+Compare the committed head, input position, ordered output and logical inventory before
+and after maintenance.
+Use an existing store profile capable of publishing the resulting free-slot inventory.
+Record each store profile and the receipt geometry used in the comparison.
+
+Reopen both runs and perform the same guest inputs.
+Compare collection with exact and one-short fuel, guest dispatches and ordered output.
+Check the saved closure's home, its captured state, the suspended continuation and bytes
+seen through overlapping views where present in the fixture.
+Require collection to run zero callbacks, the later notification to run the eligible
+callback once, and a repeated notification to produce no second callback.
+Observe the result again after closing and reopening the store.
+Independent successful publications allocate their own pairing tokens.
+Verify each publication chain against its own predecessor and compare the logical
+transition and ordered records across the two runs.
+Report separately which comparisons were exercised on the large history.
