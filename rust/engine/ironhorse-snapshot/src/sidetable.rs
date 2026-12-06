@@ -718,6 +718,10 @@ mod tests {
             "restored_leases",
             "restored_environment_leases",
             "host_callbacks",
+            // Weak admission index derived from authoritative function
+            // metadata. Host creation and restore from FUNC both insert via
+            // `insert_host_function`. Collection prunes dead owner keys.
+            "host_function_owners",
             "shared_compartments",
             "pending_rejections",
             "detached_buffers",
@@ -737,6 +741,10 @@ mod tests {
             // Each intrinsic object's key ranks: derived at boot from the
             // order tables, which the boot fingerprint covers, never stored.
             "intrinsic_key_ranks",
+            // Fresh boot caches slot coordinates for linking. The fingerprint
+            // covers the underlying function coordinates and identities. The
+            // cache probes live native or method metadata without adding roots.
+            "intrinsic_link_slots",
         ];
         const TRANSIENTS: &[&str] = &[
             // Intrinsic linking is synchronous and restores this guard before
@@ -1041,6 +1049,11 @@ mod tests {
         // `globals_caught_up_at` is a cache a restore starts empty: its
         // answer is recomputed from the persisted name table and binding
         // history the first time it is asked.
+        // Standalone restore reconstructs binding history from the installed
+        // name floor and every surviving own global property. The
+        // `may_have_unrecorded_global_properties` flag starts false. Shared
+        // restore recomputes it from the restored property chain and the
+        // separately serialized binding history to select the positional linker.
         assert_eq!(
             fields,
             [
@@ -1049,6 +1062,7 @@ mod tests {
                 "global_lexicals",
                 "binding_names",
                 "globals_caught_up_at",
+                "may_have_unrecorded_global_properties",
                 "modules",
                 "compiler_required",
                 "unhandled_rejection",
