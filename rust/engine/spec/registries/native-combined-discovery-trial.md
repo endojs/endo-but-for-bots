@@ -148,9 +148,10 @@ Test nested coercion and sorting with aggregate scratch held in both directions.
 ## Qualification boundary
 
 D1 retains existing iterator readiness and lazy well-known symbol materialization.
-The pending intrinsic installer can scan restored name and binding histories, function
-metadata and property chains, including beneath its fixed spelling probes and global
-rosters.
+The pending intrinsic installer uses a fixed boot coordinate to look up the live
+abstract TypedArray constructor.
+It can still scan restored name and binding histories and property chains, including
+beneath its fixed spelling probes and global rosters.
 The ordinary IteratorToList path and the internals of side-table lookups also retain their
 existing accounting.
 The trial must identify these paths separately in evidence.

@@ -130,10 +130,11 @@ pub fn delivery_copy_debit(length: u64) -> Option<u64> {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum DeliverySchedule {
+pub(super) enum DeliverySchedule {
     Baseline,
     SortS1,
     TypedSortT1,
+    CombinedDiscovery,
 }
 
 #[derive(Clone, Debug)]
@@ -154,7 +155,7 @@ pub(crate) struct DeliveryRuntime {
 }
 
 impl DeliveryRuntime {
-    fn new(
+    pub(super) fn new(
         limits: DeliveryLimits,
         control: DeliveryControl,
         dispatch_start: u64,
@@ -177,11 +178,21 @@ impl DeliveryRuntime {
     }
 
     pub(crate) fn sort_s1(&self) -> bool {
-        self.schedule == DeliverySchedule::SortS1
+        matches!(
+            self.schedule,
+            DeliverySchedule::SortS1 | DeliverySchedule::CombinedDiscovery
+        )
     }
 
     pub(crate) fn typed_sort_t1(&self) -> bool {
-        self.schedule == DeliverySchedule::TypedSortT1
+        matches!(
+            self.schedule,
+            DeliverySchedule::TypedSortT1 | DeliverySchedule::CombinedDiscovery
+        )
+    }
+
+    pub(crate) fn combined_discovery(&self) -> bool {
+        self.schedule == DeliverySchedule::CombinedDiscovery
     }
 
     pub(crate) fn charge(&mut self, raw: u128) {
@@ -244,7 +255,7 @@ impl DeliveryRuntime {
         MeterCheck::Continue
     }
 
-    fn receipt(&self) -> DeliveryReceipt {
+    pub(super) fn receipt(&self) -> DeliveryReceipt {
         let raw = self.last_settled_raw;
         let whole = raw >> 16;
         DeliveryReceipt {
@@ -439,6 +450,22 @@ impl Interp {
         control: DeliveryControl,
     ) -> Result<DeliveryOutcome, DeliveryError> {
         self.run_native_delivery_core(code, limits, control, None, DeliverySchedule::TypedSortT1)
+    }
+
+    /// Run a standalone delivery under S1, T1 and D1 using a single catalog.
+    pub fn run_combined_delivery_controlled(
+        &mut self,
+        code: Rc<[u8]>,
+        limits: DeliveryLimits,
+        control: DeliveryControl,
+    ) -> Result<DeliveryOutcome, DeliveryError> {
+        self.run_native_delivery_core(
+            code,
+            limits,
+            control,
+            None,
+            DeliverySchedule::CombinedDiscovery,
+        )
     }
 
     /// Link and run a delivery for the trusted owner of these indexed arenas.

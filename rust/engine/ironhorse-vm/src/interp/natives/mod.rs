@@ -1,6 +1,7 @@
 //! Native builtin implementations, grouped by JavaScript subsystem.
 mod annex_b;
 mod array;
+mod array_source_capture;
 mod base64;
 mod bigint;
 mod buffer;

@@ -837,7 +837,7 @@ impl Interp {
                     // can be snapshotted without observable indexed reads.
                     Payload::Reference(r)
                         if self.typed_arrays.contains_key(&r)
-                            || self.array_can_snapshot_intrinsic_values(r) =>
+                            || self.array_can_snapshot_intrinsic_values(r)? =>
                     {
                         self.typed_array_from_source(code, idx, proto, r)?
                     }
@@ -1069,6 +1069,35 @@ impl Interp {
             resizable_buffer: false,
         };
         self.typed_arrays.insert(inst, ta);
+        if let Some(mark) = self
+            .meter
+            .delivery
+            .as_ref()
+            .filter(|runtime| source_ta.is_none() && runtime.combined_discovery())
+            .map(|runtime| runtime.sort_scratch)
+        {
+            // Capture can allocate several times and coercion can reenter the VM.
+            // Keep the reservation until every conversion finishes or fails.
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let captured = self.capture_array_source(r)?;
+                let mut present = captured.iter().peekable();
+                for i in 0..length {
+                    self.charge_builtin_work(0)?;
+                    let value = present
+                        .next_if(|entry| entry.0 == i)
+                        .map_or_else(Slot::undefined, |entry| entry.1);
+                    self.typed_array_element_set(code, ta, i, value)?;
+                    self.meter
+                        .tick_raw(TYPED_ARRAY_FROM_SOURCE_ELEMENT_METERING);
+                }
+                Ok(Slot::of(Kind::Reference, Payload::Reference(inst)))
+            }));
+            self.restore_sort_scratch(mark);
+            return match result {
+                Ok(converted) => converted,
+                Err(unwind) => std::panic::resume_unwind(unwind),
+            };
+        }
         // An ARRAY source is snapshotted up front — the spec's
         // `IteratorToList` materializes every value BEFORE any
         // element coercion runs, so a `valueOf` that mutates the

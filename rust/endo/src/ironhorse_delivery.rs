@@ -163,20 +163,20 @@ enum StandaloneSchedule {
     Baseline,
     SortS1,
     TypedSortT1,
+    CombinedDiscovery,
 }
 
 impl StandaloneSchedule {
-    fn trial(self) -> Option<(&'static str, &'static [u8])> {
+    fn trial(self) -> Option<(&'static str, &'static [&'static [u8]])> {
+        const ARRAY: &[u8] = include_bytes!("../../engine/spec/registries/native-sort-s1.md");
+        const TYPED: &[u8] = include_bytes!("../../engine/spec/registries/native-typed-sort-t1.md");
+        const DISCOVERY: &[u8] =
+            include_bytes!("../../engine/spec/registries/native-combined-discovery-trial.md");
         match self {
             Self::Baseline => None,
-            Self::SortS1 => Some((
-                "IH-M3-S1",
-                include_bytes!("../../engine/spec/registries/native-sort-s1.md"),
-            )),
-            Self::TypedSortT1 => Some((
-                "IH-M3-T1",
-                include_bytes!("../../engine/spec/registries/native-typed-sort-t1.md"),
-            )),
+            Self::SortS1 => Some(("IH-M3-S1", &[ARRAY])),
+            Self::TypedSortT1 => Some(("IH-M3-T1", &[TYPED])),
+            Self::CombinedDiscovery => Some(("IH-M3-S1-T1-D1", &[ARRAY, TYPED, DISCOVERY])),
         }
     }
 }
@@ -215,6 +215,17 @@ impl Program {
             env!("IH_M3_SCHEDULE"),
             None,
             StandaloneSchedule::TypedSortT1,
+        )
+    }
+
+    /// Compile a native M3 catalog with S1 and T1 sorting and D1 Array source discovery.
+    pub fn compile_combined(scripts: &[(&str, &str)], tag: u32) -> Result<Self, Error> {
+        Self::compile_profile(
+            scripts,
+            tag,
+            env!("IH_M3_SCHEDULE"),
+            None,
+            StandaloneSchedule::CombinedDiscovery,
         )
     }
 
@@ -317,9 +328,11 @@ impl Program {
         }
         let mut hash = Sha256::new();
         hash.update(b"IH-M3-1/strict-Script/lockdown/no-compiler/emit-u32/16.16-floor");
-        if let Some((domain, registry)) = standalone.trial() {
+        if let Some((domain, definitions)) = standalone.trial() {
             field(&mut hash, domain.as_bytes());
-            field(&mut hash, registry);
+            for definition in definitions {
+                field(&mut hash, definition);
+            }
         }
         if let Some(seed) = &initializer {
             hash.update(seed.domain().as_bytes());
@@ -575,6 +588,9 @@ fn execute(
                 }
                 StandaloneSchedule::TypedSortT1 => {
                     vm.run_typed_sort_delivery_controlled(code.into(), limits, control)
+                }
+                StandaloneSchedule::CombinedDiscovery => {
+                    vm.run_combined_delivery_controlled(code.into(), limits, control)
                 }
             })
     };

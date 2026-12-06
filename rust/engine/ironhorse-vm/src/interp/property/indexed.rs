@@ -10,14 +10,22 @@ impl Interp {
         inst: crate::value::SlotIndex,
         item: Slot,
     ) -> Slot {
-        if self.arguments_objects.contains(&inst)
+        Self::project_compact_item(&self.slots, self.arguments_objects.contains(&inst), item)
+    }
+
+    pub(in crate::interp) fn project_compact_item(
+        slots: &SlotArena,
+        mapped_arguments: bool,
+        item: Slot,
+    ) -> Slot {
+        if mapped_arguments
             && item.kind == Kind::Closure
             && matches!(item.value, Payload::Reference(_))
         {
             let Payload::Reference(cell) = item.value else {
                 unreachable!()
             };
-            let value = self.slots.get(cell);
+            let value = slots.get(cell);
             return Slot::of(value.kind, value.value);
         }
         Slot::of(item.kind, item.value)

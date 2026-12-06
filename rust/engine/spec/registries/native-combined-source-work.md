@@ -167,9 +167,9 @@ owner must still produce the expected bytes at high fuel and fail the work check
 
 ## Intrinsic lookup and readiness
 
-The current installer searches function metadata for the abstract TypedArray
+The baseline installer searched function metadata for the abstract TypedArray
 constructor even when the pending names are ordinary JSON keys.
-The full link also searches for the TypedArray tag getter and three species
+The full link also searched for the TypedArray tag getter and three species
 getters. Function-table capacity and live guest function count must not
 determine the number of metadata lookup requests in the integrated profile.
 Measure the requests with the same inputs and different numbers of unrelated
@@ -197,6 +197,6 @@ Keep the declared source length fixed while varying names and prototype depth.
 Freeze the accounting for pending name classification, reachable intrinsic
 installation, and global catch-up before assigning a price to the complete
 guard.
-Specify sparse capture scratch, admission, lifetime during nested coercion,
-and cleanup on interruption in the combined catalog.
+The [combined discovery trial](native-combined-discovery-trial.md) specifies sparse capture
+scratch, admission, lifetime during nested coercion, and cleanup on interruption.
 Measure aggregate scratch and reconstruction reserve across all three features.

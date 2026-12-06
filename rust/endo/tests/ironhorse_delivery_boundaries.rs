@@ -696,6 +696,8 @@ fn reject_commit_proof_with_missing_batch() {
 mod array_attributes;
 #[path = "ironhorse_delivery/array_sources.rs"]
 mod array_sources;
+#[path = "ironhorse_delivery/combined_discovery.rs"]
+mod combined_discovery;
 #[path = "ironhorse_delivery/matched_emit.rs"]
 mod matched_emit;
 #[path = "ironhorse_delivery/reaction_work.rs"]

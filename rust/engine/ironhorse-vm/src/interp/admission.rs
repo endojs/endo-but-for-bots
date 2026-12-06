@@ -133,10 +133,28 @@ impl Interp {
     }
 
     pub(super) fn charge_builtin_work(&mut self, count: u64) -> Result<(), Step> {
+        if let Some(delivery) = self.meter.delivery.as_mut() {
+            return Self::charge_delivery_builtin_work(delivery, count);
+        }
         let raw = count
             .checked_mul(crate::meter::BUILTIN_METERING)
             .ok_or(Step::Host(Halt::MeterAbort))?;
         self.charge_and_check(raw)
+    }
+
+    /// Settle work while a native cursor borrows a different interpreter field.
+    pub(super) fn charge_delivery_builtin_work(
+        delivery: &mut delivery::DeliveryRuntime,
+        count: u64,
+    ) -> Result<(), Step> {
+        let raw = count
+            .checked_mul(crate::meter::BUILTIN_METERING)
+            .ok_or(Step::Host(Halt::MeterAbort))?;
+        delivery.charge(u128::from(raw));
+        match delivery.check() {
+            MeterCheck::Continue => Ok(()),
+            MeterCheck::Abort => Err(Step::Host(Halt::MeterAbort)),
+        }
     }
 
     pub(super) fn charge_chunk_work(&mut self, bytes: u64) -> Result<(), Step> {
@@ -334,17 +352,33 @@ impl Interp {
         element_bytes: usize,
         observe: impl FnOnce(usize, usize, bool),
     ) -> Result<Vec<T>, Step> {
+        Self::reserve_delivery_sort_scratch(
+            self.meter.delivery.as_mut().unwrap(),
+            self.chunks.ceiling(),
+            capacity,
+            element_bytes,
+            observe,
+        )
+    }
+
+    pub(super) fn reserve_delivery_sort_scratch<T>(
+        delivery: &mut delivery::DeliveryRuntime,
+        ceiling: usize,
+        capacity: usize,
+        element_bytes: usize,
+        observe: impl FnOnce(usize, usize, bool),
+    ) -> Result<Vec<T>, Step> {
         let heap_limit = || Step::Host(Halt::HeapExhausted);
         let bytes = capacity.checked_mul(element_bytes).ok_or_else(heap_limit)?;
-        let outstanding = self.meter.delivery.as_ref().unwrap().sort_scratch;
+        let outstanding = delivery.sort_scratch;
         let next = outstanding.checked_add(bytes).ok_or_else(heap_limit)?;
-        let admitted = next <= self.chunks.ceiling();
+        let admitted = next <= ceiling;
         observe(bytes, outstanding, admitted);
         if !admitted {
             return Err(heap_limit());
         }
         let buffer = Self::reserved_vec(capacity)?;
-        self.meter.delivery.as_mut().unwrap().sort_scratch = next;
+        delivery.sort_scratch = next;
         Ok(buffer)
     }
 

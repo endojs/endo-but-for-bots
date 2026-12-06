@@ -52,6 +52,10 @@ macro_rules! observe_sort_s1 {
 #[path = "../../../tests/fixtures/sort_s1.rs"]
 mod sort_s1_tests;
 
+#[cfg(all(test, feature = "deterministic-math"))]
+#[path = "../../../tests/fixtures/array_discovery_d1.rs"]
+mod array_discovery_d1_tests;
+
 /// One source array of the generic `FlattenIntoArray` walk: where its read
 /// stands, its remaining depth, and the value it was read as (the receiver of
 /// its `flatMap` callback when it is the outermost one).
@@ -3100,7 +3104,7 @@ impl Interp {
     pub(in crate::interp) fn array_iterates_intrinsically(
         &mut self,
         array: crate::value::SlotIndex,
-    ) -> bool {
+    ) -> Result<bool, Step> {
         // Runtime keys (for example from JSON.parse) can precede their lazy
         // intrinsic bindings. Complete that installation before inspecting
         // next.
@@ -3111,15 +3115,89 @@ impl Interp {
         // Unreferenced intrinsic names are linked lazily. If no next key
         // exists, guest code cannot yet have replaced or deleted the intrinsic
         // next method.
-        let intrinsic_next = self.symbol_ids.get("next").is_none_or(|&id| {
-            self.chain_resolves_native_data_method(
+        if let Some(&id) = self.symbol_ids.get("next") {
+            if !self.array_source_has_native_method(
                 self.array_iterator_proto,
                 id,
                 NativeMethod::ArrayIteratorNext,
-            )
-        });
-        intrinsic_next
-            && self.chain_resolves_native_data_method(array, iterator_id, NativeMethod::ArrayValues)
+            )? {
+                return Ok(false);
+            }
+        }
+        self.array_source_has_native_method(array, iterator_id, NativeMethod::ArrayValues)
+    }
+
+    fn array_source_has_native_method(
+        &mut self,
+        mut owner: crate::value::SlotIndex,
+        id: u16,
+        expected: NativeMethod,
+    ) -> Result<bool, Step> {
+        if !self.combined_array_discovery() {
+            return Ok(self.chain_resolves_native_data_method(owner, id, expected));
+        }
+        while !owner.is_null() {
+            self.charge_builtin_work(1)?;
+            if self.proxies.contains_key(&owner) {
+                return Ok(false);
+            }
+            if let Some(slot) = self.array_source_own_named_slot(owner, id)? {
+                let data = slot.flag & (XS_GETTER_FLAG | XS_SETTER_FLAG) == 0;
+                return Ok(data
+                    && matches!(slot.value, Payload::Reference(function)
+                        if self.method_of(function) == Some(expected)));
+            }
+            owner = self.instance_prototype(owner);
+        }
+        Ok(false)
+    }
+
+    fn combined_array_discovery(&self) -> bool {
+        self.meter
+            .delivery
+            .as_ref()
+            .is_some_and(|delivery| delivery.combined_discovery())
+    }
+
+    /// Authoritative lookup for an exact ID. Internal slots participate in
+    /// this lookup just as they do in the ordinary named-property lookup.
+    fn array_source_own_named_slot(
+        &mut self,
+        owner: crate::value::SlotIndex,
+        id: u16,
+    ) -> Result<Option<Slot>, Step> {
+        let mut cursor = self.slots.get(owner).next;
+        while let Some(slot) = self.array_source_next_named_slot(&mut cursor, true)? {
+            if slot.id == id {
+                return Ok(Some(slot));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Read one raw property-chain entry. D1 settles the visit before loading
+    /// the slot, even if classification will later discard it.
+    pub(super) fn array_source_next_named_slot(
+        &mut self,
+        cursor: &mut crate::value::SlotIndex,
+        combined: bool,
+    ) -> Result<Option<Slot>, Step> {
+        if cursor.is_null() {
+            return Ok(None);
+        }
+        if combined {
+            self.charge_builtin_work(1)?;
+        }
+        let slot = self.slots.get(*cursor);
+        *cursor = slot.next;
+        Ok(Some(slot))
+    }
+
+    pub(super) fn array_source_named_index(&self, slot: Slot) -> Option<u32> {
+        if slot.flag & XS_INTERNAL_FLAG != 0 {
+            return None;
+        }
+        self.key_id_index(slot.id)
     }
 
     /// Named, non-internal slots that spell canonical Array indices.
@@ -3133,10 +3211,8 @@ impl Interp {
         .take_while(|next| !next.is_null())
         .filter_map(|next| {
             let slot = self.slots.get(next);
-            if slot.flag & XS_INTERNAL_FLAG != 0 {
-                return None;
-            }
-            self.key_id_index(slot.id).map(|index| (index, slot))
+            self.array_source_named_index(slot)
+                .map(|index| (index, slot))
         })
     }
 
@@ -3145,36 +3221,46 @@ impl Interp {
     pub(in crate::interp) fn array_can_snapshot_intrinsic_values(
         &mut self,
         inst: crate::value::SlotIndex,
-    ) -> bool {
+    ) -> Result<bool, Step> {
         if !self.arrays.contains_key(&inst)
             || self.arguments_objects.contains(&inst)
-            || !self.array_iterates_intrinsically(inst)
+            || !self.array_iterates_intrinsically(inst)?
         {
-            return false;
+            return Ok(false);
         }
         let array = &self.arrays[&inst];
         let length = array.length;
-        let items = array.items();
-        if items.len() as u32 == length {
-            return true;
+        let mut own_count = array.items().len() as u32;
+        if own_count == length {
+            return Ok(true);
         }
-        let mut own_count = items.len() as u32;
-        for (index, slot) in self.named_array_index_slots(inst) {
-            if index < length && !items.contains_key(&index) {
+        let combined = self.combined_array_discovery();
+        if combined {
+            self.charge_builtin_work(1)?;
+        }
+        let mut cursor = self.slots.get(inst).next;
+        while let Some(slot) = self.array_source_next_named_slot(&mut cursor, combined)? {
+            let Some(index) = self.array_source_named_index(slot) else {
+                continue;
+            };
+            if index < length && !self.arrays[&inst].items().contains_key(&index) {
                 if slot.flag & (XS_GETTER_FLAG | XS_SETTER_FLAG) != 0 {
-                    return false;
+                    return Ok(false);
                 }
                 own_count += 1;
             }
         }
         if own_count == length {
-            return true;
+            return Ok(true);
         }
 
         // Only named slots can carry accessors. If a nearer owner answers the
         // index, the iterator would never reach the prototype's accessor.
         let mut proto = self.instance_prototype(inst);
         while !proto.is_null() {
+            if combined {
+                self.charge_builtin_work(1)?;
+            }
             if self.proxies.contains_key(&proto)
                 || self.typed_arrays.contains_key(&proto)
                 || self
@@ -3182,32 +3268,43 @@ impl Interp {
                     .get(&proto)
                     .is_some_and(|value| value.kind == Kind::String)
             {
-                return false;
+                return Ok(false);
             }
-            for (index, slot) in self.named_array_index_slots(proto) {
+            let mut cursor = self.slots.get(proto).next;
+            while let Some(slot) = self.array_source_next_named_slot(&mut cursor, combined)? {
+                let Some(index) = self.array_source_named_index(slot) else {
+                    continue;
+                };
                 if index >= length || slot.flag & (XS_GETTER_FLAG | XS_SETTER_FLAG) == 0 {
                     continue;
                 }
                 let mut owner = inst;
                 while owner != proto {
+                    if combined {
+                        self.charge_builtin_work(1)?;
+                    }
                     if self
                         .arrays
                         .get(&owner)
                         .is_some_and(|data| data.items().contains_key(&index))
                         || self.index_prop_item(owner, index).is_some()
-                        || self.find_property(owner, slot.id).is_some()
+                        || if combined {
+                            self.array_source_own_named_slot(owner, slot.id)?.is_some()
+                        } else {
+                            self.find_property(owner, slot.id).is_some()
+                        }
                     {
                         break;
                     }
                     owner = self.instance_prototype(owner);
                 }
                 if owner == proto {
-                    return false;
+                    return Ok(false);
                 }
             }
             proto = self.instance_prototype(proto);
         }
-        true
+        Ok(true)
     }
 
     /// Collect a proven side-effect-free Array source after backing-store
