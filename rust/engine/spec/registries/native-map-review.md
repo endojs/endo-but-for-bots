@@ -294,3 +294,30 @@ These tags carry no text. Check the tag and width before using the accessor.
 Restore the bound to the VM's sequence field and leave the live text buffer empty.
 On disk emit those eight bytes directly after the source, with no length, string,
 index, result or other legacy field. The M4C1 signature remains mandatory.
+
+## M4R1 reference publication
+
+The [reference packet](native-map-reference-publication.md) follows M4C1.
+Two Sol reviewers inspected the VM and store independently.
+A third Sol reviewer examined the cold fixture, slot reuse and authority boundary.
+They identified the need to validate committed and newly staged references against
+different allocator views and to keep object metadata probes separate from body reads.
+The trusted history assumption and disabled indexed collection limit the lifetime claim.
+The existing attachment lease alone conveys no authority to recover a guest export.
+
+The [earlier reader](../../targets/native/evidence/m4/red/reference-before.rs)
+[rejects](../../targets/native/evidence/m4/red/reference-before.txt) object keys
+and values at bootstrap and on set. A primitive edit passed.
+The [new entry points](../../targets/native/evidence/m4/red/reference-admission.rs)
+were [absent](../../targets/native/evidence/m4/red/reference-admission.txt).
+The probes used Rust 1.91.1, edition 2021, and the library artifacts recorded by the
+`q1_unpublished_replay` witness at `cdf6ac9a9`. The admission check emitted metadata only.
+
+- The VM owns the tagged identity and primitive comparison, overlay, source selection,
+  cursor and checked charges. Retain the no-collection gate for mutable Maps.
+- Snapshot owns seed extraction, row and candidate validation, execution profile
+  fences, resident lookups, indexed attachment and publication.
+- SQLite owns a separate application ID, verified candidate and selected kind/free
+  projections, attempted read counters and transactional rollback.
+- Endo owns the trusted program identity, replay reserve, alias and prefix checks,
+  and the fresh-process matrix. Historical profiles keep their original entry points.

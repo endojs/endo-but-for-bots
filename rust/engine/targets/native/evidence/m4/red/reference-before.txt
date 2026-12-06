@@ -1,0 +1,5 @@
+key-seed bootstrap Store(Unsupported("mutable Map seed key"))
+value-seed bootstrap Store(Unsupported("mutable Map seed entry"))
+key-write delivery Err(Rejected("VM entry refused"))
+value-write delivery Err(Rejected("VM entry refused"))
+plain delivery Ok(DeliveryReceipt { raw: 967989, whole: 14, remaining: 99986 })
