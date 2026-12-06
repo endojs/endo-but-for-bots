@@ -271,7 +271,9 @@ continuation after replaying or skipping the group.
 The [populated adapter history](targets/native/evidence/m7/authorized-consumer-scale.md)
 continues through input 15,632 with one million distinct values and the selected object key.
 The cold probe reads one Map row, 3,437 slot records, one slot page and four chunk extents
-at both sizes. The two-scale physical pruning comparison uses the lower-level store path.
+at both sizes. The [separate SQLite open test](targets/native/evidence/m7/sqlite-cold-open.md) observed
+45 statements and 2,839 SQLite progress callbacks on both prepared M6A1 populations.
+The two-scale physical pruning comparison uses the lower-level store path.
 The [allocator publication repair](spec/registries/native-selective-free-inventory.md#publishing-promise-state-after-collection)
 lets the checked writer service membership lookups while saving dirty Promise state.
 

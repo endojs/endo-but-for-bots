@@ -46,7 +46,9 @@ The test enforces fixed caps of 4,096 slot records or projections, two full page
 four extents.
 SQLite's raw connection and format validation run before the adapter constructs these
 counters, and the figures count logical transfers through detachment.
-Pager, WAL, device reads and work done during raw opening remain separate measurements.
+A [separate connection-cold test](sqlite-cold-open.md) covers both M6A1 open validation
+passes on prepared stores of both sizes and measures SQLite statements and progress callbacks.
+Pager, WAL and device reads remain separate measurements.
 
 The single full debug run took 165 seconds, including 42 seconds preparing MemoryStore
 and 68 seconds preparing SQLite.

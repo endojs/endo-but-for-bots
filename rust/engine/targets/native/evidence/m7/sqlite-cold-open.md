@@ -6,8 +6,8 @@ The checkpoints came from the
 [physical pruning preparation](live-staged-recovery.md#physical-pruning-while-the-million-entries-stay-live).
 They use the combined child closure catalog with numeric keys, distinct object values
 and two retired rows beside the current generation.
-These are neither the new public adapter's guest object-key fixture nor its catalog.
-The native and public allocator publication paths use the same M6A1 store opener.
+The populated public adapter fixture uses a guest object key and a different catalog.
+Both fixtures use the same M6A1 store opener.
 This witness tests that opener separately from VM attachment and guest execution.
 
 The test installed a dev-only progress handler with a one-operation interval and a statement
