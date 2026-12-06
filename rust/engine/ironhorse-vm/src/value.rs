@@ -565,7 +565,7 @@ fn materialized_page() -> Box<[Cell<Slot>]> {
 
 /// Handle into the slot arena. `u32::MAX` is the null sentinel
 /// (XS's `C_NULL`), never a live index.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SlotIndex(pub u32);
 
 impl SlotIndex {

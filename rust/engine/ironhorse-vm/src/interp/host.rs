@@ -334,7 +334,7 @@ impl Interp {
         let name_chunk = self.alloc_str_text(name);
         let owner = self.slots.alloc(Slot::instance(self.function_proto));
         let global_env = self.capture_global_environment();
-        self.functions.insert(
+        self.insert_host_function(
             owner,
             FuncInfo {
                 host: Some(HostFunctionData { id, captures }),
@@ -347,5 +347,11 @@ impl Interp {
             },
         );
         Slot::of(Kind::Reference, Payload::Reference(owner))
+    }
+
+    pub(super) fn insert_host_function(&mut self, owner: crate::SlotIndex, info: FuncInfo) {
+        debug_assert!(info.host.is_some());
+        self.host_function_owners.insert(owner);
+        self.functions.insert(owner, info);
     }
 }

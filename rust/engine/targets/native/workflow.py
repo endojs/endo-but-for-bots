@@ -83,6 +83,16 @@ INTRINSIC_HELPERS = [f"{VM}/src/interp/{path}" for path in (
     "tests.rs", "boot.rs", "intrinsic_order.rs", "link.rs", "natives/array.rs",
     "persist.rs", "roots.rs", "state.rs",
 )]
+HOST_ADMISSION_CASES = {
+    "interp::delivery::host_admission_tests::delivery_host_admission_" + case for case in (
+        "matches_with_retained_guest_closures", "restored_and_reserved_owners",
+    )
+}
+HOST_ADMISSION_SOURCE = f"{VM}/tests/fixtures/delivery_host_admission.rs"
+HOST_ADMISSION_HELPERS = [
+    *(f"{VM}/src/interp/{name}.rs" for name in ("delivery", "host", "realm", "shared_persist", "state")),
+    "rust/engine/spec/registries/native-recovery-admission-work.md",
+]
 COMBINED_FIXTURES = "rust/engine/targets/native/fixtures/native-combined-discovery"
 COMBINED_CONTRACT = "rust/engine/spec/registries/native-combined-discovery-trial"
 # The executed scripts and prices were frozen before D1 at 9ff1e9acf.
@@ -183,7 +193,7 @@ BOUNDARY_CASES = ARRAY_SOURCE_BOUNDARY_CASES | TYPED_SORT_BOUNDARY_CASES | COMBI
     "matched_emit::matched_emit_margins_survive_sqlite_reopen",
     "relink_admission::a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation",
 }
-DELIVERY_CASES = BOUNDARY_CASES | TYPED_SORT_CASES | PENDING_NAME_CASES | INTRINSIC_CASES | COMBINED_VM_CASES | {
+DELIVERY_CASES = HOST_ADMISSION_CASES | BOUNDARY_CASES | TYPED_SORT_CASES | PENDING_NAME_CASES | INTRINSIC_CASES | COMBINED_VM_CASES | {
     ARRAY_INDEX_CASE,
     "interp::natives::array::sort_s1_tests::interruption_points",
     "interp::natives::array::sort_s1_tests::native_prices",
@@ -572,6 +582,10 @@ def audit_recipe(recipe, owned, witness_modes=MODES, review=None):
         req: set(cases) & combined_cases
         for req, cases in delivery.items() if combined_cases.intersection(cases)
     } == COMBINED_REQUIREMENTS, "incorrect combined discovery witness mapping")
+    for case in HOST_ADMISSION_CASES:
+        require({req for req, cases in delivery.items() if case in cases} == {
+            "IH-DLV-STAGE-1", "IH-DLV-WORK-1",
+        }, f"incorrect delivery admission witness mapping: {case}")
     for case in REACTION_PACKETS:
         require({req for req, cases in delivery.items() if case in cases} == {
             "IH-ACC-RECEIPT-1", "IH-DLV-QUIESCENCE-1", "IH-DLV-ROLLBACK-1", "IH-DLV-WORK-1",
@@ -787,8 +801,11 @@ def audit_witnesses(recipe, mode):
                 if name in TYPED_SORT_UNIT_CASES:
                     expected["helpers"] = TYPED_SORT_UNIT_HELPERS
                 require(witness == expected, f"{name}: T1 unit configuration changed")
-            if name in INTRINSIC_CASES or name in COMBINED_VM_CASES:
-                if name in INTRINSIC_CASES:
+            if name in INTRINSIC_CASES | COMBINED_VM_CASES | HOST_ADMISSION_CASES:
+                if name in HOST_ADMISSION_CASES:
+                    source = HOST_ADMISSION_SOURCE
+                    helpers = HOST_ADMISSION_HELPERS
+                elif name in INTRINSIC_CASES:
                     source = f"{VM}/src/interp/tests/intrinsic_identity.rs"
                     helpers = INTRINSIC_HELPERS
                 elif name in COMBINED_GUARD_CASES:

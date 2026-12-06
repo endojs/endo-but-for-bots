@@ -1585,6 +1585,7 @@ const REGISTRY: &[(&str, &[Req], &str)] = &[
     ("func_segments", &[Req::ValueSlotFree, Req::PrunedBothPaths], "function→code-segment indices"),
     ("deleted_fn_meta", &[Req::ValueSlotFree, Req::PrunedBothPaths], "deleted length/name brand pairs"),
     ("arguments_objects", &[Req::ValueSlotFree, Req::PrunedBothPaths], "arguments-exotic brand set"),
+    ("host_function_owners", &[Req::ValueSlotFree, Req::PrunedBothPaths], "weak owner index for host-function admission"),
     ("detached_buffers", &[Req::ValueSlotFree, Req::PrunedBothPaths], "detached brand set"),
     ("shared_buffers", &[Req::ValueSlotFree, Req::PrunedBothPaths], "shared brand set"),
     // --- transitively rooted boot anchors (via the rooted `intrinsics`

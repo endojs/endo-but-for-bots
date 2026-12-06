@@ -63,6 +63,5 @@ resident backing on each store, and restoration of its private prefix.
 Indexed attachment, complete host-owner index lifecycle and worst-case restore or
 relink work require separate controls.
 
-
 The archived observation packet binds its inputs with the contract manifest SHA-256
 `2d24df02cef3e97172fe4d7989e48c7c900571e76052b64ab914cac01de43463`.

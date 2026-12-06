@@ -1006,6 +1006,7 @@ impl Interp {
             .collect();
         for evaluator in evaluators {
             self.functions.remove(&evaluator);
+            self.host_function_owners.remove(&evaluator);
             self.ctor_prototype.remove(&evaluator);
         }
         if let Some(registry) = self.compiler_registry.upgrade() {

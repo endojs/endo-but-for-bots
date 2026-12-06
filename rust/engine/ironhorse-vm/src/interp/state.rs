@@ -582,6 +582,20 @@ pub struct Interp {
     /// closures), keyed by the function instance's slot index. See
     /// [`FuncInfo`].
     functions: Tracked<std::collections::HashMap<crate::value::SlotIndex, FuncInfo>>,
+    #[boot_new(std::collections::BTreeSet::new())]
+    #[gc_root(none)]
+    #[quiescent(retained)]
+    #[persist_refs(none)]
+    #[runtime_keys(none)]
+    #[gc_hook(late, set)]
+    #[gc_chunk(none)]
+    #[gc_slots(none, none)]
+    #[gc_weak(none)]
+    #[snapshot_table(none)]
+    /// Weak owner index for delivery admission, rebuilt by host-function restore.
+    /// The function table is authoritative. Ordered iteration scales with the
+    /// retained host owners even after GC removes many entries.
+    host_function_owners: std::collections::BTreeSet<crate::value::SlotIndex>,
     #[boot_new(Tracked::new(std::collections::HashMap::new(), snapshot_dirt.clone(), SnapshotSection::Functions.mask()))]
     #[gc_root(none)]
     #[quiescent(retained)]

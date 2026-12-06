@@ -16,6 +16,16 @@ const MAX_FUEL: u64 = u64::MAX >> 16;
 
 type StoreFaultCheck = fn(&(dyn std::any::Any + Send)) -> bool;
 
+#[cfg(test)]
+thread_local! {
+    static DELIVERY_HOST_OWNER_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(super) fn take_delivery_host_owner_visits() -> usize {
+    DELIVERY_HOST_OWNER_VISITS.with(|visits| visits.replace(0))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DeliveryLimits {
     pub fuel: u64,
@@ -298,10 +308,10 @@ impl Interp {
     pub fn install_native_delivery_emit(&mut self, tag: u32) -> Result<(), Halt> {
         if !self.is_quiescent()
             || self.shared_compartments
-            || self.functions.values().any(|function| {
-                function
-                    .host
-                    .as_ref()
+            || self.host_function_owners.iter().any(|owner| {
+                self.functions
+                    .get(owner)
+                    .and_then(|info| info.host.as_ref())
                     .is_some_and(|data| data.id.name == EMIT_SERVICE)
             })
         {
@@ -524,11 +534,13 @@ impl Interp {
         {
             return refuse(Halt::Refused("delivery:runtime-compiler"));
         }
-        if self
-            .functions
-            .values()
-            .any(|function| function.host.is_some() && !Self::is_delivery_emit_function(function))
-        {
+        if self.host_function_owners.iter().any(|owner| {
+            #[cfg(test)]
+            DELIVERY_HOST_OWNER_VISITS.with(|visits| visits.set(visits.get() + 1));
+            self.functions.get(owner).is_some_and(|function| {
+                function.host.is_some() && !Self::is_delivery_emit_function(function)
+            })
+        }) {
             return refuse(Halt::Refused("delivery:external-host-function"));
         }
         if code.first().copied() != Some(Opcode::XS_CODE_BEGIN_STRICT as u8) {
@@ -747,6 +759,10 @@ impl Interp {
 #[cfg(all(test, feature = "deterministic-math"))]
 #[path = "../../tests/fixtures/q1_publication.rs"]
 pub(super) mod q1;
+
+#[cfg(all(test, feature = "deterministic-math"))]
+#[path = "../../tests/fixtures/delivery_host_admission.rs"]
+mod host_admission_tests;
 
 #[cfg(test)]
 mod tests {

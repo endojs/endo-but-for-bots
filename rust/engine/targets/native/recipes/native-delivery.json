@@ -326,6 +326,52 @@
       "source": "rust/engine/ironhorse-vm/tests/native_delivery.rs",
       "suite": "native_delivery"
     },
+    "interp::delivery::host_admission_tests::delivery_host_admission_matches_with_retained_guest_closures": {
+      "case": "interp::delivery::host_admission_tests::delivery_host_admission_matches_with_retained_guest_closures",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+        "rust/engine/ironhorse-vm/src/interp/host.rs",
+        "rust/engine/ironhorse-vm/src/interp/realm.rs",
+        "rust/engine/ironhorse-vm/src/interp/shared_persist.rs",
+        "rust/engine/ironhorse-vm/src/interp/state.rs",
+        "rust/engine/spec/registries/native-recovery-admission-work.md"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/fixtures/delivery_host_admission.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "interp::delivery::host_admission_tests::delivery_host_admission_restored_and_reserved_owners": {
+      "case": "interp::delivery::host_admission_tests::delivery_host_admission_restored_and_reserved_owners",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+        "rust/engine/ironhorse-vm/src/interp/host.rs",
+        "rust/engine/ironhorse-vm/src/interp/realm.rs",
+        "rust/engine/ironhorse-vm/src/interp/shared_persist.rs",
+        "rust/engine/ironhorse-vm/src/interp/state.rs",
+        "rust/engine/spec/registries/native-recovery-admission-work.md"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/fixtures/delivery_host_admission.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
     "interp::delivery::q1::q1_publication_refuses_each_in_flight_boundary": {
       "case": "interp::delivery::q1::q1_publication_refuses_each_in_flight_boundary",
       "cwd": "rust/engine",
@@ -1707,7 +1753,9 @@
         "recovery_read_failure_preserves_both_causes",
         "ironhorse_delivery::tests::failed_authoritative_restore_blocks_work",
         "interruption_and_restore_failures",
-        "sort_s1::staged_sort_replay"
+        "sort_s1::staged_sort_replay",
+        "interp::delivery::host_admission_tests::delivery_host_admission_matches_with_retained_guest_closures",
+        "interp::delivery::host_admission_tests::delivery_host_admission_restored_and_reserved_owners"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -1766,7 +1814,9 @@
         "interp::tests::intrinsic_identity::intrinsic_identity_boot_tags_are_unique_and_have_a_live_relation",
         "interp::tests::intrinsic_identity::intrinsic_identity_full_link_aliases_and_accessors_survive_restore_and_partial_edits",
         "interp::tests::intrinsic_identity::intrinsic_identity_lookup_requests_bound_full_and_sparse_pending_paths",
-        "interp::tests::intrinsic_identity::intrinsic_identity_restore_rejects_pruned_or_reused_metadata"
+        "interp::tests::intrinsic_identity::intrinsic_identity_restore_rejects_pruned_or_reused_metadata",
+        "interp::delivery::host_admission_tests::delivery_host_admission_matches_with_retained_guest_closures",
+        "interp::delivery::host_admission_tests::delivery_host_admission_restored_and_reserved_owners"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."

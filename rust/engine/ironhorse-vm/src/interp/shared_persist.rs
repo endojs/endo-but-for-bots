@@ -951,7 +951,7 @@ impl Interp {
                 return Err(refuse("host function name mismatch"));
             }
             self.validate_restore_values(row.captures.iter().copied(), "host_function")?;
-            self.functions.insert(
+            self.insert_host_function(
                 owner,
                 FuncInfo {
                     host: Some(host::HostFunctionData {

@@ -60,6 +60,7 @@ const FRESH_ORDER: &[&str] = &[
     "top_level_code",
     "func_segments",
     "functions",
+    "host_function_owners",
     "bound_functions",
     "proxies",
     "array_iterator_proxy_get_context",

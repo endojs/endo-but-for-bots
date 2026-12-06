@@ -1131,7 +1131,8 @@
         "IH-ACC-RECEIPT-1",
         "IH-DLV-EFFECT-1",
         "IH-DLV-ORDER-1",
-        "IH-DLV-WORK-1"
+        "IH-DLV-WORK-1",
+        "IH-DLV-STAGE-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/interp/intrinsic_order.rs": {
@@ -1442,7 +1443,8 @@
         "IH-AOT-VERIFY-1",
         "IH-ARR-SOURCE-1",
         "IH-RSM-FRAME-1",
-        "IH-RSM-HOME-1"
+        "IH-RSM-HOME-1",
+        "IH-DLV-WORK-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/interp/restore.rs": {
@@ -1487,7 +1489,9 @@
         "IH-RSM-HOME-1",
         "IH-RSM-JOBS-1",
         "IH-RSM-PROXY-1",
-        "IH-U8H-RESUME-1"
+        "IH-U8H-RESUME-1",
+        "IH-DLV-STAGE-1",
+        "IH-DLV-WORK-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/interp/snapshot_rows.rs": {
@@ -1524,7 +1528,8 @@
         "IH-MAP-PUBLISH-1",
         "IH-ARR-SOURCE-1",
         "IH-DLV-IDENTITY-1",
-        "IH-DLV-WORK-1"
+        "IH-DLV-WORK-1",
+        "IH-DLV-STAGE-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/interp/suspend.rs": {
@@ -1836,6 +1841,16 @@
         "IH-DLV-WORK-1"
       ]
     },
+    "rust/endo/tests/ironhorse_delivery/async_prices.rs": {
+      "scope": "retained-review",
+      "owner": "Native async delivery accounting",
+      "requirements": [
+        "IH-ACC-RECEIPT-1",
+        "IH-DLV-QUIESCENCE-1",
+        "IH-DLV-ROLLBACK-1",
+        "IH-DLV-WORK-1"
+      ]
+    },
     "rust/endo/tests/ironhorse_delivery/checks.rs": {
       "scope": "retained-review",
       "owner": "Endo IronHorse adapter",
@@ -2138,6 +2153,14 @@
       "requirements": [
         "IH-ACC-RECEIPT-1",
         "IH-ARR-SOURCE-1",
+        "IH-DLV-WORK-1"
+      ]
+    },
+    "rust/engine/ironhorse-vm/tests/fixtures/delivery_host_admission.rs": {
+      "scope": "retained-review",
+      "owner": "Native delivery admission",
+      "requirements": [
+        "IH-DLV-STAGE-1",
         "IH-DLV-WORK-1"
       ]
     },
