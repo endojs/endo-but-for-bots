@@ -803,6 +803,16 @@ impl<S: HeapStore> DeliveryMachine<S> {
         self.adopt(session, &snapshot)
     }
 
+    fn reset_after_error(&mut self, cause: Error) -> Error {
+        match self.reset() {
+            Ok(()) => cause,
+            Err(restore) => Error::Recovery {
+                cause: Box::new(cause),
+                restore: Box::new(restore),
+            },
+        }
+    }
+
     pub fn abort(&mut self) -> Result<(), Error> {
         self.ready()?;
         self.reset()
@@ -822,13 +832,7 @@ impl<S: HeapStore> DeliveryMachine<S> {
             }
             Err(cause) => {
                 self.last_failed_recovery = Some(self.usage);
-                match self.reset() {
-                    Ok(()) => Err(cause),
-                    Err(restore) => Err(Error::Recovery {
-                        cause: Box::new(cause),
-                        restore: Box::new(restore),
-                    }),
-                }
+                Err(self.reset_after_error(cause))
             }
         }
     }
@@ -946,8 +950,7 @@ impl<S: HeapStore> DeliveryMachine<S> {
                 return Err(error);
             }
             Err(ExecuteError::Other(error)) => {
-                self.reset()?;
-                return Err(error);
+                return Err(self.reset_after_error(error));
             }
         };
         next.inputs += 1;
@@ -1061,10 +1064,7 @@ impl<S: HeapStore> DeliveryMachine<S> {
                 self.submitted = Some(attempt);
                 Err(Error::Unresolved)
             }
-            Err(error) => {
-                self.reset()?;
-                Err(Error::Store(error))
-            }
+            Err(error) => Err(self.reset_after_error(Error::Store(error))),
             Ok(()) => {
                 self.submitted = Some(attempt);
                 match self.reconcile(true) {
