@@ -1,0 +1,54 @@
+---
+id: native-registered-weak-constructor
+kind: registry
+target: rust
+depends: [native-delivery-accounting, native-delivery]
+affects: [IH-ACC-PROFILE-1, IH-ACC-RECEIPT-1, IH-DLV-QUIESCENCE-1, IH-DLV-STAGE-1, IH-DLV-ROLLBACK-1]
+---
+
+# Registered symbols in native weak collection constructors
+
+[CanBeHeldWeakly](https://tc39.es/ecma262/#sec-canbeheldweakly) excludes symbols in the global
+symbol registry.
+The [WeakMap](https://tc39.es/ecma262/#sec-weakmap.prototype.set) and
+[WeakSet](https://tc39.es/ecma262/#sec-weakset.prototype.add) intrinsic adders throw a
+TypeError when that predicate is false.
+The [strict weak built-in evidence](../../targets/native/evidence/strict-weak-builtins/README.md)
+records that the bare intrinsic Array path instead aborts native delivery for these inputs.
+
+## Completion
+
+In an ordinary native delivery, the dense Array path in the WeakMap and WeakSet constructors
+must reject a registered symbol at its own position in iteration with a guest TypeError.
+Use the same completion and error construction as the existing intrinsic adder for an
+inadmissible key or value.
+Recognize registration by symbol identity in the global registry, including after restore.
+A symbol's description does not establish registration.
+Handle the throw through the ordinary guest catch, finally, job-drain and staging rules.
+An uncaught TypeError still completes its job and the delivery settles its receipt.
+The fallback iterator and custom adder paths retain normal iterator closing and call order.
+This change leaves the profile's treatment of unregistered and well-known symbols in weak
+positions as before, along with the unmetered and separately cataloged shared-child paths.
+
+## Reader compatibility and evidence
+
+The ordinary adapter's source fingerprint binds the changed execution rule to a fresh
+reader profile identity.
+Apply the existing [paired-reader policy](native-iterator-ready-surface.md#qualification).
+Retain `276c150ae27ab10b45ea648162e77ea01250d6cd` as the historical reader for the comparison.
+Build old and new histories separately from identical trusted scripts and catalog inputs.
+Reopen each with its matching reader and reject both crossed attachments before any
+new input executes or durable state changes.
+
+- After locked boot, cover both dense constructors, the generic iterator path and direct
+  adders using a registered symbol.
+  Check a catchable TypeError, exactly one finally block and continuation after it.
+  Include a custom iterator with a `return` method as an iterator-closing control.
+- Include a registered symbol persisted in a previous input, an unregistered symbol with
+  the same description, a well-known symbol, another invalid primitive and admitted object
+  keys.
+  Use the earlier reader's operational refusal and lack of a receipt as the dense-path
+  control. Check the corrected dense completion on the matching reader.
+- Stage the corrected result and force a failed successor to reconstruct that prefix.
+  Require the replayed receipt and output to match, publish the prefix once and check its
+  state after a cold reopen.
