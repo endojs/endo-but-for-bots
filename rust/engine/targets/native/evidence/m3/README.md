@@ -855,7 +855,24 @@ Each nonempty seed shares the same six-instruction range across distinct closure
 The [trial contract](../../../../spec/registries/native-recovery-admission-work.md#trial-of-repeated-retained-function-body-validation)
 requires checking every closure's owner and captures even when a body walk can be reused.
 It also calls for a distinct-body control to measure the extra cost when there is little
-sharing. The trace establishes the baseline for that comparison.
+sharing.
+
+The [paired comparison](retained-body-comparison.tar.gz) at `e06a06685` repeated
+these observations on memory and SQLite, during resume, abort and private replay.
+Both validation passes now walk each distinct segment, start and length once.
+They continue to check every function's owner, capture and range bounds.
+
+| 512-closure seed | Previous instruction visits per pass | Current visits per pass | Keys kept in the auxiliary tree |
+| --- | ---: | ---: | ---: |
+| All closures share a six-instruction body | 3,072 | 6 | 0 |
+| Each closure has a distinct six-instruction body | 3,072 | 3,072 | 511 |
+
+Each nonempty pass keeps its first key inline. Distinct bodies add temporary tree
+entries without saving instruction visits in the all-distinct case.
+The observer measured visits, entries and logical bytes returned by the store.
+Heap allocation bytes and elapsed-time effects remain unmeasured.
+Store reads, receipts and rollback outcomes matched the baseline.
+After reopening, the first and last of the 512 closures still returned 0 and 511.
 
 ### Split publication crash control
 

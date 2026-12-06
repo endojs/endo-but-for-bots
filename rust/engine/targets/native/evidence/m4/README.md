@@ -336,9 +336,28 @@ The fixture checks the page numbers, lengths and reference projections separatel
 
 The access trace starts after SQLite open.
 The idle probe still exceeds the original startup limits.
-These results leave physical reads, WAL, allocations, peak memory, adverse histories,
-typed pin recovery and exact collection open.
+These results leave physical reads, WAL, allocations, peak memory, adverse histories
+and exact collection open.
 The profile excludes collection and reuse of collected instance identities.
+
+## Guest object identity after cold reopen
+
+At `5341339f1`, the [guest-root tests](../../../../../endo/tests/ironhorse_reference_wake.rs)
+ran on SQLite with 1,024 and 1,000,000 entries.
+Guest code looked up an object, assigned it to a global and emitted a success byte only
+if it was strictly equal to the independently retained alias.
+At each size this delivery used one key lookup and returned one Map row.
+The consumer published, checked the recorded output, and closed the store.
+
+A fresh attachment reopened the same head.
+The next input read the saved global, checked strict equality again and emitted the
+expected four-byte object marker. The committed batch carried that marker at tag 7.
+The trace recorded zero key reads, ordered reads, returned Map rows and full scan steps
+during the follow-up. These counters cover the indexed Map operations.
+The [startup measurements](#logical-wake-attribution) track the other work of attachment.
+
+At `09611392d` the [native verification logs](../m3/retained-body-and-map-gates.tar.xz)
+record all 105 Map checks, 99 delivery checks and three hardening checks passing.
 
 ## Logical wake attribution
 
