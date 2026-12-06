@@ -70,6 +70,27 @@ For the cold point, count distinct filler object records fetched during restore 
 as Map rows fetched during execution. Report any refusal at the actual admission,
 construction, publication or wake boundary, with the limit and the observed scale.
 
+Repeat with the same values and guest-visible results after using temporary arrays
+to construct the Map entries. Preserve the checkpoint as the guest produced it
+without requiring a collection before sleep. Compare array records, slot reads and
+receiver identity across restart. In a separate arm retain a sparse array with a hole
+and a reference to the selected object. Measure its length, presence check, identity
+and property read on a later input. A point lookup must remain selective even when
+temporary arrays survived until publication. Reading a retained array must still
+validate its referenced value under the selected store profile.
+
+Count the bytes used to read array headers and items, the number decoded, and the
+number of referenced heap bodies fetched. Looking up a projected kind for each item
+may reduce body reads while still visiting the whole array population.
+The existing array section has a sequence of owners followed by variable-length item
+lists. For a successor, compare bounded indexed access to the existing restore path
+under the same guest operations and fuel schedule. Require sparse indices, holes,
+length changes, identity, aliases and exact tracing to survive publication.
+An untouched array item must stay cold. Include controls for an invalid referenced
+owner when the affected item is first consumed, and for rejected head metadata on
+open. Keep an older store readable through its declared reader. Record the actual
+profile and layout before comparing results.
+
 ## Cold catalog control
 
 The retained frame uses the `child` artifact. The separately mapped `homeProbe`

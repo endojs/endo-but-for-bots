@@ -50,6 +50,26 @@ measured wakes at both sizes. The release target still calls for zero unrelated 
 fetches. Logical store observations begin when the SQLite handle opens successfully.
 Physical pager traffic, WAL operations and device reads need separate measurement.
 
+### Temporary arrays change the wake cost
+
+The [array construction control](../../fixtures/native-aot-indexed-closure/cold_owner_ab.py)
+uses the same mapped child and selected closure. Constructing the original two-entry
+Map with pair arrays left a reference to the sentinel in stored array items. Setting
+both entries directly removed that reference. An empty wake then avoided the sentinel
+owner read. Both variants still retrieved the same closure on the following input.
+
+At 1,024 entries a second control grouped the same filler objects into temporary
+arrays of up to eight while inserting them. Both guests emitted `[2,2,0,7,1]` and
+both point operations read one Map row. The extra 128 array records caused attachment
+to read their 128 owners and **all 1,022 referenced filler owners**. Attachment rose
+from 3,391 to 4,541 slot records before guest execution. The number of directly
+fetched filler properties stayed zero. No collection had run before the checkpoint.
+
+The existing array restore walks the stored items and checks each referenced owner's
+kind against the slot arena. The million-object direct-insertion result establishes
+selective Map access for that history. Bounded wake after temporary arrays survive
+publication remains an open requirement.
+
 The unused trusted root artifact occupied 133 bytes and was read on each process start.
 The separately granted mapped probe also has an [eager open dependency](indexed-child.md#cold-artifact-dependency).
 Exact tracing after dropping the Map edge, integrated collection and recovery, and

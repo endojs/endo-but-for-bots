@@ -571,6 +571,7 @@
       "targets/native/fixtures/native-aot-indexed-closure-objects/run.py",
       "targets/native/fixtures/native-aot-indexed-closure-objects/store_shape.py",
       "targets/native/fixtures/native-aot-indexed-closure/bindings.sha256",
+      "targets/native/fixtures/native-aot-indexed-closure/cold_owner_ab.py",
       "targets/native/fixtures/native-aot-indexed-closure/expected.json",
       "targets/native/fixtures/native-aot-indexed-closure/inputs.json",
       "targets/native/fixtures/native-aot-indexed-closure/run.py"
