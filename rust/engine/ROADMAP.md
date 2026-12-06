@@ -57,7 +57,8 @@ The recovery checks reconcile logical reserve and spend, including failed replay
 The [Promise reaction price check](targets/native/evidence/m3/README.md#independent-promise-reaction-prices)
 reproduces independently calculated absolute fuel through a script throw, one
 job and its settlement, including one-short rollback and replay on both stores.
-Extend the calculation to nested jobs and a later input that resumes an await.
+[Nested jobs and a later resolution of a published await](targets/native/evidence/m3/README.md#nested-reaction-and-resumed-await)
+now match independent raw receipts and refusal points on both stores.
 The [T1 trial](targets/native/evidence/m3/typed-sort/t1.md) now bounds the
 default TypedArray sort loop with pre-work fuel and interruption checks.
 At 1,025 descending Uint32 values, a fully funded native sort used 263,183 whole

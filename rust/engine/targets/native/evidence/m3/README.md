@@ -693,3 +693,29 @@ delivery cases at `c8321ec26`.
 All 44 native workflow tests also passed.
 The named Promise test uses the frozen script files and prices in normal CI.
 The archive retains each case log and its digest alongside the build fingerprint.
+
+### Nested reaction and resumed await
+
+At `6d0fa41b8`, both new delivery checks matched the independent worksheets frozen
+at `c9b1e0309`.
+The nested script throws after registering a handler that queues a second handler.
+The await fixture publishes a suspended guest frame, then calls its resolver in a later
+delivery. A separately funded probe reads the value written by that frame and publishes
+the byte `7` on both stores.
+
+| Measured delivery | Whole receipt | Exact raw receipt | Last settled raw before one-short refusal |
+| --- | ---: | ---: | ---: |
+| Nested, false branch | 74 | 4,892,288 | 3,745,152 |
+| Nested, true branch | 76 | 5,023,360 | 3,745,152 |
+| Resolve a published await | 24 | 1,592,064 | 838,144 |
+
+The [nested worksheet](../../fixtures/native-nested-reaction/worksheet.md) prices the
+script and each of its two jobs.
+The [resumed-await worksheet](../../fixtures/native-resumed-await/worksheet.md) prices
+the resolver script and the resumed frame separately.
+At one whole unit short, the nested cases refused during the inner job's settlement and
+the await case during settlement of the async function's result.
+Resident execution, reopen and private replay reproduced the exact successes.
+The [price sensitivity check](async-prices.tar.xz) kept the original one-job control
+green while both new checks caught a one-raw-unit increase with identical published bytes
+and whole fuel.

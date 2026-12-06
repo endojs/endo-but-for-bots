@@ -7,8 +7,8 @@ The arithmetic uses compiler-only disassembly and debit constants from
 The inputs, disassembly, calculator, and predictions were hashed before comparing
 with VM receipts.
 
-Register the three exact sources in one M3 catalog with `Program::compile`, which forces
-strict Script goal.
+Use one M3 catalog with both setup sources, the measured input and the separately funded
+probe. `Program::compile` selects strict Script goal for each entry.
 For each arm create a fresh store, deliver its setup at ordinal 1, and publish.
 The setup gives the own global data property `p` an already fulfilled intrinsic Promise.
 Deliver the same input artifact at ordinal 2 in both arms with other limits nonbinding.
