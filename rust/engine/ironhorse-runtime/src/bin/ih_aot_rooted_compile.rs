@@ -9,12 +9,13 @@ use std::process::ExitCode;
 use ironhorse_compile::aot_producer::{envelope, print_binding, publish, read_source};
 use ironhorse_compile::{compile_atoms_goal, compile_atoms_units_with_meter, Goal, ParseMeter};
 use ironhorse_vm::aot::{
-    compiled_rooted_metadata, mapped_script_source_digest, rooted_source_digest,
-    VerifiedRootedScript, MAPPED_SCRIPT_CONTEXT, ROOTED_PROFILE, TRUSTED_SCRIPT_CONTEXT,
+    compiled_root_driver_metadata, compiled_rooted_metadata, mapped_script_source_digest,
+    root_driver_source_digest, rooted_source_digest, VerifiedRootDriver, VerifiedRootedScript,
+    MAPPED_SCRIPT_CONTEXT, ROOTED_PROFILE, ROOT_DRIVER_PROFILE, TRUSTED_SCRIPT_CONTEXT,
 };
 
 fn run(args: &[OsString]) -> Result<(), String> {
-    const USAGE: &str = "usage: ih_aot_rooted_compile [--mapped] INPUT.utf16le OUTPUT.aot\n       ih_aot_rooted_compile --boot code|symbols OUTPUT";
+    const USAGE: &str = "usage: ih_aot_rooted_compile [--mapped|--driver] INPUT.utf16le OUTPUT.aot\n       ih_aot_rooted_compile --boot code|symbols OUTPUT";
     if let [mode, atom, output] = args {
         if mode == "--boot" {
             let (code, symbols) = compile_atoms_goal("lockdown();", Goal::Script, true)
@@ -28,30 +29,58 @@ fn run(args: &[OsString]) -> Result<(), String> {
             return Ok(());
         }
     }
-    let (context, source, destination) = match args {
-        [source, destination] => (TRUSTED_SCRIPT_CONTEXT, source, destination),
+    let (profile, context, source, destination) = match args {
+        [source, destination] => (ROOTED_PROFILE, TRUSTED_SCRIPT_CONTEXT, source, destination),
         [mode, source, destination] if mode == "--mapped" => {
-            (MAPPED_SCRIPT_CONTEXT, source, destination)
+            (ROOTED_PROFILE, MAPPED_SCRIPT_CONTEXT, source, destination)
         }
+        [mode, source, destination] if mode == "--driver" => (
+            ROOT_DRIVER_PROFILE,
+            TRUSTED_SCRIPT_CONTEXT,
+            source,
+            destination,
+        ),
         _ => return Err(USAGE.to_owned()),
     };
     let source = read_source(Path::new(source))?;
     let (code, symbols) =
         compile_atoms_units_with_meter(&source, Goal::Script, true, ParseMeter::new())
             .map_err(|err| format!("strict Script rejected: {err}"))?;
-    let metadata = compiled_rooted_metadata(&code, &symbols)
-        .map_err(|err| format!("rooted profile rejected compiler output: {err:?}"))?;
-    let source_digest = (if context == MAPPED_SCRIPT_CONTEXT {
-        mapped_script_source_digest(&source)
+    let (metadata, source_digest, label) = if profile == ROOT_DRIVER_PROFILE {
+        (
+            compiled_root_driver_metadata(&code, &symbols),
+            root_driver_source_digest(&source),
+            "IH-AOT-ROOT-DRIVER-1",
+        )
     } else {
-        rooted_source_digest(&source)
-    })
-    .map_err(|err| format!("source rejected: {err:?}"))?;
-    let wire = envelope(ROOTED_PROFILE, source_digest, &code, &symbols, &metadata);
-    VerifiedRootedScript::verify(&wire)
-        .map_err(|err| format!("rooted profile rejected artifact: {err:?}"))?;
+        let source_digest = if context == MAPPED_SCRIPT_CONTEXT {
+            mapped_script_source_digest(&source)
+        } else {
+            rooted_source_digest(&source)
+        };
+        (
+            compiled_rooted_metadata(&code, &symbols),
+            source_digest,
+            "IH-AOT-ROOTED-1",
+        )
+    };
+    let diagnostic = if profile == ROOT_DRIVER_PROFILE {
+        label
+    } else {
+        "rooted profile"
+    };
+    let metadata =
+        metadata.map_err(|err| format!("{diagnostic} rejected compiler output: {err:?}"))?;
+    let digest = source_digest.map_err(|err| format!("source rejected: {err:?}"))?;
+    let wire = envelope(profile, digest, &code, &symbols, &metadata);
+    if profile == ROOT_DRIVER_PROFILE {
+        VerifiedRootDriver::verify(&wire).map(|_| ())
+    } else {
+        VerifiedRootedScript::verify(&wire).map(|_| ())
+    }
+    .map_err(|err| format!("{diagnostic} rejected artifact: {err:?}"))?;
     publish(Path::new(destination), &wire)?;
-    print_binding("IH-AOT-ROOTED-1", context, &source, &wire);
+    print_binding(label, context, &source, &wire);
     Ok(())
 }
 

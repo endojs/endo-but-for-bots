@@ -11,8 +11,8 @@ use crate::{parse_symbols_checked, Interp, Opcode, RunOutcome, SymbolName};
 
 mod catalog;
 pub use catalog::{
-    mapped_script_lookup_raw, ChildCatalogArtifact, ChildGrant, NativeChildCatalog,
-    NativeChildScript,
+    mapped_script_lookup_raw, ChildCatalogArtifact, ChildGrant, ColdVerificationBudget,
+    NativeChildCatalog, NativeChildScript,
 };
 mod closures;
 mod linkage;
@@ -24,6 +24,7 @@ const VERSION: u16 = 1;
 const PROFILE: u16 = 1;
 pub const CLOSURE_PROFILE: u16 = 2;
 pub const ROOTED_PROFILE: u16 = 3;
+pub const ROOT_DRIVER_PROFILE: u16 = 4;
 const GOAL: u16 = 1;
 pub const MAPPED_SCRIPT_CONTEXT: u16 = 1;
 pub const TRUSTED_SCRIPT_CONTEXT: u16 = 2;
@@ -351,6 +352,12 @@ pub struct NumericClosureProfile {
 /// Proof attached to a Script executed under the native delivery meter.
 pub struct RootedProfile;
 
+/// Proof for a trusted input using the checked root-driver instruction family.
+pub struct RootDriverProfile;
+
+pub type VerifiedRootDriver<'a> = VerifiedScript<'a, RootDriverProfile>;
+pub type AuthorizedRootDriver<'v, 'a> = AuthorizedScript<'v, 'a, RootDriverProfile>;
+
 pub type VerifiedClosureScript<'a> = VerifiedScript<'a, NumericClosureProfile>;
 pub type VerifiedRootedScript<'a> = VerifiedScript<'a, RootedProfile>;
 pub type AuthorizedClosureScript<'v, 'a> = AuthorizedScript<'v, 'a, NumericClosureProfile>;
@@ -409,6 +416,32 @@ impl<'a> VerifiedRootedScript<'a> {
             scratch_limit,
             |code, count, budget| {
                 Ok((rooted::rooted_metadata(code, count, budget)?, RootedProfile))
+            },
+        )
+    }
+}
+
+impl<'a> VerifiedRootDriver<'a> {
+    pub fn verify(wire: &'a [u8]) -> Result<Self, Refusal> {
+        Self::verify_with_limits(wire, MAX_VERIFIER_WORK, MAX_VERIFIER_SCRATCH)
+            .map(|(script, _)| script)
+    }
+
+    pub fn verify_with_limits(
+        wire: &'a [u8],
+        work_limit: usize,
+        scratch_limit: usize,
+    ) -> Result<(Self, VerificationUsage), Refusal> {
+        Self::verify_profile(
+            wire,
+            ROOT_DRIVER_PROFILE,
+            work_limit,
+            scratch_limit,
+            |code, count, budget| {
+                Ok((
+                    rooted::root_driver_metadata(code, count, budget)?,
+                    RootDriverProfile,
+                ))
             },
         )
     }
@@ -495,6 +528,23 @@ impl<'verified, 'wire, P> AuthorizedScript<'verified, 'wire, P> {
         self.0
     }
 
+    fn deliver_to_child_history(
+        &self,
+        vm: &mut Interp,
+        limits: crate::DeliveryLimits,
+        catalog: std::rc::Rc<NativeChildCatalog>,
+    ) -> Result<crate::DeliveryOutcome, crate::DeliveryError> {
+        vm.validate_native_child_history(&catalog)
+            .map_err(crate::DeliveryError::UnchangedAdmission)?;
+        let linked = self.linked(vm)?;
+        vm.run_native_child_delivery_controlled(
+            linked.into(),
+            limits,
+            crate::DeliveryControl::default(),
+            catalog,
+        )
+    }
+
     fn linked(&self, vm: &mut Interp) -> Result<Vec<u8>, crate::DeliveryError> {
         let names = parse_symbols_checked(self.0.symbols).expect("verified symbol atom");
         vm.relink_native_delivery(self.0.code, &names)
@@ -513,6 +563,18 @@ impl AuthorizedClosureScript<'_, '_> {
     }
 }
 
+impl AuthorizedRootDriver<'_, '_> {
+    /// Run an authorized root Script in an initialized shared child trial.
+    pub fn run_child_delivery(
+        &self,
+        vm: &mut Interp,
+        limits: crate::DeliveryLimits,
+        catalog: std::rc::Rc<NativeChildCatalog>,
+    ) -> Result<crate::DeliveryOutcome, crate::DeliveryError> {
+        self.deliver_to_child_history(vm, limits, catalog)
+    }
+}
+
 impl AuthorizedRootedScript<'_, '_> {
     /// Run an authorized root Script in an initialized shared child trial.
     pub fn run_child_delivery(
@@ -521,15 +583,7 @@ impl AuthorizedRootedScript<'_, '_> {
         limits: crate::DeliveryLimits,
         catalog: std::rc::Rc<NativeChildCatalog>,
     ) -> Result<crate::DeliveryOutcome, crate::DeliveryError> {
-        vm.validate_native_child_history(&catalog)
-            .map_err(crate::DeliveryError::UnchangedAdmission)?;
-        let linked = self.linked(vm)?;
-        vm.run_native_child_delivery_controlled(
-            linked.into(),
-            limits,
-            crate::DeliveryControl::default(),
-            catalog,
-        )
+        self.deliver_to_child_history(vm, limits, catalog)
     }
 
     /// Execute through the ordinary native delivery boundary, including its job queue
@@ -555,6 +609,12 @@ pub fn compiled_closure_metadata(code: &[u8], symbols: &[u8]) -> Result<Vec<u8>,
 pub fn compiled_rooted_metadata(code: &[u8], symbols: &[u8]) -> Result<Vec<u8>, Refusal> {
     let (count, mut budget) = compiler_symbol_count(code, symbols)?;
     rooted::rooted_metadata(code, count, &mut budget)
+}
+
+/// Derive the root-driver entry, capture and handler records from compiler output.
+pub fn compiled_root_driver_metadata(code: &[u8], symbols: &[u8]) -> Result<Vec<u8>, Refusal> {
+    let (count, mut budget) = compiler_symbol_count(code, symbols)?;
+    rooted::root_driver_metadata(code, count, &mut budget)
 }
 
 fn compiler_symbol_count(code: &[u8], symbols: &[u8]) -> Result<(usize, VerifierBudget), Refusal> {
@@ -633,6 +693,11 @@ fn verify_closure_symbols(
 /// Digest the exact trusted-root Script source for the rooted delivery profile.
 pub fn rooted_source_digest(source: &[u16]) -> Result<[u8; 32], Refusal> {
     digest_source(ROOTED_PROFILE, TRUSTED_SCRIPT_CONTEXT, source)
+}
+
+/// Digest the exact UTF-16 source of a trusted profile-4 input.
+pub fn root_driver_source_digest(source: &[u16]) -> Result<[u8; 32], Refusal> {
+    digest_source(ROOT_DRIVER_PROFILE, TRUSTED_SCRIPT_CONTEXT, source)
 }
 
 /// Digest an exact source binding for a child-mapped strict Script.

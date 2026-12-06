@@ -270,9 +270,15 @@ The child trial uses `ih_aot_rooted_compile --mapped` for context 1.
 The embedding test selects a shared child-delivery VM, supplies its immutable catalog,
 and uses the shared delivery entry explicitly.
 A catalog source and child grant together determine which mapped Script can run.
-The larger test drivers use pinned compiler output supplied as trusted root code.
-A general release still needs verified root drivers and qualification of suspended work.
-[Child delivery criteria](../../../spec/registries/native-aot-child-delivery.md)
+The compiler-free SQLite witness uses `ih_aot_rooted_compile --driver` to package
+each of its five frozen root Scripts in profile 4 with trusted context 2.
+It verifies the resulting artifacts and binds their IDs and exact sources before delivery.
+The fixture uses publication domain `IH-AOT-NATIVE-CHILD-SQLITE-2`.
+Revision `a21b29d54` reads the preceding trial's disposable histories.
+The child history covers synchronous execution.
+Suspended work retains a separate qualification.
+[Child delivery criteria](../../../spec/registries/native-aot-child-delivery.md) ·
+[SQLite child restart controls](m5/child-restart.md)
 
 ## Observation and build tooling
 

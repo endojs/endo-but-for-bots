@@ -514,7 +514,8 @@
       "requirements": [
         "IH-AOT-AUTHORITY-1",
         "IH-AOT-IDENTITY-1",
-        "IH-AOT-VERIFY-1"
+        "IH-AOT-VERIFY-1",
+        "IH-RSM-FUEL-1"
       ]
     },
     "rust/engine/ironhorse-compile/src/bin/ih_aot_compile.rs": {
@@ -2636,7 +2637,9 @@
       "owner": "IronHorse M5 review",
       "requirements": [
         "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
         "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
         "IH-RSM-FUEL-1",
         "IH-RSM-HOME-1"
       ],
@@ -2646,7 +2649,9 @@
       "owner": "IronHorse M5 review",
       "requirements": [
         "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
         "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
         "IH-RSM-FUEL-1",
         "IH-RSM-HOME-1"
       ],
@@ -2976,7 +2981,9 @@
       "owner": "IronHorse M5 review",
       "requirements": [
         "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
         "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
         "IH-RSM-FUEL-1",
         "IH-RSM-HOME-1"
       ],
@@ -2986,7 +2993,9 @@
       "owner": "IronHorse M5 review",
       "requirements": [
         "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
         "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
         "IH-RSM-FUEL-1",
         "IH-RSM-HOME-1"
       ],
@@ -2996,7 +3005,9 @@
       "owner": "IronHorse M5 review",
       "requirements": [
         "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
         "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
         "IH-RSM-FUEL-1",
         "IH-RSM-HOME-1"
       ],
@@ -3006,7 +3017,9 @@
       "owner": "IronHorse M5 review",
       "requirements": [
         "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
         "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
         "IH-RSM-FUEL-1",
         "IH-RSM-HOME-1"
       ],
@@ -3016,7 +3029,9 @@
       "owner": "IronHorse M5 review",
       "requirements": [
         "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
         "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
         "IH-RSM-FUEL-1",
         "IH-RSM-HOME-1"
       ],
@@ -3026,7 +3041,9 @@
       "owner": "IronHorse M5 review",
       "requirements": [
         "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
         "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
         "IH-RSM-FUEL-1",
         "IH-RSM-HOME-1"
       ],
@@ -3036,7 +3053,9 @@
       "owner": "IronHorse M5 review",
       "requirements": [
         "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
         "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
         "IH-RSM-FUEL-1",
         "IH-RSM-HOME-1"
       ],
@@ -3066,7 +3085,9 @@
       "owner": "IronHorse M5 review",
       "requirements": [
         "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
         "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
         "IH-RSM-FUEL-1",
         "IH-RSM-HOME-1"
       ],
@@ -3088,7 +3109,9 @@
       "owner": "IronHorse M5 review",
       "requirements": [
         "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
         "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
         "IH-RSM-FUEL-1",
         "IH-RSM-HOME-1"
       ],
@@ -3098,7 +3121,9 @@
       "owner": "IronHorse M5 review",
       "requirements": [
         "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
         "IH-AOT-RESTORE-1",
+        "IH-AOT-VERIFY-1",
         "IH-RSM-FUEL-1",
         "IH-RSM-HOME-1"
       ],

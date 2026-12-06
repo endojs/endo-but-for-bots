@@ -57,3 +57,7 @@ Profile 4 extends the operand rules for the remaining compiler forms as follows.
   Check the matching function kind and complete body, and require a
   function environment with zero stores.
   Verify and record each body as a separate inline entry.
+- The ordinary arrow at `authority` offset 417 ends at 546 with an implicit
+  undefined completion on both successful paths through its handler.
+  An inline `END_ARROW` can use the result initialized by the call frame.
+  The Script's `RETURN` still requires an explicit result.

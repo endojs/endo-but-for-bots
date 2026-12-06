@@ -135,7 +135,11 @@
       "areas": [
         "root_drivers"
       ],
-      "baseline": "missing"
+      "baseline": "missing",
+      "observation": {
+        "witness": "targets/native/fixtures/native-aot-child-delivery/run.py",
+        "evidence": "targets/native/evidence/m5/child-restart.md"
+      }
     }
   },
   "reverse_requirements": {
@@ -305,18 +309,34 @@
       "targets/native/fixtures/native-aot-closure-restart/run.py"
     ],
     "root_drivers": [
+      "../endo/ironhorse-store-sqlite/Cargo.toml",
       "../endo/ironhorse-store-sqlite/src/bin/ih_aot_child_restart.rs",
+      "ironhorse-compile/src/aot_producer.rs",
       "ironhorse-runtime/src/bin/ih_aot_rooted_compile.rs",
       "ironhorse-runtime/tests/root_driver_artifact.rs",
       "ironhorse-vm/src/aot.rs",
       "ironhorse-vm/src/aot/catalog.rs",
       "ironhorse-vm/src/aot/rooted.rs",
+      "ironhorse-vm/src/interp/delivery.rs",
+      "ironhorse-vm/tests/native_aot_child_ordinary.rs",
+      "ironhorse-vm/tests/native_child_catalog.rs",
       "spec/registries/native-aot-root-driver-handlers.md",
       "spec/registries/native-aot-root-driver-values.md",
       "spec/registries/native-aot-root-drivers.md",
+      "targets/native/evidence/m5/child-restart.md",
+      "targets/native/fixtures/native-aot-child-delivery/SHA256SUMS",
+      "targets/native/fixtures/native-aot-child-delivery/authority.js",
+      "targets/native/fixtures/native-aot-child-delivery/home.js",
+      "targets/native/fixtures/native-aot-child-delivery/install.js",
+      "targets/native/fixtures/native-aot-child-delivery/invoke.js",
+      "targets/native/fixtures/native-aot-child-delivery/lexical.js",
       "targets/native/fixtures/native-aot-child-delivery/ordinary.json",
       "targets/native/fixtures/native-aot-child-delivery/ordinary.md",
-      "targets/native/fixtures/native-aot-child-delivery/run.py"
+      "targets/native/fixtures/native-aot-child-delivery/refusals.js",
+      "targets/native/fixtures/native-aot-child-delivery/run.py",
+      "targets/native/fixtures/native-aot-child-delivery/second.js",
+      "targets/native/fixtures/native-aot-child-delivery/seed.js",
+      "targets/native/fixtures/native-aot-closure-restart/run.py"
     ]
   },
   "reverse_areas": {

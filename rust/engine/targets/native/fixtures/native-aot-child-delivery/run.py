@@ -19,6 +19,7 @@ REPO = COMMON["REPO"]
 NATIVE_FEATURE = COMMON["NATIVE_FEATURE"]
 SQLITE = COMMON["SQLITE"]
 MAPPED = ("home", "install", "lexical")
+ORDINARY = json.loads((FIXTURE / "ordinary.json").read_text())
 PUBLICATION = "native-publication:fixture-v1:state"
 FUNCTIONS_SECTION = 21
 
@@ -40,10 +41,10 @@ def run(consumer, mode, database, atoms, *extra, refused=None):
         assert outcome.returncode == 0, f"{mode} exited with {outcome.returncode}"
     else:
         assert outcome.returncode != 0 and refused in outcome.stderr
-        assert not any(
-            line.startswith(("validated frontier", "invoke raw=", "published frontier"))
-            for line in outcome.stdout.splitlines()
-        )
+        forbidden = ("validated frontier", "published frontier", *(
+            f"{name} raw=" for name in ORDINARY["roots"]
+        ))
+        assert not any(line.startswith(forbidden) for line in outcome.stdout.splitlines())
     return outcome.stdout
 
 
@@ -59,26 +60,51 @@ def prepare(atoms, producer):
         env={**os.environ, "IH_CHILD_ORDINARY_DUMP": str(atoms)},
         check=True,
     )
-    for name in MAPPED:
-        source = (FIXTURE / f"{name}.js").read_text().encode("utf-16le")
+    for name in (*MAPPED, *ORDINARY["roots"]):
+        source = (FIXTURE / f"{name}.js").read_bytes().decode("utf-8").encode("utf-16le")
         source_path = atoms / f"{name}.utf16le"
         artifact = atoms / f"{name}.aot"
         source_path.write_bytes(source)
+        ordinary = ORDINARY["roots"].get(name)
+        code = (atoms / f"{name}.code").read_bytes()
+        symbols = (atoms / f"{name}.symbols").read_bytes()
+        if ordinary:
+            for kind, data in (("utf16le", source), ("code", code), ("symbols", symbols)):
+                assert {"bytes": len(data), "sha256": sha(data)} == ordinary[kind], (name, kind)
+            profile3 = atoms / f"{name}.profile3"
+            result = subprocess.run(
+                [producer, source_path, profile3], capture_output=True, text=True,
+            )
+            if ordinary["rooted_profile_3"] == "accepted":
+                assert result.returncode == 0 and profile3.is_file()
+                profile3.unlink()
+            else:
+                assert result.returncode != 0 and not profile3.exists()
+                assert result.stderr.endswith(
+                    f"rooted profile rejected compiler output: {ordinary['rooted_profile_3']}\n"
+                )
         binding = json.loads(subprocess.check_output(
-            [producer, "--mapped", source_path, artifact]
+            [producer, "--driver" if ordinary else "--mapped", source_path, artifact]
         ))
         wire = artifact.read_bytes()
-        _, _, _, _, _, _, code_len, symbols_len, metadata_len = struct.unpack_from(
-            "<8s4H4I", wire
+        magic, version, profile, goal, flags, reserved, code_len, symbols_len, metadata_len = (
+            struct.unpack_from("<8s4H4I", wire)
+        )
+        assert (magic, version, profile, goal, flags, reserved) == (
+            b"IHAOT001", 1, 4 if ordinary else 3, 1, 0, 0,
         )
         assert len(wire) == 64 + code_len + symbols_len + metadata_len
-        assert wire[64:64 + code_len] == (atoms / f"{name}.code").read_bytes()
-        assert wire[64 + code_len:64 + code_len + symbols_len] == (
-            atoms / f"{name}.symbols"
-        ).read_bytes()
+        assert wire[64:64 + code_len] == code
+        assert wire[64 + code_len:64 + code_len + symbols_len] == symbols
         assert binding["artifact_sha256"] == sha(wire)
         assert binding["source_utf16le_hex"] == source.hex()
-        assert binding["context"] == 1 and binding["entry"] == 0
+        assert binding["context"] == (2 if ordinary else 1) and binding["entry"] == 0
+        assert binding["verifier_profile"] == (
+            "IH-AOT-ROOT-DRIVER-1" if ordinary else "IH-AOT-ROOTED-1"
+        )
+    for pattern in ("*.code", "*.symbols", "*.utf16le"):
+        for path in atoms.glob(pattern):
+            path.unlink()
 
 
 def logical_checkpoint(database, *, include_publication=False):
@@ -91,6 +117,33 @@ def logical_checkpoint(database, *, include_publication=False):
     with closing(sqlite3.connect(database)) as conn:
         return tuple(conn.execute(f"SELECT * FROM {table} ORDER BY 1, 2").fetchall()
                      for table in tables)
+
+
+def check_state(database, stage):
+    data = json.dumps(logical_checkpoint(database), default=bytes.hex, separators=(",", ":"))
+    assert sha(data.encode()) == ORDINARY["sqlite_state"][stage], stage
+
+
+def check_delivery(output, name):
+    assert ORDINARY["roots"][name]["transcript"] in output.splitlines()
+
+
+def check_root_refusals(consumer, database, atoms, whole, raw):
+    invocation = atoms / "invoke.aot"
+    wire = invocation.read_bytes()
+    before = logical_checkpoint(database, include_publication=True)
+    for replacement, refusal in (
+        (wire[:-1], "verified root driver invoke: Malformed"),
+        (wire[:-1] + bytes([wire[-1] ^ 1]), "verified root driver invoke: Malformed"),
+        ((atoms / "home.aot").read_bytes(), "verified root driver invoke: Incompatible"),
+        ((atoms / "seed.aot").read_bytes(), "trusted root artifact identity"),
+    ):
+        try:
+            invocation.write_bytes(replacement)
+            run(consumer, "resume", database, atoms, whole, raw, refused=refusal)
+            assert before == logical_checkpoint(database, include_publication=True)
+        finally:
+            invocation.write_bytes(wire)
 
 
 def substitute_callable_home(database):
@@ -155,12 +208,17 @@ def main():
         uninterrupted = atoms / "uninterrupted.sqlite"
         disk = atoms / "restart.sqlite"
         reference = run(consumer, "uninterrupted", uninterrupted, atoms)
-        invocation, = (line for line in reference.splitlines() if line.startswith("invoke raw="))
+        check_delivery(reference, "seed")
+        check_delivery(reference, "invoke")
+        check_state(uninterrupted, "successor")
+        invocation = ORDINARY["roots"]["invoke"]["transcript"]
         raw, whole = re.search(r"raw=([0-9]+) whole=([0-9]+)", invocation).groups()
-        run(consumer, "publish", disk, atoms)
+        check_delivery(run(consumer, "publish", disk, atoms), "seed")
+        check_state(disk, "predecessor")
         before = logical_checkpoint(disk, include_publication=True)
-        run(consumer, "refusals", disk, atoms)
-        run(consumer, "authority", disk, atoms)
+        for mode in ("refusals", "authority"):
+            check_delivery(run(consumer, mode, disk, atoms), mode)
+        check_root_refusals(consumer, disk, atoms, whole, raw)
         for mode in ("missing-grant", "missing-catalog"):
             run(consumer, mode, disk, atoms, refused="incompatible native publication profile")
         assert before == logical_checkpoint(disk, include_publication=True)
@@ -179,12 +237,14 @@ def main():
 
         restored = run(consumer, "resume", disk, atoms, whole, raw)
         assert invocation in restored.splitlines()
-        assert "short delivery refused Err(Fuel" in restored
+        assert ORDINARY["short_delivery"] in restored.splitlines()
         assert "published frontier=2" in restored
         inspected = run(consumer, "inspect", disk, atoms)
         assert "inspected frontier=2" in inspected
         assert logical_checkpoint(uninterrupted) == logical_checkpoint(disk)
-        run(consumer, "second", atoms / "second.sqlite", atoms)
+        separate = atoms / "second.sqlite"
+        check_delivery(run(consumer, "second", separate, atoms), "second")
+        check_state(separate, "separate")
 
 
 if __name__ == "__main__":

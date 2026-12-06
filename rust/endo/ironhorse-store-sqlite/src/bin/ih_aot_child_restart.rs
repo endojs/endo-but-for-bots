@@ -21,13 +21,13 @@ use ironhorse_snapshot::{
 use ironhorse_store_sqlite::SqliteHeapStore;
 use ironhorse_vm::{
     aot::{
-        ChildCatalogArtifact, ChildGrant, NativeChildCatalog, SourceBinding, VerifiedRootedScript,
-        MAPPED_SCRIPT_CONTEXT, MAX_ARTIFACT_BYTES,
+        AuthorizedRootDriver, ChildCatalogArtifact, ChildGrant, ColdVerificationBudget,
+        NativeChildCatalog, SourceBinding, VerifiedRootedScript, MAPPED_SCRIPT_CONTEXT,
+        MAX_ARTIFACT_BYTES, TRUSTED_SCRIPT_CONTEXT,
     },
-    parse_symbols_checked,
     sha256::{hex, Sha256},
-    DeliveryCompletion, DeliveryControl, DeliveryError, DeliveryLimits, DeliveryOutcome, Interp,
-    Kind, Payload, Slot, SlotIndex,
+    DeliveryCompletion, DeliveryError, DeliveryLimits, DeliveryOutcome, Interp, Kind, Payload,
+    Slot, SlotIndex,
 };
 
 const TAG: u32 = 7;
@@ -69,28 +69,38 @@ const FIXTURE: &[(&str, &str, &str)] = &[
 const ROOTS: &[(&str, &str, &str)] = &[
     (
         "authority",
-        "3d740631e2fcd93a587b6fc4f1f81a2867815fa5a411d36c425ca33c82be08ee",
-        "61937276c65e23ec5ab9a626d1833c6580259b182fd1af28ab50c430f885e60c",
+        "439ac70bb4a02fa8c82e7b3606b6bada1a0be2f2d9cb17f5bd2feeef0d233026",
+        include_str!(
+            "../../../../engine/targets/native/fixtures/native-aot-child-delivery/authority.js"
+        ),
     ),
     (
         "seed",
-        "eccf38ae1a1f84bd83936ff66ff0d0a56ce0cc60f1f0642be40a4f0149ed2a88",
-        "0cfaae25b892e6e02e125f6dd3c6afe78521f1d1343303c3892a36f4067acd2d",
+        "f7e2b42808eb1503f9ac3b90d672e3ad1b73c2cc0b40149e44f913343992688b",
+        include_str!(
+            "../../../../engine/targets/native/fixtures/native-aot-child-delivery/seed.js"
+        ),
     ),
     (
         "invoke",
-        "84c24c477edf6e72e7f1d7d3ac39e09348c118d397186c7a8176bf277836eb44",
-        "da7413ab987524454a204bfb64060a3853453eb1779d7f441c681345caace77d",
+        "7d4e4d0889909b2ec3aa9efa9215fee9ff6ab562cf075ff88782f05fdc865f9c",
+        include_str!(
+            "../../../../engine/targets/native/fixtures/native-aot-child-delivery/invoke.js"
+        ),
     ),
     (
         "refusals",
-        "ed298a2c5b446bccf0376445bc70f81431d705bc9f9d20a57002dabcc3a50c17",
-        "008fe5673307d74d5ed17e4baf91cfd883663535e0c00c3951365daa5a522465",
+        "ddbb2b47580860f6eb999d23b4a2ba93a1e51ab20e0823c828266dcdda4848dc",
+        include_str!(
+            "../../../../engine/targets/native/fixtures/native-aot-child-delivery/refusals.js"
+        ),
     ),
     (
         "second",
-        "eb7d4191e62786bd12d324aca13d857a95dd259a3a542e45aba7dc02319a8713",
-        "7c582ee05e25c38834b4d79ce8efe5e1432af453bb1c8d070b93b46b316ba36c",
+        "8bb7894222bb076f15a5600e5ff6c4df799dc9e4a3d44f721b0903f72b121016",
+        include_str!(
+            "../../../../engine/targets/native/fixtures/native-aot-child-delivery/second.js"
+        ),
     ),
 ];
 
@@ -100,46 +110,17 @@ fn digest(bytes: &[u8]) -> [u8; 32] {
     hash.finalize()
 }
 
-fn read_atom(path: &Path) -> Vec<u8> {
+fn read_atom(path: &Path, remaining_bytes: &mut usize) -> Vec<u8> {
     let file = fs::File::open(path).unwrap_or_else(|err| panic!("open {}: {err}", path.display()));
     assert!(file.metadata().unwrap().is_file());
     let mut bytes = Vec::new();
-    file.take((MAX_ARTIFACT_BYTES + 1) as u64)
+    file.take((*remaining_bytes + 1) as u64)
         .read_to_end(&mut bytes)
         .unwrap();
-    assert!(bytes.len() <= MAX_ARTIFACT_BYTES);
+    *remaining_bytes = remaining_bytes
+        .checked_sub(bytes.len())
+        .expect("cold artifact byte limit");
     bytes
-}
-
-fn trusted_root(
-    session: &mut StoreSession,
-    catalog: &Rc<NativeChildCatalog>,
-    directory: &Path,
-    name: &str,
-    fuel: u64,
-) -> Result<DeliveryOutcome, DeliveryError> {
-    let (_, code_id, symbols_id) = ROOTS.iter().find(|root| root.0 == name).unwrap();
-    let code = read_atom(&directory.join(format!("{name}.code")));
-    let symbols = read_atom(&directory.join(format!("{name}.symbols")));
-    assert_eq!(hex(&digest(&code)), *code_id, "trusted code");
-    assert_eq!(hex(&digest(&symbols)), *symbols_id, "trusted symbols");
-    session
-        .machine()
-        .validate_native_child_history(catalog)
-        .unwrap();
-    let names = parse_symbols_checked(&symbols).unwrap();
-    let vm = session.machine_mut();
-    let linked = vm.relink_native_delivery(&code, &names)?;
-    vm.run_native_child_delivery_controlled(
-        linked.into(),
-        DeliveryLimits {
-            fuel,
-            max_output_records: 4,
-            max_output_bytes: 64,
-        },
-        DeliveryControl::default(),
-        catalog.clone(),
-    )
 }
 
 fn check_outcome(name: &str, outcome: &DeliveryOutcome, expected: &[&[u8]]) {
@@ -244,18 +225,22 @@ fn binding(machine: &Interp, artifact: &VerifiedRootedScript<'_>) -> Vec<u8> {
     encoded
 }
 
-struct History {
+struct History<'verified, 'wire> {
     store: SqliteHeapStore,
     profile: PublicationProfile,
     signature: Signature,
     catalog: Rc<NativeChildCatalog>,
-    directory: PathBuf,
+    roots: Vec<(&'static str, AuthorizedRootDriver<'verified, 'wire>)>,
 }
 
-impl History {
-    fn open(path: &Path, directory: PathBuf, catalog: Rc<NativeChildCatalog>) -> Self {
+impl<'verified, 'wire> History<'verified, 'wire> {
+    fn open(
+        path: &Path,
+        catalog: Rc<NativeChildCatalog>,
+        roots: Vec<(&'static str, AuthorizedRootDriver<'verified, 'wire>)>,
+    ) -> Self {
         let mut profile = Sha256::new();
-        profile.update(b"IH-AOT-NATIVE-CHILD-SQLITE-1");
+        profile.update(b"IH-AOT-NATIVE-CHILD-SQLITE-2");
         profile.update(&Interp::boot_fingerprint());
         profile.update(&ironhorse_vm::cost_table::digest());
         profile.update(ironhorse_vm::MATH_PROVIDER.as_bytes());
@@ -264,20 +249,20 @@ impl History {
         profile.update(&SLOTS.to_be_bytes());
         profile.update(&(CHUNKS as u64).to_be_bytes());
         profile.update(&[4, 64]);
-        for (name, code, symbols) in ROOTS {
+        for (name, driver) in &roots {
+            profile.update(&(name.len() as u16).to_be_bytes());
             profile.update(name.as_bytes());
-            profile.update(code.as_bytes());
-            profile.update(symbols.as_bytes());
+            profile.update(driver.verified().artifact_id());
         }
         let profile = profile.finalize();
-        let signature = Signature::new(format!("IH-AOT-NATIVE-CHILD-SQLITE-1/{}", hex(&profile)));
+        let signature = Signature::new(format!("IH-AOT-NATIVE-CHILD-SQLITE-2/{}", hex(&profile)));
         let store = SqliteHeapStore::open_publication(path, profile).expect("open child history");
         Self {
             store,
             profile,
             signature,
             catalog,
-            directory,
+            roots,
         }
     }
 
@@ -320,7 +305,24 @@ impl History {
         name: &str,
         fuel: u64,
     ) -> Result<DeliveryOutcome, DeliveryError> {
-        trusted_root(session, &self.catalog, &self.directory, name, fuel)
+        self.root(name).run_child_delivery(
+            session.machine_mut(),
+            DeliveryLimits {
+                fuel,
+                max_output_records: 4,
+                max_output_bytes: 64,
+            },
+            self.catalog.clone(),
+        )
+    }
+
+    fn root(&self, name: &str) -> &AuthorizedRootDriver<'verified, 'wire> {
+        &self
+            .roots
+            .iter()
+            .find(|(entry, _)| *entry == name)
+            .unwrap()
+            .1
     }
 
     fn publish(
@@ -332,7 +334,7 @@ impl History {
         transaction: Vec<u8>,
     ) {
         let current = self.store.read_publication(self.profile).unwrap();
-        let (_, code, symbols) = ROOTS.iter().find(|root| root.0 == input).unwrap();
+        let artifact_id = self.root(input).verified().artifact_id();
         assert_eq!(current.frontier + 1, u64::from(ordinal));
         let effects = outcome
             .outputs
@@ -347,7 +349,7 @@ impl History {
             profile: self.profile,
             id: [ordinal; 16],
             input_count: 1,
-            input_digest: digest(&[&[ordinal][..], code.as_bytes(), symbols.as_bytes()].concat()),
+            input_digest: digest(&[&[ordinal][..], artifact_id].concat()),
             effects,
             transaction,
         };
@@ -380,6 +382,7 @@ fn main() {
         .iter()
         .map(|(_, _, source)| source.encode_utf16().collect())
         .collect();
+    let mut remaining_bytes = MAX_ARTIFACT_BYTES;
     let wires: Vec<Vec<u8>> = FIXTURE
         .iter()
         .take(match mode {
@@ -388,7 +391,7 @@ fn main() {
             _ => FIXTURE.len(),
         })
         .map(|(name, id, _)| {
-            let wire = read_atom(&directory.join(format!("{name}.aot")));
+            let wire = read_atom(&directory.join(format!("{name}.aot")), &mut remaining_bytes);
             assert_eq!(hex(&digest(&wire)), *id, "trusted mapped artifact identity");
             wire
         })
@@ -422,15 +425,59 @@ fn main() {
     if mode == "missing-grant" {
         grants.remove(0);
     }
-    let catalog =
-        Rc::new(NativeChildCatalog::new(&inputs, &grants).expect("trusted child catalog"));
+    let mut budget = ColdVerificationBudget::default();
+    let catalog = Rc::new(
+        NativeChildCatalog::new_with_budget(&inputs, &grants, &mut budget)
+            .expect("trusted child catalog"),
+    );
+    let root_wires: Vec<_> = ROOTS
+        .iter()
+        .map(|(name, _, _)| read_atom(&directory.join(format!("{name}.aot")), &mut remaining_bytes))
+        .collect();
+    let verified_roots: Vec<_> = ROOTS
+        .iter()
+        .zip(&root_wires)
+        .map(|((name, _, _), wire)| {
+            budget
+                .verify_root_driver(wire)
+                .unwrap_or_else(|err| panic!("verified root driver {name}: {err:?}"))
+        })
+        .collect();
+    let roots = ROOTS
+        .iter()
+        .zip(&verified_roots)
+        .map(|(&(name, pinned_id, source), verified)| {
+            let artifact_id = *verified.artifact_id();
+            assert_eq!(
+                hex(&artifact_id),
+                pinned_id,
+                "trusted root artifact identity"
+            );
+            let source: Vec<u16> = source.encode_utf16().collect();
+            let binding = SourceBinding {
+                artifact_id,
+                context: TRUSTED_SCRIPT_CONTEXT,
+                entry: 0,
+                source: &source,
+            };
+            let authorized = verified
+                .authorize_root(&binding, &source)
+                .expect("trusted root source");
+            (name, authorized)
+        })
+        .collect();
     if matches!(
         mode,
         "resume" | "inspect" | "missing-grant" | "missing-catalog" | "refusals" | "authority"
     ) {
         assert!(Path::new(db).is_file(), "expected an existing publication");
     }
-    let mut history = History::open(Path::new(db), directory, catalog);
+    let install = wires.get(1).map(|wire| {
+        budget
+            .verify_rooted_script(wire)
+            .expect("verified install artifact")
+    });
+    let mut history = History::open(Path::new(db), catalog, roots);
     if mode == "second" {
         let mut session = history.fresh();
         let outcome = history.deliver(&mut session, "second", FUNDED).unwrap();
@@ -438,7 +485,7 @@ fn main() {
         history.publish(&mut session, 1, "second", outcome, Vec::new());
         return;
     }
-    let artifact = VerifiedRootedScript::verify(&wires[1]).expect("verified install artifact");
+    let artifact = install.expect("verified install artifact");
     let mut session = match mode {
         "uninterrupted" | "publish" => {
             let mut session = history.fresh();

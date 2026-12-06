@@ -58,11 +58,13 @@ fn word(bytes: &[u8], offset: usize) -> u32 {
 
 #[test]
 fn handler_ranges_and_entry_groups_match_the_ordinary_bytecode() {
-    for (source, expected) in INPUTS {
+    let entry_and_capture_counts = [(1, 0), (1, 0), (3, 2), (7, 3), (1, 0)];
+    for ((source, expected), counts) in INPUTS.iter().zip(entry_and_capture_counts) {
         let (code, symbols) = compile_atoms_goal(source, Goal::Script, true).unwrap();
         let metadata = compiled_root_driver_metadata(&code, &symbols).unwrap();
         let entries = usize::from(short(&metadata, 0));
         let captures = usize::from(short(&metadata, 2));
+        assert_eq!((entries, captures), counts);
         assert_eq!(usize::from(short(&metadata, 4)), expected.len());
         assert_eq!(short(&metadata, 6), 0);
         for entry in 0..entries {

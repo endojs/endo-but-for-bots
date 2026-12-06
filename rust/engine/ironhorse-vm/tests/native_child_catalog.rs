@@ -197,3 +197,45 @@ fn cold_catalog_uses_one_verifier_work_budget() {
         Refusal::Limit,
     );
 }
+
+#[test]
+fn cold_open_charges_root_and_mapped_verification_to_the_same_limit() {
+    use ironhorse_vm::aot::{
+        compiled_root_driver_metadata, root_driver_source_digest, ColdVerificationBudget,
+        VerifiedRootDriver, ROOT_DRIVER_PROFILE,
+    };
+    let catalog_artifact = Artifact::compile("globalThis.home;", MAPPED_SCRIPT_CONTEXT);
+    let source = "1;";
+    let (code, symbols) = compile_atoms_goal(source, Goal::Script, true).unwrap();
+    let units: Vec<_> = source.encode_utf16().collect();
+    let root = envelope(
+        ROOT_DRIVER_PROFILE,
+        root_driver_source_digest(&units).unwrap(),
+        &code,
+        &symbols,
+        &compiled_root_driver_metadata(&code, &symbols).unwrap(),
+    );
+    let (_, usage) =
+        VerifiedRootDriver::verify_with_limits(&root, MAX_VERIFIER_WORK, MAX_VERIFIER_SCRATCH)
+            .unwrap();
+    let mut budget = ColdVerificationBudget::default();
+    let catalog = NativeChildCatalog::new_with_budget(
+        &[catalog_artifact.input()],
+        &[catalog_artifact.grant(1)],
+        &mut budget,
+    )
+    .unwrap();
+    budget.verify_rooted_script(&catalog_artifact.wire).unwrap();
+    let count = ((MAX_ARTIFACT_BYTES - 2 * catalog_artifact.wire.len()) / root.len())
+        .min((MAX_VERIFIER_WORK - 2 * catalog_artifact.work) / usage.work);
+    let fresh_count = (MAX_ARTIFACT_BYTES / root.len()).min(MAX_VERIFIER_WORK / usage.work);
+    assert!(count < fresh_count);
+    for _ in 0..count {
+        budget.verify_root_driver(&root).unwrap();
+    }
+    assert!(matches!(
+        budget.verify_root_driver(&root),
+        Err(Refusal::Limit)
+    ));
+    assert!(catalog.lookup(1, &catalog_artifact.source).is_some());
+}

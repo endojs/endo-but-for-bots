@@ -11,6 +11,8 @@ In a separate history that granted both children the same Script, the guest obse
 | Invoke retained closures, uninterrupted | 24,684,648 | 376 | 347 |
 | Invoke retained closures after a fresh SQLite open | 24,684,648 | 376 | 347 |
 | Two children granted the same home Script | 8,013,216 | 122 | 104 |
+| Source and constructor refusals | 26,593,336 | 405 | 382 |
+| Receiver and argument authority checks | 38,990,640 | 594 | 558 |
 
 The invocation checked the child's home, a global lexical shadowing an own property,
 closure identity, sibling closures sharing an activation, and a second independent activation.
@@ -23,15 +25,31 @@ before dispatch and preserved the compared guest, allocator and publication reco
 The test's local transaction carries an independent expectation for comparing restored
 function bodies, aliases and environments.
 
-The offline compiler produces context-1 artifacts for the three mapped Scripts.
-The deployment fixture supplies the catalog separately when creating or reopening the VM.
-Its larger trusted root drivers include exception handlers beyond the current verifier's
-instruction set and are admitted by checking the expected code and symbol digests.
-The fixture covers synchronous child execution.
-Verified root exception handlers, suspended frames and general artifact selection remain open.
+The [ordinary control](../../fixtures/native-aot-child-delivery/ordinary.md) pins the complete
+root inputs, ordinary code and symbol atoms, exact fuel receipts, ordered output bytes and
+logical SQLite state at the three published checkpoints.
+The offline compiler packages the same ordinary atoms as context-2 profile-4 root artifacts
+and continues to produce context-1 profile-3 artifacts for the three mapped Scripts.
+The consumer verifies each root envelope, checks the pinned artifact ID and authorizes the
+exact source compiled into the deployment fixture before opening the store.
+The publication profile identifies the admitted root artifacts and the separately supplied
+child catalog.
+The same cold budget covers all of these verifications and the install artifact used to check
+restored callables.
+The runner deletes the loose code, symbol and UTF-16 input files before launching the consumer.
+The consumer carries the trusted source bindings and artifact IDs.
+An [independent table check](../../../../ironhorse-runtime/tests/root_driver_artifact.rs) compares
+all 22 handler records, including the two inside a nested function, with ordinary bytecode offsets.
 
-Reproduce both histories, the one-short retry and the changed-home control from the
-repository root.
+The compiler-free consumer refuses a truncated root artifact, changed root metadata, a mapped
+artifact substituted for the invocation and a valid root artifact substituted for a different
+pinned root.
+These attempts preserve the published checkpoint and produce no dispatch or effects.
+This fixture qualifies synchronous child execution and the exception handlers in the frozen
+root drivers.
+Suspended frames and queued guest work retain their separate qualification.
+
+Reproduce the histories, one-short retry and refusal controls from the repository root.
 
 ```sh
 python3 -B rust/engine/targets/native/fixtures/native-aot-child-delivery/run.py

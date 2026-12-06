@@ -1,9 +1,58 @@
 //! Immutable, bounded catalog for child-mapped strict Scripts.
 use super::{
-    parse_symbols_checked, Refusal, Sha256, SourceBinding, SymbolName, VerifiedRootedScript,
-    MAPPED_SCRIPT_CONTEXT, MAX_ARTIFACT_BYTES, MAX_GRANTS, MAX_SOURCE_UNITS, MAX_VERIFIER_SCRATCH,
-    MAX_VERIFIER_WORK,
+    parse_symbols_checked, Refusal, Sha256, SourceBinding, SymbolName, VerificationUsage,
+    VerifiedRootDriver, VerifiedRootedScript, MAPPED_SCRIPT_CONTEXT, MAX_ARTIFACT_BYTES,
+    MAX_GRANTS, MAX_SOURCE_UNITS, MAX_VERIFIER_SCRATCH, MAX_VERIFIER_WORK,
 };
+
+/// Remaining verification resources for one cold open. Reusing verified handles
+/// has no verification cost. A rejected verification exhausts this admission.
+pub struct ColdVerificationBudget {
+    remaining_bytes: usize,
+    remaining_work: usize,
+}
+
+impl Default for ColdVerificationBudget {
+    fn default() -> Self {
+        Self {
+            remaining_bytes: MAX_ARTIFACT_BYTES,
+            remaining_work: MAX_VERIFIER_WORK,
+        }
+    }
+}
+
+impl ColdVerificationBudget {
+    fn admit<'a, T>(
+        &mut self,
+        wire: &'a [u8],
+        verify: impl FnOnce(&'a [u8], usize, usize) -> Result<(T, VerificationUsage), Refusal>,
+    ) -> Result<T, Refusal> {
+        let remaining_work = std::mem::take(&mut self.remaining_work);
+        self.remaining_bytes = self
+            .remaining_bytes
+            .checked_sub(wire.len())
+            .ok_or(Refusal::Limit)?;
+        let (artifact, usage) = verify(wire, remaining_work, MAX_VERIFIER_SCRATCH)?;
+        self.remaining_work = remaining_work
+            .checked_sub(usage.work)
+            .ok_or(Refusal::Limit)?;
+        Ok(artifact)
+    }
+
+    pub fn verify_root_driver<'a>(
+        &mut self,
+        wire: &'a [u8],
+    ) -> Result<VerifiedRootDriver<'a>, Refusal> {
+        self.admit(wire, VerifiedRootDriver::verify_with_limits)
+    }
+
+    pub fn verify_rooted_script<'a>(
+        &mut self,
+        wire: &'a [u8],
+    ) -> Result<VerifiedRootedScript<'a>, Refusal> {
+        self.admit(wire, VerifiedRootedScript::verify_with_limits)
+    }
+}
 
 /// An offline Script envelope and its independently supplied exact source binding.
 pub struct ChildCatalogArtifact<'a> {
@@ -55,24 +104,25 @@ impl NativeChildCatalog {
         inputs: &[ChildCatalogArtifact<'_>],
         grants: &[ChildGrant],
     ) -> Result<Self, Refusal> {
+        Self::new_with_budget(inputs, grants, &mut ColdVerificationBudget::default())
+    }
+
+    /// Share the per-open packet limit with the verified root and restore inputs.
+    pub fn new_with_budget(
+        inputs: &[ChildCatalogArtifact<'_>],
+        grants: &[ChildGrant],
+        budget: &mut ColdVerificationBudget,
+    ) -> Result<Self, Refusal> {
         if inputs.len() > 64 || grants.len() > MAX_GRANTS {
             return Err(Refusal::Limit);
         }
-        let mut bytes = MAX_ARTIFACT_BYTES;
+        let mut bytes = budget.remaining_bytes;
         for input in inputs {
             bytes = bytes.checked_sub(input.wire.len()).ok_or(Refusal::Limit)?;
         }
-        let mut remaining_work = MAX_VERIFIER_WORK;
         let mut artifacts = Vec::with_capacity(inputs.len());
         for input in inputs {
-            let (verified, usage) = VerifiedRootedScript::verify_with_limits(
-                input.wire,
-                remaining_work,
-                MAX_VERIFIER_SCRATCH,
-            )?;
-            remaining_work = remaining_work
-                .checked_sub(usage.work)
-                .ok_or(Refusal::Limit)?;
+            let verified = budget.verify_rooted_script(input.wire)?;
             verified.check_binding(&input.binding, MAPPED_SCRIPT_CONTEXT, input.binding.source)?;
             let id = *verified.artifact_id();
             if artifacts
