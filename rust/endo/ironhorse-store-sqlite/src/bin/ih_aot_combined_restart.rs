@@ -51,7 +51,7 @@ const DRIVERS: [&str; 7] = [
     "mappedReopen",
 ];
 const PROFILE: &str = "IH-AOT-NATIVE-COMBINED-SQLITE-1";
-const USAGE: &str = "usage: ih_aot_combined_restart DB ATOMS BRANCH BEGIN END BINDING_SHA [EXACT_FUEL|grouped|staged SHORT_FUEL [EXACT_FUEL]|indexed BINDING_SHA [EXACT_FUEL]|(indexed-closure|projected-closure|collect-closure) BINDING_SHA SIZE [objects FILL_BINDING_SHA]|resident-arrays BINDING_SHA|indexed-arrays BINDING_SHA|projection-arrays BINDING_SHA [guest-only]]";
+const USAGE: &str = "usage: ih_aot_combined_restart DB ATOMS BRANCH BEGIN END BINDING_SHA [EXACT_FUEL|grouped|staged SHORT_FUEL [EXACT_FUEL]|indexed BINDING_SHA [EXACT_FUEL]|(indexed-closure|projected-closure|collect-closure) BINDING_SHA SIZE [objects FILL_BINDING_SHA]|pruning-closure BINDING_SHA SIZE objects FILL_BINDING_SHA maintenance MAINT_BINDING_SHA [(prune|drain) HEAD_HEX LIMIT]|resident-arrays BINDING_SHA|indexed-arrays BINDING_SHA|projection-arrays BINDING_SHA [guest-only]]";
 const RECORDS: usize = 5;
 const BYTES: usize = 64;
 
@@ -696,12 +696,41 @@ fn run(db: &Path, directory: &Path, rest: &[OsString]) {
     let closure = match retry {
         [mode, binding, size, options @ ..] => {
             mode.to_str().and_then(closure::Mode::parse).map(|mode| {
-                let object_trust = match options {
-                    [] => None,
-                    [shape, trust] if shape == "objects" => Some(trust.to_str().unwrap()),
+                let (object_trust, maintenance) = match options {
+                    [] => (None, None),
+                    [shape, trust] if shape == "objects" => (Some(trust.to_str().unwrap()), None),
+                    [shape, trust, option, binding, prune @ ..]
+                        if mode == closure::Mode::Pruning
+                            && shape == "objects"
+                            && option == "maintenance" =>
+                    {
+                        let prune = match prune {
+                            [] => None,
+                            [option, head, limit] if option == "prune" || option == "drain" => {
+                                Some((
+                                    head.to_str().unwrap(),
+                                    limit.to_str().unwrap().parse().unwrap(),
+                                    option == "drain",
+                                ))
+                            }
+                            _ => panic!("{USAGE}"),
+                        };
+                        (
+                            Some(trust.to_str().unwrap()),
+                            Some(closure::Maintenance {
+                                trust: binding.to_str().unwrap(),
+                                prune,
+                            }),
+                        )
+                    }
                     _ => panic!("{USAGE}"),
                 };
-                (binding, size, object_trust, mode)
+                assert_eq!(
+                    mode == closure::Mode::Pruning,
+                    maintenance.is_some(),
+                    "{USAGE}"
+                );
+                (binding, size, object_trust, mode, maintenance)
             })
         }
         _ => None,
@@ -721,8 +750,8 @@ fn run(db: &Path, directory: &Path, rest: &[OsString]) {
     let end: usize = end.to_str().unwrap().parse().unwrap();
     let limit = if array.is_some() {
         arrays::END
-    } else if let Some((_, _, _, mode)) = closure {
-        closure::END + usize::from(mode == closure::Mode::Collect)
+    } else if let Some((_, _, _, mode, _)) = closure {
+        mode.end()
     } else if indexed.is_some() {
         indexed::END
     } else {
@@ -770,7 +799,10 @@ fn run(db: &Path, directory: &Path, rest: &[OsString]) {
     );
     let (mapped, roots) = wires.split_at(MAPPED.len());
     let (mapped_sources, root_sources) = sources.split_at(MAPPED.len());
-    let mapped: Vec<_> = mapped
+    let maintenance_atoms = closure
+        .and_then(|(_, _, _, _, maintenance)| maintenance)
+        .map(|options| closure::MaintenanceAtoms::load(directory, options.trust, &mut remaining));
+    let mut mapped: Vec<_> = mapped
         .iter()
         .zip(mapped_sources)
         .map(|(wire, source)| ChildCatalogArtifact {
@@ -783,6 +815,9 @@ fn run(db: &Path, directory: &Path, rest: &[OsString]) {
             },
         })
         .collect();
+    if let Some(atoms) = &maintenance_atoms {
+        mapped.push(atoms.mapped());
+    }
     let grants: Vec<_> = mapped
         .iter()
         .map(|input| ChildGrant {
@@ -825,7 +860,7 @@ fn run(db: &Path, directory: &Path, rest: &[OsString]) {
         })
         .collect();
     let drivers = authorize_roots(&verified, root_sources);
-    if let Some((trust, size, object_trust, mode)) = closure {
+    if let Some((trust, size, object_trust, mode, maintenance)) = closure {
         println!(
             "closure mapped-artifact eager={} bytes={}",
             MAPPED[1],
@@ -838,6 +873,7 @@ fn run(db: &Path, directory: &Path, rest: &[OsString]) {
                 trust: trust.to_str().unwrap(),
                 object_trust,
                 mode,
+                maintenance: maintenance.zip(maintenance_atoms.as_ref()),
                 size: size.to_str().unwrap().parse().unwrap(),
                 begin,
                 end,

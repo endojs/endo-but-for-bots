@@ -31,6 +31,11 @@ use ironhorse_vm::{
 };
 use std::{cell::RefCell, fs, path::Path, rc::Rc};
 
+#[path = "closure/pruning.rs"]
+mod pruning;
+
+pub(super) use pruning::{Maintenance, MaintenanceAtoms};
+
 const DRIVERS: [&str; 5] = [
     "closureSeed",
     "closureObserve",
@@ -60,6 +65,7 @@ pub(super) enum Mode {
     Indexed,
     Projected,
     Collect,
+    Pruning,
 }
 
 impl Mode {
@@ -68,7 +74,16 @@ impl Mode {
             "indexed-closure" => Some(Self::Indexed),
             "projected-closure" => Some(Self::Projected),
             "collect-closure" => Some(Self::Collect),
+            "pruning-closure" => Some(Self::Pruning),
             _ => None,
+        }
+    }
+
+    pub(super) fn end(self) -> usize {
+        match self {
+            Self::Pruning => pruning::END,
+            Self::Collect => END + 1,
+            Self::Indexed | Self::Projected => END,
         }
     }
 }
@@ -79,6 +94,7 @@ pub(super) struct Run<'a> {
     pub trust: &'a str,
     pub object_trust: Option<&'a str>,
     pub mode: Mode,
+    pub maintenance: Option<(Maintenance<'a>, &'a MaintenanceAtoms)>,
     pub size: u32,
     pub begin: usize,
     pub end: usize,
@@ -97,6 +113,7 @@ pub(super) fn run(
         trust,
         object_trust,
         mode,
+        maintenance,
         size,
         begin,
         end,
@@ -162,6 +179,24 @@ pub(super) fn run(
         (DOMAIN, &authorized[3..])
     };
     let fill = ScaleSeed::new(size as usize, &fill_drivers[0], &fill_drivers[1]);
+    if mode == Mode::Pruning {
+        assert!(object_trust.is_some());
+        pruning::run(
+            pruning::Run {
+                db,
+                maintenance: maintenance.expect("pruning bindings required"),
+                size,
+                begin,
+                end,
+                catalog,
+                child,
+                seed: &authorized[0],
+                fill,
+            },
+            budget,
+        );
+        return;
+    }
     let mut profile = base_profile(domain, &catalog);
     if array_projection {
         profile.update(b"M4A1");
@@ -395,6 +430,15 @@ impl PointWitness {
     }
 
     fn transaction(self, machine: &Interp, child: &VerifiedCombinedScript<'_>) -> Vec<u8> {
+        self.transaction_at(machine, child, 1)
+    }
+
+    fn transaction_at(
+        self,
+        machine: &Interp,
+        child: &VerifiedCombinedScript<'_>,
+        phase: usize,
+    ) -> Vec<u8> {
         let root = machine.native_child_snapshot_root().unwrap();
         let saved = edge(machine, root, "saved");
         assert_eq!(self.map, edge(machine, root, "kept").0);
@@ -403,7 +447,7 @@ impl PointWitness {
         for field in [self.map, self.selected, self.cold, self.cold_property] {
             transaction.extend_from_slice(&field.to_be_bytes());
         }
-        transaction.extend_from_slice(&phase_transaction(machine, child, 1, "fulfill"));
+        transaction.extend_from_slice(&phase_transaction(machine, child, phase, "fulfill"));
         transaction
     }
 
@@ -501,6 +545,10 @@ impl History<'_, '_, '_> {
         assert_eq!(result.completion, DeliveryCompletion::Return);
         assert!(result.outputs.is_empty());
         self.fill.run(&mut machine, self.catalog.clone());
+        self.bootstrap_filled(store, machine);
+    }
+
+    fn bootstrap_filled(&self, store: &mut dyn HeapStore, machine: Interp) {
         assert!(machine.is_publication_quiescent());
         let root = machine.native_child_snapshot_root().unwrap();
         let map = edge(&machine, root, "kept");
