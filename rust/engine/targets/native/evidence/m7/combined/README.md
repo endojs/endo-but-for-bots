@@ -64,6 +64,9 @@ The [M6G2 follow-up](../../m6/large-collection/README.md) subsequently completed
 million-entry native collection and separate notification with default host limits.
 The [release vector](../../../../../spec/registries/native-combined-release-vector.md)
 also requires verified artifact admission, retained child compartments and browser restart.
+The [verified-child recovery run](../closure-recovery.md) covers short fuel and process
+exits on either side of COMMIT on a closure-valued Map with a million distinct objects.
+It keeps a child await suspended through recovery.
 
 ## Reproduction
 

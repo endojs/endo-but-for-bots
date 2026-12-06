@@ -46,6 +46,7 @@ fn advance(tx: &Transaction<'_>, manifest: &StoreManifest) -> Result<(), StoreEr
 
 pub(super) fn bootstrap(
     tx: &Transaction<'_>,
+    meter: &indexed_array::ReadMeter,
     small: &[u8],
     manifest: &StoreManifest,
 ) -> Result<(), StoreError> {
@@ -55,12 +56,13 @@ pub(super) fn bootstrap(
         sections[SmallSection::ArgumentsBrands.id() as usize],
     )?;
     indexed_array::install(tx)?;
-    indexed_array::apply_delta(tx, &[], &arrays)?;
+    indexed_array::apply_delta(tx, meter, &[], &arrays)?;
     advance(tx, manifest)
 }
 
 pub(super) fn update(
     tx: &Transaction<'_>,
+    diagnostics: trial_map::TrialDiagnostics<'_>,
     updates: &[SectionUpdate],
     before: &StoreManifest,
     after: &StoreManifest,
@@ -84,13 +86,17 @@ pub(super) fn update(
             .map_err(sql_err)
         };
         let old_arrays = read(SmallSection::Arrays)?;
+        diagnostics.record_access(trial_map::TrialReadAccess::SmallSection {
+            id: SmallSection::Arrays.id(),
+            bytes: old_arrays.len(),
+        });
         let old_arguments = read(SmallSection::ArgumentsBrands)?;
         let previous = decode_ordinary_array_rows(&old_arrays, &old_arguments)?;
         let next = decode_ordinary_array_rows(
             arrays.unwrap_or(&old_arrays),
             arguments.unwrap_or(&old_arguments),
         )?;
-        indexed_array::apply_delta(tx, &previous, &next)?;
+        indexed_array::apply_delta(tx, diagnostics.counts, &previous, &next)?;
     }
     advance(tx, after)
 }

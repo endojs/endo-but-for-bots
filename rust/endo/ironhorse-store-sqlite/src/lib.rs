@@ -1508,7 +1508,7 @@ impl HeapStore for SqliteHeapStore {
         if !self.supports_array_publication() {
             return Err(StoreError::Unsupported("indexed Array storage required"));
         }
-        indexed_array::read_header(&self.conn, owner)
+        indexed_array::read_header(&self.conn, &self.trial_counts, owner)
     }
 
     fn indexed_array_point(
@@ -1519,7 +1519,7 @@ impl HeapStore for SqliteHeapStore {
         if !self.supports_array_publication() {
             return Err(StoreError::Unsupported("indexed Array storage required"));
         }
-        let point = indexed_array::read_point(&self.conn, owner, index)?;
+        let point = indexed_array::read_point(&self.conn, &self.trial_counts, owner, index)?;
         if let ironhorse_snapshot::store::StoredArrayPoint::Present(value) = point {
             array_projection::check_value(self, &self.manifest()?, value)?;
         }
@@ -1532,7 +1532,7 @@ impl HeapStore for SqliteHeapStore {
         if !self.supports_array_publication() {
             return Err(StoreError::Unsupported("indexed Array storage required"));
         }
-        indexed_array::restore_headers(&self.conn)
+        indexed_array::restore_headers(&self.conn, &self.trial_counts)
     }
 
     fn indexed_array_items(
@@ -1542,7 +1542,7 @@ impl HeapStore for SqliteHeapStore {
         if !self.supports_array_publication() {
             return Err(StoreError::Unsupported("indexed Array storage required"));
         }
-        let items = indexed_array::read_items(&self.conn, owner)?
+        let items = indexed_array::read_items(&self.conn, &self.trial_counts, owner)?
             .ok_or(StoreError::MissingRow("indexed Array owner", owner))?;
         let manifest = self.manifest()?;
         for &(_, value) in &items {
@@ -2752,7 +2752,13 @@ impl SqliteHeapStore {
             if let Some(previous) = stored.as_ref() {
                 let updates = ironhorse_snapshot::store_sections::batch_updates(batch)?;
                 if array_index {
-                    array_projection::update(&tx, &updates, previous, &batch.manifest)?;
+                    array_projection::update(
+                        &tx,
+                        diagnostics,
+                        &updates,
+                        previous,
+                        &batch.manifest,
+                    )?;
                 }
                 write_section_updates(&tx, &updates)?;
             } else {
@@ -2766,7 +2772,7 @@ impl SqliteHeapStore {
                 }
                 write_small_state(&tx, batch.manifest.store_schema, &small)?;
                 if array_index {
-                    array_projection::bootstrap(&tx, &small, &batch.manifest)?;
+                    array_projection::bootstrap(&tx, &self.trial_counts, &small, &batch.manifest)?;
                 }
             }
             tx.execute(

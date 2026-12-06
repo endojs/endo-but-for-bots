@@ -287,7 +287,7 @@ impl ArrayWitness {
             }
         }
         println!(
-            "array phase stage={stage} frontier={frontier} owner={} selected={} cold={} cold_property={} cold_owner_records={owner_reads} cold_property_records={property_reads} cold_pages={cold_pages} array_bytes={array_bytes} slot_records={} slot_pages={} logical_bytes={}",
+            "array phase stage={stage} frontier={frontier} owner={} selected={} cold={} cold_property={} cold_owner_records={owner_reads} cold_property_records={property_reads} cold_pages={cold_pages} array_bytes={array_bytes} slot_records={} slot_pages={} logical_bytes={} array_header_rows={} array_reference_rows={} array_item_rows={} array_projection_bytes={} array_directory_queries={} array_scalar_queries={} array_owner_queries={} array_aggregate_queries={} array_aggregate_items={} array_vm_steps={} array_full_scan_steps={}",
             self.owner.0,
             self.selected.0,
             self.cold.0,
@@ -295,6 +295,17 @@ impl ArrayWitness {
             after.slot_records - before.slot_records,
             after.slot_pages - before.slot_pages,
             after.logical_bytes - before.logical_bytes,
+            after.array.header_rows - before.array.header_rows,
+            after.array.reference_rows - before.array.reference_rows,
+            after.array.item_rows - before.array.item_rows,
+            after.array.logical_bytes - before.array.logical_bytes,
+            after.array.directory_queries - before.array.directory_queries,
+            after.array.scalar_queries - before.array.scalar_queries,
+            after.array.owner_queries - before.array.owner_queries,
+            after.array.aggregate_queries - before.array.aggregate_queries,
+            after.array.aggregate_items - before.array.aggregate_items,
+            after.array.vm_steps - before.array.vm_steps,
+            after.array.full_scan_steps - before.array.full_scan_steps,
         );
     }
 
@@ -446,7 +457,6 @@ impl History<'_, '_, '_> {
             });
             trace(&*store.borrow(), "delivery", frontier, witness);
             witness.validate(session.machine());
-            trace(&*store.borrow(), "validate-delivery", frontier, witness);
             let delivered = [(DRIVERS[driver], script.verified().artifact_id(), &outcome)];
             {
                 let mut store = store.borrow_mut();
@@ -458,6 +468,7 @@ impl History<'_, '_, '_> {
                     &delivered,
                     witness.encode(),
                 );
+                trace(&*store, "validate-delivery", frontier, witness);
                 session.set_cranks(frontier as u64);
                 checkpoint_publication_to_store(
                     &mut session,
@@ -466,10 +477,11 @@ impl History<'_, '_, '_> {
                     &request,
                 )
                 .expect("publish sparse Array");
+                trace(&*store, "publish", frontier, witness);
                 let after = store.read_publication(self.profile).unwrap();
                 report_publication(&*store, &before, &after, &request, frontier, &delivered);
+                trace(&*store, "validate-publish", frontier, witness);
             }
-            trace(&*store.borrow(), "publish", frontier, witness);
         }
         drop(session);
         trace(&*store.borrow(), "release", end, witness);

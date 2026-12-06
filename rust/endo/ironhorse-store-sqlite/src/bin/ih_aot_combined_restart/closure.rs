@@ -12,6 +12,7 @@ use ironhorse_snapshot::{
     },
     publication::PublicationProfile,
     store::{HeapStore, MemoryStore, STORE_SCHEMA_VERSION},
+    store_sections::SmallSection,
     Signature,
 };
 use ironhorse_store_sqlite::{
@@ -43,6 +44,8 @@ const OBJECT_DRIVERS: [&str; 2] = ["closureObjectFill62", "closureObjectFill64"]
 // An object filler has an instance and one own property. Allow room for
 // both slots per entry plus the boot, closure and publication objects.
 const OBJECT_SLOTS: u32 = 3_000_000;
+// Include the first refused Array-filled batch in the small-state boundary fixture.
+const ARRAY_SCALE_MAX: u32 = 40_320;
 const POINT_ENCODING: &[u8] = b"IH-MAP-POINT-1";
 pub(super) const END: usize = 2;
 
@@ -75,7 +78,11 @@ pub(super) fn run(
         end,
     } = options;
     assert!(
-        matches!(size, 2 | 1024 | 1_000_000),
+        matches!(size, 2 | 1024 | 1_000_000)
+            || (array_projection
+                && object_trust.is_some()
+                && (64..=ARRAY_SCALE_MAX).contains(&size)
+                && size.is_multiple_of(64)),
         "unsupported closure point size {size}"
     );
     let wires: Vec<_> = DRIVERS
@@ -196,6 +203,7 @@ pub(super) fn run(
         |stage, frontier, witness| {
             let store = store.borrow();
             let access = store.take_trial_read_trace();
+            report_array_transfer(stage, frontier, &access);
             if let Some(bitmaps) = &mut bitmaps {
                 bitmaps.record(&access);
             }
@@ -210,6 +218,7 @@ pub(super) fn run(
         .into_inner();
     let closing = store.trial_read_counts();
     let release = store.take_trial_read_trace();
+    report_array_transfer("release", end, &release);
     store.close().expect("close indexed closure publication");
     if let Some(mut bitmaps) = bitmaps {
         bitmaps.record(&release);
@@ -220,6 +229,20 @@ pub(super) fn run(
     totals.add(&release);
     report_reads("close", end, opened, closing);
     witness.report_trace(end, totals);
+}
+
+fn report_array_transfer(stage: &str, frontier: usize, events: &[TrialReadAccess]) {
+    let mut reads = 0;
+    let mut total = 0;
+    for event in events {
+        if let TrialReadAccess::SmallSection { id, bytes } = *event {
+            if id == SmallSection::Arrays.id() {
+                reads += 1;
+                total += bytes;
+            }
+        }
+    }
+    println!("closure ARRY stage={stage} frontier={frontier} reads={reads} bytes={total}");
 }
 
 struct ReadBitmaps {
@@ -510,6 +533,31 @@ impl History<'_, '_, '_> {
         println!("validated combined frontier={begin}");
         for frontier in begin + 1..=end {
             let start = measure();
+            #[cfg(feature = "publication-test-hooks")]
+            if let Some(fuel) = std::env::var_os("IH_CLOSURE_REFUSAL_FUEL") {
+                let fuel = fuel.to_str().unwrap().parse().unwrap();
+                let result = session
+                    .run_indexed_child_delivery(
+                        self.observe,
+                        delivery_limits(fuel),
+                        DeliveryControl::default(),
+                        self.catalog.clone(),
+                    )
+                    .expect("store fault in fuel control");
+                let Err(ironhorse_vm::DeliveryError::Fuel {
+                    attempted_raw: Some(raw),
+                    attempted_whole: Some(whole),
+                    last_settled_raw: settled,
+                }) = result
+                else {
+                    panic!("expected a fuel refusal");
+                };
+                assert!(settled < raw && fuel < whole);
+                trace("fuel-refusal", frontier, witness);
+                println!("closure fuel refusal budget={fuel} attempted_raw={raw} attempted_whole={whole} settled={settled}");
+                // The harness discards this session before any checkpoint.
+                std::process::exit(83);
+            }
             let outcome = session
                 .run_indexed_child_delivery(
                     self.observe,
@@ -539,6 +587,8 @@ impl History<'_, '_, '_> {
                 let request =
                     publication_request(&before, self.profile, frontier, &deliveries, transaction);
                 session.set_cranks(frontier as u64);
+                #[cfg(feature = "publication-test-hooks")]
+                super::install_commit_exit_hook();
                 checkpoint_publication_to_store(
                     &mut session,
                     &self.signature,

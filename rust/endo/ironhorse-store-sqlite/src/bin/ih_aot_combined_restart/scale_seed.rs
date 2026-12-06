@@ -27,7 +27,9 @@ impl<'a, 'v, 'w> ScaleSeed<'a, 'v, 'w> {
         tail: &'a AuthorizedCombinedScript<'v, 'w>,
         batch: &'a AuthorizedCombinedScript<'v, 'w>,
     ) -> Self {
-        assert!(matches!(size, INITIAL_ENTRIES | 1024 | 1_000_000));
+        assert!(
+            size == INITIAL_ENTRIES || size >= BATCH_ENTRIES && size.is_multiple_of(BATCH_ENTRIES)
+        );
         Self { size, tail, batch }
     }
 

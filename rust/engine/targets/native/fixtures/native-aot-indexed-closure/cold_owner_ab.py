@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """Replay attachment with pair-array and sequential Map initialization."""
 
+import argparse
 from contextlib import closing
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import runpy
 import sqlite3
 import struct
+import subprocess
 import tempfile
 
 HERE = Path(__file__).resolve().parent
@@ -36,6 +39,12 @@ ARRAY_FILL = {
     ),
 }
 ARRAY_FILL_BINDING = "adf40643ecceeee46973105789acaa8fbab557d35196ef0a35cf7b768258985a"
+PROJECTED_SIZES = (2, 1024, 40_256)
+FIRST_REFUSED_SIZE = 40_320
+POINT = [("closureObserve", 1, 8_114_305, 123, 999_877, 112, [[2, 2, 0, 7, 1]])]
+ARRAY_TRANSFER = re.compile(
+    r"^closure ARRY stage=([\w-]+) frontier=\d+ reads=(\d+) bytes=(\d+)$", re.M,
+)
 
 
 def array_references(database, targets):
@@ -106,13 +115,13 @@ def array_fill_source(size):
     return "\n".join([*lines, "0;", ""]).encode("utf-16le")
 
 
-def filler_bitmaps(database):
+def filler_bitmaps(database, size):
     with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
         owners = {
             closure["reference_slot"](value)
             for value, in conn.execute("SELECT value_slot FROM mutable_map_row WHERE ordinal >= 2")
         }
-        assert len(owners) == 1022
+        assert len(owners) == size - 2
         properties = {}
         for owner in owners:
             record, = conn.execute(
@@ -137,7 +146,14 @@ def filler_bitmaps(database):
     )
 
 
-def run_fill(directory, producer, consumer, array_fill, *, projection=False):
+def framed_small_bytes(database):
+    with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+        total, = conn.execute("SELECT sum(4 + length(bytes)) FROM small_sections").fetchone()
+    return total
+
+
+def run_fill(directory, producer, consumer, array_fill, *, projection=False, size=1024,
+             check_scale=False, expect_refusal=False):
     directory.mkdir()
     combined = trial["prepare"](
         directory, producer, trial["frozen_json"]("combined-inputs.json"),
@@ -147,10 +163,10 @@ def run_fill(directory, producer, consumer, array_fill, *, projection=False):
     binding_file = "indexed-closure-object-bindings.bin"
     if array_fill:
         rows = []
-        for size, name in zip(ARRAY_FILL, drivers, strict=True):
-            source = array_fill_source(size)
+        for batch_size, name in zip(ARRAY_FILL, drivers, strict=True):
+            source = array_fill_source(batch_size)
             row = trial["compile_binding"](directory, producer, name, source, 2)
-            assert (hashlib.sha256(source).hexdigest(), row[:32].hex()) == ARRAY_FILL[size]
+            assert (hashlib.sha256(source).hexdigest(), row[:32].hex()) == ARRAY_FILL[batch_size]
             rows.append(row)
         bindings = b"".join(rows)
         assert hashlib.sha256(bindings).hexdigest() == ARRAY_FILL_BINDING
@@ -163,23 +179,80 @@ def run_fill(directory, producer, consumer, array_fill, *, projection=False):
 
     database = directory / "point.sqlite"
     reader = "projected-closure" if projection else "indexed-closure"
-    mode = (reader, trusted, "1024", "objects", object_trust)
-    trial["consume"](consumer, database, directory, "fulfill", 0, 0, combined, mode=mode)
+    mode = (reader, trusted, str(size), "objects", object_trust)
+    if expect_refusal:
+        result = subprocess.run(
+            [consumer, database, directory, "fulfill", "0", "0", combined, *mode],
+            env={**os.environ, "RUST_MIN_STACK": "33554432"}, text=True, capture_output=True,
+        )
+        assert result.returncode != 0, result
+        assert f"indexed closure fill entries={size} " in result.stdout, result
+        assert "validated combined frontier=" not in result.stdout, result
+        refusal = (
+            f"bootstrap closure point size {size}: "
+            'Unsupported("mutable publication control or geometry limit")'
+        )
+        assert refusal in result.stderr, result
+        with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+            assert conn.execute("SELECT name FROM sqlite_schema WHERE type = 'table'").fetchall() == []
+        print(f"size={size} refused after filling the Map and before committing bootstrap", flush=True)
+        return
+    setup_rows, setup_output = trial["consume"](
+        consumer, database, directory, "fulfill", 0, 0, combined, mode=mode,
+    )
+    assert setup_rows == []
+    setup = closure["point_trace"](setup_output, 0, 0)
+    array_inventory, arry_bytes, _ = array_references(database, set())
+    small_bytes = framed_small_bytes(database)
     rows, output = trial["consume"](
         consumer, database, directory, "fulfill", 0, 1, combined, mode=mode,
     )
-    closure["point_trace"](output, 1, 1)
+    point = closure["point_trace"](output, 1, 1)
+    assert all(point[key] == setup[key] for key in ("map", "selected", "cold", "cold_property"))
+    point_io, = closure["phase_trace"](output, 0, 1, point)
     attach, = re.findall(r"^indexed attach frontier=0 .* slot_records=(\d+) ", output, re.M)
-    owners, reads = filler_bitmaps(database)
+    owners, reads = filler_bitmaps(database, size)
     count, _, array_refs = array_references(database, owners)
     # Keep page overlap as independent measured evidence, including where
     # a direct record isn't fetched but its containing page is fetched.
     print(f"array_fill={array_fill} arrays={count} attach_records={attach} filler_refs={len(array_refs)} "
           f"filler_owner/property/page_reads={reads}")
+    if check_scale:
+        assert closure["logical"](rows) == POINT
+        assert point_io == (1, 1, 1, 0, 0, 0, 107), point_io
+        assert (point["selected_records"], point["cold_records"], point["cold_pages"]) == (1, 0, 1)
+        assert set(array_refs) == owners and all(len(hits) == 1 for hits in array_refs.values())
+        assert reads[:2] == (0, 0)
+        closure["read_durable_points"](database, size, [rows[0]["effects"]], point, scalar_fill=False)
+        with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+            record, = conn.execute(
+                "SELECT bytes FROM trial_slot_record WHERE slot = ?", (point["cold_property"],),
+            ).fetchone()
+            assert record[8] == 2 and struct.unpack_from(">i", record, 10) == (99,)
+        transfers = {
+            stage: (int(events), int(nbytes))
+            for stage, events, nbytes in ARRAY_TRANSFER.findall(output)
+        }
+        assert transfers == {
+            "before-attach": (0, 0),
+            "attach": (1, arry_bytes),
+            "validate-attach": (0, 0),
+            "map": (0, 0),
+            "validate-point": (0, 0),
+            "publish": (1, arry_bytes),
+            "release": (0, 0),
+        }, transfers
+        assert small_bytes <= 1_048_576 and framed_small_bytes(database) <= 1_048_576
+        print(f"size={size} pre_delivery_arrays={array_inventory} framed_small_bytes={small_bytes} "
+              f"canonical_transfers={transfers}", flush=True)
+        return arry_bytes
     return closure["logical"](rows), count, int(attach), len(array_refs), reads
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--projected-scale", action="store_true")
+    args = parser.parse_args()
     common = trial["COMMON"]
     common["check_consumer_dependencies"]()
     producer = common["build"](trial["ENGINE"], "ironhorse-runtime", "ih_aot_rooted_compile")
@@ -189,6 +262,16 @@ def main():
     inputs = json.loads((HERE / "inputs.json").read_text())
     with tempfile.TemporaryDirectory(prefix="ih-indexed-cold-owner-ab-") as name:
         root = Path(name)
+        if args.projected_scale:
+            sizes = [
+                run_fill(root / str(size), producer, consumer, True,
+                         projection=True, size=size, check_scale=True)
+                for size in PROJECTED_SIZES
+            ]
+            assert sizes == [184, 26_248, 1_026_664]
+            run_fill(root / str(FIRST_REFUSED_SIZE), producer, consumer, True,
+                     projection=True, size=FIRST_REFUSED_SIZE, expect_refusal=True)
+            return
         paired = run_variant(root / "pair-arrays", producer, consumer, inputs, False)
         sequential = run_variant(root / "sequential-sets", producer, consumer, inputs, True)
         direct_fill = run_fill(root / "direct-fill", producer, consumer, False)

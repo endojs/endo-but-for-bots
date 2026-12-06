@@ -3,7 +3,7 @@
 //! Callers select the format and own the publication transaction. The array
 //! layout has no open-time inventory or implicit schema conversion.
 
-use std::{cmp::Ordering, collections::BTreeMap};
+use std::{cell::Cell, cmp::Ordering, collections::BTreeMap};
 
 use ironhorse_snapshot::image::{same_stored_array_item, ArrayImage};
 use ironhorse_snapshot::store::{StoredArrayHeader as Header, StoredArrayPoint as Point};
@@ -11,9 +11,38 @@ use ironhorse_snapshot::{decode_slot, encode_slot, SnapshotError, StoreError, SL
 use ironhorse_vm::{
     indexed_array::IndexedArrayHeader, value::SLOTS_PER_PAGE, Kind, Payload, Slot, SlotIndex,
 };
-use rusqlite::{params, types::ValueRef, Connection, OptionalExtension, Transaction};
+use rusqlite::{
+    params, types::ValueRef, Connection, OptionalExtension, Statement, StatementStatus, Transaction,
+};
 
-use super::sql_err;
+use super::{
+    sql_err,
+    trial_map::{ArrayReadCounts, TrialReadCounts},
+};
+
+pub(crate) type ReadMeter = Cell<TrialReadCounts>;
+
+fn record(meter: &ReadMeter, change: impl FnOnce(&mut ArrayReadCounts)) {
+    let mut counts = meter.get();
+    change(&mut counts.array);
+    meter.set(counts);
+}
+
+fn measured<T>(
+    meter: &ReadMeter,
+    statement: &mut Statement<'_>,
+    query: impl FnOnce(&mut Statement<'_>) -> Result<T, StoreError>,
+) -> Result<T, StoreError> {
+    // Cached statements retain these counters across queries.
+    statement.reset_status(StatementStatus::VmStep);
+    statement.reset_status(StatementStatus::FullscanStep);
+    let result = query(statement);
+    record(meter, |counts| {
+        counts.vm_steps += statement.get_status(StatementStatus::VmStep) as u64;
+        counts.full_scan_steps += statement.get_status(StatementStatus::FullscanStep) as u64;
+    });
+    result
+}
 
 const VERSION_KEY: &str = "native-publication:indexed-arrays:version";
 const VERSION: &[u8] = &[1];
@@ -88,6 +117,7 @@ pub(crate) fn check_layout(conn: &Connection) -> Result<(), StoreError> {
 /// The caller excludes arguments-object owners and owns the transaction.
 pub(crate) fn apply_delta(
     tx: &Transaction<'_>,
+    meter: &ReadMeter,
     previous: &[ArrayImage],
     next: &[ArrayImage],
 ) -> Result<(), StoreError> {
@@ -98,15 +128,15 @@ pub(crate) fn apply_delta(
     while let (Some(before), Some(after)) = (old.peek(), new.peek()) {
         match before.owner.cmp(&after.owner) {
             Ordering::Less => delete_owner(tx, old.next().unwrap().owner)?,
-            Ordering::Greater => insert_array(tx, new.next().unwrap())?,
-            Ordering::Equal => update_array(tx, old.next().unwrap(), new.next().unwrap())?,
+            Ordering::Greater => insert_array(tx, meter, new.next().unwrap())?,
+            Ordering::Equal => update_array(tx, meter, old.next().unwrap(), new.next().unwrap())?,
         }
     }
     for before in old {
         delete_owner(tx, before.owner)?;
     }
     for after in new {
-        insert_array(tx, after)?;
+        insert_array(tx, meter, after)?;
     }
     Ok(())
 }
@@ -130,22 +160,27 @@ fn check_order(arrays: &[ArrayImage]) -> Result<(), StoreError> {
     Ok(())
 }
 
-fn insert_array(tx: &Transaction<'_>, array: &ArrayImage) -> Result<(), StoreError> {
+fn insert_array(
+    tx: &Transaction<'_>,
+    meter: &ReadMeter,
+    array: &ArrayImage,
+) -> Result<(), StoreError> {
     insert_owner(tx, array.owner, array.length)?;
     for &(index, slot) in &array.items {
-        put_item(tx, array.owner, index, slot)?;
+        put_item(tx, meter, array.owner, index, slot)?;
     }
     Ok(())
 }
 
 fn update_array(
     tx: &Transaction<'_>,
+    meter: &ReadMeter,
     previous: &ArrayImage,
     next: &ArrayImage,
 ) -> Result<(), StoreError> {
     let owner = next.owner;
     if previous.length != next.length {
-        resize(tx, owner, next.length)?;
+        resize(tx, meter, owner, next.length)?;
     }
     let previous = previous
         .items
@@ -156,16 +191,16 @@ fn update_array(
     {
         match before_index.cmp(after_index) {
             Ordering::Less => {
-                delete_item(tx, owner, *before_index)?;
+                delete_item(tx, meter, owner, *before_index)?;
                 old.next();
             }
             Ordering::Greater => {
-                put_item(tx, owner, *after_index, *after)?;
+                put_item(tx, meter, owner, *after_index, *after)?;
                 new.next();
             }
             Ordering::Equal => {
                 if !same_stored_array_item(before, after) {
-                    put_item(tx, owner, *after_index, *after)?;
+                    put_item(tx, meter, owner, *after_index, *after)?;
                 }
                 old.next();
                 new.next();
@@ -173,18 +208,25 @@ fn update_array(
         }
     }
     for &(index, _) in old {
-        delete_item(tx, owner, index)?;
+        delete_item(tx, meter, owner, index)?;
     }
     for &(index, slot) in new {
-        put_item(tx, owner, index, slot)?;
+        put_item(tx, meter, owner, index, slot)?;
     }
     Ok(())
 }
 
 /// Fixed-width scalar lookup. The variable-size GC summary is separate.
-pub(crate) fn read_header(conn: &Connection, owner: u32) -> Result<Option<Header>, StoreError> {
+pub(crate) fn read_header(
+    conn: &Connection,
+    meter: &ReadMeter,
+    owner: u32,
+) -> Result<Option<Header>, StoreError> {
     let mut statement = conn.prepare_cached(HEADER_QUERY).map_err(sql_err)?;
-    query_header(&mut statement, owner)
+    record(meter, |counts| counts.scalar_queries += 1);
+    measured(meter, &mut statement, |stmt| {
+        query_header(stmt, meter, owner)
+    })
 }
 
 const HEADER_QUERY: &str =
@@ -192,10 +234,15 @@ const HEADER_QUERY: &str =
 
 fn query_header(
     statement: &mut rusqlite::Statement<'_>,
+    meter: &ReadMeter,
     owner: u32,
 ) -> Result<Option<Header>, StoreError> {
     statement
         .query_row([owner], |row| {
+            record(meter, |counts| {
+                counts.header_rows += 1;
+                counts.logical_bytes += 12;
+            });
             Ok(Header {
                 owner,
                 length: row.get(0)?,
@@ -212,13 +259,22 @@ const POINT_QUERY: &str = "SELECT h.length, i.record
     LEFT JOIN indexed_array_item i ON i.owner = h.owner AND i.idx = ?2 AND i.idx < h.length
     WHERE h.owner = ?1";
 
-pub(crate) fn read_point(conn: &Connection, owner: u32, index: u32) -> Result<Point, StoreError> {
+pub(crate) fn read_point(
+    conn: &Connection,
+    meter: &ReadMeter,
+    owner: u32,
+    index: u32,
+) -> Result<Point, StoreError> {
     let mut statement = conn.prepare_cached(POINT_QUERY).map_err(sql_err)?;
-    query_point(&mut statement, owner, index)
+    record(meter, |counts| counts.scalar_queries += 1);
+    measured(meter, &mut statement, |stmt| {
+        query_point(stmt, meter, owner, index)
+    })
 }
 
 fn query_point(
     statement: &mut rusqlite::Statement<'_>,
+    meter: &ReadMeter,
     owner: u32,
     index: u32,
 ) -> Result<Point, StoreError> {
@@ -226,13 +282,23 @@ fn query_point(
     let Some(row) = rows.next().map_err(sql_err)? else {
         return Ok(Point::AbsentOwner);
     };
+    record(meter, |counts| {
+        counts.header_rows += 1;
+        counts.logical_bytes += 4;
+    });
     let length: u32 = row.get(0).map_err(sql_err)?;
     if index >= length {
         return Ok(Point::OutsideLength);
     }
     match row.get_ref(1).map_err(sql_err)? {
         ValueRef::Null => Ok(Point::Hole),
-        value => Ok(Point::Present(decode_record(value)?)),
+        value => {
+            record(meter, |counts| {
+                counts.item_rows += 1;
+                counts.logical_bytes += value.as_blob().map_or(0, |bytes| bytes.len() as u64);
+            });
+            Ok(Point::Present(decode_record(value)?))
+        }
     }
 }
 
@@ -265,34 +331,47 @@ fn validate_item(slot: Slot) -> Result<(), StoreError> {
 
 pub(crate) fn read_items(
     conn: &Connection,
+    meter: &ReadMeter,
     owner: u32,
 ) -> Result<Option<Vec<(u32, Slot)>>, StoreError> {
-    let Some(header) = read_header(conn, owner)? else {
+    let Some(header) = read_header(conn, meter, owner)? else {
         return Ok(None);
     };
     let mut statement = conn
         .prepare_cached("SELECT idx, record FROM indexed_array_item WHERE owner = ?1 ORDER BY idx")
         .map_err(sql_err)?;
-    let mut rows = statement.query([owner]).map_err(sql_err)?;
     let mut items = Vec::new();
     let mut attributed_count = 0;
     let mut refs_by_page = BTreeMap::<u32, u32>::new();
-    while let Some(row) = rows.next().map_err(sql_err)? {
-        let index: u32 = row.get(0).map_err(sql_err)?;
-        if index >= header.length || items.len() == header.item_count as usize {
-            return Err(corrupt("indexed Array inventory"));
+    record(meter, |counts| counts.owner_queries += 1);
+    measured(meter, &mut statement, |statement| {
+        let mut rows = statement.query([owner]).map_err(sql_err)?;
+        while let Some(row) = rows.next().map_err(sql_err)? {
+            let value = row.get_ref(1).map_err(sql_err)?;
+            record(meter, |counts| {
+                counts.item_rows += 1;
+                counts.logical_bytes += 4 + value.as_blob().map_or(0, |bytes| bytes.len() as u64);
+            });
+            let index: u32 = row.get(0).map_err(sql_err)?;
+            if index >= header.length || items.len() == header.item_count as usize {
+                return Err(corrupt("indexed Array inventory"));
+            }
+            let slot = decode_record(value)?;
+            attributed_count += u32::from(slot.flag != 0);
+            if let Some(page) = reference_page(slot) {
+                *refs_by_page.entry(page).or_default() += 1;
+            }
+            items.push((index, slot));
         }
-        let slot = decode_record(row.get_ref(1).map_err(sql_err)?)?;
-        attributed_count += u32::from(slot.flag != 0);
-        if let Some(page) = reference_page(slot) {
-            *refs_by_page.entry(page).or_default() += 1;
-        }
-        items.push((index, slot));
-    }
+        Ok(())
+    })?;
     if items.len() != header.item_count as usize || attributed_count != header.attributed_count {
         return Err(corrupt("indexed Array inventory"));
     }
-    if refs_by_page.into_iter().ne(read_refs_by_page(conn, owner)?) {
+    if refs_by_page
+        .into_iter()
+        .ne(read_refs_by_page(conn, meter, owner)?)
+    {
         return Err(corrupt("indexed Array reference summary"));
     }
     Ok(Some(items))
@@ -300,6 +379,7 @@ pub(crate) fn read_items(
 
 pub(crate) fn read_refs_by_page(
     conn: &Connection,
+    meter: &ReadMeter,
     owner: u32,
 ) -> Result<Vec<(u32, u32)>, StoreError> {
     let mut statement = conn
@@ -308,17 +388,29 @@ pub(crate) fn read_refs_by_page(
              WHERE owner = ?1 ORDER BY target_page",
         )
         .map_err(sql_err)?;
-    let targets = statement
-        .query_map([owner], |row| Ok((row.get(0)?, row.get(1)?)))
-        .map_err(sql_err)?
-        .collect::<Result<_, _>>()
-        .map_err(sql_err)?;
-    Ok(targets)
+    record(meter, |counts| counts.owner_queries += 1);
+    measured(meter, &mut statement, |statement| {
+        let targets = statement
+            .query_map([owner], |row| {
+                record(meter, |counts| {
+                    counts.reference_rows += 1;
+                    counts.logical_bytes += 8;
+                });
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .map_err(sql_err)?
+            .collect::<Result<_, _>>()
+            .map_err(sql_err)?;
+        Ok(targets)
+    })
 }
 
 /// Restore the VM's current owner directory with two ordered metadata scans.
 /// The scalar point path does not call this or visit any other owner.
-pub(crate) fn restore_headers(conn: &Connection) -> Result<Vec<IndexedArrayHeader>, StoreError> {
+pub(crate) fn restore_headers(
+    conn: &Connection,
+    meter: &ReadMeter,
+) -> Result<Vec<IndexedArrayHeader>, StoreError> {
     let mut headers = conn
         .prepare_cached(
             "SELECT owner, length, item_count, attributed_count
@@ -330,53 +422,66 @@ pub(crate) fn restore_headers(conn: &Connection) -> Result<Vec<IndexedArrayHeade
             "SELECT owner, target_page, refs FROM indexed_array_ref ORDER BY owner, target_page",
         )
         .map_err(sql_err)?;
-    let mut headers = headers.query([]).map_err(sql_err)?;
-    let mut references = references.query([]).map_err(sql_err)?;
-    let mut next_reference = || -> Result<Option<(u32, u32, u32)>, StoreError> {
-        let Some(row) = references.next().map_err(sql_err)? else {
-            return Ok(None);
-        };
-        Ok(Some((
-            row.get(0).map_err(sql_err)?,
-            row.get(1).map_err(sql_err)?,
-            row.get(2).map_err(sql_err)?,
-        )))
-    };
-    let mut reference = next_reference()?;
-    let mut result = Vec::new();
-    while let Some(row) = headers.next().map_err(sql_err)? {
-        let owner = row.get(0).map_err(sql_err)?;
-        let length = row.get(1).map_err(sql_err)?;
-        let item_count = row.get(2).map_err(sql_err)?;
-        let attributed_count = row.get(3).map_err(sql_err)?;
-        let mut refs_by_page = Vec::new();
-        let mut ref_count = 0_u32;
-        while let Some((edge_owner, page, count)) = reference {
-            match edge_owner.cmp(&owner) {
-                Ordering::Less => return Err(corrupt("indexed Array reference owner")),
-                Ordering::Equal => {
-                    ref_count = ref_count
-                        .checked_add(count)
-                        .filter(|&total| total <= item_count)
-                        .ok_or_else(|| corrupt("indexed Array reference count"))?;
-                    refs_by_page.push((page, count));
-                    reference = next_reference()?;
+    record(meter, |counts| counts.directory_queries += 2);
+    measured(meter, &mut headers, |headers| {
+        measured(meter, &mut references, |references| {
+            let mut headers = headers.query([]).map_err(sql_err)?;
+            let mut references = references.query([]).map_err(sql_err)?;
+            let mut next_reference = || -> Result<Option<(u32, u32, u32)>, StoreError> {
+                let Some(row) = references.next().map_err(sql_err)? else {
+                    return Ok(None);
+                };
+                record(meter, |counts| {
+                    counts.reference_rows += 1;
+                    counts.logical_bytes += 12;
+                });
+                Ok(Some((
+                    row.get(0).map_err(sql_err)?,
+                    row.get(1).map_err(sql_err)?,
+                    row.get(2).map_err(sql_err)?,
+                )))
+            };
+            let mut reference = next_reference()?;
+            let mut result = Vec::new();
+            while let Some(row) = headers.next().map_err(sql_err)? {
+                record(meter, |counts| {
+                    counts.header_rows += 1;
+                    counts.logical_bytes += 16;
+                });
+                let owner = row.get(0).map_err(sql_err)?;
+                let length = row.get(1).map_err(sql_err)?;
+                let item_count = row.get(2).map_err(sql_err)?;
+                let attributed_count = row.get(3).map_err(sql_err)?;
+                let mut refs_by_page = Vec::new();
+                let mut ref_count = 0_u32;
+                while let Some((edge_owner, page, count)) = reference {
+                    match edge_owner.cmp(&owner) {
+                        Ordering::Less => return Err(corrupt("indexed Array reference owner")),
+                        Ordering::Equal => {
+                            ref_count = ref_count
+                                .checked_add(count)
+                                .filter(|&total| total <= item_count)
+                                .ok_or_else(|| corrupt("indexed Array reference count"))?;
+                            refs_by_page.push((page, count));
+                            reference = next_reference()?;
+                        }
+                        Ordering::Greater => break,
+                    }
                 }
-                Ordering::Greater => break,
+                result.push(IndexedArrayHeader {
+                    owner,
+                    length,
+                    item_count,
+                    attributed_count,
+                    refs_by_page,
+                });
             }
-        }
-        result.push(IndexedArrayHeader {
-            owner,
-            length,
-            item_count,
-            attributed_count,
-            refs_by_page,
-        });
-    }
-    if reference.is_some() {
-        return Err(corrupt("indexed Array reference owner"));
-    }
-    Ok(result)
+            if reference.is_some() {
+                return Err(corrupt("indexed Array reference owner"));
+            }
+            Ok(result)
+        })
+    })
 }
 
 pub(crate) fn insert_owner(
@@ -395,12 +500,13 @@ pub(crate) fn insert_owner(
 
 pub(crate) fn put_item(
     tx: &Transaction<'_>,
+    meter: &ReadMeter,
     owner: u32,
     index: u32,
     slot: Slot,
 ) -> Result<(), StoreError> {
     validate_item(slot)?;
-    let previous = match read_point(tx, owner, index)? {
+    let previous = match read_point(tx, meter, owner, index)? {
         Point::Present(old) => Some(old),
         Point::Hole => None,
         Point::AbsentOwner => return Err(StoreError::MissingRow("indexed Array owner", owner)),
@@ -443,8 +549,13 @@ pub(crate) fn put_item(
 }
 
 /// Incremental mutation, available to a publication write set.
-pub(crate) fn delete_item(tx: &Transaction<'_>, owner: u32, index: u32) -> Result<(), StoreError> {
-    let previous = match read_point(tx, owner, index)? {
+pub(crate) fn delete_item(
+    tx: &Transaction<'_>,
+    meter: &ReadMeter,
+    owner: u32,
+    index: u32,
+) -> Result<(), StoreError> {
+    let previous = match read_point(tx, meter, owner, index)? {
         Point::Present(old) => old,
         Point::Hole | Point::OutsideLength => return Ok(()),
         Point::AbsentOwner => return Err(StoreError::MissingRow("indexed Array owner", owner)),
@@ -511,34 +622,50 @@ fn change_counts(
 
 /// Apply an admitted length change. JS descriptor checks belong to the
 /// caller's verifier; all discarded sparse rows are removed in its transaction.
-pub(crate) fn resize(tx: &Transaction<'_>, owner: u32, length: u32) -> Result<(), StoreError> {
-    let old =
-        read_header(tx, owner)?.ok_or(StoreError::MissingRow("indexed Array owner", owner))?;
+pub(crate) fn resize(
+    tx: &Transaction<'_>,
+    meter: &ReadMeter,
+    owner: u32,
+    length: u32,
+) -> Result<(), StoreError> {
+    let old = read_header(tx, meter, owner)?
+        .ok_or(StoreError::MissingRow("indexed Array owner", owner))?;
     let (removed, attributed) = if length < old.length {
-        let counts: (i64, i64) = tx
-            .query_row(
+        let mut count_items = tx
+            .prepare_cached(
                 "SELECT count(*), coalesce(sum(attributed), 0) FROM indexed_array_item
-                 WHERE owner = ?1 AND idx >= ?2",
-                params![owner, length],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+             WHERE owner = ?1 AND idx >= ?2",
             )
             .map_err(sql_err)?;
-        {
-            let mut statement = tx
-                .prepare_cached(
-                    "SELECT target_page, count(*) FROM indexed_array_item
-                     WHERE owner = ?1 AND idx >= ?2 AND target_page IS NOT NULL
-                     GROUP BY target_page",
-                )
+        record(meter, |counts| counts.aggregate_queries += 1);
+        let counts: (i64, i64) = measured(meter, &mut count_items, |statement| {
+            let counts: (u32, i64) = statement
+                .query_row(params![owner, length], |row| Ok((row.get(0)?, row.get(1)?)))
                 .map_err(sql_err)?;
+            record(meter, |metrics| {
+                metrics.aggregate_items += u64::from(counts.0)
+            });
+            Ok((i64::from(counts.0), counts.1))
+        })?;
+        let mut statement = tx
+            .prepare_cached(
+                "SELECT target_page, count(*) FROM indexed_array_item
+                 WHERE owner = ?1 AND idx >= ?2 AND target_page IS NOT NULL
+                 GROUP BY target_page",
+            )
+            .map_err(sql_err)?;
+        record(meter, |counts| counts.aggregate_queries += 1);
+        measured(meter, &mut statement, |statement| {
             let targets = statement
                 .query_map(params![owner, length], |row| Ok((row.get(0)?, row.get(1)?)))
                 .map_err(sql_err)?;
             for target in targets {
                 let (page, count) = target.map_err(sql_err)?;
+                record(meter, |metrics| metrics.aggregate_items += u64::from(count));
                 remove_refs(tx, owner, page, count)?;
             }
-        }
+            Ok(())
+        })?;
         tx.execute(
             "DELETE FROM indexed_array_item WHERE owner = ?1 AND idx >= ?2",
             params![owner, length],
@@ -610,6 +737,7 @@ mod tests {
             let tx = conn.transaction().unwrap();
             apply_delta(
                 &tx,
+                &ReadMeter::default(),
                 &[],
                 &[ArrayImage {
                     owner: OWNER,
@@ -626,7 +754,7 @@ mod tests {
             let mut header = conn.prepare(HEADER_QUERY).unwrap();
             let mut point = conn.prepare(POINT_QUERY).unwrap();
             assert_eq!(
-                query_header(&mut header, OWNER).unwrap(),
+                query_header(&mut header, &ReadMeter::default(), OWNER).unwrap(),
                 Some(Header {
                     owner: OWNER,
                     length: u32::MAX,
@@ -635,7 +763,7 @@ mod tests {
                 }),
             );
             assert_eq!(
-                query_point(&mut point, OWNER, LAST).unwrap(),
+                query_point(&mut point, &ReadMeter::default(), OWNER, LAST).unwrap(),
                 Point::Present(Slot::integer(SELECTED)),
             );
             assert_eq!(header.get_status(StatementStatus::FullscanStep), 0);
@@ -687,24 +815,35 @@ mod tests {
         );
         assert!(plan[1].contains("SEARCH i USING PRIMARY KEY"), "{plan:?}");
         assert_eq!(
-            read_point(&conn, OWNER, 0).unwrap(),
+            read_point(&conn, &ReadMeter::default(), OWNER, 0).unwrap(),
             Point::Present(Slot::undefined())
         );
-        assert_eq!(read_point(&conn, OWNER, 1).unwrap(), Point::Hole);
         assert_eq!(
-            read_point(&conn, OWNER, u32::MAX).unwrap(),
+            read_point(&conn, &ReadMeter::default(), OWNER, 1).unwrap(),
+            Point::Hole
+        );
+        assert_eq!(
+            read_point(&conn, &ReadMeter::default(), OWNER, u32::MAX).unwrap(),
             Point::OutsideLength
         );
-        assert_eq!(read_point(&conn, 0, 0).unwrap(), Point::AbsentOwner);
+        assert_eq!(
+            read_point(&conn, &ReadMeter::default(), 0, 0).unwrap(),
+            Point::AbsentOwner
+        );
         assert!(matches!(
-            read_point(&conn, WRONG, 0),
+            read_point(&conn, &ReadMeter::default(), WRONG, 0),
             Err(StoreError::Snapshot(SnapshotError::Corrupt(
                 "indexed Array compact item shape"
             )))
         ));
-        assert_eq!(read_refs_by_page(&conn, OWNER).unwrap().len(), 4096);
+        assert_eq!(
+            read_refs_by_page(&conn, &ReadMeter::default(), OWNER)
+                .unwrap()
+                .len(),
+            4096
+        );
         assert!(matches!(
-            read_items(&conn, OWNER),
+            read_items(&conn, &ReadMeter::default(), OWNER),
             Err(StoreError::Snapshot(SnapshotError::Corrupt(
                 "indexed Array reference summary"
             )))
@@ -739,6 +878,7 @@ mod tests {
         let tx = conn.transaction().unwrap();
         apply_delta(
             &tx,
+            &ReadMeter::default(),
             &[],
             &[
                 ArrayImage {
@@ -758,9 +898,13 @@ mod tests {
 
         fn read(conn: &Connection) -> (Header, Vec<(u32, Slot)>, Vec<(u32, u32)>) {
             (
-                read_header(conn, 10).unwrap().unwrap(),
-                read_items(conn, 10).unwrap().unwrap(),
-                read_refs_by_page(conn, 10).unwrap(),
+                read_header(conn, &ReadMeter::default(), 10)
+                    .unwrap()
+                    .unwrap(),
+                read_items(conn, &ReadMeter::default(), 10)
+                    .unwrap()
+                    .unwrap(),
+                read_refs_by_page(conn, &ReadMeter::default(), 10).unwrap(),
             )
         }
         let before = read(&conn);
@@ -769,18 +913,18 @@ mod tests {
 
         let refused = (|| {
             let tx = conn.transaction().map_err(sql_err)?;
-            put_item(&tx, 10, 2, Slot::integer(13))?;
-            resize(&tx, 10, 3)?;
+            put_item(&tx, &ReadMeter::default(), 10, 2, Slot::integer(13))?;
+            resize(&tx, &ReadMeter::default(), 10, 3)?;
             delete_owner(&tx, 11)?;
             tx.execute("INSERT INTO meta VALUES ('test-publication', X'01')", [])
                 .map_err(sql_err)?;
-            put_item(&tx, 10, 3, reference(1024))?;
+            put_item(&tx, &ReadMeter::default(), 10, 3, reference(1024))?;
             tx.commit().map_err(sql_err)
         })();
         assert_eq!(refused, Err(corrupt("indexed Array item index")));
         assert_eq!(read(&conn), before);
         assert_eq!(
-            read_point(&conn, 11, 1).unwrap(),
+            read_point(&conn, &ReadMeter::default(), 11, 1).unwrap(),
             Point::Present(Slot::integer(91))
         );
         assert!(!conn
@@ -792,11 +936,11 @@ mod tests {
             .unwrap());
 
         let tx = conn.transaction().unwrap();
-        put_item(&tx, 10, 2, reference(1024)).unwrap();
-        resize(&tx, 10, 3).unwrap();
-        resize(&tx, 10, 99).unwrap();
-        put_item(&tx, 10, 5, reference(1026)).unwrap();
-        delete_item(&tx, 10, 2).unwrap();
+        put_item(&tx, &ReadMeter::default(), 10, 2, reference(1024)).unwrap();
+        resize(&tx, &ReadMeter::default(), 10, 3).unwrap();
+        resize(&tx, &ReadMeter::default(), 10, 99).unwrap();
+        put_item(&tx, &ReadMeter::default(), 10, 5, reference(1026)).unwrap();
+        delete_item(&tx, &ReadMeter::default(), 10, 2).unwrap();
         delete_owner(&tx, 11).unwrap();
         insert_owner(&tx, 11, 2).unwrap();
         tx.execute("INSERT INTO meta VALUES ('test-publication', X'02')", [])
@@ -813,7 +957,7 @@ mod tests {
         );
         assert_eq!(items, vec![(5, reference(1026))]);
         assert_eq!(targets, vec![(4, 1)]);
-        let directory = restore_headers(&conn).unwrap();
+        let directory = restore_headers(&conn, &ReadMeter::default()).unwrap();
         assert_eq!(
             directory,
             [
@@ -833,8 +977,14 @@ mod tests {
                 },
             ],
         );
-        assert_eq!(read_point(&conn, 10, 81).unwrap(), Point::Hole);
-        assert_eq!(read_point(&conn, 11, 1).unwrap(), Point::Hole);
+        assert_eq!(
+            read_point(&conn, &ReadMeter::default(), 10, 81).unwrap(),
+            Point::Hole
+        );
+        assert_eq!(
+            read_point(&conn, &ReadMeter::default(), 11, 1).unwrap(),
+            Point::Hole
+        );
         assert_eq!(
             conn.query_row(
                 "SELECT value FROM meta WHERE key = 'test-publication'",
@@ -866,7 +1016,7 @@ mod tests {
         let mut after = before.clone();
         after[0].items[0].1 = Slot::number(0.0);
         let tx = conn.transaction().unwrap();
-        apply_delta(&tx, &[], &before).unwrap();
+        apply_delta(&tx, &ReadMeter::default(), &[], &before).unwrap();
         tx.commit().unwrap();
 
         let total_changes = |conn: &Connection| {
@@ -875,20 +1025,23 @@ mod tests {
         };
         let changes = total_changes(&conn);
         let tx = conn.transaction().unwrap();
-        apply_delta(&tx, &before, &after).unwrap();
+        apply_delta(&tx, &ReadMeter::default(), &before, &after).unwrap();
         tx.commit().unwrap();
         assert_eq!(total_changes(&conn) - changes, 1);
-        let Point::Present(zero) = read_point(&conn, 11, 0).unwrap() else {
+        let Point::Present(zero) = read_point(&conn, &ReadMeter::default(), 11, 0).unwrap() else {
             panic!("expected changed zero value")
         };
         let Payload::Number(zero) = zero.value else {
             panic!("expected number")
         };
         assert_eq!(zero.to_bits(), 0);
-        let Point::Present(nan) = read_point(&conn, 11, 2).unwrap() else {
+        let Point::Present(nan) = read_point(&conn, &ReadMeter::default(), 11, 2).unwrap() else {
             panic!("expected unchanged NaN value")
         };
         assert!(nan.as_number().unwrap().is_nan());
-        assert_eq!(read_refs_by_page(&conn, 12).unwrap(), [(3, 1)]);
+        assert_eq!(
+            read_refs_by_page(&conn, &ReadMeter::default(), 12).unwrap(),
+            [(3, 1)]
+        );
     }
 }

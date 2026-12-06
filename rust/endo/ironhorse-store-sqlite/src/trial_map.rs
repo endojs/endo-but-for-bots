@@ -37,6 +37,7 @@ pub struct TrialReadCounts {
     pub full_scan_steps: u64,
     pub trace_rows: u64,
     pub header_rows: u64,
+    pub array: ArrayReadCounts,
     pub slot_records: u64,
     pub slot_pages: u64,
     pub slot_projection_rows: u64,
@@ -63,6 +64,24 @@ pub struct TrialReadCounts {
     /// Attempted mutable Map header and row payload, excluding SQL framing and control writes.
     pub mutable_write_payload_bytes: u64,
     pub logical_bytes: u64,
+}
+
+/// Ordinary Array projection SELECTs. Row counts include repeated reads.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ArrayReadCounts {
+    pub header_rows: u64,
+    pub reference_rows: u64,
+    pub item_rows: u64,
+    /// Logical widths of header, summary, and item columns returned to Rust.
+    pub logical_bytes: u64,
+    pub directory_queries: u64,
+    pub scalar_queries: u64,
+    pub owner_queries: u64,
+    pub aggregate_queries: u64,
+    /// Items matched by the truncation count and reference-grouping queries.
+    pub aggregate_items: u64,
+    pub vm_steps: u64,
+    pub full_scan_steps: u64,
 }
 
 /// Rows transferred to Rust. Widths describe logical column bytes, excluding
@@ -1126,7 +1145,7 @@ impl TrialDiagnostics<'_> {
         self.counts.set(measured);
     }
 
-    fn record_access(self, access: TrialReadAccess) {
+    pub(crate) fn record_access(self, access: TrialReadAccess) {
         let mut measured = self.counts.get();
         measured.logical_bytes += match access {
             TrialReadAccess::Header { bytes, .. } => {

@@ -80,6 +80,28 @@ fn read_atom(path: &Path, remaining: &mut usize) -> Vec<u8> {
     bytes
 }
 
+#[cfg(feature = "publication-test-hooks")]
+fn install_commit_exit_hook() {
+    if let Some(phase) = env::var_os("IH_COMBINED_COMMIT_EXIT") {
+        let hook: fn(bool) -> Result<(), ironhorse_snapshot::StoreError> = match phase.to_str() {
+            Some("before") => |committed| {
+                if !committed {
+                    std::process::exit(81);
+                }
+                Ok(())
+            },
+            Some("after") => |committed| {
+                if committed {
+                    std::process::exit(82);
+                }
+                Ok(())
+            },
+            _ => panic!("unknown commit hook"),
+        };
+        ironhorse_store_sqlite::set_publication_test_hook(hook);
+    }
+}
+
 fn delivery_limits(fuel: u64) -> DeliveryLimits {
     DeliveryLimits {
         fuel,
@@ -455,25 +477,7 @@ impl History<'_, '_> {
         session.set_cranks(ordinal as u64);
         #[cfg(feature = "publication-test-hooks")]
         if deliveries.len() == 2 {
-            if let Some(phase) = env::var_os("IH_COMBINED_COMMIT_EXIT") {
-                let hook: fn(bool) -> Result<(), ironhorse_snapshot::StoreError> =
-                    match phase.to_str() {
-                        Some("before") => |committed| {
-                            if !committed {
-                                std::process::exit(81);
-                            }
-                            Ok(())
-                        },
-                        Some("after") => |committed| {
-                            if committed {
-                                std::process::exit(82);
-                            }
-                            Ok(())
-                        },
-                        _ => panic!("unknown commit hook"),
-                    };
-                ironhorse_store_sqlite::set_publication_test_hook(hook);
-            }
+            install_commit_exit_hook();
         }
         checkpoint_publication_to_store(session, &self.signature, self.store.as_mut(), &request)
             .expect("publish combined delivery");

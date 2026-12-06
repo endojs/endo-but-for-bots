@@ -294,6 +294,11 @@ The commit-boundary runner enables the existing SQLite `publication-test-hooks` 
 only on its disposable writer. Both modes use the profile 5 meter and store identity.
 [Grouped restart and process exits](m5/grouped-restart.md)
 
+The [closure recovery check](m7/closure-recovery.md) also uses this writer feature.
+`IH_COMBINED_COMMIT_EXIT` selects the instant before or after SQLite COMMIT.
+`IH_CLOSURE_REFUSAL_FUEL` runs the closure observation with a short budget and exits after
+verifying the VM's fuel refusal. The ordinary fixture uses its funded delivery path.
+
 For the indexed child trial the compiler-free consumer selects `indexed` and supplies a
 second binding for the three [Map drivers](../fixtures/native-aot-indexed-child/inputs.json).
 The trial uses a fresh M6P1 SQLite history with its own profile digest.

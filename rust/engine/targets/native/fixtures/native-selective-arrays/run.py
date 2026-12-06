@@ -22,15 +22,19 @@ read_tables = closure["read_tables"]
 DRIVERS = (
     "arraySeed", "arrayObserve", "arrayTail", "arrayEdit", "arrayTruncate", "arrayGrow",
 )
-PHASE = re.compile(
-    r"array phase stage=([\w-]+) frontier=(\d+) owner=(\d+) selected=(\d+)"
-    r" cold=(\d+) cold_property=(\d+) cold_owner_records=(\d+) cold_property_records=(\d+)"
-    r" cold_pages=(\d+) array_bytes=(\d+) slot_records=(\d+) slot_pages=(\d+) logical_bytes=(\d+)"
-)
 PHASE_FIELDS = (
-    "stage", "frontier", "owner", "selected", "cold", "cold_property", "cold_owner_records",
+    "frontier", "owner", "selected", "cold", "cold_property", "cold_owner_records",
     "cold_property_records", "cold_pages", "array_bytes", "slot_records", "slot_pages",
     "logical_bytes",
+)
+PROJECTION_FIELDS = (
+    "array_header_rows", "array_reference_rows", "array_item_rows", "array_projection_bytes",
+    "array_directory_queries", "array_scalar_queries", "array_owner_queries",
+    "array_aggregate_queries", "array_aggregate_items", "array_vm_steps", "array_full_scan_steps",
+)
+PHASE = re.compile(
+    r"array phase stage=([\w-]+)"
+    + "".join(rf" {name}=(\d+)" for name in PHASE_FIELDS + PROJECTION_FIELDS)
 )
 ID_FIELDS = ("owner", "selected", "cold", "cold_property")
 PROJECTION_HEADER = re.compile(
@@ -47,13 +51,16 @@ def check_guest(rows, expected, begin):
 
 def trace(output, begin, end):
     phases = [
-        dict(zip(PHASE_FIELDS, (row[1], *map(int, row.groups()[1:]))))
+        {"stage": row[1], **dict(zip(PHASE_FIELDS + PROJECTION_FIELDS,
+                                     map(int, row.groups()[1:]), strict=True))}
         for row in map(PHASE.fullmatch, output.splitlines())
         if row
     ]
     expected = [(stage, begin) for stage in ("before-attach", "attach", "validate-attach")]
     for frontier in range(begin + 1, end + 1):
-        expected.extend((stage, frontier) for stage in ("delivery", "validate-delivery", "publish"))
+        expected.extend((stage, frontier) for stage in (
+            "delivery", "validate-delivery", "publish", "validate-publish",
+        ))
     expected.append(("release", end))
     assert [(phase["stage"], phase["frontier"]) for phase in phases] == expected
     identity = {field: phases[0][field] for field in ID_FIELDS}
@@ -117,6 +124,46 @@ def check_projection(output, frontier, identity, expected, stored):
             kind, target = "hole", 0
         wanted.append((frontier, index, kind, target))
     assert points == wanted, (points, wanted)
+
+
+def projection_inventory(database):
+    # Cross-check directory scans from a separate, read-only connection.
+    with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+        return conn.execute(
+            "SELECT (SELECT count(*) FROM indexed_array_header), "
+            "(SELECT count(*) FROM indexed_array_ref)"
+        ).fetchone()
+
+
+def check_projection_phases(phases, begin, inventory, array_bytes):
+    stage = {phase["stage"]: phase for phase in phases}
+    attach, delivery, publish = (stage[name] for name in ("attach", "delivery", "publish"))
+    assert (attach["array_header_rows"], attach["array_reference_rows"]) == inventory, attach
+    assert attach["array_directory_queries"] == 2 and attach["array_item_rows"] == 0, attach
+    assert attach["array_bytes"] == array_bytes, attach
+    assert attach["array_projection_bytes"] == 16 * inventory[0] + 12 * inventory[1], attach
+    assert delivery["array_directory_queries"] == publish["array_directory_queries"] == 0
+    assert delivery["array_full_scan_steps"] == publish["array_full_scan_steps"] == 0
+    assert delivery["array_bytes"] == 0, delivery
+    for name in ("validate-attach", "validate-delivery", "validate-publish", "release"):
+        assert all(stage[name][field] == 0 for field in PROJECTION_FIELDS), stage[name]
+
+    if begin in (0, 1):
+        seeks, item_reads = ((10, 4), (2, 2))[begin]
+        assert delivery["array_scalar_queries"] == delivery["array_header_rows"] == seeks
+        assert delivery["array_item_rows"] == item_reads, delivery
+        assert delivery["array_owner_queries"] == delivery["array_reference_rows"] == 0, delivery
+        assert delivery["array_projection_bytes"] == 4 * seeks + 20 * item_reads, delivery
+        assert 0 < delivery["array_vm_steps"] <= 24 * seeks, delivery
+        assert publish["array_item_rows"] == publish["array_reference_rows"] == 0, publish
+        assert publish["array_bytes"] == array_bytes, publish
+    elif begin in (2, 4, 6):
+        assert delivery["array_owner_queries"] == 2, delivery
+        assert delivery["array_reference_rows"] > 0 and delivery["array_item_rows"] > 0, delivery
+        if begin == 4:
+            assert publish["array_aggregate_queries"] == 2, publish
+            assert publish["array_aggregate_items"] == 6, publish
+            assert publish["array_item_rows"] == 0 and publish["array_bytes"] == array_bytes
 
 
 def check_delivery_refusal(consumer, db, atoms, combined, mode, begin, end):
@@ -204,9 +251,12 @@ def check_layout(directory, consumer, atoms, combined, binding, expected, layout
         )
     split = []
     for begin in range(end):
+        inventory = projection_inventory(db) if layout == "projection" else None
         rows, output = run(db, begin, begin + 1)
         current, phases = trace(output, begin, begin + 1)
         assert current == identity
+        if inventory is not None:
+            check_projection_phases(phases, begin, inventory, section_bytes)
         if layout == "indexed":
             attach = phases[1]
             assert attach["array_bytes"] == section_bytes, (attach, section_bytes)
