@@ -65,3 +65,57 @@ relink work require separate controls.
 
 The archived observation packet binds its inputs with the contract manifest SHA-256
 `2d24df02cef3e97172fe4d7989e48c7c900571e76052b64ab914cac01de43463`.
+
+## Ordinary startup and reset reserve
+
+The [eager restore measurements](../../targets/native/evidence/m3/README.md#restore-and-relink-work)
+counted one additional read of the framed small state during ordinary startup.
+Restore had already read and validated a frame for the same checkpoint.
+Use the exact byte length of that input frame for reserve accounting, including its
+framing and any bytes present only in its stored encoding.
+Bind the length to the successful restore of that checkpoint.
+An ordinary resume or reset that adopts a restored session must issue exactly one
+`read_small_state` call. This includes abort and a reset after a failed recovery.
+Fresh creation can price its bootstrap checkpoint with one read when no restore supplies
+a frame length. Each subsequent adoption takes its length from its own restore.
+
+Preserve the final publication head check in restore and the adapter's subsequent
+manifest read and heap-token check against the publication metadata before adoption.
+Propagate a final manifest read failure or a mismatched token through the existing store
+error path. A malformed or unreadable first frame must still fail restore.
+If recovery and the ensuing reset both fail, keep both errors and require a new resume
+before further delivery. A failed reset must never install its candidate session.
+During private replay, retain the head check before any heap body read and the existing
+reserve spend on each attempt, including failed attempts.
+Indexed attachment keeps its existing reads and geometry-based reserve.
+
+For each ordinary adoption, preserve the exact logical baseline reserve:
+
+```text
+encoded = 1 + chunk_len + slot_count * slot_width + 4 * free_len + frame_bytes
+reserve = 2 * encoded + arena_units + 2 * (transaction_bytes + 512)
+```
+
+Use the same manifest geometry, profile arena units, and committed transaction length as
+the existing price. Keep staged-prefix increments and guest execution receipts exact.
+The number of logical passes charged by this price stays fixed.
+
+### Startup and reset controls
+
+- Run the 0, 32 and 512 retained-closure histories on memory and reopened SQLite.
+  At ordinary resume and abort, count small-state calls and returned bytes around the
+  operation itself. Require one call and compare the returned frame length and reserve
+  with the prior frame length and an independently calculated price for that checkpoint.
+  Verify the durable head and frontier, pending outputs and the next guest observation.
+- At each fixture size and on both stores, test capacities one unit below, equal to and
+  one unit above the applicable reserve at both checks. The baseline check uses the
+  committed seed reserve before execution. The extended check uses the reserve after
+  tentative success of A. Verify the distinct capacity errors, unchanged committed data,
+  A's receipt when admitted, and exact reconstruction spend when A or B triggers replay.
+- Exercise a store double that fails or changes the manifest token after the restore's
+  final publication head check. Require ordinary adoption to fail even though the frame
+  was valid. Separately exercise a changed publication head before private replay and
+  count zero heap body reads for that replay attempt, separately from any ensuing reset.
+- Report backend calls and returned bytes separately from SQLite pager or disk traffic.
+  The archived observations establish the redundant read at startup; qualifying a
+  candidate requires measurements of the new path and the paired refusal boundaries.
