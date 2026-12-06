@@ -1,0 +1,21 @@
+{
+  "budget_whole": 45735,
+  "loop_iterations": 4096,
+  "failing_iteration": 1751,
+  "site": {
+    "entry": "child",
+    "pc": 518,
+    "kind": "backward-branch"
+  },
+  "dispatch_ordinal_min": 45653,
+  "dispatch_ordinal_max": 45655,
+  "last_settled_dispatch_ordinal_min": 45644,
+  "last_settled_dispatch_ordinal_max": 45646,
+  "attempted_raw_min": 2997632408,
+  "attempted_raw_max": 2997894552,
+  "last_settled_raw_min": 2997042584,
+  "last_settled_raw_max": 2997304728,
+  "settled_delta_raw": 589824,
+  "residual_raw_min": 5717400,
+  "residual_raw_max": 5848472
+}

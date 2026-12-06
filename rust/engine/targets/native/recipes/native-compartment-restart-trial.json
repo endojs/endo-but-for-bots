@@ -457,10 +457,14 @@
       "ironhorse-vm/src/interp/delivery.rs",
       "spec/registries/native-aot-staged-resume.md",
       "targets/native/fixtures/native-aot-combined-restart/run.py",
+      "targets/native/fixtures/native-aot-interior-meter/README.md",
+      "targets/native/fixtures/native-aot-interior-meter/SHA256SUMS",
       "targets/native/fixtures/native-aot-interior-meter/child.disasm",
       "targets/native/fixtures/native-aot-interior-meter/disasm.rs",
       "targets/native/fixtures/native-aot-interior-meter/expected.json",
       "targets/native/fixtures/native-aot-interior-meter/fulfill.disasm",
+      "targets/native/fixtures/native-aot-interior-meter/holdout.json",
+      "targets/native/fixtures/native-aot-interior-meter/holdout.py",
       "targets/native/fixtures/native-aot-interior-meter/oracle.py"
     ],
     "group_commit": [

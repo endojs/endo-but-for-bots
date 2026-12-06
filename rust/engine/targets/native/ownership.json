@@ -3441,6 +3441,24 @@
       ],
       "scope": "retained-review"
     },
+    "rust/engine/targets/native/fixtures/native-aot-interior-meter/README.md": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/fixtures/native-aot-interior-meter/SHA256SUMS": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "scope": "retained-review"
+    },
     "rust/engine/targets/native/fixtures/native-aot-interior-meter/child.disasm": {
       "owner": "IronHorse M5 review",
       "requirements": [
@@ -3469,6 +3487,24 @@
       "scope": "retained-review"
     },
     "rust/engine/targets/native/fixtures/native-aot-interior-meter/fulfill.disasm": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/fixtures/native-aot-interior-meter/holdout.json": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/fixtures/native-aot-interior-meter/holdout.py": {
       "owner": "IronHorse M5 review",
       "requirements": [
         "IH-RSM-FRAME-1",
