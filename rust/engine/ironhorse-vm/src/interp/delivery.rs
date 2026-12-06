@@ -16,12 +16,12 @@ const MAX_FUEL: u64 = u64::MAX >> 16;
 
 type StoreFaultCheck = fn(&(dyn std::any::Any + Send)) -> bool;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "deterministic-math"))]
 thread_local! {
     static DELIVERY_HOST_OWNER_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "deterministic-math"))]
 pub(super) fn take_delivery_host_owner_visits() -> usize {
     DELIVERY_HOST_OWNER_VISITS.with(|visits| visits.replace(0))
 }
@@ -535,7 +535,7 @@ impl Interp {
             return refuse(Halt::Refused("delivery:runtime-compiler"));
         }
         if self.host_function_owners.iter().any(|owner| {
-            #[cfg(test)]
+            #[cfg(all(test, feature = "deterministic-math"))]
             DELIVERY_HOST_OWNER_VISITS.with(|visits| visits.set(visits.get() + 1));
             self.functions.get(owner).is_some_and(|function| {
                 function.host.is_some() && !Self::is_delivery_emit_function(function)
