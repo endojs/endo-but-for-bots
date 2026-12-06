@@ -119,3 +119,66 @@ The number of logical passes charged by this price stays fixed.
 - Report backend calls and returned bytes separately from SQLite pager or disk traffic.
   The archived observations establish the redundant read at startup; qualifying a
   candidate requires measurements of the new path and the paired refusal boundaries.
+
+## Trial of repeated retained function body validation
+
+Measure whether ordinary eager restore can walk a retained bytecode body once per
+validation pass when many closures share that body. The closure seeds in the
+[archived restore comparison](../../targets/native/evidence/m3/README.md#restore-and-relink-work)
+retain instances of a single function expression. Count the distinct stored body ranges
+to confirm that sharing in the measured history.
+
+The ordinary `resume_store_core` route runs both checks. `store_to_image_at` calls
+`check_machine_image_bounds`, whose Functions roster gate walks each retained body.
+`image_to_interp` restores the side tables through `RestoreSession::restore_function_state`,
+which walks those bodies again while validating and installing the VM function rows.
+Both walkers currently collect referenced segment IDs to check dense use of the segment
+table. Each still walks the instructions of every function row with a body.
+Suspended cursor validation has a separate cache scoped to the current function owner
+and checks a different condition. Keep its checks and report its work separately.
+
+### Candidate and refusal controls
+
+- Within each validation pass, the candidate may reuse a completed instruction walk
+  only for the same segment entry and exact start and length in that pass's immutable
+  function state. Validate the segment index and checked end within the segment before
+  reuse. Two entries in the same segment table, two ranges with different endpoints,
+  and ranges that overlap or share an endpoint are independent. Start each pass and
+  each restore with empty validation state. Preserve both validation passes.
+- Keep every per-row check, including owner and captured environment, body/segment
+  presence, bound target, constructor and deleted metadata, and dense segment use.
+  Each body walk must still accept exactly the instruction sequence permitted under
+  the current range check, including the instruction ending at the declared boundary.
+  Keep existing check order and error categories. On an otherwise valid history, a
+  malformed body must fail restore even if the next input never calls it.
+- Cover shared valid bodies with distinct captures, distinct and nested ranges in one
+  segment, coincident offsets in different segments, a missing segment, arithmetic
+  overflow, a range past the segment, a malformed instruction, an instruction crossing
+  the range end, a bad later owner or capture using an already checked range, and a
+  bodyless bound row. Keep the existing suspended generator and async cursor controls.
+- Keep the ordinary eager reads and attach-time refusals for cold heap pages, chunk
+  extents, and side tables, as well as compatibility, signature, cost-table, publication
+  head and checkpoint gates. The lazy store APIs can defer corrupt arena row detection
+  until fault and still decode the small state eagerly. This trial measures duplicate
+  instruction decoding within eager restore. It leaves read selection, stored layout,
+  public entry points, and recovery pricing as they are.
+
+### Paired measurement
+
+Pin the eager baseline revision and run the candidate in disposable source archives.
+Use the frozen six memory and reopened SQLite cases and the same compiled inputs for
+the paired observations. Measure ordinary start, abort and private restore separately.
+Count function rows with a body, distinct range keys, and actual instruction visits for
+both validation passes. Also count any auxiliary validation entries and allocations.
+Require the candidate's repeated walks for one shared range to disappear while every
+row check still runs. For instructions, compare the actual visits to the sum across
+distinct ranges within each pass. Keep the distinct-body control to expose added cost
+when bodies cannot share a walk.
+
+Compare the A/B raw receipts, rollback and replay counts, exact reserve and spend,
+admission boundaries, committed metadata and pending output on both versions.
+In a separate observation, invoke the first and last retained closures after reopen and
+compare their captured values and receipts. Report existing backend row and byte counts
+beside instruction visits so a reduction in decoding cannot stand in for a read saving.
+Elapsed time is descriptive. A useful result needs measured savings on the shared-body
+history and an account of the additional work on distinct bodies before any rollout.
