@@ -1966,6 +1966,14 @@ impl HeapStore for SqliteHeapStore {
             .optional()
             .map_err(sql_err)?
             .ok_or(StoreError::MissingRow("free segment", seg))
+            .inspect(|bytes: &Vec<u8>| {
+                if self.trial_maps {
+                    self.record_trial_access(trial_map::TrialReadAccess::FreeSegment {
+                        segment: seg,
+                        bytes: bytes.len(),
+                    });
+                }
+            })
     }
 
     fn commit_verified(
@@ -2347,6 +2355,7 @@ impl SqliteHeapStore {
                     0,
                     batch.manifest.free_len,
                     batch.manifest.slot_count,
+                    &self.trial_counts,
                 )?;
                 if let Some(seed) = mutable_seed {
                     mutable_map::seed(&tx, seed, batch.manifest.slot_count, reference)?;
@@ -2390,6 +2399,7 @@ impl SqliteHeapStore {
                     stored.as_ref().map_or(0, |manifest| manifest.free_len),
                     batch.manifest.free_len,
                     batch.manifest.slot_count,
+                    &self.trial_counts,
                 )?;
                 if mutable && mutable_retired.is_none() {
                     let base = stored.as_ref().ok_or(StoreError::Empty)?;

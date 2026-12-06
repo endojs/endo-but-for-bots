@@ -46,6 +46,12 @@ pub struct TrialReadCounts {
     pub slot_kind_projections: u64,
     pub slot_record_update_attempts: u64,
     pub chunk_extents: u64,
+    pub free_segments_read: u64,
+    pub free_segment_bytes_read: u64,
+    /// SQL rows affected by completed membership synchronizations, including ones
+    /// whose enclosing checkpoint later rolls back.
+    pub free_membership_rows_inserted: u64,
+    pub free_membership_rows_deleted: u64,
     pub header_update_attempts: u64,
     pub entry_update_attempts: u64,
     pub owner_retire_attempts: u64,
@@ -105,6 +111,10 @@ pub enum TrialReadAccess {
     },
     ChunkExtent {
         extent: u32,
+        bytes: usize,
+    },
+    FreeSegment {
+        segment: u32,
         bytes: usize,
     },
 }
@@ -541,10 +551,13 @@ pub(crate) fn sync_free_slots(
     old_free_len: u32,
     free_len: u32,
     slot_count: u32,
+    counts: &Cell<TrialReadCounts>,
 ) -> Result<(), StoreError> {
     let segment_count = free_seg_count(free_len);
+    let mut deleted = 0;
+    let mut inserted = 0;
     if segment_count < free_seg_count(old_free_len) {
-        conn.execute(
+        deleted += conn.execute(
             "DELETE FROM trial_free_slot INDEXED BY trial_free_by_segment WHERE seg >= ?1",
             params![segment_count],
         )
@@ -559,15 +572,19 @@ pub(crate) fn sync_free_slots(
             )
             .map_err(sql_err)?;
         for (seg, _) in segments {
-            remove.execute(params![seg]).map_err(sql_err)?;
+            deleted += remove.execute(params![seg]).map_err(sql_err)?;
         }
         let mut put = conn
             .prepare_cached("INSERT INTO trial_free_slot (slot, seg) VALUES (?1, ?2)")
             .map_err(sql_err)?;
         for (seg, bytes) in segments {
-            put_free_segment(&mut put, *seg, bytes, slot_count)?;
+            inserted += put_free_segment(&mut put, *seg, bytes, slot_count)?;
         }
     }
+    let mut measured = counts.get();
+    measured.free_membership_rows_inserted += inserted as u64;
+    measured.free_membership_rows_deleted += deleted as u64;
+    counts.set(measured);
     Ok(())
 }
 
@@ -576,19 +593,20 @@ fn put_free_segment(
     seg: u32,
     bytes: &[u8],
     slot_count: u32,
-) -> Result<(), StoreError> {
+) -> Result<usize, StoreError> {
     let entries = bytes.chunks_exact(4);
     if !entries.remainder().is_empty() {
         return Err(bad_row());
     }
+    let mut inserted = 0;
     for entry in entries {
         let slot = u32::from_be_bytes(entry.try_into().map_err(|_| bad_row())?);
         if slot == 0 || slot >= slot_count {
             return Err(bad_row());
         }
-        put.execute(params![slot, seg]).map_err(sql_err)?;
+        inserted += put.execute(params![slot, seg]).map_err(sql_err)?;
     }
-    Ok(())
+    Ok(inserted)
 }
 
 pub(crate) fn record_write_attempt(
@@ -991,6 +1009,11 @@ impl TrialDiagnostics<'_> {
             }
             TrialReadAccess::ChunkExtent { bytes, .. } => {
                 measured.chunk_extents += 1;
+                bytes as u64
+            }
+            TrialReadAccess::FreeSegment { bytes, .. } => {
+                measured.free_segments_read += 1;
+                measured.free_segment_bytes_read += bytes as u64;
                 bytes as u64
             }
             TrialReadAccess::SmallSection { bytes, .. }
