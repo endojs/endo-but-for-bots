@@ -159,3 +159,36 @@ PigIron retained all 128 or 2,048 cycle `next` properties after its logical coll
 The row probe ran separately from the timed samples.
 
 [Raw row inspection](inspection.jsonl)
+
+## Matched controls at the same revision
+
+The [main run](current.csv.gz) closed and separately verified 248 sessions across both
+engines for counters, arithmetic, reads, replacements, collection, view writes and copies.
+The [repeat](repeat.csv.gz) verified another 96 sessions with a narrower size selection.
+Each case used up to four rounds.
+The [memory trial](memory.csv.gz) measured a median 0.472 ms on IronHorse and 4.992 ms on
+PigIron for warm 4,096-iteration arithmetic with reused bindings.
+With new bindings per iteration the corresponding medians were 0.490 and 16.382 ms.
+In the [collection cadence trial](gc-cadence.csv.gz), the median session with no explicit
+collection took 14.00 ms on IronHorse and 187.06 ms on PigIron.
+Collecting every fourth delivery brought those medians to 25.77 and 422.31 ms.
+The engines have different reclamation behavior.
+These loaded-machine samples do not establish release thresholds.
+
+Use the build and driver paths from the direct fixture commands above.
+The memory binary SHA-256 was
+`9c0486a51102123fc7614aaab94d5b55f33bb12b5ea2d63a6f0c82b51de61370`.
+The cadence binary SHA-256 was
+`c58e65727a3625611b26eaf231124a61e5ae0a1d8a5119b9cfad97fd66a7a016`.
+
+```sh
+python3 "$trial/run.py" "$bin" "$scratch/current.csv" --rounds 4 --recovery \
+  counter compute compute-reuse read replace gc view-write view-copy
+python3 "$trial/run.py" "$bin" "$scratch/repeat.csv" --rounds 4 \
+  --size 0 --size 4096 --size 32768 --recovery counter compute compute-reuse read replace
+python3 "$trial/memory.py" "$CARGO_TARGET_DIR/release/memory-vat-bench" "$scratch/memory.csv"
+python3 "$trial/gc_cadence.py" "$CARGO_TARGET_DIR/release/gc-cadence-vat-bench" "$scratch/gc-cadence.csv"
+python3 "$trial/summarize.py" "$scratch/current.csv"
+python3 "$trial/summarize.py" "$scratch/repeat.csv"
+python3 "$trial/summarize.py" "$scratch/memory.csv" --memory
+```
