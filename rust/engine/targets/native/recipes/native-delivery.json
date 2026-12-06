@@ -776,6 +776,10 @@
       "node": "native-delivery-accounting",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
     },
+    "IH-ARR-ATTR-1": {
+      "node": "native-array-item-attributes",
+      "pending": "Verify creation and replacement across publication and reopen with independent observations and adverse controls."
+    },
     "IH-DLV-EFFECT-1": {
       "delivery": [
         "prefix_rollback",

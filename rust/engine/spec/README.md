@@ -9,6 +9,7 @@ rust/engine/spec/specgraph trace IH-U8H-SEM-1
 rust/engine/spec/specgraph trace rust/engine/ironhorse-vm/src/interp/property/integrity.rs
 rust/engine/spec/specgraph impact IH-U8H-WORK-1 --json
 rust/engine/spec/specgraph trace IH-DLV-ROLLBACK-1
+rust/engine/spec/specgraph trace IH-ARR-ATTR-1
 rust/engine/spec/specgraph impact IH-ACC-RECEIPT-1 --json
 rust/engine/spec/specgraph holes --owner
 rust/engine/spec/specgraph holes --all
@@ -41,6 +42,11 @@ The [delivery recipe](../targets/native/recipes/native-delivery.json) selects na
 controls through the [integration gate](../targets/native/README.md).
 See the [trial evidence](../targets/native/evidence/m3/README.md) for the supported scope.
 
+The [ordinary Array item contract](nodes/native-array-item-attributes.md) covers indexed
+assignment, sort writeback and descriptor persistence in ordinary M3 and S1.
+Track its independent [witness gap](holes/native-array-item-attributes-witness.md) separately
+from sort accounting.
+
 ## M4 selective wake and durable Map
 
 Start with [the cold lookup](nodes/native-selective-wake.md) and
@@ -53,7 +59,7 @@ The numeric pilot tests a subset of the [full vectors](registries/native-map-vec
 ## Reading status
 
 The graph uses the [retained-code decision](decisions/retained-code-qualification.md).
-The retained hardening, delivery, publication and Map nodes have no generated Rust units.
+The retained hardening, delivery, publication, Array and Map nodes have no generated Rust units.
 The CLI reports them as missing, including when their integration tests pass.
 An explicit `check` for a unit without a generation exits unsuccessfully.
 Use the native target's integration gate only for the evidence its recipe names.

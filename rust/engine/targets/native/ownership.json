@@ -1319,6 +1319,7 @@
       "baseline_blob": "1f089fa04138045c8c002fa16da5c9e5f2b4593c",
       "owner": "ironhorse-vm",
       "requirements": [
+        "IH-ARR-ATTR-1",
         "IH-U8H-SEM-1",
         "IH-U8H-WORK-1"
       ]
