@@ -3367,6 +3367,35 @@ pub fn check_migration_baseline(
     Ok(())
 }
 
+struct ReferenceFreeChanges {
+    removed: HashSet<u32>,
+    inserted: HashSet<u32>,
+}
+
+impl ReferenceFreeChanges {
+    fn contains(&self, committed: &HashSet<u32>, slot: u32) -> bool {
+        self.inserted.contains(&slot)
+            || (!self.removed.contains(&slot) && committed.contains(&slot))
+    }
+
+    fn apply(self, committed: &mut HashSet<u32>) {
+        if self.removed.len() == committed.len() {
+            *committed = self.inserted;
+            return;
+        }
+        for slot in self.removed {
+            committed.remove(&slot);
+        }
+        committed.extend(self.inserted);
+    }
+}
+
+fn reference_free_segment_slots(bytes: &[u8]) -> impl Iterator<Item = u32> + '_ {
+    bytes
+        .chunks_exact(4)
+        .map(|entry| u32::from_be_bytes(entry.try_into().unwrap()))
+}
+
 /// The in-memory [`HeapStore`]: the reference semantics every backend
 /// must match, and the store the crate's own tests run against.
 #[derive(Default)]
@@ -3745,7 +3774,7 @@ impl HeapStore for MemoryStore {
         let empty_chunk_free_list =
             verified.has_no_reusable_chunks() && self.supports_slot_records();
         let batch = verified.batch();
-        let reference_free_slots = if self.reference_publication {
+        let reference_free_changes = if self.reference_publication {
             self.check_candidate_reference_rows(batch, seed, deltas)?
         } else {
             None
@@ -3781,8 +3810,8 @@ impl HeapStore for MemoryStore {
             batch.manifest.token,
             batch.manifest.chunk_len,
         ));
-        if let Some(free) = reference_free_slots {
-            self.reference_free_slots = free;
+        if let Some(changes) = reference_free_changes {
+            changes.apply(&mut self.reference_free_slots);
         }
         if let (Some(map), Some(rows)) = (&mut self.mutable_map, mutable_rows) {
             map.apply(seed, deltas, rows);
@@ -3919,9 +3948,8 @@ impl MemoryStore {
         batch: &CheckpointBatch,
         seed: Option<&MutableMapSeed>,
         deltas: &[mutable_map::Delta],
-    ) -> Result<Option<HashSet<u32>>, StoreError> {
-        let free = self.candidate_reference_free_slots(batch)?;
-        let free_view = free.as_ref().unwrap_or(&self.reference_free_slots);
+    ) -> Result<Option<ReferenceFreeChanges>, StoreError> {
+        let free = self.candidate_reference_free_changes(batch)?;
         let dirty: HashMap<_, _> = batch.slot_pages.iter().map(|(p, b)| (*p, b)).collect();
         let rows = seed
             .into_iter()
@@ -3931,7 +3959,10 @@ impl MemoryStore {
             crate::mutable_map::check_reference_locators(row, |index| {
                 let page = index / SLOTS_PER_PAGE;
                 index < batch.manifest.slot_count
-                    && !free_view.contains(&index)
+                    && !free.as_ref().map_or_else(
+                        || self.reference_free_slots.contains(&index),
+                        |changes| changes.contains(&self.reference_free_slots, index),
+                    )
                     && Self::reference_slot_is_instance(
                         index,
                         dirty
@@ -3945,41 +3976,51 @@ impl MemoryStore {
         Ok(free)
     }
 
-    fn candidate_reference_free_slots(
+    /// Build a membership overlay from the verified batch. The unchanged
+    /// packed segments already agree with the committed projection.
+    fn candidate_reference_free_changes(
         &self,
         batch: &CheckpointBatch,
-    ) -> Result<Option<HashSet<u32>>, StoreError> {
-        if batch.free_segs.is_empty()
-            && self
-                .manifest
-                .as_ref()
-                .is_some_and(|m| m.free_len == batch.manifest.free_len)
-        {
+    ) -> Result<Option<ReferenceFreeChanges>, StoreError> {
+        let old_len = self.manifest.as_ref().map_or(0, |m| m.free_len);
+        let new_len = batch.manifest.free_len;
+        if batch.free_segs.is_empty() && old_len == new_len {
             return Ok(None);
         }
-        let dirty: HashMap<_, _> = batch.free_segs.iter().map(|(s, b)| (*s, b)).collect();
-        let mut free = HashSet::with_capacity(batch.manifest.free_len as usize);
-        for seg in 0..free_seg_count(batch.manifest.free_len) {
-            let bytes = dirty
-                .get(&seg)
-                .copied()
-                .or_else(|| self.free_segs.get(&seg))
-                .ok_or(StoreError::MissingRow("free segment", seg))?;
-            if bytes.len() != free_seg_len(batch.manifest.free_len, seg) * 4 {
-                return Err(reject_batch(StoreError::RowLength {
-                    kind: "free segment",
-                    index: seg,
-                    expected: free_seg_len(batch.manifest.free_len, seg) * 4,
-                    found: bytes.len(),
-                }));
-            }
-            free.extend(
-                bytes
-                    .chunks_exact(4)
-                    .map(|c| u32::from_be_bytes(c.try_into().unwrap())),
-            );
+
+        let old_count = free_seg_count(old_len);
+        let dropped_segments = free_seg_count(new_len)..old_count;
+        let replaced_segments = batch
+            .free_segs
+            .iter()
+            .map(|(segment, _)| *segment)
+            .filter(|segment| *segment < old_count);
+        let mut removed = HashSet::new();
+        for segment in dropped_segments.chain(replaced_segments) {
+            let bytes = self
+                .free_segs
+                .get(&segment)
+                .ok_or(StoreError::MissingRow("free segment", segment))?;
+            removed.extend(reference_free_segment_slots(bytes));
         }
-        Ok(Some(free))
+
+        // Remove the old memberships of all changed segments before
+        // checking any replacement. An ID can move between segments.
+        let mut inserted = HashSet::new();
+        for (_, bytes) in &batch.free_segs {
+            for slot in reference_free_segment_slots(bytes) {
+                if slot == 0
+                    || slot >= batch.manifest.slot_count
+                    || (self.reference_free_slots.contains(&slot) && !removed.contains(&slot))
+                    || !inserted.insert(slot)
+                {
+                    return Err(reject_batch(StoreError::Snapshot(SnapshotError::Corrupt(
+                        "invalid reference free-slot membership",
+                    ))));
+                }
+            }
+        }
+        Ok(Some(ReferenceFreeChanges { removed, inserted }))
     }
 
     fn apply_verified(&mut self, batch: &CheckpointBatch) -> Result<(), StoreError> {
@@ -6486,6 +6527,87 @@ mod tests {
                 small_bytes_written: batch.small.len()
                     - 4 * crate::store_sections::SMALL_SECTION_COUNT,
             }
+        );
+    }
+
+    #[test]
+    fn memory_reference_free_changes_replace_only_touched_memberships() {
+        // Exercise the checkpoint helper beneath policy admission. The
+        // legacy catalog still limits indexed histories to one segment.
+        let width = FREE_SEG_ENTRIES as usize;
+        let mut image = ran_image();
+        let first = image.slots.len() as u32;
+        let count = 2 * FREE_SEG_ENTRIES + 2;
+        image.slots.extend((0..count).map(|_| Slot::undefined()));
+        image.slot_free = (first..first + count).collect();
+        let first_batch = image_to_batch_unchecked(&image, 1, CommitToken::ZERO);
+        let mut store = MemoryStore::new();
+        let seed = store
+            .candidate_reference_free_changes(&first_batch)
+            .unwrap()
+            .unwrap();
+        store.commit(&first_batch).unwrap();
+        seed.apply(&mut store.reference_free_slots);
+
+        image.slot_free.swap(0, width);
+        let mut swap = image_to_batch_unchecked(&image, 2, first_batch.manifest.token);
+        swap.free_segs.truncate(2);
+        let changes = store
+            .candidate_reference_free_changes(&swap)
+            .unwrap()
+            .unwrap();
+        assert_eq!(changes.removed.len(), 2 * width);
+        assert_eq!(changes.inserted, changes.removed);
+        store.commit(&swap).unwrap();
+        changes.apply(&mut store.reference_free_slots);
+        assert_eq!(
+            read_free_list(&store, &store.manifest().unwrap()).unwrap(),
+            image.slot_free
+        );
+
+        let before = store.reference_free_slots.clone();
+        let from_tail = *image.slot_free.last().unwrap();
+        let old_slot = image.slot_free[width];
+        image.slot_free.truncate(width + 1);
+        image.slot_free[width] = image.slot_free[0];
+        let mut duplicate = image_to_batch_unchecked(&image, 3, swap.manifest.token);
+        duplicate.free_segs.remove(0);
+        assert!(matches!(
+            store.candidate_reference_free_changes(&duplicate),
+            Err(StoreError::BatchRejected(error))
+                if matches!(*error, StoreError::Snapshot(SnapshotError::Corrupt(
+                    "invalid reference free-slot membership"
+                )))
+        ));
+        assert_eq!(store.reference_free_slots, before);
+        assert_eq!(store.manifest().unwrap(), swap.manifest);
+
+        image.slot_free[width] = from_tail;
+        let mut shrink = image_to_batch_unchecked(&image, 3, swap.manifest.token);
+        shrink.free_segs.remove(0);
+        // An unchanged segment's membership comes from the committed
+        // index. Removing its packed row briefly would fail a rebuild.
+        let untouched = store.free_segs.remove(&0).unwrap();
+        let changes = store
+            .candidate_reference_free_changes(&shrink)
+            .unwrap()
+            .unwrap();
+        store.free_segs.insert(0, untouched);
+        assert_eq!(changes.removed.len(), width + 2);
+        assert_eq!(changes.inserted, HashSet::from([from_tail]));
+        assert!(!changes.contains(&before, old_slot));
+        assert!(changes.contains(&before, from_tail));
+        assert!(changes.contains(&before, image.slot_free[0]));
+        assert_eq!(store.reference_free_slots, before);
+        store.commit(&shrink).unwrap();
+        changes.apply(&mut store.reference_free_slots);
+        assert_eq!(
+            store.reference_free_slots,
+            image.slot_free.iter().copied().collect()
+        );
+        assert_eq!(
+            read_free_list(&store, &store.manifest().unwrap()).unwrap(),
+            image.slot_free
         );
     }
 

@@ -1137,3 +1137,7 @@ impl SqliteHeapStore {
         Ok(count)
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/fixtures/free_membership.rs"]
+mod free_membership_tests;
