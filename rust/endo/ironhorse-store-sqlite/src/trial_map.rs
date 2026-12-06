@@ -140,6 +140,7 @@ pub(crate) fn has_layout(conn: &Connection) -> Result<bool, StoreError> {
 
 const MAP_KEY_INDEX: &str = "CREATE UNIQUE INDEX trial_map_by_key ON trial_map_row (owner, key)";
 const FREE_SEGMENT_INDEX: &str = "CREATE INDEX trial_free_by_segment ON trial_free_slot (seg)";
+const TRIAL_FIXTURE_SCHEMA: u32 = 38;
 
 pub(crate) fn check_index_definition(
     conn: &Connection,
@@ -161,18 +162,25 @@ pub(crate) fn check_index_definition(
     Ok(())
 }
 
-pub(crate) fn check_format(
+pub(crate) fn check_fixture_format(
     conn: &Connection,
     manifest: &StoreManifest,
-    signature: &Signature,
-    paired_publication: bool,
 ) -> Result<(), StoreError> {
-    ironhorse_snapshot::store::check_open_gates(manifest, signature)?;
-    if manifest.store_schema != 38 {
+    ironhorse_snapshot::store::check_open_gates(manifest, &trial_signature())?;
+    if manifest.store_schema != TRIAL_FIXTURE_SCHEMA {
         return Err(StoreError::Unsupported(
             "unexpected native Map fixture envelope",
         ));
     }
+    check_layout(conn, manifest, false)
+}
+
+/// Shared physical layout check after admission to the caller's envelope.
+pub(crate) fn check_layout(
+    conn: &Connection,
+    manifest: &StoreManifest,
+    paired_publication: bool,
+) -> Result<(), StoreError> {
     let table_count: i64 = conn
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table'
@@ -1184,7 +1192,7 @@ impl SqliteHeapStore {
             ));
         }
         let mut manifest = self.manifest()?;
-        if manifest.store_schema != 38 {
+        if manifest.store_schema != TRIAL_FIXTURE_SCHEMA {
             return Err(StoreError::Unsupported(
                 "conversion requires an ordinary v38 fixture",
             ));

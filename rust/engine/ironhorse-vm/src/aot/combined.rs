@@ -1,7 +1,7 @@
 //! The disposable combined strict Script profile and checked await table.
 use super::{
-    compiler_symbol_count, digest_source, rooted, AuthorizedScript, Refusal, VerificationUsage,
-    VerifiedScript, MAX_VERIFIER_SCRATCH, MAX_VERIFIER_WORK,
+    compiler_symbol_count, digest_source, parse_symbols_checked, rooted, AuthorizedScript, Refusal,
+    VerificationUsage, VerifiedScript, MAX_VERIFIER_SCRATCH, MAX_VERIFIER_WORK,
 };
 
 pub const COMBINED_PROFILE: u16 = 5;
@@ -94,6 +94,29 @@ impl AuthorizedCombinedScript<'_, '_> {
         catalog: std::rc::Rc<super::NativeChildCatalog>,
     ) -> Result<crate::DeliveryOutcome, crate::DeliveryError> {
         self.deliver_to_child_history(vm, limits, control, catalog)
+    }
+
+    /// Execute this authorized Script under the store owner's backing authority.
+    /// The indexed session supplies its typed storage-fault predicate for relink
+    /// and delivery and discards the provisional machine after a fault.
+    pub fn run_indexed_child_delivery(
+        &self,
+        vm: &mut crate::Interp,
+        authority: &crate::BackingCommitAuthority,
+        limits: crate::DeliveryLimits,
+        control: crate::DeliveryControl,
+        catalog: std::rc::Rc<super::NativeChildCatalog>,
+        store_fault: fn(&(dyn std::any::Any + Send)) -> bool,
+    ) -> Result<crate::DeliveryOutcome, crate::DeliveryError> {
+        let names = parse_symbols_checked(self.0.symbols).expect("verified symbol atom");
+        vm.run_indexed_native_child_delivery(
+            authority,
+            (self.0.code, &names),
+            limits,
+            control,
+            catalog,
+            store_fault,
+        )
     }
 }
 

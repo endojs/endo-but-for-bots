@@ -293,6 +293,12 @@ The commit-boundary runner enables the existing SQLite `publication-test-hooks` 
 only on its disposable writer. Both modes use the profile 5 meter and store identity.
 [Grouped restart and process exits](m5/grouped-restart.md)
 
+For the indexed child trial the compiler-free consumer selects `indexed` and supplies a
+second binding for the three [Map drivers](../fixtures/native-aot-indexed-child/inputs.json).
+The trial uses a fresh M6P1 SQLite history with its own profile digest.
+The offline numeric Map conversion remains tied to its historical schema 38 reader.
+[Indexed child contract](../../../spec/registries/native-aot-indexed-child.md)
+
 ## Observation and build tooling
 
 - `668b5b173`, `d9c6162f3`, `6a52af6b3` and `a6b0e7d0e` establish

@@ -923,6 +923,39 @@ impl StoreSession {
         })
     }
 
+    /// Run an authorized child delivery on the attached publication history.
+    /// After a store fault or a guest delivery error other than
+    /// `DeliveryError::UnchangedAdmission`, restore the committed head before retrying.
+    pub fn run_indexed_child_delivery(
+        &mut self,
+        script: &ironhorse_vm::aot::AuthorizedCombinedScript<'_, '_>,
+        limits: ironhorse_vm::DeliveryLimits,
+        control: ironhorse_vm::DeliveryControl,
+        catalog: std::rc::Rc<ironhorse_vm::aot::NativeChildCatalog>,
+    ) -> Result<Result<ironhorse_vm::DeliveryOutcome, ironhorse_vm::DeliveryError>, StoreError>
+    {
+        let Some(authority) = self
+            .tracking
+            .backing_authority
+            .as_ref()
+            .filter(|_| self.tracking.indexed_publication)
+        else {
+            return Err(StoreError::Unsupported(
+                "indexed publication session required",
+            ));
+        };
+        catch_store_fault(|| {
+            Ok(script.run_indexed_child_delivery(
+                &mut self.interp,
+                authority,
+                limits,
+                control,
+                catalog,
+                |payload| payload.is::<StoreFault>(),
+            ))
+        })
+    }
+
     /// Stage an exact collection at the committed head of a collection trial.
     /// The caller must discard and reattach the session after a failed collection.
     pub fn run_indexed_collection(

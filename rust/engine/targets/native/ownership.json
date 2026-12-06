@@ -265,7 +265,17 @@
         "IH-AOT-VERIFY-1",
         "IH-RSM-FRAME-1",
         "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
         "IH-RSM-JOBS-1"
+      ]
+    },
+    "rust/endo/ironhorse-store-sqlite/src/bin/ih_aot_combined_restart/indexed.rs": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1"
       ]
     },
     "rust/endo/ironhorse-store-sqlite/src/bin/ih_aot_rooted_restart.rs": {
@@ -374,6 +384,7 @@
       "owner": "ironhorse-store-sqlite",
       "requirements": [
         "IH-ACC-PROFILE-1",
+        "IH-AOT-RESTORE-1",
         "IH-DLV-ROLLBACK-1",
         "IH-MAP-EDIT-1",
         "IH-MAP-FORMAT-1",
@@ -383,6 +394,9 @@
         "IH-MAP-TRACE-1",
         "IH-PUB-ATOMIC-1",
         "IH-PUB-RECONCILE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
         "IH-WAKE-ACCOUNTING-1",
         "IH-WAKE-POINT-1",
         "IH-WAKE-QUIET-1"
@@ -2102,10 +2116,14 @@
       "scope": "retained-review",
       "owner": "native workflow",
       "requirements": [
+        "IH-AOT-RESTORE-1",
         "IH-MAP-FORMAT-1",
         "IH-MAP-PUBLISH-1",
         "IH-PUB-ATOMIC-1",
         "IH-PUB-OUTBOX-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
         "IH-WAKE-RELEASE-1"
       ]
     },
@@ -2121,6 +2139,7 @@
       "owner": "M4P2 point publication",
       "requirements": [
         "IH-ACC-PROFILE-1",
+        "IH-AOT-RESTORE-1",
         "IH-DLV-ROLLBACK-1",
         "IH-MAP-EDIT-1",
         "IH-MAP-FORMAT-1",
@@ -2130,6 +2149,9 @@
         "IH-PUB-ATOMIC-1",
         "IH-PUB-RECONCILE-1",
         "IH-RECLAIM-ATOMIC-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
         "IH-WAKE-ACCOUNTING-1",
         "IH-WAKE-POINT-1"
       ]
@@ -3210,6 +3232,16 @@
       ],
       "scope": "retained-review"
     },
+    "rust/engine/targets/native/evidence/m5/indexed-child.md": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1"
+      ],
+      "scope": "retained-review"
+    },
     "rust/engine/targets/native/fixtures/native-aot-child-delivery/SHA256SUMS": {
       "owner": "IronHorse M5 review",
       "requirements": [
@@ -3460,7 +3492,8 @@
         "IH-AOT-RESTORE-1",
         "IH-AOT-VERIFY-1",
         "IH-RSM-FRAME-1",
-        "IH-RSM-FUEL-1"
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1"
       ],
       "scope": "retained-review"
     },
@@ -3491,11 +3524,22 @@
         "IH-AOT-VERIFY-1",
         "IH-RSM-FRAME-1",
         "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
         "IH-RSM-JOBS-1"
       ],
       "scope": "retained-review"
     },
     "rust/engine/targets/native/fixtures/native-aot-indexed-child/inputs.json": {
+      "owner": "IronHorse M5 review",
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FRAME-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1"
+      ],
+      "scope": "retained-review"
+    },
+    "rust/engine/targets/native/fixtures/native-aot-indexed-child/run.py": {
       "owner": "IronHorse M5 review",
       "requirements": [
         "IH-AOT-RESTORE-1",

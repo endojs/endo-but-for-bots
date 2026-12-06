@@ -642,6 +642,35 @@ impl Interp {
         )
     }
 
+    /// Link and run an authorized root Script under the indexed child schedule.
+    pub(crate) fn run_indexed_native_child_delivery(
+        &mut self,
+        authority: &crate::BackingCommitAuthority,
+        (bytecode, names): (&[u8], &[SymbolName]),
+        limits: DeliveryLimits,
+        control: DeliveryControl,
+        catalog: Rc<NativeChildCatalog>,
+        store_fault: StoreFaultCheck,
+    ) -> Result<DeliveryOutcome, DeliveryError> {
+        if self.slots.slot_record_residency().is_none()
+            || self.check_backing_authority(authority).is_err()
+        {
+            return Err(DeliveryError::UnchangedAdmission(Halt::Refused(
+                "delivery:attached-backing",
+            )));
+        }
+        self.validate_native_child_history(&catalog)
+            .map_err(DeliveryError::UnchangedAdmission)?;
+        let code = self.relink_native_delivery_core(bytecode, names, Some(store_fault))?;
+        self.run_native_delivery_core(
+            DeliveryEntry::ChildScript(code.into(), catalog),
+            limits,
+            control,
+            Some(store_fault),
+            DeliverySchedule::NativeChild,
+        )
+    }
+
     /// Invoke pending finalization callbacks and their jobs under the native
     /// delivery meter. The consumer owns the provisional outcome and rollback.
     pub fn run_indexed_native_notification(

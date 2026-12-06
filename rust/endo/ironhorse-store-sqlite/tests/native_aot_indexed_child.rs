@@ -9,7 +9,8 @@ use ironhorse_compile::{aot_producer::envelope, compile_atoms_units_with_meter, 
 use ironhorse_snapshot::{
     machine::{bootstrap_mutable_publication, resume_paired_indexed_publication_at},
     publication::PublicationProfile,
-    store::{HeapStore, MemoryStore, StoreError},
+    store::{HeapStore, MemoryStore, STORE_SCHEMA_VERSION},
+    Signature, Version,
 };
 use ironhorse_store_sqlite::{collection_publication_signature, SqliteHeapStore};
 use ironhorse_vm::{
@@ -142,17 +143,16 @@ fn initialize(
     machine
 }
 
-fn check_record_backed_memory(
-    mut store: MemoryStore,
+fn check_record_backed<S: HeapStore + 'static>(
+    store: S,
     profile: PublicationProfile,
+    signature: &Signature,
     catalog: Rc<NativeChildCatalog>,
-    bootstrap: &AuthorizedCombinedScript<'_, '_>,
     observe: &AuthorizedCombinedScript<'_, '_>,
 ) {
-    let signature = collection_publication_signature(profile);
-    let machine = initialize(&catalog, bootstrap, observe);
-    bootstrap_mutable_publication(machine, &signature, &mut store, profile, b"").unwrap();
     let manifest = store.manifest().unwrap();
+    assert_eq!(manifest.store_schema, STORE_SCHEMA_VERSION);
+    assert_eq!(manifest.version, Version::current());
     let sections = store.small_section_hashes().unwrap();
     let predecessor = store.read_publication(profile).unwrap();
     let directory = store.mutable_map_directory().unwrap();
@@ -162,7 +162,7 @@ fn check_record_backed_memory(
 
     let store = Rc::new(RefCell::new(store));
     let mut session =
-        resume_paired_indexed_publication_at(store.clone(), &signature, &predecessor.metadata)
+        resume_paired_indexed_publication_at(store.clone(), signature, &predecessor.metadata)
             .unwrap();
     session
         .machine()
@@ -193,7 +193,7 @@ fn check_record_backed_memory(
 
     let store = Rc::new(RefCell::new(store));
     let restored =
-        resume_paired_indexed_publication_at(store, &signature, &predecessor.metadata).unwrap();
+        resume_paired_indexed_publication_at(store, signature, &predecessor.metadata).unwrap();
     let machine = restored.machine();
     machine.validate_native_child_history(&catalog).unwrap();
     assert_eq!(machine.native_delivery_emit_tag(), Some(TAG));
@@ -240,6 +240,8 @@ fn authorized_child_delivery_stops_at_the_indexed_backing_boundary() {
     let observe = root("observe");
     let mut profile = Sha256::new();
     profile.update(b"ironhorse:verified-indexed-child-baseline:v1\0");
+    profile.update(&Version::current().encode());
+    profile.update(&STORE_SCHEMA_VERSION.to_be_bytes());
     profile.update(&Interp::boot_fingerprint());
     profile.update(&ironhorse_vm::cost_table::digest());
     profile.update(ironhorse_vm::MATH_PROVIDER.as_bytes());
@@ -256,45 +258,21 @@ fn authorized_child_delivery_stops_at_the_indexed_backing_boundary() {
     let bootstrap = bootstrap.authorize(&bootstrap_artifact);
     let observe = observe.authorize(&observe_artifact);
 
-    check_record_backed_memory(
-        MemoryStore::new_collection_publication(),
-        profile,
-        catalog.clone(),
-        &bootstrap,
-        &observe,
-    );
+    let signature = collection_publication_signature(profile);
+    let mut memory = MemoryStore::new_collection_publication();
+    let machine = initialize(&catalog, &bootstrap, &observe);
+    bootstrap_mutable_publication(machine, &signature, &mut memory, profile, b"").unwrap();
+    check_record_backed(memory, profile, &signature, catalog.clone(), &observe);
 
     let directory = common::TempDir::new("native-aot-indexed-child");
     let path = directory.join("history.sqlite");
     let mut store =
         SqliteHeapStore::create_reclaiming_collection_publication(&path, profile).unwrap();
     let machine = initialize(&catalog, &bootstrap, &observe);
-    let signature = collection_publication_signature(profile);
-    let failed = bootstrap_mutable_publication(machine, &signature, &mut store, profile, b"");
-    assert!(
-        matches!(
-            failed,
-            Err(StoreError::Unsupported(
-                "unexpected indexed publication envelope"
-            ))
-        ),
-        "{failed:?}"
-    );
-    assert!(matches!(store.manifest(), Err(StoreError::Empty)));
-    let counts = store.trial_read_counts();
-    assert_eq!(
-        (counts.header_rows, counts.key_reads, counts.rows),
-        (0, 0, 0)
-    );
+    bootstrap_mutable_publication(machine, &signature, &mut store, profile, b"").unwrap();
+    let manifest = store.manifest().unwrap();
     store.close().unwrap();
-    let reopened = SqliteHeapStore::open_reclaiming_collection_publication(&path, profile);
-    assert!(
-        matches!(
-            reopened,
-            Err(StoreError::Unsupported(
-                "incompatible indexed publication open mode"
-            ))
-        ),
-        "{reopened:?}"
-    );
+    let reopened = SqliteHeapStore::open_reclaiming_collection_publication(&path, profile).unwrap();
+    assert_eq!(reopened.manifest().unwrap(), manifest);
+    check_record_backed(reopened, profile, &signature, catalog, &observe);
 }

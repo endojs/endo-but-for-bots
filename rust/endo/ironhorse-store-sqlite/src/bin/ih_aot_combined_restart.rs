@@ -5,7 +5,9 @@ use ironhorse_snapshot::{
         begin_publication_store_session, checkpoint_publication_to_store, resume_publication_at,
         StoreSession,
     },
-    publication::{Effect, PublicationProfile, PublicationRequest, Reconciliation},
+    publication::{
+        Effect, PublicationProfile, PublicationRequest, PublicationSnapshot, Reconciliation,
+    },
     store::{HeapStore, MemoryStore},
     Signature,
 };
@@ -28,6 +30,9 @@ use std::{
     path::Path,
     rc::Rc,
 };
+
+#[path = "ih_aot_combined_restart/indexed.rs"]
+mod indexed;
 
 const MAPPED: [&str; 2] = ["child", "homeProbe"];
 const DRIVERS: [&str; 7] = [
@@ -81,6 +86,14 @@ fn ceilings(machine: &mut Interp) {
     machine.set_chunk_ceiling(CHUNKS).unwrap();
 }
 
+fn fresh_machine(catalog: &NativeChildCatalog) -> Interp {
+    let mut machine = Interp::new_native_child_delivery();
+    ceilings(&mut machine);
+    machine.install_native_child_delivery_emit(TAG).unwrap();
+    machine.initialize_native_child_history(catalog).unwrap();
+    machine
+}
+
 fn edge(machine: &Interp, owner: SlotIndex, name: &str) -> SlotIndex {
     match machine.snapshot_own_data_property(owner, name) {
         Some(Slot {
@@ -92,9 +105,9 @@ fn edge(machine: &Interp, owner: SlotIndex, name: &str) -> SlotIndex {
     }
 }
 
-fn bindings(directory: &Path, trusted_digest: &str, wires: &[Vec<u8>]) -> Vec<Vec<u16>> {
+fn bindings(path: &Path, trusted_digest: &str, wires: &[Vec<u8>]) -> Vec<Vec<u16>> {
     let mut budget = MAX_ARTIFACT_BYTES;
-    let bytes = read_atom(&directory.join("bindings.bin"), &mut budget);
+    let bytes = read_atom(path, &mut budget);
     assert_eq!(
         hex(&digest(&bytes)),
         trusted_digest,
@@ -252,6 +265,94 @@ fn phase_transaction(
     transaction
 }
 
+type Delivery<'a> = (&'a str, &'a [u8; 32], &'a DeliveryOutcome);
+
+fn publication_request(
+    before: &PublicationSnapshot,
+    profile: PublicationProfile,
+    first: usize,
+    deliveries: &[Delivery<'_>],
+    transaction: Vec<u8>,
+) -> PublicationRequest {
+    assert_eq!(before.frontier + 1, first as u64);
+    let ordinal = first + deliveries.len() - 1;
+    let mut input_bytes = Vec::new();
+    let mut effects = Vec::new();
+    for (offset, (_, artifact, outcome)) in deliveries.iter().enumerate() {
+        assert_eq!(outcome.completion, DeliveryCompletion::Return);
+        input_bytes.push(u8::try_from(first + offset).unwrap());
+        input_bytes.extend_from_slice(*artifact);
+        effects.extend(outcome.outputs.iter().map(|row| {
+            assert_eq!(row.tag, TAG);
+            Effect {
+                tag: row.tag,
+                bytes: row.bytes.clone(),
+            }
+        }));
+    }
+    PublicationRequest {
+        expected: before.head,
+        profile,
+        id: [u8::try_from(ordinal).unwrap(); 16],
+        input_count: deliveries.len() as u64,
+        input_digest: digest(&input_bytes),
+        effects,
+        transaction,
+    }
+}
+
+fn report_publication(
+    store: &dyn HeapStore,
+    before: &PublicationSnapshot,
+    after: &PublicationSnapshot,
+    request: &PublicationRequest,
+    first: usize,
+    deliveries: &[Delivery<'_>],
+) {
+    let ordinal = first + deliveries.len() - 1;
+    assert_eq!(after.frontier, ordinal as u64);
+    assert_eq!(after.head.revision, before.head.revision + 1);
+    assert_ne!(after.head, before.head);
+    assert_eq!(after.transaction, request.transaction);
+    assert_eq!(after.reconcile(request, true), Reconciliation::Committed);
+    assert_eq!(
+        after.pending.len(),
+        before.pending.len() + usize::from(!request.effects.is_empty())
+    );
+    assert_eq!(after.pending[..before.pending.len()], before.pending);
+    if !request.effects.is_empty() {
+        let batch = after.pending.last().unwrap();
+        assert_eq!(Some(batch.proof), after.last_proof);
+        assert_eq!(batch.effects, request.effects);
+    }
+    if deliveries.len() > 1 {
+        println!(
+            "combined grouped publication before={} after={} inputs={} batches={}",
+            before.frontier,
+            after.frontier,
+            request.input_count,
+            after.pending.len(),
+        );
+    }
+    let manifest = store.manifest().unwrap();
+    let mut semantic = Sha256::new();
+    for hash in store.small_section_hashes().unwrap() {
+        semantic.update(&hash);
+    }
+    let sections = hex(&semantic.finalize());
+    for (offset, (name, _, outcome)) in deliveries.iter().enumerate() {
+        let receipt = outcome.receipt;
+        let dispatches = outcome.dispatched;
+        let effects: Vec<_> = outcome.outputs.iter().map(|row| &row.bytes).collect();
+        let frontier = first + offset;
+        println!(
+            "combined {} raw={} whole={} remaining={} dispatches={dispatches} effects={effects:?} frontier={frontier} allocator={}/{}/{}/{} sections={sections}",
+            name, receipt.raw, receipt.whole, receipt.remaining,
+            manifest.slot_count, manifest.slot_live, manifest.chunk_len, manifest.free_len,
+        );
+    }
+}
+
 struct History<'v, 'w> {
     store: Box<dyn HeapStore>,
     profile: PublicationProfile,
@@ -262,12 +363,7 @@ struct History<'v, 'w> {
 
 impl History<'_, '_> {
     fn fresh(&mut self) -> StoreSession {
-        let mut machine = Interp::new_native_child_delivery();
-        ceilings(&mut machine);
-        machine.install_native_child_delivery_emit(TAG).unwrap();
-        machine
-            .initialize_native_child_history(&self.catalog)
-            .unwrap();
+        let machine = fresh_machine(&self.catalog);
         begin_publication_store_session(
             machine,
             &self.signature,
@@ -337,31 +433,18 @@ impl History<'_, '_> {
         transaction: Vec<u8>,
     ) {
         let before = self.store.read_publication(self.profile).unwrap();
-        assert_eq!(before.frontier + 1, first as u64);
+        let deliveries: Vec<_> = deliveries
+            .iter()
+            .map(|(input, outcome)| {
+                (
+                    DRIVERS[*input],
+                    self.drivers[*input].verified().artifact_id(),
+                    outcome,
+                )
+            })
+            .collect();
+        let request = publication_request(&before, self.profile, first, &deliveries, transaction);
         let ordinal = first + deliveries.len() - 1;
-        let mut input_bytes = Vec::new();
-        let mut effects = Vec::new();
-        for (offset, (input, outcome)) in deliveries.iter().enumerate() {
-            assert_eq!(outcome.completion, DeliveryCompletion::Return);
-            input_bytes.push(u8::try_from(first + offset).unwrap());
-            input_bytes.extend_from_slice(self.drivers[*input].verified().artifact_id());
-            effects.extend(outcome.outputs.iter().map(|row| {
-                assert_eq!(row.tag, TAG);
-                Effect {
-                    tag: row.tag,
-                    bytes: row.bytes.clone(),
-                }
-            }));
-        }
-        let request = PublicationRequest {
-            expected: before.head,
-            profile: self.profile,
-            id: [u8::try_from(ordinal).unwrap(); 16],
-            input_count: deliveries.len() as u64,
-            input_digest: digest(&input_bytes),
-            effects,
-            transaction,
-        };
         session.set_cranks(ordinal as u64);
         #[cfg(feature = "publication-test-hooks")]
         if deliveries.len() == 2 {
@@ -388,42 +471,14 @@ impl History<'_, '_> {
         checkpoint_publication_to_store(session, &self.signature, self.store.as_mut(), &request)
             .expect("publish combined delivery");
         let after = self.store.read_publication(self.profile).unwrap();
-        assert_eq!(after.frontier, ordinal as u64);
-        assert_eq!(after.head.revision, before.head.revision + 1);
-        assert_ne!(after.head, before.head);
-        assert_eq!(after.transaction, request.transaction);
-        assert_eq!(after.reconcile(&request, true), Reconciliation::Committed);
-        assert_eq!(after.pending.len(), before.pending.len() + 1);
-        assert_eq!(after.pending[..before.pending.len()], before.pending);
-        let batch = after.pending.last().unwrap();
-        assert_eq!(Some(batch.proof), after.last_proof);
-        assert_eq!(batch.effects, request.effects);
-        if deliveries.len() > 1 {
-            println!(
-                "combined grouped publication before={} after={} inputs={} batches={}",
-                before.frontier,
-                after.frontier,
-                request.input_count,
-                after.pending.len(),
-            );
-        }
-        let manifest = self.store.manifest().unwrap();
-        let mut semantic = Sha256::new();
-        for hash in self.store.small_section_hashes().unwrap() {
-            semantic.update(&hash);
-        }
-        let sections = hex(&semantic.finalize());
-        for (offset, (input, outcome)) in deliveries.iter().enumerate() {
-            let receipt = outcome.receipt;
-            let dispatches = outcome.dispatched;
-            let effects: Vec<_> = outcome.outputs.iter().map(|row| &row.bytes).collect();
-            let frontier = first + offset;
-            println!(
-                "combined {} raw={} whole={} remaining={} dispatches={dispatches} effects={effects:?} frontier={frontier} allocator={}/{}/{}/{} sections={sections}",
-                DRIVERS[*input], receipt.raw, receipt.whole, receipt.remaining,
-                manifest.slot_count, manifest.slot_live, manifest.chunk_len, manifest.free_len,
-            );
-        }
+        report_publication(
+            self.store.as_ref(),
+            &before,
+            &after,
+            &request,
+            first,
+            &deliveries,
+        );
     }
 
     fn grouped(
@@ -572,9 +627,52 @@ enum Trial {
     Grouped(Option<RecoveryBudget>),
 }
 
+fn authorize_roots<'v, 'w>(
+    verified: &'v [VerifiedCombinedScript<'w>],
+    sources: &[Vec<u16>],
+) -> Vec<AuthorizedCombinedScript<'v, 'w>> {
+    assert_eq!(verified.len(), sources.len());
+    verified
+        .iter()
+        .zip(sources)
+        .map(|(script, source)| {
+            script
+                .authorize_root(
+                    &SourceBinding {
+                        artifact_id: *script.artifact_id(),
+                        context: TRUSTED_SCRIPT_CONTEXT,
+                        entry: 0,
+                        source,
+                    },
+                    source,
+                )
+                .expect("authorize combined driver source")
+        })
+        .collect()
+}
+
+fn base_profile(domain: &str, catalog: &NativeChildCatalog) -> Sha256 {
+    let mut profile = Sha256::new();
+    profile.update(domain.as_bytes());
+    profile.update(&Interp::boot_fingerprint());
+    profile.update(&ironhorse_vm::cost_table::digest());
+    profile.update(ironhorse_vm::MATH_PROVIDER.as_bytes());
+    profile.update(&catalog.digest());
+    profile.update(&TAG.to_be_bytes());
+    profile.update(&SLOTS.to_be_bytes());
+    profile.update(&(CHUNKS as u64).to_be_bytes());
+    profile.update(&(RECORDS as u64).to_be_bytes());
+    profile.update(&(BYTES as u64).to_be_bytes());
+    profile
+}
+
 fn run(db: &Path, directory: &Path, rest: &[OsString]) {
     let [branch, begin, end, trust, retry @ ..] = rest else {
-        panic!("usage: ih_aot_combined_restart DB ATOMS BRANCH BEGIN END BINDING_SHA [EXACT_FUEL|grouped|staged SHORT_FUEL [EXACT_FUEL]]");
+        panic!("usage: ih_aot_combined_restart DB ATOMS BRANCH BEGIN END BINDING_SHA [EXACT_FUEL|grouped|staged SHORT_FUEL [EXACT_FUEL]|indexed BINDING_SHA [EXACT_FUEL]]");
+    };
+    let (indexed, retry) = match retry {
+        [mode, binding, exact @ ..] if mode == "indexed" => (Some((binding, exact)), &[][..]),
+        _ => (None, retry),
     };
     let branch = branch.to_str().unwrap();
     let settle = match branch {
@@ -584,7 +682,7 @@ fn run(db: &Path, directory: &Path, rest: &[OsString]) {
     };
     let begin: usize = begin.to_str().unwrap().parse().unwrap();
     let end: usize = end.to_str().unwrap().parse().unwrap();
-    assert!(begin <= end && end <= 6);
+    assert!(begin <= end && end <= if indexed.is_some() { indexed::END } else { 6 });
     let fuel = |argument: &OsString| argument.to_str().unwrap().parse::<u64>().unwrap();
     let trial = match retry {
         [] => Trial::Ordinary(None),
@@ -619,7 +717,11 @@ fn run(db: &Path, directory: &Path, rest: &[OsString]) {
         .chain(&DRIVERS)
         .map(|name| read_atom(&directory.join(format!("{name}.aot")), &mut remaining))
         .collect();
-    let sources = bindings(directory, trust.to_str().unwrap(), &wires);
+    let sources = bindings(
+        &directory.join("bindings.bin"),
+        trust.to_str().unwrap(),
+        &wires,
+    );
     let (mapped, roots) = wires.split_at(MAPPED.len());
     let (mapped_sources, root_sources) = sources.split_at(MAPPED.len());
     let mapped: Vec<_> = mapped
@@ -659,34 +761,33 @@ fn run(db: &Path, directory: &Path, rest: &[OsString]) {
                 .unwrap_or_else(|error| panic!("verify {name}: {error:?}"))
         })
         .collect();
-    let drivers: Vec<_> = verified
-        .iter()
-        .zip(root_sources)
-        .map(|(script, source)| {
-            script
-                .authorize_root(
-                    &SourceBinding {
-                        artifact_id: *script.artifact_id(),
-                        context: TRUSTED_SCRIPT_CONTEXT,
-                        entry: 0,
-                        source,
-                    },
-                    source,
-                )
-                .expect("authorize combined driver source")
-        })
-        .collect();
-    let mut profile = Sha256::new();
-    profile.update(PROFILE.as_bytes());
-    profile.update(&Interp::boot_fingerprint());
-    profile.update(&ironhorse_vm::cost_table::digest());
-    profile.update(ironhorse_vm::MATH_PROVIDER.as_bytes());
-    profile.update(&catalog.digest());
-    profile.update(&TAG.to_be_bytes());
-    profile.update(&SLOTS.to_be_bytes());
-    profile.update(&(CHUNKS as u64).to_be_bytes());
-    profile.update(&(RECORDS as u64).to_be_bytes());
-    profile.update(&(BYTES as u64).to_be_bytes());
+    let drivers = authorize_roots(&verified, root_sources);
+    if let Some((trust, exact)) = indexed {
+        let exact = match exact {
+            [] => None,
+            [exact] => Some(fuel(exact)),
+            _ => panic!("expected indexed BINDING_SHA [EXACT_FUEL]"),
+        };
+        assert!(exact.is_none() || (begin == 2 && end >= 3));
+        indexed::run(
+            indexed::Run {
+                db,
+                directory,
+                trust: trust.to_str().unwrap(),
+                branch,
+                begin,
+                end,
+                exact,
+            },
+            &mut remaining,
+            budget,
+            catalog,
+            &child,
+            &drivers,
+        );
+        return;
+    }
+    let mut profile = base_profile(PROFILE, &catalog);
     for driver in &drivers {
         profile.update(driver.verified().artifact_id());
     }
@@ -773,7 +874,7 @@ fn run(db: &Path, directory: &Path, rest: &[OsString]) {
 fn main() {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let [_, _, ..] = &args[..] else {
-        panic!("usage: ih_aot_combined_restart DB ATOMS BRANCH BEGIN END BINDING_SHA [EXACT_FUEL|grouped|staged SHORT_FUEL [EXACT_FUEL]]");
+        panic!("usage: ih_aot_combined_restart DB ATOMS BRANCH BEGIN END BINDING_SHA [EXACT_FUEL|grouped|staged SHORT_FUEL [EXACT_FUEL]|indexed BINDING_SHA [EXACT_FUEL]]");
     };
     std::thread::Builder::new()
         .stack_size(ironhorse_vm::NATIVE_STACK_BYTES)

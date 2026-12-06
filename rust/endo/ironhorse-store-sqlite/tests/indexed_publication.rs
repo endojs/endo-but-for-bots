@@ -9,13 +9,16 @@ use std::rc::Rc;
 
 use ironhorse_compile::{compile_atoms_goal, Goal};
 use ironhorse_snapshot::machine::{
-    begin_publication_store_session, checkpoint_publication_to_store, checkpoint_to_store,
-    resume_indexed_publication_at, StoreSession,
+    begin_publication_store_session, begin_store_session, checkpoint_publication_to_store,
+    checkpoint_to_store, resume_indexed_publication_at, StoreSession,
 };
 use ironhorse_snapshot::publication::{
     Effect, PublicationHead, PublicationRequest, Reconciliation,
 };
-use ironhorse_snapshot::{store_to_image, HeapStore, StoreError};
+use ironhorse_snapshot::store::STORE_SCHEMA_VERSION;
+use ironhorse_snapshot::{
+    store_to_image, HeapStore, Signature, StoreError, StoreManifest, Version,
+};
 use ironhorse_store_sqlite::{indexed_publication_signature, SqliteHeapStore};
 use ironhorse_vm::{parse_symbols, Interp};
 
@@ -76,6 +79,67 @@ fn only_explicit_creation_initializes_a_fresh_private_file() {
         .query_row("SELECT count(*) FROM sqlite_schema", [], |row| row.get(0))
         .unwrap();
     assert_eq!((app_id, schema_count), (0, 0));
+}
+
+#[test]
+fn older_indexed_envelope_is_refused_without_a_restamp() {
+    let dir = common::TempDir::new("indexed-publication-old-envelope");
+    let path = dir.join("indexed");
+    seed(&path);
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let bytes: Vec<u8> = conn
+        .query_row("SELECT value FROM meta WHERE key = 'manifest'", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    let mut manifest = StoreManifest::decode(&bytes).unwrap();
+    assert_eq!(manifest.version, Version::current());
+    assert_eq!(manifest.store_schema, STORE_SCHEMA_VERSION);
+    manifest.store_schema = 38;
+    manifest.version.format_version = 26;
+    conn.execute(
+        "UPDATE meta SET value = ?1 WHERE key = 'manifest'",
+        [manifest.encode()],
+    )
+    .unwrap();
+    conn.close().unwrap();
+
+    let before = std::fs::read(&path).unwrap();
+    assert!(matches!(
+        SqliteHeapStore::open_indexed_publication(&path, PROFILE),
+        Err(StoreError::Unsupported(
+            "unexpected indexed publication envelope"
+        ))
+    ));
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+#[test]
+fn historical_converter_refuses_a_fresh_ordinary_store_without_writing() {
+    let dir = common::TempDir::new("current-store-trial-conversion");
+    let path = dir.join("ordinary");
+    let signature = Signature::new("current-ordinary-map");
+    let mut store = SqliteHeapStore::open(&path).unwrap();
+    let vm = seed_vm("globalThis.m = new Map([[1, 41]]);");
+    begin_store_session(vm, &signature, &mut store)
+        .map_err(|(_, error)| error)
+        .unwrap();
+    let current = store.manifest().unwrap();
+    assert_eq!(current.store_schema, STORE_SCHEMA_VERSION);
+    assert_eq!(current.version, Version::current());
+    store.close().unwrap();
+    let before = std::fs::read(&path).unwrap();
+
+    let mut store = SqliteHeapStore::open(&path).unwrap();
+    assert!(matches!(
+        store.convert_trial_maps(&signature),
+        Err(StoreError::Unsupported(
+            "conversion requires an ordinary v38 fixture"
+        ))
+    ));
+    assert_eq!(store.manifest().unwrap(), current);
+    store.close().unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), before);
 }
 
 #[test]

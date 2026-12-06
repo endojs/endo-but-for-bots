@@ -51,6 +51,7 @@ use ironhorse_snapshot::store::{
     check_migration_baseline, chunk_extent_count, free_seg_count, indexed_publication_free_limit,
     slot_page_count, HeapStore, StoreError, StoreManifest, INDEXED_PUBLICATION_MAX_MAP_HEADERS,
     INDEXED_PUBLICATION_MAX_SMALL_BYTES, INDEXED_PUBLICATION_MAX_TRANSACTION_BYTES,
+    STORE_SCHEMA_VERSION,
 };
 use ironhorse_snapshot::store_sections::{
     frame_small_state_at, section_count_at, section_hash, split_small_state_at, SectionUpdate,
@@ -727,7 +728,7 @@ impl SqliteHeapStore {
                 if mutable_map::has_layout(&read)? {
                     return Err(StoreError::Unsupported("mixed native Map layouts"));
                 }
-                trial_map::check_format(&read, &manifest, &format.signature(profile), true)?;
+                trial_map::check_layout(&read, &manifest, true)?;
             }
             IndexedFormat::Mutable
             | IndexedFormat::Cursor
@@ -821,7 +822,7 @@ impl SqliteHeapStore {
         profile: PublicationProfile,
         format: IndexedFormat,
     ) -> Result<(), StoreError> {
-        if manifest.store_schema != 38
+        if manifest.store_schema != STORE_SCHEMA_VERSION
             || manifest.version != ironhorse_snapshot::Version::current()
             || manifest.slot_count > 16_000_000
             || manifest.chunk_len > 512 * 1024 * 1024
@@ -977,7 +978,7 @@ impl SqliteHeapStore {
 
         if trial_maps {
             let manifest = Self::stored_manifest(&conn)?.ok_or(StoreError::Empty)?;
-            trial_map::check_format(&conn, &manifest, &trial_map::trial_signature(), false)?;
+            trial_map::check_fixture_format(&conn, &manifest)?;
         } else if trial_map::has_layout(&conn)? {
             return Err(StoreError::Unsupported("legacy open of native Map fixture"));
         }
@@ -1061,7 +1062,7 @@ impl SqliteHeapStore {
                 return Err(StoreError::Unsupported("incompatible native Map open mode"));
             }
             let manifest = Self::stored_manifest(&conn)?.ok_or(StoreError::Empty)?;
-            trial_map::check_format(&conn, &manifest, &trial_map::trial_signature(), false)?;
+            trial_map::check_fixture_format(&conn, &manifest)?;
             conn.execute_batch("PRAGMA foreign_keys=ON")
                 .map_err(sql_err)?;
             return Ok(SqliteHeapStore {

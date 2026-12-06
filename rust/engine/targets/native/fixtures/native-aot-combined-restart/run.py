@@ -39,32 +39,34 @@ def frozen_json(name):
     return json.loads(source)
 
 
+def compile_binding(directory, producer, name, source, context):
+    raw = directory / f"{name}.utf16le"
+    raw.write_bytes(source)
+    atom = directory / f"{name}.aot"
+    outcome = subprocess.check_output([
+        producer, "--combined-mapped" if context == 1 else "--combined-driver", raw, atom,
+    ])
+    raw.unlink()
+    wire = atom.read_bytes()
+    spec = struct.unpack_from("<8s4H4I", wire)
+    assert spec[:6] == (b"IHAOT001", 1, 5, 1, 0, 0)
+    assert len(wire) == 64 + sum(spec[6:])
+    identity = hashlib.sha256(wire)
+    row = json.loads(outcome)
+    assert row == {
+        "source_utf16le_hex": source.hex(), "artifact_sha256": identity.hexdigest(),
+        "entry": 0, "context": context, "verifier_profile": "IH-AOT-COMBINED-1",
+    }, name
+    return identity.digest() + struct.pack(">I", len(source) // 2) + source
+
+
 def prepare(directory, producer, inputs):
     bindings = bytearray()
     for group, names, context in (("mapped", MAPPED, 1), ("trusted", DRIVERS, 2)):
         assert set(inputs[group]) == set(names)
         for name in names:
             source = inputs[group][name].encode("utf-16le")
-            raw = directory / f"{name}.utf16le"
-            raw.write_bytes(source)
-            atom = directory / f"{name}.aot"
-            outcome = subprocess.check_output([
-                producer, "--combined-mapped" if context == 1 else "--combined-driver", raw, atom,
-            ])
-            raw.unlink()
-            wire = atom.read_bytes()
-            spec = struct.unpack_from("<8s4H4I", wire)
-            assert spec[:6] == (b"IHAOT001", 1, 5, 1, 0, 0)
-            assert len(wire) == 64 + sum(spec[6:])
-            identity = hashlib.sha256(wire)
-            row = json.loads(outcome)
-            assert row == {
-                "source_utf16le_hex": source.hex(), "artifact_sha256": identity.hexdigest(),
-                "entry": 0, "context": context, "verifier_profile": "IH-AOT-COMBINED-1",
-            }, name
-            bindings.extend(identity.digest())
-            bindings.extend(struct.pack(">I", len(source) // 2))
-            bindings.extend(source)
+            bindings.extend(compile_binding(directory, producer, name, source, context))
     trusted, filename = (FIXTURE / "bindings.sha256").read_text().split()
     assert filename == "bindings.bin"
     assert hashlib.sha256(bindings).hexdigest() == trusted

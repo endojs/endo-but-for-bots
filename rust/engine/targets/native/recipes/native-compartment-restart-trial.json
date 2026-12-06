@@ -214,7 +214,11 @@
       "areas": [
         "indexed_child"
       ],
-      "baseline": "missing"
+      "baseline": "missing",
+      "observation": {
+        "witness": "targets/native/fixtures/native-aot-indexed-child/run.py",
+        "evidence": "targets/native/evidence/m5/indexed-child.md"
+      }
     }
   },
   "reverse_requirements": {
@@ -506,7 +510,12 @@
       "targets/native/fixtures/native-aot-combined-restart/run.py"
     ],
     "indexed_child": [
+      "../endo/ironhorse-store-sqlite/src/bin/ih_aot_combined_restart.rs",
+      "../endo/ironhorse-store-sqlite/src/bin/ih_aot_combined_restart/indexed.rs",
       "../endo/ironhorse-store-sqlite/src/lib.rs",
+      "../endo/ironhorse-store-sqlite/src/trial_map.rs",
+      "../endo/ironhorse-store-sqlite/tests/indexed_publication.rs",
+      "../endo/ironhorse-store-sqlite/tests/mutable_map_format.rs",
       "../endo/ironhorse-store-sqlite/tests/native_aot_indexed_child.rs",
       "ironhorse-snapshot/src/machine.rs",
       "ironhorse-snapshot/src/mutable_map.rs",
@@ -514,7 +523,11 @@
       "ironhorse-vm/src/aot/combined.rs",
       "ironhorse-vm/src/interp/delivery.rs",
       "spec/registries/native-aot-indexed-child.md",
-      "targets/native/fixtures/native-aot-indexed-child/inputs.json"
+      "targets/native/evidence/m5/indexed-child.md",
+      "targets/native/fixtures/native-aot-combined-restart/bindings.sha256",
+      "targets/native/fixtures/native-aot-combined-restart/run.py",
+      "targets/native/fixtures/native-aot-indexed-child/inputs.json",
+      "targets/native/fixtures/native-aot-indexed-child/run.py"
     ]
   },
   "reverse_areas": {

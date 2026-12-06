@@ -10,7 +10,7 @@ use ironhorse_snapshot::machine::{
     bootstrap_mutable_publication, checkpoint_publication_to_store, resume_indexed_publication_at,
 };
 use ironhorse_snapshot::publication::PublicationRequest;
-use ironhorse_snapshot::store::StoreFailure;
+use ironhorse_snapshot::store::{StoreFailure, STORE_SCHEMA_VERSION};
 use ironhorse_snapshot::{HeapStore, Signature, StoreError};
 use ironhorse_store_sqlite::trial_map::TrialReadAccess;
 use ironhorse_store_sqlite::{
@@ -112,7 +112,10 @@ fn reference_format_fences_hold_with_scalar_rows() {
     assert!(store.borrow().supports_cursor_publication());
     assert!(store.borrow().supports_mutable_publication());
     assert!(store.borrow().supports_slot_records());
-    assert_eq!(store.borrow().manifest().unwrap().store_schema, 38);
+    assert_eq!(
+        store.borrow().manifest().unwrap().store_schema,
+        STORE_SCHEMA_VERSION,
+    );
     let metadata = store.borrow().read_publication_metadata(PROFILE).unwrap();
     assert!(resume_indexed_publication_at(
         store.clone(),
@@ -706,7 +709,10 @@ fn cursor_format_fences_hold_without_cursor_records() {
     assert!(store.borrow().supports_slot_records());
     assert!(store.borrow().supports_mutable_publication());
     assert!(store.borrow().supports_cursor_publication());
-    assert_eq!(store.borrow().manifest().unwrap().store_schema, 38);
+    assert_eq!(
+        store.borrow().manifest().unwrap().store_schema,
+        STORE_SCHEMA_VERSION,
+    );
     assert_eq!(
         store.borrow().manifest().unwrap().signature,
         cursor_publication_signature(PROFILE),
