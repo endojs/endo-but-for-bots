@@ -1,0 +1,83 @@
+---
+id: native-wake-startup
+kind: registry
+target: rust
+depends: [native-selective-wake, native-publication]
+affects: [IH-WAKE-FIXTURE-1, IH-WAKE-POINT-1, IH-WAKE-ACCOUNTING-1, IH-WAKE-QUIET-1, IH-WAKE-RELEASE-1]
+---
+
+# Account for ordinary work during selective wake
+
+The [object Map observations][object] show a constant direct slot count across two sizes.
+The idle control reads 1,041 slots and transfers 164,264 logical bytes.
+These totals span attachment through the proof read.
+They do not measure the exclusive cost of startup.
+The [Number pilot][number] attributed 697 cold slot reads to native-name owner checks
+on that earlier profile. Measure this contribution anew for each profile.
+
+[object]: ../../targets/native/evidence/m4/README.md#object-keys-and-values
+[number]: ../../targets/native/evidence/m4/README.md#native-sqlite-numeric-trial
+
+## First observation
+
+Before changing startup, reproduce the arithmetic, first hit, fresh miss, edit and
+alias-only cases on fresh copies of the same two seeds.
+Separate each of the following phases.
+
+1. Acquire the writer, recover the database and validate the profile and head.
+2. Open the sections and free list and create the arenas.
+3. Restore globals, prototypes, native names, side tables and host services.
+   Record a subtotal for each, including final descriptor validation.
+4. Run the authorized delivery and drain its jobs.
+5. Prepare and publish dirty state, read the selected proof and release the writer.
+6. Observe deferred work, close and recovery after interrupted publication.
+
+Reconcile the trace with the existing counters over the same interval.
+Count distinct cold records, repeated acquisitions, cached validation steps, bytes
+copied or expanded, directory initialization and visits, allocation and peak memory.
+Charge opaque page transfers in full, identifying the payloads actually interpreted.
+Account for SQLite pager and WAL work independently of logical row reads.
+A fast clock reading, a single SQL result or an unchanged resident memory reading
+does not establish a bound.
+
+## Inspection points
+
+- Snapshot `open_indexed_publication_state` checks the small-state length after
+  `read_small_state`. The SQLite adapter assembles section payloads first.
+  Count their transfer, decoding, free-list reads and re-encoding during attachment.
+  Check lengths before bulk allocation in a bounded successor.
+- VM `restore_snapshot_state` walks the global chain, then reconstructs the fast
+  property index. Inspect `rebuild_boot_accessors` and the descriptor checks at
+  the end of restore. Check long prototype and global property chains separately.
+- VM `native_names_are_valid` checks owner identities, validates chunk offsets
+  and reads payload lengths. Count repeated extent reads, including header walks.
+  Check that unrelated large prefixes cannot make a selected length check linear.
+- VM `ChunkArena::lazy_from_parts` reserves snapshot-length placeholder storage
+  and initializes per-extent resident, dirty and backing state.
+  `dirty_extents` scans that directory.
+  Measure cold creation, first allocation, repeated writes, dirty export and close
+  as independent functions of tracked length and touched extent count.
+
+## Sensitivity and acceptance
+
+Keep the [frozen numeric envelopes](../../targets/native/map/budgets.json),
+[accounting rules](native-map-vectors.md) and original failures.
+The root and entry classes each allow 16 visits, 65,536 charged bytes, 32 metadata rows
+and 32 events and keys. Keep the independent directory and scratch limits.
+Vary collection size, ordinary object population, free-list length, previously dirty
+directory span, chunk high-water mark and global chain length independently.
+Hold the requested operation and live payload fixed whenever varying storage history.
+Include a small Map beside a million ordinary objects, a small append at a page boundary,
+one dirty property in an old page and a clean close.
+Use arithmetic-only, small ordinary write, selected hit, fresh miss and authorized
+recovery with no Map access.
+Check exact receipts, head, committed output and guest identity on the resident oracle.
+
+Run negative controls that prefetch unrelated bodies, defer a directory scan until
+the first property access, rescan free rows at close or reread an unchanged extent.
+The observer must distinguish these paths, including a warm cache hit.
+A template or derived index must preserve guest property order, mutations, deletions,
+aliases and reclaimed or reassigned owners.
+Check a missing, stale or mismatched override, a changed prototype, nondefault native
+names and a failed publication before admitting such a representation.
+Preserve the old reader and the complete validation it performs on historical images.

@@ -321,3 +321,11 @@ The probes used Rust 1.91.1, edition 2021, and the library artifacts recorded by
   projections, attempted read counters and transactional rollback.
 - Endo owns the trusted program identity, replay reserve, alias and prefix checks,
   and the fresh-process matrix. Historical profiles keep their original entry points.
+
+## Startup accounting after M4R1
+
+A separate Sol review traced the global, native-name, small-state and chunk arena
+paths against the [observed idle baseline](../../targets/native/evidence/m4/README.md#object-keys-and-values).
+The [startup vectors](native-wake-startup.md) separate acquisition, attachment,
+delivery, publication, close and deferred work.
+Retain the original budgets. Their qualification remains open.
