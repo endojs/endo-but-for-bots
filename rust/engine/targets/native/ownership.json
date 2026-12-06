@@ -1162,6 +1162,7 @@
       "requirements": [
         "IH-ACC-PROFILE-1",
         "IH-ACC-RECEIPT-1",
+        "IH-ARR-SOURCE-1",
         "IH-DLV-IDENTITY-1",
         "IH-DLV-ROLLBACK-1",
         "IH-DLV-WORK-1",
@@ -1216,6 +1217,8 @@
       "baseline_blob": "8f36e1d43a390400feb859b944125115b58dcba2",
       "owner": "ironhorse-vm",
       "requirements": [
+        "IH-ARR-SOURCE-1",
+        "IH-DLV-WORK-1",
         "IH-MAP-EDIT-1",
         "IH-MAP-ITER-1",
         "IH-MAP-KEY-1",

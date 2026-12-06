@@ -799,6 +799,10 @@
       "node": "native-array-item-attributes",
       "pending": "Verify creation and replacement across publication and reopen with independent observations and adverse controls."
     },
+    "IH-ARR-SOURCE-1": {
+      "node": "native-array-item-attributes",
+      "pending": "Independently verify push, indexed reads, sparse source admission and the cost of observable iteration."
+    },
     "IH-DLV-EFFECT-1": {
       "delivery": [
         "prefix_rollback",

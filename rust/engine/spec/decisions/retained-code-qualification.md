@@ -2,7 +2,7 @@
 id: retained-code-qualification
 kind: decision
 status: decided
-affects: [IH-U8H-SEM-1, IH-U8H-WORK-1, IH-U8H-RESUME-1, native-delivery-accounting, native-delivery, native-publication, native-selective-wake, native-durable-map, native-verified-artifact, native-compartment-restart]
+affects: [IH-ARR-ATTR-1, IH-ARR-SOURCE-1, IH-U8H-SEM-1, IH-U8H-WORK-1, IH-U8H-RESUME-1, native-delivery-accounting, native-delivery, native-publication, native-selective-wake, native-durable-map, native-verified-artifact, native-compartment-restart]
 sources: [specgraph, ironhorse-baseline]
 ---
 

@@ -3,9 +3,16 @@ id: native-array-item-attributes
 kind: behaviour
 target: rust
 prefix: IH-ARR
+depends: []
 ---
 
 # Preserve ordinary Array item attributes
+
+## Contract
+
+A strict Script grows or updates an ordinary Array and inspects its own data properties.
+The attributes belong to the destination.
+Construction of a Uint8Array from that Array observes the input sequence.
 
 ## Requirements
 
@@ -16,13 +23,19 @@ prefix: IH-ARR
   A strict write to a nonwritable item throws TypeError, even with its current value.
   Assignment to a const binding continues to throw TypeError.
   Apply the same rules to indexed writeback by `Array.prototype.sort`.
+- **IH-ARR-SOURCE-1** — A successful ordinary push creates writable, enumerable,
+  configurable own data properties for new indices.
+  With intrinsic Array iteration, Uint8Array construction observes all indexed values
+  in order, including named properties and inherited elements at holes.
+  Read the sequence before converting its values, honoring getters and changes in length.
+  Preserve sparse source admission and the charging of ordinary packed inputs.
 
 These rules follow ECMAScript's OrdinarySetWithOwnDescriptor, Array [[DefineOwnProperty]],
 SetIntegrityLevel and Array.prototype.sort.
 Keep the existing length, inherited setter, mapped arguments, explicit descriptor,
 integrity and growth charging behavior.
 
-## Strict Script vectors
+## Vectors
 
 Use independent receivers for the operations below.
 Inside the seed script, assign directly from an uncaptured local `const rhs = "b"`.
@@ -43,7 +56,7 @@ The descriptor tuples below list value, writable, enumerable and configurable.
 | Seal a length-1 Array whose index 0 was assigned `rhs`, then assign `"c"` at index 0 and delete it | Length 1, `["b", true, true, false]` | Write succeeds, delete throws TypeError, length 1, `["c", true, true, false]` |
 | Freeze a length-1 Array whose index 0 was assigned `rhs`, then assign `"c"` at index 0 and delete it | Length 1, `["b", false, true, false]` | Both operations throw TypeError, length 1, same descriptor |
 
-## Delivery and restart
+### Delivery and restart
 
 Use the same three verified Script entries with ample budget on Memory and SQLite,
 under both ordinary M3 and the opt-in [S1 catalog](../registries/native-sort-s1.md).
@@ -64,3 +77,16 @@ Keep the existing readers for pre-fix state.
 A persisted false writable bit can represent an intentional descriptor.
 Any repair of existing items or change to replay admission requires its own compatibility
 decision and evidence.
+
+
+The separate [source vectors](../registries/native-array-item-sources.md) cover push,
+construction, observable reads and sparse source admission.
+
+## Decisions
+
+- [Retained-code qualification](../decisions/retained-code-qualification.md)
+
+## Open questions
+
+The [witness gap](../holes/native-array-item-attributes-witness.md) tracks independent
+review and adverse evidence for both requirements.

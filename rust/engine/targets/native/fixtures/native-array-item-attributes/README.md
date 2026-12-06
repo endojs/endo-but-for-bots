@@ -19,3 +19,9 @@ Before the fix, input 1 of the ordinary memory run produced 0x0e at byte offset 
 where the oracle required 0x0f.
 This is the first own descriptor of an array grown by assignment.
 The writable bit was already absent before sort or reopen.
+
+The [original packet](first-packet.sha256) corresponds to revision `3936e25f9`.
+The live graph subsequently gained the required node headings, an explicit empty
+dependency list and the separate `IH-ARR-SOURCE-1` requirement.
+The original assignment vectors, interface and submitted oracle remain unchanged.
+The additional source checks are supplemental and have separate provenance.
