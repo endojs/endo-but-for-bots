@@ -62,12 +62,8 @@ fn sqlite_callbacks_unregister_and_rollback_in_the_writer_savepoint() {
         let mut writer = sql.begin(Some("base")).unwrap();
         let mut reference = memory.begin(Some("base")).unwrap();
         let mut mem_index = clear(&mut reference);
-        let edits = projected_edits(
-            &writer.finalization_inventory().unwrap(),
-            directory_budget(256, 1 << 20).unwrap(),
-        )
-        .unwrap();
-        let mut index = CleanupIndex::prepare(&mut writer, &edits).unwrap();
+        let mut index = CleanupIndex::bind(&mut writer).unwrap();
+        quiescent(index.collect(&mut writer, CollectionInput, BUDGET).unwrap());
         let cleared = reference.read(&keys).unwrap();
         assert_ne!(cleared, active);
         assert_eq!(writer.read(&keys).unwrap(), cleared);
@@ -145,12 +141,8 @@ fn process_loss_before_publication_replays_the_same_callbacks() {
     fn replay(store: &SqliteStore, exit_early: bool) {
         let mut writer = store.begin(Some("base")).unwrap();
         guest_state(&mut writer, "start;", 0);
-        let edits = projected_edits(
-            &writer.finalization_inventory().unwrap(),
-            directory_budget(256, 1 << 20).unwrap(),
-        )
-        .unwrap();
-        let mut index = CleanupIndex::prepare(&mut writer, &edits).unwrap();
+        let mut index = CleanupIndex::bind(&mut writer).unwrap();
+        quiescent(index.collect(&mut writer, CollectionInput, BUDGET).unwrap());
         let input = CleanupDeliveryInput { callback_limit: 3 };
         let result = run_attempt(&mut writer, &mut index, input, BUDGET).unwrap();
         let memory = MemoryStore::new();

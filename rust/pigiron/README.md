@@ -744,6 +744,15 @@ The result reports fuel only and leaves the writer and input frontier unchanged.
 The [paired tests](src/store/finalization_inventory/trace/projection/measurement/tests.rs)
 compare the sequence of charges across memory, staged SQLite and reopened SQLite.
 
+The [private writer tests](src/vm/finalizer_job/tests/collection.rs) use the same
+metered pass to stage a complete collection on disposable memory and SQLite writers.
+The first collection costs exactly the measured amount, including checks for an
+empty eligibility history.
+Running out of fuel preserves earlier staged outputs and both input positions.
+A second GC can precede the separate cleanup call without running guest callbacks.
+A later GC sees the consumption of those registrations.
+These test writers cannot publish a profile-69 checkpoint.
+
 After the trace completes, `verify_collection_edits()` checks a hypothetical first
 collection and discards every proposed change.
 This unmetered host diagnostic runs synchronously and returns false for an incomplete trace.

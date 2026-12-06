@@ -1,9 +1,11 @@
-//! Read-only qualification of CLEANUP69-FUEL-1 on a native writer inventory.
-//! A measured attempt owns all scratch and never returns edits to the caller.
+//! CLEANUP69-FUEL-1 on a native writer inventory. Public measurement drops
+//! the prepared stream. Only an exclusive writer attempt can install it.
+use super::collection::PreparedEdits;
 use super::{
     corrupt, directory_budget, Budget, Fuel, InventoryReader, Projection, ProjectionProgress,
     StoreError, ADVANCING_BUDGET,
 };
+use crate::store::finalization_eligibility::history::HistoryView;
 use crate::{
     compiler::ScriptProfile,
     store::{finalization_inventory::CollectionMeasurement, memory::MemoryFinalizationInventory},
@@ -29,16 +31,43 @@ impl crate::sqlite::SqliteFinalizationInventory<'_> {
 
 pub(crate) fn measure(
     source: &impl InventoryReader,
-    history: Option<&dyn crate::store::finalization_eligibility::history::HistoryView>,
+    history: Option<&dyn HistoryView>,
+    budget: u64,
+    boundary: impl FnMut(ProjectionProgress, u64),
+) -> Result<CollectionMeasurement, StoreError> {
+    prepare(source, history, budget, boundary).map(|(measurement, _)| measurement)
+}
+
+#[cfg(test)]
+pub(crate) fn prepare_collection(
+    source: &impl InventoryReader,
+    history: &dyn HistoryView,
+    budget: u64,
+) -> Result<(crate::vm::DeliveryProgress, Option<PreparedEdits>), StoreError> {
+    use crate::vm::DeliveryProgress;
+    let (measurement, edits) = prepare(source, Some(history), budget, |_, _| {})?;
+    let progress = match measurement {
+        CollectionMeasurement::Complete { fuel } => DeliveryProgress::Quiescent { fuel },
+        CollectionMeasurement::FuelExhausted { fuel } => DeliveryProgress::FuelExhausted { fuel },
+        CollectionMeasurement::ResourceExhausted { resource, fuel } => {
+            DeliveryProgress::ResourceExhausted { resource, fuel }
+        }
+    };
+    Ok((progress, edits))
+}
+
+fn prepare(
+    source: &impl InventoryReader,
+    history: Option<&dyn HistoryView>,
     budget: u64,
     mut boundary: impl FnMut(ProjectionProgress, u64),
-) -> Result<CollectionMeasurement, StoreError> {
+) -> Result<(CollectionMeasurement, Option<PreparedEdits>), StoreError> {
     let fuel = Fuel::new(budget);
     let attempt = (|| {
         fuel.unit()?;
         if let Some(view) = history {
             if view.last_collection()? == Some(core::num::NonZeroU64::MAX) {
-                return Ok(Some("finalization-collection-ordinal"));
+                return Ok(None);
             }
         }
         let mut scan = Projection::with_fuel(source, fuel.clone())?;
@@ -54,10 +83,10 @@ pub(crate) fn measure(
                 return Err(corrupt("insufficient internal collection grant"));
             }
         }
-        if !scan.rehearse(|_| {})? {
-            return Err(corrupt("collection projection has not completed"));
-        }
-        Ok(None)
+        let edits = scan
+            .prepare_edits()?
+            .ok_or_else(|| corrupt("collection projection has not completed"))?;
+        Ok(Some(edits))
     })();
     let remaining = fuel.remaining();
     let accounting = FuelAccounting {
@@ -67,13 +96,22 @@ pub(crate) fn measure(
         remaining,
     };
     match attempt {
-        Err(_) if fuel.exhausted() => Ok(CollectionMeasurement::FuelExhausted { fuel: accounting }),
+        Err(_) if fuel.exhausted() => Ok((
+            CollectionMeasurement::FuelExhausted { fuel: accounting },
+            None,
+        )),
         Err(error) => Err(error),
-        Ok(Some(resource)) => Ok(CollectionMeasurement::ResourceExhausted {
-            resource,
-            fuel: accounting,
-        }),
-        Ok(None) => Ok(CollectionMeasurement::Complete { fuel: accounting }),
+        Ok(None) => Ok((
+            CollectionMeasurement::ResourceExhausted {
+                resource: "finalization-collection-ordinal",
+                fuel: accounting,
+            },
+            None,
+        )),
+        Ok(Some(edits)) => Ok((
+            CollectionMeasurement::Complete { fuel: accounting },
+            Some(edits),
+        )),
     }
 }
 

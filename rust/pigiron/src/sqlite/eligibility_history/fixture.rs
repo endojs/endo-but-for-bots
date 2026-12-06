@@ -2,17 +2,33 @@
 
 use std::{num::NonZeroU64, rc::Rc};
 
-use rusqlite::OptionalExtension;
+use rusqlite::{Connection, OptionalExtension};
 
-use super::{collection, create, database_error, decode, next_owner, remove};
+use super::{
+    apply_collection, collection, create, database_error, decode, next, next_owner, remove,
+};
 use crate::{
     sqlite::SqliteGroup,
     store::{
-        finalization_eligibility::{Cell, CurrentIndex, Order, OwnerRange},
-        incompatible_format, problem, Change, Output, StoreError, StoreErrorKind,
+        finalization_eligibility::{history::HistoryView, Cell, CurrentIndex, Order, OwnerRange},
+        finalization_inventory::trace::prepare_collection,
+        incompatible_format, problem, Output, StoreError, StoreErrorKind,
         FINALIZATION_CELLS_FORMAT,
     },
+    vm::{CollectionInput, DeliveryProgress},
 };
+
+struct WriterHistory<'a>(&'a Connection);
+
+impl HistoryView for WriterHistory<'_> {
+    fn last_collection(&self) -> Result<Option<NonZeroU64>, StoreError> {
+        collection(self.0)
+    }
+
+    fn next_pending(&self, after: Option<Order>) -> Result<Option<Cell>, StoreError> {
+        next(self.0, after)
+    }
+}
 
 pub(crate) struct CleanupIndex {
     writer: Rc<()>,
@@ -20,10 +36,7 @@ pub(crate) struct CleanupIndex {
 }
 
 impl CleanupIndex {
-    pub(crate) fn prepare(
-        group: &mut SqliteGroup<'_>,
-        edits: &[Change],
-    ) -> Result<Self, StoreError> {
+    pub(crate) fn bind(group: &mut SqliteGroup<'_>) -> Result<Self, StoreError> {
         if group.format != FINALIZATION_CELLS_FORMAT {
             return Err(incompatible_format());
         }
@@ -38,15 +51,69 @@ impl CleanupIndex {
         // Mark the writer disposable before staging anything, including on
         // the path that only installs the collection ordinal.
         group.cleanup_fixture = Some(Rc::clone(&writer));
-        group.apply(|connection| {
-            create(connection)?;
-            super::apply_collection(connection, edits.iter().cloned().map(Ok))
-        })?;
-        group.stage_group(edits)?;
+        group.apply(create)?;
         Ok(Self {
             writer,
             owner_seeks: 0,
         })
+    }
+
+    pub(crate) fn collect(
+        &mut self,
+        group: &mut SqliteGroup<'_>,
+        _: CollectionInput,
+        budget: u64,
+    ) -> Result<DeliveryProgress, StoreError> {
+        self.check(group)?;
+        let (progress, edits) = {
+            let inventory = group.finalization_inventory()?;
+            let history = WriterHistory(group.connection.as_ref().expect("checked writer"));
+            prepare_collection(&inventory, &history, budget)?
+        };
+        let Some(edits) = edits else {
+            return Ok(progress);
+        };
+
+        group.begin_delivery()?;
+        let installed = (|| {
+            let connection = group.connection.as_ref().expect("active writer");
+            apply_collection(connection, edits.iter())?;
+            // Reuse normal record routing but leave recovery to the delivery
+            // savepoint. The public stage path would close the outer writer.
+            let profile = crate::program_wire::profile_for_format(group.format);
+            for row in edits.iter() {
+                let change = row?;
+                let changes = std::slice::from_ref(&change);
+                SqliteGroup::stage_records(
+                    group.store,
+                    connection,
+                    changes,
+                    &mut group.mask_cache,
+                )?;
+                if let Some(profile) = profile {
+                    group.profile_checks.stage(profile, changes, true);
+                }
+            }
+            group.finish_delivery()
+        })();
+        if let Err(error) = installed {
+            // A backend failure can already have closed the writer. If it
+            // remains live, unwind both the SQL history and point changes.
+            if group.connection.is_some() && group.delivery.is_some() {
+                if let Err(rollback) = group.discard_delivery() {
+                    return Err(problem(
+                        rollback.kind,
+                        format!("{error}; collection delivery rollback failed: {rollback}"),
+                    ));
+                }
+            }
+            return Err(error);
+        }
+        Ok(progress)
+    }
+
+    pub(crate) fn completed(group: &SqliteGroup<'_>) -> u64 {
+        group.completed
     }
 
     fn check(&self, group: &SqliteGroup<'_>) -> Result<(), StoreError> {

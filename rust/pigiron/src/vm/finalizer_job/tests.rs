@@ -3,14 +3,10 @@ use core::num::NonZeroU64;
 use crate::{
     heap::{Heap, Value},
     program_wire::{compile_artifact_for_profile, install_for_profile, ScriptProfile},
-    store::{
-        finalization_inventory::{directory_budget, trace::projected_edits},
-        memory::MemoryGroup,
-        MemoryStore, Store, StoreGroup,
-    },
+    store::{memory::MemoryGroup, MemoryStore, Store, StoreGroup},
     vm::{
-        compartment_global, create_finalization_cells_compartment, run_delivery, DeliveryProgress,
-        Endowment,
+        compartment_global, create_finalization_cells_compartment, run_delivery, CollectionInput,
+        DeliveryProgress, Endowment,
     },
 };
 
@@ -72,15 +68,13 @@ fn prepare(group: &mut impl StoreGroup, source: &str) {
 }
 
 fn clear(group: &mut MemoryGroup<'_>) -> Index {
-    let edits = projected_edits(
-        &group.finalization_inventory().unwrap(),
-        directory_budget(256, 1 << 20).unwrap(),
-    )
-    .unwrap();
-    group.stage_group(&edits).unwrap();
-    Index::new(&edits)
+    let mut index = Index::bind(group).unwrap();
+    quiescent(index.collect(group, CollectionInput, BUDGET).unwrap());
+    index
 }
 
+#[cfg(feature = "native-sqlite")]
+mod collection;
 mod unregister;
 
 fn cleanup(
@@ -178,7 +172,7 @@ fn before_first_gc_only_the_input_and_empty_vat_seek_are_charged() {
     let store = MemoryStore::new();
     let mut group = store.begin(None).unwrap();
     create_finalization_cells_compartment(&mut group, COMPARTMENT, &[]).unwrap();
-    let mut index = Index::default();
+    let mut index = Index::bind(&mut group).unwrap();
     for budget in 0..=1 {
         let outcome = cleanup(&mut group, &mut index, u64::MAX, budget);
         assert!(matches!(outcome, DeliveryProgress::FuelExhausted { fuel }

@@ -3,12 +3,12 @@
 mod collection;
 mod measurement;
 use crate::store::finalization_inventory::fuel::Fuel;
-#[cfg(test)]
-pub(crate) use collection::projected_edits;
 #[cfg(all(test, feature = "native-sqlite"))]
-pub(crate) use collection::subsequent_edits;
+pub(crate) use collection::{projected_edits, subsequent_edits};
 #[cfg(all(test, feature = "native-sqlite"))]
 pub(crate) use measurement::measure;
+#[cfg(test)]
+pub(crate) use measurement::prepare_collection;
 use std::cell::Cell;
 
 use super::{
@@ -398,7 +398,7 @@ pub(crate) fn witnesses(
     fixture_witnesses(&scan)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native-sqlite"))]
 fn finish_fixture(
     source: &impl InventoryReader,
     grant: Budget,

@@ -1,5 +1,5 @@
-//! Prepare collection edits against the borrowed projection. There is
-//! deliberately no way to apply these changes to the inventory's writer.
+//! Prepare a private ordered sequence of collection edits against the
+//! projection. The enclosing exclusive call controls installation.
 use std::{
     collections::BTreeMap,
     num::NonZeroU64,
@@ -52,6 +52,54 @@ enum Scratch {
     Sqlite(crate::sqlite::collection_edits::Scratch),
 }
 
+enum FrozenEdits {
+    Memory(BTreeMap<PointKey, Change>),
+    #[cfg(feature = "native-sqlite")]
+    Sqlite(crate::sqlite::collection_edits::Frozen),
+}
+
+/// Verified, private scratch. Each pass keeps only its current bounded row
+/// and seek key live, including when the edit index is on disk.
+pub(crate) struct PreparedEdits {
+    rows: FrozenEdits,
+}
+
+impl PreparedEdits {
+    fn next(&self, after: Option<&PointKey>) -> Result<Option<Change>, StoreError> {
+        match &self.rows {
+            FrozenEdits::Memory(rows) => {
+                let lower = after.map_or(Unbounded, Excluded);
+                Ok(rows
+                    .range::<PointKey, _>((lower, Unbounded))
+                    .next()
+                    .map(|(_, edit)| edit.clone()))
+            }
+            #[cfg(feature = "native-sqlite")]
+            FrozenEdits::Sqlite(rows) => rows.next(after),
+        }
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = Result<Change, StoreError>> + '_ {
+        let mut after = None;
+        let mut done = false;
+        std::iter::from_fn(move || {
+            if done {
+                return None;
+            }
+            match self.next(after.as_ref()) {
+                Ok(Some(edit)) => {
+                    after = Some(key(&edit).clone());
+                    Some(Ok(edit))
+                }
+                result => {
+                    done = true;
+                    result.transpose()
+                }
+            }
+        })
+    }
+}
+
 impl Scratch {
     fn stage(&mut self, batch: Vec<Change>) -> Result<(), StoreError> {
         if batch.len() > 5 {
@@ -71,51 +119,39 @@ impl Scratch {
         }
     }
 
-    fn check(
-        self,
-        expected: u64,
-        first: bool,
-        visit: impl FnMut(Change),
-    ) -> Result<(), StoreError> {
-        match self {
+    fn freeze(self, expected: u64, rehearse_first: bool) -> Result<PreparedEdits, StoreError> {
+        let rows = match self {
             Self::Memory(rows) => {
                 // Exercise the incremental memory history writer independently of
-                // the source projection. SQLite must keep its staged edits on disk.
-                if first {
+                // the source projection for unmetered first-collection diagnostics.
+                if rehearse_first {
                     History::default().apply_collection(rows.values().cloned())?;
                 }
-                check_order(
-                    expected,
-                    |after| {
-                        let lower = after.map_or(Unbounded, Excluded);
-                        Ok(rows
-                            .range::<PointKey, _>((lower, Unbounded))
-                            .next()
-                            .map(|(_, v)| v.clone()))
-                    },
-                    visit,
-                )
+                FrozenEdits::Memory(rows)
             }
             #[cfg(feature = "native-sqlite")]
             Self::Sqlite(rows) => {
-                let frozen = if first {
+                let frozen = if rehearse_first {
                     rows.freeze_first()?
                 } else {
                     rows.freeze()?
                 };
-                check_order(expected, |after| frozen.next(after), visit)
+                FrozenEdits::Sqlite(frozen)
             }
-        }
+        };
+        let prepared = PreparedEdits { rows };
+        check_order(expected, prepared.iter())?;
+        Ok(prepared)
     }
 }
 
 fn check_order(
     mut remaining: u64,
-    mut next: impl FnMut(Option<&PointKey>) -> Result<Option<Change>, StoreError>,
-    mut visit: impl FnMut(Change),
+    edits: impl Iterator<Item = Result<Change, StoreError>>,
 ) -> Result<(), StoreError> {
     let mut after = None;
-    while let Some(edit) = next(after.as_ref())? {
+    for edit in edits {
+        let edit = edit?;
         if after
             .as_ref()
             .is_some_and(|previous| previous >= key(&edit))
@@ -126,7 +162,6 @@ fn check_order(
             .checked_sub(1)
             .ok_or_else(|| corrupt("surplus collection edit"))?;
         after = Some(key(&edit).clone());
-        visit(edit);
     }
     if remaining != 0 {
         return Err(corrupt("incomplete collection edits"));
@@ -139,13 +174,13 @@ impl Projection<'_> {
     /// Returns false when the projection has not finished. This is an unmetered
     /// host diagnostic. Success conveys no authority to clear or reclaim data.
     pub fn verify_collection_edits(&self) -> Result<bool, StoreError> {
-        self.rehearse(|_| {})
+        Ok(self.prepare_edits()?.is_some())
     }
 
-    pub(super) fn rehearse(&self, visit: impl FnMut(Change)) -> Result<bool, StoreError> {
+    pub(super) fn prepare_edits(&self) -> Result<Option<PreparedEdits>, StoreError> {
         self.ready()?;
         if self.phase != ProjectionProgress::Complete {
-            return Ok(false);
+            return Ok(None);
         }
         let graph = self
             .graph
@@ -221,9 +256,9 @@ impl Projection<'_> {
             stage(self.pending(graph, cell, collection)?)?;
             after = Some(cell.order);
         }
-        scratch.check(expected, previous.is_none(), visit)?;
+        let prepared = scratch.freeze(expected, previous.is_none() && !self.fuel.enabled())?;
         self.ready()?;
-        Ok(true)
+        Ok(Some(prepared))
     }
 
     fn read_frame(&self, owner: ObjectId, cell: NonZeroU64) -> Result<Vec<u8>, StoreError> {
@@ -348,15 +383,13 @@ impl Projection<'_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native-sqlite"))]
 pub(crate) fn projected_edits(
     source: &impl super::InventoryReader,
     grant: super::Budget,
 ) -> Result<Vec<Change>, StoreError> {
     let scan = super::finish_fixture(source, grant)?;
-    let mut rows = Vec::new();
-    assert!(scan.rehearse(|edit| rows.push(edit))?);
-    Ok(rows)
+    scan.prepare_edits()?.unwrap().iter().collect()
 }
 
 #[cfg(all(test, feature = "native-sqlite"))]
@@ -369,9 +402,7 @@ pub(crate) fn subsequent_edits(
     let mut scan = Projection::new(source)?;
     scan.verification.history = Some(history);
     let scan = super::finish_scan(scan, grant)?;
-    let mut rows = Vec::new();
-    assert!(scan.rehearse(|edit| rows.push(edit))?);
-    Ok(rows)
+    scan.prepare_edits()?.unwrap().iter().collect()
 }
 
 #[cfg(test)]
@@ -391,10 +422,7 @@ mod tests {
     #[test]
     fn collection_requires_exact_order_and_exhaustion() {
         let edit = Change::Put(collection_key(), 1u64.to_be_bytes().to_vec());
-        let check = |n, rows: Vec<Result<Change, StoreError>>| {
-            let mut rows = rows.into_iter();
-            check_order(n, |_| rows.next().transpose(), |_| {})
-        };
+        let check = |n, rows: Vec<Result<Change, StoreError>>| check_order(n, rows.into_iter());
         assert!(check(1, vec![Ok(edit.clone())]).is_ok());
         assert!(check(2, vec![Ok(edit.clone())]).is_err());
         assert!(check(0, vec![Ok(edit.clone())]).is_err());
@@ -403,5 +431,75 @@ mod tests {
         let mut scratch = Scratch::Memory(BTreeMap::new());
         scratch.stage(vec![edit.clone()]).unwrap();
         assert!(scratch.stage(vec![edit]).is_err());
+    }
+
+    #[test]
+    fn prepared_edits_support_independent_passes_in_key_order() {
+        use crate::store::Space;
+
+        let backends: &[fn() -> Scratch] = &[
+            || Scratch::Memory(BTreeMap::new()),
+            #[cfg(feature = "native-sqlite")]
+            || Scratch::Sqlite(crate::sqlite::collection_edits::Scratch::new().unwrap()),
+        ];
+        let edits = [
+            Change::Delete(PointKey {
+                space: Space::Heap,
+                key: vec![0x80],
+            }),
+            Change::Put(collection_key(), 1u64.to_be_bytes().to_vec()),
+        ];
+        for backend in backends {
+            for expected in [0, 1, 2, 3] {
+                let mut scratch = backend();
+                scratch
+                    .stage(edits.iter().rev().cloned().collect())
+                    .unwrap();
+                let result = scratch.freeze(expected, false);
+                if expected != 2 {
+                    assert!(result.is_err());
+                    continue;
+                }
+                let verified = result.unwrap();
+                let mut first = verified.iter();
+                let mut second = verified.iter();
+                for edit in &edits {
+                    assert_eq!(first.next().unwrap().as_ref(), Ok(edit));
+                }
+                assert_eq!(first.next(), None);
+                assert_eq!(first.next(), None);
+                for edit in &edits {
+                    assert_eq!(second.next().unwrap().as_ref(), Ok(edit));
+                }
+                assert_eq!(second.next(), None);
+            }
+        }
+    }
+
+    #[test]
+    fn projection_exposes_edits_only_after_it_completes() {
+        use crate::{
+            store::{MemoryStore, Store, StoreGroup},
+            vm::create_finalization_cells_compartment,
+        };
+
+        let store = MemoryStore::new();
+        let mut group = store.begin(None).unwrap();
+        create_finalization_cells_compartment(&mut group, 1, &[]).unwrap();
+        let prepared = {
+            let source = group.finalization_inventory().unwrap();
+            let scan = Projection::new(&source).unwrap();
+            assert!(scan.prepare_edits().unwrap().is_none());
+            let grant =
+                crate::store::finalization_inventory::directory_budget(256, 1 << 20).unwrap();
+            let complete = super::super::finish_scan(scan, grant).unwrap();
+            complete.prepare_edits().unwrap().unwrap()
+        };
+        let actual: Vec<_> = prepared.iter().collect::<Result<_, _>>().unwrap();
+        assert_eq!(
+            actual,
+            [Change::Put(collection_key(), 1u64.to_be_bytes().to_vec())]
+        );
+        group.discard().unwrap();
     }
 }

@@ -127,12 +127,13 @@ impl<G: StoreGroup> Vm<'_, G> {
     }
 }
 
-fn run<G: StoreGroup>(
-    group: &mut G,
+fn run(
+    group: &mut crate::store::memory::MemoryGroup<'_>,
     index: &mut fixture::Index,
     limit: NonZeroU64,
     budget: u64,
 ) -> Result<DeliveryProgress, StoreError> {
+    index.check_group(group)?;
     let mut private = index.begin();
     let progress = run_attempt(
         group,

@@ -6,23 +6,63 @@ use crate::store::{
         history::{History, Removals},
         Cell, OwnerRange,
     },
-    Change,
+    finalization_inventory::trace::prepare_collection,
+    memory::MemoryGroup,
+    StoreErrorKind,
 };
+use std::rc::Rc;
 
-#[derive(Default)]
 pub(super) struct Index {
     pub(super) owner_seeks: u64,
     history: History,
+    binding: Rc<()>,
 }
 
 impl Index {
-    pub(super) fn new(edits: &[Change]) -> Self {
-        let mut index = Self::default();
-        index
+    pub(super) fn bind(group: &mut MemoryGroup<'_>) -> Result<Self, StoreError> {
+        Ok(Self {
+            binding: group.bind_disposable_eligibility()?,
+            history: History::default(),
+            owner_seeks: 0,
+        })
+    }
+
+    pub(super) fn check_group(&self, group: &MemoryGroup<'_>) -> Result<(), StoreError> {
+        group.check_disposable_eligibility(&self.binding)
+    }
+
+    pub(super) fn collect(
+        &mut self,
+        group: &mut MemoryGroup<'_>,
+        _input: crate::vm::CollectionInput,
+        budget: u64,
+    ) -> Result<DeliveryProgress, StoreError> {
+        self.check_group(group)?;
+        let (progress, prepared) = {
+            let inventory = group.finalization_inventory()?;
+            prepare_collection(&inventory, &self.history, budget)?
+        };
+        let Some(prepared) = prepared else {
+            return Ok(progress);
+        };
+        group.begin_disposable_collection(&self.binding)?;
+        let result = self
             .history
-            .apply_collection(edits.iter().cloned())
-            .unwrap();
-        index
+            .apply_collection_fallible(prepared.iter().map(|edit| {
+                let edit = edit?;
+                group.stage_disposable_collection(&edit)?;
+                Ok(edit)
+            }));
+        if let Err(error) = result {
+            if let Err(rollback) = group.discard_delivery() {
+                group.fail_group();
+                return Err(rollback);
+            }
+            return Err(error);
+        }
+        // The completion count was checked before entering the delivery.
+        group.finish_delivery()?;
+        Ok(progress)
     }
 }
 
@@ -68,4 +108,106 @@ impl<G: StoreGroup> CurrentIndex<G> for Attempt<'_> {
     fn consumed(&mut self, _: &mut G, cell: Cell) -> Result<(), StoreError> {
         self.removals.remove(cell)
     }
+}
+
+#[test]
+fn a_disposable_history_cannot_cross_writers_or_be_published() {
+    use crate::{
+        store::{MemoryStore, NextHead, Publication, Store, FINALIZATION_CELLS_FORMAT},
+        vm::create_finalization_cells_compartment,
+    };
+
+    let first = MemoryStore::new();
+    let second = MemoryStore::new();
+    let mut a = first.begin(None).unwrap();
+    let mut b = second.begin(None).unwrap();
+    create_finalization_cells_compartment(&mut a, 1, &[]).unwrap();
+    create_finalization_cells_compartment(&mut b, 1, &[]).unwrap();
+    let mut index = Index::bind(&mut a).unwrap();
+    assert!(Index::bind(&mut a).is_err());
+    assert_eq!(
+        index
+            .collect(&mut b, crate::vm::CollectionInput, 0)
+            .unwrap_err()
+            .kind,
+        StoreErrorKind::Conflict,
+    );
+    assert_eq!(
+        run(&mut b, &mut index, NonZeroU64::MIN, 2)
+            .unwrap_err()
+            .kind,
+        StoreErrorKind::Conflict,
+    );
+    assert_eq!(b.completed_inputs(), 0);
+    a.begin_delivery().unwrap();
+    assert_eq!(
+        index
+            .collect(&mut a, crate::vm::CollectionInput, 0)
+            .unwrap_err()
+            .kind,
+        StoreErrorKind::Conflict,
+    );
+    a.discard_delivery().unwrap();
+
+    let publication = a.commit(
+        NextHead {
+            revision: "private".into(),
+            format_version: FINALIZATION_CELLS_FORMAT.into(),
+            consumer: Vec::new(),
+        },
+        &[],
+    );
+    assert!(
+        matches!(publication, Publication::Failed(error) if error.kind == StoreErrorKind::UnsupportedFormat)
+    );
+    assert!(first.snapshot().unwrap().is_none());
+}
+
+#[test]
+fn a_failed_collection_install_keeps_the_earlier_clock_and_can_retry() {
+    use crate::{
+        store::{
+            finalization_eligibility::collection_key, memory::MemoryFault, MemoryStore, Store,
+        },
+        vm::{create_finalization_cells_compartment, CollectionInput},
+    };
+
+    let store = MemoryStore::new();
+    let mut group = store.begin(None).unwrap();
+    create_finalization_cells_compartment(&mut group, 1, &[]).unwrap();
+    let mut index = Index::bind(&mut group).unwrap();
+    assert!(matches!(
+        index
+            .collect(&mut group, CollectionInput, u64::MAX)
+            .unwrap(),
+        DeliveryProgress::Quiescent { .. }
+    ));
+    let key = collection_key();
+    assert_eq!(group.completed_inputs(), 1);
+    assert_eq!(
+        group.read(std::slice::from_ref(&key)).unwrap(),
+        [Some(1_u64.to_be_bytes().to_vec())]
+    );
+
+    store.inject_fault(MemoryFault::StageWrite);
+    assert!(index
+        .collect(&mut group, CollectionInput, u64::MAX)
+        .is_err());
+    assert_eq!(group.completed_inputs(), 1);
+    assert_eq!(
+        group.read(std::slice::from_ref(&key)).unwrap(),
+        [Some(1_u64.to_be_bytes().to_vec())]
+    );
+
+    assert!(matches!(
+        index
+            .collect(&mut group, CollectionInput, u64::MAX)
+            .unwrap(),
+        DeliveryProgress::Quiescent { .. }
+    ));
+    assert_eq!(group.completed_inputs(), 2);
+    assert_eq!(
+        group.read(&[key]).unwrap(),
+        [Some(2_u64.to_be_bytes().to_vec())]
+    );
 }

@@ -374,3 +374,31 @@ fresh balance on every replay.
 Compare both stores at the first debit, a payload boundary, marking, clearing,
 one credit short of completion and exact completion.
 A diagnostic result cannot authorize publishing the candidate or releasing outputs.
+
+### Installing a metered collection in the private writer
+
+Use the same metered traversal for measurement and tentative installation.
+Only a complete traversal can yield a frozen ordered stream of proposed changes.
+Validate strict key order, row count and exhaustion before exposing it to the writer.
+Keep SQLite scratch on disk.
+Stream bounded edits without retaining a second list of changed points in the VM.
+The stream stays private to the exclusive call that prepared it.
+No caller can submit its own edits or move a prepared result to a different writer.
+
+On the exact quiescent source, account for the ordinary input position and GC
+ordinal separately.
+Stage the point changes, clock and matching eligibility history as one delivery.
+A successful empty GC still advances both positions.
+A refused debit or exhausted ordinal advances neither and preserves earlier sealed
+inputs and their outputs.
+A failure during installation rolls back the delivery when possible.
+If the store cannot reestablish the earlier view, invalidate the group.
+A second collection must consult the resulting writer history and all later
+registration edits, including consumption by a separate cleanup input.
+Never derive the history from a rescan of the candidate rows.
+
+Qualify this path on disposable writers until successor publication is admitted.
+Reject attempts to publish even an ordinal-only change through a historical format.
+Exercise short fuel, exact replay, a later collection, independent cleanup,
+an empty result and outer discard on both native backends.
+Verify that GC invokes no guest code and that the consumer controls cleanup.

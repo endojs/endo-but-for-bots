@@ -140,6 +140,8 @@ pub struct MemoryGroup<'a> {
     delivery: Option<Delivery>,
     outputs: Vec<Output>,
     completed: u64,
+    #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+    disposable_eligibility: Option<Rc<()>>,
     live: bool,
 }
 
@@ -385,6 +387,8 @@ impl Store for MemoryStore {
             delivery: None,
             outputs: Vec::new(),
             completed: 0,
+            #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+            disposable_eligibility: None,
             live: true,
         })
     }
@@ -398,6 +402,89 @@ impl Store for MemoryStore {
 }
 
 impl MemoryGroup<'_> {
+    #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+    pub(crate) fn completed_inputs(&self) -> u64 {
+        self.completed
+    }
+
+    #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+    pub(crate) fn bind_disposable_eligibility(&mut self) -> Result<Rc<()>, StoreError> {
+        self.check_eligibility_writer()?;
+        if self.disposable_eligibility.is_some() {
+            return Err(problem(
+                StoreErrorKind::Conflict,
+                "eligibility history is already bound",
+            ));
+        }
+        let binding = Rc::new(());
+        self.disposable_eligibility = Some(binding.clone());
+        Ok(binding)
+    }
+
+    #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+    pub(crate) fn check_disposable_eligibility(&self, binding: &Rc<()>) -> Result<(), StoreError> {
+        self.check_eligibility_writer()?;
+        if !self
+            .disposable_eligibility
+            .as_ref()
+            .is_some_and(|owned| Rc::ptr_eq(owned, binding))
+        {
+            return Err(problem(
+                StoreErrorKind::Conflict,
+                "eligibility history belongs to another writer",
+            ));
+        }
+        if self.completed == u64::MAX {
+            return Err(problem(
+                StoreErrorKind::Storage,
+                "group has too many deliveries",
+            ));
+        }
+        Ok(())
+    }
+
+    #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+    fn check_eligibility_writer(&self) -> Result<(), StoreError> {
+        if self.format != super::FINALIZATION_CELLS_FORMAT {
+            return Err(incompatible_format());
+        }
+        if !self.live || self.delivery.is_some() || self.store.image.borrow().pending.is_some() {
+            return Err(problem(
+                StoreErrorKind::Conflict,
+                "eligibility history requires a quiescent writer",
+            ));
+        }
+        Ok(())
+    }
+
+    #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+    pub(crate) fn begin_disposable_collection(
+        &mut self,
+        binding: &Rc<()>,
+    ) -> Result<(), StoreError> {
+        self.check_disposable_eligibility(binding)?;
+        self.begin_delivery()
+    }
+
+    #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+    pub(crate) fn stage_disposable_collection(
+        &mut self,
+        change: &Change,
+    ) -> Result<(), StoreError> {
+        let delivery = self
+            .delivery
+            .as_mut()
+            .expect("no active collection delivery");
+        // No base records have changed. Let the caller discard this delivery
+        // on failure, including any temporary token index edits.
+        Self::stage_records(
+            self.store,
+            self.format,
+            &mut delivery.records,
+            std::slice::from_ref(change),
+        )
+    }
+
     // Inspect the private outbox without publishing a successor fixture.
     #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
     pub(crate) fn staged_outputs(&self) -> &[Output] {
@@ -1539,6 +1626,10 @@ impl StoreGroup for MemoryGroup<'_> {
 
     fn commit(mut self, next: NextHead, retire: &[String]) -> Publication {
         self.assert_open();
+        #[cfg(all(test, feature = "gc-queries", not(target_arch = "wasm32")))]
+        if self.disposable_eligibility.is_some() {
+            return Publication::Failed(incompatible_format());
+        }
         assert!(self.delivery.is_none(), "delivery is active");
         let mut image = self.store.image.borrow_mut();
         if image.head != self.expected {

@@ -2,6 +2,8 @@
 //! projection. Only a positive path report is exposed. This module cannot
 //! authenticate absence, edit the writer or dispatch a cleanup job.
 mod projection;
+#[cfg(test)]
+pub(crate) use projection::prepare_collection;
 mod weak_paths;
 use projection::Reads;
 pub use projection::{PathEvidence, Projection, ProjectionProgress};
@@ -474,13 +476,14 @@ impl Verification<'_> {
                     self.check_weak(key)?;
                     Phase::Weak(Some(key))
                 }
-                None if self.history.is_some() => Phase::History(None),
+                None if self.history.is_some() || self.grant.fuel.enabled() => Phase::History(None),
                 None => Phase::Collections(None),
             },
             Phase::History(after) => {
-                let history = self
-                    .history
-                    .ok_or_else(|| corrupt("missing collection history"))?;
+                // A first-GC estimate pays the same two probes as a bound
+                // writer with no history. Keep the historical decoder strict.
+                let empty = crate::store::finalization_eligibility::history::History::default();
+                let history = self.history.unwrap_or(&empty);
                 let observed = self.image.weak.next_eligible(after);
                 self.grant.fuel.unit()?;
                 if history.last_collection()? != self.image.weak.collection() {
@@ -1150,7 +1153,7 @@ impl Verification<'_> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native-sqlite"))]
 pub(crate) use projection::projected_edits;
 #[cfg(all(test, feature = "native-sqlite"))]
 pub(crate) use projection::witnesses;
