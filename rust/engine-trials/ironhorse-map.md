@@ -1,6 +1,6 @@
 # Trial 1 — IronHorse indexed Map storage
 
-**The storage seam supported selective guest Map lookup and mutation in a restricted native prototype.**
+**The native prototype supported selective Map lookup and mutation.**
 The million-object-key lookup fell from a median of 439 ms to 8 ms from fresh-process open
 through checkpoint and close.
 A replacement and an insertion each published one entry plus its Map header, and preserved
@@ -148,15 +148,22 @@ and discard its header and entry range in the next transaction.
 
 Selective Map I/O can reuse IronHorse's VM, slot identities, native dispatch, and exact
 collector.
-The result supports pursuing the storage boundary. The remaining ordinary-path work is to
+The result supports pursuing the storage boundary.
+The remaining ordinary-path work is to
 remove arena-sized bookkeeping and broaden collection coverage without moving those costs into
 each delivery.
 
 ## Reproduce
 
+Download the [first run](ironhorse-map/first.txt.gz), [clean replay](ironhorse-map/replay.txt.gz)
+or [additional witnesses](ironhorse-map/witnesses.txt.gz) to inspect the raw measurements.
+After decompression, pass either sample log to [summarize.py](ironhorse-map/summarize.py)
+to check result and meter agreement and recompute the medians.
+
 Run the [isolated driver](ironhorse-map/run.sh) with the sibling checkout and a fresh output
-directory, for example `bash ironhorse-map/run.sh /path/to/endo-hardener-index-keys /tmp/ih-map-trial`
-from this document's directory.
+directory.
+From this document’s directory run
+`bash ironhorse-map/run.sh /path/to/endo-hardener-index-keys /tmp/ih-map-trial`.
 It archives the pinned sources, applies the [experimental patch](ironhorse-map/engine.patch)
 there, and builds offline with the [trial lockfile](ironhorse-map/Cargo.lock).
 It writes the samples, medians, restart and GC witnesses, checkpoint phase trace, and layout log

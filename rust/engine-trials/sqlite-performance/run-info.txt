@@ -1,0 +1,21 @@
+Host  Apple M3 Max, 48 GB, arm64 macOS 26.6.2 (25G83)
+Rust  rustc 1.91.1 (ed61e7d7e 2025-11-07)
+SQLite  3.45.0, bundled libsqlite3-sys through rusqlite 0.31.0
+PigIron  dbd6718610027970153de150d02a3b7837992dfc (runtime sources match b59a1562103ac)
+IronHorse  017ebfbe424fdb575b5e151d6496b8ef79774171
+Build  cargo build --release --offline --locked -j2 (standalone Cargo project)
+Cargo.lock SHA-256  919b0729f6879d46015067e841ba947281c91612a17e9313a60b0b7fbba28597
+
+Executable SHA-256
+paired-vat-bench  ffa062429b9b45f75cf207948abd3f8f8b680cdd8bb182493da3d034bb9c383b
+memory-vat-bench  d2c5732ab3ce59c22a31a35b715ed50c500a4fef38613d25cc1ab651f8b8e703
+gc-cadence-vat-bench  b2985f7db8618b0e031bec5dce6c87965089a629de0dd56d653a1d801a656890
+
+Primary run  2026-12-06 06:17–06:29 UTC, overlapping other local trials
+Companion runs  2026-12-06 06:29–06:30 UTC
+
+IronHorse 100 MiB native harden failures (excluded from paired success statistics)
+case             sample  halt           guest ns   computrons  published
+view             0       HeapExhausted  496553000  988264     no
+view-expando     0       HeapExhausted  520871208  988264     no
+Quiet control run  2026-12-06 06:32–06:33 UTC, after the Test262 lanes completed

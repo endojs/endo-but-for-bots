@@ -1,5 +1,9 @@
 # Which engine should we build on?
 
+**The [four native trials](../engine-trials/README.md) changed my recommendation to IronHorse
+for the next engineering investment.**
+The analysis below records the original hypothesis and the tests proposed to challenge it.
+
 **Keep PigIron as the lead candidate for a persistent vat engine.
 Give IronHorse the first opportunity to displace it.**
 This is a recommendation as of December 6, 2026.

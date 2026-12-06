@@ -1,7 +1,8 @@
 # IronHorse and PigIron
 
-For the recommendation and the trials that could change it, see the
-[engine decision analysis](ENGINE-DECISION.md).
+The [four native trials](../engine-trials/README.md) give the current recommendation and
+paired measurements.
+The [original decision analysis](ENGINE-DECISION.md) records the prior hypothesis.
 
 IronHorse has the broader demonstrated JavaScript surface and an exercised Thixotrope deployment.
 PigIron has stronger evidence for selective reads of durable state and for publishing guest state
@@ -9,7 +10,8 @@ and outbound records together under explicit consumer control.
 PigIron can wake and read one value from a million-entry Map without reconstructing the collection,
 but profile 69 still retains unreachable ordinary objects, cycles and backing pages.
 That retention is the main architectural gap for long-lived vats.
-The available performance runs measure different workloads and do not establish a speed ranking.
+The historical runs below measure different workloads.
+The [paired SQLite trial](../engine-trials/sqlite-performance.md) compares matched workloads.
 
 ## Revisions and evidence
 
