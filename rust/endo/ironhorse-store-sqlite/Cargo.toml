@@ -23,6 +23,8 @@ ironhorse-snapshot = { path = "../../engine/ironhorse-snapshot" }
 ironhorse-vm = { path = "../../engine/ironhorse-vm" }
 
 [dev-dependencies]
+ironhorse-runtime = { path = "../../engine/ironhorse-runtime" }
+serde_json = "1"
 ironhorse-compile = { path = "../../engine/ironhorse-compile" }
 # The shared backend acceptance suite (seven-way metamorphic determinism,
 # checkpoint locks) instantiated against this backend in
@@ -31,4 +33,8 @@ ironhorse-snapshot = { path = "../../engine/ironhorse-snapshot", features = ["st
 
 [[bin]]
 name = "ih_aot_child_restart"
+required-features = ["ironhorse-vm/consensus", "ironhorse-vm/native-view-harden"]
+
+[[bin]]
+name = "ih_aot_combined_restart"
 required-features = ["ironhorse-vm/consensus", "ironhorse-vm/native-view-harden"]

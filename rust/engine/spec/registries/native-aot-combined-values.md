@@ -63,7 +63,7 @@ its verified lexical source in the linked code. The check returns the verified e
 ordered cell IDs.
 
 The shared increment alias has the same callable identity as the shared increment method.
-The shared increase and read methods capture the same single cell. The isolated increase and
-read methods share a distinct cell. The home methods have no captures and belong to their
+The shared increment and read methods capture the same single cell. The isolated increment
+and read methods share a distinct cell. The home methods have no captures and belong to their
 respective home objects. The check reads authoritative VM state without executing guest code
 or recording additional persistent rows.

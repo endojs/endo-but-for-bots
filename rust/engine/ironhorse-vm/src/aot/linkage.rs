@@ -48,11 +48,11 @@ impl ClosureEntry<'_> {
     }
 }
 
-fn field16(record: &[u8], offset: usize) -> u16 {
+pub(super) fn field16(record: &[u8], offset: usize) -> u16 {
     u16::from_le_bytes(record[offset..offset + 2].try_into().expect("verified u16"))
 }
 
-fn field32(record: &[u8], offset: usize) -> u32 {
+pub(super) fn field32(record: &[u8], offset: usize) -> u32 {
     u32::from_le_bytes(record[offset..offset + 4].try_into().expect("verified u32"))
 }
 

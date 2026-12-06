@@ -280,6 +280,13 @@ Suspended work retains a separate qualification.
 [Child delivery criteria](../../../spec/registries/native-aot-child-delivery.md) ·
 [SQLite child restart controls](m5/child-restart.md)
 
+The async trial uses `ih_aot_rooted_compile --combined-mapped` and `--combined-driver`
+for profile 5, with mapped context 1 and trusted root context 2 respectively.
+The `ih_aot_combined_restart` witness selects publication domain
+`IH-AOT-NATIVE-COMBINED-SQLITE-1` and requires the matching catalog and binding.
+Ordinary execution continues to use its existing compiler and checkpoint rules.
+[Async restart controls](m5/combined-restart.md)
+
 ## Observation and build tooling
 
 - `668b5b173`, `d9c6162f3`, `6a52af6b3` and `a6b0e7d0e` establish

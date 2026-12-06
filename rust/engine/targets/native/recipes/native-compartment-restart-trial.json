@@ -168,7 +168,11 @@
       "areas": [
         "combined_admission"
       ],
-      "baseline": "missing"
+      "baseline": "missing",
+      "observation": {
+        "witness": "targets/native/fixtures/native-aot-combined-restart/run.py",
+        "evidence": "targets/native/evidence/m5/combined-restart.md"
+      }
     }
   },
   "reverse_requirements": {
@@ -389,16 +393,31 @@
       "targets/native/fixtures/native-aot-trial/probe_combined.py"
     ],
     "combined_admission": [
+      "../../Cargo.lock",
+      "../endo/ironhorse-store-sqlite/Cargo.toml",
+      "../endo/ironhorse-store-sqlite/src/bin/ih_aot_combined_restart.rs",
+      "../endo/ironhorse-store-sqlite/tests/native_aot_combined_ordinary.rs",
       "ironhorse-runtime/src/bin/ih_aot_rooted_compile.rs",
       "ironhorse-runtime/tests/native_aot_combined_ordinary.rs",
       "ironhorse-vm/src/aot.rs",
       "ironhorse-vm/src/aot/catalog.rs",
+      "ironhorse-vm/src/aot/combined.rs",
       "ironhorse-vm/src/aot/linkage.rs",
       "ironhorse-vm/src/aot/rooted.rs",
+      "ironhorse-vm/src/aot/rooted/continuations.rs",
+      "ironhorse-vm/src/aot/rooted/values.rs",
+      "ironhorse-vm/src/interp.rs",
+      "ironhorse-vm/src/interp/combined_await.rs",
+      "ironhorse-vm/src/interp/combined_callable.rs",
+      "ironhorse-vm/src/interp/persist.rs",
       "spec/registries/native-aot-combined-continuations.md",
       "spec/registries/native-aot-combined-values.md",
       "spec/registries/native-aot-suspended-admission.md",
       "spec/registries/native-aot-suspended-baseline.md",
+      "targets/native/evidence/m5/combined-restart.md",
+      "targets/native/fixtures/native-aot-closure-restart/run.py",
+      "targets/native/fixtures/native-aot-combined-restart/bindings.sha256",
+      "targets/native/fixtures/native-aot-combined-restart/run.py",
       "targets/native/fixtures/native-aot-trial/combined-inputs.json",
       "targets/native/fixtures/native-aot-trial/probe_combined.py"
     ]

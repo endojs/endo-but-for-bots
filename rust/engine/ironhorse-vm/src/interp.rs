@@ -79,6 +79,8 @@ mod native_try;
 mod natives;
 #[doc(hidden)]
 pub use natives::JsonSourceTree;
+mod combined_await;
+mod combined_callable;
 mod persist;
 mod shared_persist;
 pub use persist::{RestoreError, StandaloneBodyBinding};

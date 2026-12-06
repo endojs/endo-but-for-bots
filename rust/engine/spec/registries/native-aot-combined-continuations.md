@@ -27,9 +27,9 @@ The offsets below describe this input and are not verifier constants.
 | 333 | branch_status +4 | Fulfill to 339; reject to 532 by restoring the catch cuts |
 | 335 | set_result; branch_2 +341 | Compiler return-status arm, unavailable to plain await |
 | 471 | new_local; integer 0; let_local 7; pop | Enter the loop scope |
-| 479 | refresh_local 7 | Loop head and target of the back edge |
+| 479 | refresh_local 7 | Refresh initialized loop slot before entering loop head at 481 |
 | 487 | branch_else +31 | Consume condition and exit to 520 or enter the body |
-| 518 | branch −39 | Join back at 479 with identical operands and scope |
+| 518 | branch −39 | Join back at 481 with identical operands and scope |
 | 520 | unwind 1 | Leave the loop scope |
 | 524 | set_result; branch_2 +152 | Store return value and enter the return cleanup at 680 |
 | 528 | branch_2 +155; uncatch | Compiler normal try tail, bypassed by unconditional return |
@@ -58,6 +58,11 @@ A protected instruction can throw into its current handler, which restores the s
 pops the handler, and supplies an exception.
 A normal transfer from the try to finally uses the verified return epilogue and drops the
 active handler exactly once.
+The handler rows delimit protected clauses using the same convention as profile 4.
+The first ends at the structural `UNCATCH` before the catch target, and the second
+ends at the shared `UNCATCH` before the exception target.
+The verified try-return edge retains the first handler until the shared `UNCATCH`.
+Its compiler epilogue cannot throw before removing that live handler.
 The compiler's bypassed scaffolding is checked structurally and does not add a reachable
 normal completion.
 Async rejection dispatch and unreachable return-status arms have distinct edges.

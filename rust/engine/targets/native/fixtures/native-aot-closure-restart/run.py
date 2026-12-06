@@ -97,7 +97,7 @@ def run(consumer, command, path, boot, seed, invoke, rejected=None):
     return result.stdout
 
 
-def main():
+def check_consumer_dependencies():
     tree = subprocess.check_output(
         ["cargo", "tree", "--offline", "--locked", "--no-default-features",
          "-e", "normal,build", "-p", SQLITE, NATIVE_FEATURE],
@@ -106,6 +106,10 @@ def main():
     for forbidden in ("ironhorse-compile", "ironhorse-runtime", "xsnap"):
         assert forbidden not in tree, f"unexpected consumer dependency: {forbidden}"
     print("consumer dependencies verified", flush=True)
+
+
+def main():
+    check_consumer_dependencies()
     producer = build(ENGINE, "ironhorse-runtime", "ih_aot_rooted_compile")
     consumer = build(REPO, SQLITE, "ih_aot_rooted_restart", NATIVE_FEATURE)
     with tempfile.TemporaryDirectory() as scratch:

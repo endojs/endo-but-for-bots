@@ -9,13 +9,15 @@ use std::process::ExitCode;
 use ironhorse_compile::aot_producer::{envelope, print_binding, publish, read_source};
 use ironhorse_compile::{compile_atoms_goal, compile_atoms_units_with_meter, Goal, ParseMeter};
 use ironhorse_vm::aot::{
-    compiled_root_driver_metadata, compiled_rooted_metadata, mapped_script_source_digest,
-    root_driver_source_digest, rooted_source_digest, VerifiedRootDriver, VerifiedRootedScript,
-    MAPPED_SCRIPT_CONTEXT, ROOTED_PROFILE, ROOT_DRIVER_PROFILE, TRUSTED_SCRIPT_CONTEXT,
+    combined_source_digest, compiled_combined_metadata, compiled_root_driver_metadata,
+    compiled_rooted_metadata, mapped_script_source_digest, root_driver_source_digest,
+    rooted_source_digest, VerifiedCombinedScript, VerifiedRootDriver, VerifiedRootedScript,
+    COMBINED_PROFILE, MAPPED_SCRIPT_CONTEXT, ROOTED_PROFILE, ROOT_DRIVER_PROFILE,
+    TRUSTED_SCRIPT_CONTEXT,
 };
 
 fn run(args: &[OsString]) -> Result<(), String> {
-    const USAGE: &str = "usage: ih_aot_rooted_compile [--mapped|--driver] INPUT.utf16le OUTPUT.aot\n       ih_aot_rooted_compile --boot code|symbols OUTPUT";
+    const USAGE: &str = "usage: ih_aot_rooted_compile [--mapped|--driver|--combined-mapped|--combined-driver] INPUT.utf16le OUTPUT.aot\n       ih_aot_rooted_compile --boot code|symbols OUTPUT";
     if let [mode, atom, output] = args {
         if mode == "--boot" {
             let (code, symbols) = compile_atoms_goal("lockdown();", Goal::Script, true)
@@ -40,13 +42,28 @@ fn run(args: &[OsString]) -> Result<(), String> {
             source,
             destination,
         ),
+        [mode, source, destination] if mode == "--combined-mapped" => {
+            (COMBINED_PROFILE, MAPPED_SCRIPT_CONTEXT, source, destination)
+        }
+        [mode, source, destination] if mode == "--combined-driver" => (
+            COMBINED_PROFILE,
+            TRUSTED_SCRIPT_CONTEXT,
+            source,
+            destination,
+        ),
         _ => return Err(USAGE.to_owned()),
     };
     let source = read_source(Path::new(source))?;
     let (code, symbols) =
         compile_atoms_units_with_meter(&source, Goal::Script, true, ParseMeter::new())
             .map_err(|err| format!("strict Script rejected: {err}"))?;
-    let (metadata, source_digest, label) = if profile == ROOT_DRIVER_PROFILE {
+    let (metadata, source_digest, label) = if profile == COMBINED_PROFILE {
+        (
+            compiled_combined_metadata(&code, &symbols),
+            combined_source_digest(context, &source),
+            "IH-AOT-COMBINED-1",
+        )
+    } else if profile == ROOT_DRIVER_PROFILE {
         (
             compiled_root_driver_metadata(&code, &symbols),
             root_driver_source_digest(&source),
@@ -64,7 +81,7 @@ fn run(args: &[OsString]) -> Result<(), String> {
             "IH-AOT-ROOTED-1",
         )
     };
-    let diagnostic = if profile == ROOT_DRIVER_PROFILE {
+    let diagnostic = if profile != ROOTED_PROFILE {
         label
     } else {
         "rooted profile"
@@ -73,7 +90,9 @@ fn run(args: &[OsString]) -> Result<(), String> {
         metadata.map_err(|err| format!("{diagnostic} rejected compiler output: {err:?}"))?;
     let digest = source_digest.map_err(|err| format!("source rejected: {err:?}"))?;
     let wire = envelope(profile, digest, &code, &symbols, &metadata);
-    if profile == ROOT_DRIVER_PROFILE {
+    if profile == COMBINED_PROFILE {
+        VerifiedCombinedScript::verify(&wire).map(|_| ())
+    } else if profile == ROOT_DRIVER_PROFILE {
         VerifiedRootDriver::verify(&wire).map(|_| ())
     } else {
         VerifiedRootedScript::verify(&wire).map(|_| ())

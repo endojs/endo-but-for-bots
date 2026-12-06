@@ -318,6 +318,10 @@ impl Interp {
     /// without invoking guest behavior or walking a prototype chain.
     pub fn snapshot_own_data_property(&self, owner: SlotIndex, name: &str) -> Option<Slot> {
         let id = *self.symbol_ids.get(name)?;
+        self.snapshot_own_data_property_id(owner, id)
+    }
+
+    pub(super) fn snapshot_own_data_property_id(&self, owner: SlotIndex, id: u16) -> Option<Slot> {
         let live = |index: SlotIndex| -> Option<Slot> {
             (index.0 < self.slots.capacity() && !self.slots.is_free_index(index))
                 .then(|| self.slots.get(index))

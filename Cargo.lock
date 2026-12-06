@@ -2857,9 +2857,11 @@ name = "ironhorse-store-sqlite"
 version = "0.1.0"
 dependencies = [
  "ironhorse-compile",
+ "ironhorse-runtime",
  "ironhorse-snapshot",
  "ironhorse-vm",
  "rusqlite",
+ "serde_json",
 ]
 
 [[package]]

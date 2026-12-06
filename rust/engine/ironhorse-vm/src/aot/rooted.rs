@@ -9,6 +9,11 @@ use super::{
 use crate::interp::{FRAME_OVERHEAD_SLOTS, STACK_SLOT_COUNT, STACK_SLOT_RESERVED};
 use crate::Opcode::{self, *};
 
+mod continuations;
+mod values;
+
+use continuations::{Continuation, Suspend, Transfer};
+
 const MAX_LEXICAL_DEPTH: usize = 32;
 const MAX_OPEN_BRANCHES: usize = i8::MAX as usize;
 const SLOTS: usize = MAX_FRAME_SLOTS as usize;
@@ -38,6 +43,7 @@ enum Operand {
 enum Binding {
     NewLocal,
     Local,
+    MutableLocal,
     CatchLocal,
     NewCell,
     Cell,
@@ -218,14 +224,25 @@ struct Analysis<'a, 'b> {
     capture_symbols: Vec<u16>,
     handlers: Vec<Handler>,
     root_driver: bool,
+    combined: bool,
+    suspends: Vec<Suspend>,
     allocated: usize,
     depth: usize,
 }
 
 impl Analysis<'_, '_> {
     fn scratch(&mut self, extra: usize) -> Check {
-        self.budget
-            .scratch(self.allocated + self.depth * size_of::<State>() + extra)
+        self.budget.scratch(
+            self.allocated
+                + self.depth
+                    * (size_of::<State>()
+                        + if self.combined {
+                            size_of::<Continuation>()
+                        } else {
+                            0
+                        })
+                + extra,
+        )
     }
 
     fn reserve<T>(&mut self, vec: &mut Vec<T>, limit: usize, slots_per_record: usize) -> Check {
@@ -260,6 +277,9 @@ impl Analysis<'_, '_> {
         self.budget.debit(Work::InputBytes, 1)?;
         let op = Opcode::from_u8(self.code[pc]).ok_or(Refusal::Incompatible)?;
         let width = match op {
+            XS_CODE_AWAIT if self.combined => 1,
+            XS_CODE_BRANCH_STATUS_1 if self.combined => 2,
+            _ if self.combined && values::has_width(op) => values::width(op, self.code, pc, end)?,
             XS_CODE_UNCATCH | XS_CODE_EXCEPTION | XS_CODE_THROW if self.root_driver => 1,
             XS_CODE_CATCH_1 | XS_CODE_BRANCH_IF_1 | XS_CODE_LET_LOCAL_1 if self.root_driver => 2,
             XS_CODE_CATCH_2 | XS_CODE_BRANCH_2 if self.root_driver => 3,
@@ -417,7 +437,33 @@ impl Analysis<'_, '_> {
         Ok(pc + suffix.len())
     }
 
-    fn entry(&mut self, mut entry: Entry, empty_function: Option<Opcode>) -> Check {
+    fn record_suspend(&mut self, record: Suspend) -> Check {
+        let mut suspends = std::mem::take(&mut self.suspends);
+        self.reserve(&mut suspends, MAX_DESCRIPTORS, 6)?;
+        self.budget.debit(Work::Record, 1)?;
+        self.budget.debit(Work::AbstractSlot, 6)?;
+        let mut index = suspends.len();
+        while index > 0 {
+            self.budget.debit(Work::AbstractSlot, 1)?;
+            let before = &suspends[index - 1];
+            if (before.owner, before.site) < (record.owner, record.site) {
+                break;
+            }
+            index -= 1;
+        }
+        self.budget
+            .debit(Work::AbstractSlot, 12 * (suspends.len() - index))?;
+        suspends.insert(index, record);
+        self.suspends = suspends;
+        Ok(())
+    }
+
+    fn entry(&mut self, mut entry: Entry, kind: Option<Opcode>) -> Check {
+        let mut flow =
+            (self.combined && kind == Some(XS_CODE_ASYNC_FUNCTION)).then(Continuation::default);
+        let empty_function = kind.filter(|op| {
+            !self.combined || !matches!(op, XS_CODE_ASYNC_FUNCTION | XS_CODE_CONSTRUCTOR_FUNCTION)
+        });
         if self.depth == MAX_LEXICAL_DEPTH {
             return Err(Refusal::Limit);
         }
@@ -587,10 +633,38 @@ impl Analysis<'_, '_> {
                 ))?;
             }
 
+            let flow_declares_local = op == XS_CODE_NEW_LOCAL
+                && flow
+                    .as_ref()
+                    .is_some_and(|flow| flow.declares_local(&state, pc));
+            let flow_unwinds_local = flow.as_ref().is_some_and(|flow| flow.unwinds_local(pc));
+            if let Some(flow) = &mut flow {
+                match flow.step(
+                    self,
+                    &mut state,
+                    &mut entry,
+                    index as u16,
+                    pc,
+                    next,
+                    op,
+                    pending,
+                    pending_assignments,
+                    reserve,
+                )? {
+                    Transfer::Value => {}
+                    Transfer::Continue(target) => {
+                        pc = target;
+                        continue;
+                    }
+                    Transfer::End => break,
+                }
+            }
+
             let catch_declaration = try_blocks
                 .first()
                 .and_then(|block| block.cleanup.as_ref())
-                .map(|cleanup| cleanup.declaration);
+                .map(|cleanup| cleanup.declaration)
+                .or_else(|| flow.as_ref().and_then(Continuation::declaration));
             if let Some(block) = try_blocks.first() {
                 if block.normal.is_none() {
                     require(pc < block.target - 1)?;
@@ -689,14 +763,25 @@ impl Analysis<'_, '_> {
                     state.push(Operand::Value)?;
                 }
                 XS_CODE_LET_LOCAL_1 => {
+                    let caught = try_blocks
+                        .first()
+                        .and_then(|block| block.cleanup.as_ref())
+                        .is_some_and(|cleanup| pc == cleanup.declaration + 4);
+                    require(caught || self.combined)?;
                     require(
-                        catch_declaration.is_some_and(|declaration| pc == declaration + 4)
-                            && operand == state.bindings_len
-                            && state.peek(0)? == Operand::Value,
+                        state.peek(0)? == Operand::Value
+                            && (!caught || operand == state.bindings_len)
+                            && try_blocks
+                                .first()
+                                .is_none_or(|block| operand > block.saved.bindings_len),
                     )?;
                     let binding = state.binding(operand)?;
                     require(*binding == Binding::NewLocal)?;
-                    *binding = Binding::CatchLocal;
+                    *binding = if caught {
+                        Binding::CatchLocal
+                    } else {
+                        Binding::MutableLocal
+                    };
                 }
                 XS_CODE_UNCATCH | XS_CODE_THROW | XS_CODE_BRANCH_IF_1 => {
                     return Err(Refusal::Malformed)
@@ -737,7 +822,11 @@ impl Analysis<'_, '_> {
                 | XS_CODE_ASYNC_GENERATOR_FUNCTION => {
                     let symbol = self.symbol(bytes, true)?;
                     let empty = (op != XS_CODE_FUNCTION).then_some(op);
-                    require(empty.is_none() || symbol == 0)?;
+                    require(
+                        empty.is_none()
+                            || symbol == 0
+                            || (self.combined && op == XS_CODE_CONSTRUCTOR_FUNCTION),
+                    )?;
                     state.push(Operand::Function)?;
                     pending = Pending::Code(empty);
                 }
@@ -797,7 +886,14 @@ impl Analysis<'_, '_> {
                     let Pending::Stores(_, _, first, empty) = pending else {
                         return Err(Refusal::Malformed);
                     };
-                    require(empty.is_none())?;
+                    require(
+                        empty.is_none()
+                            || (self.combined
+                                && matches!(
+                                    empty,
+                                    Some(XS_CODE_CONSTRUCTOR_FUNCTION | XS_CODE_ASYNC_FUNCTION)
+                                )),
+                    )?;
                     require(self.captures.len() - first < SLOTS)?;
                     let binding = *state.binding(operand)?;
                     require(matches!(binding, Binding::Cell | Binding::Imported))?;
@@ -821,7 +917,13 @@ impl Analysis<'_, '_> {
                         let mut symbols = std::mem::take(&mut self.capture_symbols);
                         self.reserve(&mut symbols, MAX_DESCRIPTORS, 1)?;
                         self.budget.debit(Work::AbstractSlot, 2)?;
-                        symbols.push(binding_symbols[operand - 1]);
+                        let symbol = binding_symbols[operand - 1];
+                        if self.combined && empty == Some(XS_CODE_ASYNC_FUNCTION) {
+                            self.budget
+                                .debit(Work::AbstractSlot, symbols.len() - first)?;
+                            require(symbol != 0 && !symbols[first..].contains(&symbol))?;
+                        }
+                        symbols.push(symbol);
                         self.capture_symbols = symbols;
                     }
                 }
@@ -880,7 +982,8 @@ impl Analysis<'_, '_> {
                     } else {
                         require(
                             !declared_temporary
-                                || (op == XS_CODE_NEW_LOCAL && catch_declaration == Some(pc)),
+                                || (op == XS_CODE_NEW_LOCAL
+                                    && (catch_declaration == Some(pc) || flow_declares_local)),
                         )?;
                         self.symbol(bytes, false)?
                     };
@@ -888,7 +991,7 @@ impl Analysis<'_, '_> {
                     if self.root_driver {
                         self.budget.debit(Work::AbstractSlot, 1)?;
                         let index = state.bindings_len - 1;
-                        if catch_declaration == Some(pc) {
+                        if catch_declaration == Some(pc) || flow_declares_local {
                             // UNWIND removes the catch name. A collision would
                             // replace the old name on only the caught path.
                             self.budget.debit(Work::AbstractSlot, index)?;
@@ -919,12 +1022,17 @@ impl Analysis<'_, '_> {
                         .ok_or(Refusal::Malformed)?;
                     self.budget.debit(Work::AbstractSlot, operand)?;
                     require(
-                        operand != 0
+                        flow.as_ref().is_none_or(|flow| keep >= flow.cut())
+                            && operand != 0
                             && state.bindings[keep..state.bindings_len]
                                 .iter()
                                 .all(|binding| {
                                     *binding == Binding::Temporary
                                         || (*binding == Binding::CatchLocal && operand == 1)
+                                        || (self.combined
+                                            && *binding == Binding::MutableLocal
+                                            && operand == 1
+                                            && (flow.is_none() || flow_unwinds_local))
                                 }),
                     )?;
                     if let Some(block) = try_blocks.first() {
@@ -937,6 +1045,10 @@ impl Analysis<'_, '_> {
                                     .is_some_and(|(target, _)| *target == next),
                             )?;
                         }
+                    }
+                    if state.bindings[keep] == Binding::MutableLocal {
+                        self.budget.debit(Work::AbstractSlot, keep)?;
+                        require(!binding_symbols[..keep].contains(&binding_symbols[keep]))?;
                     }
                     state.bindings_len = keep;
                 }
@@ -960,23 +1072,32 @@ impl Analysis<'_, '_> {
                     require(*binding == previous)?;
                     *binding = initialized;
                 }
-                XS_CODE_SET_LOCAL_1 => {
+                XS_CODE_SET_LOCAL_1 | XS_CODE_PULL_LOCAL_1 => {
                     require(
                         try_blocks
                             .first()
-                            .is_none_or(|block| operand != block.selector),
+                            .is_none_or(|block| operand != block.selector)
+                            && flow.as_ref().is_none_or(|flow| operand > flow.cut()),
                     )?;
+                    let binding = *state.binding(operand)?;
                     require(
                         state.peek(0)? == Operand::Value
-                            && *state.binding(operand)? == Binding::Temporary,
+                            && (binding == Binding::Temporary
+                                || (self.combined && binding == Binding::MutableLocal)),
                     )?;
+                    if op == XS_CODE_PULL_LOCAL_1 {
+                        state.pop(Operand::Value)?;
+                    }
                 }
                 XS_CODE_GET_LOCAL_1 | XS_CODE_GET_CLOSURE_1 => {
                     let binding = *state.binding(operand)?;
                     require(if op == XS_CODE_GET_LOCAL_1 {
                         matches!(
                             binding,
-                            Binding::Local | Binding::Temporary | Binding::CatchLocal
+                            Binding::Local
+                                | Binding::MutableLocal
+                                | Binding::Temporary
+                                | Binding::CatchLocal
                         )
                     } else {
                         matches!(binding, Binding::Cell | Binding::Imported)
@@ -1017,10 +1138,9 @@ impl Analysis<'_, '_> {
                 XS_CODE_INTEGER_1 | XS_CODE_UNDEFINED | XS_CODE_OBJECT => {
                     state.push(Operand::Value)?
                 }
-                XS_CODE_STRING_1 => {
-                    let (last, text) = bytes[2..].split_last().ok_or(Refusal::Malformed)?;
-                    self.budget.debit(Work::InputBytes, 1 + text.len())?;
-                    require(*last == 0 && text.iter().all(|byte| (1..128).contains(byte)))?;
+                XS_CODE_STRING_1 | XS_CODE_STRING_2 => {
+                    let payload_start = if op == XS_CODE_STRING_1 { 2 } else { 3 };
+                    values::string(&bytes[payload_start..], self.budget)?;
                     state.push(Operand::Value)?;
                 }
                 XS_CODE_ADD
@@ -1092,9 +1212,11 @@ impl Analysis<'_, '_> {
                 }
                 XS_CODE_NEW_PROPERTY => {
                     self.symbol(bytes, false)?;
+                    let flags = bytes[4];
                     require(
                         bytes[3] == XS_CODE_INTEGER_1 as u8
-                            && matches!(bytes[4], 0 | crate::interp::XS_NAME_FLAG),
+                            && (matches!(flags, 0 | crate::interp::XS_NAME_FLAG)
+                                || (self.combined && flags == values::METHOD_FLAGS)),
                     )?;
                     state.pop(Operand::Value)?;
                     state.pop(Operand::Value)?;
@@ -1112,7 +1234,7 @@ impl Analysis<'_, '_> {
                     state.push(Operand::Result)?;
                     state.push(Operand::Frame)?;
                 }
-                XS_CODE_RUN_1 => state.run(operand, true, self.budget)?,
+                XS_CODE_RUN_1 | XS_CODE_RUN_TAIL_1 => state.run(operand, true, self.budget)?,
                 XS_CODE_EVAL => {
                     require(matches!(pending, Pending::Eval))?;
                     state.pop(Operand::EvalCount)?;
@@ -1123,7 +1245,14 @@ impl Analysis<'_, '_> {
                     require(empty_function.is_some())?;
                 }
                 XS_CODE_END => {
-                    require(empty_function.is_some() && next == entry.end)?;
+                    require(
+                        next == entry.end
+                            && (empty_function.is_some()
+                                || (self.combined
+                                    && entry.parent != ROOT
+                                    && state.operands_len == 0
+                                    && branches.is_empty())),
+                    )?;
                     break;
                 }
                 XS_CODE_BRANCH_1 | XS_CODE_BRANCH_2 | XS_CODE_BRANCH_ELSE_1 => {
@@ -1182,6 +1311,7 @@ impl Analysis<'_, '_> {
                     )?;
                     break;
                 }
+                _ if self.combined => values::transfer(op, bytes, operand, &mut state)?,
                 _ => unreachable!("opcode width checked"),
             }
             if state.operands_len + state.bindings_len + FRAME_OVERHEAD_SLOTS
@@ -1204,8 +1334,11 @@ impl Analysis<'_, '_> {
     }
 
     fn finish(mut self) -> Check<Vec<u8>> {
-        let bytes =
-            8 + 20 * self.entries.len() + 8 * self.captures.len() + 20 * self.handlers.len();
+        let bytes = 8
+            + 20 * self.entries.len()
+            + 8 * self.captures.len()
+            + 20 * self.handlers.len()
+            + 20 * self.suspends.len();
         self.scratch(bytes)?;
         let mut wire = Vec::new();
         wire.try_reserve_exact(bytes).map_err(|_| Refusal::Limit)?;
@@ -1214,7 +1347,7 @@ impl Analysis<'_, '_> {
         wire.extend_from_slice(&(self.entries.len() as u16).to_le_bytes());
         wire.extend_from_slice(&(self.captures.len() as u16).to_le_bytes());
         wire.extend_from_slice(&(self.handlers.len() as u16).to_le_bytes());
-        wire.extend_from_slice(&0u16.to_le_bytes());
+        wire.extend_from_slice(&(self.suspends.len() as u16).to_le_bytes());
         let mut first_handler = 0usize;
         let mut first_capture = 0u16;
         for (owner, entry) in self.entries.iter().enumerate() {
@@ -1254,6 +1387,9 @@ impl Analysis<'_, '_> {
             wire.extend_from_slice(&0u16.to_le_bytes());
             wire.extend_from_slice(&handler.lexical_depth.to_le_bytes());
         }
+        for suspend in self.suspends {
+            suspend.encode(&mut wire);
+        }
         Ok(wire)
     }
 }
@@ -1263,7 +1399,7 @@ pub(super) fn rooted_metadata(
     symbol_count: usize,
     budget: &mut VerifierBudget,
 ) -> Check<Vec<u8>> {
-    metadata(code, symbol_count, budget, false)
+    metadata(code, symbol_count, budget, false, false)
 }
 
 pub(super) fn root_driver_metadata(
@@ -1271,7 +1407,15 @@ pub(super) fn root_driver_metadata(
     symbol_count: usize,
     budget: &mut VerifierBudget,
 ) -> Check<Vec<u8>> {
-    metadata(code, symbol_count, budget, true)
+    metadata(code, symbol_count, budget, true, false)
+}
+
+pub(super) fn combined_metadata(
+    code: &[u8],
+    symbol_count: usize,
+    budget: &mut VerifierBudget,
+) -> Check<Vec<u8>> {
+    metadata(code, symbol_count, budget, true, true)
 }
 
 fn metadata(
@@ -1279,6 +1423,7 @@ fn metadata(
     symbol_count: usize,
     budget: &mut VerifierBudget,
     root_driver: bool,
+    combined: bool,
 ) -> Check<Vec<u8>> {
     if code.len() > MAX_CODE_BYTES || symbol_count > MAX_SYMBOLS {
         return Err(Refusal::Limit);
@@ -1292,6 +1437,8 @@ fn metadata(
         capture_symbols: Vec::new(),
         handlers: Vec::new(),
         root_driver,
+        combined,
+        suspends: Vec::new(),
         allocated: 0,
         depth: 0,
     };

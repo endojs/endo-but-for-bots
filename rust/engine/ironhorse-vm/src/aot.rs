@@ -15,6 +15,11 @@ pub use catalog::{
     NativeChildCatalog, NativeChildScript,
 };
 mod closures;
+mod combined;
+pub use combined::{
+    combined_source_digest, compiled_combined_metadata, AuthorizedCombinedScript, AwaitBinding,
+    AwaitCompletion, CombinedProfile, SuspensionSite, VerifiedCombinedScript, COMBINED_PROFILE,
+};
 mod linkage;
 mod rooted;
 pub use linkage::{CaptureSource, ClosureCapture, ClosureEntry};

@@ -39,6 +39,13 @@ impl ColdVerificationBudget {
         Ok(artifact)
     }
 
+    pub fn verify_combined_script<'a>(
+        &mut self,
+        wire: &'a [u8],
+    ) -> Result<super::VerifiedCombinedScript<'a>, Refusal> {
+        self.admit(wire, super::VerifiedCombinedScript::verify_with_limits)
+    }
+
     pub fn verify_root_driver<'a>(
         &mut self,
         wire: &'a [u8],
@@ -113,6 +120,37 @@ impl NativeChildCatalog {
         grants: &[ChildGrant],
         budget: &mut ColdVerificationBudget,
     ) -> Result<Self, Refusal> {
+        Self::build(
+            inputs,
+            grants,
+            budget,
+            ColdVerificationBudget::verify_rooted_script,
+        )
+    }
+
+    /// Construct the combined-history catalog with context-1 profile-5 inputs.
+    pub fn new_combined_with_budget(
+        inputs: &[ChildCatalogArtifact<'_>],
+        grants: &[ChildGrant],
+        budget: &mut ColdVerificationBudget,
+    ) -> Result<Self, Refusal> {
+        Self::build(
+            inputs,
+            grants,
+            budget,
+            ColdVerificationBudget::verify_combined_script,
+        )
+    }
+
+    fn build<'a, P>(
+        inputs: &[ChildCatalogArtifact<'a>],
+        grants: &[ChildGrant],
+        budget: &mut ColdVerificationBudget,
+        verify: impl Fn(
+            &mut ColdVerificationBudget,
+            &'a [u8],
+        ) -> Result<super::VerifiedScript<'a, P>, Refusal>,
+    ) -> Result<Self, Refusal> {
         if inputs.len() > 64 || grants.len() > MAX_GRANTS {
             return Err(Refusal::Limit);
         }
@@ -122,7 +160,7 @@ impl NativeChildCatalog {
         }
         let mut artifacts = Vec::with_capacity(inputs.len());
         for input in inputs {
-            let verified = budget.verify_rooted_script(input.wire)?;
+            let verified = verify(budget, input.wire)?;
             verified.check_binding(&input.binding, MAPPED_SCRIPT_CONTEXT, input.binding.source)?;
             let id = *verified.artifact_id();
             if artifacts
