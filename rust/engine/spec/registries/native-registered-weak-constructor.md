@@ -52,3 +52,21 @@ new input executes or durable state changes.
 - Stage the corrected result and force a failed successor to reconstruct that prefix.
   Require the replayed receipt and output to match, publish the prefix once and check its
   state after a cold reopen.
+
+## Shared-child release gate
+
+The registered-symbol TypeError is also the JavaScript target for shared-child delivery.
+The existing `NativeChild` schedule retains the historical dense-path refusal on the
+[catalog V1 identity](native-aot-child-delivery.md#identify-the-trusted-catalog-on-reopen).
+The rooted and combined child catalog constructors both use `IH-AOT-CHILD-CATALOG-1`.
+The child checkpoint binds its root and this catalog digest, whose inputs are the admitted
+artifact identities, source strings and grants.
+The ordinary adapter's VM-source fingerprint does not version this checkpoint.
+
+Before enabling the corrected completion on the shared-child release route, bind the new
+rule to a new child catalog identity and qualify fresh histories under it.
+A new digest domain can preserve V1 readers and their execution rule while using the
+same artifact and store encodings.
+Readers must choose the execution rule from the checkpoint's admitted catalog identity.
+Check both identities on resident and indexed child deliveries, including mapped child
+calls, reopen and private replay, before qualifying the new release route.

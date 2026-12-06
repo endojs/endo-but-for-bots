@@ -227,6 +227,12 @@ impl DeliveryRuntime {
         self.schedule == DeliverySchedule::CombinedLookup
     }
 
+    pub(super) fn registered_weak_constructor_throws(&self) -> bool {
+        // The ordinary adapter binds the VM source revision to its publication identity.
+        // Shared-child histories use a separate catalog identity.
+        self.schedule != DeliverySchedule::NativeChild
+    }
+
     pub(crate) fn charge(&mut self, raw: u128) {
         self.raw += raw;
         self.gross_raw += raw;

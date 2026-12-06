@@ -436,9 +436,18 @@ impl Interp {
             if matches!(kind, CollKind::WeakMap | CollKind::WeakSet) && key.kind != Kind::Reference
             {
                 if key.kind == Kind::Symbol {
-                    return Err(Step::Host(Halt::Refused(
-                        "collection-constructor:weak-symbol-oracle-version",
-                    )));
+                    let registered = matches!(key.value, Payload::Reference(symbol)
+                        if self.symbol_registry_keys.contains_key(&symbol));
+                    let throws = self
+                        .meter
+                        .delivery
+                        .as_ref()
+                        .is_some_and(|delivery| delivery.registered_weak_constructor_throws());
+                    if !(registered && throws) {
+                        return Err(Step::Host(Halt::Refused(
+                            "collection-constructor:weak-symbol-oracle-version",
+                        )));
+                    }
                 }
                 return Err(self.catchable_type_error_msg(
                     if kind == CollKind::WeakMap {
