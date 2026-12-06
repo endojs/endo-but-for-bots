@@ -443,6 +443,11 @@ ALLOCATOR_MILLION_CASES = {
     ALLOCATOR_MILLION_CRASH, "allocator_collection_million_cleared_map",
     "allocator_collection_million_dead_owner",
 }
+ALLOCATOR_POLICY_CASES = {
+    "policy::a1_and_g2_refuse_crossed_programs_and_stores",
+    "policy::pruning_keeps_allocator_order_and_following_guest_receipts",
+    "policy::collection_requires_the_exact_host_recovery_allowance",
+}
 ALLOCATOR_SQLITE_SWAP = "trial_map::free_membership_tests::sqlite_free_membership_moves_across_segments_atomically"
 ALLOCATOR_SQLITE_READ = "trial_map::free_membership_tests::sqlite_exact_free_segment_read_bounds_payload_without_manifest_query"
 LARGE_GC_FIXTURES = {
@@ -458,6 +463,7 @@ RECLAMATION_CASES = {
     },
     "IH-RECLAIM-EQUIVALENCE-1": {
         COMBINED_HISTORY_SMALL, LARGE_COLLECTION_MILLION,
+        "policy::pruning_keeps_allocator_order_and_following_guest_receipts",
         "production_history_quota_fixture_preserves_refusal_and_delete_credit",
         "prune_schedules_preserve_collection_and_notification_after_owner_slot_reuse",
     },
@@ -469,6 +475,7 @@ RECLAMATION_CASES = {
 MAP_CONTROL_SUITES = {
     ALLOCATOR_CRASH_SUITE: {"allocator_publication_survives_writer_exit", ALLOCATOR_MILLION_CRASH},
     ALLOCATOR_INTEGRATION_SUITE: {
+        *ALLOCATOR_POLICY_CASES,
         "allocator_collection_parity_and_lifo_reuse",
         "allocator_collection_g2_legacy_wide_write_remains_rejected",
         "allocator_collection_in_process_writer_faults",
@@ -509,7 +516,7 @@ MAP_CONTROL_SUITES = {
         "store::tests::resident_checkpoint_removes_only_rows_beyond_shrunken_geometry",
         "mutable_map::tests::seed_entries_use_canonical_point_slots",
     },
-    "ironhorse_reclamation": RECLAMATION_CASES["IH-RECLAIM-EQUIVALENCE-1"] - COMBINED_HISTORY_REQUIREMENTS["IH-RECLAIM-EQUIVALENCE-1"],
+    "ironhorse_reclamation": RECLAMATION_CASES["IH-RECLAIM-EQUIVALENCE-1"] - COMBINED_HISTORY_REQUIREMENTS["IH-RECLAIM-EQUIVALENCE-1"] - ALLOCATOR_POLICY_CASES,
     "ironhorse_reclamation_crash": {
         "maintenance_process_exit_preserves_publication_and_recovers_whole_slices",
     },
@@ -979,6 +986,10 @@ def audit_map_control(name, witness):
         }
         if suite == ALLOCATOR_CRASH_SUITE or name == "allocator_collection_in_process_writer_faults":
             expected["features"].append("publication-test-hooks")
+        if name in ALLOCATOR_POLICY_CASES:
+            expected["target_source"] = expected["source"]
+            expected["helpers"] = [*expected["helpers"], expected["target_source"]]
+            expected["source"] = f"rust/endo/tests/{suite}/policy.rs"
         if name in ALLOCATOR_MILLION_CASES:
             expected.update(ignored=True, release=True)
     elif suite == "free-membership-unit":

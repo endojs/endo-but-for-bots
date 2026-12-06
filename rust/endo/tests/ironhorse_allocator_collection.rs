@@ -535,3 +535,6 @@ fn allocator_collection_in_process_writer_faults() {
     machine.deliver(4, "point", FUEL).unwrap();
     settle(&mut machine, 4, 4, &[MARKER, &[41, 1]]);
 }
+
+#[path = "ironhorse_allocator_collection/policy.rs"]
+mod policy;

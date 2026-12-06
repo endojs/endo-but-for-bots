@@ -63,7 +63,8 @@
         "sparse_short_views_replay_and_reopen",
         "trial_map::free_membership_tests::sqlite_exact_free_segment_read_bounds_payload_without_manifest_query",
         "ironhorse_delivery::tests::allocator_recovery_quotes_match_catalog_geometry",
-        "ironhorse_delivery::tests::allocator_attachment_admits_exactly_before_bootstrap"
+        "ironhorse_delivery::tests::allocator_attachment_admits_exactly_before_bootstrap",
+        "policy::collection_requires_the_exact_host_recovery_allowance"
       ]
     },
     "IH-WAKE-QUIET-1": {
@@ -263,7 +264,9 @@
         "store::tests::memory_reference_free_changes_replace_only_touched_memberships",
         "trial_map::free_membership_tests::sqlite_free_membership_moves_across_segments_atomically",
         "mutable_map::tests::allocator_membership_quote_counts_removed_and_replaced_segments",
-        "mutable_map::tests::allocator_membership_quote_rejects_duplicate_segment_indices"
+        "mutable_map::tests::allocator_membership_quote_rejects_duplicate_segment_indices",
+        "policy::pruning_keeps_allocator_order_and_following_guest_receipts",
+        "policy::collection_requires_the_exact_host_recovery_allowance"
       ]
     },
     "IH-MAP-TRACE-1": {
@@ -331,7 +334,8 @@
         "collection_requires_its_own_program_and_store_profile",
         "collection_format_retires_directory_without_rewriting_inventory",
         "reclaiming_collection_requires_its_own_format_and_no_attached_vm",
-        "large_collection_identical_catalog_cross_open_refuses"
+        "large_collection_identical_catalog_cross_open_refuses",
+        "policy::a1_and_g2_refuse_crossed_programs_and_stores"
       ]
     },
     "IH-WAKE-RELEASE-1": {
@@ -363,7 +367,8 @@
         "combined_histories_memory_and_sqlite",
         "production_history_quota_fixture_preserves_refusal_and_delete_credit",
         "prune_schedules_preserve_collection_and_notification_after_owner_slot_reuse",
-        "large_collection_million_replays_publishes_and_notifies"
+        "large_collection_million_replays_publishes_and_notifies",
+        "policy::pruning_keeps_allocator_order_and_following_guest_receipts"
       ]
     },
     "IH-RECLAIM-SLICE-1": {
@@ -2903,6 +2908,57 @@
       "source": "rust/endo/src/ironhorse_delivery.rs",
       "suite": "endo",
       "target_source": "rust/endo/src/lib.rs"
+    },
+    "policy::a1_and_g2_refuse_crossed_programs_and_stores": {
+      "case": "policy::a1_and_g2_refuse_crossed_programs_and_stores",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/spec/registries/native-allocator-collection-trial.md",
+        "rust/endo/tests/ironhorse_allocator_collection.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_allocator_collection/policy.rs",
+      "suite": "ironhorse_allocator_collection",
+      "target_source": "rust/endo/tests/ironhorse_allocator_collection.rs"
+    },
+    "policy::pruning_keeps_allocator_order_and_following_guest_receipts": {
+      "case": "policy::pruning_keeps_allocator_order_and_following_guest_receipts",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/spec/registries/native-allocator-collection-trial.md",
+        "rust/endo/tests/ironhorse_allocator_collection.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_allocator_collection/policy.rs",
+      "suite": "ironhorse_allocator_collection",
+      "target_source": "rust/endo/tests/ironhorse_allocator_collection.rs"
+    },
+    "policy::collection_requires_the_exact_host_recovery_allowance": {
+      "case": "policy::collection_requires_the_exact_host_recovery_allowance",
+      "features": [
+        "native-delivery"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/spec/registries/native-allocator-collection-trial.md",
+        "rust/endo/tests/ironhorse_allocator_collection.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_allocator_collection/policy.rs",
+      "suite": "ironhorse_allocator_collection",
+      "target_source": "rust/endo/tests/ironhorse_allocator_collection.rs"
     }
   }
 }

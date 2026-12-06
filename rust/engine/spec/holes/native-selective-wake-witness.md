@@ -16,3 +16,13 @@ page, WAL and close attribution open. Prove the two-scale numeric pilot and dete
 the stock, preload, commit scan, repeated-point, co-resident and idle-heap controls.
 Then prove the identity-key matrix, the committed marker and guest identity through
 an ordinary root after cold reopen.
+
+The [large allocator publication trial](../../targets/native/evidence/m6/allocator-publication/README.md)
+narrows the remaining wake cost. After GC leaves about four million free IDs, opening the
+SQLite store and executing one point query reads one Map row and 977 free-list segments.
+The VM reconstructs its ordered free list and membership marks before executing the point.
+Compare histories with the same live roots and different free inventories.
+Measure packed rows, membership queries, decoded allocator bytes, peak scratch, and actual
+backend page reads from cold open through detach. Include an arithmetic-only delivery, a
+small allocation crossing a segment boundary, rollback/replay and a later full collection.
+Require identical guest receipts and next slot choices at each size.

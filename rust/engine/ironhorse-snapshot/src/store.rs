@@ -6631,13 +6631,17 @@ mod tests {
         image.slot_free[width] = image.slot_free[0];
         let mut duplicate = image_to_batch_unchecked(&image, 3, swap.manifest.token);
         duplicate.free_segs.remove(0);
-        assert!(matches!(
-            store.candidate_reference_free_changes(&duplicate),
-            Err(StoreError::BatchRejected(error))
-                if matches!(*error, StoreError::Snapshot(SnapshotError::Corrupt(
-                    "invalid reference free-slot membership"
-                )))
-        ));
+        let Err(StoreError::BatchRejected(error)) =
+            store.candidate_reference_free_changes(&duplicate)
+        else {
+            panic!("duplicate membership must reject the batch");
+        };
+        assert_eq!(
+            *error,
+            StoreError::Snapshot(SnapshotError::Corrupt(
+                "invalid reference free-slot membership"
+            ))
+        );
         assert_eq!(store.reference_free_slots, before);
         assert_eq!(store.manifest().unwrap(), swap.manifest);
 

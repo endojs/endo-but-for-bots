@@ -598,6 +598,13 @@ mod tests {
                 "duplicate allocator segment"
             )))
         ));
+        batch.free_segs = vec![(1, 2_u32.to_be_bytes().to_vec())];
+        assert!(matches!(
+            check_allocator_projection(&batch, 0, true),
+            Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                "allocator segment index"
+            )))
+        ));
     }
 
     #[test]

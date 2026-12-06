@@ -17,9 +17,9 @@ Use the [specification](spec/nodes/native-uint8array-harden.md) for the pilot co
 | M1 | Operational for the pilot | [Trace](targets/native/evidence/impact-integrity.json) connects owned paths, requirements and tests. The gate rejects stale, empty and misidentified runs. Independent qualification is open. |
 | M2 | [Experimental U1 pilot passes](targets/native/evidence/native-hardening.md) | Both 100 MiB shapes publish and reopen. M3 adds consumer rollback. Complete scratch and resumed work accounting and independent qualification remain open. |
 | M3 | [127 native delivery checks verified](targets/native/evidence/m6/large-collection/README.md) | The tested consumer preserves a staged prefix, publishes heap and outbox together, and detects a deliberately split commit. Independent qualification of one meter and physical bounds for restore, relink and interruption remain open. |
-| M4 | [155 native Map, heap and collection checks verified](targets/native/evidence/m6/large-collection/README.md). The cold SQLite point reads one selected row at a million entries. | Qualify physical startup costs, additional key types and release-scale slot reuse. |
+| M4 | [Native Map, heap and collection checks](targets/native/evidence/m6/allocator-publication/README.md). The cold SQLite point reads one selected row at a million entries. | After a large collection a cold point reads 977 allocator segments. Bound this startup cost and qualify additional key types. |
 | M5 | [Compiler-free literal trial](targets/native/evidence/m5/README.md) passed 81 frozen admission cases. The [capture comparison](targets/native/evidence/m5/README.md#closures-in-portable-code) locates the first missing producer and loader behavior. The native restart control covers same-compartment closures and pending await. | Admit verified closures, then resume shared captures, child compartments, pending promises and async frames with identical behavior and fuel. |
-| M6 | [Million-entry collection and separate finalization](targets/native/evidence/m6/large-collection/README.md) pass with the default host allowance. SQLite and MemoryStore agree on all seven receipts. | Publish large allocator changes after many objects die and qualify maintenance cost. |
+| M6 | MemoryStore and SQLite agree on [million-entry live collection](targets/native/evidence/m6/large-collection/README.md), [publication and slot reuse after four million slots die](targets/native/evidence/m6/allocator-publication/README.md), and separate finalization. | Bound cold allocator reads, measure maintenance scratch and device work, and qualify reclamation for additional record types. |
 | M7 | The [million-entry native history](targets/native/evidence/m6/large-collection/README.md) covers aliasing, a suspended await, rollback, lost reply, GC, notification and physical pruning. | Verified artifact admission and retained child compartments still need to join this native history before browser restart qualification. |
 
 The graph starts with a single behavior and its restart dependency.
@@ -251,11 +251,17 @@ heap bytes for publication.
 At `b1cf002be`, the [M6G2 catalog](targets/native/evidence/m6/large-collection/README.md)
 collected and published the million-entry heap at 5,003,241 whole guest fuel units.
 The 1,000,001st row refused collection without reading a Map body.
-Clearing the million-entry Map and collecting produced 4,000,024 free slot IDs.
+On M6G2, clearing the million-entry Map and collecting produced 4,000,024 free slot IDs.
 Publication refused at the 4,096-ID limit before SQLite wrote the candidate.
 The predecessor reopened and the next delivery committed.
-The [next storage trial](spec/registries/native-allocator-publication-scale.md) separates
-committed allocator size, changed segment bytes and membership-index maintenance.
+The [A1 native histories](targets/native/evidence/m6/allocator-publication/README.md)
+publish that class of allocator change and preserve exact slot reuse, including after
+SQLite writer exit on either side of commit.
+On the cleared-Map workload, the next cold point read one Map row and 977 allocator
+segments. Those segments alone transferred 16,000,060 bytes.
+The next storage check varies the number of free slots independently of live data.
+Bound cold point and ordinary allocation work while preserving the order of future slot
+reuse, exact collection, rollback and private replay.
 The original wake limits remain open.
 Keep earlier readers available.
 Track the upstream global Proxy setter failure separately in the

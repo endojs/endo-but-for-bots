@@ -89,6 +89,8 @@ Both refused before the backend write, reopened the committed predecessor at inp
 frontier 1 and published an ordinary delivery at frontier 2.
 The million-entry candidate would also exceed the later 8 MiB write budget.
 WAL growth and membership-index costs for a successful publication remain unmeasured.
+The subsequent [A1 trial](../allocator-publication/README.md) admits that class of
+publication and records the observed WAL file length and actual membership-row changes.
 
 ## Reproduction
 
