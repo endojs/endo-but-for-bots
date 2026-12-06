@@ -180,3 +180,51 @@ The staged changes survive rejection and replaying the prefix reproduces the sam
 These nine checks exercise a Rust model.
 They do not execute guest edits through a SQLite writer or demonstrate million-row edits,
 durable cursor identity, physical work limits, pin recovery or exact durable collection.
+
+## Mutable Number publication
+
+The [combined run](point-publication.tar.gz) at
+`bb209a861a073da146357e597e7d27f40f56105e` follows the
+[point publication packet](../../../../spec/registries/native-map-point-publication.md)
+at `fc9ccc2bc` and the [integrated review](../../../../spec/registries/native-map-review.md#integrated-review-findings).
+The archive carries input digests, feature sets, exact commands, executable hashes and logs.
+It includes 40 delivery, 57 Map and 81 literal verdicts plus 35 Python workflow tests.
+Recreate the binaries with the [native gate](../../README.md) at the recorded revision.
+The archive omits executables.
+
+The consumer ran the same strict catalog against the resident and SQLite stores.
+A replaced an entry, deleted another, appended a third and emitted 3, 42, 44.
+B cleared the Map, inserted a new value and emitted 1, 71.
+One credit short, B left only A staged and neither batch visible.
+Resubmitting B alone at its exact measured budget published both effects once.
+The controls also covered explicit abort, failed writes, lost acknowledgement and process
+exit inside the writer on each side of commit.
+The separate M3 kill controls still run through the original consumer profile.
+
+Each SQLite arm started from one offline seed and opened a fresh process for each operation
+in sequence. The parent checked selected stored slots, ordinals, retained totals and generation
+after each close. These are instrumented adapter counts.
+
+| Guest operation | Map rows read | Entries written | Header writes | Map bytes written | Direct slot reads | Raw charge at 1,024 / 1,000,000 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Replace | 1 | 1 | 0 | 65 | 1,041 | 3,296,926 / 3,296,926 |
+| Delete | 1 | 1 | 1 | 56 | 1,044 | 2,690,689 / 2,690,689 |
+| Insert | 0 | 1 | 1 | 97 | 1,047 | 3,313,330 / 3,313,330 |
+| Clear | 0 | 0 | 1 | 32 | 1,050 | 2,895,480 / 10,887,288 |
+| Reuse a cleared key | 0 | 1 | 1 | 97 | 1,053 | 3,313,330 / 3,313,330 |
+
+The byte column counts 65 per put, 24 per delete locator and 32 per changed header.
+The separate retained-total record changed once on deletion, insertion and reuse.
+These counts exclude SQLite index pages, heap records, proof, outbox and WAL bytes.
+All ten probes recorded zero ordered reads, neighbor projections, tracing rows and
+instrumented full-scan steps.
+Clear's physical entry count stays zero while its logical charge rises by eight raw units
+per additional live entry.
+
+This disposable profile supports Number keys and undefined, null, Boolean or Number values.
+Unsupported indexed operations refuse the delivery.
+Retain the original M4P1 executable for reading its exact tuple.
+Use a fresh history when changing profiles. There is no migration or dependency change.
+The new consumer checks share the implementation workspace and remain provisional.
+Complete physical accounting, independent prices, startup budgets, live iterators,
+reference lifetime, pin recovery, reclamation and exact collection remain open.
