@@ -176,7 +176,15 @@ python3 -B "$native/map/pilot.py" check --matrix "$oracle_key" "$matrix_out"/tra
 
 The numeric matrix remains red and the exact Rust controls record provisional observations.
 The complete [selective wake contract](../../spec/nodes/native-selective-wake.md) also requires
-consumer-routed identity keys, a committed marker and authorized reference recovery.
+consumer-routed identity keys, a marker verified from the committed outbox and a cold read
+of the same guest identity through an ordinary persisted guest root.
+Release the completed session and close its backend leases before an independent reopen.
+The consumer schedules the follow-up read through the ordinary delivery path.
+Compare identity against a rooted alias and account for the follow-up read separately.
+The follow-up performs zero Map searches.
+External object-handle IDs, pin publication and their host crash-recovery protocol belong
+to the consumer or OCapN. Engine-internal pins and leases continue to follow the existing
+VM and store lifetime rules.
 [Durable Map](../../spec/nodes/native-durable-map.md) has separate edit, iteration, publication,
 tracing and compatibility witnesses.
 

@@ -14,6 +14,12 @@ The target still needs measured events, adverse controls, review and adjudicatio
 Keep physical and logical counters distinct.
 A single SQL result row cannot establish a bound on SQLite page visits.
 
+References to pin authority or pin recovery below describe the scope of the historical
+trials. External object-handle IDs, pin publication and their crash-recovery protocol
+belong to the consumer or OCapN. The current engine qualification covers retained
+guest reference identity and reachability across restart, exact tracing, stored record
+integrity and verification from committed state through ordinary consumer scheduling.
+
 From this directory check the original submission and input hashes.
 
 ```sh

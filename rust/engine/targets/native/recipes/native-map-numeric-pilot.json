@@ -34,7 +34,7 @@
     },
     "IH-WAKE-RELEASE-1": {
       "node": "native-selective-wake",
-      "pending": "Observe authorized recovery and release from the committed marker through the successor consumer."
+      "pending": "Verify the marker and its occurrence against committed output, release the session and close its backend leases, then independently reopen. Where applicable, read the same identity from an ordinary persisted guest root, compare it against a rooted alias and account for the follow-up separately with zero Map searches."
     },
     "IH-MAP-KEY-1": {
       "node": "native-durable-map",
