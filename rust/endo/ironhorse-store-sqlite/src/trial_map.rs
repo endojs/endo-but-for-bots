@@ -39,6 +39,9 @@ pub struct TrialReadCounts {
     pub header_rows: u64,
     pub array: ArrayReadCounts,
     pub slot_records: u64,
+    /// SQLite statements executed to retrieve exact slot bodies.
+    pub slot_record_queries: u64,
+    pub slot_record_vm_steps: u64,
     /// Old canonical records verified during incremental page writes (included in slot_records).
     pub slot_patch_records: u64,
     pub slot_pages: u64,
@@ -415,7 +418,7 @@ pub(crate) fn read_slot_record(store: &SqliteHeapStore, index: u32) -> Result<Ve
         .query_row(params![index], |row| row.get(0))
         .optional()
         .map_err(sql_err)?;
-    record_status(store, &statement);
+    store.trial_diagnostics().record_slot_query(&statement);
     let bytes = result.ok_or(StoreError::MissingRow("slot record", index))?;
     store.record_trial_access(TrialReadAccess::SlotRecord {
         index,
@@ -1215,6 +1218,14 @@ pub(crate) struct TrialDiagnostics<'a> {
 }
 
 impl TrialDiagnostics<'_> {
+    fn record_slot_query(self, statement: &rusqlite::Statement<'_>) {
+        let mut measured = self.counts.get();
+        measured.slot_record_queries += 1;
+        measured.slot_record_vm_steps += statement.get_status(StatementStatus::VmStep) as u64;
+        self.counts.set(measured);
+        self.record_status(statement);
+    }
+
     fn record_slot_patch(self, index: u32, bytes: usize) {
         let mut measured = self.counts.get();
         measured.slot_patch_records += 1;

@@ -725,6 +725,172 @@ mod tests {
     }
 
     #[test]
+    fn fresh_array_owner_registration_batches_exact_slot_body_reads() {
+        use std::{cell::RefCell, rc::Rc};
+
+        use crate::{array_publication_signature, SqliteHeapStore};
+        use ironhorse_snapshot::machine::{
+            bootstrap_mutable_publication, checkpoint_publication_to_store,
+            resume_indexed_publication_at,
+        };
+        use ironhorse_snapshot::publication::PublicationRequest;
+        use ironhorse_snapshot::{HeapStore, SmallState};
+        use ironhorse_vm::{parse_symbols, Interp};
+
+        let scratch = common::TempDir::new("array-owner-registration");
+        let profile = [0x71; 32];
+        let signature = array_publication_signature(profile);
+        for (owners, items) in [(8, 1), (8, 257), (257, 1)] {
+            let path = scratch.join(&format!("owners-{owners}-items-{items}"));
+            let source = format!(
+                "lockdown(); var m = new Map(); m.set(1, 41);
+                 var selected = []; var inventory = null;
+                 var ordinary = {{marker: 19}};
+                 for (let i = 0; i < {owners}; ++i) inventory = {{head: [], tail: inventory}};
+                 for (let i = 0; i < {items}; ++i) selected[i] = i;
+                 var branded = (function () {{ return arguments; }})(17);"
+            );
+            let (code, names) = ironhorse_compile::compile_atoms(&source).unwrap();
+            let mut vm = Interp::new();
+            vm.link_intrinsics(&parse_symbols(&names));
+            assert!(vm.run(&code).completed);
+            let brands = vm.arguments_brands_snapshot();
+            assert_eq!(brands.len(), 1);
+
+            let mut store = SqliteHeapStore::create_array_publication(&path, profile).unwrap();
+            bootstrap_mutable_publication(vm, &signature, &mut store, profile, b"initial").unwrap();
+            let before_state = SmallState::decode(&store.read_small_state().unwrap()).unwrap();
+            let selected = before_state
+                .arrays
+                .iter()
+                .find(|row| {
+                    row.length == items
+                        && row
+                            .items
+                            .first()
+                            .is_some_and(|(_, item)| *item == Slot::integer(0))
+                })
+                .unwrap()
+                .owner;
+            let tracked_owner_count = before_state.arrays.len() - brands.len();
+            assert!(tracked_owner_count >= owners as usize + 1);
+            store.close().unwrap();
+
+            let store = Rc::new(RefCell::new(
+                SqliteHeapStore::open_array_publication(&path, profile).unwrap(),
+            ));
+            let metadata = store.borrow().read_publication_metadata(profile).unwrap();
+            let initial = store.borrow().trial_read_counts();
+            store.borrow().start_trial_read_trace();
+            let mut session =
+                resume_indexed_publication_at(store.clone(), &signature, &metadata).unwrap();
+            let attached = store.borrow().trial_read_counts();
+            let mut slots = ironhorse_vm::sha256::Sha256::new();
+            let mut ids: Vec<_> = store
+                .borrow()
+                .take_trial_read_trace()
+                .into_iter()
+                .filter_map(|access| match access {
+                    crate::trial_map::TrialReadAccess::SlotRecord { index, .. } => Some(index),
+                    _ => None,
+                })
+                .collect();
+            ids.sort_unstable();
+            for id in ids {
+                slots.update(&id.to_be_bytes());
+            }
+            let digest = ironhorse_vm::sha256::hex(&slots.finalize());
+            let records = attached.slot_records - initial.slot_records;
+            let queries = attached.slot_record_queries - initial.slot_record_queries;
+            assert_eq!(attached.array.header_rows, tracked_owner_count as u64);
+            assert_eq!(attached.array.item_rows, 0);
+            assert_eq!(attached.slot_pages, initial.slot_pages);
+            assert_eq!(attached.full_scan_steps, initial.full_scan_steps);
+            let charge = session.machine().side_storage_bytes();
+            let (expected_records, expected_charge, expected_digest) = match (owners, items) {
+                (8, 1) => (
+                    1051,
+                    256,
+                    "830eed2edfa2100f455bdf36857c2f35a847341a2fa328670c8f3fe969cb9df8",
+                ),
+                (8, 257) => (
+                    1051,
+                    16512,
+                    "830eed2edfa2100f455bdf36857c2f35a847341a2fa328670c8f3fe969cb9df8",
+                ),
+                (257, 1) => (
+                    1300,
+                    256,
+                    "c29bb20b9273fec01114d99560688e65706335c41d0894b8ecf3a40c2216e146",
+                ),
+                _ => unreachable!(),
+            };
+            assert_eq!(
+                (records, charge, digest.as_str()),
+                (expected_records, expected_charge, expected_digest)
+            );
+            let vm_steps = attached.slot_record_vm_steps - initial.slot_record_vm_steps;
+            println!("array owner restore owners={owners} items={items} ordinary={tracked_owner_count} slot_records={records} slot_queries={queries} slot_bytes={} slot_vm_steps={vm_steps} side_charge={charge} slot_digest={digest}", records * SLOT_RECORD_BYTES as u64);
+            if owners == 257 {
+                assert!(
+                    queries + 240 <= records,
+                    "uncached owner reads were not batched"
+                );
+            }
+
+            assert_eq!(session.machine().side_storage_parity(), (charge, charge));
+            let (code, names) = ironhorse_compile::compile_atoms(
+                "var selected, inventory, ordinary, branded;
+                 selected[0] = 47; branded[0] = 21;
+                 Array.isArray(selected) && Array.isArray(inventory.head)
+                    && !Array.isArray(branded) && !Array.isArray(ordinary)
+                    && selected[0] + branded[0] + ordinary.marker;",
+            )
+            .unwrap();
+            let vm = session.machine_mut();
+            let code = vm.relink_crank(&code, &parse_symbols(&names)).unwrap();
+            assert_eq!(vm.run(&code).result, "87");
+            assert_eq!(vm.side_storage_parity(), (charge, charge));
+            session.set_cranks(1);
+            checkpoint_publication_to_store(
+                &mut session,
+                &signature,
+                &mut *store.borrow_mut(),
+                &PublicationRequest {
+                    expected: metadata.head,
+                    profile,
+                    id: [0x72; 16],
+                    input_count: 1,
+                    input_digest: [0x73; 32],
+                    effects: Vec::new(),
+                    transaction: b"edit".to_vec(),
+                },
+            )
+            .unwrap();
+            drop(session);
+            drop(store);
+
+            let store = SqliteHeapStore::open_array_publication(&path, profile).unwrap();
+            let snapshot = store.read_publication(profile).unwrap();
+            assert_eq!(snapshot.frontier, 1);
+            assert_eq!(snapshot.transaction, b"edit");
+            let after_state = SmallState::decode(&store.read_small_state().unwrap()).unwrap();
+            assert_eq!(after_state.arguments_brands, brands);
+            assert_eq!(after_state.arrays.len(), before_state.arrays.len());
+            for (before, after) in before_state.arrays.iter().zip(after_state.arrays) {
+                assert_eq!((after.owner, after.length), (before.owner, before.length));
+                let mut expected = before.items.clone();
+                if before.owner == selected {
+                    expected[0].1 = Slot::integer(47);
+                } else if before.owner == brands[0] {
+                    expected[0].1 = Slot::integer(21);
+                }
+                assert_eq!(after.items, expected);
+            }
+        }
+    }
+
+    #[test]
     fn mixed_arguments_and_arrays_survive_projected_publication() {
         use std::{cell::RefCell, rc::Rc};
 

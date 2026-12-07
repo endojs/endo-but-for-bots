@@ -110,3 +110,30 @@ These consumers need point membership or length during restore.
   Keep complete ordered Array reconstruction on explicit canonical export and conversion
   paths. [`IndexedArraySource`](../../../../ironhorse-vm/src/indexed_array.rs)
   [Store export](../../../../ironhorse-snapshot/src/store.rs)
+
+## Frozen Array registration control
+
+The bounded registration control changes unrelated ordinary owner count from 8 to
+257 at fixed selected item count of 1, then changes selected item count from 1 to
+257 at fixed unrelated owner count of 8.
+A chain of ordinary named properties retains the unrelated owners without making
+them inputs to the existing eager indexed-property bulk restore.
+Cold attachment must preserve the exact multiset of slot-body locators, canonical
+Array inventory, Array identities, and side-storage ledger.
+The guest edit also changes a branded Arguments item and reopens the result.
+The 257-owner history requires at least 240 fewer slot-body statements than returned
+slot bodies, with no full-scan steps.
+The statement counter measures actual SQLite executions separately from row counts
+and logical transferred bytes.
+
+The strict control failed on base `541abc303` with 1,300 statements for 1,300 exact slot
+bodies when 257 unrelated ordinary Arrays were live.
+Those statements executed 10,400 SQLite virtual-machine steps and returned 26,000
+slot-body bytes.
+Both 8-owner histories executed 1,051 statements for 1,051 records and 8,408
+steps, returning 21,020 slot-body bytes.
+Multiplying the selected item count alone did not change the addressed slot bodies.
+All measured attaches read zero full slot pages and zero Array item rows from the
+SQLite projection.
+The baseline still performs canonical Array section admission and verifies all owner
+headers and reference summaries.

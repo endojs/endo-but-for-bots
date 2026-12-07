@@ -5,6 +5,7 @@
   "requirements": {
     "IH-WAKE-POINT-1": {
       "map_controls": [
+        "indexed_array::tests::fresh_array_owner_registration_batches_exact_slot_body_reads",
         "sparse_slot_pages::non_array_publication_patches_old_pages_and_appends_new_pages_atomically",
         "combined_geometry_refuses_row_4097_and_keeps_predecessor",
         "combined_million_entry_point_then_geometry_refusal",
@@ -28,6 +29,7 @@
     },
     "IH-WAKE-ACCOUNTING-1": {
       "map_controls": [
+        "indexed_array::tests::fresh_array_owner_registration_batches_exact_slot_body_reads",
         "sparse_slot_pages::non_array_publication_patches_old_pages_and_appends_new_pages_atomically",
         "combined_geometry_refuses_row_4097_and_keeps_predecessor",
         "combined_million_entry_point_then_geometry_refusal",
@@ -3199,6 +3201,22 @@
       "source": "rust/engine/ironhorse-snapshot/src/machine.rs",
       "suite": "ironhorse_snapshot",
       "target_source": "rust/engine/ironhorse-snapshot/src/lib.rs"
+    },
+    "indexed_array::tests::fresh_array_owner_registration_batches_exact_slot_body_reads": {
+      "case": "indexed_array::tests::fresh_array_owner_registration_batches_exact_slot_body_reads",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "kind": "lib",
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/src/indexed_array.rs",
+      "suite": "ironhorse_store_sqlite",
+      "target_source": "rust/endo/ironhorse-store-sqlite/src/lib.rs"
     },
     "indexed_array::tests::sparse_reads_and_layout_gate_are_independent_of_other_owners": {
       "case": "indexed_array::tests::sparse_reads_and_layout_gate_are_independent_of_other_owners",
