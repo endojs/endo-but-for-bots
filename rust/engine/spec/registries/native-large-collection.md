@@ -77,3 +77,24 @@ Show that an over-limit write set cannot partially publish and that the precedin
 head remains usable. Successful qualification of a mostly live million-entry Map
 leaves different death rates, larger write sets, retained child compartments,
 verified artifact admission and browser restart as separate release requirements.
+
+## Property lookup in a finalizer after collection
+
+A notification may call guest code that reads a property on a live object.
+For a fixed set of indexed names, owners and chain nodes, the transient host property
+index should need space for the touched locations even when the store has assigned
+high slot numbers.
+Changing the slot numbers alone must preserve the lookup, newest duplicate precedence,
+mutation invalidation, reuse after collection, guest fuel and ordered effects.
+The cache is derived state and may be rebuilt after publication.
+
+Use two disjoint placements of the same owner and named chain in a sparse reader.
+Compare repeated hits, a miss, edits, node retirement and reuse with a linear walk.
+Include owners and watched nodes in separate, widely spaced ranges and exercise a shared
+tail so dropping one owner's cache leaves the other owner's observations correct.
+Measure the storage used to identify cached owners and watched nodes.
+Then run the [public maintenance histories](../../targets/native/evidence/m6/public-maintenance-allocations/README.md)
+at both sizes on MemoryStore and SQLite.
+Check collection, notification, publication and the later point lookup against their
+existing public receipts and effects.
+Record any extra storage or update cost on ordinary dense workloads.
