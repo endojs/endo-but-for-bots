@@ -830,7 +830,19 @@ mod tests {
                 (expected_records, expected_charge, expected_digest)
             );
             let vm_steps = attached.slot_record_vm_steps - initial.slot_record_vm_steps;
-            println!("array owner restore owners={owners} items={items} ordinary={tracked_owner_count} slot_records={records} slot_queries={queries} slot_bytes={} slot_vm_steps={vm_steps} side_charge={charge} slot_digest={digest}", records * SLOT_RECORD_BYTES as u64);
+            let batch_queries =
+                attached.slot_record_batch_queries - initial.slot_record_batch_queries;
+            let batch_rows = attached.slot_record_batch_rows - initial.slot_record_batch_rows;
+            let key_bytes =
+                attached.slot_record_batch_key_bytes - initial.slot_record_batch_key_bytes;
+            assert_eq!(
+                batch_queries,
+                tracked_owner_count.div_ceil(ironhorse_vm::value::RESTORE_SLOT_BATCH) as u64
+            );
+            assert_eq!(batch_rows, tracked_owner_count as u64);
+            assert_eq!(key_bytes, 4 * batch_rows);
+            assert!(vm_steps < records * 8);
+            println!("array owner restore owners={owners} items={items} ordinary={tracked_owner_count} slot_records={records} slot_queries={queries} slot_bytes={} slot_vm_steps={vm_steps} batch_queries={batch_queries} batch_rows={batch_rows} batch_key_bytes={key_bytes} side_charge={charge} slot_digest={digest}", records * SLOT_RECORD_BYTES as u64);
             if owners == 257 {
                 assert!(
                     queries + 240 <= records,
@@ -886,6 +898,70 @@ mod tests {
                     expected[0].1 = Slot::integer(21);
                 }
                 assert_eq!(after.items, expected);
+            }
+            store.close().unwrap();
+            if owners == 257 {
+                let cold = before_state
+                    .arrays
+                    .iter()
+                    .rev()
+                    .find(|row| row.length == 0 && row.owner != brands[0])
+                    .unwrap()
+                    .owner;
+                for (label, sql) in [
+                    ("missing", "DELETE FROM trial_slot_record WHERE slot = ?1"),
+                    (
+                        "malformed",
+                        "UPDATE trial_slot_record
+                        SET bytes = CAST(substr(bytes, 1, 8) || x'ff' || substr(bytes, 10) AS BLOB)
+                        WHERE slot = ?1",
+                    ),
+                    (
+                        "wrong-kind",
+                        "UPDATE trial_slot_record
+                        SET bytes = CAST(x'02' || substr(bytes, 2) AS BLOB)
+                        WHERE slot = ?1",
+                    ),
+                ] {
+                    let copy = scratch.join(label);
+                    std::fs::copy(&path, &copy).unwrap();
+                    let conn = Connection::open(&copy).unwrap();
+                    assert_eq!(conn.execute(sql, [cold]).unwrap(), 1);
+                    conn.close().unwrap();
+                    let stored = Rc::new(RefCell::new(
+                        SqliteHeapStore::open_array_publication(&copy, profile).unwrap(),
+                    ));
+                    let metadata = stored.borrow().read_publication_metadata(profile).unwrap();
+                    let result =
+                        resume_indexed_publication_at(stored.clone(), &signature, &metadata);
+                    let error = match result {
+                        Ok(_) => panic!("accepted {label} Array owner"),
+                        Err(error) => error,
+                    };
+                    match label {
+                        "missing" => assert!(
+                            matches!(error, StoreError::MissingRow("slot record", index) if index == cold)
+                        ),
+                        "malformed" => assert!(matches!(
+                            error,
+                            StoreError::Snapshot(SnapshotError::Corrupt("invalid indexed slot"))
+                        )),
+                        _ => assert!(matches!(
+                            error,
+                            StoreError::Snapshot(SnapshotError::Corrupt(
+                                "invalid indexed array header"
+                            ))
+                        )),
+                    }
+                    assert!(
+                        stored
+                            .borrow()
+                            .trial_read_counts()
+                            .slot_record_batch_queries
+                            > 0
+                    );
+                    assert_eq!(stored.borrow().read_publication(profile).unwrap(), snapshot);
+                }
             }
         }
     }

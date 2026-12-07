@@ -2381,6 +2381,22 @@ impl<S: HeapStore> StorePageSource<S> {
         store
     }
 
+    fn decode_indexed_slot(index: u32, bytes: &[u8]) -> ironhorse_vm::Slot {
+        if bytes.len() != crate::slot_codec::SLOT_RECORD_BYTES {
+            raise_store_fault(StoreError::RowLength {
+                kind: "slot record",
+                index,
+                expected: crate::slot_codec::SLOT_RECORD_BYTES,
+                found: bytes.len(),
+            });
+        }
+        crate::slot_codec::decode_slot(bytes).unwrap_or_else(|_| {
+            raise_store_fault(StoreError::Snapshot(SnapshotError::Corrupt(
+                "invalid indexed slot",
+            )))
+        })
+    }
+
     fn canonical_array(&self, owner: u32) -> std::cell::Ref<'_, crate::image::ArrayImage> {
         let missing = || -> ! {
             raise_store_fault(StoreError::Snapshot(SnapshotError::Corrupt(
@@ -2576,19 +2592,24 @@ impl<S: HeapStore> ironhorse_vm::PageSource for StorePageSource<S> {
             .store()
             .read_slot_record(index)
             .unwrap_or_else(|e| raise_store_fault(e));
-        if bytes.len() != crate::slot_codec::SLOT_RECORD_BYTES {
-            raise_store_fault(StoreError::RowLength {
-                kind: "slot record",
-                index,
-                expected: crate::slot_codec::SLOT_RECORD_BYTES,
-                found: bytes.len(),
-            });
-        }
-        crate::slot_codec::decode_slot(&bytes).unwrap_or_else(|_| {
+        Self::decode_indexed_slot(index, &bytes)
+    }
+
+    fn slot_records(&self, indices: &[u32]) -> Vec<ironhorse_vm::Slot> {
+        let records = self
+            .store()
+            .read_slot_records(indices)
+            .unwrap_or_else(|e| raise_store_fault(e));
+        if records.len() != indices.len() {
             raise_store_fault(StoreError::Snapshot(SnapshotError::Corrupt(
-                "invalid indexed slot",
-            )))
-        })
+                "invalid indexed slot batch length",
+            )));
+        }
+        indices
+            .iter()
+            .zip(records)
+            .map(|(&index, bytes)| Self::decode_indexed_slot(index, &bytes))
+            .collect()
     }
 
     fn slot_page(&self, page: u32) -> Vec<ironhorse_vm::Slot> {

@@ -2224,6 +2224,15 @@ pub trait HeapStore {
         Err(StoreError::Unsupported("indexed slot record"))
     }
 
+    /// Read only the requested records in order. The indices are strictly
+    /// ascending and bounded by [`ironhorse_vm::value::RESTORE_SLOT_BATCH`].
+    fn read_slot_records(&self, indices: &[u32]) -> Result<Vec<Vec<u8>>, StoreError> {
+        indices
+            .iter()
+            .map(|&index| self.read_slot_record(index))
+            .collect()
+    }
+
     fn slot_page_byte_len(&self, page: u32) -> Result<usize, StoreError> {
         Ok(self.read_slot_page(page)?.len())
     }

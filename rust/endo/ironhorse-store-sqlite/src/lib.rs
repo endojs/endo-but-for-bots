@@ -1677,6 +1677,10 @@ impl HeapStore for SqliteHeapStore {
         trial_map::read_slot_record(self, index)
     }
 
+    fn read_slot_records(&self, indices: &[u32]) -> Result<Vec<Vec<u8>>, StoreError> {
+        trial_map::read_slot_records(self, indices)
+    }
+
     fn slot_page_byte_len(&self, page: u32) -> Result<usize, StoreError> {
         trial_map::slot_page_byte_len(self, page)
     }

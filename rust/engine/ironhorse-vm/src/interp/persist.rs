@@ -71,6 +71,15 @@ impl Interp {
         owner: u32,
         row: &'static str,
     ) -> Result<(), RestoreError> {
+        let index = self.validate_restore_owner_index(owner, row)?;
+        Self::validate_restore_instance(self.slots.get(index), row)
+    }
+
+    pub(super) fn validate_restore_owner_index(
+        &self,
+        owner: u32,
+        row: &'static str,
+    ) -> Result<crate::value::SlotIndex, RestoreError> {
         let index = crate::value::SlotIndex(owner);
         if index.is_null() || owner >= self.slots.capacity() || self.slots.is_free_index(index) {
             return Err(RestoreError {
@@ -78,7 +87,13 @@ impl Interp {
                 reason: "owner is not a live slot",
             });
         }
-        let instance = self.slots.get(index);
+        Ok(index)
+    }
+
+    pub(super) fn validate_restore_instance(
+        instance: Slot,
+        row: &'static str,
+    ) -> Result<(), RestoreError> {
         if instance.kind != Kind::Instance
             || !matches!(instance.value, Payload::None | Payload::Reference(_))
         {

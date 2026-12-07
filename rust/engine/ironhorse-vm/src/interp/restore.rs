@@ -801,8 +801,21 @@ impl RestoreSession {
         if !self.publication || self.seen & restore_row_bit("bulk_side_tables") == 0 {
             return Err(refuse("indexed publication bulk rows required"));
         }
-        self.interp
-            .validate_restore_owners(headers.iter().map(|header| header.owner), ROW)?;
+        if headers
+            .windows(2)
+            .any(|pair| pair[0].owner >= pair[1].owner)
+        {
+            return Err(refuse("owners are not strictly ascending"));
+        }
+        for batch in headers.chunks(crate::value::RESTORE_SLOT_BATCH) {
+            let owners = batch
+                .iter()
+                .map(|header| self.interp.validate_restore_owner_index(header.owner, ROW))
+                .collect::<Result<Vec<_>, _>>()?;
+            for slot in self.interp.slots.restore_records(&owners) {
+                Interp::validate_restore_instance(slot, ROW)?;
+            }
+        }
         let page_count = self
             .interp
             .slots

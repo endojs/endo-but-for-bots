@@ -42,6 +42,11 @@ pub struct TrialReadCounts {
     /// SQLite statements executed to retrieve exact slot bodies.
     pub slot_record_queries: u64,
     pub slot_record_vm_steps: u64,
+    /// Statements and canonical records returned by bounded owner-restore batches.
+    pub slot_record_batch_queries: u64,
+    pub slot_record_batch_rows: u64,
+    /// Logical width of returned slot locators used to validate a batch.
+    pub slot_record_batch_key_bytes: u64,
     /// Old canonical records verified during incremental page writes (included in slot_records).
     pub slot_patch_records: u64,
     pub slot_pages: u64,
@@ -424,6 +429,11 @@ pub(crate) fn read_slot_record(store: &SqliteHeapStore, index: u32) -> Result<Ve
         index,
         bytes: bytes.len(),
     });
+    check_slot_record_width(&bytes)?;
+    Ok(bytes)
+}
+
+fn check_slot_record_width(bytes: &[u8]) -> Result<(), StoreError> {
     if bytes.len() != SLOT_RECORD_BYTES {
         return Err(StoreError::Snapshot(
             ironhorse_snapshot::SnapshotError::Corrupt(
@@ -431,7 +441,68 @@ pub(crate) fn read_slot_record(store: &SqliteHeapStore, index: u32) -> Result<Ve
             ),
         ));
     }
-    Ok(bytes)
+    Ok(())
+}
+
+pub(crate) fn read_slot_records(
+    store: &SqliteHeapStore,
+    indices: &[u32],
+) -> Result<Vec<Vec<u8>>, StoreError> {
+    match indices {
+        [] => return Ok(Vec::new()),
+        [index] => return Ok(vec![read_slot_record(store, *index)?]),
+        _ => {}
+    }
+    if indices.len() > ironhorse_vm::value::RESTORE_SLOT_BATCH
+        || indices.windows(2).any(|pair| pair[0] >= pair[1])
+    {
+        return Err(StoreError::Unsupported("invalid exact slot record batch"));
+    }
+
+    // Use independent primary-key seeks. Compound result order is not
+    // assumed, and a missing or duplicate key cannot shift the following
+    // records onto the wrong owners. Cache by bounded batch width.
+    const SEEK: &str = "SELECT slot, bytes FROM trial_slot_record WHERE slot = ?";
+    let sql = std::iter::repeat_n(SEEK, indices.len())
+        .collect::<Vec<_>>()
+        .join(" UNION ALL ");
+    let mut statement = store.conn.prepare_cached(&sql).map_err(sql_err)?;
+    let diagnostics = store.trial_diagnostics();
+    let mut counts = store.trial_counts.get();
+    counts.slot_record_batch_queries += 1;
+    store.trial_counts.set(counts);
+    let records = (|| {
+        let mut rows = statement
+            .query(rusqlite::params_from_iter(indices))
+            .map_err(sql_err)?;
+        let mut records = vec![None; indices.len()];
+        while let Some(row) = rows.next().map_err(sql_err)? {
+            let index: u32 = row.get(0).map_err(sql_err)?;
+            let offset = indices.binary_search(&index).map_err(|_| bad_row())?;
+            if records[offset].is_some() {
+                return Err(bad_row());
+            }
+            let bytes: Vec<u8> = row.get(1).map_err(sql_err)?;
+            let mut counts = store.trial_counts.get();
+            counts.slot_record_batch_rows += 1;
+            counts.slot_record_batch_key_bytes += 4;
+            counts.logical_bytes += 4;
+            store.trial_counts.set(counts);
+            diagnostics.record_access(TrialReadAccess::SlotRecord {
+                index,
+                bytes: bytes.len(),
+            });
+            check_slot_record_width(&bytes)?;
+            records[offset] = Some(bytes);
+        }
+        records
+            .into_iter()
+            .zip(indices)
+            .map(|(record, &index)| record.ok_or(StoreError::MissingRow("slot record", index)))
+            .collect()
+    })();
+    diagnostics.record_slot_query(&statement);
+    records
 }
 
 pub(crate) fn slot_page_byte_len(store: &SqliteHeapStore, page: u32) -> Result<usize, StoreError> {

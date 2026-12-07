@@ -137,3 +137,47 @@ All measured attaches read zero full slot pages and zero Array item rows from th
 SQLite projection.
 The baseline still performs canonical Array section admission and verifies all owner
 headers and reference summaries.
+
+### Bounded exact owner admission
+
+The M4A1 restore registers ordinary Arrays in groups of at most 64.
+The VM checks owner liveness and reads only missing owner slots from its committed
+backing.
+SQLite uses a compound statement of independent primary-key seeks and verifies each
+returned locator against the requested set.
+The VM uses the same slot decoder, reference bounds checks, and instance-shape check
+as the point path.
+Branded Arguments still use the eager bulk restore.
+M4A1 still admits the canonical Array section and scans the Array directory.
+
+| Unrelated owners / selected items | Exact slot rows | Slot statements, before / after | SQLite VM steps, before / after | Body bytes | Added locator bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 8 / 1 | 1,051 | 1,051 / 1,043 | 8,408 / 8,394 | 21,020 | 36 |
+| 8 / 257 | 1,051 | 1,051 / 1,043 | 8,408 / 8,394 | 21,020 | 36 |
+| 257 / 1 | 1,300 | 1,300 / 1,047 | 10,400 / 9,904 | 26,000 | 1,032 |
+
+The three histories issued one, one, and five batched statements for 9, 9, and 258
+owner records respectively.
+The slot locator multiset matched the frozen baseline exactly at each size.
+The batched seeks recorded zero SQLite full-scan steps and transferred zero canonical
+slot pages or projected Array item rows.
+The published guest edits and resource charges match the frozen control.
+Deleting a cold owner record, replacing its payload with an unsupported tag, and
+replacing its kind with a non-instance each refused attachment inside the existing
+validation boundary.
+Those separate copies preserved the publication head, frontier, and outbox.
+
+The results measure fewer SQL statements and SQLite instructions.
+Sublinear owner work remains open.
+The new locator column adds four logical bytes per returned batch row and the
+existing owner validations, VM registration, and side-storage totals still visit
+every ordinary owner.
+End-to-end owner selection needs a committed, head-bound witness that checks the
+presence and value of a selected owner header and item independently of the decoded
+canonical Array section.
+That witness must expose the charge and page-reference summary of untouched owners
+without registering them, and must follow selected owners through edits and retirement.
+Successor publication must update the touched proof and charge without extracting
+and encoding the complete ordinary Array section.
+The batched slot reader can then serve the bounded set of owners required by retained
+roots and dependent records at attach time.

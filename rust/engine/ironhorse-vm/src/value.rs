@@ -175,6 +175,9 @@ pub const XS_NO_ID: u16 = 0;
 /// version bump.
 pub const SLOTS_PER_PAGE: u32 = 256;
 
+/// Upper bound on a restore-time batch of independent slot record faults.
+pub const RESTORE_SLOT_BATCH: usize = 64;
+
 /// Ordered free slot IDs per packed snapshot segment.
 pub const FREE_SLOTS_PER_SEGMENT: usize = 4096;
 
@@ -214,6 +217,15 @@ pub trait PageSource {
     /// A missing or invalid row must fail through the source's fault path.
     fn slot_record(&self, index: u32) -> Slot {
         panic!("page source does not support slot record {index}")
+    }
+
+    /// Read a strictly ascending batch of at most [`RESTORE_SLOT_BATCH`]
+    /// requested records in order. Default to independent point reads.
+    fn slot_records(&self, indices: &[u32]) -> Vec<Slot> {
+        indices
+            .iter()
+            .map(|&index| self.slot_record(index))
+            .collect()
     }
 
     /// Report a malformed live edge before the record becomes resident.
@@ -1670,6 +1682,48 @@ impl SlotArena {
         }
         self.slots[index.0 as usize].get()
     }
+    /// Validate and cache an exact batch of restore owners. The caller has
+    /// already checked liveness and that the indices are strictly ascending.
+    pub(crate) fn restore_records(&self, indices: &[SlotIndex]) -> Vec<Slot> {
+        assert!(indices.len() <= RESTORE_SLOT_BATCH);
+        let Some(backing) = &self.lazy else {
+            return indices.iter().map(|&index| self.get(index)).collect();
+        };
+        let Some(point) = &backing.point else {
+            return indices.iter().map(|&index| self.get(index)).collect();
+        };
+
+        let missing: Vec<u32> = {
+            let cache = point.records.borrow();
+            indices
+                .iter()
+                .map(|index| index.0)
+                .filter(|index| !cache.contains_key(index))
+                .collect()
+        };
+        let cached = (indices.len() - missing.len()) as u64;
+        point.cache_reads.set(point.cache_reads.get() + cached);
+        if !missing.is_empty() {
+            assert!(missing.iter().all(|&index| index < backing.snapshot_count));
+            point
+                .source_read_attempts
+                .set(point.source_read_attempts.get() + missing.len() as u64);
+            let records = backing.source.slot_records(&missing);
+            if records.len() != missing.len() {
+                backing
+                    .source
+                    .invalid_slot_record(missing[0], "stale restore record batch");
+            }
+            for (index, slot) in missing.into_iter().zip(records) {
+                backing.validate_record(index, &slot, |i| self.is_free(i));
+                point.records.borrow_mut().insert(index, slot);
+            }
+        }
+
+        let cache = point.records.borrow();
+        indices.iter().map(|index| cache[&index.0]).collect()
+    }
+
     #[inline]
     pub fn get_mut(&mut self, index: SlotIndex) -> &mut Slot {
         debug_assert!(!self.is_free(index.0), "access to free slot");
