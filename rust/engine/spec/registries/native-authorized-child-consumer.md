@@ -27,6 +27,8 @@ It also runs collection and a later finalizer input through the same child catal
 The [populated witness](../../targets/native/evidence/m7/authorized-consumer-scale.md)
 exercises both backends at 1,024 and 1,000,000 values with a selected guest object key.
 Separate histories cover fulfillment and rejection of the retained await.
+The [pager controls](../../targets/native/evidence/m7/public-adapter-pager/README.md)
+measure a fresh public-adapter wake from SQLite open through last close at both sizes.
 The rejection history includes FIFO jobs that observe a write made before an uncaught
 guest TypeError, and private replay of the TypeError input.
 The [small explicit-throw witness](../../targets/native/evidence/m7/authorized-consumer.md#explicit-terminal-root-throw)

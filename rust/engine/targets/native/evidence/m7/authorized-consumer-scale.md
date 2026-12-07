@@ -48,7 +48,9 @@ SQLite's raw connection and format validation run before the adapter constructs 
 counters, and the figures count logical transfers through detachment.
 A [separate connection-cold test](sqlite-cold-open.md) covers both M6A1 open validation
 passes on prepared stores of both sizes and measures SQLite statements and progress callbacks.
-Pager, WAL and device reads remain separate measurements.
+The [fresh-process pager measurements](public-adapter-pager/README.md) cover SQLite open
+through last close for both histories and populations, including WAL requests.
+Device reads remain unmeasured.
 
 The single full debug run took 165 seconds, including 42 seconds preparing MemoryStore
 and 68 seconds preparing SQLite.
