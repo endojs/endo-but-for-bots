@@ -14,6 +14,8 @@ use serde_json::Value;
 
 #[path = "ironhorse_authorized_child_delivery/admission.rs"]
 mod admission;
+#[path = "ironhorse_authorized_child_delivery/registered_weak.rs"]
+mod registered_weak;
 #[path = "ironhorse_authorized_child_delivery/explicit_root_throw.rs"]
 mod explicit_root_throw;
 #[path = "ironhorse_authorized_child_delivery/reject_throw.rs"]

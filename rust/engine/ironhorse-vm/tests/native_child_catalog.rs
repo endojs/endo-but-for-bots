@@ -26,7 +26,8 @@ impl Artifact {
             TRUSTED_SCRIPT_CONTEXT => rooted_source_digest(&source).unwrap(),
             _ => panic!("invalid fixture context"),
         };
-        let metadata = compiled_rooted_metadata(&code, &symbols).unwrap();
+        let metadata = compiled_rooted_metadata(&code, &symbols)
+            .unwrap_or_else(|error| panic!("{text}: {error:?}"));
         let wire = envelope(ROOTED_PROFILE, digest, &code, &symbols, &metadata);
         let (verified, usage) = VerifiedRootedScript::verify_with_limits(
             &wire,
@@ -238,4 +239,101 @@ fn cold_open_charges_root_and_mapped_verification_to_the_same_limit() {
         Err(Refusal::Limit)
     ));
     assert!(catalog.lookup(1, &catalog_artifact.source).is_some());
+}
+
+#[cfg(feature = "deterministic-math")]
+mod registered_weak_constructors {
+    use super::*;
+    use ironhorse_vm::{
+        parse_symbols, DeliveryControl, DeliveryError, DeliveryLimits, Halt, Interp,
+    };
+    use std::rc::Rc;
+
+    const MAP: &str = "new WeakMap(globalThis.mapEntries);";
+    const SET: &str = "new WeakSet(globalThis.setEntries);";
+    const LIMITS: DeliveryLimits = DeliveryLimits {
+        fuel: 1_000_000,
+        max_output_records: 10,
+        max_output_bytes: 1024,
+    };
+
+    fn catalog() -> Rc<NativeChildCatalog> {
+        let artifacts = [MAP, SET].map(|source| Artifact::compile(source, MAPPED_SCRIPT_CONTEXT));
+        let inputs = artifacts.each_ref().map(Artifact::input);
+        let grants = artifacts.each_ref().map(|artifact| artifact.grant(1));
+        Rc::new(NativeChildCatalog::new(&inputs, &grants).unwrap())
+    }
+
+    fn run(
+        vm: &mut Interp,
+        catalog: &Rc<NativeChildCatalog>,
+        source: &str,
+    ) -> Result<ironhorse_vm::DeliveryOutcome, DeliveryError> {
+        let (code, symbols) = compile_atoms_goal(source, Goal::Script, true).unwrap();
+        let code = vm
+            .relink_native_delivery(&code, &parse_symbols(&symbols))
+            .unwrap()
+            .into();
+        vm.run_native_child_delivery_controlled(
+            code,
+            LIMITS,
+            DeliveryControl::default(),
+            catalog.clone(),
+        )
+    }
+
+    fn boot(catalog: &Rc<NativeChildCatalog>) -> Interp {
+        let mut vm = Interp::new_native_child_delivery();
+        vm.install_native_child_delivery_emit(7).unwrap();
+        vm.initialize_native_child_history(catalog).unwrap();
+        let source = r#"
+            void [].values().next;
+            const key = Symbol.for('mapped-weak-key');
+            globalThis.child = new Compartment({ __options__: true, globals: {
+                mapEntries: [[{}, 0], [key, 1]],
+                setEntries: [{}, key],
+            } });
+        "#;
+        run(&mut vm, catalog, source).unwrap();
+        vm
+    }
+
+    fn catch(source: &str) -> String {
+        format!(
+            r#"
+            const trace = [0];
+            try {{
+                child.evaluate({source:?});
+                trace.push(9);
+            }} catch (error) {{
+                trace.push(error instanceof TypeError ? 1 : 8);
+            }} finally {{
+                trace.push(2);
+            }}
+            trace.push(3);
+            emit(new Uint8Array(trace));
+        "#
+        )
+    }
+
+    #[test]
+    fn rooted_v1_refuses_dense_weak_constructors_in_mapped_child() {
+        let catalog = catalog();
+        assert_eq!(
+            ironhorse_vm::sha256::hex(&catalog.digest()),
+            "1cd23a35cb0785185a37a22bd3bbd41f2c7bc2db301f589dc9b55baf7ae3a9a7",
+        );
+        for source in [MAP, SET] {
+            let result = run(&mut boot(&catalog), &catalog, &catch(source));
+            assert!(
+                matches!(
+                    result,
+                    Err(DeliveryError::Operational(Halt::Refused(
+                        "collection-constructor:weak-symbol-oracle-version"
+                    )))
+                ),
+                "{source}: {result:?}"
+            );
+        }
+    }
 }
