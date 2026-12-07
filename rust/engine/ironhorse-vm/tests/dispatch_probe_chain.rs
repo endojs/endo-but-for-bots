@@ -71,7 +71,14 @@ const PROPERTY_READ_PATH: &[(&str, &str)] = &[
 /// that adding a probe is a decision someone makes on purpose, with this
 /// comment in front of them. Raising it is allowed; raising it silently is
 /// not.
-const MAX_PROPERTY_READ_PROBES: usize = 26;
+///
+/// 37 since `dispatch_get_property` answers an own data property of an
+/// ordinary receiver before its side-table arms. That fast path's guard adds
+/// eleven probes to the source, but a plain object's own read now pays one
+/// (`proxies`) plus one per non-empty table among the eight whose arms answer
+/// ahead of an own slot, where it paid fifteen before reaching `mop_get`.
+/// The count here is of the source, so it went up while the read got cheaper.
+const MAX_PROPERTY_READ_PROBES: usize = 37;
 
 /// And for the call path, which F119 names in the same breath.
 ///
