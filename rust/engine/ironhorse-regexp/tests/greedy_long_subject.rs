@@ -7,6 +7,7 @@ use ironhorse_regexp::matcher::MAX_MATCH_STATES;
 use ironhorse_regexp::{compile, match_regexp};
 
 const LONG: usize = 70_000;
+const _: () = assert!(LONG > MAX_MATCH_STATES);
 
 fn run(pattern: &str, flags: &str, subject: &str) -> ironhorse_regexp::MatchOutcome {
     match_regexp(&compile(pattern, flags).unwrap(), subject.as_bytes(), 0)
@@ -14,7 +15,6 @@ fn run(pattern: &str, flags: &str, subject: &str) -> ironhorse_regexp::MatchOutc
 
 #[test]
 fn a_greedy_single_character_loop_matches_past_the_state_ceiling() {
-    assert!(LONG > MAX_MATCH_STATES);
     let subject = "a".repeat(LONG);
     for (pattern, flags) in [
         ("^a+$", ""),
