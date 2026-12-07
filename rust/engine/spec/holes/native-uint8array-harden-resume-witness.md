@@ -12,5 +12,5 @@ status: open
 The eager SQLite pilot observes an unchanged head on host refusal, a separate VM abort
 during traversal and one successor after exact retry.
 The test adapter withholds the checkpoint when the completed receipt exceeds the limit.
-Repeat through the M3 consumer path with receipt enforcement, ordered outputs, a staged
-prefix and the same work counters as the uninterrupted control.
+Repeat with native one-input execution under enforced fuel, explicit caller restore after
+the failed attempt, and the same work counters as the uninterrupted control.

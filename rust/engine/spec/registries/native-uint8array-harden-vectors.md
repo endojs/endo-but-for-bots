@@ -4,7 +4,7 @@
 
 Call the VM-provided native `harden(view)` directly from strict Script.
 Use Rust 1.91.1, native release, the `consensus` feature for software Math,
-`ironhorse-meter-10`, snapshot container 26, VM row schema 6 and store schema 38.
+`ironhorse-meter-U1`, snapshot container 26, VM row schema 6 and store schema 38.
 The SQLite configuration uses bundled SQLite 3.45.0 through rusqlite 0.31, WAL,
 `synchronous=FULL`, one million slots, and 256 MiB of chunks.
 Start with a dispatch bound of one billion steps, a receipt bound of one billion computrons
