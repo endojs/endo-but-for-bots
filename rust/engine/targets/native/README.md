@@ -100,7 +100,10 @@ checks, five direct VM checks, and a lazy extent write check.
 The checker pins the independent sort oracle and the trial schedule.
 Use the archived revision of this workflow when rechecking historical evidence.
 
-The delivery input fingerprint includes the four generated XS bundles linked by Endo.
+The delivery and Map control input fingerprints include the four generated XS bundles linked by Endo
+and the tracked compartment-mapper fixtures embedded in the Endo library test binary.
+Keep those fixture files in a reduced checkout for M3 or M4.
+Preflight checks their presence before invoking Cargo, and verification checks their bytes.
 Generate those bundles using the commands from the [CI workflow](../../../../.github/workflows/ironhorse-spec.yml).
 
 ```sh

@@ -2,6 +2,7 @@
 
 import copy
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -350,6 +351,63 @@ class InventoryTests(unittest.TestCase):
         for name, witness in self.recipe["map_controls"].items():
             with self.subTest(case=name):
                 self.assertEqual(workflow.witness_paths(witness) - (paths | self.current), set())
+
+    def test_endo_fingerprint_covers_embedded_cross_package_fixtures(self):
+        included = {
+            path
+            for source in (workflow.ROOT / "rust/endo/src").rglob("*.rs")
+            for path in re.findall(r'"/\.\./\.\./(packages/[^"\n]+)"', source.read_text())
+        }
+        self.assertEqual(included, workflow.ENDO_LIB_TEST_FIXTURES)
+        tracked = workflow.command(["git", "ls-files", "-z", "--", *sorted(included)]).split("\0")
+        self.assertEqual(included, set(tracked) - {""})
+
+    def test_endo_fixture_change_invalidates_only_endo_observations(self):
+        fixture = min(workflow.ENDO_LIB_TEST_FIXTURES)
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "checkout"
+            output = Path(temp) / "observation"
+            output.mkdir()
+            for path in workflow.ENDO_LIB_TEST_FIXTURES | workflow.DELIVERY_GENERATED:
+                source = root / path
+                source.parent.mkdir(parents=True, exist_ok=True)
+                source.write_text("input")
+            with (
+                patch.object(workflow, "ROOT", root),
+                patch.object(workflow, "current_sources", return_value=set()),
+                patch.object(workflow, "tracked_inputs", return_value=set()),
+                patch.object(workflow, "command", return_value=""),
+            ):
+                modes = ("delivery", "map_controls")
+                before = {mode: workflow.fingerprint(output, mode) for mode in workflow.MODES}
+                for mode in modes:
+                    self.assertEqual(
+                        set(before[mode]["files"]),
+                        workflow.ENDO_LIB_TEST_FIXTURES | workflow.DELIVERY_GENERATED,
+                    )
+                for mode in ("smoke", "pilot"):
+                    self.assertEqual(before[mode]["files"], {})
+
+                (root / fixture).write_text("changed fixture")
+                for mode in modes:
+                    with self.subTest(mode=mode):
+                        (output / "observation.json").write_text(json.dumps({
+                            "inputs": before[mode], mode: {},
+                        }))
+                        with self.assertRaisesRegex(workflow.GateError, "observation inputs changed"):
+                            workflow.verify(output, {mode: {}}, mode)
+                (root / fixture).unlink()
+                for mode in modes:
+                    with self.subTest(mode=mode):
+                        missing = f"input missing: {re.escape(fixture)}"
+                        with self.assertRaisesRegex(workflow.GateError, missing):
+                            workflow.verify(output, {mode: {}}, mode)
+                        attempt = output.with_name(mode)
+                        with self.assertRaisesRegex(workflow.GateError, missing):
+                            workflow.run(attempt, {mode: {}}, mode)
+                        self.assertFalse(attempt.exists())
+                for mode in ("smoke", "pilot"):
+                    self.assertEqual(before[mode], workflow.fingerprint(output, mode))
 
     def test_missing_pilot_witness(self):
         recipe = copy.deepcopy(self.recipe)
