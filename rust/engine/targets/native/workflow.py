@@ -318,6 +318,7 @@ AUTHORIZED_CHILD_MODULES = {
     "scale": f"rust/endo/tests/{AUTHORIZED_CHILD_SUITE}/scale.rs",
     "scale::physical": f"rust/endo/tests/{AUTHORIZED_CHILD_SUITE}/scale/physical.rs",
     "scale::rejection": f"rust/endo/tests/{AUTHORIZED_CHILD_SUITE}/scale/rejection.rs",
+    "scale::writer": f"rust/endo/tests/{AUTHORIZED_CHILD_SUITE}/scale/writer.rs",
 }
 AUTHORIZED_CHILD_REGISTRY = "rust/engine/spec/registries/native-authorized-child-consumer.md"
 AUTHORIZED_CHILD_EVIDENCE = "rust/engine/targets/native/evidence/m7/authorized-consumer.md"
@@ -388,6 +389,13 @@ AUTHORIZED_CHILD_CASES = {
     "scale::physical::public_pruning_preserves_populated_object_key_history": {
         "IH-ACC-RECEIPT-1", "IH-DLV-IDENTITY-1", "IH-DLV-QUIESCENCE-1", "IH-DLV-ROLLBACK-1",
         "IH-DLV-STAGE-1", "IH-DLV-WORK-1", "IH-PUB-ATOMIC-1", "IH-PUB-OUTBOX-1",
+    },
+    "scale::physical::public_pruning_preserves_populated_root_throw_rejection": {
+        "IH-ACC-RECEIPT-1", "IH-DLV-IDENTITY-1", "IH-DLV-QUIESCENCE-1", "IH-DLV-ROLLBACK-1",
+        "IH-DLV-STAGE-1", "IH-DLV-WORK-1", "IH-PUB-ATOMIC-1", "IH-PUB-OUTBOX-1",
+    },
+    "scale::writer::public_authorized_child_writer_exit_preserves_1024_live_values": {
+        "IH-ACC-RECEIPT-1", "IH-PUB-ATOMIC-1", "IH-PUB-OUTBOX-1", "IH-PUB-RECONCILE-1",
     },
     "scale::public_authorized_child_group_preserves_1024_live_values": {
         "IH-ACC-RECEIPT-1", "IH-DLV-IDENTITY-1", "IH-DLV-QUIESCENCE-1", "IH-DLV-ROLLBACK-1",
@@ -878,6 +886,7 @@ M5_PLANS = {
         "R3-live-staged-recovery", "R3-live-staged-physical", "R3-authorized-child-consumer",
         "R3-authorized-child-consumer-small", "R3-authorized-child-consumer-populated",
         "R3-authorized-child-consumer-pruning-small", "R3-explicit-root-throw-publication",
+        "R3-populated-writer-exit",
     },
 }
 M5_SUFFIXES = {
@@ -1413,7 +1422,9 @@ def authorized_child_witness(name):
     source = AUTHORIZED_CHILD_MODULES[module] if nested else AUTHORIZED_CHILD_SOURCE
     suite_sources = [AUTHORIZED_CHILD_SOURCE, *AUTHORIZED_CHILD_MODULES.values()]
     helpers = AUTHORIZED_CHILD_HELPERS + [path for path in suite_sources if path != source]
-    if module == "explicit_root_throw":
+    if module == "explicit_root_throw" or name == (
+        "scale::physical::public_pruning_preserves_populated_root_throw_rejection"
+    ):
         helpers += [path for path in EXPLICIT_ROOT_THROW_HELPERS if path not in helpers]
     witness = {
         "case": name, "features": ["native-delivery", "publication-test-hooks"],
