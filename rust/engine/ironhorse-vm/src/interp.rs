@@ -1010,6 +1010,27 @@ struct FinalizationCell {
     token: crate::value::SlotIndex,
 }
 
+/// A registry's `[[Cells]]` in registration order, keyed by a sequence
+/// number that only grows, with an index from each unregister token to the
+/// sequence numbers of the cells registered with it, so `unregister` and
+/// the cleanup remove a cell without scanning or shifting the others
+/// (`natives/weak.rs`). The index is derived: snapshots carry the cells
+/// alone, and restoring them rebuilds it.
+#[derive(Clone, Debug, Default)]
+struct FinalizationCells {
+    cells: std::collections::BTreeMap<u64, IndexedFinalizationCell>,
+    by_token: std::collections::HashMap<crate::value::SlotIndex, std::collections::BTreeSet<u64>>,
+    next: u64,
+}
+
+/// A cell and the token it was indexed under at registration, which a
+/// collection may since have cleared from the cell itself.
+#[derive(Copy, Clone, Debug)]
+struct IndexedFinalizationCell {
+    cell: FinalizationCell,
+    indexed_token: crate::value::SlotIndex,
+}
+
 /// A `FinalizationRegistry` instance's internal state (XS's
 /// `XS_FINALIZATION_REGISTRY_KIND` closure, `xsMapSet.c`). Kept in the
 /// [`Interp::finalization_registries`] side table.
@@ -1018,7 +1039,7 @@ struct FinalizationRegistryData {
     /// The cleanup callback (`finalizationRegistry.callback`), held strongly.
     callback: Slot,
     /// Registration order, as XS links the cells off the callback slot.
-    cells: Vec<FinalizationCell>,
+    cells: FinalizationCells,
     /// XS's `XS_FINALIZATION_REGISTRY_CHANGED`: a cell's target died in a
     /// collection since the last cleanup, so the next job boundary runs the
     /// callback for each dead cell.
