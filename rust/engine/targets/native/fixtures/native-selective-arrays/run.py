@@ -135,13 +135,18 @@ def projection_inventory(database):
         ).fetchone()
 
 
-def check_projection_phases(phases, begin, inventory, array_bytes):
+def check_projection_phases(phases, begin, inventory, array_bytes, *, cold_owners=False):
     stage = {phase["stage"]: phase for phase in phases}
     attach, delivery, publish = (stage[name] for name in ("attach", "delivery", "publish"))
-    assert (attach["array_header_rows"], attach["array_reference_rows"]) == inventory, attach
-    assert attach["array_directory_queries"] == 2 and attach["array_item_rows"] == 0, attach
+    if cold_owners:
+        assert attach["array_header_rows"] == attach["array_reference_rows"] == 0, attach
+        assert attach["array_directory_queries"] == 0, attach
+    else:
+        assert (attach["array_header_rows"], attach["array_reference_rows"]) == inventory, attach
+        assert attach["array_directory_queries"] == 2, attach
+        assert attach["array_projection_bytes"] == 16 * inventory[0] + 12 * inventory[1], attach
+    assert attach["array_item_rows"] == 0, attach
     assert attach["array_bytes"] == array_bytes, attach
-    assert attach["array_projection_bytes"] == 16 * inventory[0] + 12 * inventory[1], attach
     assert delivery["array_directory_queries"] == publish["array_directory_queries"] == 0
     assert delivery["array_full_scan_steps"] == publish["array_full_scan_steps"] == 0
     assert delivery["array_bytes"] == publish["array_bytes"] == 0, (delivery, publish)
@@ -150,11 +155,12 @@ def check_projection_phases(phases, begin, inventory, array_bytes):
 
     if begin in (0, 1):
         seeks, item_reads = ((10, 4), (2, 2))[begin]
-        assert delivery["array_scalar_queries"] == delivery["array_header_rows"] == seeks
+        header_loads = int(cold_owners)
+        assert delivery["array_scalar_queries"] == delivery["array_header_rows"] == seeks + header_loads
         assert delivery["array_item_rows"] == item_reads, delivery
         assert delivery["array_owner_queries"] == delivery["array_reference_rows"] == 0, delivery
-        assert delivery["array_projection_bytes"] == 4 * seeks + 20 * item_reads, delivery
-        assert 0 < delivery["array_vm_steps"] <= 24 * seeks, delivery
+        assert delivery["array_projection_bytes"] == 4 * seeks + 20 * item_reads + 16 * header_loads, delivery
+        assert 0 < delivery["array_vm_steps"] <= 24 * (seeks + header_loads), delivery
         assert publish["array_item_rows"] == publish["array_reference_rows"] == 0, publish
     elif begin in (2, 4, 6):
         assert delivery["array_owner_queries"] == 2, delivery
@@ -256,7 +262,7 @@ def check_layout(directory, consumer, atoms, combined, binding, expected, layout
         current, phases = trace(output, begin, begin + 1)
         assert current == identity
         if inventory is not None:
-            check_projection_phases(phases, begin, inventory, section_bytes)
+            check_projection_phases(phases, begin, inventory, section_bytes, cold_owners=layout == "proof")
         if layout == "indexed":
             attach = phases[1]
             assert attach["array_bytes"] == section_bytes, (attach, section_bytes)

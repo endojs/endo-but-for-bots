@@ -188,3 +188,17 @@ python3 -B rust/engine/targets/native/fixtures/native-aot-indexed-closure/cold_o
 cargo test --offline --locked -p ironhorse-store-sqlite \
   --features ironhorse-vm/consensus --lib array_owner_proof::tests
 ```
+
+## Lazy owner attachment witness
+
+The next M4AP attachment control checks that the compact guest point starts with
+zero physical ordinary Array directory queries and zero Array item rows.
+The same independent control still checks the canonical shadow byte length during
+this slice.
+A fresh guest may select the one retained owner on first use.
+The retained M4A1 run continues to require the original eager directory queries.
+The cold facade test requires repeated positive and negative membership reads to
+reuse the admitted result without dirtying the Arrays section, and requires local
+removal and reuse to override the committed identity.
+Explicit collection must still visit cold Array references, including a reference
+that is the target's only strong edge.
