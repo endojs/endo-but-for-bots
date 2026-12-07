@@ -516,7 +516,8 @@ impl Interp {
     /// (the spurious `ctor_prototype` object ironhorse's `new_function` allocates is
     /// unmetered and dropped here) — the calibrated delta is ~0.
     pub(super) fn new_async_function(&mut self, name: u16) -> crate::value::SlotIndex {
-        self.meter.defer_delivery_credit(ASYNC_FUNCTION_DEFINE_DELTA);
+        self.meter
+            .defer_delivery_credit(ASYNC_FUNCTION_DEFINE_DELTA);
         let f = self.new_function(name);
         // Re-chain the function instance's `[[Prototype]]` to
         // `%AsyncFunction.prototype%` (XS's `fxNewFunctionInstance` prototype).
@@ -529,7 +530,8 @@ impl Interp {
         // `.prototype` object `new_function`'s calibrated
         // [`FUNCTION_DEFINE_METERING`] cluster includes. Back that allocation
         // out — the calibrated define delta vs a plain function.
-        self.meter.settle_delivery_credit(ASYNC_FUNCTION_DEFINE_DELTA, true);
+        self.meter
+            .settle_delivery_credit(ASYNC_FUNCTION_DEFINE_DELTA, true);
         f
     }
 
