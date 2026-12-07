@@ -52,7 +52,7 @@ A changed child grant is rejected when reopening a history.
 The [populated tests](authorized-consumer-scale.md) exercise fulfillment and rejection
 with guest object keys at 1,024 and one million live values through the same adapter.
 The [public-adapter pruning test](authorized-consumer-pruning.md) compares the populated
-fulfillment path with and without pruning two retired rows.
+fulfillment and rejection paths with and without pruning two retired rows.
 
 ## Rejected await and an admitted uncaught exception
 
@@ -163,7 +163,7 @@ RUST_MIN_STACK=33554432 cargo +1.91.1 test --locked --offline \
   --test native_explicit_root_throw
 ```
 
-The explicit throw evidence is limited to the small unpruned history and the compiler's
-single-`RETURN` trailer.
-Populated and physically pruned explicit throw histories, broader throw control flow
-and a supported release tuple remain separate qualification work.
+The [populated pruning matrix](authorized-consumer-pruning.md) covers the same terminal
+throw at 1,024 and one million distinct values, including both sides of pruning.
+The compiler still requires the single-`RETURN` trailer.
+Broader throw control flow and a supported release tuple remain open.

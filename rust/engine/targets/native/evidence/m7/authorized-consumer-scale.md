@@ -116,6 +116,7 @@ cargo test --release --offline --locked --manifest-path rust/endo/Cargo.toml -p 
 
 Each scenario uses the same assertions for the compact and million-value inputs.
 The [public-adapter physical-pruning comparison](authorized-consumer-pruning.md)
-uses a separate prepared predecessor at both sizes and covers fulfillment.
-Rejection after physical pruning, the explicit profile-6 root throw at these populations,
-and interrupted public-adapter writers at the larger geometry remain open.
+uses a separate prepared predecessor at both sizes and covers fulfillment, rejection
+and the profile-6 terminal throw.
+The [writer interruption test](populated-writer.md) covers both populations and both
+SQLite commit outcomes on the guest TypeError and rejected-await history.

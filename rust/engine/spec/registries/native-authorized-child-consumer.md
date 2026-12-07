@@ -33,9 +33,13 @@ The [small explicit-throw witness](../../targets/native/evidence/m7/authorized-c
 qualifies the profile-6 trial through the same public adapter on a two-entry Map.
 The [physical-pruning witness](../../targets/native/evidence/m7/authorized-consumer-pruning.md)
 compares deferred and eager pruning through the public adapter at both populations.
-The populated fulfillment results agree through retry, publication, collection and the cold probe.
-Rejection after pruning, an explicit terminal root throw on populated and pruned
-histories, and process exits at the larger geometry remain open.
+Fulfillment and rejection both agree across the pruned and deferred histories through
+retry, publication, collection and the cold probe.
+The rejection matrix covers a guest TypeError and the profile-6 terminal throw.
+The [populated writer test](../../targets/native/evidence/m7/populated-writer.md) opens the
+SQLite checkpoint in a fresh process after exits on either side of commit at both sizes.
+A confirmed rollback permits replay and submission with a fresh attempt ID.
+A committed group exposes the original proof and ordered batch.
 The existing [ordinary delivery control](../../../endo/tests/native_aot_child_delivery.rs)
 records the refusal when an ordinary catalog attempts to enter a shared-child history.
 
@@ -128,5 +132,5 @@ before writing.
 The historical-reader policy retains the matching executable for existing profile-5 histories.
 The envelope, VM throw implementation, guest charge schedule and allocator store format
 are shared with the existing paths.
-The remaining surface includes broader throw control flow, populated and pruned histories,
-and selection of a supported release tuple and historical compatibility policy.
+The remaining surface includes broader throw control flow, cold physical work and
+selection of a supported release tuple and historical compatibility policy.

@@ -773,6 +773,7 @@ MAP_CONTROL_SUITES = {
         "indexed_array::tests::sparse_reads_and_layout_gate_are_independent_of_other_owners",
         "indexed_array::tests::discard_and_commit_keep_sparse_items_and_owner_summaries_atomic",
         "indexed_array::tests::canonical_delta_writes_only_changed_slot_records",
+        "indexed_array::tests::mixed_arguments_and_arrays_survive_projected_publication",
     },
     "current-v38-reader": {
         "historical_m4t1_checkpoint_requires_migration_before_attach",
