@@ -31,8 +31,8 @@ built-ins/Temporal/ZonedDateTime/prototype/with/month-and-month-code-must-agree.
 built-ins/Temporal/ZonedDateTime/prototype/with/month-and-month-code-must-agree.js strict skip:oracle-host-missing-global:Temporal
 built-ins/Temporal/ZonedDateTime/prototype/with/name.js sloppy skip:oracle-host-missing-temporal
 built-ins/Temporal/ZonedDateTime/prototype/with/name.js strict skip:oracle-host-missing-temporal
-built-ins/Temporal/ZonedDateTime/prototype/with/not-a-constructor.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Calling as constructor Expected a TypeError but got a ReferenceError"
-built-ins/Temporal/ZonedDateTime/prototype/with/not-a-constructor.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Calling as constructor Expected a TypeError but got a ReferenceError"
+built-ins/Temporal/ZonedDateTime/prototype/with/not-a-constructor.js sloppy skip:oracle-host-missing-global:Temporal
+built-ins/Temporal/ZonedDateTime/prototype/with/not-a-constructor.js strict skip:oracle-host-missing-global:Temporal
 built-ins/Temporal/ZonedDateTime/prototype/with/object-must-contain-at-least-one-property.js sloppy skip:oracle-host-missing-temporal
 built-ins/Temporal/ZonedDateTime/prototype/with/object-must-contain-at-least-one-property.js strict skip:oracle-host-missing-temporal
 built-ins/Temporal/ZonedDateTime/prototype/with/offset-invalid-string.js sloppy skip:oracle-host-missing-global:Temporal

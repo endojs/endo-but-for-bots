@@ -41,8 +41,8 @@ built-ins/Temporal/Instant/prototype/subtract/negative-infinity-throws-rangeerro
 built-ins/Temporal/Instant/prototype/subtract/negative-infinity-throws-rangeerror.js strict skip:oracle-host-missing-temporal
 built-ins/Temporal/Instant/prototype/subtract/non-integer-throws-rangeerror.js sloppy skip:oracle-host-missing-temporal
 built-ins/Temporal/Instant/prototype/subtract/non-integer-throws-rangeerror.js strict skip:oracle-host-missing-temporal
-built-ins/Temporal/Instant/prototype/subtract/not-a-constructor.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Calling as constructor Expected a TypeError but got a ReferenceError"
-built-ins/Temporal/Instant/prototype/subtract/not-a-constructor.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Calling as constructor Expected a TypeError but got a ReferenceError"
+built-ins/Temporal/Instant/prototype/subtract/not-a-constructor.js sloppy skip:oracle-host-missing-global:Temporal
+built-ins/Temporal/Instant/prototype/subtract/not-a-constructor.js strict skip:oracle-host-missing-global:Temporal
 built-ins/Temporal/Instant/prototype/subtract/order-of-operations.js sloppy skip:oracle-host-missing-global:Temporal
 built-ins/Temporal/Instant/prototype/subtract/order-of-operations.js strict skip:oracle-host-missing-global:Temporal
 built-ins/Temporal/Instant/prototype/subtract/prop-desc.js sloppy skip:oracle-host-missing-temporal
