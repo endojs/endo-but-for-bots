@@ -15,7 +15,7 @@ import tempfile
 
 from proof import (
     CHARGE_BYTES, EMPTY, OWNER_DIRECTORY, SCHEMA, SLOT_BYTES,
-    ProofError, Store, bit_with, capacity, occupied,
+    ProofError, Store, bit_with, capacity, occupied, require,
 )
 
 HERE = Path(__file__).resolve().parent
@@ -101,16 +101,70 @@ def seed(path, expected, rows):
     return len(occupancy), charge
 
 
-def export(path):
-    # Independent full export reads sorted authoritative rows outside the probe process.
+def export(path, expected):
+    # Linear diagnostic. Reconstruct exact membership independently from the
+    # canonical keyed rows and compare every directory/header in one snapshot.
     with closing(open_read(path)) as conn:
-        headers = dict(conn.execute("SELECT id,length FROM owner ORDER BY id"))
-        rows = {owner: (length, []) for owner, length in headers.items()}
+        conn.execute("BEGIN")
+        head = Store(conn).head(expected)
+        owners = {
+            key: (length, count, attributed, items)
+            for key, length, count, attributed, items in conn.execute(
+                "SELECT id,length,count,attributed,items FROM owner ORDER BY id"
+            )
+        }
+        rows = {owner: (length, []) for owner, (length, *_) in owners.items()}
         for owner, index, value in conn.execute("SELECT owner,idx,record FROM item ORDER BY owner,idx"):
+            require(owner in owners, "orphan item")
+            require(0 <= index < owners[owner][0] and len(value) == SLOT_BYTES,
+                    "invalid exported item")
             rows[owner][1].append((index, value))
-        counts = [(owner, len(items)) for owner, (_, items) in rows.items()]
-        assert counts == conn.execute("SELECT id,count FROM owner ORDER BY id").fetchall()
-    return encode(rows), sum(capacity(count) * CHARGE_BYTES for _, count in counts)
+
+        # Compute the exact child set of each prefix without traversing the
+        # stored bitmap path or calling the point reader.
+        expected_directory = {}
+        def include(domain, key):
+            require(0 <= key < 2**32, "invalid exported owner or item key")
+            for depth in range(4):
+                remaining = (4 - depth) * 8
+                prefix = key >> remaining
+                child = (key >> (remaining - 8)) & 255
+                address = (domain, depth, prefix)
+                expected_directory[address] = expected_directory.get(address, 0) | (1 << child)
+
+        charge = 0
+        for owner, (length, items) in rows.items():
+            _, count, attributed, stored_root = owners[owner]
+            require(0 <= count <= length < 2**32 and count == len(items), "invalid owner count")
+            require(attributed == sum(value[1] != 0 for _, value in items), "invalid attribute count")
+            include(OWNER_DIRECTORY, owner)
+            for index, _ in items:
+                include(owner, index)
+            expected_root = expected_directory.pop((owner, 0, 0), 0).to_bytes(32, "little")
+            require(expected_root == stored_root, "invalid owner item root")
+            charge += capacity(count) * CHARGE_BYTES
+        require(expected_directory.pop((OWNER_DIRECTORY, 0, 0), 0).to_bytes(32, "little")
+                == head.owners, "invalid owner directory root")
+        directory = {
+            (domain, depth, prefix): bits
+            for domain, depth, prefix, bits in conn.execute(
+                "SELECT domain,depth,prefix,bits FROM occupancy"
+            )
+        }
+        require(directory == {key: bits.to_bytes(32, "little")
+                              for key, bits in expected_directory.items()},
+                "incomplete or extra occupancy page")
+        require(head.charge == charge, "invalid head charge")
+    return encode(rows), charge
+
+
+def export_refuses(path, expected, reason):
+    try:
+        export(path, expected)
+    except ProofError as error:
+        assert str(error) == reason, error
+    else:
+        raise AssertionError("diagnostic accepted invalid keyed Array inventory")
 
 
 def flat_point(store, owner, index):
@@ -211,10 +265,32 @@ def copied_corruption(root, path, expected, selected, index, record):
                 ).fetchone() == (record,)
         denied = probe(damaged, expected, selected, index)
         assert (denied["kind"], denied["reason"]) == ("refused", reason), denied
+        export_refuses(damaged, expected, {
+            "missing-owner": "orphan item",
+            "missing-item": "invalid owner count",
+            "missing-page": "incomplete or extra occupancy page",
+        }[case])
         if case in ("missing-owner", "missing-page"):
             flat = launch(damaged, expected, mode="flat", owner=selected, index=index)
             assert flat["kind"] == ("absent-owner" if case == "missing-owner" else "hole"), flat
 
+
+
+def extra_row_controls(root, path, expected, absent_owner, record):
+    for label, sql, args, reason in [
+        ("extra-owner", "INSERT INTO owner VALUES (?,0,0,0,?)",
+         (absent_owner, EMPTY), "incomplete or extra occupancy page"),
+        ("orphan-item", "INSERT INTO item VALUES (?,0,?)",
+         (absent_owner, record), "orphan item"),
+        ("extra-occupancy", "INSERT INTO occupancy VALUES (?,3,0,?)",
+         (absent_owner, EMPTY), "incomplete or extra occupancy page"),
+        ("changed-charge", "UPDATE head SET charge=charge+1", (), "invalid head charge"),
+    ]:
+        damaged = root / f"{label}.sqlite"
+        shutil.copyfile(path, damaged)
+        with closing(sqlite3.connect(damaged)) as conn, conn:
+            assert conn.execute(sql, args).rowcount == 1
+        export_refuses(damaged, expected, reason)
 
 
 def check(size, root, legacy):
@@ -226,7 +302,7 @@ def check(size, root, legacy):
 
     path = root / "proof.sqlite"
     pages, charge = seed(path, original, inventory)
-    assert export(path) == (before, charge)
+    assert export(path, original) == (before, charge)
     disk_bytes = path.stat().st_size
     stored_bytes = 80 + pages * 41 + len(inventory) * 48
     stored_bytes += sum(len(items) * 28 for _, items in inventory.values())
@@ -243,6 +319,8 @@ def check(size, root, legacy):
     assert (flat["kind"], flat["value"]) == ("present", record.hex())
     assert (flat["reads"], flat["returned_rows"], flat["returned_bytes"]) == (4, 4, 136)
     copied_corruption(root, path, original, selected, index, record)
+    extra_row_controls(root, path, original, non_array, record)
+    export_refuses(path, successor, "head mismatch")
 
     # Trusted authority does not authenticate a structurally valid replacement
     # at a present leaf against the original canonical payload.
@@ -254,21 +332,21 @@ def check(size, root, legacy):
         assert conn.execute("UPDATE item SET record=? WHERE owner=? AND idx=?",
                             (substitute, selected, index)).rowcount == 1
     assert probe(altered, original, selected, index)["value"] == substitute.hex()
-    assert export(altered)[0] != before
+    assert export(altered, original)[0] != before
 
     # Measure the actual Array delta created by the real native closure point.
     length, items = changed[added]
     assert len(items) == 5
     rolled_back = publication(path, original, successor, added, length, items, rollback=True)
     assert rolled_back["reason"] == "injected after writing owner paths"
-    assert export(path) == (before, charge)
+    assert export(path, original) == (before, charge)
     assert probe(path, original, selected, index)["frontier"] == 0
     with closing(open_read(path)) as conn:
         assert conn.execute("SELECT count(*) FROM outbox").fetchone() == (0,)
     publish = publication(path, original, successor, added, length, items)
     assert publish["kind"] == "published", publish
     assert publish["reads"] <= 32 and publish["writes"] <= 20, publish
-    actual, next_charge = export(path)
+    actual, next_charge = export(path, successor)
     assert actual == after
     reopened = probe(path, successor, added, items[0][0])
     assert reopened["kind"] == "present" and reopened["value"] == items[0][1].hex()
@@ -285,7 +363,7 @@ def check(size, root, legacy):
     assert probe(path, empty_head, empty_owner, 1)["kind"] == "outside"
     assert probe(path, empty_head, non_array, 0)["kind"] == "absent-owner"
     changed[empty_owner] = (1, [])
-    assert export(path) == (encode(changed), next_charge)
+    assert export(path, empty_head) == (encode(changed), next_charge)
 
     appended = sha256(empty_head + b"append-array-control").digest()
     edit = launch(path, empty_head, mode="append", next=appended.hex(),
@@ -297,7 +375,7 @@ def check(size, root, legacy):
     assert probe(path, appended, selected, 8)["value"] == record.hex()
     assert probe(path, appended, selected, index)["value"] == record.hex()
     changed[selected] = (9, [*changed[selected][1], (8, record)])
-    assert export(path) == (encode(changed), next_charge + 8 * CHARGE_BYTES)
+    assert export(path, appended) == (encode(changed), next_charge + 8 * CHARGE_BYTES)
     assert probe(path, appended, selected, 8)["charge"] == next_charge + 8 * CHARGE_BYTES
     with closing(open_read(path)) as conn:
         assert conn.execute("SELECT frontier,token FROM outbox ORDER BY frontier").fetchall() == [

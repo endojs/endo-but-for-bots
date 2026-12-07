@@ -37,6 +37,12 @@ The storage trial took its before and after oracle from independent complete
 canonical exports of those closed stores.
 Both exports at both sizes matched the complete ordered ordinary Array section
 reconstructed by the prototype.
+The diagnostic export pins the expected head, reconstructs occupancy independently
+from canonical owner and item rows, and compares both directories and resource charge
+in the same read snapshot.
+It rejects deleted required rows, extra owner and directory rows, orphan items, stale
+heads, and a changed total charge.
+An empty owner is included in the directory and has an empty item root and zero charge.
 The real closure added one five-item Array in each history.
 
 | Storage-only operation, identical at both sizes | SELECTs / rows | Logical returned bytes | Write statements / payload bytes | SQLite VM steps |
@@ -87,13 +93,13 @@ returns that altered record.
 The independent full-export comparison detects it.
 A redundant projection would still need independent committed payload comparison,
 as required by the existing reader contract.
-A content-bound commitment for the sole authority is a separate policy choice if
-valid-value substitution outside the checked writer is also in scope.
+The existing trusted-store decision makes the sole canonical keyed value authoritative.
+M4A1 continues to compare its redundant projection with canonical ARRY.
 
 ## Integration decision
 
 A successor format can use linked occupancy and keyed records as canonical ordinary
-Array state if format review adopts the trusted-store boundary above.
+Array state under the existing trusted-store boundary.
 Keep M4A1's reader and its redundant-projection checks for existing histories.
 Place the root directory, aggregate charge, touched paths, and successor journal in
 the production checkpoint transaction.
