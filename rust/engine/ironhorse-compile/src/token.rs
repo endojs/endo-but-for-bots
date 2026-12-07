@@ -444,12 +444,12 @@ pub static STRICT_KEYWORDS: &[(&str, Token)] = &[
 /// `async_ctx`/`generator_ctx` gate the contextual keywords exactly as
 /// the `mxAsyncFlag`/`mxGeneratorFlag` checks do in XS.
 pub fn classify_word(word: &str, strict: bool, async_ctx: bool, generator_ctx: bool) -> Token {
-    if let Ok(i) = KEYWORDS.binary_search_by(|(k, _)| (*k).cmp(word)) {
-        return KEYWORDS[i].1;
+    if let Some(token) = find_keyword(KEYWORDS, &KEYWORD_LETTERS, word) {
+        return token;
     }
     if strict {
-        if let Ok(i) = STRICT_KEYWORDS.binary_search_by(|(k, _)| (*k).cmp(word)) {
-            return STRICT_KEYWORDS[i].1;
+        if let Some(token) = find_keyword(STRICT_KEYWORDS, &STRICT_KEYWORD_LETTERS, word) {
+            return token;
         }
     }
     if async_ctx && word == "await" {
@@ -459,4 +459,92 @@ pub fn classify_word(word: &str, strict: bool, async_ctx: bool, generator_ctx: b
         return Token::Yield;
     }
     Token::Identifier
+}
+
+/// Where each initial letter's run of words starts and ends in a sorted
+/// keyword table, `a` through `z`. Every word in both tables is lowercase
+/// ASCII.
+type LetterRanges = [(u8, u8); 26];
+
+static KEYWORD_LETTERS: LetterRanges = letter_ranges(KEYWORDS);
+static STRICT_KEYWORD_LETTERS: LetterRanges = letter_ranges(STRICT_KEYWORDS);
+
+const fn letter_ranges(table: &[(&str, Token)]) -> LetterRanges {
+    let mut ranges = [(0u8, 0u8); 26];
+    let mut i = 0;
+    while i < table.len() {
+        let letter = (table[i].0.as_bytes()[0] - b'a') as usize;
+        if ranges[letter].1 == 0 {
+            ranges[letter].0 = i as u8;
+        }
+        ranges[letter].1 = i as u8 + 1;
+        i += 1;
+    }
+    ranges
+}
+
+/// `word`'s token in `table`, comparing only the few words that share its
+/// initial letter and length. A binary search over the whole table compared
+/// strings at every step, and the compiler spent more time there than on any
+/// other part of scanning a word.
+fn find_keyword(table: &[(&str, Token)], letters: &LetterRanges, word: &str) -> Option<Token> {
+    let first = *word.as_bytes().first()?;
+    if !first.is_ascii_lowercase() {
+        return None;
+    }
+    let (start, end) = letters[(first - b'a') as usize];
+    table[start as usize..end as usize]
+        .iter()
+        .find(|(keyword, _)| keyword.len() == word.len() && *keyword == word)
+        .map(|&(_, token)| token)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The letter-bucketed lookup finds exactly what a search of the whole
+    /// table finds, for every keyword, every keyword's prefixes and
+    /// extensions, and words that are not keywords in any mode.
+    #[test]
+    fn keyword_lookup_agrees_with_the_tables() {
+        for table in [KEYWORDS, STRICT_KEYWORDS] {
+            assert!(table.windows(2).all(|pair| pair[0].0 < pair[1].0));
+        }
+        let mut words: Vec<String> = ["", "_if", "If", "IF", "$", "await", "yield", "branch", "z"]
+            .iter()
+            .map(|word| word.to_string())
+            .collect();
+        for (keyword, _) in KEYWORDS.iter().chain(STRICT_KEYWORDS) {
+            for end in 1..=keyword.len() {
+                words.push(keyword[..end].to_string());
+            }
+            words.push(format!("{keyword}s"));
+            words.push(keyword.to_uppercase());
+        }
+        let search = |table: &[(&str, Token)], word: &str| {
+            table
+                .iter()
+                .find(|(keyword, _)| *keyword == word)
+                .map(|&(_, token)| token)
+        };
+        for word in &words {
+            for strict in [false, true] {
+                for async_ctx in [false, true] {
+                    for generator_ctx in [false, true] {
+                        let expected = search(KEYWORDS, word)
+                            .or_else(|| strict.then(|| search(STRICT_KEYWORDS, word)).flatten())
+                            .or_else(|| (async_ctx && word == "await").then_some(Token::Await))
+                            .or_else(|| (generator_ctx && word == "yield").then_some(Token::Yield))
+                            .unwrap_or(Token::Identifier);
+                        assert_eq!(
+                            classify_word(word, strict, async_ctx, generator_ctx),
+                            expected,
+                            "{word:?} strict={strict} async={async_ctx} generator={generator_ctx}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 }
