@@ -54,6 +54,9 @@ On the [Array-filled fixture](targets/native/evidence/m4/array-construction-scal
 the 40,256-entry cold attachment transfers 1,026,664 canonical Array bytes.
 Publication reads zero predecessor Array bytes but still encodes the full successor.
 The next 64-entry batch exceeded the bootstrap limit.
+The [native M4AP trial](targets/native/evidence/m4/array-owner-proof.md#native-m4ap-checkpoint-seam)
+publishes keyed Array membership and capacity charge with the heap and recovers guest edits.
+Attachment still reads the full Array section at both sizes.
 [Batching exact Array owner reads](targets/native/evidence/m4/array-owner-restore.md)
 reduced 1,300 slot queries to 1,047 for 257 unrelated owners, with the same 26,000
 slot-body bytes. The [storage prototype](targets/native/evidence/m4/array-owner-proof.md) investigates how to skip untouched owners.
