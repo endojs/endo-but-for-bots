@@ -44,7 +44,7 @@ fn read_head(
     manifest: &StoreManifest,
     meter: Option<&indexed_array::ReadMeter>,
 ) -> Result<Head, StoreError> {
-    let row: Option<(Vec<u8>, u64)> = conn
+    let row: Option<(Vec<u8>, rusqlite::types::Value)> = conn
         .query_row(
             "SELECT owners, charge FROM array_proof_head WHERE single = 1 AND generation = ?1",
             params![&indexed_publication_generation(manifest)[..]],
@@ -54,6 +54,10 @@ fn read_head(
         .map_err(sql_err)?;
     metered(meter, if row.is_some() { 40 } else { 0 });
     let (owners, charge) = row.ok_or_else(|| corrupt("Array proof generation mismatch"))?;
+    let rusqlite::types::Value::Integer(charge) = charge else {
+        return Err(corrupt("invalid Array proof charge"));
+    };
+    let charge = u64::try_from(charge).map_err(|_| corrupt("invalid Array proof charge"))?;
     Ok(Head {
         owners: bitmap(owners)?,
         charge,
@@ -65,6 +69,7 @@ fn write_head(
     manifest: &StoreManifest,
     head: &Head,
 ) -> Result<(), StoreError> {
+    let charge = i64::try_from(head.charge).map_err(|_| corrupt("invalid Array proof charge"))?;
     tx.execute(
         "INSERT INTO array_proof_head VALUES (1,?1,?2,?3)
          ON CONFLICT(single) DO UPDATE SET
@@ -227,12 +232,22 @@ fn insert(tx: &Transaction<'_>, head: &mut Head, row: &ArrayImage) -> Result<(),
         set_membership(tx, i64::from(row.owner), &mut items, index, true)?;
     }
     write_item_root(tx, row.owner, &items)?;
-    head.charge += charge(row);
+    head.charge = charge_delta(head.charge, 0, charge(row)?)?;
     Ok(())
 }
 
-fn charge(row: &ArrayImage) -> u64 {
-    ironhorse_vm::array_publication_item_charge(row.items.len() as u64)
+fn charge(row: &ArrayImage) -> Result<u64, StoreError> {
+    let count =
+        u32::try_from(row.items.len()).map_err(|_| corrupt("invalid Array proof item count"))?;
+    Ok(ironhorse_vm::array_publication_item_charge(count))
+}
+
+fn charge_delta(total: u64, removed: u64, added: u64) -> Result<u64, StoreError> {
+    total
+        .checked_sub(removed)
+        .and_then(|n| n.checked_add(added))
+        .filter(|&n| i64::try_from(n).is_ok())
+        .ok_or_else(|| corrupt("invalid Array proof charge"))
 }
 
 fn remove(tx: &Transaction<'_>, head: &mut Head, row: &ArrayImage) -> Result<(), StoreError> {
@@ -247,10 +262,7 @@ fn remove(tx: &Transaction<'_>, head: &mut Head, row: &ArrayImage) -> Result<(),
         params![row.owner],
     )
     .map_err(sql_err)?;
-    head.charge = head
-        .charge
-        .checked_sub(charge(row))
-        .ok_or_else(|| corrupt("invalid Array proof charge"))?;
+    head.charge = charge_delta(head.charge, charge(row)?, 0)?;
     Ok(())
 }
 
@@ -291,11 +303,7 @@ fn edit(
         set_membership(tx, i64::from(key), &mut root, key_index, true)?;
     }
     write_item_root(tx, key, &root)?;
-    head.charge = head
-        .charge
-        .checked_sub(charge(before))
-        .ok_or_else(|| corrupt("invalid Array proof charge"))?
-        + charge(after);
+    head.charge = charge_delta(head.charge, charge(before)?, charge(after)?)?;
     Ok(())
 }
 
@@ -403,6 +411,28 @@ mod tests {
     use crate::{
         array_owner_proof_publication_signature, array_publication_signature, SqliteHeapStore,
     };
+
+    #[test]
+    fn invalid_ordinary_array_charge_totals_fail_closed() {
+        let limit = i64::MAX as u64;
+        assert_eq!(charge_delta(limit, 256, 256).unwrap(), limit);
+        assert!(matches!(
+            charge_delta(limit, 0, 1),
+            Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                "invalid Array proof charge"
+            )))
+        ));
+        assert!(matches!(
+            charge_delta(0, 1, 0),
+            Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                "invalid Array proof charge"
+            )))
+        ));
+        assert_eq!(
+            ironhorse_vm::array_publication_item_charge(u32::MAX),
+            1 << 37
+        );
+    }
 
     #[test]
     fn keyed_owner_proofs_require_the_new_layout_and_distinguish_deleted_pages() {
