@@ -562,6 +562,179 @@ mod tests {
     }
 
     #[test]
+    fn reopened_proof_tracks_canonical_charge_and_owner_reuse() {
+        use ironhorse_snapshot::machine::{
+            checkpoint_publication_to_store, resume_indexed_publication_at,
+        };
+        use ironhorse_snapshot::publication::PublicationRequest;
+        use ironhorse_snapshot::SmallState;
+        use ironhorse_vm::{DeliveryControl, DeliveryLimits, Slot};
+        use std::{cell::RefCell, rc::Rc};
+
+        let dir = common::TempDir::new("reopened-array-charge");
+        let path = dir.join("history.sqlite");
+        let profile = [0x42; 32];
+        let (code, names) = ironhorse_compile::compile_atoms(
+            "lockdown(); var m = new Map([[1, 41]]); var a = [17]; var pool = [];
+             for (var i = 0; i < 40; i++) { pool[i] = [19]; }",
+        )
+        .unwrap();
+        let mut machine = Interp::new();
+        machine.link_intrinsics(&parse_symbols(&names));
+        assert!(machine.run(&code).completed);
+        let retired: Vec<_> = machine
+            .arrays_snapshot()
+            .into_iter()
+            .filter(|row| row.2 == [(0, Slot::integer(19))])
+            .map(|row| row.0)
+            .collect();
+        assert_eq!(retired.len(), 40);
+        let owner = machine
+            .arrays_snapshot()
+            .into_iter()
+            .find(|row| row.2 == [(0, Slot::integer(17))])
+            .unwrap()
+            .0;
+        let mut store =
+            SqliteHeapStore::create_array_owner_proof_publication(&path, profile).unwrap();
+        bootstrap_mutable_publication(
+            machine,
+            &array_owner_proof_publication_signature(profile),
+            &mut store,
+            profile,
+            b"seed",
+        )
+        .unwrap();
+        store.close().unwrap();
+
+        // Read back the seed, edit, publication-only successor, collection,
+        // and reallocation from five independently opened stores.
+        for step in 0..=4u8 {
+            let store =
+                SqliteHeapStore::open_array_owner_proof_publication(&path, profile).unwrap();
+            let manifest = store.manifest().unwrap();
+            let state = SmallState::decode(&store.read_small_state().unwrap()).unwrap();
+            let expected_charge: u64 = state
+                .arrays
+                .iter()
+                .filter(|row| !row.items.is_empty() && !state.arguments_brands.contains(&row.owner))
+                .map(|row| (row.items.len() as u64).max(4).next_power_of_two() * 32)
+                .sum();
+            let (generation, charge): (Vec<u8>, u64) = store
+                .conn
+                .query_row(
+                    "SELECT generation, charge FROM array_proof_head WHERE single=1",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!(charge, expected_charge, "step {step}");
+            assert_eq!(manifest.epoch, 1 + u64::from(step));
+            assert_eq!(&generation[..8], manifest.epoch.to_be_bytes());
+            assert_eq!(&generation[8..], manifest.token.0);
+            let owner = if step == 4 {
+                state
+                    .arrays
+                    .iter()
+                    .find(|row| {
+                        retired.contains(&row.owner) && row.items == [(256, Slot::integer(42))]
+                    })
+                    .map(|row| row.owner)
+                    .expect("expected a freed owner to be reused")
+            } else {
+                owner
+            };
+            let expected_count = [Some(1), Some(5), Some(5), None, Some(1)][usize::from(step)];
+            assert_eq!(
+                store
+                    .indexed_array_header(owner)
+                    .unwrap()
+                    .map(|h| h.item_count),
+                expected_count
+            );
+            if step == 3 {
+                for &retired_owner in &retired {
+                    assert!(store.indexed_array_header(retired_owner).unwrap().is_none());
+                }
+                let retained: (u32, u32) = store
+                    .conn
+                    .query_row(
+                        "SELECT (SELECT count(*) FROM array_proof_item_root WHERE owner=?1),
+                            (SELECT count(*) FROM array_proof_page WHERE domain=?1)",
+                        [owner],
+                        |row| Ok((row.get(0)?, row.get(1)?)),
+                    )
+                    .unwrap();
+                assert_eq!(retained, (0, 0));
+            }
+            if step == 4 {
+                assert_eq!(
+                    store.indexed_array_point(owner, 0).unwrap(),
+                    StoredArrayPoint::Hole
+                );
+                assert_eq!(
+                    store.indexed_array_point(owner, 256).unwrap(),
+                    StoredArrayPoint::Present(Slot::integer(42))
+                );
+                break;
+            }
+            let metadata = store.read_publication_metadata(profile).unwrap();
+            let store = Rc::new(RefCell::new(store));
+            let signature = array_owner_proof_publication_signature(profile);
+            let mut session =
+                resume_indexed_publication_at(store.clone(), &signature, &metadata).unwrap();
+            let limits = DeliveryLimits {
+                fuel: 2_000_000,
+                max_output_records: 0,
+                max_output_bytes: 0,
+            };
+            if step == 2 {
+                session
+                    .run_indexed_collection(&*store.borrow(), metadata.head, limits)
+                    .unwrap()
+                    .unwrap();
+            } else if step != 1 {
+                let script = if step == 0 {
+                    "'use strict'; for (var i = 1; i < 5; i++) { a[i] = 17; }
+                     a = undefined; pool.length = 0; 0;"
+                } else {
+                    "'use strict'; for (var i = 0; i < 256; i++) {
+                         var b = []; b[256] = 42; pool[i] = b;
+                     } 0;"
+                };
+                let (code, names) = ironhorse_compile::compile_atoms(script).unwrap();
+                session
+                    .run_indexed_delivery(
+                        &code,
+                        &parse_symbols(&names),
+                        limits,
+                        DeliveryControl::default(),
+                    )
+                    .unwrap()
+                    .unwrap();
+            }
+            session.set_cranks(metadata.frontier + 1);
+            checkpoint_publication_to_store(
+                &mut session,
+                &signature,
+                &mut *store.borrow_mut(),
+                &PublicationRequest {
+                    expected: metadata.head,
+                    profile,
+                    id: [step + 1; 16],
+                    input_count: 1,
+                    input_digest: [0; 32],
+                    effects: vec![],
+                    transaction: vec![],
+                },
+            )
+            .unwrap();
+            drop(session);
+            Rc::try_unwrap(store).unwrap().into_inner().close().unwrap();
+        }
+    }
+
+    #[test]
     fn keyed_owner_proofs_require_the_new_layout_and_distinguish_deleted_pages() {
         let dir = common::TempDir::new("array-owner-proof-mode");
         let (code, names) = ironhorse_compile::compile_atoms(
