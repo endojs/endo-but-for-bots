@@ -26,7 +26,8 @@
         "value::dirty_tests::point_slot_fault_isolates_reads_from_neighbor_records",
         "indexed_array::tests::sparse_reads_and_layout_gate_are_independent_of_other_owners",
         "machine::tests::indexed_array_restore_respects_default_and_persisted_array_prototype",
-        "array_owner_proof::tests::keyed_owner_proofs_require_the_new_layout_and_distinguish_deleted_pages"
+        "array_owner_proof::tests::keyed_owner_proofs_require_the_new_layout_and_distinguish_deleted_pages",
+        "interp::array_table::tests::cold_array_lookup_caches_absence_without_marking_dirt_and_reuse_shadows_the_base"
       ]
     },
     "IH-WAKE-ACCOUNTING-1": {
@@ -85,7 +86,8 @@
         "machine::tests::selective_free_inventory_streams_full_container_identically",
         "machine::extraction_counts::indexed_resume_reuses_admitted_array_section_length",
         "machine::tests::attachment_membership_caches_exact_answers_with_bounded_fallback",
-        "array_owner_proof::tests::invalid_ordinary_array_charge_totals_fail_closed"
+        "array_owner_proof::tests::invalid_ordinary_array_charge_totals_fail_closed",
+        "array_owner_proof::tests::reopened_proof_tracks_canonical_charge_and_owner_reuse"
       ]
     },
     "IH-WAKE-QUIET-1": {
@@ -124,7 +126,9 @@
         "selective::selective_free_inventory_rejects_damaged_tail_and_free_owner",
         "selective::selective_free_inventory_fresh_process_small",
         "selective::selective_free_inventory_fresh_process_million",
-        "machine::tests::attachment_membership_caches_exact_answers_with_bounded_fallback"
+        "machine::tests::attachment_membership_caches_exact_answers_with_bounded_fallback",
+        "interp::array_table::tests::cold_array_lookup_caches_absence_without_marking_dirt_and_reuse_shadows_the_base",
+        "interp::restore::tests::ordinary_array_installation_refuses_repeats_and_crossed_modes"
       ]
     },
     "IH-MAP-KEY-1": {
@@ -309,7 +313,8 @@
         "indexed_array::tests::canonical_delta_writes_only_changed_slot_records",
         "indexed_array::tests::mixed_arguments_and_arrays_survive_projected_publication",
         "shared_child_collection_matches_after_pruning_retired_rows",
-        "allocator_checkpoint_serializes_async_state_with_lazy_free_inventory"
+        "allocator_checkpoint_serializes_async_state_with_lazy_free_inventory",
+        "array_owner_proof::tests::reopened_proof_tracks_canonical_charge_and_owner_reuse"
       ]
     },
     "IH-MAP-TRACE-1": {
@@ -339,7 +344,8 @@
         "allocator_collection_in_process_writer_faults",
         "allocator_collection_million_cleared_map",
         "allocator_collection_million_dead_owner",
-        "shared_child_collection_matches_after_pruning_retired_rows"
+        "shared_child_collection_matches_after_pruning_retired_rows",
+        "array_owner_proof::tests::cold_array_sole_edge_survives_collection_until_the_item_is_removed"
       ]
     },
     "IH-MAP-FORMAT-1": {
@@ -3480,6 +3486,66 @@
     },
     "array_owner_proof::tests::invalid_ordinary_array_charge_totals_fail_closed": {
       "case": "array_owner_proof::tests::invalid_ordinary_array_charge_totals_fail_closed",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "kind": "lib",
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/src/array_owner_proof.rs",
+      "suite": "ironhorse_store_sqlite",
+      "target_source": "rust/endo/ironhorse-store-sqlite/src/lib.rs"
+    },
+    "interp::array_table::tests::cold_array_lookup_caches_absence_without_marking_dirt_and_reuse_shadows_the_base": {
+      "case": "interp::array_table::tests::cold_array_lookup_caches_absence_without_marking_dirt_and_reuse_shadows_the_base",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/interp/array_table.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "interp::restore::tests::ordinary_array_installation_refuses_repeats_and_crossed_modes": {
+      "case": "interp::restore::tests::ordinary_array_installation_refuses_repeats_and_crossed_modes",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/interp/restore.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "array_owner_proof::tests::cold_array_sole_edge_survives_collection_until_the_item_is_removed": {
+      "case": "array_owner_proof::tests::cold_array_sole_edge_survives_collection_until_the_item_is_removed",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "kind": "lib",
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/src/array_owner_proof.rs",
+      "suite": "ironhorse_store_sqlite",
+      "target_source": "rust/endo/ironhorse-store-sqlite/src/lib.rs"
+    },
+    "array_owner_proof::tests::reopened_proof_tracks_canonical_charge_and_owner_reuse": {
+      "case": "array_owner_proof::tests::reopened_proof_tracks_canonical_charge_and_owner_reuse",
       "features": [
         "ironhorse-vm/consensus"
       ],

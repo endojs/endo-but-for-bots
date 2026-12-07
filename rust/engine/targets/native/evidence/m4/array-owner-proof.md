@@ -243,3 +243,15 @@ with 3,387 slot-record reads and the frozen Map point.
 That control separates the Map population from the ordinary Array inventory.
 The Array-filled fixture still hits the old framed-section limit at 40,320
 entries.
+
+### Charge and owner reuse after reopen
+
+The [native SQLite regression](../../../../../endo/ironhorse-store-sqlite/src/array_owner_proof.rs)
+checks five consecutive opens. The history grows an Array, publishes a frontier-only change,
+collects unreachable Arrays and reuses a former owner slot for a new Array.
+It computes the ordinary Array charge from canonical rows independently of the proof updater
+and checks the proof generation against the durable heap.
+Removing the charge update in a disposable build left 7,552 bytes recorded against an
+expected 5,632.
+Suppressing the unchanged-Array generation advance made the next open fail.
+The combined regression also passes with lazy owner registration.
