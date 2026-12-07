@@ -281,36 +281,12 @@ fn adjust_refs(
     Ok(())
 }
 
-pub(crate) fn write_arguments(tx: &Transaction<'_>, bytes: &[u8]) -> Result<(), StoreError> {
-    tx.execute(
-        "INSERT INTO array_proof_arguments VALUES (1,?1)
-         ON CONFLICT(single) DO UPDATE SET bytes=excluded.bytes",
-        params![bytes],
-    )
-    .map_err(sql_err)?;
-    Ok(())
-}
-
 pub(crate) fn read_attachment(
     conn: &Connection,
     manifest: &StoreManifest,
     meter: &indexed_array::ReadMeter,
-) -> Result<(Vec<u8>, ColdArrayMetadata), StoreError> {
+) -> Result<ColdArrayMetadata, StoreError> {
     let head = read_head(conn, manifest, Some(meter))?;
-    let arguments: Vec<u8> = conn
-        .query_row(
-            "SELECT bytes FROM array_proof_arguments WHERE single=1 AND length(bytes)<=?1",
-            params![ironhorse_snapshot::store::INDEXED_PUBLICATION_MAX_SMALL_BYTES],
-            |row| row.get(0),
-        )
-        .map_err(sql_err)?;
-    let length: usize = conn
-        .query_row(
-            "SELECT length(bytes) FROM small_sections WHERE id=?1",
-            params![ironhorse_snapshot::store_sections::SmallSection::Arrays.id()],
-            |row| row.get(0),
-        )
-        .map_err(sql_err)?;
     let mut refs = conn
         .prepare_cached("SELECT page,refs FROM array_proof_ref ORDER BY page")
         .map_err(sql_err)?;
@@ -332,16 +308,12 @@ pub(crate) fn read_attachment(
     }
     let mut counts = meter.get();
     counts.array.proof_summary_rows += reference_pages.len() as u64;
-    counts.array.proof_summary_bytes += 8 * reference_pages.len() as u64 + arguments.len() as u64;
+    counts.array.proof_summary_bytes += 8 * reference_pages.len() as u64;
     meter.set(counts);
-    Ok((
-        arguments,
-        ColdArrayMetadata {
-            charge: head.charge,
-            reference_pages,
-            canonical_length: length,
-        },
-    ))
+    Ok(ColdArrayMetadata {
+        charge: head.charge,
+        reference_pages,
+    })
 }
 
 fn insert(tx: &Transaction<'_>, head: &mut Head, row: &ArrayImage) -> Result<(), StoreError> {
@@ -448,7 +420,6 @@ pub(crate) fn bootstrap(
            generation BLOB NOT NULL, owners BLOB NOT NULL,
            charge INTEGER NOT NULL, refs INTEGER NOT NULL);
          CREATE TABLE array_proof_item_root (owner INTEGER PRIMARY KEY, bits BLOB NOT NULL);
-         CREATE TABLE array_proof_arguments (single INTEGER PRIMARY KEY CHECK(single=1), bytes BLOB NOT NULL);
          CREATE TABLE array_proof_ref (page INTEGER PRIMARY KEY, refs INTEGER NOT NULL);
          CREATE TABLE array_proof_page (
            domain INTEGER NOT NULL, depth INTEGER NOT NULL,
@@ -526,24 +497,46 @@ pub(crate) fn check_complete_headers(
         headers.iter().map(|header| header.owner),
     )?;
     let mut charge = 0;
-    let mut references = 0;
+    let mut refs_by_page = std::collections::BTreeMap::<_, u32>::new();
     for header in headers {
         charge = charge_delta(
             charge,
             0,
             ironhorse_vm::array_publication_item_charge(header.item_count),
         )?;
-        references += header
-            .refs_by_page
-            .iter()
-            .map(|&(_, refs)| u64::from(refs))
-            .sum::<u64>();
+        for &(page, refs) in &header.refs_by_page {
+            let count = refs_by_page.entry(page).or_default();
+            *count = count
+                .checked_add(refs)
+                .ok_or_else(|| corrupt("invalid Array page reference total"))?;
+        }
     }
-    if (charge, references) != (head.charge, head.references) {
+    let summary = read_attachment(conn, manifest, meter)?;
+    if charge != head.charge || !refs_by_page.into_iter().eq(summary.reference_pages) {
         return Err(corrupt(
             "complete Array directory accounting disagrees with head",
         ));
     }
+    let orphan: bool = conn.query_row(
+        "SELECT EXISTS(
+            SELECT 1 FROM indexed_array_item i
+            WHERE NOT EXISTS(SELECT 1 FROM indexed_array_header h WHERE h.owner=i.owner)
+            UNION ALL
+            SELECT 1 FROM indexed_array_ref r
+            WHERE NOT EXISTS(SELECT 1 FROM indexed_array_header h WHERE h.owner=r.owner)
+            UNION ALL
+            SELECT 1 FROM array_proof_item_root r
+            WHERE NOT EXISTS(SELECT 1 FROM indexed_array_header h WHERE h.owner=r.owner)
+            UNION ALL
+            SELECT 1 FROM array_proof_page p
+            WHERE p.domain != -1 AND NOT EXISTS(SELECT 1 FROM indexed_array_header h WHERE h.owner=p.domain)
+        )",
+        [], |row| row.get(0),
+    ).map_err(sql_err)?;
+    if orphan {
+        return Err(corrupt("orphan Array projection or proof row"));
+    }
+
     Ok(())
 }
 
@@ -981,6 +974,210 @@ mod tests {
     }
 
     #[test]
+    fn sparse_array_successor_preserves_every_canonical_row_across_restarts() {
+        use std::{cell::RefCell, rc::Rc};
+
+        use ironhorse_snapshot::machine::{
+            checkpoint_publication_to_store, resume_indexed_publication_at,
+        };
+        use ironhorse_snapshot::publication::PublicationRequest;
+        use ironhorse_snapshot::store_sections::{split_small_state, SmallSection};
+
+        let dir = common::TempDir::new("sparse-array-successor");
+        let profile = [0x75; 32];
+        let signature = array_owner_proof_publication_signature(profile);
+        let (quiet, quiet_names) =
+            ironhorse_compile::compile_atoms("var edited; edited[0];").unwrap();
+        let (edit, edit_names) =
+            ironhorse_compile::compile_atoms("var edited; edited[1] = 68;").unwrap();
+        let run = |vm: &mut Interp, code, names| {
+            let code = vm.relink_crank(code, &parse_symbols(names)).unwrap();
+            let result = vm.run(&code);
+            assert!(result.completed, "{:?}", result.halt);
+            result.result
+        };
+        let export = |store: &SqliteHeapStore| {
+            let frame = store.read_small_state().unwrap();
+            split_small_state(&frame).unwrap()[SmallSection::Arrays.id() as usize].to_vec()
+        };
+        let reference = |vm: &Interp| {
+            let rows = vm
+                .arrays_snapshot()
+                .into_iter()
+                .map(|(owner, length, items)| ArrayImage {
+                    owner,
+                    length,
+                    items,
+                })
+                .collect::<Vec<_>>();
+            ironhorse_snapshot::image::encode_arrays(&rows)
+        };
+
+        let mut work = Vec::new();
+        for size in [1_024, 40_256] {
+            let path = dir.join(&format!("{size}.sqlite"));
+            let source = format!(
+                "lockdown(); var kept = new Map(); var edited = [1, 2];
+                 for (let n = 0; n < {size};) {{
+                   let a = {{mark:n}}, b = {{mark:n+1}}, c = {{mark:n+2}}, d = {{mark:n+3}},
+                       e = {{mark:n+4}}, f = {{mark:n+5}}, g = {{mark:n+6}}, h = {{mark:n+7}};
+                   kept.set(n++, a); kept.set(n++, b); kept.set(n++, c); kept.set(n++, d);
+                   kept.set(n++, e); kept.set(n++, f); kept.set(n++, g); kept.set(n++, h);
+                   [a,b,c,d,e,f,g,h];
+                 }}"
+            );
+            let (seed, names) = ironhorse_compile::compile_atoms(&source).unwrap();
+            let setup = || {
+                let mut vm = Interp::new();
+                vm.link_intrinsics(&parse_symbols(&names));
+                let result = vm.run(&seed);
+                assert!(result.completed, "{:?}", result.halt);
+                vm
+            };
+            let mut resident = setup();
+            let mut store =
+                SqliteHeapStore::create_array_owner_proof_publication(&path, profile).unwrap();
+            bootstrap_mutable_publication(setup(), &signature, &mut store, profile, b"seed")
+                .unwrap();
+            assert_eq!(export(&store), reference(&resident));
+            store.close().unwrap();
+
+            for frontier in 1..=2 {
+                let store = Rc::new(RefCell::new(
+                    SqliteHeapStore::open_array_owner_proof_publication(&path, profile).unwrap(),
+                ));
+                let metadata = store.borrow().read_publication_metadata(profile).unwrap();
+                let mut session =
+                    resume_indexed_publication_at(store.clone(), &signature, &metadata).unwrap();
+                store
+                    .borrow()
+                    .conn
+                    .execute_batch(
+                        "CREATE TEMP TABLE array_writes (kind TEXT, owner INTEGER, item INTEGER);
+                     CREATE TEMP TRIGGER item_write AFTER UPDATE ON indexed_array_item
+                     BEGIN INSERT INTO array_writes VALUES ('item', NEW.owner, NEW.idx); END;
+                     CREATE TEMP TRIGGER item_add AFTER INSERT ON indexed_array_item
+                     BEGIN INSERT INTO array_writes VALUES ('item', NEW.owner, NEW.idx); END;
+                     CREATE TEMP TRIGGER item_remove AFTER DELETE ON indexed_array_item
+                     BEGIN INSERT INTO array_writes VALUES ('item', OLD.owner, OLD.idx); END;
+                     CREATE TEMP TRIGGER frame_write AFTER UPDATE ON small_sections WHEN NEW.id=6
+                     BEGIN INSERT INTO array_writes VALUES ('frame', 0, 0); END;",
+                    )
+                    .unwrap();
+                if frontier == 2 {
+                    assert_eq!(run(session.machine_mut(), &edit, &edit_names), "68");
+                    assert_eq!(run(&mut resident, &edit, &edit_names), "68");
+                } else {
+                    assert_eq!(run(session.machine_mut(), &quiet, &quiet_names), "1");
+                    assert_eq!(run(&mut resident, &quiet, &quiet_names), "1");
+                }
+                session.set_cranks(frontier);
+                let request = PublicationRequest {
+                    expected: metadata.head,
+                    profile,
+                    id: [frontier as u8; 16],
+                    input_count: 1,
+                    input_digest: [0x51; 32],
+                    effects: Vec::new(),
+                    transaction: b"sparse arrays".to_vec(),
+                };
+                if frontier == 2 && size == 1_024 {
+                    let old = export(&store.borrow());
+                    store
+                        .borrow()
+                        .conn
+                        .execute_batch(
+                            "CREATE TEMP TRIGGER array_abort BEFORE UPDATE ON array_proof_head
+                         BEGIN SELECT RAISE(ABORT, 'array rollback control'); END;",
+                        )
+                        .unwrap();
+                    assert!(checkpoint_publication_to_store(
+                        &mut session,
+                        &signature,
+                        &mut *store.borrow_mut(),
+                        &request,
+                    )
+                    .is_err());
+                    assert_eq!(export(&store.borrow()), old);
+                    assert_eq!(
+                        store
+                            .borrow()
+                            .read_publication_metadata(profile)
+                            .unwrap()
+                            .head,
+                        metadata.head
+                    );
+                    store
+                        .borrow()
+                        .conn
+                        .execute_batch("DROP TRIGGER array_abort")
+                        .unwrap();
+                }
+                let before = store.borrow().trial_read_counts().array;
+                store.borrow().start_trial_read_trace();
+                checkpoint_publication_to_store(
+                    &mut session,
+                    &signature,
+                    &mut *store.borrow_mut(),
+                    &request,
+                )
+                .unwrap();
+                let after = store.borrow().trial_read_counts().array;
+                let access = store.borrow().take_trial_read_trace();
+                assert!(access.iter().all(|event| !matches!(event,
+                    crate::trial_map::TrialReadAccess::SmallSection { id, .. }
+                    if *id == SmallSection::Arrays.id()
+                )));
+                assert_eq!(after.directory_queries - before.directory_queries, 0);
+                let reads = (
+                    after.header_rows - before.header_rows,
+                    after.item_rows - before.item_rows,
+                    after.reference_rows - before.reference_rows,
+                    after.proof_rows - before.proof_rows,
+                    after.logical_bytes - before.logical_bytes,
+                );
+                eprintln!("Array successor size={size} frontier={frontier} reads={reads:?}");
+                if frontier == 1 {
+                    assert_eq!(reads, (0, 0, 0, 0, 0));
+                } else {
+                    assert_eq!(reads, (3, 3, 0, 8, 96));
+                }
+                let (writes, frames): (u32, u32) = store
+                    .borrow()
+                    .conn
+                    .query_row(
+                        "SELECT count(*), count(*) FILTER (WHERE kind='frame') FROM array_writes",
+                        [],
+                        |row| Ok((row.get(0)?, row.get(1)?)),
+                    )
+                    .unwrap();
+                assert_eq!((writes, frames), (u32::from(frontier == 2), 0));
+                eprintln!("Array successor size={size} frontier={frontier} item_writes={writes} frame_writes={frames}");
+                work.push(reads);
+                assert!(checkpoint_publication_to_store(
+                    &mut session,
+                    &signature,
+                    &mut *store.borrow_mut(),
+                    &request,
+                )
+                .is_err());
+                drop(session);
+                assert_eq!(export(&store.borrow()), reference(&resident));
+                assert_eq!(
+                    store
+                        .borrow()
+                        .read_publication_metadata(profile)
+                        .unwrap()
+                        .frontier,
+                    frontier
+                );
+                Rc::try_unwrap(store).unwrap().into_inner().close().unwrap();
+            }
+        }
+        assert_eq!(work[..2], work[2..]);
+    }
+
+    #[test]
     fn keyed_owner_proofs_require_the_new_layout_and_distinguish_deleted_pages() {
         let dir = common::TempDir::new("array-owner-proof-mode");
         let (code, names) = ironhorse_compile::compile_atoms(
@@ -1028,6 +1225,28 @@ mod tests {
         );
         store.close().unwrap();
         assert!(SqliteHeapStore::open_array_publication(&proof, profile).is_err());
+
+        let orphan = dir.join("orphan.sqlite");
+        std::fs::copy(&proof, &orphan).unwrap();
+        let conn = Connection::open(&orphan).unwrap();
+        conn.execute(
+            "INSERT INTO array_proof_item_root VALUES (?1,?2)",
+            params![u32::MAX - 1, &EMPTY[..]],
+        )
+        .unwrap();
+        drop(conn);
+        let store = SqliteHeapStore::open_array_owner_proof_publication(&orphan, profile).unwrap();
+        assert_eq!(
+            store.indexed_array_point(one, 0).unwrap(),
+            StoredArrayPoint::Present(ironhorse_vm::Slot::integer(17))
+        );
+        assert!(matches!(
+            store.read_small_state(),
+            Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                "orphan Array projection or proof row"
+            )))
+        ));
+        store.close().unwrap();
 
         let mut store = SqliteHeapStore::create_array_publication(&legacy, profile).unwrap();
         bootstrap_mutable_publication(

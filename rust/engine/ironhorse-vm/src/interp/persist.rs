@@ -575,6 +575,22 @@ impl Interp {
         out
     }
 
+    /// Ordinary owner candidates changed since the previous acknowledged checkpoint.
+    /// Includes tombstones and Arguments so the store can resolve previous membership.
+    pub fn touched_array_owners(
+        &self,
+        baseline: &crate::SnapshotBaseline,
+    ) -> Option<impl Iterator<Item = u32> + '_> {
+        std::rc::Rc::ptr_eq(&baseline.identity, &self.snapshot_baseline_identity)
+            .then(|| self.arrays.touched())
+    }
+
+    /// Snapshot a local candidate without inspecting unrelated ordinary owners.
+    pub fn resident_array_snapshot(&self, owner: u32) -> Option<ArraySnapshot> {
+        self.arrays
+            .resident_snapshot_row(SlotIndex(owner), self.array_proto)
+    }
+
     /// Quiescent snapshot of the `collections` side table (ledger
     /// `Collections` row), ascending by owning slot: `(owner slot,
     /// kind code, table_length, entries in insertion order)`.
@@ -4932,6 +4948,7 @@ impl Interp {
     pub fn acknowledge_snapshot(&mut self) -> crate::SnapshotBaseline {
         self.snapshot_baseline_identity = std::rc::Rc::new(());
         self.snapshot_dirt.clear();
+        self.arrays.clear_touched();
         self.slots.snapshot_dirt.clear();
         crate::SnapshotBaseline {
             identity: self.snapshot_baseline_identity.clone(),

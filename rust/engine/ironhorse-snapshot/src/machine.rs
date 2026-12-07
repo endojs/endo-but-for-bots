@@ -1101,7 +1101,35 @@ impl StoreSession {
         let dirty = self
             .interp
             .snapshot_dirty_sections(&self.tracking.snapshot_baseline);
-        let small = small_state_of(&self.interp, dirty);
+        let mut small = small_state_of(
+            &self.interp,
+            if store.supports_array_owner_proof_publication() {
+                dirty
+                    .with(ironhorse_vm::SnapshotSection::ArgumentsBrands)
+                    .without(ironhorse_vm::SnapshotSection::Arrays)
+            } else {
+                dirty
+            },
+        );
+        if store.supports_array_owner_proof_publication()
+            && dirty.contains(ironhorse_vm::SnapshotSection::Arrays)
+        {
+            if self
+                .interp
+                .touched_array_owners(&self.tracking.snapshot_baseline)
+                .ok_or(StoreError::MachineNotQuiescent)?
+                .any(|owner| small.arguments_brands.binary_search(&owner).is_err())
+            {
+                return Err(StoreError::MachineNotQuiescent);
+            }
+            small.arrays = small
+                .arguments_brands
+                .iter()
+                .copied()
+                .filter_map(|owner| self.interp.resident_array_snapshot(owner))
+                .map(array_snapshot_image)
+                .collect();
+        }
         for section in crate::store_sections::SmallSection::ALL {
             if dirty.contains(section.vm_section()) {
                 let bytes = small.encode_section_for_profile(section, true);
@@ -1816,31 +1844,15 @@ fn checkpoint_to_store_core(
     // Select before extraction and encoding; hash only dirty candidates.
     let dirty = interp.snapshot_dirty_sections(&tracking.snapshot_baseline);
     use ironhorse_vm::SnapshotSection::{ArgumentsBrands, Arrays};
-    let array_projection_candidate = tracking.canonical_arrays.is_some()
+    let proof_arrays = store.supports_array_owner_proof_publication();
+    let array_projection_candidate = !proof_arrays
+        && tracking.canonical_arrays.is_some()
         && (dirty.contains(Arrays) || dirty.contains(ArgumentsBrands));
-    // Membership of the ordinary projection depends on both sections even if
-    // only one of them will be written.
-    if let Some(rows) = tracking
-        .canonical_arrays
-        .as_ref()
-        .filter(|_| array_projection_candidate)
-    {
-        if rows.borrow().is_none() {
-            let prior = store
-                .indexed_array_headers()?
-                .into_iter()
-                .map(|header| {
-                    Ok(crate::image::ArrayImage {
-                        owner: header.owner,
-                        length: header.length,
-                        items: store.indexed_array_items(header.owner)?,
-                    })
-                })
-                .collect::<Result<Vec<_>, StoreError>>()?;
-            *rows.borrow_mut() = Some(prior);
-        }
-    }
-    let extract = if array_projection_candidate {
+    let proof_array_candidate =
+        proof_arrays && (dirty.contains(Arrays) || dirty.contains(ArgumentsBrands));
+    let extract = if proof_array_candidate {
+        dirty.with(ArgumentsBrands).without(Arrays)
+    } else if array_projection_candidate {
         dirty.with(ArgumentsBrands).with(Arrays)
     } else {
         dirty
@@ -1852,11 +1864,66 @@ fn checkpoint_to_store_core(
             committed_is_free,
         ))
     })?;
+    let mut proof_previous = Vec::new();
+    let mut proof_next = Vec::new();
+    if proof_array_candidate {
+        let owners: Vec<_> = interp
+            .touched_array_owners(&tracking.snapshot_baseline)
+            .ok_or(StoreError::Unsupported(
+                "proof Array checkpoint baseline changed",
+            ))?
+            .collect();
+        for &owner in &owners {
+            if let Some(header) = store.indexed_array_header(owner)? {
+                proof_previous.push(crate::image::ArrayImage {
+                    owner,
+                    length: header.length,
+                    items: store.indexed_array_items(owner)?,
+                });
+            }
+        }
+        let shadow = tracking
+            .canonical_arrays
+            .as_ref()
+            .expect("Array candidate backing");
+        *shadow.borrow_mut() = Some(proof_previous);
+        let candidate = catch_store_fault(|| {
+            Ok(owners
+                .iter()
+                .copied()
+                .filter_map(|owner| {
+                    if small.arguments_brands.binary_search(&owner).is_ok() {
+                        return None;
+                    }
+                    interp
+                        .resident_array_snapshot(owner)
+                        .map(array_snapshot_image)
+                })
+                .collect::<Vec<_>>())
+        });
+        proof_previous = shadow
+            .borrow_mut()
+            .take()
+            .expect("prepared Array candidates");
+        proof_next = candidate?;
+        small.arrays = small
+            .arguments_brands
+            .iter()
+            .copied()
+            .filter_map(|owner| interp.resident_array_snapshot(owner))
+            .map(array_snapshot_image)
+            .collect();
+    }
     let mut next_sections = prior_sections;
     let mut next_mutable_lengths = tracking.mutable_small_lengths;
     let small_updates: Vec<_> = crate::store_sections::SmallSection::ALL
         .into_iter()
-        .filter(|section| dirty.contains(section.vm_section()))
+        .filter(|section| {
+            dirty.contains(section.vm_section())
+                || (proof_arrays
+                    && *section == crate::store_sections::SmallSection::Arrays
+                    && dirty.contains(ArgumentsBrands))
+        })
         .filter_map(|section| {
             let bytes = small.encode_section_for_profile(section, tracking.cursor_publication);
             let digest = crate::store_sections::section_hash(section, &bytes);
@@ -1913,10 +1980,17 @@ fn checkpoint_to_store_core(
                 rows.as_ref().expect("prepared Array baseline")
             })
         });
-    let array_projection = prior_arrays
-        .as_ref()
-        .zip(next_arrays.as_ref())
-        .map(|(previous, next)| crate::store::ArrayProjectionTransition { previous, next });
+    let array_projection = if proof_arrays {
+        Some(crate::store::ArrayProjectionTransition {
+            previous: &proof_previous,
+            next: &proof_next,
+        })
+    } else {
+        prior_arrays
+            .as_ref()
+            .zip(next_arrays.as_ref())
+            .map(|(previous, next)| crate::store::ArrayProjectionTransition { previous, next })
+    };
     let batch = CheckpointBatch {
         prev_token: tracking.token,
         manifest,
@@ -1980,7 +2054,7 @@ fn checkpoint_to_store_core(
     }
     drop(prior_arrays);
     if let Some((arrays, next)) = tracking.canonical_arrays.as_ref().zip(next_arrays) {
-        *arrays.borrow_mut() = (!store.supports_array_owner_proof_publication()).then_some(next);
+        *arrays.borrow_mut() = Some(next);
     }
     tracking.section_digests = Some(next_sections);
     tracking.mutable_small_lengths = next_mutable_lengths;
@@ -2832,6 +2906,16 @@ pub fn resume_from_store_lazy<S: HeapStore + 'static>(
     refuse_trial_restore(&*store.borrow())?;
     let opened = crate::store::open_store(&*store.borrow(), expected_sig)?;
     attach_lazy_store(store, opened, None)
+}
+
+fn array_snapshot_image(
+    (owner, length, items): ironhorse_vm::snapshot_api::ArraySnapshot,
+) -> crate::image::ArrayImage {
+    crate::image::ArrayImage {
+        owner,
+        length,
+        items,
+    }
 }
 
 fn array_header(row: &crate::image::ArrayImage) -> ironhorse_vm::indexed_array::IndexedArrayHeader {

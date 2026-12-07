@@ -66,6 +66,7 @@ struct Baseline {
     live: Cache,
     absent: Box<[Cell<Option<SlotIndex>>; NEGATIVE_CACHE_LIMIT]>,
     removed: BTreeSet<SlotIndex>,
+    touched: BTreeSet<SlotIndex>,
     charge: u64,
 }
 
@@ -104,6 +105,7 @@ impl ArrayTable {
             live: Cache::default(),
             absent: Box::new(std::array::from_fn(|_| Cell::new(None))),
             removed: BTreeSet::new(),
+            touched: BTreeSet::new(),
             charge,
         });
     }
@@ -158,11 +160,15 @@ impl ArrayTable {
 
     pub(crate) fn get_mut(&mut self, owner: &SlotIndex) -> Option<&mut ArrayData> {
         self.promote(*owner);
+        if self.resident.contains_key(owner) {
+            self.record_touch(*owner);
+        }
         self.resident.get_mut(owner)
     }
 
     pub(crate) fn insert(&mut self, owner: SlotIndex, row: ArrayData) -> Option<ArrayData> {
         self.promote(owner);
+        self.record_touch(owner);
         if let Some(base) = &mut self.baseline {
             base.invalidate_negative(owner);
         }
@@ -174,7 +180,39 @@ impl ArrayTable {
         if let Some(base) = &mut self.baseline {
             base.invalidate_negative(*owner);
         }
-        self.resident.remove(owner)
+        let old = self.resident.remove(owner);
+        if old.is_some() {
+            self.record_touch(*owner);
+        }
+        old
+    }
+
+    fn record_touch(&mut self, owner: SlotIndex) {
+        if let Some(base) = &mut self.baseline {
+            base.touched.insert(owner);
+        }
+    }
+
+    pub(super) fn clear_touched(&mut self) {
+        if let Some(base) = &mut self.baseline {
+            base.touched.clear();
+        }
+    }
+
+    pub(super) fn touched(&self) -> impl Iterator<Item = u32> + '_ {
+        self.baseline
+            .iter()
+            .flat_map(|base| base.touched.iter().map(|owner| owner.0))
+    }
+
+    pub(super) fn resident_snapshot_row(
+        &self,
+        owner: SlotIndex,
+        prototype: SlotIndex,
+    ) -> Option<crate::snapshot_api::ArraySnapshot> {
+        let row = self.resident.get(&owner)?;
+        (owner != prototype || row.length != 0 || row.item_count() != 0)
+            .then(|| (owner.0, row.length, row.snapshot_items()))
     }
 
     fn unpromoted(&self) -> Vec<SlotIndex> {
@@ -227,6 +265,9 @@ impl ArrayTable {
         for owner in self.unpromoted() {
             self.promote(owner);
         }
+        if let Some(base) = &mut self.baseline {
+            base.touched.extend(self.resident.keys().copied());
+        }
         self.resident.retain(|owner, row| keep(owner, row));
     }
 
@@ -251,6 +292,9 @@ impl ArrayTable {
     pub(crate) fn values_mut(&mut self) -> impl Iterator<Item = &mut ArrayData> {
         for owner in self.unpromoted() {
             self.promote(owner);
+        }
+        if let Some(base) = &mut self.baseline {
+            base.touched.extend(self.resident.keys().copied());
         }
         self.resident.values_mut()
     }

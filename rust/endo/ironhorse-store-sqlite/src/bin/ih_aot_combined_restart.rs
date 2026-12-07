@@ -1046,6 +1046,16 @@ fn run(db: &Path, directory: &Path, rest: &[OsString]) {
     }
 }
 
+fn export_fixture_arrays(store: &dyn ironhorse_snapshot::HeapStore, db: &Path) {
+    use ironhorse_snapshot::store_sections::{split_small_state, SmallSection};
+    let small = store
+        .read_small_state()
+        .expect("export canonical small state");
+    let sections = split_small_state(&small).expect("split canonical small state");
+    let arrays = sections[SmallSection::Arrays.id() as usize];
+    std::fs::write(db.with_extension("canonical.arry"), arrays).expect("export canonical ARRY");
+}
+
 fn main() {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let [_, _, ..] = &args[..] else {

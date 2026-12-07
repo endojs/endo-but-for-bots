@@ -1730,7 +1730,9 @@ impl<'a> SessionCheckpoint<'a> {
     }
 }
 
-/// The paired session's canonical projection inputs, excluding Arguments owners.
+/// The paired session's projection inputs, excluding Arguments owners.
+/// The keyed profile supplies only touched rows, including one-sided deletes
+/// and creations. The historical profile supplies complete ordinary inventories.
 #[derive(Clone, Copy)]
 pub struct ArrayProjectionTransition<'a> {
     pub previous: &'a [crate::image::ArrayImage],
@@ -2087,8 +2089,9 @@ pub trait HeapStore {
         Ok((self.read_small_state()?, None))
     }
 
-    /// Fixed-size section hash inventory. Whole-state fallback is for reference
-    /// backends; database backends override this without reading payloads.
+    /// Fixed-size physical section hash inventory. Whole-state fallback is for
+    /// reference backends. The keyed Array profile hashes the physical Arguments
+    /// subsection; its complete canonical ARRY is assembled only on export.
     fn small_section_hashes(
         &self,
     ) -> Result<[[u8; 32]; crate::store_sections::SMALL_SECTION_COUNT], StoreError> {
@@ -3043,7 +3046,6 @@ pub fn check_open_gates(
 pub struct ColdArrayMetadata {
     pub charge: u64,
     pub reference_pages: Vec<(u32, u32)>,
-    pub canonical_length: usize,
 }
 
 /// What a lazy resume reads before it restores anything: the manifest, and
@@ -3139,18 +3141,6 @@ pub(crate) fn open_indexed_publication_state(
         store.supports_cursor_publication(),
         verified_free_inventory,
     )?;
-    if let Some(metadata) = &cold_array_metadata {
-        let array_length = &mut opened.small_section_lengths
-            [crate::store_sections::SmallSection::Arrays.id() as usize];
-        let canonical_small_length = small.len() - *array_length;
-        if metadata.canonical_length > INDEXED_PUBLICATION_MAX_SMALL_BYTES - canonical_small_length
-        {
-            return Err(StoreError::Unsupported(
-                "indexed publication small-state limit",
-            ));
-        }
-        *array_length = metadata.canonical_length;
-    }
     opened.cold_array_metadata = cold_array_metadata;
     Ok(opened)
 }

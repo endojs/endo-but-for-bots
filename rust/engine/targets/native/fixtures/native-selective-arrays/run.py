@@ -69,9 +69,13 @@ def trace(output, begin, end):
 
 
 def check_array(database, identity, expected):
-    # Read the legacy ARRY payload from a closed store, outside the measured process.
-    with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
-        payload, = conn.execute("SELECT bytes FROM small_sections WHERE id = 6").fetchone()
+    # Proof fixtures export after the measured phases. Older layouts store ARRY directly.
+    exported = database.with_suffix(".canonical.arry")
+    if exported.exists():
+        payload = exported.read_bytes()
+    else:
+        with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+            payload, = conn.execute("SELECT bytes FROM small_sections WHERE id = 6").fetchone()
     headers, = struct.unpack_from(">I", payload)
     offset = 4
     count = 0
@@ -148,11 +152,9 @@ def check_projection_phases(phases, begin, inventory, array_bytes, *, cold_owner
     assert attach["array_item_rows"] == 0, attach
     assert attach["array_bytes"] == (0 if cold_owners else array_bytes), attach
     assert delivery["array_directory_queries"] == 0, delivery
-    if not cold_owners:
-        assert publish["array_directory_queries"] == 0, publish
+    assert publish["array_directory_queries"] == 0, publish
     assert delivery["array_full_scan_steps"] == 0, delivery
-    if not cold_owners:
-        assert publish["array_full_scan_steps"] == 0, publish
+    assert publish["array_full_scan_steps"] == 0, publish
     assert delivery["array_bytes"] == publish["array_bytes"] == 0, (delivery, publish)
     for name in ("validate-attach", "validate-delivery", "validate-publish", "release"):
         assert all(stage[name][field] == 0 for field in PROJECTION_FIELDS), stage[name]
@@ -166,10 +168,7 @@ def check_projection_phases(phases, begin, inventory, array_bytes, *, cold_owner
         assert delivery["array_owner_queries"] == delivery["array_reference_rows"] == int(cold_owners), delivery
         assert delivery["array_projection_bytes"] == 4 * seeks + 20 * item_reads + 20 * header_loads, delivery
         assert 0 < delivery["array_vm_steps"] <= 24 * (seeks + header_loads) + 16 * header_loads, delivery
-        if cold_owners:
-            assert publish["array_item_rows"] > 0 and publish["array_directory_queries"] == 2, publish
-        else:
-            assert publish["array_item_rows"] == publish["array_reference_rows"] == 0, publish
+        assert publish["array_item_rows"] == publish["array_reference_rows"] == 0, publish
     elif begin in (2, 4, 6):
         assert delivery["array_owner_queries"] == 2 + int(cold_owners), delivery
         assert delivery["array_reference_rows"] > 0 and delivery["array_item_rows"] > 0, delivery
@@ -198,13 +197,6 @@ def check_delivery_refusal(consumer, db, atoms, combined, mode, begin, end):
 
 def check_projection_refusals(directory, consumer, seed, atoms, combined, binding, expected, owner, layout):
     mode = (f"{layout}-arrays", binding, "guest-only")
-    if layout == "proof":
-        # The first turn publishes a result Array. Prepare its healthy
-        # predecessor so corruption is exercised on the later guest point.
-        healthy = directory / "array-proof-ready-for-corruption.sqlite"
-        shutil.copyfile(seed, healthy)
-        trial["consume"](consumer, healthy, atoms, "fulfill", 0, 1, combined, mode=mode)
-        seed = healthy
     for name in ("payload-tag", "target-slot", "missing-row"):
         db = directory / f"array-{layout}-corrupt-{name}.sqlite"
         shutil.copyfile(seed, db)
@@ -225,12 +217,11 @@ def check_projection_refusals(directory, consumer, seed, atoms, combined, bindin
                     "UPDATE indexed_array_item SET record = ? WHERE owner = ? AND idx = 6",
                     (record, owner),
                 )
-        if layout != "proof":
-            rows, output = trial["consume"](consumer, db, atoms, "fulfill", 0, 1, combined, mode=mode)
-            check_guest(rows, expected["steps"], 0)
-            _, phases = trace(output, 0, 1)
-            assert all(phase["cold_owner_records"] == phase["cold_property_records"] == 0
-                       for phase in phases)
+        rows, output = trial["consume"](consumer, db, atoms, "fulfill", 0, 1, combined, mode=mode)
+        check_guest(rows, expected["steps"], 0)
+        _, phases = trace(output, 0, 1)
+        assert all(phase["cold_owner_records"] == phase["cold_property_records"] == 0
+                   for phase in phases)
         with closing(sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
             present = conn.execute(
                 "SELECT record FROM indexed_array_item WHERE owner = ? AND idx = 6", (owner,),

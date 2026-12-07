@@ -1144,7 +1144,8 @@ impl<'a> Cursor<'a> {
 /// Encode the arrays side table (the `ARRY` payload / small-state
 /// arrays section). Input is owner-ascending (the vm snapshot's
 /// canonical order), items index-ascending.
-pub(crate) fn encode_arrays(arrays: &[ArrayImage]) -> Vec<u8> {
+/// Encode sorted canonical Array rows for the snapshot container.
+pub fn encode_arrays(arrays: &[ArrayImage]) -> Vec<u8> {
     let mut v = Vec::new();
     encode_arrays_into(arrays, &mut v);
     v
@@ -1351,7 +1352,8 @@ pub fn encode_arguments_array_rows(
     Ok(encode_arrays(&rows))
 }
 
-pub(crate) fn decode_arrays(p: &[u8]) -> Result<Vec<ArrayImage>, SnapshotError> {
+/// Decode canonical Array rows.
+pub fn decode_arrays(p: &[u8]) -> Result<Vec<ArrayImage>, SnapshotError> {
     let mut c = Cursor::new(p, "arrays side table");
     let count = c.u32()? as usize;
     // Each array costs at least 12 header bytes; clamp the reservation

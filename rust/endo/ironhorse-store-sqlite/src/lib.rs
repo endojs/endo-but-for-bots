@@ -261,23 +261,11 @@ fn read_sectioned_state(
     schema: u32,
     observe: impl FnMut(u32, usize),
 ) -> Result<Vec<u8>, StoreError> {
-    read_sectioned_state_with_arguments(conn, schema, None, observe)
-}
-
-fn read_sectioned_state_with_arguments(
-    conn: &Connection,
-    schema: u32,
-    arguments: Option<&[u8]>,
-    mut observe: impl FnMut(u32, usize),
-) -> Result<Vec<u8>, StoreError> {
-    let arrays_id = SmallSection::Arrays.id();
+    let mut observe = observe;
     let mut stmt = conn
-        .prepare(
-            "SELECT id, CASE WHEN id=?1 AND ?2 IS NOT NULL THEN ?2 ELSE bytes END
-         FROM small_sections ORDER BY id",
-        )
+        .prepare("SELECT id,bytes FROM small_sections ORDER BY id")
         .map_err(sql_err)?;
-    let mut rows = stmt.query(params![arrays_id, arguments]).map_err(sql_err)?;
+    let mut rows = stmt.query([]).map_err(sql_err)?;
     let mut payloads: Vec<Vec<u8>> = Vec::with_capacity(section_count_at(schema));
     for id in 0..section_count_at(schema) {
         let row = rows
@@ -289,9 +277,7 @@ fn read_sectioned_state_with_arguments(
             return Err(StoreError::MissingRow("small section", id as u32));
         }
         let bytes: Vec<u8> = row.get(1).map_err(sql_err)?;
-        if id as u32 != arrays_id || arguments.is_none() {
-            observe(id as u32, bytes.len());
-        }
+        observe(id as u32, bytes.len());
         payloads.push(bytes);
     }
     if rows.next().map_err(sql_err)?.is_some() {
@@ -424,7 +410,7 @@ impl IndexedFormat {
             Self::Collection | Self::ReclaimingCollection => "IH-M6G-1/",
             Self::AllocatorCollection => "IH-M6A-1/",
             Self::ArrayCollection => "IH-M4A-1/",
-            Self::ArrayOwnerProof => "IH-M4AP-2/",
+            Self::ArrayOwnerProof => "IH-M4AP-3/",
         };
         use std::fmt::Write as _;
         let mut signature = String::from(prefix);
@@ -2070,14 +2056,54 @@ impl HeapStore for SqliteHeapStore {
     fn read_small_state(&self) -> Result<Vec<u8>, StoreError> {
         let manifest = Self::stored_manifest(&self.conn)?.ok_or(StoreError::Empty)?;
         if manifest.store_schema >= SECTIONED_SCHEMA {
-            return read_sectioned_state(&self.conn, manifest.store_schema, |id, bytes| {
+            let frame = read_sectioned_state(&self.conn, manifest.store_schema, |id, bytes| {
                 if self.trial_maps {
                     self.record_trial_access(trial_map::TrialReadAccess::SmallSection {
                         id,
                         bytes,
                     });
                 }
-            });
+            })?;
+            if self.supports_array_owner_proof_publication() {
+                let mut payloads = ironhorse_snapshot::store_sections::split_small_state(&frame)?;
+                let arrays_id = SmallSection::Arrays.id() as usize;
+                let arguments = ironhorse_snapshot::image::encode_arguments_array_rows(
+                    payloads[arrays_id],
+                    payloads[SmallSection::ArgumentsBrands.id() as usize],
+                )?;
+                let expected_hash = ironhorse_snapshot::store_sections::section_hash(
+                    SmallSection::Arrays,
+                    payloads[arrays_id],
+                );
+                if read_section_hashes(&self.conn)?[arrays_id] != expected_hash {
+                    return Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                        "physical Arguments section digest disagrees with payload",
+                    )));
+                }
+                if arguments != payloads[arrays_id] {
+                    return Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                        "ordinary Array row in physical Arguments payload",
+                    )));
+                }
+                let mut arrays = ironhorse_snapshot::image::decode_arrays(payloads[arrays_id])?;
+                for header in self.indexed_array_headers()? {
+                    arrays.push(ironhorse_snapshot::image::ArrayImage {
+                        owner: header.owner,
+                        length: header.length,
+                        items: self.indexed_array_items(header.owner)?,
+                    });
+                }
+                arrays.sort_unstable_by_key(|row| row.owner);
+                if arrays.windows(2).any(|rows| rows[0].owner == rows[1].owner) {
+                    return Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                        "duplicate Array export owner",
+                    )));
+                }
+                let encoded = ironhorse_snapshot::image::encode_arrays(&arrays);
+                payloads[arrays_id] = &encoded;
+                return ironhorse_snapshot::store_sections::frame_small_state(&payloads);
+            }
+            return Ok(frame);
         }
         self.conn
             .query_row(
@@ -2105,16 +2131,17 @@ impl HeapStore for SqliteHeapStore {
         if !self.supports_array_owner_proof_publication() {
             return Ok((self.read_small_state()?, None));
         }
-        let (arguments, metadata) =
+        let metadata =
             array_owner_proof::read_attachment(&self.conn, manifest, &self.trial_counts)?;
-        let frame = read_sectioned_state_with_arguments(
-            &self.conn,
-            manifest.store_schema,
-            Some(&arguments),
-            |id, bytes| {
+        let frame = read_sectioned_state(&self.conn, manifest.store_schema, |id, bytes| {
+            if id == SmallSection::Arrays.id() {
+                let mut counts = self.trial_counts.get();
+                counts.array.proof_summary_bytes += bytes as u64;
+                self.trial_counts.set(counts);
+            } else {
                 self.record_trial_access(trial_map::TrialReadAccess::SmallSection { id, bytes });
-            },
-        )?;
+            }
+        })?;
         Ok((frame, Some(metadata)))
     }
 
@@ -2922,16 +2949,21 @@ impl SqliteHeapStore {
                     trial_map::seed_maps(&tx, &mut state)?;
                     small = state.encode();
                 }
-                write_small_state(&tx, batch.manifest.store_schema, &small)?;
                 if array_index {
-                    array_projection::bootstrap(
+                    if let Some(arguments) = array_projection::bootstrap(
                         &tx,
                         &self.trial_counts,
                         &small,
                         array_proof,
                         &batch.manifest,
-                    )?;
+                    )? {
+                        let mut sections =
+                            ironhorse_snapshot::store_sections::split_small_state(&small)?;
+                        sections[SmallSection::Arrays.id() as usize] = &arguments;
+                        small = ironhorse_snapshot::store_sections::frame_small_state(&sections)?;
+                    }
                 }
+                write_small_state(&tx, batch.manifest.store_schema, &small)?;
             }
             tx.execute(
                 "INSERT INTO meta (key, value) VALUES (?1, ?2)

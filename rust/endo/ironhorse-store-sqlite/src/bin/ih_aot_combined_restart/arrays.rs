@@ -199,6 +199,9 @@ pub(super) fn run(
         let metadata = store.read_publication_metadata(profile).unwrap();
         let witness = ArrayWitness::decode(&metadata.transaction);
         witness.report_projection(&store, options.end);
+        if matches!(options.layout, Layout::OwnerProof) {
+            super::export_fixture_arrays(&store, options.db);
+        }
     }
     store.close().expect("close Array history");
 }

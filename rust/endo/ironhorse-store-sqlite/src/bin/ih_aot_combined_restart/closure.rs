@@ -368,6 +368,9 @@ pub(super) fn run<'w>(
     let closing = store.trial_read_counts();
     let release = store.take_trial_read_trace();
     report_array_transfer("release", end, &release);
+    if array_proof {
+        super::export_fixture_arrays(&store, db);
+    }
     store.close().expect("close indexed closure publication");
     if let Some(mut bitmaps) = bitmaps {
         bitmaps.record(&release);
