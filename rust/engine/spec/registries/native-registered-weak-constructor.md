@@ -70,3 +70,25 @@ same artifact and store encodings.
 Readers must choose the execution rule from the checkpoint's admitted catalog identity.
 Check both identities on resident and indexed child deliveries, including mapped child
 calls, reopen and private replay, before qualifying the new release route.
+
+### Catalog selector
+
+Use `IH-AOT-CHILD-CATALOG-2\0` as the successor digest domain for both rooted and
+combined catalogs.
+Retain V1 as the existing constructors' default and make V2 an explicit catalog admission choice.
+The digest still binds the verified artifact identities, exact UTF-16 source units, and child grants
+in canonical order.
+Keep the existing artifact profiles, limits, checkpoint encoding, and delivery meter.
+The shared child runtime chooses the rule from the catalog admitted against the checkpoint before
+executing a Script or finalization callback.
+The public adapter still binds the live execution-source fingerprint alongside the catalog digest.
+An earlier publication retains its matching binary under the paired-reader policy.
+
+Use a mapped child with a symbol stored in its own global to exercise both dense constructors.
+The V1 reader must refuse the input operationally, without a receipt or a staged effect.
+The V2 reader must complete the TypeError through guest handling, preserve ordered output across
+one-short successor replay, and make the result durable through a matching cold reopen.
+Exercise synchronous catch and finally through a trusted resident root.
+Use the admitted Promise reaction form for the indexed route within the existing combined verifier
+surface.
+Both crossed profile attachments must refuse before input or mutation.
