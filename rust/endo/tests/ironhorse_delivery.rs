@@ -772,21 +772,19 @@ fn ambiguous_submission() {
     }
 }
 
-#[test]
-fn harden_with_prefix() {
-    // A fails if B's attempted harden survives rollback. The post-restart
-    // marker proves the successful retry froze the ordinary descendant and
-    // retained the indexed alias, with no effect from the failed delivery.
-    for size in [104_857_600, 8] {
-        let base = if size == 8 { 4096 } else { 0 };
-        let setup = format!(
-            "globalThis.buf = new ArrayBuffer(104857600);
-            globalThis.view = new Uint8Array(buf, {base}, {size});
-            view[0] = 17; view[view.length - 1] = 29;
-            view.graph = {{ marker: 31 }};
-            globalThis.alias = new Uint8Array(buf, {base}, 1);"
-        );
-        let entries = [
+fn harden_prefix_program(size: usize) -> Program {
+    let base = if size == 8 { 4096 } else { 0 };
+    let setup = format!(
+        "globalThis.buf = new ArrayBuffer(104857600);
+        globalThis.view = new Uint8Array(buf, {base}, {size});
+        view[0] = 17; view[view.length - 1] = 29;
+        view.graph = {{ marker: 31 }};
+        globalThis.alias = new Uint8Array(buf, {base}, 1);
+        globalThis.originalView = view;
+        globalThis.originalGraph = view.graph;"
+    );
+    Program::compile(
+        &[
             ("seed", setup.as_str()),
             ("a", "globalThis.n = 41; emit(new Uint8Array([n]));"),
             (
@@ -798,41 +796,194 @@ fn harden_with_prefix() {
                 "probe",
                 "alias[0] = 18;
                 emit(new Uint8Array([n, view[0], view[view.length - 1], view.graph.marker,
-                    Object.isExtensible(view) ? 1 : 0, Object.isFrozen(view.graph) ? 1 : 0]));",
+                    Object.isExtensible(view) ? 1 : 0, Object.isFrozen(view.graph) ? 1 : 0,
+                    originalView === view ? 1 : 0, originalGraph === view.graph ? 1 : 0,
+                    alias.buffer === view.buffer && view.buffer === buf ? 1 : 0]));",
             ),
-        ];
-        let catalog = || Program::compile(&entries, 7).unwrap();
+        ],
+        7,
+    )
+    .unwrap()
+}
+
+fn harden_prefix_store(path: &std::path::Path, program: &Program) -> SqliteHeapStore {
+    SqliteHeapStore::open_publication(path, program.profile()).unwrap()
+}
+
+fn harden_prefix_seed(path: &std::path::Path, size: usize) -> DeliveryMachine<SqliteHeapStore> {
+    let program = harden_prefix_program(size);
+    let store = harden_prefix_store(path, &program);
+    let mut machine = DeliveryMachine::create(store, program, Limits::default(), b"").unwrap();
+    machine.deliver(1, "seed", LARGE).unwrap();
+    machine.publish([1; 16], b"seed").unwrap();
+    machine
+}
+
+fn harden_prefix_reopen(path: &std::path::Path, size: usize) -> DeliveryMachine<SqliteHeapStore> {
+    let program = harden_prefix_program(size);
+    let store = harden_prefix_store(path, &program);
+    DeliveryMachine::resume(store, program, Limits::default()).unwrap()
+}
+
+fn harden_prefix_receipt(receipt: ironhorse_vm::DeliveryReceipt) -> [u64; 3] {
+    [receipt.raw, receipt.whole, receipt.remaining]
+}
+
+fn assert_harden_prefix_outbox(machine: &DeliveryMachine<SqliteHeapStore>, expected: &[&[&[u8]]]) {
+    let pending = machine.committed().unwrap().pending;
+    assert_eq!(pending.len(), expected.len());
+    for (batch, bytes) in pending.iter().zip(expected) {
+        assert_eq!(batch.effects.len(), bytes.len());
+        for (effect, bytes) in batch.effects.iter().zip(*bytes) {
+            assert_eq!(effect.tag, 7);
+            assert_eq!(&effect.bytes, bytes);
+        }
+    }
+}
+
+fn harden_prefix_retry(
+    machine: &mut DeliveryMachine<SqliteHeapStore>,
+    exact: u64,
+) -> Vec<[u64; 3]> {
+    let seed = machine.committed().unwrap();
+    assert_eq!(seed.frontier, 1);
+    assert_eq!(seed.transaction, b"seed");
+    assert!(seed.pending.is_empty());
+    let a = machine.deliver(2, "a", LARGE).unwrap();
+    let short = machine.deliver(3, "b", exact - 1);
+    let Err(Error::Fuel {
+        attempted_raw: Some(attempted_raw),
+        attempted_whole: Some(attempted_whole),
+        last_settled_raw,
+        remaining: 0,
+    }) = short
+    else {
+        panic!("expected one-short refusal, got {short:?}");
+    };
+    assert!(attempted_whole >= exact);
+    assert!(last_settled_raw < attempted_raw);
+    assert_eq!(machine.committed().unwrap(), seed);
+    let usage = machine.usage();
+    assert_eq!(
+        (usage.inputs, usage.output_records, usage.output_bytes),
+        (1, 1, 1)
+    );
+    assert_eq!((usage.recovery_attempts, usage.replay_executions), (1, 1));
+    assert_eq!(usage.replay_raw, u128::from(a.raw));
+    let b = machine.deliver(3, "b", exact).unwrap();
+    assert_eq!((b.whole, b.remaining), (exact, 0));
+    assert_eq!(machine.committed().unwrap(), seed);
+    machine.publish([2; 16], b"retry").unwrap();
+    let successor = machine.committed().unwrap();
+    assert_eq!(successor.frontier, 3);
+    assert_eq!(successor.last_proof.unwrap().expected, seed.head);
+    assert_harden_prefix_outbox(machine, &[&[&[41], &[42]]]);
+    vec![
+        harden_prefix_receipt(a),
+        [attempted_raw, attempted_whole, last_settled_raw],
+        harden_prefix_receipt(b),
+    ]
+}
+
+fn harden_prefix_observe(path: &std::path::Path, size: usize) -> [u64; 3] {
+    let mut machine = harden_prefix_reopen(path, size);
+    let before = machine.committed().unwrap();
+    assert_eq!(before.frontier, 3);
+    assert_eq!(before.transaction, b"retry");
+    assert_harden_prefix_outbox(&machine, &[&[&[41], &[42]]]);
+    let probe = machine.deliver(4, "probe", LARGE).unwrap();
+    machine.publish([3; 16], b"read").unwrap();
+    let after = machine.committed().unwrap();
+    assert_eq!(after.frontier, 4);
+    assert_eq!(after.pending[0], before.pending[0]);
+    assert_harden_prefix_outbox(
+        &machine,
+        &[&[&[41], &[42]], &[&[42, 18, 29, 31, 0, 1, 1, 1, 1]]],
+    );
+    harden_prefix_receipt(probe)
+}
+
+#[test]
+fn harden_with_prefix() {
+    use std::{env, path::Path, process::Command};
+
+    const PATH: &str = "IH_M3_HARDEN_PATH";
+    const SIZE: &str = "IH_M3_HARDEN_SIZE";
+    const ACTION: &str = "IH_M3_HARDEN_ACTION";
+    const EXACT: &str = "IH_M3_HARDEN_EXACT";
+    const SEED_HEAP: &str = "IH_M3_HARDEN_SEED_HEAP";
+    const RECEIPTS: &str = "harden-receipts=";
+
+    if let Some(path) = env::var_os(PATH) {
+        let path = Path::new(&path);
+        let size = env::var(SIZE).unwrap().parse().unwrap();
+        let receipts = match env::var(ACTION).unwrap().as_str() {
+            "retry" => {
+                let mut machine = harden_prefix_reopen(path, size);
+                assert_eq!(
+                    hex::encode(machine.committed().unwrap().head.heap.0),
+                    env::var(SEED_HEAP).unwrap()
+                );
+                let exact = env::var(EXACT).unwrap().parse().unwrap();
+                let receipts = harden_prefix_retry(&mut machine, exact);
+                machine.into_store().close().unwrap();
+                receipts
+            }
+            "observe" => vec![harden_prefix_observe(path, size)],
+            action => panic!("unknown harden-prefix action: {action}"),
+        };
+        println!("{RECEIPTS}{}", serde_json::to_string(&receipts).unwrap());
+        return;
+    }
+    for size in [104_857_600, 8] {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("large.db");
-        let store = || SqliteHeapStore::open_publication(&path, catalog().profile()).unwrap();
-        let mut m = DeliveryMachine::create(store(), catalog(), Limits::default(), b"").unwrap();
-        m.deliver(1, "seed", LARGE).unwrap();
-        m.publish([1; 16], b"seed").unwrap();
-        let a = m.deliver(2, "a", LARGE).unwrap();
-        let b = m.deliver(3, "b", LARGE).unwrap();
-        m.abort().unwrap();
-        assert_eq!(m.deliver(2, "a", LARGE).unwrap(), a);
-        assert!(matches!(
-            m.deliver(3, "b", b.whole - 1),
-            Err(Error::Fuel { .. })
-        ));
-        assert_eq!(m.usage().replay_executions, 1);
-        assert_eq!(m.deliver(3, "b", b.whole).unwrap().raw, b.raw);
-        m.publish([2; 16], b"retry").unwrap();
-        drop(m);
-        let mut m = DeliveryMachine::resume(store(), catalog(), Limits::default()).unwrap();
-        m.deliver(4, "probe", LARGE).unwrap();
-        m.publish([3; 16], b"read").unwrap();
-        let outputs = m
-            .committed()
+        let warm_path = dir.path().join("warm.sqlite");
+        let cold_path = dir.path().join("cold.sqlite");
+        let mut warm = harden_prefix_seed(&warm_path, size);
+        let seed = warm.committed().unwrap();
+        // Copy the committed SQLite snapshot, including WAL-visible data,
+        // while keeping the original machine live for the warm control.
+        rusqlite::Connection::open(&warm_path)
             .unwrap()
-            .pending
-            .into_iter()
-            .flat_map(|batch| batch.effects.into_iter().map(|e| e.bytes))
-            .collect::<Vec<_>>();
-        assert_eq!(outputs, [vec![41], vec![42], vec![42, 18, 29, 31, 0, 1]]);
+            .execute("VACUUM INTO ?1", [cold_path.to_str().unwrap()])
+            .unwrap();
+        let a = warm.deliver(2, "a", LARGE).unwrap();
+        let b = warm.deliver(3, "b", LARGE).unwrap();
+        warm.abort().unwrap();
+        assert_eq!(warm.committed().unwrap(), seed);
+        let warm_retry = harden_prefix_retry(&mut warm, b.whole);
+        assert_eq!(warm_retry[0], harden_prefix_receipt(a));
+        assert_eq!(warm_retry[2], [b.raw, b.whole, 0]);
+        warm.into_store().close().unwrap();
+        let warm_probe = harden_prefix_observe(&warm_path, size);
+
+        let child = |action| -> Vec<[u64; 3]> {
+            let output = Command::new(env::current_exe().unwrap())
+                .args(["--exact", "harden_with_prefix", "--nocapture"])
+                .env(PATH, &cold_path)
+                .env(SIZE, size.to_string())
+                .env(ACTION, action)
+                .env(EXACT, b.whole.to_string())
+                .env(SEED_HEAP, hex::encode(seed.head.heap.0))
+                .output()
+                .unwrap();
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success(),
+                "harden_with_prefix view={size} {action}: {}\n{stdout}\n{}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr),
+            );
+            let json = stdout
+                .lines()
+                .find_map(|line| line.strip_prefix(RECEIPTS))
+                .expect("child receipt");
+            serde_json::from_str(json).unwrap()
+        };
+        assert_eq!(child("retry"), warm_retry);
+        assert_eq!(child("observe"), [warm_probe]);
         eprintln!(
-            "harden_with_prefix view={size} raw={} whole={}",
+            "harden_with_prefix view={size} raw={} whole={} retry={warm_retry:?} probe={warm_probe:?}",
             b.raw, b.whole
         );
     }
