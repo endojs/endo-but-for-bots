@@ -2271,7 +2271,9 @@ impl Interp {
             let mut out = Vec::new();
             for index in 0..length {
                 #[cfg(test)]
-                super::view_work::indexed_key();
+                {
+                    super::view_work::indexed_key();
+                }
                 self.charge_builtin_work(1)?;
                 let key = self.read_key_slot(ReadKey::Index(index))?;
                 self.push_prepaid_scratch(&mut out, key)?;
