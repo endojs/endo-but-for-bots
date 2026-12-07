@@ -1,7 +1,7 @@
 //! Ordinary Array side rows with a local overlay over admitted cold owners.
 
 use std::{
-    cell::{OnceCell, RefCell},
+    cell::{Cell, OnceCell},
     collections::{BTreeSet, HashMap},
     ops::Index,
     rc::Rc,
@@ -64,7 +64,7 @@ impl Cache {
 struct Baseline {
     source: Rc<dyn IndexedArraySource>,
     live: Cache,
-    absent: RefCell<BTreeSet<SlotIndex>>,
+    absent: Box<[Cell<Option<SlotIndex>>; NEGATIVE_CACHE_LIMIT]>,
     removed: BTreeSet<SlotIndex>,
     charge: u64,
 }
@@ -72,6 +72,21 @@ struct Baseline {
 pub(crate) struct ArrayTable {
     resident: Tracked<HashMap<SlotIndex, ArrayData>>,
     baseline: Option<Baseline>,
+}
+
+impl Baseline {
+    // A bounded host cache. A collision replaces the earlier negative
+    // lookup, so receivers first encountered after saturation can still hit.
+    fn negative_entry(&self, owner: SlotIndex) -> &Cell<Option<SlotIndex>> {
+        &self.absent[owner.0 as usize % NEGATIVE_CACHE_LIMIT]
+    }
+
+    fn invalidate_negative(&self, owner: SlotIndex) {
+        let entry = self.negative_entry(owner);
+        if entry.get() == Some(owner) {
+            entry.set(None);
+        }
+    }
 }
 
 impl ArrayTable {
@@ -87,7 +102,7 @@ impl ArrayTable {
         self.baseline = Some(Baseline {
             source,
             live: Cache::default(),
-            absent: RefCell::default(),
+            absent: Box::new(std::array::from_fn(|_| Cell::new(None))),
             removed: BTreeSet::new(),
             charge,
         });
@@ -101,7 +116,8 @@ impl ArrayTable {
         if let Some(found) = base.live.get(owner.0, 32) {
             return Some(found);
         }
-        if base.absent.borrow().contains(&owner) {
+        let miss = base.negative_entry(owner);
+        if miss.get() == Some(owner) {
             return None;
         }
         match base.source.owner(owner.0) {
@@ -110,10 +126,7 @@ impl ArrayTable {
                 Some(base.live.insert(owner.0, 32, Entry { owner, data }))
             }
             None => {
-                let mut absent = base.absent.borrow_mut();
-                if absent.len() < NEGATIVE_CACHE_LIMIT {
-                    absent.insert(owner);
-                }
+                miss.set(Some(owner));
                 None
             }
         }
@@ -151,7 +164,7 @@ impl ArrayTable {
     pub(crate) fn insert(&mut self, owner: SlotIndex, row: ArrayData) -> Option<ArrayData> {
         self.promote(owner);
         if let Some(base) = &mut self.baseline {
-            base.absent.get_mut().remove(&owner);
+            base.invalidate_negative(owner);
         }
         self.resident.insert(owner, row)
     }
@@ -159,7 +172,7 @@ impl ArrayTable {
     pub(crate) fn remove(&mut self, owner: &SlotIndex) -> Option<ArrayData> {
         self.promote(*owner);
         if let Some(base) = &mut self.baseline {
-            base.absent.get_mut().remove(owner);
+            base.invalidate_negative(*owner);
         }
         self.resident.remove(owner)
     }
@@ -310,6 +323,27 @@ mod tests {
         fn corrupt(&self, _: u32, reason: &'static str) -> ! {
             panic!("{reason}")
         }
+    }
+
+    #[test]
+    fn hot_negative_lookup_is_cached_after_host_cache_saturation() {
+        let dirt = SnapshotDirt::default();
+        let mut table = ArrayTable::new(dirt.clone());
+        let source = Rc::new(Source {
+            reads: Cell::new(0),
+        });
+        table.mount(source.clone(), 0);
+        dirt.clear();
+        let first = 1_000;
+        let new = first + NEGATIVE_CACHE_LIMIT as u32;
+        for owner in first..=new {
+            assert!(!table.contains_key(&SlotIndex(owner)));
+        }
+        for _ in 0..20 {
+            assert!(!table.contains_key(&SlotIndex(new)));
+        }
+        assert_eq!(source.reads.get(), new - first + 1);
+        assert!(!dirt.snapshot().contains(SnapshotSection::Arrays));
     }
 
     #[test]
