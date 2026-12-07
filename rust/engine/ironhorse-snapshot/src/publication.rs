@@ -107,15 +107,48 @@ impl PublicationSnapshot {
                 && proof.expected == request.expected
                 && proof.transition_digest == digest
         };
-        if self.last_proof.as_ref().is_some_and(matches)
-            || self.pending.iter().any(|batch| matches(&batch.proof))
-        {
-            Reconciliation::Committed
-        } else if writer_settled && self.head == request.expected {
-            Reconciliation::Absent
-        } else {
-            Reconciliation::Unresolved
+        let Some(revision) = request.expected.revision.checked_add(1) else {
+            return Reconciliation::Unresolved;
+        };
+        if self.head == request.expected && writer_settled {
+            return Reconciliation::Absent;
         }
+        if self.head.revision < revision {
+            return Reconciliation::Unresolved;
+        }
+        let mut rows = self
+            .pending
+            .iter()
+            .filter(|row| row.proof.committed.revision == revision);
+        let row = rows.next();
+        if rows.next().is_some()
+            || row.is_some_and(|batch| {
+                request.effects.is_empty()
+                    || !matches(&batch.proof)
+                    || batch.effects != request.effects
+            })
+        {
+            return Reconciliation::Unresolved;
+        }
+        let proof = self.last_proof.as_ref().filter(|proof| matches(proof));
+        if self.head.revision == revision {
+            // No later disposition can have retired this output. The proof,
+            // selected row and durable cursor must identify one transition.
+            if proof.is_none_or(|p| p.committed != self.head)
+                || self.head.heap == request.expected.heap
+                || self.transaction != request.transaction
+                || row.is_some() == request.effects.is_empty()
+                || row.is_some_and(|batch| Some(&batch.proof) != proof)
+            {
+                return Reconciliation::Unresolved;
+            }
+        } else if proof.is_none() && row.is_none()
+            || proof.is_some_and(|p| p.committed.revision != revision)
+            || matches!((proof, row), (Some(p), Some(batch)) if *p != batch.proof)
+        {
+            return Reconciliation::Unresolved;
+        }
+        Reconciliation::Committed
     }
 
     pub fn reconcile_disposition(
@@ -129,6 +162,14 @@ impl PublicationSnapshot {
             proof.expected == expected
                 && proof.batch == batch
                 && proof.transaction_digest == digest_bytes(transaction)
+                && expected.revision.checked_add(1) == Some(proof.committed.revision)
+                && proof.committed.heap == expected.heap
+                && (proof.committed == self.head && self.transaction == transaction
+                    || self.head.revision > proof.committed.revision)
+                && !self
+                    .pending
+                    .iter()
+                    .any(|row| row.proof.committed.revision == batch.revision)
         }) {
             Reconciliation::Committed
         } else if writer_settled && self.head == expected {
