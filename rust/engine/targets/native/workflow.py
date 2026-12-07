@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Inventory, inherited smoke and pilot observations for native IronHorse."""
+"""Audit native IronHorse ownership and record exact control observations."""
 
 import argparse
 import hashlib
@@ -15,6 +15,9 @@ ROOT = Path(__file__).resolve().parents[4]
 NATIVE = Path(__file__).resolve().parent
 ENGINE = ROOT / "rust/engine"
 SQLITE = "rust/endo/ironhorse-store-sqlite"
+VM = "rust/engine/ironhorse-vm"
+SNAPSHOT = "rust/engine/ironhorse-snapshot"
+MODES = ("smoke", "pilot", "primitives")
 BASELINE = "372e6adc087e4ca66700caa6380001a5b6cffc73"
 BASELINE_DIGEST = "6ff509358607a6d25030945c459e03c2af42d07dfbd4b38e6e5e08e1f50c452f"
 BUILD_INPUTS = {
@@ -30,7 +33,7 @@ CRATE_INPUTS = {"Cargo.toml", "build.rs", "src", "csrc"}
 
 
 class GateError(Exception):
-    """An inventory or smoke control failed."""
+    """An inventory or evidence check failed."""
 
 
 def require(condition, message):
@@ -107,6 +110,60 @@ def audit_inventory(inventory, current):
     require(not changed, f"changed unmapped production paths: {changed}")
 
 
+def audit_primitive_witness(name, witness):
+    vm_cases = {
+        "script-and-jobs": "throw_drains_fifo_and_current_view_bytes_are_copied",
+        "one-fuel-allowance": "fuel_counts_script_and_jobs_with_a_final_settled_check",
+        "valid-and-empty-output": "empty_views_consume_record_quota_and_invalid_views_do_not",
+        "invalid-output-views": "outbound_validation_rejects_shared_detached_and_out_of_bounds_views",
+        "bounded-copy": "byte_quota_and_fuel_both_refuse_before_copy",
+        "operational-stop": "operational_stop_discards_staged_outputs",
+        "slot-quota": "slot_exhaustion_uses_the_slot_limit_and_bypasses_guest_handlers",
+        "admission-refusal": "input_admission_and_operational_stops_leave_the_machine_untouched",
+    }
+    targets = {
+        **{label: (VM, "native_delivery", case) for label, case in vm_cases.items()},
+        "in-flight-cut": (VM, "ironhorse_vm",
+                          "interp::delivery::checkpoint_boundary::"
+                          "delivery_refuses_checkpoint_at_each_in_flight_boundary"),
+        "memory-checkpoint": (SNAPSHOT, "store_checkpoint", "store_tracks_live_machine_memory"),
+        "sqlite-checkpoint": (SQLITE, "store_suite", "sqlite_on_disk_checkpoint_acceptance"),
+        "incompatible-meter": (SNAPSHOT, "state_golden",
+                               "other_meter_schedule_refuses_container_and_resident_store"),
+        "sqlite-commit-failure": (SQLITE, "ironhorse_store_sqlite",
+                                  "tests::sql_abort_after_row_mutation_rolls_back"),
+        "memory-rollback": (SNAPSHOT, "native_delivery_checkpoint",
+                            "failed_delivery_requires_checkpoint_restore"),
+        "sqlite-rollback": (SQLITE, "native_delivery_checkpoint",
+                            "failed_delivery_requires_checkpoint_restore"),
+    }
+    crate, suite, case = targets[name]
+    source = {
+        "in-flight-cut": f"{VM}/src/interp/delivery_checkpoint_boundary.rs",
+        "sqlite-commit-failure": f"{SQLITE}/src/lib.rs",
+    }.get(name, f"{crate}/tests/{suite}.rs")
+    workspace = "." if crate == SQLITE else "rust/engine"
+    prefix = "" if workspace == "." else f"{workspace}/"
+    lib = name in {"in-flight-cut", "sqlite-commit-failure"}
+    require(
+        witness["package"] == Path(crate).name and witness["suite"] == suite
+        and witness["case"] == case and witness["source"] == source
+        and witness["manifest"] == f"{prefix}Cargo.toml"
+        and witness["lock"] == f"{prefix}Cargo.lock"
+        and witness.get("cwd", ".") == workspace
+        and witness.get("kind", "test") == ("lib" if lib else "test")
+        and witness.get("target_source", source) == (f"{crate}/src/lib.rs" if lib else source)
+        and witness["features"] == ["consensus" if crate == VM else "ironhorse-vm/consensus"]
+        and witness.get("release") is True and not witness.get("ignored"),
+        f"{name}: primitive witness configuration changed",
+    )
+
+
+def witness_paths(witness):
+    return {witness["source"], witness.get("target_source", witness["source"]),
+            *witness.get("helpers", [])}
+
+
 def audit_recipe(recipe, owned):
     requirements = recipe["requirements"]
     require(recipe["state"] == "provisional", "this gate has only provisional evidence")
@@ -121,10 +178,21 @@ def audit_recipe(recipe, owned):
             "IH-U8H-WORK-1": ["vm-work", "sqlite-small", "sqlite-large"],
             "IH-U8H-RESUME-1": ["sqlite-small", "sqlite-large"],
         },
+        "primitives": {
+            "IH-NATIVE-INPUT-1": ["script-and-jobs", "one-fuel-allowance", "in-flight-cut"],
+            "IH-NATIVE-OUTPUT-1": ["script-and-jobs", "valid-and-empty-output",
+                                   "invalid-output-views", "bounded-copy", "operational-stop"],
+            "IH-NATIVE-OUTCOME-1": ["script-and-jobs", "bounded-copy", "operational-stop",
+                                    "slot-quota", "admission-refusal"],
+            "IH-NATIVE-CHECKPOINT-1": ["in-flight-cut", "memory-checkpoint", "sqlite-checkpoint",
+                                       "sqlite-commit-failure", "sqlite-rollback", "incompatible-meter"],
+            "IH-NATIVE-ROLLBACK-1": ["memory-rollback", "sqlite-rollback"],
+        },
     }
     for mode, mappings in expected.items():
         names = {name for witnesses in mappings.values() for name in witnesses}
-        require({req: obligation[mode] for req, obligation in requirements.items()} == mappings
+        require({req: obligation[mode] for req, obligation in requirements.items()
+                 if mode in obligation} == mappings
                 and recipe[mode].keys() == names,
                 f"required {'inherited ' if mode == 'smoke' else ''}{mode} "
                 "controls missing or mapped differently")
@@ -140,21 +208,37 @@ def audit_recipe(recipe, owned):
         require(re.search(rf"\b{re.escape(req)}\b", document),
                 f"requirement missing from graph node: {req}")
         require(obligation["pending"], f"pending witness missing: {req}")
-    for name, witness in (recipe["smoke"] | recipe["pilot"]).items():
-        for field in ("manifest", "lock", "source"):
-            require((ROOT / witness[field]).is_file(), f"{name}: missing {field}")
-        for path in witness.get("helpers", []):
-            require((ROOT / path).is_file(), f"{name}: missing helper {path}")
-        source = (ROOT / witness["source"]).read_text()
-        case = witness["case"].split("::")[-1]
-        require(re.search(rf"\bfn\s+{re.escape(case)}\s*\(", source),
-                f"{name}: named {'pilot' if name in recipe['pilot'] else 'smoke'} "
-                "test missing from source")
+    for mode in MODES:
+        for name, witness in recipe[mode].items():
+            if mode == "primitives":
+                audit_primitive_witness(name, witness)
+            require(not any("native-view-harden" in feature for feature in witness["features"]),
+                    f"{name}: the U1 schedule is selected by the ordinary build")
+            for path in witness_paths(witness) | {witness["manifest"], witness["lock"]}:
+                require((ROOT / path).is_file(), f"{name}: missing witness input {path}")
+            source = (ROOT / witness["source"]).read_text()
+            case = witness["case"].split("::")[-1]
+            require(re.search(rf"\bfn\s+{re.escape(case)}\s*\(", source),
+                    f"{name}: named {mode} test missing from source")
+
+
+def native_recipe():
+    hardening = read_json(NATIVE / "recipes/uint8array-harden.json")
+    primitives = read_json(NATIVE / "recipes/native-primitives.json")
+    require(primitives["state"] == hardening["state"] == "provisional",
+            "this gate has only provisional evidence")
+    require(not hardening["requirements"].keys() & primitives["requirements"].keys(),
+            "overlapping hardening and primitive requirements")
+    return {
+        **hardening,
+        "requirements": hardening["requirements"] | primitives["requirements"],
+        "primitives": primitives["primitives"],
+    }
 
 
 def load():
     inventory = read_json(NATIVE / "ownership.json")
-    recipe = read_json(NATIVE / "recipes/uint8array-harden.json")
+    recipe = native_recipe()
     audit_inventory(inventory, current_sources())
     audit_recipe(recipe, inventory["owned_paths"])
     return inventory, recipe
@@ -193,6 +277,7 @@ def verdict(witness, output, status):
 
     artifacts = []
     features = {}
+    vm_features = set()
     kind = witness.get("kind", "test")
     target_source = witness.get("target_source", witness["source"])
     for line in output.splitlines():
@@ -203,6 +288,8 @@ def verdict(witness, output, status):
             continue
         package = item["package_id"]
         features.setdefault(package, set()).add(tuple(item["features"]))
+        if item.get("manifest_path") == str(ROOT / VM / "Cargo.toml"):
+            vm_features.update(item["features"])
         target = item["target"]
         if (
             item["executable"]
@@ -213,6 +300,10 @@ def verdict(witness, output, status):
         ):
             artifacts.append(Path(item["executable"]))
     require(len(artifacts) == 1, f"{case}: exact Cargo test artifact missing or ambiguous")
+    if {"consensus", "ironhorse-vm/consensus"}.intersection(witness["features"]):
+        require({"consensus", "deterministic-math"} <= vm_features
+                and "native-view-harden" not in vm_features,
+                f"{case}: Cargo did not build the native consensus profile")
     executable = artifacts[0]
     require(executable.is_file(), f"{case}: Cargo test executable missing: {executable}")
     return {
@@ -229,6 +320,7 @@ def tracked_inputs():
         "git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
         *sorted(BUILD_INPUTS), ".cargo", "rust/engine/.cargo", "rust/engine/spec",
         "rust/engine/targets/native", "rust/engine/targets/rust",
+        ".github/workflows/ironhorse-spec.yml",
         ":(glob)rust/engine/ironhorse-*/tests/**", "rust/engine/xs-oracle/tests", SQLITE,
     ])
     return {path for path in inputs.rstrip("\0").split("\0")
@@ -285,7 +377,7 @@ def run(output, recipe, mode="smoke"):
             **observation, "command": args, "cwd": cwd, "exit": process.returncode,
             "log_sha256": digest(log),
         }
-    require(inputs == fingerprint(output), "inputs changed during smoke run")
+    require(inputs == fingerprint(output), f"inputs changed during {mode} run")
     write_json(output / "observation.json", {"inputs": inputs, mode: observations})
     print(f"Recorded {len(observations)} {mode} verdicts in {output}")
 
@@ -312,10 +404,15 @@ def verify(output, recipe, mode="smoke"):
 def impact(query, inventory, recipe):
     owned = inventory["owned_paths"]
     requirements = recipe["requirements"]
+    cited = {
+        req for req, obligation in requirements.items()
+        for mode in MODES for name in obligation.get(mode, [])
+        if query in witness_paths(recipe[mode][name])
+    }
     if query in requirements:
         direct = {query}
-    elif query in owned:
-        direct = set(owned[query]["requirements"])
+    elif query in owned or cited:
+        direct = set(owned.get(query, {}).get("requirements", [])) | cited
     elif query in inventory["inherited_unmapped"]:
         raise GateError(f"inherited production path has no mapped witness: {query}")
     else:
@@ -348,12 +445,18 @@ def impact(query, inventory, recipe):
                 },
                 "inherited_smoke": {
                     name: cargo_test(recipe["smoke"][name])
-                    for name in requirements[req]["smoke"]
+                    for name in requirements[req].get("smoke", [])
                 },
                 "pilot_witness": {
                     name: {"cwd": recipe["pilot"][name].get("cwd", "."),
                            "command": cargo_test(recipe["pilot"][name])}
-                    for name in requirements[req]["pilot"]
+                    for name in requirements[req].get("pilot", [])
+                },
+                "primitive_witness": {
+                    name: {"cwd": recipe["primitives"][name].get("cwd", "."),
+                           "command": cargo_test(recipe["primitives"][name]),
+                           "paths": sorted(witness_paths(recipe["primitives"][name]))}
+                    for name in requirements[req].get("primitives", [])
                 },
                 "pending_witness": requirements[req]["pending"],
             }
@@ -370,7 +473,10 @@ def main():
     for action in ("run", "verify"):
         observation = commands.add_parser(action)
         observation.add_argument("output", type=Path)
-        observation.add_argument("--pilot", action="store_true")
+        modes = observation.add_mutually_exclusive_group()
+        modes.add_argument("--pilot", dest="mode", action="store_const", const="pilot")
+        modes.add_argument("--primitives", dest="mode", action="store_const", const="primitives")
+        observation.set_defaults(mode="smoke")
     args = parser.parse_args()
     try:
         inventory, recipe = load()
@@ -380,9 +486,9 @@ def main():
         elif args.action == "impact":
             print(json.dumps(impact(args.query, inventory, recipe), indent=2, sort_keys=True))
         elif args.action == "run":
-            run(args.output.resolve(), recipe, "pilot" if args.pilot else "smoke")
+            run(args.output.resolve(), recipe, args.mode)
         elif args.action == "verify":
-            verify(args.output.resolve(), recipe, "pilot" if args.pilot else "smoke")
+            verify(args.output.resolve(), recipe, args.mode)
     except (GateError, OSError, KeyError, ValueError, subprocess.CalledProcessError) as error:
         print(error, file=sys.stderr)
         return 1
