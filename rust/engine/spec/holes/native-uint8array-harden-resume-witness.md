@@ -17,5 +17,9 @@ control with an independently opened SQLite seed through prefix, one-short refus
 exact retry, ordered output and a separate fresh-process observer.
 Both the full 100 MiB and shifted short view preserve identity and aliasing.
 The [phase-local allocation measurements](../../targets/native/evidence/hardening-allocations/README.md)
-cover the detailed U1 matrices. The new-allocation, spelling and read counters still need
-qualification in the same public delivery profile as the grouped prefix history.
+cover the detailed U1 matrices.
+The [grouped M3 measurement](../../targets/native/evidence/hardening-resume-allocations/README.md)
+observed 136 temporary bytes at peak in each of ten native calls in the public fixture,
+including both successful and one-short deliveries.
+Independent adjudication of coverage across the detailed U1 graph and grouped M3 histories
+is still open.
