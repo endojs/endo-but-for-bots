@@ -1,0 +1,9 @@
+includes	subjects	utf16_units	profile	outcome	artifact_sha256	artifact_bytes	diagnostic
+	226	5679	rooted	source-limit			source exceeds 4096 UTF-16 code units
+	226	5679	combined	source-limit			source exceeds 4096 UTF-16 code units
+compareArray.js	2	5925	rooted	source-limit			source exceeds 4096 UTF-16 code units
+compareArray.js	2	5925	combined	source-limit			source exceeds 4096 UTF-16 code units
+isConstructor.js	16	6225	rooted	source-limit			source exceeds 4096 UTF-16 code units
+isConstructor.js	16	6225	combined	source-limit			source exceeds 4096 UTF-16 code units
+propertyHelper.js	58		rooted	unverified-harness			-
+propertyHelper.js	58		combined	unverified-harness			-
