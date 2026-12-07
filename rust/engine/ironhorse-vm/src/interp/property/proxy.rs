@@ -171,7 +171,16 @@ impl Interp {
         // continue to share `proxy_trap`.
         let trap_id = self.intern_static_key("getPrototypeOf");
         let handler_slot = Slot::of(Kind::Reference, Payload::Reference(handler));
-        let trap = self.mop_get(code, handler, trap_id, handler_slot)?;
+        // Non-callable traps refund the TypeError's cost and part of the
+        // already charged proxy dispatch. Hold that part across the getter.
+        const ERROR_BASE: u64 = 2 * crate::meter::BUILTIN_METERING
+            + crate::meter::SLOT_ALLOCATION_METERING
+            + ERROR_CONSTRUCT_EXTRA;
+        const DISPATCH_CREDIT: u64 = PROXY_GET_PROTOTYPE_NONCALLABLE_CREDIT - ERROR_BASE;
+        self.meter.defer_delivery_credit(DISPATCH_CREDIT);
+        let trap = self.mop_get(code, handler, trap_id, handler_slot);
+        self.meter.settle_delivery_credit(DISPATCH_CREDIT, false);
+        let trap = trap?;
         if trap.kind == Kind::Undefined || trap.kind == Kind::Null {
             self.charge_and_check(if self.proxies.contains_key(&target) {
                 PROXY_GET_PROTOTYPE_FORWARD_PROXY_METERING

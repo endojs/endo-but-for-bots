@@ -792,6 +792,7 @@ impl Interp {
         }
         self.functions.get(&function).is_some_and(|info| {
             (info.native.is_none() && info.method.is_none())
+                || Self::is_delivery_emit_function(info)
                 || (self.shared_compartments
                     && (matches!(
                         info.native,

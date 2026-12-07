@@ -1544,17 +1544,19 @@ fn a_failed_pending_global_install_remains_retryable() {
     interp.shared_compartments = true;
     assert!(!interp.environment.binding_names.contains(&map_id));
 
+    let original_ceiling = interp.slots.ceiling();
     interp.set_slot_ceiling(interp.slots.capacity()).unwrap();
     let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         interp.intern_key_reserved(map_name.clone());
     }))
     .expect_err("runtime global materialization reaches the slot ceiling");
-    assert!(failure.is::<crate::value::HeapExhausted>());
+    assert!(failure.is::<crate::value::SlotHeapExhausted>());
+    assert_eq!(resource_halt(&*failure), Some(Halt::HeapExhausted));
     assert_eq!(interp.installed_names_len, floor);
     assert!(!interp.environment.binding_names.contains(&map_id));
     assert!(!interp.environment.global_props.contains_key(&map_id));
 
-    interp.set_slot_ceiling(u32::MAX).unwrap();
+    interp.set_slot_ceiling(original_ceiling).unwrap();
     interp.install_pending_intrinsics();
     assert!(interp.environment.binding_names.contains(&map_id));
     assert!(interp.environment.global_props.contains_key(&map_id));
@@ -1569,18 +1571,19 @@ fn a_failed_pending_surface_install_retains_its_roster_for_retry() {
     let map_id = interp.append_name_key(&map_name);
     interp.shared_compartments = true;
 
+    let original_ceiling = interp.slots.ceiling();
     interp.set_slot_ceiling(interp.slots.capacity()).unwrap();
     let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         interp.install_pending_intrinsics();
     }))
     .expect_err("the pending prototype allocation reaches the slot ceiling");
-    assert!(failure.is::<crate::value::HeapExhausted>());
+    assert!(failure.is::<crate::value::SlotHeapExhausted>());
     assert_eq!(interp.installed_names_len, floor);
     assert!(interp
         .ordinary_get_own_descriptor(interp.array_proto, map_id)
         .is_none());
 
-    interp.set_slot_ceiling(u32::MAX).unwrap();
+    interp.set_slot_ceiling(original_ceiling).unwrap();
     interp.install_pending_intrinsics();
     let map = interp
         .ordinary_get_own_descriptor(interp.array_proto, map_id)
@@ -4162,9 +4165,10 @@ fn in_place_frames_release_their_charge_after_a_panic_or_heap_exhaustion() {
             nest.1,
             "f(60, function () { var a = []; for (;;) a.push({}); })",
         );
+        let original_ceiling = m.slots.ceiling();
         m.set_slot_ceiling(m.slots.capacity() + 2_000).unwrap();
         let out = m.run(&code);
-        m.set_slot_ceiling(u32::MAX).unwrap();
+        m.set_slot_ceiling(original_ceiling).unwrap();
         assert!(
             matches!(out.halt, Halt::HeapExhausted),
             "{}: {:?}",
