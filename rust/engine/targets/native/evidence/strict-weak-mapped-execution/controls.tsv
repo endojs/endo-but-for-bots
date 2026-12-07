@@ -1,0 +1,3 @@
+control	outcome	raw	whole	dispatched	gross_raw	diagnostic
+assertion-control	guest-test262-error	24566080	374	357	24631616	-
+no-grant	grant-refusal	5983696	91	81	5983696	-

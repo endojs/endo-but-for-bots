@@ -1,0 +1,303 @@
+path	blob	includes	outcome	raw	whole	dispatched	gross_raw	diagnostic
+test/built-ins/FinalizationRegistry/constructor.js	dce7d2063d2e828218ae2b2630ec24b169bca9f6		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/FinalizationRegistry/instance-extensible.js	9a0a341dc418be06f0d043c348027b839d9be823		pass	11593744	176	162	11593744	-
+test/built-ins/FinalizationRegistry/is-a-constructor.js	20fee3ea0fa0b356c1910214276b2b0be0b212ee	isConstructor.js	pass	15476872	236	217	15476872	-
+test/built-ins/FinalizationRegistry/length.js	21cb650a9f6c7ec34a74664aaa2e12c073a61cdb	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/FinalizationRegistry/name.js	b19df78b4a52ff8ba83854551076b97948e569f3	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/FinalizationRegistry/newtarget-prototype-is-not-object.js	e81cb11dc6bb31377a49276845003ced80d49e52		pass	55886624	852	809	55886624	-
+test/built-ins/FinalizationRegistry/prop-desc.js	d45e12a5fd690ef94ef2dabb4ecf52b3d823b958	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/FinalizationRegistry/proto-from-ctor-realm.js	a407d0fbec6bc850daa04b16b1fe3fc19a066dd4		guest-other-throw	7822336	119	104	7887872	-
+test/built-ins/FinalizationRegistry/proto.js	f90d5c4c8c39322ed39a4ab1e734d161bae17ddb		pass	10550072	160	148	10550072	-
+test/built-ins/FinalizationRegistry/prototype-from-newtarget-abrupt.js	bd998261fae205d31b5212e0bbf54ee866bea0a4		subject-metadata	-	-	-	-	Malformed
+test/built-ins/FinalizationRegistry/prototype-from-newtarget-custom.js	aeb8afcd5edf63abbb54294bf7815e96d4c247e8		pass	25084688	382	342	25084688	-
+test/built-ins/FinalizationRegistry/prototype-from-newtarget.js	6854cec6b886f6c4a2441b21848aaa7cdbc3e1f2		pass	11793696	179	164	11793696	-
+test/built-ins/FinalizationRegistry/prototype/Symbol.toStringTag.js	0fc15e5af74682cbe320663581ad2b78cb3ba07f	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/FinalizationRegistry/prototype/constructor.js	bd4f577f787a1b06ded1ff62d09240f3c2a2c017	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/FinalizationRegistry/prototype/prop-desc.js	116b63b5eeab2877bf8f1cfdc38bc6c8d0c1e79b	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/FinalizationRegistry/prototype/proto.js	2fb69ade304417795e9fc3577905ed7365fbc8f8		pass	11287224	172	159	11287224	-
+test/built-ins/FinalizationRegistry/prototype/register/custom-this.js	3f81143765fee571c347f362f0289fe880393c7c		pass	14154816	215	197	14154816	-
+test/built-ins/FinalizationRegistry/prototype/register/heldValue-same-as-target.js	474b235ac6a0c7ecf34890fdcbee81de25be6413		pass	30141296	459	436	30141296	-
+test/built-ins/FinalizationRegistry/prototype/register/holdings-any-value-type.js	e49f45dd8ae30a888687e2773a8b53362060b291		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/FinalizationRegistry/prototype/register/length.js	9f94c5c7d769f863930b2ce503835c7904dc0cf7	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/FinalizationRegistry/prototype/register/name.js	84ffeca589260aedb9c96f6f216018c621c97725	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/FinalizationRegistry/prototype/register/not-a-constructor.js	7c5871d13f5c69580d615afc4195205cd7f5b76d	isConstructor.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/FinalizationRegistry/prototype/register/prop-desc.js	9760b7b426b8301d97b96250a30978b2a5e0f79d	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/FinalizationRegistry/prototype/register/return-undefined-register-itself.js	faa82755fe509de67f0ba98fa4aadf95665cdd9d		pass	24859816	379	363	24859816	-
+test/built-ins/FinalizationRegistry/prototype/register/return-undefined-register-object.js	c409b78ae7b51aeb84c7154c06acc08fb4f6a2eb		pass	53740160	820	803	53740160	-
+test/built-ins/FinalizationRegistry/prototype/register/return-undefined-register-symbol.js	71e97139b0476aef184dd366425556e84800f76b		guest-other-throw	9490416	144	127	9555952	-
+test/built-ins/FinalizationRegistry/prototype/register/this-does-not-have-internal-target-throws.js	ab6018dd1ad7aa06de04198df12b7bf7289d527d		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/FinalizationRegistry/prototype/register/this-not-object-throws.js	9ed40ccb4fc3a8c668c65f1c66201c37bffca15c		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/FinalizationRegistry/prototype/register/throws-when-target-cannot-be-held-weakly.js	b8a6a9ba5a37f77e024623723519e2149ba16b9e		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/FinalizationRegistry/prototype/register/throws-when-unregisterToken-not-undefined-and-cannot-be-held-weakly.js	2e55474b69ed0c54e96066faf2adc8f8eb3143ef		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/FinalizationRegistry/prototype/register/unregisterToken-same-as-holdings-and-target.js	2349f16d84c2cfb10881338353f0cac5cdd15ca7		pass	14353448	219	201	14353448	-
+test/built-ins/FinalizationRegistry/prototype/register/unregisterToken-same-as-holdings.js	3bb36240814c9e6c6fe74daab1058823384dbba5		pass	13498944	205	190	13498944	-
+test/built-ins/FinalizationRegistry/prototype/register/unregisterToken-same-as-target.js	1ed4f880f3f8a65f516e84f75782a524a689ede3		pass	12678272	193	178	12678272	-
+test/built-ins/FinalizationRegistry/prototype/unregister/custom-this.js	8259123d7155f27399cbcffadd134208eea78ee4		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/FinalizationRegistry/prototype/unregister/length.js	e00b683565ae6bee42f75a0e3c34b0807abe0035	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/FinalizationRegistry/prototype/unregister/name.js	a43bb823bf9a1641b892ca60ae4163e40e58c34e	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/FinalizationRegistry/prototype/unregister/not-a-constructor.js	e538e51440f843200454273c4fc15933fef2ffdb	isConstructor.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/FinalizationRegistry/prototype/unregister/prop-desc.js	199cb61496e4dbcc983243449c7e4bf3e1657fd5	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/FinalizationRegistry/prototype/unregister/this-does-not-have-internal-cells-throws.js	7c853c6ef5bdf2c6fb3bfe3fa6abbf7b0a48c032		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/FinalizationRegistry/prototype/unregister/this-not-object-throws.js	6f5bb89161f995323e40c90eac7be40a35f249e4		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/FinalizationRegistry/prototype/unregister/throws-when-unregisterToken-cannot-be-held-weakly.js	7812d0ea75d3d9fcaa131149fe2142f14ef7c005		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/FinalizationRegistry/prototype/unregister/unregister-object-token.js	ba93559140d866f444b02d57c4b09c1ce5da1f63		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/FinalizationRegistry/prototype/unregister/unregister-symbol-token.js	31b43d1fcb5628afc417d0d8134e0b34e9e6f8fa		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/FinalizationRegistry/returns-new-object-from-constructor.js	ea5ca93b8138706557e63b30c96916e496d0d9b6		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/FinalizationRegistry/target-not-callable-throws.js	dd48e9c9b119954b27c3fd57a8667738ab67d0fe		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/FinalizationRegistry/undefined-newtarget-throws.js	9d80826a0402e78d85c9478eea04efd4f1791edf		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/FinalizationRegistry/unnaffected-by-poisoned-cleanupCallback.js	6737f90c340524358374bce525cd7bec4a2dc5c7		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/constructor.js	8fe8fb1f952ef10ff629710083e94235a3c843fe		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/empty-iterable.js	b2c790325a38aeba0df98b6e9448db84c151e241		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/get-set-method-failure.js	bf13d2e1347c7577ba61c216ae2169b6d63cbfef		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/is-a-constructor.js	bda087b14180f92ce35145a1124ac6a70fc00f91	isConstructor.js	pass	15144936	231	213	15144936	-
+test/built-ins/WeakMap/iterable-failure.js	193968ffb7201f007914d5bf796ba7c29a293c51		pass	12140760	185	169	12140760	-
+test/built-ins/WeakMap/iterable-with-object-keys.js	d91f7a03acc5b608be95183dbca09dc0095b0f4c		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/iterable-with-symbol-keys.js	291f58cd23556c9b192764581a0ee4d049529d30		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/iterator-close-after-set-failure.js	7fb53848c841a1261336a1e587b3ec0504f8d9c0		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/iterator-item-first-entry-returns-abrupt.js	a03ff8704e1bb8dd4e56b6f15940c7307ada5a5e		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/iterator-item-second-entry-returns-abrupt.js	60a1a0fe46fcec55f698ba804659b9d1996cdc2d		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/iterator-items-are-not-object-close-iterator.js	e4cf3bc73a9df430658d0d822c8a635af4fe92ac		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/iterator-items-keys-cannot-be-held-weakly.js	77b8064f7559d2320348d938300332e07e032857		pass	65659056	1001	941	65757360	-
+test/built-ins/WeakMap/iterator-next-failure.js	487508fd40e52b2cb678ee46911eabbdb2f3e7ba		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/iterator-value-failure.js	07e426b40d6708f24a13ad6012db828b94a68caa		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/length.js	518b78059015709c8acc6e6ec68d41df9007e3d9	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/name.js	534cb9f346f8571dcefe7f433424b1132e29c437	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/no-iterable.js	8b721522251a5e57e1ee8a8c494380873b9cf0c2		pass	24727600	377	357	24727600	-
+test/built-ins/WeakMap/properties-of-map-instances.js	851d5e4bf5afa5230e7b3d8c9e9cf13c1b0dbf43		pass	10777216	164	150	10777216	-
+test/built-ins/WeakMap/properties-of-the-weakmap-prototype-object.js	4c2e2fff63760781d4a3f225ab41ac8566b39d61		pass	10618488	162	149	10618488	-
+test/built-ins/WeakMap/proto-from-ctor-realm.js	8e2be72cab4b9a86e8216dde6d9fea4e6ddac16b		guest-other-throw	6954088	106	93	7019624	-
+test/built-ins/WeakMap/prototype-of-weakmap.js	62d7337decdc083aaccebadab77491b05762255f		pass	10547808	160	148	10547808	-
+test/built-ins/WeakMap/prototype/Symbol.toStringTag.js	5096fc518160aa9bd83175828718211a412cc59c	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/constructor.js	537b6f89c9106433538b2d5f0a5313903e61cee8	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/delete/delete-entry-with-object-key-initial-iterable.js	824e0410557ea2e287102ef1d7ccc72781d1a4dd		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/delete/delete-entry-with-object-key.js	509a15955f02f4e199c5a1c6ec9984871360c757		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/delete/delete-entry-with-symbol-key-initial-iterable.js	404cb6725add0257b01686c037e39390039b84c1		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/delete/delete-entry-with-symbol-key.js	6e1676ad35bed98846bf00b8c60fcc7d7abd1e7e		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/delete/delete.js	701a78033a7344a73361690586a12595720778ff	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/delete/does-not-have-weakmapdata-internal-slot-array.js	366523524eb73298f2862f4c90f54d81ee1f0bfb		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/delete/does-not-have-weakmapdata-internal-slot-map.js	4991d6eae4782b01a576eb632ad898267f4099ea		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/delete/does-not-have-weakmapdata-internal-slot-object.js	e75f4734867ce47309fa416fd5e67408a7d86dd9		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/delete/does-not-have-weakmapdata-internal-slot-set.js	8f17aec44c50a39b2adcf0bea7e42981cf129469		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/delete/does-not-have-weakmapdata-internal-slot-weakmap-prototype.js	04360a6e19cc3d00f5a0d551cd3bd1104fe9fe47		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/delete/length.js	1ebe1e46b8b86591c88a7a39e865bb469f89886a	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/delete/name.js	d594d77530b3855676e15e8a9de74073fb21b4ab	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/delete/not-a-constructor.js	af4b4218f112f4538fb90db3b1eb93d9224a4ed9	isConstructor.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/delete/returns-false-if-key-cannot-be-held-weakly.js	d19741534865e6c75dfb906c5cf1acf630025999		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/delete/returns-false-when-object-key-not-present.js	c61972917776a64a5488398fc25a0c85f23e9fe7		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/delete/returns-false-when-symbol-key-not-present.js	61947a86c8b219089e9dbc7ad43fead6fa3728dd		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/delete/this-not-object-throw-boolean.js	53b6b07b64ebe97eda96ce6efcdc4311a4362596		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/delete/this-not-object-throw-null.js	56bf7f4cb472d39757f7afa1f013d1b94c5c04d1		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/delete/this-not-object-throw-number.js	048cee434a9415d5c376f849c2b045b9d4529c12		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/delete/this-not-object-throw-string.js	d22cfb09ca0b72293464eb31533a7e85e598fc18		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/delete/this-not-object-throw-symbol.js	5fe0420ba5391817cc8b31744b4fbb6983d13896		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/delete/this-not-object-throw-undefined.js	82d482d1bd3a5871ddc5f2d3094f82426d22b852		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/get/does-not-have-weakmapdata-internal-slot-map.js	ceefea6f3d9f06f1011f7f38409088d538f9b7f5		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/get/does-not-have-weakmapdata-internal-slot-set.js	49beba9fa3085e9c2ef8fd7730e048f75364a66e		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/get/does-not-have-weakmapdata-internal-slot.js	814c26b6edaf4fc37d544d8c96217c28b913287b		pass	37158968	567	532	37158968	-
+test/built-ins/WeakMap/prototype/get/get.js	609b07473b9d7fc101a9dbe583c5990586ececbd	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/get/length.js	1e085f46f9e4f00afed434aa1343cc7432bce45b	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/get/name.js	53c24bb6caf133d0c2e29a221620f3e7e590c0cc	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/get/not-a-constructor.js	f85a893dc20d894a8c9ebe394a228763cb9818cd	isConstructor.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/get/returns-undefined-if-key-cannot-be-held-weakly.js	0a936bdf4713b51349d654470e77b0b896167715		pass	39703832	605	592	39703832	-
+test/built-ins/WeakMap/prototype/get/returns-undefined-with-object-key.js	052fc7134f54e1efef61ef065964b530f3a05864		pass	20898104	318	301	20898104	-
+test/built-ins/WeakMap/prototype/get/returns-undefined-with-symbol-key.js	5c8bdde412cd070f7ef59e5e0c8180e0f3d363aa		guest-other-throw	19575232	298	283	19640768	-
+test/built-ins/WeakMap/prototype/get/returns-value-with-object-key.js	c8ddcee648cb3a340009440ecf01a73635f67d1b		pass	29009264	442	423	29009264	-
+test/built-ins/WeakMap/prototype/get/returns-value-with-symbol-key.js	c0b8b0640d9a039fd8115a46d7fbcf688549ddeb		delivery	-	-	-	-	"Operational(Refused(""collection-constructor:weak-symbol-oracle-version""))"
+test/built-ins/WeakMap/prototype/get/this-not-object-throw.js	4d54a32ff4872bef715db0dc58383fbfcd176d60		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/getOrInsert/adds-object-element.js	bf7b00c3bcb718f16e5862c955d85025f3cebe7f		pass	43279216	660	642	43279216	-
+test/built-ins/WeakMap/prototype/getOrInsert/adds-symbol-element.js	2e22963a6498ca3417102d55740772113a017327		guest-other-throw	9137000	139	123	9202536	-
+test/built-ins/WeakMap/prototype/getOrInsert/does-not-have-weakmapdata-internal-slot-array.js	515e2c9e475de838e298924c09a138061fc7edbb		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/getOrInsert/does-not-have-weakmapdata-internal-slot-map.js	8e239b65875d6593fb174f05c608b23790d387ef		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/getOrInsert/does-not-have-weakmapdata-internal-slot-object.js	b32829740b44534f5813ea798ee7675abcc8f222		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/getOrInsert/does-not-have-weakmapdata-internal-slot-set.js	07877fed8257d95e373c16fa568b0fcd7184a05b		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/getOrInsert/does-not-have-weakmapdata-internal-slot-weakmap-prototype.js	fe9a56375ed07d8e0504dc7c53ba1952554286af		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/getOrInsert/getOrInsert.js	664459084429737d0134ad6f869d352e69b1c573	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/getOrInsert/length.js	9bde3e82acf97b3a08a12baad97136fce4849773	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/getOrInsert/name.js	f09dbe272050082bea09d17ca4806459c1226403	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/getOrInsert/not-a-constructor.js	e8396ba6297d1fb63d2648d5c9c388c4d145bab5	isConstructor.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/getOrInsert/returns-value-if-key-is-not-present-object-key.js	379770afc6afc78817411d81a0463e4bc0358f62		pass	25781648	393	375	25781648	-
+test/built-ins/WeakMap/prototype/getOrInsert/returns-value-if-key-is-not-present-symbol-key.js	ffc3c438534672b9e505bdf3352b471958b46c06		guest-other-throw	10367640	158	141	10433176	-
+test/built-ins/WeakMap/prototype/getOrInsert/returns-value-if-key-is-present-object-key.js	715ec16f1c1df3d00d498e342c1bc3d659a58400		pass	29205872	445	426	29205872	-
+test/built-ins/WeakMap/prototype/getOrInsert/returns-value-if-key-is-present-symbol-key.js	7ca4fec71443241738f3212ec7a0abe75a18d96a		delivery	-	-	-	-	"Operational(Refused(""collection-constructor:weak-symbol-oracle-version""))"
+test/built-ins/WeakMap/prototype/getOrInsert/this-not-object-throw.js	a719d9e6a8089729f2157c6720219fe33692e59a		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/getOrInsert/throw-if-key-cannot-be-held-weakly.js	4aad4ba06bcb3fb5622e846432cf26522384af04		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/getOrInsertComputed/adds-object-element.js	245ef184af41545b96f5f3618898165b9ce309c4		pass	44860032	684	663	44860032	-
+test/built-ins/WeakMap/prototype/getOrInsertComputed/adds-symbol-element.js	7a027d02fe90e56709a30e40ffaddb0025f6cde0		guest-other-throw	9402520	143	126	9468056	-
+test/built-ins/WeakMap/prototype/getOrInsertComputed/adds-value-different-callbackfn.js	b50bc873161e59ab2bb393c61f7a93c0bad70f43		guest-other-throw	47276704	721	697	47342240	-
+test/built-ins/WeakMap/prototype/getOrInsertComputed/callbackfn-throws.js	5cca558fe74b2774ff23e1fae67bbe0030803118		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/getOrInsertComputed/check-callback-fn-args.js	f388098e91e4e39a010183491df1ffdf418f3fd5		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/getOrInsertComputed/check-state-after-callback-fn-throws.js	bb1bb116e42476013686eaae94965a648beadc15		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/getOrInsertComputed/does-not-evaluate-callbackfn-if-key-present.js	dcec2c3106b78b49351fbae904db5c8c01d8126d		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/getOrInsertComputed/does-not-have-weakmapdata-internal-slot-array.js	bf2f92873e22bf547e736e5d70a6afbdda23f651		pass	22869920	348	321	22869920	-
+test/built-ins/WeakMap/prototype/getOrInsertComputed/does-not-have-weakmapdata-internal-slot-map.js	a8a8835b1bff8bb7ad58b2b2434261bc9a42a36f		pass	22510760	343	313	22510760	-
+test/built-ins/WeakMap/prototype/getOrInsertComputed/does-not-have-weakmapdata-internal-slot-object.js	1f70ef0334da1c47d6b48dffaa61ad479a52ba5f		pass	22345104	340	313	22345104	-
+test/built-ins/WeakMap/prototype/getOrInsertComputed/does-not-have-weakmapdata-internal-slot-set.js	d4e8e5987541263adb15f984555c8eb6506e66af		pass	22510840	343	313	22510840	-
+test/built-ins/WeakMap/prototype/getOrInsertComputed/does-not-have-weakmapdata-internal-slot-weakmap-prototype.js	d4c5c4b9769475f21ea25273c4fd8fc30320e5fc		pass	22181240	338	311	22181240	-
+test/built-ins/WeakMap/prototype/getOrInsertComputed/getOrInsertComputed.js	4cd56e7320ada022bf2d28fd03a76eaa44c0dd78	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/getOrInsertComputed/not-a-constructor.js	52d2c7bea15ef72692f5d3db86464707f26d3d59	isConstructor.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/getOrInsertComputed/not-a-function-callbackfn-throws.js	7ec7f619474ebfcdb41ef685674505122881ea6d		pass	73693328	1124	1085	73693328	-
+test/built-ins/WeakMap/prototype/getOrInsertComputed/overwrites-mutation-from-callbackfn.js	b140ee76dcda348b5fc3bef71cc501f53a8c531a		pass	30248288	461	440	30248288	-
+test/built-ins/WeakMap/prototype/getOrInsertComputed/returns-value-if-key-is-not-present-object-key.js	7dff33275945eff745a05a155945607446a13482		pass	27359616	417	396	27359616	-
+test/built-ins/WeakMap/prototype/getOrInsertComputed/returns-value-if-key-is-not-present-symbol-key.js	43c14df9c766c150c3e4998497a3f8635d199b27		guest-other-throw	10633384	162	144	10698920	-
+test/built-ins/WeakMap/prototype/getOrInsertComputed/returns-value-if-key-is-present-object-key.js	2239b5a8cb24e68800a4f2ad280e8147b4640852		pass	30000240	457	435	30000240	-
+test/built-ins/WeakMap/prototype/getOrInsertComputed/returns-value-if-key-is-present-symbol-key.js	413d6f82b5e6f1ef494f57a439059c5d8f097ffe		delivery	-	-	-	-	"Operational(Refused(""collection-constructor:weak-symbol-oracle-version""))"
+test/built-ins/WeakMap/prototype/getOrInsertComputed/this-not-object-throw.js	0effb219f555ea2f4598945f13e325c7a08bbe70		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/getOrInsertComputed/throw-if-key-cannot-be-held-weakly.js	28388f30be5fb30cc9390ad26b9b7e2ee8de3ed2	compareArray.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/has/does-not-have-weakmapdata-internal-slot-array.js	9d4f19857e21b61be610b89b7961359b59e7f22c		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/has/does-not-have-weakmapdata-internal-slot-map.js	de0acbbd7b5a21311d591401b09d60a835c8c644		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/has/does-not-have-weakmapdata-internal-slot-object.js	bbc28151fa6abb86b57b80ad7d95085a3d4f99ee		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/has/does-not-have-weakmapdata-internal-slot-set.js	3706e955e738af85a89287c8bc9b3433d8ebc484		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/has/does-not-have-weakmapdata-internal-slot-weakmap-prototype.js	045d10c7cf64a783c69daabd4e1d791b44e9d578		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/has/has.js	1d9efeeb1cef89e359b59b945a6a1cd9f2ca9ee3	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/has/length.js	49e98b2ce51829aa72a75bed080446840265eb15	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/has/name.js	c41448689072b2d36219dcb3f04e937b5e777d5f	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/has/not-a-constructor.js	4651f12c95c875ed55e472db9dc127585fe45195	isConstructor.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/has/returns-false-when-key-cannot-be-held-weakly.js	983f121aca4cb0e782c7bc21092bf933a47a9c8d		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/has/returns-false-when-object-key-not-present.js	7ec1b4e91bc9192ad8bad3dc5083414878773a09		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/has/returns-false-when-symbol-key-not-present.js	a6574426e4b912a31f3d4ef0598586b936e7eb99		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/has/returns-true-when-object-key-present.js	b3e82a23dd90c1a2f4db0e3a076754707835ebcc		pass	12796656	195	180	12796656	-
+test/built-ins/WeakMap/prototype/has/returns-true-when-symbol-key-present.js	e48ab3598437b49a08ca0365dce428f6aa83528a		guest-other-throw	9135144	139	123	9200680	-
+test/built-ins/WeakMap/prototype/has/this-not-object-throw-boolean.js	0a13684796cfb224452b4b491deb81722501816c		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/has/this-not-object-throw-null.js	8b7f3c7f0d2722ea8e21e4f433100205bc829a85		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/has/this-not-object-throw-number.js	d4af12ca00e4ac812898d93fd7b12721f45b95eb		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/has/this-not-object-throw-string.js	85e476efeafc2c8b976fa7a3ce15c90ff6e34233		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/has/this-not-object-throw-symbol.js	bc605c5b90ac8e2739c1f102f51b7bd4c2b0f6b1		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/has/this-not-object-throw-undefined.js	7bce0030dc57527603201834bd98a4f623df7053		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/prototype-attributes.js	5b8a80e03cb582e0e03710262ae6799485198e8e	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/set/adds-object-element.js	f3093a6f10140078b9bd07437c0f50aab3bc091b		pass	16339392	249	231	16339392	-
+test/built-ins/WeakMap/prototype/set/adds-symbol-element.js	f9d409584eccc06816ce70455617c032204a5102		guest-other-throw	9132984	139	123	9198520	-
+test/built-ins/WeakMap/prototype/set/does-not-have-weakmapdata-internal-slot-array.js	172da7f17dd12cba1c91c66baddd2d009b263c26		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/set/does-not-have-weakmapdata-internal-slot-map.js	2357fe4dffaef14cc3be0c6a694bd18a1128690a		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/set/does-not-have-weakmapdata-internal-slot-object.js	00d47f1732360d6ebadf96d69bacb96d3a1388a6		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/set/does-not-have-weakmapdata-internal-slot-set.js	c312fa44ea9388981598aaa5a320f69de9baf43e		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/set/does-not-have-weakmapdata-internal-slot-weakmap-prototype.js	8c80db7cae2f896305245795d8cf40e55fb9f9fc		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/set/length.js	2def4b286b2eed98b96f766d8ca4135ef048f4a8	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/set/name.js	3abf3a5fff39f4a4b7ea75dc1ea5d39ec7616f3d	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/set/not-a-constructor.js	d23bf0e0505780d640226b336a5eba7514452c03	isConstructor.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/set/returns-this-when-ignoring-duplicate.js	3bc5e86049f841781001876c9fa60c4a0f089186		pass	14453968	220	204	14453968	-
+test/built-ins/WeakMap/prototype/set/returns-this.js	431a03a11143ed80c6ae4bc8371cf41799e1c859		pass	11728360	178	164	11728360	-
+test/built-ins/WeakMap/prototype/set/set.js	77fb797b6508ba9051ae33baead5e9cb0dc5d266	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/set/this-not-object-throw-boolean.js	f8ebd2e139e879712273dab2e8ee8f8dc8faa0d7		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/prototype/set/this-not-object-throw-null.js	bdba73a14a1b81f36263e86b191d388767f06892		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/set/this-not-object-throw-number.js	9312745cef92ce536e8cc0543ccd346d66a54987		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/set/this-not-object-throw-string.js	af548a8b58f381ccf95930c0398348a00a55822e		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/set/this-not-object-throw-symbol.js	b308942969453082fd05d5607c66194dd9294d7c		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/set/this-not-object-throw-undefined.js	54bba8808dc1ede4f849438990fc08c6ff63a4a5		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakMap/prototype/set/throw-if-key-cannot-be-held-weakly.js	1cd2d7f5c935ff824422b457f6c0f2307479020b		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakMap/set-not-callable-throws.js	5acbf08628817f5dc834127d472818b7ea6fb424		guest-other-throw	6095616	93	80	6161152	-
+test/built-ins/WeakMap/undefined-newtarget.js	31c5b2e3f9b1afa0e473f07b089a67902d8bd8bb		pass	19352864	295	278	19352864	-
+test/built-ins/WeakMap/weakmap.js	0a7afdef5e3c1e3f4e3e41a143b3d82d603b24b9	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakRef/constructor.js	15159a77db13330713277cd7473113a2291092b2		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakRef/instance-extensible.js	d6249e22ee9823f7a4dc74d5af679cd55680ff4d		pass	11605312	177	163	11605312	-
+test/built-ins/WeakRef/is-a-constructor.js	07cfd0135367df3e81b764dd4154819f83be7bfe	isConstructor.js	pass	15489528	236	218	15489528	-
+test/built-ins/WeakRef/length.js	9ced86beb4355dff6864a9a7cae1a88936a14023	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakRef/name.js	d47b73b5df04f284b4262855862cd19da243306f	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakRef/newtarget-prototype-is-not-object.js	0313813aca184df8c8c9ec4c405b62c16707a0fe		pass	55924472	853	810	55924472	-
+test/built-ins/WeakRef/prop-desc.js	26a9b2933ef1e02bc08bf98c0a4f02a28152c1d9	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakRef/proto-from-ctor-realm.js	e1bcb7ea2a0c4a8e9187c2056c2883479aacb882		guest-other-throw	6975656	106	93	7041192	-
+test/built-ins/WeakRef/proto.js	aee0662d8ebb79a2435a78fa849dfdba7378e0a6		pass	10548816	160	148	10548816	-
+test/built-ins/WeakRef/prototype-from-newtarget-abrupt.js	3fc048a38f053da4cea4d0de2e9eab763c633620		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakRef/prototype-from-newtarget-custom.js	104781f507421b1bf056682c07fdad9eb6dfd74f		pass	24978096	381	342	24978096	-
+test/built-ins/WeakRef/prototype-from-newtarget.js	e7aa89dba194901d792bbf4ed2abfa80ac6a0c52		pass	11805136	180	165	11805136	-
+test/built-ins/WeakRef/prototype/Symbol.toStringTag.js	a6d4e11d86570a502953ff7c52610883df638450	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakRef/prototype/constructor.js	d9c1e5c55b6918d00bd629cdbfa62fe4920e3641	propertyHelper.js	subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakRef/prototype/deref/custom-this.js	44d571d171f3bdf088db8008e95f072a120691ce		pass	30514168	465	443	30514168	-
+test/built-ins/WeakRef/prototype/deref/length.js	f9103c0cf5c4923c00760eb2efd194375d42956a	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakRef/prototype/deref/name.js	5d512bb03dba8bc147b334b147dacf8a667bf1e2	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakRef/prototype/deref/not-a-constructor.js	6d6741aa6660673492f0ff8a877c9825d1b0ebb2	isConstructor.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakRef/prototype/deref/prop-desc.js	e8d03591498b03c5fa3d45444e95c007f664e6fb	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakRef/prototype/deref/return-object-target.js	2c3634cca5e8db2e24f106671631c4c17f29831f		pass	28727128	438	424	28727128	-
+test/built-ins/WeakRef/prototype/deref/return-symbol-target.js	5d5b3d9b836c52e4ef71272f027591ef3ade1e2a		guest-other-throw	7788904	118	105	7854440	-
+test/built-ins/WeakRef/prototype/deref/this-does-not-have-internal-target-throws.js	90e105bfc9711112c670b6678a9381a9963f44ab		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakRef/prototype/deref/this-not-object-throws.js	05adca195a0829cc3576937a26a6a87d2d6476c6		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakRef/prototype/prop-desc.js	8f4bacc735acc1adc9859b1afadae22a42e58d0f	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakRef/prototype/proto.js	8df09824be5d13d8148fd4e5d17adb690a22e27f		pass	11286184	172	159	11286184	-
+test/built-ins/WeakRef/returns-new-object-from-constructor-with-object-target.js	4150cb5332b5988869be6ab49b328b142fa93d1e		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakRef/returns-new-object-from-constructor-with-symbol-target.js	cecd83c3657b0546741eec646d0aa5ed3b9ebabd		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakRef/throws-when-target-cannot-be-held-weakly.js	b35ac3b5974e5b54144a6f058a48ce381f0ade46		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakRef/undefined-newtarget-throws.js	942a0706939eef26c6b7a5e69db43e08978ea376		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/add-not-callable-throws.js	eeebacbdcfb4c9cc136350ac11757154a31f410f		guest-other-throw	6095616	93	80	6161152	-
+test/built-ins/WeakSet/constructor.js	ef236b9a00a1bd9f8595883ac24bb5d1bf813bd2		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/empty-iterable.js	ebce0572624d6a34d2565853c51f42338418a466		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakSet/get-add-method-failure.js	ee5cae638736de19366c2fd5ff993d90395b517c		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakSet/is-a-constructor.js	23592855125809f6fb86b5c4a2e6d5816ac46aaf	isConstructor.js	pass	15144936	231	213	15144936	-
+test/built-ins/WeakSet/iterable-failure.js	4788bb8b5fdd03912a735aff891acfebb7964bb5		pass	12140760	185	169	12140760	-
+test/built-ins/WeakSet/iterable-with-object-values.js	a141b67c5e8e0c3a492d027590afa7ec2c2329d7		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/iterable-with-symbol-values.js	ddf120efcb877ec9ff76b21538c7b26e4b38a790	compareArray.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/iterator-close-after-add-failure.js	3e722506d362c7a2ba925cff0df1a8c5dcc4cd33		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/iterator-next-failure.js	9e4aeba1647feb22ef06cb3b0a08db89cbb93189		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakSet/iterator-value-failure.js	2e491d0781dca5e166425d664b146de6b591181a		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakSet/length.js	f0ea3d40cc02a103b0bff555b2f2f1c16711798e	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/name.js	c980ba969cf12f8fdc90b014d818ca0b7948681d	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/no-iterable.js	68e4166bd0e0c9475440e8eb53da6f96ca626fde		pass	24727744	377	357	24727744	-
+test/built-ins/WeakSet/properties-of-the-weakset-prototype-object.js	99d32f2e18d5411563054e1746182c2c0925a749		pass	10618520	162	149	10618520	-
+test/built-ins/WeakSet/proto-from-ctor-realm.js	3d3abab5f7850ff02696c02bcd014c4700a119a2		guest-other-throw	6954088	106	93	7019624	-
+test/built-ins/WeakSet/prototype-of-weakset.js	03d85c2e262b40275375fbe5ba1383ea53647cc2		pass	10547808	160	148	10547808	-
+test/built-ins/WeakSet/prototype/Symbol.toStringTag.js	34dbc78e16361796f8ad9b914986d94b3a2d6063	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/prototype/add/add.js	9ac8e0eaa59d187fe2ee4791d3cbaf6909027b22	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/prototype/add/adds-object-element.js	f30a2463ceb9a631076be197bc63f708c3a08fe1		pass	16141688	246	228	16141688	-
+test/built-ins/WeakSet/prototype/add/adds-symbol-element.js	2f945e7ddebce5715ef04bfaa91e02ca43699d69		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/prototype/add/does-not-have-weaksetdata-internal-slot-array.js	8f373f8524983f7cb83a1e323187681ac0a8bef1		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakSet/prototype/add/does-not-have-weaksetdata-internal-slot-map.js	2bdd40b4a2df0392a59aeac34f142022d70b78f2		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakSet/prototype/add/does-not-have-weaksetdata-internal-slot-object.js	622af4cebbe09d499100bdb72c7c8d5548860059		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakSet/prototype/add/does-not-have-weaksetdata-internal-slot-set.js	3e4ac9cc80d42dacc729fb26c054579e4fc66fc3		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakSet/prototype/add/does-not-have-weaksetdata-internal-slot-weakset-prototype.js	7ea05d4afbda716e874e047cffd594595c5d4f09		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakSet/prototype/add/length.js	4ee85ab72d74a5ac4849b930bd1ec6e6569315a5	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/prototype/add/name.js	838eac83cf25bf5573f0184fc83cdc4ff1786238	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/prototype/add/not-a-constructor.js	69ef76697c921368707ec7c7f99ed72acf08b928	isConstructor.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/prototype/add/returns-this-symbol.js	8c1d610793fe6bb05875e49274f955a7f3969934		guest-other-throw	7880640	120	105	7946176	-
+test/built-ins/WeakSet/prototype/add/returns-this-when-ignoring-duplicate-symbol.js	800346e3e739efd85d79d634f5d56773c36ca8e7		delivery	-	-	-	-	"Operational(Refused(""collection-constructor:weak-symbol-oracle-version""))"
+test/built-ins/WeakSet/prototype/add/returns-this-when-ignoring-duplicate.js	54a16a5dbabcf573607ac5c12eeae45202164a2a		pass	13223272	201	186	13223272	-
+test/built-ins/WeakSet/prototype/add/returns-this.js	17c05b14d2a0b31eb992ee80cb658adfd25b40d7		pass	11663000	177	163	11663000	-
+test/built-ins/WeakSet/prototype/add/this-not-object-throw-boolean.js	fddea8bff7b3368d09cc94f60880f903119a762f		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/prototype/add/this-not-object-throw-null.js	e4690a53cd42bb610154cfa7e62e9a8e44b47bd4		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakSet/prototype/add/this-not-object-throw-number.js	b4faf09cff191c399770a0c54eae9bd8ae488ec5		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakSet/prototype/add/this-not-object-throw-string.js	3fc951290ff9c747e4700a70b9008d7ab90f2477		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakSet/prototype/add/this-not-object-throw-symbol.js	4144e9526758efbb360b5456437f03d6c0b70fd6		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakSet/prototype/add/this-not-object-throw-undefined.js	44462b4e3aaa3b5aed115d7565fde8581af5019f		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakSet/prototype/add/throw-when-value-cannot-be-held-weakly.js	af69f992b969d2216110b031ce180063731cf69e		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/prototype/constructor/weakset-prototype-constructor-intrinsic.js	e66898ecafb8c531f8d65c3cd1b564947824bea5		pass	10153528	154	143	10153528	-
+test/built-ins/WeakSet/prototype/constructor/weakset-prototype-constructor.js	7dbf54d438a9c4da2bf1982503b4dcaaf78c2ccf	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/prototype/delete/delete-entry-initial-iterable.js	9ce7f4705bffd6dd0e8929b163303b97f0c8a19a		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/prototype/delete/delete-object-entry.js	8f029e67571a023af104c2a1c450ed931927f45a		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/prototype/delete/delete-symbol-entry.js	c3edfda83a495471baf62b64afb676246ae754ba		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/prototype/delete/delete.js	bb1d12c6511b1548174f614df1cd00dd300e4538	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/prototype/delete/does-not-have-weaksetdata-internal-slot-array.js	7316bb4bafd563baa6e7fd06c1b3598b5fed4a74		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakSet/prototype/delete/does-not-have-weaksetdata-internal-slot-map.js	bb8ac8e2cac75d0735b7d7eda861a9804ba6e5bf		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakSet/prototype/delete/does-not-have-weaksetdata-internal-slot-object.js	3a14a93edb578521ebf378e2b6756d0ebe12150e		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakSet/prototype/delete/does-not-have-weaksetdata-internal-slot-set.js	b8b677a95d5576d4a848917cb33091ce738517ad		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakSet/prototype/delete/does-not-have-weaksetdata-internal-slot-weakset-prototype.js	420a7bd6837794aef79a68bc1b20beb5757a8dd0		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakSet/prototype/delete/length.js	08ff02047dd2be211212e9ce6ffd035c8c726a7b	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/prototype/delete/name.js	2257e3083770229f45ab36d8229b6f91072c8b2a	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/prototype/delete/not-a-constructor.js	84b7c8fcfb78ec6acfc667c19deeb410dadf7364	isConstructor.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/prototype/delete/returns-false-when-delete-is-noop.js	52720ebbaab21a3fdd251e488f6fdd7448688f15		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/prototype/delete/returns-false-when-value-cannot-be-held-weakly.js	683b0addae8c731343f3fa959d01a9f02bddddb8		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/prototype/delete/this-not-object-throw-boolean.js	d6ee591cf5cb9174b4bea021c7f675f3147c3cc0		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/prototype/delete/this-not-object-throw-null.js	75bc1901713cb43e50f72e11cb88561c595e9102		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakSet/prototype/delete/this-not-object-throw-number.js	df9fb573215cad12545da21b88552026a11f8e6a		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakSet/prototype/delete/this-not-object-throw-string.js	b5a21933db8bc76525ea837b41b6dee31fd8ee39		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakSet/prototype/delete/this-not-object-throw-symbol.js	8852432310792fee7fb2d1759c47f8033aa0402d		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakSet/prototype/delete/this-not-object-throw-undefined.js	d58e15fa8cede4c934220d11304cb10d869e5394		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakSet/prototype/has/does-not-have-weaksetdata-internal-slot-array.js	c8faa4eb67ca55e06b383ff68493c78377880371		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakSet/prototype/has/does-not-have-weaksetdata-internal-slot-map.js	2efa532c9b80f97882d6b9af09f58ebfa0a9d6bb		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakSet/prototype/has/does-not-have-weaksetdata-internal-slot-object.js	1bf47eae6f96835d9fa1499b3d79f5240ee8d3a3		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakSet/prototype/has/does-not-have-weaksetdata-internal-slot-set.js	32dbcbe231adf29f262ea8052885ab7dfc55d5c3		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakSet/prototype/has/does-not-have-weaksetdata-internal-slot-weakset-prototype.js	67b8668b106b3af84748f09489f7992a233476ba		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakSet/prototype/has/has.js	8659b887144b8ccdbb46629029eb692970d1efcb	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/prototype/has/length.js	ee0907512381ff4fa1cf0b42e0fcbbe07f5286ad	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/prototype/has/name.js	dab2d5eed466c782213cf455f787ab1b37871c66	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/prototype/has/not-a-constructor.js	715cd58a4c1d3a688d3e77e1a8bfde9c550b9298	isConstructor.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/prototype/has/returns-false-when-object-value-not-present.js	63a03f863dbce033bede45f3559348a0565bd100		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/prototype/has/returns-false-when-symbol-value-not-present.js	f975e4c74f8e348908c84a5c013139cdd929379b		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/prototype/has/returns-false-when-value-cannot-be-held-weakly.js	3f0c714f810af693613770aff0b9ed691eec53d6		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/prototype/has/returns-true-when-object-value-present.js	08c7dd16098de707b80d87b77d2ce824412e73db		pass	12730936	194	179	12730936	-
+test/built-ins/WeakSet/prototype/has/returns-true-when-symbol-value-present.js	8b388bee217108325a6fff3e4230ab5c2c6422e4		guest-other-throw	8163704	124	109	8229240	-
+test/built-ins/WeakSet/prototype/has/this-not-object-throw-boolean.js	b203d67df2aafd53b43f42d0f97000b92fecdf3b		subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/prototype/has/this-not-object-throw-null.js	503a2135ab9ebdd71aff9b9e612e0c422c4956f4		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakSet/prototype/has/this-not-object-throw-number.js	f2e44773fe7ff4cce1bf9d0b1d3c4e90266f314f		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakSet/prototype/has/this-not-object-throw-string.js	ad3f42a4dce6c6b6930008e04439c20683e2ba84		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakSet/prototype/has/this-not-object-throw-symbol.js	c1580f8ccc52013577117051cde774ea1397c750		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakSet/prototype/has/this-not-object-throw-undefined.js	685df0109455fc5ff726fdeb8aac5d8f403344df		subject-metadata	-	-	-	-	Malformed
+test/built-ins/WeakSet/prototype/prototype-attributes.js	4ba81f8f146f0a06c8f5df7326f12e7a8453848e	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
+test/built-ins/WeakSet/undefined-newtarget.js	f5bead5f9c710042d9cfdff63f64801b7045c46a		pass	19354176	295	278	19354176	-
+test/built-ins/WeakSet/weakset.js	317fac9fc1b577354215a8ab28e259ef5087ade3	propertyHelper.js	subject-metadata	-	-	-	-	Incompatible
