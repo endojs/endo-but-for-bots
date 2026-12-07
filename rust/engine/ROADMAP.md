@@ -5,7 +5,9 @@ This branch implements the [December 6 handoff][plan] starting at upstream `llm`
 The comparison, test drivers and original requirements are preserved on `bots/codex/pigiron`
 at `43958514e62f8bb16cd5cbc5ce27d8340d445b54`.
 Use this file to track work in the target tree.
-Use the [specification](spec/nodes/native-uint8array-harden.md) for the pilot contract.
+The native runtime contracts cover [hardening](spec/nodes/native-uint8array-harden.md),
+[one metered input](spec/nodes/native-delivery-primitives.md) and
+[ordinary heap checkpoints](spec/nodes/native-checkpoint-primitives.md).
 
 [plan]: https://github.com/endojs/endo-but-for-bots/blob/43958514e62f8bb16cd5cbc5ce27d8340d445b54/rust/engine-trials/ROADMAP.md
 
@@ -15,8 +17,8 @@ Use the [specification](spec/nodes/native-uint8array-harden.md) for the pilot co
 | --- | --- | --- |
 | M0 | Upstream baseline recorded | [Native evidence](targets/native/evidence/README.md) covers the paired workloads, rollback, Map, strict Script and application results. Full-profile ratchets and idle-machine limits remain open. |
 | M1 | Operational for the pilot | [Trace](targets/native/evidence/impact-integrity.json) connects owned paths, requirements and tests. The gate rejects stale, empty and misidentified runs. Independent qualification is open. |
-| M2 | [Experimental U1 pilot passes](targets/native/evidence/native-hardening.md) | Both 100 MiB shapes publish and reopen. Complete scratch and resumed work accounting, independent adjudication and consumer-level rollback remain open. |
-| M3 | Pending | Run to quiescence, preserve the successful prefix when B fails and let the consumer publish the heap, input frontier and ordered outputs atomically. |
+| M2 | [Experimental U1 pilot passes](targets/native/evidence/native-hardening.md) | Both 100 MiB shapes publish and reopen. Independent adjudication and full scratch and resumed-work accounting remain open. |
+| M3 | Native primitives under review in [PR #1700](https://github.com/endojs/endo-but-for-bots/pull/1700) | Run one strict input and its runnable Promise jobs under one budget, return ordered private effects on completion, and let the caller explicitly checkpoint or restore the ordinary heap. |
 | M4 | Pending | Read one marker in a million-entry Map without decoding unrelated bodies. Verify edits, live iteration, pins and exact tracing across restart. |
 | M5 | Pending | Verify portable code admission and resume compartments, shared captures, pending promises and async frames with identical behavior and fuel. |
 | M6 | Pending | Complete logical GC before explicit consumer-requested cleanup. Keep fuel and reachability invariant under optional physical reclamation. |
@@ -30,16 +32,27 @@ another behavior.
 Version incompatible changes and retain the corresponding legacy behavior.
 Escalate a forced migration or a change that requires replacing an engine subsystem.
 
+## M3 review boundary
+
+The caller supplies one linked strict Script and owns the input source and recovery policy.
+A Script can return or throw.
+Both completions drain runnable jobs and return their ordered effects if the budget permits.
+A failed execution returns no effects.
+The caller discards the affected interpreter or restores a known good checkpoint before reuse.
+The ordinary heap store lets the caller choose when to checkpoint and which checkpoint to reopen.
+
+The [grouped delivery experiment](https://github.com/endojs/endo-but-for-bots/tree/ironhorse/grouped-delivery-outbox)
+preserves the Endo `DeliveryMachine`, its private input journal and replay, durable output
+batches, and publication recovery tests for separate review.
+The existing Thixotrope worker and transport continue to use their own journal and recovery
+policy.
+
 ## Next change
 
-Draft and review the M3 contract and failure vectors before editing the consumer.
-Start from the [grouped rollback failure](targets/native/evidence/paired/README.md).
-Have A stage an edit and output, exhaust B, then retry only B.
-Require the same state, ordered outputs and input frontier as uninterrupted execution.
-Crash on both sides of publication and open a fresh process to determine what is visible.
-Keep receipt enforcement distinct from the VM's periodic meter check.
-Track the upstream global Proxy setter failure separately in the
-[language baseline](targets/native/evidence/README.md#review-of-lost-passes).
+Qualify the primitive execution and checkpoint vectors against the pinned native release.
+M4 separately tracks selective access to persisted Maps.
+The [language baseline](targets/native/evidence/README.md#review-of-lost-passes) tracks the
+upstream global Proxy setter failure.
 
 ## First checks
 
@@ -61,6 +74,8 @@ python3 "$gate" run "$out/observation"
 python3 "$gate" verify "$out/observation"
 python3 "$gate" run "$out/pilot" --pilot
 python3 "$gate" verify "$out/pilot" --pilot
+python3 "$gate" run "$out/primitives" --primitives
+python3 "$gate" verify "$out/primitives" --primitives
 ```
 
 The upstream graph reports generation status.
