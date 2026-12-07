@@ -47,8 +47,8 @@ built-ins/Temporal/PlainDate/prototype/subtract/negative-infinity-throws-rangeer
 built-ins/Temporal/PlainDate/prototype/subtract/negative-infinity-throws-rangeerror.js strict skip:oracle-host-missing-temporal
 built-ins/Temporal/PlainDate/prototype/subtract/non-integer-throws-rangeerror.js sloppy skip:oracle-host-missing-temporal
 built-ins/Temporal/PlainDate/prototype/subtract/non-integer-throws-rangeerror.js strict skip:oracle-host-missing-temporal
-built-ins/Temporal/PlainDate/prototype/subtract/not-a-constructor.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Calling as constructor Expected a TypeError but got a ReferenceError"
-built-ins/Temporal/PlainDate/prototype/subtract/not-a-constructor.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Calling as constructor Expected a TypeError but got a ReferenceError"
+built-ins/Temporal/PlainDate/prototype/subtract/not-a-constructor.js sloppy skip:oracle-host-missing-global:Temporal
+built-ins/Temporal/PlainDate/prototype/subtract/not-a-constructor.js strict skip:oracle-host-missing-global:Temporal
 built-ins/Temporal/PlainDate/prototype/subtract/options-object.js sloppy skip:oracle-host-missing-global:Temporal
 built-ins/Temporal/PlainDate/prototype/subtract/options-object.js strict skip:oracle-host-missing-global:Temporal
 built-ins/Temporal/PlainDate/prototype/subtract/options-read-before-algorithmic-validation.js sloppy skip:oracle-host-missing-global:Temporal
