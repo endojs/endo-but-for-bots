@@ -11,8 +11,8 @@ use crate::{parse_symbols_checked, Interp, Opcode, RunOutcome, SymbolName};
 
 mod catalog;
 pub use catalog::{
-    mapped_script_lookup_raw, ChildCatalogArtifact, ChildGrant, ColdVerificationBudget,
-    NativeChildCatalog, NativeChildScript, MAX_CATALOG_ARTIFACTS,
+    mapped_script_lookup_raw, ChildCatalogArtifact, ChildCatalogVersion, ChildGrant,
+    ColdVerificationBudget, NativeChildCatalog, NativeChildScript, MAX_CATALOG_ARTIFACTS,
 };
 mod closures;
 mod combined;

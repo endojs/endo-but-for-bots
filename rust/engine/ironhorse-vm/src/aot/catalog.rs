@@ -104,12 +104,31 @@ pub struct NativeChildScript<'a> {
     pub artifact_id: [u8; 32],
 }
 
+/// Execution semantics bound by the child catalog digest and checkpoint.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ChildCatalogVersion {
+    /// Historical weak-constructor refusal.
+    V1,
+    /// Guest TypeError for registered symbols in dense weak constructors.
+    V2,
+}
+
+impl ChildCatalogVersion {
+    fn digest_domain(self) -> &'static [u8] {
+        match self {
+            Self::V1 => b"IH-AOT-CHILD-CATALOG-1\0",
+            Self::V2 => b"IH-AOT-CHILD-CATALOG-2\0",
+        }
+    }
+}
+
 /// Owned mappings and pregrants shared by deliveries in one trial history.
 #[derive(Clone, Debug)]
 pub struct NativeChildCatalog {
     artifacts: Arc<[Artifact]>,
     grants: Arc<[ChildGrant]>,
     digest: [u8; 32],
+    version: ChildCatalogVersion,
     combined_profile: bool,
     max_linkage_bytes_per_lookup_raw: usize,
     admitted_wire_bytes: usize,
@@ -139,17 +158,38 @@ impl NativeChildCatalog {
         grants: &[ChildGrant],
         budget: &mut ColdVerificationBudget,
     ) -> Result<Self, Refusal> {
+        Self::new_versioned_with_budget(ChildCatalogVersion::V1, inputs, grants, budget)
+    }
+
+    /// Verify a rooted catalog and bind its selected execution semantics.
+    pub fn new_versioned_with_budget(
+        version: ChildCatalogVersion,
+        inputs: &[ChildCatalogArtifact<'_>],
+        grants: &[ChildGrant],
+        budget: &mut ColdVerificationBudget,
+    ) -> Result<Self, Refusal> {
         Self::build(
             inputs,
             grants,
             budget,
             ColdVerificationBudget::verify_rooted_script,
             false,
+            version,
         )
     }
 
     /// Construct the combined-history catalog with context-1 profile-5 inputs.
     pub fn new_combined_with_budget(
+        inputs: &[ChildCatalogArtifact<'_>],
+        grants: &[ChildGrant],
+        budget: &mut ColdVerificationBudget,
+    ) -> Result<Self, Refusal> {
+        Self::new_combined_versioned_with_budget(ChildCatalogVersion::V1, inputs, grants, budget)
+    }
+
+    /// Verify a combined catalog and bind its selected execution semantics.
+    pub fn new_combined_versioned_with_budget(
+        version: ChildCatalogVersion,
         inputs: &[ChildCatalogArtifact<'_>],
         grants: &[ChildGrant],
         budget: &mut ColdVerificationBudget,
@@ -160,6 +200,7 @@ impl NativeChildCatalog {
             budget,
             ColdVerificationBudget::verify_combined_script,
             true,
+            version,
         )
     }
 
@@ -172,6 +213,7 @@ impl NativeChildCatalog {
             &'a [u8],
         ) -> Result<super::VerifiedScript<'a, P>, Refusal>,
         combined_profile: bool,
+        version: ChildCatalogVersion,
     ) -> Result<Self, Refusal> {
         if inputs.len() > MAX_CATALOG_ARTIFACTS || grants.len() > MAX_GRANTS {
             return Err(Refusal::Limit);
@@ -217,7 +259,7 @@ impl NativeChildCatalog {
             return Err(Refusal::Authority);
         }
         let mut hash = Sha256::new();
-        hash.update(b"IH-AOT-CHILD-CATALOG-1\0");
+        hash.update(version.digest_domain());
         hash.update(&(artifacts.len() as u16).to_le_bytes());
         for a in &artifacts {
             hash.update(&a.id);
@@ -235,6 +277,7 @@ impl NativeChildCatalog {
             artifacts: artifacts.into(),
             grants: grants.into(),
             digest: hash.finalize(),
+            version,
             combined_profile,
             max_linkage_bytes_per_lookup_raw,
             admitted_wire_bytes,
@@ -244,6 +287,11 @@ impl NativeChildCatalog {
 
     pub fn digest(&self) -> [u8; 32] {
         self.digest
+    }
+
+    /// Selected execution semantics, committed by the digest.
+    pub fn version(&self) -> ChildCatalogVersion {
+        self.version
     }
 
     /// Whether the catalog was admitted using the combined Script verifier.

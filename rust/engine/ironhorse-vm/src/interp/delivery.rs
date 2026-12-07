@@ -1,7 +1,7 @@
 //! Opt-in delivery over trusted, already-linked strict code.
 use super::host::{HostCallableId, HostFunctionData};
 use super::*;
-use crate::aot::NativeChildCatalog;
+use crate::aot::{ChildCatalogVersion, NativeChildCatalog};
 use std::{
     rc::Rc,
     sync::{
@@ -228,9 +228,11 @@ impl DeliveryRuntime {
     }
 
     pub(super) fn registered_weak_constructor_throws(&self) -> bool {
-        // The ordinary adapter binds the VM source revision to its publication identity.
-        // Shared-child histories use a separate catalog identity.
         self.schedule != DeliverySchedule::NativeChild
+            || self
+                .child_catalog
+                .as_ref()
+                .is_some_and(|catalog| catalog.version() == ChildCatalogVersion::V2)
     }
 
     pub(crate) fn charge(&mut self, raw: u128) {

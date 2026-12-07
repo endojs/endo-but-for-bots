@@ -92,3 +92,64 @@ Exercise synchronous catch and finally through a trusted resident root.
 Use the admitted Promise reaction form for the indexed route within the existing combined verifier
 surface.
 Both crossed profile attachments must refuse before input or mutation.
+
+### Qualification
+
+The resident rooted fixture places the dense arrays in the child's global bindings from the
+trusted root and verifies the mapped constructor calls over those bindings.
+The rooted verifier rejected a mapped script with nested array literals.
+The combined mapped fixtures use literal arrays and observe TypeError through a Promise rejection
+reaction, then a continuation reaction.
+These fixtures leave verifier admission unchanged.
+The resident trusted root observes the original guest TypeError with `instanceof` and executes
+catch, finally, and post-finally continuation exactly once.
+Its uncaught control completes with a throw and drains the queued job after finally.
+The V2 controls cover same-description unregistered symbols, a well-known symbol, invalid numeric
+keys, and admitted objects.
+The resident mismatch controls refuse both crossed catalogs and refuse non-strict root entry.
+
+At baseline `1e96b6627`, the resident and indexed mapped V1 witnesses observed operational refusal
+for both constructors.
+The indexed attempts started after reopening the publication containing the registered child symbol,
+and left the head and staged input and output counts unchanged.
+The rooted V1 catalog still has digest
+`1cd23a35cb0785185a37a22bd3bbd41f2c7bc2db301f589dc9b55baf7ae3a9a7`.
+
+| Indexed combined catalog | Catalog digest |
+| --- | --- |
+| V1 | `8c1b61c4d671c2bbff0028b4f09c88348621d24d8929f8f1888f59369c9478ac` |
+| V2 | `b222f13eb2c21998cf7d830e45b148f3a482264b08013f8f39d9192ad0acc92c` |
+
+The baseline indexed V1 publication profile was
+`9e35156c4d7e954dc946180884434a0986ac08dd3446732a23c83e186f3ddfce`.
+The qualification build produced V1 profile
+`716459ccb0abca674eb7ced104f5c668bb2305f79a49d2b3383b7c2c0a187c72`
+and V2 profile
+`31b0414aee7226c7d9d3198b9d4d0abf67ee281340d99e027ea2fa370b2d46e6`.
+The two qualification profiles reopened their own publications and refused both crossed store
+opens and both crossed adapter attachments.
+The SQLite bytes and subsequent matching head were unchanged.
+Cross-build historical readers follow the existing live source fingerprint policy separately
+from this same-build catalog comparison.
+
+The resident rooted V2 catch path used 8,790,112 raw units and 134 whole fuel for each constructor.
+The indexed combined V2 WeakMap used 16,710,152 raw units and 254 whole fuel.
+WeakSet used 14,382,112 raw units and 219 whole fuel.
+Its one-short attempt settled 14,218,552 raw units, replayed the single WeakMap input for
+16,710,152 raw units, and spent 1,105,328,101,944 recovery units.
+Exact retry left zero fuel and published one batch containing `[1], [2], [3], [4]`.
+A fresh attachment observed that batch and repeated the mapped WeakMap check against the
+persisted symbol with the original raw receipt and effects `[1], [2]`.
+
+With Rust 1.91.1, the resident catalog and ordinary registered-weak targets passed 10 and 6 tests.
+The indexed public authorized-child and ordinary publication targets passed 20 and 1 tests.
+The larger qualification legs and the separate paired-reader driver are opt-in.
+
+```sh
+cargo +1.91.1 test --offline --locked --manifest-path rust/engine/Cargo.toml \
+  -p ironhorse-vm --features deterministic-math \
+  --test native_child_catalog --test native_registered_weak_constructor
+cargo +1.91.1 test --offline --locked --manifest-path rust/endo/Cargo.toml \
+  -p endo --features native-delivery,publication-test-hooks \
+  --test ironhorse_authorized_child_delivery --test ironhorse_registered_weak_constructor
+```
