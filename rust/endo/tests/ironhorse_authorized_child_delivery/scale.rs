@@ -22,6 +22,8 @@ use std::time::Instant;
 mod physical;
 #[path = "scale/rejection.rs"]
 mod rejection;
+#[path = "scale/writer.rs"]
+mod writer;
 
 const FILLS: &str = include_str!(
     "../../../engine/targets/native/fixtures/native-aot-indexed-closure-objects/inputs.json"
@@ -290,16 +292,6 @@ fn audit_sqlite_at(path: &Path, size: u64, offset: u64) -> [u8; 32] {
         );
     }
     audit.finish(size)
-}
-
-fn publish_funded<S: HeapStore>(
-    machine: &mut DeliveryMachine<S>,
-    frontier: u64,
-) -> [DeliveryReceipt; 2] {
-    let a = machine.deliver(frontier + 1, "a", FUEL).unwrap();
-    let b = machine.deliver(frontier + 2, "fulfill", FUEL).unwrap();
-    machine.publish(id(frontier + 2), b"scale group").unwrap();
-    [a, b]
 }
 
 fn compare_receipt(exact: DeliveryReceipt, funded: DeliveryReceipt) {
