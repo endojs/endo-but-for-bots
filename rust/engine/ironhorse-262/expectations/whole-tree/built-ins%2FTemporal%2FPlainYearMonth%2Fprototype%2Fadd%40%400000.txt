@@ -41,8 +41,8 @@ built-ins/Temporal/PlainYearMonth/prototype/add/negative-infinity-throws-rangeer
 built-ins/Temporal/PlainYearMonth/prototype/add/negative-infinity-throws-rangeerror.js strict skip:oracle-host-missing-temporal
 built-ins/Temporal/PlainYearMonth/prototype/add/non-integer-throws-rangeerror.js sloppy skip:oracle-host-missing-temporal
 built-ins/Temporal/PlainYearMonth/prototype/add/non-integer-throws-rangeerror.js strict skip:oracle-host-missing-temporal
-built-ins/Temporal/PlainYearMonth/prototype/add/not-a-constructor.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Calling as constructor Expected a TypeError but got a ReferenceError"
-built-ins/Temporal/PlainYearMonth/prototype/add/not-a-constructor.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Calling as constructor Expected a TypeError but got a ReferenceError"
+built-ins/Temporal/PlainYearMonth/prototype/add/not-a-constructor.js sloppy skip:oracle-host-missing-global:Temporal
+built-ins/Temporal/PlainYearMonth/prototype/add/not-a-constructor.js strict skip:oracle-host-missing-global:Temporal
 built-ins/Temporal/PlainYearMonth/prototype/add/options-invalid.js sloppy skip:oracle-host-missing-global:Temporal
 built-ins/Temporal/PlainYearMonth/prototype/add/options-invalid.js strict skip:oracle-host-missing-global:Temporal
 built-ins/Temporal/PlainYearMonth/prototype/add/options-object.js sloppy skip:oracle-host-missing-global:Temporal

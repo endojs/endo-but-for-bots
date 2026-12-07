@@ -55,8 +55,8 @@ built-ins/Temporal/PlainDate/prototype/toPlainDateTime/limits.js sloppy skip:ora
 built-ins/Temporal/PlainDate/prototype/toPlainDateTime/limits.js strict skip:oracle-host-missing-global:Temporal
 built-ins/Temporal/PlainDate/prototype/toPlainDateTime/name.js sloppy skip:oracle-host-missing-temporal
 built-ins/Temporal/PlainDate/prototype/toPlainDateTime/name.js strict skip:oracle-host-missing-temporal
-built-ins/Temporal/PlainDate/prototype/toPlainDateTime/not-a-constructor.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Calling as constructor Expected a TypeError but got a ReferenceError"
-built-ins/Temporal/PlainDate/prototype/toPlainDateTime/not-a-constructor.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Calling as constructor Expected a TypeError but got a ReferenceError"
+built-ins/Temporal/PlainDate/prototype/toPlainDateTime/not-a-constructor.js sloppy skip:oracle-host-missing-global:Temporal
+built-ins/Temporal/PlainDate/prototype/toPlainDateTime/not-a-constructor.js strict skip:oracle-host-missing-global:Temporal
 built-ins/Temporal/PlainDate/prototype/toPlainDateTime/order-of-operations.js sloppy skip:oracle-host-missing-global:Temporal
 built-ins/Temporal/PlainDate/prototype/toPlainDateTime/order-of-operations.js strict skip:oracle-host-missing-global:Temporal
 built-ins/Temporal/PlainDate/prototype/toPlainDateTime/plaintime-propertybag-no-time-units.js sloppy skip:oracle-host-missing-global:Temporal
