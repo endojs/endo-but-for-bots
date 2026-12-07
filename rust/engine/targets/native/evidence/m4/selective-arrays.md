@@ -12,6 +12,9 @@ The two readers ran the same guest programs against separate fresh SQLite stores
 The setup made a 1,024-entry closure-valued Map using temporary Arrays.
 Its checkpoint contained 132 Array owners with item references to 1,022 filler objects.
 One input selected and invoked the closure.
+The table records the measurements before sparse slot publication.
+The [later sparse run](array-construction-scale.md) recorded zero overlapping filler
+objects through publication and close.
 
 | Observation | M6P1 | M4A1 |
 | --- | ---: | ---: |
