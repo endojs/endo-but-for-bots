@@ -73,8 +73,7 @@ cargo test --offline --locked --manifest-path rust/endo/Cargo.toml -p endo \
 ```
 
 Both test entries call the same matrix.
-This slice leaves the populated rejection and uncaught-throw variants, interrupted
-public-adapter writers at the larger geometry, and the high-level physical-pruning
-fork open.
-The [lower-level populated pruning witness](live-staged-recovery.md#physical-pruning-while-the-million-entries-stay-live)
-has separate coverage.
+The [public-adapter physical-pruning comparison](authorized-consumer-pruning.md)
+uses a separate prepared predecessor at both sizes.
+Populated rejection and uncaught-throw variants and interrupted public-adapter writers
+at the larger geometry remain open.

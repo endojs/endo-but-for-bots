@@ -29,9 +29,9 @@ also exercises both backends at 1,024 and 1,000,000 values with a selected guest
 The two-entry pilot also exercises rejection of the retained await and FIFO jobs after
 a guest TypeError.
 Extending those paths to both populations and admitting explicit root throws remain open.
-The [compact physical-pruning witness](../../targets/native/evidence/m7/authorized-consumer-pruning.md)
-compares both branches through the public adapter with 1,024 live distinct values.
-That adapter comparison at one million live values remains open.
+The [physical-pruning witness](../../targets/native/evidence/m7/authorized-consumer-pruning.md)
+compares deferred and eager pruning through the public adapter at both populations.
+The populated fulfillment results agree through retry, publication, collection and the cold probe.
 The existing [ordinary delivery control](../../../endo/tests/native_aot_child_delivery.rs)
 records the refusal when an ordinary catalog attempts to enter a shared-child history.
 

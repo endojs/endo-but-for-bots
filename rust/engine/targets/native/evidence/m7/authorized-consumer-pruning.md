@@ -1,49 +1,58 @@
 # Public Endo pruning with the object-keyed Map still live
 
-The [compact witness](../../../../../endo/tests/ironhorse_authorized_child_delivery/scale/physical.rs)
-uses the public consumer on M6A1 SQLite at 1,024 distinct live object values.
-Its authorized guest clear retires the two-row seed and reinserts the same object key
+The [pruning witness](../../../../../endo/tests/ironhorse_authorized_child_delivery/scale/physical.rs)
+uses the public Endo consumer on M6A1 SQLite at 1,024 and 1,000,000 distinct live
+object values.
+An authorized guest clear retires the two-row seed and reinserts the same object key
 and values into the next generation.
 Ordinary deliveries fill that generation and register a separate weak target.
-The complete preparation publishes 18 inputs in four transitions.
-The seeded group starts from a closed database with one live generation and genuine
-retired rows.
+A funded control and both retry arms start from copies of the same closed database
+after preparation, with one populated generation and two genuine retired rows.
+The pre-copy check requires a checkpoint with no WAL frames.
 
-The public store's detached `prune_retired_map_rows` removes the two older ordinals in
-one-row calls with results 1, 1 and 0.
-An independent read-only SQLite query observes the exact remaining retired rows after
-each call.
-The committed head and input frontier, allocator manifest, small-state hashes and
+An independent read-only SQLite query verifies that the first two rows of the live
+generation have the same key and value references as the retired seed.
+The public store's detached `prune_retired_map_rows` removes the older ordinals in
+one-row calls that return 1, 1 and 0 at each size.
+After each call the reader verifies the exact remaining retired rows and the first
+two live rows.
+The committed head, input frontier, allocator manifest, small-state hashes and
 logical retained quota stay fixed.
-Both copies retain the same ordered object-key and value references in the active generation.
 The deferred arm keeps both old rows through the final probe.
-The pre-copy check requires a closed SQLite checkpoint with no WAL frames.
+Five complete read-only audits at each size match the ordered live keys and distinct
+value references before the fork, after pruning or deferral, and after both histories
+finish.
 
-A funded SQLite control and both retry arms begin at the same prepared predecessor.
-Each one-short B attempts 7,001,301,560 raw units, after settling 7,001,138,000.
+Each one-short B attempts 7,001,301,560 raw units after settling 7,001,138,000.
 The consumer rebuilds A once in private, charges 908,423,803,905 recovery units and
 completes B at exactly 106,831 whole fuel.
-Both resumed groups commit at input frontier 20 with the same transition digest and
-ordered effects.
+Both retry arms publish the same transition digest and ordered effects.
 The group advances the closure's capture once and preserves the selected guest key
 while a newly created object with the same marker misses.
 
-Both arms then publish a logical collection for 6,540 whole fuel.
-The separate notification spends 128 and emits the child callback and its job.
-Repeat notification costs zero and adds no records.
-After a new SQLite attachment the guest probe uses 408 whole fuel, verifies the same
-key, child capture, aliased bytes and cleared target, then completes the retained await.
-It transfers one Map row and meets the fixed logical slot, page and extent bounds
-from the [populated adapter witness](authorized-consumer-scale.md).
-Both histories finish at frontier 24 with the same live keys and distinct references.
-The compact test took 3.64 seconds in a debug build at `b6747b3c0` plus this witness.
+| Live values | Prepared input frontier / revision | Group input frontier | Final input frontier | Collection raw / whole fuel |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,024 | 18 / 4 | 20 | 24 | 428,605,440 / 6,540 |
+| 1,000,000 | 15,627 / 1,956 | 15,629 | 15,633 | 196,835,278,848 / 3,003,468 |
 
+After collection, the separate notification spends 8,412,584 raw units and 128 whole
+fuel and emits the child callback and its job.
+Repeat notification costs zero and adds no records.
+After a new SQLite attachment the guest probe spends 26,794,601 raw units and 408 whole
+fuel, verifies the same key, child capture, aliased bytes and cleared target, then
+completes the retained await.
+Each branch at each size asserts exactly one indexed key lookup and one Map row.
+The probe also asserts the same fixed caps as the
+[populated adapter witness](authorized-consumer-scale.md): at most 4,096 slot records,
+4,096 slot projection rows, two full slot pages and four chunk extents.
+These logical counters cover resume, delivery and publication after raw SQLite open.
+
+The compact test took 3.64 seconds.
+The million-value test took 142.54 seconds, with 64.48 seconds for the 15,625 fill
+deliveries.
+Both were debug runs using `b6747b3c0` and the witness at `df11a8639`.
 The 1,024-entry case is in the regular `--m3` workflow.
-Use the same preparation and assertions for the dedicated million-entry command
-from the repository root.
-The million-entry public pruning result is pending.
-The [million-entry lower-level pruning witness](live-staged-recovery.md#physical-pruning-while-the-million-entries-stay-live)
-has already passed through the public store and VM session APIs.
+Run the dedicated million-entry leg from the repository root with the same assertions.
 
 ```sh
 cargo test --offline --locked --manifest-path rust/endo/Cargo.toml -p endo \
@@ -52,3 +61,9 @@ cargo test --offline --locked --manifest-path rust/endo/Cargo.toml -p endo \
   scale::physical::public_pruning_preserves_million_object_key_history \
   -- --exact --ignored --nocapture
 ```
+
+This comparison covers the populated fulfillment arm and two retired rows.
+The [lower-level pruning witness](live-staged-recovery.md#physical-pruning-while-the-million-entries-stay-live)
+and the [larger retirement witness](shared-child-pruning.md) exercise separate histories.
+Populated rejection and explicit root throws, named profile compatibility, and physical
+pager and device work remain open.
