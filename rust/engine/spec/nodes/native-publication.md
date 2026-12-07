@@ -68,13 +68,14 @@ The [consumer boundary decision](../decisions/native-pin-recovery.md) records th
   receipt retention database.
 - **IH-PUB-OUTBOX-1** — Release outputs only from a confirmed committed tuple in delivery and
   emission order.
-  Each committed output has a durable occurrence identity that is distinct from other
-  occurrences in that history and stable across reopen and retransmission.
+  Each committed output has a durable occurrence identity, unique within its local history.
+  Reading that output again after reopen returns the same identity.
   The consumer can recover still-undisposed batches after a later publication, in their original
   order with their original payloads and identities.
-  After a lost send acknowledgement the consumer can retransmit with the same occurrence ID.
   The consumer controls retention and disposition through its durable transaction data and
   drives all external dispatch.
+  The consumer and messaging protocol choose how to identify a transmission to a peer,
+  acknowledge it and retry it.
   A durable disposition or transfer of responsibility may retire a batch without deleting
   other pending batches, rewinding the frontier or permitting identity reuse.
   Serialize that update with publication using the expected head or an equivalent check.

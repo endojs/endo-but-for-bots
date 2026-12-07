@@ -20,7 +20,7 @@ Use the [specification](spec/nodes/native-uint8array-harden.md) for the pilot co
 | M4 | The native Map gate verified 194 checks at `830781c7c`. The million-entry Map point reads one selected Map row. The [Array-filled construction trial](targets/native/evidence/m4/array-construction-scale.md) kept the same point cost through 40,256 entries, but attachment and publication each read 1,026,664 canonical Array bytes. The next batch exceeded bootstrap limits. | Remove the full Array section and directory scans from the [wake and publication paths](targets/native/evidence/m4/array-owner-restore.md). Measure pager and device work and qualify remaining key types and wake budgets. |
 | M5 | [Both awaits](targets/native/evidence/m5/combined-restart.md) survive restart, and [grouped crash and fuel tests](targets/native/evidence/m5/grouped-restart.md) pass. Fresh processes [invoke a retained child closure](targets/native/evidence/m5/indexed-closure.md) from one selected row at 1,024 and one million distinct values. | Resolve unnecessary cold heap and code reads. Qualify tracing after dropping the Map edge, the independent fuel schedule, additional Promise and Proxy cases, and the integrated recovery and compatibility matrix. |
 | M6 | MemoryStore and SQLite agree on [million-entry live collection](targets/native/evidence/m6/large-collection/README.md), [slot reuse after four million slots die](targets/native/evidence/m6/allocator-publication/README.md), and separate finalization. Certified SQLite histories read only touched allocator segments on small subsequent edits. | Measure full collection and maintenance scratch space and device work, and qualify reclamation for additional record types. |
-| M7 | The [public Endo adapter](targets/native/evidence/m7/authorized-consumer-scale.md) preserves an object-keyed lookup through staged failure and exact retry at 1,024 and one million live Map values. [Writer exits and rejected awaits](targets/native/evidence/m7/authorized-consumer.md) pass on the small history. [Physical pruning](targets/native/evidence/m7/authorized-consumer-pruning.md) preserves the populated object-key history through the public adapter at both sizes. | Complete the [consumer vector](spec/registries/native-authorized-child-consumer.md), including populated rejection and explicit root throw admission. Qualify profile compatibility and physical work bounds before the browser-worker restart. |
+| M7 | The [public Endo adapter](targets/native/evidence/m7/authorized-consumer-scale.md) preserves an object-keyed lookup through fulfillment and rejection at 1,024 and one million live values. The [small history](targets/native/evidence/m7/authorized-consumer.md) covers writer exits and a trusted Script ending in an explicit throw. [Physical pruning](targets/native/evidence/m7/authorized-consumer-pruning.md) preserves the populated fulfillment history at both sizes. | Qualify writer-process interruption and pruning on the populated rejection history. Measure cold physical work and qualify a release profile before the browser-worker restart. |
 
 The graph starts with a single behavior and its restart dependency.
 Keep the existing compiler, interpreter, collector and store implementations wherever they
@@ -221,7 +221,8 @@ IronHorse preserves guest object identity across restart and traces references f
 durable guest roots. For example, if two retained Maps refer to the same object before
 publication, both must resolve to that same object after reopen.
 The embedding consumer owns external names for those objects and recovery of application
-requests after a crash. The messaging protocol defines how peers exchange references.
+requests after a crash.
+The messaging protocol defines how peers exchange references and acknowledge delivery.
 On reopen, IronHorse exposes the locally committed input frontier, ordered output and
 any opaque transaction data the consumer supplied.
 The [scope decision](spec/decisions/native-pin-recovery.md) supersedes the earlier handle trial.
@@ -273,6 +274,14 @@ continues through input 15,632 with one million distinct values and the selected
 The cold probe reads one Map row, 3,437 slot records, one slot page and four chunk extents
 at both sizes. The [separate SQLite open test](targets/native/evidence/m7/sqlite-cold-open.md) observed
 45 statements and 2,839 SQLite progress callbacks on both prepared M6A1 populations.
+The rejection history stages a heap write followed by an uncaught guest TypeError.
+Running one credit short while rejecting the await recovers the two preceding staged inputs.
+At both populations, the exact-budget retry preserves three FIFO jobs, the stored value
+of 73 and the rejected continuation's result of 22.
+At one million entries the cold probe fetches one selected Map row and the history reaches
+input 15,633.
+The [terminal throw trial](spec/registries/native-explicit-root-throw.md) also covers
+an explicit `throw 93` on the small history using a separate trusted root artifact profile.
 The [public-adapter pruning comparison](targets/native/evidence/m7/authorized-consumer-pruning.md)
 forks the same populated object-key history at both sizes.
 Bounded maintenance removes two retired rows in one copy.
