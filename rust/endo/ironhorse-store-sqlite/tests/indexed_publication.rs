@@ -36,7 +36,14 @@ fn seed_vm(source: &str) -> Interp {
 }
 
 fn seed(path: &Path) -> PublicationHead {
-    let vm = seed_vm("lockdown(); var m = new Map(); m.set(1, 41); m.set(2, 42);");
+    seed_with(
+        path,
+        "lockdown(); var m = new Map(); m.set(1, 41); m.set(2, 42);",
+    )
+}
+
+fn seed_with(path: &Path, source: &str) -> PublicationHead {
+    let vm = seed_vm(source);
     let mut store = SqliteHeapStore::create_indexed_publication(path, PROFILE).unwrap();
     assert!(store.is_publication_store().unwrap());
     assert!(store.supports_slot_records());
@@ -393,4 +400,169 @@ fn exclusive_owner_publishes_map_and_outbox_then_reopens_the_same_tuple() {
     .unwrap();
     conn.close().unwrap();
     assert!(SqliteHeapStore::open_indexed_publication(&path, PROFILE).is_err());
+}
+
+#[cfg(feature = "publication-test-hooks")]
+mod sparse_slot_pages {
+    use super::*;
+    use ironhorse_snapshot::store::{derive_page_edges, slot_page_count};
+    use ironhorse_snapshot::{decode_slots, SLOTS_PER_PAGE, SLOT_RECORD_BYTES};
+    use ironhorse_store_sqlite::set_publication_test_hook;
+
+    const SEED: &str =
+        "lockdown(); var m = new Map(); m.set(1, 41); var old = {tag: 1}; var keep = null;";
+    const UPDATE: &str = "
+        var old, keep, m;
+        old.tag = 99;
+        for (let i = 0; i < 320; ++i) keep = {prev: keep, mark: i};
+        old.tag + m.get(1);
+    ";
+
+    fn fault_before(committed: bool) -> Result<(), StoreError> {
+        if !committed {
+            return Err(StoreError::Io("sparse patch rollback".into()));
+        }
+        Ok(())
+    }
+
+    fn fault_after(committed: bool) -> Result<(), StoreError> {
+        if committed {
+            return Err(StoreError::Io("sparse patch reply lost".into()));
+        }
+        Ok(())
+    }
+
+    fn canonical_heap(path: &Path) -> (StoreManifest, Vec<Vec<u8>>) {
+        let store = SqliteHeapStore::open_indexed_publication(path, PROFILE).unwrap();
+        let manifest = store.manifest().unwrap();
+        let pages: Vec<_> = (0..slot_page_count(manifest.slot_count))
+            .map(|page| store.read_slot_page(page).unwrap())
+            .collect();
+        let edges = store.page_edges().unwrap();
+        for (page, bytes) in pages.iter().enumerate() {
+            let page = page as u32;
+            let records = decode_slots(bytes).unwrap();
+            let targets = derive_page_edges(page, &records);
+            assert_eq!(targets, edges[page as usize]);
+            let (stored_targets, projections) =
+                store.indexed_slot_projections(page, records.len()).unwrap();
+            assert_eq!(targets, stored_targets);
+            for (offset, bytes) in bytes.chunks_exact(SLOT_RECORD_BYTES).enumerate() {
+                let index = page * SLOTS_PER_PAGE + offset as u32;
+                assert_eq!(store.read_slot_record(index).unwrap(), bytes);
+                assert_eq!(
+                    derive_page_edges(page, &records[offset..offset + 1]),
+                    projections[offset]
+                );
+            }
+        }
+        store.close().unwrap();
+        (manifest, pages)
+    }
+
+    #[test]
+    fn non_array_publication_patches_old_pages_and_appends_new_pages_atomically() {
+        let dir = common::TempDir::new("indexed-sparse-slot-pages");
+        let path = dir.join("indexed");
+        let head = seed_with(&path, SEED);
+        let (before, original) = canonical_heap(&path);
+        assert_ne!(
+            before.slot_count % SLOTS_PER_PAGE,
+            0,
+            "test needs a partial tail"
+        );
+        let signature = indexed_publication_signature(PROFILE);
+
+        for (attempt, fault, result) in [
+            (
+                1,
+                fault_before as fn(bool) -> Result<(), StoreError>,
+                Reconciliation::Absent,
+            ),
+            (
+                2,
+                fault_after as fn(bool) -> Result<(), StoreError>,
+                Reconciliation::Committed,
+            ),
+        ] {
+            let (store, mut session) = attach(&path);
+            assert!(!store.borrow().supports_array_publication());
+            run(&mut session, UPDATE, "140");
+            session.set_cranks(1);
+            let request = PublicationRequest {
+                expected: head,
+                profile: PROFILE,
+                id: [attempt; 16],
+                input_count: 1,
+                input_digest: [15; 32],
+                effects: vec![Effect {
+                    tag: 7,
+                    bytes: vec![140],
+                }],
+                transaction: b"sparse growth".to_vec(),
+            };
+            let before_write = store.borrow().trial_read_counts();
+            set_publication_test_hook(fault);
+            let reply = checkpoint_publication_to_store(
+                &mut session,
+                &signature,
+                &mut *store.borrow_mut(),
+                &request,
+            );
+            set_publication_test_hook(|_| Ok(()));
+            assert!(
+                matches!(
+                    (result, &reply),
+                    (Reconciliation::Absent, Err(StoreError::Io(_)))
+                        | (
+                            Reconciliation::Committed,
+                            Err(StoreError::PublicationUncertain(_))
+                        )
+                ),
+                "{reply:?}"
+            );
+            let after_write = store.borrow().trial_read_counts();
+            assert_eq!(after_write.slot_pages, before_write.slot_pages);
+            let canonical_checks = after_write.slot_patch_records - before_write.slot_patch_records;
+            assert!(canonical_checks > 0);
+            assert_eq!(
+                after_write.slot_records - before_write.slot_records,
+                canonical_checks
+            );
+            assert!(after_write.slot_projection_rows > before_write.slot_projection_rows);
+            close(store, session);
+
+            let (manifest, pages) = canonical_heap(&path);
+            let (store, mut session) = attach(&path);
+            let snapshot = store.borrow().read_publication(PROFILE).unwrap();
+            assert_eq!(snapshot.reconcile(&request, true), result);
+            if result == Reconciliation::Absent {
+                assert_eq!(manifest, before);
+                assert_eq!(pages, original);
+                assert_eq!(snapshot.head, head);
+                assert!(snapshot.pending.is_empty());
+                run(
+                    &mut session,
+                    "var old, keep; old.tag + (keep === null ? 0 : 10);",
+                    "1",
+                );
+            } else {
+                assert!(manifest.slot_count > before.slot_count + SLOTS_PER_PAGE);
+                assert_eq!(
+                    pages[original.len() - 1].len(),
+                    SLOTS_PER_PAGE as usize * SLOT_RECORD_BYTES
+                );
+                assert!(pages.len() > original.len());
+                assert_eq!(snapshot.frontier, 1);
+                assert_eq!(snapshot.transaction, b"sparse growth");
+                assert_eq!(snapshot.pending[0].effects, request.effects);
+                run(
+                    &mut session,
+                    "var old, keep, m; old.tag + keep.prev.mark + m.get(1);",
+                    "458",
+                );
+            }
+            close(store, session);
+        }
+    }
 }

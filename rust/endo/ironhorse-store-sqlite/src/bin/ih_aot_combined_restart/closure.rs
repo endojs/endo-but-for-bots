@@ -349,6 +349,12 @@ pub(super) fn run<'w>(
     release.report_phase("release", end);
     totals.add(&release);
     report_reads("close", end, opened, closing);
+    println!(
+        "closure slot metadata frontier={end} projection_rows={} patch_records={} sql_full_scan_steps={}",
+        closing.slot_projection_rows - opened.slot_projection_rows,
+        closing.slot_patch_records - opened.slot_patch_records,
+        closing.full_scan_steps - opened.full_scan_steps,
+    );
     witness.report_trace(end, totals);
 }
 

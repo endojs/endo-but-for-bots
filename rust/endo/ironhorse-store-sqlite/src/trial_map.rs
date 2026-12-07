@@ -3,8 +3,8 @@
 use std::cell::{Cell, RefCell};
 
 use ironhorse_snapshot::store::{
-    encoded_slot_targets, free_seg_count, free_seg_len, validate_store_content, CommitTokenSource,
-    IndexedSlotChange, RandomTokens,
+    encoded_slot_targets, free_seg_count, free_seg_len, slot_page_len, validate_store_content,
+    CommitTokenSource, IndexedSlotChange, RandomTokens,
 };
 use ironhorse_snapshot::store_sections::{section_hash, SmallSection};
 use ironhorse_snapshot::{
@@ -39,6 +39,8 @@ pub struct TrialReadCounts {
     pub header_rows: u64,
     pub array: ArrayReadCounts,
     pub slot_records: u64,
+    /// Old canonical records verified during incremental page writes (included in slot_records).
+    pub slot_patch_records: u64,
     pub slot_pages: u64,
     pub slot_projection_rows: u64,
     /// Attempted reference locator checks, including invalid geometry and failed SQL.
@@ -448,6 +450,76 @@ pub(crate) fn slot_page_byte_len(store: &SqliteHeapStore, page: u32) -> Result<u
         }
     }
     result.ok_or(StoreError::MissingRow("slot page", page))
+}
+
+/// Write admitted touched slots to existing canonical rows. The caller has
+/// already matched the predecessor under this transaction. SQLite owns any
+/// relocation needed by a resize and exposes only the requested old records.
+pub(crate) fn patch_slot_pages(
+    tx: &rusqlite::Transaction<'_>,
+    pages: &[u32],
+    slots: &[IndexedSlotChange],
+    previous_count: u32,
+    next_count: u32,
+    diagnostics: TrialDiagnostics<'_>,
+) -> Result<(), StoreError> {
+    for changes in slots.chunk_by(|a, b| a.index / SLOTS_PER_PAGE == b.index / SLOTS_PER_PAGE) {
+        let page = changes[0].index / SLOTS_PER_PAGE;
+        if pages.binary_search(&page).is_err() {
+            continue;
+        }
+        let old_bytes = slot_page_len(previous_count, page) * SLOT_RECORD_BYTES;
+        let new_bytes = slot_page_len(next_count, page) * SLOT_RECORD_BYTES;
+        if old_bytes != new_bytes {
+            let sql = if old_bytes < new_bytes {
+                "UPDATE slot_pages SET bytes = CAST(bytes || zeroblob(?3 - ?2) AS BLOB)
+                 WHERE page = ?1 AND length(bytes) = ?2"
+            } else {
+                "UPDATE slot_pages SET bytes = substr(bytes, 1, ?3)
+                 WHERE page = ?1 AND length(bytes) = ?2"
+            };
+            let mut resize = tx.prepare_cached(sql).map_err(sql_err)?;
+            let rows = resize
+                .execute(params![page, old_bytes, new_bytes])
+                .map_err(sql_err)?;
+            diagnostics.record_status(&resize);
+            if rows != 1 {
+                return Err(StoreError::SummaryMismatch { page });
+            }
+        }
+
+        let mut blob = tx
+            .blob_open(
+                rusqlite::DatabaseName::Main,
+                "slot_pages",
+                "bytes",
+                i64::from(page),
+                false,
+            )
+            .map_err(sql_err)?;
+        if blob.len() != new_bytes {
+            return Err(StoreError::RowLength {
+                kind: "slot page",
+                index: page,
+                expected: new_bytes,
+                found: blob.len(),
+            });
+        }
+        for slot in changes {
+            let offset = (slot.index % SLOTS_PER_PAGE) as usize * SLOT_RECORD_BYTES;
+            if let Some(targets) = &slot.previous_targets {
+                let mut old = [0; SLOT_RECORD_BYTES];
+                blob.read_at_exact(&mut old, offset).map_err(sql_err)?;
+                diagnostics.record_slot_patch(slot.index, old.len());
+                if encoded_slot_targets(page, &old)? != *targets {
+                    return Err(StoreError::SummaryMismatch { page });
+                }
+            }
+            blob.write_at(&slot.bytes, offset).map_err(sql_err)?;
+        }
+        blob.close().map_err(sql_err)?;
+    }
+    Ok(())
 }
 
 pub(crate) fn indexed_slot_projections(
@@ -1138,6 +1210,13 @@ pub(crate) struct TrialDiagnostics<'a> {
 }
 
 impl TrialDiagnostics<'_> {
+    fn record_slot_patch(self, index: u32, bytes: usize) {
+        let mut measured = self.counts.get();
+        measured.slot_patch_records += 1;
+        self.counts.set(measured);
+        self.record_access(TrialReadAccess::SlotRecord { index, bytes });
+    }
+
     fn record_status(self, statement: &rusqlite::Statement<'_>) {
         let mut measured = self.counts.get();
         measured.vm_steps += statement.reset_status(StatementStatus::VmStep) as u64;

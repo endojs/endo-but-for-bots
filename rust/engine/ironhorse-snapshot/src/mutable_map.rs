@@ -295,6 +295,13 @@ pub(crate) fn check_write_set(
         {
             heap_bytes = heap_bytes.saturating_add(bytes.len());
         }
+        // Keep the existing canonical page budget for both persistence paths.
+        for &page in slots.patched_pages() {
+            heap_bytes = heap_bytes.saturating_add(
+                crate::store::slot_page_len(batch.manifest.slot_count, page)
+                    * crate::slot_codec::SLOT_RECORD_BYTES,
+            );
+        }
         for (_, targets) in &batch.page_edges {
             heap_bytes = heap_bytes.saturating_add(targets.len().saturating_mul(4));
         }
@@ -308,7 +315,7 @@ pub(crate) fn check_write_set(
                 total.saturating_add(8).saturating_add(effect.bytes.len())
             });
         if slots.records().len() > 2_048
-            || batch.slot_pages.len() > 128
+            || batch.page_edges.len() > 128
             || batch.chunk_extents.len() > 128
             || heap_bytes > 8 * 1024 * 1024
             || journal_bytes > crate::store::MUTABLE_PUBLICATION_MAX_METADATA_BYTES

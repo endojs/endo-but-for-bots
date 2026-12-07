@@ -550,8 +550,17 @@ fn reference_puts_validate_synchronized_slots_and_rollback() {
             projections
         );
         assert_eq!(counts_after.full_scan_steps, counts_before.full_scan_steps);
-        assert_eq!(counts_after.slot_records, counts_before.slot_records);
+        let canonical_checks = counts_after.slot_patch_records - counts_before.slot_patch_records;
+        assert_eq!(
+            counts_after.slot_records - counts_before.slot_records,
+            canonical_checks
+        );
+        assert_eq!(counts_after.slot_pages, counts_before.slot_pages);
         if let Some(expected_class) = expected_class {
+            assert_eq!(
+                canonical_checks, 0,
+                "reference admission must precede canonical writes"
+            );
             let error = result.unwrap_err();
             assert_eq!(error.classify(), expected_class);
             if expected_class == StoreFailure::Refused {

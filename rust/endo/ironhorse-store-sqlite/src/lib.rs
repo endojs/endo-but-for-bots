@@ -1668,6 +1668,10 @@ impl HeapStore for SqliteHeapStore {
         trial_map::indexed_slot_projections(self, page, slot_count)
     }
 
+    fn supports_indexed_slot_page_patches(&self) -> bool {
+        self.trial_maps
+    }
+
     fn read_slot_record(&self, index: u32) -> Result<Vec<u8>, StoreError> {
         self.require_trial_maps()?;
         trial_map::read_slot_record(self, index)
@@ -2489,6 +2493,7 @@ impl SqliteHeapStore {
             let admitted = verify(stored.as_ref())?;
             let (updates, retired) = admitted.trial_map_changes();
             let indexed_slots = admitted.indexed_slot_changes();
+            let patched_slot_pages = admitted.indexed_slot_page_patches();
             let mutable_seed = admitted.mutable_map_seed();
             let mutable_changes = admitted.mutable_map_changes();
             let mutable_retired = admitted.mutable_map_retirement();
@@ -2631,6 +2636,16 @@ impl SqliteHeapStore {
                 return Err(StoreError::Unsupported(
                     "indexed Map changes on legacy store",
                 ));
+            }
+            if !patched_slot_pages.is_empty() {
+                trial_map::patch_slot_pages(
+                    &tx,
+                    patched_slot_pages,
+                    indexed_slots.expect("verified patches carry slot records"),
+                    stored.as_ref().ok_or(StoreError::Empty)?.slot_count,
+                    batch.manifest.slot_count,
+                    diagnostics,
+                )?;
             }
             let pages = slot_page_count(batch.manifest.slot_count);
             let exts = chunk_extent_count(batch.manifest.chunk_len);

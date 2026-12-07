@@ -1967,7 +1967,7 @@ fn checkpoint_to_store_core(
     // shipped); a collection consumes and clears it.
     tracking
         .gen_dirty
-        .extend(batch.slot_pages.iter().map(|(p, _)| *p));
+        .extend(batch.page_edges.iter().map(|(p, _)| *p));
     // Did this commit land in the PINNED store — the one the machine's
     // faults read from — decided by address identity (borrow-free, see
     // [`LazyPin`])? A commit into an identical TWIN leaves the pin, and

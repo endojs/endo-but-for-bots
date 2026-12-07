@@ -1103,16 +1103,23 @@ fn check_batch_with_slot_projections(
         ]
     });
 
+    let slot_page_indices: Vec<_> = batch
+        .slot_pages
+        .iter()
+        .map(|(page, _)| *page)
+        .chain(
+            indexed
+                .into_iter()
+                .flat_map(|changes| changes.patched_pages.iter().copied()),
+        )
+        .collect();
+
     // Every traveling row inside the new geometry: a backend writes rows
     // by index, and one past the geometry would survive in the store
     // (the commit drops only rows past the new geometry's end, which is
     // exactly where such a row claims to be).
     for (kind, count, indices) in [
-        (
-            "slot page",
-            n_pages,
-            batch.slot_pages.iter().map(|(i, _)| *i).collect::<Vec<_>>(),
-        ),
+        ("slot page", n_pages, slot_page_indices.clone()),
         (
             "chunk extent",
             n_exts,
@@ -1134,8 +1141,12 @@ fn check_batch_with_slot_projections(
         }
     }
 
-    let batch_pages: std::collections::HashSet<u32> =
-        batch.slot_pages.iter().map(|(p, _)| *p).collect();
+    let batch_pages: std::collections::HashSet<u32> = slot_page_indices.iter().copied().collect();
+    if indexed.is_some() && batch_pages.len() != slot_page_indices.len() {
+        return Err(StoreError::Snapshot(SnapshotError::Corrupt(
+            "indexed slot pages overlap",
+        )));
+    }
     let batch_exts: std::collections::HashSet<u32> =
         batch.chunk_extents.iter().map(|(e, _)| *e).collect();
     let batch_frees: std::collections::HashSet<u32> =
@@ -1264,7 +1275,7 @@ fn check_batch_with_slot_projections(
     // debug builds keep it, and `validate_store_content` re-derives every
     // stored summary.
     if let Some(indexed) = indexed {
-        indexed.verify(batch)?;
+        indexed.verify(prior, batch)?;
     } else if cfg!(debug_assertions) {
         let rows_by_page: std::collections::HashMap<u32, &Vec<u8>> =
             batch.slot_pages.iter().map(|(p, b)| (*p, b)).collect();
@@ -1450,11 +1461,14 @@ pub struct IndexedSlotChange {
     pub index: u32,
     pub bytes: [u8; SLOT_RECORD_BYTES],
     pub targets: Vec<u32>,
+    /// Expected old canonical projection, for an existing record on a patched page.
+    pub previous_targets: Option<Vec<u32>>,
 }
 
 pub(crate) struct IndexedSlotChanges {
     changes: Vec<IndexedSlotChange>,
     summaries: Vec<(u32, Vec<u32>)>,
+    patched_pages: Vec<u32>,
 }
 
 impl IndexedSlotChanges {
@@ -1462,27 +1476,79 @@ impl IndexedSlotChanges {
         &self.changes
     }
 
-    fn verify(&self, batch: &CheckpointBatch) -> Result<(), StoreError> {
+    pub(crate) fn patched_pages(&self) -> &[u32] {
+        &self.patched_pages
+    }
+
+    fn verify(
+        &self,
+        prior: Option<&StoreManifest>,
+        batch: &CheckpointBatch,
+    ) -> Result<(), StoreError> {
         if self.summaries != batch.page_edges {
             return Err(StoreError::Snapshot(SnapshotError::Corrupt(
                 "indexed slot page summaries disagree with the batch",
             )));
         }
         let mut pages = batch.slot_pages.iter().peekable();
-        for change in &self.changes {
-            let page = change.index / SLOTS_PER_PAGE;
+        let mut patched = self.patched_pages.iter().copied().peekable();
+        let previous = prior.map_or(0, |manifest| manifest.slot_count);
+        if self
+            .changes
+            .windows(2)
+            .any(|pair| pair[0].index >= pair[1].index)
+        {
+            return Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                "indexed slot changes are out of order",
+            )));
+        }
+        for page_changes in self
+            .changes
+            .chunk_by(|a, b| a.index / SLOTS_PER_PAGE == b.index / SLOTS_PER_PAGE)
+        {
+            let page = page_changes[0].index / SLOTS_PER_PAGE;
+            let old_len = slot_page_len(previous, page);
+            let new_len = slot_page_len(batch.manifest.slot_count, page);
+            let sparse = patched.next_if_eq(&page).is_some();
+            if sparse && old_len == 0 {
+                return Err(StoreError::MissingRow("slot page patch baseline", page));
+            }
             while pages.peek().is_some_and(|(p, _)| *p < page) {
                 pages.next();
             }
-            let offset = (change.index % SLOTS_PER_PAGE) as usize * SLOT_RECORD_BYTES;
-            if !pages.peek().is_some_and(|(p, bytes)| {
-                *p == page && bytes.get(offset..offset + SLOT_RECORD_BYTES) == Some(&change.bytes)
-            }) {
-                return Err(StoreError::SummaryMismatch { page });
+            let mut appended = old_len;
+            for change in page_changes {
+                let offset = (change.index % SLOTS_PER_PAGE) as usize;
+                if offset >= new_len
+                    || (offset >= old_len && offset != appended)
+                    || change.previous_targets.is_some() != (sparse && offset < old_len)
+                {
+                    return Err(StoreError::MissingRow("slot record", change.index));
+                }
+                if offset >= old_len {
+                    appended += 1;
+                }
+                let position = offset * SLOT_RECORD_BYTES;
+                if (!sparse
+                    && !pages.peek().is_some_and(|(p, bytes)| {
+                        *p == page
+                            && bytes.get(position..position + SLOT_RECORD_BYTES)
+                                == Some(&change.bytes)
+                    }))
+                    || encoded_slot_targets(page, &change.bytes)? != change.targets
+                {
+                    return Err(StoreError::SummaryMismatch { page });
+                }
             }
-            if encoded_slot_targets(page, &change.bytes)? != change.targets {
-                return Err(StoreError::SummaryMismatch { page });
+            if sparse && appended < new_len {
+                return Err(StoreError::MissingRow(
+                    "slot record",
+                    page * SLOTS_PER_PAGE + appended as u32,
+                ));
             }
+        }
+        if let Some(page) = patched.next() {
+            return Err(StoreError::MissingRow("slot page patch", page));
         }
         Ok(())
     }
@@ -1503,9 +1569,9 @@ pub fn encoded_slot_targets(page: u32, bytes: &[u8]) -> Result<Vec<u32>, StoreEr
 type SlotPageRows = Vec<(u32, Vec<u8>)>;
 type SlotPageSummaries = Vec<(u32, Vec<u32>)>;
 
-/// Compose canonical page replacements from opaque committed bytes, updating
-/// the projection only at dirty indices. The resulting proof stays private
-/// to the engine. The checked commit pairs it with this committed baseline.
+/// Compose canonical replacements or sparse patches, updating edge projections
+/// at dirty indices. The checked commit pairs this private proof with its
+/// committed baseline.
 pub(crate) fn prepare_indexed_slot_pages(
     store: &dyn HeapStore,
     prior_count: u32,
@@ -1515,6 +1581,7 @@ pub(crate) fn prepare_indexed_slot_pages(
     let mut pages = Vec::new();
     let mut summaries = Vec::new();
     let mut changes = Vec::new();
+    let mut patched_pages = Vec::new();
     let mut dirty = dirty.peekable();
     let mut encoded = Vec::with_capacity(SLOT_RECORD_BYTES);
     while let Some(&(first, _)) = dirty.peek() {
@@ -1522,18 +1589,21 @@ pub(crate) fn prepare_indexed_slot_pages(
         let start = page * SLOTS_PER_PAGE;
         let new_len = slot_page_len(slot_count, page);
         let old_len = slot_page_len(prior_count, page);
+        let sparse = old_len != 0 && store.supports_indexed_slot_page_patches();
         let mut bytes = Vec::new();
         let mut projections = Vec::new();
         if old_len != 0 {
-            bytes = store.read_slot_page(page)?;
-            let expected = old_len * SLOT_RECORD_BYTES;
-            if bytes.len() != expected {
-                return Err(StoreError::RowLength {
-                    kind: "slot page",
-                    index: page,
-                    expected,
-                    found: bytes.len(),
-                });
+            if !sparse {
+                bytes = store.read_slot_page(page)?;
+                let expected = old_len * SLOT_RECORD_BYTES;
+                if bytes.len() != expected {
+                    return Err(StoreError::RowLength {
+                        kind: "slot page",
+                        index: page,
+                        expected,
+                        found: bytes.len(),
+                    });
+                }
             }
             let (prior_targets, prior_projections) =
                 store.indexed_slot_projections(page, old_len)?;
@@ -1547,7 +1617,11 @@ pub(crate) fn prepare_indexed_slot_pages(
             }
             projections = prior_projections;
         }
-        bytes.resize(new_len * SLOT_RECORD_BYTES, 0);
+        if sparse {
+            patched_pages.push(page);
+        } else {
+            bytes.resize(new_len * SLOT_RECORD_BYTES, 0);
+        }
         projections.resize_with(new_len, Vec::new);
         let mut appended = old_len;
         while let Some(&(index, _)) = dirty.peek() {
@@ -1559,21 +1633,31 @@ pub(crate) fn prepare_indexed_slot_pages(
             if offset >= new_len || (offset >= old_len && offset != appended) {
                 return Err(StoreError::MissingRow("slot record", index));
             }
-            let record = &mut bytes[offset * SLOT_RECORD_BYTES..(offset + 1) * SLOT_RECORD_BYTES];
+            let previous_targets =
+                (sparse && offset < old_len).then(|| projections[offset].clone());
             if offset >= old_len {
                 appended += 1;
-            } else if encoded_slot_targets(page, record)? != projections[offset] {
-                return Err(StoreError::SummaryMismatch { page });
             }
             encoded.clear();
             encode_slot(&slot, &mut encoded);
-            record.copy_from_slice(&encoded);
+            if !sparse {
+                let record =
+                    &mut bytes[offset * SLOT_RECORD_BYTES..(offset + 1) * SLOT_RECORD_BYTES];
+                if offset < old_len && encoded_slot_targets(page, record)? != projections[offset] {
+                    return Err(StoreError::SummaryMismatch { page });
+                }
+                record.copy_from_slice(&encoded);
+            }
             let targets = derive_page_edges(page, &[slot]);
             projections[offset] = targets.clone();
             changes.push(IndexedSlotChange {
                 index,
-                bytes: record.try_into().expect("canonical slot length"),
+                bytes: encoded
+                    .as_slice()
+                    .try_into()
+                    .expect("canonical slot length"),
                 targets,
+                previous_targets,
             });
         }
         if appended < new_len {
@@ -1582,13 +1666,19 @@ pub(crate) fn prepare_indexed_slot_pages(
                 start + appended as u32,
             ));
         }
-        pages.push((page, bytes));
+        if !sparse {
+            pages.push((page, bytes));
+        }
         summaries.push((page, union_slot_projections(&projections)));
     }
     Ok((
         pages,
         summaries.clone(),
-        IndexedSlotChanges { changes, summaries },
+        IndexedSlotChanges {
+            changes,
+            summaries,
+            patched_pages,
+        },
     ))
 }
 
@@ -1656,7 +1746,7 @@ pub struct VerifiedCommit<'a> {
     batch: &'a CheckpointBatch,
     maps: &'a [ironhorse_vm::trial_map::TrialMapUpdate],
     retired: &'a [u32],
-    slots: Option<&'a [IndexedSlotChange]>,
+    slots: Option<&'a IndexedSlotChanges>,
     mutable_seed: Option<&'a MutableMapSeed>,
     mutable_maps: &'a [mutable_map::Delta],
     mutable_retired: Option<mutable_map::Header>,
@@ -1696,7 +1786,12 @@ impl<'a> VerifiedCommit<'a> {
     /// Sparse indexed writes. Ordinary commits may derive the complete index
     /// rows from the canonical page replacements.
     pub fn indexed_slot_changes(&self) -> Option<&'a [IndexedSlotChange]> {
-        self.slots
+        self.slots.map(IndexedSlotChanges::records)
+    }
+
+    /// Existing canonical pages that the backend must patch using the indexed changes.
+    pub fn indexed_slot_page_patches(&self) -> &'a [u32] {
+        self.slots.map_or(&[], IndexedSlotChanges::patched_pages)
     }
 
     /// Consume admission, yielding the immutable batch.
@@ -1794,7 +1889,7 @@ pub(crate) fn commit_indexed(
             batch,
             maps,
             retired,
-            slots: Some(&slots.changes),
+            slots: Some(slots),
             mutable_seed: None,
             mutable_maps: &[],
             mutable_retired: None,
@@ -1880,7 +1975,7 @@ pub(crate) fn commit_mutable_with_retirement(
             batch,
             maps: &[],
             retired: &[],
-            slots: slots.map(|slots| slots.changes.as_slice()),
+            slots,
             mutable_seed: seed,
             mutable_maps: maps,
             mutable_retired: retired,
@@ -2117,6 +2212,12 @@ pub trait HeapStore {
         _slot_count: usize,
     ) -> Result<(Vec<u32>, Vec<Vec<u32>>), StoreError> {
         Err(StoreError::Unsupported("indexed slot projections"))
+    }
+
+    /// This backend can update existing canonical slot pages from admitted
+    /// sparse changes and verify each touched prior record inside the commit.
+    fn supports_indexed_slot_page_patches(&self) -> bool {
+        false
     }
 
     fn read_slot_record(&self, _index: u32) -> Result<Vec<u8>, StoreError> {
@@ -4706,8 +4807,10 @@ mod tests {
                 index: page * SLOTS_PER_PAGE,
                 bytes,
                 targets: encoded_slot_targets(*page, &bytes).unwrap(),
+                previous_targets: None,
             }],
             summaries: batch.page_edges.clone(),
+            patched_pages: Vec::new(),
         };
         assert_eq!(
             check_batch_with_slot_projections(None, &batch, Some(&changes)),

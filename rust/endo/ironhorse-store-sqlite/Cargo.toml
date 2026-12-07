@@ -18,7 +18,7 @@ name = "ih_aot_rooted_restart"
 required-features = ["ironhorse-vm/consensus", "ironhorse-vm/native-view-harden"]
 
 [dependencies]
-rusqlite = { version = "0.31", features = ["bundled"] }
+rusqlite = { version = "0.31", features = ["blob", "bundled"] }
 ironhorse-snapshot = { path = "../../engine/ironhorse-snapshot" }
 ironhorse-vm = { path = "../../engine/ironhorse-vm" }
 
