@@ -57,8 +57,8 @@ built-ins/Temporal/PlainDateTime/prototype/withPlainTime/name.js sloppy skip:ora
 built-ins/Temporal/PlainDateTime/prototype/withPlainTime/name.js strict skip:oracle-host-missing-global:Temporal
 built-ins/Temporal/PlainDateTime/prototype/withPlainTime/no-argument-default-to-midnight.js sloppy skip:oracle-host-missing-global:Temporal
 built-ins/Temporal/PlainDateTime/prototype/withPlainTime/no-argument-default-to-midnight.js strict skip:oracle-host-missing-global:Temporal
-built-ins/Temporal/PlainDateTime/prototype/withPlainTime/not-a-constructor.js sloppy fail:"abort-value-differs: oracle=\"Test262Error: Calling as constructor Expected a TypeError but got a ReferenceError\" ironhorse=\"Test262Error: isConstructor invoked with a non-function value\""
-built-ins/Temporal/PlainDateTime/prototype/withPlainTime/not-a-constructor.js strict fail:"abort-value-differs: oracle=\"Test262Error: Calling as constructor Expected a TypeError but got a ReferenceError\" ironhorse=\"Test262Error: isConstructor invoked with a non-function value\""
+built-ins/Temporal/PlainDateTime/prototype/withPlainTime/not-a-constructor.js sloppy skip:oracle-host-missing-global:Temporal
+built-ins/Temporal/PlainDateTime/prototype/withPlainTime/not-a-constructor.js strict skip:oracle-host-missing-global:Temporal
 built-ins/Temporal/PlainDateTime/prototype/withPlainTime/order-of-operations.js sloppy skip:oracle-host-missing-global:Temporal
 built-ins/Temporal/PlainDateTime/prototype/withPlainTime/order-of-operations.js strict skip:oracle-host-missing-global:Temporal
 built-ins/Temporal/PlainDateTime/prototype/withPlainTime/plaintime-propertybag-no-time-units.js sloppy skip:oracle-host-missing-global:Temporal

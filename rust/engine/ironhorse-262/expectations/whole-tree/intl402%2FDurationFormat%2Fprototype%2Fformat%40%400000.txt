@@ -47,8 +47,8 @@ intl402/DurationFormat/prototype/format/negative-durationstyle-narrow-en.js slop
 intl402/DurationFormat/prototype/format/negative-durationstyle-narrow-en.js strict skip:oracle-host-missing-global:Intl
 intl402/DurationFormat/prototype/format/negative-zero.js sloppy skip:oracle-host-missing-global:Intl
 intl402/DurationFormat/prototype/format/negative-zero.js strict skip:oracle-host-missing-global:Intl
-intl402/DurationFormat/prototype/format/not-a-constructor.js sloppy fail:"abort-value-differs: oracle=\"Test262Error: Calling as constructor Expected a TypeError but got a ReferenceError\" ironhorse=\"TypeError: cannot coerce undefined to object\""
-intl402/DurationFormat/prototype/format/not-a-constructor.js strict fail:"abort-value-differs: oracle=\"Test262Error: Calling as constructor Expected a TypeError but got a ReferenceError\" ironhorse=\"TypeError: cannot coerce undefined to object\""
+intl402/DurationFormat/prototype/format/not-a-constructor.js sloppy skip:oracle-host-missing-global:Intl
+intl402/DurationFormat/prototype/format/not-a-constructor.js strict skip:oracle-host-missing-global:Intl
 intl402/DurationFormat/prototype/format/numeric-hour-with-zero-minutes-and-non-zero-seconds-with-auto-display-and-zero-fractional.js sloppy skip:oracle-host-missing-global:Intl
 intl402/DurationFormat/prototype/format/numeric-hour-with-zero-minutes-and-non-zero-seconds-with-auto-display-and-zero-fractional.js strict skip:oracle-host-missing-global:Intl
 intl402/DurationFormat/prototype/format/numeric-hour-with-zero-minutes-and-non-zero-seconds-with-auto-display.js sloppy skip:oracle-host-missing-global:Intl
