@@ -283,7 +283,7 @@ fn inventory(tokens: &[Token]) -> (BTreeSet<String>, BTreeMap<String, usize>) {
 }
 fn inventory_in(
     tokens: &[Token],
-    section_module: bool,
+    has_corrupt_wrapper: bool,
 ) -> (BTreeSet<String>, BTreeMap<String, usize>) {
     let mut names = BTreeSet::new();
     let mut forwarded = BTreeMap::new();
@@ -301,7 +301,7 @@ fn inventory_in(
         ]
         .iter()
         .any(|w| word(&tokens[i], w))
-            || (section_module && word(&tokens[i], "corrupt"));
+            || (has_corrupt_wrapper && word(&tokens[i], "corrupt"));
         let cursor = i >= 3 && tokens[i - 3..=i] == lex("Cursor::new");
         assert!(
             !direct || tokens[i + 1] == Token::Punct('('),
@@ -474,13 +474,16 @@ fn every_named_corruption_is_asserted_or_explicitly_allowlisted() {
         };
         let (found, forwarded) = inventory_in(
             &production,
-            path.file_name().unwrap() == "store_sections.rs",
+            matches!(
+                path.file_name().and_then(|name| name.to_str()),
+                Some("store_sections.rs" | "publication.rs"),
+            ),
         );
         let expected: &[(&str, &str, usize)] = match path.file_name().unwrap().to_str().unwrap() {
             "image.rs" => &[("Corrupt", "self.what", 7), ("Corrupt", "what", 2)],
             "store.rs" => &[("Corrupt", "name", 2)],
             "snapshot_roster.rs" => &[("Corrupt", "name", 2)],
-            "store_sections.rs" => &[("Corrupt", "message", 1)],
+            "machine.rs" | "publication.rs" | "store_sections.rs" => &[("Corrupt", "message", 1)],
             "store_file.rs" => &[
                 ("Corrupt", "what", 1),
                 ("file_corrupt", "what", 4),

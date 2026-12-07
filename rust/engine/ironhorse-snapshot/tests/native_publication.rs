@@ -6,8 +6,8 @@ use ironhorse_snapshot::machine::{
     resume_from_store, resume_publication_from_store,
 };
 use ironhorse_snapshot::publication::{Effect, PublicationRequest, Reconciliation};
-use ironhorse_snapshot::store::{HeapStore, MemoryStore, StoreError};
-use ironhorse_snapshot::Signature;
+use ironhorse_snapshot::store::{CommitToken, HeapStore, MemoryStore, StoreError};
+use ironhorse_snapshot::{Signature, SnapshotError};
 use ironhorse_vm::Interp;
 
 const PROFILE: [u8; 32] = [7; 32];
@@ -27,6 +27,18 @@ fn publication_binds_heap_frontier_proof_and_pending_batches() {
     .unwrap();
     let seed = store.read_publication(PROFILE).unwrap();
     assert_eq!(seed.frontier, 0);
+    assert_eq!(
+        seed.check_heap(CommitToken::ZERO).unwrap_err(),
+        StoreError::Snapshot(SnapshotError::Corrupt(
+            "native publication head differs from heap"
+        ))
+    );
+    assert_eq!(
+        seed.check_checkpoint(seed.head.heap, 1).unwrap_err(),
+        StoreError::Snapshot(SnapshotError::Corrupt(
+            "native publication frontier differs from heap crank count"
+        ))
+    );
     assert_eq!(seed.transaction, b"cursor:0");
     assert!(seed.last_proof.is_none());
     assert!(seed.pending.is_empty());
@@ -55,7 +67,12 @@ fn publication_binds_heap_frontier_proof_and_pending_batches() {
     assert_eq!(seed.reconcile(&request, false), Reconciliation::Unresolved);
     assert_eq!(seed.reconcile(&request, true), Reconciliation::Absent);
     let mismatch = checkpoint_publication_to_store(&mut session, &signature, &mut store, &request);
-    assert!(matches!(mismatch, Err(StoreError::BatchRejected(_))));
+    assert_eq!(
+        mismatch.unwrap_err(),
+        StoreError::BatchRejected(Box::new(StoreError::Snapshot(SnapshotError::Corrupt(
+            "native publication frontier differs from checkpoint crank count"
+        ))))
+    );
     assert_eq!(store.read_publication(PROFILE).unwrap(), seed);
     session.set_cranks(2);
     checkpoint_publication_to_store(&mut session, &signature, &mut store, &request).unwrap();
