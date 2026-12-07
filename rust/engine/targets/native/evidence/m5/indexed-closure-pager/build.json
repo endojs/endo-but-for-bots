@@ -1,0 +1,575 @@
+{
+  "base": "541abc303d96f09ea3c7446183e76305d7b62ae9",
+  "buildLogs": {
+    "control.build.log": "48834c853ae1cd57fa137026219c46fe1cee3e92e48c305552197d1cb6a2b172",
+    "control.cargo.jsonl": "5f5559dff925be861acd3f5a34b6887d860bf0cb378a7153ef396648025767c3",
+    "observed.build.log": "47b79f0b3388a7012b5ac7df2052802c434605243fdfd717f956cbe59322a708",
+    "observed.cargo.jsonl": "dceb12f6092629d7c6e294848a0b93a4dbd40810e2e1ed61b78d5d8751dc5a5c",
+    "producer.build.log": "7737c034b10db5d8035c37dbf6ebac41600d2ad2fe45b7bd12cd02f53d401034",
+    "producer.cargo.jsonl": "2de3cb8ea61905f705c1c219e11861eda701fc321be1d18141364620b36d8032"
+  },
+  "cargo": [
+    "cargo 1.91.1 (ea2d97820 2025-10-10)",
+    "release: 1.91.1",
+    "commit-hash: ea2d97820c16195b0ca3fadb4319fe512c199a43",
+    "commit-date: 2025-10-10",
+    "host: aarch64-apple-darwin",
+    "libgit2: 1.9.1 (sys:0.20.2 vendored)",
+    "libcurl: 8.7.1 (sys:0.4.83+curl-8.15.0 system ssl:(SecureTransport) LibreSSL/3.3.6)",
+    "ssl: OpenSSL 3.5.2 5 Aug 2025",
+    "os: Mac OS 26.6.2 [64-bit]"
+  ],
+  "cc": [
+    "Apple clang version 21.0.0 (clang-2100.3.34.2)",
+    "Target: arm64-apple-darwin25.6.0",
+    "Thread model: posix",
+    "InstalledDir: /Library/Developer/CommandLineTools/usr/bin"
+  ],
+  "commands": {
+    "consumer": [
+      "cargo",
+      "+1.91.1",
+      "build",
+      "--release",
+      "--offline",
+      "--locked",
+      "--no-default-features",
+      "--message-format=json-render-diagnostics",
+      "-p",
+      "ironhorse-store-sqlite",
+      "--bin",
+      "ih_aot_combined_restart",
+      "--features=ironhorse-vm/consensus,ironhorse-vm/native-view-harden"
+    ],
+    "producer": [
+      "cargo",
+      "+1.91.1",
+      "build",
+      "--release",
+      "--offline",
+      "--locked",
+      "--no-default-features",
+      "--message-format=json-render-diagnostics",
+      "-p",
+      "ironhorse-runtime",
+      "--bin",
+      "ih_aot_rooted_compile"
+    ]
+  },
+  "consumerFeatures": {
+    "ahash@0.8.12": [
+      []
+    ],
+    "bitflags@2.11.0": [
+      []
+    ],
+    "cc@1.2.60": [
+      []
+    ],
+    "cfg-if@1.0.4": [
+      []
+    ],
+    "core_maths@0.1.1": [
+      []
+    ],
+    "displaydoc@0.2.5": [
+      []
+    ],
+    "fallible-iterator@0.3.0": [
+      [
+        "alloc",
+        "default"
+      ]
+    ],
+    "fallible-streaming-iterator@0.1.9": [
+      []
+    ],
+    "find-msvc-tools@0.1.9": [
+      []
+    ],
+    "hashbrown@0.14.5": [
+      [
+        "ahash",
+        "inline-more"
+      ]
+    ],
+    "hashlink@0.9.1": [
+      []
+    ],
+    "icu_collections@2.2.0": [
+      []
+    ],
+    "icu_locale@2.2.0": [
+      [
+        "compiled_data"
+      ]
+    ],
+    "icu_locale_core@2.2.0": [
+      [
+        "alloc",
+        "zerovec"
+      ]
+    ],
+    "icu_locale_data@2.2.0": [
+      []
+    ],
+    "icu_normalizer@2.2.0": [
+      [
+        "compiled_data",
+        "default",
+        "utf16_iter",
+        "utf8_iter"
+      ]
+    ],
+    "icu_normalizer_data@2.2.0": [
+      []
+    ],
+    "icu_provider@2.2.0": [
+      [
+        "alloc",
+        "baked"
+      ]
+    ],
+    "icu_segmenter@2.2.0": [
+      [
+        "auto",
+        "compiled_data",
+        "default",
+        "lstm"
+      ]
+    ],
+    "icu_segmenter_data@2.2.0": [
+      []
+    ],
+    "ironhorse-meter@0.0.2": [
+      [
+        "native-view-harden"
+      ]
+    ],
+    "ironhorse-regexp@0.0.2": [
+      []
+    ],
+    "ironhorse-snapshot@0.0.2": [
+      []
+    ],
+    "ironhorse-store-sqlite@0.1.0": [
+      []
+    ],
+    "ironhorse-text@0.0.2": [
+      []
+    ],
+    "ironhorse-unicode@0.0.2": [
+      []
+    ],
+    "ironhorse-vm@0.0.2": [
+      [
+        "consensus",
+        "default",
+        "deterministic-math",
+        "native-view-harden"
+      ]
+    ],
+    "libm@0.2.16": [
+      [
+        "arch",
+        "default",
+        "force-soft-floats"
+      ]
+    ],
+    "libsqlite3-sys@0.28.0": [
+      [
+        "bundled",
+        "bundled_bindings",
+        "cc",
+        "default",
+        "min_sqlite_version_3_14_0",
+        "pkg-config",
+        "vcpkg"
+      ]
+    ],
+    "litemap@0.8.2": [
+      [
+        "alloc"
+      ]
+    ],
+    "once_cell@1.21.4": [
+      [
+        "alloc",
+        "race"
+      ]
+    ],
+    "pkg-config@0.3.33": [
+      []
+    ],
+    "potential_utf@0.1.5": [
+      [
+        "alloc",
+        "writeable",
+        "zerovec"
+      ]
+    ],
+    "proc-macro2@1.0.106": [
+      [
+        "default",
+        "proc-macro"
+      ]
+    ],
+    "quote@1.0.45": [
+      [
+        "default",
+        "proc-macro"
+      ]
+    ],
+    "rusqlite@0.31.0": [
+      [
+        "blob",
+        "bundled",
+        "modern_sqlite"
+      ]
+    ],
+    "shlex@1.3.0": [
+      [
+        "default",
+        "std"
+      ]
+    ],
+    "smallvec@1.15.1": [
+      []
+    ],
+    "stable_deref_trait@1.2.1": [
+      [
+        "alloc"
+      ]
+    ],
+    "syn@2.0.117": [
+      [
+        "clone-impls",
+        "default",
+        "derive",
+        "extra-traits",
+        "fold",
+        "parsing",
+        "printing",
+        "proc-macro",
+        "visit"
+      ]
+    ],
+    "synstructure@0.13.2": [
+      [
+        "default",
+        "proc-macro"
+      ]
+    ],
+    "tinystr@0.8.3": [
+      [
+        "alloc",
+        "zerovec"
+      ]
+    ],
+    "unicode-ident@1.0.24": [
+      []
+    ],
+    "utf16_iter@1.0.5": [
+      []
+    ],
+    "utf8_iter@1.0.4": [
+      []
+    ],
+    "vcpkg@0.2.15": [
+      []
+    ],
+    "version_check@0.9.5": [
+      []
+    ],
+    "write16@1.0.0": [
+      [
+        "alloc"
+      ]
+    ],
+    "writeable@0.6.3": [
+      [
+        "alloc"
+      ]
+    ],
+    "yoke-derive@0.8.2": [
+      []
+    ],
+    "yoke@0.8.3": [
+      [
+        "alloc",
+        "derive",
+        "zerofrom"
+      ]
+    ],
+    "zerocopy@0.8.48": [
+      [
+        "simd"
+      ]
+    ],
+    "zerofrom-derive@0.1.7": [
+      []
+    ],
+    "zerofrom@0.1.8": [
+      [
+        "alloc",
+        "derive"
+      ]
+    ],
+    "zerotrie@0.2.4": [
+      [
+        "alloc"
+      ]
+    ],
+    "zerovec-derive@0.11.3": [
+      []
+    ],
+    "zerovec@0.11.6": [
+      [
+        "alloc",
+        "derive",
+        "yoke"
+      ]
+    ]
+  },
+  "consumerProfile": {
+    "debug_assertions": false,
+    "debuginfo": 0,
+    "opt_level": "3",
+    "overflow_checks": true,
+    "test": false
+  },
+  "executables": {
+    "consumer-control": "ee5e13a7b5acbd49b61622a3eda0cec8cf3e7d64f73199eaa4ee7773edbda3e3",
+    "consumer-observed": "eddbf11381178da2d723708d7947c3b2aa4e9dc0d46454a99d8a75246bfebf14",
+    "ih_aot_rooted_compile": "6e736e17510d8394f57e560659b429d38cf9bc66d5432c215c13437bcc4992bc"
+  },
+  "inputs": {
+    "Cargo.lock": "6c79c33e33b4933544224b9e3002e3a5140ce30c5aecd1c50aedbb7644919082",
+    "rust/endo/ironhorse-store-sqlite/src/bin/ih_aot_combined_restart/closure.rs": "69453270227672f018a89266f40caa592e16aced9c7d040db8caf9206e5555b3",
+    "rust/engine/Cargo.lock": "6dd54255c825c714ea7854a65a8c672ec88ec60087b58a79ba8d499633a66b09",
+    "rust/engine/targets/native/fixtures/native-aot-indexed-closure-objects/run.py": "b743a0ce8ceaa3c6530f4f58503154ac1ea45ba697d699f1af735ae841236b0b",
+    "rust/engine/targets/native/fixtures/native-aot-indexed-closure-objects/store_shape.py": "975fedb12ccaedca9833c97eabd336f5e16d3434424195b8706ef9e700e73813",
+    "rust/engine/targets/native/map/pager/cc.py": "131e3160f1e7d800780083e84e7baa7f1b9442f195b56b5c39d6de671503438a",
+    "rust/engine/targets/native/map/pager/probe.c": "d46209e57e36138fefaad9349e11cf58ef991bebadf9cb4e4ff4a3a72a6b960c"
+  },
+  "moddable": "23b4d6b0a65f35209d9118c4c13c6c9b3e68784d",
+  "observations": "99a3656126d7f2905d9c004894cb9fd8bddac9ef0eabed1f8cba956f006aa68a",
+  "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+  "producerFeatures": {
+    "core_maths@0.1.1": [
+      []
+    ],
+    "displaydoc@0.2.5": [
+      []
+    ],
+    "icu_collections@2.2.0": [
+      []
+    ],
+    "icu_locale@2.2.0": [
+      [
+        "compiled_data"
+      ]
+    ],
+    "icu_locale_core@2.2.0": [
+      [
+        "alloc",
+        "zerovec"
+      ]
+    ],
+    "icu_locale_data@2.2.0": [
+      []
+    ],
+    "icu_normalizer@2.2.0": [
+      [
+        "compiled_data",
+        "default",
+        "utf16_iter",
+        "utf8_iter"
+      ]
+    ],
+    "icu_normalizer_data@2.2.0": [
+      []
+    ],
+    "icu_provider@2.2.0": [
+      [
+        "alloc",
+        "baked"
+      ]
+    ],
+    "icu_segmenter@2.2.0": [
+      [
+        "auto",
+        "compiled_data",
+        "default",
+        "lstm"
+      ]
+    ],
+    "icu_segmenter_data@2.2.0": [
+      []
+    ],
+    "ironhorse-compile@0.0.2": [
+      []
+    ],
+    "ironhorse-meter@0.0.2": [
+      []
+    ],
+    "ironhorse-regexp@0.0.2": [
+      []
+    ],
+    "ironhorse-runtime@0.0.2": [
+      []
+    ],
+    "ironhorse-text@0.0.2": [
+      []
+    ],
+    "ironhorse-unicode@0.0.2": [
+      []
+    ],
+    "ironhorse-vm@0.0.2": [
+      [
+        "default"
+      ]
+    ],
+    "libm@0.2.16": [
+      [
+        "arch",
+        "default"
+      ]
+    ],
+    "litemap@0.8.2": [
+      [
+        "alloc"
+      ]
+    ],
+    "potential_utf@0.1.5": [
+      [
+        "alloc",
+        "writeable",
+        "zerovec"
+      ]
+    ],
+    "proc-macro2@1.0.106": [
+      [
+        "default",
+        "proc-macro"
+      ]
+    ],
+    "quote@1.0.45": [
+      [
+        "default",
+        "proc-macro"
+      ]
+    ],
+    "smallvec@1.15.1": [
+      []
+    ],
+    "stable_deref_trait@1.2.1": [
+      [
+        "alloc"
+      ]
+    ],
+    "syn@2.0.117": [
+      [
+        "clone-impls",
+        "default",
+        "derive",
+        "extra-traits",
+        "fold",
+        "parsing",
+        "printing",
+        "proc-macro",
+        "visit"
+      ]
+    ],
+    "synstructure@0.13.2": [
+      [
+        "default",
+        "proc-macro"
+      ]
+    ],
+    "tinystr@0.8.3": [
+      [
+        "alloc",
+        "zerovec"
+      ]
+    ],
+    "unicode-ident@1.0.24": [
+      []
+    ],
+    "utf16_iter@1.0.5": [
+      []
+    ],
+    "utf8_iter@1.0.4": [
+      []
+    ],
+    "write16@1.0.0": [
+      [
+        "alloc"
+      ]
+    ],
+    "writeable@0.6.3": [
+      [
+        "alloc"
+      ]
+    ],
+    "yoke-derive@0.8.2": [
+      []
+    ],
+    "yoke@0.8.3": [
+      [
+        "alloc",
+        "derive",
+        "zerofrom"
+      ]
+    ],
+    "zerofrom-derive@0.1.7": [
+      []
+    ],
+    "zerofrom@0.1.8": [
+      [
+        "alloc",
+        "derive"
+      ]
+    ],
+    "zerotrie@0.2.4": [
+      [
+        "alloc"
+      ]
+    ],
+    "zerovec-derive@0.11.3": [
+      []
+    ],
+    "zerovec@0.11.6": [
+      [
+        "alloc",
+        "derive",
+        "yoke"
+      ]
+    ]
+  },
+  "producerProfile": {
+    "debug_assertions": false,
+    "debuginfo": 0,
+    "opt_level": "3",
+    "overflow_checks": true,
+    "test": false
+  },
+  "runner": "38bf23ac6da3b896d9459092b0eefc8aa3007e975e94a17c9ab4b9ed1d46287f",
+  "rustc": [
+    "rustc 1.91.1 (ed61e7d7e 2025-11-07)",
+    "binary: rustc",
+    "commit-hash: ed61e7d7e242494fb7057f2657300d9e77bb4fcb",
+    "commit-date: 2025-11-07",
+    "host: aarch64-apple-darwin",
+    "release: 1.91.1",
+    "LLVM version: 21.1.2"
+  ],
+  "sourcePreparation": "git archive of Cargo.toml, Cargo.lock, rust-toolchain.toml and rust at base",
+  "sqlite": {
+    "amalgamation": "7956a38f236a6be6c0bb30c96ba4f85f19e5a69f6beb6d2c62c9d246972a6775",
+    "observedAmalgamation": "2f94a3203585eba78dbff29355fcff3e26d495e40e6c020471af59c154610f14",
+    "sourceId": "2024-01-15 17:01:13 1066602b2b1976fe58b5150777cced894af17c803e068f5918390d6915b46e1d",
+    "version": "3.45.0"
+  },
+  "tree": "6b426477c00c0230fe8aafd5a1d8e5720e96e32d"
+}

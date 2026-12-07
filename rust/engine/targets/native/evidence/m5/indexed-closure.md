@@ -47,8 +47,10 @@ The guest point loaded one selected Map row at both sizes. Publication originall
 old canonical slot pages to apply its dirty records. This fetched bytes belonging to
 unrelated objects in those pages. The two-page regression bound comes from the two
 measured wakes at both sizes. The [sparse publication result](#sparse-publication-result)
-records the replacement and its zero unrelated filler body reads. Logical store observations begin when the SQLite handle opens successfully.
-Physical pager traffic, WAL operations and device reads need separate measurement.
+records the replacement and its zero unrelated filler body reads.
+Logical store observations begin when the SQLite handle opens successfully.
+The [paired pager trial](indexed-closure-pager/README.md) separately measures native SQLite
+pager counters and VFS requests at both populations.
 
 ### Temporary arrays change the wake cost
 
