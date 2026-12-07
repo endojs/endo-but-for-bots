@@ -364,6 +364,117 @@
       "package": "ironhorse-vm",
       "source": "rust/engine/ironhorse-vm/tests/native_delivery.rs",
       "suite": "native_delivery"
+    },
+    "consumer_transaction_crash": {
+      "case": "consumer_transaction_crash",
+      "source": "rust/endo/tests/ironhorse_delivery_boundaries.rs",
+      "suite": "ironhorse_delivery_boundaries",
+      "package": "endo",
+      "features": [
+        "publication-test-hooks"
+      ],
+      "manifest": "Cargo.toml",
+      "lock": "Cargo.lock",
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery/boundary.rs"
+      ]
+    },
+    "consumer_split_publication_crash": {
+      "case": "consumer_split_publication_crash",
+      "source": "rust/endo/tests/ironhorse_delivery_boundaries.rs",
+      "suite": "ironhorse_delivery_boundaries",
+      "package": "endo",
+      "features": [
+        "publication-test-hooks"
+      ],
+      "manifest": "Cargo.toml",
+      "lock": "Cargo.lock",
+      "helpers": [
+        "rust/endo/tests/ironhorse_delivery/boundary.rs"
+      ]
+    },
+    "reject_commit_proof_with_missing_batch": {
+      "case": "reject_commit_proof_with_missing_batch",
+      "source": "rust/endo/tests/ironhorse_delivery_boundaries.rs",
+      "suite": "ironhorse_delivery_boundaries",
+      "package": "endo",
+      "features": [],
+      "manifest": "Cargo.toml",
+      "lock": "Cargo.lock"
+    },
+    "unexpected_batch_at_the_selected_revision_keeps_attempt_unresolved": {
+      "case": "unexpected_batch_at_the_selected_revision_keeps_attempt_unresolved",
+      "source": "rust/endo/tests/ironhorse_delivery_boundaries.rs",
+      "suite": "ironhorse_delivery_boundaries",
+      "package": "endo",
+      "features": [],
+      "manifest": "Cargo.toml",
+      "lock": "Cargo.lock"
+    },
+    "process_exits_after_sqlite_commit_before_delivery_adapter_reply": {
+      "case": "process_exits_after_sqlite_commit_before_delivery_adapter_reply",
+      "source": "rust/endo/tests/ironhorse_delivery_boundaries.rs",
+      "suite": "ironhorse_delivery_boundaries",
+      "package": "endo",
+      "features": [],
+      "manifest": "Cargo.toml",
+      "lock": "Cargo.lock"
+    },
+    "sqlite_late_failure_then_lost_publication_and_disposition_replies": {
+      "case": "sqlite_late_failure_then_lost_publication_and_disposition_replies",
+      "source": "rust/endo/tests/ironhorse_delivery_boundaries.rs",
+      "suite": "ironhorse_delivery_boundaries",
+      "package": "endo",
+      "features": [],
+      "manifest": "Cargo.toml",
+      "lock": "Cargo.lock"
+    },
+    "sqlite_silent_publication_reconciles_without_retiring_an_older_batch": {
+      "case": "sqlite_silent_publication_reconciles_without_retiring_an_older_batch",
+      "source": "rust/endo/tests/ironhorse_delivery_boundaries.rs",
+      "suite": "ironhorse_delivery_boundaries",
+      "package": "endo",
+      "features": [],
+      "manifest": "Cargo.toml",
+      "lock": "Cargo.lock"
+    },
+    "a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation": {
+      "case": "a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation",
+      "source": "rust/endo/tests/ironhorse_delivery_recovery.rs",
+      "suite": "ironhorse_delivery_recovery",
+      "package": "endo",
+      "features": [],
+      "manifest": "Cargo.toml",
+      "lock": "Cargo.lock"
+    },
+    "recovery_read_failure_preserves_both_causes": {
+      "case": "recovery_read_failure_preserves_both_causes",
+      "source": "rust/endo/tests/ironhorse_delivery_recovery.rs",
+      "suite": "ironhorse_delivery_recovery",
+      "package": "endo",
+      "features": [],
+      "manifest": "Cargo.toml",
+      "lock": "Cargo.lock"
+    },
+    "interruption_and_restore_failures": {
+      "case": "interruption_and_restore_failures",
+      "source": "rust/endo/tests/ironhorse_delivery_recovery.rs",
+      "suite": "ironhorse_delivery_recovery",
+      "package": "endo",
+      "features": [],
+      "manifest": "Cargo.toml",
+      "lock": "Cargo.lock"
+    },
+    "ironhorse_delivery::tests::publication_host_reserve_refusal_keeps_the_staged_prefix": {
+      "case": "ironhorse_delivery::tests::publication_host_reserve_refusal_keeps_the_staged_prefix",
+      "features": [],
+      "kind": "lib",
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/src/ironhorse_delivery.rs",
+      "suite": "endo",
+      "target_source": "rust/endo/src/lib.rs"
     }
   },
   "id": "native-delivery",
@@ -460,7 +571,10 @@
         "harden_with_prefix",
         "ironhorse_delivery::tests::replay_detects_a_changed_receipt_or_effect",
         "slot_exhaustion_uses_the_slot_limit_and_bypasses_guest_handlers",
-        "native_relink_slot_refusal_is_admission_before_guest_execution"
+        "native_relink_slot_refusal_is_admission_before_guest_execution",
+        "a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation",
+        "recovery_read_failure_preserves_both_causes",
+        "interruption_and_restore_failures"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -470,7 +584,9 @@
         "prefix_rollback",
         "jobs_and_effects",
         "recovery_capacity",
-        "periodic_and_recovery_dispatch_checks_start_at_the_current_delivery"
+        "periodic_and_recovery_dispatch_checks_start_at_the_current_delivery",
+        "a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation",
+        "ironhorse_delivery::tests::publication_host_reserve_refusal_keeps_the_staged_prefix"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -485,7 +601,8 @@
         "harden_with_prefix",
         "byte_quota_and_fuel_both_refuse_before_copy",
         "fuel_interrupts_regexp_work_before_the_match_completes",
-        "periodic_and_recovery_dispatch_checks_start_at_the_current_delivery"
+        "periodic_and_recovery_dispatch_checks_start_at_the_current_delivery",
+        "interruption_and_restore_failures"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -498,7 +615,12 @@
         "publication::tests::publication_crash_before_and_after_commit",
         "publication::tests::publication_faults_and_disposition",
         "interruptions_discard_the_group",
-        "harden_with_prefix"
+        "harden_with_prefix",
+        "consumer_transaction_crash",
+        "consumer_split_publication_crash",
+        "process_exits_after_sqlite_commit_before_delivery_adapter_reply",
+        "sqlite_late_failure_then_lost_publication_and_disposition_replies",
+        "ironhorse_delivery::tests::publication_host_reserve_refusal_keeps_the_staged_prefix"
       ],
       "node": "native-publication",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -509,7 +631,13 @@
         "disposition",
         "publication_binds_heap_frontier_proof_and_pending_batches",
         "publication::tests::publication_faults_and_disposition",
-        "ambiguous_submission"
+        "ambiguous_submission",
+        "consumer_transaction_crash",
+        "consumer_split_publication_crash",
+        "reject_commit_proof_with_missing_batch",
+        "unexpected_batch_at_the_selected_revision_keeps_attempt_unresolved",
+        "sqlite_late_failure_then_lost_publication_and_disposition_replies",
+        "sqlite_silent_publication_reconciles_without_retiring_an_older_batch"
       ],
       "node": "native-publication",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -521,7 +649,14 @@
         "publication_binds_heap_frontier_proof_and_pending_batches",
         "publication::tests::publication_crash_before_and_after_commit",
         "publication::tests::publication_faults_and_disposition",
-        "ambiguous_submission"
+        "ambiguous_submission",
+        "consumer_transaction_crash",
+        "consumer_split_publication_crash",
+        "reject_commit_proof_with_missing_batch",
+        "unexpected_batch_at_the_selected_revision_keeps_attempt_unresolved",
+        "process_exits_after_sqlite_commit_before_delivery_adapter_reply",
+        "sqlite_late_failure_then_lost_publication_and_disposition_replies",
+        "sqlite_silent_publication_reconciles_without_retiring_an_older_batch"
       ],
       "node": "native-publication",
       "pending": "Independently execute and review the frozen controls and complete vector observations."

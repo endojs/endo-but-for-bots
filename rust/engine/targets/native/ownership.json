@@ -103,7 +103,6 @@
     "rust/engine/ironhorse-vm/src/interp/intrinsic_order.rs": "6ace14551b7b23cfa2c034c2bf987e2c21586ead",
     "rust/engine/ironhorse-vm/src/interp/invoke.rs": "65abec911eb9b3931d861eb64ab90c9b97fb02cc",
     "rust/engine/ironhorse-vm/src/interp/iterable.rs": "859c007c71474a46f36003310941330339b62840",
-    "rust/engine/ironhorse-vm/src/interp/link.rs": "94a42d95432031b0f84ba70ac8c2c2a2b8a50859",
     "rust/engine/ironhorse-vm/src/interp/locale.rs": "d990096aa24aabddec07a174dab498e4c3d0c7db",
     "rust/engine/ironhorse-vm/src/interp/native_ids.rs": "c31694e2a51202cf95e899a55bc10739fb8a00f8",
     "rust/engine/ironhorse-vm/src/interp/native_try.rs": "c2b1020f12a262f518c753e3490e5fc144cb0558",
@@ -951,6 +950,15 @@
         "IH-DLV-IDENTITY-1",
         "IH-DLV-ROLLBACK-1",
         "IH-U8H-WORK-1"
+      ]
+    },
+    "rust/engine/ironhorse-vm/src/interp/link.rs": {
+      "baseline_blob": "94a42d95432031b0f84ba70ac8c2c2a2b8a50859",
+      "owner": "ironhorse-vm",
+      "requirements": [
+        "IH-DLV-STAGE-1",
+        "IH-DLV-ROLLBACK-1",
+        "IH-DLV-WORK-1"
       ]
     }
   }

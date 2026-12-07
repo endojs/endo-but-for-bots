@@ -1,5 +1,5 @@
 //! Black-box recovery controls for the ordinary native consumer.
-#![cfg(feature = "native-delivery")]
+#![cfg(feature = "ironhorse-engine")]
 #![forbid(unsafe_code)]
 
 use endo::ironhorse_delivery::{DeliveryMachine, Error, Limits, Program};

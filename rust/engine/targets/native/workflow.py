@@ -21,7 +21,23 @@ DELIVERY_GENERATED = {
         "ses_boot", "worker_bootstrap", "archive_text_endowments", "daemon_bootstrap",
     )
 }
+BOUNDARY_CASES = {
+    "consumer_split_publication_crash",
+    "consumer_transaction_crash",
+    "process_exits_after_sqlite_commit_before_delivery_adapter_reply",
+    "reject_commit_proof_with_missing_batch",
+    "sqlite_late_failure_then_lost_publication_and_disposition_replies",
+    "sqlite_silent_publication_reconciles_without_retiring_an_older_batch",
+    "unexpected_batch_at_the_selected_revision_keeps_attempt_unresolved",
+}
+RECOVERY_CASES = {
+    "a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation",
+    "interruption_and_restore_failures",
+    "recovery_read_failure_preserves_both_causes",
+}
 DELIVERY_CASES = {
+    *BOUNDARY_CASES, *RECOVERY_CASES,
+    "ironhorse_delivery::tests::publication_host_reserve_refusal_keeps_the_staged_prefix",
     "ironhorse_delivery::tests::changed_charging_points_refuse_restore_with_identical_weights",
     "native_relink_slot_refusal_is_admission_before_guest_execution",
     "slot_exhaustion_uses_the_slot_limit_and_bypasses_guest_handlers",
@@ -208,6 +224,17 @@ def audit_witnesses(recipe, mode):
                     "lock": "Cargo.lock", "package": "endo", "features": [],
                     "suite": "endo",
                 }, f"{name}: Endo unit control changed")
+            elif name in BOUNDARY_CASES | RECOVERY_CASES:
+                suite = "ironhorse_delivery_boundaries" if name in BOUNDARY_CASES else "ironhorse_delivery_recovery"
+                fault_hook = name in {"consumer_transaction_crash", "consumer_split_publication_crash"}
+                expected = {
+                    "case": name, "source": f"rust/endo/tests/{suite}.rs", "suite": suite,
+                    "package": "endo", "features": ["publication-test-hooks"] if fault_hook else [],
+                    "manifest": "Cargo.toml", "lock": "Cargo.lock",
+                }
+                if fault_hook:
+                    expected["helpers"] = ["rust/endo/tests/ironhorse_delivery/boundary.rs"]
+                require(witness == expected, f"{name}: recovery or publication witness changed")
             elif witness["package"] == "endo":
                 helpers = [] if name == "harden_with_prefix" else [
                     "rust/endo/tests/ironhorse_delivery/checks.rs",
