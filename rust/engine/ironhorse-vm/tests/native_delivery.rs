@@ -266,9 +266,14 @@ fn byte_quota_and_fuel_both_refuse_before_copy() {
             &mut vm,
             "'use strict';
              const payload = new Uint8Array(128);
-             try { emit(payload); }
-             catch (e) { emit(new Uint8Array([1])); }
-             finally { globalThis.finallyRan = true; }",
+             emit(new Uint8Array([88]));
+             globalThis.staged = 'yes';
+             try { emit(payload); throw 42; }
+             catch (e) {
+                 globalThis.caught = 'yes';
+                 emit(new Uint8Array([1]));
+             }
+             finally { globalThis.finallyRan = 'yes'; }",
         );
         let result = vm.run_native_delivery(
             code,
@@ -278,20 +283,30 @@ fn byte_quota_and_fuel_both_refuse_before_copy() {
                 ..LIMITS
             },
         );
-        assert_ne!(vm.global_string("finallyRan").as_deref(), Some("true"));
+        assert_eq!(vm.global_string("staged").as_deref(), Some("yes"));
+        let handlers_ran = result.is_ok().then_some("yes");
+        assert_eq!(vm.global_string("caught").as_deref(), handlers_ran);
+        assert_eq!(vm.global_string("finallyRan").as_deref(), handlers_ran);
         result
     };
-    let quota_use = run(LIMITS.fuel, 127).unwrap_err();
+    let completed = run(LIMITS.fuel, LIMITS.max_output_bytes).unwrap();
+    assert_eq!(completed.completion, DeliveryCompletion::Return);
+    assert_eq!(completed.outputs.len(), 3);
+    assert_eq!(completed.outputs[0].bytes, [88]);
+    assert_eq!(completed.outputs[1].bytes, [0; 128]);
+    assert_eq!(completed.outputs[2].bytes, [1]);
+
+    let quota_use = run(LIMITS.fuel, 128).unwrap_err();
     let DeliveryError::Quota {
         resource: DeliveryQuota::OutputBytes,
-        limit: 127,
+        limit: 128,
         receipt,
     } = quota_use
     else {
         panic!("unexpected output refusal: {quota_use:?}");
     };
     assert!(matches!(
-        run(receipt.whole - 1, 127),
+        run(receipt.whole - 1, 128),
         Err(DeliveryError::Fuel {
             attempted_raw: Some(_),
             ..
