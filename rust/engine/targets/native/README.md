@@ -6,7 +6,7 @@ XS oracle and SQLite adapter.
 It records each inherited production file at `372e6adc087e4ca66700caa6380001a5b6cffc73`.
 An owned path names the responsible component and the requirements to review.
 The audit checks the canonical baseline digest and fails for removed paths, unowned additions,
-changed inherited files and missing smoke mappings.
+changed inherited files and missing witness mappings.
 Adding ownership requires reviewing the exact file, its requirement, the recipe and its owner.
 Changing the baseline or scope requires an explicit review.
 
@@ -19,11 +19,13 @@ gate=rust/engine/targets/native/workflow.py
 python3 "$gate" audit
 python3 -m unittest discover -s rust/engine/targets/native -p 'test_*.py'
 python3 "$gate" impact IH-U8H-WORK-1
+python3 "$gate" impact IH-NATIVE-CHECKPOINT-1
 python3 "$gate" impact rust/engine/ironhorse-vm/src/interp/property/integrity.rs
 ```
 
 Impact combines the pinned graph's dependent traversal with the
-[recipe](recipes/uint8array-harden.json) and ownership inventory.
+[hardening recipe](recipes/uint8array-harden.json),
+[primitive recipe](recipes/native-primitives.json) and ownership inventory.
 The work requirement has a pending independent witness and a restart dependent with inherited
 SQLite smoke.
 The VM integrity path maps directly to both semantics and work.
@@ -52,10 +54,10 @@ Independent size and work-counter checks, fresh-process restart, adverse evidenc
 acceptance remain open.
 The [graph holes](../../spec/holes/) track those obligations.
 
-## Record the native pilot
+## Record U1 hardening
 
-The pilot runs three opt-in release tests with deterministic consensus mode and
-`native-view-harden`.
+The hardening matrix runs three release tests with deterministic native Math and the
+ordinary U1 meter.
 The SQLite small and large cases check guest observations, persistence and replay.
 The VM library case checks indexed operations over the size and population matrix.
 The observation retains successful test output and the hashes of both SQLite test source files.
@@ -66,5 +68,31 @@ python3 "$gate" run "$out/pilot" --pilot
 python3 "$gate" verify "$out/pilot" --pilot
 ```
 
-These runs record provisional pilot observations.
+These runs record provisional hardening observations.
 Independent review and the other open obligations still govern acceptance.
+
+## Record single-delivery and ordinary checkpoint controls
+
+The primitive mode uses the VM, snapshot and SQLite crates directly with deterministic
+native Math and the ordinary U1 meter.
+It checks strict Script execution, Promise-job draining, delivery-local fuel, copied
+byte output and abort outcomes.
+An internal test observes checkpoint eligibility during the Script, between runnable jobs
+and during the last job.
+The ordinary checkpoint acceptance suite runs against both MemoryStore and on-disk SQLite.
+A SQLite test injects a failure after row mutation and verifies the previous committed image.
+Both backends exercise caller-driven restore after an aborted delivery through the same test
+helper.
+The SQLite variant restores and continues in a fresh process.
+
+```sh
+out=$(mktemp -d)
+python3 "$gate" run "$out/primitives" --primitives
+python3 "$gate" verify "$out/primitives" --primitives
+rust/engine/spec/specgraph trace IH-NATIVE-CHECKPOINT-1
+python3 "$gate" impact rust/engine/ironhorse-vm/src/interp/delivery.rs
+```
+
+The [primitive vectors](../../spec/registries/native-primitive-vectors.md) define the
+contract evidence.
+These maintained controls produce provisional observations for independent review.

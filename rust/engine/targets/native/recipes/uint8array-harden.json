@@ -67,8 +67,7 @@
         "rust/endo/ironhorse-store-sqlite/tests/native_view/checks.rs"
       ],
       "features": [
-        "ironhorse-vm/consensus",
-        "ironhorse-vm/native-view-harden"
+        "ironhorse-vm/consensus"
       ],
       "release": true,
       "ignored": true
@@ -84,8 +83,7 @@
         "rust/endo/ironhorse-store-sqlite/tests/native_view/checks.rs"
       ],
       "features": [
-        "ironhorse-vm/consensus",
-        "ironhorse-vm/native-view-harden"
+        "ironhorse-vm/consensus"
       ],
       "release": true,
       "ignored": true
@@ -101,8 +99,7 @@
       "source": "rust/engine/ironhorse-vm/src/interp/view_work.rs",
       "target_source": "rust/engine/ironhorse-vm/src/lib.rs",
       "features": [
-        "consensus",
-        "native-view-harden"
+        "consensus"
       ],
       "release": true,
       "ignored": true

@@ -1,4 +1,4 @@
-"""Negative controls for the native inventory and smoke observer."""
+"""Negative controls for the native inventory and evidence observer."""
 
 import copy
 import json
@@ -14,7 +14,7 @@ class InventoryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.inventory = workflow.read_json(workflow.NATIVE / "ownership.json")
-        cls.recipe = workflow.read_json(workflow.NATIVE / "recipes/uint8array-harden.json")
+        cls.recipe = workflow.native_recipe()
         cls.current = workflow.current_sources()
 
     def test_unowned_source(self):
@@ -49,6 +49,7 @@ class InventoryTests(unittest.TestCase):
         inventory = copy.deepcopy(self.inventory)
         inventory["inherited_unmapped"].update({
             path: mapping["baseline_blob"] for path, mapping in inventory["owned_paths"].items()
+            if "baseline_blob" in mapping
         })
         inventory["owned_paths"].clear()
         with self.assertRaisesRegex(workflow.GateError, "ownership mapping disagree"):
@@ -58,7 +59,8 @@ class InventoryTests(unittest.TestCase):
         recipe = copy.deepcopy(self.recipe)
         recipe["smoke"].clear()
         for obligation in recipe["requirements"].values():
-            obligation["smoke"].clear()
+            if "smoke" in obligation:
+                obligation["smoke"].clear()
         with self.assertRaisesRegex(workflow.GateError, "required inherited smoke"):
             workflow.audit_recipe(recipe, self.inventory["owned_paths"])
 
@@ -72,9 +74,9 @@ class InventoryTests(unittest.TestCase):
         paths = workflow.tracked_inputs()
         self.assertTrue({witness["source"] for witness in self.recipe["smoke"].values()} <= paths)
         self.assertIn("rust/endo/ironhorse-store-sqlite/tests/common/mod.rs", paths)
-        for witness in self.recipe["pilot"].values():
-            self.assertIn(witness["source"], paths | self.current)
-            self.assertTrue(set(witness.get("helpers", [])) <= paths)
+        for mode in workflow.MODES:
+            for witness in self.recipe[mode].values():
+                self.assertTrue(workflow.witness_paths(witness) <= paths | self.current)
 
     def test_missing_pilot_witness(self):
         recipe = copy.deepcopy(self.recipe)
@@ -82,10 +84,28 @@ class InventoryTests(unittest.TestCase):
         with self.assertRaisesRegex(workflow.GateError, "required pilot controls missing"):
             workflow.audit_recipe(recipe, self.inventory["owned_paths"])
 
+    def test_missing_primitive_witness(self):
+        recipe = copy.deepcopy(self.recipe)
+        del recipe["primitives"]["sqlite-rollback"]
+        with self.assertRaisesRegex(workflow.GateError, "required primitives controls missing"):
+            workflow.audit_recipe(recipe, self.inventory["owned_paths"])
 
-class SmokeTests(unittest.TestCase):
+    def test_primitive_witness_mapping(self):
+        recipe = copy.deepcopy(self.recipe)
+        recipe["requirements"]["IH-NATIVE-ROLLBACK-1"]["primitives"] = ["sqlite-rollback"]
+        with self.assertRaisesRegex(workflow.GateError, "mapped differently"):
+            workflow.audit_recipe(recipe, self.inventory["owned_paths"])
+
+    def test_mismatched_primitive_witness(self):
+        recipe = copy.deepcopy(self.recipe)
+        recipe["primitives"]["sqlite-rollback"] = recipe["primitives"]["memory-rollback"]
+        with self.assertRaisesRegex(workflow.GateError, "primitive witness configuration changed"):
+            workflow.audit_recipe(recipe, self.inventory["owned_paths"])
+
+
+class ObservationTests(unittest.TestCase):
     def setUp(self):
-        self.recipe = workflow.read_json(workflow.NATIVE / "recipes/uint8array-harden.json")
+        self.recipe = workflow.native_recipe()
         self.witness = self.recipe["smoke"]["native-semantics"]
 
     def test_filtered_test(self):
@@ -116,7 +136,8 @@ class SmokeTests(unittest.TestCase):
                 "reason": "compiler-artifact",
                 "package_id": "ironhorse-vm",
                 "executable": str(executable),
-                "features": witness["features"],
+                "manifest_path": str(workflow.ROOT / workflow.VM / "Cargo.toml"),
+                "features": ["consensus", "deterministic-math"],
                 "profile": {"test": True},
                 "target": {
                     "kind": ["lib"],
@@ -128,6 +149,9 @@ class SmokeTests(unittest.TestCase):
                       "test result: ok. 1 passed; 0 failed; 0 ignored;")
             observed = workflow.verdict(witness, json.dumps(artifact) + result, 0)
             self.assertEqual(observed["executable_sha256"], workflow.digest(executable))
+            artifact["features"] = []
+            with self.assertRaisesRegex(workflow.GateError, "native consensus profile"):
+                workflow.verdict(witness, json.dumps(artifact) + result, 0)
             artifact["profile"]["test"] = False
             with self.assertRaisesRegex(workflow.GateError, "exact Cargo test artifact"):
                 workflow.verdict(witness, json.dumps(artifact) + result, 0)

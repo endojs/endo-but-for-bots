@@ -13,6 +13,10 @@ on:
       - 'rust/engine/**'
       - 'rust/endo/ironhorse-store-sqlite/**'
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -41,15 +45,22 @@ jobs:
           python3 "$GATE" audit
           python3 "$GATE" impact IH-U8H-WORK-1
           python3 "$GATE" impact rust/engine/ironhorse-vm/src/interp/property/integrity.rs
+          python3 "$GATE" impact IH-NATIVE-CHECKPOINT-1
+          python3 "$GATE" impact rust/engine/ironhorse-vm/src/interp/delivery.rs
+          "$GRAPH" trace IH-NATIVE-ROLLBACK-1
           python3 -m unittest discover -s rust/engine/targets/native -p 'test_*.py'
       - name: Record and verify inherited native smoke tests
         run: |
           python3 "$GATE" run "$RUNNER_TEMP/native-smoke"
           python3 "$GATE" verify "$RUNNER_TEMP/native-smoke"
-      - name: Run the experimental native hardening matrix
+      - name: Record and verify the U1 hardening matrix
         run: |
           python3 "$GATE" run "$RUNNER_TEMP/native-pilot" --pilot
           python3 "$GATE" verify "$RUNNER_TEMP/native-pilot" --pilot
+      - name: Record and verify native delivery and ordinary checkpoint controls
+        run: |
+          python3 "$GATE" run "$RUNNER_TEMP/native-primitives" --primitives
+          python3 "$GATE" verify "$RUNNER_TEMP/native-primitives" --primitives
       - name: Preserve native observations
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -58,4 +69,5 @@ jobs:
           path: |
             ${{ runner.temp }}/native-smoke
             ${{ runner.temp }}/native-pilot
+            ${{ runner.temp }}/native-primitives
           if-no-files-found: warn

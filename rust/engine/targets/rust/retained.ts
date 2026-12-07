@@ -4,7 +4,8 @@ import { join, relative } from 'node:path';
 import type { FileAnalysis } from '../../.specgraph/workflow/tools/target-api.ts';
 
 type OwningEntry = { owner: string; requirements: string[] };
-type WitnessMode = 'smoke' | 'pilot';
+const witnessModes = ['smoke', 'pilot', 'primitives'] as const;
+type WitnessMode = (typeof witnessModes)[number];
 type Witness = {
   package: string;
   suite: string;
@@ -13,15 +14,19 @@ type Witness = {
   helpers?: string[];
 };
 type NativeRecipe = {
-  requirements: Record<string, Record<WitnessMode, string[]>>;
-} & Record<WitnessMode, Record<string, Witness>>;
+  requirements: Record<string, Partial<Record<WitnessMode, string[]>>>;
+} & Partial<Record<WitnessMode, Record<string, Witness>>>;
 
 const witnessNotes = {
   smoke: 'inherited native smoke witness',
-  pilot: 'provisional native pilot witness',
+  pilot: 'provisional native hardening witness',
+  primitives: 'provisional native primitive witness',
 } as const;
 
-const recipePath = 'targets/native/recipes/uint8array-harden.json';
+const recipePaths = [
+  'targets/native/recipes/uint8array-harden.json',
+  'targets/native/recipes/native-primitives.json',
+];
 
 function readJson<T>(file: string): T | undefined {
   return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined;
@@ -33,18 +38,20 @@ function ownership(root: string) {
   )?.owned_paths ?? {};
 }
 
-function recipe(root: string) {
-  return readJson<NativeRecipe>(join(root, recipePath));
+function recipes(root: string) {
+  return recipePaths.flatMap(path => {
+    const native = readJson<NativeRecipe>(join(root, path));
+    return native ? [{ path, native }] : [];
+  });
 }
 
-function witnesses(native: NativeRecipe | undefined) {
-  if (!native) return [];
-  return (['smoke', 'pilot'] as const).flatMap(mode =>
-    Object.entries(native[mode]).map(([key, check]) => ({
+function witnesses(native: NativeRecipe) {
+  return witnessModes.flatMap(mode =>
+    Object.entries(native[mode] ?? {}).map(([key, check]) => ({
       check,
       note: witnessNotes[mode],
       ids: Object.entries(native.requirements)
-        .filter(([, req]) => req[mode].includes(key))
+        .filter(([, req]) => req[mode]?.includes(key))
         .map(([id]) => id),
     })),
   );
@@ -53,13 +60,11 @@ function witnesses(native: NativeRecipe | undefined) {
 export function retainedTraceNotes(root: string, id: string): string[] {
   const owned = Object.entries(ownership(root))
     .filter(([, entry]) => entry.requirements.includes(id));
-  const pilot = recipe(root);
-  const requirement = pilot?.requirements[id];
-  if (!owned.length && !requirement) return [];
+  const relevant = recipes(root).filter(({ native }) => native.requirements[id]);
   return [
     ...owned.map(([file, { owner }]) => `retained path: ${file} (${owner})`),
-    ...(requirement ? [`native recipe: ${recipePath}`] : []),
-    ...witnesses(pilot)
+    ...relevant.map(({ path }) => `native recipe: ${path}`),
+    ...relevant.flatMap(({ native }) => witnesses(native))
       .filter(({ ids }) => ids.includes(id))
       .flatMap(({ check, note }) => {
         const witness = `${check.package}/${check.suite}::${check.case}`;
@@ -74,9 +79,9 @@ export function retainedTraceNotes(root: string, id: string): string[] {
 export function retainedTraceFile(root: string, abs: string, rel: string): FileAnalysis | null {
   const path = relative(join(root, '../..'), abs);
   const owner = ownership(root)[path];
-  const checks = witnesses(recipe(root)).filter(({ check }) =>
-    check.source === path || check.helpers?.includes(path),
-  );
+  const checks = recipes(root)
+    .flatMap(({ native }) => witnesses(native))
+    .filter(({ check }) => check.source === path || check.helpers?.includes(path));
   if (!owner && !checks.length) return null;
   return {
     abs,
