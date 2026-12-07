@@ -1,0 +1,65 @@
+m3-input size=104857600 history=resident phase=funded-prefix ordinal=2 name=a fuel=1000000000
+m3-result Ok(DeliveryReceipt { raw: 2658448, whole: 40, remaining: 999999960 })
+m3-input size=104857600 history=resident phase=funded ordinal=3 name=b fuel=1000000000
+m3-harden-entry
+hardening-alloc count=52 total=691 peak=136 temporary_peak=136 live=0 keys=0 spellings=0 reads=0 names=0
+m3-harden-return true
+m3-result Ok(DeliveryReceipt { raw: 4626648, whole: 70, remaining: 999999930 })
+m3-input size=104857600 history=resident-retry phase=prefix ordinal=2 name=a fuel=1000000000
+m3-result Ok(DeliveryReceipt { raw: 2658448, whole: 40, remaining: 999999960 })
+m3-input size=104857600 history=resident-retry phase=one-short ordinal=3 name=b fuel=69
+m3-harden-entry
+hardening-alloc count=53 total=707 peak=152 temporary_peak=136 live=16 keys=0 spellings=0 reads=0 names=0
+m3-harden-return true
+m3-result Err(Fuel { attempted_raw: Some(4626648), attempted_whole: Some(70), last_settled_raw: 4430040, remaining: 0 })
+m3-input size=104857600 history=resident-retry phase=exact ordinal=3 name=b fuel=70
+m3-harden-entry
+hardening-alloc count=53 total=707 peak=152 temporary_peak=136 live=16 keys=0 spellings=0 reads=0 names=0
+m3-harden-return true
+m3-result Ok(DeliveryReceipt { raw: 4626648, whole: 70, remaining: 0 })
+m3-input size=104857600 history=fresh-retry phase=prefix ordinal=2 name=a fuel=1000000000
+m3-result Ok(DeliveryReceipt { raw: 2658448, whole: 40, remaining: 999999960 })
+m3-input size=104857600 history=fresh-retry phase=one-short ordinal=3 name=b fuel=69
+m3-harden-entry
+hardening-alloc count=53 total=707 peak=152 temporary_peak=136 live=16 keys=0 spellings=0 reads=0 names=0
+m3-harden-return true
+m3-result Err(Fuel { attempted_raw: Some(4626648), attempted_whole: Some(70), last_settled_raw: 4430040, remaining: 0 })
+m3-input size=104857600 history=fresh-retry phase=exact ordinal=3 name=b fuel=70
+m3-harden-entry
+hardening-alloc count=53 total=707 peak=152 temporary_peak=136 live=16 keys=0 spellings=0 reads=0 names=0
+m3-harden-return true
+m3-result Ok(DeliveryReceipt { raw: 4626648, whole: 70, remaining: 0 })
+harden_with_prefix view=104857600 raw=4626648 whole=70 retry=[[2658448, 40, 999999960], [4626648, 70, 4430040], [4626648, 70, 0]] probe=[10393256, 158, 999999842]
+m3-input size=8 history=resident phase=funded-prefix ordinal=2 name=a fuel=1000000000
+m3-result Ok(DeliveryReceipt { raw: 2658448, whole: 40, remaining: 999999960 })
+m3-input size=8 history=resident phase=funded ordinal=3 name=b fuel=1000000000
+m3-harden-entry
+hardening-alloc count=52 total=691 peak=136 temporary_peak=136 live=0 keys=0 spellings=0 reads=0 names=0
+m3-harden-return true
+m3-result Ok(DeliveryReceipt { raw: 4626648, whole: 70, remaining: 999999930 })
+m3-input size=8 history=resident-retry phase=prefix ordinal=2 name=a fuel=1000000000
+m3-result Ok(DeliveryReceipt { raw: 2658448, whole: 40, remaining: 999999960 })
+m3-input size=8 history=resident-retry phase=one-short ordinal=3 name=b fuel=69
+m3-harden-entry
+hardening-alloc count=53 total=707 peak=152 temporary_peak=136 live=16 keys=0 spellings=0 reads=0 names=0
+m3-harden-return true
+m3-result Err(Fuel { attempted_raw: Some(4626648), attempted_whole: Some(70), last_settled_raw: 4430040, remaining: 0 })
+m3-input size=8 history=resident-retry phase=exact ordinal=3 name=b fuel=70
+m3-harden-entry
+hardening-alloc count=53 total=707 peak=152 temporary_peak=136 live=16 keys=0 spellings=0 reads=0 names=0
+m3-harden-return true
+m3-result Ok(DeliveryReceipt { raw: 4626648, whole: 70, remaining: 0 })
+m3-input size=8 history=fresh-retry phase=prefix ordinal=2 name=a fuel=1000000000
+m3-result Ok(DeliveryReceipt { raw: 2658448, whole: 40, remaining: 999999960 })
+m3-input size=8 history=fresh-retry phase=one-short ordinal=3 name=b fuel=69
+m3-harden-entry
+hardening-alloc count=53 total=707 peak=152 temporary_peak=136 live=16 keys=0 spellings=0 reads=0 names=0
+m3-harden-return true
+m3-result Err(Fuel { attempted_raw: Some(4626648), attempted_whole: Some(70), last_settled_raw: 4430040, remaining: 0 })
+m3-input size=8 history=fresh-retry phase=exact ordinal=3 name=b fuel=70
+m3-harden-entry
+hardening-alloc count=53 total=707 peak=152 temporary_peak=136 live=16 keys=0 spellings=0 reads=0 names=0
+m3-harden-return true
+m3-result Ok(DeliveryReceipt { raw: 4626648, whole: 70, remaining: 0 })
+harden_with_prefix view=8 raw=4626648 whole=70 retry=[[2658448, 40, 999999960], [4626648, 70, 4430040], [4626648, 70, 0]] probe=[10393256, 158, 999999842]
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 45 filtered out; finished in 3.83s

@@ -1,0 +1,17 @@
+view_bytes	history	phase	ordinal	input	budget_whole	outcome	receipt_or_attempt_raw	receipt_or_attempt_whole	last_settled_raw	remaining_whole	harden_entries	harden_returned_ok	count	total	peak	temporary_peak	live	keys	spellings	reads	names
+104857600	resident	funded-prefix	2	a	1000000000	returned	2658448	40	-	999999960	0	-	-	-	-	-	-	-	-	-	-
+104857600	resident	funded	3	b	1000000000	returned	4626648	70	-	999999930	1	true	52	691	136	136	0	0	0	0	0
+104857600	resident-retry	prefix	2	a	1000000000	returned	2658448	40	-	999999960	0	-	-	-	-	-	-	-	-	-	-
+104857600	resident-retry	one-short	3	b	69	fuel-refused	4626648	70	4430040	0	1	true	53	707	152	136	16	0	0	0	0
+104857600	resident-retry	exact	3	b	70	returned	4626648	70	-	0	1	true	53	707	152	136	16	0	0	0	0
+104857600	fresh-retry	prefix	2	a	1000000000	returned	2658448	40	-	999999960	0	-	-	-	-	-	-	-	-	-	-
+104857600	fresh-retry	one-short	3	b	69	fuel-refused	4626648	70	4430040	0	1	true	53	707	152	136	16	0	0	0	0
+104857600	fresh-retry	exact	3	b	70	returned	4626648	70	-	0	1	true	53	707	152	136	16	0	0	0	0
+8	resident	funded-prefix	2	a	1000000000	returned	2658448	40	-	999999960	0	-	-	-	-	-	-	-	-	-	-
+8	resident	funded	3	b	1000000000	returned	4626648	70	-	999999930	1	true	52	691	136	136	0	0	0	0	0
+8	resident-retry	prefix	2	a	1000000000	returned	2658448	40	-	999999960	0	-	-	-	-	-	-	-	-	-	-
+8	resident-retry	one-short	3	b	69	fuel-refused	4626648	70	4430040	0	1	true	53	707	152	136	16	0	0	0	0
+8	resident-retry	exact	3	b	70	returned	4626648	70	-	0	1	true	53	707	152	136	16	0	0	0	0
+8	fresh-retry	prefix	2	a	1000000000	returned	2658448	40	-	999999960	0	-	-	-	-	-	-	-	-	-	-
+8	fresh-retry	one-short	3	b	69	fuel-refused	4626648	70	4430040	0	1	true	53	707	152	136	16	0	0	0	0
+8	fresh-retry	exact	3	b	70	returned	4626648	70	-	0	1	true	53	707	152	136	16	0	0	0	0
