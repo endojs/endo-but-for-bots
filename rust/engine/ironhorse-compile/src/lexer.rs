@@ -134,11 +134,18 @@ pub struct Lexer<'a> {
     /// The regexp compiler's diagnostic for the last
     /// [`LexErrorKind::InvalidRegExpPattern`], until the parser takes it.
     regexp_diagnostic: Option<String>,
-    /// The word [`Self::scan_identifier`] is scanning, kept between tokens
-    /// so a word costs no allocation of its own.
-    word: String,
-    /// The word's UTF-16 units, kept between tokens for the same reason.
-    word_units: Vec<u16>,
+    /// The buffers [`Self::scan_identifier`] scans words into, kept between
+    /// tokens so a word costs no allocation of its own. Boxed: the parser
+    /// holding this lexer is passed by value through several compiler
+    /// frames, each of which would otherwise carry both buffers.
+    words: Box<WordBuffers>,
+}
+
+/// A word's text and its UTF-16 units, reused from word to word.
+#[derive(Default)]
+struct WordBuffers {
+    text: String,
+    units: Vec<u16>,
 }
 
 impl<'a> Lexer<'a> {
@@ -200,8 +207,7 @@ impl<'a> Lexer<'a> {
             prev_token: Token::NoToken,
             meter,
             regexp_diagnostic: None,
-            word: String::new(),
-            word_units: Vec::new(),
+            words: Box::default(),
         };
         // Prime the two-char window (XS calls fxGetNextCharacter twice).
         lexer.la = lexer.read_code();
@@ -1352,10 +1358,10 @@ impl<'a> Lexer<'a> {
     /// Port of `fxGetNextTokenAux`'s default case: private names, plain
     /// identifiers, and `\u`-escaped identifiers, then keyword lookup.
     fn scan_identifier(&mut self, st: &mut Lexeme) -> Result<(), LexError> {
-        let mut buf = std::mem::take(&mut self.word);
+        let mut buf = std::mem::take(&mut self.words.text);
         buf.clear();
         let scanned = self.scan_word(st, &mut buf);
-        self.word = buf;
+        self.words.text = buf;
         scanned
     }
 
@@ -1421,9 +1427,10 @@ impl<'a> Lexer<'a> {
     /// The name of `word`, as `SymbolName::from(word)` builds it, through the
     /// reusable unit buffer.
     fn symbol_of(&mut self, word: &str) -> SymbolName {
-        self.word_units.clear();
-        self.word_units.extend(word.encode_utf16());
-        SymbolName::from_units(&self.word_units)
+        let units = &mut self.words.units;
+        units.clear();
+        units.extend(word.encode_utf16());
+        SymbolName::from_units(units)
     }
 
     /// Port of `fxGetNextIdentiferX`: a `\uXXXX` or `\u{…}` escape in
