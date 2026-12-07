@@ -496,6 +496,15 @@
       "source": "rust/engine/ironhorse-vm/tests/fixtures/q1_publication.rs",
       "suite": "ironhorse_vm",
       "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
+    },
+    "write_and_restore_failures": {
+      "case": "write_and_restore_failures",
+      "source": "rust/endo/tests/ironhorse_delivery_recovery.rs",
+      "suite": "ironhorse_delivery_recovery",
+      "package": "endo",
+      "features": [],
+      "manifest": "Cargo.toml",
+      "lock": "Cargo.lock"
     }
   },
   "id": "native-delivery",
@@ -597,7 +606,8 @@
         "native_relink_slot_refusal_is_admission_before_guest_execution",
         "a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation",
         "recovery_read_failure_preserves_both_causes",
-        "interruption_and_restore_failures"
+        "interruption_and_restore_failures",
+        "write_and_restore_failures"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -644,7 +654,8 @@
         "process_exits_after_sqlite_commit_before_delivery_adapter_reply",
         "sqlite_late_failure_then_lost_publication_and_disposition_replies",
         "ironhorse_delivery::tests::publication_host_reserve_refusal_keeps_the_staged_prefix",
-        "interp::delivery::q1::q1_publication_refuses_each_in_flight_boundary"
+        "interp::delivery::q1::q1_publication_refuses_each_in_flight_boundary",
+        "write_and_restore_failures"
       ],
       "node": "native-publication",
       "pending": "Independently execute and review the frozen controls and complete vector observations."

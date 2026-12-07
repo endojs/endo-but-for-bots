@@ -33,6 +33,7 @@ BOUNDARY_CASES = {
 RECOVERY_CASES = {
     "a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation",
     "interruption_and_restore_failures",
+    "write_and_restore_failures",
     "recovery_read_failure_preserves_both_causes",
 }
 DELIVERY_CASES = {
