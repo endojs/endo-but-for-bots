@@ -10,6 +10,9 @@ name = "ironhorse-store-sqlite"
 version = "0.1.0"
 edition = "2021"
 
+[features]
+publication-test-hooks = []
+
 [dependencies]
 rusqlite = { version = "0.31", features = ["bundled"] }
 ironhorse-snapshot = { path = "../../engine/ironhorse-snapshot" }

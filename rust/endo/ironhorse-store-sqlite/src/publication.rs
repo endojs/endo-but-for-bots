@@ -310,17 +310,24 @@ impl<'a> Input<'a> {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "publication-test-hooks"))]
 type Fault = fn(bool) -> Result<(), StoreError>;
 
-#[cfg(test)]
+#[cfg(any(test, feature = "publication-test-hooks"))]
 thread_local! {
     static FAULT: std::cell::Cell<Option<Fault>> = const { std::cell::Cell::new(None) };
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "publication-test-hooks"))]
 pub(super) fn notify_fault(committed: bool) -> Result<(), StoreError> {
     FAULT.with(|fault| fault.get().map_or(Ok(()), |hook| hook(committed)))
+}
+
+/// Install a thread-local fault in a disposable transaction-test process.
+/// The boolean is false after all writes and true immediately after commit.
+#[cfg(feature = "publication-test-hooks")]
+pub fn set_publication_test_hook(hook: fn(bool) -> Result<(), StoreError>) {
+    FAULT.set(Some(hook));
 }
 
 #[cfg(test)]
