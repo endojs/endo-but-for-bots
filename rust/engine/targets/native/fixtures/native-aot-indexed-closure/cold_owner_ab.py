@@ -69,29 +69,35 @@ def array_references(database, targets):
     return count, len(payload), hits
 
 
-def check_array_projection(database, before_count):
+def check_array_projection(database):
     with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
         payload, = conn.execute("SELECT bytes FROM small_sections WHERE id = 6").fetchone()
+        # Small-state section 15 is ARGB: a count followed by branded owners.
+        brands, = conn.execute("SELECT bytes FROM small_sections WHERE id = 15").fetchone()
+        brand_count, = struct.unpack_from(">I", brands)
+        branded = set(struct.unpack(f">{brand_count}I", brands[4:]))
         count, = struct.unpack_from(">I", payload)
-        assert count > before_count
         offset = 4
         headers = []
         records = []
         for _ in range(count):
             owner, length, item_count = struct.unpack_from(">III", payload, offset)
             offset += 12
-            headers.append((owner, length, item_count))
+            if owner not in branded:
+                headers.append((owner, length, item_count))
             for _ in range(item_count):
-                index, = struct.unpack_from(">I", payload, offset)
-                records.append((owner, index, payload[offset + 4:offset + 24]))
+                if owner not in branded:
+                    index, = struct.unpack_from(">I", payload, offset)
+                    records.append((owner, index, payload[offset + 4:offset + 24]))
                 offset += 24
         assert offset == len(payload)
         assert headers == conn.execute(
             "SELECT owner, length, item_count FROM indexed_array_header ORDER BY owner"
-        ).fetchall()
+        ).fetchall(), "Array headers disagree with canonical ARRY"
         assert records == conn.execute(
             "SELECT owner, idx, record FROM indexed_array_item ORDER BY owner, idx"
-        ).fetchall()
+        ).fetchall(), "Array items disagree with canonical ARRY"
+        return len(headers)
 
 
 def run_variant(directory, producer, consumer, inputs, sequential):
@@ -229,6 +235,8 @@ def run_fill(directory, producer, consumer, array_fill, *, projection=False, siz
     setup = closure["point_trace"](setup_output, 0, 0)
     array_inventory, arry_bytes, _ = array_references(database, set())
     small_bytes = framed_small_bytes(database)
+    if check_scale:
+        ordinary_before = check_array_projection(database)
     rows, output = trial["consume"](
         consumer, database, directory, "fulfill", 0, 1, combined, mode=mode,
     )
@@ -267,7 +275,7 @@ def run_fill(directory, producer, consumer, array_fill, *, projection=False, siz
             "publish": (0, 0),
             "release": (0, 0),
         }, transfers
-        check_array_projection(database, array_inventory)
+        assert check_array_projection(database) > ordinary_before
         assert small_bytes <= 1_048_576 and framed_small_bytes(database) <= 1_048_576
         print(f"size={size} pre_delivery_arrays={array_inventory} framed_small_bytes={small_bytes} "
               f"canonical_transfers={transfers}", flush=True)

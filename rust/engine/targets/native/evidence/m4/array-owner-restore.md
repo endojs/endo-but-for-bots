@@ -41,7 +41,18 @@ The [sparse Array trial](selective-arrays.md) also measured zero publication
 `ARRY` read bytes across nine deliveries, including edit, truncation and growth.
 M4A1 still extracts and serializes the complete successor Array section when
 it is dirty, and the projection updater walks the predecessor and successor lists.
+The session retains one decoded canonical ordinary Array inventory between commits.
+That inventory can duplicate items in materialized VM owners.
+During a dirty publication, the decoded predecessor, decoded successor and encoded
+successor can coexist with the VM's live Array storage.
+The transfer counters do not measure these live allocations or the cost of walking them.
 Attachment still transfers the canonical section and visits every ordinary owner.
+
+The SQLite library test for a mixed history bootstraps an ordinary Array and a branded
+Arguments object, reopens the M4A1 store, edits both and publishes.
+It checks both committed canonical rows and the ordinary-only projection at each head.
+The setup uses the bytecode interpreter because the combined AOT driver rejects
+the Arguments instruction.
 
 ## First VM implementation slice
 
