@@ -277,6 +277,12 @@ def run_fill(directory, producer, consumer, array_fill, *, projection=False, siz
             "publish": (0, 0),
             "release": (0, 0),
         }, transfers
+        if owner_proof:
+            assert re.findall(
+                r"^closure Array attach directory_queries=(\d+) header_rows=(\d+) "
+                r"item_rows=(\d+) proof_rows=(\d+)$", output, re.M,
+            ) == [("0", "0", "0", "1")], output
+            assert int(attach) == 3387, output
         assert check_array_projection(database) > ordinary_before
         assert small_bytes <= 1_048_576 and framed_small_bytes(database) <= 1_048_576
         print(f"size={size} pre_delivery_arrays={array_inventory} framed_small_bytes={small_bytes} "

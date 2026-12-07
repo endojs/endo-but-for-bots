@@ -337,6 +337,16 @@ pub(super) fn run<'w>(
         |stage, frontier, witness| {
             let store = store.borrow();
             let access = store.take_trial_read_trace();
+            if array_proof && stage == "attach" {
+                let counts = store.trial_read_counts().array;
+                println!(
+                    "closure Array attach directory_queries={} header_rows={} item_rows={} proof_rows={}",
+                    counts.directory_queries - opened.array.directory_queries,
+                    counts.header_rows - opened.array.header_rows,
+                    counts.item_rows - opened.array.item_rows,
+                    counts.proof_rows - opened.array.proof_rows,
+                );
+            }
             report_array_transfer(stage, frontier, &access);
             if let Some(bitmaps) = &mut bitmaps {
                 bitmaps.record(&access);

@@ -202,3 +202,35 @@ reuse the admitted result without dirtying the Arrays section, and requires loca
 removal and reuse to override the committed identity.
 Explicit collection must still visit cold Array references, including a reference
 that is the target's only strong edge.
+
+### Physical owner registration removed
+
+Fresh M4AP attachment now mounts the ordinary Array view over the admitted canonical
+shadow.
+The VM derives the shadow's charge and counted page references once and checks the
+charge against the committed proof head.
+An ordinary owner record and keyed header are fetched when selected, and the VM
+caches both selected owners and ordinary non-Array misses.
+Cache fills leave the snapshot clean.
+Local mutation promotes a selected owner and transfers its charge from the baseline
+to the resident overlay.
+Removal prevents a reused slot from recovering its old owner identity.
+Mapped Arguments remain in the eager bulk tables.
+The deferred ordinary directory contains no mapped argument cells.
+
+| Array-filled Map population at fresh wake | Eager M4AP slot records | Lazy M4AP slot records | Physical Array header / item rows | Canonical ARRY bytes |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,024 | 3,518 | 3,387 | 0 / 0 | 26,248 |
+| 40,256 | 8,422 | 3,387 | 0 / 0 | 1,026,664 |
+
+Both wakes issued zero ordinary Array directory queries and read one proof charge
+row.
+The actual Map key/effects and the native Array point/edit/restart histories agreed
+with their existing controls.
+The native GC test collects a cold owner whose only item is a target's only strong
+root, checks the surviving object and its string after reopen, removes the item, and
+checks that a second collection frees the target.
+It also checks the resource ledger after each staged operation.
+Explicit full inventory traversal can still fault cold owners.
+Dirty publication avoids promoting unrelated owners while copying their admitted
+shadow rows, and still encodes the full successor section.

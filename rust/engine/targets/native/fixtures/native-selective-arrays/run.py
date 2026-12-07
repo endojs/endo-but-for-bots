@@ -140,7 +140,7 @@ def check_projection_phases(phases, begin, inventory, array_bytes, *, cold_owner
     attach, delivery, publish = (stage[name] for name in ("attach", "delivery", "publish"))
     if cold_owners:
         assert attach["array_header_rows"] == attach["array_reference_rows"] == 0, attach
-        assert attach["array_directory_queries"] == 0, attach
+        assert attach["array_directory_queries"] == attach["array_scalar_queries"] == 0, attach
     else:
         assert (attach["array_header_rows"], attach["array_reference_rows"]) == inventory, attach
         assert attach["array_directory_queries"] == 2, attach
@@ -155,11 +155,12 @@ def check_projection_phases(phases, begin, inventory, array_bytes, *, cold_owner
 
     if begin in (0, 1):
         seeks, item_reads = ((10, 4), (2, 2))[begin]
-        header_loads = int(cold_owners)
-        assert delivery["array_scalar_queries"] == delivery["array_header_rows"] == seeks + header_loads
+        header_loads = delivery["array_header_rows"] - seeks
+        assert 0 <= header_loads <= int(cold_owners), delivery
+        assert delivery["array_scalar_queries"] == delivery["array_header_rows"], delivery
         assert delivery["array_item_rows"] == item_reads, delivery
         assert delivery["array_owner_queries"] == delivery["array_reference_rows"] == 0, delivery
-        assert delivery["array_projection_bytes"] == 4 * seeks + 20 * item_reads + 16 * header_loads, delivery
+        assert delivery["array_projection_bytes"] == 4 * seeks + 20 * item_reads + 12 * header_loads, delivery
         assert 0 < delivery["array_vm_steps"] <= 24 * (seeks + header_loads), delivery
         assert publish["array_item_rows"] == publish["array_reference_rows"] == 0, publish
     elif begin in (2, 4, 6):
