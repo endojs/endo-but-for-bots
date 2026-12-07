@@ -71,6 +71,7 @@ mod render;
 mod strings;
 mod unwind;
 
+pub(crate) mod delivery;
 pub(crate) mod host;
 mod intrinsic_order;
 mod link;
@@ -1648,7 +1649,9 @@ pub fn error_name_static(name: &str) -> Option<&'static str> {
 /// contains a resource stop classifies its payload here, so the two never
 /// collapse into one.
 pub(crate) fn resource_halt(payload: &(dyn std::any::Any + Send)) -> Option<Halt> {
-    if payload.is::<crate::value::HeapExhausted>() {
+    if payload.is::<crate::value::HeapExhausted>()
+        || payload.is::<crate::value::SlotHeapExhausted>()
+    {
         Some(Halt::HeapExhausted)
     } else if payload.is::<crate::value::HostAllocationFailed>() {
         Some(Halt::HostAllocationFailed)
@@ -3715,6 +3718,9 @@ fn to_boolean(s: &Slot) -> bool {
 
 // The child carries its test-only cfg for both rustc and the source locks.
 mod tests;
+
+#[cfg(test)]
+pub(crate) mod view_work;
 
 /// Render a sign/magnitude BigInt in radix 2 through 36.
 fn bi_to_radix(

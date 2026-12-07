@@ -917,10 +917,21 @@ impl Interp {
             if self.id_space_exhausted {
                 return Err(Step::Host(Halt::Refused("property-key:id-space-exhausted")));
             }
+            #[cfg(all(test, feature = "deterministic-math"))]
+            crate::interp::delivery::checkpoint_boundary::observe_between_jobs(self);
             let Some(job) = self.promise_jobs.pop_front() else {
                 return Ok(());
             };
-            self.run_promise_job(code, job)?;
+            if let Err(step) = self.run_promise_job(code, job) {
+                if self.meter.delivery.is_none() || !matches!(step, Step::Threw { .. }) {
+                    return Err(step);
+                }
+                // A custom capability can throw after the reaction handler
+                // completed. Its exception ends this job alone.
+                let top_level_code = self.top_level_code.clone();
+                self.reset_activation();
+                self.top_level_code = top_level_code;
+            }
         }
     }
 

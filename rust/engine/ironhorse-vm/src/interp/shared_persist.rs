@@ -52,9 +52,38 @@ impl Interp {
             .collect()
     }
 
+    fn host_function_rows(&self, delivery_only: bool) -> Vec<HostFunctionRow> {
+        let mut rows: Vec<_> = self
+            .functions
+            .iter()
+            .filter_map(|(owner, info)| {
+                if delivery_only && !Self::is_delivery_emit_function(info) {
+                    return None;
+                }
+                info.host.as_ref().map(|host| HostFunctionRow {
+                    owner: owner.0,
+                    service: host.id.name.clone(),
+                    abi: host.id.abi,
+                    name: info.name.clone(),
+                    arity: info.arity,
+                    name_chunk: info.name_chunk.0,
+                    captures: host.captures.clone(),
+                })
+            })
+            .collect();
+        rows.sort_by_key(|row| row.owner);
+        rows
+    }
+
     pub(super) fn shared_machine_snapshot(&self) -> Option<SharedMachineSnapshot> {
         if !self.shared_compartments {
-            return None;
+            let host_functions = self.host_function_rows(true);
+            return (!host_functions.is_empty()).then_some(SharedMachineSnapshot {
+                default_global: crate::SlotIndex::NULL.0,
+                current_global: crate::SlotIndex::NULL.0,
+                host_functions,
+                ..SharedMachineSnapshot::default()
+            });
         }
         let comb = self.snapshot_combinator_map();
         let from_async = self.snapshot_from_async_map();
@@ -137,25 +166,7 @@ impl Interp {
                     .map(|(o, p)| (o.0, p.global_env.0))
                     .collect(),
             ),
-            host_functions: {
-                let mut rows: Vec<_> = self
-                    .functions
-                    .iter()
-                    .filter_map(|(owner, info)| {
-                        info.host.as_ref().map(|host| HostFunctionRow {
-                            owner: owner.0,
-                            service: host.id.name.clone(),
-                            abi: host.id.abi,
-                            name: info.name.clone(),
-                            arity: info.arity,
-                            name_chunk: info.name_chunk.0,
-                            captures: host.captures.clone(),
-                        })
-                    })
-                    .collect();
-                rows.sort_by_key(|row| row.owner);
-                rows
-            },
+            host_functions: self.host_function_rows(false),
             evaluators,
             roots,
             jobs: self
@@ -201,13 +212,26 @@ impl Interp {
         &mut self,
         state: Option<SharedMachineSnapshot>,
     ) -> Result<(), RestoreError> {
-        let Some(state) = state else {
+        let Some(mut state) = state else {
             return Ok(());
         };
         let refuse = |reason| RestoreError {
             row: "shared_machine",
             reason,
         };
+        if Self::is_standalone_host_envelope(&state) {
+            let rows = std::mem::take(&mut state.host_functions);
+            state.default_global = 0;
+            state.current_global = 0;
+            if rows.len() != 1
+                || !Self::is_delivery_emit_row(&rows[0])
+                || state != SharedMachineSnapshot::default()
+                || self.delivery_emit_binding_owner() != Some(crate::SlotIndex(rows[0].owner))
+            {
+                return Err(refuse("invalid standalone delivery host envelope"));
+            }
+            return self.validate_host_function_owners(&rows);
+        }
         // The profile is an engine-owned boot identity. Never trust serialized roots
         // to pick arbitrary guest objects to stand in for the shared primordials.
         if self.environment.unhandled_rejection.is_some() {
@@ -291,42 +315,7 @@ impl Interp {
         ] {
             check_pairs(rows)?;
         }
-        for row in &state.host_functions {
-            let owner = crate::SlotIndex(row.owner);
-            if self.proxies.contains_key(&owner)
-                || self.arrays.contains_key(&owner)
-                || self.collections.contains_key(&owner)
-                || self.typed_arrays.contains_key(&owner)
-                || self.data_views.contains_key(&owner)
-                || self.wrapper_data.contains_key(&owner)
-                || self.promises.contains_key(&owner)
-                || self.generators.contains_key(&owner)
-                || self.async_instances.contains_key(&owner)
-                || self.iterators.contains_key(&owner)
-                || self.regexps.contains_key(&owner)
-                || self.disposable_stacks.contains_key(&owner)
-                || self.bound_functions.contains_key(&owner)
-                || self.array_buffers.contains_key(&owner)
-                || self.dates.contains_key(&owner)
-                || self.temporal_instants.contains_key(&owner)
-                || self.temporal_durations.contains_key(&owner)
-                || self.temporal_plains.contains_key(&owner)
-                || self.temporal_zoneds.contains_key(&owner)
-                || self.number_formats.contains_key(&owner)
-                || self.collators.contains_key(&owner)
-                || self.date_time_formats.contains_key(&owner)
-                || self.list_formats.contains_key(&owner)
-                || self.plural_rules.contains_key(&owner)
-                || self.segmenters.contains_key(&owner)
-                || self.segments.contains_key(&owner)
-                || self.segment_iterators.contains_key(&owner)
-                || self.locales.contains_key(&owner)
-                || self.error_data.contains_key(&owner)
-                || self.arguments_objects.contains(&owner)
-            {
-                return Err(refuse("host function owner has conflicting metadata"));
-            }
-        }
+        self.validate_host_function_owners(&state.host_functions)?;
         // Every guest function must carry its defining environment; omission
         // must not silently turn into the standalone NULL policy.
         //
@@ -872,6 +861,58 @@ impl Interp {
 }
 
 impl Interp {
+    /// A null pair of global selectors reserves the existing host-row
+    /// envelope for the standalone delivery profile. Shared realms always
+    /// name real global owners and carry their full context.
+    pub(super) fn is_standalone_host_envelope(state: &SharedMachineSnapshot) -> bool {
+        state.default_global == crate::SlotIndex::NULL.0
+            && state.current_global == crate::SlotIndex::NULL.0
+    }
+
+    fn validate_host_function_owners(&self, rows: &[HostFunctionRow]) -> Result<(), RestoreError> {
+        let refuse = |reason| RestoreError {
+            row: "host_function",
+            reason,
+        };
+        for row in rows {
+            let owner = crate::SlotIndex(row.owner);
+            if self.proxies.contains_key(&owner)
+                || self.arrays.contains_key(&owner)
+                || self.collections.contains_key(&owner)
+                || self.typed_arrays.contains_key(&owner)
+                || self.data_views.contains_key(&owner)
+                || self.wrapper_data.contains_key(&owner)
+                || self.promises.contains_key(&owner)
+                || self.generators.contains_key(&owner)
+                || self.async_instances.contains_key(&owner)
+                || self.iterators.contains_key(&owner)
+                || self.regexps.contains_key(&owner)
+                || self.disposable_stacks.contains_key(&owner)
+                || self.bound_functions.contains_key(&owner)
+                || self.array_buffers.contains_key(&owner)
+                || self.dates.contains_key(&owner)
+                || self.temporal_instants.contains_key(&owner)
+                || self.temporal_durations.contains_key(&owner)
+                || self.temporal_plains.contains_key(&owner)
+                || self.temporal_zoneds.contains_key(&owner)
+                || self.number_formats.contains_key(&owner)
+                || self.collators.contains_key(&owner)
+                || self.date_time_formats.contains_key(&owner)
+                || self.list_formats.contains_key(&owner)
+                || self.plural_rules.contains_key(&owner)
+                || self.segmenters.contains_key(&owner)
+                || self.segments.contains_key(&owner)
+                || self.segment_iterators.contains_key(&owner)
+                || self.locales.contains_key(&owner)
+                || self.error_data.contains_key(&owner)
+                || self.arguments_objects.contains(&owner)
+            {
+                return Err(refuse("host function owner has conflicting metadata"));
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn restore_host_functions(
         &mut self,
         rows: &[HostFunctionRow],

@@ -3,9 +3,13 @@ use ironhorse_compile::{compile_atoms_budgeted, compile_atoms_with, parse_comput
 
 #[test]
 fn frozen_lexical_and_compilation_computrons() {
-    assert_eq!(ironhorse_meter::COST_TABLE_VERSION, "ironhorse-meter-10");
     let corpus = include_str!("fixtures/computrons.tsv");
-    assert!(corpus.starts_with("# ironhorse-meter-10 "));
+    // U1 only changes VM work; compiler charges retain the meter-10 vectors.
+    let release = match ironhorse_meter::COST_TABLE_VERSION {
+        "ironhorse-meter-U1" => "ironhorse-meter-10",
+        release => release,
+    };
+    assert!(corpus.starts_with(&format!("# {release} ")));
     let mut count = 0;
     for line in corpus.lines().skip(1) {
         let fields: Vec<_> = line.split('\t').collect();
