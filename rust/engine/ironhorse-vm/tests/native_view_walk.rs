@@ -34,11 +34,8 @@ fn native_view_walk_charges_for_ordinary_keys_under_the_selected_schedule() {
     let cost = |length| harden_cost("new Uint8Array(new ArrayBuffer(4096), 8, n)", length);
     let small = cost(8);
     let large = cost(2048);
-    if ironhorse_meter::NATIVE_VIEW_HARDEN {
-        assert_eq!(small, large);
-    } else {
-        assert!(large > small);
-    }
+    assert_eq!(ironhorse_meter::COST_TABLE_VERSION, "ironhorse-meter-U1");
+    assert_eq!(small, large);
 }
 
 #[test]

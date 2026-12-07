@@ -116,13 +116,8 @@ fn indexed_work_controls() {
     assert!(keys.largest_scratch_request > 0);
     assert!(measure(8, 0, 8, false, false, "'use strict'; v[0];").reads > 0);
     let small = measure(8, 0, 8, false, false, HARDEN);
-    if ironhorse_meter::NATIVE_VIEW_HARDEN {
-        assert_eq!((small.keys, small.reads, small.index_names), (0, 0, 0));
-        assert!(measure(8, 0, 8, false, true, HARDEN).raw > small.raw);
-    } else {
-        assert_eq!(small.keys, 16);
-        assert!(small.reads >= 8);
-    }
+    assert_eq!((small.keys, small.reads, small.index_names), (0, 0, 0));
+    assert!(measure(8, 0, 8, false, true, HARDEN).raw > small.raw);
 }
 
 #[test]
