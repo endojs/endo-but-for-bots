@@ -85,6 +85,14 @@ A prior source fingerprint requires its matching reader.
 The [small consumer qualification](m7/authorized-consumer.md) covers this constructor on
 MemoryStore and SQLite and the ordinary reader's refusal of a shared-child history.
 
+At `4c7d807ef`, a verified leased allocator attachment shares up to 4,096 committed
+slot-membership answers while restoring the machine.
+The cache expires before guest execution. It applies automatically on the qualifying
+attachment and uses the same stored representation and meter.
+The release comparison covers [both Map populations](m7/allocator-membership-builds/README.md).
+The [SQLite cold-open observer](m7/sqlite-cold-open.md) uses the SQLite wrapper's hooks
+feature in the store crate's test dependencies.
+
 When a price or format changes, assign the new release identity and retain the old ledger
 entry. Record which saved histories use a compatible reader, which have a tested migration,
 and which are disposable fixtures. Verify exact fuel, one-short rollback, reopen and private
