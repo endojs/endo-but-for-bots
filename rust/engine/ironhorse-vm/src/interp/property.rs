@@ -18,6 +18,18 @@ pub(super) enum HasLevels {
     Proxy(crate::value::SlotIndex, u64),
 }
 
+/// Why [`Interp::array_index_try_set`] refused a write, which picks the
+/// strict assignment's message.
+enum ArrayIndexSetRefusal {
+    /// The array's own item refused, for the reason given.
+    Item(&'static str),
+    /// The prototype chain refused (an inherited setter-less accessor, a
+    /// read-only value, or a Proxy's `false`).
+    Chain,
+    /// The array holds the index in this named slot, which refused.
+    Named(u16),
+}
+
 impl Interp {
     /// Read a computed (`AT`-key) property (`GET_PROPERTY_AT`): an array index
     /// reads the item (or `undefined` for a hole / past the end); a named key
@@ -872,30 +884,45 @@ impl Interp {
         value: Slot,
         receiver: Slot,
     ) -> Result<(), Step> {
-        let reject = |vm: &mut Self, reason: &str| -> Result<(), Step> {
-            if vm.strict {
-                return Err(vm.catchable_type_error_msg(format!("set ?: {reason}")));
-            }
-            Ok(())
+        let refusal = match self.array_index_try_set(code, inst, index, name, value, receiver)? {
+            Ok(()) => return Ok(()),
+            Err(_) if !self.strict => return Ok(()),
+            Err(refusal) => refusal,
         };
+        Err(match refusal {
+            ArrayIndexSetRefusal::Item(reason) => {
+                self.catchable_type_error_msg(format!("set ?: {reason}"))
+            }
+            ArrayIndexSetRefusal::Chain => self.failed_index_set_error(inst, index, "set"),
+            ArrayIndexSetRefusal::Named(id) => self.failed_set_error(inst, id, "set"),
+        })
+    }
+
+    /// The decision of [`Self::array_index_set`], with a refusal answered
+    /// rather than thrown, so a caller that reports `[[Set]]`'s boolean (a
+    /// generic Array builtin) and the strict assignment opcode share it.
+    fn array_index_try_set(
+        &mut self,
+        code: &[u8],
+        inst: crate::value::SlotIndex,
+        index: u32,
+        name: Option<u16>,
+        value: Slot,
+        receiver: Slot,
+    ) -> Result<Result<(), ArrayIndexSetRefusal>, Step> {
         if let Some(item) = self.arrays[&inst].items().get(&index) {
             if item.flag & XS_DONT_SET_FLAG != 0 {
-                return reject(self, "not writable");
+                return Ok(Err(ArrayIndexSetRefusal::Item("not writable")));
             }
             self.array_item_set(inst, index, value, false);
-            return Ok(());
+            return Ok(Ok(()));
         }
         let start = self.instance_prototype(inst);
         if !start.is_null() {
             match self.index_set_walk(code, start, index, name, value, receiver)? {
                 IndexSetWalk::Create => {}
-                IndexSetWalk::Done(true) => return Ok(()),
-                IndexSetWalk::Done(false) => {
-                    if self.strict {
-                        return Err(self.failed_index_set_error(inst, index, "set"));
-                    }
-                    return Ok(());
-                }
+                IndexSetWalk::Done(true) => return Ok(Ok(())),
+                IndexSetWalk::Done(false) => return Ok(Err(ArrayIndexSetRefusal::Chain)),
                 // Only a TypedArray receiver defers, and this one is an Array.
                 IndexSetWalk::Defer => {
                     return Err(Step::Host(Halt::EngineInvariant("array_index_set:defer")))
@@ -909,23 +936,66 @@ impl Interp {
             .index_read_key_id(index)
             .filter(|&id| self.find_property(inst, id).is_some())
         {
-            if !self.set_named_index_on_receiver(code, inst, id, value)? && self.strict {
-                return Err(self.failed_set_error(inst, id, "set"));
+            if !self.set_named_index_on_receiver(code, inst, id, value)? {
+                return Ok(Err(ArrayIndexSetRefusal::Named(id)));
             }
-            return Ok(());
+            return Ok(Ok(()));
         }
         let a = &self.arrays[&inst];
         if a.items().contains_key(&index) {
             if a.items()[&index].flag & XS_DONT_SET_FLAG != 0 {
-                return reject(self, "not writable");
+                return Ok(Err(ArrayIndexSetRefusal::Item("not writable")));
             }
         } else if !self.instance_extensible(inst)
             || index >= a.length && !self.array_length_writable(inst)
         {
-            return reject(self, "not extensible");
+            return Ok(Err(ArrayIndexSetRefusal::Item("not extensible")));
         }
         self.array_item_set(inst, index, value, false);
-        Ok(())
+        Ok(Ok(()))
+    }
+
+    /// `O.[[Set]](index, V, O)` for an array index below `2^32 - 1`, minting
+    /// no name: the receiver is `O` itself, and `O` stores the index by
+    /// index (an Array's items, a TypedArray's buffer, an ordinary object's
+    /// index store), as the `o[i] = v` opcode writes it.
+    ///
+    /// `None` is every other shape (a Proxy, whose trap observes the key; a
+    /// String wrapper; a write the index store declines), which the caller
+    /// completes by name through [`Self::mop_set`]. A generic Array builtin
+    /// that interned a name per index here instead walked the `u16` key
+    /// space into the saturation guard that poisons the machine:
+    /// `new Array(70000).fill(1)` did it in one call.
+    pub(super) fn mop_set_index(
+        &mut self,
+        code: &[u8],
+        inst: crate::value::SlotIndex,
+        index: u32,
+        value: Slot,
+        receiver: Slot,
+    ) -> Result<Option<bool>, Step> {
+        if index == u32::MAX
+            || receiver.kind != Kind::Reference
+            || !matches!(receiver.value, Payload::Reference(target) if target == inst)
+            || self.proxies.contains_key(&inst)
+        {
+            return Ok(None);
+        }
+        self.with_native_frame(LIGHT_FRAME_COST, |vm| {
+            if let Some(&ta) = vm.typed_arrays.get(&inst) {
+                vm.ta_indexed_element_set(code, ta, f64::from(index), value)?;
+                return Ok(Some(true));
+            }
+            if vm.arrays.contains_key(&inst) {
+                let name = vm.index_read_key_id(index);
+                let outcome = vm.array_index_try_set(code, inst, index, name, value, receiver)?;
+                return Ok(Some(outcome.is_ok()));
+            }
+            if vm.indexes_by_index(inst) {
+                return vm.ordinary_index_set(code, inst, index, value, receiver);
+            }
+            Ok(None)
+        })
     }
 
     // ---- the `mop_*` dispatchers: an object's internal method, proxy-aware ---

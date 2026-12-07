@@ -1,4 +1,4 @@
-# ironhorse-meter-10 runtime cost corpus: label, source, halt, result, raw, computrons
+# ironhorse-meter-11 runtime cost corpus: label, source, halt, result, raw, computrons
 dispatch	1+2*3	return	7	804120	12
 slots	var a={x:1,y:2}; a.x+a.y	return	3	2247776	34
 default-key	var a={}; a.length=3; a.length	return	3	1886512	28
@@ -9,7 +9,7 @@ string	"日本語".repeat(4).slice(1,8).length	return	7	1427304	21
 join	["日本","語"].join("").length	return	3	2362384	36
 json	JSON.parse(JSON.stringify({a:["日本",2]})).a[0].length	return	2	4478408	68
 bigint	((12345678901234567890n*123456789n)/97n).toString().length	return	26	2328016	35
-array	[3,1,2].map(function(x){return x*2}).sort().join(",")	return	2,4,6	7299296	111
+array	[3,1,2].map(function(x){return x*2}).sort().join(",")	return	2,4,6	7249376	110
 regexp	/a(b+)/.exec("abbb")[1].length	return	3	2946576	44
 map	var m=new Map(); m.set("a",1); m.set("b",2); m.get("a")+m.size	return	3	3412456	52
 set	var s=new Set([1,1,2]); s.size	return	2	3281552	50
@@ -75,7 +75,10 @@ iterator-concat	Iterator.concat([1],[2,3]).toArray().join(',')	return	1,2,3	4385
 uint8-base64	Uint8Array.fromBase64(new Uint8Array([1,2,3]).toBase64()).join(',')	return	1,2,3	4331208	66
 float16	Math.f16round(0.1)+new Float16Array([1.5])[0]	return	1.5999755859375	2723424	41
 define-index-named	Array.prototype.reverse.call(new Proxy([1,2,3,4],{})); [1,2,3].flatMap(function(x){return [x]}).length	return	3	13903216	212
-generic-splice-proxy	Array.prototype.splice.call(new Proxy([1,2],{}),0,2).join()	return	1,2	4707064	71
+generic-splice-proxy	Array.prototype.splice.call(new Proxy([1,2],{}),0,2).join()	return	1,2	4706552	71
 proxy-wide-index	Array.prototype.indexOf.call(new Proxy({length:2**32+3},{}),1,2**32)	return	-1	3295536	50
 split-captures	'a,b'.split(/(,)/).length	return	3	5059000	77
 gopds-index-keys	Reflect.ownKeys(Object.getOwnPropertyDescriptors(new Uint8Array(4))).length	return	4	2438192	37
+generic-fill-holes	new Array(4).fill(7).join()	return	7,7,7,7	1888552	28
+generic-reverse-holes	var a=[1,,3,,5]; a.reverse(); a.join()	return	5,,3,,1	3639936	55
+generic-move-holes	var a=[1,,3,,5]; a.copyWithin(0,1); a.shift(); a.join()	return	3,,5,5	4279424	65

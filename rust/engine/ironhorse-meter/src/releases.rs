@@ -65,4 +65,14 @@ pub const PINNED: &[(&str, &str)] = &[
         "ironhorse-meter-10",
         "4d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
     ),
+    // Same weights. The generic Array builtins' writes, deletes and reads
+    // (`fill`, `reverse`, `splice`, `shift`, `unshift`, `push`, `pop`,
+    // `copyWithin`, `sort`'s write-back), RegExp's match and replace reads
+    // of an exec result, and `String.raw`'s segment reads mint no
+    // property-key name per index: they no longer pay a slot per name, and
+    // an index write takes the item path the `o[i] = v` opcode takes.
+    (
+        "ironhorse-meter-11",
+        "4d9abebe68c732f045097da41de323467d6403019a672eb1249521cd476601a5",
+    ),
 ];

@@ -153,8 +153,8 @@ impl Interp {
         let substitutions = argc.saturating_sub(1) as u64;
         let mut out = Vec::new();
         for index in 0..literal_segments {
-            let id = self.array_generic_index_id(index)?;
-            let segment = self.mop_get(code, raw_inst, id, raw)?;
+            let key = self.array_index_read_key(index);
+            let segment = self.mop_get_read(code, raw_inst, key, raw)?;
             let units = self.to_string_units(code, segment)?;
             self.extend_reserved_units(&mut out, &units)?;
             if index + 1 == literal_segments {
