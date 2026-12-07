@@ -1020,7 +1020,8 @@ impl Interp {
             return Some("a stored reference to a non-persisted native function");
         }
 
-        if self.persisted_holders_contain(&names, &|i| doomed.contains(&i)) {
+        let incremental_arrays = publication && dirty_heap_only;
+        if self.persisted_holders_contain(&names, &|i| doomed.contains(&i), incremental_arrays) {
             return Some("a stored reference to a non-persisted native function");
         }
         None

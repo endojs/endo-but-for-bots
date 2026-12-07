@@ -289,6 +289,26 @@ impl ArrayTable {
         self.iter().map(|(_, row)| row)
     }
 
+    /// A paired checkpoint already admitted the unchanged backing. Mutations to
+    /// item slots hydrate their owner first; an indexed row can carry no new values.
+    pub(super) fn native_holder_rows(
+        &self,
+        incremental: bool,
+    ) -> Box<dyn Iterator<Item = &ArrayData> + '_> {
+        if incremental {
+            if let Some(base) = &self.baseline {
+                return Box::new(
+                    base.touched
+                        .iter()
+                        .filter_map(|owner| self.resident.get(owner))
+                        .filter(|row| !row.is_indexed()),
+                );
+            }
+            return Box::new(self.resident.values().filter(|row| !row.is_indexed()));
+        }
+        Box::new(self.values())
+    }
+
     pub(crate) fn values_mut(&mut self) -> impl Iterator<Item = &mut ArrayData> {
         for owner in self.unpromoted() {
             self.promote(owner);

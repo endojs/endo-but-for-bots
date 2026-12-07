@@ -13,6 +13,12 @@ macro_rules! persist_text {
 }
 
 macro_rules! persist_holder {
+    ($emit:ident, $vm:ident, arrays, $names:ident, $index:ident, $incremental:ident, indexed) => {
+        $emit! { $vm.arrays.native_holder_rows($incremental).flat_map(|a| a.items().iter().map(|(_, v)| v)).any($names) }
+    };
+    ($emit:ident, $vm:ident, $field:ident, $names:ident, $index:ident, $incremental:ident, $policy:ident) => {
+        persist_holder!($emit, $vm, $field, $names, $index, $policy)
+    };
     ($emit:ident, $vm:ident, $field:ident, $names:ident, $index:ident, none) => {
         $emit! { false }
     };
@@ -125,15 +131,15 @@ macro_rules! define_persist_holders {
     } boot_context { $($boot_context:tt)* } external_tables { $($external:tt)* }) => {
         impl Interp {
             pub(super) fn persisted_holders_contain(
-                &self, names: &impl Fn(&Slot) -> bool, index: &impl Fn(u32) -> bool,
+                &self, names: &impl Fn(&Slot) -> bool, index: &impl Fn(u32) -> bool, incremental_arrays: bool,
             ) -> bool {
-                false $(|| persist_holder!(persist_run, self, $field, names, index, $persist))*
+                false $(|| persist_holder!(persist_run, self, $field, names, index, incremental_arrays, $persist))*
             }
         }
         /// Executed holder predicates for independent structural verification.
         #[doc(hidden)]
         pub const PERSIST_HOLDER_SOURCE: &[(&str, &str)] = &[
-            $((stringify!($field), persist_holder!(persist_text, self, $field, names, index, $persist)),)*
+            $((stringify!($field), persist_holder!(persist_text, self, $field, names, index, incremental_arrays, $persist)),)*
         ];
     };
 }

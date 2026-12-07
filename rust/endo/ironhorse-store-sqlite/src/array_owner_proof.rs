@@ -1015,7 +1015,10 @@ mod tests {
                 .unwrap();
             store.close().unwrap();
             for (step, (source, expected)) in [
-                ("var edited; edited[0] = 19;", "19"),
+                (
+                    "var edited; var copy = {...{x:19}}; edited[0] = copy.x;",
+                    "19",
+                ),
                 ("var kept; kept[0][1] = 77; kept[0][1];", "77"),
                 ("var kept; delete kept[0][1]; 1 in kept[0];", "false"),
                 (
@@ -1062,6 +1065,7 @@ mod tests {
                         .execute_batch("DROP TRIGGER abort_mixed")
                         .unwrap();
                 }
+                let directory_reads = store.borrow().trial_read_counts().array.directory_queries;
                 checkpoint_publication_to_store(
                     &mut session,
                     &signature,
@@ -1069,6 +1073,10 @@ mod tests {
                     &request,
                 )
                 .unwrap();
+                assert_eq!(
+                    store.borrow().trial_read_counts().array.directory_queries,
+                    directory_reads
+                );
                 let frame = store.borrow().read_small_state().unwrap();
                 let sections = split_small_state(&frame).unwrap();
                 let arrays = resident

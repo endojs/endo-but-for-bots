@@ -13,12 +13,12 @@ fn compact(source: &str) -> String {
 fn check_wiring(interp: &str, persistence: &str) {
     let interp = compact(interp);
     let persistence = compact(persistence);
-    assert!(interp.contains("ifself.persisted_holders_contain(&names,&|i|doomed.contains(&i)){returnSome(\"astoredreferencetoanon-persistednativefunction\");}"));
+    assert!(interp.contains("ifself.persisted_holders_contain(&names,&|i|doomed.contains(&i),incremental_arrays){returnSome(\"astoredreferencetoanon-persistednativefunction\");}"));
     for required in [
-        "false$(||persist_holder!(persist_run,self,$field,names,index,$persist))*",
+        "false$(||persist_holder!(persist_run,self,$field,names,index,incremental_arrays,$persist))*",
         "macro_rules!persist_run{($($code:tt)*)=>{$($code)*};}",
         "macro_rules!persist_text{($($code:tt)*)=>{stringify!($($code)*)};}",
-        "pubconstPERSIST_HOLDER_SOURCE:&[(&str,&str)]=&[$((stringify!($field),persist_holder!(persist_text,self,$field,names,index,$persist)),)*];",
+        "pubconstPERSIST_HOLDER_SOURCE:&[(&str,&str)]=&[$((stringify!($field),persist_holder!(persist_text,self,$field,names,index,incremental_arrays,$persist)),)*];",
         "interp_state!(define_persist_holders);",
         "fnsaved_frame_contains(f:&SavedFrame,names:&implFn(&Slot)->bool)->bool{f.locals.iter().any(names)||f.args.iter().any(names)||f.stack_slice.iter().any(names)||names(&f.this_val)||names(&f.env)||names(&f.result)||f.jumps.iter().any(|j|names(&j.env))}",
     ] {
@@ -36,7 +36,7 @@ fn every_persisted_holder_keeps_its_native_reference_checks() {
     // inventory plus the indexed-property omission's regression obligation.
     let expected: &[(&str, &[&str])] = &[
         ("stack", &[".iter().any(names)"]),
-        ("arrays", &[".items().iter().map(|(_,v)|v)", ".any(names)"]),
+        ("arrays", &[".native_holder_rows(incremental_arrays)", ".items().iter().map(|(_,v)|v)", ".any(names)"]),
         ("index_props", &[".items().iter().map(|(_,v)|v)", ".any(names)"]),
         ("collections", &[".live_entries().flat_map(|e|[&e.0,&e.1])", ".any(names)"]),
         ("accessors", &["d.get.as_ref().is_some_and(names)||d.set.as_ref().is_some_and(names)"]),
@@ -86,7 +86,7 @@ fn disconnected_holder_emitters_are_rejected() {
         ("stringify!($($code)*)", "\"false\""),
         ("interp_state!(define_persist_holders);", ""),
         (
-            "persist_holder!(persist_text, self, $field, names, index, $persist)",
+            "persist_holder!(persist_text, self, $field, names, index, incremental_arrays, $persist)",
             "\"false\"",
         ),
         ("|| f.args.iter().any(names)", ""),
@@ -96,7 +96,7 @@ fn disconnected_holder_emitters_are_rejected() {
         assert!(std::panic::catch_unwind(|| check_wiring(interp, &mutated)).is_err());
     }
     let mutated = interp.replace(
-        "self.persisted_holders_contain(&names, &|i| doomed.contains(&i))",
+        "self.persisted_holders_contain(&names, &|i| doomed.contains(&i), incremental_arrays)",
         "false",
     );
     assert_ne!(mutated, interp);

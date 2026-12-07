@@ -37,3 +37,21 @@ fn copy_object_in_recycled_boot_slot_is_not_a_boot_native() {
         Some("a stored reference to a non-persisted native function")
     );
 }
+
+#[test]
+fn checkpoint_still_rejects_an_execution_only_callable_in_a_local_array() {
+    let mut vm = Interp::new();
+    let owner = vm.new_array_unmetered();
+    let function = vm.alloc_named_method(NativeMethod::CopyObject, "", 0);
+    assert_eq!(vm.stored_unpersistable_row_for_publication(true), None);
+    vm.arrays.get_mut(&owner).unwrap().insert_item(
+        0,
+        Slot::of(Kind::Reference, Payload::Reference(function)),
+        &mut vm.side_refs,
+        &mut vm.chunks,
+    );
+    assert_eq!(
+        vm.stored_unpersistable_row_for_publication(true),
+        Some("a stored reference to a non-persisted native function")
+    );
+}
