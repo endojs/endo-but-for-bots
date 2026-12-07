@@ -53,14 +53,250 @@ pub struct RestoreSession {
 
 impl Interp {
     /// Begin restoration into a fresh VM-owned machine.
+    ///
+    /// The machine is a copy of this thread's boot template, not a new boot.
+    /// The restore replaces the slot and chunk arenas and keeps only the
+    /// boot's side tables and metadata, so the copy's arenas hold only the
+    /// global root.
     pub fn begin_restore() -> RestoreSession {
+        let interp =
+            BOOT_TEMPLATE.with(|template| template.get_or_init(Self::new).copy_for_restore());
         RestoreSession {
-            interp: Self::new(),
+            interp,
             failed: None,
             seen: 0,
             shared_pending: None,
         }
     }
+}
+
+thread_local! {
+    /// One boot per thread, never run and never exposed: `begin_restore`
+    /// copies it. `Interp` holds `Rc`s, so threads cannot share it.
+    static BOOT_TEMPLATE: std::cell::OnceCell<Interp> = const { std::cell::OnceCell::new() };
+}
+
+/// How a field of the boot template reaches a restored machine. Plain values
+/// are cloned. A tracked table is cloned into the tracker its own boot
+/// initializer builds, so it marks the new machine's dirt, not the template's.
+trait CopyFromTemplate: Sized {
+    fn copy_from_template(fresh: impl FnOnce() -> Self, template: &Self) -> Self;
+}
+
+impl<T: Clone> CopyFromTemplate for T {
+    fn copy_from_template(_fresh: impl FnOnce() -> Self, template: &Self) -> Self {
+        template.clone()
+    }
+}
+
+impl<T: Clone> CopyFromTemplate for Tracked<T> {
+    fn copy_from_template(fresh: impl FnOnce() -> Self, template: &Self) -> Self {
+        let mut tracked = fresh();
+        tracked.replace(T::clone(template));
+        tracked
+    }
+}
+
+/// The fields that are not cloned. Each is rebuilt by its boot initializer:
+/// identities, trackers and host links, which a copy must not share; the
+/// arenas, which the restore replaces; and the tables a boot that runs no
+/// guest code leaves empty, which are checked to be empty.
+macro_rules! copy_template_field {
+    (snapshot_dirt, $new:expr, $template:expr) => { $new };
+    (snapshot_baseline_identity, $new:expr, $template:expr) => { $new };
+    (slots, $new:expr, $template:expr) => { $new };
+    (chunks, $new:expr, $template:expr) => { $new };
+    (host_callbacks, $new:expr, $template:expr) => { $new };
+    (compiler_registry, $new:expr, $template:expr) => { $new };
+    (realm, $new:expr, $template:expr) => {{
+        let intrinsics = $template.realm.intrinsics();
+        assert!(
+            intrinsics.roots.is_empty()
+                && !intrinsics.locked_down.get()
+                && !intrinsics.locking_down.get()
+                && !intrinsics.hardening.get()
+                && intrinsics.harden_marks.borrow().is_empty(),
+            "boot template realm is not pristine"
+        );
+        $new
+    }};
+    (environment, $new:expr, $template:expr) => {
+        copy_template_environment($new, &$template.environment)
+    };
+    (meter_host, $new:expr, $template:expr) => {{
+        assert!($template.meter_host.is_none(), "boot template has a meter host");
+        $new
+    }};
+    (array_iterator_proxy_get_context, $new:expr, $template:expr) => {{
+        assert!(
+            $template.array_iterator_proxy_get_context.is_none(),
+            "boot template has an array iterator proxy context"
+        );
+        $new
+    }};
+    (side_refs, $new:expr, $template:expr) => {{
+        let side_refs: SideRefCounts = $new;
+        assert_eq!(
+            format!("{:?}", $template.side_refs),
+            format!("{side_refs:?}"),
+            "boot template holds bulk side references"
+        );
+        side_refs
+    }};
+    (arrays, $new:expr, $template:expr) => {
+        copy_template_arrays($new, &$template.arrays)
+    };
+    (index_props, $new:expr, $template:expr) => {
+        copy_template_arrays($new, &$template.index_props)
+    };
+    (inactive_environments, $new:expr, $template:expr) => {
+        copy_template_field!(@empty inactive_environments, $new, $template)
+    };
+    (identity_roots, $new:expr, $template:expr) => {
+        copy_template_field!(@empty identity_roots, $new, $template)
+    };
+    (restored_leases, $new:expr, $template:expr) => {
+        copy_template_field!(@empty restored_leases, $new, $template)
+    };
+    (restored_environment_leases, $new:expr, $template:expr) => {
+        copy_template_field!(@empty restored_environment_leases, $new, $template)
+    };
+    (guest_compartments, $new:expr, $template:expr) => {
+        copy_template_field!(@empty guest_compartments, $new, $template)
+    };
+    (call_stack, $new:expr, $template:expr) => {
+        copy_template_field!(@empty call_stack, $new, $template)
+    };
+    (gen_run_stack, $new:expr, $template:expr) => {
+        copy_template_field!(@empty gen_run_stack, $new, $template)
+    };
+    (async_run_stack, $new:expr, $template:expr) => {
+        copy_template_field!(@empty async_run_stack, $new, $template)
+    };
+    (async_gen_run_stack, $new:expr, $template:expr) => {
+        copy_template_field!(@empty async_gen_run_stack, $new, $template)
+    };
+    (promise_jobs, $new:expr, $template:expr) => {
+        copy_template_field!(@empty promise_jobs, $new, $template)
+    };
+    (jumps, $new:expr, $template:expr) => {
+        copy_template_field!(@empty jumps, $new, $template)
+    };
+    (collections, $new:expr, $template:expr) => {
+        copy_template_field!(@empty collections, $new, $template)
+    };
+    (generators, $new:expr, $template:expr) => {
+        copy_template_field!(@empty generators, $new, $template)
+    };
+    (async_instances, $new:expr, $template:expr) => {
+        copy_template_field!(@empty async_instances, $new, $template)
+    };
+    (async_generators, $new:expr, $template:expr) => {
+        copy_template_field!(@empty async_generators, $new, $template)
+    };
+    (@empty $field:ident, $new:expr, $template:expr) => {{
+        assert!(
+            $template.$field.is_empty(),
+            concat!("boot template ", stringify!($field), " is not empty")
+        );
+        $new
+    }};
+    ($field:ident, $new:expr, $template:expr) => {
+        CopyFromTemplate::copy_from_template(|| $new, &$template.$field)
+    };
+}
+
+macro_rules! define_template_copy {
+    (($d:tt) $vis:vis struct $name:ident {
+        $(#[boot_new($new:expr)]
+          #[gc_root($root:ident)]
+          #[quiescent($boundary:ident)]
+          #[persist_refs($persist:ident)]
+          #[runtime_keys($runtime_keys:ident)]
+          #[gc_hook($phase:ident, $policy:ident)]
+          #[gc_chunk($chunk:ident)]
+          #[gc_slots($shape:ident, $row:ident)]
+          #[gc_weak($weak:ident)]
+          #[snapshot_table($($snapshot:tt)*)]
+          $(#[$attr:meta])* $field_vis:vis $field:ident: $ty:ty,)*
+    } boot_context {
+        fresh($new_dirt:ident, $slots:ident, $chunks:ident, $global:ident, $static:ident);
+    } external_tables { $($external:tt)* }) => {
+        impl Interp {
+            /// A machine with this boot's side tables and metadata and arenas
+            /// holding only the global root, for a restore to fill. Every
+            /// field goes through `copy_template_field!`: a new field that is
+            /// not `Clone` fails to compile here, and a new field holding an
+            /// `Rc` to mutable state needs an arm of its own, or the copies
+            /// share it.
+            fn copy_for_restore(&self) -> Interp {
+                let $new_dirt = SnapshotDirt::default();
+                // The global root is allocated first, as `Interp::new` does,
+                // so a session's root stays addressable until the restored
+                // arena replaces this one.
+                let mut $slots = SlotArena::new();
+                let $global = $slots.alloc(Slot::instance(crate::value::SlotIndex::NULL));
+                assert_eq!($global, self.environment.global_obj);
+                let $chunks = ChunkArena::new();
+                let $static = self.static_str;
+                Interp { $($field: copy_template_field!($field, $new, self),)* }
+            }
+        }
+    };
+}
+interp_state!(define_template_copy, $);
+
+/// The environment a boot leaves: its global and the names it bound. It has
+/// no modules, owner, or compilers yet, and those are not cloned.
+fn copy_template_environment(
+    mut fresh: CompartmentEnvironment,
+    template: &CompartmentEnvironment,
+) -> CompartmentEnvironment {
+    let CompartmentEnvironment {
+        global_obj,
+        modules: _,
+        binding_names,
+        globals_caught_up_at,
+        global_props,
+        global_lexicals,
+        owner,
+        global_names,
+        unhandled_rejection,
+        compiler_required,
+        shared_compiler,
+        source_compiler,
+    } = template;
+    assert!(
+        owner.is_none() && shared_compiler.is_none() && source_compiler.is_none(),
+        "boot template environment has an owner or a compiler"
+    );
+    fresh.global_obj = *global_obj;
+    fresh.binding_names = binding_names.clone();
+    fresh.globals_caught_up_at = *globals_caught_up_at;
+    fresh.global_props = global_props.clone();
+    fresh.global_lexicals = global_lexicals.clone();
+    fresh.global_names = global_names.clone();
+    fresh.unhandled_rejection = *unhandled_rejection;
+    fresh.compiler_required = *compiler_required;
+    fresh
+}
+
+/// Boot creates array exotics (`Array.prototype`) with no items; those
+/// entries are rebuilt empty, and an entry with items is refused.
+fn copy_template_arrays(
+    mut fresh: Tracked<std::collections::HashMap<crate::value::SlotIndex, ArrayData>>,
+    template: &Tracked<std::collections::HashMap<crate::value::SlotIndex, ArrayData>>,
+) -> Tracked<std::collections::HashMap<crate::value::SlotIndex, ArrayData>> {
+    let mut copy = std::collections::HashMap::with_capacity(template.len());
+    for (&owner, data) in template.iter() {
+        assert!(
+            data.length == 0 && data.items().is_empty(),
+            "boot template array has elements"
+        );
+        copy.insert(owner, ArrayData::default());
+    }
+    fresh.replace(copy);
+    fresh
 }
 
 impl RestoreSession {
@@ -604,6 +840,49 @@ impl RestoreSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restores_share_no_identity_with_each_other_or_the_template() {
+        let first = Interp::begin_restore();
+        let second = Interp::begin_restore();
+        BOOT_TEMPLATE.with(|template| {
+            let template = template.get().expect("begin_restore boots the template");
+            let machines = [template, &first.interp, &second.interp];
+            for (i, a) in machines.iter().enumerate() {
+                for b in &machines[i + 1..] {
+                    assert!(!std::rc::Rc::ptr_eq(&a.realm, &b.realm));
+                    assert!(!std::rc::Rc::ptr_eq(
+                        a.realm.intrinsics(),
+                        b.realm.intrinsics()
+                    ));
+                    assert!(!std::rc::Rc::ptr_eq(
+                        &a.snapshot_baseline_identity,
+                        &b.snapshot_baseline_identity
+                    ));
+                    assert!(!std::rc::Rc::ptr_eq(
+                        &a.environment.modules,
+                        &b.environment.modules
+                    ));
+                }
+            }
+            assert_eq!(std::rc::Rc::strong_count(&template.realm), 1);
+            assert_eq!(
+                std::rc::Rc::strong_count(&template.snapshot_baseline_identity),
+                1
+            );
+            // Marking a copy's dirt leaves the template's alone.
+            template.snapshot_dirt.clear();
+            first.interp.snapshot_dirt.mark_all();
+            assert!(!template
+                .snapshot_dirt
+                .snapshot()
+                .contains(SnapshotSection::Functions));
+            // The copy keeps the boot's metadata, and its arena only the root.
+            assert_eq!(first.interp.boot_slot_count, template.boot_slot_count);
+            assert_eq!(first.interp.functions.len(), template.functions.len());
+            assert_eq!(first.interp.slots.capacity(), 1);
+        });
+    }
 
     #[test]
     fn rows_cannot_precede_arenas_and_a_refusal_is_sticky() {
