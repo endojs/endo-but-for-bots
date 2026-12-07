@@ -69,6 +69,10 @@ pub enum Error {
     HostAllocation,
     Engine(&'static str),
     Store(StoreError),
+    Recovery {
+        cause: Box<Error>,
+        restore: Box<Error>,
+    },
     Unresolved,
 }
 
@@ -228,6 +232,7 @@ pub struct DeliveryMachine<S> {
     frontier: u64,
     journal: Vec<Staged>,
     usage: GroupUsage,
+    last_failed_recovery: Option<GroupUsage>,
     submitted: Option<Submitted>,
 }
 
@@ -239,12 +244,26 @@ fn signature(profile: PublicationProfile) -> Signature {
     Signature::new(format!("IH-M3-1/{}", hex::encode(profile)))
 }
 
+fn copy_transaction(bytes: &[u8]) -> Result<Vec<u8>, Error> {
+    let mut transaction = Vec::new();
+    transaction
+        .try_reserve_exact(bytes.len())
+        .map_err(|_| Error::HostAllocation)?;
+    transaction.extend_from_slice(bytes);
+    Ok(transaction)
+}
+
+enum ExecuteError {
+    UnchangedAdmission,
+    Other(Error),
+}
+
 fn execute(
     vm: &mut Interp,
     entry: &Entry,
     limits: DeliveryLimits,
     control: DeliveryControl,
-) -> Result<DeliveryOutcome, Error> {
+) -> Result<DeliveryOutcome, ExecuteError> {
     let execution = vm
         .relink_native_delivery(&entry.code, &parse_symbols(&entry.symbols))
         .and_then(|code| vm.run_native_delivery_controlled(code.into(), limits, control));
@@ -253,6 +272,9 @@ fn execute(
         Err(DeliveryError::Cancelled) => Err(Error::Cancelled),
         Err(DeliveryError::TimedOut) => Err(Error::TimedOut),
         Ok(outcome) => Ok(outcome),
+        Err(DeliveryError::UnchangedAdmission(_)) => {
+            return Err(ExecuteError::UnchangedAdmission);
+        }
         Err(DeliveryError::Admission(_)) => Err(Error::Rejected("VM entry refused")),
         Err(DeliveryError::Fuel {
             attempted_raw,
@@ -279,6 +301,7 @@ fn execute(
         )) => Err(Error::Engine(label)),
         Err(DeliveryError::Operational(_)) => Err(Error::Engine("native delivery failed")),
     }
+    .map_err(ExecuteError::Other)
 }
 
 impl<S: HeapStore> DeliveryMachine<S> {
@@ -335,6 +358,7 @@ impl<S: HeapStore> DeliveryMachine<S> {
             frontier: snapshot.frontier,
             journal: Vec::new(),
             usage,
+            last_failed_recovery: None,
             submitted: None,
         })
     }
@@ -361,6 +385,11 @@ impl<S: HeapStore> DeliveryMachine<S> {
 
     pub fn usage(&self) -> GroupUsage {
         self.usage
+    }
+
+    /// Usage of the most recent group discarded after private replay failed.
+    pub fn last_failed_recovery(&self) -> Option<GroupUsage> {
+        self.last_failed_recovery
     }
 
     /// Dropping a group, including by extracting its store, never publishes it.
@@ -405,6 +434,16 @@ impl<S: HeapStore> DeliveryMachine<S> {
         Ok(())
     }
 
+    fn reset_after_error(&mut self, cause: Error) -> Error {
+        match self.reset() {
+            Ok(()) => cause,
+            Err(restore) => Error::Recovery {
+                cause: Box::new(cause),
+                restore: Box::new(restore),
+            },
+        }
+    }
+
     pub fn abort(&mut self) -> Result<(), Error> {
         self.ready()?;
         self.reset()
@@ -422,9 +461,9 @@ impl<S: HeapStore> DeliveryMachine<S> {
                 self.session = Some(session);
                 Ok(())
             }
-            Err(error) => {
-                self.journal.clear();
-                Err(error)
+            Err(cause) => {
+                self.last_failed_recovery = Some(self.usage);
+                Err(self.reset_after_error(cause))
             }
         }
     }
@@ -452,7 +491,13 @@ impl<S: HeapStore> DeliveryMachine<S> {
                     ..DeliveryControl::default()
                 },
             )
-            .map_err(|_| Error::Engine("prefix replay failed"))?;
+            .map_err(|error| match error {
+                ExecuteError::UnchangedAdmission
+                | ExecuteError::Other(
+                    Error::Rejected(_) | Error::Fuel { .. } | Error::Quota { .. },
+                ) => Error::Engine("prefix replay failed"),
+                ExecuteError::Other(error) => error,
+            })?;
             self.usage.replay_raw += u128::from(replay.receipt.raw);
             self.usage.replay_gross_raw += replay.gross_raw;
             self.usage.replay_dispatches += u128::from(replay.dispatched);
@@ -516,6 +561,15 @@ impl<S: HeapStore> DeliveryMachine<S> {
             max_output_records: self.limits.max_output_records - next.output_records,
             max_output_bytes: self.limits.max_output_bytes - next.output_bytes,
         };
+        // Ensure staging cannot fail after guest execution.
+        self.journal
+            .try_reserve(1)
+            .map_err(|_| Error::HostAllocation)?;
+        let mut staged_name = String::new();
+        staged_name
+            .try_reserve_exact(name.len())
+            .map_err(|_| Error::HostAllocation)?;
+        staged_name.push_str(name);
         let outcome = match execute(
             self.session.as_mut().unwrap().machine_mut(),
             entry,
@@ -523,14 +577,16 @@ impl<S: HeapStore> DeliveryMachine<S> {
             control,
         ) {
             Ok(outcome) => outcome,
-            Err(error @ (Error::Fuel { .. } | Error::Quota { .. } | Error::Rejected(_))) => {
+            Err(ExecuteError::UnchangedAdmission) => {
+                return Err(Error::Rejected("VM entry refused"))
+            }
+            Err(ExecuteError::Other(
+                error @ (Error::Fuel { .. } | Error::Quota { .. } | Error::Rejected(_)),
+            )) => {
                 self.reconstruct()?;
                 return Err(error);
             }
-            Err(error) => {
-                self.reset()?;
-                return Err(error);
-            }
+            Err(ExecuteError::Other(error)) => return Err(self.reset_after_error(error)),
         };
         next.inputs += 1;
         next.journal_bytes += journal;
@@ -554,7 +610,7 @@ impl<S: HeapStore> DeliveryMachine<S> {
         }
         let receipt = outcome.receipt;
         self.journal.push(Staged {
-            name: name.to_owned(),
+            name: staged_name,
             limits,
             outcome,
         });
@@ -572,7 +628,11 @@ impl<S: HeapStore> DeliveryMachine<S> {
         let mut hash = Sha256::new();
         hash.update(self.profile);
         hash.update(self.frontier.to_be_bytes());
-        let mut effects = Vec::with_capacity(self.usage.output_records);
+        let transaction = copy_transaction(transaction)?;
+        let mut effects = Vec::new();
+        effects
+            .try_reserve_exact(self.usage.output_records)
+            .map_err(|_| Error::HostAllocation)?;
         for step in self.journal.drain(..) {
             field(&mut hash, step.name.as_bytes());
             hash.update(step.limits.fuel.to_be_bytes());
@@ -591,7 +651,7 @@ impl<S: HeapStore> DeliveryMachine<S> {
             input_count: self.usage.inputs,
             input_digest: hash.finalize().into(),
             effects,
-            transaction: transaction.to_vec(),
+            transaction,
         };
         let session = self.session.as_mut().unwrap();
         session.set_cranks(self.frontier + self.usage.inputs);
@@ -609,10 +669,11 @@ impl<S: HeapStore> DeliveryMachine<S> {
         if !self.journal.is_empty() {
             return Err(Error::Rejected("resolve live group first"));
         }
+        let transaction = copy_transaction(transaction)?;
         let result = self
             .store
-            .dispose_publication(self.profile, self.head, batch, transaction);
-        self.finish(result, Submitted::Dispose(batch, transaction.to_vec()))
+            .dispose_publication(self.profile, self.head, batch, &transaction);
+        self.finish(result, Submitted::Dispose(batch, transaction))
     }
 
     fn finish(&mut self, result: Result<(), StoreError>, attempt: Submitted) -> Result<(), Error> {
@@ -621,10 +682,7 @@ impl<S: HeapStore> DeliveryMachine<S> {
                 self.submitted = Some(attempt);
                 Err(Error::Unresolved)
             }
-            Err(error) => {
-                self.reset()?;
-                Err(Error::Store(error))
-            }
+            Err(error) => Err(self.reset_after_error(Error::Store(error))),
             Ok(()) => {
                 self.submitted = Some(attempt);
                 match self.reconcile(true) {
@@ -688,30 +746,106 @@ mod tests {
     }
 
     #[test]
+    fn publication_host_reserve_refusal_keeps_the_staged_prefix() {
+        let program = Program::compile(&[("a", "emit(new Uint8Array([41]));")], 7).unwrap();
+        let mut machine =
+            DeliveryMachine::create(MemoryStore::new(), program, Limits::default(), b"").unwrap();
+        let original = machine.committed().unwrap();
+        machine.deliver(1, "a", 100_000).unwrap();
+
+        // Force a capacity error without relying on allocator overcommit or
+        // available memory. The prefix must remain available for publication.
+        let output_records = machine.usage.output_records;
+        machine.usage.output_records = usize::MAX;
+        assert!(matches!(
+            machine.publish([1; 16], b"one"),
+            Err(Error::HostAllocation)
+        ));
+        assert_eq!(machine.committed().unwrap(), original);
+        machine.usage.output_records = output_records;
+        machine.publish([2; 16], b"one").unwrap();
+        let committed = machine.committed().unwrap();
+        assert_eq!(committed.frontier, 1);
+        assert_eq!(committed.pending[0].effects[0].bytes, [41]);
+    }
+
+    #[test]
     fn replay_detects_a_changed_receipt_or_effect() {
-        for change_receipt in [false, true] {
+        enum Corruption {
+            Receipt,
+            Effect,
+            Allowance,
+        }
+        for change in [
+            Corruption::Receipt,
+            Corruption::Effect,
+            Corruption::Allowance,
+        ] {
             let p = Program::compile(
-                &[("a", "emit(new Uint8Array([41]));"), ("b", "for (;;) {}")],
+                &[
+                    ("a", "emit(new Uint8Array([41]));"),
+                    ("b", "for (;;) {}"),
+                    ("fresh", "emit(new Uint8Array([99]));"),
+                ],
                 7,
             )
             .unwrap();
             let mut m =
                 DeliveryMachine::create(MemoryStore::new(), p, Limits::default(), b"").unwrap();
             let original = m.committed().unwrap();
+            let original_reserve = m.usage().recovery_reserve;
+            assert!(m.last_failed_recovery().is_none());
             m.deliver(1, "a", 100_000).unwrap();
-            if change_receipt {
-                m.journal[0].outcome.receipt.raw ^= 1;
-            } else {
-                m.journal[0].outcome.outputs[0].bytes[0] ^= 1;
-            }
+            let expected = match change {
+                Corruption::Receipt => {
+                    m.journal[0].outcome.receipt.raw ^= 1;
+                    "prefix replay diverged"
+                }
+                Corruption::Effect => {
+                    m.journal[0].outcome.outputs[0].bytes[0] ^= 1;
+                    "prefix replay diverged"
+                }
+                Corruption::Allowance => {
+                    m.journal[0].limits.fuel = 0;
+                    "prefix replay failed"
+                }
+            };
             assert!(matches!(
                 m.deliver(2, "b", 20),
-                Err(Error::Engine("prefix replay diverged"))
+                Err(Error::Engine(reason)) if reason == expected
             ));
-            assert_eq!(m.usage().recovery_attempts, 1);
-            assert!(m.usage().recovery_spent > 0);
-            assert!(m.publish([1; 16], b"invalid").is_err());
-            assert_eq!(m.store.read_publication(m.profile).unwrap(), original);
+            let failed = m.last_failed_recovery().unwrap();
+            assert_eq!(failed.recovery_attempts, 1);
+            assert!(failed.recovery_spent > 0);
+            assert_eq!(failed.replay_executions, 1);
+            assert_eq!(failed.inputs, 1);
+            assert_eq!(failed.output_records, 1);
+            let live = m.usage();
+            assert_eq!(live.inputs, 0);
+            assert_eq!(live.journal_bytes, 0);
+            assert_eq!(live.output_records, 0);
+            assert_eq!(live.output_bytes, 0);
+            assert_eq!(live.recovery_reserve, original_reserve);
+            assert_eq!(live.recovery_attempts, 0);
+            assert_eq!(live.recovery_spent, 0);
+            assert!(matches!(
+                m.publish([1; 16], b"invalid"),
+                Err(Error::Rejected("empty group"))
+            ));
+            assert_eq!(m.committed().unwrap(), original);
+            assert!(original.pending.is_empty());
+
+            m.deliver(original.frontier + 1, "fresh", 100_000).unwrap();
+            m.publish([2; 16], b"fresh cursor").unwrap();
+            let fresh = m.committed().unwrap();
+            assert_eq!(fresh.frontier, original.frontier + 1);
+            assert_eq!(fresh.pending.len(), 1);
+            assert_eq!(fresh.pending[0].effects.len(), 1);
+            assert_eq!(fresh.pending[0].effects[0].bytes, [99]);
+            assert_eq!(
+                m.last_failed_recovery().unwrap().recovery_spent,
+                failed.recovery_spent
+            );
         }
     }
 }

@@ -91,6 +91,8 @@ pub enum DeliveryQuota {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum DeliveryError {
+    /// Admission refused before changing the VM or dispatching guest code.
+    UnchangedAdmission(Halt),
     Admission(Halt),
     Fuel {
         attempted_raw: Option<u64>,
@@ -316,25 +318,30 @@ impl Interp {
         Self::is_delivery_emit_function(function).then_some(host.id.abi)
     }
 
-    /// Relocate a trusted delivery entry before guest execution. A failed
-    /// relocation can leave partial link changes in this provisional machine,
-    /// so the consumer must restore its prior state before another attempt.
+    /// Relocate a trusted delivery entry before guest execution. Unless the
+    /// refusal is explicitly unchanged, restore the prior state after failure.
     pub fn relink_native_delivery(
         &mut self,
         bytecode: &[u8],
         names: &[SymbolName],
     ) -> Result<Vec<u8>, DeliveryError> {
+        let mut may_have_changed = false;
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            self.relink_crank(bytecode, names)
+            self.relink_crank_tracking_changes(bytecode, names, &mut may_have_changed)
         }));
+        let refusal = if may_have_changed {
+            DeliveryError::Admission
+        } else {
+            DeliveryError::UnchangedAdmission
+        };
         match result {
             Ok(Ok(code)) => Ok(code),
-            Ok(Err(RelinkError::MalformedBytecode)) => Err(DeliveryError::Admission(Halt::Decode(
-                DecodeError::InvalidSymbols,
-            ))),
-            Ok(Err(RelinkError::TableFull)) => Err(DeliveryError::Admission(Halt::Refused(
-                "property-key:id-space-exhausted",
-            ))),
+            Ok(Err(RelinkError::MalformedBytecode)) => {
+                Err(refusal(Halt::Decode(DecodeError::InvalidSymbols)))
+            }
+            Ok(Err(RelinkError::TableFull)) => {
+                Err(refusal(Halt::Refused("property-key:id-space-exhausted")))
+            }
             Err(payload) => match resource_halt(&*payload) {
                 Some(Halt::HeapExhausted) => Err(DeliveryError::Admission(Halt::HeapExhausted)),
                 Some(halt) => Err(DeliveryError::Operational(halt)),
