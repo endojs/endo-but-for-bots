@@ -37,7 +37,7 @@ with tempfile.TemporaryDirectory() as tmp, ledger.open() as original, output.ope
         if row["artifact_sha256"]:
             assert run.returncode == 0 and not events, (key, run.stderr)
             assert hashlib.sha256(artifact.read_bytes()).hexdigest() == row["artifact_sha256"]
-            writer.writerow((*key, "admitted", "", "", ""))
+            writer.writerow((*key, "admitted", "-", "-", "-"))
             continue
 
         assert row["outcome"] == "profile-metadata"

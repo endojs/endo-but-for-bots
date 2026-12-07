@@ -2,39 +2,39 @@ path	profile	outcome	refusal	site	last_opcode
 test/built-ins/FinalizationRegistry/constructor.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TYPEOF)
 test/built-ins/FinalizationRegistry/constructor.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TYPEOF)
 test/built-ins/FinalizationRegistry/instance-extensible.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
-test/built-ins/FinalizationRegistry/instance-extensible.js	combined	admitted			
+test/built-ins/FinalizationRegistry/instance-extensible.js	combined	admitted	-	-	-
 test/built-ins/FinalizationRegistry/is-a-constructor.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TRUE)
-test/built-ins/FinalizationRegistry/is-a-constructor.js	combined	admitted			
+test/built-ins/FinalizationRegistry/is-a-constructor.js	combined	admitted	-	-	-
 test/built-ins/FinalizationRegistry/length.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/FinalizationRegistry/length.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/FinalizationRegistry/name.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/FinalizationRegistry/name.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/FinalizationRegistry/newtarget-prototype-is-not-object.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_NULL)
-test/built-ins/FinalizationRegistry/newtarget-prototype-is-not-object.js	combined	admitted			
+test/built-ins/FinalizationRegistry/newtarget-prototype-is-not-object.js	combined	admitted	-	-	-
 test/built-ins/FinalizationRegistry/prop-desc.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_THIS)
 test/built-ins/FinalizationRegistry/prop-desc.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_THIS)
 test/built-ins/FinalizationRegistry/proto-from-ctor-realm.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_NULL)
-test/built-ins/FinalizationRegistry/proto-from-ctor-realm.js	combined	admitted			
-test/built-ins/FinalizationRegistry/proto.js	rooted	admitted			
-test/built-ins/FinalizationRegistry/proto.js	combined	admitted			
+test/built-ins/FinalizationRegistry/proto-from-ctor-realm.js	combined	admitted	-	-	-
+test/built-ins/FinalizationRegistry/proto.js	rooted	admitted	-	-	-
+test/built-ins/FinalizationRegistry/proto.js	combined	admitted	-	-	-
 test/built-ins/FinalizationRegistry/prototype-from-newtarget-abrupt.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
 test/built-ins/FinalizationRegistry/prototype-from-newtarget-abrupt.js	combined	metadata	Malformed	ironhorse-vm/src/aot/rooted.rs:1171	Some(XS_CODE_DUB)
 test/built-ins/FinalizationRegistry/prototype-from-newtarget-custom.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_ARRAY)
-test/built-ins/FinalizationRegistry/prototype-from-newtarget-custom.js	combined	admitted			
+test/built-ins/FinalizationRegistry/prototype-from-newtarget-custom.js	combined	admitted	-	-	-
 test/built-ins/FinalizationRegistry/prototype-from-newtarget.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
-test/built-ins/FinalizationRegistry/prototype-from-newtarget.js	combined	admitted			
+test/built-ins/FinalizationRegistry/prototype-from-newtarget.js	combined	admitted	-	-	-
 test/built-ins/FinalizationRegistry/prototype/Symbol.toStringTag.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/FinalizationRegistry/prototype/Symbol.toStringTag.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/FinalizationRegistry/prototype/constructor.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TRUE)
 test/built-ins/FinalizationRegistry/prototype/constructor.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/FinalizationRegistry/prototype/prop-desc.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/FinalizationRegistry/prototype/prop-desc.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
-test/built-ins/FinalizationRegistry/prototype/proto.js	rooted	admitted			
-test/built-ins/FinalizationRegistry/prototype/proto.js	combined	admitted			
+test/built-ins/FinalizationRegistry/prototype/proto.js	rooted	admitted	-	-	-
+test/built-ins/FinalizationRegistry/prototype/proto.js	combined	admitted	-	-	-
 test/built-ins/FinalizationRegistry/prototype/register/custom-this.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
-test/built-ins/FinalizationRegistry/prototype/register/custom-this.js	combined	admitted			
+test/built-ins/FinalizationRegistry/prototype/register/custom-this.js	combined	admitted	-	-	-
 test/built-ins/FinalizationRegistry/prototype/register/heldValue-same-as-target.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
-test/built-ins/FinalizationRegistry/prototype/register/heldValue-same-as-target.js	combined	admitted			
+test/built-ins/FinalizationRegistry/prototype/register/heldValue-same-as-target.js	combined	admitted	-	-	-
 test/built-ins/FinalizationRegistry/prototype/register/holdings-any-value-type.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
 test/built-ins/FinalizationRegistry/prototype/register/holdings-any-value-type.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/FinalizationRegistry/prototype/register/length.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
@@ -46,11 +46,11 @@ test/built-ins/FinalizationRegistry/prototype/register/not-a-constructor.js	comb
 test/built-ins/FinalizationRegistry/prototype/register/prop-desc.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TYPEOF)
 test/built-ins/FinalizationRegistry/prototype/register/prop-desc.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TYPEOF)
 test/built-ins/FinalizationRegistry/prototype/register/return-undefined-register-itself.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
-test/built-ins/FinalizationRegistry/prototype/register/return-undefined-register-itself.js	combined	admitted			
+test/built-ins/FinalizationRegistry/prototype/register/return-undefined-register-itself.js	combined	admitted	-	-	-
 test/built-ins/FinalizationRegistry/prototype/register/return-undefined-register-object.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
-test/built-ins/FinalizationRegistry/prototype/register/return-undefined-register-object.js	combined	admitted			
+test/built-ins/FinalizationRegistry/prototype/register/return-undefined-register-object.js	combined	admitted	-	-	-
 test/built-ins/FinalizationRegistry/prototype/register/return-undefined-register-symbol.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
-test/built-ins/FinalizationRegistry/prototype/register/return-undefined-register-symbol.js	combined	admitted			
+test/built-ins/FinalizationRegistry/prototype/register/return-undefined-register-symbol.js	combined	admitted	-	-	-
 test/built-ins/FinalizationRegistry/prototype/register/this-does-not-have-internal-target-throws.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TYPEOF)
 test/built-ins/FinalizationRegistry/prototype/register/this-does-not-have-internal-target-throws.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TYPEOF)
 test/built-ins/FinalizationRegistry/prototype/register/this-not-object-throws.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TYPEOF)
@@ -60,11 +60,11 @@ test/built-ins/FinalizationRegistry/prototype/register/throws-when-target-cannot
 test/built-ins/FinalizationRegistry/prototype/register/throws-when-unregisterToken-not-undefined-and-cannot-be-held-weakly.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TYPEOF)
 test/built-ins/FinalizationRegistry/prototype/register/throws-when-unregisterToken-not-undefined-and-cannot-be-held-weakly.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TYPEOF)
 test/built-ins/FinalizationRegistry/prototype/register/unregisterToken-same-as-holdings-and-target.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
-test/built-ins/FinalizationRegistry/prototype/register/unregisterToken-same-as-holdings-and-target.js	combined	admitted			
+test/built-ins/FinalizationRegistry/prototype/register/unregisterToken-same-as-holdings-and-target.js	combined	admitted	-	-	-
 test/built-ins/FinalizationRegistry/prototype/register/unregisterToken-same-as-holdings.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
-test/built-ins/FinalizationRegistry/prototype/register/unregisterToken-same-as-holdings.js	combined	admitted			
+test/built-ins/FinalizationRegistry/prototype/register/unregisterToken-same-as-holdings.js	combined	admitted	-	-	-
 test/built-ins/FinalizationRegistry/prototype/register/unregisterToken-same-as-target.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
-test/built-ins/FinalizationRegistry/prototype/register/unregisterToken-same-as-target.js	combined	admitted			
+test/built-ins/FinalizationRegistry/prototype/register/unregisterToken-same-as-target.js	combined	admitted	-	-	-
 test/built-ins/FinalizationRegistry/prototype/unregister/custom-this.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
 test/built-ins/FinalizationRegistry/prototype/unregister/custom-this.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/FinalizationRegistry/prototype/unregister/length.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
@@ -100,9 +100,9 @@ test/built-ins/WeakMap/empty-iterable.js	combined	metadata	Malformed	ironhorse-v
 test/built-ins/WeakMap/get-set-method-failure.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
 test/built-ins/WeakMap/get-set-method-failure.js	combined	metadata	Malformed	ironhorse-vm/src/aot/rooted.rs:804	Some(XS_CODE_THROW)
 test/built-ins/WeakMap/is-a-constructor.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TRUE)
-test/built-ins/WeakMap/is-a-constructor.js	combined	admitted			
+test/built-ins/WeakMap/is-a-constructor.js	combined	admitted	-	-	-
 test/built-ins/WeakMap/iterable-failure.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
-test/built-ins/WeakMap/iterable-failure.js	combined	admitted			
+test/built-ins/WeakMap/iterable-failure.js	combined	admitted	-	-	-
 test/built-ins/WeakMap/iterable-with-object-keys.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_ARRAY)
 test/built-ins/WeakMap/iterable-with-object-keys.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_THIS)
 test/built-ins/WeakMap/iterable-with-symbol-keys.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_ARRAY)
@@ -116,7 +116,7 @@ test/built-ins/WeakMap/iterator-item-second-entry-returns-abrupt.js	combined	met
 test/built-ins/WeakMap/iterator-items-are-not-object-close-iterator.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
 test/built-ins/WeakMap/iterator-items-are-not-object-close-iterator.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakMap/iterator-items-keys-cannot-be-held-weakly.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
-test/built-ins/WeakMap/iterator-items-keys-cannot-be-held-weakly.js	combined	admitted			
+test/built-ins/WeakMap/iterator-items-keys-cannot-be-held-weakly.js	combined	admitted	-	-	-
 test/built-ins/WeakMap/iterator-next-failure.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
 test/built-ins/WeakMap/iterator-next-failure.js	combined	metadata	Malformed	ironhorse-vm/src/aot/rooted.rs:804	Some(XS_CODE_THROW)
 test/built-ins/WeakMap/iterator-value-failure.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
@@ -126,15 +126,15 @@ test/built-ins/WeakMap/length.js	combined	metadata	Incompatible	ironhorse-vm/src
 test/built-ins/WeakMap/name.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakMap/name.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakMap/no-iterable.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_NULL)
-test/built-ins/WeakMap/no-iterable.js	combined	admitted			
-test/built-ins/WeakMap/properties-of-map-instances.js	rooted	admitted			
-test/built-ins/WeakMap/properties-of-map-instances.js	combined	admitted			
-test/built-ins/WeakMap/properties-of-the-weakmap-prototype-object.js	rooted	admitted			
-test/built-ins/WeakMap/properties-of-the-weakmap-prototype-object.js	combined	admitted			
+test/built-ins/WeakMap/no-iterable.js	combined	admitted	-	-	-
+test/built-ins/WeakMap/properties-of-map-instances.js	rooted	admitted	-	-	-
+test/built-ins/WeakMap/properties-of-map-instances.js	combined	admitted	-	-	-
+test/built-ins/WeakMap/properties-of-the-weakmap-prototype-object.js	rooted	admitted	-	-	-
+test/built-ins/WeakMap/properties-of-the-weakmap-prototype-object.js	combined	admitted	-	-	-
 test/built-ins/WeakMap/proto-from-ctor-realm.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_NULL)
-test/built-ins/WeakMap/proto-from-ctor-realm.js	combined	admitted			
-test/built-ins/WeakMap/prototype-of-weakmap.js	rooted	admitted			
-test/built-ins/WeakMap/prototype-of-weakmap.js	combined	admitted			
+test/built-ins/WeakMap/proto-from-ctor-realm.js	combined	admitted	-	-	-
+test/built-ins/WeakMap/prototype-of-weakmap.js	rooted	admitted	-	-	-
+test/built-ins/WeakMap/prototype-of-weakmap.js	combined	admitted	-	-	-
 test/built-ins/WeakMap/prototype/Symbol.toStringTag.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_AT)
 test/built-ins/WeakMap/prototype/Symbol.toStringTag.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_GET_PROPERTY_AT)
 test/built-ins/WeakMap/prototype/constructor.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TRUE)
@@ -188,7 +188,7 @@ test/built-ins/WeakMap/prototype/get/does-not-have-weakmapdata-internal-slot-map
 test/built-ins/WeakMap/prototype/get/does-not-have-weakmapdata-internal-slot-set.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
 test/built-ins/WeakMap/prototype/get/does-not-have-weakmapdata-internal-slot-set.js	combined	metadata	Malformed	ironhorse-vm/src/aot/rooted.rs:1089	Some(XS_CODE_VAR_LOCAL_1)
 test/built-ins/WeakMap/prototype/get/does-not-have-weakmapdata-internal-slot.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
-test/built-ins/WeakMap/prototype/get/does-not-have-weakmapdata-internal-slot.js	combined	admitted			
+test/built-ins/WeakMap/prototype/get/does-not-have-weakmapdata-internal-slot.js	combined	admitted	-	-	-
 test/built-ins/WeakMap/prototype/get/get.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TYPEOF)
 test/built-ins/WeakMap/prototype/get/get.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TYPEOF)
 test/built-ins/WeakMap/prototype/get/length.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
@@ -198,21 +198,21 @@ test/built-ins/WeakMap/prototype/get/name.js	combined	metadata	Incompatible	iron
 test/built-ins/WeakMap/prototype/get/not-a-constructor.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakMap/prototype/get/not-a-constructor.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakMap/prototype/get/returns-undefined-if-key-cannot-be-held-weakly.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_NULL)
-test/built-ins/WeakMap/prototype/get/returns-undefined-if-key-cannot-be-held-weakly.js	combined	admitted			
-test/built-ins/WeakMap/prototype/get/returns-undefined-with-object-key.js	rooted	admitted			
-test/built-ins/WeakMap/prototype/get/returns-undefined-with-object-key.js	combined	admitted			
-test/built-ins/WeakMap/prototype/get/returns-undefined-with-symbol-key.js	rooted	admitted			
-test/built-ins/WeakMap/prototype/get/returns-undefined-with-symbol-key.js	combined	admitted			
+test/built-ins/WeakMap/prototype/get/returns-undefined-if-key-cannot-be-held-weakly.js	combined	admitted	-	-	-
+test/built-ins/WeakMap/prototype/get/returns-undefined-with-object-key.js	rooted	admitted	-	-	-
+test/built-ins/WeakMap/prototype/get/returns-undefined-with-object-key.js	combined	admitted	-	-	-
+test/built-ins/WeakMap/prototype/get/returns-undefined-with-symbol-key.js	rooted	admitted	-	-	-
+test/built-ins/WeakMap/prototype/get/returns-undefined-with-symbol-key.js	combined	admitted	-	-	-
 test/built-ins/WeakMap/prototype/get/returns-value-with-object-key.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_ARRAY)
-test/built-ins/WeakMap/prototype/get/returns-value-with-object-key.js	combined	admitted			
+test/built-ins/WeakMap/prototype/get/returns-value-with-object-key.js	combined	admitted	-	-	-
 test/built-ins/WeakMap/prototype/get/returns-value-with-symbol-key.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_ARRAY)
-test/built-ins/WeakMap/prototype/get/returns-value-with-symbol-key.js	combined	admitted			
+test/built-ins/WeakMap/prototype/get/returns-value-with-symbol-key.js	combined	admitted	-	-	-
 test/built-ins/WeakMap/prototype/get/this-not-object-throw.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
 test/built-ins/WeakMap/prototype/get/this-not-object-throw.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakMap/prototype/getOrInsert/adds-object-element.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TRUE)
-test/built-ins/WeakMap/prototype/getOrInsert/adds-object-element.js	combined	admitted			
+test/built-ins/WeakMap/prototype/getOrInsert/adds-object-element.js	combined	admitted	-	-	-
 test/built-ins/WeakMap/prototype/getOrInsert/adds-symbol-element.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TRUE)
-test/built-ins/WeakMap/prototype/getOrInsert/adds-symbol-element.js	combined	admitted			
+test/built-ins/WeakMap/prototype/getOrInsert/adds-symbol-element.js	combined	admitted	-	-	-
 test/built-ins/WeakMap/prototype/getOrInsert/does-not-have-weakmapdata-internal-slot-array.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
 test/built-ins/WeakMap/prototype/getOrInsert/does-not-have-weakmapdata-internal-slot-array.js	combined	metadata	Malformed	ironhorse-vm/src/aot/rooted.rs:1089	Some(XS_CODE_VAR_LOCAL_1)
 test/built-ins/WeakMap/prototype/getOrInsert/does-not-have-weakmapdata-internal-slot-map.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
@@ -232,23 +232,23 @@ test/built-ins/WeakMap/prototype/getOrInsert/name.js	combined	metadata	Incompati
 test/built-ins/WeakMap/prototype/getOrInsert/not-a-constructor.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakMap/prototype/getOrInsert/not-a-constructor.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakMap/prototype/getOrInsert/returns-value-if-key-is-not-present-object-key.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_ARRAY)
-test/built-ins/WeakMap/prototype/getOrInsert/returns-value-if-key-is-not-present-object-key.js	combined	admitted			
-test/built-ins/WeakMap/prototype/getOrInsert/returns-value-if-key-is-not-present-symbol-key.js	rooted	admitted			
-test/built-ins/WeakMap/prototype/getOrInsert/returns-value-if-key-is-not-present-symbol-key.js	combined	admitted			
+test/built-ins/WeakMap/prototype/getOrInsert/returns-value-if-key-is-not-present-object-key.js	combined	admitted	-	-	-
+test/built-ins/WeakMap/prototype/getOrInsert/returns-value-if-key-is-not-present-symbol-key.js	rooted	admitted	-	-	-
+test/built-ins/WeakMap/prototype/getOrInsert/returns-value-if-key-is-not-present-symbol-key.js	combined	admitted	-	-	-
 test/built-ins/WeakMap/prototype/getOrInsert/returns-value-if-key-is-present-object-key.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_ARRAY)
-test/built-ins/WeakMap/prototype/getOrInsert/returns-value-if-key-is-present-object-key.js	combined	admitted			
+test/built-ins/WeakMap/prototype/getOrInsert/returns-value-if-key-is-present-object-key.js	combined	admitted	-	-	-
 test/built-ins/WeakMap/prototype/getOrInsert/returns-value-if-key-is-present-symbol-key.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_ARRAY)
-test/built-ins/WeakMap/prototype/getOrInsert/returns-value-if-key-is-present-symbol-key.js	combined	admitted			
+test/built-ins/WeakMap/prototype/getOrInsert/returns-value-if-key-is-present-symbol-key.js	combined	admitted	-	-	-
 test/built-ins/WeakMap/prototype/getOrInsert/this-not-object-throw.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
 test/built-ins/WeakMap/prototype/getOrInsert/this-not-object-throw.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakMap/prototype/getOrInsert/throw-if-key-cannot-be-held-weakly.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
 test/built-ins/WeakMap/prototype/getOrInsert/throw-if-key-cannot-be-held-weakly.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakMap/prototype/getOrInsertComputed/adds-object-element.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TRUE)
-test/built-ins/WeakMap/prototype/getOrInsertComputed/adds-object-element.js	combined	admitted			
+test/built-ins/WeakMap/prototype/getOrInsertComputed/adds-object-element.js	combined	admitted	-	-	-
 test/built-ins/WeakMap/prototype/getOrInsertComputed/adds-symbol-element.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TRUE)
-test/built-ins/WeakMap/prototype/getOrInsertComputed/adds-symbol-element.js	combined	admitted			
+test/built-ins/WeakMap/prototype/getOrInsertComputed/adds-symbol-element.js	combined	admitted	-	-	-
 test/built-ins/WeakMap/prototype/getOrInsertComputed/adds-value-different-callbackfn.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_NULL)
-test/built-ins/WeakMap/prototype/getOrInsertComputed/adds-value-different-callbackfn.js	combined	admitted			
+test/built-ins/WeakMap/prototype/getOrInsertComputed/adds-value-different-callbackfn.js	combined	admitted	-	-	-
 test/built-ins/WeakMap/prototype/getOrInsertComputed/callbackfn-throws.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
 test/built-ins/WeakMap/prototype/getOrInsertComputed/callbackfn-throws.js	combined	metadata	Malformed	ironhorse-vm/src/aot/rooted.rs:804	Some(XS_CODE_THROW)
 test/built-ins/WeakMap/prototype/getOrInsertComputed/check-callback-fn-args.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
@@ -258,31 +258,31 @@ test/built-ins/WeakMap/prototype/getOrInsertComputed/check-state-after-callback-
 test/built-ins/WeakMap/prototype/getOrInsertComputed/does-not-evaluate-callbackfn-if-key-present.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_NULL)
 test/built-ins/WeakMap/prototype/getOrInsertComputed/does-not-evaluate-callbackfn-if-key-present.js	combined	metadata	Malformed	ironhorse-vm/src/aot/rooted.rs:916	Some(XS_CODE_STORE_1)
 test/built-ins/WeakMap/prototype/getOrInsertComputed/does-not-have-weakmapdata-internal-slot-array.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
-test/built-ins/WeakMap/prototype/getOrInsertComputed/does-not-have-weakmapdata-internal-slot-array.js	combined	admitted			
+test/built-ins/WeakMap/prototype/getOrInsertComputed/does-not-have-weakmapdata-internal-slot-array.js	combined	admitted	-	-	-
 test/built-ins/WeakMap/prototype/getOrInsertComputed/does-not-have-weakmapdata-internal-slot-map.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
-test/built-ins/WeakMap/prototype/getOrInsertComputed/does-not-have-weakmapdata-internal-slot-map.js	combined	admitted			
+test/built-ins/WeakMap/prototype/getOrInsertComputed/does-not-have-weakmapdata-internal-slot-map.js	combined	admitted	-	-	-
 test/built-ins/WeakMap/prototype/getOrInsertComputed/does-not-have-weakmapdata-internal-slot-object.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
-test/built-ins/WeakMap/prototype/getOrInsertComputed/does-not-have-weakmapdata-internal-slot-object.js	combined	admitted			
+test/built-ins/WeakMap/prototype/getOrInsertComputed/does-not-have-weakmapdata-internal-slot-object.js	combined	admitted	-	-	-
 test/built-ins/WeakMap/prototype/getOrInsertComputed/does-not-have-weakmapdata-internal-slot-set.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
-test/built-ins/WeakMap/prototype/getOrInsertComputed/does-not-have-weakmapdata-internal-slot-set.js	combined	admitted			
+test/built-ins/WeakMap/prototype/getOrInsertComputed/does-not-have-weakmapdata-internal-slot-set.js	combined	admitted	-	-	-
 test/built-ins/WeakMap/prototype/getOrInsertComputed/does-not-have-weakmapdata-internal-slot-weakmap-prototype.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
-test/built-ins/WeakMap/prototype/getOrInsertComputed/does-not-have-weakmapdata-internal-slot-weakmap-prototype.js	combined	admitted			
+test/built-ins/WeakMap/prototype/getOrInsertComputed/does-not-have-weakmapdata-internal-slot-weakmap-prototype.js	combined	admitted	-	-	-
 test/built-ins/WeakMap/prototype/getOrInsertComputed/getOrInsertComputed.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TRUE)
 test/built-ins/WeakMap/prototype/getOrInsertComputed/getOrInsertComputed.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakMap/prototype/getOrInsertComputed/not-a-constructor.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakMap/prototype/getOrInsertComputed/not-a-constructor.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakMap/prototype/getOrInsertComputed/not-a-function-callbackfn-throws.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
-test/built-ins/WeakMap/prototype/getOrInsertComputed/not-a-function-callbackfn-throws.js	combined	admitted			
+test/built-ins/WeakMap/prototype/getOrInsertComputed/not-a-function-callbackfn-throws.js	combined	admitted	-	-	-
 test/built-ins/WeakMap/prototype/getOrInsertComputed/overwrites-mutation-from-callbackfn.js	rooted	metadata	Malformed	ironhorse-vm/src/aot/rooted.rs:1323	Some(XS_CODE_END_ARROW)
-test/built-ins/WeakMap/prototype/getOrInsertComputed/overwrites-mutation-from-callbackfn.js	combined	admitted			
+test/built-ins/WeakMap/prototype/getOrInsertComputed/overwrites-mutation-from-callbackfn.js	combined	admitted	-	-	-
 test/built-ins/WeakMap/prototype/getOrInsertComputed/returns-value-if-key-is-not-present-object-key.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_ARRAY)
-test/built-ins/WeakMap/prototype/getOrInsertComputed/returns-value-if-key-is-not-present-object-key.js	combined	admitted			
-test/built-ins/WeakMap/prototype/getOrInsertComputed/returns-value-if-key-is-not-present-symbol-key.js	rooted	admitted			
-test/built-ins/WeakMap/prototype/getOrInsertComputed/returns-value-if-key-is-not-present-symbol-key.js	combined	admitted			
+test/built-ins/WeakMap/prototype/getOrInsertComputed/returns-value-if-key-is-not-present-object-key.js	combined	admitted	-	-	-
+test/built-ins/WeakMap/prototype/getOrInsertComputed/returns-value-if-key-is-not-present-symbol-key.js	rooted	admitted	-	-	-
+test/built-ins/WeakMap/prototype/getOrInsertComputed/returns-value-if-key-is-not-present-symbol-key.js	combined	admitted	-	-	-
 test/built-ins/WeakMap/prototype/getOrInsertComputed/returns-value-if-key-is-present-object-key.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_ARRAY)
-test/built-ins/WeakMap/prototype/getOrInsertComputed/returns-value-if-key-is-present-object-key.js	combined	admitted			
+test/built-ins/WeakMap/prototype/getOrInsertComputed/returns-value-if-key-is-present-object-key.js	combined	admitted	-	-	-
 test/built-ins/WeakMap/prototype/getOrInsertComputed/returns-value-if-key-is-present-symbol-key.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_ARRAY)
-test/built-ins/WeakMap/prototype/getOrInsertComputed/returns-value-if-key-is-present-symbol-key.js	combined	admitted			
+test/built-ins/WeakMap/prototype/getOrInsertComputed/returns-value-if-key-is-present-symbol-key.js	combined	admitted	-	-	-
 test/built-ins/WeakMap/prototype/getOrInsertComputed/this-not-object-throw.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
 test/built-ins/WeakMap/prototype/getOrInsertComputed/this-not-object-throw.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakMap/prototype/getOrInsertComputed/throw-if-key-cannot-be-held-weakly.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_ARRAY)
@@ -312,9 +312,9 @@ test/built-ins/WeakMap/prototype/has/returns-false-when-object-key-not-present.j
 test/built-ins/WeakMap/prototype/has/returns-false-when-symbol-key-not-present.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakMap/prototype/has/returns-false-when-symbol-key-not-present.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakMap/prototype/has/returns-true-when-object-key-present.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TRUE)
-test/built-ins/WeakMap/prototype/has/returns-true-when-object-key-present.js	combined	admitted			
+test/built-ins/WeakMap/prototype/has/returns-true-when-object-key-present.js	combined	admitted	-	-	-
 test/built-ins/WeakMap/prototype/has/returns-true-when-symbol-key-present.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TRUE)
-test/built-ins/WeakMap/prototype/has/returns-true-when-symbol-key-present.js	combined	admitted			
+test/built-ins/WeakMap/prototype/has/returns-true-when-symbol-key-present.js	combined	admitted	-	-	-
 test/built-ins/WeakMap/prototype/has/this-not-object-throw-boolean.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
 test/built-ins/WeakMap/prototype/has/this-not-object-throw-boolean.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakMap/prototype/has/this-not-object-throw-null.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
@@ -329,10 +329,10 @@ test/built-ins/WeakMap/prototype/has/this-not-object-throw-undefined.js	rooted	m
 test/built-ins/WeakMap/prototype/has/this-not-object-throw-undefined.js	combined	metadata	Malformed	ironhorse-vm/src/aot/rooted.rs:1089	Some(XS_CODE_VAR_LOCAL_1)
 test/built-ins/WeakMap/prototype/prototype-attributes.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakMap/prototype/prototype-attributes.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
-test/built-ins/WeakMap/prototype/set/adds-object-element.js	rooted	admitted			
-test/built-ins/WeakMap/prototype/set/adds-object-element.js	combined	admitted			
-test/built-ins/WeakMap/prototype/set/adds-symbol-element.js	rooted	admitted			
-test/built-ins/WeakMap/prototype/set/adds-symbol-element.js	combined	admitted			
+test/built-ins/WeakMap/prototype/set/adds-object-element.js	rooted	admitted	-	-	-
+test/built-ins/WeakMap/prototype/set/adds-object-element.js	combined	admitted	-	-	-
+test/built-ins/WeakMap/prototype/set/adds-symbol-element.js	rooted	admitted	-	-	-
+test/built-ins/WeakMap/prototype/set/adds-symbol-element.js	combined	admitted	-	-	-
 test/built-ins/WeakMap/prototype/set/does-not-have-weakmapdata-internal-slot-array.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
 test/built-ins/WeakMap/prototype/set/does-not-have-weakmapdata-internal-slot-array.js	combined	metadata	Malformed	ironhorse-vm/src/aot/rooted.rs:1089	Some(XS_CODE_VAR_LOCAL_1)
 test/built-ins/WeakMap/prototype/set/does-not-have-weakmapdata-internal-slot-map.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
@@ -350,9 +350,9 @@ test/built-ins/WeakMap/prototype/set/name.js	combined	metadata	Incompatible	iron
 test/built-ins/WeakMap/prototype/set/not-a-constructor.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakMap/prototype/set/not-a-constructor.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakMap/prototype/set/returns-this-when-ignoring-duplicate.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_ARRAY)
-test/built-ins/WeakMap/prototype/set/returns-this-when-ignoring-duplicate.js	combined	admitted			
-test/built-ins/WeakMap/prototype/set/returns-this.js	rooted	admitted			
-test/built-ins/WeakMap/prototype/set/returns-this.js	combined	admitted			
+test/built-ins/WeakMap/prototype/set/returns-this-when-ignoring-duplicate.js	combined	admitted	-	-	-
+test/built-ins/WeakMap/prototype/set/returns-this.js	rooted	admitted	-	-	-
+test/built-ins/WeakMap/prototype/set/returns-this.js	combined	admitted	-	-	-
 test/built-ins/WeakMap/prototype/set/set.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TYPEOF)
 test/built-ins/WeakMap/prototype/set/set.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TYPEOF)
 test/built-ins/WeakMap/prototype/set/this-not-object-throw-boolean.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
@@ -370,41 +370,41 @@ test/built-ins/WeakMap/prototype/set/this-not-object-throw-undefined.js	combined
 test/built-ins/WeakMap/prototype/set/throw-if-key-cannot-be-held-weakly.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
 test/built-ins/WeakMap/prototype/set/throw-if-key-cannot-be-held-weakly.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakMap/set-not-callable-throws.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_NULL)
-test/built-ins/WeakMap/set-not-callable-throws.js	combined	admitted			
+test/built-ins/WeakMap/set-not-callable-throws.js	combined	admitted	-	-	-
 test/built-ins/WeakMap/undefined-newtarget.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
-test/built-ins/WeakMap/undefined-newtarget.js	combined	admitted			
+test/built-ins/WeakMap/undefined-newtarget.js	combined	admitted	-	-	-
 test/built-ins/WeakMap/weakmap.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_THIS)
 test/built-ins/WeakMap/weakmap.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_THIS)
 test/built-ins/WeakRef/constructor.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TYPEOF)
 test/built-ins/WeakRef/constructor.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TYPEOF)
 test/built-ins/WeakRef/instance-extensible.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TRUE)
-test/built-ins/WeakRef/instance-extensible.js	combined	admitted			
+test/built-ins/WeakRef/instance-extensible.js	combined	admitted	-	-	-
 test/built-ins/WeakRef/is-a-constructor.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TRUE)
-test/built-ins/WeakRef/is-a-constructor.js	combined	admitted			
+test/built-ins/WeakRef/is-a-constructor.js	combined	admitted	-	-	-
 test/built-ins/WeakRef/length.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakRef/length.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakRef/name.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakRef/name.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakRef/newtarget-prototype-is-not-object.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_NULL)
-test/built-ins/WeakRef/newtarget-prototype-is-not-object.js	combined	admitted			
+test/built-ins/WeakRef/newtarget-prototype-is-not-object.js	combined	admitted	-	-	-
 test/built-ins/WeakRef/prop-desc.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_THIS)
 test/built-ins/WeakRef/prop-desc.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_THIS)
 test/built-ins/WeakRef/proto-from-ctor-realm.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_ARRAY)
-test/built-ins/WeakRef/proto-from-ctor-realm.js	combined	admitted			
-test/built-ins/WeakRef/proto.js	rooted	admitted			
-test/built-ins/WeakRef/proto.js	combined	admitted			
+test/built-ins/WeakRef/proto-from-ctor-realm.js	combined	admitted	-	-	-
+test/built-ins/WeakRef/proto.js	rooted	admitted	-	-	-
+test/built-ins/WeakRef/proto.js	combined	admitted	-	-	-
 test/built-ins/WeakRef/prototype-from-newtarget-abrupt.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
 test/built-ins/WeakRef/prototype-from-newtarget-abrupt.js	combined	metadata	Malformed	ironhorse-vm/src/aot/rooted.rs:1171	Some(XS_CODE_DUB)
 test/built-ins/WeakRef/prototype-from-newtarget-custom.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_ARRAY)
-test/built-ins/WeakRef/prototype-from-newtarget-custom.js	combined	admitted			
-test/built-ins/WeakRef/prototype-from-newtarget.js	rooted	admitted			
-test/built-ins/WeakRef/prototype-from-newtarget.js	combined	admitted			
+test/built-ins/WeakRef/prototype-from-newtarget-custom.js	combined	admitted	-	-	-
+test/built-ins/WeakRef/prototype-from-newtarget.js	rooted	admitted	-	-	-
+test/built-ins/WeakRef/prototype-from-newtarget.js	combined	admitted	-	-	-
 test/built-ins/WeakRef/prototype/Symbol.toStringTag.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakRef/prototype/Symbol.toStringTag.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakRef/prototype/constructor.js	rooted	metadata	Malformed	ironhorse-vm/src/aot/rooted.rs:612	Some(XS_CODE_NEW_TEMPORARY)
 test/built-ins/WeakRef/prototype/constructor.js	combined	metadata	Malformed	ironhorse-vm/src/aot/rooted.rs:612	Some(XS_CODE_NEW_TEMPORARY)
-test/built-ins/WeakRef/prototype/deref/custom-this.js	rooted	admitted			
-test/built-ins/WeakRef/prototype/deref/custom-this.js	combined	admitted			
+test/built-ins/WeakRef/prototype/deref/custom-this.js	rooted	admitted	-	-	-
+test/built-ins/WeakRef/prototype/deref/custom-this.js	combined	admitted	-	-	-
 test/built-ins/WeakRef/prototype/deref/length.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakRef/prototype/deref/length.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakRef/prototype/deref/name.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
@@ -413,18 +413,18 @@ test/built-ins/WeakRef/prototype/deref/not-a-constructor.js	rooted	metadata	Inco
 test/built-ins/WeakRef/prototype/deref/not-a-constructor.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakRef/prototype/deref/prop-desc.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TYPEOF)
 test/built-ins/WeakRef/prototype/deref/prop-desc.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TYPEOF)
-test/built-ins/WeakRef/prototype/deref/return-object-target.js	rooted	admitted			
-test/built-ins/WeakRef/prototype/deref/return-object-target.js	combined	admitted			
-test/built-ins/WeakRef/prototype/deref/return-symbol-target.js	rooted	admitted			
-test/built-ins/WeakRef/prototype/deref/return-symbol-target.js	combined	admitted			
+test/built-ins/WeakRef/prototype/deref/return-object-target.js	rooted	admitted	-	-	-
+test/built-ins/WeakRef/prototype/deref/return-object-target.js	combined	admitted	-	-	-
+test/built-ins/WeakRef/prototype/deref/return-symbol-target.js	rooted	admitted	-	-	-
+test/built-ins/WeakRef/prototype/deref/return-symbol-target.js	combined	admitted	-	-	-
 test/built-ins/WeakRef/prototype/deref/this-does-not-have-internal-target-throws.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TYPEOF)
 test/built-ins/WeakRef/prototype/deref/this-does-not-have-internal-target-throws.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TYPEOF)
 test/built-ins/WeakRef/prototype/deref/this-not-object-throws.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TYPEOF)
 test/built-ins/WeakRef/prototype/deref/this-not-object-throws.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TYPEOF)
 test/built-ins/WeakRef/prototype/prop-desc.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakRef/prototype/prop-desc.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
-test/built-ins/WeakRef/prototype/proto.js	rooted	admitted			
-test/built-ins/WeakRef/prototype/proto.js	combined	admitted			
+test/built-ins/WeakRef/prototype/proto.js	rooted	admitted	-	-	-
+test/built-ins/WeakRef/prototype/proto.js	combined	admitted	-	-	-
 test/built-ins/WeakRef/returns-new-object-from-constructor-with-object-target.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_INSTANCEOF)
 test/built-ins/WeakRef/returns-new-object-from-constructor-with-object-target.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_INSTANCEOF)
 test/built-ins/WeakRef/returns-new-object-from-constructor-with-symbol-target.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_INSTANCEOF)
@@ -434,7 +434,7 @@ test/built-ins/WeakRef/throws-when-target-cannot-be-held-weakly.js	combined	meta
 test/built-ins/WeakRef/undefined-newtarget-throws.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TYPEOF)
 test/built-ins/WeakRef/undefined-newtarget-throws.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TYPEOF)
 test/built-ins/WeakSet/add-not-callable-throws.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_NULL)
-test/built-ins/WeakSet/add-not-callable-throws.js	combined	admitted			
+test/built-ins/WeakSet/add-not-callable-throws.js	combined	admitted	-	-	-
 test/built-ins/WeakSet/constructor.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TYPEOF)
 test/built-ins/WeakSet/constructor.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TYPEOF)
 test/built-ins/WeakSet/empty-iterable.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
@@ -442,9 +442,9 @@ test/built-ins/WeakSet/empty-iterable.js	combined	metadata	Malformed	ironhorse-v
 test/built-ins/WeakSet/get-add-method-failure.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
 test/built-ins/WeakSet/get-add-method-failure.js	combined	metadata	Malformed	ironhorse-vm/src/aot/rooted.rs:804	Some(XS_CODE_THROW)
 test/built-ins/WeakSet/is-a-constructor.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TRUE)
-test/built-ins/WeakSet/is-a-constructor.js	combined	admitted			
+test/built-ins/WeakSet/is-a-constructor.js	combined	admitted	-	-	-
 test/built-ins/WeakSet/iterable-failure.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
-test/built-ins/WeakSet/iterable-failure.js	combined	admitted			
+test/built-ins/WeakSet/iterable-failure.js	combined	admitted	-	-	-
 test/built-ins/WeakSet/iterable-with-object-values.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_ARRAY)
 test/built-ins/WeakSet/iterable-with-object-values.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_THIS)
 test/built-ins/WeakSet/iterable-with-symbol-values.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_ARRAY)
@@ -460,19 +460,19 @@ test/built-ins/WeakSet/length.js	combined	metadata	Incompatible	ironhorse-vm/src
 test/built-ins/WeakSet/name.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakSet/name.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakSet/no-iterable.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_NULL)
-test/built-ins/WeakSet/no-iterable.js	combined	admitted			
-test/built-ins/WeakSet/properties-of-the-weakset-prototype-object.js	rooted	admitted			
-test/built-ins/WeakSet/properties-of-the-weakset-prototype-object.js	combined	admitted			
+test/built-ins/WeakSet/no-iterable.js	combined	admitted	-	-	-
+test/built-ins/WeakSet/properties-of-the-weakset-prototype-object.js	rooted	admitted	-	-	-
+test/built-ins/WeakSet/properties-of-the-weakset-prototype-object.js	combined	admitted	-	-	-
 test/built-ins/WeakSet/proto-from-ctor-realm.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_NULL)
-test/built-ins/WeakSet/proto-from-ctor-realm.js	combined	admitted			
-test/built-ins/WeakSet/prototype-of-weakset.js	rooted	admitted			
-test/built-ins/WeakSet/prototype-of-weakset.js	combined	admitted			
+test/built-ins/WeakSet/proto-from-ctor-realm.js	combined	admitted	-	-	-
+test/built-ins/WeakSet/prototype-of-weakset.js	rooted	admitted	-	-	-
+test/built-ins/WeakSet/prototype-of-weakset.js	combined	admitted	-	-	-
 test/built-ins/WeakSet/prototype/Symbol.toStringTag.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_AT)
 test/built-ins/WeakSet/prototype/Symbol.toStringTag.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_GET_PROPERTY_AT)
 test/built-ins/WeakSet/prototype/add/add.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TYPEOF)
 test/built-ins/WeakSet/prototype/add/add.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TYPEOF)
-test/built-ins/WeakSet/prototype/add/adds-object-element.js	rooted	admitted			
-test/built-ins/WeakSet/prototype/add/adds-object-element.js	combined	admitted			
+test/built-ins/WeakSet/prototype/add/adds-object-element.js	rooted	admitted	-	-	-
+test/built-ins/WeakSet/prototype/add/adds-object-element.js	combined	admitted	-	-	-
 test/built-ins/WeakSet/prototype/add/adds-symbol-element.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_NOT)
 test/built-ins/WeakSet/prototype/add/adds-symbol-element.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_NOT)
 test/built-ins/WeakSet/prototype/add/does-not-have-weaksetdata-internal-slot-array.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
@@ -491,14 +491,14 @@ test/built-ins/WeakSet/prototype/add/name.js	rooted	metadata	Incompatible	ironho
 test/built-ins/WeakSet/prototype/add/name.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakSet/prototype/add/not-a-constructor.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakSet/prototype/add/not-a-constructor.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
-test/built-ins/WeakSet/prototype/add/returns-this-symbol.js	rooted	admitted			
-test/built-ins/WeakSet/prototype/add/returns-this-symbol.js	combined	admitted			
+test/built-ins/WeakSet/prototype/add/returns-this-symbol.js	rooted	admitted	-	-	-
+test/built-ins/WeakSet/prototype/add/returns-this-symbol.js	combined	admitted	-	-	-
 test/built-ins/WeakSet/prototype/add/returns-this-when-ignoring-duplicate-symbol.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_ARRAY)
-test/built-ins/WeakSet/prototype/add/returns-this-when-ignoring-duplicate-symbol.js	combined	admitted			
+test/built-ins/WeakSet/prototype/add/returns-this-when-ignoring-duplicate-symbol.js	combined	admitted	-	-	-
 test/built-ins/WeakSet/prototype/add/returns-this-when-ignoring-duplicate.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_ARRAY)
-test/built-ins/WeakSet/prototype/add/returns-this-when-ignoring-duplicate.js	combined	admitted			
-test/built-ins/WeakSet/prototype/add/returns-this.js	rooted	admitted			
-test/built-ins/WeakSet/prototype/add/returns-this.js	combined	admitted			
+test/built-ins/WeakSet/prototype/add/returns-this-when-ignoring-duplicate.js	combined	admitted	-	-	-
+test/built-ins/WeakSet/prototype/add/returns-this.js	rooted	admitted	-	-	-
+test/built-ins/WeakSet/prototype/add/returns-this.js	combined	admitted	-	-	-
 test/built-ins/WeakSet/prototype/add/this-not-object-throw-boolean.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
 test/built-ins/WeakSet/prototype/add/this-not-object-throw-boolean.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakSet/prototype/add/this-not-object-throw-null.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
@@ -513,8 +513,8 @@ test/built-ins/WeakSet/prototype/add/this-not-object-throw-undefined.js	rooted	m
 test/built-ins/WeakSet/prototype/add/this-not-object-throw-undefined.js	combined	metadata	Malformed	ironhorse-vm/src/aot/rooted.rs:1089	Some(XS_CODE_VAR_LOCAL_1)
 test/built-ins/WeakSet/prototype/add/throw-when-value-cannot-be-held-weakly.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
 test/built-ins/WeakSet/prototype/add/throw-when-value-cannot-be-held-weakly.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
-test/built-ins/WeakSet/prototype/constructor/weakset-prototype-constructor-intrinsic.js	rooted	admitted			
-test/built-ins/WeakSet/prototype/constructor/weakset-prototype-constructor-intrinsic.js	combined	admitted			
+test/built-ins/WeakSet/prototype/constructor/weakset-prototype-constructor-intrinsic.js	rooted	admitted	-	-	-
+test/built-ins/WeakSet/prototype/constructor/weakset-prototype-constructor-intrinsic.js	combined	admitted	-	-	-
 test/built-ins/WeakSet/prototype/constructor/weakset-prototype-constructor.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TRUE)
 test/built-ins/WeakSet/prototype/constructor/weakset-prototype-constructor.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakSet/prototype/delete/delete-entry-initial-iterable.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_ARRAY)
@@ -582,9 +582,9 @@ test/built-ins/WeakSet/prototype/has/returns-false-when-symbol-value-not-present
 test/built-ins/WeakSet/prototype/has/returns-false-when-value-cannot-be-held-weakly.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakSet/prototype/has/returns-false-when-value-cannot-be-held-weakly.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakSet/prototype/has/returns-true-when-object-value-present.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TRUE)
-test/built-ins/WeakSet/prototype/has/returns-true-when-object-value-present.js	combined	admitted			
+test/built-ins/WeakSet/prototype/has/returns-true-when-object-value-present.js	combined	admitted	-	-	-
 test/built-ins/WeakSet/prototype/has/returns-true-when-symbol-value-present.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_TRUE)
-test/built-ins/WeakSet/prototype/has/returns-true-when-symbol-value-present.js	combined	admitted			
+test/built-ins/WeakSet/prototype/has/returns-true-when-symbol-value-present.js	combined	admitted	-	-	-
 test/built-ins/WeakSet/prototype/has/this-not-object-throw-boolean.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
 test/built-ins/WeakSet/prototype/has/this-not-object-throw-boolean.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakSet/prototype/has/this-not-object-throw-null.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
@@ -600,6 +600,6 @@ test/built-ins/WeakSet/prototype/has/this-not-object-throw-undefined.js	combined
 test/built-ins/WeakSet/prototype/prototype-attributes.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakSet/prototype/prototype-attributes.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_FALSE)
 test/built-ins/WeakSet/undefined-newtarget.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_CONSTRUCTOR_FUNCTION)
-test/built-ins/WeakSet/undefined-newtarget.js	combined	admitted			
+test/built-ins/WeakSet/undefined-newtarget.js	combined	admitted	-	-	-
 test/built-ins/WeakSet/weakset.js	rooted	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_THIS)
 test/built-ins/WeakSet/weakset.js	combined	metadata	Incompatible	ironhorse-vm/src/aot/rooted.rs:359	Some(XS_CODE_THIS)
