@@ -11,7 +11,7 @@ struct Hooks {
 }
 
 impl GcHooks for Hooks {
-    fn extra_edges(&self, _: SlotIndex, visit: &mut dyn FnMut(SlotIndex)) {
+    fn extra_edges(&self, _: SlotIndex, _: &Slot, visit: &mut dyn FnMut(SlotIndex)) {
         if !self.conditional {
             visit(self.edge);
         }

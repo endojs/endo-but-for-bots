@@ -104,6 +104,8 @@ macro_rules! define_gc_tables {
             $(pub(super) $late: &'a mut $late_ty,)*
             $(pub(super) $held: gc_borrow_type!('a, $borrow, $held_ty),)*
             pub(super) swept: Vec<SlotIndex>,
+            /// Sorted owners of the pair-keyed rows, gathered on first use.
+            pub(super) pair_owners: std::cell::OnceCell<Vec<u32>>,
         }
         impl Hooks<'_> {
             pub(super) fn prune_swept(&mut self, idx: SlotIndex) {
@@ -145,6 +147,7 @@ macro_rules! borrow_gc_tables {
             $($late: &mut $vm.$late,)*
             $($held: gc_borrow!($vm, $held, $borrow),)*
             swept: Vec::new(),
+            pair_owners: std::cell::OnceCell::new(),
         }
     };
 }
@@ -722,18 +725,22 @@ macro_rules! gc_slot_table {
     };
     ($emit:ident, full, $vm:ident, $field:ident, $idx:ident, $visit:ident, owner_pairs, $row:ident) => {
         $emit! {
-            // Pair-keyed tables have no per-owner index; preserve their filtered scan.
-            for ((owner, _), row) in $vm.$field.iter() {
-                if *owner == $idx { gc_slot_row!(gc_run, $vm, row, $visit, true, $row); }
+            // Pair-keyed tables have no per-owner index; scan them only for an owner.
+            if $vm.owns_pair_row($idx) {
+                for ((owner, _), row) in $vm.$field.iter() {
+                    if *owner == $idx { gc_slot_row!(gc_run, $vm, row, $visit, true, $row); }
+                }
             }
         }
     };
     ($emit:ident, full, $vm:ident, $field:ident, $idx:ident, $visit:ident, private_pairs, $row:ident) => {
         $emit! {
-            for ((owner, cell), row) in $vm.$field.iter() {
-                if *owner == $idx {
-                    $visit(*cell);
-                    gc_slot_row!(gc_run, $vm, row, $visit, true, $row);
+            if $vm.owns_pair_row($idx) {
+                for ((owner, cell), row) in $vm.$field.iter() {
+                    if *owner == $idx {
+                        $visit(*cell);
+                        gc_slot_row!(gc_run, $vm, row, $visit, true, $row);
+                    }
                 }
             }
         }
@@ -758,6 +765,16 @@ macro_rules! gc_slot_table {
         $emit! { for key in $vm.$field.keys() { $visit(*key); } }
     };
 }
+// The owners of a pair-keyed table's rows, for the full walk's owner filter.
+macro_rules! gc_pair_owners {
+    ($vm:ident, $field:ident, $owners:ident, owner_pairs) => {
+        $owners.extend($vm.$field.keys().map(|(owner, _)| owner.0));
+    };
+    ($vm:ident, $field:ident, $owners:ident, private_pairs) => {
+        $owners.extend($vm.$field.keys().map(|(owner, _)| owner.0));
+    };
+    ($vm:ident, $field:ident, $owners:ident, $shape:ident) => {};
+}
 macro_rules! define_slot_walks {
     (() $vis:vis struct $name:ident {
         $(#[boot_new($boot_new:expr)]
@@ -773,8 +790,23 @@ macro_rules! define_slot_walks {
           $(#[$attr:meta])* $field_vis:vis $field:ident: $ty:ty,)*
     } boot_context { $($boot_context:tt)* } external_tables { $($external:tt)* }) => {
         impl Hooks<'_> {
+            #[inline(never)]
             fn visit_owner_slots(&self, idx: SlotIndex, visit: &mut dyn FnMut(SlotIndex)) {
                 $(gc_slot_table!(gc_run, full, self, $field, idx, visit, $shape, $row);)*
+            }
+            /// Whether `idx` owns a row in a pair-keyed table. The tables cannot
+            /// change while the hooks borrow them, so the owners are gathered once.
+            fn owns_pair_row(&self, idx: SlotIndex) -> bool {
+                self.pair_owners
+                    .get_or_init(|| {
+                        let mut owners = Vec::new();
+                        $(gc_pair_owners!(self, $field, owners, $shape);)*
+                        owners.sort_unstable();
+                        owners.dedup();
+                        owners
+                    })
+                    .binary_search(&idx.0)
+                    .is_ok()
             }
         }
         impl Interp {
@@ -1059,8 +1091,22 @@ fn saved_frame_chunks(f: &mut SavedFrame, visit: &mut dyn FnMut(&mut ChunkOffset
 }
 
 impl crate::gc::GcHooks for Hooks<'_> {
-    fn extra_edges(&self, idx: SlotIndex, visit: &mut dyn FnMut(SlotIndex)) {
-        self.visit_owner_slots(idx, visit);
+    fn extra_edges(&self, idx: SlotIndex, slot: &Slot, visit: &mut dyn FnMut(SlotIndex)) {
+        // Every owner-keyed side table is keyed by an instance slot. Property,
+        // scope and primitive slots, most of a heap, key none and skip the probes.
+        if slot.kind == Kind::Instance {
+            self.visit_owner_slots(idx, visit);
+        } else {
+            debug_assert!(
+                {
+                    let mut edges = 0usize;
+                    self.visit_owner_slots(idx, &mut |_| edges += 1);
+                    edges == 0
+                },
+                "a {:?} slot keys a side-table row with edges",
+                slot.kind
+            );
+        }
     }
 
     fn swept(&mut self, idx: SlotIndex) {

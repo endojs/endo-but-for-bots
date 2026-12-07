@@ -17,7 +17,7 @@
 //! which is what makes the collector safe code (design § Memory-safety
 //! confidence).
 
-use crate::value::{ChunkArena, ChunkOffset, SlotArena, SlotIndex};
+use crate::value::{ChunkArena, ChunkOffset, Slot, SlotArena, SlotIndex};
 
 /// A whole-machine collection request refused before any mutation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,7 +102,7 @@ impl Heap {
     pub fn collect(&mut self, roots: &[SlotIndex]) -> GcStats {
         struct NoHooks;
         impl GcHooks for NoHooks {
-            fn extra_edges(&self, _: SlotIndex, _: &mut dyn FnMut(SlotIndex)) {}
+            fn extra_edges(&self, _: SlotIndex, _: &Slot, _: &mut dyn FnMut(SlotIndex)) {}
             fn swept(&mut self, _: SlotIndex) {}
             fn external_chunk_refs(&mut self, _: &mut dyn FnMut(&mut ChunkOffset)) {}
         }
@@ -115,8 +115,9 @@ impl Heap {
 /// can be read during mark and rewritten during compaction under one
 /// set of borrows.
 pub trait GcHooks {
-    /// Report `idx`'s side-table-held outgoing slot references.
-    fn extra_edges(&self, idx: SlotIndex, visit: &mut dyn FnMut(SlotIndex));
+    /// Report `idx`'s side-table-held outgoing slot references. `slot` is
+    /// `idx`'s record, already read for its own edges.
+    fn extra_edges(&self, idx: SlotIndex, slot: &Slot, visit: &mut dyn FnMut(SlotIndex));
     /// `idx` was reclaimed; the machine drops entries keyed by it.
     fn swept(&mut self, idx: SlotIndex);
     /// Enumerate every chunk offset held outside the slot arena.
@@ -144,7 +145,7 @@ pub trait GcHooks {
 /// The full collection the machine wires: mark/sweep/compact over the two
 /// arenas, extended with the machine state the arenas cannot see.
 ///
-/// - `extra_edges(idx, visit)` is called once per newly marked slot;
+/// - `extra_edges(idx, slot, visit)` is called once per newly marked slot;
 ///   the machine reports the slot's **side-table-held** outgoing slot
 ///   references (a closure's capture record, an iterator's target, a
 ///   generator frame's saved slots …) so keyed side-table state keeps
@@ -184,8 +185,9 @@ pub fn collect_full(
         while let Some(idx) = worklist.pop() {
             // Collect edges first (immutable borrow), then mark (mutable).
             let mut edges: Vec<SlotIndex> = Vec::new();
-            slots.get(idx).each_ref_slot(|e| edges.push(e));
-            hooks.extra_edges(idx, &mut |e| edges.push(e));
+            let slot = slots.get(idx);
+            slot.each_ref_slot(|e| edges.push(e));
+            hooks.extra_edges(idx, &slot, &mut |e| edges.push(e));
             for e in edges {
                 if slots.mark(e) {
                     worklist.push(e);
@@ -337,7 +339,7 @@ mod tests {
             visits: usize,
         }
         impl GcHooks for Hooks {
-            fn extra_edges(&self, _: SlotIndex, _: &mut dyn FnMut(SlotIndex)) {}
+            fn extra_edges(&self, _: SlotIndex, _: &Slot, _: &mut dyn FnMut(SlotIndex)) {}
             fn swept(&mut self, _: SlotIndex) {}
             fn external_chunk_refs(&mut self, visit: &mut dyn FnMut(&mut ChunkOffset)) {
                 self.visits += 1;
