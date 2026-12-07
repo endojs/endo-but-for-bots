@@ -48,6 +48,52 @@ Each fragment starts with an empty operand stack unless specified.
 | `NEW_LOCAL 01 00 INTEGER_1 00 LET_LOCAL_1 01 POP REFRESH_LOCAL_1 01 INTEGER_1 01 PULL_LOCAL_1 01 UNWIND_1 01` within a reserved frame | Accept and restore the empty binding and operand stacks. |
 | The same local vector with `CONST_LOCAL_1` in place of `LET_LOCAL_1` | Refuse the refresh of a constant. |
 
+## Boolean and typeof trial proposal
+
+The disposable [mapped execution trial](../../targets/native/evidence/strict-weak-mapped-boolean-type/README.md)
+extends the ordinary combined Script grammar for context 1.
+This proposal adds three instructions and keeps the existing transfers for all other instructions.
+
+| Instruction | Width | Ordinary operand transfer |
+| --- | ---: | --- |
+| `FALSE` | 1 | Push the ordinary Boolean false value. |
+| `NOT` | 1 | Require one ordinary value and replace it with the Boolean complement of its truthiness. |
+| `TYPEOF` | 1 | Require one ordinary value and replace it with the VM's type-name string. |
+
+All transfers stay within the existing value-stack bounds.
+They create no reference, key marker, call frame or continuation entry.
+The verifier continues to check branch shapes, instruction boundaries, exception edges,
+bindings, property descriptors and suspend metadata as before.
+The existing VM handles missing-name `typeof` through the verified
+`GET_VARIABLE` followed by `TYPEOF`, where an unresolvable name yields an ordinary
+undefined value before the unary transfer.
+A temporal dead zone follows the VM's existing exceptional path.
+There is no new interpreter behavior or accounting rule.
+
+### Compatibility consequences
+
+A production allocation should cover this addition with one combined mapped grammar
+revision.
+The profile participates in the envelope and context-1 source digest.
+Separately bound artifact identities and child occurrence grants distinguish the new
+grammar from profile 5 even when the permitted bytecode overlaps.
+The old writer can continue emitting byte-identical profile-5 artifacts.
+Keep the legacy verification route available because it represents already admitted
+durable histories.
+A historical profile-5-only reader refuses a new envelope before linkage.
+
+The experiment used an unallocated discriminator only in its disposable archive.
+Its context-2 trusted drivers stayed on profile 5, and its child catalog stayed on V2
+weak-collection semantics.
+The trial did not open a store with that discriminator.
+Before enabling publishing on a production revision, bind that approved artifact
+profile and resolved catalog to the checkpoint's compatibility tuple.
+Qualify a new checkpoint reopen, continuation and callable linkage, retention of
+historical checkpoint readers, and explicit refusal in the old reader.
+An existing checkpoint must still reopen with its exact declared catalog and profile;
+substituting a newly compiled artifact changes its identity and is a separate migration
+decision.
+
 ## Retained ordinary callable witness
 
 At each publication boundary and reopen, the witness resolves the child association by owner

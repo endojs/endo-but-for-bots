@@ -1,0 +1,55 @@
+path	blob	constructor	name	message
+test/built-ins/FinalizationRegistry/length.js	21cb650a9f6c7ec34a74664aaa2e12c073a61cdb	Test262Error	-	length descriptor should be configurable
+test/built-ins/FinalizationRegistry/name.js	b19df78b4a52ff8ba83854551076b97948e569f3	Test262Error	-	name descriptor should be configurable
+test/built-ins/FinalizationRegistry/prototype/Symbol.toStringTag.js	0fc15e5af74682cbe320663581ad2b78cb3ba07f	Test262Error	-	Symbol(Symbol.toStringTag) descriptor should be configurable
+test/built-ins/FinalizationRegistry/prototype/constructor.js	bd4f577f787a1b06ded1ff62d09240f3c2a2c017	Test262Error	-	constructor descriptor should be writable; constructor descriptor should be configurable
+test/built-ins/FinalizationRegistry/prototype/register/length.js	9f94c5c7d769f863930b2ce503835c7904dc0cf7	Test262Error	-	length descriptor should be configurable
+test/built-ins/FinalizationRegistry/prototype/register/name.js	84ffeca589260aedb9c96f6f216018c621c97725	Test262Error	-	name descriptor should be configurable
+test/built-ins/FinalizationRegistry/prototype/register/prop-desc.js	9760b7b426b8301d97b96250a30978b2a5e0f79d	Test262Error	-	register descriptor should be writable; register descriptor should be configurable
+test/built-ins/FinalizationRegistry/prototype/unregister/length.js	e00b683565ae6bee42f75a0e3c34b0807abe0035	Test262Error	-	length descriptor should be configurable
+test/built-ins/FinalizationRegistry/prototype/unregister/name.js	a43bb823bf9a1641b892ca60ae4163e40e58c34e	Test262Error	-	name descriptor should be configurable
+test/built-ins/FinalizationRegistry/prototype/unregister/prop-desc.js	199cb61496e4dbcc983243449c7e4bf3e1657fd5	Test262Error	-	unregister descriptor should be writable; unregister descriptor should be configurable
+test/built-ins/FinalizationRegistry/prototype/unregister/unregister-symbol-token.js	31b43d1fcb5628afc417d0d8134e0b34e9e6f8fa	TypeError	TypeError	token: not an object
+test/built-ins/WeakMap/length.js	518b78059015709c8acc6e6ec68d41df9007e3d9	Test262Error	-	length descriptor should be configurable
+test/built-ins/WeakMap/name.js	534cb9f346f8571dcefe7f433424b1132e29c437	Test262Error	-	name descriptor should be configurable
+test/built-ins/WeakMap/prototype/constructor.js	537b6f89c9106433538b2d5f0a5313903e61cee8	Test262Error	-	constructor descriptor should be writable; constructor descriptor should be configurable
+test/built-ins/WeakMap/prototype/delete/delete-entry-with-symbol-key.js	6e1676ad35bed98846bf00b8c60fcc7d7abd1e7e	TypeError	TypeError	key: not an object
+test/built-ins/WeakMap/prototype/delete/delete.js	701a78033a7344a73361690586a12595720778ff	Test262Error	-	delete descriptor should be writable; delete descriptor should be configurable
+test/built-ins/WeakMap/prototype/delete/length.js	1ebe1e46b8b86591c88a7a39e865bb469f89886a	Test262Error	-	length descriptor should be configurable
+test/built-ins/WeakMap/prototype/delete/name.js	d594d77530b3855676e15e8a9de74073fb21b4ab	Test262Error	-	name descriptor should be configurable
+test/built-ins/WeakMap/prototype/delete/returns-false-when-symbol-key-not-present.js	61947a86c8b219089e9dbc7ad43fead6fa3728dd	TypeError	TypeError	key: not an object
+test/built-ins/WeakMap/prototype/get/get.js	609b07473b9d7fc101a9dbe583c5990586ececbd	Test262Error	-	get descriptor should be writable; get descriptor should be configurable
+test/built-ins/WeakMap/prototype/get/length.js	1e085f46f9e4f00afed434aa1343cc7432bce45b	Test262Error	-	length descriptor should be configurable
+test/built-ins/WeakMap/prototype/get/name.js	53c24bb6caf133d0c2e29a221620f3e7e590c0cc	Test262Error	-	name descriptor should be configurable
+test/built-ins/WeakMap/prototype/getOrInsert/getOrInsert.js	664459084429737d0134ad6f869d352e69b1c573	Test262Error	-	getOrInsert descriptor should be writable; getOrInsert descriptor should be configurable
+test/built-ins/WeakMap/prototype/getOrInsert/length.js	9bde3e82acf97b3a08a12baad97136fce4849773	Test262Error	-	length descriptor should be configurable
+test/built-ins/WeakMap/prototype/getOrInsert/name.js	f09dbe272050082bea09d17ca4806459c1226403	Test262Error	-	name descriptor should be configurable
+test/built-ins/WeakMap/prototype/getOrInsertComputed/getOrInsertComputed.js	4cd56e7320ada022bf2d28fd03a76eaa44c0dd78	Test262Error	-	getOrInsertComputed descriptor should be writable; getOrInsertComputed descriptor should be configurable
+test/built-ins/WeakMap/prototype/has/has.js	1d9efeeb1cef89e359b59b945a6a1cd9f2ca9ee3	Test262Error	-	has descriptor should be writable; has descriptor should be configurable
+test/built-ins/WeakMap/prototype/has/length.js	49e98b2ce51829aa72a75bed080446840265eb15	Test262Error	-	length descriptor should be configurable
+test/built-ins/WeakMap/prototype/has/name.js	c41448689072b2d36219dcb3f04e937b5e777d5f	Test262Error	-	name descriptor should be configurable
+test/built-ins/WeakMap/prototype/has/returns-false-when-symbol-key-not-present.js	a6574426e4b912a31f3d4ef0598586b936e7eb99	TypeError	TypeError	key: not an object
+test/built-ins/WeakMap/prototype/set/length.js	2def4b286b2eed98b96f766d8ca4135ef048f4a8	Test262Error	-	length descriptor should be configurable
+test/built-ins/WeakMap/prototype/set/name.js	3abf3a5fff39f4a4b7ea75dc1ea5d39ec7616f3d	Test262Error	-	name descriptor should be configurable
+test/built-ins/WeakMap/prototype/set/set.js	77fb797b6508ba9051ae33baead5e9cb0dc5d266	Test262Error	-	set descriptor should be writable; set descriptor should be configurable
+test/built-ins/WeakRef/length.js	9ced86beb4355dff6864a9a7cae1a88936a14023	Test262Error	-	length descriptor should be configurable
+test/built-ins/WeakRef/name.js	d47b73b5df04f284b4262855862cd19da243306f	Test262Error	-	name descriptor should be configurable
+test/built-ins/WeakRef/prototype/Symbol.toStringTag.js	a6d4e11d86570a502953ff7c52610883df638450	Test262Error	-	Symbol(Symbol.toStringTag) descriptor should be configurable
+test/built-ins/WeakRef/prototype/deref/length.js	f9103c0cf5c4923c00760eb2efd194375d42956a	Test262Error	-	length descriptor should be configurable
+test/built-ins/WeakRef/prototype/deref/name.js	5d512bb03dba8bc147b334b147dacf8a667bf1e2	Test262Error	-	name descriptor should be configurable
+test/built-ins/WeakRef/prototype/deref/prop-desc.js	e8d03591498b03c5fa3d45444e95c007f664e6fb	Test262Error	-	deref descriptor should be writable; deref descriptor should be configurable
+test/built-ins/WeakSet/length.js	f0ea3d40cc02a103b0bff555b2f2f1c16711798e	Test262Error	-	length descriptor should be configurable
+test/built-ins/WeakSet/name.js	c980ba969cf12f8fdc90b014d818ca0b7948681d	Test262Error	-	name descriptor should be configurable
+test/built-ins/WeakSet/prototype/add/add.js	9ac8e0eaa59d187fe2ee4791d3cbaf6909027b22	Test262Error	-	add descriptor should be writable; add descriptor should be configurable
+test/built-ins/WeakSet/prototype/add/adds-symbol-element.js	2f945e7ddebce5715ef04bfaa91e02ca43699d69	TypeError	TypeError	value: not an object
+test/built-ins/WeakSet/prototype/add/length.js	4ee85ab72d74a5ac4849b930bd1ec6e6569315a5	Test262Error	-	length descriptor should be configurable
+test/built-ins/WeakSet/prototype/add/name.js	838eac83cf25bf5573f0184fc83cdc4ff1786238	Test262Error	-	name descriptor should be configurable
+test/built-ins/WeakSet/prototype/constructor/weakset-prototype-constructor.js	7dbf54d438a9c4da2bf1982503b4dcaaf78c2ccf	Test262Error	-	constructor descriptor should be writable; constructor descriptor should be configurable
+test/built-ins/WeakSet/prototype/delete/delete-symbol-entry.js	c3edfda83a495471baf62b64afb676246ae754ba	TypeError	TypeError	value: not an object
+test/built-ins/WeakSet/prototype/delete/delete.js	bb1d12c6511b1548174f614df1cd00dd300e4538	Test262Error	-	delete descriptor should be writable; delete descriptor should be configurable
+test/built-ins/WeakSet/prototype/delete/length.js	08ff02047dd2be211212e9ce6ffd035c8c726a7b	Test262Error	-	length descriptor should be configurable
+test/built-ins/WeakSet/prototype/delete/name.js	2257e3083770229f45ab36d8229b6f91072c8b2a	Test262Error	-	name descriptor should be configurable
+test/built-ins/WeakSet/prototype/has/has.js	8659b887144b8ccdbb46629029eb692970d1efcb	Test262Error	-	has descriptor should be writable; has descriptor should be configurable
+test/built-ins/WeakSet/prototype/has/length.js	ee0907512381ff4fa1cf0b42e0fcbbe07f5286ad	Test262Error	-	length descriptor should be configurable
+test/built-ins/WeakSet/prototype/has/name.js	dab2d5eed466c782213cf455f787ab1b37871c66	Test262Error	-	name descriptor should be configurable
+test/built-ins/WeakSet/prototype/has/returns-false-when-symbol-value-not-present.js	f975e4c74f8e348908c84a5c013139cdd929379b	TypeError	TypeError	value: not an object

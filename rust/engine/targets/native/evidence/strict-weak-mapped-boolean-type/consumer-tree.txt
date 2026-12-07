@@ -1,0 +1,86 @@
+ironhorse-vm v0.0.2 (<archive>/rust/engine/ironhorse-vm)
+├── icu_normalizer v2.2.0
+│   ├── icu_collections v2.2.0
+│   │   ├── displaydoc v0.2.5 (proc-macro)
+│   │   │   ├── proc-macro2 v1.0.106
+│   │   │   │   └── unicode-ident v1.0.24
+│   │   │   ├── quote v1.0.45
+│   │   │   │   └── proc-macro2 v1.0.106 (*)
+│   │   │   └── syn v2.0.117
+│   │   │       ├── proc-macro2 v1.0.106 (*)
+│   │   │       ├── quote v1.0.45 (*)
+│   │   │       └── unicode-ident v1.0.24
+│   │   ├── potential_utf v0.1.5
+│   │   │   ├── writeable v0.6.3
+│   │   │   └── zerovec v0.11.6
+│   │   │       ├── yoke v0.8.3
+│   │   │       │   ├── stable_deref_trait v1.2.1
+│   │   │       │   ├── yoke-derive v0.8.2 (proc-macro)
+│   │   │       │   │   ├── proc-macro2 v1.0.106 (*)
+│   │   │       │   │   ├── quote v1.0.45 (*)
+│   │   │       │   │   ├── syn v2.0.117 (*)
+│   │   │       │   │   └── synstructure v0.13.2
+│   │   │       │   │       ├── proc-macro2 v1.0.106 (*)
+│   │   │       │   │       ├── quote v1.0.45 (*)
+│   │   │       │   │       └── syn v2.0.117 (*)
+│   │   │       │   └── zerofrom v0.1.8
+│   │   │       │       └── zerofrom-derive v0.1.7 (proc-macro)
+│   │   │       │           ├── proc-macro2 v1.0.106 (*)
+│   │   │       │           ├── quote v1.0.45 (*)
+│   │   │       │           ├── syn v2.0.117 (*)
+│   │   │       │           └── synstructure v0.13.2 (*)
+│   │   │       ├── zerofrom v0.1.8 (*)
+│   │   │       └── zerovec-derive v0.11.3 (proc-macro)
+│   │   │           ├── proc-macro2 v1.0.106 (*)
+│   │   │           ├── quote v1.0.45 (*)
+│   │   │           └── syn v2.0.117 (*)
+│   │   ├── utf8_iter v1.0.4
+│   │   ├── yoke v0.8.3 (*)
+│   │   ├── zerofrom v0.1.8 (*)
+│   │   └── zerovec v0.11.6 (*)
+│   ├── icu_normalizer_data v2.2.0
+│   ├── icu_provider v2.2.0
+│   │   ├── displaydoc v0.2.5 (proc-macro) (*)
+│   │   ├── icu_locale_core v2.2.0
+│   │   │   ├── displaydoc v0.2.5 (proc-macro) (*)
+│   │   │   ├── litemap v0.8.2
+│   │   │   ├── tinystr v0.8.3
+│   │   │   │   ├── displaydoc v0.2.5 (proc-macro) (*)
+│   │   │   │   └── zerovec v0.11.6 (*)
+│   │   │   ├── writeable v0.6.3
+│   │   │   └── zerovec v0.11.6 (*)
+│   │   ├── stable_deref_trait v1.2.1
+│   │   ├── writeable v0.6.3
+│   │   ├── yoke v0.8.3 (*)
+│   │   ├── zerofrom v0.1.8 (*)
+│   │   ├── zerotrie v0.2.4
+│   │   │   └── displaydoc v0.2.5 (proc-macro) (*)
+│   │   └── zerovec v0.11.6 (*)
+│   ├── smallvec v1.15.1
+│   ├── utf16_iter v1.0.5
+│   ├── utf8_iter v1.0.4
+│   ├── write16 v1.0.0
+│   └── zerovec v0.11.6 (*)
+├── icu_segmenter v2.2.0
+│   ├── core_maths v0.1.1
+│   │   └── libm v0.2.16
+│   ├── icu_collections v2.2.0 (*)
+│   ├── icu_locale v2.2.0
+│   │   ├── icu_collections v2.2.0 (*)
+│   │   ├── icu_locale_core v2.2.0 (*)
+│   │   ├── icu_locale_data v2.2.0
+│   │   ├── icu_provider v2.2.0 (*)
+│   │   ├── potential_utf v0.1.5 (*)
+│   │   ├── tinystr v0.8.3 (*)
+│   │   └── zerovec v0.11.6 (*)
+│   ├── icu_provider v2.2.0 (*)
+│   ├── icu_segmenter_data v2.2.0
+│   ├── potential_utf v0.1.5 (*)
+│   ├── utf8_iter v1.0.4
+│   └── zerovec v0.11.6 (*)
+├── ironhorse-meter v0.0.2 (<archive>/rust/engine/ironhorse-meter)
+├── ironhorse-regexp v0.0.2 (<archive>/rust/engine/ironhorse-regexp)
+│   ├── ironhorse-meter v0.0.2 (<archive>/rust/engine/ironhorse-meter)
+│   └── ironhorse-unicode v0.0.2 (<archive>/rust/engine/ironhorse-unicode)
+├── ironhorse-text v0.0.2 (<archive>/rust/engine/ironhorse-text)
+└── libm v0.2.16

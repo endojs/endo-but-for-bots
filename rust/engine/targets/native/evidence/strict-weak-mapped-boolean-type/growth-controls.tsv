@@ -1,0 +1,4 @@
+control	outcome	raw	whole	dispatched	gross_raw	diagnostic	artifact_sha256
+value-control	pass	35972584	548	537	35972584	-	ba0cbbd2de1ea39cb299d4026cd087bdf581ab46823ec16bdd27233d37301038
+assertion-control	guest-test262-error	24566080	374	357	24631616	-	527568fa42826df8d59dcd1083977c1e4d77a883ed952f2ab6f5417fd6f848e8
+no-grant	grant-refusal	5983696	91	81	5983696	-	03e22530170f57b014b3e8555b34892bb60d68f545b9b0db64e9030b7a0f2345
