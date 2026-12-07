@@ -8,7 +8,3 @@ publish.workspace = true
 
 [lints]
 workspace = true
-
-[features]
-# Build alias for callers of the former U1 opt-in.
-native-view-harden = []

@@ -43,9 +43,8 @@ Promoting U1 changes the source fingerprint, so previous native delivery histori
 need the corresponding historical executable.
 An incompatible restore must fail before guest execution or durable writes.
 
+The default Endo build includes the IronHorse engine and native delivery.
 Cargo can omit the engine for an XS-only build.
-The former native feature names are retained as build aliases for existing commands.
-They select no alternate guest behavior, charge or release.
 
 ## Alternatives
 

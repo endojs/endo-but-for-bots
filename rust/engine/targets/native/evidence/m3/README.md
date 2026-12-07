@@ -114,8 +114,6 @@ It includes process exit on each side of SQLite COMMIT, missing and extra output
 replay and reattachment failures, and publication attempts while a job is still running.
 The publication fault hooks require the test build option `publication-test-hooks`.
 The production API is available with the default Endo build.
-The former `native-delivery` and `native-view-harden` switches remain accepted for Cargo
-compatibility.
 The current meter identity is `ironhorse-meter-U1`.
 Reopening a meter-10 history requires a matching historical executable.
 The existing heap encoding still applies.

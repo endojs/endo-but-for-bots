@@ -106,7 +106,7 @@ class InventoryTests(unittest.TestCase):
     def test_delivery_feature_drift(self):
         recipe = {"delivery": {"prefix_rollback":
                   copy.deepcopy(self.recipe["delivery"]["prefix_rollback"])}}
-        recipe["delivery"]["prefix_rollback"]["features"] = ["native-delivery"]
+        recipe["delivery"]["prefix_rollback"]["features"] = ["publication-test-hooks"]
         with self.assertRaisesRegex(workflow.GateError, "Endo delivery configuration changed"):
             workflow.audit_witnesses(recipe, "delivery")
 

@@ -34,8 +34,6 @@ optional = true
 # seam (designs/ironhorse-snapshot-store-seam.md § supervisor wiring).
 default = ['ironhorse-engine']
 publication-test-hooks = ['ironhorse-store-sqlite/publication-test-hooks']
-# Build alias for callers of the former delivery opt-in.
-native-delivery = ['ironhorse-engine']
 ironhorse-engine = ['ironhorse-vm', 'ironhorse-compile', 'ironhorse-runtime', 'ironhorse-snapshot', 'ironhorse-store-sqlite']
 [dependencies]
 base64 = "0.22"
