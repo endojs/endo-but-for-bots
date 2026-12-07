@@ -46,7 +46,7 @@ The baseline digest participates in resume identity, so editing a list forces it
 observations to be checked again.
 A quarantined or interrupted worker cannot produce a successful expectation run.
 
-The `test-ironhorse-oracle` pull-request job also gates every batch under
+The `test-ironhorse-language-gate` pull-request job gates every batch under
 `language/` against these lists, with `full-run.sh --subtree language`.
 A subtree run is checked in subset mode: each batch it discovers must be in
 `manifest.txt` and have its list, while the batches outside the subtree are left
