@@ -839,6 +839,7 @@ const EXTERNAL_TYPES: &[(&str, &str)] = &[
     ("Duration", "std leaf: a span"),
     ("TypeId", "std leaf: an opaque id"),
     ("Ordering", "std leaf: an enum of three"),
+    ("AtomicBool", "std leaf: an atomic Boolean"),
     // Cross-crate types. The parser reads THIS crate's sources, so a type
     // from another crate has no body here to walk; each is listed with why
     // it cannot reach a slot.
@@ -1277,6 +1278,7 @@ fn interp_field_attributes() -> Vec<(String, Vec<String>)> {
 /// here fails [`every_serialized_slot_bearing_table_is_walked_or_names_its_reason`]
 /// until it gains a holder arm in `persistence.rs` or a reason.
 const PERSIST_REFS_NONE_BY_DESIGN: &[(&str, &str)] = &[
+    ("meter", "only MeterState's three counters serialize; the delivery error that may hold a slot is removed before the checkpoint boundary"),
     ("functions", "global_env and closures are environment records the engine allocates, never a guest callable"),
     ("collator_compare_functions", "the value is the collator's engine-made bound compare function, carried by intl_bound_functions"),
     ("ctor_prototype", "mirrors the constructor's `.prototype` heap property, which the heap walk refuses"),
@@ -1436,6 +1438,7 @@ enum Req {
 const REGISTRY: &[(&str, &[Req], &str)] = &[
     // --- the heap ---
     ("slots", &[Req::Arena], "the slot heap both collectors mark and sweep"),
+    ("meter", &[Req::BehavioralTwin("delivery_error_in_meter_is_outside_collection_and_snapshot")], "an in-flight native delivery may hold a Halt with a slot; collection refuses the active delivery, and only the counter projection serializes"),
     // --- roots: registers, frames, boot anchors, identity tables ---
     ("stack", &[Req::GcRoots], "value-stack slots"),
     ("locals", &[Req::GcRoots], "program-frame locals"),
@@ -1610,10 +1613,14 @@ const REGISTRY: &[(&str, &[Req], &str)] = &[
 /// The body text of the `#[test] fn NAME(` function in `source`, or
 /// `None` when no such test exists there.
 fn test_body<'a>(source: &'a str, test: &str) -> Option<&'a str> {
-    let witness = format!("#[test]\nfn {test}(");
-    let at = source.find(&witness)?;
-    let open = at + source[at..].find('{')?;
-    Some(brace_body_at(source, open))
+    let witness = format!("fn {test}(");
+    let body = source
+        .split("#[test]")
+        .skip(1)
+        .map(str::trim_start)
+        .find(|body| body.starts_with(&witness))?;
+    let open = body.find('{')?;
+    Some(brace_body_at(body, open))
 }
 
 /// The unit-test sources a `BehavioralTwin` may live in: this crate's own
@@ -1621,6 +1628,7 @@ fn test_body<'a>(source: &'a str, test: &str) -> Option<&'a str> {
 const TWIN_SOURCES: &[&str] = &[
     include_str!("../src/interp/tests.rs"),
     include_str!("../src/interp/tests/gc_consumer_schedules.rs"),
+    include_str!("../src/interp/delivery.rs"),
 ];
 
 /// A booted, linked machine that has just completed a full collection —
@@ -2532,7 +2540,8 @@ fn the_type_graph_spans_the_whole_production_crate() {
         ("SavedFrame", true),
         ("FuncInfo", true),
         ("ModuleGraph", true),
-        ("Meter", false),
+        ("Meter", true),
+        ("MeterState", false),
     ] {
         assert!(defs.contains_key(ty), "{ty} is not in the type graph");
         assert_eq!(bearing.contains(&ty), expected, "{ty}");

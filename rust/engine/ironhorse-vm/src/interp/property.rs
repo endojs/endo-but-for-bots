@@ -2270,18 +2270,15 @@ impl Interp {
             let length = self.ta_length_or_zero(ta);
             let mut out = Vec::new();
             for index in 0..length {
+                #[cfg(test)]
+                {
+                    super::view_work::indexed_key();
+                }
                 self.charge_builtin_work(1)?;
                 let key = self.read_key_slot(ReadKey::Index(index))?;
                 self.push_prepaid_scratch(&mut out, key)?;
             }
-            for id in self.ordered_own_key_ids(inst) {
-                if self.key_id_index(id).is_some() {
-                    continue;
-                }
-                self.charge_builtin_work(1)?;
-                let key = self.property_key_slot(id)?;
-                self.push_prepaid_scratch(&mut out, key)?;
-            }
+            self.append_typed_array_expando_keys(inst, &mut out)?;
             return Ok(out);
         }
         // A boxed String exposes UTF-16 indices followed by its non-enumerable
@@ -2411,6 +2408,23 @@ impl Interp {
             self.push_prepaid_scratch(&mut out, key)?;
         }
         Ok(out)
+    }
+
+    /// Append a TypedArray's ordinary string and symbol keys, in own-key order.
+    fn append_typed_array_expando_keys(
+        &mut self,
+        inst: crate::value::SlotIndex,
+        out: &mut Vec<Slot>,
+    ) -> Result<(), Step> {
+        for id in self.ordered_own_key_ids(inst) {
+            if self.key_id_index(id).is_some() {
+                continue;
+            }
+            self.charge_builtin_work(1)?;
+            let key = self.property_key_slot(id)?;
+            self.push_prepaid_scratch(out, key)?;
+        }
+        Ok(())
     }
 
     /// The canonical array index a key id spells, or `None` for any other

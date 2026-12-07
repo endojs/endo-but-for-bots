@@ -324,7 +324,7 @@ impl Interp {
         flags: String,
     ) -> Result<Slot, Step> {
         self.charge_and_check(0)?;
-        let budget = if self.meter.is_armed() {
+        let budget = if self.meter.is_armed() && self.meter.delivery.is_none() {
             (u64::MAX - self.meter.raw()) / XS_PARSE_REGEXP_METERING
         } else {
             u64::MAX
@@ -537,7 +537,12 @@ impl Interp {
     ) -> Result<ironhorse_regexp::MatchOutcome, Step> {
         self.charge_and_check(0)?;
         let program = &self.regexps[&inst].program;
-        let budget = (u64::MAX - self.meter.raw()) / ironhorse_regexp::XS_REGEXP_METERING;
+        let match_start_raw = if self.meter.delivery.is_some() {
+            0
+        } else {
+            self.meter.raw()
+        };
+        let budget = (u64::MAX - match_start_raw) / ironhorse_regexp::XS_REGEXP_METERING;
         let meter = &mut self.meter;
         let mut host = self.meter_host.as_mut();
         // A bounded run counts the match's work as it counts any built-in's
@@ -551,13 +556,19 @@ impl Interp {
             let mut check = |raw: u64| -> bool {
                 let delta = raw - charged;
                 charged = raw;
-                let accepted = match host.as_mut() {
-                    Some(h) => meter.charge_and_check(delta, h) == MeterCheck::Continue,
-                    None if !meter.is_armed() => {
-                        meter.tick_raw(delta);
-                        true
+                let accepted = if meter.delivery.is_some() {
+                    meter.tick_raw(delta);
+                    meter.delivery.as_mut().expect("active delivery").check()
+                        == MeterCheck::Continue
+                } else {
+                    match host.as_mut() {
+                        Some(h) => meter.charge_and_check(delta, h) == MeterCheck::Continue,
+                        None if !meter.is_armed() => {
+                            meter.tick_raw(delta);
+                            true
+                        }
+                        None => false,
                     }
-                    None => false,
                 };
                 match native_budget {
                     Some(limit) if accepted => {
@@ -822,11 +833,16 @@ impl Interp {
             }
 
             self.meter.tick_raw(REGEXP_SPLIT_MATCH_STEP_METERING);
-            let e = self
-                .regexp_last_index_length(code, splitter_inst)?
-                .min(size as u64) as usize;
+            self.meter
+                .defer_delivery_credit(REGEXP_SPLIT_EMPTY_ADVANCE_DISCOUNT);
+            let end = self.regexp_last_index_length(code, splitter_inst);
+            let e = end.as_ref().map(|&n| n.min(size as u64) as usize);
+            self.meter.settle_delivery_credit(
+                REGEXP_SPLIT_EMPTY_ADVANCE_DISCOUNT,
+                e.is_ok_and(|e| e == p),
+            );
+            let e = end?.min(size as u64) as usize;
             if e == p {
-                self.meter.untick_raw(REGEXP_SPLIT_EMPTY_ADVANCE_DISCOUNT);
                 q = Self::advance_string_index(&subject_units, q as u64, full_unicode) as usize;
                 continue;
             }

@@ -1,5 +1,7 @@
 # Ironhorse engine (rust/engine)
 
+See the [persistent VM roadmap](ROADMAP.md) for the native specification pilot and baseline.
+
 ## Metering objective
 
 **Iron Horse's metering objective is to approximate actual CPU time.** The

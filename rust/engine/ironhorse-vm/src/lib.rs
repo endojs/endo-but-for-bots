@@ -40,6 +40,10 @@ pub mod diagnostics;
 pub mod gc;
 pub mod halt_labels;
 mod interp;
+pub use interp::delivery::{
+    delivery_copy_debit, DeliveryCompletion, DeliveryControl, DeliveryError, DeliveryLimits,
+    DeliveryOutcome, DeliveryOutput, DeliveryQuota, DeliveryReceipt,
+};
 pub use interp::host::{
     HostCallContext, HostCallError, HostCallable, HostCallableId, HostResult, HostValue,
 };

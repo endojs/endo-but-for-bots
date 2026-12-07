@@ -1,0 +1,291 @@
+{
+  "dependent": [
+    "IH-U8H-RESUME-1"
+  ],
+  "direct": [
+    "IH-U8H-SEM-1",
+    "IH-U8H-WORK-1"
+  ],
+  "query": "rust/engine/ironhorse-vm/src/interp/property/integrity.rs",
+  "requirements": {
+    "IH-U8H-RESUME-1": {
+      "inherited_smoke": {
+        "sqlite-lifecycle": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "ironhorse-store-sqlite",
+          "--test",
+          "engine_lifecycle",
+          "harden_and_petrify_survive_sqlite_sleep_cycles",
+          "--",
+          "--exact"
+        ]
+      },
+      "owned_paths": {
+        "rust/endo/ironhorse-store-sqlite/Cargo.toml": "ironhorse-store-sqlite",
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "ironhorse-store-sqlite",
+        "rust/engine/ironhorse-snapshot/Cargo.toml": "ironhorse-snapshot",
+        "rust/engine/ironhorse-snapshot/src/format.rs": "ironhorse-snapshot",
+        "rust/engine/ironhorse-snapshot/src/image.rs": "ironhorse-snapshot",
+        "rust/engine/ironhorse-snapshot/src/image/shared_codec.rs": "ironhorse-snapshot",
+        "rust/engine/ironhorse-snapshot/src/lib.rs": "ironhorse-snapshot",
+        "rust/engine/ironhorse-snapshot/src/machine.rs": "ironhorse-snapshot",
+        "rust/engine/ironhorse-snapshot/src/slot_codec.rs": "ironhorse-snapshot",
+        "rust/engine/ironhorse-snapshot/src/store.rs": "ironhorse-snapshot",
+        "rust/engine/ironhorse-snapshot/src/store_file.rs": "ironhorse-snapshot",
+        "rust/engine/ironhorse-snapshot/src/store_sections.rs": "ironhorse-snapshot",
+        "rust/engine/ironhorse-snapshot/src/stored_slots.rs": "ironhorse-snapshot",
+        "rust/engine/ironhorse-snapshot/src/versions.rs": "ironhorse-snapshot",
+        "rust/engine/ironhorse-vm/Cargo.toml": "ironhorse-vm",
+        "rust/engine/ironhorse-vm/src/interp/persist.rs": "ironhorse-snapshot",
+        "rust/engine/ironhorse-vm/src/interp/persistence.rs": "ironhorse-snapshot",
+        "rust/engine/ironhorse-vm/src/interp/restore.rs": "ironhorse-snapshot",
+        "rust/engine/ironhorse-vm/src/interp/shared_persist.rs": "ironhorse-snapshot"
+      },
+      "pending_witness": "Enforce receipt refusal at the consumer boundary and compare work counters after restart.",
+      "pilot_witness": {
+        "sqlite-large": {
+          "command": [
+            "cargo",
+            "test",
+            "--locked",
+            "--manifest-path",
+            "Cargo.toml",
+            "--color",
+            "never",
+            "--message-format=json",
+            "-p",
+            "ironhorse-store-sqlite",
+            "--release",
+            "--features",
+            "ironhorse-vm/consensus,ironhorse-vm/native-view-harden",
+            "--test",
+            "native_view",
+            "native_view_large",
+            "--",
+            "--exact",
+            "--ignored",
+            "--show-output"
+          ],
+          "cwd": "."
+        },
+        "sqlite-small": {
+          "command": [
+            "cargo",
+            "test",
+            "--locked",
+            "--manifest-path",
+            "Cargo.toml",
+            "--color",
+            "never",
+            "--message-format=json",
+            "-p",
+            "ironhorse-store-sqlite",
+            "--release",
+            "--features",
+            "ironhorse-vm/consensus,ironhorse-vm/native-view-harden",
+            "--test",
+            "native_view",
+            "native_view_small",
+            "--",
+            "--exact",
+            "--ignored",
+            "--show-output"
+          ],
+          "cwd": "."
+        }
+      }
+    },
+    "IH-U8H-SEM-1": {
+      "inherited_smoke": {
+        "native-semantics": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "rust/engine/Cargo.toml",
+          "--color",
+          "never",
+          "--message-format=json",
+          "-p",
+          "ironhorse-262",
+          "--test",
+          "harden_exotics",
+          "harden_skips_typed_array_elements_but_freezes_expandos",
+          "--",
+          "--exact"
+        ]
+      },
+      "owned_paths": {
+        "rust/engine/ironhorse-vm/src/interp/natives/dispatch.rs": "ironhorse-vm",
+        "rust/engine/ironhorse-vm/src/interp/property.rs": "ironhorse-vm",
+        "rust/engine/ironhorse-vm/src/interp/property/descriptors.rs": "ironhorse-vm",
+        "rust/engine/ironhorse-vm/src/interp/property/indexed.rs": "ironhorse-vm",
+        "rust/engine/ironhorse-vm/src/interp/property/integrity.rs": "ironhorse-vm",
+        "rust/engine/ironhorse-vm/src/interp/property/keys.rs": "ironhorse-vm",
+        "rust/engine/ironhorse-vm/src/interp/property/ordinary.rs": "ironhorse-vm"
+      },
+      "pending_witness": "Repeat the frozen assertions in an isolated environment and adjudicate the submitted witness.",
+      "pilot_witness": {
+        "sqlite-large": {
+          "command": [
+            "cargo",
+            "test",
+            "--locked",
+            "--manifest-path",
+            "Cargo.toml",
+            "--color",
+            "never",
+            "--message-format=json",
+            "-p",
+            "ironhorse-store-sqlite",
+            "--release",
+            "--features",
+            "ironhorse-vm/consensus,ironhorse-vm/native-view-harden",
+            "--test",
+            "native_view",
+            "native_view_large",
+            "--",
+            "--exact",
+            "--ignored",
+            "--show-output"
+          ],
+          "cwd": "."
+        },
+        "sqlite-small": {
+          "command": [
+            "cargo",
+            "test",
+            "--locked",
+            "--manifest-path",
+            "Cargo.toml",
+            "--color",
+            "never",
+            "--message-format=json",
+            "-p",
+            "ironhorse-store-sqlite",
+            "--release",
+            "--features",
+            "ironhorse-vm/consensus,ironhorse-vm/native-view-harden",
+            "--test",
+            "native_view",
+            "native_view_small",
+            "--",
+            "--exact",
+            "--ignored",
+            "--show-output"
+          ],
+          "cwd": "."
+        }
+      }
+    },
+    "IH-U8H-WORK-1": {
+      "inherited_smoke": {},
+      "owned_paths": {
+        "rust/engine/ironhorse-262/src/xst.rs": "ironhorse-262",
+        "rust/engine/ironhorse-meter/Cargo.toml": "ironhorse-meter",
+        "rust/engine/ironhorse-meter/src/default_keys.rs": "ironhorse-meter",
+        "rust/engine/ironhorse-meter/src/lib.rs": "ironhorse-meter",
+        "rust/engine/ironhorse-meter/src/releases.rs": "ironhorse-meter",
+        "rust/engine/ironhorse-vm/Cargo.toml": "ironhorse-vm",
+        "rust/engine/ironhorse-vm/src/interp.rs": "ironhorse-vm",
+        "rust/engine/ironhorse-vm/src/interp/admission.rs": "ironhorse-vm",
+        "rust/engine/ironhorse-vm/src/interp/metering.rs": "ironhorse-meter",
+        "rust/engine/ironhorse-vm/src/interp/natives/dispatch.rs": "ironhorse-vm",
+        "rust/engine/ironhorse-vm/src/interp/property.rs": "ironhorse-vm",
+        "rust/engine/ironhorse-vm/src/interp/property/descriptors.rs": "ironhorse-vm",
+        "rust/engine/ironhorse-vm/src/interp/property/indexed.rs": "ironhorse-vm",
+        "rust/engine/ironhorse-vm/src/interp/property/integrity.rs": "ironhorse-vm",
+        "rust/engine/ironhorse-vm/src/interp/property/keys.rs": "ironhorse-vm",
+        "rust/engine/ironhorse-vm/src/interp/property/ordinary.rs": "ironhorse-vm",
+        "rust/engine/ironhorse-vm/src/interp/view_work.rs": "ironhorse-vm",
+        "rust/engine/ironhorse-vm/src/meter.rs": "ironhorse-meter",
+        "rust/engine/ironhorse-vm/src/value.rs": "ironhorse-vm"
+      },
+      "pending_witness": "Check materialization and aggregate scratch independently, including after SQLite resume.",
+      "pilot_witness": {
+        "sqlite-large": {
+          "command": [
+            "cargo",
+            "test",
+            "--locked",
+            "--manifest-path",
+            "Cargo.toml",
+            "--color",
+            "never",
+            "--message-format=json",
+            "-p",
+            "ironhorse-store-sqlite",
+            "--release",
+            "--features",
+            "ironhorse-vm/consensus,ironhorse-vm/native-view-harden",
+            "--test",
+            "native_view",
+            "native_view_large",
+            "--",
+            "--exact",
+            "--ignored",
+            "--show-output"
+          ],
+          "cwd": "."
+        },
+        "sqlite-small": {
+          "command": [
+            "cargo",
+            "test",
+            "--locked",
+            "--manifest-path",
+            "Cargo.toml",
+            "--color",
+            "never",
+            "--message-format=json",
+            "-p",
+            "ironhorse-store-sqlite",
+            "--release",
+            "--features",
+            "ironhorse-vm/consensus,ironhorse-vm/native-view-harden",
+            "--test",
+            "native_view",
+            "native_view_small",
+            "--",
+            "--exact",
+            "--ignored",
+            "--show-output"
+          ],
+          "cwd": "."
+        },
+        "vm-work": {
+          "command": [
+            "cargo",
+            "test",
+            "--locked",
+            "--manifest-path",
+            "Cargo.toml",
+            "--color",
+            "never",
+            "--message-format=json",
+            "-p",
+            "ironhorse-vm",
+            "--release",
+            "--features",
+            "consensus,native-view-harden",
+            "--lib",
+            "interp::view_work::hardening_work_is_independent_of_indexed_storage",
+            "--",
+            "--exact",
+            "--ignored",
+            "--show-output"
+          ],
+          "cwd": "rust/engine"
+        }
+      }
+    }
+  }
+}
