@@ -54,8 +54,7 @@ The [graph holes](../../spec/holes/) track those obligations.
 
 ## Record the native pilot
 
-The pilot runs three opt-in release tests with deterministic consensus mode and
-`native-view-harden`.
+The pilot runs three tests with deterministic consensus mode on the current U1 release.
 The SQLite small and large cases check guest observations, persistence and replay.
 The VM library case checks indexed operations over the size and population matrix.
 The observation retains successful test output and the hashes of both SQLite test source files.

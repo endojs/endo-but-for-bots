@@ -4,8 +4,7 @@
       "case": "a_throw_from_a_jobs_custom_capability_does_not_stop_later_jobs",
       "cwd": "rust/engine",
       "features": [
-        "consensus",
-        "native-view-harden"
+        "consensus"
       ],
       "lock": "rust/engine/Cargo.lock",
       "manifest": "rust/engine/Cargo.toml",
@@ -15,9 +14,7 @@
     },
     "accounting_and_identity": {
       "case": "accounting_and_identity",
-      "features": [
-        "native-delivery"
-      ],
+      "features": [],
       "helpers": [
         "rust/endo/tests/ironhorse_delivery/checks.rs"
       ],
@@ -29,9 +26,7 @@
     },
     "ambiguous_submission": {
       "case": "ambiguous_submission",
-      "features": [
-        "native-delivery"
-      ],
+      "features": [],
       "helpers": [
         "rust/endo/tests/ironhorse_delivery/checks.rs"
       ],
@@ -45,8 +40,7 @@
       "case": "byte_quota_and_fuel_both_refuse_before_copy",
       "cwd": "rust/engine",
       "features": [
-        "consensus",
-        "native-view-harden"
+        "consensus"
       ],
       "lock": "rust/engine/Cargo.lock",
       "manifest": "rust/engine/Cargo.toml",
@@ -56,9 +50,7 @@
     },
     "crash_recovery": {
       "case": "crash_recovery",
-      "features": [
-        "native-delivery"
-      ],
+      "features": [],
       "helpers": [
         "rust/endo/tests/ironhorse_delivery/checks.rs"
       ],
@@ -70,9 +62,7 @@
     },
     "disposition": {
       "case": "disposition",
-      "features": [
-        "native-delivery"
-      ],
+      "features": [],
       "helpers": [
         "rust/endo/tests/ironhorse_delivery/checks.rs"
       ],
@@ -86,8 +76,7 @@
       "case": "empty_views_consume_record_quota_and_invalid_views_do_not",
       "cwd": "rust/engine",
       "features": [
-        "consensus",
-        "native-view-harden"
+        "consensus"
       ],
       "lock": "rust/engine/Cargo.lock",
       "manifest": "rust/engine/Cargo.toml",
@@ -99,8 +88,7 @@
       "case": "fuel_counts_script_and_jobs_with_a_final_settled_check",
       "cwd": "rust/engine",
       "features": [
-        "consensus",
-        "native-view-harden"
+        "consensus"
       ],
       "lock": "rust/engine/Cargo.lock",
       "manifest": "rust/engine/Cargo.toml",
@@ -112,8 +100,7 @@
       "case": "fuel_interrupts_regexp_work_before_the_match_completes",
       "cwd": "rust/engine",
       "features": [
-        "consensus",
-        "native-view-harden"
+        "consensus"
       ],
       "lock": "rust/engine/Cargo.lock",
       "manifest": "rust/engine/Cargo.toml",
@@ -123,9 +110,7 @@
     },
     "harden_with_prefix": {
       "case": "harden_with_prefix",
-      "features": [
-        "native-delivery"
-      ],
+      "features": [],
       "lock": "Cargo.lock",
       "manifest": "Cargo.toml",
       "package": "endo",
@@ -137,8 +122,7 @@
       "case": "input_admission_and_operational_stops_leave_the_machine_untouched",
       "cwd": "rust/engine",
       "features": [
-        "consensus",
-        "native-view-harden"
+        "consensus"
       ],
       "lock": "rust/engine/Cargo.lock",
       "manifest": "rust/engine/Cargo.toml",
@@ -150,8 +134,7 @@
       "case": "interp::delivery::tests::provisional_credit_settles_once_before_comparing_whole_fuel",
       "cwd": "rust/engine",
       "features": [
-        "consensus",
-        "native-view-harden"
+        "consensus"
       ],
       "kind": "lib",
       "lock": "rust/engine/Cargo.lock",
@@ -165,8 +148,7 @@
       "case": "interp::delivery::tests::unrepresentable_delivery_debit_keeps_the_last_settled_total",
       "cwd": "rust/engine",
       "features": [
-        "consensus",
-        "native-view-harden"
+        "consensus"
       ],
       "kind": "lib",
       "lock": "rust/engine/Cargo.lock",
@@ -178,9 +160,7 @@
     },
     "interruptions_discard_the_group": {
       "case": "interruptions_discard_the_group",
-      "features": [
-        "native-delivery"
-      ],
+      "features": [],
       "helpers": [
         "rust/endo/tests/ironhorse_delivery/checks.rs"
       ],
@@ -192,9 +172,7 @@
     },
     "ironhorse_delivery::tests::changed_charging_points_refuse_restore_with_identical_weights": {
       "case": "ironhorse_delivery::tests::changed_charging_points_refuse_restore_with_identical_weights",
-      "features": [
-        "native-delivery"
-      ],
+      "features": [],
       "kind": "lib",
       "lock": "Cargo.lock",
       "manifest": "Cargo.toml",
@@ -205,9 +183,7 @@
     },
     "ironhorse_delivery::tests::replay_detects_a_changed_receipt_or_effect": {
       "case": "ironhorse_delivery::tests::replay_detects_a_changed_receipt_or_effect",
-      "features": [
-        "native-delivery"
-      ],
+      "features": [],
       "kind": "lib",
       "lock": "Cargo.lock",
       "manifest": "Cargo.toml",
@@ -218,9 +194,7 @@
     },
     "jobs_and_effects": {
       "case": "jobs_and_effects",
-      "features": [
-        "native-delivery"
-      ],
+      "features": [],
       "helpers": [
         "rust/endo/tests/ironhorse_delivery/checks.rs"
       ],
@@ -234,8 +208,7 @@
       "case": "legacy_credit_paths_keep_the_same_settled_bill",
       "cwd": "rust/engine",
       "features": [
-        "consensus",
-        "native-view-harden"
+        "consensus"
       ],
       "lock": "rust/engine/Cargo.lock",
       "manifest": "rust/engine/Cargo.toml",
@@ -247,8 +220,7 @@
       "case": "native_relink_slot_refusal_is_admission_before_guest_execution",
       "cwd": "rust/engine",
       "features": [
-        "consensus",
-        "native-view-harden"
+        "consensus"
       ],
       "lock": "rust/engine/Cargo.lock",
       "manifest": "rust/engine/Cargo.toml",
@@ -260,8 +232,7 @@
       "case": "outbound_copy_prices_only_the_current_length",
       "cwd": "rust/engine",
       "features": [
-        "consensus",
-        "native-view-harden"
+        "consensus"
       ],
       "lock": "rust/engine/Cargo.lock",
       "manifest": "rust/engine/Cargo.toml",
@@ -273,8 +244,7 @@
       "case": "outbound_validation_rejects_shared_detached_and_out_of_bounds_views",
       "cwd": "rust/engine",
       "features": [
-        "consensus",
-        "native-view-harden"
+        "consensus"
       ],
       "lock": "rust/engine/Cargo.lock",
       "manifest": "rust/engine/Cargo.toml",
@@ -286,8 +256,7 @@
       "case": "periodic_and_recovery_dispatch_checks_start_at_the_current_delivery",
       "cwd": "rust/engine",
       "features": [
-        "consensus",
-        "native-view-harden"
+        "consensus"
       ],
       "lock": "rust/engine/Cargo.lock",
       "manifest": "rust/engine/Cargo.toml",
@@ -297,9 +266,7 @@
     },
     "prefix_rollback": {
       "case": "prefix_rollback",
-      "features": [
-        "native-delivery"
-      ],
+      "features": [],
       "helpers": [
         "rust/endo/tests/ironhorse_delivery/checks.rs"
       ],
@@ -351,9 +318,7 @@
     },
     "recovery_capacity": {
       "case": "recovery_capacity",
-      "features": [
-        "native-delivery"
-      ],
+      "features": [],
       "helpers": [
         "rust/endo/tests/ironhorse_delivery/checks.rs"
       ],
@@ -368,8 +333,7 @@
       "case": "silent_finalizers_and_pending_await_are_quiescent",
       "cwd": "rust/engine",
       "features": [
-        "consensus",
-        "native-view-harden"
+        "consensus"
       ],
       "lock": "rust/engine/Cargo.lock",
       "manifest": "rust/engine/Cargo.toml",
@@ -381,8 +345,7 @@
       "case": "slot_exhaustion_uses_the_slot_limit_and_bypasses_guest_handlers",
       "cwd": "rust/engine",
       "features": [
-        "consensus",
-        "native-view-harden"
+        "consensus"
       ],
       "lock": "rust/engine/Cargo.lock",
       "manifest": "rust/engine/Cargo.toml",
@@ -394,8 +357,7 @@
       "case": "throw_drains_fifo_and_current_view_bytes_are_copied",
       "cwd": "rust/engine",
       "features": [
-        "consensus",
-        "native-view-harden"
+        "consensus"
       ],
       "lock": "rust/engine/Cargo.lock",
       "manifest": "rust/engine/Cargo.toml",

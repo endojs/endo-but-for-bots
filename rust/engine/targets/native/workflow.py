@@ -205,7 +205,7 @@ def audit_witnesses(recipe, mode):
                 require(witness == {
                     "case": name, "kind": "lib", "source": "rust/endo/src/ironhorse_delivery.rs",
                     "target_source": "rust/endo/src/lib.rs", "manifest": "Cargo.toml",
-                    "lock": "Cargo.lock", "package": "endo", "features": ["native-delivery"],
+                    "lock": "Cargo.lock", "package": "endo", "features": [],
                     "suite": "endo",
                 }, f"{name}: Endo unit control changed")
             elif witness["package"] == "endo":
@@ -214,13 +214,13 @@ def audit_witnesses(recipe, mode):
                 ]
                 require(witness["source"] == DELIVERY_TEST
                         and witness["suite"] == "ironhorse_delivery"
-                        and witness["features"] == ["native-delivery"]
+                        and witness["features"] == []
                         and witness["manifest"] == "Cargo.toml"
                         and witness["lock"] == "Cargo.lock"
                         and witness.get("helpers", []) == helpers,
                         f"{name}: Endo delivery configuration changed")
             if witness["package"] == "ironhorse-vm":
-                require(witness["features"] == ["consensus", "native-view-harden"],
+                require(witness["features"] == ["consensus"],
                         f"{name}: VM delivery configuration changed")
         for field in ("manifest", "lock", "source"):
             require((ROOT / witness[field]).is_file(), f"{name}: missing {field}: {witness[field]}")

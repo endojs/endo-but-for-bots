@@ -1,13 +1,13 @@
-//! Conservative compatibility identity for the opt-in native trial.
+//! Conservative compatibility identity for the native delivery profile.
 //! A charging-point edit can change a receipt without changing any weight.
 #![forbid(unsafe_code)]
 
-#[cfg(feature = "native-delivery")]
+#[cfg(feature = "ironhorse-engine")]
 #[allow(dead_code)]
 #[path = "../engine/ironhorse-meter/src/sha256.rs"]
 mod sha256;
 
-#[cfg(feature = "native-delivery")]
+#[cfg(feature = "ironhorse-engine")]
 fn schedule() -> std::io::Result<()> {
     use std::fs;
     use std::path::Path;
@@ -50,6 +50,6 @@ fn schedule() -> std::io::Result<()> {
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
-    #[cfg(feature = "native-delivery")]
+    #[cfg(feature = "ironhorse-engine")]
     schedule().expect("fingerprint native execution schedule");
 }

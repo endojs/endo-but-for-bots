@@ -10,4 +10,5 @@ publish.workspace = true
 workspace = true
 
 [features]
+# Build alias for callers of the former U1 opt-in.
 native-view-harden = []

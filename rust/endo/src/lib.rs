@@ -27,5 +27,5 @@ pub mod supervisor;
 pub mod types;
 pub mod util;
 pub mod ironhorse_engine;
-#[cfg(feature = "native-delivery")]
+#[cfg(feature = "ironhorse-engine")]
 pub mod ironhorse_delivery;

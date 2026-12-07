@@ -1,5 +1,5 @@
 //! Black-box delivery and durability controls, with an independent guest packet.
-#![cfg(feature = "native-delivery")]
+#![cfg(feature = "ironhorse-engine")]
 #![forbid(unsafe_code)]
 
 #[path = "ironhorse_delivery/checks.rs"]
