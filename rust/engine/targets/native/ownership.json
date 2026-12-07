@@ -136,7 +136,6 @@
     "rust/engine/ironhorse-vm/src/interp/strings.rs": "e7b2bd8746335bea1a7db5a74302f528554cf426",
     "rust/engine/ironhorse-vm/src/interp/symbol_keys.rs": "d0dfb2eb6b6fc0d66f94e445b97c611ef5488d5c",
     "rust/engine/ironhorse-vm/src/interp/temporal.rs": "7e5a1fb93805a9381f170510f8e16791994ae500",
-    "rust/engine/ironhorse-vm/src/interp/tests.rs": "9c993d2ccfc4d06403c3606d4a36c92e921cd322",
     "rust/engine/ironhorse-vm/src/interp/tests/gc_chunk_roster.rs": "7634662ab252e03f7df9e35ac04fc7c8e551c5de",
     "rust/engine/ironhorse-vm/src/interp/tests/gc_consumer_schedules.rs": "6d00a554adc740f0fb4f4cad35bd162f6fa03d1e",
     "rust/engine/ironhorse-vm/src/interp/text.rs": "a8d7dccb14d22c1d49719c1a4750145158e91a4f",
@@ -912,6 +911,14 @@
         "IH-DLV-QUIESCENCE-1",
         "IH-DLV-ROLLBACK-1",
         "IH-DLV-WORK-1"
+      ]
+    },
+    "rust/engine/ironhorse-vm/src/interp/tests.rs": {
+      "baseline_blob": "9c993d2ccfc4d06403c3606d4a36c92e921cd322",
+      "owner": "ironhorse-vm",
+      "requirements": [
+        "IH-DLV-QUIESCENCE-1",
+        "IH-DLV-ROLLBACK-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/interp/view_work.rs": {

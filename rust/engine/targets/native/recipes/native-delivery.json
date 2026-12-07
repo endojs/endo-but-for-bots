@@ -505,6 +505,20 @@
       "features": [],
       "manifest": "Cargo.toml",
       "lock": "Cargo.lock"
+    },
+    "interp::delivery::tests::delivery_error_in_meter_is_outside_collection_and_snapshot": {
+      "case": "interp::delivery::tests::delivery_error_in_meter_is_outside_collection_and_snapshot",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
     }
   },
   "id": "native-delivery",
@@ -589,7 +603,8 @@
         "throw_drains_fifo_and_current_view_bytes_are_copied",
         "silent_finalizers_and_pending_await_are_quiescent",
         "a_throw_from_a_jobs_custom_capability_does_not_stop_later_jobs",
-        "interp::delivery::q1::q1_publication_refuses_each_in_flight_boundary"
+        "interp::delivery::q1::q1_publication_refuses_each_in_flight_boundary",
+        "interp::delivery::tests::delivery_error_in_meter_is_outside_collection_and_snapshot"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -635,7 +650,8 @@
         "byte_quota_and_fuel_both_refuse_before_copy",
         "fuel_interrupts_regexp_work_before_the_match_completes",
         "periodic_and_recovery_dispatch_checks_start_at_the_current_delivery",
-        "interruption_and_restore_failures"
+        "interruption_and_restore_failures",
+        "interp::delivery::tests::delivery_error_in_meter_is_outside_collection_and_snapshot"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."

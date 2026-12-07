@@ -47,6 +47,7 @@ DELIVERY_CASES = {
     "byte_quota_and_fuel_both_refuse_before_copy",
     "fuel_interrupts_regexp_work_before_the_match_completes",
     "input_admission_and_operational_stops_leave_the_machine_untouched",
+    "interp::delivery::tests::delivery_error_in_meter_is_outside_collection_and_snapshot",
     "interp::delivery::tests::provisional_credit_settles_once_before_comparing_whole_fuel",
     "interp::delivery::tests::unrepresentable_delivery_debit_keeps_the_last_settled_total",
     "ironhorse_delivery::tests::replay_detects_a_changed_receipt_or_effect",
