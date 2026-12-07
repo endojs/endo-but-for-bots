@@ -16,8 +16,8 @@ Ordinary hardening applies throughout their expando graph, while the view retain
 access to shared mutable storage.
 Hardening work depends on ordinary object graph edges, independent of the number of indexed
 bytes in the view or its backing buffer.
-Reopening carries those observations into the next process and preserves the consumer's
-publication authority.
+The caller chooses when to checkpoint.
+Restoring a compatible checkpoint carries the hardening observations into the next process.
 The pinned JavaScript and Hardened JavaScript sources provide the typed-array and hardening
 background.
 

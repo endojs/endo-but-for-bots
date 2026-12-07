@@ -33,7 +33,8 @@ The operation drains runnable Promise jobs.
 Scheduling external replies, logical GC or cleanup callbacks is outside this contract.
 Unresolved promises can exist at quiescence, with restart limited by ordinary snapshot support
 for the state in question.
-Determinism is scoped to matching release binary, platform, state, input and policy.
+The native vectors compare runs from the same admitted VM seed on a matching release binary
+and platform with the same profile, policy, limits and linked input.
 Cancellation, deadlines and the dispatch ceiling are operational controls.
 
 ## Compatibility
