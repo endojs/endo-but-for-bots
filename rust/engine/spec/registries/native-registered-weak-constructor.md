@@ -159,3 +159,56 @@ cargo +1.91.1 test --offline --locked --manifest-path rust/endo/Cargo.toml \
   -p endo --features native-delivery,publication-test-hooks \
   --test ironhorse_authorized_child_delivery --test ironhorse_registered_weak_constructor
 ```
+
+## Unregistered symbols in the broader strict profile
+
+The [mapped weak built-in ledger](../../targets/native/evidence/strict-weak-mapped-execution/README.md)
+records eleven subject throws and four operational refusals involving symbols on the combined route.
+The release candidate for broader strict compatibility must distinguish local, well-known and
+registered symbols wherever a guest can use a value weakly.
+The historical V1 and V2 catalog observations above continue to describe their own readers.
+The historical XS oracle cannot establish conformance where its symbol rule differs from
+the selected ECMAScript edition.
+
+Use the following guest observations to qualify a successor.
+
+1. Create two fresh symbols with the same description and one symbol from `Symbol.for`
+   with that description.
+   In both direct calls and constructors, a WeakMap can associate different values with
+   the two fresh symbols and a WeakSet can distinguish their membership.
+   Deleting one entry preserves the other.
+   The well-known `Symbol.iterator` works at each of these entry points.
+   Registered keys produce a catchable TypeError from `set` and `add`, an absent result
+   from `get`, and false from `has` and `delete`.
+   Cover dense and custom iterables, including iterator closing on a throwing adder.
+   [Weakly held values](https://tc39.es/ecma262/2025/multipage/executable-code-and-execution-contexts.html#sec-canbeheldweakly)
+   · [Keyed collections](https://tc39.es/ecma262/2025/multipage/keyed-collections.html#sec-weakmap-objects)
+2. Keep a fresh symbol reachable through an ordinary guest root, a symbol-keyed property,
+   or a suspended continuation in separate cases.
+   After publication, reopen in a fresh process, explicitly collect, and use the original
+   identity in a WeakMap lookup and a WeakRef dereference.
+   Check `typeof` and strict equality with the retained symbol.
+   A weak entry whose value holds its own otherwise unreachable key cannot keep that
+   key alive. Check the implementation's explicit logical collection contract for that case.
+   A symbol in the global registry is refused by the WeakRef constructor.
+   [WeakRef semantics](https://tc39.es/ecma262/2025/multipage/managing-memory.html#sec-weak-ref-objects)
+3. Register a fresh symbol target and a distinct fresh symbol unregister token.
+   A matching token cancels the cell across restart and an equal-description symbol
+   leaves it registered.
+   A registered symbol is refused as either target or token, and registering a target
+   as its own held value throws.
+   For a surviving registration, drop the last strong guest edge to the target and
+   perform the existing logical collection operation.
+   A separately submitted notification runs the callback with the held value.
+   Repeat notification and verify the committed effects appear once.
+   [Registration](https://tc39.es/ecma262/2025/multipage/managing-memory.html#sec-finalization-registry.prototype.register)
+4. Pair MemoryStore and fresh SQLite histories for direct and mapped execution.
+   Compare a funded input with one-short rollback and exact retry after a staged prefix.
+   Compare output order, receipt and next guest observation through reopen, including
+   when a freed storage slot is reused for an unrelated object.
+   Exercise historical and successor readers on their matching histories and verify
+   clean refusal of incompatible histories before publication.
+
+This packet describes a successor qualification target.
+A passing local-symbol test requires guest execution of the original assertion.
+Report loader refusals, guest failures and missing host hooks separately.
