@@ -1,10 +1,11 @@
 //! Check a real retired generation through the public Endo consumer.
 use super::{
     assert_matching_publications, assert_matching_store_state, audit_sqlite_at, bytes,
-    check_cold_reads, checked_object_key_script, compare_receipt, fill_after, id, publish_funded,
-    scale_packet, COLLECTION_FUEL, FUEL, GROUP_EFFECTS, PROBE_EFFECTS,
+    check_cold_reads, checked_object_key_script, fill_after, fulfillment_case, id,
+    rejection::rejection_case, ScaleCase, COLLECTION_FUEL, FUEL,
 };
-use endo::ironhorse_delivery::{DeliveryMachine, Error, Limits};
+use crate::explicit_root_throw::{profile_six_program, retry_exact, RefusalReceipt};
+use endo::ironhorse_delivery::{DeliveryMachine, Limits};
 use ironhorse_snapshot::publication::PublicationSnapshot;
 use ironhorse_snapshot::store::HeapStore;
 use ironhorse_store_sqlite::SqliteHeapStore;
@@ -49,35 +50,56 @@ fn physical_rows(path: &Path, generation: u64, first: u64, limit: u64) -> Vec<Ph
         .unwrap()
 }
 
+#[derive(Debug, PartialEq, Eq)]
+struct Refusals {
+    terminal_throw: Option<RefusalReceipt>,
+    settlement: RefusalReceipt,
+}
+
 fn retry(
     machine: &mut DeliveryMachine<SqliteHeapStore>,
     before: &PublicationSnapshot,
-    funded: [DeliveryReceipt; 2],
-) -> (u64, u64, u64, u128) {
+    case: &ScaleCase,
+    terminal_throw: bool,
+    funded_prefix: &[DeliveryReceipt],
+    funded: DeliveryReceipt,
+) -> Refusals {
     let base = before.frontier;
-    assert_eq!(machine.deliver(base + 1, "a", FUEL).unwrap(), funded[0]);
-    let Err(Error::Fuel {
-        attempted_raw: Some(raw),
-        attempted_whole: Some(whole),
-        last_settled_raw: settled,
-        ..
-    }) = machine.deliver(base + 2, "fulfill", funded[1].whole - 1)
-    else {
-        panic!("expected one-short B to refuse with a precise receipt");
-    };
-    assert_eq!((raw, whole), (funded[1].raw, funded[1].whole));
-    assert!(settled > 0 && settled < raw);
-    let replay = machine.usage();
-    assert_eq!((replay.inputs, replay.replay_executions), (1, 1));
-    assert_eq!(replay.replay_raw, u128::from(funded[0].raw));
-    assert_eq!(machine.committed().unwrap(), *before);
-    compare_receipt(
-        machine.deliver(base + 2, "fulfill", whole).unwrap(),
-        funded[1],
+    let mut throw_refusal = None;
+    for (index, (&entry, &receipt)) in case.prefix.iter().zip(funded_prefix).enumerate() {
+        let ordinal = base + 1 + index as u64;
+        if terminal_throw && entry == "throw" {
+            let prefix_records = machine.usage().output_records;
+            throw_refusal = Some(retry_exact(
+                machine,
+                before,
+                ordinal,
+                entry,
+                receipt,
+                prefix_records,
+                &funded_prefix[..index],
+            ));
+        } else {
+            assert_eq!(machine.deliver(ordinal, entry, FUEL).unwrap(), receipt);
+        }
+    }
+    assert_eq!(throw_refusal.is_some(), terminal_throw);
+    let group = base + case.prefix.len() as u64 + 1;
+    let settlement = retry_exact(
+        machine,
+        before,
+        group,
+        case.settlement,
+        funded,
+        case.prefix_effect_count,
+        funded_prefix,
     );
-    assert_eq!(machine.committed().unwrap(), *before);
-    machine.publish(id(base + 2), b"scale group").unwrap();
-    (raw, whole, settled, replay.recovery_spent)
+    assert_eq!(settlement.raw, funded.raw);
+    machine.publish(id(group), b"scale group").unwrap();
+    Refusals {
+        terminal_throw: throw_refusal,
+        settlement,
+    }
 }
 
 fn cleanup(machine: &mut DeliveryMachine<SqliteHeapStore>, first: u64) -> [DeliveryReceipt; 3] {
@@ -98,16 +120,18 @@ fn cleanup(machine: &mut DeliveryMachine<SqliteHeapStore>, first: u64) -> [Deliv
     [collect, notify, repeat]
 }
 
-fn run_pruning(size: u64) {
+fn run_pruning(size: u64, mut case: ScaleCase, terminal_throw: bool) {
     let start = Instant::now();
-    let mut packet = scale_packet();
+    if terminal_throw {
+        case.packet.entries.retain(|(name, _)| *name != "throw");
+    }
     let atom: Value = serde_json::from_str(RETIRE).unwrap();
     let retire = atom["closureLiveRetire"]["source"]
         .as_str()
         .unwrap()
         .replace("kept.get(1)", "kept.get(selectedKey)")
         .replace("kept.set(1,", "kept.set(selectedKey,");
-    packet.entries.push((
+    case.packet.entries.push((
         "retire",
         checked_object_key_script(
             &retire,
@@ -115,22 +139,34 @@ fn run_pruning(size: u64) {
         ),
     ));
     let limits = Limits::default();
-    let profile = packet.program().profile_for(limits);
+    let program = || {
+        if terminal_throw {
+            profile_six_program(&case.packet)
+        } else {
+            case.packet.program()
+        }
+    };
+    let profile = program().profile_for(limits);
+    let label = if terminal_throw {
+        "terminal-throw"
+    } else {
+        case.settlement
+    };
     let directory = tempfile::tempdir().unwrap();
     let prepared = directory.path().join("prepared.sqlite");
-    let funded = directory.path().join("funded.sqlite");
+    let funded_path = directory.path().join("funded.sqlite");
     let deferred = directory.path().join("deferred.sqlite");
     let pruned = directory.path().join("pruned.sqlite");
 
     let store =
         SqliteHeapStore::create_allocator_collection_publication(&prepared, profile).unwrap();
-    let mut machine =
-        DeliveryMachine::create_indexed(store, packet.program(), limits, b"seed").unwrap();
+    let mut machine = DeliveryMachine::create_indexed(store, program(), limits, b"seed").unwrap();
     // A real indexed clear retires the seed generation. Reinsert precisely
     // the same guest key/value references before filling the active generation.
     machine.deliver(1, "retire", FUEL).unwrap();
     machine.publish(id(1), b"retire seed generation").unwrap();
-    let base = fill_after(&mut machine, size, "physical prepare", 1);
+    let base = fill_after(&mut machine, size, label, 1);
+    let group = base + case.prefix.len() as u64 + 1;
     let before = machine.committed().unwrap();
     let store = machine.into_store();
     let manifest = store.manifest().unwrap();
@@ -162,15 +198,24 @@ fn run_pruning(size: u64) {
     }
     let reopen = |path: &Path| {
         let store = SqliteHeapStore::open_allocator_collection_publication(path, profile).unwrap();
-        DeliveryMachine::resume_indexed(store, packet.program(), limits).unwrap()
+        DeliveryMachine::resume_indexed(store, program(), limits).unwrap()
     };
-    fs::copy(&prepared, &funded).unwrap();
-    let mut control = reopen(&funded);
-    let receipts = publish_funded(&mut control, base);
+    fs::copy(&prepared, &funded_path).unwrap();
+    let mut control = reopen(&funded_path);
+    let funded_prefix: Vec<_> = (base + 1..group)
+        .zip(case.prefix)
+        .map(|(ordinal, entry)| control.deliver(ordinal, entry, FUEL).unwrap())
+        .collect();
+    assert_eq!(control.usage().output_records, case.prefix_effect_count);
+    let funded = control.deliver(group, case.settlement, FUEL).unwrap();
+    control.publish(id(group), b"scale group").unwrap();
     let reference = control.committed().unwrap();
-    assert_eq!(bytes(&reference.pending[0]), GROUP_EFFECTS);
+    let [batch] = reference.pending.as_slice() else {
+        panic!("expected one combined batch");
+    };
+    assert_eq!(bytes(batch), case.group_effects);
     control.into_store().close().unwrap();
-    fs::remove_file(&funded).unwrap();
+    fs::remove_file(&funded_path).unwrap();
 
     fs::copy(&prepared, &deferred).unwrap();
     fs::copy(&prepared, &pruned).unwrap();
@@ -203,41 +248,54 @@ fn run_pruning(size: u64) {
     let mut pruned_machine = reopen(&pruned);
     assert_eq!(deferred_machine.committed().unwrap(), before);
     assert_eq!(pruned_machine.committed().unwrap(), before);
-    let refusal = retry(&mut deferred_machine, &before, receipts);
-    assert_eq!(retry(&mut pruned_machine, &before, receipts), refusal);
-    assert_matching_publications(&reference, &pruned_machine.committed().unwrap());
-    assert_matching_publications(&reference, &deferred_machine.committed().unwrap());
-    // Both attempts used identical limits from the exact same predecessor.
+    let refusal = retry(
+        &mut deferred_machine,
+        &before,
+        &case,
+        terminal_throw,
+        &funded_prefix,
+        funded,
+    );
     assert_eq!(
-        deferred_machine
-            .committed()
-            .unwrap()
-            .last_proof
-            .unwrap()
-            .transition_digest,
-        pruned_machine
-            .committed()
-            .unwrap()
-            .last_proof
-            .unwrap()
-            .transition_digest,
+        retry(
+            &mut pruned_machine,
+            &before,
+            &case,
+            terminal_throw,
+            &funded_prefix,
+            funded
+        ),
+        refusal
+    );
+    let deferred_group = deferred_machine.committed().unwrap();
+    let pruned_group = pruned_machine.committed().unwrap();
+    assert_matching_publications(&reference, &pruned_group);
+    assert_matching_publications(&reference, &deferred_group);
+    assert_eq!(
+        deferred_group.last_proof.unwrap().transition_digest,
+        pruned_group.last_proof.unwrap().transition_digest,
     );
 
-    let cleanup_receipts = cleanup(&mut deferred_machine, base + 3);
-    assert_eq!(cleanup(&mut pruned_machine, base + 3), cleanup_receipts);
+    let cleanup_receipts = cleanup(&mut deferred_machine, group + 1);
+    assert_eq!(cleanup(&mut pruned_machine, group + 1), cleanup_receipts);
     deferred_machine.into_store().close().unwrap();
     pruned_machine.into_store().close().unwrap();
 
     let probe = |path: &Path| {
         let store = SqliteHeapStore::open_allocator_collection_publication(path, profile).unwrap();
-        let mut machine = DeliveryMachine::resume_indexed(store, packet.program(), limits).unwrap();
-        let receipt = machine.deliver(base + 6, "probe", FUEL).unwrap();
-        machine.publish(id(base + 6), b"scale probe").unwrap();
+        let mut machine = DeliveryMachine::resume_indexed(store, program(), limits).unwrap();
+        let receipt = machine.deliver(group + 4, "probe", FUEL).unwrap();
+        machine.publish(id(group + 4), b"scale probe").unwrap();
         let snapshot = machine.committed().unwrap();
-        assert_eq!(snapshot.frontier, base + 6);
-        assert_eq!(bytes(&snapshot.pending[2]), PROBE_EFFECTS);
+        assert_eq!(snapshot.frontier, group + 4);
+        assert_eq!(bytes(&snapshot.pending[2]), case.probe_effects);
         let store = machine.into_store();
-        check_cold_reads(store.trial_read_counts());
+        let counts = store.trial_read_counts();
+        check_cold_reads(counts);
+        println!(
+            "{label} cold live={size} path={} counts={counts:?}",
+            path.display()
+        );
         (receipt, snapshot, store)
     };
     let (left, deferred_head, deferred_store) = probe(&deferred);
@@ -252,18 +310,31 @@ fn run_pruning(size: u64) {
     assert_eq!(audit_sqlite_at(&deferred, size, 2), live);
     assert_eq!(audit_sqlite_at(&pruned, size, 2), live);
     println!(
-        "public physical size={size} prepared={base} final={} removed=1+1+0 refusal={refusal:?} cleanup={cleanup_receipts:?} probe={right:?} elapsed_ms={}",
-        base + 6, start.elapsed().as_millis(),
+        "public physical {label} size={size} prepared={base} group={group} final={} removed=1+1+0 prefix={funded_prefix:?} refusal={refusal:?} cleanup={cleanup_receipts:?} probe={right:?} elapsed_ms={}",
+        group + 4, start.elapsed().as_millis(),
     );
 }
 
 #[test]
 fn public_pruning_preserves_populated_object_key_history() {
-    run_pruning(1_024);
+    run_pruning(1_024, fulfillment_case(), false);
 }
 
 #[test]
 #[ignore = "million-entry public physical pruning qualification"]
 fn public_pruning_preserves_million_object_key_history() {
-    run_pruning(1_000_000);
+    run_pruning(1_000_000, fulfillment_case(), false);
+}
+
+#[test]
+fn public_pruning_preserves_populated_root_throw_rejection() {
+    run_pruning(1_024, rejection_case(), false);
+    run_pruning(1_024, rejection_case(), true);
+}
+
+#[test]
+#[ignore = "million-entry public physical root throw and rejection qualification"]
+fn public_pruning_preserves_million_root_throw_rejection() {
+    run_pruning(1_000_000, rejection_case(), false);
+    run_pruning(1_000_000, rejection_case(), true);
 }

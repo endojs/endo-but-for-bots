@@ -45,7 +45,7 @@ const PROBE_EFFECTS: &[&[u8]] = &[
     &[22],
 ];
 
-fn rejection_case() -> ScaleCase {
+pub(super) fn rejection_case() -> ScaleCase {
     let mut packet = scale_packet();
     let combined: Value = serde_json::from_str(COMBINED).unwrap();
     let live: Value = serde_json::from_str(LIVE).unwrap();

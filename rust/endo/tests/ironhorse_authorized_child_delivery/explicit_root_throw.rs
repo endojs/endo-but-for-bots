@@ -77,6 +77,10 @@ fn program(literal: bool) -> Program {
         return packet.program();
     }
 
+    profile_six_program(&packet)
+}
+
+pub(super) fn profile_six_program(packet: &Packet) -> Program {
     // Compile offline, then verify and authorize exactly this UTF-16 source
     // under the packet's shared cold verification budget.
     let source: Vec<_> = format!("{THROW_PREFIX}throw 93;").encode_utf16().collect();
@@ -110,7 +114,16 @@ fn program(literal: bool) -> Program {
     })
 }
 
-fn retry_exact<S: HeapStore>(
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct RefusalReceipt {
+    pub(super) raw: u64,
+    whole: u64,
+    settled: u64,
+    replay_raw: u128,
+    recovery_spent: u128,
+}
+
+pub(super) fn retry_exact<S: HeapStore>(
     machine: &mut DeliveryMachine<S>,
     predecessor: &PublicationSnapshot,
     ordinal: u64,
@@ -118,7 +131,7 @@ fn retry_exact<S: HeapStore>(
     funded: DeliveryReceipt,
     prefix_records: usize,
     prefix_receipts: &[DeliveryReceipt],
-) {
+) -> RefusalReceipt {
     let before = machine.usage();
     assert_eq!(before.inputs, ordinal - predecessor.frontier - 1);
     assert_eq!(before.output_records, prefix_records);
@@ -160,7 +173,15 @@ fn retry_exact<S: HeapStore>(
         (exact.raw, exact.whole, exact.remaining),
         (funded.raw, funded.whole, 0),
     );
+    assert_eq!(machine.committed().unwrap(), *predecessor);
     println!("{name} funded={funded:?} one-short={raw}/{whole} settled={settled} exact={exact:?}");
+    RefusalReceipt {
+        raw,
+        whole,
+        settled,
+        replay_raw: replay.replay_raw - before.replay_raw,
+        recovery_spent: replay.recovery_spent - before.recovery_spent,
+    }
 }
 
 fn publish<S: HeapStore>(
