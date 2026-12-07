@@ -2052,8 +2052,10 @@ impl Interp {
     // `CreateDataPropertyOrThrow`. A primitive receiver is boxed first.
 
     /// The property **id** for integer element index `k` (its canonical decimal
-    /// string key), interned like any ordinary string key.
-    pub(in crate::interp) fn array_generic_index_id(&mut self, k: u64) -> Result<u16, Step> {
+    /// string key), interned like any ordinary string key. Each call can
+    /// spend a key id for the life of the machine, so it is kept to the
+    /// `[[Set]]` shapes that need the name ([`Self::array_generic_set`]).
+    fn array_generic_index_id(&mut self, k: u64) -> Result<u16, Step> {
         let name = k.to_string();
         self.intern_key(&name)
     }
@@ -2336,6 +2338,60 @@ impl Interp {
         }
     }
 
+    /// `? Set(O, ToString(k), V, true)` over a generic receiver (receiver
+    /// `O`), minting no name where `O` stores the index by index
+    /// ([`Self::mop_set_index`]). Only a shape whose `[[Set]]` needs the
+    /// key as a name (a Proxy trap, a String wrapper, an integer past the
+    /// array-index range) interns it.
+    pub(in crate::interp) fn array_generic_set(
+        &mut self,
+        code: &[u8],
+        o: crate::value::SlotIndex,
+        k: u64,
+        value: Slot,
+    ) -> Result<(), Step> {
+        let receiver = Slot::of(Kind::Reference, Payload::Reference(o));
+        if let ReadKey::Index(index) = self.array_index_read_key(k) {
+            if let Some(accepted) = self.mop_set_index(code, o, index, value, receiver)? {
+                if !accepted {
+                    return Err(self.failed_index_set_error(o, index, "C: xsSet"));
+                }
+                return Ok(());
+            }
+        }
+        let id = self.array_generic_index_id(k)?;
+        if !self.mop_set(code, o, id, value, receiver)? {
+            return Err(self.failed_set_error(o, id, "C: xsSet"));
+        }
+        Ok(())
+    }
+
+    /// `? DeletePropertyOrThrow(O, ToString(k))` over a generic receiver,
+    /// minting no name: an index the key table never named is deleted by
+    /// index, as [`Self::array_generic_has`] tests it.
+    pub(in crate::interp) fn array_generic_delete(
+        &mut self,
+        code: &[u8],
+        o: crate::value::SlotIndex,
+        k: u64,
+    ) -> Result<(), Step> {
+        let key = self.array_index_read_key(k);
+        if !self.mop_delete_read(code, o, key)? {
+            return Err(match key {
+                ReadKey::Id(id) => self.failed_delete_error(id),
+                // As `property_debug_name` spells the name: `?` for an
+                // array index, the digits for any wider integer.
+                ReadKey::Index(index) if index < u32::MAX => {
+                    self.catchable_type_error_msg("delete ?: not configurable".into())
+                }
+                ReadKey::Index(_) | ReadKey::WideIndex(_) => {
+                    self.catchable_type_error_msg(format!("delete {k}: not configurable"))
+                }
+            });
+        }
+        Ok(())
+    }
+
     /// The Array Iterator indexed-Get form of [`Self::array_generic_get`],
     /// charging only Proxy traps that actually intercept this value read.
     fn array_iterator_generic_get(
@@ -2492,10 +2548,7 @@ impl Interp {
                     })
                     .collect();
                 for (offset, value) in args.into_iter().enumerate() {
-                    let id = self.array_generic_index_id(length + offset as u64)?;
-                    if !self.mop_set(code, inst, id, value, object)? {
-                        return Err(self.failed_set_error(inst, id, "C: xsSet"));
-                    }
+                    self.array_generic_set(code, inst, length + offset as u64, value)?;
                 }
                 if !self.mop_set(
                     code,
@@ -2516,11 +2569,8 @@ impl Interp {
                     return Ok(Slot::undefined());
                 }
                 let new_length = length - 1;
-                let id = self.array_generic_index_id(new_length)?;
-                let value = self.mop_get(code, inst, id, object)?;
-                if !self.mop_delete(code, inst, id)? {
-                    return Err(self.failed_delete_error(id));
-                }
+                let value = self.array_generic_get(code, inst, new_length)?;
+                self.array_generic_delete(code, inst, new_length)?;
                 if !self.mop_set(
                     code,
                     inst,
@@ -2565,29 +2615,21 @@ impl Interp {
                     }
                     return Ok(Slot::undefined());
                 }
-                let first_id = self.array_generic_index_id(0)?;
-                let first = self.mop_get(code, inst, first_id, object)?;
+                let first = self.array_generic_get(code, inst, 0)?;
                 let mut linear_steps = 0u64;
                 for k in 1..length {
                     if linear_steps >= GENERIC_MOVE_CAP {
                         return Err(Step::Host(Halt::Refused("shift:oversized-array-like")));
                     }
                     linear_steps += 1;
-                    let from_id = self.array_generic_index_id(k)?;
-                    let to_id = self.array_generic_index_id(k - 1)?;
-                    if self.mop_has(code, inst, from_id)? {
-                        let value = self.mop_get(code, inst, from_id, object)?;
-                        if !self.mop_set(code, inst, to_id, value, object)? {
-                            return Err(self.failed_set_error(inst, to_id, "C: xsSet"));
-                        }
-                    } else if !self.mop_delete(code, inst, to_id)? {
-                        return Err(self.failed_delete_error(to_id));
+                    if self.array_generic_has(code, inst, k)? {
+                        let value = self.array_generic_get(code, inst, k)?;
+                        self.array_generic_set(code, inst, k - 1, value)?;
+                    } else {
+                        self.array_generic_delete(code, inst, k - 1)?;
                     }
                 }
-                let last_id = self.array_generic_index_id(length - 1)?;
-                if !self.mop_delete(code, inst, last_id)? {
-                    return Err(self.failed_delete_error(last_id));
-                }
+                self.array_generic_delete(code, inst, length - 1)?;
                 if !self.mop_set(
                     code,
                     inst,
@@ -2622,22 +2664,15 @@ impl Interp {
                         }
                         linear_steps += 1;
                         k -= 1;
-                        let from_id = self.array_generic_index_id(k)?;
-                        let to_id = self.array_generic_index_id(k + count)?;
-                        if self.mop_has(code, inst, from_id)? {
-                            let value = self.mop_get(code, inst, from_id, object)?;
-                            if !self.mop_set(code, inst, to_id, value, object)? {
-                                return Err(self.failed_set_error(inst, to_id, "C: xsSet"));
-                            }
-                        } else if !self.mop_delete(code, inst, to_id)? {
-                            return Err(self.failed_delete_error(to_id));
+                        if self.array_generic_has(code, inst, k)? {
+                            let value = self.array_generic_get(code, inst, k)?;
+                            self.array_generic_set(code, inst, k + count, value)?;
+                        } else {
+                            self.array_generic_delete(code, inst, k + count)?;
                         }
                     }
                     for (index, value) in args.into_iter().enumerate() {
-                        let id = self.array_generic_index_id(index as u64)?;
-                        if !self.mop_set(code, inst, id, value, object)? {
-                            return Err(self.failed_set_error(inst, id, "C: xsSet"));
-                        }
+                        self.array_generic_set(code, inst, index as u64, value)?;
                     }
                 }
                 if !self.mop_set(
@@ -2674,44 +2709,30 @@ impl Interp {
                 return Err(Step::Host(Halt::Refused("reverse:oversized-array-like")));
             }
             let upper = length - lower - 1;
-            let lower_id = self.array_generic_index_id(lower)?;
-            let upper_id = self.array_generic_index_id(upper)?;
-            let lower_exists = self.mop_has(code, inst, lower_id)?;
+            let lower_exists = self.array_generic_has(code, inst, lower)?;
             let lower_value = if lower_exists {
-                Some(self.mop_get(code, inst, lower_id, object)?)
+                Some(self.array_generic_get(code, inst, lower)?)
             } else {
                 None
             };
-            let upper_exists = self.mop_has(code, inst, upper_id)?;
+            let upper_exists = self.array_generic_has(code, inst, upper)?;
             let upper_value = if upper_exists {
-                Some(self.mop_get(code, inst, upper_id, object)?)
+                Some(self.array_generic_get(code, inst, upper)?)
             } else {
                 None
             };
             match (lower_value, upper_value) {
                 (Some(lower_value), Some(upper_value)) => {
-                    if !self.mop_set(code, inst, lower_id, upper_value, object)? {
-                        return Err(self.failed_set_error(inst, lower_id, "C: xsSet"));
-                    }
-                    if !self.mop_set(code, inst, upper_id, lower_value, object)? {
-                        return Err(self.failed_set_error(inst, upper_id, "C: xsSet"));
-                    }
+                    self.array_generic_set(code, inst, lower, upper_value)?;
+                    self.array_generic_set(code, inst, upper, lower_value)?;
                 }
                 (None, Some(upper_value)) => {
-                    if !self.mop_set(code, inst, lower_id, upper_value, object)? {
-                        return Err(self.failed_set_error(inst, lower_id, "C: xsSet"));
-                    }
-                    if !self.mop_delete(code, inst, upper_id)? {
-                        return Err(self.failed_delete_error(upper_id));
-                    }
+                    self.array_generic_set(code, inst, lower, upper_value)?;
+                    self.array_generic_delete(code, inst, upper)?;
                 }
                 (Some(lower_value), None) => {
-                    if !self.mop_delete(code, inst, lower_id)? {
-                        return Err(self.failed_delete_error(lower_id));
-                    }
-                    if !self.mop_set(code, inst, upper_id, lower_value, object)? {
-                        return Err(self.failed_set_error(inst, upper_id, "C: xsSet"));
-                    }
+                    self.array_generic_delete(code, inst, lower)?;
+                    self.array_generic_set(code, inst, upper, lower_value)?;
                 }
                 (None, None) => {}
             }
@@ -2784,9 +2805,8 @@ impl Interp {
             if offset >= GENERIC_SPLICE_CAP {
                 return Err(Step::Host(Halt::Refused("splice:oversized-delete")));
             }
-            let source_id = self.array_generic_index_id(actual_start + offset)?;
-            if self.mop_has(code, inst, source_id)? {
-                let value = self.mop_get(code, inst, source_id, object)?;
+            if self.array_generic_has(code, inst, actual_start + offset)? {
+                let value = self.array_generic_get(code, inst, actual_start + offset)?;
                 self.array_generic_create_data_property(code, removed, offset, value)?;
             }
         }
@@ -2809,15 +2829,11 @@ impl Interp {
                 if index - actual_start >= GENERIC_SPLICE_CAP {
                     return Err(Step::Host(Halt::Refused("splice:oversized-move")));
                 }
-                let source_id = self.array_generic_index_id(index + actual_delete_count)?;
-                let target_id = self.array_generic_index_id(index + insert_count)?;
-                if self.mop_has(code, inst, source_id)? {
-                    let value = self.mop_get(code, inst, source_id, object)?;
-                    if !self.mop_set(code, inst, target_id, value, object)? {
-                        return Err(self.failed_set_error(inst, target_id, "C: xsSet"));
-                    }
-                } else if !self.mop_delete(code, inst, target_id)? {
-                    return Err(self.failed_delete_error(target_id));
+                if self.array_generic_has(code, inst, index + actual_delete_count)? {
+                    let value = self.array_generic_get(code, inst, index + actual_delete_count)?;
+                    self.array_generic_set(code, inst, index + insert_count, value)?;
+                } else {
+                    self.array_generic_delete(code, inst, index + insert_count)?;
                 }
                 index += 1;
             }
@@ -2828,10 +2844,7 @@ impl Interp {
                     return Err(Step::Host(Halt::Refused("splice:oversized-delete-tail")));
                 }
                 index -= 1;
-                let id = self.array_generic_index_id(index)?;
-                if !self.mop_delete(code, inst, id)? {
-                    return Err(self.failed_delete_error(id));
-                }
+                self.array_generic_delete(code, inst, index)?;
             }
         } else if insert_count > actual_delete_count {
             let mut index = length - actual_delete_count;
@@ -2841,24 +2854,17 @@ impl Interp {
                     return Err(Step::Host(Halt::Refused("splice:oversized-move")));
                 }
                 index -= 1;
-                let source_id = self.array_generic_index_id(index + actual_delete_count)?;
-                let target_id = self.array_generic_index_id(index + insert_count)?;
-                if self.mop_has(code, inst, source_id)? {
-                    let value = self.mop_get(code, inst, source_id, object)?;
-                    if !self.mop_set(code, inst, target_id, value, object)? {
-                        return Err(self.failed_set_error(inst, target_id, "C: xsSet"));
-                    }
-                } else if !self.mop_delete(code, inst, target_id)? {
-                    return Err(self.failed_delete_error(target_id));
+                if self.array_generic_has(code, inst, index + actual_delete_count)? {
+                    let value = self.array_generic_get(code, inst, index + actual_delete_count)?;
+                    self.array_generic_set(code, inst, index + insert_count, value)?;
+                } else {
+                    self.array_generic_delete(code, inst, index + insert_count)?;
                 }
             }
         }
 
         for (offset, value) in arguments.into_iter().skip(2).enumerate() {
-            let id = self.array_generic_index_id(actual_start + offset as u64)?;
-            if !self.mop_set(code, inst, id, value, object)? {
-                return Err(self.failed_set_error(inst, id, "C: xsSet"));
-            }
+            self.array_generic_set(code, inst, actual_start + offset as u64, value)?;
         }
         if !self.mop_set(
             code,
@@ -2932,15 +2938,11 @@ impl Interp {
                 source -= 1;
                 target -= 1;
             }
-            let source_id = self.array_generic_index_id(source)?;
-            let target_id = self.array_generic_index_id(target)?;
-            if self.mop_has(code, inst, source_id)? {
-                let value = self.mop_get(code, inst, source_id, object)?;
-                if !self.mop_set(code, inst, target_id, value, object)? {
-                    return Err(self.failed_set_error(inst, target_id, "C: xsSet"));
-                }
-            } else if !self.mop_delete(code, inst, target_id)? {
-                return Err(self.failed_delete_error(target_id));
+            if self.array_generic_has(code, inst, source)? {
+                let value = self.array_generic_get(code, inst, source)?;
+                self.array_generic_set(code, inst, target, value)?;
+            } else {
+                self.array_generic_delete(code, inst, target)?;
             }
             if !backwards {
                 source += 1;
@@ -3007,10 +3009,7 @@ impl Interp {
             if index - start >= GENERIC_FILL_CAP {
                 return Err(Step::Host(Halt::Refused("fill:oversized-array-like")));
             }
-            let id = self.array_generic_index_id(index)?;
-            if !self.mop_set(code, inst, id, value, object)? {
-                return Err(self.failed_set_error(inst, id, "C: xsSet"));
-            }
+            self.array_generic_set(code, inst, index, value)?;
         }
         Ok(object)
     }
@@ -3201,8 +3200,7 @@ impl Interp {
         // where it was. It used to come from interning the index's name
         // here, which charged only a name the key table did not yet hold and
         // spent a key id per element, so a 70,000-element result exhausted
-        // the key space. (The generic `splice` still names each index it
-        // reads, and so still pays that name's slot as well.)
+        // the key space.
         self.meter.tick_slot_alloc();
         // A compact Array index is strictly below 2^32 - 1. The string
         // "4294967295" and every wider safe-integer key are ordinary
@@ -4572,16 +4570,10 @@ impl Interp {
         }
 
         for (index, value) in values.iter().copied().enumerate() {
-            let id = self.array_generic_index_id(index as u64)?;
-            if !self.mop_set(code, inst, id, value, object)? {
-                return Err(self.failed_set_error(inst, id, "C: xsSet"));
-            }
+            self.array_generic_set(code, inst, index as u64, value)?;
         }
         for index in values.len() as u64..length {
-            let id = self.array_generic_index_id(index)?;
-            if !self.mop_delete(code, inst, id)? {
-                return Err(self.failed_delete_error(id));
-            }
+            self.array_generic_delete(code, inst, index)?;
         }
         Ok(object)
     }

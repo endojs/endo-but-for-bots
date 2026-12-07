@@ -1010,8 +1010,8 @@ impl Interp {
             let Payload::Reference(result_inst) = result.value else {
                 unreachable!("RegExpExec returns an object or null")
             };
-            let zero_id = self.array_generic_index_id(0)?;
-            let match_value = self.mop_get(code, result_inst, zero_id, result)?;
+            let zero = self.array_index_read_key(0);
+            let match_value = self.mop_get_read(code, result_inst, zero, result)?;
             let match_string = self.to_string_units(code, match_value)?;
             if match_string.is_empty() {
                 let last_index = self.regexp_last_index_length(code, state.iterable)?;
@@ -1737,8 +1737,8 @@ impl Interp {
 
             let mut captures = self.reserve_work_scratch(captures_count as usize)?;
             for capture_number in 1..=captures_count {
-                let id = self.array_generic_index_id(capture_number)?;
-                let capture = self.mop_get(code, result_inst, id, result)?;
+                let key = self.array_index_read_key(capture_number);
+                let capture = self.mop_get_read(code, result_inst, key, result)?;
                 if capture.kind == Kind::Undefined {
                     captures.push(capture);
                 } else {
