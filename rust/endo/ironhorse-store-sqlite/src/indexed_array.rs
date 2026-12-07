@@ -725,6 +725,68 @@ mod tests {
     }
 
     #[test]
+    fn exact_slot_batch_preserves_scalar_order_repeats_and_missing_records() {
+        use crate::{array_publication_signature, SqliteHeapStore};
+        use ironhorse_snapshot::machine::{begin_store_session, bootstrap_mutable_publication};
+        use ironhorse_snapshot::store::MemoryStore;
+        use ironhorse_snapshot::HeapStore;
+        use ironhorse_vm::{parse_symbols, value::RESTORE_SLOT_BATCH, Interp};
+
+        let scratch = common::TempDir::new("exact-slot-batch-contract");
+        let profile = [0x77; 32];
+        let signature = array_publication_signature(profile);
+        let (code, names) = ironhorse_compile::compile_atoms(
+            "lockdown(); var m = new Map(); m.set(1, 41); var retained = [19];",
+        )
+        .unwrap();
+        let seed = || {
+            let mut vm = Interp::new();
+            vm.link_intrinsics(&parse_symbols(&names));
+            assert!(vm.run(&code).completed);
+            vm
+        };
+        let mut sqlite =
+            SqliteHeapStore::create_array_publication(&scratch.join("array.sqlite"), profile)
+                .unwrap();
+        bootstrap_mutable_publication(seed(), &signature, &mut sqlite, profile, b"initial")
+            .unwrap();
+        let mut memory = MemoryStore::new();
+        begin_store_session(seed(), &signature, &mut memory)
+            .map_err(|(_, error)| error)
+            .unwrap();
+        let end = memory.manifest().unwrap().slot_count;
+        assert_eq!(sqlite.manifest().unwrap().slot_count, end);
+        assert!(end as usize > RESTORE_SLOT_BATCH);
+        let oversized: Vec<_> = (0..=RESTORE_SLOT_BATCH as u32).collect();
+        for request in [
+            &[][..],
+            &[0],
+            &[0, 2, 4],
+            &[4, 0, 2],
+            &[4, 4, 5],
+            oversized.as_slice(),
+        ] {
+            assert_eq!(
+                sqlite.read_slot_records(request).unwrap(),
+                memory.read_slot_records(request).unwrap(),
+                "{request:?}",
+            );
+        }
+        for (request, first_missing) in [
+            ([0, end, end + 1], end),
+            ([end + 1, end, 0], end + 1),
+            ([0, end, end], end),
+        ] {
+            for store in [&sqlite as &dyn HeapStore, &memory] {
+                assert!(matches!(
+                    store.read_slot_records(&request),
+                    Err(StoreError::MissingRow("slot record", index)) if index == first_missing
+                ));
+            }
+        }
+    }
+
+    #[test]
     fn fresh_array_owner_registration_batches_exact_slot_body_reads() {
         use std::{cell::RefCell, rc::Rc};
 

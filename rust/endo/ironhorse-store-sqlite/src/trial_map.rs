@@ -456,7 +456,12 @@ pub(crate) fn read_slot_records(
     if indices.len() > ironhorse_vm::value::RESTORE_SLOT_BATCH
         || indices.windows(2).any(|pair| pair[0] >= pair[1])
     {
-        return Err(StoreError::Unsupported("invalid exact slot record batch"));
+        // The public trait also accepts arbitrary ordering, repeats, and
+        // larger requests. Keep its scalar semantics outside restore batches.
+        return indices
+            .iter()
+            .map(|&index| read_slot_record(store, index))
+            .collect();
     }
 
     // Use independent primary-key seeks. Compound result order is not
@@ -475,30 +480,33 @@ pub(crate) fn read_slot_records(
         let mut rows = statement
             .query(rusqlite::params_from_iter(indices))
             .map_err(sql_err)?;
-        let mut records = vec![None; indices.len()];
+        let mut records: Vec<_> = (0..indices.len()).map(|_| None).collect();
         while let Some(row) = rows.next().map_err(sql_err)? {
             let index: u32 = row.get(0).map_err(sql_err)?;
             let offset = indices.binary_search(&index).map_err(|_| bad_row())?;
             if records[offset].is_some() {
                 return Err(bad_row());
             }
-            let bytes: Vec<u8> = row.get(1).map_err(sql_err)?;
-            let mut counts = store.trial_counts.get();
-            counts.slot_record_batch_rows += 1;
-            counts.slot_record_batch_key_bytes += 4;
-            counts.logical_bytes += 4;
-            store.trial_counts.set(counts);
-            diagnostics.record_access(TrialReadAccess::SlotRecord {
-                index,
-                bytes: bytes.len(),
-            });
-            check_slot_record_width(&bytes)?;
-            records[offset] = Some(bytes);
+            records[offset] = Some(row.get::<_, Vec<u8>>(1).map_err(sql_err).and_then(|bytes| {
+                let mut counts = store.trial_counts.get();
+                counts.slot_record_batch_rows += 1;
+                counts.slot_record_batch_key_bytes += 4;
+                counts.logical_bytes += 4;
+                store.trial_counts.set(counts);
+                diagnostics.record_access(TrialReadAccess::SlotRecord {
+                    index,
+                    bytes: bytes.len(),
+                });
+                check_slot_record_width(&bytes)?;
+                Ok(bytes)
+            }));
         }
         records
             .into_iter()
             .zip(indices)
-            .map(|(record, &index)| record.ok_or(StoreError::MissingRow("slot record", index)))
+            .map(|(record, &index)| {
+                record.unwrap_or_else(|| Err(StoreError::MissingRow("slot record", index)))
+            })
             .collect()
     })();
     diagnostics.record_slot_query(&statement);
