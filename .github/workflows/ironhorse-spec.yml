@@ -41,6 +41,8 @@ jobs:
       - name: Check the graph and production inventory
         run: |
           "$GRAPH" setup
+          npm --prefix rust/engine/.specgraph/workflow install --ignore-scripts --no-package-lock --no-audit --no-fund
+          rust/engine/.specgraph/workflow/node_modules/.bin/tsc -p rust/engine/targets/rust/tsconfig.json
           "$GRAPH" status
           python3 "$GATE" audit
           python3 "$GATE" impact IH-U8H-WORK-1
