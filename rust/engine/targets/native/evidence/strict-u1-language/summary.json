@@ -1,0 +1,381 @@
+{
+  "area": {
+    "annexB": {
+      "fail": 8,
+      "pass": 74,
+      "skip": 141
+    },
+    "built-ins": {
+      "fail": 142,
+      "missing-observation": 15,
+      "pass": 13199,
+      "skip": 3701
+    },
+    "harness": {
+      "pass": 110,
+      "skip": 5
+    },
+    "language": {
+      "fail": 100,
+      "missing-observation": 31,
+      "pass": 19322,
+      "skip": 285
+    },
+    "staging": {
+      "fail": 55,
+      "missing-observation": 13,
+      "pass": 750,
+      "skip": 230
+    }
+  },
+  "batch_attempt_states": {
+    "batch-timeout": 15,
+    "reported": 874
+  },
+  "comparable_locked_subset_transitions": {
+    "fail->fail": 174,
+    "pass->pass": 35,
+    "skip->skip": 108
+  },
+  "diagnostics": {
+    "ironhorse-case-timeout": 2,
+    "missing-observation": 30,
+    "oracle-case-timeout": 27
+  },
+  "historical_inventory_kind": {
+    "parse-negative": {
+      "pass": 3929,
+      "skip": 3
+    },
+    "positive-async": {
+      "fail": 118,
+      "missing-observation": 2,
+      "pass": 4347,
+      "skip": 113
+    },
+    "positive-sync": {
+      "fail": 187,
+      "missing-observation": 57,
+      "pass": 25162,
+      "skip": 4239
+    },
+    "runtime-negative": {
+      "pass": 17,
+      "skip": 7
+    }
+  },
+  "most_frequent_outcome_reasons": [
+    {
+      "count": 33455,
+      "reason": "",
+      "verdict": "pass"
+    },
+    {
+      "count": 2138,
+      "reason": "shared-positive-test-failure",
+      "verdict": "skip"
+    },
+    {
+      "count": 1714,
+      "reason": "shared-test262-failure",
+      "verdict": "skip"
+    },
+    {
+      "count": 455,
+      "reason": "ironhorse-aborted-limit",
+      "verdict": "skip"
+    },
+    {
+      "count": 57,
+      "reason": "exit=0",
+      "verdict": "missing-observation"
+    },
+    {
+      "count": 52,
+      "reason": "async: Test262:AsyncTestFailure:TypeError: call: not a function (the oracle completed)",
+      "verdict": "fail"
+    },
+    {
+      "count": 48,
+      "reason": "async: Test262:AsyncTestFailure:Test262Error: Test262Error: reject reason Expected SameValue(\u00abTypeError: call: not a function\u00bb, \u00ab[object Object]\u00bb) to be true (the oracle completed)",
+      "verdict": "fail"
+    },
+    {
+      "count": 41,
+      "reason": "ironhorse threw where the oracle completed: TypeError: cannot coerce undefined to object",
+      "verdict": "fail"
+    },
+    {
+      "count": 32,
+      "reason": "oracle-xs-script-decl-eval-framing",
+      "verdict": "skip"
+    },
+    {
+      "count": 11,
+      "reason": "over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected a TypeError to be thrown but no exception was thrown at all",
+      "verdict": "fail"
+    },
+    {
+      "count": 10,
+      "reason": "over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: return is not called on the underlying iterator Expected SameValue(\u00ab1\u00bb, \u00ab0\u00bb) to be true",
+      "verdict": "fail"
+    },
+    {
+      "count": 10,
+      "reason": "abort-value-differs: oracle=\"Test262Error: length descriptor should be configurable\" ironhorse=\"TypeError: cannot coerce undefined to object\"",
+      "verdict": "fail"
+    },
+    {
+      "count": 10,
+      "reason": "abort-value-differs: oracle=\"Test262Error: name descriptor should be configurable\" ironhorse=\"TypeError: cannot coerce undefined to object\"",
+      "verdict": "fail"
+    },
+    {
+      "count": 8,
+      "reason": "over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(\u00abtrue\u00bb, \u00abfalse\u00bb) to be true",
+      "verdict": "fail"
+    },
+    {
+      "count": 5,
+      "reason": "negative-type-unmatched:Test262Error",
+      "verdict": "skip"
+    },
+    {
+      "count": 5,
+      "reason": "over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: return is not forwarded to the underlying iterator Expected SameValue(\u00ab1\u00bb, \u00ab0\u00bb) to be true",
+      "verdict": "fail"
+    },
+    {
+      "count": 5,
+      "reason": "abort-value-differs: oracle=\"Test262Error: desc.configurable Expected SameValue(\u00abfalse\u00bb, \u00abtrue\u00bb) to be true\" ironhorse=\"TypeError: cannot coerce undefined to object\"",
+      "verdict": "fail"
+    },
+    {
+      "count": 5,
+      "reason": "negative-oracle-unexpected",
+      "verdict": "skip"
+    },
+    {
+      "count": 4,
+      "reason": "async: Test262:AsyncTestFailure:Test262Error: Test262Error: iterator closed properly Expected SameValue(\u00ab0\u00bb, \u00ab1\u00bb) to be true (the oracle completed)",
+      "verdict": "fail"
+    },
+    {
+      "count": 4,
+      "reason": "non-primitive-completion",
+      "verdict": "skip"
+    },
+    {
+      "count": 3,
+      "reason": "over-acceptance: ironhorse completed a source the oracle rejected: SyntaxError: duplicate variable err",
+      "verdict": "fail"
+    },
+    {
+      "count": 3,
+      "reason": "async:unhandled-rejection",
+      "verdict": "skip"
+    },
+    {
+      "count": 3,
+      "reason": "async: Test262:AsyncTestFailure:Test262Error: Test262Error: Promise should be rejected Expected a CatchError to be thrown asynchronously but got a TypeError (the oracle completed)",
+      "verdict": "fail"
+    },
+    {
+      "count": 3,
+      "reason": "refused:collection-constructor:weak-symbol-oracle-version",
+      "verdict": "skip"
+    },
+    {
+      "count": 2,
+      "reason": "over-acceptance: ironhorse completed a source the oracle rejected: SyntaxError: duplicate variable foo",
+      "verdict": "fail"
+    },
+    {
+      "count": 2,
+      "reason": "async: Test262:AsyncTestFailure:Test262Error: Test262Error: Promise should be rejected with thrown error Expected SameValue(\u00abTypeError: call: not a function\u00bb, \u00abError: Catch me.\u00bb) to be true (the oracle completed)",
+      "verdict": "fail"
+    },
+    {
+      "count": 2,
+      "reason": "async: Test262:AsyncTestFailure:Test262Error: Test262Error: Promise should be rejected Expected a Reject to be thrown asynchronously but got a TypeError (the oracle completed)",
+      "verdict": "fail"
+    },
+    {
+      "count": 2,
+      "reason": "ironhorse failed a harness assertion the oracle passed: Test262Error: Expected true but got false",
+      "verdict": "fail"
+    },
+    {
+      "count": 2,
+      "reason": "ironhorse failed a harness assertion the oracle passed: Test262Error: __re.hasOwnProperty('global') must return true Expected SameValue(\u00abfalse\u00bb, \u00abtrue\u00bb) to be true",
+      "verdict": "fail"
+    },
+    {
+      "count": 2,
+      "reason": "abort-value-differs: oracle=\"Test262Error: d.configurable Expected SameValue(\u00abfalse\u00bb, \u00abtrue\u00bb) to be true\" ironhorse=\"TypeError: cannot coerce undefined to object\"",
+      "verdict": "fail"
+    },
+    {
+      "count": 2,
+      "reason": "ironhorse failed a harness assertion the oracle passed: Test262Error: __re.hasOwnProperty('ignoreCase') must return true Expected SameValue(\u00abfalse\u00bb, \u00abtrue\u00bb) to be true",
+      "verdict": "fail"
+    },
+    {
+      "count": 2,
+      "reason": "ironhorse failed a harness assertion the oracle passed: Test262Error: __re.hasOwnProperty('multiline') must return true Expected SameValue(\u00abfalse\u00bb, \u00abtrue\u00bb) to be true",
+      "verdict": "fail"
+    },
+    {
+      "count": 2,
+      "reason": "over-acceptance: ironhorse completed a source the oracle rejected: TypeError: invalid descriptor",
+      "verdict": "fail"
+    },
+    {
+      "count": 2,
+      "reason": "exit=1",
+      "verdict": "missing-observation"
+    },
+    {
+      "count": 1,
+      "reason": "abort-value-differs: oracle=\"Test262Error: length descriptor value should be 2; length value should be 2; length descriptor should be configurable\" ironhorse=\"Test262Error: length descriptor should be configurable\"",
+      "verdict": "fail"
+    },
+    {
+      "count": 1,
+      "reason": "abort-value-differs: oracle=\"Test262Error: [[OriginalSource]] internal slot Expected SameValue(\u00ab\\\"original value\\\"\u00bb, \u00ab\\\"[\ufffd\ufffd\ufffd\ufffd\ufffd\ufffd]\\\"\u00bb) to be true\" ironhorse=\"Test262Error: [[OriginalSource]] internal slot Expected SameValue(\u00ab\\\"original value\\\"\u00bb, \u00ab\\\"[\ud834\udf06]\\\"\u00bb) to be true\"",
+      "verdict": "fail"
+    },
+    {
+      "count": 1,
+      "reason": "over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: \"a\".substr(0, Infinity) Expected SameValue(\u00ab\"\"\u00bb, \u00ab\"a\"\u00bb) to be true",
+      "verdict": "fail"
+    },
+    {
+      "count": 1,
+      "reason": "over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: The value of acc.length is expected to be 2 Expected SameValue(\u00abundefined\u00bb, \u00ab2\u00bb) to be true",
+      "verdict": "fail"
+    },
+    {
+      "count": 1,
+      "reason": "abort-value-differs: oracle=\"Test262Error: Symbol(Symbol.toStringTag) descriptor should be configurable\" ironhorse=\"Test262Error: Expected SameValue(\u00ab\\\"Array Iterator\\\"\u00bb, \u00ab\\\"Iterator\\\"\u00bb) to be true\"",
+      "verdict": "fail"
+    },
+    {
+      "count": 1,
+      "reason": "ironhorse failed a harness assertion the oracle passed: Test262Error: Expected SameValue(\u00ab\"Array Iterator\"\u00bb, \u00ab\"Iterator\"\u00bb) to be true",
+      "verdict": "fail"
+    },
+    {
+      "count": 1,
+      "reason": "ironhorse failed a harness assertion the oracle passed: Test262Error: Expected SameValue(\u00ab\"[object Array Iterator]\"\u00bb, \u00ab\"[object Iterator]\"\u00bb) to be true",
+      "verdict": "fail"
+    },
+    {
+      "count": 1,
+      "reason": "over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: the outer call uses the index it read before getting the length Expected SameValue(\u00ab1\u00bb, \u00ab0\u00bb) to be true",
+      "verdict": "fail"
+    },
+    {
+      "count": 1,
+      "reason": "async: Test262:AsyncTestFailure:Test262Error: Test262Error: Expected SameValue(\u00abTypeError: call: not a function\u00bb, \u00ab\"reject\"\u00bb) to be true (the oracle completed)",
+      "verdict": "fail"
+    },
+    {
+      "count": 1,
+      "reason": "async: Test262:AsyncTestFailure:Test262Error: Test262Error: Expected SameValue(\u00ab0\u00bb, \u00ab1\u00bb) to be true (the oracle completed)",
+      "verdict": "fail"
+    },
+    {
+      "count": 1,
+      "reason": "abort-value-differs: oracle=\"Test262Error: `new Date(new PoisonedValueOf(1), new PoisonedValueOf(2), new PoisonedValueOf(3), new PoisonedValueOf(4), new PoisonedValueOf(5), new PoisonedValueOf(6), new PoisonedValueOf(7))` throws a Test262Error exception Expected a Test262Error but go\" ironhorse=\"Test262Error: `new Date(new PoisonedValueOf(1), new PoisonedValueOf(2), new PoisonedValueOf(3), new PoisonedValueOf(4), new PoisonedValueOf(5), new PoisonedValueOf(6), new PoisonedValueOf(7))` throws a Test262Error exception Expected a Test262Error but got a TypeError\"",
+      "verdict": "fail"
+    },
+    {
+      "count": 1,
+      "reason": "over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: the inner iterator is not closed Expected SameValue(\u00ab1\u00bb, \u00ab0\u00bb) to be true",
+      "verdict": "fail"
+    },
+    {
+      "count": 1,
+      "reason": "over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(\u00ab\"{\\\"a\\\":1}\"\u00bb, \u00ab\"{\\\"a\\\":1,\\\"b\\\":\\\"<replaced>\\\"}\"\u00bb) to be true",
+      "verdict": "fail"
+    },
+    {
+      "count": 1,
+      "reason": "abort-value-differs: oracle=\"Test262Error: desc.writable Expected SameValue(\u00abfalse\u00bb, \u00abtrue\u00bb) to be true\" ironhorse=\"TypeError: cannot coerce undefined to object\"",
+      "verdict": "fail"
+    },
+    {
+      "count": 1,
+      "reason": "abort-type divergence: oracle threw \"TypeError: invalid descriptor\" ironhorse threw \"Test262Error: Expected SameValue(\u00ab\\\"[object Iterator]\\\"\u00bb, \u00ab\\\"[object Array Iterator]\\\"\u00bb) to be true\"",
+      "verdict": "fail"
+    },
+    {
+      "count": 1,
+      "reason": "abort-type divergence: oracle threw \"TypeError: invalid descriptor\" ironhorse threw \"Test262Error: Expected SameValue(\u00ab\\\"[object Iterator]\\\"\u00bb, \u00ab\\\"[object String Iterator]\\\"\u00bb) to be true\"",
+      "verdict": "fail"
+    },
+    {
+      "count": 1,
+      "reason": "abort-value-differs: oracle=\"Test262Error: dotAll descriptor should be configurable\" ironhorse=\"TypeError: cannot coerce undefined to object\"",
+      "verdict": "fail"
+    },
+    {
+      "count": 1,
+      "reason": "abort-value-differs: oracle=\"Test262Error: flags descriptor should be configurable\" ironhorse=\"TypeError: cannot coerce undefined to object\"",
+      "verdict": "fail"
+    },
+    {
+      "count": 1,
+      "reason": "abort-type divergence: oracle threw \"TypeError: delete global: no permission (strict mode)\" ironhorse threw \"Test262Error: __re.hasOwnProperty('global') must return true Expected SameValue(\u00abfalse\u00bb, \u00abtrue\u00bb) to be true\"",
+      "verdict": "fail"
+    },
+    {
+      "count": 1,
+      "reason": "abort-value-differs: oracle=\"Test262Error: hasIndices descriptor should be configurable\" ironhorse=\"TypeError: cannot coerce undefined to object\"",
+      "verdict": "fail"
+    },
+    {
+      "count": 1,
+      "reason": "abort-type divergence: oracle threw \"TypeError: delete ignoreCase: no permission (strict mode)\" ironhorse threw \"Test262Error: __re.hasOwnProperty('ignoreCase') must return true Expected SameValue(\u00abfalse\u00bb, \u00abtrue\u00bb) to be true\"",
+      "verdict": "fail"
+    },
+    {
+      "count": 1,
+      "reason": "abort-type divergence: oracle threw \"TypeError: delete multiline: no permission (strict mode)\" ironhorse threw \"Test262Error: __re.hasOwnProperty('multiline') must return true Expected SameValue(\u00abfalse\u00bb, \u00abtrue\u00bb) to be true\"",
+      "verdict": "fail"
+    },
+    {
+      "count": 1,
+      "reason": "abort-value-differs: oracle=\"Test262Error: source descriptor should be configurable\" ironhorse=\"TypeError: cannot coerce undefined to object\"",
+      "verdict": "fail"
+    },
+    {
+      "count": 1,
+      "reason": "abort-value-differs: oracle=\"Test262Error: unicodeSets descriptor should be configurable\" ironhorse=\"TypeError: cannot coerce undefined to object\"",
+      "verdict": "fail"
+    },
+    {
+      "count": 1,
+      "reason": "over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: \\p{Lu} should match A",
+      "verdict": "fail"
+    },
+    {
+      "count": 1,
+      "reason": "over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: #2: toString=function(){return \"__THIS__\";}; __str = String(this); __str === \"__THIS__\". Actual: __str ===[object global]",
+      "verdict": "fail"
+    }
+  ],
+  "strict_case_reported_file_outcomes": {
+    "covered": 33437,
+    "fail": 322,
+    "pre-skip": 30,
+    "run-skip": 4392
+  },
+  "verdicts": {
+    "fail": 305,
+    "missing-observation": 59,
+    "pass": 33455,
+    "skip": 4362
+  }
+}

@@ -1,0 +1,3 @@
+nice: setpriority: Operation not permitted
+tail at 790: 261 paths checkpointed, 4.0 paths/s
+tail at 780: 741 paths checkpointed, 2.2 paths/s

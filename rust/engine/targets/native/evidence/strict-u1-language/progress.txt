@@ -1,0 +1,85 @@
+48/38181 paths (1/796 batches), 57.2 new paths/s, ETA 667s, {'skip': 25, 'pass': 22, 'fail': 1}
+96/38181 paths (2/796 batches), 112.6 new paths/s, ETA 338s, {'skip': 72, 'pass': 22, 'fail': 2}
+144/38181 paths (3/796 batches), 113.8 new paths/s, ETA 334s, {'skip': 113, 'pass': 28, 'fail': 3}
+192/38181 paths (4/796 batches), 118.0 new paths/s, ETA 322s, {'skip': 129, 'pass': 60, 'fail': 3}
+240/38181 paths (5/796 batches), 144.4 new paths/s, ETA 263s, {'skip': 143, 'pass': 89, 'fail': 8}
+288/38181 paths (6/796 batches), 142.1 new paths/s, ETA 267s, {'skip': 156, 'pass': 124, 'fail': 8}
+480/38181 paths (10/796 batches), 149.3 new paths/s, ETA 253s, {'skip': 198, 'pass': 274, 'fail': 8}
+960/38181 paths (20/796 batches), 161.7 new paths/s, ETA 230s, {'skip': 282, 'pass': 670, 'fail': 8}
+1440/38181 paths (30/796 batches), 170.3 new paths/s, ETA 216s, {'skip': 386, 'pass': 1046, 'fail': 8}
+1920/38181 paths (40/796 batches), 171.4 new paths/s, ETA 212s, {'skip': 483, 'pass': 1429, 'fail': 8}
+2400/38181 paths (50/796 batches), 176.3 new paths/s, ETA 203s, {'skip': 576, 'pass': 1816, 'fail': 8}
+2880/38181 paths (60/796 batches), 180.5 new paths/s, ETA 196s, {'skip': 675, 'pass': 2196, 'fail': 9}
+3360/38181 paths (70/796 batches), 179.7 new paths/s, ETA 194s, {'skip': 817, 'pass': 2534, 'fail': 9}
+3840/38181 paths (80/796 batches), 180.3 new paths/s, ETA 190s, {'skip': 917, 'pass': 2881, 'fail': 42}
+4320/38181 paths (90/796 batches), 182.0 new paths/s, ETA 186s, {'skip': 982, 'pass': 3295, 'fail': 43}
+4800/38181 paths (100/796 batches), 181.8 new paths/s, ETA 184s, {'skip': 1119, 'pass': 3638, 'fail': 43}
+5280/38181 paths (110/796 batches), 182.5 new paths/s, ETA 180s, {'skip': 1280, 'pass': 3955, 'fail': 45}
+5760/38181 paths (120/796 batches), 183.0 new paths/s, ETA 177s, {'skip': 1349, 'pass': 4351, 'fail': 60}
+6240/38181 paths (130/796 batches), 175.8 new paths/s, ETA 182s, {'skip': 1502, 'pass': 4678, 'fail': 60}
+6720/38181 paths (140/796 batches), 171.0 new paths/s, ETA 184s, {'skip': 1560, 'pass': 5100, 'fail': 60}
+7200/38181 paths (150/796 batches), 167.6 new paths/s, ETA 185s, {'skip': 1588, 'pass': 5552, 'fail': 60}
+7680/38181 paths (160/796 batches), 163.3 new paths/s, ETA 187s, {'skip': 1611, 'pass': 6009, 'fail': 60}
+8160/38181 paths (170/796 batches), 160.1 new paths/s, ETA 187s, {'skip': 1697, 'pass': 6403, 'fail': 60}
+8640/38181 paths (180/796 batches), 156.9 new paths/s, ETA 188s, {'skip': 1714, 'pass': 6866, 'fail': 60}
+9120/38181 paths (190/796 batches), 154.9 new paths/s, ETA 188s, {'skip': 1863, 'pass': 7192, 'fail': 65}
+9600/38181 paths (200/796 batches), 153.2 new paths/s, ETA 187s, {'skip': 2027, 'pass': 7508, 'fail': 65}
+10080/38181 paths (210/796 batches), 150.1 new paths/s, ETA 187s, {'skip': 2097, 'pass': 7916, 'fail': 67}
+10560/38181 paths (220/796 batches), 69.8 new paths/s, ETA 396s, {'skip': 2191, 'pass': 8297, 'fail': 67, 'missing-observation': 5}
+11040/38181 paths (230/796 batches), 63.8 new paths/s, ETA 425s, {'skip': 2250, 'pass': 8716, 'fail': 69, 'missing-observation': 5}
+11520/38181 paths (240/796 batches), 63.0 new paths/s, ETA 423s, {'skip': 2269, 'pass': 9177, 'fail': 69, 'missing-observation': 5}
+12000/38181 paths (250/796 batches), 14.4 new paths/s, ETA 1816s, {'skip': 2638, 'pass': 9284, 'fail': 69, 'missing-observation': 9}
+12480/38181 paths (260/796 batches), 14.9 new paths/s, ETA 1726s, {'skip': 2771, 'pass': 9625, 'fail': 75, 'missing-observation': 9}
+12960/38181 paths (270/796 batches), 15.4 new paths/s, ETA 1636s, {'skip': 2939, 'pass': 9865, 'fail': 147, 'missing-observation': 9}
+13440/38181 paths (280/796 batches), 15.9 new paths/s, ETA 1553s, {'skip': 3036, 'pass': 10247, 'fail': 148, 'missing-observation': 9}
+13920/38181 paths (290/796 batches), 16.4 new paths/s, ETA 1477s, {'skip': 3134, 'pass': 10628, 'fail': 149, 'missing-observation': 9}
+14400/38181 paths (300/796 batches), 16.9 new paths/s, ETA 1406s, {'skip': 3207, 'pass': 11035, 'fail': 149, 'missing-observation': 9}
+14880/38181 paths (310/796 batches), 17.4 new paths/s, ETA 1342s, {'skip': 3302, 'pass': 11419, 'fail': 150, 'missing-observation': 9}
+15360/38181 paths (320/796 batches), 17.7 new paths/s, ETA 1288s, {'skip': 3426, 'pass': 11775, 'fail': 150, 'missing-observation': 9}
+15840/38181 paths (330/796 batches), 18.0 new paths/s, ETA 1239s, {'skip': 3573, 'pass': 12108, 'fail': 150, 'missing-observation': 9}
+16320/38181 paths (340/796 batches), 18.4 new paths/s, ETA 1186s, {'skip': 3704, 'pass': 12456, 'fail': 150, 'missing-observation': 10}
+16800/38181 paths (350/796 batches), 18.9 new paths/s, ETA 1133s, {'skip': 3794, 'pass': 12846, 'fail': 150, 'missing-observation': 10}
+17280/38181 paths (360/796 batches), 17.6 new paths/s, ETA 1189s, {'skip': 3837, 'pass': 13281, 'fail': 150, 'missing-observation': 12}
+17760/38181 paths (370/796 batches), 18.0 new paths/s, ETA 1135s, {'skip': 3841, 'pass': 13757, 'fail': 150, 'missing-observation': 12}
+18240/38181 paths (380/796 batches), 18.4 new paths/s, ETA 1084s, {'skip': 3850, 'pass': 14228, 'fail': 150, 'missing-observation': 12}
+18720/38181 paths (390/796 batches), 18.8 new paths/s, ETA 1035s, {'skip': 3853, 'pass': 14700, 'fail': 155, 'missing-observation': 12}
+19200/38181 paths (400/796 batches), 19.2 new paths/s, ETA 988s, {'skip': 3855, 'pass': 15178, 'fail': 155, 'missing-observation': 12}
+19680/38181 paths (410/796 batches), 19.6 new paths/s, ETA 944s, {'skip': 3862, 'pass': 15644, 'fail': 162, 'missing-observation': 12}
+20160/38181 paths (420/796 batches), 20.0 new paths/s, ETA 902s, {'skip': 3866, 'pass': 16100, 'fail': 180, 'missing-observation': 14}
+20640/38181 paths (430/796 batches), 20.4 new paths/s, ETA 861s, {'skip': 3874, 'pass': 16569, 'fail': 183, 'missing-observation': 14}
+21120/38181 paths (440/796 batches), 20.7 new paths/s, ETA 823s, {'skip': 3882, 'pass': 17041, 'fail': 183, 'missing-observation': 14}
+21600/38181 paths (450/796 batches), 21.1 new paths/s, ETA 786s, {'skip': 3892, 'pass': 17511, 'fail': 183, 'missing-observation': 14}
+22080/38181 paths (460/796 batches), 21.5 new paths/s, ETA 750s, {'skip': 3900, 'pass': 17983, 'fail': 183, 'missing-observation': 14}
+22560/38181 paths (470/796 batches), 21.8 new paths/s, ETA 716s, {'skip': 3902, 'pass': 18461, 'fail': 183, 'missing-observation': 14}
+23040/38181 paths (480/796 batches), 22.2 new paths/s, ETA 683s, {'skip': 3930, 'pass': 18899, 'fail': 197, 'missing-observation': 14}
+23520/38181 paths (490/796 batches), 22.5 new paths/s, ETA 651s, {'skip': 3930, 'pass': 19379, 'fail': 197, 'missing-observation': 14}
+24000/38181 paths (500/796 batches), 22.9 new paths/s, ETA 620s, {'skip': 3931, 'pass': 19855, 'fail': 197, 'missing-observation': 17}
+24480/38181 paths (510/796 batches), 23.2 new paths/s, ETA 590s, {'skip': 3933, 'pass': 20331, 'fail': 197, 'missing-observation': 19}
+24960/38181 paths (520/796 batches), 23.6 new paths/s, ETA 561s, {'skip': 3941, 'pass': 20803, 'fail': 197, 'missing-observation': 19}
+25440/38181 paths (530/796 batches), 23.9 new paths/s, ETA 532s, {'skip': 3947, 'pass': 21276, 'fail': 197, 'missing-observation': 20}
+25920/38181 paths (540/796 batches), 24.3 new paths/s, ETA 505s, {'skip': 3954, 'pass': 21748, 'fail': 197, 'missing-observation': 21}
+26400/38181 paths (550/796 batches), 24.6 new paths/s, ETA 478s, {'skip': 3962, 'pass': 22220, 'fail': 197, 'missing-observation': 21}
+26880/38181 paths (560/796 batches), 25.0 new paths/s, ETA 452s, {'skip': 3970, 'pass': 22684, 'fail': 205, 'missing-observation': 21}
+27360/38181 paths (570/796 batches), 25.4 new paths/s, ETA 427s, {'skip': 3977, 'pass': 23154, 'fail': 205, 'missing-observation': 24}
+27840/38181 paths (580/796 batches), 25.5 new paths/s, ETA 405s, {'skip': 3989, 'pass': 23622, 'fail': 205, 'missing-observation': 24}
+28320/38181 paths (590/796 batches), 25.9 new paths/s, ETA 381s, {'skip': 3997, 'pass': 24091, 'fail': 205, 'missing-observation': 27}
+28800/38181 paths (600/796 batches), 26.3 new paths/s, ETA 357s, {'skip': 4003, 'pass': 24559, 'fail': 211, 'missing-observation': 27}
+29280/38181 paths (610/796 batches), 26.6 new paths/s, ETA 334s, {'skip': 4005, 'pass': 25016, 'fail': 230, 'missing-observation': 29}
+29760/38181 paths (620/796 batches), 27.0 new paths/s, ETA 312s, {'skip': 4014, 'pass': 25487, 'fail': 230, 'missing-observation': 29}
+30240/38181 paths (630/796 batches), 27.3 new paths/s, ETA 291s, {'skip': 4024, 'pass': 25957, 'fail': 230, 'missing-observation': 29}
+30720/38181 paths (640/796 batches), 27.7 new paths/s, ETA 269s, {'skip': 4033, 'pass': 26428, 'fail': 230, 'missing-observation': 29}
+31200/38181 paths (650/796 batches), 28.1 new paths/s, ETA 249s, {'skip': 4041, 'pass': 26900, 'fail': 230, 'missing-observation': 29}
+31680/38181 paths (660/796 batches), 28.4 new paths/s, ETA 229s, {'skip': 4043, 'pass': 27364, 'fail': 244, 'missing-observation': 29}
+32160/38181 paths (670/796 batches), 28.7 new paths/s, ETA 210s, {'skip': 4069, 'pass': 27818, 'fail': 244, 'missing-observation': 29}
+32640/38181 paths (680/796 batches), 29.1 new paths/s, ETA 191s, {'skip': 4069, 'pass': 28298, 'fail': 244, 'missing-observation': 29}
+33120/38181 paths (690/796 batches), 29.4 new paths/s, ETA 172s, {'skip': 4084, 'pass': 28763, 'fail': 244, 'missing-observation': 29}
+33600/38181 paths (700/796 batches), 29.7 new paths/s, ETA 154s, {'skip': 4086, 'pass': 29239, 'fail': 245, 'missing-observation': 30}
+34080/38181 paths (710/796 batches), 30.0 new paths/s, ETA 137s, {'skip': 4086, 'pass': 29719, 'fail': 245, 'missing-observation': 30}
+34560/38181 paths (720/796 batches), 30.3 new paths/s, ETA 119s, {'skip': 4092, 'pass': 30193, 'fail': 245, 'missing-observation': 30}
+35040/38181 paths (730/796 batches), 30.6 new paths/s, ETA 103s, {'skip': 4097, 'pass': 30664, 'fail': 249, 'missing-observation': 30}
+35520/38181 paths (740/796 batches), 30.9 new paths/s, ETA 86s, {'skip': 4108, 'pass': 31132, 'fail': 250, 'missing-observation': 30}
+36000/38181 paths (750/796 batches), 31.3 new paths/s, ETA 70s, {'skip': 4116, 'pass': 31600, 'fail': 250, 'missing-observation': 34}
+36480/38181 paths (760/796 batches), 31.6 new paths/s, ETA 54s, {'skip': 4123, 'pass': 32069, 'fail': 250, 'missing-observation': 38}
+36960/38181 paths (770/796 batches), 31.9 new paths/s, ETA 38s, {'skip': 4129, 'pass': 32536, 'fail': 250, 'missing-observation': 45}
+37440/38181 paths (780/796 batches), 31.9 new paths/s, ETA 23s, {'skip': 4195, 'pass': 32932, 'fail': 267, 'missing-observation': 46}
+37920/38181 paths (790/796 batches), 31.9 new paths/s, ETA 8s, {'skip': 4315, 'pass': 33260, 'fail': 294, 'missing-observation': 51}
