@@ -14,10 +14,13 @@ rust/engine/spec/specgraph holes --owner
 rust/engine/spec/specgraph holes --all
 ```
 
-For an offline installation, pass the directory containing the pinned `workflow/`
-to `setup`.
-Setup checks its revision and the workflow tool file hashes.
-The wrapper checks those pins again before running CLI commands.
+Setup downloads the public GitHub Pages distribution and verifies its archive hash before extracting it.
+It then checks the pinned revision and workflow tool file hashes.
+If Pages advances to a different revision, use an archived copy of the pinned distribution or
+review and update the pins.
+For an offline installation, extract the pinned distribution and pass the directory containing
+`workflow/` to `setup`.
+The wrapper checks the revision and workflow tool file hashes again before running CLI commands.
 Use `fetch-upstream` to populate the separate source cache and verify the upstream excerpts.
 
 The Rust target traces retained files and inherited smoke cases through the
