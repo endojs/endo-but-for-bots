@@ -7,7 +7,9 @@ use endo::ironhorse_delivery::{DeliveryMachine, Error, Limits};
 use ironhorse_snapshot::decode_slot;
 use ironhorse_snapshot::publication::{PublicationId, Reconciliation};
 use ironhorse_snapshot::store::{HeapStore, MemoryStore};
-use ironhorse_store_sqlite::{set_publication_test_hook, SqliteHeapStore};
+use ironhorse_store_sqlite::{
+    set_publication_test_hook, trial_map::TrialReadCounts, SqliteHeapStore,
+};
 use ironhorse_vm::aot::TRUSTED_SCRIPT_CONTEXT;
 use ironhorse_vm::sha256::{hex, Sha256};
 use ironhorse_vm::trial_map::successor::Base;
@@ -15,6 +17,9 @@ use ironhorse_vm::{DeliveryReceipt, Payload, Slot};
 use serde_json::Value;
 use std::path::Path;
 use std::time::Instant;
+
+#[path = "scale/physical.rs"]
+mod physical;
 
 const FILLS: &str = include_str!(
     "../../../engine/targets/native/fixtures/native-aot-indexed-closure-objects/inputs.json"
@@ -28,6 +33,26 @@ const COLLECTION_FUEL: u64 = 5_200_000;
 const COLD_SLOT_RECORD_LIMIT: u64 = 4096;
 const COLD_SLOT_PAGE_LIMIT: u64 = 2;
 const COLD_CHUNK_EXTENT_LIMIT: u64 = 4;
+
+const GROUP_EFFECTS: &[&[u8]] = &[
+    &[2, 2, 0, 7, 1, 0],
+    &[17, 19, 31],
+    &[19, 31],
+    &[1],
+    &[11],
+    &[13],
+    &[2],
+    &[14],
+];
+const PROBE_EFFECTS: &[&[u8]] = &[
+    &[3, 0, 7, 1, 1, 1, 11],
+    &[17, 19, 31],
+    &[19, 31],
+    &[3],
+    &[15],
+    &[4],
+    &[21],
+];
 
 fn checked_object_key_script(source: &str, expected: &str) -> Atom {
     let atom = Atom::compile(source, TRUSTED_SCRIPT_CONTEXT);
@@ -99,22 +124,32 @@ fn id(frontier: u64) -> PublicationId {
 }
 
 fn fill<S: HeapStore>(machine: &mut DeliveryMachine<S>, size: u64, label: &str) -> u64 {
+    fill_after(machine, size, label, 0)
+}
+
+fn fill_after<S: HeapStore>(
+    machine: &mut DeliveryMachine<S>,
+    size: u64,
+    label: &str,
+    initial: u64,
+) -> u64 {
+    let initial_state = machine.committed().unwrap();
+    assert_eq!(initial_state.frontier, initial);
+    assert!(initial_state.pending.is_empty());
+
     let started = Instant::now();
     let fills = size / ENTRIES_PER_FILL;
     assert_eq!(fills * ENTRIES_PER_FILL, size);
     let mut raw = 0u128;
     let mut max_recovery_reserve = 0;
-    for ordinal in 1..=fills {
-        let entry = if ordinal == 1 {
-            "fillTail"
-        } else {
-            "fillBatch"
-        };
+    for input in 1..=fills {
+        let ordinal = initial + input;
+        let entry = if input == 1 { "fillTail" } else { "fillBatch" };
         let receipt = machine
             .deliver(ordinal, entry, FUEL)
             .unwrap_or_else(|error| panic!("{label} fill input {ordinal}: {error:?}"));
         raw += u128::from(receipt.raw);
-        if ordinal.is_multiple_of(FILLS_PER_COMMIT) || ordinal == fills {
+        if input.is_multiple_of(FILLS_PER_COMMIT) || input == fills {
             let usage = machine.usage();
             assert_eq!(usage.output_records, 0);
             max_recovery_reserve = max_recovery_reserve.max(usage.recovery_reserve);
@@ -122,19 +157,22 @@ fn fill<S: HeapStore>(machine: &mut DeliveryMachine<S>, size: u64, label: &str) 
                 .publish(id(ordinal), b"scale fill")
                 .unwrap_or_else(|error| panic!("{label} fill publication {ordinal}: {error:?}"));
         }
-        if ordinal.is_multiple_of(1024) || ordinal == fills {
+        if input.is_multiple_of(1024) || input == fills {
             println!(
-                "{label} fill input={ordinal}/{fills} max_recovery_reserve={max_recovery_reserve} raw={raw} elapsed_ms={}",
+                "{label} fill input={input}/{fills} max_recovery_reserve={max_recovery_reserve} raw={raw} elapsed_ms={}",
                 started.elapsed().as_millis(),
             );
         }
     }
-    let frontier = fills + 1;
+    let frontier = initial + fills + 1;
     machine.deliver(frontier, "register", FUEL).unwrap();
     machine.publish(id(frontier), b"scale ready").unwrap();
     let state = machine.committed().unwrap();
     assert_eq!(state.frontier, frontier);
-    assert_eq!(state.head.revision, fills.div_ceil(FILLS_PER_COMMIT) + 1);
+    assert_eq!(
+        state.head.revision,
+        initial_state.head.revision + fills.div_ceil(FILLS_PER_COMMIT) + 1,
+    );
     assert!(state.pending.is_empty());
     frontier
 }
@@ -214,6 +252,10 @@ fn audit_memory(store: &MemoryStore, size: u64) -> [u8; 32] {
 }
 
 fn audit_sqlite(path: &Path, size: u64) -> [u8; 32] {
+    audit_sqlite_at(path, size, 0)
+}
+
+fn audit_sqlite_at(path: &Path, size: u64, offset: u64) -> [u8; 32] {
     // A read-only observer checks committed rows after the exclusive writer
     // closes. This exhaustive audit stays outside the delivery measurements.
     let connection =
@@ -238,7 +280,12 @@ fn audit_sqlite(path: &Path, size: u64) -> [u8; 32] {
     while let Some(row) = rows.next().unwrap() {
         let key = row.get_ref(1).unwrap().as_blob().unwrap();
         let value = row.get_ref(2).unwrap().as_blob().unwrap();
-        audit.record(row.get(0).unwrap(), key, decode_slot(value).unwrap());
+        let ordinal: u64 = row.get(0).unwrap();
+        audit.record(
+            ordinal.checked_sub(offset).unwrap(),
+            key,
+            decode_slot(value).unwrap(),
+        );
     }
     audit.finish(size)
 }
@@ -284,17 +331,7 @@ fn run_scale(size: u64) {
     let mut memory = DeliveryMachine::resume_indexed(store, packet.program(), limits).unwrap();
     let funded = publish_funded(&mut memory, base);
     let memory_group = memory.committed().unwrap();
-    let expected: &[&[u8]] = &[
-        &[2, 2, 0, 7, 1, 0],
-        &[17, 19, 31],
-        &[19, 31],
-        &[1],
-        &[11],
-        &[13],
-        &[2],
-        &[14],
-    ];
-    assert_eq!(bytes(&memory_group.pending[0]), expected);
+    assert_eq!(bytes(&memory_group.pending[0]), GROUP_EFFECTS);
     let memory_store = memory.into_store();
     assert_eq!(audit_memory(&memory_store, size), live);
 
@@ -413,29 +450,10 @@ fn run_scale(size: u64) {
     memory.publish(id(probe), b"scale probe").unwrap();
     let durable = sqlite.committed().unwrap();
     assert_matching_publications(&memory.committed().unwrap(), &durable);
-    assert_eq!(
-        bytes(&durable.pending[2]),
-        [
-            &[3, 0, 7, 1, 1, 1, 11][..],
-            &[17, 19, 31],
-            &[19, 31],
-            &[3],
-            &[15],
-            &[4],
-            &[21]
-        ],
-    );
+    assert_eq!(bytes(&durable.pending[2]), PROBE_EFFECTS);
     let sqlite = sqlite.into_store();
     let cold = sqlite.trial_read_counts();
-    assert_eq!(cold.key_reads, 1);
-    assert_eq!(cold.rows, 1);
-    assert!(cold.slot_records <= COLD_SLOT_RECORD_LIMIT, "{cold:?}");
-    assert!(
-        cold.slot_projection_rows <= COLD_SLOT_RECORD_LIMIT,
-        "{cold:?}"
-    );
-    assert!(cold.slot_pages <= COLD_SLOT_PAGE_LIMIT, "{cold:?}");
-    assert!(cold.chunk_extents <= COLD_CHUNK_EXTENT_LIMIT, "{cold:?}");
+    check_cold_reads(cold);
     let memory = memory.into_store();
     assert_matching_store_state(&memory, &sqlite);
     sqlite.close().unwrap();
@@ -458,6 +476,18 @@ fn run_scale(size: u64) {
         observed.raw,
         observed.whole,
     );
+}
+
+fn check_cold_reads(cold: TrialReadCounts) {
+    assert_eq!(cold.key_reads, 1);
+    assert_eq!(cold.rows, 1);
+    assert!(cold.slot_records <= COLD_SLOT_RECORD_LIMIT, "{cold:?}");
+    assert!(
+        cold.slot_projection_rows <= COLD_SLOT_RECORD_LIMIT,
+        "{cold:?}"
+    );
+    assert!(cold.slot_pages <= COLD_SLOT_PAGE_LIMIT, "{cold:?}");
+    assert!(cold.chunk_extents <= COLD_CHUNK_EXTENT_LIMIT, "{cold:?}");
 }
 
 #[test]

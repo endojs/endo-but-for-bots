@@ -27,8 +27,11 @@ It also runs collection and a later finalizer input through the same child catal
 The [populated fulfillment witness](../../targets/native/evidence/m7/authorized-consumer-scale.md)
 also exercises both backends at 1,024 and 1,000,000 values with a selected guest object key.
 The two-entry pilot also exercises rejection of the retained await and FIFO jobs after
-a guest TypeError. Extending those paths to both populations, admitting an explicit root
-throw, and comparing physically pruned histories through the adapter remain open.
+a guest TypeError.
+Extending those paths to both populations and admitting explicit root throws remain open.
+The [compact physical-pruning witness](../../targets/native/evidence/m7/authorized-consumer-pruning.md)
+compares both branches through the public adapter with 1,024 live distinct values.
+That adapter comparison at one million live values remains open.
 The existing [ordinary delivery control](../../../endo/tests/native_aot_child_delivery.rs)
 records the refusal when an ordinary catalog attempts to enter a shared-child history.
 
