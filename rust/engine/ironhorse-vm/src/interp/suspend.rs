@@ -1149,7 +1149,14 @@ impl Interp {
     ) -> Result<(), Step> {
         if let Payload::Reference(r) = value.value {
             let fast = if self.promises.contains_key(&r) {
-                match self.await_promise_resolve_route(code, r, value, kind)? {
+                self.meter
+                    .defer_delivery_credit(ASYNC_AWAIT_FASTPATH_CREDIT);
+                let route = self.await_promise_resolve_route(code, r, value, kind);
+                self.meter.settle_delivery_credit(
+                    ASYNC_AWAIT_FASTPATH_CREDIT,
+                    matches!(route, Ok(Some(true))),
+                );
+                match route? {
                     Some(fast) => fast,
                     None => return Ok(()),
                 }
@@ -1165,7 +1172,6 @@ impl Interp {
                 // calibrated credit nets `promise_then_native`'s settled-promise
                 // job-queue accounting (shaped for the general/`.then` path) down
                 // to XS's leaner null-capability `fxPromiseThen`.
-                self.meter.untick_raw(ASYNC_AWAIT_FASTPATH_CREDIT);
                 self.promise_then_native(r, kind);
                 return Ok(());
             }

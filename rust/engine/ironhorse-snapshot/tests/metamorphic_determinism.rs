@@ -185,6 +185,7 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
 
     let mut format19 = session.machine().snapshot_image(&sig).unwrap().into_image();
     format19.signature = Signature::decode(&platform_signature).unwrap();
+    format19.meter.cost_table_version = "ironhorse-meter-10".into();
     format19.version.format_version = 19;
     assert_eq!(
         hex_sha256(&ironhorse_snapshot::write_machine_unchecked(&format19)),
@@ -193,6 +194,7 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
 
     let mut format20 = session.machine().snapshot_image(&sig).unwrap().into_image();
     format20.signature = Signature::decode(&platform_signature).unwrap();
+    format20.meter.cost_table_version = "ironhorse-meter-10".into();
     format20.version.format_version = 20;
     assert_eq!(
         hex_sha256(&ironhorse_snapshot::write_machine_unchecked(&format20)),
@@ -201,6 +203,7 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
 
     let mut format21 = session.machine().snapshot_image(&sig).unwrap().into_image();
     format21.signature = Signature::decode(&platform_signature).unwrap();
+    format21.meter.cost_table_version = "ironhorse-meter-10".into();
     format21.version.format_version = 21;
     assert_eq!(
         hex_sha256(&ironhorse_snapshot::write_machine_unchecked(&format21)),
@@ -211,8 +214,26 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
         .machine()
         .write_snapshot(&sig)
         .expect("quiescent machine snapshots");
+    let legacy_digest = match ironhorse_vm::COST_TABLE_VERSION {
+        "ironhorse-meter-10" => hex_sha256(&blob),
+        "ironhorse-meter-U1" => {
+            assert_eq!(
+                hex_sha256(&blob),
+                if ironhorse_vm::MATH_PROVIDER == "platform" {
+                    "a5db8ea4750aa0e40bbf41b0c540c9f687bf4669606649f8073c0a71c8d8cd95"
+                } else {
+                    "8e1ff694497e0193a7fec9dad90077d22d228a421e277816a63138f79a24e3d1"
+                },
+                "experimental canonical final blob hash"
+            );
+            let mut image = session.machine().snapshot_image(&sig).unwrap().into_image();
+            image.meter.cost_table_version = "ironhorse-meter-10".into();
+            hex_sha256(&ironhorse_snapshot::write_machine_unchecked(&image))
+        }
+        release => panic!("no canonical digest pin for {release}"),
+    };
     assert_eq!(
-        hex_sha256(&blob),
+        legacy_digest,
         // Re-pinned 2026-08-26 (llm rebase): the boot heap changed on BOTH
         // sides — the deferred pass chained native instances to
         // %Function.prototype% (the detached-.call fix), and the llm
