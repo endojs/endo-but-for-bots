@@ -9,8 +9,8 @@ built-ins/Temporal/ZonedDateTime/prototype/startOfDay/length.js sloppy skip:orac
 built-ins/Temporal/ZonedDateTime/prototype/startOfDay/length.js strict skip:oracle-host-missing-temporal
 built-ins/Temporal/ZonedDateTime/prototype/startOfDay/name.js sloppy skip:oracle-host-missing-temporal
 built-ins/Temporal/ZonedDateTime/prototype/startOfDay/name.js strict skip:oracle-host-missing-temporal
-built-ins/Temporal/ZonedDateTime/prototype/startOfDay/not-a-constructor.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Calling as constructor Expected a TypeError but got a ReferenceError"
-built-ins/Temporal/ZonedDateTime/prototype/startOfDay/not-a-constructor.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Calling as constructor Expected a TypeError but got a ReferenceError"
+built-ins/Temporal/ZonedDateTime/prototype/startOfDay/not-a-constructor.js sloppy skip:oracle-host-missing-global:Temporal
+built-ins/Temporal/ZonedDateTime/prototype/startOfDay/not-a-constructor.js strict skip:oracle-host-missing-global:Temporal
 built-ins/Temporal/ZonedDateTime/prototype/startOfDay/prop-desc.js sloppy skip:oracle-host-missing-temporal
 built-ins/Temporal/ZonedDateTime/prototype/startOfDay/prop-desc.js strict skip:oracle-host-missing-temporal
 built-ins/Temporal/ZonedDateTime/prototype/startOfDay/subclassing-ignored.js sloppy skip:oracle-host-missing-temporal
