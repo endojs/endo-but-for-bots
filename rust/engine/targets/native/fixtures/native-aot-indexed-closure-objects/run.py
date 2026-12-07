@@ -2,6 +2,7 @@
 """Run the retained-child-closure wake with distinct objects at M4 scales."""
 
 import argparse
+from functools import partial
 import json
 from pathlib import Path
 import runpy
@@ -42,7 +43,7 @@ def main():
         results = [
             closure["check_size"](
                 directory, consumer, atoms, combined, binding, expected, size,
-                object_binding=object_binding, store_check=check_store,
+                object_binding=object_binding, store_check=partial(check_store, sparse_wake=True),
             )
             for size in dict.fromkeys(args.sizes)
         ]

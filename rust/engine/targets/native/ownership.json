@@ -4450,7 +4450,8 @@
         "IH-AOT-RESTORE-1",
         "IH-RSM-FRAME-1",
         "IH-RSM-FUEL-1",
-        "IH-RSM-HOME-1"
+        "IH-RSM-HOME-1",
+        "IH-WAKE-POINT-1"
       ],
       "scope": "retained-review"
     },
@@ -4460,7 +4461,8 @@
         "IH-AOT-RESTORE-1",
         "IH-RSM-FRAME-1",
         "IH-RSM-FUEL-1",
-        "IH-RSM-HOME-1"
+        "IH-RSM-HOME-1",
+        "IH-WAKE-POINT-1"
       ],
       "scope": "retained-review"
     },
@@ -4480,6 +4482,7 @@
         "IH-RSM-FUEL-1",
         "IH-RSM-HOME-1",
         "IH-RSM-JOBS-1",
+        "IH-WAKE-POINT-1",
         "IH-WAKE-POINT-1"
       ],
       "scope": "retained-review"

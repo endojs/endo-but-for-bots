@@ -74,3 +74,30 @@ The unused trusted root artifact occupied 133 bytes and was read on each process
 The separately granted mapped probe also has an [eager open dependency](indexed-child.md#cold-artifact-dependency).
 Exact tracing after dropping the Map edge, integrated collection and recovery, and
 deferred cold code admission remain open under the combined profile.
+
+## Sparse canonical publication review packet
+
+The object witness now checks the `IH-WAKE-POINT-1` same-page ownership case independently
+by intersecting the consumer's slot and page read bitmaps with the complete durable filler
+inventory.
+Both wakes must read zero filler owner and property records and zero canonical full pages.
+The two fresh processes must still use one Map key lookup and one selected Map row each and
+emit the frozen closure effects.
+The slot check applies from successful SQLite open through close and includes publication.
+Raw SQLite page, WAL and device traffic remain outside this evidence.
+
+The strict witness failed on base `4c50e6dc0` using the 1,024-entry preparation.
+Both wakes read zero filler owners or properties directly and fetched two full pages each.
+Those pages held 126 unrelated filler owners or properties for each wake.
+The first failing tuple was `(1024, 1, 126, 2)` for size, frontier, overlapping filler
+objects and full-page reads.
+The baseline read result is from the production SQLite commit path in fresh consumer
+processes, with the independent inventory check after the database closes.
+
+The implementation may update the existing canonical BLOB in place inside its matched
+SQLite transaction.
+Sparse admission must require exact dirty indices and complete coverage for new slots,
+derive exactly the page-edge union over old projections and touched records, and preserve
+ordinary full-page batch admission and full export.
+The patch must bind to the expected committed head and advance canonical bytes, the
+indexed slot projection, edge summaries and publication metadata atomically.

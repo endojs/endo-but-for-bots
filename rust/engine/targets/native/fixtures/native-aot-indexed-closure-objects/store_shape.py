@@ -6,7 +6,7 @@ import sqlite3
 import struct
 
 
-def check_store(database, size, *, point_frontiers=(1, 2), ordinal_base=0):
+def check_store(database, size, *, point_frontiers=(1, 2), ordinal_base=0, sparse_wake=False):
     uri = database.resolve().as_uri() + "?mode=ro"
     observations = []
     for end in point_frontiers:
@@ -99,6 +99,9 @@ def check_store(database, size, *, point_frontiers=(1, 2), ordinal_base=0):
                 flush=True,
             )
             assert owners == properties == 0, (end, owners, properties)
-            # Two full pages were measured during publication in both object sizes.
-            # Keep that regression bound separate from the zero-unrelated-body release gate.
-            assert sum(byte.bit_count() for byte in pages) <= 2
+        for end, _, pages, (_, _, page_overlap) in observations:
+            page_count = sum(byte.bit_count() for byte in pages)
+            if sparse_wake:
+                assert (page_overlap, page_count) == (0, 0), (size, end, page_overlap, page_count)
+            else:
+                assert page_count <= 2
