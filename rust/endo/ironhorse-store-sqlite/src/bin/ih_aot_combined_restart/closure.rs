@@ -67,6 +67,7 @@ pub(super) const END: usize = 2;
 pub(super) enum Mode {
     Indexed,
     Projected,
+    OwnerProof,
     Collect,
     Pruning,
     StagedLive,
@@ -77,6 +78,7 @@ impl Mode {
         match name {
             "indexed-closure" => Some(Self::Indexed),
             "projected-closure" => Some(Self::Projected),
+            "proof-closure" => Some(Self::OwnerProof),
             "collect-closure" => Some(Self::Collect),
             "pruning-closure" => Some(Self::Pruning),
             "staged-live-closure" => Some(Self::StagedLive),
@@ -89,7 +91,7 @@ impl Mode {
             Self::Pruning => pruning::END,
             Self::StagedLive => staged_live::END,
             Self::Collect => END + 1,
-            Self::Indexed | Self::Projected => END,
+            Self::Indexed | Self::Projected | Self::OwnerProof => END,
         }
     }
 }
@@ -127,7 +129,8 @@ pub(super) fn run<'w>(
         begin,
         end,
     } = options;
-    let array_projection = mode == Mode::Projected;
+    let array_proof = mode == Mode::OwnerProof;
+    let array_projection = matches!(mode, Mode::Projected | Mode::OwnerProof);
     let collection_first = mode == Mode::Collect;
     assert!(
         matches!(size, 2 | 1024 | 1_000_000)
@@ -229,7 +232,9 @@ pub(super) fn run<'w>(
         return;
     }
     let mut profile = base_profile(domain, &catalog);
-    if array_projection {
+    if array_proof {
+        profile.update(b"M4AP");
+    } else if array_projection {
         profile.update(b"M4A1");
     }
     if collection_first {
@@ -259,7 +264,9 @@ pub(super) fn run<'w>(
     println!("closure profile size={size} digest={}", hex(&profile));
     let history = History {
         profile,
-        signature: if array_projection {
+        signature: if array_proof {
+            ironhorse_store_sqlite::array_owner_proof_publication_signature(profile)
+        } else if array_projection {
             ironhorse_store_sqlite::array_publication_signature(profile)
         } else {
             collection_publication_signature(profile)
@@ -292,11 +299,17 @@ pub(super) fn run<'w>(
         return;
     }
     let create = begin == 0 && !db.exists();
-    let store = match (array_projection, create) {
-        (true, true) => SqliteHeapStore::create_array_publication(db, profile),
-        (true, false) => SqliteHeapStore::open_array_publication(db, profile),
-        (false, true) => SqliteHeapStore::create_reclaiming_collection_publication(db, profile),
-        (false, false) => SqliteHeapStore::open_reclaiming_collection_publication(db, profile),
+    let store = match (array_proof, array_projection, create) {
+        (true, _, true) => SqliteHeapStore::create_array_owner_proof_publication(db, profile),
+        (true, _, false) => SqliteHeapStore::open_array_owner_proof_publication(db, profile),
+        (false, true, true) => SqliteHeapStore::create_array_publication(db, profile),
+        (false, true, false) => SqliteHeapStore::open_array_publication(db, profile),
+        (false, false, true) => {
+            SqliteHeapStore::create_reclaiming_collection_publication(db, profile)
+        }
+        (false, false, false) => {
+            SqliteHeapStore::open_reclaiming_collection_publication(db, profile)
+        }
     }
     .unwrap_or_else(|error| panic!("open indexed closure frontier {begin}: {error:?}"));
     let store = Rc::new(RefCell::new(store));

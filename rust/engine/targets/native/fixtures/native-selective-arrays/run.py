@@ -181,10 +181,10 @@ def check_delivery_refusal(consumer, db, atoms, combined, mode, begin, end):
     return next(line for line in refused.stderr.splitlines() if "indexed Array store fault" in line)
 
 
-def check_projection_refusals(directory, consumer, seed, atoms, combined, binding, expected, owner):
-    mode = ("projection-arrays", binding, "guest-only")
+def check_projection_refusals(directory, consumer, seed, atoms, combined, binding, expected, owner, layout):
+    mode = (f"{layout}-arrays", binding, "guest-only")
     for name in ("payload-tag", "target-slot", "missing-row"):
-        db = directory / f"array-corrupt-{name}.sqlite"
+        db = directory / f"array-{layout}-corrupt-{name}.sqlite"
         shutil.copyfile(seed, db)
         with closing(sqlite3.connect(db)) as conn, conn:
             (original,) = conn.execute(
@@ -219,6 +219,7 @@ def check_projection_refusals(directory, consumer, seed, atoms, combined, bindin
 
 def check_layout(directory, consumer, atoms, combined, binding, expected, layout):
     mode = (f"{layout}-arrays", binding)
+    projected = layout in ("projection", "proof")
     steps = expected["steps"]
     end = len(steps)
 
@@ -232,7 +233,7 @@ def check_layout(directory, consumer, atoms, combined, binding, expected, layout
     warm, output = run(warm_db, 0, end)
     identity, _ = trace(output, 0, end)
     _, stored = check_array(warm_db, identity, steps[-1])
-    if layout == "projection":
+    if projected:
         check_projection(output, end, identity, steps[-1], stored)
     else:
         memory, _ = run(":memory:", 0, end)
@@ -243,14 +244,14 @@ def check_layout(directory, consumer, atoms, combined, binding, expected, layout
     assert rows == []
     identity, _ = trace(output, 0, 0)
     section_bytes, stored = check_array(db, identity, expected["seed"])
-    if layout == "projection":
+    if projected:
         check_projection(output, 0, identity, expected["seed"], stored)
         check_projection_refusals(
-            directory, consumer, db, atoms, combined, binding, expected, identity["owner"],
+            directory, consumer, db, atoms, combined, binding, expected, identity["owner"], layout,
         )
     split = []
     for begin in range(end):
-        inventory = projection_inventory(db) if layout == "projection" else None
+        inventory = projection_inventory(db) if projected else None
         rows, output = run(db, begin, begin + 1)
         current, phases = trace(output, begin, begin + 1)
         assert current == identity
@@ -261,7 +262,7 @@ def check_layout(directory, consumer, atoms, combined, binding, expected, layout
             assert attach["array_bytes"] == section_bytes, (attach, section_bytes)
             if begin in (0, 1):
                 assert attach["cold_owner_records"] == 1, attach
-        if layout == "projection" and begin in (0, 1):
+        if projected and begin in (0, 1):
             attached, delivered = phases[1], phases[3]
             assert attached["cold_owner_records"] == attached["cold_property_records"] == 0
             cold = (delivered["cold_owner_records"], delivered["cold_property_records"])
@@ -270,7 +271,7 @@ def check_layout(directory, consumer, atoms, combined, binding, expected, layout
             else:
                 assert min(cold) > 0, delivered
         section_bytes, stored = check_array(db, identity, steps[begin])
-        if layout == "projection":
+        if projected:
             check_projection(output, begin + 1, identity, steps[begin], stored)
         split.extend(rows)
     assert warm == split, (warm, split)
@@ -280,7 +281,7 @@ def check_layout(directory, consumer, atoms, combined, binding, expected, layout
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     layouts = ("resident", "indexed", "projection")
-    parser.add_argument("--layouts", nargs="+", choices=layouts, default=layouts)
+    parser.add_argument("--layouts", nargs="+", choices=(*layouts, "proof"), default=layouts)
     args = parser.parse_args()
     expected = json.loads((HERE / "expected.json").read_text())
     common = trial["COMMON"]

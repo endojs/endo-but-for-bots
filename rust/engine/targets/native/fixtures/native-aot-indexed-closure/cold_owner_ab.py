@@ -184,7 +184,7 @@ def framed_small_bytes(database):
 
 
 def run_fill(directory, producer, consumer, array_fill, *, projection=False, size=1024,
-             check_scale=False, expect_refusal=False, on_seed=None):
+             check_scale=False, expect_refusal=False, on_seed=None, owner_proof=False):
     directory.mkdir()
     combined = trial["prepare"](
         directory, producer, trial["frozen_json"]("combined-inputs.json"),
@@ -209,7 +209,7 @@ def run_fill(directory, producer, consumer, array_fill, *, projection=False, siz
         )
 
     database = directory / "point.sqlite"
-    reader = "projected-closure" if projection else "indexed-closure"
+    reader = "proof-closure" if owner_proof else "projected-closure" if projection else "indexed-closure"
     mode = (reader, trusted, str(size), "objects", object_trust)
     if expect_refusal:
         result = subprocess.run(
@@ -287,7 +287,9 @@ def run_fill(directory, producer, consumer, array_fill, *, projection=False, siz
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--projected-scale", action="store_true")
+    scale = parser.add_mutually_exclusive_group()
+    scale.add_argument("--projected-scale", action="store_true")
+    scale.add_argument("--owner-proof-scale", action="store_true")
     args = parser.parse_args()
     common = trial["COMMON"]
     common["check_consumer_dependencies"]()
@@ -298,15 +300,15 @@ def main():
     inputs = json.loads((HERE / "inputs.json").read_text())
     with tempfile.TemporaryDirectory(prefix="ih-indexed-cold-owner-ab-") as name:
         root = Path(name)
-        if args.projected_scale:
+        if args.projected_scale or args.owner_proof_scale:
             sizes = [
                 run_fill(root / str(size), producer, consumer, True,
-                         projection=True, size=size, check_scale=True)
+                         projection=True, size=size, check_scale=True, owner_proof=args.owner_proof_scale)
                 for size in PROJECTED_SIZES
             ]
             assert sizes == [184, 26_248, 1_026_664]
             run_fill(root / str(FIRST_REFUSED_SIZE), producer, consumer, True,
-                     projection=True, size=FIRST_REFUSED_SIZE, expect_refusal=True)
+                     projection=True, size=FIRST_REFUSED_SIZE, expect_refusal=True, owner_proof=args.owner_proof_scale)
             return
         paired = run_variant(root / "pair-arrays", producer, consumer, inputs, False)
         sequential = run_variant(root / "sequential-sets", producer, consumer, inputs, True)

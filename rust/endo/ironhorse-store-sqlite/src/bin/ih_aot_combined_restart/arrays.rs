@@ -15,7 +15,8 @@ use ironhorse_snapshot::{
     Signature,
 };
 use ironhorse_store_sqlite::{
-    array_publication_signature, collection_publication_signature,
+    array_owner_proof_publication_signature, array_publication_signature,
+    collection_publication_signature,
     trial_map::{TrialReadAccess, TrialReadCounts},
     SqliteHeapStore,
 };
@@ -44,6 +45,7 @@ pub(super) enum Layout {
     Resident,
     Indexed,
     Projection,
+    OwnerProof,
 }
 
 impl Layout {
@@ -52,6 +54,7 @@ impl Layout {
             "resident-arrays" => Some(Self::Resident),
             "indexed-arrays" => Some(Self::Indexed),
             "projection-arrays" => Some(Self::Projection),
+            "proof-arrays" => Some(Self::OwnerProof),
             _ => None,
         }
     }
@@ -61,6 +64,7 @@ impl Layout {
             Self::Resident => "resident",
             Self::Indexed => "indexed",
             Self::Projection => "projection",
+            Self::OwnerProof => "owner-proof",
         }
     }
 }
@@ -113,6 +117,7 @@ pub(super) fn run(
         Layout::Resident => Signature::new(format!("{domain}/{}", hex(&profile))),
         Layout::Indexed => collection_publication_signature(profile),
         Layout::Projection => array_publication_signature(profile),
+        Layout::OwnerProof => array_owner_proof_publication_signature(profile),
     };
     let history = History {
         drivers: &drivers,
@@ -132,7 +137,9 @@ pub(super) fn run(
         let store = match options.layout {
             Layout::Resident => MemoryStore::default(),
             Layout::Indexed => MemoryStore::new_collection_publication(),
-            Layout::Projection => panic!("Array projection fixture requires SQLite"),
+            Layout::Projection | Layout::OwnerProof => {
+                panic!("Array projection fixture requires SQLite")
+            }
         };
         history.execute(store, true, options.begin, options.end, |_, _, _, _| {});
         return;
@@ -150,6 +157,12 @@ pub(super) fn run(
             SqliteHeapStore::create_array_publication(options.db, profile)
         }
         (Layout::Projection, false) => SqliteHeapStore::open_array_publication(options.db, profile),
+        (Layout::OwnerProof, true) => {
+            SqliteHeapStore::create_array_owner_proof_publication(options.db, profile)
+        }
+        (Layout::OwnerProof, false) => {
+            SqliteHeapStore::open_array_owner_proof_publication(options.db, profile)
+        }
     }
     .unwrap_or_else(|error| panic!("open {} Array history: {error:?}", options.layout.name()));
     let mut previous = store.trial_read_counts();
@@ -168,11 +181,19 @@ pub(super) fn run(
                 next,
                 &store.take_trial_read_trace(),
             );
+            if matches!(options.layout, Layout::OwnerProof) {
+                println!(
+                    "array proof stage={stage} frontier={frontier} queries={} rows={} bytes={}",
+                    next.array.proof_queries - previous.array.proof_queries,
+                    next.array.proof_rows - previous.array.proof_rows,
+                    next.array.proof_bytes - previous.array.proof_bytes,
+                );
+            }
             previous = next;
             store.start_trial_read_trace();
         },
     );
-    if options.probe && matches!(options.layout, Layout::Projection) {
+    if options.probe && matches!(options.layout, Layout::Projection | Layout::OwnerProof) {
         let metadata = store.read_publication_metadata(profile).unwrap();
         let witness = ArrayWitness::decode(&metadata.transaction);
         witness.report_projection(&store, options.end);
@@ -396,7 +417,7 @@ impl History<'_, '_, '_> {
                     )
                     .unwrap_or_else(|(_, error)| panic!("bootstrap resident Array: {error:?}"));
                 }
-                Layout::Indexed | Layout::Projection => {
+                Layout::Indexed | Layout::Projection | Layout::OwnerProof => {
                     bootstrap_mutable_publication(
                         machine,
                         &self.signature,
@@ -417,7 +438,7 @@ impl History<'_, '_, '_> {
         trace(&*store.borrow(), "before-attach", begin, witness);
         let mut session = match self.layout {
             Layout::Resident => resume_publication_at(&*store.borrow(), &self.signature, &metadata),
-            Layout::Indexed | Layout::Projection => {
+            Layout::Indexed | Layout::Projection | Layout::OwnerProof => {
                 resume_paired_indexed_publication_at(store.clone(), &self.signature, &metadata)
             }
         }
@@ -440,7 +461,7 @@ impl History<'_, '_, '_> {
                 Layout::Resident => {
                     script.run_child_delivery(session.machine_mut(), limits, self.catalog.clone())
                 }
-                Layout::Indexed | Layout::Projection => session
+                Layout::Indexed | Layout::Projection | Layout::OwnerProof => session
                     .run_indexed_child_delivery(
                         script,
                         limits,

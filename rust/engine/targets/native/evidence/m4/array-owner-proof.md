@@ -129,3 +129,62 @@ Run the provisional trial from the repository root.
 ```sh
 python3 -B rust/engine/targets/native/fixtures/native-array-owner-proof/run.py
 ```
+
+## Native M4AP checkpoint seam
+
+The provisional SQLite application ID is `M4AP` and its signature is `IH-M4AP-1`.
+M4AP and M4A1 reject each other's files.
+M4AP maintains linked owner/item membership and the ordinary Array capacity charge
+in the real native publication transaction alongside the checkpoint, frontier and
+outbox.
+It checks the proof generation against the heap manifest.
+Its selected point verifies the header and item presence before using the existing
+compact-slot and live-reference validators.
+The native public store control distinguishes an empty owner from an absent owner
+and detects a deleted occupied page after reopen with the publication tuple intact.
+
+The unchanged verified Array programs passed warm and fresh-process
+`proof-arrays` restart, edit, truncation, growth, and refusal histories.
+They matched the resident oracle and the retained M4A1 reader's effects, raw and whole
+fuel, remaining fuel and dispatch count.
+The first observation performed ten scalar Array accesses, reading 80 proof rows
+and 2,640 proof bytes apart from the ordinary keyed header/item reads.
+The cold-tail delivery read 16 proof rows and 528 proof bytes.
+The first edit read 24 proof rows and 792 proof bytes before its committed transition.
+These counts expose repeated proof work in the current native reader.
+
+The existing Array-filled Map construction witness also passed in fresh M4AP
+processes at 1,024 and 40,256 values, including the 40,320 pre-bootstrap refusal.
+The real consumer still transferred the full canonical ARRY at attachment
+(26,248 and 1,026,664 bytes).
+It retains the full canonical shadow, compares redundant rows as in M4A1, registers
+all ordinary headers, and extracts the full successor Array section when dirty.
+The new occupancy tables already patch touched memberships, but derive that patch
+from the existing full predecessor/successor comparison.
+The storage-only table above therefore remains the bounded proof result.
+Native selective attachment and bounded end-to-end publication remain open.
+
+The next VM seam must distinguish keyed membership from mutation and from explicit
+full inventory traversal.
+To preserve borrowed Array access without a broad call-site rewrite, a safe
+fixed-depth cache can initialize per-key cells lazily and keep both positive and
+negative results stable for the admitted head.
+Repeated ordinary non-Array receivers need a negative-cache control, and cache fills
+must leave dirty-section tracking clean.
+Retire or replace the cached identity on slot reuse.
+The untouched Array charge must compose with materialized and retired owners
+without double charging.
+On explicit collection, check a cold Array item as the sole strong edge, then
+check collection after that reference is removed, including surviving chunk data
+through compaction.
+A touched-owner delta and a separate canonical Arguments source must be paired
+with the new owner view before removing the canonical ordinary Array shadow.
+
+```sh
+python3 -B rust/engine/targets/native/fixtures/native-selective-arrays/run.py \
+  --layouts resident projection proof
+python3 -B rust/engine/targets/native/fixtures/native-aot-indexed-closure/cold_owner_ab.py \
+  --owner-proof-scale
+cargo test --offline --locked -p ironhorse-store-sqlite \
+  --features ironhorse-vm/consensus --lib array_owner_proof::tests
+```

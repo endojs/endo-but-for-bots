@@ -51,7 +51,7 @@ const DRIVERS: [&str; 7] = [
     "mappedReopen",
 ];
 const PROFILE: &str = "IH-AOT-NATIVE-COMBINED-SQLITE-1";
-const USAGE: &str = "usage: ih_aot_combined_restart DB ATOMS BRANCH BEGIN END BINDING_SHA [EXACT_FUEL|grouped|staged SHORT_FUEL [EXACT_FUEL]|indexed BINDING_SHA [EXACT_FUEL]|(indexed-closure|projected-closure|collect-closure) BINDING_SHA SIZE [objects FILL_BINDING_SHA]|staged-live-closure BINDING_SHA SIZE objects FILL_BINDING_SHA maintenance MAINT_BINDING_SHA LIVE_BINDING_SHA [warm|SHORT_FUEL EXACT_FUEL|physical PREP_BINDING_SHA [prepare|prune|SHORT_FUEL EXACT_FUEL]]|pruning-closure BINDING_SHA SIZE objects FILL_BINDING_SHA maintenance MAINT_BINDING_SHA [(prune|drain) HEAD_HEX LIMIT]|resident-arrays BINDING_SHA|indexed-arrays BINDING_SHA|projection-arrays BINDING_SHA [guest-only]]";
+const USAGE: &str = "usage: ih_aot_combined_restart DB ATOMS BRANCH BEGIN END BINDING_SHA [EXACT_FUEL|grouped|staged SHORT_FUEL [EXACT_FUEL]|indexed BINDING_SHA [EXACT_FUEL]|(indexed-closure|projected-closure|proof-closure|collect-closure) BINDING_SHA SIZE [objects FILL_BINDING_SHA]|staged-live-closure BINDING_SHA SIZE objects FILL_BINDING_SHA maintenance MAINT_BINDING_SHA LIVE_BINDING_SHA [warm|SHORT_FUEL EXACT_FUEL|physical PREP_BINDING_SHA [prepare|prune|SHORT_FUEL EXACT_FUEL]]|pruning-closure BINDING_SHA SIZE objects FILL_BINDING_SHA maintenance MAINT_BINDING_SHA [(prune|drain) HEAD_HEX LIMIT]|resident-arrays BINDING_SHA|indexed-arrays BINDING_SHA|(projection-arrays|proof-arrays) BINDING_SHA [guest-only]]";
 const RECORDS: usize = 5;
 const BYTES: usize = 64;
 
@@ -705,7 +705,14 @@ fn run(db: &Path, directory: &Path, rest: &[OsString]) {
         [mode, binding, tail @ ..] => mode.to_str().and_then(arrays::Layout::parse).map(|layout| {
             let probe = match tail {
                 [] => true,
-                [option] if mode == "projection-arrays" && option == "guest-only" => false,
+                [option]
+                    if matches!(
+                        layout,
+                        arrays::Layout::Projection | arrays::Layout::OwnerProof
+                    ) && option == "guest-only" =>
+                {
+                    false
+                }
                 _ => panic!("{USAGE}"),
             };
             (layout, binding.to_str().unwrap(), probe)
