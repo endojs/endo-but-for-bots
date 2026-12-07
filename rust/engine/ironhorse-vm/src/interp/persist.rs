@@ -2926,6 +2926,7 @@ impl Interp {
                         PROMISE_CAPABILITY_EXECUTOR_GUARD => u32::MAX,
                         PROMISE_FINALLY_HANDLER_GUARD => u32::MAX - 1,
                         PROMISE_FINALLY_VALUE_GUARD => u32::MAX - 2,
+                        PROMISE_ASYNC_FROM_SYNC_GUARD => u32::MAX - 3,
                         guard => guard_map[&guard],
                     },
                     name_chunk: self.functions[&owner].name_chunk.0,
@@ -3020,7 +3021,7 @@ impl Interp {
         let mut complete = std::collections::HashSet::new();
         for row in &snap.functions {
             self.validate_restore_owner(row.promise, ROW)?;
-            if row.guard >= u32::MAX - 2 {
+            if row.guard >= u32::MAX - 3 {
                 validate_restore_chain(
                     &self.slots,
                     crate::value::SlotIndex(row.promise),
@@ -3130,7 +3131,7 @@ impl Interp {
                     && b.promise == owner
                     && !a.reject
                     && b.reject
-                    && a.guard < u32::MAX - 2
+                    && a.guard < u32::MAX - 3
                     && a.guard == b.guard)
         };
         for row in &snap.promises {
@@ -3283,12 +3284,14 @@ impl Interp {
             if self.functions.contains_key(&function) {
                 return Err(refuse("malformed promise cluster"));
             }
-            if row.guard == u32::MAX - 1 || row.guard == u32::MAX - 2 {
+            if (u32::MAX - 3..=u32::MAX - 1).contains(&row.guard) {
                 let home = crate::value::SlotIndex(row.promise);
                 let required: &[&str] = if row.guard == u32::MAX - 1 {
                     &["[[PromiseFinallyHandler]]", "[[PromiseFinallyConstructor]]"]
-                } else {
+                } else if row.guard == u32::MAX - 2 {
                     &["[[PromiseFinallyValue]]"]
+                } else {
+                    &["[[AsyncFromSyncIterator]]", "[[AsyncFromSyncDone]]"]
                 };
                 if row.promise == row.function
                     || !runtime_homes.insert(row.promise)
@@ -3307,11 +3310,17 @@ impl Interp {
                         PROMISE_FINALLY_HANDLER_GUARD,
                         1,
                     )
-                } else {
+                } else if row.guard == u32::MAX - 2 {
                     (
                         NativeMethod::PromiseFinallyValue,
                         PROMISE_FINALLY_VALUE_GUARD,
                         0,
+                    )
+                } else {
+                    (
+                        NativeMethod::AsyncFromSyncContinuation,
+                        PROMISE_ASYNC_FROM_SYNC_GUARD,
+                        1,
                     )
                 };
                 functions.push((
