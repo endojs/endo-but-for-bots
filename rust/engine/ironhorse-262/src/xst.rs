@@ -612,21 +612,32 @@ fn verdict_for(cfg: &Config, run: &DualRun, fm: &Frontmatter, meter_exact_gate: 
         None => evaluate_positive(cfg, run, &fm.features, meter_exact_gate && pins.is_empty()),
     };
     if meter_exact_gate && !pins.is_empty() {
-        if pins.len() != 1
-            || fm.features.iter().any(|f| f == "ironhorse-meter-exact")
-            || ironhorse_vm::meter::COST_TABLE_VERSION != "ironhorse-meter-10"
-        {
-            return Verdict::Fail("invalid or incompatible version-4 meter pin".into());
+        let active = ironhorse_vm::meter::COST_TABLE_VERSION;
+        let mut releases = BTreeMap::new();
+        for pin in pins {
+            let parsed = pin
+                .split_once("-raw-")
+                .and_then(|(release, raw)| Some((release, raw.parse::<u64>().ok()?)));
+            let Some((release, raw)) = parsed else {
+                return Verdict::Fail(format!("invalid raw meter pin: {pin}"));
+            };
+            // Meter 10 is the retained corpus baseline. Every exact case
+            // also needs a pin for the engine actually running the case.
+            if (release != active && release != "ironhorse-meter-10")
+                || releases.insert(release, raw).is_some()
+            {
+                return Verdict::Fail(format!("invalid or duplicate meter release: {release}"));
+            }
         }
-        let Some(expected) = pins[0]
-            .strip_prefix("ironhorse-meter-10-raw-")
-            .and_then(|n| n.parse::<u64>().ok())
-        else {
-            return Verdict::Fail("invalid version-4 raw meter pin".into());
+        if fm.features.iter().any(|f| f == "ironhorse-meter-exact") {
+            return Verdict::Fail("conflicting legacy and release-specific meter pins".into());
+        }
+        let Some(&expected) = releases.get(active) else {
+            return Verdict::Fail(format!("missing raw meter pin for {active}"));
         };
         if matches!(outcome, Verdict::Covered) && run.ironhorse_meter_raw != expected {
             return Verdict::Fail(format!(
-                "version-4 meter violation: expected={expected} actual={} raw",
+                "{active} meter violation: expected={expected} actual={} raw",
                 run.ironhorse_meter_raw
             ));
         }
@@ -4261,33 +4272,29 @@ mod tests {
     }
 
     #[test]
-    fn version_five_meter_pins_preserve_semantics_and_fail_closed() {
+    fn release_meter_pins_preserve_semantics_and_fail_closed() {
         let cfg = Config::default();
         let mut run = synthetic_abort(Halt::Return, "");
         run.agreement = Agreement::BothComplete;
         run.result_agrees = true;
         run.ironhorse_meter_raw = 42;
+        let active = ironhorse_vm::meter::COST_TABLE_VERSION;
+        let pin = |raw: &str| format!("{active}-raw-{raw}");
         let mut fm = Frontmatter {
-            features: vec!["ironhorse-meter-10-raw-42".into()],
+            features: vec![pin("42")],
             ..Frontmatter::default()
         };
-        if ironhorse_vm::meter::COST_TABLE_VERSION == "ironhorse-meter-U1" {
-            // XST corpus pins currently identify only the stock schedule.
-            for pin in ["ironhorse-meter-10-raw-42", "ironhorse-meter-U1-raw-42"] {
-                fm.features = vec![pin.into()];
-                assert_eq!(verdict_for(&cfg, &run, &fm, false), Verdict::Covered);
-                assert_eq!(
-                    verdict_for(&cfg, &run, &fm, true),
-                    Verdict::Fail("invalid or incompatible version-4 meter pin".into()),
-                    "{pin}"
-                );
-            }
-            return;
+        assert_eq!(verdict_for(&cfg, &run, &fm, true), Verdict::Covered);
+        if active == "ironhorse-meter-U1" {
+            fm.features = vec!["ironhorse-meter-10-raw-99".into()];
+            assert_eq!(verdict_for(&cfg, &run, &fm, false), Verdict::Covered);
+            assert_eq!(
+                verdict_for(&cfg, &run, &fm, true),
+                Verdict::Fail("missing raw meter pin for ironhorse-meter-U1".into())
+            );
+            fm.features.push(pin("42"));
+            assert_eq!(verdict_for(&cfg, &run, &fm, true), Verdict::Covered);
         }
-        assert!(matches!(
-            verdict_for(&cfg, &run, &fm, true),
-            Verdict::Covered
-        ));
         run.result_agrees = false;
         assert!(matches!(
             verdict_for(&cfg, &run, &fm, true),
@@ -4295,33 +4302,26 @@ mod tests {
         ));
         run.result_agrees = true;
         for tags in [
-            vec!["ironhorse-meter-10-raw-0"],
-            vec!["ironhorse-meter-10-raw-nope"],
-            vec!["ironhorse-meter-10-raw-18446744073709551616"],
-            vec!["ironhorse-meter-3-raw-42"],
-            vec!["ironhorse-meter-4-raw-42"],
-            vec!["ironhorse-meter-10-raw-42", "ironhorse-meter-10-raw-42"],
-            vec!["ironhorse-meter-exact", "ironhorse-meter-10-raw-42"],
+            vec![pin("0")],
+            vec![pin("nope")],
+            vec![pin("18446744073709551616")],
+            vec!["ironhorse-meter-3-raw-42".into(), pin("42")],
+            vec![pin("42"), pin("42")],
+            vec!["ironhorse-meter-exact".into(), pin("42")],
         ] {
-            fm.features = tags.into_iter().map(str::to_owned).collect();
+            fm.features = tags;
             assert!(
                 matches!(verdict_for(&cfg, &run, &fm, true), Verdict::Fail(_)),
                 "{:?}",
                 fm.features
             );
         }
-        fm.features = vec!["ironhorse-meter-10-raw-0".into()];
+        fm.features = vec![pin("0")];
         run.ironhorse_meter_raw = 0;
-        assert!(matches!(
-            verdict_for(&cfg, &run, &fm, true),
-            Verdict::Covered
-        ));
+        assert_eq!(verdict_for(&cfg, &run, &fm, true), Verdict::Covered);
         run.agreement = Agreement::OracleOnlyComplete;
         run.ironhorse_halt = Halt::HeapExhausted;
-        assert!(!matches!(
-            verdict_for(&cfg, &run, &fm, true),
-            Verdict::Covered
-        ));
+        assert_ne!(verdict_for(&cfg, &run, &fm, true), Verdict::Covered);
     }
 
     /// A `DualRun` in a shared-abort shape for exercising the negative
