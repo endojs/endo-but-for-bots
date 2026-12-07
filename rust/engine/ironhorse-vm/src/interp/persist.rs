@@ -585,6 +585,21 @@ impl Interp {
             .then(|| self.arrays.touched())
     }
 
+    /// Classify a touched Array owner without enumerating the Arguments brand set.
+    pub fn array_owner_is_arguments(&self, owner: u32) -> bool {
+        self.arguments_objects.contains(&SlotIndex(owner))
+    }
+
+    /// The brand set belongs to the machine and all mutations pass through its
+    /// tracked set, including a shared machine whose general dirt mask is conservative.
+    pub fn arguments_brands_changed(&self, baseline: &crate::SnapshotBaseline) -> bool {
+        !std::rc::Rc::ptr_eq(&baseline.identity, &self.snapshot_baseline_identity)
+            || self
+                .snapshot_dirt
+                .snapshot()
+                .contains(SnapshotSection::ArgumentsBrands)
+    }
+
     /// Snapshot a local candidate without inspecting unrelated ordinary owners.
     pub fn resident_array_snapshot(&self, owner: u32) -> Option<ArraySnapshot> {
         self.arrays

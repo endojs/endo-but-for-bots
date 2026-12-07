@@ -974,6 +974,123 @@ mod tests {
     }
 
     #[test]
+    fn ordinary_edit_preserves_unrelated_arguments_across_rollback_and_reopen() {
+        use ironhorse_snapshot::machine::{
+            checkpoint_publication_to_store, resume_indexed_publication_at,
+        };
+        use ironhorse_snapshot::publication::PublicationRequest;
+        use ironhorse_snapshot::store_sections::{split_small_state, SmallSection};
+        use std::{cell::RefCell, rc::Rc};
+
+        let dir = common::TempDir::new("mixed-arguments");
+        let profile = [0x52; 32];
+        let signature = array_owner_proof_publication_signature(profile);
+        let run = |vm: &mut Interp, source: &str| {
+            let (code, names) = ironhorse_compile::compile_atoms(source).unwrap();
+            let code = vm.relink_crank(&code, &parse_symbols(&names)).unwrap();
+            let result = vm.run(&code);
+            assert!(result.completed, "{:?}", result.halt);
+            result.result
+        };
+        for count in [2, 64] {
+            let path = dir.join(&format!("{count}.sqlite"));
+            let mut store =
+                SqliteHeapStore::create_array_owner_proof_publication(&path, profile).unwrap();
+            let seed = format!(
+                "lockdown(); var m = new Map(); m.set(1,1); var edited = [17], kept = [];
+                function capture(a,b,c,d) {{ return arguments; }}
+                for (let i = 0; i < {count}; i++) kept[i] = capture(i,2,3,4);"
+            );
+            let setup = || {
+                let (code, names) = ironhorse_compile::compile_atoms(&seed).unwrap();
+                let mut vm = Interp::new();
+                vm.link_intrinsics(&parse_symbols(&names));
+                let result = vm.run(&code);
+                assert!(result.completed, "{:?}", result.halt);
+                assert!(vm.arguments_brands_snapshot().len() >= count);
+                vm
+            };
+            let mut resident = setup();
+            bootstrap_mutable_publication(setup(), &signature, &mut store, profile, b"seed")
+                .unwrap();
+            store.close().unwrap();
+            for (step, (source, expected)) in [
+                ("var edited; edited[0] = 19;", "19"),
+                ("var kept; kept[0][1] = 77; kept[0][1];", "77"),
+                ("var kept; delete kept[0][1]; 1 in kept[0];", "false"),
+                (
+                    "var kept; kept[0] = (function(x){ return arguments; })(53); kept[0][0];",
+                    "53",
+                ),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let store = Rc::new(RefCell::new(
+                    SqliteHeapStore::open_array_owner_proof_publication(&path, profile).unwrap(),
+                ));
+                let metadata = store.borrow().read_publication_metadata(profile).unwrap();
+                let mut session =
+                    resume_indexed_publication_at(store.clone(), &signature, &metadata).unwrap();
+                assert_eq!(run(session.machine_mut(), source), expected);
+                assert_eq!(run(&mut resident, source), expected);
+                let frontier = step as u64 + 1;
+                session.set_cranks(frontier);
+                let request = PublicationRequest {
+                    expected: metadata.head,
+                    profile,
+                    id: [frontier as u8; 16],
+                    input_count: 1,
+                    input_digest: [0x44; 32],
+                    effects: vec![],
+                    transaction: b"mixed".to_vec(),
+                };
+                if step == 1 {
+                    let old = store.borrow().read_small_state().unwrap();
+                    store.borrow().conn.execute_batch("CREATE TEMP TRIGGER abort_mixed BEFORE UPDATE ON array_proof_head BEGIN SELECT RAISE(ABORT, 'mixed rollback'); END;").unwrap();
+                    assert!(checkpoint_publication_to_store(
+                        &mut session,
+                        &signature,
+                        &mut *store.borrow_mut(),
+                        &request
+                    )
+                    .is_err());
+                    assert_eq!(old, store.borrow().read_small_state().unwrap());
+                    store
+                        .borrow()
+                        .conn
+                        .execute_batch("DROP TRIGGER abort_mixed")
+                        .unwrap();
+                }
+                checkpoint_publication_to_store(
+                    &mut session,
+                    &signature,
+                    &mut *store.borrow_mut(),
+                    &request,
+                )
+                .unwrap();
+                let frame = store.borrow().read_small_state().unwrap();
+                let sections = split_small_state(&frame).unwrap();
+                let arrays = resident
+                    .arrays_snapshot()
+                    .into_iter()
+                    .map(|(owner, length, items)| ArrayImage {
+                        owner,
+                        length,
+                        items,
+                    })
+                    .collect::<Vec<_>>();
+                assert_eq!(
+                    sections[SmallSection::Arrays.id() as usize],
+                    ironhorse_snapshot::image::encode_arrays(&arrays)
+                );
+                drop(session);
+                Rc::try_unwrap(store).unwrap().into_inner().close().unwrap();
+            }
+        }
+    }
+
+    #[test]
     fn sparse_array_successor_preserves_every_canonical_row_across_restarts() {
         use std::{cell::RefCell, rc::Rc};
 
