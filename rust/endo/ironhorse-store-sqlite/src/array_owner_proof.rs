@@ -88,6 +88,14 @@ pub(crate) fn check_head(conn: &Connection, manifest: &StoreManifest) -> Result<
     read_head(conn, manifest, None).map(drop)
 }
 
+pub(crate) fn read_charge(
+    conn: &Connection,
+    manifest: &StoreManifest,
+    meter: &indexed_array::ReadMeter,
+) -> Result<u64, StoreError> {
+    Ok(read_head(conn, manifest, Some(meter))?.charge)
+}
+
 fn has(bits: &Bitmap, digit: u8) -> bool {
     bits[usize::from(digit / 8)] & (1 << (digit % 8)) != 0
 }
@@ -432,6 +440,125 @@ mod tests {
             ironhorse_vm::array_publication_item_charge(u32::MAX),
             1 << 37
         );
+    }
+
+    #[test]
+    fn cold_array_sole_edge_survives_collection_until_the_item_is_removed() {
+        use std::{cell::RefCell, rc::Rc};
+
+        use ironhorse_snapshot::machine::{
+            checkpoint_publication_to_store, resume_indexed_publication_at, StoreSession,
+        };
+        use ironhorse_snapshot::publication::PublicationRequest;
+        use ironhorse_vm::{DeliveryLimits, Payload};
+
+        let dir = common::TempDir::new("array-proof-cold-collection");
+        let path = dir.join("proof.sqlite");
+        let profile = [0x43; 32];
+        let signature = array_owner_proof_publication_signature(profile);
+        let (code, names) = ironhorse_compile::compile_atoms(
+            "lockdown(); var m = new Map(); m.set(1, 41);
+             var junk = 'temporary' + ' allocation';
+             var kept = [{marker: 17, text: 'edge ' + 'through cold array'}];
+             junk = undefined;",
+        )
+        .unwrap();
+        let mut machine = Interp::new();
+        machine.link_intrinsics(&parse_symbols(&names));
+        assert!(machine.run(&code).completed);
+        let Payload::Reference(target) = machine
+            .arrays_snapshot()
+            .into_iter()
+            .find(|row| row.1 == 1 && row.2[0].1.kind == ironhorse_vm::Kind::Reference)
+            .unwrap()
+            .2[0]
+            .1
+            .value
+        else {
+            panic!("expected sole Array edge")
+        };
+
+        let mut store =
+            SqliteHeapStore::create_array_owner_proof_publication(&path, profile).unwrap();
+        bootstrap_mutable_publication(machine, &signature, &mut store, profile, b"seed").unwrap();
+        store.close().unwrap();
+
+        let run = |session: &mut StoreSession, source: &str| {
+            let (code, names) = ironhorse_compile::compile_atoms(source).unwrap();
+            let machine = session.machine_mut();
+            let code = machine.relink_crank(&code, &parse_symbols(&names)).unwrap();
+            let result = machine.run(&code);
+            assert!(result.completed, "{:?}", result.halt);
+            result.result
+        };
+
+        for frontier in 1..=3 {
+            let store = Rc::new(RefCell::new(
+                SqliteHeapStore::open_array_owner_proof_publication(&path, profile).unwrap(),
+            ));
+            let metadata = store.borrow().read_publication_metadata(profile).unwrap();
+            let mut session =
+                resume_indexed_publication_at(store.clone(), &signature, &metadata).unwrap();
+            assert_eq!(
+                store.borrow().trial_read_counts().array.directory_queries,
+                0
+            );
+            if frontier == 2 {
+                assert_eq!(
+                    run(
+                        &mut session,
+                        "var kept; kept[0].marker + ':' + kept[0].text;"
+                    ),
+                    "17:edge through cold array"
+                );
+                run(&mut session, "var kept; delete kept[0];");
+            } else {
+                session
+                    .run_indexed_collection(
+                        &*store.borrow(),
+                        metadata.head,
+                        DeliveryLimits {
+                            fuel: 100_000,
+                            max_output_records: 0,
+                            max_output_bytes: 0,
+                        },
+                    )
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(
+                    session.machine().slots().is_free_index(target),
+                    frontier == 3
+                );
+            }
+            let (reserved, recomputed) = session.machine().side_storage_parity();
+            assert_eq!(reserved, recomputed);
+            session.set_cranks(frontier);
+            checkpoint_publication_to_store(
+                &mut session,
+                &signature,
+                &mut *store.borrow_mut(),
+                &PublicationRequest {
+                    expected: metadata.head,
+                    profile,
+                    id: [frontier as u8; 16],
+                    input_count: 1,
+                    input_digest: [0x44; 32],
+                    effects: Vec::new(),
+                    transaction: b"cold edge".to_vec(),
+                },
+            )
+            .unwrap();
+            assert_eq!(
+                store
+                    .borrow()
+                    .read_publication_metadata(profile)
+                    .unwrap()
+                    .frontier,
+                frontier
+            );
+            drop(session);
+            Rc::try_unwrap(store).unwrap().into_inner().close().unwrap();
+        }
     }
 
     #[test]

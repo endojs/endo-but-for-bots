@@ -155,7 +155,7 @@ impl RestoreSession {
         for (owner, data) in self
             .interp
             .arrays
-            .iter()
+            .resident_iter()
             .chain(self.interp.index_props.iter())
         {
             if data.is_indexed() {
@@ -789,6 +789,39 @@ impl RestoreSession {
         let result = self.install_indexed_arrays(headers, source);
         self.failed = result.err();
         result
+    }
+
+    /// Mount admitted ordinary Array rows without registering every owner.
+    #[doc(hidden)]
+    pub fn restore_cold_array_owners(
+        &mut self,
+        source: std::rc::Rc<dyn crate::indexed_array::IndexedArraySource>,
+        charge: u64,
+        refs: &[(u32, u32)],
+    ) -> Result<(), RestoreError> {
+        if let Some(error) = self.failed {
+            return Err(error);
+        }
+        const ROW: &str = "IndexedArrays";
+        let refuse = |reason| RestoreError { row: ROW, reason };
+        if !self.publication || self.seen & restore_row_bit("bulk_side_tables") == 0 {
+            let error = refuse("indexed publication bulk rows required");
+            self.failed = Some(error);
+            return Err(error);
+        }
+        let prototype = self.interp.array_proto;
+        if source.snapshot_owner(prototype.0).is_some() {
+            if self.bulk_restored_array_prototype {
+                let error = refuse("duplicate Array prototype");
+                self.failed = Some(error);
+                return Err(error);
+            }
+            self.interp.arrays.remove(&prototype);
+        }
+        self.interp.side_refs.add_pages(refs);
+        self.interp.arrays.mount(source, charge);
+        self.interp.rederive_side_reserved();
+        Ok(())
     }
 
     fn install_indexed_arrays(

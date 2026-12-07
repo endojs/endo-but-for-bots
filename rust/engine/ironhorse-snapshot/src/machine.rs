@@ -2414,6 +2414,72 @@ impl<S: HeapStore> StorePageSource<S> {
 }
 
 impl<S: HeapStore> ironhorse_vm::indexed_array::IndexedArraySource for StorePageSource<S> {
+    fn owner(&self, owner: u32) -> Option<ironhorse_vm::indexed_array::IndexedArrayHeader> {
+        use ironhorse_vm::{Kind, Payload};
+        let header = self.snapshot_owner(owner)?;
+        let store = self.store();
+        let physical = store
+            .indexed_array_header(owner)
+            .unwrap_or_else(|e| raise_store_fault(e));
+        if !physical.is_some_and(|row| {
+            (row.owner, row.length, row.item_count, row.attributed_count)
+                == (
+                    header.owner,
+                    header.length,
+                    header.item_count,
+                    header.attributed_count,
+                )
+        }) {
+            self.corrupt(owner, "indexed array owner disagrees with ARRY");
+        }
+        let manifest = store.manifest().unwrap_or_else(|e| raise_store_fault(e));
+        let is_live = |index: u32| {
+            index < manifest.slot_count
+                && !store
+                    .committed_slot_is_free(index)
+                    .unwrap_or_else(|e| raise_store_fault(e))
+        };
+        let bytes = store
+            .read_slot_record(owner)
+            .unwrap_or_else(|e| raise_store_fault(e));
+        let slot = Self::decode_indexed_slot(owner, &bytes);
+        if !is_live(owner)
+            || slot.kind != Kind::Instance
+            || !matches!(slot.value, Payload::None | Payload::Reference(_))
+        {
+            self.corrupt(owner, "indexed array owner is not a live instance");
+        }
+        slot.each_ref_slot(|target| {
+            if !target.is_null() && !is_live(target.0) {
+                self.corrupt(owner, "indexed array owner has an invalid live edge");
+            }
+        });
+        Some(header)
+    }
+
+    fn owner_ids(&self) -> Vec<u32> {
+        self.canonical_arrays
+            .as_ref()
+            .map_or_else(Vec::new, |rows| {
+                rows.borrow().iter().map(|row| row.owner).collect()
+            })
+    }
+
+    fn snapshot_owner(
+        &self,
+        owner: u32,
+    ) -> Option<ironhorse_vm::indexed_array::IndexedArrayHeader> {
+        let rows = self.canonical_arrays.as_ref()?.borrow();
+        let offset = rows.binary_search_by_key(&owner, |row| row.owner).ok()?;
+        Some(array_header(&rows[offset]))
+    }
+
+    fn snapshot_length(&self, owner: u32) -> Option<u32> {
+        let rows = self.canonical_arrays.as_ref()?.borrow();
+        let offset = rows.binary_search_by_key(&owner, |row| row.owner).ok()?;
+        Some(rows[offset].length)
+    }
+
     fn item(&self, owner: u32, index: u32) -> Option<ironhorse_vm::Slot> {
         use crate::store::StoredArrayPoint;
         let canonical = self.canonical_array(owner);
@@ -2670,6 +2736,55 @@ pub fn resume_from_store_lazy<S: HeapStore + 'static>(
     attach_lazy_store(store, opened, None)
 }
 
+fn array_header(row: &crate::image::ArrayImage) -> ironhorse_vm::indexed_array::IndexedArrayHeader {
+    let mut refs = std::collections::BTreeMap::<u32, u32>::new();
+    let mut attributed = 0;
+    for &(_, slot) in &row.items {
+        attributed += u32::from(slot.flag != 0);
+        slot.each_ref_slot(|index| {
+            if !index.is_null() {
+                *refs
+                    .entry(index.0 / ironhorse_vm::SLOTS_PER_PAGE)
+                    .or_default() += 1;
+            }
+        });
+    }
+    ironhorse_vm::indexed_array::IndexedArrayHeader {
+        owner: row.owner,
+        length: row.length,
+        item_count: row.items.len() as u32,
+        attributed_count: attributed,
+        refs_by_page: refs.into_iter().collect(),
+    }
+}
+
+fn ordinary_array_aggregate(
+    rows: &[crate::image::ArrayImage],
+) -> Result<(u64, Vec<(u32, u32)>), StoreError> {
+    let mut refs = std::collections::BTreeMap::<u32, u32>::new();
+    let mut charge = 0;
+    for row in rows {
+        charge += ironhorse_vm::array_publication_item_charge(
+            row.items.len().try_into().expect("admitted Array length"),
+        );
+        for &(_, slot) in &row.items {
+            if slot.kind == ironhorse_vm::Kind::Closure {
+                return Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                    "mapped cells require an arguments owner",
+                )));
+            }
+            slot.each_ref_slot(|index| {
+                if !index.is_null() {
+                    *refs
+                        .entry(index.0 / ironhorse_vm::SLOTS_PER_PAGE)
+                        .or_default() += 1;
+                }
+            });
+        }
+    }
+    Ok((charge, refs.into_iter().collect()))
+}
+
 fn partition_indexed_arrays(
     small: &mut crate::store::SmallState,
     headers: &[ironhorse_vm::indexed_array::IndexedArrayHeader],
@@ -2688,24 +2803,7 @@ fn partition_indexed_arrays(
             continue;
         }
         let header = headers.next().ok_or_else(corrupt)?;
-        let mut refs = std::collections::BTreeMap::<u32, u32>::new();
-        let mut attributed = 0;
-        for &(_, slot) in &row.items {
-            attributed += u32::from(slot.flag != 0);
-            slot.each_ref_slot(|index| {
-                if !index.is_null() {
-                    *refs
-                        .entry(index.0 / ironhorse_vm::SLOTS_PER_PAGE)
-                        .or_default() += 1;
-                }
-            });
-        }
-        if header.owner != row.owner
-            || header.length != row.length
-            || header.item_count as usize != row.items.len()
-            || header.attributed_count != attributed
-            || !refs.into_iter().eq(header.refs_by_page.iter().copied())
-        {
+        if *header != array_header(&row) {
             return Err(corrupt());
         }
         indexed.push(row);
@@ -2857,15 +2955,29 @@ fn attach_lazy_store<S: HeapStore + 'static>(
         }
         Ok(())
     })?;
+    let cold_arrays = store.borrow().supports_array_owner_proof_publication();
+    let cold_charge = if cold_arrays {
+        Some(store.borrow().array_owner_proof_charge(&manifest)?)
+    } else {
+        None
+    };
     let (array_headers, canonical_arrays) = if store.borrow().supports_array_publication() {
         if !indexed_publication || record_lease.is_none() {
             return Err(StoreError::Unsupported(
                 "indexed arrays require indexed publication",
             ));
         }
-        let headers = store.borrow().indexed_array_headers()?;
-        let rows = partition_indexed_arrays(&mut small, &headers)?;
-        (headers, Some(Rc::new(RefCell::new(rows))))
+        if cold_arrays {
+            let (eager, ordinary) = std::mem::take(&mut small.arrays)
+                .into_iter()
+                .partition(|row| small.arguments_brands.binary_search(&row.owner).is_ok());
+            small.arrays = eager;
+            (Vec::new(), Some(Rc::new(RefCell::new(ordinary))))
+        } else {
+            let headers = store.borrow().indexed_array_headers()?;
+            let rows = partition_indexed_arrays(&mut small, &headers)?;
+            (headers, Some(Rc::new(RefCell::new(rows))))
+        }
     } else {
         (Vec::new(), None)
     };
@@ -2954,7 +3066,23 @@ fn attach_lazy_store<S: HeapStore + 'static>(
         // profile retains canonical ARRY but installs its admitted ordinary
         // rows as cold before dependent iterator and Promise records.
         restore_with_indexed_maps(&mut interp, side_tables_from!(small), |session| {
-            if !array_headers.is_empty() {
+            if let Some(expected_charge) = cold_charge {
+                let rows = canonical_arrays
+                    .as_ref()
+                    .expect("cold Array baseline")
+                    .borrow();
+                let (charge, refs) = ordinary_array_aggregate(&rows)
+                    .map_err(|_| SnapshotError::Corrupt("invalid ordinary Array baseline"))?;
+                drop(rows);
+                if charge != expected_charge {
+                    return Err(SnapshotError::Corrupt(
+                        "cold Array charge disagrees with ARRY",
+                    ));
+                }
+                session
+                    .restore_cold_array_owners(source.clone(), charge, &refs)
+                    .map_err(|_| SnapshotError::Corrupt("invalid cold Array baseline"))?;
+            } else if !array_headers.is_empty() {
                 session
                     .restore_indexed_arrays(array_headers, source.clone())
                     .map_err(|_| SnapshotError::Corrupt("invalid indexed array header"))?;

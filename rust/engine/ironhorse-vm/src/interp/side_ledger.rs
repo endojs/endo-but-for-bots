@@ -14,7 +14,7 @@ impl Interp {
     /// The side storage every retained table holds, at declared widths: what
     /// the ledger must equal whenever no collection is running.
     pub(crate) fn side_storage_charge(&self) -> u64 {
-        let arrays: u64 = self.arrays.values().map(ArrayData::side_charge).sum();
+        let arrays: u64 = self.arrays.side_charge();
         let index_props: u64 = self.index_props.values().map(ArrayData::side_charge).sum();
         let collections: u64 = self
             .collections

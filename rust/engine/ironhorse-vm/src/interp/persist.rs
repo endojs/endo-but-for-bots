@@ -570,14 +570,7 @@ impl Interp {
             self.side_storage_charge(),
             "side-storage ledger drifted from the tables"
         );
-        let mut out: Vec<ArraySnapshot> = self
-            .arrays
-            .iter()
-            .filter(|(owner, a)| {
-                **owner != self.array_proto || a.length != 0 || !a.items().is_empty()
-            })
-            .map(|(owner, a)| (owner.0, a.length, a.snapshot_items()))
-            .collect();
+        let mut out = self.arrays.snapshot_rows(self.array_proto);
         out.sort_unstable_by_key(|(owner, _, _)| *owner);
         out
     }
@@ -622,7 +615,7 @@ impl Interp {
             .arrays
             .iter()
             .filter(|(owner, a)| {
-                **owner != self.array_proto || a.length != 0 || !a.items().is_empty()
+                **owner != self.array_proto || a.length != 0 || a.item_count() != 0
             })
             .map(|(owner, a)| ArrayRowView {
                 owner: owner.0,

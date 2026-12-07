@@ -29,6 +29,7 @@ mod state;
 mod admission;
 pub(crate) use admission::ScratchElement;
 mod apply;
+mod array_table;
 mod code;
 mod coerce;
 mod dispatch;
@@ -182,6 +183,7 @@ use crate::symbols::{SymbolIds, SymbolName};
 use crate::value::{
     canonicalize_nan, number_to_ecma_string, to_int32, ChunkArena, Kind, Payload, Slot, SlotArena,
 };
+use array_table::ArrayTable;
 
 /// A program compiled from a runtime source string for same-realm
 /// execution: the XS-shaped bytecode plus its `symbols` atom (the

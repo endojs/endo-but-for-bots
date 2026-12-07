@@ -1551,6 +1551,13 @@ impl HeapStore for SqliteHeapStore {
         self.indexed_format == Some(IndexedFormat::ArrayOwnerProof)
     }
 
+    fn array_owner_proof_charge(&self, manifest: &StoreManifest) -> Result<u64, StoreError> {
+        if !self.supports_array_owner_proof_publication() {
+            return Err(StoreError::Unsupported("indexed Array owner charge"));
+        }
+        array_owner_proof::read_charge(&self.conn, manifest, &self.trial_counts)
+    }
+
     fn indexed_array_header(
         &self,
         owner: u32,
@@ -1704,7 +1711,8 @@ impl HeapStore for SqliteHeapStore {
     }
 
     fn committed_slot_is_free(&self, index: u32) -> Result<bool, StoreError> {
-        if !self.supports_allocator_publication() {
+        if !self.supports_allocator_publication() && !self.supports_array_owner_proof_publication()
+        {
             return Err(StoreError::Unsupported("selective allocator membership"));
         }
         trial_map::committed_slot_is_free(self, index)

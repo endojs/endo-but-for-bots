@@ -103,7 +103,6 @@
     "rust/engine/ironhorse-vm/src/interp/numeric.rs": "4ffb02fbb3a0c21961c95f3ac79addefbe2a2a8f",
     "rust/engine/ironhorse-vm/src/interp/render.rs": "736d45af03e62b6bcc45d6738bb16da18a66a508",
     "rust/engine/ironhorse-vm/src/interp/reused_boot_native_tests.rs": "c90dcfa95e994044f1a1d90677ee6a9ae8673ffe",
-    "rust/engine/ironhorse-vm/src/interp/side_ledger.rs": "2f012eed63eaa42b9ceef7fcc6dab6e47c334578",
     "rust/engine/ironhorse-vm/src/interp/strings.rs": "e7b2bd8746335bea1a7db5a74302f528554cf426",
     "rust/engine/ironhorse-vm/src/interp/symbol_keys.rs": "d0dfb2eb6b6fc0d66f94e445b97c611ef5488d5c",
     "rust/engine/ironhorse-vm/src/interp/temporal.rs": "7e5a1fb93805a9381f170510f8e16791994ae500",
@@ -2025,6 +2024,22 @@
         "IH-RSM-HOME-1"
       ],
       "baseline_blob": "62561fa634660aa4e66d9b4a1133d857879b6d34"
+    },
+    "rust/engine/ironhorse-vm/src/interp/side_ledger.rs": {
+      "owner": "ironhorse-vm",
+      "baseline_blob": "2f012eed63eaa42b9ceef7fcc6dab6e47c334578",
+      "requirements": [
+        "IH-ARR-SOURCE-1",
+        "IH-WAKE-ACCOUNTING-1"
+      ]
+    },
+    "rust/engine/ironhorse-vm/src/interp/array_table.rs": {
+      "owner": "ironhorse-vm",
+      "requirements": [
+        "IH-ARR-SOURCE-1",
+        "IH-WAKE-ACCOUNTING-1",
+        "IH-WAKE-POINT-1"
+      ]
     },
     "rust/engine/ironhorse-vm/src/snapshot_dirty.rs": {
       "baseline_blob": "9915a4b6bfd13655642eab6178169a3553427449",

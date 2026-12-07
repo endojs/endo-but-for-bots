@@ -19,6 +19,26 @@ pub struct IndexedArrayHeader {
 /// A missing item is a hole. A missing owner, malformed row, or store
 /// failure must use the managed store-fault path, never report a hole.
 pub trait IndexedArraySource {
+    /// Resolve committed membership for a selected owner.
+    fn owner(&self, _owner: u32) -> Option<IndexedArrayHeader> {
+        None
+    }
+
+    /// Enumerate the admitted ordinary directory for full export or collection.
+    fn owner_ids(&self) -> Vec<u32> {
+        Vec::new()
+    }
+
+    /// Use only the admitted shadow while holding a writer borrow.
+    fn snapshot_owner(&self, owner: u32) -> Option<IndexedArrayHeader> {
+        self.owner(owner)
+    }
+
+    /// Read length from the admitted shadow without constructing an owner row.
+    fn snapshot_length(&self, owner: u32) -> Option<u32> {
+        self.snapshot_owner(owner).map(|header| header.length)
+    }
+
     fn item(&self, owner: u32, index: u32) -> Option<Slot>;
     fn items(&self, owner: u32) -> Vec<(u32, Slot)>;
     /// Canonical unchanged rows for a checkpoint holding the store's writer

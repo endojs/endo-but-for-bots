@@ -2130,6 +2130,11 @@ pub trait HeapStore {
         false
     }
 
+    /// Ordinary Array charge bound to the current proof generation.
+    fn array_owner_proof_charge(&self, _manifest: &StoreManifest) -> Result<u64, StoreError> {
+        Err(StoreError::Unsupported("indexed Array owner charge"))
+    }
+
     /// Read scalar metadata without fetching any elements or referenced objects.
     fn indexed_array_header(&self, _owner: u32) -> Result<Option<StoredArrayHeader>, StoreError> {
         Err(StoreError::Unsupported("indexed Array storage required"))

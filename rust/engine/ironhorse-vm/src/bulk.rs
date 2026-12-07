@@ -120,7 +120,7 @@ impl SideRefCounts {
         });
     }
 
-    fn add_pages(&mut self, pages: &[(u32, u32)]) {
+    pub(crate) fn add_pages(&mut self, pages: &[(u32, u32)]) {
         for &(page, count) in pages {
             let n = self.counts.entry(page).or_default();
             if let Some(total) = n.checked_add(count) {
@@ -280,9 +280,17 @@ impl ArrayData {
         source: std::rc::Rc<dyn crate::indexed_array::IndexedArraySource>,
         refs: &mut SideRefCounts,
     ) -> Self {
+        refs.add_pages(&header.refs_by_page);
+        Self::indexed_from_header(header, source)
+    }
+
+    /// Create a lazy row whose references are covered by the baseline aggregate.
+    pub(crate) fn indexed_from_header(
+        header: crate::indexed_array::IndexedArrayHeader,
+        source: std::rc::Rc<dyn crate::indexed_array::IndexedArraySource>,
+    ) -> Self {
         let length = header.length;
         let attributed = header.attributed_count;
-        refs.add_pages(&header.refs_by_page);
         Self {
             length,
             attributed,

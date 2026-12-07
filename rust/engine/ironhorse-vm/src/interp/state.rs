@@ -1728,7 +1728,7 @@ pub struct Interp {
     /// and `new Array` instance chains to it, so `arr.push`/`arr.join`/… (the
     /// native methods bound on it) resolve up the prototype chain.
     array_proto: crate::value::SlotIndex,
-    #[boot_new(Tracked::new(std::collections::HashMap::new(), snapshot_dirt.clone(), SnapshotSection::Arrays.mask()))]
+    #[boot_new(ArrayTable::new(snapshot_dirt.clone()))]
     #[gc_root(none)]
     #[quiescent(retained)]
     #[persist_refs(indexed)]
@@ -1746,7 +1746,7 @@ pub struct Interp {
     /// [`Self::error_data`]/[`Self::wrapper_data`]. Full GC traces item values
     /// from a live owner. Counted page edges retain them during partial GC;
     /// both sweep paths release those counts when their owner dies.
-    arrays: Tracked<std::collections::HashMap<crate::value::SlotIndex, ArrayData>>,
+    arrays: ArrayTable,
     #[boot_new(Tracked::new(
         std::collections::HashMap::new(),
         snapshot_dirt.clone(),
