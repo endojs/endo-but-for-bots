@@ -2557,3 +2557,27 @@ pub(crate) fn for_each_unicode_fold_mapping(mut visit: impl FnMut(i32, i32)) {
         visit_table(FOLD1, plane, &mut visit);
     }
 }
+
+/// One table row as `(code, count, operand, delta)`, the field order of a
+/// `txCharCase` initializer in the pin.
+#[cfg(feature = "parity")]
+pub type PinRow = (u16, u8, u8, u16);
+
+/// The three tables under their pin names (`gxCharCaseFold0`,
+/// `gxCharCaseFold1`, `gxCharCaseIgnore0`), for the transcription pin
+/// (`ironhorse-262/tests/regexp_charcase_pin.rs`), which compares them row by
+/// row with the initializers in `xsre.c`.
+#[cfg(feature = "parity")]
+pub fn tables_for_pin() -> [(&'static str, Vec<PinRow>); 3] {
+    fn rows(table: &[CharCase]) -> Vec<PinRow> {
+        table
+            .iter()
+            .map(|row| (row.code, row.count, row.operand, row.delta))
+            .collect()
+    }
+    [
+        ("gxCharCaseFold0", rows(FOLD0)),
+        ("gxCharCaseFold1", rows(FOLD1)),
+        ("gxCharCaseIgnore0", rows(IGNORE0)),
+    ]
+}

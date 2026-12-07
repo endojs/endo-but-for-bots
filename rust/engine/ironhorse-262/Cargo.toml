@@ -24,6 +24,11 @@ ironhorse-compile = { path = "../ironhorse-compile" }
 # (encoding_rs BOM detection) are off — test262 files are UTF-8.
 yaml-rust2 = { version = "0.11", default-features = false }
 
+[dev-dependencies]
+# The case-canonicalization pin (tests/regexp_charcase_pin.rs) reads the
+# regexp tables, which are exposed only behind `parity`.
+ironhorse-regexp = { path = "../ironhorse-regexp", features = ["parity"] }
+
 [[bin]]
 name = "compile-diff"
 path = "src/bin/compile_diff.rs"
