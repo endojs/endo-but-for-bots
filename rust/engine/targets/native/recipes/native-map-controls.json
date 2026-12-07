@@ -25,7 +25,8 @@
         "store::tests::resident_reference_selection_rejects_invalid_locators",
         "value::dirty_tests::point_slot_fault_isolates_reads_from_neighbor_records",
         "indexed_array::tests::sparse_reads_and_layout_gate_are_independent_of_other_owners",
-        "machine::tests::indexed_array_restore_respects_default_and_persisted_array_prototype"
+        "machine::tests::indexed_array_restore_respects_default_and_persisted_array_prototype",
+        "array_owner_proof::tests::keyed_owner_proofs_require_the_new_layout_and_distinguish_deleted_pages"
       ]
     },
     "IH-WAKE-ACCOUNTING-1": {
@@ -83,7 +84,8 @@
         "machine::tests::invalid_free_inventory_faults_keep_their_corruption_labels",
         "machine::tests::selective_free_inventory_streams_full_container_identically",
         "machine::extraction_counts::indexed_resume_reuses_admitted_array_section_length",
-        "machine::tests::attachment_membership_caches_exact_answers_with_bounded_fallback"
+        "machine::tests::attachment_membership_caches_exact_answers_with_bounded_fallback",
+        "array_owner_proof::tests::invalid_ordinary_array_charge_totals_fail_closed"
       ]
     },
     "IH-WAKE-QUIET-1": {
@@ -381,7 +383,8 @@
         "policy::a1_and_g2_refuse_crossed_programs_and_stores",
         "historical_converter_refuses_a_fresh_ordinary_store_without_writing",
         "historical_m4t1_checkpoint_requires_migration_before_attach",
-        "historical_ordinary_checkpoint_requires_migration_before_m4t1_conversion"
+        "historical_ordinary_checkpoint_requires_migration_before_m4t1_conversion",
+        "array_owner_proof::tests::keyed_owner_proofs_require_the_new_layout_and_distinguish_deleted_pages"
       ]
     },
     "IH-WAKE-RELEASE-1": {
@@ -3456,6 +3459,38 @@
       "manifest": "Cargo.toml",
       "package": "ironhorse-store-sqlite",
       "source": "rust/endo/ironhorse-store-sqlite/src/indexed_array.rs",
+      "suite": "ironhorse_store_sqlite",
+      "target_source": "rust/endo/ironhorse-store-sqlite/src/lib.rs"
+    },
+    "array_owner_proof::tests::keyed_owner_proofs_require_the_new_layout_and_distinguish_deleted_pages": {
+      "case": "array_owner_proof::tests::keyed_owner_proofs_require_the_new_layout_and_distinguish_deleted_pages",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "kind": "lib",
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/src/array_owner_proof.rs",
+      "suite": "ironhorse_store_sqlite",
+      "target_source": "rust/endo/ironhorse-store-sqlite/src/lib.rs"
+    },
+    "array_owner_proof::tests::invalid_ordinary_array_charge_totals_fail_closed": {
+      "case": "array_owner_proof::tests::invalid_ordinary_array_charge_totals_fail_closed",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "kind": "lib",
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/src/array_owner_proof.rs",
       "suite": "ironhorse_store_sqlite",
       "target_source": "rust/endo/ironhorse-store-sqlite/src/lib.rs"
     }
