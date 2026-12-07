@@ -24,14 +24,18 @@ Through Endo's [delivery adapter](../../../endo/src/ironhorse_delivery.rs), the
 [small native pilot](../../targets/native/evidence/m7/authorized-consumer.md) now runs
 A, refuses B on fuel, reconstructs A, retries B and reconciles publication.
 It also runs collection and a later finalizer input through the same child catalog.
-The [populated fulfillment witness](../../targets/native/evidence/m7/authorized-consumer-scale.md)
-also exercises both backends at 1,024 and 1,000,000 values with a selected guest object key.
-The two-entry pilot also exercises rejection of the retained await and FIFO jobs after
-a guest TypeError.
-Extending those paths to both populations and admitting explicit root throws remain open.
+The [populated witness](../../targets/native/evidence/m7/authorized-consumer-scale.md)
+exercises both backends at 1,024 and 1,000,000 values with a selected guest object key.
+Separate histories cover fulfillment and rejection of the retained await.
+The rejection history includes FIFO jobs that observe a write made before an uncaught
+guest TypeError, and private replay of the TypeError input.
+The [small explicit-throw witness](../../targets/native/evidence/m7/authorized-consumer.md#explicit-terminal-root-throw)
+qualifies the profile-6 trial through the same public adapter on a two-entry Map.
 The [physical-pruning witness](../../targets/native/evidence/m7/authorized-consumer-pruning.md)
 compares deferred and eager pruning through the public adapter at both populations.
 The populated fulfillment results agree through retry, publication, collection and the cold probe.
+Rejection after pruning, an explicit terminal root throw on populated and pruned
+histories, and process exits at the larger geometry remain open.
 The existing [ordinary delivery control](../../../endo/tests/native_aot_child_delivery.rs)
 records the refusal when an ordinary catalog attempts to enter a shared-child history.
 
@@ -97,7 +101,7 @@ The FIFO jobs observe the write made before the exception, and the publication c
 neither an exception record nor the effect following the failed call.
 That witness qualifies the delivery boundary for this admitted input.
 
-The distinct source `throw 93;` compiles as strict Script but current combined artifact
+The distinct source `throw 93;` compiles as strict Script but combined artifact
 profile 5 refuses its lowered code with `Malformed`.
 The same refusal occurs when the literal throw follows the write and FIFO job scheduling.
 The verifier recognizes the instruction width and admits a checked synthetic rethrow in
@@ -106,19 +110,23 @@ Its ordinary transfer refuses a general `THROW` instruction.
 The interpreter already implements the instruction, so this refusal occurs during artifact
 admission, before the adapter stages an input.
 
-The proposed first extension is a separately identified artifact admission profile for a
-reachable terminal throw in a trusted strict root with no active handler.
-Require one verified value operand, no pending linkage or control-flow joins, and validation
-of the complete compiler-emitted epilogue.
-Reject corrupted instruction boundaries, forged targets into the terminal sequence, missing
-operands, unexpected trailing instructions and mismatched source context or grants.
-Root authorization and mapped-child authority remain distinct.
+The [profile-6 trial](native-explicit-root-throw.md) admits a reachable terminal throw
+in a trusted strict root with one verified value, no active handler, no pending linkage
+or control-flow join, and the compiler's single-`RETURN` trailer.
+Its verifier reconstructs metadata from the complete code and refuses invalid boundaries,
+forged targets into the terminal sequence, missing operands and unexpected trailers.
+Exact root authorization checks the profile-specific source digest, entry and context.
+Mapped-child authority still requires a profile-5 catalog and its independent grants.
 
-A successor qualification must exercise the literal source through the normal offline compiler,
-verifier, trusted root authorization and public consumer.
-Compare warm and reopened execution, one-short refusal and replay, the prethrow write,
-the FIFO job payloads and the absence of an exception effect.
-Retain a pinned reader for existing profile-5 histories and keep the profile-5 literal refusal.
-Use fresh histories for the successor and test bidirectional profile mismatch before any writes.
-Any broader throw control flow, conversion or new guest charge requires its own qualification.
-This proposal enables no producer or runtime flag and claims no historical migration.
+The offline producer selects the trial explicitly with `--combined-root-throw`.
+In the public witness, the same compiler and artifact routines produce the profile-6 root
+for the unchanged consumer.
+Warm and reopened execution agree on one-short refusal and replay, the prethrow write,
+the FIFO job payloads and the absence of an exception record.
+Fresh histories for the two artifact selections refuse each other's persisted identities
+before writing.
+The historical-reader policy retains the matching executable for existing profile-5 histories.
+The envelope, VM throw implementation, guest charge schedule and allocator store format
+are shared with the existing paths.
+The remaining surface includes broader throw control flow, populated and pruned histories,
+and selection of a supported release tuple and historical compatibility policy.

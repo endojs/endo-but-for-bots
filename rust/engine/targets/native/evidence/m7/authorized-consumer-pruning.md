@@ -65,5 +65,9 @@ cargo test --offline --locked --manifest-path rust/endo/Cargo.toml -p endo \
 This comparison covers the populated fulfillment arm and two retired rows.
 The [lower-level pruning witness](live-staged-recovery.md#physical-pruning-while-the-million-entries-stay-live)
 and the [larger retirement witness](shared-child-pruning.md) exercise separate histories.
-Populated rejection and explicit root throws, named profile compatibility, and physical
-pager and device work remain open.
+Separate [populated rejection histories](authorized-consumer-scale.md#rejected-await-and-uncaught-guest-typeerror)
+cover the uncaught TypeError and rejection at both populations.
+The [small explicit-throw witness](authorized-consumer.md#explicit-terminal-root-throw)
+exercises profile 6 and checks refusal across the two history identities.
+Rejection and explicit root throw after physical pruning, named release profile
+compatibility, and physical pager and device work remain open.

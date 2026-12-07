@@ -47,12 +47,10 @@ The owned root and borrowed root are checked against the same raw, gross and one
 behavior. A mapped Script cannot become a trusted root by requesting ownership.
 The ordinary Program retains its thread-sharing traits.
 A changed child grant is rejected when reopening a history.
-The [populated fulfillment test](authorized-consumer-scale.md) exercises guest object keys
-at 1,024 and one million live values through the same adapter.
-The [consumer vector](../../../../spec/registries/native-authorized-child-consumer.md) also
-calls for explicit throw admission and execution on physically pruned histories.
-The [existing pruning comparison](live-staged-recovery.md) exercises the underlying engine
-and store directly.
+The [populated tests](authorized-consumer-scale.md) exercise fulfillment and rejection
+with guest object keys at 1,024 and one million live values through the same adapter.
+The [public-adapter pruning test](authorized-consumer-pruning.md) compares the populated
+fulfillment path with and without pruning two retired rows.
 
 ## Rejected await and an admitted uncaught exception
 
@@ -72,10 +70,55 @@ The guest probes confirmed the selected identity, cleared weak target and the ea
 Both stores reached frontier 10 with matching ordered occurrences, receipts, Map directory,
 allocator manifest fields other than pairing tokens and small-state hashes.
 
-A separate control retained the general literal `throw 93;` refusal during profile-5
-admission, both alone and in the original prethrow-write and FIFO-job source.
-The [admission proposal](../../../../spec/registries/native-authorized-child-consumer.md#explicit-root-throw-admission)
-records the distinction and remaining controls.
+## Explicit terminal root throw
+
+The [offline producer](../../../../ironhorse-runtime/src/bin/ih_aot_rooted_compile.rs)
+accepts `ih_aot_rooted_compile --combined-root-throw INPUT.utf16le OUTPUT.aot`
+for the profile-6 trial.
+Both `throw 93;` and the source with a prethrow write and FIFO jobs produced
+version-1 envelopes with profile ID 6.
+The same inputs returned `Malformed` under `--combined-driver` without creating an artifact.
+The existing option still produced a profile-5 artifact for an ordinary Script.
+The new option refused a throw with trailing guest statements without creating an artifact.
+The [VM controls](../../../../ironhorse-vm/tests/native_explicit_root_throw.rs)
+also checked operand count, instruction boundaries, footer bytes, active handlers,
+nested entries, metadata reconstruction, profile mismatch and missing root authority.
+The [admission packet](../../../../spec/registries/native-explicit-root-throw.md)
+records the frozen compiler output and refusal cases.
+
+The [public witness](../../../../../endo/tests/ironhorse_authorized_child_delivery/explicit_root_throw.rs)
+uses the same strict UTF-16 compiler and envelope routines.
+It verifies the new artifact within the shared cold budget and authorizes it as an owned
+root before handing it to the unchanged adapter.
+The remaining roots and mapped catalog use profile 5.
+The warm MemoryStore machine supplies reference receipts.
+SQLite reopens at the committed seed, refuses the explicit throw one whole unit short
+and replays the staged point input before retrying the throw.
+The later one-short reject also replays the throw at its original allowance and checks
+its receipt and staged output.
+
+| Input | Exact raw / whole fuel | One-short last settled raw |
+| --- | ---: | ---: |
+| Explicit root throw | 16,630,672 / 253 | 16,467,112 |
+| Rejected await | 21,323,808 / 325 | 21,160,248 |
+
+Both exact retries leave zero remaining fuel.
+At frontier 3, the group contains nine ordered records.
+The three throw jobs emit `[31, 73]`, `[32, 73]` and `[33, 73]`.
+The throw contributes no separate exception effect.
+At frontier 6, the resumed rejection reason is `[22]`, the selected child cell has
+advanced to 4 and the later root probe reads the earlier write of `[73]`.
+The warm and reopened histories agree on receipts, publication proofs, ordered occurrences
+and normalized store state.
+
+A separate fresh-history test in the same build checks both directions of the mismatch.
+Opening SQLite with the other Program's persisted profile produces a signature mismatch.
+Passing the wrong Program after opening SQLite with the correct store profile produces an
+unsupported-open-mode error at the adapter.
+Each refusal leaves the database file byte-for-byte intact.
+Reopening with the matching Program recovers the original publication.
+Historical builds still require their pinned executable because the source fingerprint
+forms part of the persisted profile.
 
 ## Admission and replay capacity
 
@@ -85,6 +128,12 @@ entry names against the existing 262,144-byte artifact ceiling.
 The adapter checks these limits even when the caller verified each root independently.
 An invalid seed or the wrong create route leaves the SQLite file without a publication
 schema. The wrong resume route leaves the existing database file byte-for-byte intact.
+Profile 6 uses the same artifact ceilings as profile 5, including 131,072 code bytes,
+32,768 symbol bytes, and 4,096 UTF-16 source units.
+The shared cold verification budget caps aggregate verification work at 1,048,576
+work units and per-verification scratch at 8,388,608 bytes.
+The delivery defaults allow 256 inputs, a 1 MiB journal, 4,096 output records,
+128 MiB of output bytes and 2,251,799,813,685,248 host recovery work units per group.
 
 A script calling the mapped child consumes 7,346,760 gross raw units of guest work.
 The measured replay reserve for that fixture is 485,242,359,611 host work units, including
@@ -105,5 +154,11 @@ RUST_MIN_STACK=33554432 cargo +1.91.1 test --locked --offline \
   --test ironhorse_authorized_child_delivery --test native_aot_child_delivery -- --nocapture
 RUST_MIN_STACK=33554432 cargo +1.91.1 test --locked --offline \
   --manifest-path rust/engine/Cargo.toml -p ironhorse-vm \
-  --features consensus,native-view-harden --test native_owned_root
+  --features consensus,native-view-harden --test native_owned_root \
+  --test native_explicit_root_throw
 ```
+
+The explicit throw evidence is limited to the small unpruned history and the compiler's
+single-`RETURN` trailer.
+Populated and physically pruned explicit throw histories, broader throw control flow
+and a supported release tuple remain separate qualification work.

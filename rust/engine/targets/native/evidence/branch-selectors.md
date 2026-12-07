@@ -73,7 +73,7 @@ fixtures together in the promotion commit. Add a row here when a new trial intro
 | Endo delivery adapter | `native-delivery` off in the default `ironhorse-engine` build | On also selects native U1 hardening | [Endo features](../../../../endo/Cargo.toml), [module export](../../../../endo/src/lib.rs), [delivery recipe](../recipes/native-delivery.json) |
 | Standalone delivery pricing | `Program::compile` selects `IH-M3-1` | `IH-M3-S1`, `IH-M3-T1`, `IH-M3-S1-T1-D1`, `IH-M3-S1-T1-D2` | [Catalog and resume identity](../../../../endo/src/ironhorse_delivery.rs), [VM dispatch](../../../ironhorse-vm/src/interp/delivery.rs), [build fingerprint](../../../../endo/build.rs), [reference receipts](../fixtures/native-combined-discovery/receipts.json) |
 | Persistent Map layout | Ordinary store open and ordinary Maps. Indexed publication requires explicit selection | Offline numeric trial or matching catalog/store pair. The `IH-M6G-1` and `IH-M6G-2` collection catalogs use the same physical formats with distinct profile digests. Both support the M6P1 SQLite format. The A1 allocator catalog uses its own matching store identity. | [Indexed profiles](#indexed-store-and-map-profiles), [store constructors](../../../../endo/ironhorse-store-sqlite/src/lib.rs), [million-entry and reopen controls](../recipes/native-map-controls.json) |
-| Compiler-free artifact | Existing execution path. Loader invoked explicitly | `IHAOT001`, version 1. Profile 1 accepts mapped context 1 and trusted context 2. Profiles 2 and 3 accept trusted context 2. | [Artifact definitions](../../../ironhorse-vm/src/aot.rs), [admission recipe](../recipes/native-aot-trial.json) |
+| Compiler-free artifact | Existing execution path. Loader invoked explicitly | `IHAOT001`, version 1. Profile 1 uses mapped context 1 or trusted context 2. Profile 2 uses trusted context 2. Profile 3 uses both contexts, profile 4 uses trusted context 2, and profile 5 uses both contexts. The profile-6 terminal-throw trial uses trusted context 2. | [Artifact definitions](../../../ironhorse-vm/src/aot.rs), [admission recipe](../recipes/native-aot-trial.json) |
 | Endo and SQLite transaction fault injection | `publication-test-hooks` off | On in the designated fault tests | [Endo features](../../../../endo/Cargo.toml), [SQLite features](../../../../endo/ironhorse-store-sqlite/Cargo.toml), [native harness](../workflow.py) |
 
 At `6c5fb8517`, `Program::authorized_child_allocator_collection` adds an opt-in catalog for
@@ -84,6 +84,13 @@ and store format. Existing source-based constructors still select their ordinary
 A prior source fingerprint requires its matching reader.
 The [small consumer qualification](m7/authorized-consumer.md) covers this constructor on
 MemoryStore and SQLite and the ordinary reader's refusal of a shared-child history.
+At `76eba9f66`, the same API accepts a root authorized by the profile-6 verifier.
+The artifact ID contributes to the Program digest and thus to the persisted profile digest
+alongside limits and the build's source fingerprint.
+Both trials use the `IH-M6A-1/authorized-child` catalog and M6A1 store.
+The history digest distinguishes the exact artifacts and configuration.
+The same-build check refused both cross-history opens before writes.
+[Profile-6 consumer evidence](m7/authorized-consumer.md#explicit-terminal-root-throw)
 
 At `4c7d807ef`, a verified leased allocator attachment shares up to 4,096 committed
 slot-membership answers while restoring the machine.
@@ -304,6 +311,19 @@ The `ih_aot_combined_restart` witness selects publication domain
 `IH-AOT-NATIVE-COMBINED-SQLITE-1` and requires the matching catalog and binding.
 Ordinary execution continues to use its existing compiler and checkpoint rules.
 [Async restart controls](m5/combined-restart.md)
+
+The explicit root throw trial uses `ih_aot_rooted_compile --combined-root-throw`.
+It emits an `IHAOT001` version-1 envelope with profile ID 6 and a source digest bound
+to trusted context 2.
+The profile-5 options still emit ID 5 and refuse an explicit general throw.
+The trial option changes only the offline artifact selection.
+The Endo consumer uses the existing explicit constructor and verified mapped catalog,
+and it creates a fresh history for the successor.
+There is no added Cargo feature, daemon or worker flag, runtime environment selector,
+or history conversion.
+The existing verifier and history readers retain their explicitly selected identities.
+[Compiler admission packet](../../../spec/registries/native-explicit-root-throw.md) ·
+[Offline producer](../../../ironhorse-runtime/src/bin/ih_aot_rooted_compile.rs)
 
 The same trial accepts `grouped` and `staged` fixture modes to publish a two-input
 group and to replay its prefix after a fuel refusal.
