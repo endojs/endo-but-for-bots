@@ -145,3 +145,34 @@ Recheck changes against the named requirements and retain complete integrated fi
 4. Leave portable artifact admission and combined continuation coverage to M5, the complete
    collector and cleanup protocol to M6, and release and browser evidence to M7.
    Do not promote fixture-only behavior to a release claim.
+
+## Additional M3 fault and price checks
+
+The initial consumer process test stopped outside publication.
+The independent store test interrupted the transaction with a separate caller.
+Repeat both boundaries during a real consumer publication and disposition.
+After all writes, pause the child on each side of the SQLite commit, observe raw rows
+from another connection, kill the child and compare the recovered state.
+Replay only an absent operation and check the next guest emission.
+Use an explicit test build for the interruption hook.
+Keep the ordinary build free of hooks.
+
+For R1 and R2, reject writes late enough that the batch has already changed inside
+the transaction and prove the complete prior tuple survives.
+Suppress a successful reply before it reaches the adapter.
+For the immediate successor require exactly the selected batch and proof for a
+nonempty publication and absence for an empty publication or disposed batch.
+A torn tuple leaves the attempt unresolved and prevents another input.
+Keep subsequent-head evidence separate from that immediate successor check.
+
+For P1, distinguish preflight rejection before any relinking or guest mutation
+from a rejection that may have changed the VM.
+A pure rejection leaves the previously reserved recovery work available.
+Exercise property-name exhaustion on the live prefix and publish that prefix.
+
+For E1 and C1, publish the view setup separately and run the same emitting entry
+on each history with a twelve-byte backing.
+Compare raw receipt differences from the empty view for 1, 2, 8 and 9 bytes.
+The expected differences are 16,392, 32,776, 131,080 and 147,472 raw units.
+Repeat nine bytes at another offset and verify the payload.
+A funded receipt supplies the common base and the one-short threshold only.
