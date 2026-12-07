@@ -811,6 +811,7 @@ MAP_CONTROL_SUITES = {
     },
     "indexed-array-unit": {
         "indexed_array::tests::fresh_array_owner_registration_batches_exact_slot_body_reads",
+        "indexed_array::tests::exact_slot_batch_preserves_scalar_order_repeats_and_missing_records",
         "indexed_array::tests::sparse_reads_and_layout_gate_are_independent_of_other_owners",
         "indexed_array::tests::discard_and_commit_keep_sparse_items_and_owner_summaries_atomic",
         "indexed_array::tests::canonical_delta_writes_only_changed_slot_records",
