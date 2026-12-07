@@ -19,13 +19,13 @@ of the vectors.
 
 An adapter seeds a fixture, evaluates a strict Script to completion, and returns the completion,
 remaining budget, charged fuel and phase-scoped operation counters.
-For SQLite it can publish, close, recover the published head in a new process and rerun a
-delivery with caller-supplied dispatch and receipt bounds.
+For SQLite it can explicitly checkpoint, close, restore the committed heap in a new
+process and rerun the input with caller-supplied dispatch and fuel limits.
 Report resource faults separately from assertion failures and report missing probes as holes.
 Use guest-visible assertions for state and a phase boundary around native hardening for host
 work counters.
 Report matched empty-delivery overhead and preserve the unadjusted receipts.
-Collect allocation, seed, publication and reopen observations independently.
+Collect allocation, seed, checkpoint and reopen observations independently.
 
 ## Fixtures and observations
 
@@ -62,12 +62,11 @@ Collect allocation, seed, publication and reopen observations independently.
   Compare a successful uninterrupted delivery against a successful fresh-process delivery
   from a distinct copy of the same closed seed.
   Require identical SEM observations and equal hardening fuel and WORK counters.
-  Use the successful whole-computron receipt as the exact host publication budget.
-  Execute at a receipt bound one whole computron below that budget and require a genuine fuel refusal, without an
-  advanced head or a persisted partial harden.
-  Verify from a fresh process that descendants can still be changed and aliases still work
-  at the old head.
-  Retry at the exact budget from the same authoritative seed and require one published
-  successor whose reopened state passes the SEM observations.
-  Use work counters or a staged observation outside published state to show the rollback
-  cases cover attempted partial ordinary traversal.
+  Use the successful whole-computron receipt as the exact input fuel allowance.
+  Execute with one whole computron less and require fuel exhaustion.
+  Discard the attempted live state and restore the committed seed in a fresh process.
+  Verify from a separate restore that descendants can still be changed and aliases still work.
+  Retry at the exact allowance from the restored seed.
+  Explicitly checkpoint one successor and confirm its reopened state passes the SEM observations.
+  Use work counters or a private observation from the failed attempt to confirm that it
+  reached partial ordinary traversal.

@@ -17,10 +17,10 @@ The operation returns guest completion and copied syscall records after reaching
 
 ## Requirements
 
-- **IH-NATIVE-INPUT-1** — Starting from matching logical state and policy on the same
-  release binary and platform, the same admitted input and fuel allowance produce the same
-  guest observations, completion, receipt and syscall records in the absence of operational
-  interruption.
+- **IH-NATIVE-INPUT-1** — Starting twice from the same compatible admitted VM seed on
+  the same release binary and platform, with the same profile, policy, limits and linked
+  input, require matching completion, receipt, syscall records and the guest observations
+  specified by the native vectors when both runs complete without operational interruption.
   Run synchronous calls within the same input and drain runnable Promise jobs in queue order,
   including jobs enqueued during the drain.
   Quiescence requires no active execution or runnable jobs and allows unresolved promises.

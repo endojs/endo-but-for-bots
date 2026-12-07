@@ -3,27 +3,28 @@ id: native-uint8array-harden-resume
 kind: behaviour
 target: rust
 prefix: IH-U8H
-depends: [native-uint8array-harden]
+depends: [native-uint8array-harden, native-checkpoint-primitives]
 ---
 
 # Resume native Uint8Array hardening from SQLite
 
 ## Contract
 
-A consumer publishes a seed containing the view, shared buffer and guest graph to a native
-SQLite store and closes it.
-A fresh process reopens the seed and executes the same strict Script as the uninterrupted
+The caller explicitly checkpoints a seed containing the view, shared buffer and guest
+graph to a native SQLite store and closes it.
+A fresh process restores that seed and executes the same strict Script as the uninterrupted
 control.
-The consumer controls publication, and only a successful delivery may advance the head.
+After a fuel abort, the caller discards the attempted live state and explicitly restores
+the durable seed.
 
 ## Requirements
 
 - **IH-U8H-RESUME-1** — From a reopened seed, hardening must give the same guest observations,
   fuel and bounded work as the uninterrupted control.
-  Set the receipt budget one whole computron below the successful receipt and require
-  exhaustion with the
-  authoritative seed head, guest state and publication unchanged.
-  An exact-budget retry from that seed must succeed and publish one successor.
+  Set the fuel allowance one whole computron below the successful receipt and require
+  exhaustion while the durable store still holds the seed and its original guest state.
+  An exact-budget retry from the restored seed must succeed.
+  The caller explicitly checkpoints the successful retry as one successor.
   In another fresh process, reopening that successor must preserve the guest observations,
   including byte aliases, identity relationships and frozen ordinary descendants.
 

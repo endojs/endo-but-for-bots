@@ -38,7 +38,7 @@ specify the concrete pilot cases.
   Measure name-table additions attributable to indexed keys and scratch allocation alongside
   key and byte operation counters.
   Increasing the ordinary graph must increase charged traversal work.
-  Allocation, fixture population, publication and reopening are outside the measured phase.
+  Allocation, fixture population, checkpoints and reopening are outside the measured phase.
 
 ## Vectors
 
