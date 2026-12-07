@@ -463,6 +463,13 @@ pub(crate) fn patch_slot_pages(
     next_count: u32,
     diagnostics: TrialDiagnostics<'_>,
 ) -> Result<(), StoreError> {
+    // A live slot arena reuses freed slots and only grows its high-water mark.
+    // Full-page batches keep their existing geometry rules.
+    if next_count < previous_count {
+        return Err(StoreError::Unsupported(
+            "indexed slot page patch shrinks the arena",
+        ));
+    }
     for changes in slots.chunk_by(|a, b| a.index / SLOTS_PER_PAGE == b.index / SLOTS_PER_PAGE) {
         let page = changes[0].index / SLOTS_PER_PAGE;
         if pages.binary_search(&page).is_err() {
@@ -470,15 +477,13 @@ pub(crate) fn patch_slot_pages(
         }
         let old_bytes = slot_page_len(previous_count, page) * SLOT_RECORD_BYTES;
         let new_bytes = slot_page_len(next_count, page) * SLOT_RECORD_BYTES;
-        if old_bytes != new_bytes {
-            let sql = if old_bytes < new_bytes {
-                "UPDATE slot_pages SET bytes = CAST(bytes || zeroblob(?3 - ?2) AS BLOB)
-                 WHERE page = ?1 AND length(bytes) = ?2"
-            } else {
-                "UPDATE slot_pages SET bytes = substr(bytes, 1, ?3)
-                 WHERE page = ?1 AND length(bytes) = ?2"
-            };
-            let mut resize = tx.prepare_cached(sql).map_err(sql_err)?;
+        if old_bytes < new_bytes {
+            let mut resize = tx
+                .prepare_cached(
+                    "UPDATE slot_pages SET bytes = CAST(bytes || zeroblob(?3 - ?2) AS BLOB)
+                     WHERE page = ?1 AND length(bytes) = ?2",
+                )
+                .map_err(sql_err)?;
             let rows = resize
                 .execute(params![page, old_bytes, new_bytes])
                 .map_err(sql_err)?;

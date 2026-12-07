@@ -405,7 +405,7 @@ fn exclusive_owner_publishes_map_and_outbox_then_reopens_the_same_tuple() {
 #[cfg(feature = "publication-test-hooks")]
 mod sparse_slot_pages {
     use super::*;
-    use ironhorse_snapshot::store::{derive_page_edges, slot_page_count};
+    use ironhorse_snapshot::store::{derive_page_edges, slot_page_count, MemoryStore};
     use ironhorse_snapshot::{decode_slots, SLOTS_PER_PAGE, SLOT_RECORD_BYTES};
     use ironhorse_store_sqlite::set_publication_test_hook;
 
@@ -472,6 +472,44 @@ mod sparse_slot_pages {
             "test needs a partial tail"
         );
         let signature = indexed_publication_signature(PROFILE);
+
+        let mut full_pages = MemoryStore::new();
+        let mut reference = begin_publication_store_session(
+            seed_vm(SEED),
+            &signature,
+            &mut full_pages,
+            PROFILE,
+            b"seed",
+        )
+        .map_err(|(_, error)| error)
+        .unwrap();
+        assert!(!full_pages.supports_slot_records());
+        assert_eq!(full_pages.manifest().unwrap().slot_count, before.slot_count);
+        for (page, expected) in original.iter().enumerate() {
+            assert_eq!(full_pages.read_slot_page(page as u32).unwrap(), *expected);
+        }
+        let reference_head = full_pages.read_publication_metadata(PROFILE).unwrap().head;
+        run(&mut reference, UPDATE, "140");
+        reference.set_cranks(1);
+        checkpoint_publication_to_store(
+            &mut reference,
+            &signature,
+            &mut full_pages,
+            &PublicationRequest {
+                expected: reference_head,
+                profile: PROFILE,
+                id: [2; 16],
+                input_count: 1,
+                input_digest: [15; 32],
+                effects: vec![Effect {
+                    tag: 7,
+                    bytes: vec![140],
+                }],
+                transaction: b"sparse growth".to_vec(),
+            },
+        )
+        .unwrap();
+        let reference_count = full_pages.manifest().unwrap().slot_count;
 
         for (attempt, fault, result) in [
             (
@@ -553,6 +591,14 @@ mod sparse_slot_pages {
                     SLOTS_PER_PAGE as usize * SLOT_RECORD_BYTES
                 );
                 assert!(pages.len() > original.len());
+                assert_eq!(manifest.slot_count, reference_count);
+                for (page, candidate) in pages.iter().enumerate() {
+                    assert_eq!(
+                        full_pages.read_slot_page(page as u32).unwrap(),
+                        *candidate,
+                        "page {page}"
+                    );
+                }
                 assert_eq!(snapshot.frontier, 1);
                 assert_eq!(snapshot.transaction, b"sparse growth");
                 assert_eq!(snapshot.pending[0].effects, request.effects);

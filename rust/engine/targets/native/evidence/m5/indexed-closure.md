@@ -127,8 +127,11 @@ The transaction reads only the old canonical records it replaces to verify their
 projections against the matched baseline.
 Fixed-size pages use incremental BLOB writes, and newly allocated pages are written
 as complete canonical rows.
-When a retained tail grows or shrinks, SQLite may relocate or copy the canonical
-BLOB internally while resizing it, without transferring that body to Rust.
+When a retained tail grows, SQLite may relocate or copy the canonical BLOB internally
+while resizing it, without transferring that body to Rust.
+A live slot arena reuses freed slots and never decreases its high-water mark.
+The sparse SQLite commit rejects slot-count shrink while ordinary full-page batches
+retain their existing shrink behavior.
 The store schema and canonical page encoding are unchanged.
 The counters cover logical column transfer after open, and do not measure the resize's
 SQLite-internal copy, physical pager or WAL traffic.
@@ -137,6 +140,8 @@ The non-Array indexed-publication control grows a partial tail across a page bou
 injects failures on either side of commit and reopens after each.
 It compares every canonical slot byte with the independently persisted record table
 and re-derives each page summary from the canonical bytes.
+A deterministic full-page MemoryStore replay supplies the expected canonical pages
+before publication and after the successful SQLite commit.
 The precommit arm recovers exactly the original manifest and pages and the postcommit
 arm recovers the advanced manifest, frontier and effect batch under the replacement ID.
 
