@@ -29,7 +29,8 @@
         "array_owner_proof::tests::keyed_owner_proofs_require_the_new_layout_and_distinguish_deleted_pages",
         "interp::array_table::tests::cold_array_lookup_caches_absence_without_marking_dirt_and_reuse_shadows_the_base",
         "array_owner_proof::tests::sparse_array_successor_preserves_every_canonical_row_across_restarts",
-        "array_owner_proof::tests::cold_array_sole_edge_survives_collection_until_the_item_is_removed"
+        "array_owner_proof::tests::cold_array_sole_edge_survives_collection_until_the_item_is_removed",
+        "array_owner_proof::tests::ordinary_edit_preserves_unrelated_arguments_across_rollback_and_reopen"
       ]
     },
     "IH-WAKE-ACCOUNTING-1": {
@@ -92,7 +93,8 @@
         "array_owner_proof::tests::reopened_proof_tracks_canonical_charge_and_owner_reuse",
         "array_owner_proof::tests::sparse_array_successor_preserves_every_canonical_row_across_restarts",
         "array_owner_proof::tests::cold_array_sole_edge_survives_collection_until_the_item_is_removed",
-        "array_owner_proof::tests::keyed_owner_proofs_require_the_new_layout_and_distinguish_deleted_pages"
+        "array_owner_proof::tests::keyed_owner_proofs_require_the_new_layout_and_distinguish_deleted_pages",
+        "array_owner_proof::tests::ordinary_edit_preserves_unrelated_arguments_across_rollback_and_reopen"
       ]
     },
     "IH-WAKE-QUIET-1": {
@@ -3567,6 +3569,22 @@
     },
     "array_owner_proof::tests::sparse_array_successor_preserves_every_canonical_row_across_restarts": {
       "case": "array_owner_proof::tests::sparse_array_successor_preserves_every_canonical_row_across_restarts",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "kind": "lib",
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/src/array_owner_proof.rs",
+      "suite": "ironhorse_store_sqlite",
+      "target_source": "rust/endo/ironhorse-store-sqlite/src/lib.rs"
+    },
+    "array_owner_proof::tests::ordinary_edit_preserves_unrelated_arguments_across_rollback_and_reopen": {
+      "case": "array_owner_proof::tests::ordinary_edit_preserves_unrelated_arguments_across_rollback_and_reopen",
       "features": [
         "ironhorse-vm/consensus"
       ],

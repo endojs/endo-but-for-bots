@@ -15,6 +15,25 @@ Use the [specification](spec/nodes/native-uint8array-harden.md) for the pilot co
 [upstream-lifecycle]: https://github.com/endojs/endo-but-for-bots/blob/372e6adc087e4ca66700caa6380001a5b6cffc73/rust/endo/ironhorse-store-sqlite/tests/engine_lifecycle.rs
 [plan]: https://github.com/endojs/endo-but-for-bots/blob/43958514e62f8bb16cd5cbc5ce27d8340d445b54/rust/engine-trials/ROADMAP.md
 
+## Sparse Array checkpoint branch
+
+This branch holds the M4 native Array trial separately from the core M3 delivery work.
+SQLite stores the new layout under the existing `IH-M4AP-3/` signature.
+The native fixture compared a selected ordinary Array edit with full canonical export
+at 1,024 and 40,256 Map entries.
+Both edits wrote one item and zero full Array frames.
+Two subsequent repairs avoid visiting 2 or 64 unrelated Arguments objects and let
+guest object spread followed by an Array edit publish and reopen.
+The full snapshot audit still checks all retained Array values.
+The incremental audit checks locally changed values and preserves the refusal for a
+retained execution-only callable.
+
+The trial still loads metadata proportional to the number of reference target pages at
+wake, and mutation can load the entire selected Array.
+The million-entry direct-fill Map has a small Array inventory.
+It provides a separate control from the 40,256-entry Array-filled test.
+See the [scale measurements and remaining work](targets/native/evidence/m4/array-owner-proof.md).
+
 ## Progress
 
 | Step | State | Exit condition |

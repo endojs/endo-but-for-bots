@@ -102,7 +102,6 @@
     "rust/engine/ironhorse-vm/src/interp/natives/uri.rs": "5f6dcb3bf230b3b94d58d9b9f50270d81a3a8849",
     "rust/engine/ironhorse-vm/src/interp/numeric.rs": "4ffb02fbb3a0c21961c95f3ac79addefbe2a2a8f",
     "rust/engine/ironhorse-vm/src/interp/render.rs": "736d45af03e62b6bcc45d6738bb16da18a66a508",
-    "rust/engine/ironhorse-vm/src/interp/reused_boot_native_tests.rs": "c90dcfa95e994044f1a1d90677ee6a9ae8673ffe",
     "rust/engine/ironhorse-vm/src/interp/strings.rs": "e7b2bd8746335bea1a7db5a74302f528554cf426",
     "rust/engine/ironhorse-vm/src/interp/symbol_keys.rs": "d0dfb2eb6b6fc0d66f94e445b97c611ef5488d5c",
     "rust/engine/ironhorse-vm/src/interp/temporal.rs": "7e5a1fb93805a9381f170510f8e16791994ae500",
@@ -2292,6 +2291,14 @@
         "IH-MAP-PUBLISH-1",
         "IH-MAP-TRACE-1",
         "IH-PUB-ATOMIC-1"
+      ]
+    },
+    "rust/engine/ironhorse-vm/src/interp/reused_boot_native_tests.rs": {
+      "baseline_blob": "c90dcfa95e994044f1a1d90677ee6a9ae8673ffe",
+      "owner": "ironhorse-vm",
+      "requirements": [
+        "IH-MAP-PUBLISH-1",
+        "IH-WAKE-ACCOUNTING-1"
       ]
     }
   },
