@@ -809,6 +809,10 @@ MAP_CONTROL_SUITES = {
         "publication::indexed_tests::indexed_bootstrap_stamp_and_seed_cross_commit_together",
         "publication::indexed_tests::mutable_reattachment_refreshes_geometry_after_an_uncertain_commit",
     },
+    "array-owner-proof-unit": {
+        "array_owner_proof::tests::keyed_owner_proofs_require_the_new_layout_and_distinguish_deleted_pages",
+        "array_owner_proof::tests::invalid_ordinary_array_charge_totals_fail_closed",
+    },
     "indexed-array-unit": {
         "indexed_array::tests::fresh_array_owner_registration_batches_exact_slot_body_reads",
         "indexed_array::tests::exact_slot_batch_preserves_scalar_order_repeats_and_missing_records",
@@ -1378,11 +1382,12 @@ def audit_map_control(name, witness):
         }
         if name != GUEST_ROOT_SMALL:
             expected.update(ignored=True, release=True)
-    elif suite in ("publication-unit", "mutable-unit", "indexed-array-unit"):
+    elif suite in ("publication-unit", "mutable-unit", "indexed-array-unit", "array-owner-proof-unit"):
         module = {
             "publication-unit": "publication",
             "mutable-unit": "mutable_map",
             "indexed-array-unit": "indexed_array",
+            "array-owner-proof-unit": "array_owner_proof",
         }[suite]
         expected = {
             "case": name, "features": ["ironhorse-vm/consensus"], "kind": "lib",
