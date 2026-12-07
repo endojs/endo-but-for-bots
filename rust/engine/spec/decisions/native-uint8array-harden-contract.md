@@ -21,18 +21,31 @@ publication authority.
 The pinned JavaScript and Hardened JavaScript sources provide the typed-array and hardening
 background.
 
-## Experimental meter schedule
+## Meter release and persistence
 
-The default build keeps `ironhorse-meter-10` and its existing admission and charging
-policy.
-The opt-in Cargo feature `ironhorse-vm/native-view-harden` forwards to the meter crate
-and selects the experimental `ironhorse-meter-U1` schedule.
-The meter crate owns the flag used for both native view admission and the persisted
-schedule name, so a unified Cargo feature graph selects one policy and identity.
-The experimental schedule preserves the existing cost weights and changes where the
-fixed Uint8Array hardening walk charges work.
-Container and store schemas stay as they are, and each build refuses stored machine
-state carrying the other schedule name even though the weight digests match.
+The engine uses the pinned `ironhorse-meter-U1` release for native view admission and
+execution charges.
+It preserves the meter-10 cost weights and charges the fixed Uint8Array hardening walk
+for the ordinary property graph.
+The heap container and paged-store schema numbers still describe the same encodings.
+Restore checks the meter release name and weights independently of those schema numbers.
+
+| Stored state | Reader |
+| --- | --- |
+| Ordinary U1 snapshot or paged heap | Current engine with matching format, boot and host identity |
+| Ordinary meter-10 snapshot or paged heap | Historical meter-10 executable |
+| Native delivery history | Executable and program with the exact recorded publication profile |
+
+The combined delivery policy has a separate publication profile.
+It binds the meter release and a conservative source fingerprint along with the program,
+boot policy, store version and delivery settings.
+Promoting U1 changes the source fingerprint, so previous native delivery histories still
+need the corresponding historical executable.
+An incompatible restore must fail before guest execution or durable writes.
+
+Cargo can omit the engine for an XS-only build.
+The former native feature names are retained as build aliases for existing commands.
+They select no alternate guest behavior, charge or release.
 
 ## Alternatives
 

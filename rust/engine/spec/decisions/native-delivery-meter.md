@@ -13,10 +13,11 @@ sources: [ironhorse-baseline]
 Use the [experimental accounting contract](../nodes/native-delivery-accounting.md).
 Keep the existing raw unit and whole receipt convention, moving the receipt boundary to
 the entire delivery.
-U1 includes the native byte-view hardening pilot.
+The engine uses the pinned U1 schedule for native byte-view hardening.
 Its schedule identity differs from meter 10 even where the weights agree.
-Give the combined delivery policy its own identity so legacy and standalone U1 programs
-keep their existing charges and snapshot readers.
+Give the combined delivery policy its own persisted publication identity.
+Standalone U1 heaps use the ordinary U1 compatibility checks.
+Meter-10 heaps and retired publication profiles require their matching historical reader.
 
 The initial copy price reuses one built-in work step per byte and a logical chunk charge.
 The pinned weights in `ironhorse-meter/src/lib.rs` are 16,384 raw units for a built-in step,
