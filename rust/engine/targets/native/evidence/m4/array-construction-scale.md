@@ -34,9 +34,10 @@ The fixture checked Map keys 1 and 2 and their referents in the committed databa
 including the cold object's `unrelated` value of 99.
 The measured process fetched one selected closure record and zero cold owner, cold
 property, filler owner or filler property records.
-A slot page containing the cold object transferred during publication.
-The number of filler objects whose owner or property overlapped a transferred page was
-0, 59 and 138, respectively.
+Before sparse slot publication, a transferred page overlapped 0, 59 and 138 filler
+objects at the three sizes.
+With sparse publication the same test observed zero full slot pages and zero filler
+objects transferred through those pages at every size.
 The fixture reads the canonical inventory before delivery and checks the committed cold
 property afterward using its own read-only SQLite connections.
 

@@ -253,9 +253,9 @@ def run_fill(directory, producer, consumer, array_fill, *, projection=False, siz
     if check_scale:
         assert closure["logical"](rows) == POINT
         assert point_io == (1, 1, 1, 0, 0, 0, 107), point_io
-        assert (point["selected_records"], point["cold_records"], point["cold_pages"]) == (1, 0, 1)
+        assert (point["selected_records"], point["cold_records"], point["cold_pages"]) == (1, 0, 0)
         assert set(array_refs) == owners and all(len(hits) == 1 for hits in array_refs.values())
-        assert reads[:2] == (0, 0)
+        assert reads == (0, 0, 0)
         closure["read_durable_points"](database, size, [rows[0]["effects"]], point, scalar_fill=False)
         with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
             record, = conn.execute(
@@ -318,7 +318,7 @@ def main():
     assert all(len(refs) == 1 and refs[0][1] == 1 for refs in a[2].values())
     assert a_setup["cold_records"] == a_point["cold_records"] == 1
     assert b_setup["cold_records"] == b_point["cold_records"] == 0
-    assert a_point["cold_pages"] == b_point["cold_pages"] == 1
+    assert a_point["cold_pages"] == b_point["cold_pages"] == 0
     assert a_point["selected_records"] == b_point["selected_records"] == 1
     assert a_logical == b_logical
     print(f"pair-arrays references={a[2]} point={a_point}")
@@ -327,11 +327,11 @@ def main():
     assert direct_fill[0] == array_fill[0]
     assert array_fill[1] - direct_fill[1] == 128
     assert array_fill[2] - direct_fill[2] == 1150
-    assert direct_fill[3:] == (0, (0, 0, 126))
-    assert array_fill[3:] == (1022, (1022, 0, 59))
+    assert direct_fill[3:] == (0, (0, 0, 0))
+    assert array_fill[3:] == (1022, (1022, 0, 0))
     assert projected[0] == array_fill[0] and projected[1] == array_fill[1]
     assert projected[3] == 1022
-    assert projected[4][:2] == (0, 0), projected
+    assert projected[4] == (0, 0, 0), projected
 
 
 if __name__ == "__main__":

@@ -107,7 +107,8 @@ Its one-short attempt settles 16,467,112 raw units, replays the prefix's single
 | 1,000,000 | 15,627 | 15,630 | 15,634 | 196,835,278,848 / 3,003,468 |
 
 Both probe receipts cost 28,550,089 raw units and 435 whole fuel.
-Each cold probe reads one indexed key and one Map row, 3,437 full slot records,
+Before sparse slot publication, each cold probe read one indexed key and one Map row,
+3,437 full slot records,
 and four chunk extents.
 The compact runs read two slot pages and 302 slot projections after TypeError
 or 300 after terminal throw.
@@ -126,3 +127,10 @@ cargo +1.91.1 test --offline --locked --manifest-path rust/endo/Cargo.toml -p en
   scale::physical::public_pruning_preserves_million_root_throw_rejection \
   -- --exact --ignored --nocapture
 ```
+
+At revision `681f56579`, the native release tests at one million entries observed one
+key read, one Map row, four chunk extents and zero full slot pages for the final
+probe with pruning performed or deferred.
+The fulfillment history read 3,474 exact slot records.
+Both rejection histories read 3,477.
+SQLite reported zero full-scan steps for these probes.
