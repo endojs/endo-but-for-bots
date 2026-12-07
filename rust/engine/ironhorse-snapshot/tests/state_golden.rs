@@ -7,17 +7,25 @@ use ironhorse_snapshot::{
         MachineSnapshot, MachineSnapshotError,
     },
     sha256::hex_sha256,
-    store::{root_hash, CommitToken, HeapStore, MemoryStore},
-    Signature,
+    store::{image_to_batch_unchecked, root_hash, CommitToken, HeapStore, MemoryStore, StoreError},
+    Signature, SnapshotError,
 };
-use ironhorse_vm::{parse_symbols, Interp};
+use ironhorse_vm::{parse_symbols, Interp, COST_TABLE_VERSION, MATH_PROVIDER};
 use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
 
 fn corpus() -> &'static str {
-    if ironhorse_vm::MATH_PROVIDER == "platform" {
+    if MATH_PROVIDER == "platform" {
         include_str!("fixtures/state_golden.tsv")
     } else {
         include_str!("fixtures/state_golden_libm.tsv")
+    }
+}
+
+fn experimental_digests() -> &'static str {
+    if MATH_PROVIDER == "platform" {
+        include_str!("fixtures/state_golden_meter_u1.tsv")
+    } else {
+        include_str!("fixtures/state_golden_meter_u1_libm.tsv")
     }
 }
 
@@ -60,6 +68,7 @@ enum Marker {
 fn marker_bytes(machine: &Interp, sig: &Signature, marker: Marker) -> String {
     let mut image = machine.snapshot_image(sig).unwrap().into_image();
     image.signature = platform_signature(sig);
+    image.meter.cost_table_version = "ironhorse-meter-10".into();
     match marker {
         Marker::Format19 => image.version.format_version = 19,
         Marker::Format20 => image.version.format_version = 20,
@@ -130,9 +139,17 @@ fn assert_control_costs(label: &str, current: (&str, &str), control: (&str, &str
 
 #[test]
 fn carried_state_has_frozen_bytes_manifests_costs_and_continuations() {
-    assert_eq!(ironhorse_vm::COST_TABLE_VERSION, "ironhorse-meter-10");
     let corpus = corpus();
     assert!(corpus.starts_with("# ironhorse-meter-10 "));
+    let mut digest_rows = match COST_TABLE_VERSION {
+        "ironhorse-meter-10" => None,
+        "ironhorse-meter-U1" => {
+            let digests = experimental_digests();
+            assert!(digests.starts_with("# ironhorse-meter-U1 "));
+            Some(digests.lines().skip(1))
+        }
+        release => panic!("no carried-state golden for {release}"),
+    };
     let format_21_corpus = include_str!("fixtures/state_golden_format_21.tsv");
     let format_20_corpus = include_str!("fixtures/state_golden_format_20.tsv");
     let format_19_corpus = include_str!("fixtures/state_golden_format_19.tsv");
@@ -145,6 +162,16 @@ fn carried_state_has_frozen_bytes_manifests_costs_and_continuations() {
         let f: Vec<_> = line.split('\t').collect();
         assert_eq!(f.len(), 10);
         let label = f[0];
+        // The meter schedule is in the container's METR atom and the store's
+        // small state. The programs, receipts and manifest pins are shared.
+        let (initial_digest, final_digest) = if let Some(rows) = digest_rows.as_mut() {
+            let row: Vec<_> = rows.next().unwrap().split('\t').collect();
+            assert_eq!(row.len(), 3);
+            assert_eq!(row[0], label);
+            (row[1], row[2])
+        } else {
+            (f[5], f[9])
+        };
         let format_16: Vec<_> = format_16_corpus
             .lines()
             .skip(1)
@@ -199,7 +226,7 @@ fn carried_state_has_frozen_bytes_manifests_costs_and_continuations() {
             let bytes = machine.write_snapshot(&sig).unwrap();
             assert_eq!(
                 hex_sha256(&bytes),
-                f[5],
+                initial_digest,
                 "{label} repeat {repeat}: initial bytes"
             );
             assert_eq!(
@@ -218,7 +245,7 @@ fn carried_state_has_frozen_bytes_manifests_costs_and_continuations() {
             );
             assert_eq!(
                 root_hash(&*store.borrow()).unwrap(),
-                f[5],
+                initial_digest,
                 "{label}: the store exports the initial bytes"
             );
             let blob = from_snapshot_bytes(&bytes, &sig).unwrap();
@@ -236,7 +263,7 @@ fn carried_state_has_frozen_bytes_manifests_costs_and_continuations() {
                 if path != "lazy" {
                     assert_eq!(
                         hex_sha256(&machine.write_snapshot(&sig).unwrap()),
-                        f[5],
+                        initial_digest,
                         "{label}/{path}: restore bytes"
                     );
                 }
@@ -259,13 +286,56 @@ fn carried_state_has_frozen_bytes_manifests_costs_and_continuations() {
                 assert_format_16_bytes(&machine, &sig, control[4]);
                 assert_eq!(
                     hex_sha256(&machine.write_snapshot(&sig).unwrap()),
-                    f[9],
+                    final_digest,
                     "{label}/{path}: final bytes"
                 );
             }
         }
     }
     assert_eq!(labels.len(), 16);
+    assert!(digest_rows.is_none_or(|mut rows| rows.next().is_none()));
+}
+
+#[test]
+fn other_meter_schedule_refuses_container_and_resident_store() {
+    let other = match COST_TABLE_VERSION {
+        "ironhorse-meter-10" => "ironhorse-meter-U1",
+        "ironhorse-meter-U1" => "ironhorse-meter-10",
+        release => panic!("no counterpart schedule for {release}"),
+    };
+    let sig = Signature::new("meter-schedule-compatibility");
+    let machine = fresh("var value = 1; value");
+    let mut image = machine.snapshot_image(&sig).unwrap().into_image();
+    assert_eq!(image.meter.cost_table_version, COST_TABLE_VERSION);
+    // Change only the schedule name. The weight digest and boot identity
+    // still match, as they would for the other schedule of this same build.
+    image.meter.cost_table_version = other.into();
+    let bytes = ironhorse_snapshot::image::write_machine_unchecked(&image);
+    assert!(matches!(
+        from_snapshot_bytes(&bytes, &sig),
+        Err(SnapshotError::CostTableMismatch { expected, found })
+            if expected == COST_TABLE_VERSION && found == other
+    ));
+
+    let mut store = MemoryStore::new();
+    begin_store_session(machine, &sig, &mut store)
+        .map_err(|(_, e)| e)
+        .unwrap();
+    let manifest = store.manifest().unwrap();
+    let foreign = image_to_batch_unchecked(&image, manifest.epoch, manifest.token);
+    store
+        .replace_for_migration(&manifest, &manifest, &foreign.small)
+        .unwrap();
+    assert!(matches!(
+        resume_from_store(&store, &sig),
+        Err(StoreError::Snapshot(SnapshotError::CostTableMismatch { expected, found }))
+            if expected == COST_TABLE_VERSION && found == other
+    ));
+    assert!(matches!(
+        resume_from_store_lazy(Rc::new(RefCell::new(store)), &sig),
+        Err(StoreError::Snapshot(SnapshotError::CostTableMismatch { expected, found }))
+            if expected == COST_TABLE_VERSION && found == other
+    ));
 }
 
 /// Both async shapes that once refused a snapshot now write one, and what
@@ -374,6 +444,10 @@ impl Table {
 #[test]
 #[ignore = "regenerates persisted identities after a reviewed format/schema/boot change"]
 fn regenerate_persistence_identities() {
+    assert_eq!(
+        COST_TABLE_VERSION, "ironhorse-meter-10",
+        "legacy fixtures are regenerated under their own schedule"
+    );
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let sig = Signature::new("w4-determinism-corpus");
     let main_name = if ironhorse_vm::MATH_PROVIDER == "platform" {
@@ -463,6 +537,54 @@ fn regenerate_persistence_identities() {
         .unwrap();
     }
     println!("fixtures written under {} — commit them", dir.display());
+}
+
+/// Capture alternate container identities using the existing program, cost and
+/// manifest pins. Use both Math providers to populate their separate overlays.
+#[test]
+#[ignore = "regenerates the experimental schedule's carried-state digest overlay"]
+fn regenerate_experimental_digests() {
+    use std::fmt::Write;
+
+    assert_eq!(COST_TABLE_VERSION, "ironhorse-meter-U1");
+    let sig = Signature::new("w4-determinism-corpus");
+    let mut digest_rows =
+        String::from("# ironhorse-meter-U1 initial and final container digests\n");
+    for line in corpus().lines().skip(1) {
+        let f: Vec<_> = line.split('\t').collect();
+        let machine = fresh(f[1]);
+        assert_eq!(
+            machine.meter_index(),
+            f[7].parse::<u64>().unwrap(),
+            "{}",
+            f[0]
+        );
+        let initial_digest = hex_sha256(&machine.write_snapshot(&sig).unwrap());
+        let mut store = MemoryStore::new();
+        let session = begin_store_session(machine, &sig, &mut store)
+            .map_err(|(_, e)| e)
+            .unwrap();
+        assert_eq!(manifest_digest(&store), f[6], "{}", f[0]);
+        assert_eq!(root_hash(&store).unwrap(), initial_digest, "{}", f[0]);
+        let mut machine = session.into_machine();
+        crank(&mut machine, f[2]);
+        assert_eq!(crank(&mut machine, f[3]), f[4], "{}", f[0]);
+        assert_eq!(
+            machine.meter_index(),
+            f[8].parse::<u64>().unwrap(),
+            "{}",
+            f[0]
+        );
+        let final_digest = hex_sha256(&machine.write_snapshot(&sig).unwrap());
+        writeln!(digest_rows, "{}\t{initial_digest}\t{final_digest}", f[0]).unwrap();
+    }
+    let name = if MATH_PROVIDER == "platform" {
+        "state_golden_meter_u1.tsv"
+    } else {
+        "state_golden_meter_u1_libm.tsv"
+    };
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    std::fs::write(dir.join(name), digest_rows).unwrap();
 }
 
 fn assert_format_16_bytes(machine: &Interp, sig: &Signature, expected: &str) {

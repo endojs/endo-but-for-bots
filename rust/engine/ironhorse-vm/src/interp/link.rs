@@ -1415,7 +1415,20 @@ impl Interp {
         bytecode: &[u8],
         crank_names: &[SymbolName],
     ) -> Result<Vec<u8>, RelinkError> {
+        self.relink_crank_tracking_changes(bytecode, crank_names, &mut false)
+    }
+
+    // Mark before operations that can change the realm, even if they later
+    // refuse. The caller can reuse the current interpreter only after an
+    // unchanged refusal.
+    pub(super) fn relink_crank_tracking_changes(
+        &mut self,
+        bytecode: &[u8],
+        crank_names: &[SymbolName],
+        may_have_changed: &mut bool,
+    ) -> Result<Vec<u8>, RelinkError> {
         if self.shared_compartments {
+            *may_have_changed = true;
             for name in crank_names {
                 if let Some(id) = self.symbol_ids.get(name).copied() {
                     self.consider_shared_binding(id, name);
@@ -1429,6 +1442,7 @@ impl Interp {
             if !self.has_guest_key_capacity(site_order.len()) {
                 return Err(RelinkError::TableFull);
             }
+            *may_have_changed = true;
             self.apply_template_site_ids(&mut remapped, site_order, accesses)?;
             self.install_pending_intrinsics();
             return Ok(remapped);
@@ -1473,6 +1487,7 @@ impl Interp {
         if !self.has_guest_key_capacity(novel_count.saturating_add(site_order.len())) {
             return Err(RelinkError::TableFull);
         }
+        *may_have_changed = true;
         if extended.len() != old_len {
             // The table grew: re-derive the inverse table, the intern
             // counter, and every name-keyed lookup-id cache. The

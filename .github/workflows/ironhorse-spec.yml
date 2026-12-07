@@ -1,0 +1,75 @@
+name: IronHorse native specification
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/ironhorse-spec.yml'
+      - '.gitmodules'
+      - 'c/moddable'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - 'rust/engine/**'
+      - 'rust/endo/ironhorse-store-sqlite/**'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      RUST_MIN_STACK: '33554432'
+      PYTHONDONTWRITEBYTECODE: '1'
+      GATE: rust/engine/targets/native/workflow.py
+      GRAPH: rust/engine/spec/specgraph
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.23.4'
+          package-manager-cache: false
+      - name: Check the graph and production inventory
+        run: |
+          "$GRAPH" setup
+          npm --prefix rust/engine/.specgraph/workflow install --ignore-scripts --no-package-lock --no-audit --no-fund
+          rust/engine/.specgraph/workflow/node_modules/.bin/tsc -p rust/engine/targets/rust/tsconfig.json
+          "$GRAPH" status
+          python3 "$GATE" audit
+          python3 "$GATE" impact IH-U8H-WORK-1
+          python3 "$GATE" impact rust/engine/ironhorse-vm/src/interp/property/integrity.rs
+          python3 "$GATE" impact IH-NATIVE-CHECKPOINT-1
+          python3 "$GATE" impact rust/engine/ironhorse-vm/src/interp/delivery.rs
+          "$GRAPH" trace IH-NATIVE-ROLLBACK-1
+          python3 -m unittest discover -s rust/engine/targets/native -p 'test_*.py'
+      - name: Record and verify inherited native smoke tests
+        run: |
+          python3 "$GATE" run "$RUNNER_TEMP/native-smoke"
+          python3 "$GATE" verify "$RUNNER_TEMP/native-smoke"
+      - name: Record and verify the U1 hardening matrix
+        run: |
+          python3 "$GATE" run "$RUNNER_TEMP/native-pilot" --pilot
+          python3 "$GATE" verify "$RUNNER_TEMP/native-pilot" --pilot
+      - name: Record and verify native delivery and ordinary checkpoint controls
+        run: |
+          python3 "$GATE" run "$RUNNER_TEMP/native-primitives" --primitives
+          python3 "$GATE" verify "$RUNNER_TEMP/native-primitives" --primitives
+      - name: Preserve native observations
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ironhorse-native-evidence
+          path: |
+            ${{ runner.temp }}/native-smoke
+            ${{ runner.temp }}/native-pilot
+            ${{ runner.temp }}/native-primitives
+          if-no-files-found: warn
