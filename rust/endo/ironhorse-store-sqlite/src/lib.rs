@@ -2493,6 +2493,7 @@ impl SqliteHeapStore {
             let mutable_changes = admitted.mutable_map_changes();
             let mutable_retired = admitted.mutable_map_retirement();
             let empty_chunk_free_list = admitted.has_no_reusable_chunks();
+            let array_projection = admitted.array_projection();
             let batch = admitted.batch();
             if mutable {
                 next_mutable_epoch = batch.manifest.epoch;
@@ -2762,6 +2763,7 @@ impl SqliteHeapStore {
                         &tx,
                         diagnostics,
                         &updates,
+                        array_projection.as_ref(),
                         previous,
                         &batch.manifest,
                     )?;

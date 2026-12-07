@@ -11,15 +11,17 @@ Each size commits frontier zero in a setup process, then opens that database in 
 process to deliver the single point.
 The measurements below use that second process.
 
-| Map entries | Array owners at wake | Unrelated filler objects | Framed small-state bytes at wake | Canonical `ARRY` bytes at attach | Canonical `ARRY` bytes at publish | Exact slot records at attach | Attach logical bytes |
+| Map entries | Array owners at wake | Unrelated filler objects | Framed small-state bytes at wake | Canonical `ARRY` bytes at attach | Canonical `ARRY` bytes at publish, before → after | Exact slot records at attach | Attach logical bytes |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 2 | 3 | 0 | 20,907 | 184 | 184 | 3,390 | 278,703 |
-| 1,024 | 131 | 1,022 | 47,026 | 26,248 | 26,248 | 3,518 | 307,382 |
-| 40,256 | 5,035 | 40,254 | 1,047,442 | 1,026,664 | 1,026,664 | 8,422 | 1,405,878 |
+| 2 | 3 | 0 | 20,907 | 184 | 184 → 0 | 3,390 | 278,703 |
+| 1,024 | 131 | 1,022 | 47,026 | 26,248 | 26,248 → 0 | 3,518 | 307,382 |
+| 40,256 | 5,035 | 40,254 | 1,047,442 | 1,026,664 | 1,026,664 → 0 | 8,422 | 1,405,878 |
 
-Each transfer column counts the bytes in one actual SQLite-to-Rust canonical section event.
-Publication reads the old section to update the derived index when the point adds its output
-Array.
+Each nonzero transfer was one SQLite-to-Rust canonical section read.
+Publication reuses the admitted baseline when the point adds its output Array.
+The fixture verified every projected owner header and item against canonical
+`ARRY` after the point, using a separate diagnostic connection.
+Publication still reconstructs and encodes the full successor section.
 The Map phase, validation phases, and release transferred zero canonical Array bytes.
 Logical byte counts describe the store reader payload and exclude pager, filesystem and
 device traffic.

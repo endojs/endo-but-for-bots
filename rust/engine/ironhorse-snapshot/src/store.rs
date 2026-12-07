@@ -1607,6 +1607,7 @@ fn union_slot_projections(projections: &[Vec<u32>]) -> Vec<u32> {
 pub(crate) struct SessionCheckpoint<'a> {
     batch: &'a CheckpointBatch,
     empty_chunk_free_list: bool,
+    array_projection: Option<ArrayProjectionTransition<'a>>,
 }
 
 impl<'a> SessionCheckpoint<'a> {
@@ -1618,6 +1619,7 @@ impl<'a> SessionCheckpoint<'a> {
         Self {
             batch,
             empty_chunk_free_list: indexed_publication && arena.known_no_reusable_chunks(),
+            array_projection: None,
         }
     }
 
@@ -1625,8 +1627,24 @@ impl<'a> SessionCheckpoint<'a> {
         Self {
             batch,
             empty_chunk_free_list: false,
+            array_projection: None,
         }
     }
+
+    pub(crate) fn with_array_projection(
+        mut self,
+        transition: Option<ArrayProjectionTransition<'a>>,
+    ) -> Self {
+        self.array_projection = transition;
+        self
+    }
+}
+
+/// The paired session's canonical projection inputs, excluding Arguments owners.
+#[derive(Clone, Copy)]
+pub struct ArrayProjectionTransition<'a> {
+    pub previous: &'a [crate::image::ArrayImage],
+    pub next: &'a [crate::image::ArrayImage],
 }
 
 /// An admitted batch. Only the shared commit gate can construct this
@@ -1634,6 +1652,7 @@ impl<'a> SessionCheckpoint<'a> {
 /// summary coupling have passed.
 pub struct VerifiedCommit<'a> {
     empty_chunk_free_list: bool,
+    array_projection: Option<ArrayProjectionTransition<'a>>,
     batch: &'a CheckpointBatch,
     maps: &'a [ironhorse_vm::trial_map::TrialMapUpdate],
     retired: &'a [u32],
@@ -1647,6 +1666,11 @@ impl<'a> VerifiedCommit<'a> {
     /// Derived from the live chunk arena that produced this exact checkpoint.
     pub fn has_no_reusable_chunks(&self) -> bool {
         self.empty_chunk_free_list
+    }
+
+    /// Projection inputs from this batch and its admitted predecessor.
+    pub fn array_projection(&self) -> Option<ArrayProjectionTransition<'a>> {
+        self.array_projection
     }
 
     /// The optional indexed delta shares this batch's baseline and transaction.
@@ -1701,6 +1725,7 @@ pub trait HeapStoreCommit: HeapStore {
             check_batch(stored, batch).map_err(reject_batch)?;
             Ok(VerifiedCommit {
                 empty_chunk_free_list: false,
+                array_projection: None,
                 batch,
                 maps: &[],
                 retired: &[],
@@ -1734,6 +1759,7 @@ pub(crate) fn commit_session_publication<S: HeapStore + ?Sized>(
         check_batch(stored, batch).map_err(reject_batch)?;
         Ok(VerifiedCommit {
             empty_chunk_free_list: checkpoint.empty_chunk_free_list,
+            array_projection: checkpoint.array_projection,
             batch,
             maps: &[],
             retired: &[],
@@ -1764,6 +1790,7 @@ pub(crate) fn commit_indexed(
         check_batch_with_slot_projections(stored, batch, Some(slots)).map_err(reject_batch)?;
         Ok(VerifiedCommit {
             empty_chunk_free_list: checkpoint.empty_chunk_free_list,
+            array_projection: checkpoint.array_projection,
             batch,
             maps,
             retired,
@@ -1849,6 +1876,7 @@ pub(crate) fn commit_mutable_with_retirement(
         }
         Ok(VerifiedCommit {
             empty_chunk_free_list: checkpoint.empty_chunk_free_list,
+            array_projection: checkpoint.array_projection,
             batch,
             maps: &[],
             retired: &[],

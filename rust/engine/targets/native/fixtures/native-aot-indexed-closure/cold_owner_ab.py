@@ -69,6 +69,31 @@ def array_references(database, targets):
     return count, len(payload), hits
 
 
+def check_array_projection(database, before_count):
+    with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+        payload, = conn.execute("SELECT bytes FROM small_sections WHERE id = 6").fetchone()
+        count, = struct.unpack_from(">I", payload)
+        assert count > before_count
+        offset = 4
+        headers = []
+        records = []
+        for _ in range(count):
+            owner, length, item_count = struct.unpack_from(">III", payload, offset)
+            offset += 12
+            headers.append((owner, length, item_count))
+            for _ in range(item_count):
+                index, = struct.unpack_from(">I", payload, offset)
+                records.append((owner, index, payload[offset + 4:offset + 24]))
+                offset += 24
+        assert offset == len(payload)
+        assert headers == conn.execute(
+            "SELECT owner, length, item_count FROM indexed_array_header ORDER BY owner"
+        ).fetchall()
+        assert records == conn.execute(
+            "SELECT owner, idx, record FROM indexed_array_item ORDER BY owner, idx"
+        ).fetchall()
+
+
 def run_variant(directory, producer, consumer, inputs, sequential):
     directory.mkdir()
     combined = trial["prepare"](
@@ -239,9 +264,10 @@ def run_fill(directory, producer, consumer, array_fill, *, projection=False, siz
             "validate-attach": (0, 0),
             "map": (0, 0),
             "validate-point": (0, 0),
-            "publish": (1, arry_bytes),
+            "publish": (0, 0),
             "release": (0, 0),
         }, transfers
+        check_array_projection(database, array_inventory)
         assert small_bytes <= 1_048_576 and framed_small_bytes(database) <= 1_048_576
         print(f"size={size} pre_delivery_arrays={array_inventory} framed_small_bytes={small_bytes} "
               f"canonical_transfers={transfers}", flush=True)

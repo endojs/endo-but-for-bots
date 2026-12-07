@@ -1,7 +1,7 @@
 //! Pair the derived ordinary Array rows with the canonical checkpoint.
 
 use ironhorse_snapshot::image::decode_ordinary_array_rows;
-use ironhorse_snapshot::store::INDEXED_PUBLICATION_MAX_SMALL_BYTES;
+use ironhorse_snapshot::store::{ArrayProjectionTransition, INDEXED_PUBLICATION_MAX_SMALL_BYTES};
 use ironhorse_snapshot::store_sections::{split_small_state, SectionUpdate, SmallSection};
 use ironhorse_snapshot::{
     decode_slot, SnapshotError, StoreError, StoreManifest, SLOT_RECORD_BYTES,
@@ -64,10 +64,16 @@ pub(super) fn update(
     tx: &Transaction<'_>,
     diagnostics: trial_map::TrialDiagnostics<'_>,
     updates: &[SectionUpdate],
+    transition: Option<&ArrayProjectionTransition<'_>>,
     before: &StoreManifest,
     after: &StoreManifest,
 ) -> Result<(), StoreError> {
     check_generation(tx, before)?;
+    if let Some(transition) = transition {
+        indexed_array::apply_delta(tx, diagnostics.counts, transition.previous, transition.next)?;
+        return advance(tx, after);
+    }
+
     let changed = |section| {
         updates
             .iter()

@@ -12,7 +12,7 @@ still recorded reads of the canonical Array payload.
 | Read and decode | [`open_indexed_publication_state`](../../../../ironhorse-snapshot/src/store.rs#L2949) reads the whole framed small state. Canonical validation still decodes and re-encodes the payload. |
 | Admit ordinary owners | [`partition_indexed_arrays`](../../../../ironhorse-snapshot/src/machine.rs#L2433) compares all stored headers and page counts with the decoded `ARRY` items. [`restore_headers`](../../../../../endo/ironhorse-store-sqlite/src/indexed_array.rs#L410) scans the header and reference-summary tables. [`install_indexed_arrays`](../../../../ironhorse-vm/src/interp/restore.rs#L792) validates every owner instance and installs an `ArrayData` per header. |
 | Read a point | [`StorePageSource::item`](../../../../ironhorse-snapshot/src/machine.rs#L2185) compares the keyed record or absence with the retained canonical owner row. [`check_value`](../../../../../endo/ironhorse-store-sqlite/src/array_projection.rs#L106) checks selected value shape, live target kind, and chunk coordinates. |
-| Publish a changed Array | [`checkpoint_to_store`](../../../../ironhorse-snapshot/src/machine.rs#L1673) selects dirty sections. [`arrays_snapshot`](../../../../ironhorse-vm/src/interp/persist.rs#L550) enumerates every owner when the Array section is extracted. [`array_projection::update`](../../../../../endo/ironhorse-store-sqlite/src/array_projection.rs#L63) reads and decodes the previous payload and compares it to the successor. |
+| Publish a changed Array | [`checkpoint_to_store`](../../../../ironhorse-snapshot/src/machine.rs#L1673) selects dirty sections. [`arrays_snapshot`](../../../../ironhorse-vm/src/interp/persist.rs#L550) enumerates every owner when the Array section is extracted. [`array_projection::update`](../../../../../endo/ironhorse-store-sqlite/src/array_projection.rs#L63) compares the admitted predecessor rows with the successor rows. |
 
 ## Implemented size-accounting reduction
 
@@ -23,6 +23,25 @@ Array encode for canonical validation, down from two with the previous accountin
 The canonical payload transfer and ordinary owner directory scan still occur on M4A1.
 [`decode_open_state`](../../../../ironhorse-snapshot/src/store.rs#L2994)
 [`attach_lazy_store`](../../../../ironhorse-snapshot/src/machine.rs#L2480)
+
+## Implemented publication read reduction
+
+The paired M4A1 snapshot session shares the admitted ordinary Array rows with its
+point reader. It passes the predecessor rows and the ordinary rows from the
+successor extraction into the verified publication write.
+The SQLite writer checks the projection generation under the transaction and
+uses those rows to update the projection.
+The session replaces its shared baseline after a successful commit.
+Bootstrap and raw-batch writes retain their canonical decode path.
+
+The [construction scale trial](array-construction-scale.md) confirmed that dirty
+publications stopped rereading 184, 26,248 and 1,026,664 bytes of predecessor
+`ARRY` at 2, 1,024 and 40,256 entries, respectively.
+The [sparse Array trial](selective-arrays.md) also measured zero publication
+`ARRY` read bytes across nine deliveries, including edit, truncation and growth.
+M4A1 still extracts and serializes the complete successor Array section when
+it is dirty, and the projection updater walks the predecessor and successor lists.
+Attachment still transfers the canonical section and visits every ordinary owner.
 
 ## First VM implementation slice
 
@@ -76,7 +95,7 @@ These consumers need point membership or length during restore.
   them atomically with the head, frontier and outbox.
   Prepare any fallible VM-side source reads before taking the writer borrow, or perform
   keyed reads within the writer transaction. The current snapshot adapter retains
-  canonical baseline bytes specifically to avoid reborrowing the writer.
+  decoded canonical baseline rows to avoid reborrowing the writer.
   Keep complete ordered Array reconstruction on explicit canonical export and conversion
   paths. [`IndexedArraySource`](../../../../ironhorse-vm/src/indexed_array.rs)
-  [Store export](../../../../ironhorse-snapshot/src/store.rs#L3411)
+  [Store export](../../../../ironhorse-snapshot/src/store.rs)

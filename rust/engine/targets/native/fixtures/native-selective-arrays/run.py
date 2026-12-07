@@ -144,7 +144,7 @@ def check_projection_phases(phases, begin, inventory, array_bytes):
     assert attach["array_projection_bytes"] == 16 * inventory[0] + 12 * inventory[1], attach
     assert delivery["array_directory_queries"] == publish["array_directory_queries"] == 0
     assert delivery["array_full_scan_steps"] == publish["array_full_scan_steps"] == 0
-    assert delivery["array_bytes"] == 0, delivery
+    assert delivery["array_bytes"] == publish["array_bytes"] == 0, (delivery, publish)
     for name in ("validate-attach", "validate-delivery", "validate-publish", "release"):
         assert all(stage[name][field] == 0 for field in PROJECTION_FIELDS), stage[name]
 
@@ -156,14 +156,13 @@ def check_projection_phases(phases, begin, inventory, array_bytes):
         assert delivery["array_projection_bytes"] == 4 * seeks + 20 * item_reads, delivery
         assert 0 < delivery["array_vm_steps"] <= 24 * seeks, delivery
         assert publish["array_item_rows"] == publish["array_reference_rows"] == 0, publish
-        assert publish["array_bytes"] == array_bytes, publish
     elif begin in (2, 4, 6):
         assert delivery["array_owner_queries"] == 2, delivery
         assert delivery["array_reference_rows"] > 0 and delivery["array_item_rows"] > 0, delivery
         if begin == 4:
             assert publish["array_aggregate_queries"] == 2, publish
             assert publish["array_aggregate_items"] == 6, publish
-            assert publish["array_item_rows"] == 0 and publish["array_bytes"] == array_bytes
+            assert publish["array_item_rows"] == 0, publish
 
 
 def check_delivery_refusal(consumer, db, atoms, combined, mode, begin, end):

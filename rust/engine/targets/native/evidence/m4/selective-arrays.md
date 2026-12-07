@@ -58,8 +58,10 @@ read the cold object's own property.
 Truncation visited its selected owner.
 The subsequent publication used two aggregate queries, each processing the same three
 removed items.
-The [scale control](array-construction-scale.md) measures the full canonical ingress
-and publication reads as the unrelated Array population increases.
+The paired M4A1 writer transferred zero canonical Array bytes in all nine restarted
+publications, including the edit and the truncation.
+The [scale control](array-construction-scale.md) measures the predecessor section
+transfer saved as the unrelated Array population increases.
 
 Three separate stores exercised a missing indexed item, an unsupported stored value tag
 and a reference outside the live heap, each at index 6.

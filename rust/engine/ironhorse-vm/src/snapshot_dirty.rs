@@ -33,6 +33,9 @@ impl SnapshotDirty {
     pub fn contains(self, section: SnapshotSection) -> bool {
         self.0 & section.mask() != 0
     }
+    pub fn with(self, section: SnapshotSection) -> Self {
+        Self(self.0 | section.mask())
+    }
     pub const fn all() -> Self {
         Self(u64::MAX)
     }

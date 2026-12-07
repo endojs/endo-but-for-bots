@@ -84,6 +84,24 @@ Compare allocation-boundary behavior and liveness with a resident history across
 edits, truncation, collection, publication and restart.
 Include a cold item as an object's only strong edge and an item containing chunk data.
 
+## M4A1 publication transfer budget
+
+A warm M4A1 session already has the admitted canonical ordinary Array rows.
+Use those rows as the predecessor for the SQLite projection during a publication.
+The paired writer must still check the predecessor head and projection generation,
+and advance the session's Array baseline only after a successful commit.
+The canonical copy remains the independent witness for selected points, including holes.
+Bootstraps and raw writers can use the canonical section path.
+This step retains the M4A1 format and its eager wake admission.
+
+The [construction-scale witness](../../targets/native/fixtures/native-aot-indexed-closure/cold_owner_ab.py)
+requires one canonical Array transfer at attachment and zero at publication for each of
+the frozen 2-, 1,024-, and 40,256-entry histories.
+The point creates an output Array, so the validator also checks that the canonical
+section changes and that committed projection items and headers match an independent
+SQLite read of the canonical section.
+The frozen effects, fuel, slot-read bounds and geometry refusal are unchanged.
+
 ## Frozen guest witness
 
 Execute the same verified [Scripts](../../targets/native/fixtures/native-selective-arrays/inputs.json)

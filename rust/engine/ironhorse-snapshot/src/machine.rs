@@ -774,6 +774,8 @@ struct StagedCollection {
     retired: Option<mutable_map::Header>,
 }
 
+type CanonicalArrays = Rc<RefCell<Vec<crate::image::ArrayImage>>>;
+
 struct StoreTracking {
     indexed_publication: bool,
     mutable_publication: bool,
@@ -782,6 +784,7 @@ struct StoreTracking {
     collection_profile: Option<PublicationProfile>,
     staged_collection: Option<StagedCollection>,
     mutable_small_lengths: Option<[usize; SMALL_SECTION_COUNT]>,
+    canonical_arrays: Option<CanonicalArrays>,
     // Only indexed sessions retain an owner set. A collected owner is
     // retired before a later incarnation can reuse its stored rows.
     durable_trial_maps: std::collections::BTreeSet<u32>,
@@ -1528,6 +1531,7 @@ fn begin_store_core(
         collection_profile: None,
         staged_collection: None,
         mutable_small_lengths: None,
+        canonical_arrays: None,
         durable_trial_maps: Default::default(),
         snapshot_baseline,
         gen_dirty,
@@ -1605,6 +1609,7 @@ fn checkpoint_to_store_core(
         || store.supports_cursor_publication() != tracking.cursor_publication
         || store.supports_reference_publication() != tracking.reference_publication
         || store.supports_collection_publication() != tracking.collection_profile.is_some()
+        || store.supports_array_publication() != tracking.canonical_arrays.is_some()
         || (indexed_publication_store && publication.is_none())
     {
         return Err(StoreError::Unsupported(
@@ -1618,6 +1623,11 @@ fn checkpoint_to_store_core(
             .as_ref()
             .is_some_and(|pin| committed.cast::<()>() == pin.store_addr)
     };
+    if tracking.canonical_arrays.is_some() && !landed_in_backing {
+        return Err(StoreError::Unsupported(
+            "indexed Arrays require the original backing",
+        ));
+    }
     let verified_free_inventory = tracking
         .pin
         .as_ref()
@@ -1805,16 +1815,26 @@ fn checkpoint_to_store_core(
 
     // Select before extraction and encoding; hash only dirty candidates.
     let dirty = interp.snapshot_dirty_sections(&tracking.snapshot_baseline);
-    let small = catch_store_fault(|| {
+    use ironhorse_vm::SnapshotSection::{ArgumentsBrands, Arrays};
+    let array_projection_candidate = tracking.canonical_arrays.is_some()
+        && (dirty.contains(Arrays) || dirty.contains(ArgumentsBrands));
+    // Membership of the ordinary projection depends on both sections even if
+    // only one of them will be written.
+    let extract = if array_projection_candidate {
+        dirty.with(ArgumentsBrands).with(Arrays)
+    } else {
+        dirty
+    };
+    let mut small = catch_store_fault(|| {
         Ok(small_state_with_membership(
             interp,
-            dirty,
+            extract,
             committed_is_free,
         ))
     })?;
     let mut next_sections = prior_sections;
     let mut next_mutable_lengths = tracking.mutable_small_lengths;
-    let small_updates = crate::store_sections::SmallSection::ALL
+    let small_updates: Vec<_> = crate::store_sections::SmallSection::ALL
         .into_iter()
         .filter(|section| dirty.contains(section.vm_section()))
         .filter_map(|section| {
@@ -1855,6 +1875,24 @@ fn checkpoint_to_store_core(
             tracking.free_len,
         ))
     })?;
+    let next_arrays = (array_projection_candidate
+        && small_updates
+            .iter()
+            .any(|update| matches!(update.section.vm_section(), Arrays | ArgumentsBrands)))
+    .then(|| {
+        small
+            .arrays
+            .retain(|row| small.arguments_brands.binary_search(&row.owner).is_err());
+        std::mem::take(&mut small.arrays)
+    });
+    let prior_arrays = next_arrays
+        .as_ref()
+        .zip(tracking.canonical_arrays.as_ref())
+        .map(|(_, arrays)| arrays.borrow());
+    let array_projection = prior_arrays
+        .as_ref()
+        .zip(next_arrays.as_ref())
+        .map(|(previous, next)| crate::store::ArrayProjectionTransition { previous, next });
     let batch = CheckpointBatch {
         prev_token: tracking.token,
         manifest,
@@ -1869,7 +1907,8 @@ fn checkpoint_to_store_core(
         &batch,
         interp.chunks(),
         tracking.indexed_publication && publication.is_some() && store.supports_slot_records(),
-    );
+    )
+    .with_array_projection(array_projection);
     if tracking.mutable_publication {
         let publication =
             publication.ok_or(StoreError::Unsupported("mutable publication required"))?;
@@ -1914,6 +1953,10 @@ fn checkpoint_to_store_core(
             }
             None => store.commit(&batch)?,
         }
+    }
+    drop(prior_arrays);
+    if let Some((arrays, next)) = tracking.canonical_arrays.as_ref().zip(next_arrays) {
+        *arrays.borrow_mut() = next;
     }
     tracking.section_digests = Some(next_sections);
     tracking.mutable_small_lengths = next_mutable_lengths;
@@ -2199,6 +2242,7 @@ fn resume_store_core(
             collection_profile: None,
             staged_collection: None,
             mutable_small_lengths: None,
+            canonical_arrays: None,
             durable_trial_maps: Default::default(),
             snapshot_baseline,
             gen_dirty: std::collections::BTreeSet::new(),
@@ -2240,9 +2284,9 @@ struct StorePageSource<S: HeapStore> {
     record_lease: Option<std::sync::Arc<()>>,
     indexed_chunk_len: Option<std::rc::Rc<std::cell::Cell<u64>>>,
     store: std::rc::Rc<std::cell::RefCell<S>>,
-    /// The admitted canonical copy of side-loaded array rows. Checkpointing
-    /// can serialize it while holding the paired store's writer borrow.
-    indexed_arrays: std::collections::BTreeMap<u32, crate::image::ArrayImage>,
+    /// Ordinary Array rows admitted at attachment and advanced only after the
+    /// paired store commits. Checkpointing can read them under the writer borrow.
+    canonical_arrays: Option<CanonicalArrays>,
     /// [`LazyPin::unbound`]: the states an unbound machine's faults check
     /// the store against.
     unbound: std::rc::Rc<std::cell::Cell<Option<UnboundPairing>>>,
@@ -2337,11 +2381,18 @@ impl<S: HeapStore> StorePageSource<S> {
         store
     }
 
-    fn canonical_array(&self, owner: u32) -> &crate::image::ArrayImage {
-        self.indexed_arrays.get(&owner).unwrap_or_else(|| {
+    fn canonical_array(&self, owner: u32) -> std::cell::Ref<'_, crate::image::ArrayImage> {
+        let missing = || -> ! {
             raise_store_fault(StoreError::Snapshot(SnapshotError::Corrupt(
                 "array source is missing an admitted owner",
             )))
+        };
+        let rows = self.canonical_arrays.as_ref().unwrap_or_else(|| missing());
+        std::cell::Ref::map(rows.borrow(), |rows| {
+            let offset = rows
+                .binary_search_by_key(&owner, |row| row.owner)
+                .unwrap_or_else(|_| missing());
+            &rows[offset]
         })
     }
 }
@@ -2601,14 +2652,14 @@ pub fn resume_from_store_lazy<S: HeapStore + 'static>(
 fn partition_indexed_arrays(
     small: &mut crate::store::SmallState,
     headers: &[ironhorse_vm::indexed_array::IndexedArrayHeader],
-) -> Result<std::collections::BTreeMap<u32, crate::image::ArrayImage>, StoreError> {
+) -> Result<Vec<crate::image::ArrayImage>, StoreError> {
     let corrupt = || {
         StoreError::Snapshot(SnapshotError::Corrupt(
             "indexed array directory disagrees with ARRY",
         ))
     };
     let mut eager = Vec::new();
-    let mut indexed = std::collections::BTreeMap::new();
+    let mut indexed = Vec::new();
     let mut headers = headers.iter();
     for row in std::mem::take(&mut small.arrays) {
         if small.arguments_brands.binary_search(&row.owner).is_ok() {
@@ -2636,7 +2687,7 @@ fn partition_indexed_arrays(
         {
             return Err(corrupt());
         }
-        indexed.insert(row.owner, row);
+        indexed.push(row);
     }
     if headers.next().is_some() {
         return Err(corrupt());
@@ -2785,7 +2836,7 @@ fn attach_lazy_store<S: HeapStore + 'static>(
         }
         Ok(())
     })?;
-    let (array_headers, indexed_arrays) = if store.borrow().supports_array_publication() {
+    let (array_headers, canonical_arrays) = if store.borrow().supports_array_publication() {
         if !indexed_publication || record_lease.is_none() {
             return Err(StoreError::Unsupported(
                 "indexed arrays require indexed publication",
@@ -2793,9 +2844,9 @@ fn attach_lazy_store<S: HeapStore + 'static>(
         }
         let headers = store.borrow().indexed_array_headers()?;
         let rows = partition_indexed_arrays(&mut small, &headers)?;
-        (headers, rows)
+        (headers, Some(Rc::new(RefCell::new(rows))))
     } else {
-        (Vec::new(), Default::default())
+        (Vec::new(), None)
     };
     let unbound = std::rc::Rc::new(std::cell::Cell::new(None));
     let indexed_chunk_len =
@@ -2822,7 +2873,7 @@ fn attach_lazy_store<S: HeapStore + 'static>(
         unbound,
         record_lease,
         indexed_chunk_len,
-        indexed_arrays,
+        canonical_arrays: canonical_arrays.clone(),
     });
     let (interp, backing_authority) = catch_store_fault(|| {
         let arenas = if verified_free_inventory {
@@ -2932,6 +2983,7 @@ fn attach_lazy_store<S: HeapStore + 'static>(
             collection_profile: None,
             staged_collection: None,
             mutable_small_lengths,
+            canonical_arrays,
             durable_trial_maps: trial_maps.iter().map(|header| header.owner).collect(),
             snapshot_baseline,
             gen_dirty: std::collections::BTreeSet::new(),
@@ -3883,15 +3935,11 @@ mod tests {
                 array_header: None,
                 array_items: vec![],
             })),
-            indexed_arrays: [(
-                42,
-                crate::image::ArrayImage {
-                    owner: 42,
-                    length: 2,
-                    items: vec![(0, Slot::integer(17))],
-                },
-            )]
-            .into(),
+            canonical_arrays: Some(Rc::new(RefCell::new(vec![crate::image::ArrayImage {
+                owner: 42,
+                length: 2,
+                items: vec![(0, Slot::integer(17))],
+            }]))),
             unbound: Rc::new(Cell::new(None)),
         };
         // Both indices are absent in storage, but only index 1 is a hole.
@@ -4191,7 +4239,7 @@ mod tests {
             indexed_chunk_len: None,
             store: Rc::new(RefCell::new(crate::store::MemoryStore::default())),
             unbound: Rc::new(Cell::new(None)),
-            indexed_arrays: Default::default(),
+            canonical_arrays: None,
         };
         assert!(source.is_committed_slot_free(0));
         assert!(!source.is_committed_slot_free(1));
@@ -4219,7 +4267,7 @@ mod tests {
             indexed_chunk_len: None,
             store: std::rc::Rc::new(std::cell::RefCell::new(crate::store::MemoryStore::default())),
             unbound: std::rc::Rc::new(std::cell::Cell::new(None)),
-            indexed_arrays: Default::default(),
+            canonical_arrays: None,
         };
         let fault =
             |reason| catch_store_fault::<()>(|| source.invalid_free_slot_segment(0, reason));
