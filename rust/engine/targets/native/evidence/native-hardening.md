@@ -66,8 +66,14 @@ Separately, a 2,000-computron budget causes a VM meter abort at 2,050 with 491 o
 extra children frozen in the discarded machine.
 Reopening again shows the intact seed.
 This exercises ordinary traversal and rollback in a disposable session.
-M3 still needs to enforce receipt refusal through the production consumer and retain an
-earlier unpublished delivery.
+The [public Endo delivery test](../../../../endo/tests/ironhorse_delivery.rs) also exercises
+a staged prefix with both the full 100 MiB view and its shifted eight-byte subview.
+A fresh process opens a copy of the committed seed while the control machine stays live.
+Both retain the prefix when 69 credits refuse the hardening, then spend 70 on exact retry.
+A separate observer recovers the two ordered outputs, the same byte alias, and the original
+view and frozen descendant.
+The accepted prefix costs 2,658,448 raw units and the accepted hardening costs 4,626,648.
+The observer costs 10,393,256 raw units in both histories.
 
 The separate VM library test pins its own simpler script at 22,956,064 raw units bare
 and 23,286,400 with a nested property, independent of size and density.
@@ -75,8 +81,10 @@ It saw no indexed emissions, overlapping arena reads or new numeric names during
 The largest individual logical scratch request was 912 bytes throughout.
 A positive control observes eight emissions from `Reflect.ownKeys` and a read from `v[0]`.
 The baseline also emitted 16 keys for the two passes over an 8-byte view.
-The probe does not measure aggregate live scratch, every materialization site or physical I/O.
-The SQLite integration binary has no equivalent internal probes.
+The original VM probe measures the largest individual scratch request.
+The [allocation study](hardening-allocations/README.md) measured simultaneous temporary
+allocations, numeric key spelling, indexed enumeration and overlapping backing reads in
+the native call, in memory and after fresh-process SQLite restore.
 
 ## Adverse checks and provenance
 

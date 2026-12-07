@@ -78,7 +78,7 @@ execution and additional Test262 host semantics remain outside its scope.
 ## Reproduce
 
 Use Test262 sources matching the [archived roster](../strict-weak-builtins/runs.tar.xz)
-at corpus revision `be13516fb6441b950ba8a3df97eb34062c186972).
+at corpus revision `be13516fb6441b950ba8a3df97eb34062c186972`.
 The archive SHA-256 is
 `32fbc751d20c47ff49cf84287d7f832465239246c46a35e754ecd531de5291ca`.
 The recorded sweep used the same verified subject-source export as the

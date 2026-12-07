@@ -12,5 +12,10 @@ status: open
 The eager SQLite pilot observes an unchanged head on host refusal, a separate VM abort
 during traversal and one successor after exact retry.
 The test adapter withholds the checkpoint when the completed receipt exceeds the limit.
-Repeat through the M3 consumer path with receipt enforcement, ordered outputs, a staged
-prefix and the same work counters as the uninterrupted control.
+The [production delivery test](../../../endo/tests/ironhorse_delivery.rs) compares a live
+control with an independently opened SQLite seed through prefix, one-short refusal,
+exact retry, ordered output and a separate fresh-process observer.
+Both the full 100 MiB and shifted short view preserve identity and aliasing.
+The [phase-local allocation measurements](../../targets/native/evidence/hardening-allocations/README.md)
+cover the detailed U1 matrices. The new-allocation, spelling and read counters still need
+qualification in the same public delivery profile as the grouped prefix history.
