@@ -18,6 +18,7 @@ const B_RAW: &str = "IH_ADAPTER_WRITER_EXIT_B_RAW";
 const B_WHOLE: &str = "IH_ADAPTER_WRITER_EXIT_B_WHOLE";
 const BEFORE: i32 = 81;
 const AFTER: i32 = 82;
+const RETRY_AFTER_ROLLBACK: [u8; 16] = [0x62; 16];
 const CONTINUATION: [u8; 16] = [0x63; 16];
 const CONTINUATION_TRANSACTION: &[u8] = b"continued child group:4";
 const EXPECTED_GROUP: &[&[u8]] = &[&[2, 2, 0, 7, 1], &[1], &[11], &[13], &[2], &[14]];
@@ -107,7 +108,7 @@ fn authorized_child_writer_exit_worker() {
             assert!(state.pending.is_empty());
             println!("recovery before commit: recovered the original frontier and empty outbox");
             stage_exact(&mut machine, raw, whole);
-            machine.publish(ATTEMPT, TRANSACTION).unwrap();
+            machine.publish(RETRY_AFTER_ROLLBACK, TRANSACTION).unwrap();
         }
         "recover-after" => {
             assert_eq!(state.frontier, 2);
@@ -123,7 +124,12 @@ fn authorized_child_writer_exit_worker() {
     assert_eq!(recovered.transaction, TRANSACTION);
     assert_eq!(recovered.pending.len(), 1);
     let batch = &recovered.pending[0];
-    assert_eq!(batch.proof.id, ATTEMPT);
+    let expected_attempt = if phase == "recover-before" {
+        RETRY_AFTER_ROLLBACK
+    } else {
+        ATTEMPT
+    };
+    assert_eq!(batch.proof.id, expected_attempt);
     assert_eq!(hex::encode(&batch.proof.expected.heap.0), base_token);
     assert_eq!(batch.proof.committed, recovered.head);
     assert_eq!(bytes(batch), EXPECTED_GROUP);
@@ -177,27 +183,30 @@ fn run_worker(phase: &str, path: &Path, base: &str, raw: u64, whole: u64, status
 fn authorized_child_writer_exit_before_and_after_atomic_commit() {
     let packet = Packet::frozen();
     let limits = Limits::default();
-    let mut funded = DeliveryMachine::create_indexed(
-        MemoryStore::new_allocator_collection_publication(),
-        packet.program(),
-        limits,
-        b"seed",
-    )
-    .unwrap();
-    funded.deliver(1, "point", FUEL).unwrap();
-    let b = funded.deliver(2, "fulfill", FUEL).unwrap();
-    funded.publish(ATTEMPT, TRANSACTION).unwrap();
-    let point = funded.deliver(3, "point", FUEL).unwrap();
-    let finish = funded.deliver(4, "finish", FUEL).unwrap();
-    let continuation_receipts = format!("continuation receipts {point:?} {finish:?}");
-    funded
-        .publish(CONTINUATION, CONTINUATION_TRANSACTION)
-        .unwrap();
-    let expected = funded.committed().unwrap();
-    let funded_store = funded.into_store();
-
     let directory = tempfile::tempdir().unwrap();
-    for (cut, exit_status) in [("before", BEFORE), ("after", AFTER)] {
+    for (cut, exit_status, expected_attempt) in [
+        ("before", BEFORE, RETRY_AFTER_ROLLBACK),
+        ("after", AFTER, ATTEMPT),
+    ] {
+        let mut funded = DeliveryMachine::create_indexed(
+            MemoryStore::new_allocator_collection_publication(),
+            packet.program(),
+            limits,
+            b"seed",
+        )
+        .unwrap();
+        funded.deliver(1, "point", FUEL).unwrap();
+        let b = funded.deliver(2, "fulfill", FUEL).unwrap();
+        funded.publish(expected_attempt, TRANSACTION).unwrap();
+        let point = funded.deliver(3, "point", FUEL).unwrap();
+        let finish = funded.deliver(4, "finish", FUEL).unwrap();
+        let continuation_receipts = format!("continuation receipts {point:?} {finish:?}");
+        funded
+            .publish(CONTINUATION, CONTINUATION_TRANSACTION)
+            .unwrap();
+        let expected = funded.committed().unwrap();
+        let funded_store = funded.into_store();
+
         let path = directory.path().join(format!("{cut}.sqlite"));
         let program = packet.program();
         let profile = program.profile_for(limits);

@@ -35,8 +35,10 @@ The test compares publication revisions, input frontiers, consumer bytes, ordere
 contents and occurrence ordinals. It also compares allocator manifests after excluding the
 independent commit tokens, Map directories and small-state section hashes.
 A second test exits the SQLite writer process immediately before or after commit.
-A fresh process constructs the catalog and reopens the database. Before commit it observes
-frontier 0 and an empty outbox, then replays A and B. After commit it observes frontier 2,
+A fresh process constructs the catalog and reopens the database.
+After the writer exits before commit, recovery observes frontier 0 and an empty outbox,
+replays A and B, and submits the replacement publication with a fresh attempt ID.
+After the writer exits past commit, recovery observes frontier 2 and the original attempt ID,
 skips both inputs and recovers all six original occurrences.
 Both recovery paths advance through frontier 4 and match the funded continuation receipts,
 ordered bytes and normalized store metadata.
