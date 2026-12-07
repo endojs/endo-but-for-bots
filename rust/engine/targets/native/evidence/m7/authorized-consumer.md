@@ -119,6 +119,9 @@ Each refusal leaves the database file byte-for-byte intact.
 Reopening with the matching Program recovers the original publication.
 Historical builds still require their pinned executable because the source fingerprint
 forms part of the persisted profile.
+The [two-executable test](explicit-root-reader/README.md) built each revision independently.
+Each reader advanced its own SQLite history to frontier 2 and refused the other history.
+Both refusals preserved the closed database digest and sidecar inventory.
 
 ## Admission and replay capacity
 

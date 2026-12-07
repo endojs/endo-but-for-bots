@@ -1,0 +1,27 @@
+rustc 1.91.1 (ed61e7d7e 2025-11-07)
+binary: rustc
+commit-hash: ed61e7d7e242494fb7057f2657300d9e77bb4fcb
+commit-date: 2025-11-07
+host: aarch64-apple-darwin
+release: 1.91.1
+
+bridge sha256=17565c76e124e6ada9511369bf44dee28b65f53d81a6e741f2c5eb2cd10f2894
+XS bundle archive_text_endowments.js sha256=468eaeeae24a8b93aa7d61a3eb5356c4a1aeecc9426bcf9769b928484f8bac51
+XS bundle ses_boot.js sha256=7753562104a8cc4c616074e032c7219a8e02a0c2430e7c1231b0e718e9ddbdd6
+XS bundle worker_bootstrap.js sha256=fe985c3f97a22f727538e276ef5d440f6754ebc535b71ead514be8ee698bf5f5
+XS bundle daemon_bootstrap.js sha256=68fc2da6212830c943697907fa8df91efacd7e0fcd7b7e9f2bd9621c50afbf97
+historical source=1667a21843c8f212cc0d3292c72db30adb9b3ac3 moddable=23b4d6b0a65f35209d9118c4c13c6c9b3e68784d
+historical executable sha256=18d017a62829c2f9ae8bbfe1ce53de0deab8060849aaa5b02a9eca9c5225e09d
+successor source=81420bd8baf1782cc0dafc1dadf5272f0c173039 moddable=23b4d6b0a65f35209d9118c4c13c6c9b3e68784d
+successor executable sha256=e66af6c6cbe17df7c0a5ab21939d34f3d28987004642a4826b94de92381b5b28
+historical -> historical.sqlite create frontier=1 input=point raw=8114305 whole=123
+successor -> successor.sqlite create frontier=1 input=throw raw=16630672 whole=253
+successor -> historical.sqlite typed SignatureMismatch
+historical closed database unchanged sha256=5df0bf2db62a32ea84e75aa6ace5aff28b861735ec5a9483822136d8e47b8c8b
+historical -> successor.sqlite typed SignatureMismatch
+successor closed database unchanged sha256=901a4572a844109c46bb19c390abe7381cf654a8d29581dc0f423e01386c3322
+historical -> historical.sqlite advance frontier=2 input=point raw=8114305 whole=123
+historical -> historical.sqlite inspect frontier=2
+successor -> successor.sqlite advance frontier=2 input=readThrowWrite raw=2395768 whole=36
+successor -> successor.sqlite inspect frontier=2
+Both own readers advanced; both cross-reader opens refused without writes.
