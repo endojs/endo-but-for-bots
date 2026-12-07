@@ -12,7 +12,21 @@ mod releases;
 pub use releases::PINNED;
 pub mod sha256;
 pub use default_keys::DEFAULT_KEYS;
-pub const COST_TABLE_VERSION: &str = "ironhorse-meter-10";
+struct Release {
+    name: &'static str,
+    native_view_harden: bool,
+}
+
+// One release owns both the admission policy and the name checked at restore.
+const CURRENT_RELEASE: Release = Release {
+    name: "ironhorse-meter-U1",
+    native_view_harden: true,
+};
+
+pub const COST_TABLE_VERSION: &str = CURRENT_RELEASE.name;
+
+/// Whether the current meter release uses the native Uint8Array hardening walk.
+pub const NATIVE_VIEW_HARDEN: bool = CURRENT_RELEASE.native_view_harden;
 
 macro_rules! weights {
     ($($name:ident = $value:expr;)*) => {
@@ -347,7 +361,7 @@ mod tests {
     use super::*;
     #[test]
     fn frozen_release() {
-        assert_eq!(COST_TABLE_VERSION, "ironhorse-meter-10");
+        assert_eq!(COST_TABLE_VERSION, "ironhorse-meter-U1");
         let expected = PINNED
             .iter()
             .find(|(version, _)| *version == COST_TABLE_VERSION)

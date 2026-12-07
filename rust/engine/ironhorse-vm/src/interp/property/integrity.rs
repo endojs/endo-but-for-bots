@@ -160,10 +160,53 @@ impl Interp {
         list.push(inst);
     }
 
+    /// Admit a direct Uint8Array with its intrinsic prototype and an attached
+    /// fixed ArrayBuffer. The view's cached resizable bit is set from the
+    /// backing buffer at construction and when restoring a snapshot.
+    fn native_uint8array_harden_candidate(&self, inst: crate::value::SlotIndex) -> bool {
+        if !ironhorse_meter::NATIVE_VIEW_HARDEN || self.proxies.contains_key(&inst) {
+            return false;
+        }
+        let Some(ta) = self.typed_arrays.get(&inst) else {
+            return false;
+        };
+        if TYPED_ARRAY_TYPES[ta.kind as usize].name != "Uint8Array"
+            || ta.array_length.is_none()
+            || ta.resizable_buffer
+            || self.detached_buffers.contains(&ta.buffer)
+            || self.shared_buffers.contains(&ta.buffer)
+        {
+            return false;
+        }
+        // Consult the native identity, independently of guest properties.
+        self.intrinsics
+            .get("Uint8Array")
+            .and_then(|ctor| self.ctor_prototype.get(ctor))
+            .is_some_and(|&proto| self.instance_prototype(inst) == proto)
+    }
+
+    fn harden_own_keys(
+        &mut self,
+        code: &[u8],
+        inst: crate::value::SlotIndex,
+        native_view: bool,
+    ) -> Result<Vec<Slot>, Step> {
+        if !native_view {
+            return self.mop_own_keys(code, inst);
+        }
+        self.with_native_frame(LIGHT_FRAME_COST, |vm| {
+            vm.materialize_intrinsic_own_surface(inst);
+            let mut keys = Vec::new();
+            vm.append_typed_array_expando_keys(inst, &mut keys)?;
+            Ok(keys)
+        })
+    }
+
     /// `fx_hardenFreezeAndTraverse`: freeze one instance and queue its
-    /// referents. Both passes route through the full internal-method seam, so
-    /// Proxy traps and exotic own properties are observed exactly where XS
-    /// observes them. XS deliberately skips integer-indexed TypedArray
+    /// referents. Both passes use the internal-method seam for descriptors,
+    /// and for keys except on directly admitted native Uint8Array views.
+    /// Proxy traps and other exotic own properties retain the general paths.
+    /// XS deliberately skips stamping integer-indexed TypedArray
     /// elements: their descriptors cannot be made non-writable, while the
     /// receiver itself and any ordinary expandos are still hardened.
     pub(in crate::interp) fn harden_freeze_and_traverse(
@@ -177,7 +220,8 @@ impl Interp {
             return Err(self.catchable_type_error_msg("extensible object".into()));
         }
         let skip_indexes = self.typed_arrays.contains_key(&inst);
-        for key in self.mop_own_keys(code, inst)? {
+        let native_view = self.native_uint8array_harden_candidate(inst);
+        for key in self.harden_own_keys(code, inst, native_view)? {
             self.meter.tick_raw(HARDEN_PER_KEY_METERING / 2);
             // Stamping flags OBSERVES the key set and rewrites existing
             // entries; it creates no name. `set_integrity_level` was taught
@@ -212,7 +256,7 @@ impl Interp {
             }
         }
 
-        let keys = self.mop_own_keys(code, inst)?;
+        let keys = self.harden_own_keys(code, inst, native_view)?;
         let proto = self.mop_get_prototype(code, inst)?;
         if let Payload::Reference(proto) = proto.value {
             self.harden_enqueue(proto, list);

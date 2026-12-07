@@ -53,6 +53,13 @@ impl Interp {
     /// already-interned names remain usable at the soft ceiling.
     pub(in crate::interp) fn admit_guest_key_count(&mut self, count: usize) -> Result<(), Step> {
         if !self.has_guest_key_capacity(count) {
+            if let Some(delivery) = &mut self.meter.delivery {
+                if delivery.check() == MeterCheck::Continue {
+                    let limit = u64::from(u16::MAX) - 1 - PROPERTY_KEY_RESERVE as u64;
+                    delivery.quota(super::super::delivery::DeliveryQuota::PropertyKeys, limit);
+                }
+                return Err(Step::Host(Halt::MeterAbort));
+            }
             return Err(self.catchable_range_error_msg("property key space exhausted".into()));
         }
         Ok(())
