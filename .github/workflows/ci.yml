@@ -1156,8 +1156,9 @@ jobs:
         # SES bundle steps above already document).
         #
         # A shallow single-SHA fetch, ~30s, from the same `TEST262_REVISION`
-        # the nightly sweep pins so there is one home for the SHA. `.git` is
-        # dropped afterwards: the sweep reads `harness/` and `test/` only.
+        # the nightly sweep pins so there is one home for the SHA. The shallow
+        # `.git` stays: `full-run.sh` reads the corpus identity from it and
+        # refuses a `--test262-dir` that is not a clean git top-level.
         #
         # OUTSIDE `rust/engine/target`, which the cache step above saves: the
         # corpus is ~270 MB and belongs in neither the build cache nor its key.
@@ -1171,7 +1172,6 @@ jobs:
           git -C "$dir" remote add origin "$TEST262_REPO"
           git -C "$dir" fetch --depth 1 -q origin "$TEST262_SHA"
           git -C "$dir" checkout -q "$TEST262_SHA"
-          rm -rf "$dir/.git"
 
       - name: Test oracle-linked engine crates (rust/engine workspace)
         working-directory: rust/engine
@@ -1225,6 +1225,21 @@ jobs:
           --strict-skip-reasons
           --repeat 3 --expectations ironhorse-262/expectations/ironhorse.txt
           ../../packages/test262-runner/test262/test/ironhorse
+      - name: Gate language/ against the committed whole-tree expectations
+        # The whole-tree shards are otherwise checked only by the nightly
+        # sweep, so a pull request could flip a passing row outside the two
+        # corpora above and merge green. `--subtree` with
+        # `--expectations-dir` gates only the batches under `language/`
+        # (subset mode), against the same shards the nightly sweep reads.
+        # `full-run.sh` builds its own release runner.
+        env:
+          RUST_MIN_STACK: '33554432'
+        run: >-
+          bash rust/engine/ironhorse-262/scripts/full-run.sh
+          --test262-dir "$GITHUB_WORKSPACE/test262-src"
+          --subtree language --jobs 2 --case-timeout 60
+          --expectations-dir rust/engine/ironhorse-262/expectations/whole-tree
+          --output "$RUNNER_TEMP/language-gate"
   fuzz-ironhorse:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['fuzz-ironhorse']) }}
