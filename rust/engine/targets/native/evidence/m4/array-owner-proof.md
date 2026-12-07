@@ -211,6 +211,9 @@ The VM derives the shadow's charge and counted page references once and checks t
 charge against the committed proof head.
 An ordinary owner record and keyed header are fetched when selected, and the VM
 caches both selected owners and ordinary non-Array misses.
+Deriving the selected header's reference/attribute metadata from the admitted
+shadow visits that owner's items once on its first lookup.
+Subsequent scalar accesses use the cached header and read only their selected items.
 Cache fills leave the snapshot clean.
 Local mutation promotes a selected owner and transfers its charge from the baseline
 to the resident overlay.
@@ -234,3 +237,9 @@ It also checks the resource ledger after each staged operation.
 Explicit full inventory traversal can still fault cold owners.
 Dirty publication avoids promoting unrelated owners while copying their admitted
 shadow rows, and still encodes the full successor section.
+
+A direct-fill million-entry Map control with three initial Arrays also reopened
+with 3,387 slot-record reads and the frozen Map point.
+That control separates the Map population from the ordinary Array inventory.
+The Array-filled fixture still hits the old framed-section limit at 40,320
+entries.

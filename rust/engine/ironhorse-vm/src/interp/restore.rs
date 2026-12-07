@@ -53,6 +53,7 @@ pub struct RestoreSession {
     shared_pending: Option<SharedMachineSnapshot>,
     publication: bool,
     bulk_restored_array_prototype: bool,
+    indexed_arrays_installed: bool,
 }
 
 impl Interp {
@@ -75,6 +76,7 @@ impl Interp {
             shared_pending: None,
             publication,
             bulk_restored_array_prototype: false,
+            indexed_arrays_installed: false,
         }
     }
 }
@@ -779,13 +781,7 @@ impl RestoreSession {
         headers: Vec<crate::indexed_array::IndexedArrayHeader>,
         source: std::rc::Rc<dyn crate::indexed_array::IndexedArraySource>,
     ) -> Result<(), RestoreError> {
-        if let Some(error) = self.failed {
-            return Err(error);
-        }
-        self.failed = Some(RestoreError {
-            row: "IndexedArrays",
-            reason: "indexed array restore did not complete",
-        });
+        self.begin_indexed_array_restore()?;
         let result = self.install_indexed_arrays(headers, source);
         self.failed = result.err();
         result
@@ -799,22 +795,48 @@ impl RestoreSession {
         charge: u64,
         refs: &[(u32, u32)],
     ) -> Result<(), RestoreError> {
+        self.begin_indexed_array_restore()?;
+        let result = self.install_cold_array_owners(source, charge, refs);
+        self.failed = result.err();
+        result
+    }
+
+    fn begin_indexed_array_restore(&mut self) -> Result<(), RestoreError> {
         if let Some(error) = self.failed {
             return Err(error);
         }
+        let reason = if self.indexed_arrays_installed {
+            "duplicate ordinary Array installation"
+        } else {
+            "indexed array restore did not complete"
+        };
+        let failure = RestoreError {
+            row: "IndexedArrays",
+            reason,
+        };
+        self.failed = Some(failure);
+        if self.indexed_arrays_installed {
+            return Err(failure);
+        }
+        self.indexed_arrays_installed = true;
+        Ok(())
+    }
+
+    fn install_cold_array_owners(
+        &mut self,
+        source: std::rc::Rc<dyn crate::indexed_array::IndexedArraySource>,
+        charge: u64,
+        refs: &[(u32, u32)],
+    ) -> Result<(), RestoreError> {
         const ROW: &str = "IndexedArrays";
         let refuse = |reason| RestoreError { row: ROW, reason };
         if !self.publication || self.seen & restore_row_bit("bulk_side_tables") == 0 {
-            let error = refuse("indexed publication bulk rows required");
-            self.failed = Some(error);
-            return Err(error);
+            return Err(refuse("indexed publication bulk rows required"));
         }
         let prototype = self.interp.array_proto;
         if source.snapshot_owner(prototype.0).is_some() {
             if self.bulk_restored_array_prototype {
-                let error = refuse("duplicate Array prototype");
-                self.failed = Some(error);
-                return Err(error);
+                return Err(refuse("duplicate Array prototype"));
             }
             self.interp.arrays.remove(&prototype);
         }
@@ -954,6 +976,36 @@ mod tests {
         fn corrupt(&self, owner: u32, reason: &'static str) -> ! {
             assert_eq!(owner, self.owner);
             std::panic::panic_any(Corrupt(reason));
+        }
+    }
+
+    #[test]
+    fn ordinary_array_installation_refuses_repeats_and_crossed_modes() {
+        let source = std::rc::Rc::new(ArrayProbe {
+            owner: 40,
+            rows: Vec::new(),
+            points: Default::default(),
+            materializations: Default::default(),
+        });
+        let expected = RestoreError {
+            row: "IndexedArrays",
+            reason: "duplicate ordinary Array installation",
+        };
+        for (first_cold, repeat_cold) in
+            [(true, true), (true, false), (false, false), (false, true)]
+        {
+            let mut session = Interp::begin_publication_restore();
+            session.seen |= restore_row_bit("bulk_side_tables");
+            let install = |session: &mut RestoreSession, cold| {
+                if cold {
+                    session.restore_cold_array_owners(source.clone(), 0, &[])
+                } else {
+                    session.restore_indexed_arrays(Vec::new(), source.clone())
+                }
+            };
+            install(&mut session, first_cold).unwrap();
+            assert_eq!(install(&mut session, repeat_cold), Err(expected));
+            assert!(matches!(session.finish(), Err(error) if error == expected));
         }
     }
 
