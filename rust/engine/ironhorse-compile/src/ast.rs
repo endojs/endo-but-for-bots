@@ -548,13 +548,19 @@ fn dump_string(units: &[u16]) -> String {
 /// D1c). Nor does it allocate: a heap worklist would grow in a destructor,
 /// where a refusal can only abort.
 ///
-/// The child list being emptied is the worklist. A child that has children
-/// of its own (a node's, or a node list's) becomes the next one: its last
+/// The child list being emptied is the worklist. A child's own children (a
+/// node's, or a node list's) move onto the end of the worklist when the
+/// slots earlier pops freed can hold them all, and the emptied buffer is
+/// freed at once. Otherwise that child list becomes the next worklist: its last
 /// child moves into the slot the outer worklist's pop just freed, and the
 /// outer worklist, as an [`Item::List`], into the slot that move frees,
 /// swapped to index 0 so it resumes once the inner one is exhausted. Every
 /// push lands in a slot a pop freed, so no buffer grows, and only childless
-/// nodes ever drop. `ironhorse-vm/tests/teardown_allocation.rs` drops deep,
+/// nodes ever drop. Moving children into freed slots first frees each
+/// buffer as soon as it is read: parking every child list made dropping a
+/// 32,000-statement script grow 25 to 33 times over 8 times the source,
+/// against 13 to 16 times this way (`tests/ast_teardown.rs`).
+/// `ironhorse-vm/tests/teardown_allocation.rs` drops deep,
 /// wide and branching trees on a small stack and requires no allocation.
 impl Drop for Node {
     fn drop(&mut self) {
@@ -572,6 +578,10 @@ impl Drop for Node {
                     Some(Item::Symbol(_) | Item::Null) => continue,
                     None => break,
                 };
+                if children.len() <= work.capacity() - work.len() {
+                    work.append(&mut children);
+                    continue;
+                }
                 let Some(child) = children.pop() else {
                     continue;
                 };
