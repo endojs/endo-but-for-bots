@@ -86,6 +86,14 @@ fn check_consensus_ceiling(requested: u64, cap: u64) -> Result<(), CeilingRefuse
 #[derive(Debug)]
 pub(crate) struct HeapExhausted;
 
+/// The slot arena's own ceiling, distinguished by opt-in delivery accounting.
+#[derive(Debug)]
+pub(crate) struct SlotHeapExhausted;
+
+pub(crate) fn slot_heap_exhausted() -> ! {
+    std::panic::resume_unwind(Box::new(SlotHeapExhausted))
+}
+
 pub(crate) fn heap_exhausted() -> ! {
     std::panic::resume_unwind(Box::new(HeapExhausted))
 }
@@ -1222,12 +1230,16 @@ impl SlotArena {
         self.ceiling
     }
 
+    pub(crate) fn has_external_backing(&self) -> bool {
+        self.lazy.is_some()
+    }
+
     /// Allocate a slot, reusing the free list first (XS semantics).
     pub fn alloc(&mut self, slot: Slot) -> SlotIndex {
         if self.capacity() > self.ceiling
             || (self.free.is_empty() && self.capacity() >= self.ceiling)
         {
-            heap_exhausted();
+            slot_heap_exhausted();
         }
         // The ceiling admitted the slot; a failure to grow the record
         // vectors now is the host allocator's.
@@ -2210,6 +2222,10 @@ impl ChunkArena {
         true
     }
 
+    pub(crate) fn has_external_backing(&self) -> bool {
+        matches!(self.bytes, ChunkBytes::Lazy { .. })
+    }
+
     /// Advance the lazy backing to the CURRENT geometry after the
     /// session's own checkpoint — the extent-space twin of
     /// [`SlotArena::advance_backing`]. No-op when detached.
@@ -2314,6 +2330,10 @@ impl ChunkArena {
     /// first on a lazy arena.
     #[inline]
     fn view(&self, start: usize, end: usize) -> ChunkSlice<'_> {
+        #[cfg(test)]
+        {
+            crate::interp::view_work::backing_read(start, end);
+        }
         match &self.bytes {
             ChunkBytes::Plain(v) => ChunkSlice::Plain(&v[start..end]),
             ChunkBytes::Lazy { cell, .. } => {

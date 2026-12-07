@@ -35,6 +35,8 @@
         "packages/preact-social",
         "packages/parser-pipeline/test/fixture/*-error.js",
         "c",
+        // The native spec workflow checks this adapter against pinned SpecGraph.
+        "rust/engine/targets/rust",
         "target",
         "**/dist-xs",
         "**/dist-ironhorse",

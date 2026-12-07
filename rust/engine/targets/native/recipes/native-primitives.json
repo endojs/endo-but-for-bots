@@ -1,0 +1,275 @@
+{
+  "id": "native-primitives",
+  "state": "provisional",
+  "requirements": {
+    "IH-NATIVE-INPUT-1": {
+      "node": "native-delivery-primitives",
+      "primitives": [
+        "script-and-jobs",
+        "one-fuel-allowance",
+        "in-flight-cut"
+      ],
+      "pending": "Review the accounting and job-order controls independently."
+    },
+    "IH-NATIVE-OUTPUT-1": {
+      "node": "native-delivery-primitives",
+      "primitives": [
+        "script-and-jobs",
+        "valid-and-empty-output",
+        "invalid-output-views",
+        "bounded-copy",
+        "operational-stop"
+      ],
+      "pending": "Review the byte-copy and aborted-output controls independently."
+    },
+    "IH-NATIVE-OUTCOME-1": {
+      "node": "native-delivery-primitives",
+      "primitives": [
+        "script-and-jobs",
+        "bounded-copy",
+        "operational-stop",
+        "slot-quota",
+        "admission-refusal"
+      ],
+      "pending": "Review the delivery outcome controls independently."
+    },
+    "IH-NATIVE-CHECKPOINT-1": {
+      "node": "native-checkpoint-primitives",
+      "primitives": [
+        "in-flight-cut",
+        "memory-checkpoint",
+        "sqlite-checkpoint",
+        "sqlite-commit-failure",
+        "sqlite-rollback",
+        "incompatible-meter"
+      ],
+      "pending": "Review compatible restart and failure-before-commit evidence independently."
+    },
+    "IH-NATIVE-ROLLBACK-1": {
+      "node": "native-checkpoint-primitives",
+      "primitives": [
+        "memory-rollback",
+        "sqlite-rollback"
+      ],
+      "pending": "Review caller-driven recovery and the absence of aborted state independently."
+    }
+  },
+  "primitives": {
+    "script-and-jobs": {
+      "manifest": "rust/engine/Cargo.toml",
+      "lock": "rust/engine/Cargo.lock",
+      "package": "ironhorse-vm",
+      "suite": "native_delivery",
+      "case": "throw_drains_fifo_and_current_view_bytes_are_copied",
+      "source": "rust/engine/ironhorse-vm/tests/native_delivery.rs",
+      "features": [
+        "consensus"
+      ],
+      "release": true,
+      "cwd": "rust/engine"
+    },
+    "one-fuel-allowance": {
+      "manifest": "rust/engine/Cargo.toml",
+      "lock": "rust/engine/Cargo.lock",
+      "package": "ironhorse-vm",
+      "suite": "native_delivery",
+      "case": "fuel_counts_script_and_jobs_with_a_final_settled_check",
+      "source": "rust/engine/ironhorse-vm/tests/native_delivery.rs",
+      "features": [
+        "consensus"
+      ],
+      "release": true,
+      "cwd": "rust/engine"
+    },
+    "valid-and-empty-output": {
+      "manifest": "rust/engine/Cargo.toml",
+      "lock": "rust/engine/Cargo.lock",
+      "package": "ironhorse-vm",
+      "suite": "native_delivery",
+      "case": "empty_views_consume_record_quota_and_invalid_views_do_not",
+      "source": "rust/engine/ironhorse-vm/tests/native_delivery.rs",
+      "features": [
+        "consensus"
+      ],
+      "release": true,
+      "cwd": "rust/engine"
+    },
+    "invalid-output-views": {
+      "manifest": "rust/engine/Cargo.toml",
+      "lock": "rust/engine/Cargo.lock",
+      "package": "ironhorse-vm",
+      "suite": "native_delivery",
+      "case": "outbound_validation_rejects_shared_detached_and_out_of_bounds_views",
+      "source": "rust/engine/ironhorse-vm/tests/native_delivery.rs",
+      "features": [
+        "consensus"
+      ],
+      "release": true,
+      "cwd": "rust/engine"
+    },
+    "bounded-copy": {
+      "manifest": "rust/engine/Cargo.toml",
+      "lock": "rust/engine/Cargo.lock",
+      "package": "ironhorse-vm",
+      "suite": "native_delivery",
+      "case": "byte_quota_and_fuel_both_refuse_before_copy",
+      "source": "rust/engine/ironhorse-vm/tests/native_delivery.rs",
+      "features": [
+        "consensus"
+      ],
+      "release": true,
+      "cwd": "rust/engine"
+    },
+    "operational-stop": {
+      "manifest": "rust/engine/Cargo.toml",
+      "lock": "rust/engine/Cargo.lock",
+      "package": "ironhorse-vm",
+      "suite": "native_delivery",
+      "case": "operational_stop_discards_staged_outputs",
+      "source": "rust/engine/ironhorse-vm/tests/native_delivery.rs",
+      "features": [
+        "consensus"
+      ],
+      "release": true,
+      "cwd": "rust/engine"
+    },
+    "slot-quota": {
+      "manifest": "rust/engine/Cargo.toml",
+      "lock": "rust/engine/Cargo.lock",
+      "package": "ironhorse-vm",
+      "suite": "native_delivery",
+      "case": "slot_exhaustion_uses_the_slot_limit_and_bypasses_guest_handlers",
+      "source": "rust/engine/ironhorse-vm/tests/native_delivery.rs",
+      "features": [
+        "consensus"
+      ],
+      "release": true,
+      "cwd": "rust/engine"
+    },
+    "admission-refusal": {
+      "manifest": "rust/engine/Cargo.toml",
+      "lock": "rust/engine/Cargo.lock",
+      "package": "ironhorse-vm",
+      "suite": "native_delivery",
+      "case": "input_admission_and_operational_stops_leave_the_machine_untouched",
+      "source": "rust/engine/ironhorse-vm/tests/native_delivery.rs",
+      "features": [
+        "consensus"
+      ],
+      "release": true,
+      "cwd": "rust/engine"
+    },
+    "in-flight-cut": {
+      "manifest": "rust/engine/Cargo.toml",
+      "lock": "rust/engine/Cargo.lock",
+      "package": "ironhorse-vm",
+      "suite": "ironhorse_vm",
+      "case": "interp::delivery::checkpoint_boundary::delivery_refuses_checkpoint_at_each_in_flight_boundary",
+      "source": "rust/engine/ironhorse-vm/src/interp/delivery_checkpoint_boundary.rs",
+      "features": [
+        "consensus"
+      ],
+      "release": true,
+      "cwd": "rust/engine",
+      "kind": "lib",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs",
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+        "rust/engine/ironhorse-vm/src/interp/dispatch.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/promise.rs",
+        "rust/engine/ironhorse-vm/src/interp/persist.rs"
+      ]
+    },
+    "memory-checkpoint": {
+      "manifest": "rust/engine/Cargo.toml",
+      "lock": "rust/engine/Cargo.lock",
+      "package": "ironhorse-snapshot",
+      "suite": "store_checkpoint",
+      "case": "store_tracks_live_machine_memory",
+      "source": "rust/engine/ironhorse-snapshot/tests/store_checkpoint.rs",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "release": true,
+      "cwd": "rust/engine",
+      "helpers": [
+        "rust/engine/ironhorse-snapshot/src/store_suite.rs"
+      ]
+    },
+    "sqlite-checkpoint": {
+      "manifest": "Cargo.toml",
+      "lock": "Cargo.lock",
+      "package": "ironhorse-store-sqlite",
+      "suite": "store_suite",
+      "case": "sqlite_on_disk_checkpoint_acceptance",
+      "source": "rust/endo/ironhorse-store-sqlite/tests/store_suite.rs",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "release": true,
+      "helpers": [
+        "rust/engine/ironhorse-snapshot/src/store_suite.rs",
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ]
+    },
+    "sqlite-commit-failure": {
+      "manifest": "Cargo.toml",
+      "lock": "Cargo.lock",
+      "package": "ironhorse-store-sqlite",
+      "suite": "ironhorse_store_sqlite",
+      "case": "tests::sql_abort_after_row_mutation_rolls_back",
+      "source": "rust/endo/ironhorse-store-sqlite/src/lib.rs",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "release": true,
+      "kind": "lib",
+      "target_source": "rust/endo/ironhorse-store-sqlite/src/lib.rs"
+    },
+    "memory-rollback": {
+      "manifest": "rust/engine/Cargo.toml",
+      "lock": "rust/engine/Cargo.lock",
+      "package": "ironhorse-snapshot",
+      "suite": "native_delivery_checkpoint",
+      "case": "failed_delivery_requires_checkpoint_restore",
+      "source": "rust/engine/ironhorse-snapshot/tests/native_delivery_checkpoint.rs",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "release": true,
+      "cwd": "rust/engine",
+      "helpers": [
+        "rust/engine/ironhorse-snapshot/tests/native_delivery_checkpoint/checks.rs"
+      ]
+    },
+    "sqlite-rollback": {
+      "manifest": "Cargo.toml",
+      "lock": "Cargo.lock",
+      "package": "ironhorse-store-sqlite",
+      "suite": "native_delivery_checkpoint",
+      "case": "failed_delivery_requires_checkpoint_restore",
+      "source": "rust/endo/ironhorse-store-sqlite/tests/native_delivery_checkpoint.rs",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "release": true,
+      "helpers": [
+        "rust/engine/ironhorse-snapshot/tests/native_delivery_checkpoint/checks.rs",
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ]
+    },
+    "incompatible-meter": {
+      "manifest": "rust/engine/Cargo.toml",
+      "lock": "rust/engine/Cargo.lock",
+      "package": "ironhorse-snapshot",
+      "suite": "state_golden",
+      "case": "other_meter_schedule_refuses_container_and_resident_store",
+      "source": "rust/engine/ironhorse-snapshot/tests/state_golden.rs",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "release": true,
+      "cwd": "rust/engine"
+    }
+  }
+}

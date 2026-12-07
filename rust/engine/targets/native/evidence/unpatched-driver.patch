@@ -1,0 +1,128 @@
+--- a/map_trial.rs
++++ b/map_trial.rs
+@@ -15 +14,0 @@
+-use ironhorse_store_sqlite::trial_map::trial_signature;
+@@ -17 +15,0 @@
+-use ironhorse_vm::trial_map::{TrialMapHeader, TrialMapKey, TrialMapRow};
+@@ -82,32 +79,0 @@
+-    fn trial_map_headers(&self) -> Result<Vec<TrialMapHeader>, StoreError> {
+-        self.inner.trial_map_headers()
+-    }
+-
+-    fn trial_map_by_key(
+-        &self,
+-        owner: u32,
+-        key: TrialMapKey,
+-    ) -> Result<Option<TrialMapRow>, StoreError> {
+-        self.inner.trial_map_by_key(owner, key)
+-    }
+-
+-    fn trial_map_order_block(
+-        &self,
+-        owner: u32,
+-        first: u32,
+-        count: u32,
+-    ) -> Result<Vec<TrialMapRow>, StoreError> {
+-        self.inner.trial_map_order_block(owner, first, count)
+-    }
+-    fn visit_trial_map_order(
+-        &self,
+-        owner: u32,
+-        visit: &mut dyn FnMut(TrialMapRow),
+-    ) -> Result<(), StoreError> {
+-        self.inner.visit_trial_map_order(owner, visit)
+-    }
+-
+-    fn trial_map_by_ordinal(&self, owner: u32, ordinal: u32) -> Result<TrialMapRow, StoreError> {
+-        self.inner.trial_map_by_ordinal(owner, ordinal)
+-    }
+-
+@@ -156,37 +122 @@
+-        let mut counts = self.counts.get();
+-        let result = self.inner.commit_verified(&mut |before| {
+-            let admitted = verify(before)?;
+-            let batch = admitted.batch();
+-            counts.retired_maps += batch.retired_trial_maps.len();
+-            counts.indexed_writes += batch
+-                .trial_map_updates
+-                .iter()
+-                .map(|u| u.rows.len())
+-                .sum::<usize>();
+-            counts.slot_writes += batch
+-                .slot_pages
+-                .iter()
+-                .map(|(_, bytes)| bytes.len())
+-                .sum::<usize>();
+-            counts.chunk_writes += batch
+-                .chunk_extents
+-                .iter()
+-                .map(|(_, bytes)| bytes.len())
+-                .sum::<usize>();
+-            counts.free_writes += batch
+-                .free_segs
+-                .iter()
+-                .map(|(_, bytes)| bytes.len())
+-                .sum::<usize>();
+-            if let Some(sections) = &batch.small_updates {
+-                for section in sections {
+-                    counts.small_writes += section.bytes.len();
+-                    if section.section == SmallSection::Collections {
+-                        counts.coll_write += section.bytes.len();
+-                    }
+-                }
+-            }
+-            Ok(admitted)
+-        });
+-        self.counts.set(counts);
+-        result
++        self.inner.commit_verified(verify)
+@@ -265,2 +195,2 @@
+-fn probe(path: &Path, operation: &str, size: u32, key_mode: &str, indexed: bool) {
+-    let expected_signature = if indexed { trial_signature() } else { sig() };
++fn probe(path: &Path, operation: &str, size: u32, key_mode: &str, _indexed: bool) {
++    let expected_signature = sig();
+@@ -377,17 +306,0 @@
+-    if matches!(operation, "fail-publish" | "fail-retry") {
+-        assert!(indexed);
+-        shared.borrow().inner.arm_trial_commit_failure().unwrap();
+-        let error =
+-            checkpoint_to_store(&mut session, &expected_signature, &mut *shared.borrow_mut())
+-                .unwrap_err();
+-        assert!(format!("{error:?}").contains("trial forced failure before commit"));
+-        let staged = shared.borrow();
+-        assert_eq!(staged.manifest().unwrap(), manifest);
+-        assert!(session
+-            .machine()
+-            .trial_map_updates()
+-            .iter()
+-            .any(|u| u.rows.len() == 1));
+-        staged.inner.disarm_trial_commit_failure().unwrap();
+-        println!("rejected commit preserved the durable manifest and the session's indexed edit");
+-    }
+@@ -402,4 +314,0 @@
+-    let indexed_reads = shared.borrow().inner.trial_read_counts();
+-    if operation == "gc-drop" {
+-        assert!(shared.borrow().trial_map_headers().unwrap().is_empty());
+-    }
+@@ -430,3 +339 @@
+-        "write slot={} chunk={} free={} small={} coll={} indexed_writes={} retired_maps={} wal_bytes={wal}",
+-        committed.slot_writes, committed.chunk_writes, committed.free_writes, committed.small_writes,
+-        committed.coll_write, committed.indexed_writes, committed.retired_maps,
++        "write counters unavailable on stock, wal_bytes={wal}",
+@@ -434,3 +340,0 @@
+-    println!("indexed key_reads={} order_reads={} rows={} sql_vm_steps={} sql_full_scan_steps={} gc_trace_rows={}",
+-        indexed_reads.key_reads, indexed_reads.order_reads, indexed_reads.rows,
+-        indexed_reads.vm_steps, indexed_reads.full_scan_steps, indexed_reads.trace_rows);
+@@ -463,12 +366,0 @@
+-    } else if args[1] == "convert" {
+-        let time = Instant::now();
+-        let mut store = SqliteHeapStore::open(path).unwrap();
+-        let count = store.convert_trial_maps(&sig()).unwrap();
+-        store.close().unwrap();
+-        assert_eq!(count, size as usize);
+-        println!(
+-            "indexed conversion count={count} elapsed_ms={:.3}",
+-            ms(time.elapsed())
+-        );
+-    } else if let Some(op) = args[1].strip_prefix("indexed-") {
+-        probe(path, op, size, &args[4], true);
