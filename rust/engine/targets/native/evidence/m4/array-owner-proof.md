@@ -314,3 +314,65 @@ sections and the store writes the same physical frame.
 A new ordinary-row-authoritative frame needs separate Arguments serialization and
 explicit canonical reconstruction in the export interface, plus rules for owner
 touched-set acknowledgement after the transaction commits.
+
+## M4AP-3 touched-owner successor
+
+The provisional `IH-M4AP-3` signature selects a physically Arguments-only Array
+section on the SQLite path.
+The private checkpoint gathers local owners that were allocated, obtained for
+mutation or retired under the current session baseline.
+It checks each affected predecessor by durable owner membership and reads its
+items before preparing a typed transition.
+The keyed rows, occupancy, charge, page counts and publication head advance in
+one transaction.
+An acknowledged checkpoint clears the touched set.
+A stale publication base and a replaced VM snapshot baseline both fail the
+checkpoint gate.
+The historical M4A1 still checkpoints its canonical section and derived rows.
+
+The AOT closure fixture repeated the 2, 1,024 and 40,256 Array-filled Map
+populations.
+Every size transferred zero canonical ordinary ARRY bytes and zero filler owner,
+property or page bodies across attachment, delivery and publication.
+The AOT sparse Array edit/truncate/grow fixture also passed in resident, M4A1
+and M4AP-3 layouts, including delayed refusal of the corrupted selected item.
+It exports the entire canonical Array section after the measured phases.
+The combined framing cap is still enforced on initial bootstrap, so the
+40,320 fixture continues to refuse with a clean file.
+
+An additional SQLite public-path control used actual guest scalar reads and one
+existing Array edit after independent close/reopen at 1,024 and 40,256 Map values.
+It compared all bytes in the canonical Array export to a separate resident
+guest replay after each successful head, and checked refusal of a stale write.
+An abort injected at the proof head update rolled back the first edit attempt,
+leaving the complete Array history and old head intact before retry.
+The following publication-stage counts were identical at both sizes.
+They exclude the guest delivery itself and explicit export.
+
+| Publication | Header rows | Item rows | Item reference rows | Occupancy rows | Projection bytes | Item writes | Physical Array section writes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Read without an edit | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| One existing two-item Array edit | 3 | 3 | 0 | 8 | 96 | 1 | 0 |
+
+The diagnostic native export is deliberately linear.
+It checks owner and item membership in both directions, including zero-item
+owners, rejects orphan proof and item rows, compares exact page totals and
+charge, and merges the physical Arguments records into canonical owner order.
+A well-formed selected point can still succeed when an unrelated extra row is
+outside its occupancy path, and complete export refuses that row.
+The sole-edge collection and mixed Arguments regressions pass against the
+new proof profile.
+
+The attachment summary still reads the 1, 10 or 335 target-page rows above,
+so startup work still grows with reference-page geometry.
+Selecting a large ordinary Array reads its reference-page summary once at first
+owner lookup.
+Mutations can hydrate the entire touched owner, and the SQL publication reads
+its predecessor items for validation.
+Explicit collection and exports may enumerate the ordinary inventory.
+These measurements do not establish item-sparse mutations inside a large
+Array or target-page-independent attachment.
+
+A fresh direct-fill million-entry Map also passed the public AOT closure point.
+It held four Arrays after delivery and transferred 3,387 slot records on attach,
+with zero filler owner, property or page transfers.

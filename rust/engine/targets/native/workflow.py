@@ -814,6 +814,7 @@ MAP_CONTROL_SUITES = {
         "publication::indexed_tests::mutable_reattachment_refreshes_geometry_after_an_uncertain_commit",
     },
     "array-owner-proof-unit": {
+        "array_owner_proof::tests::sparse_array_successor_preserves_every_canonical_row_across_restarts",
         "array_owner_proof::tests::reopened_proof_tracks_canonical_charge_and_owner_reuse",
         "array_owner_proof::tests::cold_array_sole_edge_survives_collection_until_the_item_is_removed",
         "array_owner_proof::tests::keyed_owner_proofs_require_the_new_layout_and_distinguish_deleted_pages",

@@ -27,7 +27,9 @@
         "indexed_array::tests::sparse_reads_and_layout_gate_are_independent_of_other_owners",
         "machine::tests::indexed_array_restore_respects_default_and_persisted_array_prototype",
         "array_owner_proof::tests::keyed_owner_proofs_require_the_new_layout_and_distinguish_deleted_pages",
-        "interp::array_table::tests::cold_array_lookup_caches_absence_without_marking_dirt_and_reuse_shadows_the_base"
+        "interp::array_table::tests::cold_array_lookup_caches_absence_without_marking_dirt_and_reuse_shadows_the_base",
+        "array_owner_proof::tests::sparse_array_successor_preserves_every_canonical_row_across_restarts",
+        "array_owner_proof::tests::cold_array_sole_edge_survives_collection_until_the_item_is_removed"
       ]
     },
     "IH-WAKE-ACCOUNTING-1": {
@@ -87,7 +89,10 @@
         "machine::extraction_counts::indexed_resume_reuses_admitted_array_section_length",
         "machine::tests::attachment_membership_caches_exact_answers_with_bounded_fallback",
         "array_owner_proof::tests::invalid_ordinary_array_charge_totals_fail_closed",
-        "array_owner_proof::tests::reopened_proof_tracks_canonical_charge_and_owner_reuse"
+        "array_owner_proof::tests::reopened_proof_tracks_canonical_charge_and_owner_reuse",
+        "array_owner_proof::tests::sparse_array_successor_preserves_every_canonical_row_across_restarts",
+        "array_owner_proof::tests::cold_array_sole_edge_survives_collection_until_the_item_is_removed",
+        "array_owner_proof::tests::keyed_owner_proofs_require_the_new_layout_and_distinguish_deleted_pages"
       ]
     },
     "IH-WAKE-QUIET-1": {
@@ -3546,6 +3551,22 @@
     },
     "array_owner_proof::tests::reopened_proof_tracks_canonical_charge_and_owner_reuse": {
       "case": "array_owner_proof::tests::reopened_proof_tracks_canonical_charge_and_owner_reuse",
+      "features": [
+        "ironhorse-vm/consensus"
+      ],
+      "kind": "lib",
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/src/array_owner_proof.rs",
+      "suite": "ironhorse_store_sqlite",
+      "target_source": "rust/endo/ironhorse-store-sqlite/src/lib.rs"
+    },
+    "array_owner_proof::tests::sparse_array_successor_preserves_every_canonical_row_across_restarts": {
+      "case": "array_owner_proof::tests::sparse_array_successor_preserves_every_canonical_row_across_restarts",
       "features": [
         "ironhorse-vm/consensus"
       ],
