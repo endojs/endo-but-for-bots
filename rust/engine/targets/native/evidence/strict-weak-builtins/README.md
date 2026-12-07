@@ -80,3 +80,13 @@ IH_WEAK_READER_ACTION=crossed IH_WEAK_HISTORY="$scratch/old.sqlite" \
 IH_WEAK_READER_ACTION=crossed IH_WEAK_HISTORY="$scratch/new.sqlite" \
   "$historical_reader" --ignored --exact paired_reader
 ```
+
+
+## Shared-child catalog selection
+
+The [shared-child qualification](../../../../spec/registries/native-registered-weak-constructor.md#qualification)
+covers the focused mapped rooted and combined constructor fixtures.
+V1 retains the historical operational refusal.
+Explicit catalog V2 selects the TypeError completion and uses its own publication profile.
+The M3 witnesses cover matching and crossed attachments, metered completion and replay.
+The strict Test262 roster above ran through the standalone D2 entry.

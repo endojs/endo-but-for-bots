@@ -1065,7 +1065,8 @@
         "IH-AOT-VERIFY-1",
         "IH-RSM-FRAME-1",
         "IH-RSM-FUEL-1",
-        "IH-RSM-HOME-1"
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/aot/closures.rs": {
@@ -2989,12 +2990,17 @@
     "rust/engine/ironhorse-vm/tests/native_child_catalog.rs": {
       "owner": "IronHorse M5 review",
       "requirements": [
+        "IH-ACC-PROFILE-1",
+        "IH-ACC-RECEIPT-1",
         "IH-AOT-AUTHORITY-1",
         "IH-AOT-IDENTITY-1",
         "IH-AOT-RESTORE-1",
         "IH-AOT-VERIFY-1",
+        "IH-DLV-IDENTITY-1",
+        "IH-DLV-QUIESCENCE-1",
         "IH-RSM-FUEL-1",
-        "IH-RSM-HOME-1"
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
       ],
       "scope": "retained-review"
     },
@@ -4829,9 +4835,13 @@
       "requirements": [
         "IH-ACC-PROFILE-1",
         "IH-ACC-RECEIPT-1",
+        "IH-AOT-RESTORE-1",
         "IH-DLV-QUIESCENCE-1",
         "IH-DLV-ROLLBACK-1",
-        "IH-DLV-STAGE-1"
+        "IH-DLV-STAGE-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
       ]
     },
     "rust/endo/tests/ironhorse_registered_weak_constructor.rs": {
@@ -5195,6 +5205,34 @@
         "IH-PUB-ATOMIC-1",
         "IH-PUB-OUTBOX-1",
         "IH-PUB-RECONCILE-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
+      ]
+    },
+    "rust/endo/tests/ironhorse_authorized_child_delivery/registered_weak.rs": {
+      "scope": "retained-review",
+      "owner": "IronHorse native delivery checks",
+      "requirements": [
+        "IH-ACC-PROFILE-1",
+        "IH-ACC-RECEIPT-1",
+        "IH-AOT-RESTORE-1",
+        "IH-DLV-IDENTITY-1",
+        "IH-DLV-QUIESCENCE-1",
+        "IH-DLV-ROLLBACK-1",
+        "IH-DLV-STAGE-1",
+        "IH-PUB-ATOMIC-1",
+        "IH-PUB-OUTBOX-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
+      ]
+    },
+    "rust/engine/targets/native/evidence/strict-weak-builtins/README.md": {
+      "scope": "retained-review",
+      "owner": "IronHorse native delivery checks",
+      "requirements": [
+        "IH-AOT-RESTORE-1",
         "IH-RSM-FUEL-1",
         "IH-RSM-HOME-1",
         "IH-RSM-JOBS-1"

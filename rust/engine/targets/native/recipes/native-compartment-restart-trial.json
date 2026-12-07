@@ -478,6 +478,22 @@
         "witness": "../endo/tests/ironhorse_authorized_child_delivery/scale/writer.rs",
         "evidence": "targets/native/evidence/m7/populated-writer.md"
       }
+    },
+    "R3-registered-weak-child-catalog": {
+      "requirements": [
+        "IH-AOT-RESTORE-1",
+        "IH-RSM-FUEL-1",
+        "IH-RSM-HOME-1",
+        "IH-RSM-JOBS-1"
+      ],
+      "areas": [
+        "registered_weak_child_catalog"
+      ],
+      "baseline": "missing",
+      "observation": {
+        "witness": "../endo/tests/ironhorse_authorized_child_delivery/registered_weak.rs",
+        "evidence": "targets/native/evidence/strict-weak-builtins/README.md"
+      }
     }
   },
   "reverse_requirements": {
@@ -504,7 +520,8 @@
       "R3-authorized-child-consumer-populated",
       "R3-authorized-child-consumer-pruning-small",
       "R3-explicit-root-throw-publication",
-      "R3-populated-writer-exit"
+      "R3-populated-writer-exit",
+      "R3-registered-weak-child-catalog"
     ],
     "IH-RSM-FRAME-1": [
       "R3-pending-finally",
@@ -545,7 +562,8 @@
       "R3-authorized-child-consumer-populated",
       "R3-authorized-child-consumer-pruning-small",
       "R3-explicit-root-throw-publication",
-      "R3-populated-writer-exit"
+      "R3-populated-writer-exit",
+      "R3-registered-weak-child-catalog"
     ],
     "IH-RSM-HOME-1": [
       "R3-pending-finally",
@@ -564,7 +582,8 @@
       "R3-authorized-child-consumer-small",
       "R3-authorized-child-consumer-populated",
       "R3-authorized-child-consumer-pruning-small",
-      "R3-populated-writer-exit"
+      "R3-populated-writer-exit",
+      "R3-registered-weak-child-catalog"
     ],
     "IH-RSM-JOBS-1": [
       "R3-pending-finally",
@@ -582,7 +601,8 @@
       "R3-authorized-child-consumer-populated",
       "R3-authorized-child-consumer-pruning-small",
       "R3-explicit-root-throw-publication",
-      "R3-populated-writer-exit"
+      "R3-populated-writer-exit",
+      "R3-registered-weak-child-catalog"
     ],
     "IH-RSM-PROXY-1": [
       "R2-proxy-and-adoption"
@@ -1116,6 +1136,14 @@
     "populated_writer_exit": [
       "../endo/tests/ironhorse_authorized_child_delivery/scale/writer.rs",
       "targets/native/evidence/m7/populated-writer.md"
+    ],
+    "registered_weak_child_catalog": [
+      "../endo/tests/ironhorse_authorized_child_delivery/registered_weak.rs",
+      "ironhorse-vm/tests/native_child_catalog.rs",
+      "ironhorse-vm/src/aot/catalog.rs",
+      "ironhorse-vm/src/interp/delivery.rs",
+      "spec/registries/native-registered-weak-constructor.md",
+      "targets/native/evidence/strict-weak-builtins/README.md"
     ]
   },
   "reverse_areas": {
@@ -1242,6 +1270,9 @@
     ],
     "populated_writer_exit": [
       "R3-populated-writer-exit"
+    ],
+    "registered_weak_child_catalog": [
+      "R3-registered-weak-child-catalog"
     ]
   },
   "activation_inputs": [

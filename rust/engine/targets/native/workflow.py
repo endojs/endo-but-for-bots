@@ -310,6 +310,7 @@ AUTHORIZED_CHILD_SOURCE = f"rust/endo/tests/{AUTHORIZED_CHILD_SUITE}.rs"
 AUTHORIZED_CHILD_ADMISSION = f"rust/endo/tests/{AUTHORIZED_CHILD_SUITE}/admission.rs"
 AUTHORIZED_CHILD_WRITER = f"rust/endo/tests/{AUTHORIZED_CHILD_SUITE}/writer_exit.rs"
 AUTHORIZED_CHILD_REJECT_THROW = f"rust/endo/tests/{AUTHORIZED_CHILD_SUITE}/reject_throw.rs"
+AUTHORIZED_CHILD_REGISTERED_WEAK = f"rust/endo/tests/{AUTHORIZED_CHILD_SUITE}/registered_weak.rs"
 AUTHORIZED_CHILD_MODULES = {
     "admission": AUTHORIZED_CHILD_ADMISSION,
     "writer_exit": AUTHORIZED_CHILD_WRITER,
@@ -351,7 +352,44 @@ EXPLICIT_ROOT_THROW_VM_CASES = {
     "terminal_throw_rejects_bad_operands_boundaries_and_epilogues": {"IH-DLV-IDENTITY-1"},
     "terminal_throw_root_binding_cannot_grant_child_authority": {"IH-DLV-IDENTITY-1"},
 }
+CHILD_REGISTERED_WEAK_SUITE = "native_child_catalog"
+CHILD_REGISTERED_WEAK_SOURCE = f"{VM}/tests/{CHILD_REGISTERED_WEAK_SUITE}.rs"
+CHILD_REGISTERED_WEAK_HELPERS = [
+    *OWNED_ROOT_HELPERS, f"{VM}/src/interp/delivery.rs",
+    f"{VM}/src/interp/natives/collection.rs",
+    "rust/engine/spec/registries/native-registered-weak-constructor.md",
+]
+CHILD_REGISTERED_WEAK_VM_CASES = {
+    "registered_weak_constructors::rooted_v1_refuses_dense_weak_constructors_in_mapped_child": {
+        "IH-ACC-PROFILE-1",
+    },
+    "registered_weak_constructors::rooted_v2_completes_dense_weak_constructors_in_mapped_child": {
+        "IH-ACC-RECEIPT-1", "IH-DLV-QUIESCENCE-1",
+    },
+    "registered_weak_constructors::rooted_v2_uncaught_weak_constructor_throw_drains_jobs": {
+        "IH-ACC-RECEIPT-1", "IH-DLV-QUIESCENCE-1",
+    },
+    "registered_weak_constructors::rooted_v2_retains_weak_constructor_rules_for_other_keys": {
+        "IH-ACC-PROFILE-1",
+    },
+    "registered_weak_constructors::rooted_catalog_versions_refuse_crossed_and_sloppy_delivery": {
+        "IH-ACC-PROFILE-1", "IH-DLV-IDENTITY-1",
+    },
+}
+CHILD_REGISTERED_WEAK_PUBLIC_CASES = {
+    "registered_weak::mapped_registered_symbol_v1_refuses_both_dense_constructors": {
+        "IH-ACC-PROFILE-1", "IH-DLV-STAGE-1",
+    },
+    "registered_weak::mapped_registered_symbol_v2_retries_and_reopens": {
+        "IH-ACC-RECEIPT-1", "IH-DLV-QUIESCENCE-1", "IH-DLV-ROLLBACK-1",
+        "IH-DLV-STAGE-1", "IH-PUB-ATOMIC-1", "IH-PUB-OUTBOX-1",
+    },
+    "registered_weak::mapped_registered_symbol_catalog_versions_refuse_crossed_reopen": {
+        "IH-ACC-PROFILE-1", "IH-DLV-IDENTITY-1",
+    },
+}
 AUTHORIZED_CHILD_CASES = {
+    **CHILD_REGISTERED_WEAK_PUBLIC_CASES,
     "explicit_root_throw::explicit_root_throw_profiles_refuse_cross_history_reopen": {
         "IH-ACC-PROFILE-1", "IH-DLV-IDENTITY-1",
     },
@@ -457,7 +495,7 @@ REGISTERED_WEAK_INPUTS = [
 ]
 DELIVERY_CASES = {
     *AUTHORIZED_CHILD_CASES, *OWNED_ROOT_CASES, *EXPLICIT_ROOT_THROW_VM_CASES,
-    *REGISTERED_WEAK_CASES,
+    *REGISTERED_WEAK_CASES, *CHILD_REGISTERED_WEAK_VM_CASES,
     *ITERATOR_LOOKUP_WORK, ITERATOR_LOOKUP_PROFILE, *PREPARED_ITERATOR_CASES,
     *COMPUTED_KEY_GUEST, *COMPUTED_KEY_UNITS,
     *RESTORE_RESERVE_REQUIREMENTS, *RELINK_CASES, *HOST_ADMISSION_CASES, *SPARSE_VIEW_CASES,
@@ -887,7 +925,7 @@ M5_PLANS = {
         "R3-live-staged-recovery", "R3-live-staged-physical", "R3-authorized-child-consumer",
         "R3-authorized-child-consumer-small", "R3-authorized-child-consumer-populated",
         "R3-authorized-child-consumer-pruning-small", "R3-explicit-root-throw-publication",
-        "R3-populated-writer-exit",
+        "R3-populated-writer-exit", "R3-registered-weak-child-catalog",
     },
 }
 M5_SUFFIXES = {
@@ -1083,7 +1121,7 @@ def audit_recipe(recipe, owned, witness_modes=MODES, review=None):
     for case, expected in EXPLICIT_ROOT_THROW_VM_CASES.items():
         require({req for req, cases in delivery.items() if case in cases} == expected,
                 f"{case}: explicit root throw requirements changed")
-    for case, expected in REGISTERED_WEAK_CASES.items():
+    for case, expected in (REGISTERED_WEAK_CASES | CHILD_REGISTERED_WEAK_VM_CASES).items():
         require({req for req, cases in delivery.items() if case in cases} == expected,
                 f"{case}: registered weak constructor requirements changed")
     require(delivery.get("IH-ARR-ATTR-1") ==
@@ -1420,13 +1458,18 @@ def historical_blob(revision, path):
 
 def authorized_child_witness(name):
     module, nested, _ = name.rpartition("::")
-    source = AUTHORIZED_CHILD_MODULES[module] if nested else AUTHORIZED_CHILD_SOURCE
+    if module == "registered_weak":
+        source = AUTHORIZED_CHILD_REGISTERED_WEAK
+    else:
+        source = AUTHORIZED_CHILD_MODULES[module] if nested else AUTHORIZED_CHILD_SOURCE
     suite_sources = [AUTHORIZED_CHILD_SOURCE, *AUTHORIZED_CHILD_MODULES.values()]
     helpers = AUTHORIZED_CHILD_HELPERS + [path for path in suite_sources if path != source]
     if module == "explicit_root_throw" or name == (
         "scale::physical::public_pruning_preserves_populated_root_throw_rejection"
     ):
         helpers += [path for path in EXPLICIT_ROOT_THROW_HELPERS if path not in helpers]
+    if module == "registered_weak":
+        helpers += [path for path in CHILD_REGISTERED_WEAK_HELPERS if path not in helpers]
     witness = {
         "case": name, "features": ["native-delivery", "publication-test-hooks"],
         "manifest": "Cargo.toml", "lock": "Cargo.lock", "package": "endo",
@@ -1444,6 +1487,16 @@ def explicit_root_throw_vm_witness(name):
         "manifest": "rust/engine/Cargo.toml", "lock": "rust/engine/Cargo.lock",
         "package": "ironhorse-vm", "source": EXPLICIT_ROOT_THROW_SOURCE,
         "suite": EXPLICIT_ROOT_THROW_SUITE, "helpers": EXPLICIT_ROOT_THROW_HELPERS,
+    }
+
+
+def child_registered_weak_vm_witness(name):
+    return {
+        "case": name, "cwd": "rust/engine",
+        "features": ["consensus", "native-view-harden"],
+        "manifest": "rust/engine/Cargo.toml", "lock": "rust/engine/Cargo.lock",
+        "package": "ironhorse-vm", "source": CHILD_REGISTERED_WEAK_SOURCE,
+        "suite": CHILD_REGISTERED_WEAK_SUITE, "helpers": CHILD_REGISTERED_WEAK_HELPERS,
     }
 
 
@@ -1483,6 +1536,9 @@ def audit_witnesses(recipe, mode):
                     "package": "ironhorse-vm", "source": OWNED_ROOT_SOURCE,
                     "suite": "native_owned_root", "helpers": OWNED_ROOT_HELPERS,
                 }, f"{name}: owned root configuration changed")
+            elif name in CHILD_REGISTERED_WEAK_VM_CASES:
+                require(witness == child_registered_weak_vm_witness(name),
+                        f"{name}: registered weak child catalog configuration changed")
             elif name in REGISTERED_WEAK_CASES:
                 stored = name == REGISTERED_WEAK_STORED
                 expected = {

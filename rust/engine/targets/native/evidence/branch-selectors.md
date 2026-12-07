@@ -386,6 +386,16 @@ The existing Program fingerprint selects the reader. Shared-child catalog V1 and
 the unmetered runner retain their previous completion.
 [Reader and replay controls](strict-weak-builtins/README.md#registered-symbol-completion-and-paired-sqlite-history)
 
+The rooted and combined child catalog constructors retain V1 by default.
+Embeddings can select `ChildCatalogVersion::V2` with `new_versioned_with_budget`
+or `new_combined_versioned_with_budget` to admit guest TypeError for registered
+symbols in dense weak constructors.
+The catalog digest binds this choice for the shared child checkpoint.
+The Endo publication profile additionally binds the live execution-source fingerprint.
+Both readers require a matching history, including the same admitted catalog version.
+This Rust API adds no build flag, CLI option, or runtime environment variable.
+[Shared-child reader controls](../../../spec/registries/native-registered-weak-constructor.md#qualification)
+
 Use `projected-closure` to repeat the temporary-Array Map construction on M4A1.
 The sparse Array fixture selects `resident-arrays`, `indexed-arrays`, or `projection-arrays`.
 The last mode opens M4A1 and accepts `guest-only` to omit diagnostic lookups after delivery.

@@ -3068,6 +3068,228 @@
       "source": "rust/endo/tests/ironhorse_authorized_child_delivery/scale/writer.rs",
       "suite": "ironhorse_authorized_child_delivery",
       "target_source": "rust/endo/tests/ironhorse_authorized_child_delivery.rs"
+    },
+    "registered_weak::mapped_registered_symbol_v1_refuses_both_dense_constructors": {
+      "case": "registered_weak::mapped_registered_symbol_v1_refuses_both_dense_constructors",
+      "features": [
+        "native-delivery",
+        "publication-test-hooks"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/ironhorse-snapshot/src/machine.rs",
+        "rust/engine/ironhorse-vm/src/aot.rs",
+        "rust/engine/ironhorse-vm/src/aot/catalog.rs",
+        "rust/engine/ironhorse-vm/src/aot/combined.rs",
+        "rust/engine/spec/registries/native-authorized-child-consumer.md",
+        "rust/engine/targets/native/fixtures/native-aot-trial/combined-inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-objects/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-live/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-pruning/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-live-history/inputs.json",
+        "rust/endo/tests/ironhorse_authorized_child_delivery.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/admission.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/writer_exit.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/reject_throw.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/explicit_root_throw.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/physical.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/rejection.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/writer.rs",
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/collection.rs",
+        "rust/engine/spec/registries/native-registered-weak-constructor.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_authorized_child_delivery/registered_weak.rs",
+      "suite": "ironhorse_authorized_child_delivery",
+      "target_source": "rust/endo/tests/ironhorse_authorized_child_delivery.rs"
+    },
+    "registered_weak::mapped_registered_symbol_v2_retries_and_reopens": {
+      "case": "registered_weak::mapped_registered_symbol_v2_retries_and_reopens",
+      "features": [
+        "native-delivery",
+        "publication-test-hooks"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/ironhorse-snapshot/src/machine.rs",
+        "rust/engine/ironhorse-vm/src/aot.rs",
+        "rust/engine/ironhorse-vm/src/aot/catalog.rs",
+        "rust/engine/ironhorse-vm/src/aot/combined.rs",
+        "rust/engine/spec/registries/native-authorized-child-consumer.md",
+        "rust/engine/targets/native/fixtures/native-aot-trial/combined-inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-objects/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-live/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-pruning/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-live-history/inputs.json",
+        "rust/endo/tests/ironhorse_authorized_child_delivery.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/admission.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/writer_exit.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/reject_throw.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/explicit_root_throw.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/physical.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/rejection.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/writer.rs",
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/collection.rs",
+        "rust/engine/spec/registries/native-registered-weak-constructor.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_authorized_child_delivery/registered_weak.rs",
+      "suite": "ironhorse_authorized_child_delivery",
+      "target_source": "rust/endo/tests/ironhorse_authorized_child_delivery.rs"
+    },
+    "registered_weak::mapped_registered_symbol_catalog_versions_refuse_crossed_reopen": {
+      "case": "registered_weak::mapped_registered_symbol_catalog_versions_refuse_crossed_reopen",
+      "features": [
+        "native-delivery",
+        "publication-test-hooks"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/ironhorse-snapshot/src/machine.rs",
+        "rust/engine/ironhorse-vm/src/aot.rs",
+        "rust/engine/ironhorse-vm/src/aot/catalog.rs",
+        "rust/engine/ironhorse-vm/src/aot/combined.rs",
+        "rust/engine/spec/registries/native-authorized-child-consumer.md",
+        "rust/engine/targets/native/fixtures/native-aot-trial/combined-inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-objects/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-live/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-pruning/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-live-history/inputs.json",
+        "rust/endo/tests/ironhorse_authorized_child_delivery.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/admission.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/writer_exit.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/reject_throw.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/explicit_root_throw.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/physical.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/rejection.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/writer.rs",
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/collection.rs",
+        "rust/engine/spec/registries/native-registered-weak-constructor.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_authorized_child_delivery/registered_weak.rs",
+      "suite": "ironhorse_authorized_child_delivery",
+      "target_source": "rust/endo/tests/ironhorse_authorized_child_delivery.rs"
+    },
+    "registered_weak_constructors::rooted_v1_refuses_dense_weak_constructors_in_mapped_child": {
+      "case": "registered_weak_constructors::rooted_v1_refuses_dense_weak_constructors_in_mapped_child",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/aot.rs",
+        "rust/engine/ironhorse-vm/src/aot/catalog.rs",
+        "rust/engine/ironhorse-vm/src/aot/combined.rs",
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/collection.rs",
+        "rust/engine/spec/registries/native-registered-weak-constructor.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/native_child_catalog.rs",
+      "suite": "native_child_catalog"
+    },
+    "registered_weak_constructors::rooted_v2_completes_dense_weak_constructors_in_mapped_child": {
+      "case": "registered_weak_constructors::rooted_v2_completes_dense_weak_constructors_in_mapped_child",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/aot.rs",
+        "rust/engine/ironhorse-vm/src/aot/catalog.rs",
+        "rust/engine/ironhorse-vm/src/aot/combined.rs",
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/collection.rs",
+        "rust/engine/spec/registries/native-registered-weak-constructor.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/native_child_catalog.rs",
+      "suite": "native_child_catalog"
+    },
+    "registered_weak_constructors::rooted_v2_uncaught_weak_constructor_throw_drains_jobs": {
+      "case": "registered_weak_constructors::rooted_v2_uncaught_weak_constructor_throw_drains_jobs",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/aot.rs",
+        "rust/engine/ironhorse-vm/src/aot/catalog.rs",
+        "rust/engine/ironhorse-vm/src/aot/combined.rs",
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/collection.rs",
+        "rust/engine/spec/registries/native-registered-weak-constructor.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/native_child_catalog.rs",
+      "suite": "native_child_catalog"
+    },
+    "registered_weak_constructors::rooted_v2_retains_weak_constructor_rules_for_other_keys": {
+      "case": "registered_weak_constructors::rooted_v2_retains_weak_constructor_rules_for_other_keys",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/aot.rs",
+        "rust/engine/ironhorse-vm/src/aot/catalog.rs",
+        "rust/engine/ironhorse-vm/src/aot/combined.rs",
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/collection.rs",
+        "rust/engine/spec/registries/native-registered-weak-constructor.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/native_child_catalog.rs",
+      "suite": "native_child_catalog"
+    },
+    "registered_weak_constructors::rooted_catalog_versions_refuse_crossed_and_sloppy_delivery": {
+      "case": "registered_weak_constructors::rooted_catalog_versions_refuse_crossed_and_sloppy_delivery",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/aot.rs",
+        "rust/engine/ironhorse-vm/src/aot/catalog.rs",
+        "rust/engine/ironhorse-vm/src/aot/combined.rs",
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/collection.rs",
+        "rust/engine/spec/registries/native-registered-weak-constructor.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/native_child_catalog.rs",
+      "suite": "native_child_catalog"
     }
   },
   "id": "native-delivery",
@@ -3104,7 +3326,12 @@
         "unmetered_execution_retains_its_historical_symbol_refusal",
         "authorized_child_collection_leaves_cleanup_for_a_later_published_input",
         "explicit_root_throw::explicit_root_throw_profiles_refuse_cross_history_reopen",
-        "offline_terminal_throw_admission_is_distinct_from_profile_five"
+        "offline_terminal_throw_admission_is_distinct_from_profile_five",
+        "registered_weak::mapped_registered_symbol_v1_refuses_both_dense_constructors",
+        "registered_weak::mapped_registered_symbol_catalog_versions_refuse_crossed_reopen",
+        "registered_weak_constructors::rooted_v1_refuses_dense_weak_constructors_in_mapped_child",
+        "registered_weak_constructors::rooted_v2_retains_weak_constructor_rules_for_other_keys",
+        "registered_weak_constructors::rooted_catalog_versions_refuse_crossed_and_sloppy_delivery"
       ],
       "node": "native-delivery-accounting",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -3164,7 +3391,10 @@
         "explicit_root_throw::explicit_root_throw_retries_and_replays_through_public_adapter",
         "scale::rejection::public_authorized_child_rejected_await_preserves_1024_live_values",
         "scale::physical::public_pruning_preserves_populated_root_throw_rejection",
-        "scale::writer::public_authorized_child_writer_exit_preserves_1024_live_values"
+        "scale::writer::public_authorized_child_writer_exit_preserves_1024_live_values",
+        "registered_weak::mapped_registered_symbol_v2_retries_and_reopens",
+        "registered_weak_constructors::rooted_v2_completes_dense_weak_constructors_in_mapped_child",
+        "registered_weak_constructors::rooted_v2_uncaught_weak_constructor_throw_drains_jobs"
       ],
       "node": "native-delivery-accounting",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -3275,7 +3505,9 @@
         "scale::rejection::public_authorized_child_rejected_await_preserves_1024_live_values",
         "terminal_throw_rejects_bad_operands_boundaries_and_epilogues",
         "terminal_throw_root_binding_cannot_grant_child_authority",
-        "scale::physical::public_pruning_preserves_populated_root_throw_rejection"
+        "scale::physical::public_pruning_preserves_populated_root_throw_rejection",
+        "registered_weak::mapped_registered_symbol_catalog_versions_refuse_crossed_reopen",
+        "registered_weak_constructors::rooted_catalog_versions_refuse_crossed_and_sloppy_delivery"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -3313,7 +3545,10 @@
         "scale::physical::public_pruning_preserves_populated_object_key_history",
         "explicit_root_throw::explicit_root_throw_retries_and_replays_through_public_adapter",
         "scale::rejection::public_authorized_child_rejected_await_preserves_1024_live_values",
-        "scale::physical::public_pruning_preserves_populated_root_throw_rejection"
+        "scale::physical::public_pruning_preserves_populated_root_throw_rejection",
+        "registered_weak::mapped_registered_symbol_v2_retries_and_reopens",
+        "registered_weak_constructors::rooted_v2_completes_dense_weak_constructors_in_mapped_child",
+        "registered_weak_constructors::rooted_v2_uncaught_weak_constructor_throw_drains_jobs"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -3356,7 +3591,8 @@
         "scale::physical::public_pruning_preserves_populated_object_key_history",
         "explicit_root_throw::explicit_root_throw_retries_and_replays_through_public_adapter",
         "scale::rejection::public_authorized_child_rejected_await_preserves_1024_live_values",
-        "scale::physical::public_pruning_preserves_populated_root_throw_rejection"
+        "scale::physical::public_pruning_preserves_populated_root_throw_rejection",
+        "registered_weak::mapped_registered_symbol_v2_retries_and_reopens"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -3393,7 +3629,9 @@
         "scale::physical::public_pruning_preserves_populated_object_key_history",
         "explicit_root_throw::explicit_root_throw_retries_and_replays_through_public_adapter",
         "scale::rejection::public_authorized_child_rejected_await_preserves_1024_live_values",
-        "scale::physical::public_pruning_preserves_populated_root_throw_rejection"
+        "scale::physical::public_pruning_preserves_populated_root_throw_rejection",
+        "registered_weak::mapped_registered_symbol_v1_refuses_both_dense_constructors",
+        "registered_weak::mapped_registered_symbol_v2_retries_and_reopens"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -3520,7 +3758,8 @@
         "explicit_root_throw::explicit_root_throw_retries_and_replays_through_public_adapter",
         "scale::rejection::public_authorized_child_rejected_await_preserves_1024_live_values",
         "scale::physical::public_pruning_preserves_populated_root_throw_rejection",
-        "scale::writer::public_authorized_child_writer_exit_preserves_1024_live_values"
+        "scale::writer::public_authorized_child_writer_exit_preserves_1024_live_values",
+        "registered_weak::mapped_registered_symbol_v2_retries_and_reopens"
       ],
       "node": "native-publication",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -3548,7 +3787,8 @@
         "explicit_root_throw::explicit_root_throw_retries_and_replays_through_public_adapter",
         "scale::rejection::public_authorized_child_rejected_await_preserves_1024_live_values",
         "scale::physical::public_pruning_preserves_populated_root_throw_rejection",
-        "scale::writer::public_authorized_child_writer_exit_preserves_1024_live_values"
+        "scale::writer::public_authorized_child_writer_exit_preserves_1024_live_values",
+        "registered_weak::mapped_registered_symbol_v2_retries_and_reopens"
       ],
       "node": "native-publication",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
