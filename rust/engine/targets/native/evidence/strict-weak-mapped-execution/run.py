@@ -21,7 +21,7 @@ def read_rows(archive, path):
         return list(csv.DictReader(text, delimiter="\t"))
 
 
-def run(binary, operation, setup, subject, includes=""):
+def run(binary, operation, setup, subject, includes="", extra=0):
     process = subprocess.run(
         [binary, operation, setup, subject, includes],
         text=True,
@@ -30,14 +30,32 @@ def run(binary, operation, setup, subject, includes=""):
         check=True,
     )
     assert not process.stderr, process.stderr
-    return process.stdout.rstrip("\n").split("\t", 5)
+    return process.stdout.rstrip("\n").split("\t", 5 + extra)
+
+
+def read_admitted(path):
+    with path.open(encoding="utf-8", newline="") as source:
+        rows = list(csv.DictReader(source, delimiter="\t"))
+    assert len(rows) == 604
+    selected = [row for row in rows if row["profile"] == "rooted"
+                and row["outcome"] == "admitted"]
+    admitted = {row["path"]: row for row in selected}
+    assert len(admitted) == len(selected) == 24
+    return admitted
+
+
+def decode_diagnostic(values):
+    return [None if value == "-" else bytes.fromhex(value).decode() for value in values]
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("inventory", "corpus", "binary", "out"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--rooted-admission", type=Path, help="pinned dual-profile admission ledger")
+    parser.add_argument("--diagnose-combined", action="store_true", help="replay classified combined guest throws")
     args = parser.parse_args()
+    admitted = read_admitted(args.rooted_admission) if args.rooted_admission else {}
     with tarfile.open(args.inventory) as archive:
         subjects = read_rows(archive, "new.tsv")
         harness = read_rows(archive, "harness-blobs.tsv")
@@ -67,24 +85,95 @@ def main():
                 setups[includes] = setup
 
         rows = []
+        rooted = []
+        diagnostics = []
         for row in sorted(subjects, key=lambda r: r["path"]):
             path, expected, includes = (row[key] for key in ("path", "blob", "includes"))
             subject = args.corpus / path
             actual = git_blob(subject.read_bytes())
             assert actual == expected, (path, actual, expected)
             setup = setups.get(includes, "-")
-            rows.append([path, expected, includes, *run(args.binary, "subject", setup, subject, includes)])
+            combined = run(args.binary, "subject", setup, subject, includes)
+            rows.append([path, expected, includes, *combined])
+            details = []
+            if args.diagnose_combined and combined[0].startswith("guest-"):
+                observed = run(args.binary, "diagnostic", setup, subject, includes, extra=3)
+                assert len(observed) == 9 and observed[0] == combined[0], (path, observed)
+                details = decode_diagnostic(observed[6:])
+                diagnostics.append([path, expected, *details])
+            if path in admitted:
+                record = admitted[path]
+                assert (record["blob"], record["includes"]) == (expected, includes)
+                assert setup != "-", path
+                observed = run(args.binary, "rooted-subject", setup, subject, includes, extra=1)
+                assert len(observed) == 7, (path, observed)
+                assert observed[-1] == record["artifact_sha256"], (path, observed)
+                assert observed[0] == combined[0], (path, observed, combined)
+                if details:
+                    replay = run(args.binary, "rooted-diagnostic", setup, subject, includes, extra=4)
+                    assert len(replay) == 10, (path, replay)
+                    assert replay[0] == observed[0] and replay[6] == observed[6], (path, replay)
+                    assert decode_diagnostic(replay[7:]) == details, (path, replay, details)
+                rooted.append([path, expected, includes, *observed, combined[0],
+                               *(details or ["-"] * 3)])
+        assert len(rooted) == len(admitted)
+        if args.diagnose_combined:
+            assert len(diagnostics) == 18
         sample = args.corpus / "test/built-ins/WeakMap/prototype/get/returns-undefined-with-object-key.js"
         controls = [
             ["assertion-control", *run(args.binary, "assertion-control", setups[""], sample)],
             ["no-grant", *run(args.binary, "no-grant", setups[""], sample)],
         ]
         assert [r[1] for r in controls] == ["guest-test262-error", "grant-refusal"], controls
+        if admitted:
+            rooted_controls = [
+                [name, *run(args.binary, f"rooted-{name}", setups[""], sample, extra=1)]
+                for name in ("assertion-control", "no-grant")
+            ]
+            assert [row[1] for row in rooted_controls] == [
+                "guest-test262-error", "grant-refusal",
+            ], rooted_controls
+            sample_path = sample.relative_to(args.corpus).as_posix()
+            assert rooted_controls[1][-1] == admitted[sample_path]["artifact_sha256"]
+            shape = run(args.binary, "rooted-driver-shape-control", setups[""], sample)
+            assert shape == ["child-setup", "-", "-", "-", "-", "driver-metadata: Incompatible"], shape
+            rooted_controls.append(["driver-shape-control", *shape, "-"])
+
+        if args.diagnose_combined:
+            diagnostic_controls = []
+            expected_errors = {
+                "function": ("EvalError", "source not admitted"),
+                "host": ("ReferenceError", "get $262: undefined variable"),
+                "locked-map": ("TypeError", "set set: not writable"),
+                "locked-set": ("TypeError", "set add: not writable"),
+                "symbol": ("TypeError", "key: not an object"),
+            }
+            for name, (kind, message) in expected_errors.items():
+                observed = run(args.binary, f"diagnostic-{name}-control", setups[""], sample, extra=3)
+                assert len(observed) == 9 and observed[0] == "guest-other-throw", (name, observed)
+                detail = decode_diagnostic(observed[6:])
+                assert detail == [kind, kind, message], (name, detail)
+                diagnostic_controls.append([name, *detail])
+
     fields = ("outcome", "raw", "whole", "dispatched", "gross_raw", "diagnostic")
-    for filename, headers, records in [
+    outputs = [
         ("subjects.tsv", ("path", "blob", "includes", *fields), rows),
         ("controls.tsv", ("control", *fields), controls),
-    ]:
+    ]
+    if admitted:
+        outputs.extend([
+            ("rooted-subjects.tsv",
+             ("path", "blob", "includes", *fields, "artifact_sha256", "combined_outcome",
+              "constructor", "name", "message"), rooted),
+            ("rooted-controls.tsv", ("control", *fields, "artifact_sha256"), rooted_controls),
+        ])
+    if args.diagnose_combined:
+        details = ("constructor", "name", "message")
+        outputs.extend([
+            ("combined-throws.tsv", ("path", "blob", *details), diagnostics),
+            ("diagnostic-controls.tsv", ("control", *details), diagnostic_controls),
+        ])
+    for filename, headers, records in outputs:
         with (args.out / filename).open("w", encoding="utf-8", newline="") as output:
             writer = csv.writer(output, delimiter="\t", lineterminator="\n")
             writer.writerow(headers)

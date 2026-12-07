@@ -1,0 +1,4 @@
+control	outcome	raw	whole	dispatched	gross_raw	diagnostic	artifact_sha256
+assertion-control	guest-test262-error	24352528	371	354	24418064	-	61fbe220a01ab63b84c7566f2794f992a284818553f68ac3eb5de49ca7e1fb23
+no-grant	grant-refusal	5770144	88	78	5770144	-	523a929d42a9145c827affbc5fc05601420f5ac2019d17fa89b9d4d733f360e9
+driver-shape-control	child-setup	-	-	-	-	driver-metadata: Incompatible	-

@@ -1,0 +1,6 @@
+control	constructor	name	message
+function	EvalError	EvalError	source not admitted
+host	ReferenceError	ReferenceError	get $262: undefined variable
+locked-map	TypeError	TypeError	set set: not writable
+locked-set	TypeError	TypeError	set add: not writable
+symbol	TypeError	TypeError	key: not an object

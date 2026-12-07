@@ -1,0 +1,19 @@
+path	blob	constructor	name	message
+test/built-ins/FinalizationRegistry/proto-from-ctor-realm.js	a407d0fbec6bc850daa04b16b1fe3fc19a066dd4	ReferenceError	ReferenceError	get $262: undefined variable
+test/built-ins/FinalizationRegistry/prototype/register/return-undefined-register-symbol.js	71e97139b0476aef184dd366425556e84800f76b	TypeError	TypeError	target: not an object
+test/built-ins/WeakMap/proto-from-ctor-realm.js	8e2be72cab4b9a86e8216dde6d9fea4e6ddac16b	ReferenceError	ReferenceError	get $262: undefined variable
+test/built-ins/WeakMap/prototype/get/returns-undefined-with-symbol-key.js	5c8bdde412cd070f7ef59e5e0c8180e0f3d363aa	TypeError	TypeError	key: not an object
+test/built-ins/WeakMap/prototype/getOrInsert/adds-symbol-element.js	2e22963a6498ca3417102d55740772113a017327	TypeError	TypeError	key: not an object
+test/built-ins/WeakMap/prototype/getOrInsert/returns-value-if-key-is-not-present-symbol-key.js	ffc3c438534672b9e505bdf3352b471958b46c06	TypeError	TypeError	key: not an object
+test/built-ins/WeakMap/prototype/getOrInsertComputed/adds-symbol-element.js	7a027d02fe90e56709a30e40ffaddb0025f6cde0	TypeError	TypeError	key: not an object
+test/built-ins/WeakMap/prototype/getOrInsertComputed/adds-value-different-callbackfn.js	b50bc873161e59ab2bb393c61f7a93c0bad70f43	EvalError	EvalError	source not admitted
+test/built-ins/WeakMap/prototype/getOrInsertComputed/returns-value-if-key-is-not-present-symbol-key.js	43c14df9c766c150c3e4998497a3f8635d199b27	TypeError	TypeError	key: not an object
+test/built-ins/WeakMap/prototype/has/returns-true-when-symbol-key-present.js	e48ab3598437b49a08ca0365dce428f6aa83528a	TypeError	TypeError	key: not an object
+test/built-ins/WeakMap/prototype/set/adds-symbol-element.js	f9d409584eccc06816ce70455617c032204a5102	TypeError	TypeError	key: not an object
+test/built-ins/WeakMap/set-not-callable-throws.js	5acbf08628817f5dc834127d472818b7ea6fb424	TypeError	TypeError	set set: not writable
+test/built-ins/WeakRef/proto-from-ctor-realm.js	e1bcb7ea2a0c4a8e9187c2056c2883479aacb882	ReferenceError	ReferenceError	get $262: undefined variable
+test/built-ins/WeakRef/prototype/deref/return-symbol-target.js	5d5b3d9b836c52e4ef71272f027591ef3ade1e2a	TypeError	TypeError	target: not an object
+test/built-ins/WeakSet/add-not-callable-throws.js	eeebacbdcfb4c9cc136350ac11757154a31f410f	TypeError	TypeError	set add: not writable
+test/built-ins/WeakSet/proto-from-ctor-realm.js	3d3abab5f7850ff02696c02bcd014c4700a119a2	ReferenceError	ReferenceError	get $262: undefined variable
+test/built-ins/WeakSet/prototype/add/returns-this-symbol.js	8c1d610793fe6bb05875e49274f955a7f3969934	TypeError	TypeError	value: not an object
+test/built-ins/WeakSet/prototype/has/returns-true-when-symbol-value-present.js	8b388bee217108325a6fff3e4230ab5c2c6422e4	TypeError	TypeError	value: not an object
