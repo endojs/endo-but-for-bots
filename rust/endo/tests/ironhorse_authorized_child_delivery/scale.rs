@@ -20,6 +20,8 @@ use std::time::Instant;
 
 #[path = "scale/physical.rs"]
 mod physical;
+#[path = "scale/rejection.rs"]
+mod rejection;
 
 const FILLS: &str = include_str!(
     "../../../engine/targets/native/fixtures/native-aot-indexed-closure-objects/inputs.json"
@@ -27,9 +29,9 @@ const FILLS: &str = include_str!(
 const FILLS_PER_COMMIT: u64 = 8;
 const ENTRIES_PER_FILL: u64 = 64;
 const COLLECTION_FUEL: u64 = 5_200_000;
-// The 1,024-entry control transfers 3,437 slot records, one page and four
-// extents. Allow fixed headroom for root restoration and publication, but no
-// growth proportional to the number of Map values.
+// The 1,024-entry controls transfer 3,437 slot records and four extents.
+// Fulfillment touches one slot page and rejection touches two. Bound the
+// cold restoration and publication work independently of Map population.
 const COLD_SLOT_RECORD_LIMIT: u64 = 4096;
 const COLD_SLOT_PAGE_LIMIT: u64 = 2;
 const COLD_CHUNK_EXTENT_LIMIT: u64 = 4;
@@ -307,8 +309,35 @@ fn compare_receipt(exact: DeliveryReceipt, funded: DeliveryReceipt) {
     );
 }
 
-fn run_scale(size: u64) {
-    let packet = scale_packet();
+struct ScaleCase {
+    packet: Packet,
+    prefix: &'static [&'static str],
+    settlement: &'static str,
+    prefix_effect_count: usize,
+    group_effects: &'static [&'static [u8]],
+    probe_effects: &'static [&'static [u8]],
+}
+
+fn fulfillment_case() -> ScaleCase {
+    ScaleCase {
+        packet: scale_packet(),
+        prefix: &["a"],
+        settlement: "fulfill",
+        prefix_effect_count: 3,
+        group_effects: GROUP_EFFECTS,
+        probe_effects: PROBE_EFFECTS,
+    }
+}
+
+fn run_scale(size: u64, case: ScaleCase) {
+    let ScaleCase {
+        packet,
+        prefix,
+        settlement,
+        prefix_effect_count,
+        group_effects,
+        probe_effects,
+    } = case;
     let limits = Limits::default();
     let profile = packet.program().profile();
     println!(
@@ -329,9 +358,18 @@ fn run_scale(size: u64) {
     let store = memory.into_store();
     let live = audit_memory(&store, size);
     let mut memory = DeliveryMachine::resume_indexed(store, packet.program(), limits).unwrap();
-    let funded = publish_funded(&mut memory, base);
+    let group_frontier = base + prefix.len() as u64 + 1;
+    let mut funded_prefix = Vec::with_capacity(prefix.len());
+    for (ordinal, &entry) in (base + 1..group_frontier).zip(prefix) {
+        funded_prefix.push(memory.deliver(ordinal, entry, FUEL).unwrap());
+    }
+    let funded = memory.deliver(group_frontier, settlement, FUEL).unwrap();
+    memory.publish(id(group_frontier), b"scale group").unwrap();
     let memory_group = memory.committed().unwrap();
-    assert_eq!(bytes(&memory_group.pending[0]), GROUP_EFFECTS);
+    let [batch] = memory_group.pending.as_slice() else {
+        panic!("expected one combined batch at size {size}");
+    };
+    assert_eq!(bytes(batch), group_effects);
     let memory_store = memory.into_store();
     assert_eq!(audit_memory(&memory_store, size), live);
 
@@ -356,8 +394,12 @@ fn run_scale(size: u64) {
     };
     let mut sqlite = reopen();
     let predecessor = sqlite.committed().unwrap();
-    assert_eq!(sqlite.deliver(base + 1, "a", FUEL).unwrap(), funded[0]);
-    let short = sqlite.deliver(base + 2, "fulfill", funded[1].whole - 1);
+    for ((ordinal, &entry), &receipt) in (base + 1..group_frontier).zip(prefix).zip(&funded_prefix)
+    {
+        assert_eq!(sqlite.deliver(ordinal, entry, FUEL).unwrap(), receipt);
+    }
+    assert_eq!(sqlite.usage().output_records, prefix_effect_count);
+    let short = sqlite.deliver(group_frontier, settlement, funded.whole - 1);
     let Err(Error::Fuel {
         attempted_raw: Some(raw),
         attempted_whole: Some(whole),
@@ -367,20 +409,29 @@ fn run_scale(size: u64) {
     else {
         panic!("expected late one-short refusal at size {size}: {short:?}");
     };
-    assert_eq!((raw, whole), (funded[1].raw, funded[1].whole));
+    assert_eq!((raw, whole), (funded.raw, funded.whole));
     assert!(settled > 0 && settled < raw);
     let replay = sqlite.usage();
-    assert_eq!((replay.inputs, replay.replay_executions), (1, 1));
-    assert_eq!(replay.replay_raw, u128::from(funded[0].raw));
+    assert_eq!(replay.inputs, prefix.len() as u64);
+    assert_eq!(replay.replay_executions, prefix.len() as u64);
+    assert_eq!(replay.output_records, prefix_effect_count);
+    assert_eq!(replay.recovery_attempts, 1);
+    assert_eq!(
+        replay.replay_raw,
+        funded_prefix
+            .iter()
+            .map(|receipt| u128::from(receipt.raw))
+            .sum::<u128>()
+    );
     assert_eq!(sqlite.committed().unwrap(), predecessor);
     compare_receipt(
-        sqlite.deliver(base + 2, "fulfill", whole).unwrap(),
-        funded[1],
+        sqlite.deliver(group_frontier, settlement, whole).unwrap(),
+        funded,
     );
     assert_eq!(sqlite.committed().unwrap(), predecessor);
 
     set_publication_test_hook(lose_committed_reply);
-    let publish = sqlite.publish(id(base + 2), b"scale group");
+    let publish = sqlite.publish(id(group_frontier), b"scale group");
     set_publication_test_hook(|_| Ok(()));
     assert!(matches!(publish, Err(Error::Unresolved)));
     assert_eq!(sqlite.reconcile(true).unwrap(), Reconciliation::Committed);
@@ -390,14 +441,14 @@ fn run_scale(size: u64) {
     sqlite_store.close().unwrap();
     assert_eq!(audit_sqlite(&database, size), live);
     println!(
-        "public group live={size} frontier={} a={}/{} b={}/{} refused_after={settled} replay={} recovery_spent={}",
-        base + 2, funded[0].raw, funded[0].whole, raw, whole, replay.replay_raw, replay.recovery_spent,
+        "public group live={size} frontier={group_frontier} prefix={funded_prefix:?} {settlement}={raw}/{whole} refused_after={settled} replay={} recovery_spent={}",
+        replay.replay_raw, replay.recovery_spent,
     );
 
     let mut memory =
         DeliveryMachine::resume_indexed(memory_store, packet.program(), limits).unwrap();
     let mut sqlite = reopen();
-    let collect = base + 3;
+    let collect = group_frontier + 1;
     let collection = memory.collect(collect, COLLECTION_FUEL).unwrap();
     assert_eq!(
         sqlite.collect(collect, COLLECTION_FUEL).unwrap(),
@@ -450,7 +501,7 @@ fn run_scale(size: u64) {
     memory.publish(id(probe), b"scale probe").unwrap();
     let durable = sqlite.committed().unwrap();
     assert_matching_publications(&memory.committed().unwrap(), &durable);
-    assert_eq!(bytes(&durable.pending[2]), PROBE_EFFECTS);
+    assert_eq!(bytes(&durable.pending[2]), probe_effects);
     let sqlite = sqlite.into_store();
     let cold = sqlite.trial_read_counts();
     check_cold_reads(cold);
@@ -492,11 +543,11 @@ fn check_cold_reads(cold: TrialReadCounts) {
 
 #[test]
 fn public_authorized_child_group_preserves_1024_live_values() {
-    run_scale(1_024);
+    run_scale(1_024, fulfillment_case());
 }
 
 #[test]
 #[ignore = "million-entry public consumer qualification"]
 fn public_authorized_child_group_preserves_million_live_values() {
-    run_scale(1_000_000);
+    run_scale(1_000_000, fulfillment_case());
 }

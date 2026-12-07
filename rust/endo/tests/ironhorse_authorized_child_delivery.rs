@@ -14,6 +14,8 @@ use serde_json::Value;
 
 #[path = "ironhorse_authorized_child_delivery/admission.rs"]
 mod admission;
+#[path = "ironhorse_authorized_child_delivery/explicit_root_throw.rs"]
+mod explicit_root_throw;
 #[path = "ironhorse_authorized_child_delivery/reject_throw.rs"]
 mod reject_throw;
 #[path = "ironhorse_authorized_child_delivery/scale.rs"]
@@ -161,6 +163,16 @@ impl Packet {
     }
 
     fn program_with_home_probe_grant(&self, home_probe_child: u32) -> Program {
+        self.program_with_extra_entry(home_probe_child, |_| None)
+    }
+
+    fn program_with_extra_entry(
+        &self,
+        home_probe_child: u32,
+        extra: impl FnOnce(
+            &mut ColdVerificationBudget,
+        ) -> Option<(&'static str, OwnedAuthorizedCombinedScript)>,
+    ) -> Program {
         let mut budget = ColdVerificationBudget::default();
         let mapped: Vec<_> = self
             .mapped
@@ -182,11 +194,12 @@ impl Packet {
         let catalog =
             NativeChildCatalog::new_combined_with_budget(&mapped, &grants, &mut budget).unwrap();
         let seed = self.seed.authorize(&mut budget);
-        let entries = self
+        let mut entries: Vec<_> = self
             .entries
             .iter()
             .map(|(name, atom)| (*name, atom.authorize(&mut budget)))
             .collect();
+        entries.extend(extra(&mut budget));
         Program::authorized_child_allocator_collection(entries, TAG, catalog, seed)
             .expect("admit a verified shared-child program through the public adapter")
     }
