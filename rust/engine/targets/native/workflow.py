@@ -38,6 +38,7 @@ RECOVERY_CASES = {
 DELIVERY_CASES = {
     *BOUNDARY_CASES, *RECOVERY_CASES,
     "ironhorse_delivery::tests::publication_host_reserve_refusal_keeps_the_staged_prefix",
+    "interp::delivery::q1::q1_publication_refuses_each_in_flight_boundary",
     "ironhorse_delivery::tests::changed_charging_points_refuse_restore_with_identical_weights",
     "native_relink_slot_refusal_is_admission_before_guest_execution",
     "slot_exhaustion_uses_the_slot_limit_and_bypasses_guest_handlers",

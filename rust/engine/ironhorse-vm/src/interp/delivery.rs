@@ -574,6 +574,10 @@ impl Interp {
     }
 }
 
+#[cfg(all(test, feature = "deterministic-math"))]
+#[path = "../../tests/fixtures/q1_publication.rs"]
+pub(super) mod q1;
+
 #[cfg(test)]
 mod tests {
     use super::*;

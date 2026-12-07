@@ -4544,6 +4544,12 @@ impl Interp {
             || (self.last_crank_completed && self.fields_at_shared_collection_boundary())
     }
 
+    /// Whether publication can checkpoint the current execution boundary.
+    #[doc(hidden)]
+    pub fn is_publication_quiescent(&self) -> bool {
+        self.is_quiescent() && !self.has_pending_jobs()
+    }
+
     /// Sections changed relative to this session's durable acknowledgement.
     pub fn snapshot_dirty_sections(
         &self,

@@ -527,6 +527,7 @@
       "requirements": [
         "IH-ACC-PROFILE-1",
         "IH-DLV-IDENTITY-1",
+        "IH-DLV-ORDER-1",
         "IH-DLV-QUIESCENCE-1",
         "IH-DLV-ROLLBACK-1",
         "IH-PUB-ATOMIC-1",
@@ -696,7 +697,8 @@
         "IH-DLV-QUIESCENCE-1",
         "IH-DLV-ROLLBACK-1",
         "IH-DLV-STAGE-1",
-        "IH-DLV-WORK-1"
+        "IH-DLV-WORK-1",
+        "IH-PUB-ATOMIC-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/interp/dispatch.rs": {
@@ -705,7 +707,10 @@
       "requirements": [
         "IH-ACC-PROFILE-1",
         "IH-ACC-RECEIPT-1",
-        "IH-DLV-WORK-1"
+        "IH-DLV-ORDER-1",
+        "IH-DLV-QUIESCENCE-1",
+        "IH-DLV-WORK-1",
+        "IH-PUB-ATOMIC-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/interp/function.rs": {
@@ -783,7 +788,8 @@
         "IH-DLV-ORDER-1",
         "IH-DLV-QUIESCENCE-1",
         "IH-DLV-ROLLBACK-1",
-        "IH-DLV-WORK-1"
+        "IH-DLV-WORK-1",
+        "IH-PUB-ATOMIC-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/interp/natives/regexp.rs": {
@@ -810,6 +816,7 @@
       "owner": "ironhorse-snapshot",
       "requirements": [
         "IH-DLV-IDENTITY-1",
+        "IH-DLV-ORDER-1",
         "IH-DLV-QUIESCENCE-1",
         "IH-DLV-ROLLBACK-1",
         "IH-PUB-ATOMIC-1",

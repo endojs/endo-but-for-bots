@@ -475,6 +475,27 @@
       "source": "rust/endo/src/ironhorse_delivery.rs",
       "suite": "endo",
       "target_source": "rust/endo/src/lib.rs"
+    },
+    "interp::delivery::q1::q1_publication_refuses_each_in_flight_boundary": {
+      "case": "interp::delivery::q1::q1_publication_refuses_each_in_flight_boundary",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/interp/delivery.rs",
+        "rust/engine/ironhorse-vm/src/interp/dispatch.rs",
+        "rust/engine/ironhorse-vm/src/interp/natives/promise.rs",
+        "rust/engine/ironhorse-vm/src/interp/persist.rs",
+        "rust/engine/ironhorse-snapshot/src/machine.rs"
+      ],
+      "kind": "lib",
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/fixtures/q1_publication.rs",
+      "suite": "ironhorse_vm",
+      "target_source": "rust/engine/ironhorse-vm/src/lib.rs"
     }
   },
   "id": "native-delivery",
@@ -547,7 +568,8 @@
         "jobs_and_effects",
         "throw_drains_fifo_and_current_view_bytes_are_copied",
         "silent_finalizers_and_pending_await_are_quiescent",
-        "a_throw_from_a_jobs_custom_capability_does_not_stop_later_jobs"
+        "a_throw_from_a_jobs_custom_capability_does_not_stop_later_jobs",
+        "interp::delivery::q1::q1_publication_refuses_each_in_flight_boundary"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -557,7 +579,8 @@
         "jobs_and_effects",
         "throw_drains_fifo_and_current_view_bytes_are_copied",
         "silent_finalizers_and_pending_await_are_quiescent",
-        "a_throw_from_a_jobs_custom_capability_does_not_stop_later_jobs"
+        "a_throw_from_a_jobs_custom_capability_does_not_stop_later_jobs",
+        "interp::delivery::q1::q1_publication_refuses_each_in_flight_boundary"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -620,7 +643,8 @@
         "consumer_split_publication_crash",
         "process_exits_after_sqlite_commit_before_delivery_adapter_reply",
         "sqlite_late_failure_then_lost_publication_and_disposition_replies",
-        "ironhorse_delivery::tests::publication_host_reserve_refusal_keeps_the_staged_prefix"
+        "ironhorse_delivery::tests::publication_host_reserve_refusal_keeps_the_staged_prefix",
+        "interp::delivery::q1::q1_publication_refuses_each_in_flight_boundary"
       ],
       "node": "native-publication",
       "pending": "Independently execute and review the frozen controls and complete vector observations."

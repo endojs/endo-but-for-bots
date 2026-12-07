@@ -315,6 +315,8 @@ impl Interp {
             // the switch-path `meterIndex += XS_CODE_METERING`).
             self.meter.tick_code();
             self.n_dispatched += 1;
+            #[cfg(all(test, feature = "deterministic-math"))]
+            super::delivery::q1::observe_dispatch(self);
             // Cost-calibration opcode histogram, at the same seam as the
             // scalar `n_dispatched` it generalizes (so the two reconcile).
             // Compiles away when the `cost-calibration` feature is off.
