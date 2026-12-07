@@ -26,3 +26,100 @@ The complete reconstructed ordinary export must match the independently retained
 canonical bytes.
 Physical transfer, GC reachability, branded Arguments, aliases under the VM, and
 consensus accounting remain separate qualification work.
+
+## Result
+
+The test ran the real M4A1 fill and one closure delivery in fresh processes at each
+size.
+M4A1 transferred 26,248 and 1,026,664 canonical ARRY bytes at attachment respectively.
+Its mapped closure retained the frozen effects and 8,114,305 raw debit.
+The storage trial took its before and after oracle from independent complete
+canonical exports of those closed stores.
+Both exports at both sizes matched the complete ordered ordinary Array section
+reconstructed by the prototype.
+The real closure added one five-item Array in each history.
+
+| Storage-only operation, identical at both sizes | SELECTs / rows | Logical returned bytes | Write statements / payload bytes | SQLite VM steps |
+| --- | ---: | ---: | ---: | ---: |
+| Flat optional occupancy, present point | 4 / 4 | 136 | 0 / 0 | 93 |
+| Linked occupancy, present point | 9 / 9 | 336 | 0 / 0 | 172 |
+| Apply the real closure's five-item Array addition | 16 / 16 | 560 | 16 / 647 | 716 |
+| Append one aliased slot to an existing eight-item owner | 8 / 8 | 316 | 5 / 248 | 288 |
+
+The fresh proof reader uses a single read transaction and an independently expected
+head.
+It sees only prototype tables.
+The writer checks the predecessor under an immediate SQLite transaction and advances
+the experimental head and outbox alongside the changed paths and rows.
+The tests refuse a stale head and recover the old export and empty outbox after an
+injected failure after writing an owner and its paths.
+The prototype outbox records its storage operation.
+The real guest outbox is independently validated by the native fixture.
+
+The 1,024-entry prototype bootstraps 131 owner rows and 405 linked directory rows.
+The 40,256-entry prototype bootstraps 5,035 owner rows and 15,443 linked directory
+rows.
+The initial keyed logical storage is 51,757 and 2,002,203 bytes, versus 26,248 and
+1,026,664 canonical ARRY bytes.
+The standalone initial SQLite files are 90,112 and 2,441,216 bytes.
+Those sizes show the cost of uncompressed four-level radix bitmaps and normalized
+SQLite rows.
+The operation counters count returned logical fields and written tuples, and the
+SQLite VM-step counter includes transaction work.
+They exclude SQLite pager and WAL traffic, bootstrap, complete export, and the
+native consumer's own work.
+
+The linked proof distinguishes a hole in an empty owner from an absent owner and an
+index outside length.
+Deleting the owner, a required item, or the occupancy page itself faults while the
+root survives.
+The flat comparator sees an absent owner or a hole after deletion of the relevant
+row, despite the same head.
+Restoring the optional lookup's distinction would require an independent presence
+witness for the missing bitmap, such as the tested parent link.
+The selected Array's charge class rises from eight to sixteen on the synthetic
+append, adding 256 bytes using the VM's declared 32-byte item width.
+The appended item preserves the original selected reference bytes.
+
+The chosen trust boundary treats the keyed item record as its sole canonical value.
+A control changing a present item to a different valid reference under the same head
+returns that altered record.
+The independent full-export comparison detects it.
+A redundant projection would still need independent committed payload comparison,
+as required by the existing reader contract.
+A content-bound commitment for the sole authority is a separate policy choice if
+valid-value substitution outside the checked writer is also in scope.
+
+## Integration decision
+
+A successor format can use linked occupancy and keyed records as canonical ordinary
+Array state if format review adopts the trusted-store boundary above.
+Keep M4A1's reader and its redundant-projection checks for existing histories.
+Place the root directory, aggregate charge, touched paths, and successor journal in
+the production checkpoint transaction.
+The trial binds its head token to an independently supplied fingerprint of the real
+fixture manifest, and the real heap and outbox live in a different database.
+This demonstrates a storage operation and supplies no production checkpoint or
+migration.
+
+The VM needs a lazy owner view along the existing Array identity, descriptor and
+prototype access paths, with the implicit boot Array prototype as a distinct
+admission case.
+Brand membership and the eager mapped Arguments tables need a separate canonical
+source.
+Real item admission must validate payload shape, live slot/chunk coordinates, and
+aliases against the committed heap.
+The ordinary Array aggregate must compose with the rest of the guest allocation
+ledger and be verified after edits, truncation, collection, and restart.
+Cold reference aggregation, subtree retirement, item deletion and chunk compaction
+remain unimplemented in the prototype.
+For large truncations and GC, the successor needs counted reference and charge
+summaries that travel with the retired range or owner.
+Independent complete export can keep its linear purpose while the point path and
+bounded publication consume touched proofs.
+
+Run the provisional trial from the repository root.
+
+```sh
+python3 -B rust/engine/targets/native/fixtures/native-array-owner-proof/run.py
+```

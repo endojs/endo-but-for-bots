@@ -184,7 +184,7 @@ def framed_small_bytes(database):
 
 
 def run_fill(directory, producer, consumer, array_fill, *, projection=False, size=1024,
-             check_scale=False, expect_refusal=False):
+             check_scale=False, expect_refusal=False, on_seed=None):
     directory.mkdir()
     combined = trial["prepare"](
         directory, producer, trial["frozen_json"]("combined-inputs.json"),
@@ -232,6 +232,8 @@ def run_fill(directory, producer, consumer, array_fill, *, projection=False, siz
         consumer, database, directory, "fulfill", 0, 0, combined, mode=mode,
     )
     assert setup_rows == []
+    if on_seed is not None:
+        on_seed(database)
     setup = closure["point_trace"](setup_output, 0, 0)
     array_inventory, arry_bytes, _ = array_references(database, set())
     small_bytes = framed_small_bytes(database)
