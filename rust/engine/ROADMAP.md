@@ -16,7 +16,7 @@ Use the [specification](spec/nodes/native-uint8array-harden.md) for the pilot co
 | M0 | Upstream baseline recorded | [Native evidence](targets/native/evidence/README.md) covers the paired workloads, rollback, Map, strict Script and application results. Full-profile ratchets and idle-machine limits remain open. |
 | M1 | Operational for the pilot | [Trace](targets/native/evidence/impact-integrity.json) connects owned paths, requirements and tests. The gate rejects stale, empty and misidentified runs. Independent qualification is open. |
 | M2 | [Experimental U1 pilot passes](targets/native/evidence/native-hardening.md) | Both 100 MiB shapes publish and reopen. M3 adds consumer rollback. Complete scratch and resumed work accounting and independent qualification remain open. |
-| M3 | [Opt-in native integration passes](targets/native/evidence/m3/README.md) | 30 checks verified, including B-only retry, quiescence, atomic publication and disposition. Independent qualification and full recovery and interruption bounds remain open. |
+| M3 | [Core native delivery on the default build](targets/native/evidence/m3/README.md) | 44 controls cover staged-prefix retry, quiescence, atomic publication, disposition and crash recovery. Independent qualification and full recovery and interruption bounds remain open. |
 | M4 | Baseline reproduced, graph under review | Read one marker in a million-entry Map without decoding unrelated bodies. Verify edits, live iteration, pins and exact tracing across restart. |
 | M5 | Pending | Verify portable code admission and resume compartments, shared captures, pending promises and async frames with identical behavior and fuel. |
 | M6 | Pending | Complete logical GC before explicit consumer-requested cleanup. Keep fuel and reachability invariant under optional physical reclamation. |
@@ -29,6 +29,18 @@ Add a contract, vectors, an ownership mapping and failed or missing evidence bef
 another behavior.
 Version incompatible changes and retain the corresponding legacy behavior.
 Escalate a forced migration or a change that requires replacing an engine subsystem.
+
+## Core M3 review boundary
+
+IronHorse already supported persistent heaps.
+M3 adds a consumer transaction over the durable heap, processed-input position and ordered
+outbound calls.
+A later input can exhaust its allowance while an earlier successful input stays staged.
+The consumer can retry and explicitly publish once the machine is quiescent.
+The normal IronHorse build provides the API and uses the U1 meter release.
+Existing meter-10 histories require their matching reader.
+The heap encoding is unchanged.
+Selective collection storage and general Array work have their own M4 review.
 
 ## Next change
 

@@ -24,8 +24,9 @@ cost of a guest computation independently.
 
 ## What the trial admits
 
-The Endo feature `native-delivery` selects consensus Math, the U1 hardener and a trusted
-catalog compiled as strict Scripts before the first delivery.
+The default IronHorse build uses consensus Math and the U1 meter release.
+The consumer selects the delivery API and provides a trusted catalog compiled as strict
+Scripts before the first delivery.
 `DeliveryMachine` owns the store, interpreter, input journal and private outbox.
 It installs a fixed-tag native byte-copy operation and runs native lockdown at boot.
 The consumer supplies the next ordinal, entry name and whole budget.
@@ -106,7 +107,20 @@ replacement give 378,136 raw units and five whole credits.
 The test pins the sequence as well as the receipt.
 Independent phase-by-phase prices for the larger job and hardening fixtures remain open.
 
-## Verified observations
+## Core delivery review
+
+The current [recipe](../../recipes/native-delivery.json) registers 44 native controls.
+It includes process exit on each side of SQLite COMMIT, missing and extra output records,
+replay and reattachment failures, and publication attempts while a job is still running.
+The publication fault hooks require the test build option `publication-test-hooks`.
+The production API is available with the default Endo build.
+The former `native-delivery` and `native-view-harden` switches remain accepted for Cargo
+compatibility.
+The current meter identity is `ironhorse-meter-U1`.
+Reopening a meter-10 history requires a matching historical executable.
+The existing heap encoding still applies.
+
+## Historical verified observations
 
 At `7e0e96b9b06ec40709a46cc011793806600a75fc` the gate recorded and verified 30
 delivery tests, three hardening pilot tests and two inherited smoke tests.

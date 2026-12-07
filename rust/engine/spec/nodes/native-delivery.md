@@ -10,7 +10,7 @@ depends: [native-delivery-accounting]
 
 ## Contract
 
-One trusted consumer exclusively drives an opt-in IronHorse machine and owns its ordered
+One trusted consumer exclusively drives a native IronHorse delivery machine and owns its ordered
 external inputs.
 A delivery starts with one admitted input and drains its runnable JavaScript jobs.
 Quiescence requires a completed delivery, no active guest execution and no runnable jobs.

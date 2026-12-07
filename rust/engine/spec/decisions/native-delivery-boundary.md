@@ -11,7 +11,7 @@ sources: [ecmascript, ironhorse-baseline]
 ## Decision
 
 Keep the existing evaluation and worker APIs.
-The opt-in path accepts one ordered input at a time.
+The native delivery API accepts one ordered input at a time.
 A guest throw ends the current guest computation with its language-defined consequences.
 The VM still drains runnable Promise jobs.
 A quiet machine may hold unresolved awaits and undelivered effects.
