@@ -167,7 +167,11 @@ fn child(path: &Path, size: usize, case: &str) {
             _ => {}
         }
     }
-    let report = json!({"size":size,"case":case,"slots":slots,"pages":pages,"projected":projected,"selected":selected,
+    assert_eq!(slots.len() as u64, counts.slot_records);
+    // Canonical checks run in the write transaction after the delivery's
+    // point reads and checkpoint preparation.
+    let patch_slots = slots.split_off(slots.len() - counts.slot_patch_records as usize);
+    let report = json!({"size":size,"case":case,"slots":slots,"patchSlots":patch_slots,"pages":pages,"projected":projected,"selected":selected,
         "marker":bytes,"keys":counts.key_reads,"rows":counts.rows,"order":counts.order_reads,
         "scans":counts.full_scan_steps,"headerWrites":counts.header_update_attempts,
         "entryWrites":counts.entry_update_attempts,"retire":counts.owner_retire_attempts,
@@ -246,26 +250,19 @@ fn indexed_wake_matrix() {
                 r["selected"],
                 json!(expected.into_iter().collect::<Vec<_>>())
             );
-            // A checkpoint that appends slots may transfer the opaque
-            // previous tail once, accompanied by its reference projection.
-            // The point fault path above admits only individual slot loads.
+            // An emitting delivery appends to the old tail. The patch
+            // reads its edge projections without transferring the page body.
             let width = ironhorse_snapshot::SLOTS_PER_PAGE as usize;
             let tail = body.len() % width;
-            if r["pages"] != json!([]) {
-                assert_ne!(tail, 0);
-                assert_eq!(
-                    r["pages"],
-                    json!([[
-                        body.len() / width,
-                        tail * ironhorse_snapshot::SLOT_RECORD_BYTES
-                    ]])
-                );
-                assert_eq!(r["projected"], json!([[body.len() / width, tail]]));
-                assert_eq!(r["projectionRows"], tail);
+            let projections = if case != "plain" && tail != 0 {
+                vec![(body.len() / width, tail)]
             } else {
-                assert_eq!(r["projected"], json!([]));
-                assert_eq!(r["projectionRows"], 0);
-            }
+                vec![]
+            };
+            assert_eq!(r["pages"], json!([]));
+            assert_eq!(r["projected"], json!(projections));
+            assert_eq!(r["projectionRows"], tail * usize::from(case != "plain"));
+            assert_eq!(r["patchSlots"], json!([]));
             let marker = match expected {
                 Some(i) => markers[i].to_le_bytes().to_vec(),
                 None if case == "plain" => vec![],

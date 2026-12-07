@@ -290,7 +290,11 @@ fn child(path: &Path, size: usize, case: &str) {
             _ => {}
         }
     }
-    let report = json!({"size":size,"case":case,"slots":slots,"pages":pages,"projected":projected,"selected":selected,
+    assert_eq!(slots.len() as u64, counts.slot_records);
+    // Canonical checks run in the write transaction after the delivery's
+    // point reads and checkpoint preparation.
+    let patch_slots = slots.split_off(slots.len() - counts.slot_patch_records as usize);
+    let report = json!({"size":size,"case":case,"slots":slots,"patchSlots":patch_slots,"pages":pages,"projected":projected,"selected":selected,
         "marker":bytes,"kinds":kinds,"trace":counts.trace_rows,
         "kindReads":counts.slot_kind_reads,"kindRows":counts.slot_kind_projections,
         "controlWrites":counts.mutable_control_update_attempts,
@@ -412,30 +416,33 @@ fn reference_wake_matrix() {
                 r["selected"],
                 json!(selected.into_iter().collect::<Vec<_>>())
             );
-            // Checkpoint may merge the previous tail and, only for the edit,
-            // the page containing the changed marker. Count each transfer and
-            // reference projection in full, separately from logical body reads.
+            // An emitting delivery appends to the old tail. The edit
+            // also changes the marker slot in the seed fixture. Only that
+            // old canonical record is read, plus edge projections for the
+            // affected pages.
             let width = ironhorse_snapshot::SLOTS_PER_PAGE as usize;
-            let mut pages = BTreeMap::new();
+            let mut projections = BTreeMap::new();
+            let mut patch_slots = vec![];
             if case == "edit" {
                 let marker = 4 * expected.unwrap() + 3;
-                let page = body
+                let slot = body
                     .iter()
                     .position(|&class| class == Some(marker))
-                    .unwrap()
-                    / width;
-                pages.insert(page, width.min(total - page * width));
+                    .unwrap();
+                let page = slot / width;
+                projections.insert(page, width.min(total - page * width));
+                patch_slots.push(slot);
             }
             if case != "plain" && total % width != 0 {
-                pages.insert(total / width, total % width);
+                projections.insert(total / width, total % width);
             }
-            let transfers: Vec<_> = pages
-                .iter()
-                .map(|(&page, &rows)| (page, rows * ironhorse_snapshot::SLOT_RECORD_BYTES))
-                .collect();
-            assert_eq!(r["pages"], json!(transfers));
-            assert_eq!(r["projected"], json!(pages.iter().collect::<Vec<_>>()));
-            assert_eq!(r["projectionRows"], pages.values().sum::<usize>());
+            assert_eq!(r["pages"], json!([]));
+            assert_eq!(
+                r["projected"],
+                json!(projections.iter().collect::<Vec<_>>())
+            );
+            assert_eq!(r["projectionRows"], projections.values().sum::<usize>());
+            assert_eq!(r["patchSlots"], json!(patch_slots));
             let marker = match expected {
                 Some(i) => markers[i]
                     .wrapping_add(u32::from(matches!(case, "edit" | "alias")))
