@@ -9,7 +9,10 @@ use ironhorse_snapshot::{
 use ironhorse_vm::{Kind, Payload, Slot, SlotIndex};
 use rusqlite::{params, Connection, Transaction};
 
-use super::{indexed_array, indexed_publication_generation, sql_err, trial_map, SqliteHeapStore};
+use super::{
+    array_owner_proof, indexed_array, indexed_publication_generation, sql_err, trial_map,
+    SqliteHeapStore,
+};
 
 const GENERATION: &str = "native-publication:indexed-arrays:generation";
 
@@ -48,6 +51,7 @@ pub(super) fn bootstrap(
     tx: &Transaction<'_>,
     meter: &indexed_array::ReadMeter,
     small: &[u8],
+    proof: bool,
     manifest: &StoreManifest,
 ) -> Result<(), StoreError> {
     let sections = split_small_state(small)?;
@@ -57,6 +61,9 @@ pub(super) fn bootstrap(
     )?;
     indexed_array::install(tx)?;
     indexed_array::apply_delta(tx, meter, &[], &arrays)?;
+    if proof {
+        array_owner_proof::bootstrap(tx, &arrays, manifest)?;
+    }
     advance(tx, manifest)
 }
 
@@ -65,12 +72,16 @@ pub(super) fn update(
     diagnostics: trial_map::TrialDiagnostics<'_>,
     updates: &[SectionUpdate],
     transition: Option<&ArrayProjectionTransition<'_>>,
+    proof: bool,
     before: &StoreManifest,
     after: &StoreManifest,
 ) -> Result<(), StoreError> {
     check_generation(tx, before)?;
     if let Some(transition) = transition {
         indexed_array::apply_delta(tx, diagnostics.counts, transition.previous, transition.next)?;
+        if proof {
+            array_owner_proof::update(tx, transition.previous, transition.next, before, after)?;
+        }
         return advance(tx, after);
     }
 
@@ -103,6 +114,11 @@ pub(super) fn update(
             arguments.unwrap_or(&old_arguments),
         )?;
         indexed_array::apply_delta(tx, diagnostics.counts, &previous, &next)?;
+        if proof {
+            array_owner_proof::update(tx, &previous, &next, before, after)?;
+        }
+    } else if proof {
+        array_owner_proof::update(tx, &[], &[], before, after)?;
     }
     advance(tx, after)
 }

@@ -29,6 +29,11 @@ mod math;
 pub use math::MATH_PROVIDER;
 mod bulk;
 mod side_storage;
+
+/// Canonical charge for one ordinary Array owner at the publication seam.
+pub fn array_publication_item_charge(count: u64) -> u64 {
+    side_storage::array_items_charge(count)
+}
 mod side_tables;
 mod snapshot_dirty;
 pub use snapshot_dirty::{SnapshotBaseline, SnapshotDirty, SnapshotSection};

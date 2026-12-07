@@ -38,12 +38,15 @@ pub(crate) enum Mode {
     Collection,
     AllocatorCollection,
     ArrayCollection,
+    ArrayOwnerProof,
 }
 
 impl Mode {
     pub(crate) fn for_store(store: &dyn crate::store::HeapStore) -> Self {
         if store.supports_allocator_publication() {
             Self::AllocatorCollection
+        } else if store.supports_array_owner_proof_publication() {
+            Self::ArrayOwnerProof
         } else if store.supports_array_publication() {
             Self::ArrayCollection
         } else if store.supports_collection_publication() {
@@ -60,7 +63,11 @@ impl Mode {
     fn reference(self) -> bool {
         matches!(
             self,
-            Self::Reference | Self::Collection | Self::AllocatorCollection | Self::ArrayCollection
+            Self::Reference
+                | Self::Collection
+                | Self::AllocatorCollection
+                | Self::ArrayCollection
+                | Self::ArrayOwnerProof
         )
     }
 
@@ -89,6 +96,7 @@ pub(crate) fn signature(profile: &PublicationProfile, mode: Mode) -> Signature {
         Mode::Collection => "IH-M6G-1",
         Mode::AllocatorCollection => "IH-M6A-1",
         Mode::ArrayCollection => "IH-M4A-1",
+        Mode::ArrayOwnerProof => "IH-M4AP-1",
     };
     let hex = profile
         .iter()
@@ -105,10 +113,12 @@ pub(crate) fn check_mode(
     let point = *expected == signature(profile, Mode::Point);
     let cursor = *expected == signature(profile, Mode::Cursor);
     let allocator = *expected == signature(profile, Mode::AllocatorCollection);
-    let arrays = *expected == signature(profile, Mode::ArrayCollection);
+    let array_proof = *expected == signature(profile, Mode::ArrayOwnerProof);
+    let arrays = array_proof || *expected == signature(profile, Mode::ArrayCollection);
     let collection = arrays || allocator || *expected == signature(profile, Mode::Collection);
     let reference = collection || *expected == signature(profile, Mode::Reference);
     if store.supports_array_publication() != arrays
+        || store.supports_array_owner_proof_publication() != array_proof
         || store.supports_allocator_publication() != allocator
         || store.supports_collection_publication() != collection
         || store.supports_reference_publication() != reference

@@ -2125,6 +2125,11 @@ pub trait HeapStore {
         false
     }
 
+    /// This Array store also maintains a head-bound keyed owner proof.
+    fn supports_array_owner_proof_publication(&self) -> bool {
+        false
+    }
+
     /// Read scalar metadata without fetching any elements or referenced objects.
     fn indexed_array_header(&self, _owner: u32) -> Result<Option<StoredArrayHeader>, StoreError> {
         Err(StoreError::Unsupported("indexed Array storage required"))

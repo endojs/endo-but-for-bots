@@ -35,6 +35,7 @@
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 
+mod array_owner_proof;
 mod array_projection;
 mod indexed_array;
 mod mutable_map;
@@ -355,6 +356,11 @@ pub fn array_publication_signature(profile: PublicationProfile) -> Signature {
     IndexedFormat::ArrayCollection.signature(profile)
 }
 
+/// Storage signature for the provisional, proof-backed ordinary Array profile.
+pub fn array_owner_proof_publication_signature(profile: PublicationProfile) -> Signature {
+    IndexedFormat::ArrayOwnerProof.signature(profile)
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum IndexedFormat {
     Original,
@@ -365,6 +371,7 @@ enum IndexedFormat {
     ReclaimingCollection,
     AllocatorCollection,
     ArrayCollection,
+    ArrayOwnerProof,
 }
 
 impl IndexedFormat {
@@ -378,6 +385,7 @@ impl IndexedFormat {
                 | Self::ReclaimingCollection
                 | Self::AllocatorCollection
                 | Self::ArrayCollection
+                | Self::ArrayOwnerProof
         )
     }
 
@@ -388,6 +396,7 @@ impl IndexedFormat {
                 | Self::ReclaimingCollection
                 | Self::AllocatorCollection
                 | Self::ArrayCollection
+                | Self::ArrayOwnerProof
         )
     }
 
@@ -400,6 +409,7 @@ impl IndexedFormat {
             Self::Collection | Self::ReclaimingCollection => "IH-M6G-1/",
             Self::AllocatorCollection => "IH-M6A-1/",
             Self::ArrayCollection => "IH-M4A-1/",
+            Self::ArrayOwnerProof => "IH-M4AP-1/",
         };
         use std::fmt::Write as _;
         let mut signature = String::from(prefix);
@@ -419,6 +429,7 @@ impl IndexedFormat {
             Self::ReclaimingCollection => SqliteHeapStore::RECLAIMING_COLLECTION_PUBLICATION_ID,
             Self::AllocatorCollection => SqliteHeapStore::ALLOCATOR_COLLECTION_PUBLICATION_ID,
             Self::ArrayCollection => SqliteHeapStore::ARRAY_PUBLICATION_ID,
+            Self::ArrayOwnerProof => SqliteHeapStore::ARRAY_OWNER_PROOF_PUBLICATION_ID,
         }
     }
 }
@@ -613,6 +624,22 @@ impl SqliteHeapStore {
         Self::open_indexed(path.as_ref(), profile, IndexedFormat::ReclaimingCollection)
     }
 
+    /// Reserve a fresh provisional M4AP file.
+    pub fn create_array_owner_proof_publication(
+        path: impl AsRef<Path>,
+        profile: PublicationProfile,
+    ) -> Result<Self, StoreError> {
+        Self::create_indexed(path.as_ref(), profile, IndexedFormat::ArrayOwnerProof)
+    }
+
+    /// Open a provisional M4AP file and check its current proof generation.
+    pub fn open_array_owner_proof_publication(
+        path: impl AsRef<Path>,
+        profile: PublicationProfile,
+    ) -> Result<Self, StoreError> {
+        Self::open_indexed(path.as_ref(), profile, IndexedFormat::ArrayOwnerProof)
+    }
+
     /// Open an initialized M4A1 file at a verified publication head.
     pub fn open_array_publication(
         path: impl AsRef<Path>,
@@ -636,7 +663,8 @@ impl SqliteHeapStore {
             Some(
                 format @ (IndexedFormat::ReclaimingCollection
                 | IndexedFormat::AllocatorCollection
-                | IndexedFormat::ArrayCollection),
+                | IndexedFormat::ArrayCollection
+                | IndexedFormat::ArrayOwnerProof),
             ) => format,
             _ => {
                 return Err(StoreError::Unsupported(
@@ -774,13 +802,20 @@ impl SqliteHeapStore {
             | IndexedFormat::Collection
             | IndexedFormat::ReclaimingCollection
             | IndexedFormat::AllocatorCollection
-            | IndexedFormat::ArrayCollection => {
+            | IndexedFormat::ArrayCollection
+            | IndexedFormat::ArrayOwnerProof => {
                 mutable_map::check_format(&read, &manifest, format.supports_collection())?;
             }
         }
-        if format == IndexedFormat::ArrayCollection {
+        if matches!(
+            format,
+            IndexedFormat::ArrayCollection | IndexedFormat::ArrayOwnerProof
+        ) {
             indexed_array::check_layout(&read)?;
             array_projection::check_generation(&read, &manifest)?;
+        }
+        if format == IndexedFormat::ArrayOwnerProof {
+            array_owner_proof::check_head(&read, &manifest)?;
         }
         Self::check_indexed_generation(&read, &manifest)?;
         Self::check_indexed_layout(&read, format)?;
@@ -933,6 +968,7 @@ impl SqliteHeapStore {
 
     const RECLAIMING_COLLECTION_PUBLICATION_ID: i32 = i32::from_be_bytes(*b"M6P1");
     const ARRAY_PUBLICATION_ID: i32 = i32::from_be_bytes(*b"M4A1");
+    const ARRAY_OWNER_PROOF_PUBLICATION_ID: i32 = i32::from_be_bytes(*b"M4AP");
     const ALLOCATOR_COLLECTION_PUBLICATION_ID: i32 = i32::from_be_bytes(*b"M6A1");
 
     const TRIAL_MAP_ID: i32 = i32::from_be_bytes(*b"M4T1");
@@ -982,6 +1018,7 @@ impl SqliteHeapStore {
                     | Self::RECLAIMING_COLLECTION_PUBLICATION_ID
                     | Self::ALLOCATOR_COLLECTION_PUBLICATION_ID
                     | Self::ARRAY_PUBLICATION_ID
+                    | Self::ARRAY_OWNER_PROOF_PUBLICATION_ID
             ))
             && app_id != expected_app_id
         {
@@ -1504,7 +1541,14 @@ impl HeapStore for SqliteHeapStore {
     }
 
     fn supports_array_publication(&self) -> bool {
-        self.indexed_format == Some(IndexedFormat::ArrayCollection)
+        matches!(
+            self.indexed_format,
+            Some(IndexedFormat::ArrayCollection | IndexedFormat::ArrayOwnerProof)
+        )
+    }
+
+    fn supports_array_owner_proof_publication(&self) -> bool {
+        self.indexed_format == Some(IndexedFormat::ArrayOwnerProof)
     }
 
     fn indexed_array_header(
@@ -1513,6 +1557,14 @@ impl HeapStore for SqliteHeapStore {
     ) -> Result<Option<ironhorse_snapshot::store::StoredArrayHeader>, StoreError> {
         if !self.supports_array_publication() {
             return Err(StoreError::Unsupported("indexed Array storage required"));
+        }
+        if self.supports_array_owner_proof_publication() {
+            return array_owner_proof::header(
+                &self.conn,
+                &self.trial_counts,
+                &self.manifest()?,
+                owner,
+            );
         }
         indexed_array::read_header(&self.conn, &self.trial_counts, owner)
     }
@@ -1525,7 +1577,17 @@ impl HeapStore for SqliteHeapStore {
         if !self.supports_array_publication() {
             return Err(StoreError::Unsupported("indexed Array storage required"));
         }
-        let point = indexed_array::read_point(&self.conn, &self.trial_counts, owner, index)?;
+        let point = if self.supports_array_owner_proof_publication() {
+            array_owner_proof::point(
+                &self.conn,
+                &self.trial_counts,
+                &self.manifest()?,
+                owner,
+                index,
+            )?
+        } else {
+            indexed_array::read_point(&self.conn, &self.trial_counts, owner, index)?
+        };
         if let ironhorse_snapshot::store::StoredArrayPoint::Present(value) = point {
             array_projection::check_value(self, &self.manifest()?, value)?;
         }
@@ -2457,6 +2519,7 @@ impl SqliteHeapStore {
         let reference = self.supports_reference_publication();
         let collection = self.supports_collection_publication();
         let array_index = self.supports_array_publication();
+        let array_proof = self.supports_array_owner_proof_publication();
         let diagnostics = trial_map::TrialDiagnostics {
             counts: &self.trial_counts,
             accesses: &self.trial_accesses,
@@ -2783,6 +2846,7 @@ impl SqliteHeapStore {
                         diagnostics,
                         &updates,
                         array_projection.as_ref(),
+                        array_proof,
                         previous,
                         &batch.manifest,
                     )?;
@@ -2799,7 +2863,13 @@ impl SqliteHeapStore {
                 }
                 write_small_state(&tx, batch.manifest.store_schema, &small)?;
                 if array_index {
-                    array_projection::bootstrap(&tx, &self.trial_counts, &small, &batch.manifest)?;
+                    array_projection::bootstrap(
+                        &tx,
+                        &self.trial_counts,
+                        &small,
+                        array_proof,
+                        &batch.manifest,
+                    )?;
                 }
             }
             tx.execute(
