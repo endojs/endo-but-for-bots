@@ -13,13 +13,13 @@ Use the [specification](spec/nodes/native-uint8array-harden.md) for the pilot co
 
 | Step | State | Exit condition |
 | --- | --- | --- |
-| M0 | [Native whole-tree Test262 baseline](targets/native/evidence/README.md#native-whole-tree-test262-ratchet), [300 strict property-key files](targets/native/evidence/strict-computed-keys/README.md) and [302 strict weak built-in files](targets/native/evidence/strict-weak-builtins/README.md) recorded. The [317 historical differences](targets/native/evidence/strict-historical-gaps/README.md) have individual native locked and unlocked verdicts. | The whole-tree run covers 51,976 files with SES disabled. Full hardened release qualification and idle-machine limits remain open. Registered-symbol constructor completion is corrected for ordinary native delivery. The shared-child catalog still needs a versioned correction. |
+| M0 | [Native whole-tree Test262 baseline](targets/native/evidence/README.md#native-whole-tree-test262-ratchet), [300 strict property-key files](targets/native/evidence/strict-computed-keys/README.md) and [302 strict weak built-in files](targets/native/evidence/strict-weak-builtins/README.md) recorded. The [317 historical differences](targets/native/evidence/strict-historical-gaps/README.md) have individual native locked and unlocked verdicts. | The whole-tree run covers 51,976 files with SES disabled. Full hardened release qualification and idle-machine limits remain open. Ordinary delivery and [child catalog V2](spec/registries/native-registered-weak-constructor.md#qualification) produce a catchable TypeError for registered symbols in dense weak constructors. Historical V1 keeps its existing behavior. The standalone Test262 subjects still need qualification under mapped admission. |
 | M1 | Operational for the pilot | [Trace](targets/native/evidence/impact-integrity.json) connects owned paths, requirements and tests. The gate rejects stale, empty and misidentified runs. Independent qualification is open. |
 | M2 | [Experimental U1 pilot passes](targets/native/evidence/native-hardening.md) | Both 100 MiB shapes publish and reopen. M3 adds consumer rollback. Complete scratch and resumed work accounting and independent qualification remain open. |
 | M3 | The native delivery gate verified 153 checks at `423bd2049`, including [public child recovery and ordered output](targets/native/evidence/m7/authorized-consumer.md) and [registered weak keys after rollback and restart](targets/native/evidence/strict-weak-builtins/README.md#registered-symbol-completion-and-paired-sqlite-history). | The tested consumer preserves a staged prefix, publishes heap and outbox together, and detects a deliberately split commit. Independent qualification of one meter and physical bounds for restore, relink and interruption remain open. |
-| M4 | The native Map gate verified 194 checks at `423bd2049`. The million-entry Map point reads one selected Map row. The [Array-filled construction trial](targets/native/evidence/m4/array-construction-scale.md) kept the same point cost through 40,256 entries, where attachment reads 1,026,664 canonical Array bytes. Publication now reads zero predecessor Array bytes and still encodes the full successor. The next batch exceeded bootstrap limits. | Bound [Array restore and publication](targets/native/evidence/m4/array-owner-restore.md), including the cold payload, owner directories and full successor encoding. Measure pager and device work and qualify remaining key types and wake budgets. |
+| M4 | The native Map gate verified 194 checks at `423bd2049`. Two [million-entry cold points](targets/native/evidence/m5/indexed-closure.md#sparse-publication-result) each read one selected Map row, zero unrelated filler bodies and zero full canonical slot pages through close. The [Array-filled construction trial](targets/native/evidence/m4/array-construction-scale.md) kept the same point cost through 40,256 entries, where attachment reads 1,026,664 canonical Array bytes. Publication now reads zero predecessor Array bytes and still encodes the full successor. The next batch exceeded bootstrap limits. | Bound [Array restore and publication](targets/native/evidence/m4/array-owner-restore.md), including the cold payload, owner directories and full successor encoding. Measure pager and device work and qualify remaining key types and wake budgets. |
 | M5 | [Both awaits](targets/native/evidence/m5/combined-restart.md) survive restart, and [grouped crash and fuel tests](targets/native/evidence/m5/grouped-restart.md) pass. Fresh processes [invoke a retained child closure](targets/native/evidence/m5/indexed-closure.md) from one selected row at 1,024 and one million distinct values. | Resolve unnecessary cold heap and code reads. Qualify tracing after dropping the Map edge, the independent fuel schedule, additional Promise and Proxy cases, and the integrated recovery and compatibility matrix. |
-| M6 | MemoryStore and SQLite agree on [million-entry live collection](targets/native/evidence/m6/large-collection/README.md), [slot reuse after four million slots die](targets/native/evidence/m6/allocator-publication/README.md), and separate finalization. Certified SQLite histories read only touched allocator segments on small subsequent edits. | Measure full collection and maintenance scratch space and device work, and qualify reclamation for additional record types. |
+| M6 | MemoryStore and SQLite agree on [million-entry live collection](targets/native/evidence/m6/large-collection/README.md), [slot reuse after four million slots die](targets/native/evidence/m6/allocator-publication/README.md), and separate finalization. Certified SQLite histories read only touched allocator segments on small subsequent edits. | The [collection memory study](targets/native/evidence/m6/full-collection-scratch/README.md) measured 24,791,880 bytes of overlapping mark allocations at one million entries. Account for the remaining VM, backend and maintenance memory, measure device work, and qualify additional record types. |
 | M7 | The [public Endo adapter](targets/native/evidence/m7/authorized-consumer-scale.md) preserves an object-keyed lookup through fulfillment and rejection at 1,024 and one million live values. The [writer-exit test](targets/native/evidence/m7/populated-writer.md) recovers either complete commit outcome at both sizes, including the rejected await. [Physical pruning](targets/native/evidence/m7/authorized-consumer-pruning.md) preserves fulfillment, rejection and a terminal explicit throw at both sizes. | Measure cold pager and device work. Select and qualify a release profile before the browser-worker restart. |
 
 The graph starts with a single behavior and its restart dependency.
@@ -242,7 +242,7 @@ child closure, saved await, aliased buffer and weak cleanup through publication 
 The consumer schedules finalizer notification as a separate input.
 At one million distinct Map values, collection read one million rows.
 Each of the next two cold points read its one selected row at 107 logical bytes.
-A full slot page transferred 45 unrelated filler objects per point.
+In that earlier implementation, one full slot page transferred 45 unrelated filler objects per point.
 The [shared-child pruning comparison](targets/native/evidence/m7/shared-child-pruning.md)
 starts with one million distinct object values, keeps the selected closure across a
 Map clear and forks the resulting checkpoint.
@@ -258,6 +258,12 @@ found 24 guest queries during that observation and 14,287 while attaching.
 A bounded cache for allocator membership during attachment reduced the latter to 3,647.
 At the cold point after notification the count fell from 14,445 to 3,676.
 Both release comparisons matched at 1,024 and one million initial values.
+The [sparse publication control](targets/native/evidence/m5/indexed-closure.md#sparse-publication-result)
+later kept all filler bodies out of the two measured indexed closure wakes through close.
+SQLite patched the touched slot in its existing canonical page inside the commit.
+The first and second wakes transferred 3,424 and 3,427 individual slot records respectively,
+independent of population.
+Metadata for touched pages, chunk extents and physical SQLite I/O are separate costs.
 On the [grouped recovery history](targets/native/evidence/m7/live-staged-recovery.md),
 the Map keeps all one million entries through refusal, retry and publication of both inputs.
 The later cold point reads one indexed row. Explicit collection reads all one million.
@@ -276,7 +282,7 @@ After a postcommit exit it sees frontier 15,629 and the original batch.
 Both histories reach frontier 15,633 and the cold point reads one selected Map row.
 The [populated adapter history](targets/native/evidence/m7/authorized-consumer-scale.md)
 continues through input 15,632 with one million distinct values and the selected object key.
-The cold probe reads one Map row, 3,437 slot records, one slot page and four chunk extents
+Before sparse slot publication, the cold probe read one Map row, 3,437 slot records, one slot page and four chunk extents
 at both sizes. The [separate SQLite open test](targets/native/evidence/m7/sqlite-cold-open.md) observed
 45 statements and 2,839 SQLite progress callbacks on both prepared M6A1 populations.
 The rejection history stages a heap write followed by an uncaught guest TypeError.
@@ -296,7 +302,7 @@ The million-entry copies match the first fuel refusal, exact retry and ordered r
 through collection, notification and the final probe at input 15,633.
 When the await rejects, separate pruned and deferred histories cover both a guest TypeError
 and a trusted Script ending in an explicit throw.
-At one million values all four histories reach input 15,634, and the final point reads
+At one million values all four histories reached input 15,634. Before sparse slot publication the final point read
 one Map row, 3,437 slot records, one full slot page and four chunk extents.
 The [allocator publication repair](spec/registries/native-selective-free-inventory.md#publishing-promise-state-after-collection)
 lets the checked writer service membership lookups while saving dirty Promise state.

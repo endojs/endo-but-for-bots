@@ -41,13 +41,13 @@ python3 -B rust/engine/targets/native/fixtures/native-aot-indexed-closure/run.py
 python3 -B rust/engine/targets/native/fixtures/native-aot-indexed-closure-objects/run.py
 ```
 
-## Remaining reads
+## Earlier full-page publication
 
-The guest point loaded one selected Map row at both sizes. Publication still assembled
+The guest point loaded one selected Map row at both sizes. Publication originally assembled
 old canonical slot pages to apply its dirty records. This fetched bytes belonging to
 unrelated objects in those pages. The two-page regression bound comes from the two
-measured wakes at both sizes. The release target still calls for zero unrelated body
-fetches. Logical store observations begin when the SQLite handle opens successfully.
+measured wakes at both sizes. The [sparse publication result](#sparse-publication-result)
+records the replacement and its zero unrelated filler body reads. Logical store observations begin when the SQLite handle opens successfully.
 Physical pager traffic, WAL operations and device reads need separate measurement.
 
 ### Temporary arrays change the wake cost
