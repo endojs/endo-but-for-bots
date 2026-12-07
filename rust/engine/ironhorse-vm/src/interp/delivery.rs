@@ -62,7 +62,9 @@ pub struct DeliveryReceipt {
     pub remaining: u64,
 }
 
-/// These bytes are private until the consumer publishes its group.
+/// A copied byte record returned to the caller upon delivery completion.
+///
+/// Records stage privately during execution and are discarded on failure.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeliveryOutput {
     pub tag: u32,

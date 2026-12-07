@@ -1419,7 +1419,8 @@ impl Interp {
     }
 
     // Mark before operations that can change the realm, even if they later
-    // refuse. The delivery owner can keep a prefix only for earlier errors.
+    // refuse. The caller can reuse the current interpreter only after an
+    // unchanged refusal.
     pub(super) fn relink_crank_tracking_changes(
         &mut self,
         bytecode: &[u8],
