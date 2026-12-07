@@ -3,7 +3,7 @@ id: native-aot-combined-values
 kind: registry
 target: rust
 depends: [native-aot-suspended-admission]
-affects: [IH-AOT-VERIFY-1]
+affects: [IH-AOT-IDENTITY-1, IH-AOT-VERIFY-1, IH-AOT-AUTHORITY-1, IH-AOT-RESTORE-1, IH-RSM-FUEL-1]
 ---
 
 # Native AOT combined profile ordinary value rules
@@ -72,8 +72,10 @@ There is no new interpreter behavior or accounting rule.
 
 ### Compatibility consequences
 
-A production allocation should cover this addition with one combined mapped grammar
-revision.
+Allocate one combined mapped grammar revision if protocol review approves the
+proposal.
+The proposed wire profile name is `IH-AOT-COMBINED-MAPPED-2`.
+Its numeric discriminator and release selection remain unassigned.
 The profile participates in the envelope and context-1 source digest.
 Separately bound artifact identities and child occurrence grants distinguish the new
 grammar from profile 5 even when the permitted bytecode overlaps.
@@ -82,17 +84,22 @@ Keep the legacy verification route available because it represents already admit
 durable histories.
 A historical profile-5-only reader refuses a new envelope before linkage.
 
-The experiment used an unallocated discriminator only in its disposable archive.
-Its context-2 trusted drivers stayed on profile 5, and its child catalog stayed on V2
-weak-collection semantics.
-The trial did not open a store with that discriminator.
-Before enabling publishing on a production revision, bind that approved artifact
-profile and resolved catalog to the checkpoint's compatibility tuple.
-Qualify a new checkpoint reopen, continuation and callable linkage, retention of
-historical checkpoint readers, and explicit refusal in the old reader.
-An existing checkpoint must still reopen with its exact declared catalog and profile;
-substituting a newly compiled artifact changes its identity and is a separate migration
-decision.
+The experiments used an unallocated discriminator only in their disposable archives.
+Their context-2 trusted drivers stayed on profile 5, and the child catalog stayed on
+V2 weak-collection semantics.
+The [cold SQLite witness](../../targets/native/evidence/strict-weak-mapped-boolean-type/durable/README.md)
+reopened a committed retained callable with its original catalog, verified ordered effects
+and receipts through one-short replay, and measured the old reader's refusal.
+The pinned legacy worker remains necessary for those stores because the public adapter's
+build-sensitive schedule identity distinguishes even the verifier-only change.
+
+Before enabling publishing on an approved production revision, assign the compatibility
+tuple and retain the historical reader selection that tuples declare.
+Qualification still needs the approved release build and restored continuation shapes
+under that tuple.
+An existing checkpoint must reopen with its exact declared catalog and profile.
+Substituting a newly compiled artifact changes its identity and requires a separately
+reviewed migration decision.
 
 ## Retained ordinary callable witness
 

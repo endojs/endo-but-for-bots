@@ -1,0 +1,847 @@
+{
+  "binary": {
+    "historical": "95aa5aa22d22cd8a4a93796b305311a5c57406adf3b33ef0a7e2f51f17e50d7f",
+    "provisional": "d3b7b45287130b72897154fed9caf7446d305afe80786aa621399fbb8d1bbc52"
+  },
+  "artifacts": {
+    "legacy": {
+      "artifact": "bf7927d062b2159f75d3164610bd321230e35e4eb62351c4d0f1c58a281997fd"
+    },
+    "trial": {
+      "artifact": "ac1e5a0fbeec49b0471058d55f8f651364b34a66532b5be3735271f1c3e08e48"
+    }
+  },
+  "historicalWire": {
+    "wire": "Incompatible"
+  },
+  "historical": {
+    "install": {
+      "effects": [
+        [
+          1
+        ]
+      ],
+      "frontier": 1,
+      "head": {
+        "heap": "c1ea06c247f197bf4faaa2c44aef1a88",
+        "revision": 1
+      },
+      "occurrences": [
+        0
+      ],
+      "profile": "5afc398540babf08da21db2ea6e98858d575b5d3936266a0ec69482ee5516a01",
+      "proof": {
+        "committed": {
+          "heap": "c1ea06c247f197bf4faaa2c44aef1a88",
+          "revision": 1
+        },
+        "expected": {
+          "heap": "64e705baa36067ec5dff70a9e326e76d",
+          "revision": 0
+        },
+        "id": "01010101010101010101010101010101",
+        "transition": "1dbf1cc39b9fe788aaa37a143a6a14c2b37ae4f708f282c6d633c9a726f7832d"
+      },
+      "result": {
+        "raw": 4059816,
+        "whole": 61
+      }
+    },
+    "funded": {
+      "effects": [
+        [
+          1
+        ],
+        [
+          41,
+          7
+        ],
+        [
+          2
+        ],
+        [
+          42,
+          7
+        ],
+        [
+          2
+        ]
+      ],
+      "frontier": 3,
+      "head": {
+        "heap": "b476bc330dab1d2ebe08f6a0c9eac3ed",
+        "revision": 2
+      },
+      "occurrences": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "profile": "5afc398540babf08da21db2ea6e98858d575b5d3936266a0ec69482ee5516a01",
+      "proof": {
+        "committed": {
+          "heap": "b476bc330dab1d2ebe08f6a0c9eac3ed",
+          "revision": 2
+        },
+        "expected": {
+          "heap": "c1ea06c247f197bf4faaa2c44aef1a88",
+          "revision": 1
+        },
+        "id": "03030303030303030303030303030303",
+        "transition": "d16d1558c82d07d4815644c8a5f29da8aaaabe75e80e21c8df0a7986861b98ad"
+      },
+      "result": {
+        "a": [
+          6920232,
+          105
+        ],
+        "b": [
+          6920232,
+          105
+        ],
+        "oneShort": null
+      }
+    },
+    "exactControl": {
+      "effects": [
+        [
+          1
+        ],
+        [
+          41,
+          7
+        ],
+        [
+          2
+        ],
+        [
+          42,
+          7
+        ],
+        [
+          2
+        ]
+      ],
+      "frontier": 3,
+      "head": {
+        "heap": "532225454f8eea666a794b125f796df0",
+        "revision": 2
+      },
+      "occurrences": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "profile": "5afc398540babf08da21db2ea6e98858d575b5d3936266a0ec69482ee5516a01",
+      "proof": {
+        "committed": {
+          "heap": "532225454f8eea666a794b125f796df0",
+          "revision": 2
+        },
+        "expected": {
+          "heap": "c1ea06c247f197bf4faaa2c44aef1a88",
+          "revision": 1
+        },
+        "id": "03030303030303030303030303030303",
+        "transition": "b0b9e0c485c49cb091641aa78fb98119441642bb5704253618b7281b90ee9104"
+      },
+      "result": {
+        "a": [
+          6920232,
+          105
+        ],
+        "b": [
+          6920232,
+          105
+        ],
+        "oneShort": null
+      }
+    },
+    "retry": {
+      "effects": [
+        [
+          1
+        ],
+        [
+          41,
+          7
+        ],
+        [
+          2
+        ],
+        [
+          42,
+          7
+        ],
+        [
+          2
+        ]
+      ],
+      "frontier": 3,
+      "head": {
+        "heap": "9da1456f51e9b4a48b08180a6e9a1af7",
+        "revision": 2
+      },
+      "occurrences": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "profile": "5afc398540babf08da21db2ea6e98858d575b5d3936266a0ec69482ee5516a01",
+      "proof": {
+        "committed": {
+          "heap": "9da1456f51e9b4a48b08180a6e9a1af7",
+          "revision": 2
+        },
+        "expected": {
+          "heap": "c1ea06c247f197bf4faaa2c44aef1a88",
+          "revision": 1
+        },
+        "id": "03030303030303030303030303030303",
+        "transition": "b0b9e0c485c49cb091641aa78fb98119441642bb5704253618b7281b90ee9104"
+      },
+      "result": {
+        "a": [
+          6920232,
+          105
+        ],
+        "b": [
+          6920232,
+          105
+        ],
+        "oneShort": {
+          "raw": 6920232,
+          "recovery": 457275788110,
+          "replay": 6920232,
+          "settled": 6789160,
+          "whole": 105
+        }
+      }
+    },
+    "cold": {
+      "effects": [
+        [
+          1
+        ],
+        [
+          41,
+          7
+        ],
+        [
+          2
+        ],
+        [
+          42,
+          7
+        ],
+        [
+          2
+        ],
+        [
+          43,
+          7
+        ],
+        [
+          2
+        ]
+      ],
+      "frontier": 4,
+      "head": {
+        "heap": "b00abb12adf2b9d29cf28dbfe75d9799",
+        "revision": 3
+      },
+      "occurrences": [
+        0,
+        1
+      ],
+      "profile": "5afc398540babf08da21db2ea6e98858d575b5d3936266a0ec69482ee5516a01",
+      "proof": {
+        "committed": {
+          "heap": "b00abb12adf2b9d29cf28dbfe75d9799",
+          "revision": 3
+        },
+        "expected": {
+          "heap": "9da1456f51e9b4a48b08180a6e9a1af7",
+          "revision": 2
+        },
+        "id": "04040404040404040404040404040404",
+        "transition": "8f83a2ff4879e644e58d405d9202f9a5159224bd17f8f63e15dbfc843d0cf9e6"
+      },
+      "result": {
+        "before": {
+          "heap": "9da1456f51e9b4a48b08180a6e9a1af7",
+          "revision": 2
+        },
+        "raw": 6920232,
+        "whole": 105
+      }
+    }
+  },
+  "provisionalLegacy": {
+    "install": {
+      "effects": [
+        [
+          1
+        ]
+      ],
+      "frontier": 1,
+      "head": {
+        "heap": "b6f124340dd94a9d4585324a0fcd1f26",
+        "revision": 1
+      },
+      "occurrences": [
+        0
+      ],
+      "profile": "2ff472f20646a0db511bb267554c4e4eb1fdccec8c91d7e5b28ba6938e3ab4bb",
+      "proof": {
+        "committed": {
+          "heap": "b6f124340dd94a9d4585324a0fcd1f26",
+          "revision": 1
+        },
+        "expected": {
+          "heap": "eae3d9df8b234ff095cb140a47b6e1ab",
+          "revision": 0
+        },
+        "id": "01010101010101010101010101010101",
+        "transition": "f6dca632de0084a48e5c90dbc6e7d381a3b8e516cbe5c7f841058a521697a3a0"
+      },
+      "result": {
+        "raw": 4059816,
+        "whole": 61
+      }
+    },
+    "funded": {
+      "effects": [
+        [
+          1
+        ],
+        [
+          41,
+          7
+        ],
+        [
+          2
+        ],
+        [
+          42,
+          7
+        ],
+        [
+          2
+        ]
+      ],
+      "frontier": 3,
+      "head": {
+        "heap": "36ed2a457453d311bfc464fabafbd790",
+        "revision": 2
+      },
+      "occurrences": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "profile": "2ff472f20646a0db511bb267554c4e4eb1fdccec8c91d7e5b28ba6938e3ab4bb",
+      "proof": {
+        "committed": {
+          "heap": "36ed2a457453d311bfc464fabafbd790",
+          "revision": 2
+        },
+        "expected": {
+          "heap": "b6f124340dd94a9d4585324a0fcd1f26",
+          "revision": 1
+        },
+        "id": "03030303030303030303030303030303",
+        "transition": "f13f80e998e7cf6057559f6f8d4501e717e6971a909480f5c9f0bda1e5b89092"
+      },
+      "result": {
+        "a": [
+          6920232,
+          105
+        ],
+        "b": [
+          6920232,
+          105
+        ],
+        "oneShort": null
+      }
+    },
+    "exactControl": {
+      "effects": [
+        [
+          1
+        ],
+        [
+          41,
+          7
+        ],
+        [
+          2
+        ],
+        [
+          42,
+          7
+        ],
+        [
+          2
+        ]
+      ],
+      "frontier": 3,
+      "head": {
+        "heap": "9e532c525e73a8a1f5983a092ca924a5",
+        "revision": 2
+      },
+      "occurrences": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "profile": "2ff472f20646a0db511bb267554c4e4eb1fdccec8c91d7e5b28ba6938e3ab4bb",
+      "proof": {
+        "committed": {
+          "heap": "9e532c525e73a8a1f5983a092ca924a5",
+          "revision": 2
+        },
+        "expected": {
+          "heap": "b6f124340dd94a9d4585324a0fcd1f26",
+          "revision": 1
+        },
+        "id": "03030303030303030303030303030303",
+        "transition": "37790e15930f3c37d86654ca17e2c18877ca07a34fa218b27a6f9b4cb30bcba3"
+      },
+      "result": {
+        "a": [
+          6920232,
+          105
+        ],
+        "b": [
+          6920232,
+          105
+        ],
+        "oneShort": null
+      }
+    },
+    "retry": {
+      "effects": [
+        [
+          1
+        ],
+        [
+          41,
+          7
+        ],
+        [
+          2
+        ],
+        [
+          42,
+          7
+        ],
+        [
+          2
+        ]
+      ],
+      "frontier": 3,
+      "head": {
+        "heap": "8284d878318a78c023582a86266f03a8",
+        "revision": 2
+      },
+      "occurrences": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "profile": "2ff472f20646a0db511bb267554c4e4eb1fdccec8c91d7e5b28ba6938e3ab4bb",
+      "proof": {
+        "committed": {
+          "heap": "8284d878318a78c023582a86266f03a8",
+          "revision": 2
+        },
+        "expected": {
+          "heap": "b6f124340dd94a9d4585324a0fcd1f26",
+          "revision": 1
+        },
+        "id": "03030303030303030303030303030303",
+        "transition": "37790e15930f3c37d86654ca17e2c18877ca07a34fa218b27a6f9b4cb30bcba3"
+      },
+      "result": {
+        "a": [
+          6920232,
+          105
+        ],
+        "b": [
+          6920232,
+          105
+        ],
+        "oneShort": {
+          "raw": 6920232,
+          "recovery": 457275788110,
+          "replay": 6920232,
+          "settled": 6789160,
+          "whole": 105
+        }
+      }
+    },
+    "cold": {
+      "effects": [
+        [
+          1
+        ],
+        [
+          41,
+          7
+        ],
+        [
+          2
+        ],
+        [
+          42,
+          7
+        ],
+        [
+          2
+        ],
+        [
+          43,
+          7
+        ],
+        [
+          2
+        ]
+      ],
+      "frontier": 4,
+      "head": {
+        "heap": "eb95f140c72fc55308d246159bdf5286",
+        "revision": 3
+      },
+      "occurrences": [
+        0,
+        1
+      ],
+      "profile": "2ff472f20646a0db511bb267554c4e4eb1fdccec8c91d7e5b28ba6938e3ab4bb",
+      "proof": {
+        "committed": {
+          "heap": "eb95f140c72fc55308d246159bdf5286",
+          "revision": 3
+        },
+        "expected": {
+          "heap": "8284d878318a78c023582a86266f03a8",
+          "revision": 2
+        },
+        "id": "04040404040404040404040404040404",
+        "transition": "4df4a1cf07873f493c99291c247aa2a2898feae11e39ae69626b8be6c5408f7f"
+      },
+      "result": {
+        "before": {
+          "heap": "8284d878318a78c023582a86266f03a8",
+          "revision": 2
+        },
+        "raw": 6920232,
+        "whole": 105
+      }
+    }
+  },
+  "provisionalTrial": {
+    "install": {
+      "effects": [
+        [
+          1
+        ]
+      ],
+      "frontier": 1,
+      "head": {
+        "heap": "aac75cfc82197f97529c34b24bb14c2a",
+        "revision": 1
+      },
+      "occurrences": [
+        0
+      ],
+      "profile": "dcd9262b8a57738d1fca59406509094b00abde2d1ff1100f70010377603b7b16",
+      "proof": {
+        "committed": {
+          "heap": "aac75cfc82197f97529c34b24bb14c2a",
+          "revision": 1
+        },
+        "expected": {
+          "heap": "c9e4ac777b10b39a2a97f8d73d494cd7",
+          "revision": 0
+        },
+        "id": "01010101010101010101010101010101",
+        "transition": "183e0475de139ba142069188713e8db880127b835fb200509303c7af68f9942d"
+      },
+      "result": {
+        "raw": 4060840,
+        "whole": 61
+      }
+    },
+    "funded": {
+      "effects": [
+        [
+          1
+        ],
+        [
+          41,
+          7
+        ],
+        [
+          2
+        ],
+        [
+          42,
+          7
+        ],
+        [
+          2
+        ]
+      ],
+      "frontier": 3,
+      "head": {
+        "heap": "9e47679cd53caba0ff7e00c130455a32",
+        "revision": 2
+      },
+      "occurrences": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "profile": "dcd9262b8a57738d1fca59406509094b00abde2d1ff1100f70010377603b7b16",
+      "proof": {
+        "committed": {
+          "heap": "9e47679cd53caba0ff7e00c130455a32",
+          "revision": 2
+        },
+        "expected": {
+          "heap": "aac75cfc82197f97529c34b24bb14c2a",
+          "revision": 1
+        },
+        "id": "03030303030303030303030303030303",
+        "transition": "6c973868c85aa02d21d8f6f3e9ca7df12745af4200f2e5468ec37e02bfdedffe"
+      },
+      "result": {
+        "a": [
+          6985792,
+          106
+        ],
+        "b": [
+          6985792,
+          106
+        ],
+        "oneShort": null
+      }
+    },
+    "exactControl": {
+      "effects": [
+        [
+          1
+        ],
+        [
+          41,
+          7
+        ],
+        [
+          2
+        ],
+        [
+          42,
+          7
+        ],
+        [
+          2
+        ]
+      ],
+      "frontier": 3,
+      "head": {
+        "heap": "b34dea7fa91ce98a25ce4cbc3e328cf3",
+        "revision": 2
+      },
+      "occurrences": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "profile": "dcd9262b8a57738d1fca59406509094b00abde2d1ff1100f70010377603b7b16",
+      "proof": {
+        "committed": {
+          "heap": "b34dea7fa91ce98a25ce4cbc3e328cf3",
+          "revision": 2
+        },
+        "expected": {
+          "heap": "aac75cfc82197f97529c34b24bb14c2a",
+          "revision": 1
+        },
+        "id": "03030303030303030303030303030303",
+        "transition": "90711efb78e5a0741a74267b94facbd0c9160f4ec77a7aebb7ef8bed332eae19"
+      },
+      "result": {
+        "a": [
+          6985792,
+          106
+        ],
+        "b": [
+          6985792,
+          106
+        ],
+        "oneShort": null
+      }
+    },
+    "retry": {
+      "effects": [
+        [
+          1
+        ],
+        [
+          41,
+          7
+        ],
+        [
+          2
+        ],
+        [
+          42,
+          7
+        ],
+        [
+          2
+        ]
+      ],
+      "frontier": 3,
+      "head": {
+        "heap": "e0f9ed10e922232dd15f93311dd1d3b0",
+        "revision": 2
+      },
+      "occurrences": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "profile": "dcd9262b8a57738d1fca59406509094b00abde2d1ff1100f70010377603b7b16",
+      "proof": {
+        "committed": {
+          "heap": "e0f9ed10e922232dd15f93311dd1d3b0",
+          "revision": 2
+        },
+        "expected": {
+          "heap": "aac75cfc82197f97529c34b24bb14c2a",
+          "revision": 1
+        },
+        "id": "03030303030303030303030303030303",
+        "transition": "90711efb78e5a0741a74267b94facbd0c9160f4ec77a7aebb7ef8bed332eae19"
+      },
+      "result": {
+        "a": [
+          6985792,
+          106
+        ],
+        "b": [
+          6985792,
+          106
+        ],
+        "oneShort": {
+          "raw": 6985792,
+          "recovery": 461572338512,
+          "replay": 6985792,
+          "settled": 6854720,
+          "whole": 106
+        }
+      }
+    },
+    "cold": {
+      "effects": [
+        [
+          1
+        ],
+        [
+          41,
+          7
+        ],
+        [
+          2
+        ],
+        [
+          42,
+          7
+        ],
+        [
+          2
+        ],
+        [
+          43,
+          7
+        ],
+        [
+          2
+        ]
+      ],
+      "frontier": 4,
+      "head": {
+        "heap": "a6886e77178d8b4f1d292892a56308b3",
+        "revision": 3
+      },
+      "occurrences": [
+        0,
+        1
+      ],
+      "profile": "dcd9262b8a57738d1fca59406509094b00abde2d1ff1100f70010377603b7b16",
+      "proof": {
+        "committed": {
+          "heap": "a6886e77178d8b4f1d292892a56308b3",
+          "revision": 3
+        },
+        "expected": {
+          "heap": "e0f9ed10e922232dd15f93311dd1d3b0",
+          "revision": 2
+        },
+        "id": "04040404040404040404040404040404",
+        "transition": "58583fd2fecd2c02f4285198348b148fdc57cdf34434978dab8d52d61b284d0b"
+      },
+      "result": {
+        "before": {
+          "heap": "e0f9ed10e922232dd15f93311dd1d3b0",
+          "revision": 2
+        },
+        "raw": 6985792,
+        "whole": 106
+      }
+    }
+  },
+  "crossed": {
+    "historical-on-trial": {
+      "profile": "5afc398540babf08da21db2ea6e98858d575b5d3936266a0ec69482ee5516a01",
+      "store": "SignatureMismatch",
+      "adapter": "incompatible native publication open mode",
+      "unchanged": "d66b0c1074d4f78732071ee60a0582c871808eee4fc2119075df747c7ce67c5c"
+    },
+    "provisional-legacy-on-history": {
+      "profile": "2ff472f20646a0db511bb267554c4e4eb1fdccec8c91d7e5b28ba6938e3ab4bb",
+      "store": "SignatureMismatch",
+      "adapter": "incompatible native publication open mode",
+      "unchanged": "84855fd23c4b8c712b94acd7f51c29c804d7131945923a6959aef5d599104a17"
+    },
+    "provisional-trial-on-history": {
+      "profile": "dcd9262b8a57738d1fca59406509094b00abde2d1ff1100f70010377603b7b16",
+      "store": "SignatureMismatch",
+      "adapter": "incompatible native publication open mode",
+      "unchanged": "84855fd23c4b8c712b94acd7f51c29c804d7131945923a6959aef5d599104a17"
+    },
+    "provisional-legacy-on-trial": {
+      "profile": "2ff472f20646a0db511bb267554c4e4eb1fdccec8c91d7e5b28ba6938e3ab4bb",
+      "store": "SignatureMismatch",
+      "adapter": "incompatible native publication open mode",
+      "unchanged": "d66b0c1074d4f78732071ee60a0582c871808eee4fc2119075df747c7ce67c5c"
+    },
+    "provisional-trial-on-provisional-legacy": {
+      "profile": "dcd9262b8a57738d1fca59406509094b00abde2d1ff1100f70010377603b7b16",
+      "store": "SignatureMismatch",
+      "adapter": "incompatible native publication open mode",
+      "unchanged": "a0499381596bc82953a6f9d23cfbc8a7231aedc265211ac3571b7e18bae536dc"
+    }
+  }
+}

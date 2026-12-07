@@ -61,7 +61,8 @@ The [legacy wire totals](legacy-wire-verdict.tsv) and the two existing release t
 The prototype keeps the original profile-5 verification entry unchanged.
 It returns the ordinary `Incompatible` verdict on the trial envelope.
 This packet covers fresh compiler-free process reads of the new wire artifacts.
-A durable published checkpoint using the new grammar was not created or reopened.
+The [separate durable witness](durable/README.md) covers a cold SQLite checkpoint and
+reattach using the same provisional grammar.
 
 ## Reproduce
 
