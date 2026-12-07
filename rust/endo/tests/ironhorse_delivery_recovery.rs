@@ -5,7 +5,8 @@
 use endo::ironhorse_delivery::{DeliveryMachine, Error, Limits, Program};
 
 use ironhorse_snapshot::publication::{
-    PublicationCommit, PublicationMetadata, PublicationProfile, PublicationSnapshot,
+    PublicationCommit, PublicationHead, PublicationMetadata, PublicationProfile,
+    PublicationSnapshot,
 };
 use ironhorse_snapshot::store::{
     CommitVerifier, HeapStore, MemoryStore, StoreError, StoreManifest,
@@ -76,21 +77,36 @@ fn a_relink_admission_refusal_keeps_the_staged_prefix_and_its_reservation() {
 enum Fault {
     None,
     Replay { fail_restore: bool },
+    Write { fail_restore: bool },
     Restore,
 }
 
-struct ReadFaultStore {
+struct FaultStore {
     inner: MemoryStore,
     fault: Rc<Cell<Fault>>,
 }
 
-impl HeapStore for ReadFaultStore {
+impl FaultStore {
+    fn before_write(&self) -> Result<(), StoreError> {
+        if let Fault::Write { fail_restore } = self.fault.get() {
+            self.fault.set(if fail_restore {
+                Fault::Restore
+            } else {
+                Fault::None
+            });
+            return Err(StoreError::Io("fixture write rolled back".into()));
+        }
+        Ok(())
+    }
+}
+
+impl HeapStore for FaultStore {
     fn read_publication_metadata(
         &self,
         profile: PublicationProfile,
     ) -> Result<PublicationMetadata, StoreError> {
         match self.fault.get() {
-            Fault::None => self.inner.read_publication_metadata(profile),
+            Fault::None | Fault::Write { .. } => self.inner.read_publication_metadata(profile),
             Fault::Replay { fail_restore } => {
                 self.fault.set(if fail_restore {
                     Fault::Restore
@@ -117,7 +133,20 @@ impl HeapStore for ReadFaultStore {
         publication: &PublicationCommit<'_>,
         verify: &mut CommitVerifier<'_>,
     ) -> Result<(), StoreError> {
+        self.before_write()?;
         self.inner.commit_publication_verified(publication, verify)
+    }
+
+    fn dispose_publication(
+        &mut self,
+        profile: PublicationProfile,
+        expected: PublicationHead,
+        batch: PublicationHead,
+        transaction: &[u8],
+    ) -> Result<(), StoreError> {
+        self.before_write()?;
+        self.inner
+            .dispose_publication(profile, expected, batch, transaction)
     }
 
     fn manifest(&self) -> Result<StoreManifest, StoreError> {
@@ -170,10 +199,10 @@ fn recovery_program() -> Program {
 
 const FUEL: u64 = 100_000;
 
-fn seeded() -> (DeliveryMachine<ReadFaultStore>, Rc<Cell<Fault>>) {
+fn seeded() -> (DeliveryMachine<FaultStore>, Rc<Cell<Fault>>) {
     let fault = Rc::new(Cell::new(Fault::None));
     let mut machine = DeliveryMachine::create(
-        ReadFaultStore {
+        FaultStore {
             inner: MemoryStore::new(),
             fault: fault.clone(),
         },
@@ -202,7 +231,7 @@ fn reset_cause(error: Error, fail_restore: bool) -> Error {
 }
 
 fn verify_recovery(
-    mut machine: DeliveryMachine<ReadFaultStore>,
+    mut machine: DeliveryMachine<FaultStore>,
     fault: &Cell<Fault>,
     committed: &PublicationSnapshot,
     fail_restore: bool,
@@ -302,6 +331,33 @@ fn interruption_and_restore_failures() {
                 ),
                 "unexpected interruption cause: {cause:?}"
             );
+            assert!(machine.last_failed_recovery().is_none());
+            verify_recovery(machine, &fault, &committed, fail_restore);
+        }
+    }
+}
+
+#[test]
+fn write_and_restore_failures() {
+    for disposing in [false, true] {
+        for fail_restore in [false, true] {
+            let (mut machine, fault) = seeded();
+            let committed = machine.committed().unwrap();
+            if !disposing {
+                machine.deliver(2, "next", FUEL).unwrap();
+            }
+            fault.set(Fault::Write { fail_restore });
+            let error = if disposing {
+                machine.dispose(committed.pending[0].proof.committed, b"source/1+ack/1")
+            } else {
+                machine.publish([2; 16], b"source/2")
+            }
+            .unwrap_err();
+            let cause = reset_cause(error, fail_restore);
+            assert!(matches!(
+                cause,
+                Error::Store(StoreError::Io(message)) if message == "fixture write rolled back"
+            ));
             assert!(machine.last_failed_recovery().is_none());
             verify_recovery(machine, &fault, &committed, fail_restore);
         }
