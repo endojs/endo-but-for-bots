@@ -16,6 +16,23 @@ NATIVE = Path(__file__).resolve().parent
 ENGINE = ROOT / "rust/engine"
 SQLITE = "rust/endo/ironhorse-store-sqlite"
 DELIVERY_TEST = "rust/endo/tests/ironhorse_delivery.rs"
+# Endo's lib test binary embeds these fixtures through src/execute.rs even
+# when Cargo filters the run to a single native-delivery test.
+COMPARTMENT_MAPPER_TEST = "packages/compartment-mapper/test"
+ENDO_LIB_TEST_FIXTURES = {
+    f"{COMPARTMENT_MAPPER_TEST}/fixtures/node-modules/nested-package-json/node_modules/apackage/{path}"
+    for path in (
+        "package.json", "afolder/package.json", "afolder/file.js", "afolder/anotherfolder/file2.js",
+    )
+} | {
+    f"{COMPARTMENT_MAPPER_TEST}/fixtures-package-imports-exports/node_modules/{path}"
+    for path in (
+        "patterns-lib/package.json", "patterns-lib/src/main.js",
+        "patterns-lib/src/features/alpha.js", "patterns-lib/src/features/beta/exact-target.js",
+        "patterns-lib/src/features/beta/gamma.js", "patterns-lib/src/internal/helper.js",
+        "patterns-lib/src/private/thing.js", "app/assert-main.js", "app/main.js",
+    )
+}
 DELIVERY_GENERATED = {
     f"rust/endo/xsnap/src/{name}.js" for name in (
         "ses_boot", "worker_bootstrap", "archive_text_endowments", "daemon_bootstrap",
@@ -375,7 +392,7 @@ def tracked_inputs():
 def fingerprint(output, mode="smoke"):
     paths = current_sources() | tracked_inputs()
     if mode == "delivery":
-        paths |= DELIVERY_GENERATED
+        paths |= DELIVERY_GENERATED | ENDO_LIB_TEST_FIXTURES
         paths |= set(command([
             "git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
             "rust/endo/src", "rust/endo/xsnap", "rust/endo_iroh",
