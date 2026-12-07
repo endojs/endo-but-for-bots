@@ -5,6 +5,7 @@
   "requirements": {
     "IH-WAKE-POINT-1": {
       "map_controls": [
+        "sparse_slot_pages::non_array_publication_patches_old_pages_and_appends_new_pages_atomically",
         "combined_geometry_refuses_row_4097_and_keeps_predecessor",
         "combined_million_entry_point_then_geometry_refusal",
         "a_corrupt_selected_marker_refuses_instead_of_becoming_a_miss",
@@ -27,6 +28,7 @@
     },
     "IH-WAKE-ACCOUNTING-1": {
       "map_controls": [
+        "sparse_slot_pages::non_array_publication_patches_old_pages_and_appends_new_pages_atomically",
         "combined_geometry_refuses_row_4097_and_keeps_predecessor",
         "combined_million_entry_point_then_geometry_refusal",
         "conversion_is_explicit_and_records_are_addressable",
@@ -223,6 +225,7 @@
     },
     "IH-MAP-PUBLISH-1": {
       "map_controls": [
+        "sparse_slot_pages::non_array_publication_patches_old_pages_and_appends_new_pages_atomically",
         "combined_reopens_after_lost_sqlite_publish_reply",
         "a_second_attachment_or_equal_token_copy_cannot_share_a_live_session",
         "cursor::brand_survives_a_guest_prototype_change",
@@ -1508,6 +1511,21 @@
       "source": "rust/endo/ironhorse-store-sqlite/src/publication.rs",
       "suite": "ironhorse_store_sqlite",
       "target_source": "rust/endo/ironhorse-store-sqlite/src/lib.rs"
+    },
+    "sparse_slot_pages::non_array_publication_patches_old_pages_and_appends_new_pages_atomically": {
+      "case": "sparse_slot_pages::non_array_publication_patches_old_pages_and_appends_new_pages_atomically",
+      "features": [
+        "ironhorse-vm/consensus",
+        "publication-test-hooks"
+      ],
+      "helpers": [
+        "rust/endo/ironhorse-store-sqlite/tests/common/mod.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "ironhorse-store-sqlite",
+      "source": "rust/endo/ironhorse-store-sqlite/tests/indexed_publication.rs",
+      "suite": "indexed_publication"
     },
     "reference::aborted_references": {
       "case": "reference::aborted_references",

@@ -2308,6 +2308,8 @@
         "IH-RSM-FRAME-1",
         "IH-RSM-FUEL-1",
         "IH-RSM-HOME-1",
+        "IH-WAKE-ACCOUNTING-1",
+        "IH-WAKE-POINT-1",
         "IH-WAKE-RELEASE-1"
       ]
     },

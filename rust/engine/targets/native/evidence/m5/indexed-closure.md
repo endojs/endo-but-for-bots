@@ -101,3 +101,55 @@ derive exactly the page-edge union over old projections and touched records, and
 ordinary full-page batch admission and full export.
 The patch must bind to the expected committed head and advance canonical bytes, the
 indexed slot projection, edge summaries and publication metadata atomically.
+
+### Sparse publication result
+
+Both sizes passed the strict object witness through the SQLite combined restart
+consumer with Rust 1.91.1.
+Each fresh wake used one Map key lookup and one selected Map row.
+The `closureObserve` result used 8,114,305 raw units, 123 whole units and 112
+dispatches at both sizes and matched the frozen effects.
+
+| Through close | 1,024 values, first / second | 1,000,000 values, first / second |
+| --- | ---: | ---: |
+| Canonical full slot pages transferred | 0 / 0 | 0 / 0 |
+| Filler owners or properties acquired | 0 / 0 | 0 / 0 |
+| Slot records transferred | 3,424 / 3,427 | 3,424 / 3,427 |
+| Old records verified during the page patch (included above) | 1 / 1 | 1 / 1 |
+| Indexed slot projection rows transferred | 418 / 421 | 290 / 293 |
+| Chunk extents transferred | 4 / 4 | 4 / 4 |
+| Measured SQLite full-scan steps | 0 / 0 | 0 / 0 |
+
+Sparse admission validates each dirty page's exact old edge summary from its indexed
+per-slot projections.
+It derives the replacement from that metadata and the new touched records.
+The transaction reads only the old canonical records it replaces to verify their
+projections against the matched baseline.
+Fixed-size pages use incremental BLOB writes, and newly allocated pages are written
+as complete canonical rows.
+When a retained tail grows or shrinks, SQLite may relocate or copy the canonical
+BLOB internally while resizing it, without transferring that body to Rust.
+The store schema and canonical page encoding are unchanged.
+The counters cover logical column transfer after open, and do not measure the resize's
+SQLite-internal copy, physical pager or WAL traffic.
+
+The non-Array indexed-publication control grows a partial tail across a page boundary,
+injects failures on either side of commit and reopens after each.
+It compares every canonical slot byte with the independently persisted record table
+and re-derives each page summary from the canonical bytes.
+The precommit arm recovers exactly the original manifest and pages and the postcommit
+arm recovers the advanced manifest, frontier and effect batch under the replacement ID.
+
+At 1,024 values, the `4c50e6dc0` consumer seeded a store, the patch consumer
+published the first wake, and the original consumer reopened and published the
+second wake.
+The inverse writer/reader order also passed.
+Both runs used the same verified artifact packet and checked the durable effects.
+The ordinary SQLite engine lifecycle and seven-way canonical export checks also passed.
+
+```sh
+python3 -B rust/engine/targets/native/fixtures/native-aot-indexed-closure-objects/run.py \
+  --sizes 1024 1000000
+cargo test --offline --locked -p ironhorse-store-sqlite \
+  --features ironhorse-vm/consensus,publication-test-hooks --test indexed_publication
+```

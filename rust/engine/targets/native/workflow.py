@@ -691,6 +691,8 @@ RECLAMATION_CASES = {
         "prune_schedules_preserve_collection_and_notification_after_owner_slot_reuse",
     },
 }
+SPARSE_SLOT_PATCH_CASE = "sparse_slot_pages::non_array_publication_patches_old_pages_and_appends_new_pages_atomically"
+
 MAP_CONTROL_SUITES = {
     ALLOCATOR_CRASH_SUITE: {"allocator_publication_survives_writer_exit", ALLOCATOR_MILLION_CRASH},
     ALLOCATOR_INTEGRATION_SUITE: {
@@ -818,6 +820,7 @@ MAP_CONTROL_SUITES = {
         "historical_ordinary_checkpoint_requires_migration_before_m4t1_conversion",
     },
     "indexed_publication": {
+        SPARSE_SLOT_PATCH_CASE,
         "historical_converter_refuses_a_fresh_ordinary_store_without_writing",
         "only_explicit_creation_initializes_a_fresh_private_file",
         "incompatible_modes_and_damaged_index_admission_leave_clean_files_unchanged",
@@ -1210,6 +1213,10 @@ def audit_recipe(recipe, owned, witness_modes=MODES, review=None):
         for req, obligation in requirements.items()
         if chunk_cases.intersection(obligation.get("map_controls", []))
     } == CHUNK_SUMMARY_REQUIREMENTS, "incorrect chunk summary witness mapping")
+    require({req for req, obligation in requirements.items()
+             if SPARSE_SLOT_PATCH_CASE in obligation.get("map_controls", [])}
+            == {"IH-WAKE-POINT-1", "IH-WAKE-ACCOUNTING-1", "IH-MAP-PUBLISH-1"},
+            "incorrect sparse slot publication witness mapping")
     combined_cases = MAP_CONTROL_SUITES[COMBINED_HISTORY_SUITE]
     require({
         req: set(obligation["map_controls"]) & combined_cases
@@ -1446,6 +1453,8 @@ def audit_map_control(name, witness):
             "manifest": "Cargo.toml", "package": "ironhorse-store-sqlite",
             "source": f"{SQLITE}/tests/{suite}.rs", "suite": suite,
         }
+    if name == SPARSE_SLOT_PATCH_CASE:
+        expected["features"].append("publication-test-hooks")
     if suite in V38_SUITES:
         expected["revision"] = V38_REVISION
     require(witness == expected, f"{name}: Map control configuration changed")
