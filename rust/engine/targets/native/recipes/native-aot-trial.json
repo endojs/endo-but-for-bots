@@ -99,19 +99,36 @@
         "witness": "targets/native/fixtures/native-aot-closure-restart/run.py",
         "evidence": "targets/native/evidence/m5/rooted-restart.md"
       }
+    },
+    "A3-explicit-root-throw-admission": {
+      "requirements": [
+        "IH-AOT-AUTHORITY-1",
+        "IH-AOT-IDENTITY-1",
+        "IH-AOT-VERIFY-1"
+      ],
+      "areas": [
+        "explicit_root_throw_admission"
+      ],
+      "baseline": "missing",
+      "observation": {
+        "witness": "ironhorse-vm/tests/native_explicit_root_throw.rs",
+        "evidence": "targets/native/evidence/m7/authorized-consumer.md"
+      }
     }
   },
   "reverse_requirements": {
     "IH-AOT-AUTHORITY-1": [
       "A2-loader-only",
       "C1-numeric-closure-execution",
-      "C2-rooted-closure-restart"
+      "C2-rooted-closure-restart",
+      "A3-explicit-root-throw-admission"
     ],
     "IH-AOT-IDENTITY-1": [
       "A0-literal-wire",
       "A1-opts-and-early-error",
       "C1-numeric-closure-execution",
-      "C2-rooted-closure-restart"
+      "C2-rooted-closure-restart",
+      "A3-explicit-root-throw-admission"
     ],
     "IH-AOT-RESTORE-1": [
       "A1-frame-shapes",
@@ -123,7 +140,8 @@
       "A1-opts-and-early-error",
       "A1-frame-shapes",
       "C1-numeric-closure-execution",
-      "C2-rooted-closure-restart"
+      "C2-rooted-closure-restart",
+      "A3-explicit-root-throw-admission"
     ],
     "IH-RSM-FUEL-1": [
       "C2-rooted-closure-restart"
@@ -235,6 +253,16 @@
       "targets/native/fixtures/native-aot-closure-restart/ordinary-seed.js",
       "targets/native/fixtures/native-aot-closure-restart/ordinary.md",
       "targets/native/fixtures/native-aot-closure-restart/run.py"
+    ],
+    "explicit_root_throw_admission": [
+      "ironhorse-runtime/src/bin/ih_aot_rooted_compile.rs",
+      "ironhorse-vm/src/aot.rs",
+      "ironhorse-vm/src/aot/catalog.rs",
+      "ironhorse-vm/src/aot/combined.rs",
+      "ironhorse-vm/src/aot/rooted.rs",
+      "ironhorse-vm/tests/native_explicit_root_throw.rs",
+      "spec/registries/native-explicit-root-throw.md",
+      "targets/native/evidence/m7/authorized-consumer.md"
     ]
   },
   "reverse_areas": {
@@ -272,6 +300,9 @@
     ],
     "rooted_restart": [
       "C2-rooted-closure-restart"
+    ],
+    "explicit_root_throw_admission": [
+      "A3-explicit-root-throw-admission"
     ]
   },
   "activation_inputs": [

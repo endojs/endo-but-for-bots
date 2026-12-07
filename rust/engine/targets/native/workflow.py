@@ -314,8 +314,10 @@ AUTHORIZED_CHILD_MODULES = {
     "admission": AUTHORIZED_CHILD_ADMISSION,
     "writer_exit": AUTHORIZED_CHILD_WRITER,
     "reject_throw": AUTHORIZED_CHILD_REJECT_THROW,
+    "explicit_root_throw": f"rust/endo/tests/{AUTHORIZED_CHILD_SUITE}/explicit_root_throw.rs",
     "scale": f"rust/endo/tests/{AUTHORIZED_CHILD_SUITE}/scale.rs",
     "scale::physical": f"rust/endo/tests/{AUTHORIZED_CHILD_SUITE}/scale/physical.rs",
+    "scale::rejection": f"rust/endo/tests/{AUTHORIZED_CHILD_SUITE}/scale/rejection.rs",
 }
 AUTHORIZED_CHILD_REGISTRY = "rust/engine/spec/registries/native-authorized-child-consumer.md"
 AUTHORIZED_CHILD_EVIDENCE = "rust/engine/targets/native/evidence/m7/authorized-consumer.md"
@@ -335,7 +337,27 @@ AUTHORIZED_CHILD_HELPERS = [
     "rust/endo/src/ironhorse_delivery.rs", "rust/engine/ironhorse-snapshot/src/machine.rs",
     *OWNED_ROOT_HELPERS, AUTHORIZED_CHILD_REGISTRY, *AUTHORIZED_CHILD_FIXTURES,
 ]
+EXPLICIT_ROOT_THROW_SUITE = "native_explicit_root_throw"
+EXPLICIT_ROOT_THROW_SOURCE = f"{VM}/tests/{EXPLICIT_ROOT_THROW_SUITE}.rs"
+EXPLICIT_ROOT_THROW_REGISTRY = "rust/engine/spec/registries/native-explicit-root-throw.md"
+EXPLICIT_ROOT_THROW_HELPERS = [
+    *OWNED_ROOT_HELPERS, f"{VM}/src/aot/rooted.rs", EXPLICIT_ROOT_THROW_REGISTRY,
+]
+EXPLICIT_ROOT_THROW_VM_CASES = {
+    "offline_terminal_throw_admission_is_distinct_from_profile_five": {
+        "IH-ACC-PROFILE-1", "IH-DLV-IDENTITY-1",
+    },
+    "terminal_throw_rejects_bad_operands_boundaries_and_epilogues": {"IH-DLV-IDENTITY-1"},
+    "terminal_throw_root_binding_cannot_grant_child_authority": {"IH-DLV-IDENTITY-1"},
+}
 AUTHORIZED_CHILD_CASES = {
+    "explicit_root_throw::explicit_root_throw_profiles_refuse_cross_history_reopen": {
+        "IH-ACC-PROFILE-1", "IH-DLV-IDENTITY-1",
+    },
+    "explicit_root_throw::explicit_root_throw_retries_and_replays_through_public_adapter": {
+        "IH-ACC-RECEIPT-1", "IH-DLV-IDENTITY-1", "IH-DLV-QUIESCENCE-1",
+        "IH-DLV-ROLLBACK-1", "IH-DLV-STAGE-1", "IH-PUB-ATOMIC-1", "IH-PUB-OUTBOX-1",
+    },
     "authorized_child_group_retries_and_reconciles_through_the_public_adapter": {
         "IH-ACC-RECEIPT-1", "IH-DLV-IDENTITY-1", "IH-DLV-ROLLBACK-1", "IH-DLV-STAGE-1",
         "IH-DLV-WORK-1", "IH-PUB-ATOMIC-1", "IH-PUB-OUTBOX-1", "IH-PUB-RECONCILE-1",
@@ -368,6 +390,11 @@ AUTHORIZED_CHILD_CASES = {
         "IH-DLV-STAGE-1", "IH-DLV-WORK-1", "IH-PUB-ATOMIC-1", "IH-PUB-OUTBOX-1",
     },
     "scale::public_authorized_child_group_preserves_1024_live_values": {
+        "IH-ACC-RECEIPT-1", "IH-DLV-IDENTITY-1", "IH-DLV-QUIESCENCE-1", "IH-DLV-ROLLBACK-1",
+        "IH-DLV-STAGE-1", "IH-DLV-WORK-1", "IH-PUB-ATOMIC-1", "IH-PUB-OUTBOX-1",
+        "IH-PUB-RECONCILE-1",
+    },
+    "scale::rejection::public_authorized_child_rejected_await_preserves_1024_live_values": {
         "IH-ACC-RECEIPT-1", "IH-DLV-IDENTITY-1", "IH-DLV-QUIESCENCE-1", "IH-DLV-ROLLBACK-1",
         "IH-DLV-STAGE-1", "IH-DLV-WORK-1", "IH-PUB-ATOMIC-1", "IH-PUB-OUTBOX-1",
         "IH-PUB-RECONCILE-1",
@@ -421,7 +448,7 @@ REGISTERED_WEAK_INPUTS = [
     "rust/engine/spec/registries/native-registered-weak-constructor.md",
 ]
 DELIVERY_CASES = {
-    *AUTHORIZED_CHILD_CASES, *OWNED_ROOT_CASES,
+    *AUTHORIZED_CHILD_CASES, *OWNED_ROOT_CASES, *EXPLICIT_ROOT_THROW_VM_CASES,
     *REGISTERED_WEAK_CASES,
     *ITERATOR_LOOKUP_WORK, ITERATOR_LOOKUP_PROFILE, *PREPARED_ITERATOR_CASES,
     *COMPUTED_KEY_GUEST, *COMPUTED_KEY_UNITS,
@@ -839,7 +866,7 @@ M5_PLANS = {
     "native-aot-trial": {
         "A0-literal-wire", "A1-opts-and-early-error", "A1-frame-shapes", "A2-loader-only",
         "C1-numeric-closure-execution",
-        "C2-rooted-closure-restart",
+        "C2-rooted-closure-restart", "A3-explicit-root-throw-admission",
     },
     "native-compartment-restart-trial": {
         "A2-child-delivery", "A3-verified-root-drivers", "R3-ordinary-control", "R3-combined-admission",
@@ -849,7 +876,8 @@ M5_PLANS = {
         "R3-closure-recovery", "R3-array-construction-scale", "R3-shared-child-collection",
         "R3-shared-child-collection-scale", "R3-shared-child-pruning", "R3-shared-child-pruning-scale",
         "R3-live-staged-recovery", "R3-live-staged-physical", "R3-authorized-child-consumer",
-        "R3-authorized-child-consumer-small", "R3-authorized-child-consumer-populated", "R3-authorized-child-consumer-pruning-small",
+        "R3-authorized-child-consumer-small", "R3-authorized-child-consumer-populated",
+        "R3-authorized-child-consumer-pruning-small", "R3-explicit-root-throw-publication",
     },
 }
 M5_SUFFIXES = {
@@ -1042,6 +1070,9 @@ def audit_recipe(recipe, owned, witness_modes=MODES, review=None):
     for case, expected in (AUTHORIZED_CHILD_CASES | OWNED_ROOT_CASES).items():
         require({req for req, cases in delivery.items() if case in cases} == expected,
                 f"{case}: authorized child consumer requirements changed")
+    for case, expected in EXPLICIT_ROOT_THROW_VM_CASES.items():
+        require({req for req, cases in delivery.items() if case in cases} == expected,
+                f"{case}: explicit root throw requirements changed")
     for case, expected in REGISTERED_WEAK_CASES.items():
         require({req for req, cases in delivery.items() if case in cases} == expected,
                 f"{case}: registered weak constructor requirements changed")
@@ -1377,6 +1408,33 @@ def historical_blob(revision, path):
     return subprocess.check_output(["git", "show", f"{revision}:{path}"], cwd=ROOT)
 
 
+def authorized_child_witness(name):
+    module, nested, _ = name.rpartition("::")
+    source = AUTHORIZED_CHILD_MODULES[module] if nested else AUTHORIZED_CHILD_SOURCE
+    suite_sources = [AUTHORIZED_CHILD_SOURCE, *AUTHORIZED_CHILD_MODULES.values()]
+    helpers = AUTHORIZED_CHILD_HELPERS + [path for path in suite_sources if path != source]
+    if module == "explicit_root_throw":
+        helpers += [path for path in EXPLICIT_ROOT_THROW_HELPERS if path not in helpers]
+    witness = {
+        "case": name, "features": ["native-delivery", "publication-test-hooks"],
+        "manifest": "Cargo.toml", "lock": "Cargo.lock", "package": "endo",
+        "source": source, "suite": AUTHORIZED_CHILD_SUITE, "helpers": helpers,
+    }
+    if nested:
+        witness["target_source"] = AUTHORIZED_CHILD_SOURCE
+    return witness
+
+
+def explicit_root_throw_vm_witness(name):
+    return {
+        "case": name, "cwd": "rust/engine",
+        "features": ["consensus", "native-view-harden"],
+        "manifest": "rust/engine/Cargo.toml", "lock": "rust/engine/Cargo.lock",
+        "package": "ironhorse-vm", "source": EXPLICIT_ROOT_THROW_SOURCE,
+        "suite": EXPLICIT_ROOT_THROW_SUITE, "helpers": EXPLICIT_ROOT_THROW_HELPERS,
+    }
+
+
 def audit_witnesses(recipe, mode):
     for name, witness in recipe[mode].items():
         if mode == "map_controls":
@@ -1400,18 +1458,11 @@ def audit_witnesses(recipe, mode):
                     "helpers": ITERATOR_LOOKUP_HELPERS + ["rust/endo/src/ironhorse_delivery.rs"],
                 }, f"{name}: iterator lookup consumer configuration changed")
             elif name in AUTHORIZED_CHILD_CASES:
-                module, nested, _ = name.rpartition("::")
-                source = AUTHORIZED_CHILD_MODULES[module] if nested else AUTHORIZED_CHILD_SOURCE
-                suite_sources = [AUTHORIZED_CHILD_SOURCE, *AUTHORIZED_CHILD_MODULES.values()]
-                expected = {
-                    "case": name, "features": ["native-delivery", "publication-test-hooks"],
-                    "manifest": "Cargo.toml", "lock": "Cargo.lock", "package": "endo",
-                    "source": source, "suite": AUTHORIZED_CHILD_SUITE,
-                    "helpers": AUTHORIZED_CHILD_HELPERS + [path for path in suite_sources if path != source],
-                }
-                if nested:
-                    expected["target_source"] = AUTHORIZED_CHILD_SOURCE
-                require(witness == expected, f"{name}: authorized child consumer configuration changed")
+                require(witness == authorized_child_witness(name),
+                        f"{name}: authorized child consumer configuration changed")
+            elif name in EXPLICIT_ROOT_THROW_VM_CASES:
+                require(witness == explicit_root_throw_vm_witness(name),
+                        f"{name}: explicit root throw VM configuration changed")
             elif name in OWNED_ROOT_CASES:
                 require(witness == {
                     "case": name, "cwd": "rust/engine",

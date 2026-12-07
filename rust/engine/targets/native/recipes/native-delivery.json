@@ -2431,8 +2431,10 @@
         "rust/endo/tests/ironhorse_authorized_child_delivery.rs",
         "rust/endo/tests/ironhorse_authorized_child_delivery/writer_exit.rs",
         "rust/endo/tests/ironhorse_authorized_child_delivery/reject_throw.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/explicit_root_throw.rs",
         "rust/endo/tests/ironhorse_authorized_child_delivery/scale.rs",
-        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/physical.rs"
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/physical.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/rejection.rs"
       ],
       "lock": "Cargo.lock",
       "manifest": "Cargo.toml",
@@ -2463,8 +2465,10 @@
         "rust/endo/tests/ironhorse_authorized_child_delivery.rs",
         "rust/endo/tests/ironhorse_authorized_child_delivery/writer_exit.rs",
         "rust/endo/tests/ironhorse_authorized_child_delivery/reject_throw.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/explicit_root_throw.rs",
         "rust/endo/tests/ironhorse_authorized_child_delivery/scale.rs",
-        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/physical.rs"
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/physical.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/rejection.rs"
       ],
       "lock": "Cargo.lock",
       "manifest": "Cargo.toml",
@@ -2495,8 +2499,10 @@
         "rust/endo/tests/ironhorse_authorized_child_delivery.rs",
         "rust/endo/tests/ironhorse_authorized_child_delivery/writer_exit.rs",
         "rust/endo/tests/ironhorse_authorized_child_delivery/reject_throw.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/explicit_root_throw.rs",
         "rust/endo/tests/ironhorse_authorized_child_delivery/scale.rs",
-        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/physical.rs"
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/physical.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/rejection.rs"
       ],
       "lock": "Cargo.lock",
       "manifest": "Cargo.toml",
@@ -2527,8 +2533,10 @@
         "rust/endo/tests/ironhorse_authorized_child_delivery.rs",
         "rust/endo/tests/ironhorse_authorized_child_delivery/writer_exit.rs",
         "rust/endo/tests/ironhorse_authorized_child_delivery/reject_throw.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/explicit_root_throw.rs",
         "rust/endo/tests/ironhorse_authorized_child_delivery/scale.rs",
-        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/physical.rs"
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/physical.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/rejection.rs"
       ],
       "lock": "Cargo.lock",
       "manifest": "Cargo.toml",
@@ -2559,8 +2567,10 @@
         "rust/endo/tests/ironhorse_authorized_child_delivery/admission.rs",
         "rust/endo/tests/ironhorse_authorized_child_delivery/writer_exit.rs",
         "rust/endo/tests/ironhorse_authorized_child_delivery/reject_throw.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/explicit_root_throw.rs",
         "rust/endo/tests/ironhorse_authorized_child_delivery/scale.rs",
-        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/physical.rs"
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/physical.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/rejection.rs"
       ],
       "lock": "Cargo.lock",
       "manifest": "Cargo.toml",
@@ -2590,8 +2600,10 @@
         "rust/endo/tests/ironhorse_authorized_child_delivery/admission.rs",
         "rust/endo/tests/ironhorse_authorized_child_delivery/writer_exit.rs",
         "rust/endo/tests/ironhorse_authorized_child_delivery/reject_throw.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/explicit_root_throw.rs",
         "rust/endo/tests/ironhorse_authorized_child_delivery/scale.rs",
-        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/physical.rs"
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/physical.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/rejection.rs"
       ],
       "lock": "Cargo.lock",
       "manifest": "Cargo.toml",
@@ -2657,8 +2669,10 @@
         "rust/endo/tests/ironhorse_authorized_child_delivery.rs",
         "rust/endo/tests/ironhorse_authorized_child_delivery/admission.rs",
         "rust/endo/tests/ironhorse_authorized_child_delivery/reject_throw.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/explicit_root_throw.rs",
         "rust/endo/tests/ironhorse_authorized_child_delivery/scale.rs",
-        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/physical.rs"
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/physical.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/rejection.rs"
       ],
       "lock": "Cargo.lock",
       "manifest": "Cargo.toml",
@@ -2689,8 +2703,10 @@
         "rust/endo/tests/ironhorse_authorized_child_delivery.rs",
         "rust/endo/tests/ironhorse_authorized_child_delivery/admission.rs",
         "rust/endo/tests/ironhorse_authorized_child_delivery/writer_exit.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/explicit_root_throw.rs",
         "rust/endo/tests/ironhorse_authorized_child_delivery/scale.rs",
-        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/physical.rs"
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/physical.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/rejection.rs"
       ],
       "lock": "Cargo.lock",
       "manifest": "Cargo.toml",
@@ -2721,8 +2737,10 @@
         "rust/endo/tests/ironhorse_authorized_child_delivery.rs",
         "rust/endo/tests/ironhorse_authorized_child_delivery/admission.rs",
         "rust/endo/tests/ironhorse_authorized_child_delivery/writer_exit.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/explicit_root_throw.rs",
         "rust/endo/tests/ironhorse_authorized_child_delivery/scale.rs",
-        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/physical.rs"
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/physical.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/rejection.rs"
       ],
       "lock": "Cargo.lock",
       "manifest": "Cargo.toml",
@@ -2754,7 +2772,9 @@
         "rust/endo/tests/ironhorse_authorized_child_delivery/admission.rs",
         "rust/endo/tests/ironhorse_authorized_child_delivery/writer_exit.rs",
         "rust/endo/tests/ironhorse_authorized_child_delivery/reject_throw.rs",
-        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/physical.rs"
+        "rust/endo/tests/ironhorse_authorized_child_delivery/explicit_root_throw.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/physical.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/rejection.rs"
       ],
       "lock": "Cargo.lock",
       "manifest": "Cargo.toml",
@@ -2786,7 +2806,9 @@
         "rust/endo/tests/ironhorse_authorized_child_delivery/admission.rs",
         "rust/endo/tests/ironhorse_authorized_child_delivery/writer_exit.rs",
         "rust/endo/tests/ironhorse_authorized_child_delivery/reject_throw.rs",
-        "rust/endo/tests/ironhorse_authorized_child_delivery/scale.rs"
+        "rust/endo/tests/ironhorse_authorized_child_delivery/explicit_root_throw.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/rejection.rs"
       ],
       "lock": "Cargo.lock",
       "manifest": "Cargo.toml",
@@ -2794,6 +2816,172 @@
       "source": "rust/endo/tests/ironhorse_authorized_child_delivery/scale/physical.rs",
       "suite": "ironhorse_authorized_child_delivery",
       "target_source": "rust/endo/tests/ironhorse_authorized_child_delivery.rs"
+    },
+    "explicit_root_throw::explicit_root_throw_profiles_refuse_cross_history_reopen": {
+      "case": "explicit_root_throw::explicit_root_throw_profiles_refuse_cross_history_reopen",
+      "features": [
+        "native-delivery",
+        "publication-test-hooks"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/ironhorse-snapshot/src/machine.rs",
+        "rust/engine/ironhorse-vm/src/aot.rs",
+        "rust/engine/ironhorse-vm/src/aot/catalog.rs",
+        "rust/engine/ironhorse-vm/src/aot/combined.rs",
+        "rust/engine/spec/registries/native-authorized-child-consumer.md",
+        "rust/engine/targets/native/fixtures/native-aot-trial/combined-inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-objects/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-live/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-pruning/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-live-history/inputs.json",
+        "rust/endo/tests/ironhorse_authorized_child_delivery.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/admission.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/writer_exit.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/reject_throw.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/physical.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/rejection.rs",
+        "rust/engine/ironhorse-vm/src/aot/rooted.rs",
+        "rust/engine/spec/registries/native-explicit-root-throw.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_authorized_child_delivery/explicit_root_throw.rs",
+      "suite": "ironhorse_authorized_child_delivery",
+      "target_source": "rust/endo/tests/ironhorse_authorized_child_delivery.rs"
+    },
+    "explicit_root_throw::explicit_root_throw_retries_and_replays_through_public_adapter": {
+      "case": "explicit_root_throw::explicit_root_throw_retries_and_replays_through_public_adapter",
+      "features": [
+        "native-delivery",
+        "publication-test-hooks"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/ironhorse-snapshot/src/machine.rs",
+        "rust/engine/ironhorse-vm/src/aot.rs",
+        "rust/engine/ironhorse-vm/src/aot/catalog.rs",
+        "rust/engine/ironhorse-vm/src/aot/combined.rs",
+        "rust/engine/spec/registries/native-authorized-child-consumer.md",
+        "rust/engine/targets/native/fixtures/native-aot-trial/combined-inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-objects/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-live/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-pruning/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-live-history/inputs.json",
+        "rust/endo/tests/ironhorse_authorized_child_delivery.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/admission.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/writer_exit.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/reject_throw.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/physical.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/rejection.rs",
+        "rust/engine/ironhorse-vm/src/aot/rooted.rs",
+        "rust/engine/spec/registries/native-explicit-root-throw.md"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_authorized_child_delivery/explicit_root_throw.rs",
+      "suite": "ironhorse_authorized_child_delivery",
+      "target_source": "rust/endo/tests/ironhorse_authorized_child_delivery.rs"
+    },
+    "offline_terminal_throw_admission_is_distinct_from_profile_five": {
+      "case": "offline_terminal_throw_admission_is_distinct_from_profile_five",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/aot.rs",
+        "rust/engine/ironhorse-vm/src/aot/catalog.rs",
+        "rust/engine/ironhorse-vm/src/aot/combined.rs",
+        "rust/engine/ironhorse-vm/src/aot/rooted.rs",
+        "rust/engine/spec/registries/native-explicit-root-throw.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/native_explicit_root_throw.rs",
+      "suite": "native_explicit_root_throw"
+    },
+    "scale::rejection::public_authorized_child_rejected_await_preserves_1024_live_values": {
+      "case": "scale::rejection::public_authorized_child_rejected_await_preserves_1024_live_values",
+      "features": [
+        "native-delivery",
+        "publication-test-hooks"
+      ],
+      "helpers": [
+        "rust/endo/src/ironhorse_delivery.rs",
+        "rust/engine/ironhorse-snapshot/src/machine.rs",
+        "rust/engine/ironhorse-vm/src/aot.rs",
+        "rust/engine/ironhorse-vm/src/aot/catalog.rs",
+        "rust/engine/ironhorse-vm/src/aot/combined.rs",
+        "rust/engine/spec/registries/native-authorized-child-consumer.md",
+        "rust/engine/targets/native/fixtures/native-aot-trial/combined-inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-objects/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-live/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-pruning/inputs.json",
+        "rust/engine/targets/native/fixtures/native-aot-indexed-closure-live-history/inputs.json",
+        "rust/endo/tests/ironhorse_authorized_child_delivery.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/admission.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/writer_exit.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/reject_throw.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/explicit_root_throw.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale.rs",
+        "rust/endo/tests/ironhorse_authorized_child_delivery/scale/physical.rs"
+      ],
+      "lock": "Cargo.lock",
+      "manifest": "Cargo.toml",
+      "package": "endo",
+      "source": "rust/endo/tests/ironhorse_authorized_child_delivery/scale/rejection.rs",
+      "suite": "ironhorse_authorized_child_delivery",
+      "target_source": "rust/endo/tests/ironhorse_authorized_child_delivery.rs"
+    },
+    "terminal_throw_rejects_bad_operands_boundaries_and_epilogues": {
+      "case": "terminal_throw_rejects_bad_operands_boundaries_and_epilogues",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/aot.rs",
+        "rust/engine/ironhorse-vm/src/aot/catalog.rs",
+        "rust/engine/ironhorse-vm/src/aot/combined.rs",
+        "rust/engine/ironhorse-vm/src/aot/rooted.rs",
+        "rust/engine/spec/registries/native-explicit-root-throw.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/native_explicit_root_throw.rs",
+      "suite": "native_explicit_root_throw"
+    },
+    "terminal_throw_root_binding_cannot_grant_child_authority": {
+      "case": "terminal_throw_root_binding_cannot_grant_child_authority",
+      "cwd": "rust/engine",
+      "features": [
+        "consensus",
+        "native-view-harden"
+      ],
+      "helpers": [
+        "rust/engine/ironhorse-vm/src/aot.rs",
+        "rust/engine/ironhorse-vm/src/aot/catalog.rs",
+        "rust/engine/ironhorse-vm/src/aot/combined.rs",
+        "rust/engine/ironhorse-vm/src/aot/rooted.rs",
+        "rust/engine/spec/registries/native-explicit-root-throw.md"
+      ],
+      "lock": "rust/engine/Cargo.lock",
+      "manifest": "rust/engine/Cargo.toml",
+      "package": "ironhorse-vm",
+      "source": "rust/engine/ironhorse-vm/tests/native_explicit_root_throw.rs",
+      "suite": "native_explicit_root_throw"
     }
   },
   "id": "native-delivery",
@@ -2828,7 +3016,9 @@
         "only_registry_membership_selects_the_new_completion",
         "shared_child_catalog_retains_its_historical_symbol_refusal",
         "unmetered_execution_retains_its_historical_symbol_refusal",
-        "authorized_child_collection_leaves_cleanup_for_a_later_published_input"
+        "authorized_child_collection_leaves_cleanup_for_a_later_published_input",
+        "explicit_root_throw::explicit_root_throw_profiles_refuse_cross_history_reopen",
+        "offline_terminal_throw_admission_is_distinct_from_profile_five"
       ],
       "node": "native-delivery-accounting",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -2884,7 +3074,9 @@
         "owned_root_matches_borrowed_relink_output_and_fuel_boundaries",
         "reject_throw::authorized_child_reject_throw_jobs_and_cleanup_survive_reopen",
         "scale::public_authorized_child_group_preserves_1024_live_values",
-        "scale::physical::public_pruning_preserves_populated_object_key_history"
+        "scale::physical::public_pruning_preserves_populated_object_key_history",
+        "explicit_root_throw::explicit_root_throw_retries_and_replays_through_public_adapter",
+        "scale::rejection::public_authorized_child_rejected_await_preserves_1024_live_values"
       ],
       "node": "native-delivery-accounting",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -2988,7 +3180,13 @@
         "mapped_grants_and_mismatched_sources_cannot_confer_root_authority",
         "reject_throw::profile_five_refuses_an_explicit_uncaught_throw",
         "scale::public_authorized_child_group_preserves_1024_live_values",
-        "scale::physical::public_pruning_preserves_populated_object_key_history"
+        "scale::physical::public_pruning_preserves_populated_object_key_history",
+        "explicit_root_throw::explicit_root_throw_profiles_refuse_cross_history_reopen",
+        "explicit_root_throw::explicit_root_throw_retries_and_replays_through_public_adapter",
+        "offline_terminal_throw_admission_is_distinct_from_profile_five",
+        "scale::rejection::public_authorized_child_rejected_await_preserves_1024_live_values",
+        "terminal_throw_rejects_bad_operands_boundaries_and_epilogues",
+        "terminal_throw_root_binding_cannot_grant_child_authority"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -3023,7 +3221,9 @@
         "authorized_child_collection_leaves_cleanup_for_a_later_published_input",
         "reject_throw::authorized_child_reject_throw_jobs_and_cleanup_survive_reopen",
         "scale::public_authorized_child_group_preserves_1024_live_values",
-        "scale::physical::public_pruning_preserves_populated_object_key_history"
+        "scale::physical::public_pruning_preserves_populated_object_key_history",
+        "explicit_root_throw::explicit_root_throw_retries_and_replays_through_public_adapter",
+        "scale::rejection::public_authorized_child_rejected_await_preserves_1024_live_values"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -3063,7 +3263,9 @@
         "admission::mapped_relink_reserve_has_an_exact_public_capacity_boundary",
         "reject_throw::authorized_child_reject_throw_jobs_and_cleanup_survive_reopen",
         "scale::public_authorized_child_group_preserves_1024_live_values",
-        "scale::physical::public_pruning_preserves_populated_object_key_history"
+        "scale::physical::public_pruning_preserves_populated_object_key_history",
+        "explicit_root_throw::explicit_root_throw_retries_and_replays_through_public_adapter",
+        "scale::rejection::public_authorized_child_rejected_await_preserves_1024_live_values"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -3097,7 +3299,9 @@
         "admission::mapped_relink_reserve_has_an_exact_public_capacity_boundary",
         "reject_throw::authorized_child_reject_throw_jobs_and_cleanup_survive_reopen",
         "scale::public_authorized_child_group_preserves_1024_live_values",
-        "scale::physical::public_pruning_preserves_populated_object_key_history"
+        "scale::physical::public_pruning_preserves_populated_object_key_history",
+        "explicit_root_throw::explicit_root_throw_retries_and_replays_through_public_adapter",
+        "scale::rejection::public_authorized_child_rejected_await_preserves_1024_live_values"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -3191,7 +3395,8 @@
         "authorized_child_group_retries_and_reconciles_through_the_public_adapter",
         "owned_root_matches_borrowed_relink_output_and_fuel_boundaries",
         "scale::public_authorized_child_group_preserves_1024_live_values",
-        "scale::physical::public_pruning_preserves_populated_object_key_history"
+        "scale::physical::public_pruning_preserves_populated_object_key_history",
+        "scale::rejection::public_authorized_child_rejected_await_preserves_1024_live_values"
       ],
       "node": "native-delivery",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -3218,7 +3423,9 @@
         "writer_exit::authorized_child_writer_exit_before_and_after_atomic_commit",
         "reject_throw::authorized_child_reject_throw_jobs_and_cleanup_survive_reopen",
         "scale::public_authorized_child_group_preserves_1024_live_values",
-        "scale::physical::public_pruning_preserves_populated_object_key_history"
+        "scale::physical::public_pruning_preserves_populated_object_key_history",
+        "explicit_root_throw::explicit_root_throw_retries_and_replays_through_public_adapter",
+        "scale::rejection::public_authorized_child_rejected_await_preserves_1024_live_values"
       ],
       "node": "native-publication",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -3242,7 +3449,9 @@
         "writer_exit::authorized_child_writer_exit_before_and_after_atomic_commit",
         "reject_throw::authorized_child_reject_throw_jobs_and_cleanup_survive_reopen",
         "scale::public_authorized_child_group_preserves_1024_live_values",
-        "scale::physical::public_pruning_preserves_populated_object_key_history"
+        "scale::physical::public_pruning_preserves_populated_object_key_history",
+        "explicit_root_throw::explicit_root_throw_retries_and_replays_through_public_adapter",
+        "scale::rejection::public_authorized_child_rejected_await_preserves_1024_live_values"
       ],
       "node": "native-publication",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
@@ -3263,7 +3472,8 @@
         "sqlite_silent_publication_reconciles_without_retiring_an_older_batch",
         "authorized_child_group_retries_and_reconciles_through_the_public_adapter",
         "writer_exit::authorized_child_writer_exit_before_and_after_atomic_commit",
-        "scale::public_authorized_child_group_preserves_1024_live_values"
+        "scale::public_authorized_child_group_preserves_1024_live_values",
+        "scale::rejection::public_authorized_child_rejected_await_preserves_1024_live_values"
       ],
       "node": "native-publication",
       "pending": "Independently execute and review the frozen controls and complete vector observations."
