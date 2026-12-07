@@ -77,7 +77,7 @@ fn write_head(
         params![
             &indexed_publication_generation(manifest)[..],
             &head.owners[..],
-            head.charge
+            charge
         ],
     )
     .map_err(sql_err)?;
