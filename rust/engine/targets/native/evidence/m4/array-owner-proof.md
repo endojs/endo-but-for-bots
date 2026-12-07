@@ -255,3 +255,62 @@ Removing the charge update in a disposable build left 7,552 bytes recorded again
 expected 5,632.
 Suppressing the unchanged-Array generation advance made the next open fail.
 The combined regression also passes with lazy owner registration.
+
+## M4AP-2 ordinary Array attachment without canonical ARRY
+
+The provisional `IH-M4AP-2` signature distinguishes the new proof head and summaries
+from the earlier trial.
+M4A1 continues to use its original signature, canonical validation and complete
+directory comparison.
+The head-bound aggregate carries charge and the strong-reference count.
+Attachment reads only the branded Arguments subset and the ordinary reference counts
+grouped by target page.
+It checks the resulting reference count against the head before mounting the VM.
+The selected owner's length and item membership come from keyed native rows.
+A complete owner read additionally compares the returned items with the owner's
+occupancy pages.
+The existing diagnostic canonical export retains the original ARRY frame.
+
+The host caches 1,024 negative owner lookups by slot index.
+A collision replaces the previous negative result and still admits a hot receiver
+after saturation.
+An evicted negative can be queried again, and slot reuse invalidates matching
+entries.
+The saturation regression feeds 1,025 distinct receivers before repeating the last
+one 20 times and checks the source lookup count and the Array dirty bit.
+
+The fresh closure consumer measured the following receipts.
+Column sizes are logical bytes returned to the Rust adapter.
+
+| Live Map values | Previous ARRY bytes at fresh wake | M4AP-2 ARRY bytes | M4AP-2 ordinary directory/header/item rows | Occupancy rows | Reference-page rows | Summary plus Arguments bytes |
+| ---: | ---: | ---: | --- | ---: | ---: | ---: |
+| 2 | 184 | 0 | 0 / 0 / 0 | 14 | 1 | 12 |
+| 1,024 | 26,248 | 0 | 0 / 0 / 0 | 14 | 10 | 84 |
+| 40,256 | 1,026,664 | 0 | 0 / 0 / 0 | 14 | 335 | 2,684 |
+
+The measured wake still reads 3,387 slot records at each size.
+The ordinary summary scales with the number of distinct pages carrying Array references.
+The first delivery did not read any filler owner or property records, or their pages.
+The dirty publication reconstructed the prior ordinary projection from authoritative
+keyed rows, copied it into the full successor and read the 1,022 or 40,254 filler
+owner records as part of validating their references.
+The earlier M4AP trial kept its decoded shadow and avoided those reads.
+The pure legacy M4A1 corruption control continues to reach the unrelated point after
+a publish, while the M4AP-2 test prepares the healthy predecessor before damaging
+the later point.
+M4AP-2 can fail earlier during a dirty publication, which now consumes those
+otherwise cold rows.
+The old combined small-state cap still applies, and the 40,320 fixture refused
+before bootstrap committed.
+
+The next discriminating publication control uses the same Map history and compares
+the post-edit complete canonical export to the resident history, with separate
+accounting for full export and dirty publication.
+The dirty native publication must visit only the affected ordinary owners, including
+tombstones and newly allocated owners, and write no full canonical ARRY payload.
+Its per-owner typed transition needs a checked predecessor at the same leased head.
+The native checkpoint frame currently hashes and size-checks serialized small
+sections and the store writes the same physical frame.
+A new ordinary-row-authoritative frame needs separate Arguments serialization and
+explicit canonical reconstruction in the export interface, plus rules for owner
+touched-set acknowledgement after the transaction commits.
