@@ -73,6 +73,9 @@ impl Interp {
     /// exactly as an armed crank the host never refuses would.
     #[inline]
     pub(super) fn check_meter(&mut self) -> MeterCheck {
+        if let Some(delivery) = &mut self.meter.delivery {
+            return delivery.check();
+        }
         match self.meter_host.as_mut() {
             Some(host) => self.meter.check(host),
             None if self.meter.is_armed() => MeterCheck::Abort,
@@ -83,6 +86,13 @@ impl Interp {
     /// Admission inside a built-in, including the restored/armed/no-host
     /// fail-closed case. Call before allocating or doing the charged work.
     pub(super) fn charge_and_check(&mut self, raw: u64) -> Result<(), Step> {
+        if self.meter.delivery.is_some() {
+            self.meter.tick_raw(raw);
+            return match self.check_meter() {
+                MeterCheck::Continue => Ok(()),
+                MeterCheck::Abort => Err(Step::Host(Halt::MeterAbort)),
+            };
+        }
         let check = match self.meter_host.as_mut() {
             Some(host) => self.meter.charge_and_check(raw, host),
             None if self.meter.is_armed() => MeterCheck::Abort,
@@ -294,6 +304,10 @@ impl Interp {
         let bytes = capacity
             .checked_mul(T::CHARGE)
             .ok_or(Step::Host(Halt::HeapExhausted))?;
+        #[cfg(test)]
+        {
+            super::view_work::scratch(bytes);
+        }
         if !self.chunks.can_allocate(bytes) {
             return Err(Step::Host(Halt::HeapExhausted));
         }

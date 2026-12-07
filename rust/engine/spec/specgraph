@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+tool_dir="$root/.specgraph"
+revision=$(node -p 'require(process.argv[1]).specgraph.commit' "$root/spec/sources.json")
+tool="$tool_dir/workflow/tools/specgraph.ts"
+
+node -e '
+  const [major, minor] = process.versions.node.split(".").map(Number);
+  if (major < 22 || (major === 22 && minor < 18)) {
+    process.stderr.write("SpecGraph requires Node 22.18 or newer\n");
+    process.exitCode = 1;
+  }
+'
+
+verify() {
+  local workflow_dir="$1/workflow"
+  if [[ ! -f "$workflow_dir/VERSION" || $(cat "$workflow_dir/VERSION") != "$revision" ]]; then
+    printf 'Expected SpecGraph revision %s\n' "$revision" >&2
+    return 1
+  fi
+  (
+    cd -- "$workflow_dir"
+    shasum -a 256 -c "$root/spec/workflow.sha256" >/dev/null
+  )
+}
+
+case "${1:-}" in
+  setup)
+    if [[ $# -gt 2 ]]; then
+      printf 'Usage: %s setup [distribution-directory]\n' "$0" >&2
+      exit 2
+    fi
+    if [[ -d "$tool_dir" ]]; then
+      verify "$tool_dir"
+      exit
+    fi
+    staging=$(mktemp -d "$root/.specgraph.XXXXXX")
+    trap 'rm -rf -- "$staging"' EXIT
+    if [[ $# -eq 2 ]]; then
+      cp -R -- "$2/workflow" "$staging/workflow"
+    else
+      # Keep the published archive hash in sync with the revision in sources.json.
+      url=https://kumavis.github.io/ocapn-spec-graph/specgraph-workflow.tgz
+      expected=f567ed905f65f3df8f2e97c0575b7300c6b05ca70107bf52cbcdf531ccfb048d
+      archive="$staging/specgraph-workflow.tgz"
+      curl --fail --silent --show-error --location "$url" --output "$archive"
+      actual=$(shasum -a 256 "$archive" | cut -d ' ' -f 1)
+      if [[ "$actual" != "$expected" ]]; then
+        printf 'SpecGraph distribution SHA-256 mismatch: expected %s, got %s\n' "$expected" "$actual" >&2
+        printf 'Use setup with a directory containing the pinned workflow/ if the upstream distribution has changed.\n' >&2
+        exit 1
+      fi
+      tar -xzf "$archive" -C "$staging"
+      rm -- "$archive"
+    fi
+    verify "$staging"
+    mv -- "$staging" "$tool_dir"
+    printf 'Installed SpecGraph %s\n' "$revision"
+    ;;
+  check)
+    verify "$tool_dir"
+    shift
+    has_unit=false
+    for arg in "$@"; do
+      if [[ "$arg" != -* ]]; then
+        has_unit=true
+        break
+      fi
+    done
+    if [[ "$has_unit" == false ]]; then
+      printf 'SpecGraph check needs a generated unit. Use the native evidence gate for the retained pilot.\n' >&2
+      exit 1
+    fi
+    exec node "$tool" --root "$root" check "$@"
+    ;;
+  *)
+    verify "$tool_dir"
+    exec node "$tool" --root "$root" "$@"
+    ;;
+esac
