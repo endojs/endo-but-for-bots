@@ -95,6 +95,12 @@ Both crossed profile attachments must refuse before input or mutation.
 
 ### Qualification
 
+The earlier [strict Test262 weak built-in evidence](../../targets/native/evidence/strict-weak-builtins/README.md)
+uses the standalone D2 delivery entry.
+The shared-child qualification admits the focused mapped constructor fixtures described below.
+The Test262 subject scripts were not submitted as mapped catalog artifacts, and their child catalog
+admission and results were not measured.
+
 The resident rooted fixture places the dense arrays in the child's global bindings from the
 trusted root and verifies the mapped constructor calls over those bindings.
 The rooted verifier rejected a mapped script with nested array literals.
