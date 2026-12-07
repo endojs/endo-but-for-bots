@@ -1,3 +1,11 @@
+---
+id: native-explicit-root-throw
+kind: registry
+target: rust
+depends: [native-authorized-child-consumer, native-verified-artifact]
+affects: [IH-AOT-RESTORE-1, IH-DLV-STAGE-1, IH-DLV-IDENTITY-1]
+---
+
 # Native explicit root throw trial
 
 This packet freezes the first trial for the
@@ -10,6 +18,10 @@ Historical artifact verification and history selection stay pinned to their exis
 entry points and profile fingerprints.
 
 ## Offline compiler observations
+
+The trial's UTF-16LE offline producer invocation is
+`ih_aot_rooted_compile --combined-root-throw INPUT.utf16le OUTPUT.aot`.
+The default and existing producer modes retain their existing profile identifiers.
 
 The inputs below use `compile_atoms_goal(source, Goal::Script, true)` on the Rust compiler.
 
