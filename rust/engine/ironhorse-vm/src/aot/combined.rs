@@ -9,6 +9,13 @@ pub struct CombinedProfile;
 pub type VerifiedCombinedScript<'a> = VerifiedScript<'a, CombinedProfile>;
 pub type AuthorizedCombinedScript<'v, 'a> = AuthorizedScript<'v, 'a, CombinedProfile>;
 
+/// Separate trial admitting a terminal explicit throw in a trusted root.
+pub const COMBINED_ROOT_THROW_PROFILE: u16 = 6;
+pub struct CombinedRootThrowProfile;
+pub type VerifiedCombinedRootThrowScript<'a> = VerifiedScript<'a, CombinedRootThrowProfile>;
+pub type AuthorizedCombinedRootThrowScript<'v, 'a> =
+    AuthorizedScript<'v, 'a, CombinedRootThrowProfile>;
+
 /// A verified and root-authorized combined Script retained by a trusted consumer.
 /// The owned data is immutable and can be linked repeatedly without the envelope.
 #[derive(Debug)]
@@ -27,6 +34,55 @@ pub fn compiled_combined_metadata(code: &[u8], symbols: &[u8]) -> Result<Vec<u8>
 
 pub fn combined_source_digest(context: u16, units: &[u16]) -> Result<[u8; 32], Refusal> {
     digest_source(COMBINED_PROFILE, context, units)
+}
+
+pub fn compiled_combined_root_throw_metadata(
+    code: &[u8],
+    symbols: &[u8],
+) -> Result<Vec<u8>, Refusal> {
+    let (count, mut budget) = compiler_symbol_count(code, symbols)?;
+    rooted::combined_root_throw_metadata(code, count, &mut budget)
+}
+
+pub fn combined_root_throw_source_digest(units: &[u16]) -> Result<[u8; 32], Refusal> {
+    digest_source(
+        COMBINED_ROOT_THROW_PROFILE,
+        super::TRUSTED_SCRIPT_CONTEXT,
+        units,
+    )
+}
+
+impl<'a> VerifiedCombinedRootThrowScript<'a> {
+    pub fn verify(wire: &'a [u8]) -> Result<Self, Refusal> {
+        Self::verify_with_limits(wire, MAX_VERIFIER_WORK, MAX_VERIFIER_SCRATCH)
+            .map(|(script, _)| script)
+    }
+
+    pub fn verify_with_limits(
+        wire: &'a [u8],
+        work_limit: usize,
+        scratch_limit: usize,
+    ) -> Result<(Self, VerificationUsage), Refusal> {
+        Self::verify_profile(
+            wire,
+            COMBINED_ROOT_THROW_PROFILE,
+            work_limit,
+            scratch_limit,
+            |code, count, budget| {
+                Ok((
+                    rooted::combined_root_throw_metadata(code, count, budget)?,
+                    CombinedRootThrowProfile,
+                ))
+            },
+        )
+    }
+}
+
+impl AuthorizedCombinedRootThrowScript<'_, '_> {
+    /// Retain the executable data after verification and exact root authorization.
+    pub fn to_owned_entry(&self) -> OwnedAuthorizedCombinedScript {
+        OwnedAuthorizedCombinedScript::from_verified(self.0)
+    }
 }
 
 /// A saved instruction boundary reconstructed by the verifier. Coordinates
@@ -89,16 +145,7 @@ impl<'a> VerifiedCombinedScript<'a> {
 impl AuthorizedCombinedScript<'_, '_> {
     /// Retain the executable data after verification and exact root authorization.
     pub fn to_owned_entry(&self) -> OwnedAuthorizedCombinedScript {
-        OwnedAuthorizedCombinedScript {
-            artifact_id: *self.0.artifact_id(),
-            code: self.0.code.into(),
-            names: parse_symbols_checked(self.0.symbols).expect("verified symbol atom"),
-            linkage_bytes: self.0.code.len() + self.0.symbols.len(),
-            wire_bytes: super::HEADER_BYTES
-                + self.0.code.len()
-                + self.0.symbols.len()
-                + self.0.metadata.len(),
-        }
+        OwnedAuthorizedCombinedScript::from_verified(self.0)
     }
 
     pub fn run_child_delivery(
@@ -146,6 +193,19 @@ impl AuthorizedCombinedScript<'_, '_> {
 }
 
 impl OwnedAuthorizedCombinedScript {
+    fn from_verified<P>(script: &VerifiedScript<'_, P>) -> Self {
+        Self {
+            artifact_id: *script.artifact_id(),
+            code: script.code.into(),
+            names: parse_symbols_checked(script.symbols).expect("verified symbol atom"),
+            linkage_bytes: script.code.len() + script.symbols.len(),
+            wire_bytes: super::HEADER_BYTES
+                + script.code.len()
+                + script.symbols.len()
+                + script.metadata.len(),
+        }
+    }
+
     pub fn artifact_id(&self) -> &[u8; 32] {
         &self.artifact_id
     }

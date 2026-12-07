@@ -51,6 +51,16 @@ impl ColdVerificationBudget {
         self.admit(wire, super::VerifiedCombinedScript::verify_with_limits)
     }
 
+    pub fn verify_combined_root_throw_script<'a>(
+        &mut self,
+        wire: &'a [u8],
+    ) -> Result<super::VerifiedCombinedRootThrowScript<'a>, Refusal> {
+        self.admit(
+            wire,
+            super::VerifiedCombinedRootThrowScript::verify_with_limits,
+        )
+    }
+
     pub fn verify_root_driver<'a>(
         &mut self,
         wire: &'a [u8],

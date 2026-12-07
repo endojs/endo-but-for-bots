@@ -17,9 +17,12 @@ pub use catalog::{
 mod closures;
 mod combined;
 pub use combined::{
-    combined_source_digest, compiled_combined_metadata, AuthorizedCombinedScript, AwaitBinding,
-    AwaitCompletion, CombinedProfile, OwnedAuthorizedCombinedScript, SuspensionSite,
-    VerifiedCombinedScript, COMBINED_PROFILE,
+    combined_root_throw_source_digest, combined_source_digest, compiled_combined_metadata,
+    compiled_combined_root_throw_metadata, AuthorizedCombinedRootThrowScript,
+    AuthorizedCombinedScript, AwaitBinding, AwaitCompletion, CombinedProfile,
+    CombinedRootThrowProfile, OwnedAuthorizedCombinedScript, SuspensionSite,
+    VerifiedCombinedRootThrowScript, VerifiedCombinedScript, COMBINED_PROFILE,
+    COMBINED_ROOT_THROW_PROFILE,
 };
 mod linkage;
 mod rooted;

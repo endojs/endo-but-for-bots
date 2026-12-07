@@ -225,6 +225,7 @@ struct Analysis<'a, 'b> {
     handlers: Vec<Handler>,
     root_driver: bool,
     combined: bool,
+    root_terminal_throw: bool,
     suspends: Vec<Suspend>,
     allocated: usize,
     depth: usize,
@@ -783,6 +784,22 @@ impl Analysis<'_, '_> {
                         Binding::MutableLocal
                     };
                 }
+                XS_CODE_THROW if self.root_terminal_throw && entry.parent == ROOT => {
+                    require(
+                        try_blocks.is_empty()
+                            && branches.is_empty()
+                            && last_join != Some(pc)
+                            && matches!(pending, Pending::None)
+                            && pending_assignments == 0
+                            && state.operands_len == 1
+                            && next + 1 == entry.end,
+                    )?;
+                    state.pop(Operand::Value)?;
+                    // RETURN is the full compiler epilogue and has no live edge.
+                    self.exact_instructions(next, entry.end, &[XS_CODE_RETURN as u8], 1)?;
+                    self.budget.debit(Work::Edge, 1)?;
+                    break;
+                }
                 XS_CODE_UNCATCH | XS_CODE_THROW | XS_CODE_BRANCH_IF_1 => {
                     return Err(Refusal::Malformed)
                 }
@@ -1302,6 +1319,7 @@ impl Analysis<'_, '_> {
                 }
                 XS_CODE_RETURN | XS_CODE_END_ARROW => {
                     require((op == XS_CODE_RETURN) == (entry.parent == ROOT))?;
+                    require(op != XS_CODE_RETURN || !self.root_terminal_throw)?;
                     require(
                         next == entry.end
                             && state.operands_len == 0
@@ -1399,7 +1417,7 @@ pub(super) fn rooted_metadata(
     symbol_count: usize,
     budget: &mut VerifierBudget,
 ) -> Check<Vec<u8>> {
-    metadata(code, symbol_count, budget, false, false)
+    metadata(code, symbol_count, budget, false, false, false)
 }
 
 pub(super) fn root_driver_metadata(
@@ -1407,7 +1425,7 @@ pub(super) fn root_driver_metadata(
     symbol_count: usize,
     budget: &mut VerifierBudget,
 ) -> Check<Vec<u8>> {
-    metadata(code, symbol_count, budget, true, false)
+    metadata(code, symbol_count, budget, true, false, false)
 }
 
 pub(super) fn combined_metadata(
@@ -1415,7 +1433,15 @@ pub(super) fn combined_metadata(
     symbol_count: usize,
     budget: &mut VerifierBudget,
 ) -> Check<Vec<u8>> {
-    metadata(code, symbol_count, budget, true, true)
+    metadata(code, symbol_count, budget, true, true, false)
+}
+
+pub(super) fn combined_root_throw_metadata(
+    code: &[u8],
+    symbol_count: usize,
+    budget: &mut VerifierBudget,
+) -> Check<Vec<u8>> {
+    metadata(code, symbol_count, budget, true, true, true)
 }
 
 fn metadata(
@@ -1424,6 +1450,7 @@ fn metadata(
     budget: &mut VerifierBudget,
     root_driver: bool,
     combined: bool,
+    root_terminal_throw: bool,
 ) -> Check<Vec<u8>> {
     if code.len() > MAX_CODE_BYTES || symbol_count > MAX_SYMBOLS {
         return Err(Refusal::Limit);
@@ -1438,6 +1465,7 @@ fn metadata(
         handlers: Vec::new(),
         root_driver,
         combined,
+        root_terminal_throw,
         suspends: Vec::new(),
         allocated: 0,
         depth: 0,
