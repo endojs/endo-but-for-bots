@@ -1337,6 +1337,20 @@ pub fn decode_ordinary_array_rows(
     Ok(rows)
 }
 
+/// Extract the branded Arguments rows needed by a proof-backed cold attachment.
+pub fn encode_arguments_array_rows(
+    arrays: &[u8],
+    arguments_brands: &[u8],
+) -> Result<Vec<u8>, SnapshotError> {
+    let branded = decode_arguments_brands(arguments_brands)?;
+    if branded.is_empty() {
+        return Ok(vec![0; 4]);
+    }
+    let mut rows = decode_arrays(arrays)?;
+    rows.retain(|row| branded.binary_search(&row.owner).is_ok());
+    Ok(encode_arrays(&rows))
+}
+
 pub(crate) fn decode_arrays(p: &[u8]) -> Result<Vec<ArrayImage>, SnapshotError> {
     let mut c = Cursor::new(p, "arrays side table");
     let count = c.u32()? as usize;

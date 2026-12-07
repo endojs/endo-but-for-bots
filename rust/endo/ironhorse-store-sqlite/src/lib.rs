@@ -259,12 +259,25 @@ fn write_section_updates(conn: &Connection, updates: &[SectionUpdate]) -> Result
 fn read_sectioned_state(
     conn: &Connection,
     schema: u32,
+    observe: impl FnMut(u32, usize),
+) -> Result<Vec<u8>, StoreError> {
+    read_sectioned_state_with_arguments(conn, schema, None, observe)
+}
+
+fn read_sectioned_state_with_arguments(
+    conn: &Connection,
+    schema: u32,
+    arguments: Option<&[u8]>,
     mut observe: impl FnMut(u32, usize),
 ) -> Result<Vec<u8>, StoreError> {
+    let arrays_id = SmallSection::Arrays.id();
     let mut stmt = conn
-        .prepare("SELECT id, bytes FROM small_sections ORDER BY id")
+        .prepare(
+            "SELECT id, CASE WHEN id=?1 AND ?2 IS NOT NULL THEN ?2 ELSE bytes END
+         FROM small_sections ORDER BY id",
+        )
         .map_err(sql_err)?;
-    let mut rows = stmt.query([]).map_err(sql_err)?;
+    let mut rows = stmt.query(params![arrays_id, arguments]).map_err(sql_err)?;
     let mut payloads: Vec<Vec<u8>> = Vec::with_capacity(section_count_at(schema));
     for id in 0..section_count_at(schema) {
         let row = rows
@@ -276,7 +289,9 @@ fn read_sectioned_state(
             return Err(StoreError::MissingRow("small section", id as u32));
         }
         let bytes: Vec<u8> = row.get(1).map_err(sql_err)?;
-        observe(id as u32, bytes.len());
+        if id as u32 != arrays_id || arguments.is_none() {
+            observe(id as u32, bytes.len());
+        }
         payloads.push(bytes);
     }
     if rows.next().map_err(sql_err)?.is_some() {
@@ -409,7 +424,7 @@ impl IndexedFormat {
             Self::Collection | Self::ReclaimingCollection => "IH-M6G-1/",
             Self::AllocatorCollection => "IH-M6A-1/",
             Self::ArrayCollection => "IH-M4A-1/",
-            Self::ArrayOwnerProof => "IH-M4AP-1/",
+            Self::ArrayOwnerProof => "IH-M4AP-2/",
         };
         use std::fmt::Write as _;
         let mut signature = String::from(prefix);
@@ -1551,13 +1566,6 @@ impl HeapStore for SqliteHeapStore {
         self.indexed_format == Some(IndexedFormat::ArrayOwnerProof)
     }
 
-    fn array_owner_proof_charge(&self, manifest: &StoreManifest) -> Result<u64, StoreError> {
-        if !self.supports_array_owner_proof_publication() {
-            return Err(StoreError::Unsupported("indexed Array owner charge"));
-        }
-        array_owner_proof::read_charge(&self.conn, manifest, &self.trial_counts)
-    }
-
     fn indexed_array_header(
         &self,
         owner: u32,
@@ -1607,7 +1615,23 @@ impl HeapStore for SqliteHeapStore {
         if !self.supports_array_publication() {
             return Err(StoreError::Unsupported("indexed Array storage required"));
         }
-        indexed_array::restore_headers(&self.conn, &self.trial_counts)
+        let headers = indexed_array::restore_headers(&self.conn, &self.trial_counts)?;
+        if self.supports_array_owner_proof_publication() {
+            array_owner_proof::check_complete_headers(
+                &self.conn,
+                &self.trial_counts,
+                &self.manifest()?,
+                &headers,
+            )?;
+        }
+        Ok(headers)
+    }
+
+    fn indexed_array_reference_pages(&self, owner: u32) -> Result<Vec<(u32, u32)>, StoreError> {
+        if !self.supports_array_owner_proof_publication() {
+            return Err(StoreError::Unsupported("indexed Array reference pages"));
+        }
+        indexed_array::read_refs_by_page(&self.conn, &self.trial_counts, owner)
     }
 
     fn indexed_array_items(
@@ -1619,6 +1643,9 @@ impl HeapStore for SqliteHeapStore {
         }
         let items = indexed_array::read_items(&self.conn, &self.trial_counts, owner)?
             .ok_or(StoreError::MissingRow("indexed Array owner", owner))?;
+        if self.supports_array_owner_proof_publication() {
+            array_owner_proof::check_complete_items(&self.conn, &self.trial_counts, owner, &items)?;
+        }
         let manifest = self.manifest()?;
         for &(_, value) in &items {
             array_projection::check_value(self, &manifest, value)?;
@@ -2063,6 +2090,32 @@ impl HeapStore for SqliteHeapStore {
             .ok_or(StoreError::Io(
                 "sqlite: committed store has no small-state row".to_string(),
             ))
+    }
+
+    fn read_indexed_attach_state(
+        &self,
+        manifest: &StoreManifest,
+    ) -> Result<
+        (
+            Vec<u8>,
+            Option<ironhorse_snapshot::store::ColdArrayMetadata>,
+        ),
+        StoreError,
+    > {
+        if !self.supports_array_owner_proof_publication() {
+            return Ok((self.read_small_state()?, None));
+        }
+        let (arguments, metadata) =
+            array_owner_proof::read_attachment(&self.conn, manifest, &self.trial_counts)?;
+        let frame = read_sectioned_state_with_arguments(
+            &self.conn,
+            manifest.store_schema,
+            Some(&arguments),
+            |id, bytes| {
+                self.record_trial_access(trial_map::TrialReadAccess::SmallSection { id, bytes });
+            },
+        )?;
+        Ok((frame, Some(metadata)))
     }
 
     fn small_section_hashes(&self) -> Result<[[u8; 32]; SMALL_SECTION_COUNT], StoreError> {

@@ -1032,7 +1032,9 @@ mod tests {
     fn mixed_arguments_and_arrays_survive_projected_publication() {
         use std::{cell::RefCell, rc::Rc};
 
-        use crate::{array_publication_signature, SqliteHeapStore};
+        use crate::{
+            array_owner_proof_publication_signature, array_publication_signature, SqliteHeapStore,
+        };
         use ironhorse_snapshot::machine::{
             bootstrap_mutable_publication, checkpoint_publication_to_store,
             resume_indexed_publication_at,
@@ -1042,90 +1044,114 @@ mod tests {
         use ironhorse_snapshot::{HeapStore, SmallState};
         use ironhorse_vm::{parse_symbols, Interp};
 
-        let scratch = common::TempDir::new("mixed-arguments-array-publication");
-        let path = scratch.join("history");
-        let profile = [0x73; 32];
-        let signature = array_publication_signature(profile);
-        let mut vm = Interp::new();
-        let (code, names) = ironhorse_compile::compile_atoms(
-            "lockdown(); var m = new Map(); m.set(1, 41);
+        for proof in [false, true] {
+            let scratch = common::TempDir::new("mixed-arguments-array-publication");
+            let path = scratch.join("history");
+            let profile = [0x73; 32];
+            let (signature, store) = if proof {
+                (
+                    array_owner_proof_publication_signature(profile),
+                    SqliteHeapStore::create_array_owner_proof_publication(&path, profile).unwrap(),
+                )
+            } else {
+                (
+                    array_publication_signature(profile),
+                    SqliteHeapStore::create_array_publication(&path, profile).unwrap(),
+                )
+            };
+            let open = || {
+                if proof {
+                    SqliteHeapStore::open_array_owner_proof_publication(&path, profile)
+                } else {
+                    SqliteHeapStore::open_array_publication(&path, profile)
+                }
+                .unwrap()
+            };
+            let mut vm = Interp::new();
+            let (code, names) = ironhorse_compile::compile_atoms(
+                "lockdown(); var m = new Map(); m.set(1, 41);
              var ordinary = [7];
              var branded = (function () { return arguments; })(17);",
-        )
-        .unwrap();
-        vm.link_intrinsics(&parse_symbols(&names));
-        assert!(vm.run(&code).completed);
-        let brands = vm.arguments_brands_snapshot();
-        assert_eq!(brands.len(), 1);
-        let branded = brands[0];
-        let arrays = vm.arrays_snapshot();
-        let ordinary = arrays
-            .iter()
-            .find(|row| row.2 == [(0, Slot::integer(7))])
-            .unwrap()
-            .0;
+            )
+            .unwrap();
+            vm.link_intrinsics(&parse_symbols(&names));
+            assert!(vm.run(&code).completed);
+            let brands = vm.arguments_brands_snapshot();
+            assert_eq!(brands.len(), 1);
+            let branded = brands[0];
+            let arrays = vm.arrays_snapshot();
+            let ordinary = arrays
+                .iter()
+                .find(|row| row.2 == [(0, Slot::integer(7))])
+                .unwrap()
+                .0;
 
-        let inspect = |store: &SqliteHeapStore, arg, item| {
-            let small = SmallState::decode(&store.read_small_state().unwrap()).unwrap();
-            assert_eq!(small.arguments_brands, vec![branded]);
-            for (owner, item) in [(ordinary, item), (branded, arg)] {
-                let row = small.arrays.iter().find(|row| row.owner == owner).unwrap();
-                assert_eq!(row.length, 1);
-                assert_eq!(row.items, vec![(0, Slot::integer(item))]);
-            }
-            assert!(store.indexed_array_header(branded).unwrap().is_none());
-            match store.indexed_array_point(ordinary, 0).unwrap() {
-                Point::Present(slot) => assert_eq!(slot, Slot::integer(item)),
-                other => panic!("missing ordinary Array item: {other:?}"),
-            }
-        };
+            let inspect = |store: &SqliteHeapStore, arg, item| {
+                let small = SmallState::decode(&store.read_small_state().unwrap()).unwrap();
+                assert_eq!(small.arguments_brands, vec![branded]);
+                for (owner, item) in [(ordinary, item), (branded, arg)] {
+                    let row = small.arrays.iter().find(|row| row.owner == owner).unwrap();
+                    assert_eq!(row.length, 1);
+                    assert_eq!(row.items, vec![(0, Slot::integer(item))]);
+                }
+                assert!(store.indexed_array_header(branded).unwrap().is_none());
+                match store.indexed_array_point(ordinary, 0).unwrap() {
+                    Point::Present(slot) => assert_eq!(slot, Slot::integer(item)),
+                    other => panic!("missing ordinary Array item: {other:?}"),
+                }
+            };
 
-        let mut store = SqliteHeapStore::create_array_publication(&path, profile).unwrap();
-        bootstrap_mutable_publication(vm, &signature, &mut store, profile, b"initial").unwrap();
-        inspect(&store, 17, 7);
-        store.close().unwrap();
+            let mut store = store;
+            bootstrap_mutable_publication(vm, &signature, &mut store, profile, b"initial").unwrap();
+            inspect(&store, 17, 7);
+            store.close().unwrap();
 
-        let store = Rc::new(RefCell::new(
-            SqliteHeapStore::open_array_publication(&path, profile).unwrap(),
-        ));
-        let metadata = store.borrow().read_publication_metadata(profile).unwrap();
-        let mut session =
-            resume_indexed_publication_at(store.clone(), &signature, &metadata).unwrap();
-        let (code, names) = ironhorse_compile::compile_atoms(
-            "var ordinary; var branded; ordinary[0] = 8; branded[0] = 18;",
-        )
-        .unwrap();
-        let vm = session.machine_mut();
-        let code = vm.relink_crank(&code, &parse_symbols(&names)).unwrap();
-        assert!(vm.run(&code).completed);
-        session.set_cranks(1);
-        let request = PublicationRequest {
-            expected: metadata.head,
-            profile,
-            id: [0x74; 16],
-            input_count: 1,
-            input_digest: [0x78; 32],
-            effects: Vec::new(),
-            transaction: b"next".to_vec(),
-        };
-        store.borrow().start_trial_read_trace();
-        checkpoint_publication_to_store(
-            &mut session,
-            &signature,
-            &mut *store.borrow_mut(),
-            &request,
-        )
-        .unwrap();
-        assert!(
-            !store.borrow().take_trial_read_trace().iter().any(|access| {
+            let store = Rc::new(RefCell::new(open()));
+            let metadata = store.borrow().read_publication_metadata(profile).unwrap();
+            store.borrow().start_trial_read_trace();
+            let mut session =
+                resume_indexed_publication_at(store.clone(), &signature, &metadata).unwrap();
+            let fetched_arry = store.borrow().take_trial_read_trace().iter().any(|access| {
                 matches!(access, crate::trial_map::TrialReadAccess::SmallSection { id, .. }
                 if *id == SmallSection::Arrays.id())
-            })
-        );
-        drop(session);
-        drop(store);
-        let store = SqliteHeapStore::open_array_publication(&path, profile).unwrap();
-        inspect(&store, 18, 8);
+            });
+            assert_eq!(fetched_arry, !proof);
+            let (code, names) = ironhorse_compile::compile_atoms(
+                "var ordinary; var branded; ordinary[0] = 8; branded[0] = 18;",
+            )
+            .unwrap();
+            let vm = session.machine_mut();
+            let code = vm.relink_crank(&code, &parse_symbols(&names)).unwrap();
+            assert!(vm.run(&code).completed);
+            session.set_cranks(1);
+            let request = PublicationRequest {
+                expected: metadata.head,
+                profile,
+                id: [0x74; 16],
+                input_count: 1,
+                input_digest: [0x78; 32],
+                effects: Vec::new(),
+                transaction: b"next".to_vec(),
+            };
+            store.borrow().start_trial_read_trace();
+            checkpoint_publication_to_store(
+                &mut session,
+                &signature,
+                &mut *store.borrow_mut(),
+                &request,
+            )
+            .unwrap();
+            assert!(
+                !store.borrow().take_trial_read_trace().iter().any(|access| {
+                    matches!(access, crate::trial_map::TrialReadAccess::SmallSection { id, .. }
+                if *id == SmallSection::Arrays.id())
+                })
+            );
+            drop(session);
+            drop(store);
+            let store = open();
+            inspect(&store, 18, 8);
+        }
     }
 
     #[test]

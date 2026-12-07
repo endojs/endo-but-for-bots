@@ -82,6 +82,8 @@ pub struct ArrayReadCounts {
     pub proof_queries: u64,
     pub proof_rows: u64,
     pub proof_bytes: u64,
+    pub proof_summary_rows: u64,
+    pub proof_summary_bytes: u64,
     pub header_rows: u64,
     pub reference_rows: u64,
     pub item_rows: u64,

@@ -774,7 +774,7 @@ struct StagedCollection {
     retired: Option<mutable_map::Header>,
 }
 
-type CanonicalArrays = Rc<RefCell<Vec<crate::image::ArrayImage>>>;
+type CanonicalArrays = Rc<RefCell<Option<Vec<crate::image::ArrayImage>>>>;
 
 struct StoreTracking {
     indexed_publication: bool,
@@ -1820,6 +1820,26 @@ fn checkpoint_to_store_core(
         && (dirty.contains(Arrays) || dirty.contains(ArgumentsBrands));
     // Membership of the ordinary projection depends on both sections even if
     // only one of them will be written.
+    if let Some(rows) = tracking
+        .canonical_arrays
+        .as_ref()
+        .filter(|_| array_projection_candidate)
+    {
+        if rows.borrow().is_none() {
+            let prior = store
+                .indexed_array_headers()?
+                .into_iter()
+                .map(|header| {
+                    Ok(crate::image::ArrayImage {
+                        owner: header.owner,
+                        length: header.length,
+                        items: store.indexed_array_items(header.owner)?,
+                    })
+                })
+                .collect::<Result<Vec<_>, StoreError>>()?;
+            *rows.borrow_mut() = Some(prior);
+        }
+    }
     let extract = if array_projection_candidate {
         dirty.with(ArgumentsBrands).with(Arrays)
     } else {
@@ -1888,7 +1908,11 @@ fn checkpoint_to_store_core(
     let prior_arrays = next_arrays
         .as_ref()
         .zip(tracking.canonical_arrays.as_ref())
-        .map(|(_, arrays)| arrays.borrow());
+        .map(|(_, arrays)| {
+            std::cell::Ref::map(arrays.borrow(), |rows| {
+                rows.as_ref().expect("prepared Array baseline")
+            })
+        });
     let array_projection = prior_arrays
         .as_ref()
         .zip(next_arrays.as_ref())
@@ -1956,7 +1980,7 @@ fn checkpoint_to_store_core(
     }
     drop(prior_arrays);
     if let Some((arrays, next)) = tracking.canonical_arrays.as_ref().zip(next_arrays) {
-        *arrays.borrow_mut() = next;
+        *arrays.borrow_mut() = (!store.supports_array_owner_proof_publication()).then_some(next);
     }
     tracking.section_digests = Some(next_sections);
     tracking.mutable_small_lengths = next_mutable_lengths;
@@ -2287,6 +2311,7 @@ struct StorePageSource<S: HeapStore> {
     /// Ordinary Array rows admitted at attachment and advanced only after the
     /// paired store commits. Checkpointing can read them under the writer borrow.
     canonical_arrays: Option<CanonicalArrays>,
+    proof_arrays: bool,
     /// [`LazyPin::unbound`]: the states an unbound machine's faults check
     /// the store against.
     unbound: std::rc::Rc<std::cell::Cell<Option<UnboundPairing>>>,
@@ -2405,6 +2430,7 @@ impl<S: HeapStore> StorePageSource<S> {
         };
         let rows = self.canonical_arrays.as_ref().unwrap_or_else(|| missing());
         std::cell::Ref::map(rows.borrow(), |rows| {
+            let rows = rows.as_ref().unwrap_or_else(|| missing());
             let offset = rows
                 .binary_search_by_key(&owner, |row| row.owner)
                 .unwrap_or_else(|_| missing());
@@ -2416,23 +2442,60 @@ impl<S: HeapStore> StorePageSource<S> {
 impl<S: HeapStore> ironhorse_vm::indexed_array::IndexedArraySource for StorePageSource<S> {
     fn owner(&self, owner: u32) -> Option<ironhorse_vm::indexed_array::IndexedArrayHeader> {
         use ironhorse_vm::{Kind, Payload};
-        let header = self.snapshot_owner(owner)?;
+        let expected = if self.proof_arrays {
+            None
+        } else {
+            Some(self.snapshot_owner(owner)?)
+        };
         let store = self.store();
         let physical = store
             .indexed_array_header(owner)
             .unwrap_or_else(|e| raise_store_fault(e));
-        if !physical.is_some_and(|row| {
-            (row.owner, row.length, row.item_count, row.attributed_count)
-                == (
-                    header.owner,
-                    header.length,
-                    header.item_count,
-                    header.attributed_count,
-                )
-        }) {
-            self.corrupt(owner, "indexed array owner disagrees with ARRY");
-        }
+        let header = if let Some(expected) = expected {
+            if !physical.is_some_and(|row| {
+                (row.owner, row.length, row.item_count, row.attributed_count)
+                    == (
+                        expected.owner,
+                        expected.length,
+                        expected.item_count,
+                        expected.attributed_count,
+                    )
+            }) {
+                self.corrupt(owner, "indexed array owner disagrees with ARRY");
+            }
+            expected
+        } else {
+            let row = physical?;
+            ironhorse_vm::indexed_array::IndexedArrayHeader {
+                owner: row.owner,
+                length: row.length,
+                item_count: row.item_count,
+                attributed_count: row.attributed_count,
+                refs_by_page: store
+                    .indexed_array_reference_pages(owner)
+                    .unwrap_or_else(|e| raise_store_fault(e)),
+            }
+        };
         let manifest = store.manifest().unwrap_or_else(|e| raise_store_fault(e));
+        if self.proof_arrays {
+            let page_count = manifest.slot_count.div_ceil(ironhorse_vm::SLOTS_PER_PAGE);
+            let references: u64 = header
+                .refs_by_page
+                .iter()
+                .map(|&(_, count)| u64::from(count))
+                .sum();
+            if header.owner != owner
+                || header.item_count > header.length
+                || header.attributed_count > header.item_count
+                || header
+                    .refs_by_page
+                    .iter()
+                    .any(|&(page, count)| page >= page_count || count == 0)
+                || references > 2 * u64::from(header.item_count)
+            {
+                self.corrupt(owner, "invalid indexed Array owner summary");
+            }
+        }
         let is_live = |index: u32| {
             index < manifest.slot_count
                 && !store
@@ -2458,11 +2521,18 @@ impl<S: HeapStore> ironhorse_vm::indexed_array::IndexedArraySource for StorePage
     }
 
     fn owner_ids(&self) -> Vec<u32> {
-        self.canonical_arrays
-            .as_ref()
-            .map_or_else(Vec::new, |rows| {
-                rows.borrow().iter().map(|row| row.owner).collect()
-            })
+        let Some(rows) = &self.canonical_arrays else {
+            return Vec::new();
+        };
+        if let Some(rows) = rows.borrow().as_ref() {
+            return rows.iter().map(|row| row.owner).collect();
+        }
+        self.store()
+            .indexed_array_headers()
+            .unwrap_or_else(|e| raise_store_fault(e))
+            .into_iter()
+            .map(|row| row.owner)
+            .collect()
     }
 
     fn snapshot_owner(
@@ -2470,18 +2540,35 @@ impl<S: HeapStore> ironhorse_vm::indexed_array::IndexedArraySource for StorePage
         owner: u32,
     ) -> Option<ironhorse_vm::indexed_array::IndexedArrayHeader> {
         let rows = self.canonical_arrays.as_ref()?.borrow();
+        let Some(rows) = rows.as_ref() else {
+            return self.owner(owner);
+        };
         let offset = rows.binary_search_by_key(&owner, |row| row.owner).ok()?;
         Some(array_header(&rows[offset]))
     }
 
     fn snapshot_length(&self, owner: u32) -> Option<u32> {
         let rows = self.canonical_arrays.as_ref()?.borrow();
+        let Some(rows) = rows.as_ref() else {
+            return self.owner(owner).map(|row| row.length);
+        };
         let offset = rows.binary_search_by_key(&owner, |row| row.owner).ok()?;
         Some(rows[offset].length)
     }
 
     fn item(&self, owner: u32, index: u32) -> Option<ironhorse_vm::Slot> {
         use crate::store::StoredArrayPoint;
+        if self.proof_arrays {
+            return match self
+                .store()
+                .indexed_array_point(owner, index)
+                .unwrap_or_else(|e| raise_store_fault(e))
+            {
+                StoredArrayPoint::Present(slot) => Some(slot),
+                StoredArrayPoint::Hole | StoredArrayPoint::OutsideLength => None,
+                _ => self.corrupt(owner, "indexed array owner disappeared"),
+            };
+        }
         let canonical = self.canonical_array(owner);
         let expected = canonical
             .items
@@ -2505,11 +2592,14 @@ impl<S: HeapStore> ironhorse_vm::indexed_array::IndexedArraySource for StorePage
     }
 
     fn items(&self, owner: u32) -> Vec<(u32, ironhorse_vm::Slot)> {
-        let canonical = self.canonical_array(owner);
         let found = self
             .store()
             .indexed_array_items(owner)
             .unwrap_or_else(|error| raise_store_fault(error));
+        if self.proof_arrays {
+            return found;
+        }
+        let canonical = self.canonical_array(owner);
         if found.len() != canonical.items.len()
             || !found
                 .iter()
@@ -2524,6 +2614,14 @@ impl<S: HeapStore> ironhorse_vm::indexed_array::IndexedArraySource for StorePage
     }
 
     fn snapshot_items(&self, owner: u32) -> Vec<(u32, ironhorse_vm::Slot)> {
+        if self.proof_arrays
+            && self
+                .canonical_arrays
+                .as_ref()
+                .is_some_and(|rows| rows.borrow().is_none())
+        {
+            return self.items(owner);
+        }
         self.canonical_array(owner).items.clone()
     }
 
@@ -2758,33 +2856,6 @@ fn array_header(row: &crate::image::ArrayImage) -> ironhorse_vm::indexed_array::
     }
 }
 
-fn ordinary_array_aggregate(
-    rows: &[crate::image::ArrayImage],
-) -> Result<(u64, Vec<(u32, u32)>), StoreError> {
-    let mut refs = std::collections::BTreeMap::<u32, u32>::new();
-    let mut charge = 0;
-    for row in rows {
-        charge += ironhorse_vm::array_publication_item_charge(
-            row.items.len().try_into().expect("admitted Array length"),
-        );
-        for &(_, slot) in &row.items {
-            if slot.kind == ironhorse_vm::Kind::Closure {
-                return Err(StoreError::Snapshot(SnapshotError::Corrupt(
-                    "mapped cells require an arguments owner",
-                )));
-            }
-            slot.each_ref_slot(|index| {
-                if !index.is_null() {
-                    *refs
-                        .entry(index.0 / ironhorse_vm::SLOTS_PER_PAGE)
-                        .or_default() += 1;
-                }
-            });
-        }
-    }
-    Ok((charge, refs.into_iter().collect()))
-}
-
 fn partition_indexed_arrays(
     small: &mut crate::store::SmallState,
     headers: &[ironhorse_vm::indexed_array::IndexedArrayHeader],
@@ -2820,6 +2891,7 @@ fn attach_lazy_store<S: HeapStore + 'static>(
     crate::store::OpenedStore {
         manifest,
         mut small,
+        cold_array_metadata,
         small_section_lengths,
         verified_free_inventory,
     }: crate::store::OpenedStore,
@@ -2955,28 +3027,28 @@ fn attach_lazy_store<S: HeapStore + 'static>(
         }
         Ok(())
     })?;
-    let cold_arrays = store.borrow().supports_array_owner_proof_publication();
-    let cold_charge = if cold_arrays {
-        Some(store.borrow().array_owner_proof_charge(&manifest)?)
-    } else {
-        None
-    };
+    let proof_arrays = cold_array_metadata.is_some();
     let (array_headers, canonical_arrays) = if store.borrow().supports_array_publication() {
         if !indexed_publication || record_lease.is_none() {
             return Err(StoreError::Unsupported(
                 "indexed arrays require indexed publication",
             ));
         }
-        if cold_arrays {
-            let (eager, ordinary) = std::mem::take(&mut small.arrays)
-                .into_iter()
-                .partition(|row| small.arguments_brands.binary_search(&row.owner).is_ok());
-            small.arrays = eager;
-            (Vec::new(), Some(Rc::new(RefCell::new(ordinary))))
+        if proof_arrays {
+            if small
+                .arrays
+                .iter()
+                .any(|row| small.arguments_brands.binary_search(&row.owner).is_err())
+            {
+                return Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                    "ordinary Array in Arguments attachment",
+                )));
+            }
+            (Vec::new(), Some(Rc::new(RefCell::new(None))))
         } else {
             let headers = store.borrow().indexed_array_headers()?;
             let rows = partition_indexed_arrays(&mut small, &headers)?;
-            (headers, Some(Rc::new(RefCell::new(rows))))
+            (headers, Some(Rc::new(RefCell::new(Some(rows)))))
         }
     } else {
         (Vec::new(), None)
@@ -3007,6 +3079,7 @@ fn attach_lazy_store<S: HeapStore + 'static>(
         record_lease,
         indexed_chunk_len,
         canonical_arrays: canonical_arrays.clone(),
+        proof_arrays,
     });
     let (interp, backing_authority) = catch_store_fault(|| {
         let arenas = if verified_free_inventory {
@@ -3066,21 +3139,9 @@ fn attach_lazy_store<S: HeapStore + 'static>(
         // profile retains canonical ARRY but installs its admitted ordinary
         // rows as cold before dependent iterator and Promise records.
         restore_with_indexed_maps(&mut interp, side_tables_from!(small), |session| {
-            if let Some(expected_charge) = cold_charge {
-                let rows = canonical_arrays
-                    .as_ref()
-                    .expect("cold Array baseline")
-                    .borrow();
-                let (charge, refs) = ordinary_array_aggregate(&rows)
-                    .map_err(|_| SnapshotError::Corrupt("invalid ordinary Array baseline"))?;
-                drop(rows);
-                if charge != expected_charge {
-                    return Err(SnapshotError::Corrupt(
-                        "cold Array charge disagrees with ARRY",
-                    ));
-                }
+            if let Some(cold) = cold_array_metadata {
                 session
-                    .restore_cold_array_owners(source.clone(), charge, &refs)
+                    .restore_cold_array_owners(source.clone(), cold.charge, &cold.reference_pages)
                     .map_err(|_| SnapshotError::Corrupt("invalid cold Array baseline"))?;
             } else if !array_headers.is_empty() {
                 session
@@ -4084,11 +4145,14 @@ mod tests {
                 array_header: None,
                 array_items: vec![],
             })),
-            canonical_arrays: Some(Rc::new(RefCell::new(vec![crate::image::ArrayImage {
-                owner: 42,
-                length: 2,
-                items: vec![(0, Slot::integer(17))],
-            }]))),
+            proof_arrays: false,
+            canonical_arrays: Some(Rc::new(RefCell::new(Some(vec![
+                crate::image::ArrayImage {
+                    owner: 42,
+                    length: 2,
+                    items: vec![(0, Slot::integer(17))],
+                },
+            ])))),
             unbound: Rc::new(Cell::new(None)),
         };
         // Both indices are absent in storage, but only index 1 is a hole.
@@ -4389,6 +4453,7 @@ mod tests {
             store: Rc::new(RefCell::new(crate::store::MemoryStore::default())),
             unbound: Rc::new(Cell::new(None)),
             canonical_arrays: None,
+            proof_arrays: false,
         };
         assert!(source.is_committed_slot_free(0));
         assert!(!source.is_committed_slot_free(1));
@@ -4417,6 +4482,7 @@ mod tests {
             store: std::rc::Rc::new(std::cell::RefCell::new(crate::store::MemoryStore::default())),
             unbound: std::rc::Rc::new(std::cell::Cell::new(None)),
             canonical_arrays: None,
+            proof_arrays: false,
         };
         let fault =
             |reason| catch_store_fault::<()>(|| source.invalid_free_slot_segment(0, reason));

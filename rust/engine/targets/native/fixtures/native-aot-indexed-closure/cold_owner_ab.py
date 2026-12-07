@@ -146,7 +146,7 @@ def array_fill_source(size):
     return "\n".join([*lines, "0;", ""]).encode("utf-16le")
 
 
-def filler_bitmaps(database, size):
+def filler_bitmaps(database, size, phase="0-1"):
     with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
         owners = {
             closure["reference_slot"](value)
@@ -161,8 +161,8 @@ def filler_bitmaps(database, size):
             assert record[0] == 6
             properties[owner] = int.from_bytes(record[4:8], "big")
 
-    records = database.with_suffix(".0-1.reads").read_bytes()
-    pages = database.with_suffix(".0-1.pages").read_bytes()
+    records = database.with_suffix(f".{phase}.reads").read_bytes()
+    pages = database.with_suffix(f".{phase}.pages").read_bytes()
 
     def was_read(bitmap, index):
         return (bitmap[index // 8] >> (index % 8)) & 1
@@ -255,9 +255,16 @@ def run_fill(directory, producer, consumer, array_fill, *, projection=False, siz
     if check_scale:
         assert closure["logical"](rows) == POINT
         assert point_io == (1, 1, 1, 0, 0, 0, 107), point_io
-        assert (point["selected_records"], point["cold_records"], point["cold_pages"]) == (1, 0, 0)
+        assert (point["selected_records"], point["cold_records"], point["cold_pages"]) == (
+            (2, 1, 0) if owner_proof else (1, 0, 0)
+        ), point
         assert set(array_refs) == owners and all(len(hits) == 1 for hits in array_refs.values())
-        assert reads == (0, 0, 0)
+        if owner_proof:
+            _, before_publish = filler_bitmaps(database, size, "0-1-before-publish")
+            assert before_publish == (0, 0, 0), before_publish
+            assert reads == (size - 2, 0, 0), reads
+        else:
+            assert reads == (0, 0, 0), reads
         closure["read_durable_points"](database, size, [rows[0]["effects"]], point, scalar_fill=False)
         with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
             record, = conn.execute(
@@ -270,7 +277,7 @@ def run_fill(directory, producer, consumer, array_fill, *, projection=False, siz
         }
         assert transfers == {
             "before-attach": (0, 0),
-            "attach": (1, arry_bytes),
+            "attach": (0, 0) if owner_proof else (1, arry_bytes),
             "validate-attach": (0, 0),
             "map": (0, 0),
             "validate-point": (0, 0),
@@ -278,10 +285,14 @@ def run_fill(directory, producer, consumer, array_fill, *, projection=False, siz
             "release": (0, 0),
         }, transfers
         if owner_proof:
-            assert re.findall(
+            fields, = re.findall(
                 r"^closure Array attach directory_queries=(\d+) header_rows=(\d+) "
-                r"item_rows=(\d+) proof_rows=(\d+)$", output, re.M,
-            ) == [("0", "0", "0", "1")], output
+                r"item_rows=(\d+) proof_rows=(\d+) summary_rows=(\d+) summary_bytes=(\d+)$", output, re.M,
+            )
+            directory, headers, items, occupancy, summary, summary_bytes = map(int, fields)
+            assert (directory, headers, items, occupancy) == (0, 0, 0, 14), fields
+            assert summary_bytes == 4 + 8 * summary, fields
+            print(f"before_publish={before_publish} summary_rows={summary} summary_bytes={summary_bytes}", flush=True)
             assert int(attach) == 3387, output
         assert check_array_projection(database) > ordinary_before
         assert small_bytes <= 1_048_576 and framed_small_bytes(database) <= 1_048_576

@@ -3,8 +3,8 @@
 //! The checkpoint's generation binds the directory and resource total to the
 //! same SQLite transaction as the ordinary Array rows and publication head.
 
-use ironhorse_snapshot::image::ArrayImage;
-use ironhorse_snapshot::store::StoredArrayPoint;
+use ironhorse_snapshot::image::{same_stored_array_item, ArrayImage};
+use ironhorse_snapshot::store::{ColdArrayMetadata, StoredArrayPoint};
 use ironhorse_snapshot::{SnapshotError, StoreError, StoreManifest};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 
@@ -17,6 +17,7 @@ const OWNERS: i64 = -1;
 struct Head {
     owners: Bitmap,
     charge: u64,
+    references: u64,
 }
 
 fn corrupt(reason: &'static str) -> StoreError {
@@ -44,16 +45,17 @@ fn read_head(
     manifest: &StoreManifest,
     meter: Option<&indexed_array::ReadMeter>,
 ) -> Result<Head, StoreError> {
-    let row: Option<(Vec<u8>, rusqlite::types::Value)> = conn
+    let row: Option<(Vec<u8>, rusqlite::types::Value, i64)> = conn
         .query_row(
-            "SELECT owners, charge FROM array_proof_head WHERE single = 1 AND generation = ?1",
+            "SELECT owners, charge, refs FROM array_proof_head WHERE single = 1 AND generation = ?1",
             params![&indexed_publication_generation(manifest)[..]],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()
         .map_err(sql_err)?;
-    metered(meter, if row.is_some() { 40 } else { 0 });
-    let (owners, charge) = row.ok_or_else(|| corrupt("Array proof generation mismatch"))?;
+    metered(meter, if row.is_some() { 48 } else { 0 });
+    let (owners, charge, references) =
+        row.ok_or_else(|| corrupt("Array proof generation mismatch"))?;
     let rusqlite::types::Value::Integer(charge) = charge else {
         return Err(corrupt("invalid Array proof charge"));
     };
@@ -61,6 +63,8 @@ fn read_head(
     Ok(Head {
         owners: bitmap(owners)?,
         charge,
+        references: u64::try_from(references)
+            .map_err(|_| corrupt("invalid Array proof reference total"))?,
     })
 }
 
@@ -70,14 +74,16 @@ fn write_head(
     head: &Head,
 ) -> Result<(), StoreError> {
     let charge = i64::try_from(head.charge).map_err(|_| corrupt("invalid Array proof charge"))?;
+    let references = i64::try_from(head.references)
+        .map_err(|_| corrupt("invalid Array proof reference total"))?;
     tx.execute(
-        "INSERT INTO array_proof_head VALUES (1,?1,?2,?3)
+        "INSERT INTO array_proof_head VALUES (1,?1,?2,?3,?4)
          ON CONFLICT(single) DO UPDATE SET
-           generation = excluded.generation, owners = excluded.owners, charge = excluded.charge",
+           generation = excluded.generation, owners = excluded.owners, charge = excluded.charge, refs = excluded.refs",
         params![
             &indexed_publication_generation(manifest)[..],
             &head.owners[..],
-            charge
+            charge, references
         ],
     )
     .map_err(sql_err)?;
@@ -86,14 +92,6 @@ fn write_head(
 
 pub(crate) fn check_head(conn: &Connection, manifest: &StoreManifest) -> Result<(), StoreError> {
     read_head(conn, manifest, None).map(drop)
-}
-
-pub(crate) fn read_charge(
-    conn: &Connection,
-    manifest: &StoreManifest,
-    meter: &indexed_array::ReadMeter,
-) -> Result<u64, StoreError> {
-    Ok(read_head(conn, manifest, Some(meter))?.charge)
 }
 
 fn has(bits: &Bitmap, digit: u8) -> bool {
@@ -233,6 +231,119 @@ fn write_item_root(tx: &Transaction<'_>, owner: u32, bits: &Bitmap) -> Result<()
     Ok(())
 }
 
+fn adjust_refs(
+    tx: &Transaction<'_>,
+    head: &mut Head,
+    before: &[(u32, ironhorse_vm::Slot)],
+    after: &[(u32, ironhorse_vm::Slot)],
+) -> Result<(), StoreError> {
+    let mut changes = std::collections::BTreeMap::<u32, i64>::new();
+    for (items, direction) in [(before, -1), (after, 1)] {
+        for &(_, slot) in items {
+            slot.each_ref_slot(|target| {
+                if !target.is_null() {
+                    *changes
+                        .entry(target.0 / ironhorse_vm::SLOTS_PER_PAGE)
+                        .or_default() += direction;
+                }
+            });
+        }
+    }
+    let total_delta = changes.values().sum::<i64>();
+    head.references = head
+        .references
+        .checked_add_signed(total_delta)
+        .ok_or_else(|| corrupt("invalid Array proof reference total"))?;
+    for (page, delta) in changes.into_iter().filter(|&(_, delta)| delta != 0) {
+        let before: u32 = tx
+            .query_row(
+                "SELECT refs FROM array_proof_ref WHERE page=?1",
+                params![page],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(sql_err)?
+            .unwrap_or(0);
+        let after = u32::try_from(i64::from(before) + delta)
+            .map_err(|_| corrupt("invalid Array proof page reference total"))?;
+        if after == 0 {
+            tx.execute("DELETE FROM array_proof_ref WHERE page=?1", params![page])
+                .map_err(sql_err)?;
+        } else {
+            tx.execute(
+                "INSERT INTO array_proof_ref VALUES (?1,?2)
+                 ON CONFLICT(page) DO UPDATE SET refs=excluded.refs",
+                params![page, after],
+            )
+            .map_err(sql_err)?;
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn write_arguments(tx: &Transaction<'_>, bytes: &[u8]) -> Result<(), StoreError> {
+    tx.execute(
+        "INSERT INTO array_proof_arguments VALUES (1,?1)
+         ON CONFLICT(single) DO UPDATE SET bytes=excluded.bytes",
+        params![bytes],
+    )
+    .map_err(sql_err)?;
+    Ok(())
+}
+
+pub(crate) fn read_attachment(
+    conn: &Connection,
+    manifest: &StoreManifest,
+    meter: &indexed_array::ReadMeter,
+) -> Result<(Vec<u8>, ColdArrayMetadata), StoreError> {
+    let head = read_head(conn, manifest, Some(meter))?;
+    let arguments: Vec<u8> = conn
+        .query_row(
+            "SELECT bytes FROM array_proof_arguments WHERE single=1 AND length(bytes)<=?1",
+            params![ironhorse_snapshot::store::INDEXED_PUBLICATION_MAX_SMALL_BYTES],
+            |row| row.get(0),
+        )
+        .map_err(sql_err)?;
+    let length: usize = conn
+        .query_row(
+            "SELECT length(bytes) FROM small_sections WHERE id=?1",
+            params![ironhorse_snapshot::store_sections::SmallSection::Arrays.id()],
+            |row| row.get(0),
+        )
+        .map_err(sql_err)?;
+    let mut refs = conn
+        .prepare_cached("SELECT page,refs FROM array_proof_ref ORDER BY page")
+        .map_err(sql_err)?;
+    let mut rows = refs.query([]).map_err(sql_err)?;
+    let mut reference_pages = Vec::new();
+    let mut references = 0u64;
+    let page_count = manifest.slot_count.div_ceil(ironhorse_vm::SLOTS_PER_PAGE);
+    while let Some(row) = rows.next().map_err(sql_err)? {
+        let page: u32 = row.get(0).map_err(sql_err)?;
+        let refs: u32 = row.get(1).map_err(sql_err)?;
+        if page >= page_count || refs == 0 {
+            return Err(corrupt("invalid Array proof reference page"));
+        }
+        references += u64::from(refs);
+        reference_pages.push((page, refs));
+    }
+    if references != head.references {
+        return Err(corrupt("Array proof reference summary disagrees with head"));
+    }
+    let mut counts = meter.get();
+    counts.array.proof_summary_rows += reference_pages.len() as u64;
+    counts.array.proof_summary_bytes += 8 * reference_pages.len() as u64 + arguments.len() as u64;
+    meter.set(counts);
+    Ok((
+        arguments,
+        ColdArrayMetadata {
+            charge: head.charge,
+            reference_pages,
+            canonical_length: length,
+        },
+    ))
+}
+
 fn insert(tx: &Transaction<'_>, head: &mut Head, row: &ArrayImage) -> Result<(), StoreError> {
     set_membership(tx, OWNERS, &mut head.owners, row.owner, true)?;
     let mut items = EMPTY;
@@ -240,6 +351,7 @@ fn insert(tx: &Transaction<'_>, head: &mut Head, row: &ArrayImage) -> Result<(),
         set_membership(tx, i64::from(row.owner), &mut items, index, true)?;
     }
     write_item_root(tx, row.owner, &items)?;
+    adjust_refs(tx, head, &[], &row.items)?;
     head.charge = charge_delta(head.charge, 0, charge(row)?)?;
     Ok(())
 }
@@ -270,6 +382,7 @@ fn remove(tx: &Transaction<'_>, head: &mut Head, row: &ArrayImage) -> Result<(),
         params![row.owner],
     )
     .map_err(sql_err)?;
+    adjust_refs(tx, head, &row.items, &[])?;
     head.charge = charge_delta(head.charge, charge(row)?, 0)?;
     Ok(())
 }
@@ -280,6 +393,16 @@ fn edit(
     before: &ArrayImage,
     after: &ArrayImage,
 ) -> Result<(), StoreError> {
+    if before.items.len() == after.items.len()
+        && before
+            .items
+            .iter()
+            .zip(&after.items)
+            .all(|((a, x), (b, y))| a == b && same_stored_array_item(x, y))
+    {
+        return Ok(());
+    }
+    adjust_refs(tx, head, &before.items, &after.items)?;
     let old = before.items.iter().map(|&(key, _)| key);
     let new = after.items.iter().map(|&(key, _)| key);
     if old.clone().eq(new.clone()) {
@@ -322,8 +445,11 @@ pub(crate) fn bootstrap(
 ) -> Result<(), StoreError> {
     tx.execute_batch(
         "CREATE TABLE array_proof_head (single INTEGER PRIMARY KEY CHECK(single=1),
-           generation BLOB NOT NULL, owners BLOB NOT NULL, charge INTEGER NOT NULL);
+           generation BLOB NOT NULL, owners BLOB NOT NULL,
+           charge INTEGER NOT NULL, refs INTEGER NOT NULL);
          CREATE TABLE array_proof_item_root (owner INTEGER PRIMARY KEY, bits BLOB NOT NULL);
+         CREATE TABLE array_proof_arguments (single INTEGER PRIMARY KEY CHECK(single=1), bytes BLOB NOT NULL);
+         CREATE TABLE array_proof_ref (page INTEGER PRIMARY KEY, refs INTEGER NOT NULL);
          CREATE TABLE array_proof_page (
            domain INTEGER NOT NULL, depth INTEGER NOT NULL,
            prefix INTEGER NOT NULL, bits BLOB NOT NULL,
@@ -334,6 +460,7 @@ pub(crate) fn bootstrap(
     let mut head = Head {
         owners: EMPTY,
         charge: 0,
+        references: 0,
     };
     for row in rows {
         insert(tx, &mut head, row)?;
@@ -382,6 +509,109 @@ pub(crate) fn header(
     } else {
         Ok(None)
     }
+}
+
+pub(crate) fn check_complete_headers(
+    conn: &Connection,
+    meter: &indexed_array::ReadMeter,
+    manifest: &StoreManifest,
+    headers: &[ironhorse_vm::indexed_array::IndexedArrayHeader],
+) -> Result<(), StoreError> {
+    let head = read_head(conn, manifest, Some(meter))?;
+    check_complete_keys(
+        conn,
+        meter,
+        OWNERS,
+        head.owners,
+        headers.iter().map(|header| header.owner),
+    )?;
+    let mut charge = 0;
+    let mut references = 0;
+    for header in headers {
+        charge = charge_delta(
+            charge,
+            0,
+            ironhorse_vm::array_publication_item_charge(header.item_count),
+        )?;
+        references += header
+            .refs_by_page
+            .iter()
+            .map(|&(_, refs)| u64::from(refs))
+            .sum::<u64>();
+    }
+    if (charge, references) != (head.charge, head.references) {
+        return Err(corrupt(
+            "complete Array directory accounting disagrees with head",
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn check_complete_items(
+    conn: &Connection,
+    meter: &indexed_array::ReadMeter,
+    owner: u32,
+    items: &[(u32, ironhorse_vm::Slot)],
+) -> Result<(), StoreError> {
+    let root = item_root(conn, owner, Some(meter))?;
+    check_complete_keys(
+        conn,
+        meter,
+        i64::from(owner),
+        root,
+        items.iter().map(|item| item.0),
+    )
+}
+
+fn check_complete_keys(
+    conn: &Connection,
+    meter: &indexed_array::ReadMeter,
+    domain: i64,
+    persisted_root: Bitmap,
+    keys: impl Iterator<Item = u32>,
+) -> Result<(), StoreError> {
+    let mut expected = std::collections::BTreeMap::new();
+    let mut root = EMPTY;
+    for index in keys {
+        let mut prefix = 0;
+        for (depth, digit) in index.to_be_bytes().into_iter().enumerate() {
+            if depth == 0 {
+                set(&mut root, digit, true);
+            } else {
+                set(
+                    expected.entry((depth as u8, prefix)).or_insert(EMPTY),
+                    digit,
+                    true,
+                );
+            }
+            prefix = (prefix << 8) | u32::from(digit);
+        }
+    }
+    if persisted_root != root {
+        return Err(corrupt("complete Array proof root disagrees with rows"));
+    }
+    let mut statement = conn
+        .prepare_cached("SELECT depth,prefix,bits FROM array_proof_page WHERE domain=?1")
+        .map_err(sql_err)?;
+    let mut rows = statement.query(params![domain]).map_err(sql_err)?;
+    let mut returned = 0;
+    while let Some(row) = rows.next().map_err(sql_err)? {
+        let address = (row.get(0).map_err(sql_err)?, row.get(1).map_err(sql_err)?);
+        let bits = bitmap(row.get(2).map_err(sql_err)?)?;
+        returned += 1;
+        if expected.remove(&address) != Some(bits) {
+            return Err(corrupt("complete Array occupancy disagrees with rows"));
+        }
+    }
+    let mut counts = meter.get();
+    counts.array.proof_queries += 1;
+    counts.array.proof_rows += returned;
+    counts.array.proof_bytes += 37 * returned;
+    meter.set(counts);
+    if !expected.is_empty() {
+        return Err(corrupt("missing complete Array occupancy page"));
+    }
+    Ok(())
 }
 
 pub(crate) fn point(
@@ -482,6 +712,22 @@ mod tests {
             SqliteHeapStore::create_array_owner_proof_publication(&path, profile).unwrap();
         bootstrap_mutable_publication(machine, &signature, &mut store, profile, b"seed").unwrap();
         store.close().unwrap();
+
+        let broken = dir.join("missing-reference-summary");
+        std::fs::copy(&path, &broken).unwrap();
+        let conn = Connection::open(&broken).unwrap();
+        assert_eq!(conn.execute("DELETE FROM array_proof_ref", []).unwrap(), 1);
+        drop(conn);
+        let broken = Rc::new(RefCell::new(
+            SqliteHeapStore::open_array_owner_proof_publication(&broken, profile).unwrap(),
+        ));
+        let metadata = broken.borrow().read_publication_metadata(profile).unwrap();
+        assert!(matches!(
+            resume_indexed_publication_at(broken, &signature, &metadata),
+            Err(StoreError::Snapshot(SnapshotError::Corrupt(
+                "Array proof reference summary disagrees with head"
+            )))
+        ));
 
         let run = |session: &mut StoreSession, source: &str| {
             let (code, names) = ironhorse_compile::compile_atoms(source).unwrap();

@@ -1,6 +1,6 @@
 //! Pair the derived ordinary Array rows with the canonical checkpoint.
 
-use ironhorse_snapshot::image::decode_ordinary_array_rows;
+use ironhorse_snapshot::image::{decode_ordinary_array_rows, encode_arguments_array_rows};
 use ironhorse_snapshot::store::{ArrayProjectionTransition, INDEXED_PUBLICATION_MAX_SMALL_BYTES};
 use ironhorse_snapshot::store_sections::{split_small_state, SectionUpdate, SmallSection};
 use ironhorse_snapshot::{
@@ -63,6 +63,11 @@ pub(super) fn bootstrap(
     indexed_array::apply_delta(tx, meter, &[], &arrays)?;
     if proof {
         array_owner_proof::bootstrap(tx, &arrays, manifest)?;
+        let arguments = encode_arguments_array_rows(
+            sections[SmallSection::Arrays.id() as usize],
+            sections[SmallSection::ArgumentsBrands.id() as usize],
+        )?;
+        array_owner_proof::write_arguments(tx, &arguments)?;
     }
     advance(tx, manifest)
 }
@@ -77,6 +82,9 @@ pub(super) fn update(
     after: &StoreManifest,
 ) -> Result<(), StoreError> {
     check_generation(tx, before)?;
+    if proof {
+        update_proof_arguments(tx, updates)?;
+    }
     if let Some(transition) = transition {
         indexed_array::apply_delta(tx, diagnostics.counts, transition.previous, transition.next)?;
         if proof {
@@ -121,6 +129,49 @@ pub(super) fn update(
         array_owner_proof::update(tx, &[], &[], before, after)?;
     }
     advance(tx, after)
+}
+
+fn update_proof_arguments(
+    tx: &Transaction<'_>,
+    updates: &[SectionUpdate],
+) -> Result<(), StoreError> {
+    let changed = |section| {
+        updates
+            .iter()
+            .find(|update| update.section == section)
+            .map(|update| update.bytes.as_slice())
+    };
+    let arrays = changed(SmallSection::Arrays);
+    let arguments = changed(SmallSection::ArgumentsBrands);
+    if arrays.is_none() && arguments.is_none() {
+        return Ok(());
+    }
+    let read = |section: SmallSection| -> Result<Vec<u8>, StoreError> {
+        tx.query_row(
+            "SELECT bytes FROM small_sections WHERE id=?1 AND length(bytes)<=?2",
+            params![section.id(), INDEXED_PUBLICATION_MAX_SMALL_BYTES],
+            |row| row.get(0),
+        )
+        .map_err(sql_err)
+    };
+    let old_arguments;
+    let arguments = match arguments {
+        Some(bytes) => bytes,
+        None => {
+            old_arguments = read(SmallSection::ArgumentsBrands)?;
+            &old_arguments
+        }
+    };
+    let old_arrays;
+    let arrays = match arrays {
+        Some(bytes) => bytes,
+        None if arguments == [0, 0, 0, 0] => &[0, 0, 0, 0],
+        None => {
+            old_arrays = read(SmallSection::Arrays)?;
+            &old_arrays
+        }
+    };
+    array_owner_proof::write_arguments(tx, &encode_arguments_array_rows(arrays, arguments)?)
 }
 
 /// Validate the selected value using the same stored slot and arena coordinates as

@@ -96,7 +96,7 @@ pub(crate) fn signature(profile: &PublicationProfile, mode: Mode) -> Signature {
         Mode::Collection => "IH-M6G-1",
         Mode::AllocatorCollection => "IH-M6A-1",
         Mode::ArrayCollection => "IH-M4A-1",
-        Mode::ArrayOwnerProof => "IH-M4AP-1",
+        Mode::ArrayOwnerProof => "IH-M4AP-2",
     };
     let hex = profile
         .iter()

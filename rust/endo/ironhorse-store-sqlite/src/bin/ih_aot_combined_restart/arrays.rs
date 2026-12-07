@@ -183,10 +183,12 @@ pub(super) fn run(
             );
             if matches!(options.layout, Layout::OwnerProof) {
                 println!(
-                    "array proof stage={stage} frontier={frontier} queries={} rows={} bytes={}",
+                    "array proof stage={stage} frontier={frontier} queries={} rows={} bytes={} summary_rows={} summary_bytes={}",
                     next.array.proof_queries - previous.array.proof_queries,
                     next.array.proof_rows - previous.array.proof_rows,
                     next.array.proof_bytes - previous.array.proof_bytes,
+                    next.array.proof_summary_rows - previous.array.proof_summary_rows,
+                    next.array.proof_summary_bytes - previous.array.proof_summary_bytes,
                 );
             }
             previous = next;

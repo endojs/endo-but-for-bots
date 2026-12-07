@@ -340,16 +340,21 @@ pub(super) fn run<'w>(
             if array_proof && stage == "attach" {
                 let counts = store.trial_read_counts().array;
                 println!(
-                    "closure Array attach directory_queries={} header_rows={} item_rows={} proof_rows={}",
+                    "closure Array attach directory_queries={} header_rows={} item_rows={} proof_rows={} summary_rows={} summary_bytes={}",
                     counts.directory_queries - opened.array.directory_queries,
                     counts.header_rows - opened.array.header_rows,
                     counts.item_rows - opened.array.item_rows,
                     counts.proof_rows - opened.array.proof_rows,
+                    counts.proof_summary_rows - opened.array.proof_summary_rows,
+                    counts.proof_summary_bytes - opened.array.proof_summary_bytes,
                 );
             }
             report_array_transfer(stage, frontier, &access);
             if let Some(bitmaps) = &mut bitmaps {
                 bitmaps.record(&access);
+                if array_proof && stage == "validate-point" && begin == 0 && end == 1 {
+                    bitmaps.write_phase(db, "0-1-before-publish");
+                }
             }
             let access = witness.accesses(&access);
             access.report_phase(stage, frontier);
@@ -422,16 +427,14 @@ impl ReadBitmaps {
     }
 
     fn write(&self, db: &Path, begin: usize, end: usize) {
-        fs::write(
-            db.with_extension(format!("{begin}-{end}.reads")),
-            &self.slots,
-        )
-        .expect("write object point slot read witness");
-        fs::write(
-            db.with_extension(format!("{begin}-{end}.pages")),
-            &self.pages,
-        )
-        .expect("write object point page read witness");
+        self.write_phase(db, &format!("{begin}-{end}"));
+    }
+
+    fn write_phase(&self, db: &Path, phase: &str) {
+        fs::write(db.with_extension(format!("{phase}.reads")), &self.slots)
+            .expect("write object point slot read witness");
+        fs::write(db.with_extension(format!("{phase}.pages")), &self.pages)
+            .expect("write object point page read witness");
     }
 }
 

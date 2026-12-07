@@ -2078,6 +2078,15 @@ pub trait HeapStore {
     fn manifest(&self) -> Result<StoreManifest, StoreError>;
     /// The encoded [`SmallState`] of the current epoch.
     fn read_small_state(&self) -> Result<Vec<u8>, StoreError>;
+
+    /// The proof-backed format can omit ordinary Array rows from the attach frame.
+    fn read_indexed_attach_state(
+        &self,
+        _manifest: &StoreManifest,
+    ) -> Result<(Vec<u8>, Option<ColdArrayMetadata>), StoreError> {
+        Ok((self.read_small_state()?, None))
+    }
+
     /// Fixed-size section hash inventory. Whole-state fallback is for reference
     /// backends; database backends override this without reading payloads.
     fn small_section_hashes(
@@ -2130,11 +2139,6 @@ pub trait HeapStore {
         false
     }
 
-    /// Ordinary Array charge bound to the current proof generation.
-    fn array_owner_proof_charge(&self, _manifest: &StoreManifest) -> Result<u64, StoreError> {
-        Err(StoreError::Unsupported("indexed Array owner charge"))
-    }
-
     /// Read scalar metadata without fetching any elements or referenced objects.
     fn indexed_array_header(&self, _owner: u32) -> Result<Option<StoredArrayHeader>, StoreError> {
         Err(StoreError::Unsupported("indexed Array storage required"))
@@ -2155,6 +2159,11 @@ pub trait HeapStore {
         &self,
     ) -> Result<Vec<ironhorse_vm::indexed_array::IndexedArrayHeader>, StoreError> {
         Err(StoreError::Unsupported("indexed Array storage required"))
+    }
+
+    /// Counted strong-reference pages for a selected ordinary Array owner.
+    fn indexed_array_reference_pages(&self, _owner: u32) -> Result<Vec<(u32, u32)>, StoreError> {
+        Err(StoreError::Unsupported("indexed Array reference pages"))
     }
 
     /// Materialize the complete selected owner for operations that require all its items.
@@ -3030,6 +3039,13 @@ pub fn check_open_gates(
     Ok(())
 }
 
+/// Head-bound metadata for Array attachment without ordinary ARRY bodies.
+pub struct ColdArrayMetadata {
+    pub charge: u64,
+    pub reference_pages: Vec<(u32, u32)>,
+    pub canonical_length: usize,
+}
+
 /// What a lazy resume reads before it restores anything: the manifest, and
 /// the decoded small state with the free list reassembled from its segment
 /// rows, both past [`check_open_gates`] and the cost-table gate.
@@ -3039,6 +3055,7 @@ pub(crate) struct OpenedStore {
     /// Exact payload sizes in the admitted frame, before restore-time changes.
     pub(crate) small_section_lengths: [usize; crate::store_sections::SMALL_SECTION_COUNT],
     pub(crate) verified_free_inventory: bool,
+    pub(crate) cold_array_metadata: Option<ColdArrayMetadata>,
 }
 
 /// Open a store for a lazy resume: the compatibility gates, then the
@@ -3107,7 +3124,7 @@ pub(crate) fn open_indexed_publication_state(
             "indexed publication free-list limit",
         ));
     }
-    let small = store.read_small_state()?;
+    let (small, cold_array_metadata) = store.read_indexed_attach_state(&manifest)?;
     if small.len() > INDEXED_PUBLICATION_MAX_SMALL_BYTES {
         return Err(StoreError::Unsupported(
             "indexed publication small-state limit",
@@ -3115,13 +3132,27 @@ pub(crate) fn open_indexed_publication_state(
     }
     let verified_free_inventory =
         allow_verified_free_inventory && store.has_verified_free_inventory(&manifest)?;
-    decode_open_state(
+    let mut opened = decode_open_state(
         store,
         manifest,
         &small,
         store.supports_cursor_publication(),
         verified_free_inventory,
-    )
+    )?;
+    if let Some(metadata) = &cold_array_metadata {
+        let array_length = &mut opened.small_section_lengths
+            [crate::store_sections::SmallSection::Arrays.id() as usize];
+        let canonical_small_length = small.len() - *array_length;
+        if metadata.canonical_length > INDEXED_PUBLICATION_MAX_SMALL_BYTES - canonical_small_length
+        {
+            return Err(StoreError::Unsupported(
+                "indexed publication small-state limit",
+            ));
+        }
+        *array_length = metadata.canonical_length;
+    }
+    opened.cold_array_metadata = cold_array_metadata;
+    Ok(opened)
 }
 
 /// [`open_store`] over a manifest and an encoded small state the caller
@@ -3163,6 +3194,7 @@ fn decode_open_state(
         small,
         small_section_lengths,
         verified_free_inventory,
+        cold_array_metadata: None,
     })
 }
 
