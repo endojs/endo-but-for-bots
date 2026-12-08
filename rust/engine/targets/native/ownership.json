@@ -134,7 +134,6 @@
     "rust/engine/ironhorse-vm/src/interp/numeric.rs": "4ffb02fbb3a0c21961c95f3ac79addefbe2a2a8f",
     "rust/engine/ironhorse-vm/src/interp/property/object.rs": "6fb3ffab1676c4f07d904f9a6ec0d44faa64106f",
     "rust/engine/ironhorse-vm/src/interp/property/read_index.rs": "235e3c8b64509266c03f46eab0f818f506b839fe",
-    "rust/engine/ironhorse-vm/src/interp/realm.rs": "f35b9c4eb765a0d61d5a1ca23b194baf59dbaebc",
     "rust/engine/ironhorse-vm/src/interp/render.rs": "736d45af03e62b6bcc45d6738bb16da18a66a508",
     "rust/engine/ironhorse-vm/src/interp/reused_boot_native_tests.rs": "c90dcfa95e994044f1a1d90677ee6a9ae8673ffe",
     "rust/engine/ironhorse-vm/src/interp/roots.rs": "a3b2ff968a8640dca58054c15e9431ce4a69c223",
@@ -156,7 +155,6 @@
     "rust/engine/ironhorse-vm/src/module.rs": "e81acfc12c66fb3c6d0da5ef1991a10993b7cc83",
     "rust/engine/ironhorse-vm/src/module_snapshot.rs": "ddc74029a24933ea6b692c033292aef09153b958",
     "rust/engine/ironhorse-vm/src/opcode.rs": "54662de74d71eae1a6d0dbded803741f2fdda03f",
-    "rust/engine/ironhorse-vm/src/property_index.rs": "f7da4911bd055bcf971c6238942d640e38444fe8",
     "rust/engine/ironhorse-vm/src/sha256.rs": "2f2a805cb505305a4a7081922378aaa824bb0411",
     "rust/engine/ironhorse-vm/src/side_storage.rs": "b4ad278e21351777de442a21d351a4c0781c085b",
     "rust/engine/ironhorse-vm/src/side_tables.rs": "51ca218919c7238b0eadc42e426fd33f068a72b3",
@@ -532,6 +530,14 @@
         "IH-NATIVE-OUTCOME-1"
       ]
     },
+    "rust/engine/ironhorse-vm/src/interp/realm.rs": {
+      "baseline_blob": "f35b9c4eb765a0d61d5a1ca23b194baf59dbaebc",
+      "owner": "ironhorse-vm",
+      "requirements": [
+        "IH-NATIVE-INPUT-1",
+        "IH-NATIVE-OUTCOME-1"
+      ]
+    },
     "rust/engine/ironhorse-vm/src/interp/restore.rs": {
       "baseline_blob": "02c287ac70444839e372463f4963617b403fa70b",
       "owner": "ironhorse-snapshot",
@@ -584,6 +590,21 @@
         "IH-U8H-WORK-1",
         "IH-NATIVE-INPUT-1",
         "IH-NATIVE-OUTCOME-1"
+      ]
+    },
+    "rust/engine/ironhorse-vm/src/property_index.rs": {
+      "baseline_blob": "f7da4911bd055bcf971c6238942d640e38444fe8",
+      "owner": "ironhorse-vm",
+      "requirements": [
+        "IH-U8H-SEM-1",
+        "IH-U8H-WORK-1"
+      ]
+    },
+    "rust/engine/ironhorse-vm/src/small_key.rs": {
+      "owner": "ironhorse-vm",
+      "requirements": [
+        "IH-U8H-SEM-1",
+        "IH-U8H-WORK-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/value.rs": {
