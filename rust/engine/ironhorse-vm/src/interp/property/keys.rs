@@ -805,8 +805,58 @@ impl Interp {
         self.admit_scratch::<u16>(count)?;
         // Admission cannot change interned identities. Resolve the same
         // forward-table position again without allocating before admission.
-        let units = self.symbol_names[usize::from(id) - 1].to_units();
-        let offset = self.chunks.alloc(&units_to_be16(&units));
+        let offset = self.key_name_string(id);
         Ok(Slot::of(Kind::String, Payload::String(offset)))
     }
+
+    /// Allocate the guest string chunk for the name of interned key `id`
+    /// (the empty string for an id with no name): its canonical CESU-8 (one
+    /// leading byte per UTF-16 code unit, a lone surrogate as its own
+    /// three-byte unit) walked once into big-endian UTF-16, the same bytes as
+    /// `units_to_be16(&name.to_units())`. A name of up to 128 code units goes
+    /// straight from the stack into the chunk, with no intermediate vector.
+    /// Meters nothing: each caller charges what XS charges.
+    pub(in crate::interp) fn key_name_string(&mut self, id: u16) -> crate::value::ChunkOffset {
+        let bytes = self
+            .symbol_names
+            .get(usize::from(id).wrapping_sub(1))
+            .map_or(&[][..], SymbolName::as_bytes);
+        let length = 2 * bytes.iter().filter(|b| **b & 0xc0 != 0x80).count();
+        let mut inline = [0u8; INLINE_KEY_NAME_BYTES];
+        let mut spilled = Vec::new();
+        let out: &mut [u8] = if length <= INLINE_KEY_NAME_BYTES {
+            &mut inline[..length]
+        } else {
+            if spilled.try_reserve_exact(length).is_err() {
+                crate::value::host_allocation_failed();
+            }
+            spilled.resize(length, 0);
+            &mut spilled
+        };
+        let mut read = 0;
+        for pair in out.chunks_exact_mut(2) {
+            let lead = bytes[read];
+            let (unit, width) = if lead < 0x80 {
+                (u16::from(lead), 1)
+            } else if lead < 0xe0 {
+                (
+                    (u16::from(lead & 31) << 6) | u16::from(bytes[read + 1] & 63),
+                    2,
+                )
+            } else {
+                (
+                    (u16::from(lead & 15) << 12)
+                        | (u16::from(bytes[read + 1] & 63) << 6)
+                        | u16::from(bytes[read + 2] & 63),
+                    3,
+                )
+            };
+            pair.copy_from_slice(&unit.to_be_bytes());
+            read += width;
+        }
+        self.chunks.alloc(out)
+    }
 }
+
+/// A key name of up to this many bytes of UTF-16 is built on the stack.
+const INLINE_KEY_NAME_BYTES: usize = 256;
