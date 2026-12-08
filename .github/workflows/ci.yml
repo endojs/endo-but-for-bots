@@ -1225,6 +1225,94 @@ jobs:
           --strict-skip-reasons
           --repeat 3 --expectations ironhorse-262/expectations/ironhorse.txt
           ../../packages/test262-runner/test262/test/ironhorse
+
+  # The language/ gate has its own job because `test-ironhorse-oracle` already
+  # spends about 24 of its 30 minutes before its last corpus gate. Same change
+  # filter as that job: it reads the same engine, oracle and corpus inputs.
+  # It needs no Node toolchain and no debug build, only the XS sources, the
+  # test262 corpus and the release runner `full-run.sh` builds.
+  test-ironhorse-language-gate:
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['test-ironhorse-oracle']) }}
+    name: test-ironhorse-language-gate
+
+    runs-on: ubuntu-latest
+    # Measured at 70d33ed48f on a 32-core host: the release build takes 41s
+    # (1m28s of CPU), and the 504 language/ batches take 4m48s at
+    # `--jobs 2` and 2m37s at `--jobs 4`, 7m47s of CPU either way. At up to
+    # 2.5 times slower per core on a 2-core runner, that is about 16
+    # minutes with checkout and vendoring; 30 leaves room for a cold cache.
+    timeout-minutes: 30
+
+    steps:
+      - name: Require successful change detection
+        if: needs.changes.result != 'success'
+        run: exit 1
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch XS oracle submodule
+        # Same retry as `test-ironhorse-oracle`: the release runner links the
+        # XS oracle, and `full-run.sh` requires `c/moddable` checked out
+        # cleanly at the recorded gitlink.
+        run: |
+          for i in 1 2 3; do
+            git submodule update --init --depth 1 c/moddable && break
+            sleep $((10 * i))
+          done
+          test -f c/moddable/xs/sources/xsAll.h
+
+      - name: Cache Cargo + release target
+        # Its own key: this job builds only the release `endot-ih` and
+        # `ironhorse-262-report`, which the oracle job's debug cache lacks.
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/engine/target
+          key: ${{ runner.os }}-ironhorse-language-gate-${{ hashFiles('rust/engine/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-ironhorse-language-gate-
+
+      - name: Vendor test262 at the pinned SHA
+        # The same shallow single-SHA fetch as `test-ironhorse-oracle`, from
+        # the same `TEST262_REVISION`. The shallow `.git` stays here:
+        # `full-run.sh` reads the corpus identity from it and refuses a
+        # `--test262-dir` that is not a clean git top-level. Outside
+        # `rust/engine/target`, so the corpus stays out of the cache.
+        run: |
+          set -euo pipefail
+          source rust/engine/ironhorse-262/TEST262_REVISION
+          dir="$GITHUB_WORKSPACE/test262-src"
+          mkdir -p "$dir"
+          git -C "$dir" init -q
+          git -C "$dir" remote add origin "$TEST262_REPO"
+          git -C "$dir" fetch --depth 1 -q origin "$TEST262_SHA"
+          git -C "$dir" checkout -q "$TEST262_SHA"
+
+      - name: Gate language/ against the committed whole-tree expectations
+        # The whole-tree shards are otherwise checked only by the nightly
+        # sweep, so a pull request could flip a passing row outside the two
+        # corpora `test-ironhorse-oracle` gates and merge green. `--subtree`
+        # with `--expectations-dir` gates only the batches under `language/`
+        # (subset mode), against the same shards the nightly sweep reads.
+        # `full-run.sh` builds its own release runner.
+        #
+        # One batch per core: each batch keeps one core busy and peaked at
+        # 82 MB resident in the measurement above, so the runner's memory
+        # does not bound it.
+        env:
+          RUST_MIN_STACK: '33554432'
+        run: >-
+          bash rust/engine/ironhorse-262/scripts/full-run.sh
+          --test262-dir "$GITHUB_WORKSPACE/test262-src"
+          --subtree language --jobs "$(nproc)" --case-timeout 60
+          --expectations-dir rust/engine/ironhorse-262/expectations/whole-tree
+          --output "$RUNNER_TEMP/language-gate"
   fuzz-ironhorse:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['fuzz-ironhorse']) }}
