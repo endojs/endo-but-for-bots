@@ -188,4 +188,15 @@ fn the_generated_corpus_is_fixed_and_reaches_the_vm() {
         "only {compiled} of {} generated programs compile",
         corpus.len()
     );
+    // `STEP_LIMIT` cuts off only mutations: every seed halts under it.
+    for seed in seeds {
+        let (bytecode, symbols) = ironhorse_compile::compile_atoms(seed).expect("a seed compiles");
+        let mut machine = ironhorse_vm::Interp::new();
+        machine.link_intrinsics(&ironhorse_vm::parse_symbols(&symbols));
+        let outcome = machine.run_bounded(&bytecode, STEP_LIMIT);
+        assert!(
+            !matches!(outcome.halt, ironhorse_vm::Halt::StepLimit(..)),
+            "{seed}"
+        );
+    }
 }
