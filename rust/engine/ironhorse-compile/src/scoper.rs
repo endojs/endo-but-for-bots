@@ -1658,7 +1658,7 @@ impl Scoper<'_> {
         // are the import node's, shared by every specifier (`specifier->from
         // = self->from`, `fxImportNodeHoist`).
         let from = child_str_units(node, 1).unwrap_or_default();
-        let with = matches!(child(node, 2), Some(Item::Node(_)));
+        let with = !matches!(child(node, 2), None | Some(Item::Null));
         let specs = match child(node, 0) {
             Some(Item::List(v)) if !v.is_empty() => v.clone(),
             _ => {
@@ -1713,7 +1713,7 @@ impl Scoper<'_> {
         // record links a fresh indirect binding to the source module.
         if let Some(from) = child_str_units(node, 1) {
             let scope = self.scope.unwrap();
-            let with = matches!(child(node, 2), Some(Item::Node(_)));
+            let with = !matches!(child(node, 2), None | Some(Item::Null));
             match child(node, 0) {
                 Some(Item::List(specs)) if !specs.is_empty() => {
                     for spec in specs.clone() {
