@@ -1226,9 +1226,10 @@ jobs:
           --repeat 3 --expectations ironhorse-262/expectations/ironhorse.txt
           ../../packages/test262-runner/test262/test/ironhorse
 
-  # The language/ gate has its own job because `test-ironhorse-oracle` already
-  # spends about 24 of its 30 minutes before its last corpus gate. Same change
-  # filter as that job: it reads the same engine, oracle and corpus inputs.
+  # The language/ and annexB/ gates have their own job because
+  # `test-ironhorse-oracle` already spends about 24 of its 30 minutes before
+  # its last corpus gate. The job keeps its original name. Same change filter
+  # as that job: it reads the same engine, oracle and corpus inputs.
   # It needs no Node toolchain and no debug build, only the XS sources, the
   # test262 corpus and the release runner `full-run.sh` builds.
   test-ironhorse-language-gate:
@@ -1313,6 +1314,22 @@ jobs:
           --subtree language --jobs "$(nproc)" --case-timeout 60
           --expectations-dir rust/engine/ironhorse-262/expectations/whole-tree
           --output "$RUNNER_TEMP/language-gate"
+
+      - name: Gate annexB/ against the committed whole-tree expectations
+        # The same subset gate for the 79 annexB/ batches, whose pass rows
+        # (legacy RegExp accessors, `getYear`, `escape`, `substr`, ...) were
+        # otherwise checked only by the nightly sweep. Measured at 7cadb1537c
+        # on a 32-core host at `--jobs 4`: 1,086 cases in about 6 seconds
+        # after the build the step above already did. Its own output
+        # directory keeps the two reports apart.
+        env:
+          RUST_MIN_STACK: '33554432'
+        run: >-
+          bash rust/engine/ironhorse-262/scripts/full-run.sh
+          --test262-dir "$GITHUB_WORKSPACE/test262-src"
+          --subtree annexB --jobs "$(nproc)" --case-timeout 60
+          --expectations-dir rust/engine/ironhorse-262/expectations/whole-tree
+          --output "$RUNNER_TEMP/annexb-gate"
   fuzz-ironhorse:
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || fromJSON(needs.changes.outputs.jobs)['fuzz-ironhorse']) }}
