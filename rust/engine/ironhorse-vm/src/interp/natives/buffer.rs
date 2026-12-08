@@ -1344,68 +1344,119 @@ impl Interp {
             });
         }
 
-        // Stable insertion sort keeps comparator calls sequenced and fallible
-        // without laundering guest exceptions through a Rust comparator.
-        for index in 1..values.len() {
-            let value = values[index];
-            let mut destination = index;
-            while destination > 0 {
-                let previous = values[destination - 1];
-                let ordering = if custom {
+        if custom {
+            // Stable insertion sort keeps comparator calls sequenced and fallible
+            // without laundering guest exceptions through a Rust comparator.
+            for index in 1..values.len() {
+                let value = values[index];
+                let mut destination = index;
+                while destination > 0 {
+                    let previous = values[destination - 1];
                     let result =
                         self.run_callback(code, compare, Slot::undefined(), &[value, previous])?;
                     let number = self.to_number_f64(code, result)?;
-                    if number < 0.0 {
+                    let ordering = if number < 0.0 {
                         std::cmp::Ordering::Less
                     } else if number > 0.0 {
                         std::cmp::Ordering::Greater
                     } else {
                         std::cmp::Ordering::Equal
-                    }
-                } else if typed_array.kind <= 1 {
-                    let (Payload::BigInt(left), Payload::BigInt(right)) =
-                        (value.value, previous.value)
-                    else {
-                        unreachable!("BigInt TypedArray sort values")
                     };
-                    let (left_negative, left_magnitude) = self.read_bigint(left);
-                    let (right_negative, right_magnitude) = self.read_bigint(right);
-                    bi_cmp(
-                        left_negative,
-                        &left_magnitude,
-                        right_negative,
-                        &right_magnitude,
-                    )
-                } else {
-                    let left = numeric_of(&value).unwrap_or(f64::NAN);
-                    let right = numeric_of(&previous).unwrap_or(f64::NAN);
-                    if left.is_nan() {
-                        if right.is_nan() {
-                            std::cmp::Ordering::Equal
-                        } else {
-                            std::cmp::Ordering::Greater
-                        }
-                    } else if right.is_nan() {
-                        std::cmp::Ordering::Less
-                    } else if left == 0.0 && right == 0.0 {
-                        right.is_sign_negative().cmp(&left.is_sign_negative())
-                    } else {
-                        left.partial_cmp(&right)
-                            .unwrap_or(std::cmp::Ordering::Equal)
+                    if ordering != std::cmp::Ordering::Less {
+                        break;
                     }
-                };
-                if ordering != std::cmp::Ordering::Less {
-                    break;
+                    values[destination] = previous;
+                    destination -= 1;
                 }
-                values[destination] = previous;
-                destination -= 1;
+                values[destination] = value;
             }
-            values[destination] = value;
+        } else {
+            // The default orders compare in Rust and charge nothing per
+            // comparison, inside one native call that dispatches no opcodes, so
+            // a quadratic sort here would spin unmetered: merge instead.
+            let scratch = self.reserve_scratch(values.len())?;
+            values = self.typed_array_default_merge_sort(typed_array.kind, values, scratch);
         }
         for (index, value) in values.into_iter().enumerate() {
             self.typed_array_element_set(code, typed_array, index as u32, value)?;
         }
         Ok(this)
+    }
+
+    /// The default `%TypedArray%` order: numeric with -0 before +0 and NaN
+    /// last, or BigInt by value (views of kind 0 and 1).
+    fn typed_array_default_order(&self, kind: u8, left: Slot, right: Slot) -> std::cmp::Ordering {
+        if kind <= 1 {
+            let (Payload::BigInt(left), Payload::BigInt(right)) = (left.value, right.value) else {
+                unreachable!("BigInt TypedArray sort values")
+            };
+            let (left_negative, left_magnitude) = self.read_bigint(left);
+            let (right_negative, right_magnitude) = self.read_bigint(right);
+            return bi_cmp(
+                left_negative,
+                &left_magnitude,
+                right_negative,
+                &right_magnitude,
+            );
+        }
+        let left = numeric_of(&left).unwrap_or(f64::NAN);
+        let right = numeric_of(&right).unwrap_or(f64::NAN);
+        if left.is_nan() {
+            if right.is_nan() {
+                std::cmp::Ordering::Equal
+            } else {
+                std::cmp::Ordering::Greater
+            }
+        } else if right.is_nan() {
+            std::cmp::Ordering::Less
+        } else if left == 0.0 && right == 0.0 {
+            right.is_sign_negative().cmp(&left.is_sign_negative())
+        } else {
+            left.partial_cmp(&right)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        }
+    }
+
+    /// Stable bottom-up merge sort under the default order, in `O(n log n)`
+    /// comparisons. `scratch` is an admitted buffer with room for every value.
+    fn typed_array_default_merge_sort(
+        &self,
+        kind: u8,
+        mut values: Vec<Slot>,
+        mut scratch: Vec<Slot>,
+    ) -> Vec<Slot> {
+        let length = values.len();
+        scratch.extend_from_slice(&values);
+        let mut width = 1usize;
+        while width < length {
+            let mut start = 0usize;
+            while start < length {
+                let middle = start.saturating_add(width).min(length);
+                let end = middle.saturating_add(width).min(length);
+                let (mut left, mut right, mut out) = (start, middle, start);
+                while left < middle && right < end {
+                    // Taking the left value unless the right one is strictly
+                    // less keeps equal values in their original order.
+                    if self.typed_array_default_order(kind, values[right], values[left])
+                        == std::cmp::Ordering::Less
+                    {
+                        scratch[out] = values[right];
+                        right += 1;
+                    } else {
+                        scratch[out] = values[left];
+                        left += 1;
+                    }
+                    out += 1;
+                }
+                scratch[out..out + (middle - left)].copy_from_slice(&values[left..middle]);
+                out += middle - left;
+                scratch[out..out + (end - right)].copy_from_slice(&values[right..end]);
+                start = end;
+            }
+            std::mem::swap(&mut values, &mut scratch);
+            width = width.saturating_mul(2);
+        }
+        values
     }
 
     /// `TypedArrayCreateSameType(exemplar, « length »)`: construct the
