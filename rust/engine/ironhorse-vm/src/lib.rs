@@ -69,6 +69,7 @@ pub mod module;
 pub mod opcode;
 mod property_index;
 pub mod sha256;
+mod small_key;
 #[doc(hidden)]
 pub mod source_scan;
 pub mod symbols;
