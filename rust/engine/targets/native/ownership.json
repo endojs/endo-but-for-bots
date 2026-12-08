@@ -21,7 +21,6 @@
     "rust/engine/ironhorse-262/src/test262.rs": "495112664b0255f1c67bb87c755cdd34fd57410b",
     "rust/engine/ironhorse-compile/Cargo.toml": "001db813b5380178a8d318719913800306badcb5",
     "rust/engine/ironhorse-compile/src/ast.rs": "1f965d03f94b33237bff3723ccec63758808ea14",
-    "rust/engine/ironhorse-compile/src/coder.rs": "8fb7a88ebdcd0ec238625167d24122da0f323c4f",
     "rust/engine/ironhorse-compile/src/coder/declaration_invariants.rs": "c7c7e088583ea01aef1fd7a36c266d4dffc45c3e",
     "rust/engine/ironhorse-compile/src/coder/node_identity_tests.rs": "e92ce33fde87be4b49e528a2eaa2a3a41f63ffac",
     "rust/engine/ironhorse-compile/src/coder/scope_receipt_invariants.rs": "41854295d21c0b51afc0af80e3713c879bb02239",
@@ -76,7 +75,6 @@
     "rust/engine/ironhorse-snapshot/src/stream.rs": "c3fe01fa019786e14875e883d33d20f030ff8bad",
     "rust/engine/ironhorse-snapshot/src/test_dir.rs": "c2c2816ca7c93f8a6030f670c0866d47ed307e86",
     "rust/engine/ironhorse-text/Cargo.toml": "a736a595b81668775aa28bea71ab492e4fd599b0",
-    "rust/engine/ironhorse-text/src/lib.rs": "7ddb036acd2f17ce26b2d3376b20b378449b64f9",
     "rust/engine/ironhorse-unicode/Cargo.toml": "9f2008f5c3343881238ec23a48d8bc06aa915f65",
     "rust/engine/ironhorse-unicode/src/lib.rs": "203c67934e37adea085dd1300b942d740093d5e6",
     "rust/engine/ironhorse-vm/src/bulk.rs": "f6d43e341d5bb5c4439b8561b982cc29507ced6e",
@@ -193,6 +191,13 @@
       "owner": "ironhorse-262",
       "requirements": [
         "IH-U8H-WORK-1"
+      ]
+    },
+    "rust/engine/ironhorse-compile/src/coder.rs": {
+      "baseline_blob": "8fb7a88ebdcd0ec238625167d24122da0f323c4f",
+      "owner": "ironhorse-compile",
+      "requirements": [
+        "IH-NATIVE-INPUT-1"
       ]
     },
     "rust/engine/ironhorse-meter/Cargo.toml": {
@@ -317,6 +322,13 @@
       "owner": "ironhorse-snapshot",
       "requirements": [
         "IH-U8H-RESUME-1"
+      ]
+    },
+    "rust/engine/ironhorse-text/src/lib.rs": {
+      "baseline_blob": "7ddb036acd2f17ce26b2d3376b20b378449b64f9",
+      "owner": "ironhorse-text",
+      "requirements": [
+        "IH-U8H-WORK-1"
       ]
     },
     "rust/engine/ironhorse-vm/Cargo.toml": {
