@@ -36,8 +36,11 @@
 #                      The batch watchdog remains an independent outer bound.
 #   --no-fetch         do not clone; require --test262-dir.
 #   --expectations-dir DIR  gate every batch against committed shards + manifest.
+#                          With --subtree, the discovered batches must be a
+#                          subset of the manifest, each with its shard.
 #   --update-expectations-dir DIR  generate shards in a new output directory;
 #                          write its manifest only after a complete sweep.
+#                          Refused with --subtree: a baseline is whole-tree.
 #
 # NOTE: an indicative run at 14f26d0a6 on a 32-vCPU host with jobs=16 and the
 # XS oracle enabled took 16m30s; later watchdog/quarantine changes and slower runners
@@ -116,6 +119,15 @@ if [ -n "$expectations_dir" ] && [ -n "$update_expectations_dir" ]; then
 fi
 if [ -n "$expectations_dir" ] && [ ! -f "$expectations_dir/manifest.txt" ]; then
   echo "full-run: expectation directory needs a committed manifest.txt" >&2; exit 2
+fi
+if [ -n "$update_expectations_dir" ] && [ -n "$subtree" ]; then
+  echo "full-run: a subtree sweep cannot generate expectation shards; generate the whole tree" >&2; exit 2
+fi
+# A subtree gated against the whole-tree shards checks only the batches it
+# discovers; the manifest still lists the rest, for the whole-tree gate.
+expectations_mode=""
+if [ -n "$expectations_dir" ]; then
+  expectations_mode="whole"; [ -n "$subtree" ] && expectations_mode="subset"
 fi
 if [ -n "$update_expectations_dir" ]; then
   if [ -f "$update_expectations_dir/manifest.txt" ]; then
@@ -240,6 +252,7 @@ oracle_flag=""; [ "$oracle" = "off" ] && oracle_flag="--no-oracle"
 ses_mode="none"
 scope="whole-corpus"; [ -n "$subtree" ] && scope="subtree=$subtree"
 config="oracle=$oracle max-cases-per-batch=$batch_size jobs=$jobs case-timeout=$case_timeout subtree=${subtree:-<all>}"
+[ -n "$expectations_mode" ] && config="$config expectations=$expectations_mode"
 command_line="full-run.sh --subtree ${subtree:-<all>} --jobs $jobs --oracle $oracle --case-timeout $case_timeout"
 
 # The run identity every batch is stamped with: the fingerprint of the
@@ -269,7 +282,7 @@ if ! "$report_binary" discover "${discover_arguments[@]}" > "$discovery_file"; t
   echo "full-run: batch discovery failed" >&2; exit 2
 fi
 if [ -n "$expectations_dir" ]; then
-  validate_expectation_shards "$expectations_dir" "$discovery_file" "$report_binary" || exit 2
+  validate_expectation_shards "$expectations_dir" "$discovery_file" "$report_binary" "$expectations_mode" || exit 2
 fi
 if ! "$report_binary" plan --results "$results" --run-id "$run_id" "${discover_arguments[@]}" > "$pending_file"; then
   echo "full-run: resume planning failed" >&2; exit 2
@@ -442,7 +455,11 @@ while IFS= read -r batch; do
   [ -n "$batch" ] && remaining=$((remaining + 1))
 done < "$pending_file"
 if [ "$remaining" -ne 0 ]; then
-  echo "full-run: incomplete sweep: $remaining batch(es) remain pending; re-run to resume" >&2
+  if [ "$expectations_mode" = subset ]; then
+    echo "full-run: incomplete sweep: $remaining batch(es) of subtree $subtree remain pending (gated against a subset of the expectation manifest); re-run to resume" >&2
+  else
+    echo "full-run: incomplete sweep: $remaining batch(es) remain pending; re-run to resume" >&2
+  fi
   exit 1
 fi
 
@@ -499,7 +516,7 @@ if [ -n "$update_expectations_dir" ]; then
 fi
 if [ -n "$expectations_dir" ]; then
   if [ "$completion" != "complete" ] || find "$ratchets" -type f -print -quit | grep -q .; then
-    echo "full-run: expectation gate failed; inspect per-batch logs and ratchets" >&2; exit 1
+    echo "full-run: expectation gate ($expectations_mode) failed; inspect per-batch logs and ratchets" >&2; exit 1
   fi
 fi
 
