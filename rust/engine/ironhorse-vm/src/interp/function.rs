@@ -1039,7 +1039,19 @@ impl Interp {
             },
         }
         let name_chunk = self.chunks.alloc(&units_to_be16(&units));
-        let name = SymbolName::from_units(&units).to_string();
+        // Decode the units straight into the name, writing a lone surrogate
+        // as `\uXXXX` exactly as `SymbolName`'s `Display` does, rather than
+        // re-encoding them as CESU-8 and formatting that one char at a time.
+        let mut name = String::with_capacity(units.len());
+        for c in char::decode_utf16(units.iter().copied()) {
+            match c {
+                Ok(c) => name.push(c),
+                Err(e) => {
+                    use std::fmt::Write as _;
+                    let _ = write!(name, "\\u{:04x}", e.unpaired_surrogate());
+                }
+            }
+        }
         self.functions.update(&f, |info| {
             info.name = name;
             info.name_chunk = name_chunk;
