@@ -80,7 +80,6 @@
     "rust/engine/ironhorse-unicode/Cargo.toml": "9f2008f5c3343881238ec23a48d8bc06aa915f65",
     "rust/engine/ironhorse-unicode/src/lib.rs": "203c67934e37adea085dd1300b942d740093d5e6",
     "rust/engine/ironhorse-vm/src/bulk.rs": "f6d43e341d5bb5c4439b8561b982cc29507ced6e",
-    "rust/engine/ironhorse-vm/src/cost.rs": "4540ae423059b63418603d1d5fd4ce630a0ff795",
     "rust/engine/ironhorse-vm/src/default_keys.rs": "05fad70059cfe15145806ed587159386a413a369",
     "rust/engine/ironhorse-vm/src/diagnostics.rs": "d3858dcac58915328e8ba98c6660a52fedab0221",
     "rust/engine/ironhorse-vm/src/gc.rs": "6012b2d7373aff758a6cfbd0b2f69afe7f6e2b61",
@@ -334,6 +333,14 @@
       "requirements": [
         "IH-NATIVE-INPUT-1",
         "IH-NATIVE-OUTCOME-1"
+      ]
+    },
+    "rust/engine/ironhorse-vm/src/cost.rs": {
+      "baseline_blob": "4540ae423059b63418603d1d5fd4ce630a0ff795",
+      "owner": "ironhorse-meter",
+      "requirements": [
+        "IH-U8H-WORK-1",
+        "IH-NATIVE-INPUT-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/halt_labels.rs": {
