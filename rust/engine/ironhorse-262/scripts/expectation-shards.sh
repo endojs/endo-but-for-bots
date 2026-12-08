@@ -8,15 +8,44 @@ expectation_shard_name() {
   printf '%s/%s.txt\n' "$1" "${filename%.json}"
 }
 
-# Bind a committed shard directory to exactly the discovered batch plan. Checking
-# only the files a worker happens to open would miss deleted or added batches.
+# Bind a committed shard directory to the discovered batch plan. Checking only
+# the files a worker happens to open would miss deleted or added batches.
+#
+# The mode is `whole` (the default) or `subset`. A whole-tree run must
+# discover exactly the manifest, and the directory must hold exactly its
+# shards. A subtree run gated against the whole-tree directory (`subset`)
+# must discover only batches the manifest lists, each with its shard; the
+# batches it does not discover are the nightly sweep's to check.
 validate_expectation_shards() {
-  local directory="$1" discovery="$2" report_tool="$3"
+  local directory="$1" discovery="$2" report_tool="$3" mode="${4:-whole}"
   local expected actual batch shard file result=0
-  if ! cmp -s "$directory/manifest.txt" "$discovery"; then
-    echo "expectations: batch manifest differs from discovery (missing, new, or reordered batches)" >&2
-    return 1
-  fi
+  case "$mode" in
+    whole)
+      if ! cmp -s "$directory/manifest.txt" "$discovery"; then
+        echo "expectations: batch manifest differs from discovery (missing, new, or reordered batches)" >&2
+        return 1
+      fi
+      ;;
+    subset)
+      while IFS= read -r batch; do
+        [ -n "$batch" ] || continue
+        if ! grep -Fxq -- "$batch" "$directory/manifest.txt"; then
+          echo "expectations: discovered batch $batch is not in the manifest" >&2
+          result=1
+        fi
+        shard=$(expectation_shard_name "$directory" "$batch" "$report_tool") || return 1
+        if [ ! -f "$shard" ]; then
+          echo "expectations: missing shard $shard" >&2
+          result=1
+        fi
+      done < "$discovery"
+      return "$result"
+      ;;
+    *)
+      echo "expectations: unknown validation mode $mode (whole or subset)" >&2
+      return 1
+      ;;
+  esac
   expected=$(mktemp) || return 1
   actual=$(mktemp) || { rm -f "$expected"; return 1; }
   printf '%s\n' manifest.txt > "$expected"
