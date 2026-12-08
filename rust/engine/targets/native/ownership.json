@@ -163,7 +163,6 @@
     "rust/engine/ironhorse-vm/src/snapshot_api.rs": "62561fa634660aa4e66d9b4a1133d857879b6d34",
     "rust/engine/ironhorse-vm/src/snapshot_dirty.rs": "9915a4b6bfd13655642eab6178169a3553427449",
     "rust/engine/ironhorse-vm/src/source_scan.rs": "75521b2704d04bc48b29531e4575a82cbaecd9fc",
-    "rust/engine/ironhorse-vm/src/symbols.rs": "7d476353da487bc47b3fb6da792e7b498b59da20",
     "rust/engine/rust-toolchain.toml": "46f8923c8ce8cfb18cab5f564e5a4ac0b56ab8d6",
     "rust/engine/xs-oracle/Cargo.toml": "9144fb6bfb35dfdde666897a4c935dd78e1fd6be",
     "rust/engine/xs-oracle/build.rs": "3cd74514f1e55849218bb1739099589a472bc353",
@@ -584,6 +583,14 @@
         "IH-U8H-WORK-1",
         "IH-NATIVE-INPUT-1",
         "IH-NATIVE-OUTCOME-1"
+      ]
+    },
+    "rust/engine/ironhorse-vm/src/symbols.rs": {
+      "baseline_blob": "7d476353da487bc47b3fb6da792e7b498b59da20",
+      "owner": "ironhorse-vm",
+      "requirements": [
+        "IH-U8H-SEM-1",
+        "IH-U8H-WORK-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/value.rs": {
