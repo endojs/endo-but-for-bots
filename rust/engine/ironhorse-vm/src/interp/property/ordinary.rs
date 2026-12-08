@@ -225,9 +225,7 @@ impl Interp {
         // write does, rather than creating a second, shadowing storage.
         if self.find_property(inst, id).is_none() {
             if let Some(index) = self
-                .scalar_key_text(id)
-                .as_deref()
-                .and_then(string_to_index)
+                .key_id_index(id)
                 .filter(|_| self.indexes_by_index(inst) || self.index_props.contains_key(&inst))
             {
                 if let Some(accepted) = self.index_prop_define(inst, index, descriptor) {
@@ -1073,11 +1071,7 @@ impl Interp {
         }
         let deleted_index_limit = self
             .is_ordinary_object(inst)
-            .then(|| {
-                self.scalar_key_text(id)
-                    .as_deref()
-                    .and_then(string_to_index)
-            })
+            .then(|| self.key_id_index(id))
             .flatten()
             .map(|index| index.saturating_add(1));
         let mut prev = inst;
