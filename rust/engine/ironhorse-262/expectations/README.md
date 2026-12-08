@@ -46,6 +46,14 @@ The baseline digest participates in resume identity, so editing a list forces it
 observations to be checked again.
 A quarantined or interrupted worker cannot produce a successful expectation run.
 
+The `test-ironhorse-language-gate` pull-request job gates every batch under
+`language/` against these lists, with `full-run.sh --subtree language`.
+A subtree run is checked in subset mode: each batch it discovers must be in
+`manifest.txt` and have its list, while the batches outside the subtree are left
+to the nightly whole-tree run.
+A change that flips a `language/` row therefore fails on its pull request,
+until its list is regenerated from a complete whole-tree sweep.
+
 Generate replacement whole-tree lists into a new directory, retaining the output
 until every batch has completed:
 
