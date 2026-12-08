@@ -102,9 +102,16 @@ fn admitted_scalar_run(vm: &mut Interp, units: usize) -> Result<String, Step> {
     Ok(run)
 }
 
-/// Apply the locale tailoring required by the frozen Intl profile before the
+/// Apply the locale tailoring of Unicode `SpecialCasing.txt` before the
 /// Unicode whole-string conversion. Turkish and Azeri specialize dotted and
-/// dotless I; every other supported or fallback locale uses default casing.
+/// dotless I; Lithuanian keeps the dot of i and j under further accents
+/// above. Every other supported or fallback locale uses default casing. The
+/// language is the first subtag only.
+///
+/// The conditions (`Before_Dot`, `After_I`, `More_Above`,
+/// `After_Soft_Dotted`) look across intervening combining marks: a scan
+/// passes any mark whose canonical combining class is neither 0 nor 230 and
+/// stops at the first character that is. A lone surrogate stops a scan.
 pub(super) fn unicode_locale_case_convert_utf16(
     vm: &mut Interp,
     units: &[u16],
@@ -112,34 +119,202 @@ pub(super) fn unicode_locale_case_convert_utf16(
     locale: &str,
 ) -> Result<Vec<u16>, Step> {
     let language = locale.split('-').next().unwrap_or(locale);
-    if !matches!(language, "tr" | "az") {
-        return unicode_case_convert_utf16(vm, units, upper);
-    }
-    let mut tailored = vm.reserve_scratch(units.len())?;
+    let lithuanian = match language {
+        "tr" | "az" => false,
+        "lt" => true,
+        _ => return unicode_case_convert_utf16(vm, units, upper),
+    };
+    // A Lithuanian lowercase mapping turns one unit into up to three
+    // (`Ì` becomes `i`, U+0307, U+0300); the Turkic ones never grow.
+    let expansion = if lithuanian { 3 } else { 1 };
+    let mut tailored = vm.reserve_scratch(
+        units
+            .len()
+            .checked_mul(expansion)
+            .ok_or(Step::Host(Halt::HeapExhausted))?,
+    )?;
     let mut index = 0;
     while index < units.len() {
-        let unit = units[index];
-        if upper {
-            tailored.push(match unit {
+        let (code_point, length) = code_point_at(units, index);
+        let after = index + length;
+        if lithuanian {
+            if upper {
+                // Remove DOT ABOVE after a soft-dotted letter.
+                if !(code_point == 0x0307 && after_soft_dotted(units, index)) {
+                    tailored.extend_from_slice(&units[index..after]);
+                }
+            } else {
+                match code_point {
+                    0x0049 | 0x004A | 0x012E if more_above(units, after) => {
+                        tailored.push(match code_point {
+                            0x0049 => 0x0069,
+                            0x004A => 0x006A,
+                            _ => 0x012F,
+                        });
+                        tailored.push(0x0307);
+                    }
+                    0x00CC => tailored.extend_from_slice(&[0x0069, 0x0307, 0x0300]),
+                    0x00CD => tailored.extend_from_slice(&[0x0069, 0x0307, 0x0301]),
+                    0x0128 => tailored.extend_from_slice(&[0x0069, 0x0307, 0x0303]),
+                    _ => tailored.extend_from_slice(&units[index..after]),
+                }
+            }
+        } else if upper {
+            tailored.push(match code_point {
                 0x0069 => 0x0130,
                 0x0131 => 0x0049,
-                _ => unit,
+                _ => units[index],
             });
-        } else if unit == 0x0130 {
-            tailored.push(0x0069);
-        } else if unit == 0x0049 {
-            if units.get(index + 1) == Some(&0x0307) {
-                tailored.push(0x0069);
-                index += 1;
-            } else {
-                tailored.push(0x0131);
+            if length == 2 {
+                tailored.push(units[index + 1]);
             }
         } else {
-            tailored.push(unit);
+            match code_point {
+                0x0130 => tailored.push(0x0069),
+                // Default lowercasing maps the I before a dot to i.
+                0x0049 if !before_dot(units, after) => tailored.push(0x0131),
+                // Remove DOT ABOVE after I.
+                0x0307 if after_i(units, index) => {}
+                _ => tailored.extend_from_slice(&units[index..after]),
+            }
         }
-        index += 1;
+        index = after;
     }
     unicode_case_convert_utf16(vm, &tailored, upper)
+}
+
+/// The code point that starts at `index` and its length in code units. A lone
+/// surrogate is its own code point.
+fn code_point_at(units: &[u16], index: usize) -> (u32, usize) {
+    let unit = units[index];
+    if (0xD800..0xDC00).contains(&unit) {
+        if let Some(&trail) = units.get(index + 1) {
+            if (0xDC00..0xE000).contains(&trail) {
+                let code_point =
+                    0x10000 + ((u32::from(unit) - 0xD800) << 10) + (u32::from(trail) - 0xDC00);
+                return (code_point, 2);
+            }
+        }
+    }
+    (u32::from(unit), 1)
+}
+
+/// The code point that ends just before `end` and its length in code units.
+fn code_point_before(units: &[u16], end: usize) -> (u32, usize) {
+    let unit = units[end - 1];
+    if (0xDC00..0xE000).contains(&unit) && end >= 2 {
+        let lead = units[end - 2];
+        if (0xD800..0xDC00).contains(&lead) {
+            return code_point_at(units, end - 2);
+        }
+    }
+    (u32::from(unit), 1)
+}
+
+/// The canonical combining class of a code point; 0 for a lone surrogate.
+fn combining_class(code_point: u32) -> u8 {
+    if (0xD800..0xE000).contains(&code_point) {
+        return 0;
+    }
+    icu_normalizer::properties::CanonicalCombiningClassMap::new().get32_u8(code_point)
+}
+
+/// The first code point at or after `start` whose combining class is 0 or
+/// 230 (Above), with that class; `None` when the string ends first.
+fn next_stop(units: &[u16], start: usize) -> Option<(u32, u8)> {
+    let mut index = start;
+    while index < units.len() {
+        let (code_point, length) = code_point_at(units, index);
+        let class = combining_class(code_point);
+        if class == 0 || class == 230 {
+            return Some((code_point, class));
+        }
+        index += length;
+    }
+    None
+}
+
+/// The last code point before `end` whose combining class is 0 or 230;
+/// `None` when the string starts first.
+fn previous_stop(units: &[u16], end: usize) -> Option<u32> {
+    let mut index = end;
+    while index > 0 {
+        let (code_point, length) = code_point_before(units, index);
+        let class = combining_class(code_point);
+        if class == 0 || class == 230 {
+            return Some(code_point);
+        }
+        index -= length;
+    }
+    None
+}
+
+/// `Before_Dot`: U+0307 follows, with no class 0 or 230 character between.
+fn before_dot(units: &[u16], after: usize) -> bool {
+    next_stop(units, after).is_some_and(|(code_point, _)| code_point == 0x0307)
+}
+
+/// `More_Above`: a class 230 character follows, with no class 0 or 230
+/// character between.
+fn more_above(units: &[u16], after: usize) -> bool {
+    next_stop(units, after).is_some_and(|(_, class)| class == 230)
+}
+
+/// `After_I`: the last preceding base character is I, with no class 0 or
+/// 230 character between.
+fn after_i(units: &[u16], index: usize) -> bool {
+    previous_stop(units, index) == Some(0x0049)
+}
+
+/// `After_Soft_Dotted`: a soft-dotted character precedes, with no class 0 or
+/// 230 character between.
+fn after_soft_dotted(units: &[u16], index: usize) -> bool {
+    previous_stop(units, index).is_some_and(is_soft_dotted)
+}
+
+/// The `Soft_Dotted` property, from Unicode 16.0.0 `PropList.txt` (the
+/// version of Rust's own case tables; the list is the same in 17.0.0).
+const SOFT_DOTTED: &[(u32, u32)] = &[
+    (0x0069, 0x006A),
+    (0x012F, 0x012F),
+    (0x0249, 0x0249),
+    (0x0268, 0x0268),
+    (0x029D, 0x029D),
+    (0x02B2, 0x02B2),
+    (0x03F3, 0x03F3),
+    (0x0456, 0x0456),
+    (0x0458, 0x0458),
+    (0x1D62, 0x1D62),
+    (0x1D96, 0x1D96),
+    (0x1DA4, 0x1DA4),
+    (0x1DA8, 0x1DA8),
+    (0x1E2D, 0x1E2D),
+    (0x1ECB, 0x1ECB),
+    (0x2071, 0x2071),
+    (0x2148, 0x2149),
+    (0x2C7C, 0x2C7C),
+    (0x1D422, 0x1D423),
+    (0x1D456, 0x1D457),
+    (0x1D48A, 0x1D48B),
+    (0x1D4BE, 0x1D4BF),
+    (0x1D4F2, 0x1D4F3),
+    (0x1D526, 0x1D527),
+    (0x1D55A, 0x1D55B),
+    (0x1D58E, 0x1D58F),
+    (0x1D5C2, 0x1D5C3),
+    (0x1D5F6, 0x1D5F7),
+    (0x1D62A, 0x1D62B),
+    (0x1D65E, 0x1D65F),
+    (0x1D692, 0x1D693),
+    (0x1DF1A, 0x1DF1A),
+    (0x1E04C, 0x1E04D),
+    (0x1E068, 0x1E068),
+];
+
+fn is_soft_dotted(code_point: u32) -> bool {
+    SOFT_DOTTED
+        .iter()
+        .any(|&(first, last)| (first..=last).contains(&code_point))
 }
 
 #[derive(Clone, Copy)]
@@ -367,5 +542,134 @@ mod cesu8_decoder {
             cesu8_to_units(&[0xF0, 0x9F, 0x98, 0x80, 0xED, 0xA0, 0x80]),
             vec![0xD83D, 0xDE00, 0xD800]
         );
+    }
+}
+
+#[cfg(test)]
+mod locale_casing {
+    use super::{unicode_case_convert_utf16, unicode_locale_case_convert_utf16};
+    use crate::interp::Interp;
+
+    fn convert(units: &[u16], upper: bool, locale: &str) -> Vec<u16> {
+        let mut vm = Interp::new();
+        match unicode_locale_case_convert_utf16(&mut vm, units, upper, locale) {
+            Ok(converted) => converted,
+            Err(_) => panic!("locale case conversion of {units:04X?} halted"),
+        }
+    }
+
+    fn lower(units: &[u16], locale: &str) -> Vec<u16> {
+        convert(units, false, locale)
+    }
+
+    fn upper(units: &[u16], locale: &str) -> Vec<u16> {
+        convert(units, true, locale)
+    }
+
+    /// `Before_Dot` and `After_I` pass a mark of class 220 (DOT BELOW): the
+    /// I keeps its dot, which is the U+0307 after the mark, removed.
+    #[test]
+    fn turkish_i_before_a_dot_past_a_class_220_mark_is_dotted() {
+        assert_eq!(lower(&[0x0049, 0x0323, 0x0307], "tr"), [0x0069, 0x0323]);
+        assert_eq!(lower(&[0x0049, 0x0323, 0x0307], "az"), [0x0069, 0x0323]);
+    }
+
+    /// A class 230 mark ends the scan: the dot is not the I's.
+    #[test]
+    fn turkish_i_before_a_class_230_mark_is_dotless() {
+        assert_eq!(
+            lower(&[0x0049, 0x0300, 0x0307], "tr"),
+            [0x0131, 0x0300, 0x0307]
+        );
+    }
+
+    #[test]
+    fn turkish_dotted_capital_i_lowercases_to_i() {
+        assert_eq!(lower(&[0x0049, 0x0307], "tr"), [0x0069]);
+        assert_eq!(lower(&[0x0130], "tr"), [0x0069]);
+        assert_eq!(lower(&[0x0049], "tr-TR"), [0x0131]);
+    }
+
+    #[test]
+    fn azeri_i_uppercases_to_dotted_capital_i() {
+        assert_eq!(upper(&[0x0069], "az"), [0x0130]);
+        assert_eq!(upper(&[0x0131], "az"), [0x0049]);
+    }
+
+    /// `More_Above` for I, J and I WITH OGONEK; the accented capitals always
+    /// gain the dot.
+    #[test]
+    fn lithuanian_i_and_j_keep_their_dot_under_more_accents_above() {
+        assert_eq!(lower(&[0x0049, 0x0300], "lt"), [0x0069, 0x0307, 0x0300]);
+        assert_eq!(lower(&[0x004A, 0x0300], "lt"), [0x006A, 0x0307, 0x0300]);
+        assert_eq!(lower(&[0x012E, 0x0300], "lt"), [0x012F, 0x0307, 0x0300]);
+        assert_eq!(
+            lower(&[0x0049, 0x0325, 0x0300], "lt"),
+            [0x0069, 0x0307, 0x0325, 0x0300]
+        );
+        // An astral class 230 mark (MUSICAL SYMBOL COMBINING DOIT).
+        assert_eq!(
+            lower(&[0x004A, 0xD834, 0xDD85], "lt-LT"),
+            [0x006A, 0x0307, 0xD834, 0xDD85]
+        );
+        assert_eq!(lower(&[0x00CC], "lt"), [0x0069, 0x0307, 0x0300]);
+        assert_eq!(lower(&[0x00CD], "lt"), [0x0069, 0x0307, 0x0301]);
+        assert_eq!(lower(&[0x0128], "lt"), [0x0069, 0x0307, 0x0303]);
+    }
+
+    /// Without a mark above, or past a class 0 character, I and J lowercase
+    /// by default.
+    #[test]
+    fn lithuanian_i_without_more_above_lowercases_by_default() {
+        assert_eq!(lower(&[0x0049, 0x0325], "lt"), [0x0069, 0x0325]);
+        assert_eq!(
+            lower(&[0x004A, 0x0041, 0x0300], "lt"),
+            [0x006A, 0x0061, 0x0300]
+        );
+        // A lone surrogate ends the scan.
+        assert_eq!(
+            lower(&[0x0049, 0xD834, 0x0300], "lt"),
+            [0x0069, 0xD834, 0x0300]
+        );
+    }
+
+    /// `After_Soft_Dotted`, directly and past a class 220 mark.
+    #[test]
+    fn lithuanian_uppercase_drops_the_dot_after_a_soft_dotted_letter() {
+        assert_eq!(upper(&[0x0069, 0x0307], "lt"), [0x0049]);
+        assert_eq!(upper(&[0x0069, 0x0323, 0x0307], "lt"), [0x0049, 0x0323]);
+        assert_eq!(upper(&[0x012F, 0x0307], "lt"), [0x012E]);
+        // MATHEMATICAL BOLD SMALL I has no uppercase.
+        assert_eq!(upper(&[0xD835, 0xDC22, 0x0307], "lt"), [0xD835, 0xDC22]);
+        // A capital I is not soft-dotted, and a class 230 mark ends the scan.
+        assert_eq!(upper(&[0x0049, 0x0307], "lt"), [0x0049, 0x0307]);
+        assert_eq!(
+            upper(&[0x0069, 0x0300, 0x0307], "lt"),
+            [0x0049, 0x0300, 0x0307]
+        );
+    }
+
+    /// Lithuanian does not inherit the Turkic rules, nor they its.
+    #[test]
+    fn the_tailorings_do_not_cross_languages() {
+        assert_eq!(upper(&[0x0069], "lt"), [0x0049]);
+        assert_eq!(lower(&[0x0049], "lt"), [0x0069]);
+        assert_eq!(lower(&[0x0049, 0x0300], "tr"), [0x0131, 0x0300]);
+        assert_eq!(upper(&[0x0069, 0x0307], "tr"), [0x0130, 0x0307]);
+    }
+
+    /// Every other locale uses default casing, where İ lowercases to i and
+    /// U+0307.
+    #[test]
+    fn other_locales_use_default_casing() {
+        assert_eq!(lower(&[0x0130], "en"), [0x0069, 0x0307]);
+        assert_eq!(lower(&[0x00CC], "en"), [0x00EC]);
+        assert_eq!(upper(&[0x0069, 0x0307], "en"), [0x0049, 0x0307]);
+        let mut vm = Interp::new();
+        let default = match unicode_case_convert_utf16(&mut vm, &[0x0130], false) {
+            Ok(converted) => converted,
+            Err(_) => panic!("default case conversion halted"),
+        };
+        assert_eq!(default, [0x0069, 0x0307]);
     }
 }
