@@ -50,7 +50,20 @@ pub use interp::host::{
 pub mod intl_number;
 pub mod meter;
 pub mod snapshot_api;
-pub use ironhorse_meter as cost_table;
+/// The meter crate, re-exported, with its digest memoized: snapshot opens and
+/// checkpoints compare and stamp it, and hashing the whole table each time
+/// costs tens of microseconds. The cost table is a build constant, so the
+/// digest is too; if the table ever becomes configurable at run time, the memo
+/// must go.
+pub mod cost_table {
+    pub use ironhorse_meter::*;
+
+    /// The cost table digest, computed once per process.
+    pub fn digest() -> [u8; 32] {
+        static DIGEST: std::sync::OnceLock<[u8; 32]> = std::sync::OnceLock::new();
+        *DIGEST.get_or_init(ironhorse_meter::digest)
+    }
+}
 pub use ironhorse_meter::PROGRAM_INVOCATION_COMPUTRONS;
 pub mod module;
 pub mod opcode;
