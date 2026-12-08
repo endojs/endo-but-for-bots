@@ -203,9 +203,12 @@ impl Interp {
     }
 
     /// `fx_hardenFreezeAndTraverse`: freeze one instance and queue its
-    /// referents. Both passes use the internal-method seam for descriptors,
-    /// and for keys except on directly admitted native Uint8Array views.
-    /// Proxy traps and other exotic own properties retain the general paths.
+    /// referents. An ordinary object or function takes
+    /// [`Self::harden_ordinary_freeze_and_traverse`], which stamps its slots
+    /// in place. Otherwise both passes use the internal-method seam for
+    /// descriptors, and for keys except on directly admitted native
+    /// Uint8Array views, so proxy traps and other exotic own properties
+    /// retain the general paths.
     /// XS deliberately skips stamping integer-indexed TypedArray
     /// elements: their descriptors cannot be made non-writable, while the
     /// receiver itself and any ordinary expandos are still hardened.
