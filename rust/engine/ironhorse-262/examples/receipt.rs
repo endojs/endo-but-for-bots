@@ -1,42 +1,34 @@
-//! Oracle-free resource receipt for one guest program (security-lane measurement).
+//! Resource receipt for one guest program (security-lane measurement).
 //!
 //! Prints a program's metered cost (computrons, dispatched opcodes, raw 16.16
 //! meter index), its completion/halt, its rendered result, and the host's peak
 //! resident set, so a security job can compare charge against host wall time
-//! and host memory at the engine boundary without the XS differential. It runs
-//! the plain script host (`ironhorse_262::run_script_source`): compile the
-//! source to bytecode and symbols, then run on a fresh interpreter.
+//! and host memory at the engine boundary without running the XS differential.
+//! It runs the plain script host (`ironhorse_262::run_script_source`): compile
+//! the source to bytecode and symbols, then run on a fresh interpreter. It
+//! never calls XS, but `ironhorse-262` links `xs-oracle`, so building it still
+//! needs the `c/moddable` sources.
 //!
 //!   cargo run --release -p ironhorse-262 --example receipt -- path/to/prog.js
 //!
-//! Deterministic fields (everything but `run_ms`/`maxrss_kb`) are a stable
-//! receipt: two runs in two processes must print identical cost, halt and
-//! result (see `tests/two_process_determinism.rs`).
+//! Every field but `run_ms` and `maxrss_kb` is deterministic: the same source
+//! prints the same cost, halt and result in every process.
+//! `tests/receipt_example_smoke.rs` pins the output shape.
 
 use std::time::Instant;
 
+/// The process's peak resident set in kilobytes (`VmHWM` in
+/// `/proc/self/status`), or -1 where that file is absent (not Linux).
 fn maxrss_kb() -> i64 {
-    // getrusage(RUSAGE_SELF).ru_maxrss, in kilobytes on Linux.
-    #[repr(C)]
-    struct Timeval {
-        sec: i64,
-        usec: i64,
-    }
-    #[repr(C)]
-    struct Rusage {
-        utime: Timeval,
-        stime: Timeval,
-        maxrss: i64,
-        rest: [i64; 14],
-    }
-    extern "C" {
-        fn getrusage(who: i32, usage: *mut Rusage) -> i32;
-    }
-    let mut u: Rusage = unsafe { core::mem::zeroed() };
-    unsafe {
-        getrusage(0, &mut u as *mut Rusage);
-    }
-    u.maxrss
+    std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|status| {
+            status
+                .lines()
+                .find_map(|line| line.strip_prefix("VmHWM:"))
+                .and_then(|rest| rest.trim().trim_end_matches("kB").trim().parse().ok())
+        })
+        .unwrap_or(-1)
 }
 
 fn main() {
