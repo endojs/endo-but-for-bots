@@ -69,6 +69,13 @@ pub use matcher::{
 };
 pub use opcode::{XS_PARSE_REGEXP_METERING, XS_REGEXP_METERING};
 
+/// The `i`-flag canonicalizer and its tables, for the oracle-backed pin in
+/// `ironhorse-262/tests/regexp_charcase_pin.rs`.
+#[cfg(feature = "parity")]
+pub use charcase::{
+    canonicalize as case_canonicalize, tables_for_pin as case_tables_for_pin, PinRow,
+};
+
 /// The result of compiling and running one pattern: a convenience over
 /// [`compile`] + [`match_regexp`] mirroring what the oracle shim returns,
 /// so a caller (and the parity suite) can compare in one shape.
