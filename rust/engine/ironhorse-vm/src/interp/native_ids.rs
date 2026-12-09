@@ -941,6 +941,18 @@ pub enum NativeMethod {
     AsyncGeneratorNext,
     AsyncGeneratorReturn,
     AsyncGeneratorThrow,
+    /// `%AsyncFromSyncIteratorPrototype%.next/return/throw` (ES2025
+    /// 27.1.6.2): drive the wrapped sync iterator and answer a promise of its
+    /// step with the `value` awaited.
+    AsyncFromSyncIteratorNext,
+    AsyncFromSyncIteratorReturn,
+    AsyncFromSyncIteratorThrow,
+    /// The anonymous `onFulfilled` / `onRejected` closures of
+    /// AsyncFromSyncIteratorContinuation (ES2025 27.1.6.4), runtime-minted
+    /// and persisted like the `finally` closures: the first builds the step
+    /// result from the awaited value, the second closes the sync iterator
+    /// and rethrows.
+    AsyncFromSyncContinuation,
     AsyncIteratorIdentity,
     /// `%IteratorPrototype%[@@dispose]()`: call the receiver's `return`
     /// method, when it has one, and answer `undefined`.

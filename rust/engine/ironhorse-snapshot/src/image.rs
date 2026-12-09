@@ -3711,7 +3711,7 @@ pub(crate) fn decode_promise_cluster_payload(
     let mut guard_rows: Vec<Option<(u32, u8)>> = vec![None; guards.len()];
     let mut runtime_homes = std::collections::BTreeSet::new();
     for row in &functions {
-        if row.guard >= u32::MAX - 2 {
+        if row.guard >= u32::MAX - 3 {
             if (row.guard == u32::MAX && row.reject)
                 || row.promise == row.function
                 || !runtime_homes.insert(row.promise)
@@ -3773,7 +3773,7 @@ pub(crate) fn decode_promise_cluster_payload(
                 && b.promise == owner
                 && !a.reject
                 && b.reject
-                && a.guard < u32::MAX - 2
+                && a.guard < u32::MAX - 3
                 && a.guard == b.guard)
     };
     for promise in &promises {
@@ -11140,7 +11140,7 @@ mod promise_decoder_refusals {
 
     #[test]
     fn capability_and_finally_homes() {
-        for tag in [u32::MAX, u32::MAX - 1, u32::MAX - 2] {
+        for tag in [u32::MAX, u32::MAX - 1, u32::MAX - 2, u32::MAX - 3] {
             let baseline = PromiseClusterSnapshot {
                 functions: vec![PromiseFnRow {
                     function: 2,

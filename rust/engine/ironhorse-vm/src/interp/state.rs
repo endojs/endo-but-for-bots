@@ -2235,6 +2235,21 @@ pub struct Interp {
     #[gc_slots(none, none)]
     #[gc_weak(none)]
     #[snapshot_table(none)]
+    /// The realm's `%AsyncFromSyncIteratorPrototype%` (ES2025 27.1.6.2), a
+    /// boot object chaining to `%AsyncIteratorPrototype%` with `next`,
+    /// `return` and `throw`. No program text can name it; `for await` and an
+    /// async generator's `yield*` reach it by wrapping a sync iterator.
+    async_from_sync_iterator_proto: crate::value::SlotIndex,
+    #[boot_new(crate::value::SlotIndex::NULL)]
+    #[gc_root(index)]
+    #[quiescent(retained)]
+    #[persist_refs(none)]
+    #[runtime_keys(none)]
+    #[gc_hook(unborrowed, direct)]
+    #[gc_chunk(none)]
+    #[gc_slots(none, none)]
+    #[gc_weak(none)]
+    #[snapshot_table(none)]
     /// The realm's `%IteratorHelperPrototype%` (a boot object chaining to
     /// `%Iterator.prototype%`): the prototype every lazy helper instance
     /// produced by `map`/`filter`/`take`/`drop`/`flatMap` chains to. Like the

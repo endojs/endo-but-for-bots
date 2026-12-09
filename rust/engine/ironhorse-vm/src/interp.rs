@@ -1424,9 +1424,10 @@ struct PromiseFnData {
 const PROMISE_CAPABILITY_EXECUTOR_GUARD: usize = usize::MAX;
 const PROMISE_FINALLY_HANDLER_GUARD: usize = usize::MAX - 1;
 const PROMISE_FINALLY_VALUE_GUARD: usize = usize::MAX - 2;
+const PROMISE_ASYNC_FROM_SYNC_GUARD: usize = usize::MAX - 3;
 
 fn is_promise_resolving_guard(guard: usize) -> bool {
-    guard < PROMISE_FINALLY_VALUE_GUARD
+    guard < PROMISE_ASYNC_FROM_SYNC_GUARD
 }
 
 #[derive(Copy, Clone, Debug)]

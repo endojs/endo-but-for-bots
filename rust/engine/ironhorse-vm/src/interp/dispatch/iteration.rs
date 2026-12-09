@@ -71,100 +71,18 @@ impl Interp {
             self.push(iterator);
             return Ok(());
         }
-        // `for await` falls back to the synchronous iterator and
-        // awaits each compiler-emitted `next()` result/value.
-        // Async generators themselves have no synchronous fallback.
+        // `for await` with no `@@asyncIterator`: GetIterator(sync) wrapped by
+        // CreateAsyncFromSyncIterator (ES2025 7.4.3 step 1.b), whose
+        // `next`/`return`/`throw` await each step's `value` and close the
+        // sync iterator when that value rejects.
         if op == XS_CODE_FOR_AWAIT_OF {
-            let async_generator = match iterable.value {
-                Payload::Reference(i) if self.async_generators.contains_key(&i) => Some(i),
-                _ => None,
-            };
-            if let Some(instance) = async_generator {
-                // XS falls back through fxGetIterator, whose call
-                // of a missing synchronous method has this message.
-                // A supplied sync method still needs the separate
-                // AsyncFromSyncIterator semantic implementation;
-                // do not claim that XS throws in that case.
-                let sync_id = self
-                    .well_known_symbol_property_id("iterator")
-                    .unwrap_or(crate::value::XS_NO_ID);
-                let sync_method = if sync_id == crate::value::XS_NO_ID {
-                    Slot::undefined()
-                } else {
-                    (self.mop_get(code, instance, sync_id, iterable))?
-                };
-                if matches!(sync_method.kind, Kind::Undefined | Kind::Null) {
-                    return Err(self.catchable_type_error_msg("call: not a function".into()));
-                }
-                return Err(self.catchable_type_error_msg(
-                    "async generator: synchronous iterator fallback unavailable".into(),
-                ));
-            }
+            let sync = self.for_await_sync_iterator(code, iterable)?;
+            let wrapper = self.make_async_from_sync_iterator(code, sync)?;
+            self.push(wrapper);
+            return Ok(());
         }
-        match iterable.value {
-            Payload::Reference(i) if self.arrays.contains_key(&i) => {
-                self.meter.tick_raw(FOR_OF_GET_ITERATOR_METERING);
-                let it = self.make_array_iterator(i, 0);
-                self.push(it);
-            }
-            Payload::String(off) if iterable.kind == Kind::String => {
-                // `for (x of str)` — the string iterator yields each
-                // code point. The `fxGetIterator` get + call dispatch
-                // is metered identically to the array case; the
-                // iterator creation is metered inside the builder.
-                let bytes = self.str_content(off).to_vec();
-                self.meter.tick_raw(FOR_OF_GET_ITERATOR_METERING);
-                let it = self.make_string_iterator(bytes);
-                self.push(it);
-            }
-            Payload::Reference(i) if self.collections.contains_key(&i) => {
-                // `for (x of map|set)` — the collection's
-                // `Symbol.iterator` (Map: `entries` kind 7; Set:
-                // `values` kind 6). WeakMap/WeakSet are not
-                // iterable (TypeError in XS): self-name. The
-                // `fxGetIterator` get + call dispatch is metered
-                // identically to the array case; the iterator
-                // creation is metered inside the builder.
-                let it_kind = match self.collections[&i].kind {
-                    CollKind::Map => 7u8,
-                    CollKind::Set => 6u8,
-                    // A WeakMap or WeakSet has no `@@iterator`.
-                    _ => {
-                        let error = self.internal_error("TypeError", "call: not a function".into());
-                        return Err(self.raise_js(error));
-                    }
-                };
-                self.meter.tick_raw(FOR_OF_GET_ITERATOR_METERING);
-                let it = self.make_collection_iterator(i, it_kind);
-                self.push(it);
-            }
-            Payload::Reference(i) if self.generators.contains_key(&i) => {
-                // `for (x of gen)` — `gen[Symbol.iterator]()` returns
-                // the generator itself (%IteratorPrototype%'s
-                // `[Symbol.iterator]` is identity); no new iterator is
-                // built. The surrounding loop reads `.next` (→
-                // `GeneratorNext` via the prototype chain) and drives
-                // the {value,done} protocol. The `fxGetIterator`
-                // get + identity-`Symbol.iterator` call dispatch is
-                // metered as the array case.
-                self.meter.tick_raw(FOR_OF_GET_ITERATOR_METERING);
-                self.push(iterable);
-            }
-            // `for (x of null)` / `[...undefined]`: `fxGetIterator`'s
-            // `mxToInstance` throws before any method lookup.
-            _ if matches!(iterable.kind, Kind::Null | Kind::Undefined) => {
-                return Err(self.catchable_type_error_msg(cannot_coerce_to_object(iterable.kind)))
-            }
-            _ => {
-                // No iterator protocol at all: XS reaches the
-                // call of the absent `Symbol.iterator` method
-                // (`fxCallInstance`'s "call: not a function"),
-                // raised in-frame so an enclosing `try` in the
-                // same activation observes it.
-                let error = self.internal_error("TypeError", "call: not a function".into());
-                return Err(self.raise_js(error));
-            }
-        }
+        let iterator = self.sync_fast_iterator(iterable)?;
+        self.push(iterator);
         Ok(())
     }
 

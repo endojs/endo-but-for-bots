@@ -442,6 +442,28 @@ impl Interp {
         let promise_slot = Slot::of(Kind::Reference, Payload::Reference(promise));
         let constructor = self.promise_species_constructor(code, promise_slot)?;
         let capability = self.new_promise_capability_for(code, constructor)?;
+        self.perform_promise_then(
+            promise,
+            on_fulfilled,
+            on_rejected,
+            capability.resolve,
+            capability.reject,
+        );
+        Ok(capability.promise)
+    }
+
+    /// PerformPromiseThen with a capability already in hand: register a
+    /// `User` reaction settling `resolve`/`reject` on `promise`, or queue its
+    /// job at once when `promise` is already settled. Handlers that are not
+    /// callable must already be `undefined`.
+    pub(in crate::interp) fn perform_promise_then(
+        &mut self,
+        promise: crate::value::SlotIndex,
+        on_fulfilled: Slot,
+        on_rejected: Slot,
+        resolve: Slot,
+        reject: Slot,
+    ) {
         // `fxPromiseThen`: the reaction instance's 6 `fxNewSlot`s (the reaction
         // instance + resolve/reject/onFulfilled/onRejected/result slots),
         // always built regardless of the promise's state.
@@ -452,8 +474,8 @@ impl Interp {
         let reaction = PromiseReaction {
             on_fulfilled,
             on_rejected,
-            resolve: capability.resolve,
-            reject: capability.reject,
+            resolve,
+            reject,
             kind: ReactionKind::User,
         };
         // A `.then`/`.catch` observes the promise: mark it handled for the
@@ -483,7 +505,6 @@ impl Interp {
                 });
             }
         }
-        Ok(capability.promise)
     }
 
     /// Register a **native** reaction on `promise` (XS's `fxPromiseThen` with a
@@ -525,14 +546,20 @@ impl Interp {
         _argc: usize,
     ) -> Result<(), Step> {
         let data = self.promise_functions[&f];
-        if data.guard == PROMISE_FINALLY_HANDLER_GUARD || data.guard == PROMISE_FINALLY_VALUE_GUARD
+        if data.guard == PROMISE_FINALLY_HANDLER_GUARD
+            || data.guard == PROMISE_FINALLY_VALUE_GUARD
+            || data.guard == PROMISE_ASYNC_FROM_SYNC_GUARD
         {
             let value = self
                 .stack
                 .get(base + 4)
                 .copied()
                 .unwrap_or_else(Slot::undefined);
-            let result = self.call_promise_finally_function(code, data, value);
+            let result = if data.guard == PROMISE_ASYNC_FROM_SYNC_GUARD {
+                self.call_async_from_sync_continuation(code, data, value)
+            } else {
+                self.call_promise_finally_function(code, data, value)
+            };
             return match result {
                 Ok(result) => {
                     self.stack.truncate(base);
@@ -1265,7 +1292,7 @@ impl Interp {
     /// A branded promise whose observable constructor is `C` is returned
     /// unchanged; every other value is resolved through a fresh capability so
     /// custom constructors and resolving callbacks remain observable.
-    fn promise_resolve_with_constructor(
+    pub(in crate::interp) fn promise_resolve_with_constructor(
         &mut self,
         code: &[u8],
         constructor: Slot,

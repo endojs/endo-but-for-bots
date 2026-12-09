@@ -2372,6 +2372,11 @@ impl Interp {
             | NativeMethod::AsyncGeneratorThrow => {
                 self.native_async_generator_method(m, code, this, arg0)?
             }
+            NativeMethod::AsyncFromSyncIteratorNext
+            | NativeMethod::AsyncFromSyncIteratorReturn
+            | NativeMethod::AsyncFromSyncIteratorThrow => NativeResult::Value(
+                self.async_from_sync_iterator_method(m, code, this, argc, arg0)?,
+            ),
             NativeMethod::ArrayIteratorNext
             | NativeMethod::EnumeratorNext
             | NativeMethod::MapIteratorNext
@@ -2455,7 +2460,8 @@ impl Interp {
             | NativeMethod::PromiseRejectFunction
             | NativeMethod::PromiseCapabilityExecutor
             | NativeMethod::PromiseFinallyHandler
-            | NativeMethod::PromiseFinallyValue => {
+            | NativeMethod::PromiseFinallyValue
+            | NativeMethod::AsyncFromSyncContinuation => {
                 self.native_method_promise(m, base, argc, code, this, arg0)?
             }
             NativeMethod::RegExpExec
@@ -5945,7 +5951,8 @@ impl Interp {
             | NativeMethod::PromiseRejectFunction
             | NativeMethod::PromiseCapabilityExecutor
             | NativeMethod::PromiseFinallyHandler
-            | NativeMethod::PromiseFinallyValue => {
+            | NativeMethod::PromiseFinallyValue
+            | NativeMethod::AsyncFromSyncContinuation => {
                 return Err(Step::Host(Halt::EngineInvariant(
                     "promise:resolving-fn-unexpected",
                 )))

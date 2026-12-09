@@ -294,6 +294,13 @@ impl Interp {
         term(format!("regexp_split_method={:?}", self.regexp_split_method).as_bytes());
         term(format!("iterator_proto={:?}", self.iterator_proto).as_bytes());
         term(format!("iterator_wrapper_proto={:?}", self.iterator_wrapper_proto).as_bytes());
+        term(
+            format!(
+                "async_from_sync_iterator_proto={:?}",
+                self.async_from_sync_iterator_proto
+            )
+            .as_bytes(),
+        );
         term(format!("iterator_helper_proto={:?}", self.iterator_helper_proto).as_bytes());
         term(format!("map_iterator_proto={:?}", self.map_iterator_proto).as_bytes());
         term(format!("set_iterator_proto={:?}", self.set_iterator_proto).as_bytes());
@@ -1321,6 +1328,21 @@ impl Interp {
         ] {
             let mf = self.alloc_named_method(m, name, arity);
             self.proto_methods.push((async_generator_proto, name, mf));
+        }
+        // `%AsyncFromSyncIteratorPrototype%` (ES2025 27.1.6.2): what
+        // `for await` and an async generator's `yield*` wrap a sync iterator
+        // in when the operand has no `@@asyncIterator`. It is not reachable
+        // from program text, so it carries only its three methods.
+        let async_from_sync_iterator_proto = self.slots.alloc(Slot::instance(async_iterator_proto));
+        self.async_from_sync_iterator_proto = async_from_sync_iterator_proto;
+        for (name, arity, m) in [
+            ("next", 1, NativeMethod::AsyncFromSyncIteratorNext),
+            ("return", 1, NativeMethod::AsyncFromSyncIteratorReturn),
+            ("throw", 1, NativeMethod::AsyncFromSyncIteratorThrow),
+        ] {
+            let mf = self.alloc_named_method(m, name, arity);
+            self.proto_methods
+                .push((async_from_sync_iterator_proto, name, mf));
         }
         self.async_iterator_identity = self.alloc_named_method(
             NativeMethod::AsyncIteratorIdentity,
