@@ -128,6 +128,16 @@ impl Interp {
     /// no allocation), and `fxConcatString` allocates the joined chunk
     /// `fxNewChunk(aSize + bSize + 1)`. The result is a new heap String.
     pub(super) fn concat_add(&mut self, a: Slot, b: Slot) {
+        if let (Payload::String(a), Payload::String(b)) = (a.value, b.value) {
+            // Both payloads are UTF-16BE, so the joined string is their byte
+            // concatenation: copy arena to arena without decoding. Metered by
+            // the same code-unit count as the decoding path below.
+            let units = (self.chunks.len_of(a) + self.chunks.len_of(b)) / 2;
+            self.meter.tick_string(units as u64);
+            let off = self.chunks.alloc_concat(a, b);
+            self.push(Slot::of(Kind::String, Payload::String(off)));
+            return;
+        }
         let ua = self.to_string_units_metered(a);
         let ub = self.to_string_units_metered(b);
         // fxConcatString: one fxNewChunk over the joined code units. Metered by
@@ -213,5 +223,122 @@ impl Interp {
         };
         // Every non-string rendering above is ASCII.
         bytes.into_iter().map(u16::from).collect()
+    }
+}
+
+#[cfg(test)]
+mod concat_tests {
+    use super::*;
+    use crate::value::{ChunkArena, ChunkOffset, PageSource, CHUNK_EXTENT_BYTES};
+
+    fn run_counting_decodes(source: &str) -> (String, usize) {
+        let (code, symbols) = ironhorse_compile::compile_atoms(source).unwrap();
+        let mut interp = Interp::new();
+        interp.link_intrinsics(&crate::parse_symbols(&symbols));
+        string_decode_instrumentation::STRING_UNITS_CALLS.with(|count| count.set(0));
+        let outcome = interp.run(&code);
+        assert!(outcome.completed, "{source}: {:?}", outcome.halt);
+        let decodes = string_decode_instrumentation::STRING_UNITS_CALLS.with(|count| count.get());
+        (outcome.result, decodes)
+    }
+
+    #[test]
+    fn string_concat_copies_stored_bytes_without_decoding() {
+        for (concat, expected) in [
+            (
+                "var s='abcdefgh', t=''; for (var i=0;i<1000;i++) t = s + 'x';",
+                "abcdefghx",
+            ),
+            (
+                "var s='abc', e='', t; for (var i=0;i<10;i++) t = (e + s) + (s + e);",
+                "abcabc",
+            ),
+            ("var e='', t; for (var i=0;i<10;i++) t = e + e;", ""),
+            (
+                "var s='a\\u{1F600}', t; for (var i=0;i<1000;i++) t = s + '\\u{1F601}b';",
+                "a\u{1F600}\u{1F601}b",
+            ),
+        ] {
+            // Rendering a string completion decodes it once, so the result is
+            // read in one run and the decodes are counted in another.
+            assert_eq!(run_counting_decodes(&format!("{concat} t")).0, expected);
+            assert_eq!(
+                run_counting_decodes(&format!("{concat} 0")).1,
+                0,
+                "{concat}"
+            );
+        }
+    }
+
+    #[test]
+    fn concat_into_a_reused_free_block_matches_alloc_of_the_joined_bytes() {
+        // Two live payloads, then a 24-byte free block behind them.
+        let mut image = Vec::new();
+        for payload in [&b"ab"[..], &b"cdef"[..]] {
+            image.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+            image.extend_from_slice(payload);
+        }
+        let free_at = image.len();
+        image.extend_from_slice(&u32::MAX.to_le_bytes());
+        image.extend_from_slice(&24u32.to_le_bytes());
+        image.resize(free_at + 24, 0xa5);
+        let (a, b) = (ChunkOffset(4), ChunkOffset(10));
+        let mut concat = ChunkArena::from_image(image.clone());
+        let mut plain = ChunkArena::from_image(image);
+        let joined = concat.alloc_concat(a, b);
+        assert_eq!(joined, plain.alloc(b"abcdef"));
+        assert_eq!(joined, ChunkOffset(free_at as u32 + 4));
+        assert_eq!(&*concat.payload(joined), b"abcdef");
+        assert_eq!(concat.raw_vec(), plain.raw_vec());
+        // The split remainder is indexed alike: the next allocation lands
+        // in it on both arenas.
+        assert_eq!(concat.alloc_concat(a, a), plain.alloc(b"abab"));
+        assert_eq!(concat.raw_vec(), plain.raw_vec());
+        // Appending at the tail matches too.
+        let tail = concat.alloc_concat(b, b);
+        assert_eq!(tail, plain.alloc(b"cdefcdef"));
+        assert_eq!(concat.raw_vec(), plain.raw_vec());
+    }
+
+    #[test]
+    fn concat_faults_both_operands_on_a_lazy_arena() {
+        struct Source {
+            bytes: Vec<u8>,
+        }
+        impl PageSource for Source {
+            fn slot_page(&self, _: u32) -> Vec<Slot> {
+                panic!("no slot reads")
+            }
+            fn chunk_extent(&self, extent: u32) -> Vec<u8> {
+                let start = extent as usize * CHUNK_EXTENT_BYTES as usize;
+                self.bytes[start..(start + CHUNK_EXTENT_BYTES as usize).min(self.bytes.len())]
+                    .to_vec()
+            }
+        }
+        let extent = CHUNK_EXTENT_BYTES as usize;
+        // Each operand's header ends one extent and its payload starts the
+        // next, so reading its length does not fault its payload in.
+        let mut chunks = ChunkArena::new();
+        chunks.alloc(&[0; 1].repeat(extent - 8));
+        let a = chunks.alloc(&units_to_be16(&[0x61, 0xd83d, 0xde00]));
+        chunks.alloc(&[0; 1].repeat(extent - 14));
+        let b = chunks.alloc(&units_to_be16(&[0x62; 5]));
+        chunks.alloc(&[0; 1].repeat(extent * 2));
+        assert_eq!([a.0 as usize, b.0 as usize], [extent, 2 * extent]);
+        let bytes = chunks.raw_vec();
+        let byte_size = bytes.len();
+        let mut vm = Interp::new();
+        vm.chunks = ChunkArena::lazy_from_parts(byte_size, std::rc::Rc::new(Source { bytes }));
+        vm.concat_add(
+            Slot::of(Kind::String, Payload::String(a)),
+            Slot::of(Kind::String, Payload::String(b)),
+        );
+        let Payload::String(joined) = vm.stack.pop().unwrap().value else {
+            panic!("string result")
+        };
+        assert_eq!(
+            vm.str_units(joined),
+            [0x61, 0xd83d, 0xde00, 0x62, 0x62, 0x62, 0x62, 0x62]
+        );
     }
 }
