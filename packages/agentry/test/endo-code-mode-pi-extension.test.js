@@ -8,10 +8,17 @@ import test from '@endo/ses-ava/prepare-endo.js';
 import fc from 'fast-check';
 
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, realpath, rm, symlink } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { execPath } from 'node:process';
+import { env, execPath } from 'node:process';
 
 import {
   EndoCredentialUnavailableError,
@@ -38,11 +45,13 @@ const FAKE_POWERS = /** @type {EndoProvisionResult['powers']} */ (harden({}));
 /**
  * @param {string[]} args
  * @param {string} cwd
+ * @param {string} agentDir Pi's configuration directory, from makeAgentDir.
  * @returns {Promise<{ stdout: string, stderr: string }>}
  */
-const runLauncher = (args, cwd) =>
+const runLauncher = (args, cwd, agentDir) =>
   new Promise((resolve, reject) => {
-    const child = execFile(execPath, args, { cwd }, (error, stdout, stderr) => {
+    const options = { cwd, env: { ...env, PI_CODING_AGENT_DIR: agentDir } };
+    const child = execFile(execPath, args, options, (error, stdout, stderr) => {
       if (error !== null) {
         reject(Object.assign(error, { stdout, stderr }));
       } else {
@@ -76,6 +85,29 @@ const makeWorkspace = async t => {
   const workspace = await mkdtemp(join(tmpdir(), 'endo-pi-extension-'));
   t.teardown(() => rm(workspace, { recursive: true, force: true }));
   return workspace;
+};
+
+/**
+ * A Pi configuration directory holding one unreachable stub model, so the
+ * launcher neither reads the developer's ~/.pi nor warns on stderr that no
+ * model is available. No test here sends it a request.
+ *
+ * @param {import('ava').ExecutionContext} t
+ */
+const makeAgentDir = async t => {
+  const agentDir = await makeWorkspace(t);
+  const models = {
+    providers: {
+      'endo-test-stub': {
+        baseUrl: 'http://127.0.0.1:9/v1',
+        api: 'openai-completions',
+        apiKey: 'unused',
+        models: [{ id: 'stub' }],
+      },
+    },
+  };
+  await writeFile(join(agentDir, 'models.json'), JSON.stringify(models));
+  return agentDir;
 };
 
 /**
@@ -1356,6 +1388,7 @@ test('thin launcher forwards Pi help and preloads the extension flag', async t =
   const { stdout, stderr: childStderr } = await runLauncher(
     [new URL('../bin/endo-pi.js', import.meta.url).pathname, '--help'],
     new URL('..', import.meta.url).pathname,
+    await makeAgentDir(t),
   );
 
   t.regex(stdout, /pi - AI coding assistant/);
@@ -1365,6 +1398,7 @@ test('thin launcher forwards Pi help and preloads the extension flag', async t =
 
 test('JSON launcher keeps structured extension failure off stdout', async t => {
   const sessionDir = await makeWorkspace(t);
+  const agentDir = await makeAgentDir(t);
   const secret = 'DO-NOT-ECHO-FROM-ARGV';
   const failure = await t.throwsAsync(
     () =>
@@ -1379,6 +1413,7 @@ test('JSON launcher keeps structured extension failure off stdout', async t => {
           'probe',
         ],
         new URL('..', import.meta.url).pathname,
+        agentDir,
       ),
     { code: 1 },
   );
