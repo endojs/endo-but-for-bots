@@ -12,6 +12,48 @@ impl Interp {
         id: u16,
     ) -> Result<Option<usize>, Step> {
         let obj = self.pop_checked()?;
+        // An own data property of an ordinary receiver: the slot's value is
+        // the answer, the same one `get_property_in_place` reaches after the
+        // side-table arms below, without probing them. A data read meters
+        // nothing. Left to the slow path: a Proxy (its trap runs whatever
+        // slots the target carries), a read the array-iterator Proxy context
+        // reroutes, an accessor, a read at the native-depth limit (the slow
+        // path's guarded frame halts there), and every receiver whose arm
+        // below answers ahead of an own slot of the same name (an array's or
+        // String wrapper's `length`, a Temporal field, a RegExp getter, a
+        // Locale field, a Collator's `compare`, a DisposableStack's
+        // `disposed`). Each of those tables is probed only when non-empty.
+        if let (Kind::Reference, Payload::Reference(inst)) = (obj.kind, obj.value) {
+            if self.array_iterator_proxy_get_context.is_none()
+                && self.native_depth + LIGHT_FRAME_COST <= NATIVE_DEPTH_LIMIT
+            {
+                if let Some(property) = self.find_property(inst, id) {
+                    let slot = self.slots.get(property);
+                    if slot.flag & (XS_GETTER_FLAG | XS_SETTER_FLAG) == 0
+                        && !self.proxies.contains_key(&inst)
+                        && !(Some(id) == self.length_id
+                            && (self.arrays.contains_key(&inst)
+                                || self.wrapper_data.contains_key(&inst)))
+                        && (self.temporal_instants.is_empty()
+                            || !self.temporal_instants.contains_key(&inst))
+                        && (self.temporal_durations.is_empty()
+                            || !self.temporal_durations.contains_key(&inst))
+                        && (self.temporal_plains.is_empty()
+                            || !self.temporal_plains.contains_key(&inst))
+                        && (self.temporal_zoneds.is_empty()
+                            || !self.temporal_zoneds.contains_key(&inst))
+                        && (self.regexps.is_empty() || !self.regexps.contains_key(&inst))
+                        && (self.locales.is_empty() || !self.locales.contains_key(&inst))
+                        && (self.collators.is_empty() || !self.collators.contains_key(&inst))
+                        && (self.disposable_stacks.is_empty()
+                            || !self.disposable_stacks.contains_key(&inst))
+                    {
+                        self.push(Slot::of(slot.kind, slot.value));
+                        return Ok(None);
+                    }
+                }
+            }
+        }
         let v = match obj.value {
             Payload::Reference(inst)
                 if (obj.kind == Kind::Reference && self.arrays.contains_key(&inst))
