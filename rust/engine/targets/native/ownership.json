@@ -34,11 +34,7 @@
     "rust/engine/ironhorse-compile/src/meter.rs": "dd4374f17accde5e40f50cbd48287ee48b2675a5",
     "rust/engine/ironhorse-compile/src/node_table.rs": "fd8b39e5388c92b2bf7bb5df99dfd5d0e6863b88",
     "rust/engine/ironhorse-compile/src/opcodes.rs": "22e4370fe1c9fbe7e897b530062a5d65b06831a8",
-    "rust/engine/ironhorse-compile/src/parser.rs": "b4f9658a869fabda0351cb972dc00a3452ff2ccd",
     "rust/engine/ironhorse-compile/src/parser/node_identity_tests.rs": "5cbbdc63e28bc3ba785dc7e50e23631245c1ef43",
-    "rust/engine/ironhorse-compile/src/parser/stmt.rs": "24685b4385ee6341854a50ee48ad3e8794f89f6b",
-    "rust/engine/ironhorse-compile/src/parser/tests.rs": "dca162d15942d2c6e2f8e93cd0c5ced2216144fd",
-    "rust/engine/ironhorse-compile/src/scoper.rs": "ed0829254c179a7801b8ff5ef54ff3bb9d2be710",
     "rust/engine/ironhorse-compile/src/scoper/invariants.rs": "9a7433c17ac8aee4dcabf6a012482637bf343249",
     "rust/engine/ironhorse-compile/src/scoper/tests.rs": "eff7bf60554cd8d4235122974673836c9bb96a5a",
     "rust/engine/ironhorse-compile/src/scoper/walk.rs": "d4332fe10afa2e256ce6e27c4d720247d4cf3b39",
@@ -192,6 +188,34 @@
       "owner": "ironhorse-262",
       "requirements": [
         "IH-U8H-WORK-1"
+      ]
+    },
+    "rust/engine/ironhorse-compile/src/parser.rs": {
+      "baseline_blob": "b4f9658a869fabda0351cb972dc00a3452ff2ccd",
+      "owner": "ironhorse-compile",
+      "requirements": [
+        "IH-NATIVE-INPUT-1"
+      ]
+    },
+    "rust/engine/ironhorse-compile/src/parser/stmt.rs": {
+      "baseline_blob": "24685b4385ee6341854a50ee48ad3e8794f89f6b",
+      "owner": "ironhorse-compile",
+      "requirements": [
+        "IH-NATIVE-INPUT-1"
+      ]
+    },
+    "rust/engine/ironhorse-compile/src/parser/tests.rs": {
+      "baseline_blob": "dca162d15942d2c6e2f8e93cd0c5ced2216144fd",
+      "owner": "ironhorse-compile",
+      "requirements": [
+        "IH-NATIVE-INPUT-1"
+      ]
+    },
+    "rust/engine/ironhorse-compile/src/scoper.rs": {
+      "baseline_blob": "ed0829254c179a7801b8ff5ef54ff3bb9d2be710",
+      "owner": "ironhorse-compile",
+      "requirements": [
+        "IH-NATIVE-INPUT-1"
       ]
     },
     "rust/engine/ironhorse-fuzz/src/snapshot.rs": {

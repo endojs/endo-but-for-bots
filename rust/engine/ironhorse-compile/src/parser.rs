@@ -403,14 +403,6 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn unsupported_error(&self, message: &str) -> ParseError {
-        ParseError {
-            line: self.cur.line,
-            kind: ParseErrorKind::Unsupported,
-            message: format!("unsupported: {message}"),
-        }
-    }
-
     /// Preserve every UTF-16 code unit in a literal property name.
     fn string_property_name(&self) -> PResult<SymbolName> {
         Ok(SymbolName::from_units(

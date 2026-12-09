@@ -446,19 +446,104 @@ fn formerly_deferred_constructs_now_parse() {
     }
 }
 
+/// The attributes operand (the third child) of a module's one
+/// import or export-from declaration, dumped.
+fn module_attributes(source: &str) -> String {
+    let mut parser = Parser::new(source, true, false).unwrap();
+    let module = parser
+        .parse_module()
+        .unwrap_or_else(|e| panic!("parse {source:?}: {e}"));
+    dump(&module)
+}
+
 #[test]
-fn valid_unported_import_attributes_are_unsupported() {
+fn import_attributes_parse_as_xs_does() {
+    // XS (`fxWithAttributes`) pushes the `json` symbol when an attribute
+    // was present and `NULL` for `with {}` or no clause.
     for source in [
         "import value from 'm' with { type: 'json' };",
+        "import 'm' with { \"type\": \"json\", };",
         "export * from 'm' with { type: 'json' };",
+        "export * as ns from 'm' with { type: 'json' };",
+        "export { a } from 'm' with { type: 'json' };",
+    ] {
+        let tree = module_attributes(source);
+        assert!(tree.contains("\"m\") #json)"), "{source:?}: {tree}");
+    }
+    for source in [
+        "import value from 'm' with {};",
+        "export * from 'm' with {};",
+        "import value from 'm';",
+    ] {
+        let tree = module_attributes(source);
+        assert!(tree.contains("\"m\") ())"), "{source:?}: {tree}");
+    }
+}
+
+#[test]
+fn duplicate_import_attribute_keys_are_syntax_errors() {
+    // The three test262 `early-dup-attribute-key-*` cases: the second key
+    // is spelled with an escape, so keys must compare decoded.
+    for source in [
+        "export * from './m.js' with {\n  type: 'json',\n  'typ\\u0065': ''\n};",
+        "import './m.js' with {\n  type: 'json',\n  'typ\\u0065': ''\n};",
+        "import x from './m.js' with {\n  type: 'json',\n  'typ\\u0065': ''\n};",
     ] {
         let mut parser = Parser::new(source, true, false).unwrap();
-        let error = parser
-            .parse_module()
-            .expect_err("import attributes are not yet ported");
-        assert_eq!(error.kind, ParseErrorKind::Unsupported);
-        assert!(error.message.contains("import attributes"));
+        let error = parser.parse_module().expect_err(source);
+        assert_eq!(error.kind, ParseErrorKind::Syntax, "{source:?}");
+        assert_eq!(error.message, "duplicate attribute", "{source:?}");
     }
+}
+
+#[test]
+fn import_attributes_reject_what_xs_rejects() {
+    // XS is stricter than the specification: `type` is the only key and
+    // `"json"` the only value.
+    for (source, message) in [
+        (
+            "import x from 'm' with { kind: 'json' };",
+            "invalid attribute key",
+        ),
+        (
+            "import x from 'm' with { type: 'css' };",
+            "invalid attribute value",
+        ),
+        (
+            "import x from 'm' with { type: json };",
+            "missing attribute value",
+        ),
+        ("import x from 'm' with { type 'json' };", "missing :"),
+        (
+            "import x from 'm' with { 1: 'json' };",
+            "missing attribute key",
+        ),
+    ] {
+        let mut parser = Parser::new(source, true, false).unwrap();
+        let error = parser.parse_module().expect_err(source);
+        assert_eq!(error.kind, ParseErrorKind::Syntax, "{source:?}");
+        assert_eq!(error.message, message, "{source:?}");
+    }
+}
+
+#[test]
+fn import_attributes_select_transfer_json() {
+    use crate::opcodes::{XS_CODE_TRANSFER, XS_CODE_TRANSFER_JSON};
+    let count = |source: &str, code: i32| {
+        let bytes = crate::coder::compile_module(source)
+            .unwrap_or_else(|e| panic!("compile {source:?}: {e}"));
+        bytes.iter().filter(|&&b| i32::from(b) == code).count()
+    };
+    let plain = "import x from 'm'; x;";
+    let json = "import x from 'm' with { type: 'json' }; x;";
+    assert_eq!(
+        count(json, XS_CODE_TRANSFER_JSON),
+        count(plain, XS_CODE_TRANSFER_JSON) + 1
+    );
+    assert_eq!(
+        count(json, XS_CODE_TRANSFER) + 1,
+        count(plain, XS_CODE_TRANSFER)
+    );
 }
 
 #[test]

@@ -2202,10 +2202,7 @@ impl Parser<'_> {
                         let l = self.cur.line;
                         self.push_string(s, l, false);
                         self.get_next_token()?;
-                        if self.cur.token == Token::With {
-                            return Err(self.unsupported_error("import attributes"));
-                        }
-                        self.push_null(); // with-attributes (unsupported form → null)
+                        self.optional_with_attributes()?;
                         self.push_node_struct(3, Token::Export, line)?;
                         self.semicolon()?;
                     } else {
@@ -2264,7 +2261,7 @@ impl Parser<'_> {
                         self.push_null();
                         return Err(self.error("missing module"));
                     }
-                    self.push_null();
+                    self.optional_with_attributes()?;
                 } else {
                     self.push_null();
                     self.push_null();
@@ -2481,13 +2478,74 @@ impl Parser<'_> {
         } else {
             return Err(self.error("missing module"));
         }
-        if self.cur.token == Token::With {
-            return Err(self.unsupported_error("import attributes"));
-        }
-        self.push_null(); // with-attributes
+        self.optional_with_attributes()?;
         let l = self.cur.line;
         self.push_node_struct(3, Token::Import, l)?;
         self.semicolon()
+    }
+
+    /// The `with { … }` clause after a module specifier, when `with`
+    /// follows on the same line (`!crlf`), else `NULL`: the attributes
+    /// operand of the import and export-from parsers.
+    fn optional_with_attributes(&mut self) -> PResult<()> {
+        if !self.cur.crlf && self.cur.token == Token::With {
+            self.get_next_token()?;
+            self.with_attributes()
+        } else {
+            self.push_null();
+            Ok(())
+        }
+    }
+
+    /// `fxWithAttributes`. XS is stricter than the specification, which
+    /// allows any key: the only key it accepts is `type` and the only
+    /// value `"json"`. Result agreement with the oracle is the doctrine,
+    /// so this mirrors XS. Keys compare decoded, so `'typ\u0065'` is a
+    /// duplicate `type`. When an attribute was present the node is the
+    /// `json` symbol, which selects `TRANSFER_JSON`; otherwise `NULL`.
+    fn with_attributes(&mut self) -> PResult<()> {
+        const TYPE: &[u16] = &[b't' as u16, b'y' as u16, b'p' as u16, b'e' as u16];
+        const JSON: &[u16] = &[b'j' as u16, b's' as u16, b'o' as u16, b'n' as u16];
+        let mut flag = false;
+        self.match_token(Token::LeftBrace)?;
+        while self.cur.token != Token::RightBrace {
+            let key = if has_flag(self.cur.token, IDENTIFIER_NAME) {
+                self.cur.symbol.as_ref().map(SymbolName::to_units)
+            } else if self.cur.token == Token::String {
+                self.cur.string.clone()
+            } else {
+                return Err(self.error("missing attribute key"));
+            };
+            if key.as_deref() != Some(TYPE) {
+                return Err(self.error("invalid attribute key"));
+            } else if flag {
+                return Err(self.error("duplicate attribute"));
+            }
+            self.get_next_token()?;
+            if self.cur.token != Token::Colon {
+                return Err(self.error("missing :"));
+            }
+            self.get_next_token()?;
+            if self.cur.token != Token::String {
+                return Err(self.error("missing attribute value"));
+            }
+            if self.cur.string.as_deref() != Some(JSON) {
+                return Err(self.error("invalid attribute value"));
+            }
+            flag = true;
+            self.get_next_token()?;
+            if self.cur.token != Token::Comma {
+                break;
+            }
+            self.get_next_token()?;
+        }
+        self.match_token(Token::RightBrace)?;
+        if flag {
+            self.push_symbol("json");
+        } else {
+            self.push_null();
+        }
+        Ok(())
     }
 
     /// `fxSpecifiers` — a `{ a, b as c }` import/export list.
