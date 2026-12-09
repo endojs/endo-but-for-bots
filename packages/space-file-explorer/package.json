@@ -40,7 +40,7 @@
     "@endo/monaco-wrapper": "workspace:^",
     "@endo/platform": "workspace:^",
     "@endo/preact-container": "workspace:^",
-    "preact": "^11.1.1"
+    "preact": "^11.2.0"
   },
   "devDependencies": {
     "@endo/init": "workspace:^",

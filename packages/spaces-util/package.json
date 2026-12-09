@@ -81,8 +81,8 @@
     "@endo/pass-style": "workspace:^",
     "@endo/patterns": "workspace:^",
     "@endo/preact-container": "workspace:^",
-    "marked": "^18.1.1",
-    "preact": "^11.1.1"
+    "marked": "^18.4.0",
+    "preact": "^11.2.0"
   },
   "devDependencies": {
     "eslint": "catalog:dev"
