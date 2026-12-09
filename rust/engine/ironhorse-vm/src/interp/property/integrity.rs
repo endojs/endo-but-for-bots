@@ -203,9 +203,12 @@ impl Interp {
     }
 
     /// `fx_hardenFreezeAndTraverse`: freeze one instance and queue its
-    /// referents. Both passes use the internal-method seam for descriptors,
-    /// and for keys except on directly admitted native Uint8Array views.
-    /// Proxy traps and other exotic own properties retain the general paths.
+    /// referents. An ordinary object or function takes
+    /// [`Self::harden_ordinary_freeze_and_traverse`], which stamps its slots
+    /// in place. Otherwise both passes use the internal-method seam for
+    /// descriptors, and for keys except on directly admitted native
+    /// Uint8Array views, so proxy traps and other exotic own properties
+    /// retain the general paths.
     /// XS deliberately skips stamping integer-indexed TypedArray
     /// elements: their descriptors cannot be made non-writable, while the
     /// receiver itself and any ordinary expandos are still hardened.
@@ -218,6 +221,9 @@ impl Interp {
         self.meter.tick_raw(HARDEN_OBJECT_BASE_METERING);
         if !self.mop_prevent_extensions(code, inst)? {
             return Err(self.catchable_type_error_msg("extensible object".into()));
+        }
+        if self.harden_ordinary_candidate(inst) {
+            return self.harden_ordinary_freeze_and_traverse(inst, list);
         }
         let skip_indexes = self.typed_arrays.contains_key(&inst);
         let native_view = self.native_uint8array_harden_candidate(inst);
@@ -277,6 +283,214 @@ impl Interp {
                         self.harden_enqueue(function, list);
                     }
                 }
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether hardening `inst` through the internal-method seam reduces to
+    /// its ordinary property list: no proxy, no exotic own-key source (array,
+    /// TypedArray, primitive wrapper, index store), and every key the seam
+    /// lists names an ordinary slot, or a function's live synthesized
+    /// `length`/`name`. Read-only, so a refusal leaves the seam path to run
+    /// exactly as before.
+    fn harden_ordinary_candidate(&self, inst: crate::value::SlotIndex) -> bool {
+        if self.installing_intrinsics
+            || self.proxies.contains_key(&inst)
+            || self.typed_arrays.contains_key(&inst)
+            || self.arrays.contains_key(&inst)
+            || self.wrapper_data.contains_key(&inst)
+            || self.arguments_objects.contains(&inst)
+            || self.pending_surfaces.contains(&inst)
+            || self
+                .index_props
+                .get(&inst)
+                .is_some_and(|props| !props.items().is_empty())
+        {
+            return false;
+        }
+        let function = self.functions.contains_key(&inst);
+        let function_key = |name: &str| self.symbol_ids.get(name).copied();
+        let (length_id, name_id, prototype_id) = if function {
+            match (
+                function_key("length"),
+                function_key("name"),
+                function_key("prototype"),
+            ) {
+                (Some(length), Some(name), prototype) => (Some(length), Some(name), prototype),
+                _ => return false,
+            }
+        } else {
+            (None, None, None)
+        };
+        if function {
+            if self.length_id != length_id || self.name_id != name_id {
+                return false;
+            }
+            for id in [length_id, name_id].into_iter().flatten() {
+                if self.find_property(inst, id).is_none()
+                    && !self.deleted_fn_meta.contains(&(inst, id))
+                    && self.function_meta_own_descriptor(inst, id).is_none()
+                {
+                    return false;
+                }
+            }
+            if self.ctor_prototype.contains_key(&inst)
+                && !prototype_id.is_some_and(|id| self.find_property(inst, id).is_some())
+            {
+                return false;
+            }
+        }
+        self.ordered_own_key_ids(inst).into_iter().all(|id| {
+            self.key_id_index(id).is_none()
+                && (self.symbol_key_ids.descriptor(id).is_some()
+                    || self
+                        .symbol_names
+                        .get(usize::from(id).wrapping_sub(1))
+                        .is_some_and(|name| self.symbol_ids.get(name) == Some(&id)))
+        })
+    }
+
+    /// Charge what `property_key_slot` charges to spell key `id`, without
+    /// allocating the string: a symbol key costs nothing, a string key its
+    /// chunk and the scratch admission of its units.
+    fn harden_charge_key_slot(&mut self, id: u16) -> Result<(), Step> {
+        if self.symbol_key_ids.descriptor(id).is_some() {
+            return Ok(());
+        }
+        let count = self.symbol_names[usize::from(id) - 1]
+            .as_bytes()
+            .iter()
+            .filter(|b| **b & 0xc0 != 0x80)
+            .count();
+        self.charge_and_check(string_chunk_cost(count as u64))?;
+        self.admit_scratch::<u16>(count)
+    }
+
+    /// `mop_own_keys` of an admitted ordinary candidate, as key ids: the
+    /// same order, the same charges and admissions per key, and the same
+    /// interning of the function names, but no key string is allocated.
+    fn harden_ordinary_own_key_ids(
+        &mut self,
+        inst: crate::value::SlotIndex,
+    ) -> Result<Vec<u16>, Step> {
+        self.with_native_frame(LIGHT_FRAME_COST, |vm| {
+            vm.materialize_intrinsic_own_surface(inst);
+            let mut out = Vec::new();
+            if vm.functions.contains_key(&inst) {
+                let length_id = vm.intern_static_key("length");
+                let name_id = vm.intern_static_key("name");
+                let prototype_id = vm.intern_static_key("prototype");
+                let has_proto = vm.ctor_prototype.contains_key(&inst);
+                let ordinary_ids = vm.ordered_own_key_ids(inst);
+                let length_live = !vm.deleted_fn_meta.contains(&(inst, length_id));
+                let name_live = !vm.deleted_fn_meta.contains(&(inst, name_id));
+                let mut head = Vec::new();
+                if length_live {
+                    head.push(length_id);
+                }
+                if name_live {
+                    head.push(name_id);
+                }
+                if has_proto {
+                    head.push(prototype_id);
+                }
+                let rest = ordinary_ids.into_iter().filter(|&id| {
+                    !((id == length_id && length_live)
+                        || (id == name_id && name_live)
+                        || (has_proto && id == prototype_id))
+                });
+                for id in head.into_iter().chain(rest.collect::<Vec<_>>()) {
+                    vm.charge_builtin_work(1)?;
+                    vm.harden_charge_key_slot(id)?;
+                    vm.admit_scratch::<Slot>(out.len() + 1)?;
+                    out.push(id);
+                }
+                return Ok(out);
+            }
+            let ids = vm.ordered_own_key_ids(inst);
+            vm.admit_scratch::<Slot>(ids.len())?;
+            out.reserve(ids.len());
+            for id in ids {
+                vm.charge_builtin_work(1)?;
+                vm.harden_charge_key_slot(id)?;
+                vm.admit_scratch::<Slot>(out.len() + 1)?;
+                out.push(id);
+            }
+            Ok(out)
+        })
+    }
+
+    /// What `to_read_key` does to a key it is handed from the list: a string
+    /// key re-interns as itself, which can bind a shared global and install
+    /// pending intrinsics; a symbol key re-interns with no effect.
+    fn harden_reread_key(&mut self, id: u16) {
+        if self.symbol_key_ids.descriptor(id).is_some() {
+            return;
+        }
+        if self.shared_compartments {
+            let name = self.symbol_names[usize::from(id) - 1].clone();
+            self.consider_shared_binding(id, &name);
+        }
+        self.install_pending_intrinsics();
+    }
+
+    /// [`Self::harden_freeze_and_traverse`] for an instance
+    /// [`Self::harden_ordinary_candidate`] admits: the seam path with every
+    /// internal method reduced to its ordinary case. Each key is stamped in
+    /// place with the bits the ordinary define of the frozen descriptor sets
+    /// (data: not writable, not configurable; accessor: not configurable),
+    /// and its referents are queued from the slot, so no key string,
+    /// descriptor, or key `Slot` list is built. The meter sees the seam's
+    /// charges in the seam's order, both key lists and both half ticks per
+    /// key included, so computrons and the point a meter limit halts at are
+    /// unchanged.
+    fn harden_ordinary_freeze_and_traverse(
+        &mut self,
+        inst: crate::value::SlotIndex,
+        list: &mut Vec<crate::value::SlotIndex>,
+    ) -> Result<(), Step> {
+        let keys = self.harden_ordinary_own_key_ids(inst)?;
+        for &id in &keys {
+            self.meter.tick_raw(HARDEN_PER_KEY_METERING / 2);
+            self.harden_reread_key(id);
+            self.materialize_function_meta_slot(inst, id);
+            let Some(property) = self.find_property(inst, id) else {
+                continue;
+            };
+            let flag = self.slots.get(property).flag;
+            if flag & (XS_GETTER_FLAG | XS_SETTER_FLAG) != 0 {
+                let accessor = self.accessors.get(&(inst, id)).copied().unwrap_or_default();
+                self.accessors.insert((inst, id), accessor);
+                let slot = self.slots.get_mut(property);
+                slot.kind = Kind::Undefined;
+                slot.value = Payload::None;
+                slot.flag = flag | XS_DONT_DELETE_FLAG | XS_GETTER_FLAG | XS_SETTER_FLAG;
+            } else {
+                self.accessors.remove(&(inst, id));
+                self.slots.get_mut(property).flag = flag | XS_DONT_DELETE_FLAG | XS_DONT_SET_FLAG;
+            }
+        }
+
+        let keys = self.harden_ordinary_own_key_ids(inst)?;
+        let proto = self.instance_prototype(inst);
+        self.harden_enqueue(proto, list);
+        for id in keys {
+            self.meter.tick_raw(HARDEN_PER_KEY_METERING / 2);
+            self.harden_reread_key(id);
+            let Some(property) = self.find_property(inst, id) else {
+                continue;
+            };
+            let slot = self.slots.get(property);
+            if slot.flag & (XS_GETTER_FLAG | XS_SETTER_FLAG) != 0 {
+                let accessor = self.accessors.get(&(inst, id)).copied().unwrap_or_default();
+                for function in [accessor.get, accessor.set].into_iter().flatten() {
+                    if let Payload::Reference(function) = function.value {
+                        self.harden_enqueue(function, list);
+                    }
+                }
+            } else if let Payload::Reference(referent) = slot.value {
+                self.harden_enqueue(referent, list);
             }
         }
         Ok(())
