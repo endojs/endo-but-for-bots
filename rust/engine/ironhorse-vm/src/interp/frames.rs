@@ -346,8 +346,17 @@ impl Interp {
         // stack rather than retaining the old deliberate over-count.
         let exceeds_budget = self.would_overflow(FRAME_OVERHEAD_SLOTS + argc);
         self.stack.truncate(base);
-        let func = match func_slot.value {
-            Payload::Reference(f) if self.functions.contains_key(&f) => f,
+        // One probe of the function table for the callee: its body, global
+        // and closure environment are read from it here, not looked up again.
+        let callee = match func_slot.value {
+            Payload::Reference(f) => self
+                .functions
+                .get(&f)
+                .map(|info| (f, info.body_start, info.global_env, info.closures)),
+            _ => None,
+        };
+        let (func, body_start, global_env, closures) = match callee {
+            Some(callee) => callee,
             // The callee is not callable (a non-function reference, or a
             // primitive). ECMA-262 `Call` (7.3.14) requires a **catchable**
             // TypeError here, not an uncatchable host abort — a program that
@@ -380,7 +389,7 @@ impl Interp {
         // gate. Fail loud and self-named rather than dispatch at pc 0 (the
         // whole-program re-execution that aborts / silently diverges); the
         // in-range gates trampoline bound callees before they get here.
-        let body_start = match self.functions[&func].body_start {
+        let body_start = match body_start {
             Some(bs) => bs,
             None => return Err(Step::Host(Halt::EngineInvariant("bind:bound-callback"))),
         };
@@ -420,7 +429,7 @@ impl Interp {
             held: 0,
             returns: FrameReturn::Call,
         });
-        self.switch_environment(self.functions[&func].global_env);
+        self.switch_environment(global_env);
         self.result = Slot::undefined();
         self.strict = false;
         self.args = args;
@@ -434,12 +443,10 @@ impl Interp {
         // environment has a null prototype (or none), so the callee begins with
         // an empty environment — byte-identical to the pre-`with` engine. The
         // caller's head is saved above and restored by `leave_call`.
-        let closures = self.functions.get(&func).map(|fi| fi.closures);
-        self.env = match closures {
-            Some(c) if !c.is_null() && !self.instance_prototype(c).is_null() => {
-                Slot::of(Kind::Reference, Payload::Reference(c))
-            }
-            _ => Slot::undefined(),
+        self.env = if !closures.is_null() && !self.instance_prototype(closures).is_null() {
+            Slot::of(Kind::Reference, Payload::Reference(closures))
+        } else {
+            Slot::undefined()
         };
         self.cur_func = func;
         self.cur_target = has_target;
