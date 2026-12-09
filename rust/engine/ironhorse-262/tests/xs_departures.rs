@@ -463,6 +463,13 @@ const DEPARTURES: &[Row] = &[
         v8: "threw|return,threw 2|outer-return,threw",
         why: "a lazy Iterator helper leaves its underlying iterator open when that iterator's next throws (ES2026 27.1.3.3.8), take(0) closes it once (27.1.3.3.11), and flatMap closes only the outer iterator when the inner one's next throws (27.1.3.3.6); XS's fx_IteratorHelper_prototype_next catches any throw from a helper's step and re-enters the step, which closes the underlying iterator for map, filter, take, drop and flatMap as for Iterator.concat, closes flatMap's inner iterator as well, and closes take's iterator a second time after its own close throws",
     },
+    Row {
+        program: "[/\\p{Lu}/iu.test('a'), /\\p{Lu}/iu.test('A'), /[\\p{Lu}]/iu.test('a'), /\\p{Lu}/iu.test('\\u00e0')].join()",
+        ironhorse: "true,true,true,true",
+        xs: "false,false,false,false",
+        v8: "true,true,true,true",
+        why: "under the i flag CharacterSetMatcher compares Canonicalize(ch) with the canonicalized members of the class, a property escape's class included (ES2024 22.2.2.9), so \\p{Lu} matches a and A; XS's fxCharSetParseEscape returns the class fxCharSetUnicodeProperty builds without the fxCharSetCanonicalizeSingle pass a literal character gets (and that pass changes only a one-character set), so the class keeps its uppercase members and Canonicalize('A'), a, matches none of them",
+    },
 ];
 
 /// Programs where Ironhorse departs from XS and V8 has no counterpart to
@@ -572,6 +579,13 @@ const UNPAIRED: &[Row] = &[
         xs: "171,0|0,0",
         v8: "0,0|0,0",
         why: "FromHex tests the string's length in code units for an odd length (ES2026 23.3.3.8), so 'ab\\u00e9' is refused before anything is written; XS's fx_Uint8Array_prototype_setFromHex tests the UTF-8 byte length, so a non-ASCII character changes which inputs are odd and what is written before the SyntaxError; Node 22 has no setFromHex",
+    },
+    Row {
+        program: "[/(?i:\\p{Lu})/u.test('a'), /(?i:\\p{Lu})/u.test('A'), /(?i:[\\p{Lu}])/u.test('a'), /(?i:\\p{Ll})/u.test('A'), /(?-i:\\p{Lu})/iu.test('a')].join()",
+        ironhorse: "true,true,true,true,false",
+        xs: "false,false,false,true,false",
+        v8: "throw SyntaxError: Invalid regular expression: /(?i:\\p{Lu})/u: Invalid group",
+        why: "a modifier group that adds i makes CharacterSetMatcher canonicalize inside it (ES2025 22.2.2.1.1 UpdateModifiers, 22.2.2.9), a property escape's class included, so (?i:\\p{Lu}) matches a and A, and (?-i:...) removes it again; XS's fxCharSetParseEscape returns the class fxCharSetUnicodeProperty builds without the fxCharSetCanonicalizeSingle pass a literal character gets, so the class keeps its uppercase members and matches neither, while (?i:\\p{Ll}) matches A only because a is already a member; Node 22 has no regexp modifiers",
     },
 ];
 
