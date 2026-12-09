@@ -1288,6 +1288,29 @@ mod tests {
         decoder_is_error_free(&[]);
     }
 
+    /// The checked-in round-trip seeds go through the arm the
+    /// `snapshot_roundtrip` libFuzzer target runs, so ordinary CI proves
+    /// them invariant, not only the nightly fuzzer. The count is
+    /// `seeds::SEEDS_PER_TARGET`, private to that module.
+    #[test]
+    fn the_seed_corpus_passes_the_roundtrip_arm() {
+        let seeds = crate::seeds::seed_corpus("snapshot_roundtrip");
+        assert_eq!(seeds.len(), 24);
+        for seed in &seeds {
+            roundtrip_generated_is_invariant(seed).unwrap();
+        }
+    }
+
+    /// The same for the `snapshot_decoder` seeds through the decoder arm.
+    #[test]
+    fn the_seed_corpus_passes_the_decoder_arm() {
+        let seeds = crate::seeds::seed_corpus("snapshot_decoder");
+        assert_eq!(seeds.len(), 24);
+        for seed in &seeds {
+            decoder_is_error_free(seed);
+        }
+    }
+
     #[test]
     fn nan_payload_round_trips_byte_exact_and_equal() {
         // Locked trophy (snapshot_roundtrip campaign, originally seed
