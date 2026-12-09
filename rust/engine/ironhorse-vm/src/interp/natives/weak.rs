@@ -85,7 +85,7 @@ impl Interp {
                     inst,
                     FinalizationRegistryData {
                         callback: arg0,
-                        cells: Vec::new(),
+                        cells: FinalizationCells::default(),
                         changed: false,
                     },
                 );
@@ -213,11 +213,7 @@ impl Interp {
                     return Err(self.catchable_type_error_msg("token: not an object".into()));
                 };
                 let registry = self.finalization_registries.get_mut(&inst).unwrap();
-                let before = registry.cells.len();
-                registry
-                    .cells
-                    .retain(|cell| cell.token.is_null() || cell.token != token);
-                Ok(Slot::boolean(registry.cells.len() != before))
+                Ok(Slot::boolean(registry.cells.unregister(token)))
             }
             _ => Err(Step::Host(Halt::EngineInvariant("weak:unexpected-method"))),
         }
@@ -256,22 +252,153 @@ impl Interp {
         }
         changed.sort_unstable_by_key(|owner| owner.0);
         for owner in changed {
-            loop {
-                // Re-read each turn: the callback may `register`,
-                // `unregister`, or run a nested cleanup on this registry.
+            'registry: loop {
+                // One pass lists the dead cells in registration order. Only
+                // a collection kills a target, so none dies during the
+                // calls; the pass repeats until it finds none anyway, so
+                // `changed` is cleared only once no dead cell remains.
                 let Some(registry) = self.finalization_registries.get_mut(&owner) else {
                     break;
                 };
-                let Some(dead) = registry.cells.iter().position(|cell| cell.target.is_null())
-                else {
+                let dead = registry.cells.dead();
+                if dead.is_empty() {
                     registry.changed = false;
                     break;
-                };
-                let cell = registry.cells.remove(dead);
-                let callback = registry.callback;
-                self.run_callback(code, callback, Slot::undefined(), &[cell.holdings])?;
+                }
+                for sequence in dead {
+                    // Re-read each turn: the callback may `register`,
+                    // `unregister`, or run a nested cleanup on this
+                    // registry, which may already have removed this cell.
+                    let Some(registry) = self.finalization_registries.get_mut(&owner) else {
+                        break 'registry;
+                    };
+                    let Some(cell) = registry.cells.remove(sequence) else {
+                        continue;
+                    };
+                    let callback = registry.callback;
+                    self.run_callback(code, callback, Slot::undefined(), &[cell.holdings])?;
+                }
             }
         }
         Ok(())
+    }
+}
+
+impl FinalizationCells {
+    pub(in crate::interp) fn is_empty(&self) -> bool {
+        self.cells.is_empty()
+    }
+
+    /// The cells in registration order.
+    pub(in crate::interp) fn iter(&self) -> FinalizationCellsIter<'_> {
+        self.cells.values().map(|entry| &entry.cell)
+    }
+
+    /// The cells in registration order, for a collection to clear their
+    /// dead targets and tokens in place.
+    pub(in crate::interp) fn iter_mut(&mut self) -> FinalizationCellsIterMut<'_> {
+        self.cells.values_mut().map(|entry| &mut entry.cell)
+    }
+
+    /// Append a cell, indexing it under its token when it has one.
+    pub(in crate::interp) fn push(&mut self, cell: FinalizationCell) {
+        let sequence = self.next;
+        self.next += 1;
+        if !cell.token.is_null() {
+            self.by_token
+                .entry(cell.token)
+                .or_default()
+                .insert(sequence);
+        }
+        self.cells.insert(
+            sequence,
+            IndexedFinalizationCell {
+                cell,
+                indexed_token: cell.token,
+            },
+        );
+    }
+
+    /// Remove every cell whose token is `token`, answering whether any
+    /// was. The index may name cells whose token a collection has since
+    /// cleared (the slot then reused for a new token); the comparison with
+    /// the cell's current token skips them, as the scan it replaces did.
+    pub(in crate::interp) fn unregister(&mut self, token: crate::value::SlotIndex) -> bool {
+        let Some(sequences) = self.by_token.remove(&token) else {
+            return false;
+        };
+        let mut removed = false;
+        for sequence in sequences {
+            if let std::collections::btree_map::Entry::Occupied(entry) = self.cells.entry(sequence)
+            {
+                if entry.get().cell.token == token {
+                    entry.remove();
+                    removed = true;
+                }
+            }
+        }
+        removed
+    }
+
+    /// The sequence numbers of the cells whose target died, in
+    /// registration order.
+    fn dead(&self) -> Vec<u64> {
+        self.cells
+            .iter()
+            .filter(|(_, entry)| entry.cell.target.is_null())
+            .map(|(sequence, _)| *sequence)
+            .collect()
+    }
+
+    /// Remove one cell, and its index entry, if it is still present.
+    fn remove(&mut self, sequence: u64) -> Option<FinalizationCell> {
+        let entry = self.cells.remove(&sequence)?;
+        if !entry.indexed_token.is_null() {
+            if let std::collections::hash_map::Entry::Occupied(mut indexed) =
+                self.by_token.entry(entry.indexed_token)
+            {
+                indexed.get_mut().remove(&sequence);
+                if indexed.get().is_empty() {
+                    indexed.remove();
+                }
+            }
+        }
+        Some(entry.cell)
+    }
+}
+
+type FinalizationCellsIter<'a> = std::iter::Map<
+    std::collections::btree_map::Values<'a, u64, IndexedFinalizationCell>,
+    fn(&'a IndexedFinalizationCell) -> &'a FinalizationCell,
+>;
+
+type FinalizationCellsIterMut<'a> = std::iter::Map<
+    std::collections::btree_map::ValuesMut<'a, u64, IndexedFinalizationCell>,
+    fn(&'a mut IndexedFinalizationCell) -> &'a mut FinalizationCell,
+>;
+
+impl<'a> IntoIterator for &'a FinalizationCells {
+    type Item = &'a FinalizationCell;
+    type IntoIter = FinalizationCellsIter<'a>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a mut FinalizationCells {
+    type Item = &'a mut FinalizationCell;
+    type IntoIter = FinalizationCellsIterMut<'a>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter_mut()
+    }
+}
+
+impl FromIterator<FinalizationCell> for FinalizationCells {
+    fn from_iter<I: IntoIterator<Item = FinalizationCell>>(cells: I) -> Self {
+        let mut registry = Self::default();
+        for cell in cells {
+            registry.push(cell);
+        }
+        registry
     }
 }

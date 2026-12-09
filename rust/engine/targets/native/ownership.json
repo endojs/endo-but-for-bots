@@ -129,7 +129,6 @@
     "rust/engine/ironhorse-vm/src/interp/natives/sum_precise.rs": "66136c31a47dc5b370a9c6bcdda2dd6deb715bd3",
     "rust/engine/ironhorse-vm/src/interp/natives/temporal.rs": "12ed347d4e1de157417444dab001d6f96238bf47",
     "rust/engine/ironhorse-vm/src/interp/natives/uri.rs": "5f6dcb3bf230b3b94d58d9b9f50270d81a3a8849",
-    "rust/engine/ironhorse-vm/src/interp/natives/weak.rs": "34a245e83843314ba475719590b6491c59625e86",
     "rust/engine/ironhorse-vm/src/interp/numeric.rs": "4ffb02fbb3a0c21961c95f3ac79addefbe2a2a8f",
     "rust/engine/ironhorse-vm/src/interp/property/object.rs": "6fb3ffab1676c4f07d904f9a6ec0d44faa64106f",
     "rust/engine/ironhorse-vm/src/interp/property/read_index.rs": "235e3c8b64509266c03f46eab0f818f506b839fe",
@@ -463,6 +462,14 @@
       "requirements": [
         "IH-NATIVE-INPUT-1",
         "IH-NATIVE-OUTCOME-1"
+      ]
+    },
+    "rust/engine/ironhorse-vm/src/interp/natives/weak.rs": {
+      "baseline_blob": "34a245e83843314ba475719590b6491c59625e86",
+      "owner": "ironhorse-vm",
+      "requirements": [
+        "IH-NATIVE-OUTCOME-1",
+        "IH-NATIVE-CHECKPOINT-1"
       ]
     },
     "rust/engine/ironhorse-vm/src/interp/persist.rs": {
