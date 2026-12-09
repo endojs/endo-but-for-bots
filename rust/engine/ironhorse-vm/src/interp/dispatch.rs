@@ -215,36 +215,100 @@ impl Interp {
         halt
     }
 
+    /// The dispatch loop's metering guards, run at a stop: the meter host
+    /// check every 4096 delivery-relative dispatches, then the delivery's
+    /// dispatch limit.
+    fn dispatch_meter_stop(&mut self) -> Option<Halt> {
+        self.cost.on_dispatch_stop();
+        let dispatched = self
+            .meter
+            .delivery
+            .as_ref()
+            .map_or(self.n_dispatched, |delivery| {
+                self.n_dispatched - delivery.dispatch_start
+            });
+        if dispatched != 0
+            && dispatched.is_multiple_of(4096)
+            && self.check_meter() == MeterCheck::Abort
+        {
+            return Some(Halt::MeterAbort);
+        }
+        if let Some(delivery) = &mut self.meter.delivery {
+            if !delivery.check_dispatch_limit(dispatched) {
+                return Some(Halt::MeterAbort);
+            }
+        }
+        None
+    }
+
+    /// The dispatch loop's ceiling guards, run at a stop after
+    /// [`Self::dispatch_meter_stop`].
+    fn dispatch_ceiling_stop(&self) -> Option<Halt> {
+        // Bounded-execution guard (default `u64::MAX` = unbounded, so the
+        // oracle-differential paths are untouched). A finite ceiling makes
+        // a non-terminating program — a self-targeting backward branch, an
+        // unbounded loop reached with no metering host armed — abort here
+        // in bounded time instead of spinning forever. Checked at the loop
+        // top so every recursive `dispatch_at` entry (callbacks, promise
+        // jobs) shares the one cumulative ceiling.
+        if self.n_dispatched >= self.step_limit {
+            return Some(Halt::StepLimit(self.n_dispatched));
+        }
+        // Memory wedge guard, bounded mode ONLY (`step_limit` is
+        // `u64::MAX` in production, which relies on the computron
+        // meter to bound allocation). A hostile program can mint a
+        // retained side-table entry per dispatch — e.g. a
+        // self-feeding `START_ASYNC` loop allocates an async
+        // instance (and its saved-frame Vecs) each step — so the
+        // dispatch ceiling alone lets an unmetered bounded run
+        // (the decoder fuzz harness) reach it 2M times and OOM
+        // before it halts. Bound live slots too: a bounded wedge is
+        // memory as much as time, and no real ≤21-byte fuzz input
+        // legitimately reaches a million live slots.
+        if self.step_limit != u64::MAX && self.slots.live_count() >= BOUNDED_RUN_SLOT_CEILING {
+            return Some(Halt::StepLimit(self.n_dispatched));
+        }
+        None
+    }
+
+    /// The least dispatch count after the current one at which a guard of
+    /// [`Self::dispatch_meter_stop`] or [`Self::dispatch_ceiling_stop`] can
+    /// fire: the next multiple of 4096 of the delivery-relative count, the
+    /// delivery's dispatch limit, or `step_limit`. A finite `step_limit`
+    /// also arms the live-slot ceiling, which can fire at any count, so a
+    /// bounded run stops at every dispatch.
+    fn next_dispatch_stop(&self) -> u64 {
+        if self.step_limit != u64::MAX {
+            return self.n_dispatched;
+        }
+        let (start, limit) = self.meter.delivery.as_ref().map_or((0, None), |delivery| {
+            (delivery.dispatch_start, delivery.dispatch_limit())
+        });
+        let dispatched = self.n_dispatched - start;
+        let meter = (dispatched / 4096 + 1).saturating_mul(4096);
+        let relative = limit.map_or(meter, |limit| meter.min(limit));
+        start.saturating_add(relative)
+    }
+
     fn dispatch_at_inner(&mut self, code: &[u8], start_pc: usize, return_depth: usize) -> Step {
         let len = code.len();
         let mut pc: usize = start_pc;
+        // The dispatch count at which the next metering or ceiling guard can
+        // fire. Below it the guards are skipped; at or past it they run as
+        // before, in order, and the stop is recomputed. Local to this
+        // activation, so it is rebuilt on every entry (a restore, a nested
+        // `dispatch_at`); a nested loop that advances `n_dispatched` past it
+        // only makes this loop run the guards once more, which is harmless
+        // because they are idempotent below their thresholds.
+        let mut next_stop = self.n_dispatched;
 
         loop {
-            let dispatched = self
-                .meter
-                .delivery
-                .as_ref()
-                .map_or(self.n_dispatched, |delivery| {
-                    self.n_dispatched - delivery.dispatch_start
-                });
-            if dispatched != 0
-                && dispatched.is_multiple_of(4096)
-                && self.check_meter() == MeterCheck::Abort
-            {
-                return Step::Host(Halt::MeterAbort);
-            }
-            if let Some(delivery) = &mut self.meter.delivery {
-                if !delivery.check_dispatch_limit(dispatched) {
-                    return Step::Host(Halt::MeterAbort);
+            let at_stop = self.n_dispatched >= next_stop;
+            if at_stop {
+                if let Some(halt) = self.dispatch_meter_stop() {
+                    return Step::Host(halt);
                 }
             }
-            // Bounded-execution guard (default `u64::MAX` = unbounded, so the
-            // oracle-differential paths are untouched). A finite ceiling makes
-            // a non-terminating program — a self-targeting backward branch, an
-            // unbounded loop reached with no metering host armed — abort here
-            // in bounded time instead of spinning forever. Checked at the loop
-            // top so every recursive `dispatch_at` entry (callbacks, promise
-            // jobs) shares the one cumulative ceiling.
             #[cfg(test)]
             {
                 if super::tests::GC_AT_STEP.with(|step| {
@@ -273,22 +337,11 @@ impl Interp {
                     panic!("PANIC_AT_STEP");
                 }
             }
-            if self.n_dispatched >= self.step_limit {
-                return Step::Host(Halt::StepLimit(self.n_dispatched));
-            }
-            // Memory wedge guard, bounded mode ONLY (`step_limit` is
-            // `u64::MAX` in production, which relies on the computron
-            // meter to bound allocation). A hostile program can mint a
-            // retained side-table entry per dispatch — e.g. a
-            // self-feeding `START_ASYNC` loop allocates an async
-            // instance (and its saved-frame Vecs) each step — so the
-            // dispatch ceiling alone lets an unmetered bounded run
-            // (the decoder fuzz harness) reach it 2M times and OOM
-            // before it halts. Bound live slots too: a bounded wedge is
-            // memory as much as time, and no real ≤21-byte fuzz input
-            // legitimately reaches a million live slots.
-            if self.step_limit != u64::MAX && self.slots.live_count() >= BOUNDED_RUN_SLOT_CEILING {
-                return Step::Host(Halt::StepLimit(self.n_dispatched));
+            if at_stop {
+                if let Some(halt) = self.dispatch_ceiling_stop() {
+                    return Step::Host(halt);
+                }
+                next_stop = self.next_dispatch_stop();
             }
             // Property-key id-space poison latch:
             // an intern that would alias sets the flag instead of handing
@@ -327,8 +380,14 @@ impl Interp {
             // 1+ID_SIZE / length-prefixed length for the variable
             // opcodes). ID-operand opcodes have `size == 0`, so they
             // must advance by `ilen`, never by `size` (a zero-advance
-            // infinite loop).
-            let ilen = match crate::opcode::encoded_instruction_len(code, pc) {
+            // infinite loop). A positive size is the length itself; only the
+            // ID and length-prefixed opcodes need the operand walk.
+            let encoded = if size > 0 {
+                Some(size as usize)
+            } else {
+                crate::opcode::encoded_instruction_len(code, pc)
+            };
+            let ilen = match encoded {
                 Some(l) if l > 0 => l,
                 _ => {
                     return Step::Host(Halt::Decode(DecodeError::UnresolvableInstructionLength {

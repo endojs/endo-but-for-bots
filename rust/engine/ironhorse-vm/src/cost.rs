@@ -53,6 +53,11 @@ mod off {
         /// No-op when the feature is off.
         #[inline(always)]
         pub fn on_builtin(&mut self, _method: NativeMethod) {}
+
+        /// One entry into the dispatch loop's metering and ceiling guards.
+        /// No-op when the feature is off.
+        #[inline(always)]
+        pub fn on_dispatch_stop(&mut self) {}
     }
 }
 
@@ -87,6 +92,9 @@ mod on {
         /// clean equivalent (each distinct `Math(id)` / `DataViewGet(n)` is its
         /// own key, which is the finer granularity the report wants anyway).
         builtins: std::collections::HashMap<NativeMethod, u64>,
+        /// Entries into the dispatch loop's metering and ceiling guards,
+        /// which run at a stop rather than at every opcode.
+        dispatch_stops: u64,
     }
 
     impl Default for CostRecorder {
@@ -94,6 +102,7 @@ mod on {
             CostRecorder {
                 opcodes: Box::new([0u64; XS_CODE_COUNT]),
                 builtins: std::collections::HashMap::new(),
+                dispatch_stops: 0,
             }
         }
     }
@@ -114,6 +123,18 @@ mod on {
         #[inline]
         pub fn on_builtin(&mut self, method: NativeMethod) {
             *self.builtins.entry(method).or_insert(0) += 1;
+        }
+
+        /// Record one entry into the dispatch loop's metering and ceiling
+        /// guards.
+        #[inline]
+        pub fn on_dispatch_stop(&mut self) {
+            self.dispatch_stops += 1;
+        }
+
+        /// Entries into the dispatch loop's metering and ceiling guards.
+        pub fn dispatch_stops(&self) -> u64 {
+            self.dispatch_stops
         }
 
         /// Total opcode dispatches recorded — reconciles with the
