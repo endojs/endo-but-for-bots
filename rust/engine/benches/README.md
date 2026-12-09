@@ -1045,6 +1045,47 @@ visitors, but this does not establish the cause of the changed timings.
 The failures remain recorded, no performance tuning was applied, and final branch
 acceptance remains pending.
 
+## Full-mark owner filter (the nightly gc regression)
+
+From 2026-10-01 the nightly check failed seven gc metrics at 1.26-1.31x the pin.
+No collector code had changed.
+The full mark calls `Hooks::visit_owner_slots` once per marked slot.
+That call made 26 side-table probes and scanned every row of `accessors`, `private_values`
+and `private_accessors`, and its cost grew with each table boot populates.
+After `link_intrinsics` and a run of the `gc_bench` fixture, the pin `3a30ab1e9` holds 4
+populated slot tables and 6 `accessors` rows.
+`372e6adc08` holds 5 (`wrapper_data` is new) and 12.
+A bisect of rebase-merged series tips put the slowdown in two steps on 2026-10-01.
+About 7% came with the intrinsic-shape fixes between `77536c6327` and `89ffe0a147`,
+which added accessor rows.
+About 15% more came at `96b1148c7d`, which made `Array.prototype` and the wrapper
+prototypes exotic.
+A one-codegen-unit build keeps the ratio, so these metrics depend on how much the hook
+does per slot, not on code placement alone.
+
+The hook now walks the tables only for `Kind::Instance` slots, the only kind that keys
+them.
+It scans the pair-keyed tables only for an owner on a sorted list gathered once per
+collection.
+Three interleaved runs per side on a 32-core Linux x86_64 host, rustc 1.91.1, against
+the rebuilt pin with today's fixtures:
+
+| metric | pin | parent `372e6adc08` | candidate | candidate/pin |
+|---|---|---|---|---|
+| `gc_5000_full_steady_ms` | 0.675 | 0.865 | 0.456 | 0.675 |
+| `gc_20000_full_steady_ms` | 2.460 | 3.331 | 1.704 | 0.693 |
+| `gc_80000_full_steady_ms` | 11.08 | 14.00 | 7.594 | 0.686 |
+| `gc_5000_sweep_ns_per_slot` | 20.33 | 26.50 | 13.98 | 0.687 |
+| `gc_20000_sweep_ns_per_slot` | 19.66 | 26.05 | 12.32 | 0.627 |
+| `gc_80000_sweep_ns_per_slot` | 22.76 | 27.30 | 13.86 | 0.609 |
+| `gc_5000_full_first_ms` | 2.849 | 3.154 | 2.820 | 0.990 |
+| `gc_80000_full_first_ms` | 45.08 | 49.63 | 45.35 | 1.006 |
+
+The partial collector, the slide controls and the other four targets do not change.
+`wake_lazy_ms` reads 1.27x the pin on both the parent and the candidate.
+The wake fixture resumes and runs one crank without collecting, so this change cannot
+move it, and it remains a separate regression.
+
 
 ## Completed F052 roster checkpoint
 

@@ -2178,10 +2178,13 @@ fn edge_sources(src: &str) -> (String, String) {
         "{($($code:tt)*)=>{{$($code)*}};}"
     );
     assert!(compact(src).contains("interp_state!(define_slot_walks);"));
-    let callback = lexed
-        .scoped(HOOKS_IMPL)
-        .compact_body("fn extra_edges(&self, idx: SlotIndex, visit: &mut dyn FnMut(SlotIndex))");
-    assert!(callback.contains("self.visit_owner_slots(idx,visit);"));
+    let callback = lexed.scoped(HOOKS_IMPL).compact_body(
+        "fn extra_edges(&self, idx: SlotIndex, slot: &Slot, visit: &mut dyn FnMut(SlotIndex))",
+    );
+    // Every owner-keyed table is keyed by an instance slot, so only an instance
+    // is walked; any other slot must report no edge, checked in debug builds.
+    assert!(callback.contains("ifslot.kind==Kind::Instance{self.visit_owner_slots(idx,visit);}"));
+    assert!(callback.contains("self.visit_owner_slots(idx,&mut|_|edges+=1);edges==0"));
     for (marker, mode) in [
         ("fn visit_owner_slots(&self", "full"),
         ("fn each_side_table_ref(&self", "all"),
@@ -2478,7 +2481,7 @@ fn body_lookups_require_a_unique_declaration_with_a_body() {
     // The real hook block is unique and holds every traced callback.
     let hooks = Lexed::new(src()).scoped(HOOKS_IMPL);
     for callback in [
-        "fn extra_edges(&self, idx: SlotIndex, visit: &mut dyn FnMut(SlotIndex))",
+        "fn extra_edges(&self, idx: SlotIndex, slot: &Slot, visit: &mut dyn FnMut(SlotIndex))",
         "fn swept(&mut self, idx: SlotIndex)",
         "fn ephemeron_edges(&self, slots: &SlotArena, visit: &mut dyn FnMut(SlotIndex))",
         "fn prune_dead_keyed(&mut self, slots: &SlotArena)",
