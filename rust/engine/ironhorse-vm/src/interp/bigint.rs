@@ -456,11 +456,16 @@ pub(super) fn parse_bigint_string(source: &str) -> Option<(bool, Vec<u32>)> {
     if digits.is_empty() {
         return None;
     }
+    if matches!(radix, 2 | 8 | 16) {
+        return parse_power_of_two_digits(digits, radix)
+            .map(|magnitude| (negative && !bi_is_zero(&magnitude), magnitude));
+    }
     let mut magnitude = vec![0u32];
     for ch in digits.chars() {
         let digit = ch.to_digit(radix)? as u64;
         let mut carry = digit;
         for limb in &mut magnitude {
+            parse_work::record();
             let value = *limb as u64 * radix as u64 + carry;
             *limb = value as u32;
             carry = value >> 32;
@@ -471,4 +476,138 @@ pub(super) fn parse_bigint_string(source: &str) -> Option<(bool, Vec<u32>)> {
     }
     let magnitude = bi_trim(magnitude);
     Some((negative && !bi_is_zero(&magnitude), magnitude))
+}
+
+/// Repack radix-2, -8 or -16 digits into little-endian `u32` limbs, one pass
+/// from the least-significant digit. The general multiply-add loop above is
+/// `O(digits × limbs)`, while `BigInt(string)` is charged only for the
+/// result's size, so these radixes must stay linear in the input.
+fn parse_power_of_two_digits(digits: &str, radix: u32) -> Option<Vec<u32>> {
+    let bits_per_digit = radix.trailing_zeros();
+    let mut magnitude = Vec::with_capacity(digits.len() * bits_per_digit as usize / 32 + 1);
+    let mut pending = 0u64;
+    let mut pending_bits = 0u32;
+    for ch in digits.chars().rev() {
+        parse_work::record();
+        pending |= (ch.to_digit(radix)? as u64) << pending_bits;
+        pending_bits += bits_per_digit;
+        if pending_bits >= 32 {
+            magnitude.push(pending as u32);
+            pending >>= 32;
+            pending_bits -= 32;
+        }
+    }
+    if pending_bits > 0 {
+        magnitude.push(pending as u32);
+    }
+    Some(bi_trim(magnitude))
+}
+
+/// Counts inner-loop steps of [`parse_bigint_string`] so a test can pin its
+/// scaling without a wall clock.
+#[cfg(test)]
+pub(super) mod parse_work {
+    std::thread_local! {
+        pub(crate) static STEPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    }
+    pub(super) fn record() {
+        STEPS.with(|steps| steps.set(steps.get() + 1));
+    }
+}
+
+#[cfg(not(test))]
+mod parse_work {
+    #[inline(always)]
+    pub(super) fn record() {}
+}
+
+#[cfg(test)]
+mod parse_scaling_tests {
+    use super::{parse_bigint_string, parse_work};
+
+    fn steps_to_parse(source: &str) -> (Option<(bool, Vec<u32>)>, u64) {
+        parse_work::STEPS.with(|steps| steps.set(0));
+        let parsed = parse_bigint_string(source);
+        (parsed, parse_work::STEPS.with(|steps| steps.get()))
+    }
+
+    /// `2^bits - 1` as limbs: what an all-ones digit string must parse to.
+    fn all_ones(bits: usize) -> Vec<u32> {
+        let mut limbs = vec![u32::MAX; bits / 32];
+        if bits % 32 != 0 {
+            limbs.push((1u32 << (bits % 32)) - 1);
+        }
+        limbs
+    }
+
+    #[test]
+    fn power_of_two_radixes_parse_in_linear_steps() {
+        for (prefix, digit, bits_per_digit) in [("0x", 'f', 4), ("0o", '7', 3), ("0b", '1', 1)] {
+            let mut previous = None;
+            for count in [4_000usize, 8_000, 16_000] {
+                let (parsed, steps) =
+                    steps_to_parse(&format!("{prefix}{}", digit.to_string().repeat(count)));
+                assert_eq!(
+                    parsed,
+                    Some((false, all_ones(count * bits_per_digit))),
+                    "{prefix} with {count} digits"
+                );
+                if let Some(previous) = previous {
+                    assert!(
+                        steps * 2 <= previous * 5,
+                        "{prefix}: doubling to {count} digits took {steps} steps after {previous}"
+                    );
+                }
+                previous = Some(steps);
+            }
+        }
+    }
+
+    #[test]
+    fn power_of_two_radixes_keep_their_values() {
+        let cases: &[(&str, Option<(bool, Vec<u32>)>)] = &[
+            ("0x1f", Some((false, vec![31]))),
+            ("0X1F", Some((false, vec![31]))),
+            ("  0x0  ", Some((false, vec![0]))),
+            ("0x0000000000000000000001", Some((false, vec![1]))),
+            ("0xffffffff", Some((false, vec![u32::MAX]))),
+            ("0x100000000", Some((false, vec![0, 1]))),
+            (
+                "0x123456789abcdef01",
+                Some((false, vec![0xabcd_ef01, 0x2345_6789, 1])),
+            ),
+            ("0o7", Some((false, vec![7]))),
+            ("0o37777777777", Some((false, vec![u32::MAX]))),
+            ("0o40000000000", Some((false, vec![0, 1]))),
+            (
+                "0o1777777777777777777777",
+                Some((false, vec![u32::MAX, u32::MAX])),
+            ),
+            ("0b101", Some((false, vec![5]))),
+            ("0x", None),
+            ("0xg", None),
+            ("0o8", None),
+            ("0b2", None),
+            ("-0x1", None),
+            ("+0x1", None),
+            ("0x1_0", None),
+        ];
+        for (source, expected) in cases {
+            assert_eq!(&parse_bigint_string(source), expected, "{source:?}");
+        }
+        let binary = format!("0b1{}", "0".repeat(64));
+        assert_eq!(parse_bigint_string(&binary), Some((false, vec![0, 0, 1])));
+        for count in 1..=40 {
+            let hex = format!("0x{}", "f".repeat(count));
+            assert_eq!(
+                parse_bigint_string(&hex),
+                Some((false, all_ones(count * 4)))
+            );
+            let octal = format!("0o{}", "7".repeat(count));
+            assert_eq!(
+                parse_bigint_string(&octal),
+                Some((false, all_ones(count * 3)))
+            );
+        }
+    }
 }
