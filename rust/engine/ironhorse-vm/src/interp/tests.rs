@@ -4594,3 +4594,87 @@ fn binary16_conversions_round_trip_and_round_ties_to_even() {
         assert_eq!(f64_to_f16_bits(-middle), even | 0x8000, "-{bits:#06x}");
     }
 }
+
+#[test]
+fn installer_names_cover_every_name_an_install_pass_tests() {
+    // A runtime intern skips the partial install pass when no pending name is
+    // one `installer_may_react_to` admits, so it must admit every name a
+    // roster carries and every name the partial pass tests by spelling.
+    use crate::source_scan::{code_only, token_body, token_positions, tokens};
+    let mut vm = Interp::new();
+    vm.link_intrinsics(&[]);
+    let listed = link::INSTALLER_NAMES_OUTSIDE_DEFAULT_KEYS;
+    assert!(
+        listed.windows(2).all(|pair| pair[0] < pair[1]),
+        "the list must be sorted and unique for its binary search"
+    );
+    for name in listed {
+        assert!(
+            !vm.default_keys.contains(name) && !vm.intrinsics.contains_key(name),
+            "{name} is a default key or a standard global; drop it from the list"
+        );
+    }
+    let mut names: Vec<String> = Vec::new();
+    names.extend(vm.proto_methods.iter().map(|(_, name, _)| name.to_string()));
+    names.extend(vm.proto_data.iter().map(|(_, name, _)| name.to_string()));
+    names.extend(
+        vm.proto_value_data
+            .iter()
+            .map(|(_, name, _)| name.to_string()),
+    );
+    for (_, key, _, _, guard) in &vm.proto_accessors {
+        if let ProtoAccessorKey::String(name) = key {
+            names.push(name.to_string());
+        }
+        names.push(guard.to_string());
+    }
+    names.extend(
+        vm.well_known_symbols
+            .iter()
+            .map(|(name, _)| name.to_string()),
+    );
+    names.extend(TYPED_ARRAY_TYPES.iter().map(|ty| ty.name.to_string()));
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    for (file, markers) in [
+        (
+            "src/interp/link.rs",
+            &[
+                "fn intern_intrinsic_dependencies",
+                "fn install_global_intrinsic_binding",
+                "fn missing_environment_global_bindings",
+                "fn install_named_intrinsic_bindings",
+            ][..],
+        ),
+        (
+            "src/interp/natives/array.rs",
+            &["fn ensure_from_async_protocol_atoms"][..],
+        ),
+    ] {
+        let source = code_only(&std::fs::read_to_string(root.join(file)).unwrap());
+        let code = tokens(&source);
+        for marker in markers {
+            let mut body = &code[token_body(&code, marker)];
+            if *marker == "fn install_named_intrinsic_bindings" {
+                // What follows `if !full { … return; }` runs only on a full
+                // link, never on the partial pass a runtime intern skips.
+                let full_only = token_positions(body, "if !full {");
+                assert_eq!(full_only.len(), 1, "one partial-pass return");
+                body = &body[..full_only[0]];
+            }
+            names.extend(
+                body.iter()
+                    .filter(|token| token.text.starts_with('"'))
+                    .map(|token| token.text.trim_matches('"').to_string()),
+            );
+        }
+    }
+    let missed: Vec<&String> = names
+        .iter()
+        .filter(|name| !vm.installer_may_react_to(&SymbolName::from(name.as_str())))
+        .collect();
+    assert!(
+        missed.is_empty(),
+        "install passes test names `installer_may_react_to` would skip: {missed:?}"
+    );
+    assert!(!vm.installer_may_react_to(&SymbolName::from("k0")));
+}
