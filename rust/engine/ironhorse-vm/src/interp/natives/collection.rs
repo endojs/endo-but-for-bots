@@ -2353,6 +2353,32 @@ impl Interp {
         keys.iter().any(|k| self.same_value_zero(k, key))
     }
 
+    /// Append `key` to `keys` unless it already holds it by SameValueZero,
+    /// in expected constant time: the index narrows the candidates to the
+    /// keys of the same class and value (or content hash), and each candidate
+    /// is confirmed by comparing the keys. `true` when `key` was appended.
+    /// `admit` runs before the append and may refuse it.
+    fn key_list_insert(
+        &self,
+        keys: &mut SetKeyList,
+        key: Slot,
+        admit: impl FnOnce(&Self, usize) -> Result<(), Step>,
+    ) -> Result<bool, Step> {
+        let class = self.coll_index_key(&key);
+        let held = keys.index.get(&class).is_some_and(|positions| {
+            positions
+                .iter()
+                .any(|&at| self.same_value_zero(&keys.keys[at], &key))
+        });
+        if held {
+            return Ok(false);
+        }
+        admit(self, keys.keys.len())?;
+        keys.index.entry(class).or_default().push(keys.keys.len());
+        keys.keys.push(key);
+        Ok(true)
+    }
+
     /// Build a fresh `%Set.prototype%` Set holding exactly `keys` (already
     /// deduped and canonicalized by the caller), charging the same allocation
     /// metering the `new Set` constructor path charges.
@@ -2397,21 +2423,21 @@ impl Interp {
         let (obj, other_size, has, keys) = self.get_set_record(code, arg0)?;
         match m {
             NativeMethod::SetUnion => {
-                let mut result = self.collection_live_keys(inst);
+                let mut result = SetKeyList::default();
+                for k in self.collection_live_keys(inst) {
+                    self.key_list_insert(&mut result, k, |_, _| Ok(()))?;
+                }
                 let (iter, next) = self.get_keys_iterator(code, obj, keys)?;
                 while let Some(v) = self.set_keys_iterator_step(code, iter, next)? {
                     let v = self.canonicalize_set_key(v);
-                    if !self.key_list_contains(&result, &v) {
-                        self.admit_transient(
-                            (result.len() as u64 + 1) * crate::side_storage::SLOT_BYTES,
-                        )?;
-                        result.push(v);
-                    }
+                    self.key_list_insert(&mut result, v, |this, len| {
+                        this.admit_transient((len as u64 + 1) * crate::side_storage::SLOT_BYTES)
+                    })?;
                 }
-                Ok(self.new_set_from_keys(result))
+                Ok(self.new_set_from_keys(result.keys))
             }
             NativeMethod::SetIntersection => {
-                let mut result: Vec<Slot> = Vec::new();
+                let mut result = SetKeyList::default();
                 let this_len = self.collection_live_len(inst);
                 if (this_len as f64) <= other_size {
                     // Walk THIS in order; keep those the other set `has`. `has`
@@ -2423,11 +2449,8 @@ impl Interp {
                         .and_then(|c| c.next_live(&mut cursor))
                     {
                         let in_other = self.call_primitive_method(code, has, obj, &[k])?;
-                        if self.truthy(&in_other)
-                            && self.collection_find(inst, &k).is_some()
-                            && !self.key_list_contains(&result, &k)
-                        {
-                            result.push(k);
+                        if self.truthy(&in_other) && self.collection_find(inst, &k).is_some() {
+                            self.key_list_insert(&mut result, k, |_, _| Ok(()))?;
                         }
                     }
                 } else {
@@ -2435,14 +2458,12 @@ impl Interp {
                     let (iter, next) = self.get_keys_iterator(code, obj, keys)?;
                     while let Some(v) = self.set_keys_iterator_step(code, iter, next)? {
                         let v = self.canonicalize_set_key(v);
-                        if self.collection_find(inst, &v).is_some()
-                            && !self.key_list_contains(&result, &v)
-                        {
-                            result.push(v);
+                        if self.collection_find(inst, &v).is_some() {
+                            self.key_list_insert(&mut result, v, |_, _| Ok(()))?;
                         }
                     }
                 }
-                Ok(self.new_set_from_keys(result))
+                Ok(self.new_set_from_keys(result.keys))
             }
             NativeMethod::SetDifference => {
                 let mut result = self.collection_live_keys(inst);
@@ -3178,4 +3199,15 @@ impl Interp {
             self.collections.get_mut(&inst).unwrap().table_length = current;
         }
     }
+}
+
+/// The working key list a set method builds its result in, with the index
+/// [`Interp::key_list_insert`] keeps so membership costs expected constant
+/// time instead of a scan of every key kept so far. The index is host
+/// bookkeeping over the same [`CollKey`] classes a collection's own index
+/// uses; it charges no metering and holds no chunk offsets.
+#[derive(Default)]
+struct SetKeyList {
+    keys: Vec<Slot>,
+    index: std::collections::HashMap<CollKey, Vec<usize>>,
 }
