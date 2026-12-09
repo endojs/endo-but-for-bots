@@ -65,6 +65,7 @@ pub use scoper::{
     MemberAccess, Scope, ScopeTree, Sym,
 };
 pub use token::Token;
+pub use token_flags::token_flags_table;
 
 /// Parse `source` as a Script and return the whole-parse **parse-meter
 /// computrons** ([`meter::ParseMeter::computrons`]) on success, or `None`

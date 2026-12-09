@@ -229,3 +229,9 @@ pub fn token_flags(token: Token) -> u32 {
 pub fn has_flag(token: Token, mask: u32) -> bool {
     token_flags(token) & mask != 0
 }
+
+/// The whole of `gxTokenFlags`, indexed by token ordinal, so a test outside
+/// the crate can pin it to the XS source.
+pub fn token_flags_table() -> &'static [u32] {
+    &TOKEN_FLAGS
+}
