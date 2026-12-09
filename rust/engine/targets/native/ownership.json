@@ -49,7 +49,6 @@
     "rust/engine/ironhorse-fuzz/src/lib.rs": "239b10263471f6f67fe56901792f1ebb5e78af52",
     "rust/engine/ironhorse-fuzz/src/regexp.rs": "63ea9dbae687e26ed24ebc8edc43b557e0182179",
     "rust/engine/ironhorse-fuzz/src/seeds.rs": "f698136b4347d74e0826c283cd55a80199e11e98",
-    "rust/engine/ironhorse-fuzz/src/snapshot.rs": "7175efcb02fcc9772c9e9572b4c6c5afcd440ff9",
     "rust/engine/ironhorse-fuzz/src/store.rs": "86b4cb4164bef7280f8d36988bcf77f88b15dd1e",
     "rust/engine/ironhorse-meter/src/sha256.rs": "2447f9a47eb685bd6c1e35b8ec7f7b55a464f7d7",
     "rust/engine/ironhorse-regexp/Cargo.toml": "d3e762384b46dfdf89cab98fe88daccfad885f42",
@@ -209,6 +208,13 @@
       "owner": "ironhorse-262",
       "requirements": [
         "IH-U8H-WORK-1"
+      ]
+    },
+    "rust/engine/ironhorse-fuzz/src/snapshot.rs": {
+      "baseline_blob": "7175efcb02fcc9772c9e9572b4c6c5afcd440ff9",
+      "owner": "ironhorse-fuzz",
+      "requirements": [
+        "IH-NATIVE-CHECKPOINT-1"
       ]
     },
     "rust/engine/ironhorse-meter/Cargo.toml": {
