@@ -60,7 +60,6 @@
     "rust/engine/ironhorse-regexp/src/encoding.rs": "3c373ff92a7d1bb7d48663e1250a675fdf5e6b12",
     "rust/engine/ironhorse-regexp/src/flags.rs": "541967cbd5e04f5221cff11f5f5996b0e79e423d",
     "rust/engine/ironhorse-regexp/src/lib.rs": "bfc39c34f04311fcdf7f744358852fd7d2292990",
-    "rust/engine/ironhorse-regexp/src/matcher.rs": "ed01ff6607eb993c17802fd4a6f31ea775c8f6bf",
     "rust/engine/ironhorse-regexp/src/opcode.rs": "cb4e8b4d2b43a657610c79fd3a1955a5cb909a9e",
     "rust/engine/ironhorse-regexp/src/unicode.rs": "4e8771290d767202b3225cd6e76b479469034cb5",
     "rust/engine/ironhorse-regexp/src/unicode_properties_generated.rs": "c2bcb7c98437af05ac7e54bff37ff0a69760930e",
@@ -227,6 +226,14 @@
       "owner": "ironhorse-meter",
       "requirements": [
         "IH-U8H-WORK-1"
+      ]
+    },
+    "rust/engine/ironhorse-regexp/src/matcher.rs": {
+      "baseline_blob": "ed01ff6607eb993c17802fd4a6f31ea775c8f6bf",
+      "owner": "ironhorse-regexp",
+      "requirements": [
+        "IH-NATIVE-INPUT-1",
+        "IH-NATIVE-OUTCOME-1"
       ]
     },
     "rust/engine/ironhorse-snapshot/Cargo.toml": {

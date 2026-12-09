@@ -80,13 +80,113 @@ struct State {
     step: i32,
     offset: i32,
     flags: i32,
+    /// How many more states this entry stands for below `offset`: the
+    /// same `step`, `flags` and `captures`, each one character back
+    /// from the one above it (see [`States::extend`]).
+    repeat: i32,
     captures: Vec<(i32, i32)>,
+}
+
+/// The backtracking stack. A greedy quantifier over a one-character body
+/// pushes a state per iteration that differs from the one before it only
+/// by one character of offset; such a run is kept as one entry with a
+/// repeat count, so a long subject does not exhaust [`MAX_MATCH_STATES`].
+/// Every length here, including the assertion markers, counts states as
+/// the step stream sees them, so popping and truncating behave exactly as
+/// if each state had its own entry.
+struct States {
+    entries: Vec<State>,
+    len: usize,
+}
+
+impl States {
+    fn len(&self) -> usize {
+        self.len
+    }
+
+    fn push(&mut self, state: State) {
+        self.entries.push(state);
+        self.len += 1;
+    }
+
+    /// Count a state as one more in the top entry's run, when it is the
+    /// top state moved forward by exactly one character: the walk back
+    /// from `offset` must land on the top offset, so popping can recover
+    /// it by the same walk.
+    fn extend(
+        &mut self,
+        subject: &[u8],
+        step: i32,
+        offset: i32,
+        flags: i32,
+        captures: &[(i32, i32)],
+    ) -> bool {
+        let Some(top) = self.entries.last_mut() else {
+            return false;
+        };
+        if top.step != step
+            || top.flags != flags
+            || offset <= top.offset
+            || top.repeat == i32::MAX
+            || top.captures != captures
+            || find_character(subject, offset as usize, -1, flags as u32) as i32 != top.offset
+        {
+            return false;
+        }
+        top.offset = offset;
+        top.repeat += 1;
+        self.len += 1;
+        true
+    }
+
+    /// `mxPopState`: restore the top state's captures and return its
+    /// step, offset and flags.
+    fn pop(&mut self, subject: &[u8], captures: &mut [(i32, i32)]) -> Option<(i32, i32, i32)> {
+        let top = self.entries.last_mut()?;
+        let popped = (top.step, top.offset, top.flags);
+        captures.copy_from_slice(&top.captures);
+        if top.repeat > 0 {
+            top.offset = find_character(subject, top.offset as usize, -1, top.flags as u32) as i32;
+            top.repeat -= 1;
+        } else {
+            self.entries.pop();
+        }
+        self.len -= 1;
+        Some(popped)
+    }
+
+    fn truncate(&mut self, subject: &[u8], len: usize) {
+        while self.len > len {
+            // Every counted state has an entry, so this never runs dry.
+            let Some(top) = self.entries.last_mut() else {
+                self.len = 0;
+                return;
+            };
+            let excess = self.len - len;
+            if top.repeat as usize >= excess {
+                for _ in 0..excess {
+                    top.offset =
+                        find_character(subject, top.offset as usize, -1, top.flags as u32) as i32;
+                }
+                top.repeat -= excess as i32;
+                self.len = len;
+            } else {
+                self.len -= top.repeat as usize + 1;
+                self.entries.pop();
+            }
+        }
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.len = 0;
+    }
 }
 
 #[derive(Clone, Copy)]
 struct AssertionData {
     offset: i32,
-    first_state: usize, // marker: states.len() at entry
+    first_state: usize, // marker: states.len() at entry, in states
 }
 
 #[derive(Clone, Copy)]
@@ -150,13 +250,13 @@ enum SaveStop {
 }
 
 fn save_captures(
-    states: &mut Vec<State>,
+    states: &mut States,
     captures: &[(i32, i32)],
     base_bytes: usize,
 ) -> Result<Vec<(i32, i32)>, SaveStop> {
     let admitted = (|| {
         let state_bytes = STATE_CHARGE.checked_add(std::mem::size_of_val(captures))?;
-        let count = states.len().checked_add(1)?;
+        let count = states.entries.len().checked_add(1)?;
         (count <= MAX_MATCH_STATES
             && base_bytes.checked_add(count.checked_mul(state_bytes)?)? <= MAX_MATCH_BYTES)
             .then_some(())
@@ -164,7 +264,7 @@ fn save_captures(
     if admitted.is_none() {
         return Err(SaveStop::Limit);
     }
-    states.try_reserve(1).map_err(|_| SaveStop::Host)?;
+    states.entries.try_reserve(1).map_err(|_| SaveStop::Host)?;
     let mut saved = Vec::new();
     saved
         .try_reserve_exact(captures.len())
@@ -256,7 +356,10 @@ pub fn match_regexp_budgeted(
         };
         program.quantifier_count
     ];
-    let mut states: Vec<State> = Vec::new();
+    let mut states = States {
+        entries: Vec::new(),
+        len: 0,
+    };
 
     let mut meter: u64 = 0;
     // Steps until the next consultation of `check` (unused unchecked).
@@ -323,7 +426,7 @@ pub fn match_regexp_budgeted(
                         p += 1;
                         let ai = code[p] as usize;
                         offset = assertions[ai].offset;
-                        states.truncate(assertions[ai].first_state);
+                        states.truncate(subject, assertions[ai].first_state);
                     }
                     CX_ASSERTION_NOT_STEP => {
                         step = code[p];
@@ -349,13 +452,14 @@ pub fn match_regexp_budgeted(
                             step: sequel,
                             offset,
                             flags,
+                            repeat: 0,
                             captures: saved_captures,
                         });
                     }
                     CX_ASSERTION_NOT_COMPLETION => {
                         let ai = code[p] as usize;
                         offset = assertions[ai].offset;
-                        states.truncate(assertions[ai].first_state);
+                        states.truncate(subject, assertions[ai].first_state);
                         pop = true;
                     }
                     CX_CAPTURE_BACKWARD_STEP => {
@@ -573,6 +677,7 @@ pub fn match_regexp_budgeted(
                             step: sequel,
                             offset,
                             flags,
+                            repeat: 0,
                             captures: saved_captures,
                         });
                     }
@@ -640,7 +745,9 @@ pub fn match_regexp_budgeted(
                         if quantifiers[qi].max == 0 {
                             step = sequel;
                         } else {
-                            if quantifiers[qi].min == 0 {
+                            if quantifiers[qi].min == 0
+                                && !states.extend(subject, sequel, offset, flags, &captures)
+                            {
                                 let saved_captures =
                                     match save_captures(&mut states, &captures, base_bytes) {
                                         Ok(saved) => saved,
@@ -657,6 +764,7 @@ pub fn match_regexp_budgeted(
                                     step: sequel,
                                     offset,
                                     flags,
+                                    repeat: 0,
                                     captures: saved_captures,
                                 });
                             }
@@ -696,6 +804,7 @@ pub fn match_regexp_budgeted(
                                 step,
                                 offset,
                                 flags,
+                                repeat: 0,
                                 captures: saved_captures,
                             });
                             step = sequel;
@@ -768,17 +877,12 @@ pub fn match_regexp_budgeted(
 
                 if pop {
                     // mxPopState.
-                    match states.pop() {
+                    match states.pop(subject, &mut captures) {
                         None => {
                             step = 0;
                             flags = base_flags;
                         }
-                        Some(st) => {
-                            step = st.step;
-                            offset = st.offset;
-                            flags = st.flags;
-                            captures.copy_from_slice(&st.captures);
-                        }
+                        Some(popped) => (step, offset, flags) = popped,
                     }
                 }
             }
