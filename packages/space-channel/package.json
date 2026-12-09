@@ -57,7 +57,7 @@
     "@endo/monaco-wrapper": "workspace:^",
     "@endo/preact-container": "workspace:^",
     "@endo/spaces-util": "workspace:^",
-    "preact": "^11.1.1"
+    "preact": "^11.2.0"
   },
   "devDependencies": {
     "eslint": "catalog:dev"

@@ -68,7 +68,7 @@
     "@endo/promise-kit": "workspace:^",
     "@endo/stream": "workspace:^",
     "@noble/hashes": "^2.4.0",
-    "preact": "^11.1.1",
+    "preact": "^11.2.0",
     "ses": "workspace:^"
   },
   "devDependencies": {

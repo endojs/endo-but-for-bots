@@ -64,8 +64,8 @@
     "@vitest/browser": "^4.1.11",
     "@vitest/browser-playwright": "^4.1.11",
     "eslint": "catalog:dev",
-    "playwright": "^1.64.1",
-    "preact": "^11.1.1",
+    "playwright": "^1.65.2",
+    "preact": "^11.2.0",
     "ses": "workspace:^",
     "vite": "^8.0.16",
     "vitest": "^4.1.11"
