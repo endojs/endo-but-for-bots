@@ -1179,4 +1179,32 @@ impl Interp {
         }
         true
     }
+
+    /// The value of the global object's own property `name`, whose slot
+    /// `global_props` maps to `property`, when it is a data property the
+    /// full `[[Get]]` or `[[Set]]` would reach without running anything:
+    /// `None` for an accessor, and `None` when the native frames that path
+    /// charges (`frames` units) would pass [`NATIVE_DEPTH_LIMIT`], so that
+    /// it still halts where it did. The global object is ordinary, never a
+    /// Proxy or an exotic object, and `global_props` is the index of its own
+    /// property chain.
+    #[inline]
+    pub(super) fn global_data_property(
+        &self,
+        property: crate::value::SlotIndex,
+        name: u16,
+        frames: usize,
+    ) -> Option<Slot> {
+        let global = self.environment.global_obj;
+        debug_assert!(!self.proxies.contains_key(&global));
+        debug_assert_eq!(self.find_property(global, name), Some(property));
+        let slot = self.slots.get(property);
+        let data = slot.flag & (XS_GETTER_FLAG | XS_SETTER_FLAG) == 0
+            && self.native_depth + frames <= NATIVE_DEPTH_LIMIT
+            && self
+                .array_iterator_proxy_get_context
+                .is_none_or(|context| context.target != global);
+        debug_assert!(!data || !self.accessors.contains_key(&(global, name)));
+        data.then(|| Slot::of(slot.kind, slot.value))
+    }
 }

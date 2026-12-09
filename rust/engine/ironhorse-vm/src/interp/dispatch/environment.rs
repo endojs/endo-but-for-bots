@@ -120,18 +120,26 @@ impl Interp {
             // cell, which is what keeps it off `globalThis`.
             let cell = self.slots.get(cell);
             Some(Slot::of(cell.kind, cell.value))
-        } else if self.environment.global_props.contains_key(&name) {
+        } else if let Some(&property) = self.environment.global_props.get(&name) {
             // A global object binding is an Object Environment
             // Record binding. Read it through the object's full
             // [[Get]] path so a descriptor installed with
             // Object.defineProperty(globalThis, ...) observes an
             // accessor (and its abrupt completion), rather than
             // exposing the accessor's backing placeholder slot.
-            let global = Slot::of(
-                Kind::Reference,
-                Payload::Reference(self.environment.global_obj),
-            );
-            Some((self.mop_get(code, self.environment.global_obj, name, global))?)
+            //
+            // An own data property is answered from its slot: that is
+            // all the full path does for one, unmetered, once it has
+            // charged and released its native frame.
+            if let Some(v) = self.global_data_property(property, name, LIGHT_FRAME_COST) {
+                Some(v)
+            } else {
+                let global = Slot::of(
+                    Kind::Reference,
+                    Payload::Reference(self.environment.global_obj),
+                );
+                Some((self.mop_get(code, self.environment.global_obj, name, global))?)
+            }
         } else if let Some(proto) = self.global_inherits(code, name)? {
             // `global_props` is the OWN-property index of the
             // global object, but a bare name resolves through
@@ -370,7 +378,26 @@ impl Interp {
                 self.push(value);
                 return Ok(());
             }
-            let own_global = self.environment.global_props.contains_key(&name);
+            let own_global = self.environment.global_props.get(&name).copied();
+            if let Some(property) = own_global {
+                // A writable own data property is updated in its slot, as
+                // the full [[Set]] below ends by doing through a
+                // `{ value }` define that keeps every attribute, and with
+                // the same one built-in step.
+                if self
+                    .global_data_property(property, name, 2 * LIGHT_FRAME_COST)
+                    .is_some()
+                    && self.slots.get(property).flag & XS_DONT_SET_FLAG == 0
+                {
+                    let slot = self.slots.get_mut(property);
+                    slot.kind = value.kind;
+                    slot.value = value.value;
+                    self.meter.tick_builtin();
+                    self.push(value);
+                    return Ok(());
+                }
+            }
+            let own_global = own_global.is_some();
             let resolvable = own_global || self.global_inherits(code, name)?.is_some();
             if !resolvable && self.strict {
                 // XS's `SET_VARIABLE` strict arm:
