@@ -2,26 +2,31 @@
 //! including its modified encoding of NUL, never a diagnostic Rust string.
 #![forbid(unsafe_code)]
 
+/// Replace the contents of `out` with the XS CESU-8 spelling of `units`, the
+/// bytes [`SymbolName::from_units`] holds, so a caller can reuse one buffer.
+pub fn encode_units_into(units: &[u16], out: &mut Vec<u8>) {
+    out.clear();
+    for &u in units {
+        match u {
+            0 => out.extend_from_slice(&[0xc0, 0x80]),
+            1..=0x7f => out.push(u as u8),
+            0x80..=0x7ff => out.extend_from_slice(&[0xc0 | (u >> 6) as u8, 0x80 | (u & 63) as u8]),
+            _ => out.extend_from_slice(&[
+                0xe0 | (u >> 12) as u8,
+                0x80 | ((u >> 6) & 63) as u8,
+                0x80 | (u & 63) as u8,
+            ]),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct SymbolName(Vec<u8>);
 
 impl SymbolName {
     pub fn from_units(units: &[u16]) -> Self {
         let mut bytes = Vec::new();
-        for &u in units {
-            match u {
-                0 => bytes.extend_from_slice(&[0xc0, 0x80]),
-                1..=0x7f => bytes.push(u as u8),
-                0x80..=0x7ff => {
-                    bytes.extend_from_slice(&[0xc0 | (u >> 6) as u8, 0x80 | (u & 63) as u8])
-                }
-                _ => bytes.extend_from_slice(&[
-                    0xe0 | (u >> 12) as u8,
-                    0x80 | ((u >> 6) & 63) as u8,
-                    0x80 | (u & 63) as u8,
-                ]),
-            }
-        }
+        encode_units_into(units, &mut bytes);
         Self(bytes)
     }
 
