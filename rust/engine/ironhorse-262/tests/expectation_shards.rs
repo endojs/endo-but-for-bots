@@ -16,14 +16,20 @@ impl Drop for Fixture {
 
 impl Fixture {
     fn shell(&self, operation: &str) -> Output {
+        self.shell_mode(operation, "")
+    }
+
+    /// An empty mode omits the argument, which exercises the default.
+    fn shell_mode(&self, operation: &str, mode: &str) -> Output {
         Command::new("bash")
             .args(["-euo", "pipefail", "-c"])
-            .arg("source \"$1\"; case \"$2\" in validate) validate_expectation_shards \"$3/shards\" \"$3/discovery.txt\" \"$4\";; digest) expectation_shards_digest \"$3/shards\";; esac")
+            .arg("source \"$1\"; case \"$2\" in validate) validate_expectation_shards \"$3/shards\" \"$3/discovery.txt\" \"$4\" ${5:+\"$5\"};; digest) expectation_shards_digest \"$3/shards\";; esac")
             .arg("expectation-shard-test")
             .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/expectation-shards.sh"))
             .arg(operation)
             .arg(&self.0)
             .arg(env!("CARGO_BIN_EXE_ironhorse-262-report"))
+            .arg(mode)
             .output()
             .expect("run shared shard checks")
     }
@@ -83,6 +89,108 @@ fn manifest_inventory_and_resume_identity_cannot_lose_cases() {
         !fixture.shell("validate").status.success(),
         "new batch must fail before workers run"
     );
+}
+
+/// A subtree run gated against the whole-tree directory checks only the
+/// batches it discovers, but every one of those must be listed and recorded.
+#[test]
+fn subset_mode_binds_discovered_batches_to_the_manifest() {
+    let fixture =
+        Fixture(std::env::temp_dir().join(format!("ih262-subset-{}", std::process::id())));
+    fs::create_dir(&fixture.0).unwrap();
+    let shards = fixture.0.join("shards");
+    fs::create_dir(&shards).unwrap();
+    let batches = [
+        "built-ins/Array@@0000",
+        "language/call@@0000",
+        "language/throw@@0000",
+    ];
+    let manifest: String = batches.iter().map(|batch| format!("{batch}\n")).collect();
+    fs::write(shards.join("manifest.txt"), &manifest).unwrap();
+    let shard = |batch: &str| shards.join(batch_filename(batch).replace(".json", ".txt"));
+    for batch in batches {
+        fs::write(shard(batch), "# fixture\ncase.js sloppy pass\n").unwrap();
+    }
+    let subset = format!("{}\n{}\n", batches[1], batches[2]);
+    fs::write(fixture.0.join("discovery.txt"), &subset).unwrap();
+
+    let accepted = fixture.shell_mode("validate", "subset");
+    assert!(
+        accepted.status.success(),
+        "{}",
+        String::from_utf8_lossy(&accepted.stderr)
+    );
+    let whole = fixture.shell_mode("validate", "whole");
+    assert!(
+        !whole.status.success(),
+        "whole mode must still reject a subset discovery"
+    );
+    assert!(String::from_utf8_lossy(&whole.stderr).contains("batch manifest differs"));
+    assert!(
+        !fixture.shell("validate").status.success(),
+        "the default mode is whole"
+    );
+
+    fs::write(
+        fixture.0.join("discovery.txt"),
+        format!("{subset}language/new@@0000\n"),
+    )
+    .unwrap();
+    fs::write(shard("language/new@@0000"), "# fixture\n").unwrap();
+    let unlisted = fixture.shell_mode("validate", "subset");
+    assert!(
+        !unlisted.status.success(),
+        "a discovered batch absent from the manifest must fail"
+    );
+    assert!(String::from_utf8_lossy(&unlisted.stderr).contains("not in the manifest"));
+    fs::remove_file(shard("language/new@@0000")).unwrap();
+
+    fs::write(fixture.0.join("discovery.txt"), &subset).unwrap();
+    fs::remove_file(shard(batches[2])).unwrap();
+    let missing = fixture.shell_mode("validate", "subset");
+    assert!(
+        !missing.status.success(),
+        "a discovered batch without its shard must fail"
+    );
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("missing shard"));
+
+    assert!(
+        !fixture.shell_mode("validate", "partial").status.success(),
+        "an unknown mode must fail"
+    );
+}
+
+/// A partial baseline must never be generated: the refusal comes before the
+/// build, the corpus, or the output directory.
+#[test]
+fn a_subtree_sweep_cannot_generate_expectation_shards() {
+    let fixture =
+        Fixture(std::env::temp_dir().join(format!("ih262-subtree-update-{}", std::process::id())));
+    fs::create_dir(&fixture.0).unwrap();
+    let generated = fixture.0.join("generated");
+    let output = Command::new("bash")
+        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/full-run.sh"))
+        .args([
+            "--subtree",
+            "language",
+            "--no-fetch",
+            "--update-expectations-dir",
+        ])
+        .arg(&generated)
+        .args(["--output"])
+        .arg(fixture.0.join("output"))
+        .output()
+        .unwrap();
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stderr)
+        .contains("a subtree sweep cannot generate expectation shards"));
+    assert!(!generated.exists());
+    assert!(!fixture.0.join("output").exists());
 }
 
 #[cfg(unix)]
@@ -205,38 +313,33 @@ exit 1
         "fixture baseline consumed by stub\n",
     )
     .unwrap();
-    let invoke_mode =
-        |output: &str, option: &str, baseline: &std::path::Path, timeout: Option<&str>| {
-            Command::new("bash")
-                .arg(scripts.join("full-run.sh"))
-                .args(["--test262-dir"])
-                .arg(&corpus)
-                .args(["--output"])
-                .arg(root.join(output))
-                .arg(option)
-                .arg(baseline)
-                .args(["--jobs", "1", "--oracle", "off", "--no-fetch"])
-                .args(
-                    timeout
-                        .map(|n| vec!["--case-timeout", n])
-                        .unwrap_or_default(),
-                )
-                .env(
-                    "PATH",
-                    format!(
-                        "{}:{}",
-                        root.join("bin").display(),
-                        std::env::var("PATH").unwrap()
-                    ),
-                )
-                .env("CARGO_TARGET_DIR", &target)
-                .env_remove("CARGO_BUILD_TARGET")
-                .env("FIXTURE_ROOT", root)
-                .env("REAL_RUNNER", env!("CARGO_BIN_EXE_endot-ih"))
-                .output()
-                .unwrap()
-        };
-    let invoke = |output: &str| invoke_mode(output, "--expectations-dir", &shards, None);
+    let invoke_mode = |output: &str, option: &str, baseline: &std::path::Path, extra: &[&str]| {
+        Command::new("bash")
+            .arg(scripts.join("full-run.sh"))
+            .args(["--test262-dir"])
+            .arg(&corpus)
+            .args(["--output"])
+            .arg(root.join(output))
+            .arg(option)
+            .arg(baseline)
+            .args(["--jobs", "1", "--oracle", "off", "--no-fetch"])
+            .args(extra)
+            .env(
+                "PATH",
+                format!(
+                    "{}:{}",
+                    root.join("bin").display(),
+                    std::env::var("PATH").unwrap()
+                ),
+            )
+            .env("CARGO_TARGET_DIR", &target)
+            .env_remove("CARGO_BUILD_TARGET")
+            .env("FIXTURE_ROOT", root)
+            .env("REAL_RUNNER", env!("CARGO_BIN_EXE_endot-ih"))
+            .output()
+            .unwrap()
+    };
+    let invoke = |output: &str| invoke_mode(output, "--expectations-dir", &shards, &[]);
     let first = invoke("output");
     assert_eq!(
         first.status.code(),
@@ -324,7 +427,7 @@ exit 1
         "generated-output",
         "--update-expectations-dir",
         &generated,
-        None,
+        &[],
     );
     assert!(
         generation.status.success(),
@@ -335,12 +438,49 @@ exit 1
     let baseline =
         fs::read_to_string(generated.join(batch_filename(batch).replace(".json", ".txt"))).unwrap();
     assert!(baseline.contains("fail:\""), "{baseline}");
-    let comparison = invoke_mode("compared-output", "--expectations-dir", &generated, None);
+    let comparison = invoke_mode("compared-output", "--expectations-dir", &generated, &[]);
     assert!(
         comparison.status.success(),
         "{}",
         String::from_utf8_lossy(&comparison.stderr)
     );
+    // A whole-tree directory lists batches outside the subtree. A subtree
+    // sweep gates its own batches against it; a whole-tree sweep refuses it.
+    let wider = root.join("wider");
+    fs::create_dir(&wider).unwrap();
+    for entry in fs::read_dir(&generated).unwrap() {
+        let entry = entry.unwrap();
+        fs::copy(entry.path(), wider.join(entry.file_name())).unwrap();
+    }
+    let outside = "other@@0000";
+    let mut manifest = fs::read_to_string(wider.join("manifest.txt")).unwrap();
+    manifest.push_str(&format!("{outside}\n"));
+    fs::write(wider.join("manifest.txt"), manifest).unwrap();
+    fs::write(
+        wider.join(batch_filename(outside).replace(".json", ".txt")),
+        "# outside the subtree\n",
+    )
+    .unwrap();
+    let subtree = invoke_mode(
+        "subtree-output",
+        "--expectations-dir",
+        &wider,
+        &["--subtree", "language"],
+    );
+    assert!(
+        subtree.status.success(),
+        "{}",
+        String::from_utf8_lossy(&subtree.stderr)
+    );
+    let subtree_provenance =
+        fs::read_to_string(root.join("subtree-output/provenance.json")).unwrap();
+    assert!(
+        subtree_provenance.contains("expectations=subset"),
+        "{subtree_provenance}"
+    );
+    let whole = invoke_mode("whole-output", "--expectations-dir", &wider, &[]);
+    assert_eq!(whole.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&whole.stderr).contains("batch manifest differs"));
     // Default and explicit identical bounds reuse results. A changed bound
     // reruns the batch, including when every other input is unchanged.
     let calls = || {
@@ -351,7 +491,7 @@ exit 1
     };
     let before = calls();
     assert!(
-        invoke_mode("timeout-output", "--expectations-dir", &generated, None)
+        invoke_mode("timeout-output", "--expectations-dir", &generated, &[])
             .status
             .success()
     );
@@ -373,7 +513,7 @@ exit 1
         "timeout-output",
         "--expectations-dir",
         &generated,
-        Some("60")
+        &["--case-timeout", "60"]
     )
     .status
     .success());
@@ -382,7 +522,7 @@ exit 1
         "timeout-output",
         "--expectations-dir",
         &generated,
-        Some("61")
+        &["--case-timeout", "61"]
     )
     .status
     .success());
@@ -404,7 +544,7 @@ exit 1
             "invalid-timeout",
             "--expectations-dir",
             &generated,
-            Some(invalid),
+            &["--case-timeout", invalid],
         );
         assert_eq!(outcome.status.code(), Some(2), "{invalid}");
         assert!(String::from_utf8_lossy(&outcome.stderr)

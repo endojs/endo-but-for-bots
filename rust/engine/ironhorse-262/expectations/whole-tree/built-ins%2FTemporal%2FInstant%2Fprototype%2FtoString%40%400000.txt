@@ -33,8 +33,8 @@ built-ins/Temporal/Instant/prototype/toString/negative-epochnanoseconds.js slopp
 built-ins/Temporal/Instant/prototype/toString/negative-epochnanoseconds.js strict skip:oracle-host-missing-temporal
 built-ins/Temporal/Instant/prototype/toString/negative-instant-rounding.js sloppy skip:oracle-host-missing-global:Temporal
 built-ins/Temporal/Instant/prototype/toString/negative-instant-rounding.js strict skip:oracle-host-missing-global:Temporal
-built-ins/Temporal/Instant/prototype/toString/not-a-constructor.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Calling as constructor Expected a TypeError but got a ReferenceError"
-built-ins/Temporal/Instant/prototype/toString/not-a-constructor.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Calling as constructor Expected a TypeError but got a ReferenceError"
+built-ins/Temporal/Instant/prototype/toString/not-a-constructor.js sloppy skip:oracle-host-missing-global:Temporal
+built-ins/Temporal/Instant/prototype/toString/not-a-constructor.js strict skip:oracle-host-missing-global:Temporal
 built-ins/Temporal/Instant/prototype/toString/options-object.js sloppy skip:oracle-host-missing-temporal
 built-ins/Temporal/Instant/prototype/toString/options-object.js strict skip:oracle-host-missing-temporal
 built-ins/Temporal/Instant/prototype/toString/options-read-before-algorithmic-validation.js sloppy skip:oracle-host-missing-global:Temporal

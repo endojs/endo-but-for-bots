@@ -38,15 +38,29 @@ impl Interp {
         };
         // A proxy instance has no identity prototype of its own (null proto);
         // its `[[Get]]`/`[[GetPrototypeOf]]` come from the traps/target.
+        // ProxyCreate steps 6-7: the Proxy has `[[Call]]`/`[[Construct]]`
+        // exactly when its target does, fixed now so revocation keeps them.
+        let call = self.slot_has_call(target_inst);
+        let construct = self.slot_is_constructor(target_inst);
+        let mut flag = 0;
+        if call {
+            flag |= XS_CAN_CALL_FLAG;
+        }
+        if construct {
+            flag |= XS_CAN_CONSTRUCT_FLAG;
+        }
         let inst = self
             .slots
             .alloc(Slot::instance(crate::value::SlotIndex::NULL));
+        self.slots.get_mut(inst).flag |= flag;
         self.proxies.insert(
             inst,
             ProxyData {
                 target: target_inst,
                 handler: handler_inst,
                 revoked: false,
+                call: std::cell::Cell::new(Some(call)),
+                construct: std::cell::Cell::new(Some(construct)),
             },
         );
         Ok(Slot::of(Kind::Reference, Payload::Reference(inst)))
@@ -157,7 +171,16 @@ impl Interp {
         // continue to share `proxy_trap`.
         let trap_id = self.intern_static_key("getPrototypeOf");
         let handler_slot = Slot::of(Kind::Reference, Payload::Reference(handler));
-        let trap = self.mop_get(code, handler, trap_id, handler_slot)?;
+        // Non-callable traps refund the TypeError's cost and part of the
+        // already charged proxy dispatch. Hold that part across the getter.
+        const ERROR_BASE: u64 = 2 * crate::meter::BUILTIN_METERING
+            + crate::meter::SLOT_ALLOCATION_METERING
+            + ERROR_CONSTRUCT_EXTRA;
+        const DISPATCH_CREDIT: u64 = PROXY_GET_PROTOTYPE_NONCALLABLE_CREDIT - ERROR_BASE;
+        self.meter.defer_delivery_credit(DISPATCH_CREDIT);
+        let trap = self.mop_get(code, handler, trap_id, handler_slot);
+        self.meter.settle_delivery_credit(DISPATCH_CREDIT, false);
+        let trap = trap?;
         if trap.kind == Kind::Undefined || trap.kind == Kind::Null {
             self.charge_and_check(if self.proxies.contains_key(&target) {
                 PROXY_GET_PROTOTYPE_FORWARD_PROXY_METERING
@@ -401,8 +424,9 @@ impl Interp {
     }
 
     /// One layer of `[[GetOwnProperty]]` for either spelling of the key, for
-    /// the forwarding loops of [`Self::proxy_get_own_property`] and
-    /// [`Self::uninterned_index_proxy_own_descriptor`].
+    /// the forwarding loops of [`Self::proxy_get_own_property`],
+    /// [`Self::uninterned_index_proxy_own_descriptor`] and
+    /// [`Self::wide_index_own_descriptor`].
     pub(in crate::interp) fn proxy_get_own_property_step(
         &mut self,
         code: &[u8],
@@ -419,8 +443,9 @@ impl Interp {
     }
 
     /// The `getOwnPropertyDescriptor` trap call and its invariant checks,
-    /// shared by the id-keyed path and by
-    /// [`Self::uninterned_index_proxy_own_descriptor`]. The trap is passed in
+    /// shared by the id-keyed path and by the index-keyed ones,
+    /// [`Self::uninterned_index_proxy_own_descriptor`] and
+    /// [`Self::wide_index_own_descriptor`]. The trap is passed in
     /// ALREADY RESOLVED: looking it up a second time would re-run a handler's
     /// accessor and double-meter the lookup.
     #[inline(never)]
@@ -686,6 +711,11 @@ impl Interp {
         // forwarded metering for the rest of the walk.
         metering.forwarded_target |= metering.proxy_trap != 0;
         if !self.proxies.contains_key(&target) {
+            // The trap lookup was a `[[Get]]` on the handler, which can run
+            // guest code that names an index key and defines it on the
+            // target; refresh, or the target is searched by index and misses
+            // it.
+            let key = self.refresh_read_key(key);
             return self.mop_get_with_proxy_metering(
                 code,
                 target,
@@ -726,6 +756,8 @@ impl Interp {
                 };
                 metering.forwarded_target |= metering.proxy_trap != 0;
                 if !vm.proxies.contains_key(&target) {
+                    // As in `proxy_get_with_metering`.
+                    let key = vm.refresh_read_key(key);
                     return vm.mop_get_with_proxy_metering(
                         code,
                         target,
@@ -807,8 +839,8 @@ impl Interp {
 
     /// The `get` trap call of `[[Get]]` (ECMA-262 10.5.8 steps 7-10) and its
     /// non-configurable-target invariant checks, shared by the id-keyed read
-    /// and by the index-keyed read of [`Self::uninterned_index_get`], whose key
-    /// has no id.
+    /// and by the index-keyed reads of [`Self::uninterned_index_get`] and
+    /// [`Self::wide_index_get`], whose keys have no id.
     #[allow(clippy::too_many_arguments)]
     #[inline(never)]
     pub(in crate::interp) fn proxy_get_trapped(
@@ -1006,8 +1038,9 @@ impl Interp {
     }
 
     /// One layer of `[[Delete]]` for either spelling of the key, for the
-    /// forwarding loops of [`Self::proxy_delete`] and
-    /// [`Self::uninterned_index_proxy_delete`].
+    /// forwarding loops of [`Self::proxy_delete`],
+    /// [`Self::uninterned_index_proxy_delete`] and
+    /// [`Self::wide_index_delete`].
     pub(in crate::interp) fn proxy_delete_step(
         &mut self,
         code: &[u8],
@@ -1024,7 +1057,9 @@ impl Interp {
     }
 
     /// The `deleteProperty` trap call and its invariant checks, shared by the
-    /// id-keyed path and by [`Self::uninterned_index_proxy_delete`]. The trap
+    /// id-keyed path and by the index-keyed ones,
+    /// [`Self::uninterned_index_proxy_delete`] and
+    /// [`Self::wide_index_delete`]. The trap
     /// arrives ALREADY RESOLVED, for the same reason as
     /// [`Self::proxy_get_own_property_trapped`].
     #[inline(never)]
@@ -1270,24 +1305,17 @@ impl Interp {
         })
     }
 
-    /// Whether `new` on `proxy` throws before any trap: its innermost target
-    /// is not a constructor. A revoked layer has lost its target, so it is
-    /// not refused here and its construct step throws the revocation error.
-    /// (XS keeps the capability through revocation: there, `new` on a revoked
-    /// Proxy over an arrow still says "new: proxy is not a constructor".)
+    /// Whether `new` on `proxy` throws before any trap: it was created
+    /// without `[[Construct]]`, because its target was not a constructor.
+    /// Revocation keeps `XS_CAN_CONSTRUCT_FLAG`: without it, `new` says
+    /// "new: proxy is not a constructor" as XS does; with it, the construct
+    /// step throws the revocation error.
     #[inline(never)]
     pub(in crate::interp) fn proxy_construct_refused(
         &self,
         proxy: crate::value::SlotIndex,
     ) -> bool {
-        let mut current = proxy;
-        while let Some(data) = self.proxies.get(&current) {
-            if data.revoked {
-                return false;
-            }
-            current = data.target;
-        }
-        !self.slot_is_constructor(current)
+        !self.slot_is_constructor(proxy)
     }
 
     pub(in crate::interp) fn proxy_construct_inner(

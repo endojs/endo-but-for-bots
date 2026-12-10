@@ -220,11 +220,23 @@ impl Interp {
         let mut pc: usize = start_pc;
 
         loop {
-            if self.n_dispatched != 0
-                && self.n_dispatched.is_multiple_of(4096)
+            let dispatched = self
+                .meter
+                .delivery
+                .as_ref()
+                .map_or(self.n_dispatched, |delivery| {
+                    self.n_dispatched - delivery.dispatch_start
+                });
+            if dispatched != 0
+                && dispatched.is_multiple_of(4096)
                 && self.check_meter() == MeterCheck::Abort
             {
                 return Step::Host(Halt::MeterAbort);
+            }
+            if let Some(delivery) = &mut self.meter.delivery {
+                if !delivery.check_dispatch_limit(dispatched) {
+                    return Step::Host(Halt::MeterAbort);
+                }
             }
             // Bounded-execution guard (default `u64::MAX` = unbounded, so the
             // oracle-differential paths are untouched). A finite ceiling makes
@@ -303,6 +315,8 @@ impl Interp {
             // the switch-path `meterIndex += XS_CODE_METERING`).
             self.meter.tick_code();
             self.n_dispatched += 1;
+            #[cfg(all(test, feature = "deterministic-math"))]
+            super::delivery::checkpoint_boundary::observe_dispatch(self);
             // Cost-calibration opcode histogram, at the same seam as the
             // scalar `n_dispatched` it generalizes (so the two reconcile).
             // Compiles away when the `cost-calibration` feature is off.
@@ -3245,9 +3259,10 @@ impl Interp {
             Kind::Integer | Kind::Number => self.static_str.number,
             Kind::String => self.static_str.string,
             Kind::Reference => match top.value {
-                // A callable proxy (target is callable) is a
-                // function for `typeof`; any function instance is.
-                Payload::Reference(r) if self.slot_is_callable(r) => self.static_str.function,
+                // A callable proxy (one whose target was callable when
+                // it was created, revoked or not) is a function for
+                // `typeof`; any function instance is.
+                Payload::Reference(r) if self.slot_has_call(r) => self.static_str.function,
                 _ => self.static_str.object,
             },
             Kind::Symbol => self.static_str.symbol,

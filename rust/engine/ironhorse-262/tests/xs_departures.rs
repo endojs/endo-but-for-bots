@@ -422,6 +422,13 @@ const DEPARTURES: &[Row] = &[
         why: "as above, for reduce over a Proxy, which has no resident index storage, so XS reads its length as 0",
     },
     Row {
+        program: "var r; try { Array.prototype.findLastIndex.call({ length: 2 ** 53 - 1, get [2 ** 53 - 2]() { throw 'top' }, get [2 ** 32 - 2]() { throw 'wrapped' } }, Boolean) } catch (e) { r = e } r",
+        ironhorse: "top",
+        xs: "wrapped",
+        v8: "top",
+        why: "findLastIndex and findLast start at LengthOfArrayLike - 1, here 2^53 - 2 (ES2024 23.1.3.12); XS's fxFindThisItem reads each element through mxGetIndex((txIndex)index), which wraps an index above 2^32 - 1 modulo 2^32, so XS reads 2^32 - 2 first and passes the callback the unwrapped index",
+    },
+    Row {
         program: "['abcdef'.substr(1, Infinity), 'abcdef'.substr(1, 2147483647), 'abcdef'.substr(0, Infinity), 'abcdef'.substr(1, 4294967297)].join()",
         ironhorse: "bcdef,bcdef,abcdef,bcdef",
         xs: ",,,b",
@@ -469,6 +476,13 @@ const DEPARTURES: &[Row] = &[
         xs: "return,threw|return,return,threw 2|inner-return,outer-return,threw",
         v8: "threw|return,threw 2|outer-return,threw",
         why: "a lazy Iterator helper leaves its underlying iterator open when that iterator's next throws (ES2026 27.1.3.3.8), take(0) closes it once (27.1.3.3.11), and flatMap closes only the outer iterator when the inner one's next throws (27.1.3.3.6); XS's fx_IteratorHelper_prototype_next catches any throw from a helper's step and re-enters the step, which closes the underlying iterator for map, filter, take, drop and flatMap as for Iterator.concat, closes flatMap's inner iterator as well, and closes take's iterator a second time after its own close throws",
+    },
+    Row {
+        program: "[/\\p{Lu}/iu.test('a'), /\\p{Lu}/iu.test('A'), /[\\p{Lu}]/iu.test('a'), /\\p{Lu}/iu.test('\\u00e0')].join()",
+        ironhorse: "true,true,true,true",
+        xs: "false,false,false,false",
+        v8: "true,true,true,true",
+        why: "under the i flag CharacterSetMatcher compares Canonicalize(ch) with the canonicalized members of the class, a property escape's class included (ES2024 22.2.2.9), so \\p{Lu} matches a and A; XS's fxCharSetParseEscape returns the class fxCharSetUnicodeProperty builds without the fxCharSetCanonicalizeSingle pass a literal character gets (and that pass changes only a one-character set), so the class keeps its uppercase members and Canonicalize('A'), a, matches none of them",
     },
 ];
 
@@ -579,6 +593,13 @@ const UNPAIRED: &[Row] = &[
         xs: "171,0|0,0",
         v8: "0,0|0,0",
         why: "FromHex tests the string's length in code units for an odd length (ES2026 23.3.3.8), so 'ab\\u00e9' is refused before anything is written; XS's fx_Uint8Array_prototype_setFromHex tests the UTF-8 byte length, so a non-ASCII character changes which inputs are odd and what is written before the SyntaxError; Node 22 has no setFromHex",
+    },
+    Row {
+        program: "[/(?i:\\p{Lu})/u.test('a'), /(?i:\\p{Lu})/u.test('A'), /(?i:[\\p{Lu}])/u.test('a'), /(?i:\\p{Ll})/u.test('A'), /(?-i:\\p{Lu})/iu.test('a')].join()",
+        ironhorse: "true,true,true,true,false",
+        xs: "false,false,false,true,false",
+        v8: "throw SyntaxError: Invalid regular expression: /(?i:\\p{Lu})/u: Invalid group",
+        why: "a modifier group that adds i makes CharacterSetMatcher canonicalize inside it (ES2025 22.2.2.1.1 UpdateModifiers, 22.2.2.9), a property escape's class included, so (?i:\\p{Lu}) matches a and A, and (?-i:...) removes it again; XS's fxCharSetParseEscape returns the class fxCharSetUnicodeProperty builds without the fxCharSetCanonicalizeSingle pass a literal character gets, so the class keeps its uppercase members and matches neither, while (?i:\\p{Ll}) matches A only because a is already a member; Node 22 has no regexp modifiers",
     },
 ];
 
@@ -736,27 +757,6 @@ const GAPS: &[Row] = &[
         xs: "false,[object Array Iterator],[object String Iterator]",
         v8: "false,[object Array Iterator],[object String Iterator]",
         why: "%StringIteratorPrototype% is its own object, tagged `String Iterator`, and %ArrayIteratorPrototype% is tagged `Array Iterator`; Ironhorse shares one untagged prototype",
-    },
-    Row {
-        program: "[typeof Uint8Array.prototype.toSorted, typeof Uint8Array.prototype.toReversed, typeof Uint8Array.prototype.with].join()",
-        ironhorse: "undefined,undefined,undefined",
-        xs: "function,function,function",
-        v8: "function,function,function",
-        why: "%TypedArray.prototype% lacks ES2023's toSorted, toReversed and with",
-    },
-    Row {
-        program: "var r = Proxy.revocable(() => 1, {}); r.revoke(); try { new r.proxy(); 'constructed' } catch (e) { e.message }",
-        ironhorse: "(proxy).construct: no handler",
-        xs: "new: proxy is not a constructor",
-        v8: "r.proxy is not a constructor",
-        why: "a Proxy keeps [[Construct]] from its target through revocation; Ironhorse drops the target on revocation and throws the revocation error",
-    },
-    Row {
-        program: "var n = 0; try { Array.prototype.findLast.call(new Proxy({ length: 2 ** 53 - 1 }, { get(t, k) { if (k === 'length') return t.length; if (++n === 70000) throw 'stop ' + String(k) } }), function () { return false }) } catch (e) { e.constructor.name + ' after ' + (n > 60000 && n < 70000) }",
-        ironhorse: "RangeError after true",
-        xs: "String after false",
-        v8: "String after false",
-        why: "a Proxy is handed each probed index as a key, and above 2^32 - 1 Ironhorse interns that key as a name, so the walk meets the key space's guest ceiling after about 64k steps and throws, and every later new name in the program throws too; findLastIndex, lastIndexOf and reduceRight over such a Proxy meet it the same way (XS answers reduceRight without walking, the departure above)",
     },
     Row {
         program: "var log = []; var src = {next: function () { return {done: false, value: 1}; }, return: function () { try { it.return(); log.push('no throw'); } catch (e) { log.push(e.name); } return {}; }}; Object.setPrototypeOf(src, Iterator.prototype); var it = src.map(function (x) { return x; }); it.next(); it.return(); log.join()",

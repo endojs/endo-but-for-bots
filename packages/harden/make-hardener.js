@@ -262,7 +262,6 @@ assert(typedArrayToStringTag);
 const getTypedArrayToStringTag = typedArrayToStringTag.get;
 assert(getTypedArrayToStringTag);
 
-// Exported for tests.
 /**
  * Duplicates packages/pass-style/src/passStyle-helpers.js to avoid a dependency.
  *
@@ -342,24 +341,89 @@ const isCanonicalIntegerIndexString = propertyKey => {
   return isInteger(n) && String(n) === propertyKey;
 };
 
+// Obtain the `length` accessor of TypedArray so we can read a genuine view's
+// intrinsic index count without consulting its (possibly shadowed) own or
+// inherited `length`.
+const typedArrayLength = getOwnPropertyDescriptor(
+  typedArrayPrototype,
+  'length',
+);
+assert(typedArrayLength);
+const getTypedArrayLength = typedArrayLength.get;
+assert(getTypedArrayLength);
+
 /**
+ * How many times `freezeTypedArray` has taken its purely indexed fast path:
+ * the test seam that lets a test observe the fast path engage rather than
+ * infer it from "it still hardens".
+ */
+let freezeTypedArrayFastPathCount = 0;
+
+// Exported for tests.
+/**
+ * The number of TypedArrays every hardener in this realm has found purely
+ * indexed (dense, with no expando) and so hardened without reading a
+ * property descriptor. Not part of the supported interface.
+ *
+ * @returns {number}
+ */
+export const getFreezeTypedArrayFastPathCount = () =>
+  freezeTypedArrayFastPathCount;
+
+/**
+ * Freeze a genuine (brand-checked) TypedArray and report whether it is purely
+ * indexed: dense with no expando, so every own key is a canonical integer
+ * index naming a primitive-valued element.
+ * ECMA-262 orders a TypedArray's integer indices ahead of any string or
+ * symbol key:
+ * https://tc39.es/ecma262/multipage/ordinary-and-exotic-objects-behaviours.html#sec-typedarray-exotic-objects-ownpropertykeys
+ * When the result is true the caller may skip its own-descriptor traversal
+ * for this object: a purely indexed view has no own outbound reference to
+ * enqueue and no downgradable own property.
+ *
+ * The view is purely indexed only when BOTH the own key count equals the
+ * intrinsic index count AND the last own key is a canonical integer index.
+ * Each test is the other's backstop against a non-conformant engine: the
+ * count catches an index-shaped expando, the ordering catches a misreported
+ * length.
+ *
  * @template T
- * @param {ArrayLike<T>} array
+ * @param {ArrayLike<T>} array a genuine (brand-checked) TypedArray
+ * @returns {boolean} true when the view is purely indexed
  */
 const freezeTypedArray = array => {
   preventExtensions(array);
+
+  // Read the intrinsic length BEFORE the key list. Concurrent growth of a
+  // length-tracking view over a growable SharedArrayBuffer can then only
+  // inflate `keys.length` relative to `length` and force the slow path,
+  // never mask an expando.
+  const length = apply(getTypedArrayLength, array, []);
+  const keys = ownKeys(array);
+  if (
+    keys.length === length &&
+    (keys.length === 0 || isCanonicalIntegerIndexString(keys[keys.length - 1]))
+  ) {
+    // No expando: every own key is a primitive-valued element. The
+    // integer-indexed exotic rules keep in-range elements writable and
+    // configurable, so there is nothing to downgrade, and each value is a
+    // primitive, so there is no own outbound reference to enqueue.
+    freezeTypedArrayFastPathCount += 1;
+    return true;
+  }
 
   // Downgrade writable expandos to readonly, even if non-configurable.
   // We get each descriptor individually rather than using
   // getOwnPropertyDescriptors in order to fail safe when encountering
   // an obscure GraalJS issue where getOwnPropertyDescriptor returns
   // undefined for a property that does exist.
-  arrayForEach(ownKeys(array), (/** @type {string | symbol} */ name) => {
+  arrayForEach(keys, (/** @type {string | symbol} */ name) => {
     const desc = getOwnPropertyDescriptor(array, name);
     assert(desc);
     // TypedArrays are integer-indexed exotic objects, which define special
     // treatment for property names in canonical numeric form:
-    // integers in range are permanently writable and non-configurable.
+    // integers in range are permanently writable and, in current editions
+    // of ECMA-262, configurable, so harden cannot make them read-only.
     // https://tc39.es/ecma262/#sec-integer-indexed-exotic-objects
     //
     // This is analogous to the data of a hardened Map or Set,
@@ -373,6 +437,7 @@ const freezeTypedArray = array => {
       });
     }
   });
+  return false;
 };
 
 /**
@@ -430,8 +495,11 @@ export const makeHardener = ({ traversePrototypes = false } = {}) => {
         // therefore this is a valid candidate.
         // Throws if this fails (strict mode).
         // Also throws if the object is an ArrayBuffer or any TypedArray.
+        // The falsy default is the fail-safe one: only an explicit `true`
+        // from `freezeTypedArray` skips the own-descriptor traversal.
+        let purelyIndexed = false;
         if (isMutableTypedArray(obj)) {
-          freezeTypedArray(obj);
+          purelyIndexed = freezeTypedArray(obj);
         } else {
           freeze(obj);
         }
@@ -439,11 +507,19 @@ export const makeHardener = ({ traversePrototypes = false } = {}) => {
         // we rely upon certain commitments of Object.freeze and proxies here
 
         // get stable/immutable outbound links before a Proxy has a chance to do
-        // something sneaky.
-        const descs = getOwnPropertyDescriptors(obj);
+        // something sneaky. A purely indexed view is a genuine TypedArray,
+        // never a Proxy, and has no own outbound link to snapshot.
+        const descs = purelyIndexed
+          ? undefined
+          : getOwnPropertyDescriptors(obj);
         if (traversePrototypes) {
           const proto = getPrototypeOf(obj);
           enqueue(proto);
+        }
+
+        if (descs === undefined) {
+          // Purely indexed: no own outbound reference to enqueue.
+          return;
         }
 
         arrayForEach(ownKeys(descs), (/** @type {string | symbol} */ name) => {

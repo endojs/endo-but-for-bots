@@ -167,8 +167,8 @@ intl402/NumberFormat/prototype/format/unit-ko-KR.js sloppy skip:oracle-host-miss
 intl402/NumberFormat/prototype/format/unit-ko-KR.js strict skip:oracle-host-missing-global:Intl
 intl402/NumberFormat/prototype/format/unit-zh-TW.js sloppy skip:oracle-host-missing-global:Intl
 intl402/NumberFormat/prototype/format/unit-zh-TW.js strict skip:oracle-host-missing-global:Intl
-intl402/NumberFormat/prototype/format/units-invalid.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Throw for acre-foot Expected a RangeError but got a ReferenceError"
-intl402/NumberFormat/prototype/format/units-invalid.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Throw for acre-foot Expected a RangeError but got a ReferenceError"
+intl402/NumberFormat/prototype/format/units-invalid.js sloppy skip:oracle-host-missing-global:Intl
+intl402/NumberFormat/prototype/format/units-invalid.js strict skip:oracle-host-missing-global:Intl
 intl402/NumberFormat/prototype/format/units.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«\"123\"», «\"123\"») to be false"
 intl402/NumberFormat/prototype/format/units.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Expected SameValue(«\"123\"», «\"123\"») to be false"
 intl402/NumberFormat/prototype/format/useGrouping-de-DE.js sloppy skip:oracle-host-missing-intl

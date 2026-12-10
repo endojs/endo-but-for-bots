@@ -143,8 +143,8 @@ built-ins/Object/seal/seal-object.js sloppy pass
 built-ins/Object/seal/seal-object.js strict pass
 built-ins/Object/seal/seal-promise.js sloppy pass
 built-ins/Object/seal/seal-promise.js strict pass
-built-ins/Object/seal/seal-proxy.js sloppy fail:"ironhorse threw where the oracle completed: TypeError: cannot coerce object to string"
-built-ins/Object/seal/seal-proxy.js strict fail:"ironhorse threw where the oracle completed: TypeError: cannot coerce object to string"
+built-ins/Object/seal/seal-proxy.js sloppy pass
+built-ins/Object/seal/seal-proxy.js strict pass
 built-ins/Object/seal/seal-rangeerror.js sloppy pass
 built-ins/Object/seal/seal-rangeerror.js strict pass
 built-ins/Object/seal/seal-referenceerror.js sloppy pass
@@ -182,6 +182,6 @@ built-ins/Object/seal/seal-weakref.js strict pass
 built-ins/Object/seal/seal-weakset.js sloppy pass
 built-ins/Object/seal/seal-weakset.js strict pass
 built-ins/Object/seal/symbol-object-contains-symbol-properties-non-strict.js sloppy pass
-built-ins/Object/seal/symbol-object-contains-symbol-properties-strict.js strict fail:"ironhorse failed a harness assertion the oracle passed: Test262Error: Expected a TypeError to be thrown but no exception was thrown at all"
+built-ins/Object/seal/symbol-object-contains-symbol-properties-strict.js strict pass
 built-ins/Object/seal/throws-when-false.js sloppy pass
 built-ins/Object/seal/throws-when-false.js strict pass

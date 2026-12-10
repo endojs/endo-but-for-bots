@@ -158,5 +158,21 @@ replacement baseline.
 Generation retains each completed batch's list for resume, but writes the manifest
 only after all batches complete without quarantine.
 Do not generate and compare in the same invocation.
+A baseline is always the whole tree: `--update-expectations-dir` with
+`--subtree` is refused before the build.
 Baseline content participates in comparison resume identity, preventing old report
 files from bypassing an updated expectation list.
+
+With `--subtree`, `--expectations-dir` runs in subset mode: every discovered
+batch must be listed in the manifest and have its shard, and the batches outside
+the subtree are left to the whole-tree gate.
+The provenance `config` records `expectations=subset` (or `expectations=whole`).
+The `test-ironhorse-language-gate` pull-request job uses it to gate `language/`
+against the whole-tree shards on every pull request that touches the engine:
+
+```sh
+bash rust/engine/ironhorse-262/scripts/full-run.sh \
+  --test262-dir "$GITHUB_WORKSPACE/test262-src" --subtree language --jobs "$(nproc)" \
+  --expectations-dir rust/engine/ironhorse-262/expectations/whole-tree \
+  --output "$RUNNER_TEMP/language-gate"
+```

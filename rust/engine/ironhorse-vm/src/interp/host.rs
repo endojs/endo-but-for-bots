@@ -252,6 +252,9 @@ impl Interp {
             .and_then(|f| f.host.as_ref())
             .cloned()
             .ok_or(Step::Host(Halt::EngineInvariant("host:missing-metadata")))?;
+        if self.meter.delivery.is_some() {
+            return self.call_native_delivery_emit(&data, base, argc);
+        }
         let registry = self
             .host_callbacks
             .upgrade()
@@ -309,21 +312,8 @@ impl Interp {
         captures: Vec<Slot>,
     ) -> Result<(crate::SlotIndex, Rc<()>), Halt> {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let name_chunk = self.alloc_str_text(name);
-            let owner = self.slots.alloc(Slot::instance(self.function_proto));
-            self.functions.insert(
-                owner,
-                FuncInfo {
-                    host: Some(HostFunctionData { id, captures }),
-                    native: Some(Native::Host),
-                    name: name.to_owned(),
-                    name_chunk,
-                    arity,
-                    global_env: self.environment.global_obj,
-                    ..FuncInfo::default()
-                },
-            );
-            self.root_value(Slot::of(Kind::Reference, Payload::Reference(owner)))
+            let value = self.create_host_function_value(id, name, arity, captures);
+            self.root_value(value)
         }));
         match result {
             Ok(result) => result,
@@ -332,5 +322,30 @@ impl Interp {
                 None => std::panic::resume_unwind(payload),
             },
         }
+    }
+
+    pub(super) fn create_host_function_value(
+        &mut self,
+        id: HostCallableId,
+        name: &str,
+        arity: u32,
+        captures: Vec<Slot>,
+    ) -> Slot {
+        let name_chunk = self.alloc_str_text(name);
+        let owner = self.slots.alloc(Slot::instance(self.function_proto));
+        let global_env = self.capture_global_environment();
+        self.functions.insert(
+            owner,
+            FuncInfo {
+                host: Some(HostFunctionData { id, captures }),
+                native: Some(Native::Host),
+                name: name.to_owned(),
+                name_chunk,
+                arity,
+                global_env,
+                ..FuncInfo::default()
+            },
+        );
+        Slot::of(Kind::Reference, Payload::Reference(owner))
     }
 }

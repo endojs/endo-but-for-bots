@@ -71,6 +71,7 @@ mod render;
 mod strings;
 mod unwind;
 
+pub(crate) mod delivery;
 pub(crate) mod host;
 mod intrinsic_order;
 mod link;
@@ -476,6 +477,14 @@ pub const XS_DONT_MARSHALL_FLAG: u8 = 64;
 /// `fxNewEnvironmentInstance` stamps it so the instance is never mistaken for an
 /// ordinary object; ironhorse's `with`-environment head carries it for fidelity.
 pub const XS_EXOTIC_FLAG: u8 = 1;
+/// XS instance-slot flag bits (`xsAll.h` `XS_CAN_CALL_FLAG = 2`,
+/// `XS_CAN_CONSTRUCT_FLAG = 4`): `fx_Proxy` stamps them on a Proxy's head slot
+/// from its target when it creates the Proxy, so the Proxy keeps `[[Call]]` and
+/// `[[Construct]]` after revocation drops the target (ECMA-262 10.5.14
+/// ProxyCreate steps 6-7). Ironhorse reads them only for a revoked Proxy; a
+/// live one answers from its [`ProxyData`].
+pub const XS_CAN_CALL_FLAG: u8 = 2;
+pub const XS_CAN_CONSTRUCT_FLAG: u8 = 4;
 /// XS property-slot flag bit (`xsAll.h` `XS_INTERNAL_FLAG = 1`): an instance's
 /// internal (non-JS-visible) slot. The environment behavior slot carries it.
 pub const XS_INTERNAL_FLAG: u8 = 1;
@@ -695,6 +704,15 @@ struct ProxyData {
     target: crate::value::SlotIndex,
     handler: crate::value::SlotIndex,
     revoked: bool,
+    /// Whether this live Proxy has `[[Call]]` and `[[Construct]]`, which
+    /// ProxyCreate fixes from its target (ECMA-262 10.5.14 steps 6-7), so the
+    /// question costs one step rather than a walk to the end of the chain.
+    /// `make_proxy` fills both; a Proxy restored from a snapshot starts
+    /// unknown and learns them the first time it is asked
+    /// (`Interp::wrapped_capability`). Derived from the target, so neither
+    /// is persisted.
+    call: std::cell::Cell<Option<bool>>,
+    construct: std::cell::Cell<Option<bool>>,
 }
 
 /// How a `[[Get]]` that may cross Proxy layers is metered, carried as one
@@ -827,6 +845,13 @@ struct ArrayIteratorProxyGetContext {
 /// handed the key as a string ([`Interp::read_key_slot`]) spelled from the
 /// index, the way `fxKeyAt` spells one.
 ///
+/// An integer index above `u32::MAX` is not an array index, so no array
+/// item, index store or String unit holds it, but it is still a canonical
+/// numeric key: a TypedArray answers it, and a Proxy trap is handed it.
+/// Until the key table holds its name it stays a [`ReadKey::WideIndex`], so
+/// a generic Array walk over a Proxy far past `u32::MAX` mints nothing per
+/// step either.
+///
 /// Two `ReadKey`s compare equal iff they name the same property, but only
 /// once both have been through [`Interp::refresh_read_key`] — an
 /// `Index` whose name has since been interned denotes the same property as
@@ -837,6 +862,27 @@ struct ArrayIteratorProxyGetContext {
 enum ReadKey {
     Id(u16),
     Index(u32),
+    WideIndex(WideIndex),
+}
+
+/// An integer index above `u32::MAX` (and at most 2^53 - 1, since every
+/// caller derives it from `ToLength`), packed into seven bytes so that
+/// [`ReadKey`] keeps its declared eight-byte width: scratch admissions are
+/// charged that width, and the charge is consensus state (`admission.rs`).
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+struct WideIndex([u8; 7]);
+
+impl WideIndex {
+    fn new(index: u64) -> Self {
+        debug_assert!(index > u64::from(u32::MAX) && index < 1 << 56);
+        let [a, b, c, d, e, f, g, _] = index.to_le_bytes();
+        Self([a, b, c, d, e, f, g])
+    }
+
+    fn get(self) -> u64 {
+        let [a, b, c, d, e, f, g] = self.0;
+        u64::from_le_bytes([a, b, c, d, e, f, g, 0])
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -1603,7 +1649,9 @@ pub fn error_name_static(name: &str) -> Option<&'static str> {
 /// contains a resource stop classifies its payload here, so the two never
 /// collapse into one.
 pub(crate) fn resource_halt(payload: &(dyn std::any::Any + Send)) -> Option<Halt> {
-    if payload.is::<crate::value::HeapExhausted>() {
+    if payload.is::<crate::value::HeapExhausted>()
+        || payload.is::<crate::value::SlotHeapExhausted>()
+    {
         Some(Halt::HeapExhausted)
     } else if payload.is::<crate::value::HostAllocationFailed>() {
         Some(Halt::HostAllocationFailed)
@@ -2822,16 +2870,20 @@ impl Interp {
     /// Run a program bytecode buffer to completion.
     /// Run under a dispatch-count ceiling: identical to [`Self::run`] but
     /// halts with [`Halt::StepLimit`] if the program dispatches `step_limit`
-    /// opcodes without completing. For un-metered callers (the decoder fuzz
+    /// opcodes without completing, or if its built-ins' loops charge what
+    /// that many opcodes would. For un-metered callers (the decoder fuzz
     /// harness) that must stay total on arbitrary/malformed bytecode without
-    /// wedging on a non-terminating dispatch cycle.
+    /// wedging on a non-terminating dispatch cycle or built-in walk.
     pub fn run_bounded(&mut self, code: &[u8], step_limit: u64) -> RunOutcome {
         // Scoped, not latched: the ceiling applies to
         // THIS run; a later plain `run` is unbounded again.
         let prev = self.step_limit;
+        let prev_native = self.bounded_native_raw;
         self.step_limit = step_limit;
+        self.bounded_native_raw = 0;
         let out = self.run(code);
         self.step_limit = prev;
+        self.bounded_native_raw = prev_native;
         out
     }
 
@@ -3201,7 +3253,9 @@ impl Interp {
         // a Symbol (`ToString` of a Symbol is a TypeError), and a bare
         // ordinary object with a null prototype (neither `toString` nor
         // `valueOf`, so `ToPrimitive` fails instead of producing the
-        // generic reference stub). Record the harness's `TypeError`
+        // generic reference stub). A Proxy keeps its target out of its
+        // own prototype slot, so it is judged by its live target chain
+        // (`completion_coercion_fails`). Record the harness's `TypeError`
         // here, without rewriting the engine's verdict: the differential
         // harness folds it into an abort through `RunOutcome::host_coerced`
         // and an embedder keeps the completion. The throw is post-run in
@@ -3212,11 +3266,8 @@ impl Interp {
         } else if completion.kind == Kind::Symbol {
             Some("TypeError: cannot coerce symbol to string".to_string())
         } else if let Payload::Reference(object) = completion.value {
-            (completion.kind == Kind::Reference
-                && self.instance_prototype(object).is_null()
-                && !self.arrays.contains_key(&object)
-                && self.native_of(object).is_none())
-            .then(|| "TypeError: cannot coerce object to string".to_string())
+            (completion.kind == Kind::Reference && self.completion_coercion_fails(object))
+                .then(|| "TypeError: cannot coerce object to string".to_string())
         } else {
             None
         };
@@ -3668,6 +3719,9 @@ fn to_boolean(s: &Slot) -> bool {
 // The child carries its test-only cfg for both rustc and the source locks.
 mod tests;
 
+#[cfg(test)]
+pub(crate) mod view_work;
+
 /// Render a sign/magnitude BigInt in radix 2 through 36.
 fn bi_to_radix(
     vm: &mut Interp,
@@ -3729,3 +3783,24 @@ mod string_decode_instrumentation {
 }
 
 mod reused_boot_native_tests;
+
+impl Interp {
+    /// Whether the oracle shim's post-run `String(result)` of the object
+    /// completion `object` throws, decided without running guest code: a bare
+    /// ordinary object with a null prototype has neither `toString` nor
+    /// `valueOf`. A Proxy instance carries no prototype of its own, so it is
+    /// judged by the object its live targets lead to (a trap-less proxy over
+    /// `{}` renders `[object Object]`); a revoked layer makes `[[Get]]` throw.
+    fn completion_coercion_fails(&self, object: crate::value::SlotIndex) -> bool {
+        let mut object = object;
+        while let Some(data) = self.proxies.get(&object) {
+            if data.revoked {
+                return true;
+            }
+            object = data.target;
+        }
+        self.instance_prototype(object).is_null()
+            && !self.arrays.contains_key(&object)
+            && self.native_of(object).is_none()
+    }
+}

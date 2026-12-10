@@ -156,6 +156,13 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
     // move, so all five markers, both blob arms and the epoch-3 geometry
     // (992 -> 1100 slots) move together, each arm measured under its own
     // provider. Format unchanged.
+    // `%TypedArray.prototype%`'s `toReversed`, `toSorted` and `with` joined
+    // the boot heap: the same class of content move, all five markers, both
+    // blob arms and the epoch-3 geometry (1100 -> 1103 slots) moved
+    // together, each arm measured under its own provider. Format unchanged.
+    // Images record `ironhorse-meter-10`, a byte longer than the name
+    // before it: the three format markers and both blob arms move, each arm
+    // measured under its own provider. The heap and the geometry do not.
     let mut previous = session.machine().snapshot_image(&sig).unwrap().into_image();
     // Historical hashes describe the platform profile. Normalize only SIGN.
     let mut platform_signature = sig.encode();
@@ -167,45 +174,66 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
     assert_eq!(
         hex_sha256(&ironhorse_snapshot::write_machine_unchecked(&previous)),
         // F189 reserves MAX for environments; symbol IDs now start at MAX-1.
-        "99c2f62888ec0493da54bc07000f8571ada4e07cd43bf77c5b586210716b9300"
+        "d8cb72ebe0164a0db169e35d019d0802862df24b0663e3ae232dfabf16c593c1"
     );
     previous.meter.cost_table_version = "ironhorse-meter-5".into();
     assert_eq!(
         hex_sha256(&ironhorse_snapshot::write_machine_unchecked(&previous)),
         // F189 reserves MAX for environments; symbol IDs now start at MAX-1.
-        "2d8e34072278bb4276a2bfa9e0b0cf4a122583644f8cb85d691d938fdd736ceb"
+        "ab44062b0219a88e61e5ffc7d5b15abebbae1ae627973f5f2ef94a34d6b76670"
     );
 
     let mut format19 = session.machine().snapshot_image(&sig).unwrap().into_image();
     format19.signature = Signature::decode(&platform_signature).unwrap();
+    format19.meter.cost_table_version = "ironhorse-meter-10".into();
     format19.version.format_version = 19;
     assert_eq!(
         hex_sha256(&ironhorse_snapshot::write_machine_unchecked(&format19)),
-        "8ebf202fee98c33b831b19bb849a95f0f2685860c81246274ec963e343c64261"
+        "c2b0e044a6969dae43e08c449d4d44a7c92b1e4176328d0d1b4a6c2cc7a26893"
     );
 
     let mut format20 = session.machine().snapshot_image(&sig).unwrap().into_image();
     format20.signature = Signature::decode(&platform_signature).unwrap();
+    format20.meter.cost_table_version = "ironhorse-meter-10".into();
     format20.version.format_version = 20;
     assert_eq!(
         hex_sha256(&ironhorse_snapshot::write_machine_unchecked(&format20)),
-        "5cf7d71654fe85e122f31cee8f28920d1f30616fbd52bd712b85ea476e6ecd50"
+        "3a23ecb8182773a852648d1ffb119692290d7a268ad4c86646321ad487fe3d86"
     );
 
     let mut format21 = session.machine().snapshot_image(&sig).unwrap().into_image();
     format21.signature = Signature::decode(&platform_signature).unwrap();
+    format21.meter.cost_table_version = "ironhorse-meter-10".into();
     format21.version.format_version = 21;
     assert_eq!(
         hex_sha256(&ironhorse_snapshot::write_machine_unchecked(&format21)),
-        "bab57c1123995b131d92752756078fb7ffbdbab068e4dcede0a560330d5e9a09"
+        "cb3a470654b1cdee248e2245c441ea65074543f557a86d265e3550b9af658246"
     );
 
     let blob = session
         .machine()
         .write_snapshot(&sig)
         .expect("quiescent machine snapshots");
+    let legacy_digest = match ironhorse_vm::COST_TABLE_VERSION {
+        "ironhorse-meter-10" => hex_sha256(&blob),
+        "ironhorse-meter-U1" => {
+            assert_eq!(
+                hex_sha256(&blob),
+                if ironhorse_vm::MATH_PROVIDER == "platform" {
+                    "a5db8ea4750aa0e40bbf41b0c540c9f687bf4669606649f8073c0a71c8d8cd95"
+                } else {
+                    "8e1ff694497e0193a7fec9dad90077d22d228a421e277816a63138f79a24e3d1"
+                },
+                "experimental canonical final blob hash"
+            );
+            let mut image = session.machine().snapshot_image(&sig).unwrap().into_image();
+            image.meter.cost_table_version = "ironhorse-meter-10".into();
+            hex_sha256(&ironhorse_snapshot::write_machine_unchecked(&image))
+        }
+        release => panic!("no canonical digest pin for {release}"),
+    };
     assert_eq!(
-        hex_sha256(&blob),
+        legacy_digest,
         // Re-pinned 2026-08-26 (llm rebase): the boot heap changed on BOTH
         // sides — the deferred pass chained native instances to
         // %Function.prototype% (the detached-.call fix), and the llm
@@ -452,7 +480,7 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
             // (`FNRG`). This fixture holds neither, so the atoms are absent
             // and only the VERS payload moves; the manifest's schema below
             // moves with it.
-            "d3bde6d205fad3aed9c9b638ab76767471cde2217e13457c640c4ac8d788d3ee"
+            "1c6e29a4effd72f7a53c9915415c9bba0cc0baee482c0654d3c4ae132d12c7c4"
         } else {
             // F189 reserved IDs, with the deterministic provider SIGN.
             // Re-pinned for format version 23 alongside the platform pin,
@@ -472,7 +500,7 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
             // `deterministic-math` is on, and the final blob (unlike the
             // markers above) is not signature-normalized. Re-pinned for
             // format version 25 / store schema 37 with the platform arm.
-            "b3aef9e1d375ed545c18a3969c5264050933074f445a62db18dfa846a652f5ea"
+            "61610358c892d5fcebbb242d0a110711004c3b831f5254d6ec93bd8f07eb68ca"
         },
         "canonical final blob hash"
     );
@@ -524,7 +552,7 @@ fn golden_vector_pins_canonical_bytes_and_manifest() {
         ),
         // The same under both math providers: the boot heap's shape does
         // not depend on the provider, only the signature's fingerprint does.
-        (1100, 17184, 1100, 1100, 17184, 0),
+        (1109, 17378, 1109, 1109, 17378, 0),
         "epoch-3 manifest geometry"
     );
 }

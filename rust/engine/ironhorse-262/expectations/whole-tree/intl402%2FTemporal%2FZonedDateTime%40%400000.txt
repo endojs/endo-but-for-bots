@@ -5,12 +5,12 @@ intl402/Temporal/ZonedDateTime/construct-non-utc-non-iso.js sloppy skip:oracle-h
 intl402/Temporal/ZonedDateTime/construct-non-utc-non-iso.js strict skip:oracle-host-missing-global:Temporal
 intl402/Temporal/ZonedDateTime/etc-timezone.js sloppy skip:oracle-host-missing-global:Temporal
 intl402/Temporal/ZonedDateTime/etc-timezone.js strict skip:oracle-host-missing-global:Temporal
-intl402/Temporal/ZonedDateTime/future-calendar.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: bangla is not yet supported Expected a RangeError but got a ReferenceError"
-intl402/Temporal/ZonedDateTime/future-calendar.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: bangla is not yet supported Expected a RangeError but got a ReferenceError"
+intl402/Temporal/ZonedDateTime/future-calendar.js sloppy skip:oracle-host-missing-global:Temporal
+intl402/Temporal/ZonedDateTime/future-calendar.js strict skip:oracle-host-missing-global:Temporal
 intl402/Temporal/ZonedDateTime/iana-legacy-names.js sloppy skip:oracle-host-missing-global:Temporal
 intl402/Temporal/ZonedDateTime/iana-legacy-names.js strict skip:oracle-host-missing-global:Temporal
-intl402/Temporal/ZonedDateTime/legacy-non-iana.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Time zone: ACT Expected a RangeError but got a ReferenceError"
-intl402/Temporal/ZonedDateTime/legacy-non-iana.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Time zone: ACT Expected a RangeError but got a ReferenceError"
+intl402/Temporal/ZonedDateTime/legacy-non-iana.js sloppy skip:oracle-host-missing-global:Temporal
+intl402/Temporal/ZonedDateTime/legacy-non-iana.js strict skip:oracle-host-missing-global:Temporal
 intl402/Temporal/ZonedDateTime/links-backward.js sloppy skip:oracle-host-missing-global:Temporal
 intl402/Temporal/ZonedDateTime/links-backward.js strict skip:oracle-host-missing-global:Temporal
 intl402/Temporal/ZonedDateTime/links-backzone.js sloppy skip:oracle-host-missing-global:Temporal

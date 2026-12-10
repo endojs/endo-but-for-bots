@@ -19,6 +19,8 @@ impl Interp {
     /// restore" claim true, and it keeps the two callers from drifting.
     pub(super) fn bind_program_symbols(&mut self, names: &[SymbolName]) {
         *self.symbol_names = names.to_vec();
+        // A replaced table invalidates the size-keyed catch-up cache.
+        self.environment.globals_caught_up_at = None;
         // String keys interned at runtime APPEND to `symbol_names` (see
         // `intern_key`), so `names` here — a restored NAME row included —
         // already carries every string key the heap stores, and ids are
@@ -635,7 +637,19 @@ impl Interp {
                 if !full && self.find_property(proto, mid).is_some() {
                     continue;
                 }
-                let flag = if mname == "prototype" && proto == self.generator_function_proto {
+                // `%GeneratorFunction.prototype%` and
+                // `%AsyncGeneratorFunction.prototype%` carry a configurable,
+                // non-writable `prototype` (ECMA-262 27.3.3.2, 27.4.3.2), and
+                // those two plus `%AsyncFunction.prototype%` a configurable,
+                // non-writable `constructor` (27.3.3.1, 27.4.3.1, 27.7.3.1),
+                // matching XS's `fxBuildGenerator` / `fxBuildFunction`
+                // (`slot->flag |= XS_DONT_SET_FLAG`).
+                let dynamic_function_proto = proto == self.generator_function_proto
+                    || proto == self.async_generator_function_proto;
+                let flag = if mname == "prototype" && dynamic_function_proto
+                    || mname == "constructor"
+                        && (dynamic_function_proto || proto == self.async_function_proto)
+                {
                     XS_DONT_ENUM_FLAG | XS_DONT_SET_FLAG
                 } else if mname == "prototype" {
                     XS_DONT_ENUM_FLAG | XS_DONT_DELETE_FLAG | XS_DONT_SET_FLAG
@@ -1065,6 +1079,25 @@ impl Interp {
                 XS_DONT_ENUM_FLAG,
             );
         }
+        // `%IteratorPrototype%[@@dispose]` and
+        // `%AsyncIteratorPrototype%[@@asyncDispose]`.
+        for (holder, symbol_name, function) in [
+            (self.iterator_proto, "dispose", self.iterator_dispose_method),
+            (
+                self.instance_prototype(self.async_generator_proto),
+                "asyncDispose",
+                self.async_iterator_dispose_method,
+            ),
+        ] {
+            if let Some(id) = self.well_known_symbol_property_id(symbol_name) {
+                self.set_own_unmetered_with_flag(
+                    holder,
+                    id,
+                    Slot::of(Kind::Reference, Payload::Reference(function)),
+                    XS_DONT_ENUM_FLAG,
+                );
+            }
+        }
         if let Some(id) = self.well_known_symbol_property_id("iterator") {
             self.set_own_unmetered_with_flag(
                 self.iterator_proto,
@@ -1382,7 +1415,20 @@ impl Interp {
         bytecode: &[u8],
         crank_names: &[SymbolName],
     ) -> Result<Vec<u8>, RelinkError> {
+        self.relink_crank_tracking_changes(bytecode, crank_names, &mut false)
+    }
+
+    // Mark before operations that can change the realm, even if they later
+    // refuse. The caller can reuse the current interpreter only after an
+    // unchanged refusal.
+    pub(super) fn relink_crank_tracking_changes(
+        &mut self,
+        bytecode: &[u8],
+        crank_names: &[SymbolName],
+        may_have_changed: &mut bool,
+    ) -> Result<Vec<u8>, RelinkError> {
         if self.shared_compartments {
+            *may_have_changed = true;
             for name in crank_names {
                 if let Some(id) = self.symbol_ids.get(name).copied() {
                     self.consider_shared_binding(id, name);
@@ -1396,6 +1442,7 @@ impl Interp {
             if !self.has_guest_key_capacity(site_order.len()) {
                 return Err(RelinkError::TableFull);
             }
+            *may_have_changed = true;
             self.apply_template_site_ids(&mut remapped, site_order, accesses)?;
             self.install_pending_intrinsics();
             return Ok(remapped);
@@ -1440,6 +1487,7 @@ impl Interp {
         if !self.has_guest_key_capacity(novel_count.saturating_add(site_order.len())) {
             return Err(RelinkError::TableFull);
         }
+        *may_have_changed = true;
         if extended.len() != old_len {
             // The table grew: re-derive the inverse table, the intern
             // counter, and every name-keyed lookup-id cache. The
@@ -1519,10 +1567,20 @@ impl Interp {
             }
         }
 
-        let missing = self.missing_environment_global_bindings();
-        if missing.is_empty() {
+        let sizes = (
+            self.symbol_names.len(),
+            self.environment.binding_names.len(),
+            self.intrinsics.len(),
+        );
+        if self.environment.globals_caught_up_at == Some(sizes) {
             return;
         }
+        let missing = self.missing_environment_global_bindings();
+        if missing.is_empty() {
+            self.environment.globals_caught_up_at = Some(sizes);
+            return;
+        }
+        self.environment.globals_caught_up_at = None;
         let installing = self.installing_intrinsics;
         self.installing_intrinsics = true;
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {

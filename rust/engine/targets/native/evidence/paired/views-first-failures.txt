@@ -1,0 +1,45 @@
+binary 6adba828e7a8a4d1e6c94076ab1d78b12269d3dae700b292717cf49e9ef0d1af
+seeded view 1 pi 1314816 bytes
+seeded view 1 ih 1175552 bytes
+seeded view 100 ih 105795584 bytes
+seeded view 100 pi 121233408 bytes
+seeded view-expando 1 pi 1314816 bytes
+seeded view-expando 1 ih 1175552 bytes
+seeded view-expando 100 ih 105795584 bytes
+seeded view-expando 100 pi 120070144 bytes
+BLOCKED ('view-expando', 100, 1, 1, 0, 'ih', 1) [PosixPath('/private/tmp/endo-m0-paired.MkL5eD/target/release/paired-vat-bench'), 'session', 'ih', PosixPath('/var/folders/s3/jvxf9sxn55d659hjxrf1j1zh0000gn/T/paired-sqlite-ywtef1q6/session.sqlite'), 'view-expando', '100', '1', '1']
+compile,1,128333,0,0,0
+open,0,577125,0,0,0
+attach,0,3702625,0,0,0
+link,1,109042,0,0,0
+halt,0,480031209,988263,0,0
+
+thread '<unnamed>' (127294313) panicked at src/main.rs:285:9:
+HeapExhausted
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' (127294302) panicked at src/main.rs:634:10:
+called `Result::unwrap()` on an `Err` value: Any { .. }
+
+BLOCKED ('view', 100, 1, 1, 0, 'ih', 1) [PosixPath('/private/tmp/endo-m0-paired.MkL5eD/target/release/paired-vat-bench'), 'session', 'ih', PosixPath('/var/folders/s3/jvxf9sxn55d659hjxrf1j1zh0000gn/T/paired-sqlite-ywtef1q6/session.sqlite'), 'view', '100', '1', '1']
+compile,1,111750,0,0,0
+open,0,645917,0,0,0
+attach,0,4465000,0,0,0
+link,1,126375,0,0,0
+halt,0,490332416,988263,0,0
+
+thread '<unnamed>' (127294828) panicked at src/main.rs:285:9:
+HeapExhausted
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' (127294825) panicked at src/main.rs:634:10:
+called `Result::unwrap()` on an `Err` value: Any { .. }
+
+round 1/8 complete
+round 2/8 complete
+round 3/8 complete
+round 4/8 complete
+round 5/8 complete
+round 6/8 complete
+round 7/8 complete
+round 8/8 complete

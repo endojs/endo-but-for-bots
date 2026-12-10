@@ -1,0 +1,6 @@
+{
+  "targets": {
+    "rust": "targets/rust/target.ts"
+  },
+  "defaultTarget": "rust"
+}

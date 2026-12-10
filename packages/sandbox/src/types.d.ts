@@ -694,12 +694,22 @@ export type DriverProcess = {
   stdin?: AsyncIterable<Uint8Array> | null;
   stdout?: AsyncIterable<Uint8Array> | null;
   stderr?: AsyncIterable<Uint8Array> | null;
+  /**
+   * Resolves when the driver's direct child, the leader of the group or
+   * the container's attach proxy, has been reaped. That is not proof that
+   * the rest of the group is gone; the supervisor follows every soft
+   * signal with a SIGKILL of the group for the members the leader may
+   * have left behind.
+   */
   wait(): Promise<{ code: number | null; signal: string | null }>;
   /**
    * Deliver one signal to the whole driver-owned process group or
    * container. The supervisor owns the escalation ladder, so the same
    * narrow set of terminal signals it can issue is all a driver has to
-   * accept.
+   * accept. It may be called after `wait()` has settled: the leader's exit
+   * does not empty the group, and the SIGKILL that escalation delivers is
+   * aimed at what the leader left behind. A group or container that is
+   * already gone must be accepted silently.
    */
   kill(signal?: TerminationSignal): Promise<void>;
 };

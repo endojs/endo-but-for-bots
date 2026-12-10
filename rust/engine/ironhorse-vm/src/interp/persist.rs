@@ -792,6 +792,7 @@ impl Interp {
         }
         self.functions.get(&function).is_some_and(|info| {
             (info.native.is_none() && info.method.is_none())
+                || Self::is_delivery_emit_function(info)
                 || (self.shared_compartments
                     && (matches!(
                         info.native,
@@ -1956,6 +1957,8 @@ impl Interp {
                     target: crate::value::SlotIndex(row.target),
                     handler: crate::value::SlotIndex(row.handler),
                     revoked: row.revoked,
+                    call: Default::default(),
+                    construct: Default::default(),
                 },
             );
         }

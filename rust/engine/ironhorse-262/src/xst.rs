@@ -588,7 +588,7 @@ struct Eval {
 /// [`evaluate`] path and the async path ([`run_async_case`]), which supplies
 /// its own dual-run so it can additionally read the completion latch.
 // Proprietary corpus cases may pin an engine-versioned raw total, for example
-// `ironhorse-meter-9-raw-N`: Iron Horse's own frozen cost, the only meter
+// `ironhorse-meter-10-raw-N`: Iron Horse's own frozen cost, the only meter
 // value the gate can fail on. The historical `ironhorse-meter-exact` tag
 // (XS-computron evidence) also matches this predicate but activates no gate:
 // XS cost drift is always advisory (XS-computron parity is a non-goal), and
@@ -609,24 +609,35 @@ fn verdict_for(cfg: &Config, run: &DualRun, fm: &Frontmatter, meter_exact_gate: 
         .collect();
     let outcome = match &fm.negative {
         Some(neg) => evaluate_negative(cfg, run, neg),
-        None => evaluate_positive(cfg, run, meter_exact_gate && pins.is_empty()),
+        None => evaluate_positive(cfg, run, &fm.features, meter_exact_gate && pins.is_empty()),
     };
     if meter_exact_gate && !pins.is_empty() {
-        if pins.len() != 1
-            || fm.features.iter().any(|f| f == "ironhorse-meter-exact")
-            || ironhorse_vm::meter::COST_TABLE_VERSION != "ironhorse-meter-9"
-        {
-            return Verdict::Fail("invalid or incompatible version-4 meter pin".into());
+        let active = ironhorse_vm::meter::COST_TABLE_VERSION;
+        let mut releases = BTreeMap::new();
+        for pin in pins {
+            let parsed = pin
+                .split_once("-raw-")
+                .and_then(|(release, raw)| Some((release, raw.parse::<u64>().ok()?)));
+            let Some((release, raw)) = parsed else {
+                return Verdict::Fail(format!("invalid raw meter pin: {pin}"));
+            };
+            // Meter 10 is the retained corpus baseline. Every exact case
+            // also needs a pin for the engine actually running the case.
+            if (release != active && release != "ironhorse-meter-10")
+                || releases.insert(release, raw).is_some()
+            {
+                return Verdict::Fail(format!("invalid or duplicate meter release: {release}"));
+            }
         }
-        let Some(expected) = pins[0]
-            .strip_prefix("ironhorse-meter-9-raw-")
-            .and_then(|n| n.parse::<u64>().ok())
-        else {
-            return Verdict::Fail("invalid version-4 raw meter pin".into());
+        if fm.features.iter().any(|f| f == "ironhorse-meter-exact") {
+            return Verdict::Fail("conflicting legacy and release-specific meter pins".into());
+        }
+        let Some(&expected) = releases.get(active) else {
+            return Verdict::Fail(format!("missing raw meter pin for {active}"));
         };
         if matches!(outcome, Verdict::Covered) && run.ironhorse_meter_raw != expected {
             return Verdict::Fail(format!(
-                "version-4 meter violation: expected={expected} actual={} raw",
+                "{active} meter violation: expected={expected} actual={} raw",
                 run.ironhorse_meter_raw
             ));
         }
@@ -664,7 +675,12 @@ fn evaluate(cfg: &Config, assembly: &Assembly, fm: &Frontmatter, meter_exact_gat
     }
 }
 
-fn evaluate_positive(cfg: &Config, run: &DualRun, meter_exact_gate: bool) -> Verdict {
+fn evaluate_positive(
+    cfg: &Config,
+    run: &DualRun,
+    features: &[String],
+    meter_exact_gate: bool,
+) -> Verdict {
     // Structural ironhorse stops name themselves — the honest skip. An
     // engine-invariant halt is the opposite and is decided first: the engine
     // reports its own state as wrong, which no agreement shape can excuse.
@@ -715,6 +731,8 @@ fn evaluate_positive(cfg: &Config, run: &DualRun, meter_exact_gate: bool) -> Ver
                             Verdict::RunSkip("shared-positive-test-failure".into())
                         }
                     } else if let Some(skip) = oracle_unresolved_name_skip(run) {
+                        skip
+                    } else if let Some(skip) = oracle_assertion_wrapped_host_skip(run, features) {
                         skip
                     } else {
                         let oracle_ctor = constructor_name(&run.oracle_error);
@@ -806,6 +824,10 @@ fn evaluate_positive(cfg: &Config, run: &DualRun, meter_exact_gate: bool) -> Ver
                     // generalized by the probe so a third such intrinsic is
                     // not read as over-acceptance. It runs after them, so an
                     // established reason name keeps its report grouping.
+                    skip
+                } else if let Some(skip) = oracle_assertion_wrapped_host_skip(run, features) {
+                    // The same host gap behind the harness's assertion
+                    // wrapper, attributed by the case's declared features.
                     skip
                 } else if oracle_host_aborted(run) {
                     Verdict::RunSkip("oracle-host-stack-limit".into())
@@ -1061,6 +1083,49 @@ fn oracle_unresolved_name_skip(run: &DualRun) -> Option<Verdict> {
     }
 }
 
+/// The skip owed when the oracle's uncaught throw is the harness's assertion
+/// wrapper around the `ReferenceError` a missing host global raised: an
+/// `assert.throws` that expected another error and reports `... but got a
+/// ReferenceError`. The wrapper drops the name, so
+/// [`oracle_unresolved_name_skip`] cannot see it; the case's declared
+/// `features` name the global instead, and the probe establishes that the
+/// pinned XS build lacks it while ironhorse has it. The reason is the same
+/// `oracle-host-missing-global:<name>`, so the report groups these rows with
+/// the unwrapped ones.
+///
+/// All three facts are required. Without the feature, a `ReferenceError` in
+/// an assertion message names nothing; without the `but got a ReferenceError`
+/// shape, an oracle assertion failure unrelated to the missing global (a
+/// `SameValue` mismatch, an expected `ReferenceError` that was not thrown)
+/// stays a failure; without the probe, the attribution is a guess.
+fn oracle_assertion_wrapped_host_skip(run: &DualRun, features: &[String]) -> Option<Verdict> {
+    if constructor_name(&run.oracle_error) != "Test262Error"
+        || !run.oracle_error.contains("but got a ReferenceError")
+    {
+        return None;
+    }
+    let name = host_global_for_features(features)?;
+    match probe_global(name) {
+        Ok(binding) if !binding.oracle && binding.ironhorse => Some(Verdict::RunSkip(format!(
+            "oracle-host-missing-global:{name}"
+        ))),
+        Ok(_) | Err(_) => None,
+    }
+}
+
+/// The host global a case's `features` declare it exercises, among the ones
+/// the pinned XS build is known to omit: `Temporal`, and `Intl` for any
+/// `Intl*` feature. `None` for every other case.
+fn host_global_for_features(features: &[String]) -> Option<&'static str> {
+    if features.iter().any(|feature| feature == "Temporal") {
+        Some("Temporal")
+    } else if features.iter().any(|feature| feature.starts_with("Intl")) {
+        Some("Intl")
+    } else {
+        None
+    }
+}
+
 /// Does `source` declare `name`? A whole-word occurrence preceded by a
 /// declaration keyword (`var`, `let`, `const`, `function`, `class`, or the
 /// `*` of `function*`) or followed by a plain `=` (a sloppy-mode implicit
@@ -1225,7 +1290,7 @@ fn oracle_eval_frames_script_declarations(run: &DualRun) -> bool {
     run.oracle_parsed
         && !run.oracle_error.is_empty()
         && ironhorse_compile::declares_top_level_var_or_function(&run.source)
-        && crate::ironhorse_eval_goal_error(&run.source)
+        && crate::ironhorse_eval_goal_error_after(&run.setup, &run.source)
             .is_some_and(|thrown| reframed_abort_matches(&run.oracle_error, &thrown))
 }
 
@@ -1983,6 +2048,7 @@ fn module_dual_run(
     };
     DualRun {
         source: source.into(),
+        setup: Vec::new(),
         agreement,
         result_agrees: oracle.completed && ironhorse.completed && oracle.result == ironhorse.result,
         oracle_result: oracle.result,
@@ -3276,7 +3342,7 @@ mod tests {
         assert!(oracle_host_aborted(&run));
         let cfg = Config::default();
         assert_eq!(
-            evaluate_positive(&cfg, &run, false),
+            evaluate_positive(&cfg, &run, &[], false),
             Verdict::RunSkip("oracle-host-stack-limit".into())
         );
         assert_eq!(
@@ -3325,7 +3391,7 @@ mod tests {
             assert!(!oracle_host_aborted(&run));
             assert!(!oracle_negative_ok("RangeError", &run));
             assert!(matches!(
-                evaluate_positive(&Config::default(), &run, false),
+                evaluate_positive(&Config::default(), &run, &[], false),
                 Verdict::Fail(_)
             ));
         }
@@ -3409,11 +3475,11 @@ mod tests {
         let mut expected = Expectations::default();
         expected.entries.insert(
             key.clone(),
-            expectation_outcome(&evaluate_positive(&cfg, &first, false)),
+            expectation_outcome(&evaluate_positive(&cfg, &first, &[], false)),
         );
         let observed = std::collections::BTreeMap::from([(
             key,
-            expectation_outcome(&evaluate_positive(&cfg, &second, false)),
+            expectation_outcome(&evaluate_positive(&cfg, &second, &[], false)),
         )]);
         let changes = compare(&observed, &expected);
         assert!(
@@ -3434,7 +3500,7 @@ mod tests {
             {
                 let mut run = synthetic_abort(Halt::synthetic_throw(thrown), thrown);
                 run.oracle_error = oracle.into();
-                let verdict = evaluate_positive(&Config::default(), &run, false);
+                let verdict = evaluate_positive(&Config::default(), &run, &[], false);
                 assert!(matches!(&verdict, Verdict::Fail(reason) if reason.contains(oracle)));
                 let key = ("case.js".into(), Mode::Sloppy);
                 if index == 0 {
@@ -3445,7 +3511,7 @@ mod tests {
                 let mut ungated = Config::default();
                 ungated.oracle = false;
                 assert!(
-                    matches!(evaluate_positive(&ungated, &run, false), Verdict::RunSkip(reason) if reason.starts_with("oracle-gate-off:"))
+                    matches!(evaluate_positive(&ungated, &run, &[], false), Verdict::RunSkip(reason) if reason.starts_with("oracle-gate-off:"))
                 );
             }
             let changes = compare(&observed, &expected);
@@ -3469,12 +3535,60 @@ mod tests {
             ] {
                 let mut run = synthetic_ironhorse_only_complete(true, error);
                 run.source = source.into();
-                match evaluate_positive(&cfg, &run, false) {
+                match evaluate_positive(&cfg, &run, &[], false) {
                     Verdict::Fail(reason) => assert!(reason.contains(error), "{reason}"),
                     other => panic!("comment must not waive an assertion divergence: {other:?}"),
                 }
             }
         }
+    }
+
+    #[test]
+    fn oracle_script_declaration_eval_framing_replays_the_harness_setup() {
+        // A test262 case runs its harness as a separate setup script before
+        // the body, so the body alone references an `assert` it does not
+        // define. Re-framing only the body would fail on that missing name
+        // and never reproduce the oracle's abort; the replay must run the
+        // setup first. This is the `language/eval-code/indirect/global-env-rec`
+        // shape: the strict eval-framed oracle loses the top-level `var`, so
+        // the indirect eval cannot see it.
+        let setup = "function Test262Error(m) { this.message = m; } \
+            Test262Error.prototype.toString = function () { return 'Test262Error: ' + this.message; }; \
+            function assert(v, m) { if (v !== true) { throw new Test262Error(m); } }";
+        let body = "\"use strict\";\nvar seen = 'str'; assert((0, eval)('seen') === 'str', '#1');";
+        let runs = crate::dual_run_scripts(&[setup, body], None).expect("oracle machine");
+        let run = &runs.last().expect("the body ran").run;
+        assert_eq!(run.setup, vec![setup.to_string()]);
+        assert_eq!(
+            run.agreement,
+            Agreement::IronhorseOnlyComplete,
+            "{:?}",
+            run.oracle_error
+        );
+        // Without the setup the replay dies on the harness, not the binding.
+        assert_eq!(
+            crate::ironhorse_eval_goal_error(&run.source).as_deref(),
+            Some("ReferenceError: get assert: undefined variable")
+        );
+        assert_eq!(
+            crate::ironhorse_eval_goal_error_after(&run.setup, &run.source).as_deref(),
+            Some(run.oracle_error.as_str())
+        );
+        assert!(oracle_eval_frames_script_declarations(run));
+        assert_eq!(
+            evaluate_positive(&Config::default(), run, &[], false),
+            Verdict::RunSkip("oracle-xs-script-decl-eval-framing".into())
+        );
+
+        // The replay still has to reproduce the oracle's exact abort: a body
+        // whose eval-framed failure differs from the oracle's stays gating.
+        let mut mismatched = run.clone();
+        mismatched.oracle_error = "Test262Error: #2".into();
+        assert!(!oracle_eval_frames_script_declarations(&mismatched));
+        assert!(matches!(
+            evaluate_positive(&Config::default(), &mismatched, &[], false),
+            Verdict::Fail(_)
+        ));
     }
 
     #[test]
@@ -3497,7 +3611,7 @@ mod tests {
         );
         assert!(oracle_eval_frames_script_declarations(&run));
         assert_eq!(
-            evaluate_positive(&Config::default(), &run, false),
+            evaluate_positive(&Config::default(), &run, &[], false),
             Verdict::RunSkip("oracle-xs-script-decl-eval-framing".into())
         );
         assert_eq!(
@@ -3529,7 +3643,7 @@ mod tests {
         );
         assert!(!oracle_eval_frames_script_declarations(&custom));
         assert!(matches!(
-            evaluate_positive(&Config::default(), &custom, false),
+            evaluate_positive(&Config::default(), &custom, &[], false),
             Verdict::Fail(_)
         ));
 
@@ -3537,7 +3651,7 @@ mod tests {
         let sloppy = dual_run(&format!("{harness}{body}")).expect("oracle machine");
         assert!(!oracle_eval_frames_script_declarations(&sloppy));
         assert_eq!(
-            evaluate_positive(&Config::default(), &sloppy, false),
+            evaluate_positive(&Config::default(), &sloppy, &[], false),
             Verdict::Covered
         );
 
@@ -3557,7 +3671,7 @@ mod tests {
         );
         assert!(oracle_eval_frames_script_declarations(&indirect));
         assert_eq!(
-            evaluate_positive(&Config::default(), &indirect, false),
+            evaluate_positive(&Config::default(), &indirect, &[], false),
             Verdict::RunSkip("oracle-xs-script-decl-eval-framing".into())
         );
 
@@ -3568,7 +3682,7 @@ mod tests {
             .to_string();
         assert!(!oracle_eval_frames_script_declarations(&other));
         assert!(matches!(
-            evaluate_positive(&Config::default(), &other, false),
+            evaluate_positive(&Config::default(), &other, &[], false),
             Verdict::Fail(_)
         ));
 
@@ -3586,7 +3700,7 @@ mod tests {
         assert_eq!(crate::ironhorse_eval_goal_error(&unreproduced.source), None);
         assert!(!oracle_eval_frames_script_declarations(&unreproduced));
         assert!(matches!(
-            evaluate_positive(&Config::default(), &unreproduced, false),
+            evaluate_positive(&Config::default(), &unreproduced, &[], false),
             Verdict::Fail(_)
         ));
 
@@ -3614,7 +3728,7 @@ mod tests {
         );
         assert!(!oracle_eval_frames_script_declarations(&mismatched));
         assert!(matches!(
-            evaluate_positive(&Config::default(), &mismatched, false),
+            evaluate_positive(&Config::default(), &mismatched, &[], false),
             Verdict::Fail(_)
         ));
         // And a non-assertion oracle error on the deviating class stays gating.
@@ -3622,7 +3736,7 @@ mod tests {
         wrong.source = "\"use strict\";\nvar v = 1;".to_string();
         assert!(!oracle_eval_frames_script_declarations(&wrong));
         assert!(matches!(
-            evaluate_positive(&Config::default(), &wrong, false),
+            evaluate_positive(&Config::default(), &wrong, &[], false),
             Verdict::Fail(_)
         ));
     }
@@ -3641,7 +3755,7 @@ mod tests {
                 for oracle_error in [error, "Test262Error: another assertion failed"] {
                     let mut run = synthetic_ironhorse_only_complete(true, oracle_error);
                     run.source = source.clone();
-                    match evaluate_positive(&cfg, &run, false) {
+                    match evaluate_positive(&cfg, &run, &[], false) {
                         Verdict::Fail(reason) => assert!(reason.contains(oracle_error), "{reason}"),
                         other => panic!("source fragments cannot waive oracle failure: {source}: {other:?}"),
                     }
@@ -3651,34 +3765,30 @@ mod tests {
     }
 
     #[test]
-    fn assembled_typed_array_oracle_failures_remain_baselinable_failures() {
+    fn assembled_stale_typed_array_sort_detach_cases_are_shared_failures() {
         let Some((test_root, harness)) = crate::test262::locate_test262() else {
             eprintln!("test262 subset absent; skipping assembled oracle-exclusion regression");
             return;
         };
-        // The vendored `set/array-arg-targetbuffer-detached-on-get-src-value-
-        // throws.js` predates ES2022's `TypedArraySetElement`; Ironhorse now
-        // fails it with XS (upstream test262 replaced it with the `-no-throw`
-        // case both pass), so it is no longer an oracle-only failure.
-        for (relative, _former_skip) in [
-            (
-                "built-ins/TypedArray/prototype/sort/detached-buffer-comparefn.js",
-                "oracle-xs-typedarray-sort-detach",
-            ),
-            (
-                "built-ins/TypedArray/prototype/sort/BigInt/detached-buffer-comparefn.js",
-                "oracle-xs-typedarray-sort-detach",
-            ),
-            (
-                "built-ins/TypedArray/prototype/sort/sort-tonumber.js",
-                "oracle-xs-typedarray-sort-post-coercion-detach",
-            ),
+        // The vendored subset's copies of these cases predate ES2023, which
+        // stopped `%TypedArray%.prototype.sort` throwing when the comparator
+        // detaches the buffer; they still expect a TypeError. Ironhorse now
+        // follows the current spec with XS (upstream test262 rewrote
+        // `sort-tonumber.js` to expect no throw, and both pass it), so these
+        // stale copies are failures both engines share, not oracle-only
+        // failures. The vendored `set/array-arg-targetbuffer-detached-on-get-
+        // src-value-throws.js` went the same way with ES2022's
+        // `TypedArraySetElement`.
+        for relative in [
+            "built-ins/TypedArray/prototype/sort/detached-buffer-comparefn.js",
+            "built-ins/TypedArray/prototype/sort/BigInt/detached-buffer-comparefn.js",
+            "built-ins/TypedArray/prototype/sort/sort-tonumber.js",
         ] {
             let source = std::fs::read_to_string(test_root.join(relative))
                 .unwrap_or_else(|error| panic!("read {relative}: {error}"));
             let result = run_case(&Config::default(), &harness, &source);
             assert!(
-                matches!(result.verdict, Verdict::Fail(ref reason) if reason.contains("Test262Error:")),
+                matches!(result.verdict, Verdict::RunSkip(ref reason) if reason == "shared-test262-failure"),
                 "assembled official case {relative}: {:?}",
                 result.verdict
             );
@@ -3733,7 +3843,7 @@ mod tests {
                                 "{source} {agreement:?} {parsed} {error}"
                             );
                             assert_eq!(
-                                evaluate_positive(&cfg, &run, false)
+                                evaluate_positive(&cfg, &run, &[], false)
                                     == Verdict::RunSkip(reason.into()),
                                 excluded,
                                 "{source} {agreement:?} {parsed} {error}"
@@ -3743,7 +3853,7 @@ mod tests {
                             {
                                 assert!(
                                     matches!(
-                                        evaluate_positive(&cfg, &run, false),
+                                        evaluate_positive(&cfg, &run, &[], false),
                                         Verdict::Fail(_)
                                     ),
                                     "an assertion wrapper must not excuse a divergence: {source}"
@@ -3770,7 +3880,7 @@ mod tests {
         assert!(!oracle_host_aborted(&runtime_throw));
         let cfg = Config::default();
         for run in [parse_reject, runtime_throw] {
-            match evaluate_positive(&cfg, &run, false) {
+            match evaluate_positive(&cfg, &run, &[], false) {
                 Verdict::Fail(m) => assert!(m.contains("over-acceptance"), "got {m}"),
                 other => panic!("expected Fail, got {other:?}"),
             }
@@ -4162,20 +4272,29 @@ mod tests {
     }
 
     #[test]
-    fn version_five_meter_pins_preserve_semantics_and_fail_closed() {
+    fn release_meter_pins_preserve_semantics_and_fail_closed() {
         let cfg = Config::default();
         let mut run = synthetic_abort(Halt::Return, "");
         run.agreement = Agreement::BothComplete;
         run.result_agrees = true;
         run.ironhorse_meter_raw = 42;
+        let active = ironhorse_vm::meter::COST_TABLE_VERSION;
+        let pin = |raw: &str| format!("{active}-raw-{raw}");
         let mut fm = Frontmatter {
-            features: vec!["ironhorse-meter-9-raw-42".into()],
+            features: vec![pin("42")],
             ..Frontmatter::default()
         };
-        assert!(matches!(
-            verdict_for(&cfg, &run, &fm, true),
-            Verdict::Covered
-        ));
+        assert_eq!(verdict_for(&cfg, &run, &fm, true), Verdict::Covered);
+        if active == "ironhorse-meter-U1" {
+            fm.features = vec!["ironhorse-meter-10-raw-99".into()];
+            assert_eq!(verdict_for(&cfg, &run, &fm, false), Verdict::Covered);
+            assert_eq!(
+                verdict_for(&cfg, &run, &fm, true),
+                Verdict::Fail("missing raw meter pin for ironhorse-meter-U1".into())
+            );
+            fm.features.push(pin("42"));
+            assert_eq!(verdict_for(&cfg, &run, &fm, true), Verdict::Covered);
+        }
         run.result_agrees = false;
         assert!(matches!(
             verdict_for(&cfg, &run, &fm, true),
@@ -4183,33 +4302,26 @@ mod tests {
         ));
         run.result_agrees = true;
         for tags in [
-            vec!["ironhorse-meter-9-raw-0"],
-            vec!["ironhorse-meter-9-raw-nope"],
-            vec!["ironhorse-meter-9-raw-18446744073709551616"],
-            vec!["ironhorse-meter-3-raw-42"],
-            vec!["ironhorse-meter-4-raw-42"],
-            vec!["ironhorse-meter-9-raw-42", "ironhorse-meter-9-raw-42"],
-            vec!["ironhorse-meter-exact", "ironhorse-meter-9-raw-42"],
+            vec![pin("0")],
+            vec![pin("nope")],
+            vec![pin("18446744073709551616")],
+            vec!["ironhorse-meter-3-raw-42".into(), pin("42")],
+            vec![pin("42"), pin("42")],
+            vec!["ironhorse-meter-exact".into(), pin("42")],
         ] {
-            fm.features = tags.into_iter().map(str::to_owned).collect();
+            fm.features = tags;
             assert!(
                 matches!(verdict_for(&cfg, &run, &fm, true), Verdict::Fail(_)),
                 "{:?}",
                 fm.features
             );
         }
-        fm.features = vec!["ironhorse-meter-9-raw-0".into()];
+        fm.features = vec![pin("0")];
         run.ironhorse_meter_raw = 0;
-        assert!(matches!(
-            verdict_for(&cfg, &run, &fm, true),
-            Verdict::Covered
-        ));
+        assert_eq!(verdict_for(&cfg, &run, &fm, true), Verdict::Covered);
         run.agreement = Agreement::OracleOnlyComplete;
         run.ironhorse_halt = Halt::HeapExhausted;
-        assert!(!matches!(
-            verdict_for(&cfg, &run, &fm, true),
-            Verdict::Covered
-        ));
+        assert_ne!(verdict_for(&cfg, &run, &fm, true), Verdict::Covered);
     }
 
     /// A `DualRun` in a shared-abort shape for exercising the negative
@@ -4217,6 +4329,7 @@ mod tests {
     fn synthetic_abort(ironhorse_halt: Halt, ironhorse_error: &str) -> DualRun {
         DualRun {
             source: String::new(),
+            setup: Vec::new(),
             agreement: Agreement::BothAbort,
             result_agrees: false,
             oracle_result: String::new(),
@@ -4269,7 +4382,7 @@ mod tests {
         run.oracle_error = "Test262Error: assertion failed".into();
         run.error_agrees = true;
         assert_eq!(
-            evaluate_positive(&Config::default(), &run, false),
+            evaluate_positive(&Config::default(), &run, &[], false),
             Verdict::RunSkip("shared-test262-failure".into())
         );
     }
@@ -4285,12 +4398,12 @@ mod tests {
             run.oracle_error = thrown.into();
             run.error_agrees = true;
             assert_eq!(
-                evaluate_positive(&Config::default(), &run, false),
+                evaluate_positive(&Config::default(), &run, &[], false),
                 Verdict::RunSkip("shared-positive-test-failure".into())
             );
             run.ironhorse_computrons = 1;
             assert!(matches!(
-                evaluate_positive(&Config::default(), &run, true),
+                evaluate_positive(&Config::default(), &run, &[], true),
                 Verdict::RunSkip(reason) if reason == "shared-positive-test-failure"
             ));
         }
@@ -4339,7 +4452,7 @@ mod tests {
         run.oracle_error = "Test262Error: assertion failed".into();
         run.error_agrees = false;
         assert_eq!(
-            evaluate_positive(&Config::default(), &run, false),
+            evaluate_positive(&Config::default(), &run, &[], false),
             Verdict::Fail(format!(
                 "abort-value-differs: oracle={:?} ironhorse={:?}",
                 run.oracle_error,
@@ -4359,7 +4472,7 @@ mod tests {
         let mut run = synthetic_abort(Halt::synthetic_throw("RangeError"), "RangeError");
         run.oracle_error = "TypeError: not a function".into();
         assert!(matches!(
-            evaluate_positive(&Config::default(), &run, false),
+            evaluate_positive(&Config::default(), &run, &[], false),
             Verdict::Fail(detail) if detail.starts_with("abort-type divergence")
         ));
         // The harness's own assertion error counts as a different constructor
@@ -4371,7 +4484,7 @@ mod tests {
         );
         run.oracle_error = "TypeError: not a function".into();
         assert!(matches!(
-            evaluate_positive(&Config::default(), &run, false),
+            evaluate_positive(&Config::default(), &run, &[], false),
             Verdict::Fail(_)
         ));
     }
@@ -4394,7 +4507,7 @@ mod tests {
             let mut run = synthetic_abort(Halt::synthetic_throw(ironhorse), ironhorse);
             run.oracle_error = oracle.into();
             assert_eq!(
-                evaluate_positive(&Config::default(), &run, false),
+                evaluate_positive(&Config::default(), &run, &[], false),
                 Verdict::Fail(format!("error-message-differs:{constructor}: oracle={oracle:?} ironhorse={ironhorse:?}"))
             );
         }
@@ -4406,7 +4519,7 @@ mod tests {
             let mut run = synthetic_abort(Halt::synthetic_throw(ironhorse), ironhorse);
             run.oracle_error = oracle.into();
             assert_eq!(
-                evaluate_positive(&Config::default(), &run, false),
+                evaluate_positive(&Config::default(), &run, &[], false),
                 Verdict::Fail(format!(
                     "abort-value-differs: oracle={:?} ironhorse={:?}",
                     run.oracle_error,
@@ -4440,7 +4553,7 @@ mod tests {
                     ..Config::default()
                 };
                 let expected = Verdict::Fail("engine-fault:synthetic defect".into());
-                assert_eq!(evaluate_positive(&cfg, &run, false), expected);
+                assert_eq!(evaluate_positive(&cfg, &run, &[], false), expected);
                 for phase in ["runtime", "parse", "resolution"] {
                     let negative = Negative {
                         phase: phase.into(),
@@ -4476,7 +4589,7 @@ mod tests {
         ] {
             let run = synthetic_abort(halt, "");
             assert!(matches!(
-                evaluate_positive(&Config::default(), &run, false),
+                evaluate_positive(&Config::default(), &run, &[], false),
                 Verdict::Fail(_)
             ));
             for phase in ["runtime", "parse", "resolution"] {
@@ -4511,7 +4624,7 @@ mod tests {
             "Test262Error: Expected SameValue(«1», «2») to be true",
         ));
         assert!(matches!(
-            evaluate_positive(&Config::default(), &run, false),
+            evaluate_positive(&Config::default(), &run, &[], false),
             Verdict::Fail(detail) if detail.starts_with("ironhorse failed a harness assertion")
         ));
     }
@@ -4520,7 +4633,7 @@ mod tests {
     fn an_uncaught_engine_error_where_the_oracle_completes_is_a_failure() {
         let run = synthetic_oracle_only(Halt::synthetic_throw("TypeError"));
         assert!(matches!(
-            evaluate_positive(&Config::default(), &run, false),
+            evaluate_positive(&Config::default(), &run, &[], false),
             Verdict::Fail(detail) if detail.starts_with("ironhorse threw where the oracle completed")
         ));
     }
@@ -4545,7 +4658,7 @@ mod tests {
         ));
         run.source = "function f(x) { return x; } f(1);".into();
         assert!(matches!(
-            evaluate_positive(&Config::default(), &run, false),
+            evaluate_positive(&Config::default(), &run, &[], false),
             Verdict::Fail(detail) if detail.starts_with("spurious ReferenceError")
         ));
     }
@@ -4568,7 +4681,7 @@ mod tests {
             "ReferenceError: get Array: undefined variable",
         ));
         assert!(matches!(
-            evaluate_positive(&Config::default(), &run, false),
+            evaluate_positive(&Config::default(), &run, &[], false),
             Verdict::Fail(detail) if detail.starts_with("spurious ReferenceError")
         ));
     }
@@ -4586,18 +4699,18 @@ mod tests {
         // not an oracle disagreement: it gates either way.
         let assertion = synthetic_oracle_only(Halt::synthetic_throw("Test262Error: nope"));
         assert!(matches!(
-            evaluate_positive(&cfg, &assertion, false),
+            evaluate_positive(&cfg, &assertion, &[], false),
             Verdict::Fail(detail) if detail.starts_with("ironhorse failed a harness assertion")
         ));
         let spurious = synthetic_oracle_only(Halt::synthetic_throw("TypeError: nope"));
         assert_eq!(
-            evaluate_positive(&cfg, &spurious, false),
+            evaluate_positive(&cfg, &spurious, &[], false),
             Verdict::RunSkip("oracle-gate-off:oracle-only-complete".into())
         );
         let mut mismatch = synthetic_abort(Halt::synthetic_throw("RangeError"), "RangeError");
         mismatch.oracle_error = "TypeError: not a function".into();
         assert_eq!(
-            evaluate_positive(&cfg, &mismatch, false),
+            evaluate_positive(&cfg, &mismatch, &[], false),
             Verdict::RunSkip("oracle-gate-off:abort-type-differs".into())
         );
         assert_eq!(
@@ -4609,12 +4722,12 @@ mod tests {
         );
         let invariant = synthetic_oracle_only(Halt::EngineInvariant("end:frame-underflow"));
         assert_eq!(
-            evaluate_positive(&cfg, &invariant, false),
+            evaluate_positive(&cfg, &invariant, &[], false),
             Verdict::Fail("engine-invariant:end:frame-underflow".into())
         );
         let unregistered = synthetic_oracle_only(Halt::NotImplemented("sneak:new-exemption"));
         assert_eq!(
-            evaluate_positive(&cfg, &unregistered, false),
+            evaluate_positive(&cfg, &unregistered, &[], false),
             Verdict::Fail("unregistered-halt-label:sneak:new-exemption".into())
         );
     }
@@ -4642,7 +4755,7 @@ mod tests {
             "ReferenceError: get mutabilities: undefined variable",
         ));
         assert_eq!(
-            evaluate_positive(&Config::default(), &run, false),
+            evaluate_positive(&Config::default(), &run, &[], false),
             Verdict::RunSkip("ironhorse-missing-global:mutabilities".into())
         );
         assert_eq!(
@@ -4665,7 +4778,7 @@ mod tests {
         ));
         run.source = "var mutabilities = {}; mutabilities.x = 1;".into();
         assert!(matches!(
-            evaluate_positive(&Config::default(), &run, false),
+            evaluate_positive(&Config::default(), &run, &[], false),
             Verdict::Fail(detail) if detail.starts_with("spurious ReferenceError")
         ));
     }
@@ -4688,7 +4801,7 @@ mod tests {
         run.oracle_error = "ReferenceError: get Float128Array: undefined variable".into();
         run.source = "var a = []; a.length = 1; new Float128Array(a);".into();
         assert!(matches!(
-            evaluate_positive(&Config::default(), &run, false),
+            evaluate_positive(&Config::default(), &run, &[], false),
             Verdict::Fail(detail) if detail.starts_with("abort-type divergence")
         ));
     }
@@ -4770,12 +4883,12 @@ mod tests {
         run.oracle_error = "ReferenceError: get Intl: undefined variable".into();
         run.oracle_parsed = true;
         assert_eq!(
-            evaluate_positive(&Config::default(), &run, false),
+            evaluate_positive(&Config::default(), &run, &[], false),
             Verdict::RunSkip("oracle-host-missing-global:Intl".into())
         );
         run.oracle_error = "ReferenceError: get Temporal: undefined variable".into();
         assert_eq!(
-            evaluate_positive(&Config::default(), &run, false),
+            evaluate_positive(&Config::default(), &run, &[], false),
             Verdict::RunSkip("oracle-host-missing-global:Temporal".into())
         );
         assert_eq!(
@@ -4792,7 +4905,7 @@ mod tests {
         run.oracle_error = "ReferenceError: get x: undefined variable".into();
         run.source = "function f() { var x = 1; } f(); x();".into();
         assert!(matches!(
-            evaluate_positive(&Config::default(), &run, false),
+            evaluate_positive(&Config::default(), &run, &[], false),
             Verdict::Fail(detail) if detail.starts_with("abort-type divergence")
         ));
         // A name the oracle binds in an empty program was made unresolvable
@@ -4802,7 +4915,7 @@ mod tests {
         // native error, not an oracle non-result.
         run.oracle_error = "ReferenceError: get Array: undefined variable".into();
         assert!(matches!(
-            evaluate_positive(&Config::default(), &run, false),
+            evaluate_positive(&Config::default(), &run, &[], false),
             Verdict::Fail(detail) if detail.starts_with("abort-type divergence")
         ));
         // An assertion wrapper does not establish a missing intrinsic. Both
@@ -4810,7 +4923,7 @@ mod tests {
         run.oracle_error = "Test262Error: Expected a RangeError but got a ReferenceError".into();
         run.source = "new Intl.NumberFormat('en', { style: 'nope' });".into();
         assert_eq!(
-            evaluate_positive(&Config::default(), &run, false),
+            evaluate_positive(&Config::default(), &run, &[], false),
             Verdict::Fail(format!(
                 "abort-value-differs: oracle={:?} ironhorse={:?}",
                 run.oracle_error,
@@ -4823,7 +4936,7 @@ mod tests {
         // Removing the Intl spelling cannot alter this disposition.
         run.source = "var d = new Date(); d.toLocaleString();".into();
         assert_eq!(
-            evaluate_positive(&Config::default(), &run, false),
+            evaluate_positive(&Config::default(), &run, &[], false),
             Verdict::Fail(format!(
                 "abort-value-differs: oracle={:?} ironhorse={:?}",
                 run.oracle_error,
@@ -4833,6 +4946,84 @@ mod tests {
                 }
             ))
         );
+    }
+
+    #[test]
+    fn an_assertion_wrapped_oracle_host_gap_is_attributed_by_the_case_features() {
+        // The harness turned the oracle's missing-`Temporal` ReferenceError
+        // into its own assertion error, which drops the name. The case's
+        // declared feature names the global, and the probe establishes that
+        // the oracle lacks it and ironhorse has it.
+        let temporal = ["Temporal".to_string()];
+        let intl = ["Intl.DisplayNames".to_string()];
+        let wrapped = "Test262Error: Calling as constructor Expected a TypeError but got a \
+                       ReferenceError";
+        let completed = synthetic_ironhorse_only_complete(true, wrapped);
+        let cfg = Config::default();
+        assert_eq!(
+            evaluate_positive(&cfg, &completed, &temporal, false),
+            Verdict::RunSkip("oracle-host-missing-global:Temporal".into())
+        );
+        assert_eq!(
+            evaluate_positive(&cfg, &completed, &intl, false),
+            Verdict::RunSkip("oracle-host-missing-global:Intl".into())
+        );
+        // Without a declared host global, the wrapper names nothing: the
+        // over-acceptance stays a failure.
+        let over_acceptance = Verdict::Fail(format!(
+            "over-acceptance: ironhorse completed a source the oracle rejected: {wrapped}"
+        ));
+        assert_eq!(
+            evaluate_positive(&cfg, &completed, &[], false),
+            over_acceptance
+        );
+        // A feature outside the host-global allowlist establishes nothing
+        // either (the `AbstractModuleSource` cases, which both engines fail).
+        assert_eq!(
+            evaluate_positive(
+                &cfg,
+                &completed,
+                &["source-phase-imports".to_string()],
+                false
+            ),
+            over_acceptance
+        );
+        // The laundering guard: an oracle assertion failure that is not the
+        // missing global's ReferenceError stays a failure on a Temporal case,
+        // including an expected ReferenceError that was not thrown.
+        for unrelated in [
+            "Test262Error: Expected SameValue(«1», «2») to be true",
+            "Test262Error: Expected a ReferenceError to be thrown but no exception was thrown at all",
+            "Test262Error: Expected a ReferenceError but got a RangeError",
+            "TypeError: but got a ReferenceError",
+        ] {
+            let run = synthetic_ironhorse_only_complete(true, unrelated);
+            assert_eq!(
+                evaluate_positive(&cfg, &run, &temporal, false),
+                Verdict::Fail(format!(
+                    "over-acceptance: ironhorse completed a source the oracle rejected: {unrelated}"
+                )),
+                "{unrelated}"
+            );
+        }
+        // The shared-abort shape: both engines threw the harness's assertion
+        // error, the oracle's for the missing global.
+        let mut aborted = synthetic_abort(
+            Halt::synthetic_throw("Test262Error: Expected a TypeError but got a RangeError"),
+            "Test262Error: Expected a TypeError but got a RangeError",
+        );
+        aborted.oracle_error = wrapped.into();
+        aborted.oracle_parsed = true;
+        assert_eq!(
+            evaluate_positive(&cfg, &aborted, &temporal, false),
+            Verdict::RunSkip("oracle-host-missing-global:Temporal".into())
+        );
+        assert!(matches!(
+            evaluate_positive(&cfg, &aborted, &[], false),
+            Verdict::Fail(detail) if detail.starts_with("abort-value-differs")
+        ));
+        // Only the allowlisted host globals are ever named.
+        assert_eq!(host_global_for_features(&["Array".to_string()]), None);
     }
 
     #[test]
@@ -4850,14 +5041,14 @@ mod tests {
         run.oracle_error = "ReferenceError: get Temporal: undefined variable".into();
         run.ironhorse_result = "ok".into();
         assert_eq!(
-            evaluate_positive(&Config::default(), &run, false),
+            evaluate_positive(&Config::default(), &run, &[], false),
             Verdict::RunSkip("oracle-host-missing-temporal".into())
         );
         // A name neither engine binds is not a host gap: the oracle rejected
         // the source on its own terms and ironhorse ran it anyway.
         run.oracle_error = "ReferenceError: get zzz: undefined variable".into();
         assert!(matches!(
-            evaluate_positive(&Config::default(), &run, false),
+            evaluate_positive(&Config::default(), &run, &[], false),
             Verdict::Fail(detail) if detail.starts_with("over-acceptance")
         ));
     }
@@ -4872,7 +5063,7 @@ mod tests {
         let expected = Verdict::Fail("unregistered-halt-label:sneak:new-exemption".into());
         let positive = synthetic_oracle_only(unregistered.clone());
         assert_eq!(
-            evaluate_positive(&Config::default(), &positive, false),
+            evaluate_positive(&Config::default(), &positive, &[], false),
             expected
         );
         let negative = Negative {
@@ -4928,7 +5119,7 @@ mod tests {
         for halt in [Halt::StackOverflow(4), Halt::MeterAbort, Halt::StepLimit(7)] {
             let run = synthetic_oracle_only(halt);
             assert_eq!(
-                evaluate_positive(&Config::default(), &run, false),
+                evaluate_positive(&Config::default(), &run, &[], false),
                 Verdict::RunSkip("ironhorse-aborted-limit".into())
             );
         }
@@ -4944,12 +5135,12 @@ mod tests {
         let expected = Verdict::Fail("engine-invariant:end:frame-underflow".into());
         let positive = synthetic_oracle_only(halt.clone());
         assert_eq!(
-            evaluate_positive(&Config::default(), &positive, false),
+            evaluate_positive(&Config::default(), &positive, &[], false),
             expected
         );
         let shared = synthetic_abort(halt.clone(), "");
         assert_eq!(
-            evaluate_positive(&Config::default(), &shared, false),
+            evaluate_positive(&Config::default(), &shared, &[], false),
             expected
         );
         let negative = Negative {
@@ -4963,7 +5154,7 @@ mod tests {
         // And a declined halt keeps its honest skip in the same arms.
         let declined = synthetic_abort(Halt::NotImplemented("eval:no-compiler"), "");
         assert_eq!(
-            evaluate_positive(&Config::default(), &declined, false),
+            evaluate_positive(&Config::default(), &declined, &[], false),
             Verdict::RunSkip("unsupported-opcode:eval:no-compiler".into())
         );
         assert_eq!(
@@ -4984,7 +5175,7 @@ mod tests {
         run.oracle_computrons = 100;
         run.ironhorse_computrons = 101;
         assert!(matches!(
-            evaluate_positive(&Config::default(), &run, true),
+            evaluate_positive(&Config::default(), &run, &[], true),
             Verdict::RunSkip(reason) if reason == "shared-test262-failure"
         ));
     }

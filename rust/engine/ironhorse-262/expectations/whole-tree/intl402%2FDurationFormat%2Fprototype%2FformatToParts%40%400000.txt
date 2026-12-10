@@ -39,8 +39,8 @@ intl402/DurationFormat/prototype/formatToParts/negative-duration-with-leading-ze
 intl402/DurationFormat/prototype/formatToParts/negative-duration-with-leading-zero-style-narrow-en.js strict skip:oracle-host-missing-global:Intl
 intl402/DurationFormat/prototype/formatToParts/negative-duration-with-leading-zero-style-short-en.js sloppy skip:oracle-host-missing-global:Intl
 intl402/DurationFormat/prototype/formatToParts/negative-duration-with-leading-zero-style-short-en.js strict skip:oracle-host-missing-global:Intl
-intl402/DurationFormat/prototype/formatToParts/not-a-constructor.js sloppy fail:"abort-value-differs: oracle=\"Test262Error: Calling as constructor Expected a TypeError but got a ReferenceError\" ironhorse=\"TypeError: cannot coerce undefined to object\""
-intl402/DurationFormat/prototype/formatToParts/not-a-constructor.js strict fail:"abort-value-differs: oracle=\"Test262Error: Calling as constructor Expected a TypeError but got a ReferenceError\" ironhorse=\"TypeError: cannot coerce undefined to object\""
+intl402/DurationFormat/prototype/formatToParts/not-a-constructor.js sloppy skip:oracle-host-missing-global:Intl
+intl402/DurationFormat/prototype/formatToParts/not-a-constructor.js strict skip:oracle-host-missing-global:Intl
 intl402/DurationFormat/prototype/formatToParts/prop-desc.js sloppy skip:oracle-host-missing-global:Intl
 intl402/DurationFormat/prototype/formatToParts/prop-desc.js strict skip:oracle-host-missing-global:Intl
 intl402/DurationFormat/prototype/formatToParts/taint-temporal-duration-prototype.js sloppy skip:oracle-host-missing-global:Temporal

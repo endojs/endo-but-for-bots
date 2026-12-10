@@ -248,10 +248,56 @@ const drainReader = async reader => {
 };
 
 /**
+ * Describe the host processes still in a process group, so a cleanup
+ * failure shows what survived and in which state (`Z` zombie, `D`
+ * uninterruptible, ...).
+ *
+ * @param {number} pgid
+ * @returns {string}
+ */
+const describeProcessGroup = pgid => {
+  /** @type {string[]} */
+  const members = [];
+  let entries;
+  try {
+    entries = nodeFs.readdirSync('/proc');
+  } catch {
+    return 'members unknown';
+  }
+  for (const entry of entries) {
+    if (/^\d+$/.test(entry)) {
+      try {
+        const stat = nodeFs.readFileSync(`/proc/${entry}/stat`, 'utf8');
+        // Fields after the parenthesized comm: state ppid pgrp ...
+        const close = stat.lastIndexOf(')');
+        const comm = stat.slice(stat.indexOf('(') + 1, close);
+        const [state, ppid, pgrp] = stat.slice(close + 2).split(' ');
+        if (Number(pgrp) === pgid) {
+          members.push(`${entry}(${comm}) state=${state} ppid=${ppid}`);
+        }
+      } catch {
+        // The process exited while we looked.
+      }
+    }
+  }
+  return members.length ? members.join(', ') : 'no members found';
+};
+
+/**
+ * Wait for a driver-owned host process group to disappear.
+ *
+ * Node reports the bwrap leader's exit before the kernel has finished
+ * with the rest of the group: bwrap's pid-namespace init stays in the
+ * group until the kernel has killed every process in the namespace and
+ * torn down its mount namespace, and then it lingers as a zombie until
+ * the host reaper collects it.  When the podman suite runs alongside,
+ * that teardown can take several seconds on a CI runner, so the bound
+ * is generous.  A process that escaped containment survives any bound.
+ *
  * @param {number} pid
  * @param {number} [timeoutMs]
  */
-const waitForProcessGroupGone = async (pid, timeoutMs = 3000) => {
+const waitForProcessGroupGone = async (pid, timeoutMs = 10_000) => {
   await null;
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -263,7 +309,9 @@ const waitForProcessGroupGone = async (pid, timeoutMs = 3000) => {
     // eslint-disable-next-line no-await-in-loop
     await new Promise(resolve => setTimeout(resolve, 25));
   }
-  throw new Error(`process group ${pid} survived bounded cleanup`);
+  throw new Error(
+    `process group ${pid} survived bounded cleanup (${timeoutMs}ms): ${describeProcessGroup(pid)}`,
+  );
 };
 
 test.serial('bwrap probe reports available with a version', async t => {
@@ -863,19 +911,25 @@ test.serial('prlimit nproc cap is enforced inside the slice', async t => {
       }
     }
   });
-  // Bash's `ulimit -u` reports RLIMIT_NPROC, the same value
-  // prlimit set.  We assert the cap is in effect rather than
-  // running an actual fork bomb (which would also stress the host
-  // the test process is running on). Use Bash explicitly because
-  // /bin/sh implementations such as dash do not support this option.
-  const result = await runInSlice(t, handle, ['/bin/bash', '-c', 'ulimit -u']);
+  // /proc/self/limits reports RLIMIT_NPROC as "Max processes", the
+  // same value prlimit set.  We assert the cap is in effect rather
+  // than running an actual fork bomb (which would also stress the
+  // host the test process is running on).  We read /proc rather than
+  // `ulimit -u` because /bin/sh is dash on Debian and Ubuntu, and
+  // dash spells that flag `-p`.
+  const result = await runInSlice(t, handle, [
+    '/bin/sh',
+    '-c',
+    'cat /proc/self/limits',
+  ]);
   if (result === null) return;
   t.is(
     result.exit.code,
     0,
-    `ulimit -u exit code 0 (got ${result.exit.code}); ${formatCapture('stdout', result.stdout)} ${formatCapture('stderr', result.stderr)}`,
+    `cat /proc/self/limits exit code 0 (got ${result.exit.code}); ${formatCapture('stdout', result.stdout)} ${formatCapture('stderr', result.stderr)}`,
   );
-  const reported = Number(result.stdout.trim());
+  const nprocLine = result.stdout.match(/^Max processes\s+(\S+)/m);
+  const reported = Number(nprocLine?.[1]);
   t.is(
     reported,
     cap,
@@ -921,7 +975,7 @@ test.serial('bwrap slice has no unimplemented management methods', async t => {
 });
 
 test.serial('bwrap serializes spawn and dispose in both orderings', async t => {
-  t.timeout(10_000);
+  t.timeout(20_000);
   // eslint-disable-next-line @jessie.js/safe-await-separator
   if (!(await bwrapCheck(t))) return;
   const driver = makeBwrapDriver({ env: {} });
@@ -1012,7 +1066,7 @@ test.serial('bwrap keeps split UTF-8 stdout separate from stderr', async t => {
 test.serial(
   'bwrap output cap kills a soft-refusing group with a pipe-holding descendant',
   async t => {
-    t.timeout(10_000);
+    t.timeout(20_000);
     // eslint-disable-next-line @jessie.js/safe-await-separator
     if (!(await bwrapCheck(t))) return;
     const driver = makeBwrapDriver({ env: {} });
@@ -1050,7 +1104,7 @@ test.serial(
 test.serial(
   'bwrap timeout and repeated cancellation reap process groups',
   async t => {
-    t.timeout(15_000);
+    t.timeout(30_000);
     // eslint-disable-next-line @jessie.js/safe-await-separator
     if (!(await bwrapCheck(t))) return;
     const driver = makeBwrapDriver({ env: {} });
@@ -1100,8 +1154,73 @@ test.serial(
   },
 );
 
+test.serial(
+  'bwrap timeouts across startup leave no orphaned namespace init',
+  async t => {
+    t.timeout(60_000);
+    // eslint-disable-next-line @jessie.js/safe-await-separator
+    if (!(await bwrapCheck(t))) return;
+    const driver = makeBwrapDriver({ env: {} });
+    const { powers, tmpdirs } = makeStubScratchProvider();
+    const factory = makeSandboxFactory({
+      drivers: harden([driver]),
+      scratchProvider: powers,
+    });
+    const handle = await E(factory).make(
+      harden({ rootfs: { kind: 'host-bind' }, network: 'none' }),
+    );
+    t.teardown(async () => {
+      await E(handle).dispose();
+      for (const dir of tmpdirs)
+        nodeFs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    // A SIGTERM that lands while bwrap is still setting up kills the outer
+    // bwrap, which has no handler for it, but not the namespace init it has
+    // already cloned: a pid namespace's init takes no signal from the host
+    // but SIGKILL and SIGSTOP, and until it has bound its lifetime to the
+    // outer bwrap with --die-with-parent, the outer's death leaves it
+    // sleeping, reparented to pid 1, in the slice's process group. Where in
+    // that window a timeout lands depends on the host's load, so a spread
+    // of timeouts around bwrap's startup time is swept. Each must leave the
+    // group gone, whichever member exited first.
+    /**
+     * @param {number} timeoutMs
+     * @returns {Promise<boolean>} whether the timeout fired after admission
+     */
+    const sweep = async timeoutMs => {
+      /** @type {Error | undefined} */
+      let admissionError;
+      const timed = await E(handle)
+        .spawn(
+          harden(['/bin/sh', '-c', 'trap "" TERM; while :; do sleep 60; done']),
+          harden({ timeoutMs, captureStdout: false, captureStderr: false }),
+        )
+        .catch(e => {
+          admissionError = /** @type {Error} */ (e);
+          return undefined;
+        });
+      if (timed === undefined) {
+        t.regex(/** @type {Error} */ (admissionError).message, /timed out/);
+        return false;
+      }
+      const pid = await E(timed).pid();
+      await t.throwsAsync(() => E(timed).wait(), { message: /timed out/ });
+      await waitForProcessGroupGone(pid);
+      return true;
+    };
+    const timeouts = [5, 10, 15, 20, 25, 30, 40];
+    let admitted = 0;
+    for (const timeoutMs of timeouts) {
+      // eslint-disable-next-line no-await-in-loop
+      if (await sweep(timeoutMs)) admitted += 1;
+    }
+    t.log(`${admitted} of ${timeouts.length} timeouts fired after admission`);
+  },
+);
+
 test.serial('bwrap parent death leaves no owned process group', async t => {
-  t.timeout(10_000);
+  t.timeout(20_000);
   // eslint-disable-next-line @jessie.js/safe-await-separator
   if (!(await bwrapCheck(t))) return;
   const scratch = nodeFs.mkdtempSync(
@@ -1145,6 +1264,7 @@ test.serial('bwrap parent death leaves no owned process group', async t => {
       );
     });
   });
+  t.true(Number.isSafeInteger(pid), `owner reported pid ${pid}`);
   owner.kill('SIGKILL');
   await new Promise(resolve => owner.once('close', resolve));
   await t.notThrowsAsync(() =>

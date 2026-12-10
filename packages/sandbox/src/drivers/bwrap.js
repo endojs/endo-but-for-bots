@@ -867,8 +867,9 @@ export const makeBwrapDriver = ({
     const stop = async () => {
       await null;
       if (closed) return;
-      // Arm before signalling. A retry may signal a still-live child, but
-      // killProcessGroup declines a group whose leader Node already reaped.
+      // Arm before signaling. A retry signals the group again, which
+      // reaches members the leader left behind; a group that is already
+      // gone answers ESRCH, which killProcessGroup swallows.
       const closing = raceChildClose(child, TEARDOWN_CLOSE_GRACE_MS);
       try {
         killProcessGroup(child, 'SIGKILL');

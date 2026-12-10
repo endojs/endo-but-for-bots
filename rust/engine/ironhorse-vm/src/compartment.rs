@@ -1534,6 +1534,7 @@ mod tests {
             let pending = machine.new_compartment();
             let mut interp = machine.machine.interpreter.borrow_mut();
             let previous = interp.current_environment_id();
+            let original_ceiling = interp.slots().ceiling();
             let ceiling = interp.slots().capacity() + allowance;
             interp.set_slot_ceiling(ceiling).unwrap();
             drop(interp);
@@ -1542,7 +1543,7 @@ mod tests {
             assert_eq!(interp.current_environment_id(), previous);
             assert!(interp.is_quiescent());
             assert_eq!(interp.stored_unpersistable_row(), None);
-            interp.set_slot_ceiling(u32::MAX).unwrap();
+            interp.set_slot_ceiling(original_ceiling).unwrap();
             drop(interp);
             assert!(pending.snapshot_id().is_some());
             let (code, symbols) = ironhorse_compile::compile_atoms("40 + 2").unwrap();

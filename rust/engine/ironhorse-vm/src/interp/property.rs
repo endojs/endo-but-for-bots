@@ -217,6 +217,7 @@ impl Interp {
         match key {
             ReadKey::Id(id) => self.mop_get(code, inst, id, receiver),
             ReadKey::Index(index) => self.uninterned_index_get(code, inst, index, receiver),
+            ReadKey::WideIndex(index) => self.wide_index_get(code, inst, index, receiver),
         }
     }
 
@@ -230,6 +231,7 @@ impl Interp {
         match key {
             ReadKey::Id(id) => self.mop_has_with_recursions(code, inst, id),
             ReadKey::Index(index) => self.uninterned_index_has(code, inst, index),
+            ReadKey::WideIndex(index) => self.wide_index_has(code, inst, index),
         }
     }
 
@@ -243,6 +245,7 @@ impl Interp {
         match key {
             ReadKey::Id(id) => self.mop_get_own_property(code, inst, id),
             ReadKey::Index(index) => self.uninterned_index_own_descriptor(code, inst, index),
+            ReadKey::WideIndex(index) => self.wide_index_own_descriptor(code, inst, index),
         }
     }
 
@@ -271,7 +274,15 @@ impl Interp {
     ) -> Result<bool, Step> {
         let index = match key {
             ReadKey::Id(id) => return self.mop_define_own_property(code, inst, id, desc),
-            ReadKey::Index(index) => index,
+            ReadKey::Index(index) if index < u32::MAX => index,
+            // 2^32 - 1 is no array index, so no array item or index store
+            // holds it: like every wider integer key, it is a name.
+            ReadKey::Index(index) => {
+                return self.define_integer_key_by_name(code, inst, u64::from(index), desc)
+            }
+            ReadKey::WideIndex(index) => {
+                return self.define_integer_key_by_name(code, inst, index.get(), desc)
+            }
         };
         if !self.proxies.contains_key(&inst) {
             if let Some(&ta) = self.typed_arrays.get(&inst) {
@@ -328,6 +339,28 @@ impl Interp {
         self.mop_define_own_property(code, inst, id, desc)
     }
 
+    /// `[[DefineOwnProperty]]` of an integer key that is no array index
+    /// (2^32 - 1 or above). A TypedArray answers it without a name (and
+    /// refuses it: it is out of range); anywhere else the define CREATES the
+    /// named property, so the name is minted.
+    fn define_integer_key_by_name(
+        &mut self,
+        code: &[u8],
+        inst: crate::value::SlotIndex,
+        index: u64,
+        desc: OrdinaryDescriptor,
+    ) -> Result<bool, Step> {
+        if !self.proxies.contains_key(&inst) {
+            if let Some(&ta) = self.typed_arrays.get(&inst) {
+                return self.with_native_frame(LIGHT_FRAME_COST, |vm| {
+                    vm.ta_index_define(code, ta, index as f64, desc)
+                });
+            }
+        }
+        let id = self.intern_key_unmetered(index.to_string())?;
+        self.mop_define_own_property(code, inst, id, desc)
+    }
+
     /// `[[Delete]]` dispatched on a [`ReadKey`].
     pub(super) fn mop_delete_read(
         &mut self,
@@ -338,6 +371,7 @@ impl Interp {
         match key {
             ReadKey::Id(id) => self.mop_delete(code, inst, id),
             ReadKey::Index(index) => self.uninterned_index_delete(code, inst, index),
+            ReadKey::WideIndex(index) => self.wide_index_delete(code, inst, index),
         }
     }
 
@@ -629,7 +663,10 @@ impl Interp {
                 }
                 self.meter.tick_builtin();
             } else {
-                let _ = self.ordinary_set(code, inst, id, value, obj)?;
+                let accepted = self.ordinary_set(code, inst, id, value, obj)?;
+                if !accepted && self.strict {
+                    return Err(self.failed_set_error(inst, id, "set"));
+                }
             }
             return Ok(());
         }
@@ -798,7 +835,14 @@ impl Interp {
                 }
                 self.meter.tick_builtin();
             } else {
-                let _ = self.ordinary_set(code, inst, id, value, obj)?;
+                // PutValue step 3.e (ECMA-262 6.2.5.6): a strict `o[k] = v`
+                // whose [[Set]] returns false throws, exactly as the named
+                // `o.k = v` arm of `dispatch_set_property` does and as XS's
+                // `fxSetAt` / `mxBehaviorSetProperty` failure does.
+                let accepted = self.ordinary_set(code, inst, id, value, obj)?;
+                if !accepted && self.strict {
+                    return Err(self.failed_set_error(inst, id, "set"));
+                }
             }
             Ok(())
         }
@@ -984,6 +1028,12 @@ impl Interp {
             return Ok(true);
         }
         if !self.instance_extensible(inst) {
+            return Ok(false);
+        }
+        // `%Object.prototype%` is an immutable prototype exotic object
+        // (ECMA-262 10.4.7): only the current prototype is accepted. XS's
+        // `fxOrdinarySetPrototype` refuses it the same way.
+        if inst == self.object_proto {
             return Ok(false);
         }
         if self.prototype_chain_would_cycle(inst, new_proto) {
@@ -1509,6 +1559,7 @@ impl Interp {
         let id = match key {
             ReadKey::Id(id) => id,
             ReadKey::Index(index) => return self.uninterned_index_get(code, inst, index, receiver),
+            ReadKey::WideIndex(index) => return self.wide_index_get(code, inst, index, receiver),
         };
         // An exotic-array / function target's `length` / integer-index / `name`
         // / `prototype` own values live in side tables, not the slot chain (they
@@ -1654,6 +1705,11 @@ impl Interp {
             ReadKey::Index(index) => {
                 return self
                     .uninterned_index_get(code, inst, index, receiver)
+                    .map(GetLeg::Value)
+            }
+            ReadKey::WideIndex(index) => {
+                return self
+                    .wide_index_get(code, inst, index, receiver)
                     .map(GetLeg::Value)
             }
         };
@@ -2214,18 +2270,15 @@ impl Interp {
             let length = self.ta_length_or_zero(ta);
             let mut out = Vec::new();
             for index in 0..length {
+                #[cfg(test)]
+                {
+                    super::view_work::indexed_key();
+                }
                 self.charge_builtin_work(1)?;
                 let key = self.read_key_slot(ReadKey::Index(index))?;
                 self.push_prepaid_scratch(&mut out, key)?;
             }
-            for id in self.ordered_own_key_ids(inst) {
-                if self.key_id_index(id).is_some() {
-                    continue;
-                }
-                self.charge_builtin_work(1)?;
-                let key = self.property_key_slot(id)?;
-                self.push_prepaid_scratch(&mut out, key)?;
-            }
+            self.append_typed_array_expando_keys(inst, &mut out)?;
             return Ok(out);
         }
         // A boxed String exposes UTF-16 indices followed by its non-enumerable
@@ -2355,6 +2408,23 @@ impl Interp {
             self.push_prepaid_scratch(&mut out, key)?;
         }
         Ok(out)
+    }
+
+    /// Append a TypedArray's ordinary string and symbol keys, in own-key order.
+    fn append_typed_array_expando_keys(
+        &mut self,
+        inst: crate::value::SlotIndex,
+        out: &mut Vec<Slot>,
+    ) -> Result<(), Step> {
+        for id in self.ordered_own_key_ids(inst) {
+            if self.key_id_index(id).is_some() {
+                continue;
+            }
+            self.charge_builtin_work(1)?;
+            let key = self.property_key_slot(id)?;
+            self.push_prepaid_scratch(out, key)?;
+        }
+        Ok(())
     }
 
     /// The canonical array index a key id spells, or `None` for any other

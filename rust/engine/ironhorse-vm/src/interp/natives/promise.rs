@@ -705,22 +705,36 @@ impl Interp {
                 // the resolving function's native try boundary so an abrupt
                 // completion rejects this promise with the thrown value.
                 self.meter.tick_raw(PROMISE_RESOLVE_THEN_PROBE_METERING);
-                let then = match self.then_id {
-                    Some(tid) => {
-                        match self.array_from_try(|this| this.mop_get(code, obj, tid, value))? {
-                            Ok(then) => then,
-                            Err(thrown) => {
-                                return self.finish_promise_settlement(promise, thrown, true)
-                            }
-                        }
+                // Promise resolution performs `Get(resolution, "then")` even
+                // when the current program never mentioned that key.  The
+                // await general path can reach this with a branded promise
+                // whose `constructor` is not `%Promise%`; treating an absent
+                // cached id as an absent property would fulfill with the
+                // promise object instead of adopting its settlement.
+                let then_id = match self.then_id {
+                    Some(id) => id,
+                    None => {
+                        let id = self.intern_static_key("then");
+                        self.install_pending_intrinsics();
+                        self.then_id = Some(id);
+                        id
                     }
-                    None => Slot::undefined(),
+                };
+                let then = match self
+                    .array_from_try(|this| this.mop_get(code, obj, then_id, value))?
+                {
+                    Ok(then) => then,
+                    Err(thrown) => return self.finish_promise_settlement(promise, thrown, true),
                 };
                 let intrinsic_then = matches!(then.value,
                     Payload::Reference(function)
                         if then.kind == Kind::Reference
                             && self.method_of(function) == Some(NativeMethod::PromiseThen));
-                if self.promises.contains_key(&obj) && intrinsic_then {
+                // A subclass instance's intrinsic `then` constructs its
+                // derived promise through the observable species constructor,
+                // so only a `%Promise.prototype%` instance adopts natively.
+                let intrinsic_proto = self.instance_prototype(obj) == self.promise_proto;
+                if self.promises.contains_key(&obj) && intrinsic_then && intrinsic_proto {
                     // Promise adoption is a native `then` registration whose
                     // pass-through reaction forwards the source settlement to
                     // the target promise. An own `.then` override still goes
@@ -747,6 +761,34 @@ impl Interp {
             }
         }
         self.finish_promise_settlement(promise, value, reject)
+    }
+
+    /// Settle `promise` with `value` one job turn later, as an
+    /// `Await(undefined)` ahead of the completion would: settle a fresh
+    /// intrinsic promise and forward it through a pass-through native
+    /// reaction, so no user-visible `.then` lookup runs. Used by
+    /// `AsyncDisposableStack.prototype.disposeAsync`'s DisposeResources step
+    /// for a `null`/`undefined` resource (`needsAwait` without `hasAwaited`).
+    pub(in crate::interp) fn settle_promise_after_await(
+        &mut self,
+        promise: crate::value::SlotIndex,
+        value: Slot,
+        reject: bool,
+    ) -> Result<(), Step> {
+        let awaited = self.new_promise_instance();
+        let (resolve, reject_fn) = self.make_resolving_functions(promise);
+        // Register before settling so a rejection is already handled.
+        self.register_native_reaction(
+            awaited,
+            PromiseReaction {
+                on_fulfilled: Slot::undefined(),
+                on_rejected: Slot::undefined(),
+                resolve,
+                reject: reject_fn,
+                kind: ReactionKind::User,
+            },
+        );
+        self.finish_promise_settlement(awaited, value, reject)
     }
 
     /// Commit a promise's final state and enqueue its pending reactions after
@@ -875,10 +917,21 @@ impl Interp {
             if self.id_space_exhausted {
                 return Err(Step::Host(Halt::Refused("property-key:id-space-exhausted")));
             }
+            #[cfg(all(test, feature = "deterministic-math"))]
+            crate::interp::delivery::checkpoint_boundary::observe_between_jobs(self);
             let Some(job) = self.promise_jobs.pop_front() else {
                 return Ok(());
             };
-            self.run_promise_job(code, job)?;
+            if let Err(step) = self.run_promise_job(code, job) {
+                if self.meter.delivery.is_none() || !matches!(step, Step::Threw { .. }) {
+                    return Err(step);
+                }
+                // A custom capability can throw after the reaction handler
+                // completed. Its exception ends this job alone.
+                let top_level_code = self.top_level_code.clone();
+                self.reset_activation();
+                self.top_level_code = top_level_code;
+            }
         }
     }
 
@@ -1313,7 +1366,15 @@ impl Interp {
         let intrinsic_then = matches!(then.value,
             Payload::Reference(function)
                 if self.method_of(function) == Some(NativeMethod::PromiseThen));
-        if self.promises.contains_key(&promise_inst) && intrinsic_then {
+        // The native reaction elides the `thenFinally` closures and the
+        // promises `then` and `PromiseResolve` would construct. That is only
+        // unobservable when the selected constructor is the intrinsic
+        // `%Promise%`; a subclass counts every construction.
+        let intrinsic_constructor = matches!(constructor.value,
+            Payload::Reference(inst)
+                if constructor.kind == Kind::Reference
+                    && self.intrinsics.get("Promise") == Some(&inst));
+        if self.promises.contains_key(&promise_inst) && intrinsic_then && intrinsic_constructor {
             return self.promise_finally(code, promise_inst, on_finally, constructor);
         }
         self.meter.tick_raw(PROMISE_FINALLY_FRAME_METERING);
@@ -1377,12 +1438,70 @@ impl Interp {
         outcome
     }
 
+    /// `%AsyncIteratorPrototype%[@@asyncDispose]()`, as XS's
+    /// `fx_AsyncIterator_prototype_asyncDispose`: get the receiver's `return`,
+    /// call it with no arguments unless it is `undefined`, and answer
+    /// `PromiseResolve(%Promise%, result)` (the result promise itself when it
+    /// is already an intrinsic promise). Any throw along the way rejects a
+    /// fresh `%Promise%` capability instead.
+    pub(in crate::interp) fn async_iterator_async_dispose(
+        &mut self,
+        code: &[u8],
+        this: Slot,
+    ) -> Result<Slot, Step> {
+        let constructor = match self.intrinsics.get("Promise") {
+            Some(&ctor) => Slot::of(Kind::Reference, Payload::Reference(ctor)),
+            None => Slot::undefined(),
+        };
+        let root_sp = self.stack.len();
+        self.stack.extend([constructor, this, Slot::undefined()]);
+        let outcome = (|| {
+            let resolved = self.array_from_try(|vm| {
+                let receiver = vm.stack[root_sp + 1];
+                let object = vm.array_to_object(receiver)?;
+                let Payload::Reference(inst) = object.value else {
+                    unreachable!("ToObject result")
+                };
+                let return_id = vm.intern_static_key("return");
+                let return_method = vm.mop_get(code, inst, return_id, receiver)?;
+                let result = if return_method.kind == Kind::Undefined {
+                    Slot::undefined()
+                } else if vm.is_callable_value(return_method) {
+                    vm.call_any(code, return_method, receiver, &[])?
+                } else {
+                    return Err(vm.catchable_type_error_msg("call: not a function".into()));
+                };
+                vm.promise_resolve_with_constructor(code, vm.stack[root_sp], result)
+            })?;
+            match resolved {
+                Ok(promise) => Ok(promise),
+                Err(error) => {
+                    self.stack[root_sp + 2] = error;
+                    let capability = self.new_promise_capability_for(code, self.stack[root_sp])?;
+                    let error = self.stack[root_sp + 2];
+                    self.settle_capability(
+                        code,
+                        capability.resolve,
+                        capability.reject,
+                        error,
+                        true,
+                    )?;
+                    Ok(capability.promise)
+                }
+            }
+        })();
+        if outcome.is_ok() {
+            self.stack.truncate(root_sp);
+        }
+        outcome
+    }
+
     /// Perform the default-native `PromiseResolve(C, result)` and
     /// `resultPromise.then(valueThunk, thrower)` portion of `finally` without
     /// allocating non-persisted closure state. Native promises use a
-    /// `FinallyAwait` reaction directly. An observable custom `then` is called
-    /// with a private resolving pair whose bridge promise carries that same
-    /// reaction, retaining one-shot behavior and snapshot resumability.
+    /// `FinallyAwait` reaction directly. An observable custom `then` is invoked
+    /// with a persisted value thunk, as `thenFinally` specifies, and its result
+    /// resolves the derived promise.
     fn await_finally_result(
         &mut self,
         code: &[u8],
@@ -1518,20 +1637,19 @@ impl Interp {
                 return Ok(());
             }
 
-            let (bridge, bridge_resolve, bridge_reject) = self.new_promise_capability();
-            self.register_native_reaction(bridge, await_reaction);
-            // A callable proxy can discard its argument array before throwing.
-            // The argument list alone therefore cannot keep the bridge alive
-            // until we use its reject function after the call.
-            self.stack.extend([bridge_resolve, bridge_reject]);
-            match self.call_any_catching_throw(
-                code,
-                then,
-                awaited_slot,
-                &[bridge_resolve, bridge_reject],
-            )? {
-                Ok(_) => Ok(()),
-                Err(error) => self.reject_via_function(bridge_reject, error),
+            // An observable `then` sees exactly what `thenFinally` passes:
+            // `Invoke(promise, "then", « valueThunk »)`, whose result then
+            // resolves the derived promise.
+            let value_thunk =
+                self.make_promise_finally_value(self.stack[root_sp + 1], original_rejected);
+            self.stack.push(value_thunk);
+            match self.call_any_catching_throw(code, then, awaited_slot, &[value_thunk])? {
+                Ok(next) => {
+                    self.settle_capability(code, reaction.resolve, reaction.reject, next, false)
+                }
+                Err(error) => {
+                    self.settle_capability(code, reaction.resolve, reaction.reject, error, true)
+                }
             }
         })();
         // Host halts preserve the failed activation and its operands. Keep
@@ -1900,9 +2018,11 @@ impl Interp {
         Err(Step::Host(Halt::StepLimit(self.n_dispatched)))
     }
 
-    /// Settle a combinator whose iterable was empty: `all`/`allSettled` resolve
-    /// with the empty results Array; `any` rejects with a zero-error
-    /// `AggregateError`; `race` stays pending forever (no settlement).
+    /// Settle a combinator whose count reached zero when its iterable was
+    /// exhausted: the iterable was empty, or every element settled
+    /// synchronously through a custom `then`. `all`/`allSettled` resolve with
+    /// the results Array; `any` rejects with an `AggregateError` over the
+    /// recorded reasons; `race` stays pending forever (no settlement).
     fn settle_empty_combinator(&mut self, code: &[u8], ci: usize) -> Result<(), Step> {
         let kind = self.combinators[ci].kind;
         let completion = match kind {
@@ -1914,10 +2034,10 @@ impl Interp {
                 ))
             }
             CombinatorKind::Race => None,
-            CombinatorKind::Any => {
-                let agg = self.new_aggregate_error(Vec::new());
-                Some((agg, true))
-            }
+            // Element callbacks invoked synchronously by a custom `then` may
+            // already have recorded every rejection before the iterator
+            // finished, so the final decrement reports those errors.
+            CombinatorKind::Any => Some((self.combinator_aggregate_error(ci), true)),
         };
         if let Some((value, rejected)) = completion {
             let resolve = self.combinators[ci].resolve;
@@ -1925,6 +2045,24 @@ impl Interp {
             self.settle_capability(code, resolve, reject, value, rejected)?;
         }
         Ok(())
+    }
+
+    /// The `AggregateError` rejecting `any`, over the reasons recorded in the
+    /// combinator's results Array (holes read as `undefined`).
+    fn combinator_aggregate_error(&mut self, ci: usize) -> Slot {
+        let results = self.combinators[ci].results;
+        let errs: Vec<Slot> = {
+            let data = &self.arrays[&results];
+            (0..data.length)
+                .map(|i| {
+                    data.items()
+                        .get(&i)
+                        .copied()
+                        .unwrap_or_else(Slot::undefined)
+                })
+                .collect()
+        };
+        self.new_aggregate_error(errs)
     }
 
     /// The drain behavior of one combinator element reaction (XS's per-element
@@ -1993,18 +2131,7 @@ impl Interp {
                     self.array_set_dense(results, ei as u32, value);
                     self.combinators[ci].remaining -= 1;
                     if self.combinators[ci].remaining == 0 {
-                        let errs: Vec<Slot> = {
-                            let data = &self.arrays[&results];
-                            (0..data.length)
-                                .map(|i| {
-                                    data.items()
-                                        .get(&i)
-                                        .copied()
-                                        .unwrap_or_else(Slot::undefined)
-                                })
-                                .collect()
-                        };
-                        let agg = self.new_aggregate_error(errs);
+                        let agg = self.combinator_aggregate_error(ci);
                         self.settle_capability(code, resolve, reject, agg, true)
                     } else {
                         Ok(())

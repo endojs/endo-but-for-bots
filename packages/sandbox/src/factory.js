@@ -818,7 +818,16 @@ export const makeSandboxFactoryKit = (
         if (!hardFirst && failures.length === 0) {
           await raceDelay(exitTracked, KILL_GRACE_MS, makeDelay);
         }
-        if (!reaped && !hardKillDelivered) {
+        // The driver's wait() reports its direct child reaped, and that
+        // child is only the leader of the group the slice owns. Members the
+        // leader left behind are invisible to it: bwrap's namespace init
+        // ignores a host SIGTERM, and when the outer bwrap dies before the
+        // init has bound its lifetime to it, the init sleeps on, reparented
+        // to pid 1, until something signals the group. So a soft signal is
+        // always followed by a SIGKILL of the whole group, whatever order
+        // its members exit in. A group that is already empty takes the
+        // signal harmlessly; the driver swallows ESRCH.
+        if (!hardKillDelivered) {
           try {
             await driverProc.kill('SIGKILL');
           } catch (error) {
@@ -859,7 +868,8 @@ export const makeSandboxFactoryKit = (
        * rather than awaited, so a stalled driver call cannot delay
        * settlement, and a process that arrives after abandonment is still
        * terminated and reaped. Once a process is admitted this signals the
-       * whole driver-owned process group/container, escalates, and does not
+       * whole driver-owned process group/container, escalates to a SIGKILL
+       * of the group even when its leader has already exited, and does not
        * settle until the driver reports the child reaped.
        *
        * @param {Error} reason

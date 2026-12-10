@@ -7,8 +7,8 @@ intl402/RelativeTimeFormat/constructor/constructor/newtarget-undefined.js sloppy
 intl402/RelativeTimeFormat/constructor/constructor/newtarget-undefined.js strict skip:oracle-host-missing-global:Intl
 intl402/RelativeTimeFormat/constructor/constructor/options-invalid.js sloppy skip:oracle-host-missing-global:Intl
 intl402/RelativeTimeFormat/constructor/constructor/options-invalid.js strict skip:oracle-host-missing-global:Intl
-intl402/RelativeTimeFormat/constructor/constructor/options-localeMatcher-invalid.js sloppy fail:"abort-value-differs: oracle=\"Test262Error: null is an invalid localeMatcher option value Expected a RangeError but got a ReferenceError\" ironhorse=\"Test262Error: null is an invalid localeMatcher option value Expected a RangeError but got a TypeError\""
-intl402/RelativeTimeFormat/constructor/constructor/options-localeMatcher-invalid.js strict fail:"abort-value-differs: oracle=\"Test262Error: null is an invalid localeMatcher option value Expected a RangeError but got a ReferenceError\" ironhorse=\"Test262Error: null is an invalid localeMatcher option value Expected a RangeError but got a TypeError\""
+intl402/RelativeTimeFormat/constructor/constructor/options-localeMatcher-invalid.js sloppy skip:oracle-host-missing-global:Intl
+intl402/RelativeTimeFormat/constructor/constructor/options-localeMatcher-invalid.js strict skip:oracle-host-missing-global:Intl
 intl402/RelativeTimeFormat/constructor/constructor/options-numberingSystem-invalid.js sloppy skip:oracle-host-missing-global:Intl
 intl402/RelativeTimeFormat/constructor/constructor/options-numberingSystem-invalid.js strict skip:oracle-host-missing-global:Intl
 intl402/RelativeTimeFormat/constructor/constructor/options-numberingSystem-valid.js sloppy skip:oracle-host-missing-global:Intl
@@ -21,12 +21,12 @@ intl402/RelativeTimeFormat/constructor/constructor/options-order.js sloppy skip:
 intl402/RelativeTimeFormat/constructor/constructor/options-order.js strict skip:oracle-host-missing-global:Intl
 intl402/RelativeTimeFormat/constructor/constructor/options-proto.js sloppy skip:oracle-host-missing-global:Intl
 intl402/RelativeTimeFormat/constructor/constructor/options-proto.js strict skip:oracle-host-missing-global:Intl
-intl402/RelativeTimeFormat/constructor/constructor/options-style-invalid.js sloppy fail:"abort-value-differs: oracle=\"Test262Error: null is an invalid style option value Expected a RangeError but got a ReferenceError\" ironhorse=\"Test262Error: null is an invalid style option value Expected a RangeError but got a TypeError\""
-intl402/RelativeTimeFormat/constructor/constructor/options-style-invalid.js strict fail:"abort-value-differs: oracle=\"Test262Error: null is an invalid style option value Expected a RangeError but got a ReferenceError\" ironhorse=\"Test262Error: null is an invalid style option value Expected a RangeError but got a TypeError\""
+intl402/RelativeTimeFormat/constructor/constructor/options-style-invalid.js sloppy skip:oracle-host-missing-global:Intl
+intl402/RelativeTimeFormat/constructor/constructor/options-style-invalid.js strict skip:oracle-host-missing-global:Intl
 intl402/RelativeTimeFormat/constructor/constructor/options-style-valid.js sloppy skip:oracle-host-missing-global:Intl
 intl402/RelativeTimeFormat/constructor/constructor/options-style-valid.js strict skip:oracle-host-missing-global:Intl
-intl402/RelativeTimeFormat/constructor/constructor/options-throwing-getters.js sloppy fail:"abort-value-differs: oracle=\"Test262Error: Exception from localeMatcher getter should be propagated Expected a CustomError but got a ReferenceError\" ironhorse=\"Test262Error: Exception from localeMatcher getter should be propagated Expected a CustomError but got a TypeError\""
-intl402/RelativeTimeFormat/constructor/constructor/options-throwing-getters.js strict fail:"abort-value-differs: oracle=\"Test262Error: Exception from localeMatcher getter should be propagated Expected a CustomError but got a ReferenceError\" ironhorse=\"Test262Error: Exception from localeMatcher getter should be propagated Expected a CustomError but got a TypeError\""
+intl402/RelativeTimeFormat/constructor/constructor/options-throwing-getters.js sloppy skip:oracle-host-missing-global:Intl
+intl402/RelativeTimeFormat/constructor/constructor/options-throwing-getters.js strict skip:oracle-host-missing-global:Intl
 intl402/RelativeTimeFormat/constructor/constructor/options-toobject-prototype.js sloppy skip:oracle-host-missing-global:Intl
 intl402/RelativeTimeFormat/constructor/constructor/options-toobject-prototype.js strict skip:oracle-host-missing-global:Intl
 intl402/RelativeTimeFormat/constructor/constructor/options-toobject.js sloppy skip:oracle-host-missing-global:Intl

@@ -1503,6 +1503,14 @@ impl Interp {
                         // coercion the spec allows (`SymbolDescriptiveString`):
                         // `Symbol(<description>)`. (Implicit coercion still
                         // throws — that path stays in [`Self::run`].)
+                        // `new String(sym)` is not that call: with a
+                        // NewTarget, step 2 is ToString(value), which
+                        // throws for a Symbol (ECMA-262 22.1.1.1).
+                        Kind::Symbol if has_target => {
+                            return Err(self.catchable_type_error_msg(
+                                "cannot coerce symbol to string".into(),
+                            ));
+                        }
                         Kind::Symbol => {
                             let units = self.symbol_descriptive_units(a);
                             let off = self.chunks.alloc(&units_to_be16(&units));
@@ -2283,6 +2291,9 @@ impl Interp {
             | NativeMethod::TypedArrayFilter
             | NativeMethod::TypedArraySort
             | NativeMethod::TypedArrayToLocaleString
+            | NativeMethod::TypedArrayToReversed
+            | NativeMethod::TypedArrayToSorted
+            | NativeMethod::TypedArrayWith
             | NativeMethod::TypedArrayLengthGetter
             | NativeMethod::TypedArrayByteLengthGetter
             | NativeMethod::TypedArrayByteOffsetGetter
@@ -2379,7 +2390,9 @@ impl Interp {
             | NativeMethod::GeneratorNext
             | NativeMethod::GeneratorReturn
             | NativeMethod::GeneratorThrow
-            | NativeMethod::AsyncIteratorIdentity => {
+            | NativeMethod::AsyncIteratorIdentity
+            | NativeMethod::IteratorDispose
+            | NativeMethod::AsyncIteratorAsyncDispose => {
                 self.native_method_iterator(m, base, argc, code, this, arg0)?
             }
             NativeMethod::MapSizeGetter
@@ -2506,6 +2519,8 @@ impl Interp {
             | NativeMethod::AsyncDisposableStackDefer
             | NativeMethod::AsyncDisposableStackMove
             | NativeMethod::AsyncDisposableStackDisposeAsync
+            | NativeMethod::DisposableStackDisposedGetter
+            | NativeMethod::AsyncDisposableStackDisposedGetter
             | NativeMethod::ProxyRevocable
             | NativeMethod::ProxyRevoke
             | NativeMethod::ObjectGetPrototypeOf
@@ -3944,6 +3959,11 @@ impl Interp {
                 self.typed_array_map_filter(m, this, base, code)?
             }
             NativeMethod::TypedArraySort => self.typed_array_sort(this, base, argc, code)?,
+            NativeMethod::TypedArrayToReversed
+            | NativeMethod::TypedArrayToSorted
+            | NativeMethod::TypedArrayWith => {
+                self.typed_array_change_by_copy(m, this, base, argc, code)?
+            }
             NativeMethod::TypedArrayToLocaleString => {
                 self.typed_array_to_locale_string(this, base, argc, code)?
             }
@@ -5592,6 +5612,10 @@ impl Interp {
                 self.resume_generator(code, gen, arg0, GenStatus::Throw)?
             }
             NativeMethod::AsyncIteratorIdentity => this,
+            NativeMethod::IteratorDispose => self.iterator_dispose(code, this)?,
+            NativeMethod::AsyncIteratorAsyncDispose => {
+                self.async_iterator_async_dispose(code, this)?
+            }
             _ => unreachable!("not one of the iterator and generator methods"),
         };
         Ok(NativeResult::Value(result))
@@ -6351,7 +6375,9 @@ impl Interp {
             | NativeMethod::AsyncDisposableStackAdopt
             | NativeMethod::AsyncDisposableStackDefer
             | NativeMethod::AsyncDisposableStackMove
-            | NativeMethod::AsyncDisposableStackDisposeAsync => {
+            | NativeMethod::AsyncDisposableStackDisposeAsync
+            | NativeMethod::DisposableStackDisposedGetter
+            | NativeMethod::AsyncDisposableStackDisposedGetter => {
                 self.explicit_resource_method(m, this, base, argc, code)?
             }
             // `Proxy.revocable(target, handler)` (`fx_Proxy_revocable`): a fresh
@@ -6875,6 +6901,9 @@ impl Interp {
                     // nothing.
                     let descriptor = match self.to_read_key(code, arg1)? {
                         ReadKey::Index(index) => self.ta_index_own_descriptor(ta, f64::from(index)),
+                        ReadKey::WideIndex(index) => {
+                            self.ta_index_own_descriptor(ta, index.get() as f64)
+                        }
                         ReadKey::Id(id) => match self.ta_numeric_index_at(id, 0) {
                             Some(n) => self.ta_index_own_descriptor(ta, n),
                             None => self.ordinary_get_own_descriptor(inst, id),
@@ -6946,6 +6975,12 @@ impl Interp {
                                 Slot::undefined()
                             }
                         },
+                        // No index store reaches past `u32::MAX`, and no slot
+                        // holds a name the table never interned: an own miss.
+                        ReadKey::WideIndex(_) => {
+                            self.meter.tick_raw(GOPD_ABSENT_RESIDUAL_METERING);
+                            Slot::undefined()
+                        }
                         ReadKey::Id(id) if self.index_prop_descriptor_by_id(inst, id).is_some() => {
                             let descriptor = self
                                 .index_prop_descriptor_by_id(inst, id)
@@ -7300,27 +7335,25 @@ impl Interp {
                     unreachable!("ToObject returns a reference")
                 };
                 let keys = self.mop_own_keys(code, inst)?;
-                let mut props: Vec<(u16, OrdinaryDescriptor)> = self.reserve_scratch(keys.len())?;
+                let mut props: Vec<(ReadKey, OrdinaryDescriptor)> =
+                    self.reserve_scratch(keys.len())?;
                 for key in keys {
-                    let id = self.to_property_id(code, key)?;
-                    if let Some(descriptor) = self.mop_get_own_property(code, inst, id)? {
-                        props.push((id, descriptor));
+                    // A canonical index stays an index and mints no name
+                    // (XS's `(XS_NO_ID, index)`): SES `harden` copies every
+                    // TypedArray's descriptors, and naming each element
+                    // filled the 16-bit key table and ran an unmetered
+                    // intrinsic install pass per element.
+                    let key = self.to_read_key(code, key)?;
+                    if let Some(descriptor) = self.mop_get_own_property_read(code, inst, key)? {
+                        props.push((key, descriptor));
                     }
                 }
                 self.meter.tick_raw(GOPDS_FRAME_METERING);
                 let result = self.slots.alloc(Slot::instance(self.object_proto));
-                for (id, descriptor) in props {
+                for (key, descriptor) in props {
                     self.meter.tick_raw(GOPDS_PER_KEY_METERING);
-                    let desc = match self.descriptor_object(descriptor).value {
-                        Payload::Reference(desc) => desc,
-                        _ => unreachable!(),
-                    };
-                    let head = self.slots.get(result).next;
-                    let mut prop = Slot::of(Kind::Reference, Payload::Reference(desc));
-                    prop.id = id;
-                    prop.next = head;
-                    let idx = self.slots.alloc(prop);
-                    self.slots.get_mut(result).next = idx;
+                    let desc = self.descriptor_object(descriptor);
+                    self.define_descriptors_entry(result, key, desc)?;
                 }
                 Slot::of(Kind::Reference, Payload::Reference(result))
             }

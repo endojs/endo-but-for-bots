@@ -343,7 +343,11 @@ test('termination after admission resolves still rejects unsettled spawn', async
   // spawn() continuation can settle its promise.
   gate.resolve(undefined);
   await t.throwsAsync(() => spawned, { message: /disposed/ });
-  t.deepEqual(fixture.signals(), ['SIGTERM']);
+  // The spawn rejects as soon as termination is observed; the reap, and
+  // with it the group SIGKILL that follows the honored SIGTERM, runs on
+  // in the background under the disposal that started it.
+  await E(handle).dispose();
+  t.deepEqual(fixture.signals(), ['SIGTERM', 'SIGKILL']);
   t.deepEqual(await fixture.exitStatus(), { code: null, signal: 'SIGTERM' });
 });
 
@@ -399,7 +403,7 @@ test('disposal and cancellation are idempotent', async t => {
     E(handle).dispose(),
     E(handle).dispose(),
   ]);
-  t.deepEqual(fixture.signals(), ['SIGTERM']);
+  t.deepEqual(fixture.signals(), ['SIGTERM', 'SIGKILL']);
   t.is(fixture.counts().teardownCalls, 1);
 });
 
@@ -416,7 +420,7 @@ test('owner cancellation disposes children and stops new handles', async t => {
   await t.throwsAsync(() => makeHandle(fixture), {
     message: /owner has been cancelled/,
   });
-  t.deepEqual(fixture.signals(), ['SIGTERM']);
+  t.deepEqual(fixture.signals(), ['SIGTERM', 'SIGKILL']);
   t.is(fixture.counts().teardownCalls, 1);
 });
 
@@ -531,7 +535,7 @@ test('reader rejection uses the same kill-and-reap path', async t => {
   await t.throwsAsync(() => E(proc).wait(), {
     message: /synthetic pipe failure/,
   });
-  t.deepEqual(fixture.signals(), ['SIGTERM']);
+  t.deepEqual(fixture.signals(), ['SIGTERM', 'SIGKILL']);
 });
 
 test('kill rejects nonterminating signals without touching the process', async t => {
@@ -554,7 +558,7 @@ test('kill rejects nonterminating signals without touching the process', async t
 
   // A supported termination signal still drives the terminal path.
   await E(proc).kill('SIGINT');
-  t.deepEqual(fixture.signals(), ['SIGINT']);
+  t.deepEqual(fixture.signals(), ['SIGINT', 'SIGKILL']);
 });
 
 test('persistent signal failure surfaces a bounded cleanup error', async t => {
@@ -596,6 +600,110 @@ test('timeout escalates a soft-kill refusal and reaps', async t => {
   // Wait for the soft signal, independently bound the hard-kill reap proof,
   // then drain stdio. A delivered signal alone does not prove process exit.
   t.deepEqual(fixture.graces(), [KILL_GRACE_MS, KILL_GRACE_MS, DRAIN_GRACE_MS]);
+});
+
+/**
+ * Driver stub whose process is a group of two: a leader, whose exit is all
+ * that `wait()` reports, and a member the leader leaves behind when it
+ * honors a soft signal. Only a SIGKILL of the group takes the member with
+ * it. This is the shape of a bwrap slice whose outer bwrap died on SIGTERM
+ * during startup while the namespace init, which a host SIGTERM cannot
+ * reach, lived on in the group.
+ */
+const makeOrphanGroupFixture = () => {
+  const grace = makeGraceFixture();
+  /** @type {Array<{ signals: () => string[], memberAlive: () => boolean, settledAtHardKill: () => boolean | undefined, observeSettlement: (settled: Promise<unknown>) => void }>} */
+  const groups = [];
+
+  const driver = harden({
+    name: /** @type {const} */ ('bwrap'),
+    probe: async () => harden({ available: true, details: lifecycleDetails }),
+    prepareSlice: async () => harden({}),
+    spawn: async () => {
+      await null;
+      const exit = makePromiseKit();
+      /** @type {string[]} */
+      const signals = [];
+      let memberAlive = true;
+      let settled = false;
+      /** @type {boolean | undefined} */
+      let settledAtHardKill;
+      groups.push(
+        harden({
+          signals: () => harden([...signals]),
+          memberAlive: () => memberAlive,
+          settledAtHardKill: () => settledAtHardKill,
+          observeSettlement: outcome => {
+            const note = () => {
+              settled = true;
+            };
+            outcome.then(note, note);
+          },
+        }),
+      );
+      return harden({
+        pid: 1234,
+        stdin: null,
+        stdout: null,
+        stderr: null,
+        wait: () => exit.promise,
+        kill: async signal => {
+          const actual = String(signal ?? 'SIGTERM');
+          signals.push(actual);
+          if (actual === 'SIGKILL') {
+            settledAtHardKill = settled;
+            memberAlive = false;
+          }
+          // The leader exits on the first signal, whatever it is; the
+          // member only on a SIGKILL of the group.
+          exit.resolve(harden({ code: null, signal: actual }));
+        },
+      });
+    },
+    teardown: async () => undefined,
+  });
+
+  const factory = makeSandboxFactory(
+    { drivers: harden([driver]), scratchProvider },
+    { makeDelay: grace.makeDelay },
+  );
+
+  return harden({ factory, groups: () => harden([...groups]) });
+};
+
+test('a soft signal the leader honors still SIGKILLs the group it left behind', async t => {
+  t.timeout(HANG_GUARD_MS);
+  const fixture = makeOrphanGroupFixture();
+  const handle = await makeHandle(fixture);
+  t.teardown(() => E(handle).dispose());
+
+  // Explicit cancellation. The driver reports the leader reaped as soon as
+  // SIGTERM lands, which must not stand in for the group being gone.
+  const canceled = await E(handle).spawn(harden(['/bin/sleep', '300']));
+  const [canceledGroup] = fixture.groups();
+  const killed = E(canceled).kill();
+  canceledGroup.observeSettlement(killed);
+  await killed;
+  t.deepEqual(canceledGroup.signals(), ['SIGTERM', 'SIGKILL']);
+  t.false(canceledGroup.memberAlive(), 'the orphaned member must be gone');
+  t.false(
+    canceledGroup.settledAtHardKill(),
+    'kill() must not settle before the group SIGKILL has been delivered',
+  );
+  await t.throwsAsync(() => E(canceled).wait(), { message: /cancel/ });
+
+  // The timeout path takes the same ladder.
+  const timed = await E(handle).spawn(
+    harden(['/bin/sleep', '300']),
+    harden({ timeoutMs: 25 }),
+  );
+  const [, timedGroup] = fixture.groups();
+  const timedWait = E(timed).wait();
+  timedGroup.observeSettlement(timedWait);
+  await t.throwsAsync(() => timedWait, { message: /timed out/ });
+  t.deepEqual(timedGroup.signals(), ['SIGTERM', 'SIGKILL']);
+  t.false(timedGroup.memberAlive(), 'the orphaned member must be gone');
+  t.false(timedGroup.settledAtHardKill());
 });
 
 test('a descendant-held pipe cannot hold wait past bounded drain', async t => {

@@ -199,7 +199,8 @@ test('Sandbox process kill accepts terminal signals but not numeric probes', asy
     message: /Unsupported sandbox termination/,
   });
   await process.kill('SIGTERM');
-  t.deepEqual(f.signals, ['SIGTERM']);
+  // A delivered soft signal is followed by a SIGKILL of the group.
+  t.deepEqual(f.signals, ['SIGTERM', 'SIGKILL']);
 });
 
 test('Stalled stdin closure does not hide an admitted process from cancellation', async t => {

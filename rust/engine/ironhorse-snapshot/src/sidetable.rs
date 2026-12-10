@@ -797,6 +797,7 @@ mod tests {
             "meter_host",
             "cost",
             "step_limit",
+            "bounded_native_raw",
             "n_dispatched",
         ];
         const BOOT_DERIVED: &[&str] = &[
@@ -839,6 +840,11 @@ mod tests {
             // fresh boot reproduces them at identical indices.
             "iterator_identity",
             "segments_iterator_method",
+            // `%IteratorPrototype%[@@dispose]` and
+            // `%AsyncIteratorPrototype%[@@asyncDispose]`, minted at boot
+            // beside `iterator_identity` for the same reason.
+            "iterator_dispose_method",
+            "async_iterator_dispose_method",
             "segment_iterator_identity",
             // `%Error.prototype%`'s `stack` host accessor pair. Both
             // function slots are minted in `create_intrinsics`, so a
@@ -1025,6 +1031,9 @@ mod tests {
         // Global head is boot-fingerprinted; its derived property map is rebuilt
         // from slots. PRMS carries the unhandled reason. Owner/global-names/compiler
         // are host configuration; shared boot is explicitly unpersistable.
+        // `globals_caught_up_at` is a cache a restore starts empty: its
+        // answer is recomputed from the persisted name table and binding
+        // history the first time it is asked.
         assert_eq!(
             fields,
             [
@@ -1032,6 +1041,7 @@ mod tests {
                 "global_props",
                 "global_lexicals",
                 "binding_names",
+                "globals_caught_up_at",
                 "modules",
                 "compiler_required",
                 "unhandled_rejection",

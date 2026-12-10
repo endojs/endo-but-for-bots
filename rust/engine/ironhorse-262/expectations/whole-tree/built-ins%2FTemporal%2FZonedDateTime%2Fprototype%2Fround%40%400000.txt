@@ -15,8 +15,8 @@ built-ins/Temporal/ZonedDateTime/prototype/round/negative-epochnanoseconds.js sl
 built-ins/Temporal/ZonedDateTime/prototype/round/negative-epochnanoseconds.js strict skip:oracle-host-missing-temporal
 built-ins/Temporal/ZonedDateTime/prototype/round/negative-time.js sloppy skip:oracle-host-missing-global:Temporal
 built-ins/Temporal/ZonedDateTime/prototype/round/negative-time.js strict skip:oracle-host-missing-global:Temporal
-built-ins/Temporal/ZonedDateTime/prototype/round/not-a-constructor.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Calling as constructor Expected a TypeError but got a ReferenceError"
-built-ins/Temporal/ZonedDateTime/prototype/round/not-a-constructor.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Calling as constructor Expected a TypeError but got a ReferenceError"
+built-ins/Temporal/ZonedDateTime/prototype/round/not-a-constructor.js sloppy skip:oracle-host-missing-global:Temporal
+built-ins/Temporal/ZonedDateTime/prototype/round/not-a-constructor.js strict skip:oracle-host-missing-global:Temporal
 built-ins/Temporal/ZonedDateTime/prototype/round/options-read-before-algorithmic-validation.js sloppy skip:oracle-host-missing-global:Temporal
 built-ins/Temporal/ZonedDateTime/prototype/round/options-read-before-algorithmic-validation.js strict skip:oracle-host-missing-global:Temporal
 built-ins/Temporal/ZonedDateTime/prototype/round/options-wrong-type.js sloppy skip:oracle-host-missing-temporal

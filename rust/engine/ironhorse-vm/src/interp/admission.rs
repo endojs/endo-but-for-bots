@@ -38,6 +38,7 @@ scratch_element! {
     (ReadKey, Slot) => 32,
     (ReadKey, usize) => 16,
     (u16, OrdinaryDescriptor) => 88,
+    (ReadKey, OrdinaryDescriptor) => 88,
     (u32, Slot) => 32,
     (Slot, Slot) => 48,
     Option<Slot> => 24,
@@ -72,6 +73,9 @@ impl Interp {
     /// exactly as an armed crank the host never refuses would.
     #[inline]
     pub(super) fn check_meter(&mut self) -> MeterCheck {
+        if let Some(delivery) = &mut self.meter.delivery {
+            return delivery.check();
+        }
         match self.meter_host.as_mut() {
             Some(host) => self.meter.check(host),
             None if self.meter.is_armed() => MeterCheck::Abort,
@@ -82,16 +86,50 @@ impl Interp {
     /// Admission inside a built-in, including the restored/armed/no-host
     /// fail-closed case. Call before allocating or doing the charged work.
     pub(super) fn charge_and_check(&mut self, raw: u64) -> Result<(), Step> {
+        if self.meter.delivery.is_some() {
+            self.meter.tick_raw(raw);
+            return match self.check_meter() {
+                MeterCheck::Continue => Ok(()),
+                MeterCheck::Abort => Err(Step::Host(Halt::MeterAbort)),
+            };
+        }
         let check = match self.meter_host.as_mut() {
             Some(host) => self.meter.charge_and_check(raw, host),
             None if self.meter.is_armed() => MeterCheck::Abort,
             None => self.meter.charge_and_check(raw, &mut |_| true),
         };
         if check == MeterCheck::Abort {
-            Err(Step::Host(Halt::MeterAbort))
-        } else {
-            Ok(())
+            return Err(Step::Host(Halt::MeterAbort));
         }
+        if self.step_limit != u64::MAX {
+            self.charge_bounded_native_work(raw)?;
+        }
+        Ok(())
+    }
+
+    /// A bounded run's built-in work, counted at the check points where a
+    /// meter host would see it. A built-in's loop dispatches nothing, so the
+    /// dispatch loop's two guards cannot stop it; they are applied here
+    /// instead. The work may charge what `step_limit` dispatches would
+    /// ([`CODE_METERING`](crate::meter::CODE_METERING) each), and the run
+    /// halts with [`Halt::StepLimit`] past that or at the bounded live-slot
+    /// ceiling, as the dispatch loop does.
+    ///
+    /// Each check point counts as at least one built-in step
+    /// ([`BUILTIN_METERING`](crate::meter::BUILTIN_METERING)), since some
+    /// loops charge a single raw unit per step of work. A built-in that
+    /// prepays its work halts here when the prepayment exceeds what remains,
+    /// before it validates the request, as an armed host would refuse it.
+    pub(super) fn charge_bounded_native_work(&mut self, raw: u64) -> Result<(), Step> {
+        self.bounded_native_raw = self
+            .bounded_native_raw
+            .saturating_add(raw.max(crate::meter::BUILTIN_METERING));
+        if self.bounded_native_raw >= self.step_limit.saturating_mul(crate::meter::CODE_METERING)
+            || self.slots.live_count() >= BOUNDED_RUN_SLOT_CEILING
+        {
+            return Err(Step::Host(Halt::StepLimit(self.n_dispatched)));
+        }
+        Ok(())
     }
 
     pub(super) fn charge_builtin_work(&mut self, count: u64) -> Result<(), Step> {
@@ -266,6 +304,10 @@ impl Interp {
         let bytes = capacity
             .checked_mul(T::CHARGE)
             .ok_or(Step::Host(Halt::HeapExhausted))?;
+        #[cfg(test)]
+        {
+            super::view_work::scratch(bytes);
+        }
         if !self.chunks.can_allocate(bytes) {
             return Err(Step::Host(Halt::HeapExhausted));
         }

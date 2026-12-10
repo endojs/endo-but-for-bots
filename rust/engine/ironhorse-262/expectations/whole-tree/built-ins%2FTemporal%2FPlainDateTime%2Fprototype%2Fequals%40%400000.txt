@@ -75,8 +75,8 @@ built-ins/Temporal/PlainDateTime/prototype/equals/name.js sloppy skip:oracle-hos
 built-ins/Temporal/PlainDateTime/prototype/equals/name.js strict skip:oracle-host-missing-temporal
 built-ins/Temporal/PlainDateTime/prototype/equals/no-fractional-minutes-hours.js sloppy skip:oracle-host-missing-temporal
 built-ins/Temporal/PlainDateTime/prototype/equals/no-fractional-minutes-hours.js strict skip:oracle-host-missing-temporal
-built-ins/Temporal/PlainDateTime/prototype/equals/not-a-constructor.js sloppy fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Calling as constructor Expected a TypeError but got a ReferenceError"
-built-ins/Temporal/PlainDateTime/prototype/equals/not-a-constructor.js strict fail:"over-acceptance: ironhorse completed a source the oracle rejected: Test262Error: Calling as constructor Expected a TypeError but got a ReferenceError"
+built-ins/Temporal/PlainDateTime/prototype/equals/not-a-constructor.js sloppy skip:oracle-host-missing-global:Temporal
+built-ins/Temporal/PlainDateTime/prototype/equals/not-a-constructor.js strict skip:oracle-host-missing-global:Temporal
 built-ins/Temporal/PlainDateTime/prototype/equals/prop-desc.js sloppy skip:oracle-host-missing-temporal
 built-ins/Temporal/PlainDateTime/prototype/equals/prop-desc.js strict skip:oracle-host-missing-temporal
 built-ins/Temporal/PlainDateTime/prototype/equals/year-zero.js sloppy skip:oracle-host-missing-global:Temporal
