@@ -5,7 +5,9 @@ for IH-RECOVERY-INPUT-1, IH-RECOVERY-EFFECT-1, IH-RECOVERY-CUT-1, IH-RECOVERY-RE
 and IH-RECOVERY-RESYNC-1.
 A new machine cannot access the previous guest's page cache.
 
-Use the same release worker, real daemon, runtime and boot bundles throughout.
+Use the real daemon, runtime and boot bundles.
+Keep the same release executable across every boot of each fixture, including recovery.
+Run SQLite probe cases separately from the ordinary release cases.
 Keep all durable state together on a disposable block device separate from the boot
 image and use copies of a closed seed for independent controls and interruptions.
 Stop the daemon synchronously at the specified boundary.
@@ -59,7 +61,45 @@ Require that any such entry match the last accepted bytes and sequence exactly.
 Require one increment and exactly the ordered markers `sync`, `job`, `nested` after
 recovery and after ordinary restart.
 
-The checkpoint cuts bracket the SQLite transaction.
-They cannot establish behavior inside a WAL sync, during a fold or during the first publication.
+## Inside the SQLite checkpoint
+
+Use an isolated release worker with the
+[test VFS](../../../thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c).
+Keep the probe dormant during seed preparation and recovery.
+Arm it only for the owner heap when the consumer requests the selected checkpoint.
+Record successful commit frame writes and the selected boundary outside the state disk.
+Stop the writer without returning an error, replying or closing the database.
+Reject missing, early or unrelated observations.
+
+For an incremental update, use the published counter and journal checks above.
+Interrupt at the commit frame's VFS sync call in two independent runs.
+
+- Before the underlying sync, the previous or new token can survive.
+  Require precisely the matching published record and count after recovery.
+- After a successful sync but before returning to SQLite, require the successor.
+
+Require the durable intent on remount and interrupt again at the recovery decision.
+Check the selected record, unpruned journal, hub watermark and counts as above.
+These cuts bracket the native sync and leave interruption inside the kernel open.
+
+## First publication
+
+Start with an unpublished counter at zero and a durable fixture lookup record.
+Retain the complete journal from position zero, including one increment.
+Interrupt two independent attempts.
+
+- In the probe build, stop after the first successful main file page write in the
+  fold following a successful commit frame sync, before the main file sync.
+- In the ordinary build, stop after renaming the closed and synced private heap
+  into the snapshot directory, before syncing that directory.
+
+Require no published or proposed record at either interruption.
+Record whether the renamed file survived and require fresh bootstrap either way.
+Check that the full journal, metadata and hub watermark survive remount unchanged.
+Verify replay from the beginning and exactly one increment.
+After shutdown require a fresh published checkpoint covering the original suffix
+and a trimmed journal.
+Require direct resume of that checkpoint and the same count on the next boot.
+
 Report remaining boundaries in the [storage gap](../holes/worker-recovery-power-loss.md).
 These checks do not interrupt the host cache or a physical device.
