@@ -100,6 +100,11 @@ This profile uses the ordinary native checkpoint API and the worker's own dispat
   If a required row cannot be read, stop the incarnation without completing the affected
   request, checkpointing its changes or reporting a deterministic guest halt.
   Keep the failed input available for recovery from the last committed token.
+- **IH-RECOVERY-OBJECTS-1** — Report the cost of waking an object graph separately
+  from the cost of reading a byte buffer.
+  Distinguish reads needed to validate restored references from reads during the
+  first delivery, which includes collection and cleanup.
+  Use the same validation and collection rules as a production delivery.
 
 ## Vectors
 
