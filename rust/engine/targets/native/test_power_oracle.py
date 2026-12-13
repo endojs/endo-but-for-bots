@@ -9,6 +9,7 @@ from power_oracle import (
     verify_effects,
     verify_initial_checkpoint,
     verify_published_fold,
+    verify_short_appends,
     verify_writeback,
 )
 
@@ -751,6 +752,192 @@ class WritebackOracleTest(unittest.TestCase):
         append["sync"]["cut"]["writeback"] = dict(append["interrupted"]["cut"]["writeback"])
         with self.assertRaisesRegex(ValueError, "recovery sync interruption had a writeback dwell"):
             verify_writeback(records)
+
+
+
+RECORDER_ID = "a1" * 16
+RECORDER_HEADER = '{"base":3}\n'
+FIRST_MARKER_LINE = '{"b64":"c3luYw==","hubSequence":"15"}\n'
+RECORDER_COMPLETE = (
+    RECORDER_HEADER + FIRST_MARKER_LINE
+    + '{"b64":"am9i","hubSequence":"16"}\n'
+    + '{"b64":"bmVzdGVk","hubSequence":"17"}\n'
+)
+
+
+def short_append_records(repair_survives=True):
+    result = {}
+    for phase, omitted in (("effect-no-newline", 1), ("effect-partial", 2)):
+        trial = dict(zip(("seed", "control", "interrupted", "recovered", "repeated", "sync"),
+                         effects_records(), strict=True))
+        for boot in trial.values():
+            for record in boot.values():
+                record.update(recorderId=RECORDER_ID, recorderTerminated=True)
+
+        baseline = trial["seed"]["done"]
+        control = trial["control"]["ready"]
+        cut = trial["interrupted"]["cut"]
+        remount = trial["sync"]["before"]
+        repair_cut = trial["sync"]["cut"]
+        remount_again = trial["recovered"]["before"]
+        recovered = trial["recovered"]["ready"]
+        header_digest = digest(RECORDER_HEADER)
+        retained_count = int(omitted == 1)
+        short = RECORDER_HEADER + FIRST_MARKER_LINE[:-omitted]
+        repaired = RECORDER_HEADER + (FIRST_MARKER_LINE if retained_count else "")
+        for record, image, count in (
+            (baseline, RECORDER_HEADER, 0),
+            (trial["control"]["before"], RECORDER_HEADER, 0),
+            (trial["interrupted"]["before"], RECORDER_HEADER, 0),
+            (control, RECORDER_COMPLETE, 3),
+            (cut, short, retained_count),
+            (remount, short, retained_count),
+            (repair_cut, repaired, retained_count),
+            (remount_again, repaired if repair_survives else short, retained_count),
+            (recovered, RECORDER_COMPLETE, 3),
+        ):
+            record.update(recorderHeader=header_digest, recorderJournal=digest(image),
+                          recorderJournalEnd=3 + count, recorderTerminated=image.endswith("\n"),
+                          markers=control["markers"][:count], markerIndices=control["markerIndices"][:count])
+
+        cut.update(phase=phase, writeback={
+            "elapsedMs": 45_000, "dirtyExpireCentisecs": 3000, "dirtyWritebackCentisecs": 500,
+            "stoppedBefore": True, "stoppedAfter": True,
+        })
+        destination = f"/state/daemon/workers/{RECORDER_ID}/journal.jsonl"
+        repair_cut.update(phase="effect-repair-rename", repair={
+            "recorderId": RECORDER_ID, "destination": destination,
+            "scratch": f"{destination}.00000000-0000-4000-8000-000000000000.tmp",
+            "synced": True,
+        })
+        result[phase] = trial
+
+    return result
+
+
+class ShortAppendOracleTest(unittest.TestCase):
+    def test_short_appends_allow_either_repair_outcome(self):
+        for survives in (True, False):
+            with self.subTest(survives=survives):
+                checks = verify_short_appends(short_append_records(survives))
+                for phase, omitted in (("effect-no-newline", 1), ("effect-partial", 2)):
+                    check = checks[phase]
+                    short = RECORDER_HEADER + FIRST_MARKER_LINE[:-omitted]
+                    repaired = RECORDER_HEADER + (FIRST_MARKER_LINE if omitted == 1 else "")
+                    self.assertIs(check["repair_survived"], survives)
+                    self.assertEqual(check["short_journal_sha256"], digest(short))
+                    self.assertEqual(check["repaired_journal_sha256"], digest(repaired))
+                    self.assertEqual(check["second_remount_journal_sha256"],
+                                     digest(repaired if survives else short))
+                    self.assertEqual(check["recovered_journal_sha256"], digest(RECORDER_COMPLETE))
+                    self.assertEqual(check["destination_sequences"], [15, 16, 17])
+                    self.assertEqual(check["recovered_counts"], [1, 1])
+
+    def test_short_appends_require_both_trials_with_one_seed_and_control(self):
+        for boot in ("seed", "control"):
+            with self.subTest(boot=boot):
+                records = short_append_records()
+                row = next(iter(records["effect-no-newline"][boot].values()))
+                row["recorderDelivery"] = "100"
+                with self.assertRaisesRegex(ValueError, "must share one seed and control"):
+                    verify_short_appends(records)
+        records = short_append_records()
+        del records["effect-partial"]
+        with self.assertRaisesRegex(ValueError, "expected both short append trials"):
+            verify_short_appends(records)
+
+    def test_short_appends_require_same_recorder_id(self):
+        records = short_append_records()
+        records["effect-partial"]["sync"]["before"]["recorderId"] = "b2" * 16
+        with self.assertRaisesRegex(ValueError, "recorder ID changed"):
+            verify_short_appends(records)
+
+    def test_partial_object_cannot_be_confused_with_an_empty_suffix(self):
+        for boot, stage in (("interrupted", "cut"), ("sync", "before")):
+            with self.subTest(boot=boot, stage=stage):
+                records = short_append_records()
+                row = records["effect-partial"][boot][stage]
+                row["recorderJournal"] = digest(RECORDER_HEADER)
+                with self.assertRaisesRegex(ValueError, "wrong recorder journal image or positions"):
+                    verify_short_appends(records)
+
+    def test_short_appends_check_header_newline_and_marker_positions(self):
+        for boot, stage, field, value, message in (
+            ("interrupted", "cut", "recorderHeader", digest("wrong header"), "wrong recorder header"),
+            ("sync", "before", "recorderTerminated", True, "wrong recorder terminal newline"),
+            ("sync", "cut", "recorderTerminated", False, "wrong recorder terminal newline"),
+            ("recovered", "before", "recorderTerminated", False, "wrong recorder terminal newline"),
+            ("interrupted", "cut", "markerIndices", [], "wrong marker positions"),
+            ("sync", "before", "recorderJournalEnd", 3, "wrong recorder journal image or positions"),
+        ):
+            with self.subTest(boot=boot, stage=stage, field=field):
+                records = short_append_records()
+                trial = records["effect-no-newline"]
+                if field == "recorderHeader":
+                    # Keep both interruption witnesses consistent with each other.
+                    trial["sync"]["before"][field] = value
+                    trial["sync"]["cut"][field] = value
+                    trial["recovered"]["before"][field] = value
+                trial[boot][stage][field] = value
+                with self.assertRaisesRegex(ValueError, message):
+                    verify_short_appends(records)
+
+    def test_short_appends_validate_repair_witness_and_dwell(self):
+        for field, value, message in (
+            ("synced", False, "missing synced recorder repair witness"),
+            ("recorderId", "b2" * 16, "missing synced recorder repair witness"),
+            ("destination", "/unrelated/journal.jsonl", "wrong recorder repair destination"),
+            ("scratch", "/unrelated/journal.jsonl.tmp", "wrong recorder repair scratch path"),
+        ):
+            with self.subTest(field=field):
+                records = short_append_records()
+                records["effect-partial"]["sync"]["cut"]["repair"][field] = value
+                with self.assertRaisesRegex(ValueError, message):
+                    verify_short_appends(records)
+
+        records = short_append_records()
+        partial = records["effect-partial"]
+        partial["interrupted"]["cut"]["writeback"]["elapsedMs"] = 44_999
+        with self.assertRaisesRegex(ValueError, "shorter than 45 seconds"):
+            verify_short_appends(records)
+        partial["interrupted"]["cut"]["writeback"]["elapsedMs"] = 45_000
+        partial["sync"]["cut"]["writeback"] = partial["interrupted"]["cut"]["writeback"]
+        with self.assertRaisesRegex(ValueError, "repair rename interruption had a writeback dwell"):
+            verify_short_appends(records)
+
+    def test_short_appends_require_the_repaired_image_at_rename(self):
+        records = short_append_records()
+        trial = records["effect-no-newline"]
+        trial["sync"]["cut"]["recorderJournal"] = trial["sync"]["before"]["recorderJournal"]
+        with self.assertRaisesRegex(ValueError, "repair rename boundary: wrong recorder journal image"):
+            verify_short_appends(records)
+
+    def test_short_appends_reject_unrecognized_second_remount(self):
+        records = short_append_records()
+        records["effect-partial"]["recovered"]["before"]["recorderJournal"] = digest(RECORDER_COMPLETE)
+        with self.assertRaisesRegex(ValueError, "unexpected recorder image after repair remount"):
+            verify_short_appends(records)
+
+    def test_short_appends_require_exact_complete_journal_even_if_control_matches(self):
+        records = short_append_records()
+        for trial in records.values():
+            for boot in ("control", "recovered"):
+                trial[boot]["ready"]["recorderJournal"] = digest("wrong shared bytes")
+        with self.assertRaisesRegex(ValueError, "short append control: wrong recorder journal image"):
+            verify_short_appends(records)
+
+    def test_short_appends_require_original_queue_and_replay(self):
+        for boot, stage, field, value, message in (
+            ("sync", "cut", "queue", [], "repair rename boundary: queue changed"),
+            ("recovered", "before", "queue", [], "repair remount: queue changed"),
+            ("recovered", "ready", "sourceEvents", [], "expected exactly one source dispatch and batch"),
+        ):
+            with self.subTest(boot=boot, stage=stage, field=field):
+                records = short_append_records()
+                records["effect-no-newline"][boot][stage][field] = value
+                with self.assertRaisesRegex(ValueError, message):
+                    verify_short_appends(records)
+
 
 if __name__ == "__main__":
     unittest.main()

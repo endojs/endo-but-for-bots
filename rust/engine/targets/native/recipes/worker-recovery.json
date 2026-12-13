@@ -45,17 +45,46 @@
         "packages/thixotrope/src/platform/sync-files.js": "syncFileAndDirectory"
       },
       "checks": {
-        "packages/thixotrope/test/ironhorse/process-daemon.mjs": "boundary('journal')",
+        "packages/thixotrope/test/ironhorse/process-daemon.mjs": [
+          "boundary('journal')",
+          "boundary('effect-repair-rename',",
+          "text.slice(0, text.length - omitted)"
+        ],
         "packages/thixotrope/test/ironhorse/reliability.js": "SIGKILL recovery at ${phase} preserves exactly one increment",
         "packages/thixotrope/test/worker-journal-append.test.js": "numbered journal append retries under the same lease",
-        "packages/thixotrope/test/worker-store-journal.test.js": "reopening an intact journal syncs the file and directory once",
-        "rust/engine/targets/native/virtual_power.py": "sync = start(\"effect-recovery-sync\")",
+        "packages/thixotrope/test/worker-store-journal.test.js": [
+          "reopening an intact journal syncs the file and directory once",
+          "reopening ${tail} retries after failed ${phase} sync"
+        ],
+        "rust/engine/targets/native/virtual_power.py": [
+          "sync = start(\"effect-recovery-sync\")",
+          "interrupted = start(variant)",
+          "sync = start(\"effect-repair-rename\")"
+        ],
         "rust/engine/targets/native/virtual-power-init.sh": "mount -t ext4 ",
-        "rust/engine/targets/native/power_oracle.py": "def verify_effects(",
-        "rust/engine/targets/native/test_power_oracle.py": "class EffectOracleTest(",
-        "packages/thixotrope/test/ironhorse/virtual-power.mjs": "const waitForPowerCut =",
-        "rust/engine/targets/native/test_writeback_evidence.py": "def test_recorded_writeback_survivors(",
-        "rust/engine/targets/native/test_virtual_power.py": "def test_writeback_flag_only_reaches_delayed_cuts_and_heap_reads("
+        "rust/engine/targets/native/power_oracle.py": [
+          "def verify_effects(",
+          "def verify_short_journal(",
+          "def verify_short_appends("
+        ],
+        "rust/engine/targets/native/test_power_oracle.py": [
+          "class EffectOracleTest(",
+          "class ShortAppendOracleTest("
+        ],
+        "packages/thixotrope/test/ironhorse/virtual-power.mjs": [
+          "const waitForPowerCut =",
+          "const observeWriteback =",
+          "const shortAppend ="
+        ],
+        "rust/engine/targets/native/test_writeback_evidence.py": [
+          "def test_recorded_writeback_survivors(",
+          "def test_recorded_short_append_repair("
+        ],
+        "rust/engine/targets/native/test_virtual_power.py": [
+          "def test_writeback_flag_only_reaches_delayed_cuts_and_heap_reads(",
+          "def test_short_append_clones_one_seed_and_preserves_rejected_observations("
+        ],
+        "rust/engine/targets/native/recovery.py": "def verify_transport("
       }
     },
     "IH-RECOVERY-EFFECT-1": {
@@ -66,9 +95,15 @@
         "packages/thixotrope/src/core/durable-worker-transport.js": "sequenceNumber: outboundBase + seenOutbound,",
         "packages/thixotrope/src/net/hub.js": "deliverBatch: frames =>",
         "packages/thixotrope/src/core/daemon.js": "holder.sink.deliverBatch(frames)",
-        "packages/thixotrope/src/store/store-fs.js": "setHubState: state =>",
+        "packages/thixotrope/src/store/store-fs.js": [
+          "setHubState: state =>",
+          "const reopenJournal ="
+        ],
         "packages/thixotrope/src/net/hub-state.js": "processedUpTo: String(session.processedUpTo)",
-        "packages/thixotrope/src/platform/node/sync-files.js": "appendTextDurable:"
+        "packages/thixotrope/src/platform/node/sync-files.js": [
+          "appendTextDurable:",
+          "fs.renameSync(scratch, path)"
+        ]
       },
       "bundles": {
         "packages/thixotrope/dist-ironhorse/boot.js": "globalThis.thixotropeTakeOutbound =",
@@ -80,16 +115,41 @@
         "packages/thixotrope/test/ironhorse/observed-daemon.mjs": "const hook = registerHooks(",
         "packages/thixotrope/test/ironhorse/observed-hub.mjs": "sink.deliverBatch(frames)",
         "packages/thixotrope/test/ironhorse/effect-replay.js": "const readMarker =",
-        "packages/thixotrope/test/ironhorse/process-daemon.mjs": "boundary('before-replay-sink')",
+        "packages/thixotrope/test/ironhorse/process-daemon.mjs": [
+          "boundary('before-replay-sink')",
+          "boundary('effect-repair-rename',",
+          "text.slice(0, text.length - omitted)"
+        ],
         "packages/thixotrope/test/ironhorse/reliability.js": "multi-frame worker effects replay across SIGKILL boundaries",
         "packages/thixotrope/test/worker-journal-append.test.js": "numbered journal append recovers after restart",
-        "rust/engine/targets/native/virtual_power.py": "interrupted = start(APPEND)",
+        "rust/engine/targets/native/virtual_power.py": [
+          "interrupted = start(APPEND)",
+          "interrupted = start(variant)",
+          "sync = start(\"effect-repair-rename\")"
+        ],
         "rust/engine/targets/native/virtual-power-init.sh": "mount -t ext4 ",
-        "rust/engine/targets/native/power_oracle.py": "def verify_effects(",
-        "rust/engine/targets/native/test_power_oracle.py": "class EffectOracleTest(",
-        "packages/thixotrope/test/ironhorse/virtual-power.mjs": "const waitForPowerCut =",
-        "rust/engine/targets/native/test_writeback_evidence.py": "def test_recorded_writeback_survivors(",
-        "rust/engine/targets/native/test_virtual_power.py": "def test_writeback_flag_only_reaches_delayed_cuts_and_heap_reads("
+        "rust/engine/targets/native/power_oracle.py": [
+          "def verify_effects(",
+          "def verify_short_journal(",
+          "def verify_short_appends("
+        ],
+        "rust/engine/targets/native/test_power_oracle.py": [
+          "class EffectOracleTest(",
+          "class ShortAppendOracleTest("
+        ],
+        "packages/thixotrope/test/ironhorse/virtual-power.mjs": [
+          "const waitForPowerCut =",
+          "const observeWriteback =",
+          "const shortAppend ="
+        ],
+        "rust/engine/targets/native/test_writeback_evidence.py": [
+          "def test_recorded_writeback_survivors(",
+          "def test_recorded_short_append_repair("
+        ],
+        "rust/engine/targets/native/test_virtual_power.py": [
+          "def test_writeback_flag_only_reaches_delayed_cuts_and_heap_reads(",
+          "def test_short_append_clones_one_seed_and_preserves_rejected_observations("
+        ]
       }
     },
     "IH-RECOVERY-ARRAYS-1": {

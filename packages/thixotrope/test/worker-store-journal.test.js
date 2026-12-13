@@ -206,6 +206,101 @@ for (const kind of ['file', 'directory']) {
   });
 }
 
+for (const tail of ['partial object', 'closing brace']) {
+  for (const phase of ['scratch', 'directory']) {
+    test(`reopening ${tail} retries after failed ${phase} sync`, async t => {
+      const path = await makeStatePath(t);
+      const workerPath = join(path, 'workers', workerId);
+      const journalPath = join(workerPath, 'journal.jsonl');
+      const first = makeFsStore(nodePowers, path).provideWorkerStore(workerId);
+      const prefix = [{ i: 1 }, { i: 2 }];
+      first.appendJournal({ i: 0 });
+      for (const entry of prefix) first.appendJournal(entry);
+      first.truncateJournal(1);
+      const prefixBytes = '{"base":1}\n{"i":1}\n{"i":2}\n';
+      t.is(await readFile(journalPath, 'utf8'), prefixBytes);
+
+      const completeObject = tail === 'closing brace';
+      const shortLine = completeObject ? '{"i":3}' : '{"i":3';
+      await appendFile(journalPath, shortLine);
+      const shortBytes = `${prefixBytes}${shortLine}`;
+      const repairedBytes = completeObject ? `${shortBytes}\n` : prefixBytes;
+      const entries = completeObject ? [...prefix, { i: 3 }] : prefix;
+      const end = 1 + entries.length;
+      const following = { i: end };
+
+      const scratch = ['scratch', 'wx'];
+      const directory = [workerPath, 'r'];
+      const journal = [journalPath, 'r'];
+      const failure = Object.assign(Error('injected repair sync failure'), {
+        code: 'EIO',
+      });
+      const failScratch = phase === 'scratch';
+      const failingPath = failScratch ? 'scratch' : workerPath;
+      let failing = true;
+      /** @type {Array<[string, string | number | undefined]>} */
+      const syncAttempts = [];
+      const syncFiles = makeSyncFilesWithSyncHook((target, flags) => {
+        const scratchPrefix = `${journalPath}.`;
+        const isScratch =
+          flags === 'wx' &&
+          target.startsWith(scratchPrefix) &&
+          /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.tmp$/.test(
+            target.slice(scratchPrefix.length),
+          );
+        const syncPath = isScratch ? 'scratch' : target;
+        syncAttempts.push([syncPath, flags]);
+        if (failing && syncPath === failingPath) throw failure;
+      });
+      const powers = { syncFiles, paths: nodePowers.paths };
+      const worker = makeFsStore(powers, path).provideWorkerStore(workerId);
+      const visibleBytes = failScratch ? shortBytes : repairedBytes;
+      t.throws(() => worker.readJournal(1), { is: failure });
+      t.deepEqual(syncAttempts, failScratch ? [scratch] : [scratch, directory]);
+      t.is(await readFile(journalPath, 'utf8'), visibleBytes);
+
+      // A visible rename after failed directory sync still needs recovery.
+      const refusedRetry = failScratch ? [scratch] : [journal, directory];
+      for (const operation of [
+        () => worker.appendJournal(following),
+        () => worker.truncateJournal(2),
+        () => worker.journalLength(),
+      ]) {
+        const start = syncAttempts.length;
+        t.throws(operation, { is: failure });
+        t.deepEqual(syncAttempts.slice(start), refusedRetry);
+        t.is(fs.readFileSync(journalPath, 'utf8'), visibleBytes);
+      }
+
+      const retryStart = syncAttempts.length;
+      failing = false;
+      t.deepEqual(worker.readJournal(1), entries);
+      t.is(worker.journalLength(), end);
+      t.deepEqual(worker.readJournal(2), entries.slice(1));
+      const retry = [failScratch ? scratch : journal, directory];
+      t.deepEqual(syncAttempts.slice(retryStart), retry);
+      t.is(await readFile(journalPath, 'utf8'), repairedBytes);
+
+      worker.appendJournal(following);
+      t.is(worker.journalLength(), end + 1);
+      t.deepEqual(worker.readJournal(end), [following]);
+      const appendedBytes = `${repairedBytes}${JSON.stringify(following)}\n`;
+      t.is(await readFile(journalPath, 'utf8'), appendedBytes);
+      const reopened = makeFsStore(powers, path).provideWorkerStore(workerId);
+      t.is(reopened.journalLength(), end + 1);
+      t.deepEqual(reopened.readJournal(1), [...entries, following]);
+      t.deepEqual(reopened.readJournal(end), [following]);
+      t.deepEqual(syncAttempts.slice(retryStart), [
+        ...retry,
+        [journalPath, 'a'],
+        journal,
+        directory,
+      ]);
+      t.is(await readFile(journalPath, 'utf8'), appendedBytes);
+    });
+  }
+}
+
 test('a failed append blocks journal use until the acknowledged prefix is durable', async t => {
   const path = await makeStatePath(t);
   const workerPath = join(path, 'workers', workerId);

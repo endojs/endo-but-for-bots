@@ -44,6 +44,11 @@ WAL_CUTS = ("wal-before-sync", "wal-after-sync")
 FIRST_CUTS = {"ordinary": "first-rename", "sqlite": "first-fold"}
 PUBLISHED_FOLD = "published-fold"
 APPEND = "failed-destination-append"
+SHORT_APPENDS = ("effect-no-newline", "effect-partial")
+WRITEBACK_ACTIONS = {
+    "writeback": ("first-rename", APPEND, "read"),
+    "short-append": SHORT_APPENDS,
+}
 
 
 def digest(path):
@@ -147,11 +152,12 @@ def serial_lines(process, timeout):
 
 def boot(args, system, disk, action, report):
     cut = action in (*CUTS, *WAL_CUTS, *FIRST_CUTS.values(), PUBLISHED_FOLD,
-                     "checkpoint-recovery", APPEND, "effect-recovery-sync")
+                     "checkpoint-recovery", APPEND, "effect-recovery-sync",
+                     *SHORT_APPENDS, "effect-repair-rename")
     array_measurement = action in ARRAY_TRIALS
     measuring = array_measurement or action == DAEMON or action.startswith("writes-")
     params = f"console=ttyAMA0 loglevel=2 root=/dev/vdb rootfstype=ext4 ro init=/init panic=1 -- {action}"
-    if args.suite == "writeback" and action in ("first-rename", APPEND, "read"):
+    if action in WRITEBACK_ACTIONS.get(args.suite, ()):
         params += " writeback"
     command = [
         QEMU, "-machine", f"virt,accel={args.accel},gic-version=3",
@@ -327,6 +333,35 @@ def run(args, scratch):
     def start(action):
         return boot(args, system, disk, action, report)
 
+    def seed_effects():
+        seed_disk = scratch / "effects.raw"
+        image(seed_disk, 512)
+        seed = boot(args, system, seed_disk, "effect-seed", report)
+        control_disk = scratch / "control.raw"
+        shutil.copyfile(seed_disk, control_disk)
+        control = boot(args, system, control_disk, "effect-control", report)
+        return seed_disk, seed, control
+
+    if args.suite == "short-append":
+        from power_oracle import verify_short_appends
+
+        original, seed, control = seed_effects()
+        observations = report["observations"] = {}
+        for variant in SHORT_APPENDS:
+            disk = scratch / f"{variant}.raw"
+            shutil.copyfile(original, disk)
+            interrupted = start(variant)
+            sync = start("effect-repair-rename")
+            recovered = start("effect-read")
+            repeated = start("effect-read")
+            observations[variant] = dict(seed=seed, control=control, interrupted=interrupted,
+                                         sync=sync, recovered=recovered, repeated=repeated)
+        try:
+            report["checks"] = verify_short_appends(observations)
+        except ValueError as error:
+            report["invalid"] = str(error)
+        return report
+
     # The first checkpoint never has a published predecessor. Restart from
     # the complete input journal even if a closed, renamed file survived.
     writeback = args.suite == "writeback"
@@ -370,14 +405,7 @@ def run(args, scratch):
                 seed, interrupted, recovered, repeated)
             return report
 
-    disk = scratch / "effects.raw"
-    image(disk, 512)
-    seed = start("effect-seed")
-    original = disk
-    disk = scratch / "control.raw"
-    shutil.copyfile(original, disk)
-    control = start("effect-control")
-    disk = original
+    disk, seed, control = seed_effects()
     interrupted = start(APPEND)
     sync = start("effect-recovery-sync")
     recovered = start("effect-read")
@@ -404,7 +432,8 @@ def main():
     parser.add_argument("--worker", type=Path, required=True)
     parser.add_argument("--baseline-worker", type=Path,
                         help="worker built before the array-capacity change (arrays suite)")
-    parser.add_argument("--suite", choices=(*FIRST_CUTS, "writeback", *MEASUREMENT_DRIVERS), default="ordinary",
+    parser.add_argument("--suite", choices=(*FIRST_CUTS, *WRITEBACK_ACTIONS, *MEASUREMENT_DRIVERS),
+                        default="ordinary",
                         help="use sqlite only with the separate VFS probe executable")
     parser.add_argument("--accel", choices=("hvf", "kvm", "tcg"), required=True)
     parser.add_argument("--timeout", type=int, default=180, help="seconds per guest")

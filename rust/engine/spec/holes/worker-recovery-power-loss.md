@@ -78,9 +78,20 @@ The complete destination line survived both remounts, including a second interru
 between file and directory sync during recovery.
 The hub retained the same queued frame and the recorder accepted each marker once.
 
+The [short append trials](../../targets/native/virtual-power.md#short-destination-appends)
+injected a missing newline and an incomplete object separately.
+Each short image survived a guest stop, as did the original queue.
+A second stop after the repair rename but before directory sync restored the short
+image in both trials.
+The recovered journals matched the uninterrupted control byte for byte.
+The [repair refusal checks](../registries/worker-journal-append-vectors.md#refusal-during-journal-repair)
+also cover failed file and directory syncs on reopening.
+
 ## Still open
 
-A torn final line needs a separate virtual machine vector and oracle.
+The VM saw the old short image on both second remounts.
+Only constructed observations cover survival of the unsynced repair rename.
+A fixture that shortens an append cannot identify device-level torn writes.
 The two WAL cuts bracket the native sync.
 An interruption while the kernel services the flush remains open.
 Neither virtual fold test establishes that an interrupted write reached stable storage.
