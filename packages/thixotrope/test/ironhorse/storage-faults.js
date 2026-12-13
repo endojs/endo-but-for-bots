@@ -31,19 +31,22 @@ const binary =
     ),
   );
 const mutation = () => Uint8Array.of(1);
-/** @param {number} sequence */
-const journalEntry = sequence => ({
-  b64: encodeBase64(mutation()),
+/**
+ * @param {number} sequence
+ * @param {Uint8Array} [bytes]
+ */
+const journalEntry = (sequence, bytes = mutation()) => ({
+  b64: encodeBase64(bytes),
   hubSequence: String(sequence),
 });
 const boot = `
 let counter = 0;
 let frames = [];
-const values = ['AA==', 'AQ==', 'Ag==', 'Aw=='];
+const values = ['AQA=', 'AgE=', 'AwI='];
 globalThis.thixotropeDispatch = text => {
   if (JSON.parse(text).t === 'f') {
     counter += 1;
-    frames.push({t: 'f', b64: values[counter]});
+    frames.push({t: 'f', b64: values[counter - 1]});
   }
 };
 globalThis.thixotropeTakeOutbound = () => {
@@ -205,8 +208,9 @@ const observeStorage = (statePath, phase, step) => {
  * @param {ExecutionContext} t
  * @param {string} phase
  * @param {string} step
+ * @param {{ binary: string, mode: 'wal-sync' | 'fold-sync' | 'wal-stop', target: number }} [sqliteFault]
  */
-const setup = async (t, phase, step) => {
+const setup = async (t, phase, step, sqliteFault) => {
   t.timeout(30_000);
   const statePath = await fsp.mkdtemp(join(tmpdir(), 'thix-host-storage-'));
   /** @type {(() => Promise<void>) | undefined} */
@@ -219,18 +223,55 @@ const setup = async (t, phase, step) => {
   const bootPath = join(statePath, 'boot.js');
   await fsp.writeFile(bootPath, boot);
   const storage = observeStorage(statePath, phase, step);
+  const tracePath = join(statePath, 'sqlite-trace.jsonl');
+  const getBacking = () =>
+    makeFsStore(powers, statePath).provideWorkerStore(workerId);
+  const journalBytes = () =>
+    fs.readFileSync(
+      join(statePath, 'workers', workerId, 'journal.jsonl'),
+      'utf8',
+    );
+  /** @typedef {{ meta: WorkerMeta, journal: string }} RecoveryState */
+  const captureRecovery = () => ({
+    meta: getBacking().getMeta(),
+    journal: journalBytes(),
+  });
   /** @type {{ token: string, close: boolean }[]} */
   const checkpoints = [];
-  /** @type {{ heap: string, token?: string, exited: boolean }[]} */
+  /**
+     @type {Array<{
+    heap: string,
+    token?: string,
+    exited: boolean,
+    readyState?: RecoveryState,
+    deliveries: string[],
+    beforeReplay?: RecoveryState,
+  }>} */
   const workers = [];
   /** @type {ProcessPowers} */
   const processes = harden({
     ...powers.processes,
     spawn: (executable, args, options) => {
-      const child = powers.processes.spawn(executable, args, options);
-      if (!args[0]?.endsWith('.sqlite')) return child;
+      if (!args[0]?.endsWith('.sqlite'))
+        return powers.processes.spawn(executable, args, options);
+      const inject = sqliteFault && workers.length === sqliteFault.target;
+      const child = powers.processes.spawn(
+        executable,
+        args,
+        inject
+          ? {
+              ...options,
+              env: {
+                ...options.env,
+                IH_SQLITE_FAULT: sqliteFault.mode,
+                IH_SQLITE_TRACE: tracePath,
+                IH_SQLITE_HEAP: args[0],
+              },
+            }
+          : options,
+      );
       /** @type {(typeof workers)[number]} */
-      const worker = { heap: args[0], exited: false };
+      const worker = { heap: args[0], exited: false, deliveries: [] };
       workers.push(worker);
       const exited = child.exited.then(status => {
         worker.exited = true;
@@ -256,6 +297,17 @@ const setup = async (t, phase, step) => {
                 });
                 checkpointToken = request.token;
                 storage.events.push('worker:checkpoint');
+                if (inject) fs.writeFileSync(`${tracePath}.armed`, '');
+              }
+              const dispatch = 'thixotropeDispatch(';
+              if (sqliteFault && request.source?.startsWith(dispatch)) {
+                const envelope = JSON.parse(
+                  JSON.parse(request.source.slice(dispatch.length, -2)),
+                );
+                if (envelope.t === 'f') {
+                  worker.beforeReplay ??= captureRecovery();
+                  worker.deliveries.push(envelope.b64);
+                }
               }
               stream.write(text);
             },
@@ -268,7 +320,10 @@ const setup = async (t, phase, step) => {
                 async *[Symbol.asyncIterator]() {
                   for await (const line of child.lines(fd)) {
                     const reply = JSON.parse(line);
-                    if (reply.op === 'ready') worker.token = reply.token;
+                    if (reply.op === 'ready') {
+                      worker.token = reply.token;
+                      if (sqliteFault) worker.readyState = captureRecovery();
+                    }
                     if (
                       reply.op === 'result' &&
                       checkpointToken === reply.token &&
@@ -290,7 +345,7 @@ const setup = async (t, phase, step) => {
     const engine = makeIronhorseEngine(
       { ...powers, files: storage.files, processes },
       {
-        workerBinary: binary,
+        workerBinary: sqliteFault?.binary ?? binary,
         bootPaths: [bootPath],
         storePath: join(statePath, 'heaps'),
       },
@@ -303,30 +358,39 @@ const setup = async (t, phase, step) => {
     ).provideWorkerStore(workerId);
     /** @type {Array<[number, number]>} */
     const frames = [];
+    /** @type {number[]} */
+    const priorCounts = [];
     const worker = makeDurableWorkerTransport(powers, {
       engine,
       store,
       workerId,
-      onFrame: (bytes, sequence) => frames.push([sequence, bytes[0]]),
+      onFrame: (bytes, sequence) => {
+        frames.push([sequence, bytes[0]]);
+        if (sqliteFault) priorCounts.push(bytes[1]);
+      },
     });
-    return { worker, store, frames };
+    return { worker, store, frames, priorCounts };
   };
 
   /** @param {string} ref */
   const heapPath = ref =>
     join(statePath, 'heaps', 'snapshots', `${ref}.sqlite`);
-  const journalBase = async () => {
-    const journal = await fsp.readFile(
-      join(statePath, 'workers', workerId, 'journal.jsonl'),
-      'utf8',
-    );
-    return JSON.parse(journal.split('\n')[0]).base;
-  };
+  const journalBase = async () =>
+    JSON.parse(journalBytes().split('\n')[0]).base;
+  /** @returns {SqliteEvent[]} */
+  const readTrace = () =>
+    fs
+      .readFileSync(tracePath, 'utf8')
+      .trim()
+      .split('\n')
+      .map(line => JSON.parse(line));
   return {
     start,
     get backing() {
-      return makeFsStore(powers, statePath).provideWorkerStore(workerId);
+      return getBacking();
     },
+    journalBytes,
+    readTrace,
     heapPath,
     journalBase,
     storage,
@@ -548,4 +612,314 @@ for (const [phase, steps] of inPlaceFaults) {
       },
     );
   }
+}
+
+/**
+ * @typedef {{ op: string, role: string, offset: number, length: number,
+ *   commit: boolean, armed: boolean, rc: number }} SqliteEvent
+ */
+
+/**
+ * Find the complete commit frame's page write, immediately after its header.
+ *
+ * @param {SqliteEvent[]} events
+ */
+const findCommitPage = events => {
+  const headerIndex = events.findLastIndex(
+    event =>
+      event.armed &&
+      event.role === 'wal' &&
+      event.op === 'write' &&
+      event.rc === 0 &&
+      event.commit &&
+      event.offset > 0 &&
+      event.length === 24,
+  );
+  if (headerIndex < 0) return -1;
+  const pageIndex = headerIndex + 1;
+  const page = events[pageIndex];
+  if (
+    page?.armed &&
+    page.role === 'wal' &&
+    page.op === 'write' &&
+    page.rc === 0 &&
+    page.offset === events[headerIndex].offset + 24 &&
+    page.length >= 512 &&
+    page.length <= 65_536 &&
+    Number.isInteger(Math.log2(page.length))
+  ) {
+    return pageIndex;
+  }
+  return -1;
+};
+
+const sqliteWorker = process.env.IH_SQLITE_TEST_WORKER;
+if (sqliteWorker) {
+  for (const mode of /** @type {const} */ (['wal-sync', 'wal-stop'])) {
+    const interruptedSync = mode === 'wal-stop';
+    test.serial(
+      interruptedSync
+        ? 'native SQLite WAL stop before sync recovers the surviving commit'
+        : 'native SQLite WAL sync error recovers the token SQLite actually exposes',
+      async t => {
+        const fixture = await setup(t, 'SQLite', mode, {
+          binary: sqliteWorker,
+          mode,
+          target: 1,
+        });
+        const first = await fixture.start();
+        t.true(first.worker.write(mutation(), '1'));
+        await first.worker.wake();
+        await first.worker.sleep();
+        const baseline = fixture.backing.getMeta();
+        const { snapshot: predecessor } = baseline;
+        if (typeof predecessor?.ref !== 'string')
+          throw Error('Expected predecessor snapshot');
+        t.like(baseline, {
+          snapshot: { cut: 1, token: fixture.checkpoints[0].token },
+          outboundBase: 1,
+          hubDelivery: '1',
+        });
+
+        t.true(first.worker.write(mutation(), '2'));
+        await first.worker.wake();
+        t.deepEqual(first.frames, [
+          [1, 1],
+          [2, 2],
+        ]);
+        const third = journalEntry(3, Uint8Array.of(3));
+        first.store.appendJournal(third);
+        const journal = fixture.journalBytes();
+        fixture.storage.arm();
+        await t.throwsAsync(() => first.worker.sleep(), {
+          message: interruptedSync
+            ? /Ironhorse worker exited \(73\)/
+            : /Ironhorse worker exited \(\d+\)/,
+          instanceOf: Error,
+        });
+        t.true(fixture.workers[1].exited);
+        t.is(fixture.checkpoints.length, 2);
+        t.false(fixture.checkpoints[1].close);
+        t.deepEqual(fixture.storage.events.slice(-2), [
+          'worker:checkpoint',
+          'worker:exit',
+        ]);
+        t.false(
+          fixture.storage.events.some(event =>
+            /^(promotion|journal replacement):/.test(event),
+          ),
+        );
+        const trace = fixture.readTrace();
+        const failed = trace.filter(
+          event => event.op === 'stop' || event.rc !== 0,
+        );
+        t.like(failed[0], {
+          role: 'wal',
+          op: interruptedSync ? 'stop' : 'sync',
+          rc: interruptedSync ? 0 : 1034,
+          armed: true,
+        });
+        t.is(failed.length, 1);
+        const beforeFailure = trace.slice(0, trace.indexOf(failed[0]));
+        const commit = findCommitPage(beforeFailure);
+        t.true(commit >= 0, 'N must write a WAL commit frame before the sync');
+        t.false(
+          beforeFailure
+            .slice(commit + 1)
+            .some(event => event.role === 'wal' && event.op === 'sync'),
+        );
+        if (interruptedSync) {
+          t.is(trace.at(-1), failed[0]);
+          t.true(
+            fs.statSync(`${fixture.heapPath(predecessor.ref)}-wal`).size > 0,
+          );
+        }
+
+        const interrupted = fixture.backing.getMeta();
+        const { pendingSnapshot: proposed } = interrupted;
+        if (!proposed) throw Error('Expected durable N intent');
+        t.deepEqual(interrupted, {
+          ...baseline,
+          pendingSnapshot: {
+            ref: predecessor.ref,
+            cut: 2,
+            token: fixture.checkpoints[1].token,
+            outboundBase: 2,
+            hubDelivery: '2',
+          },
+        });
+        t.is(fixture.journalBytes(), journal);
+        t.is(await fixture.journalBase(), 1);
+        t.deepEqual(fixture.backing.readJournal(), [journalEntry(2), third]);
+
+        const resumed = await fixture.start();
+        await resumed.worker.wake();
+        const reopened = fixture.workers[2];
+        t.is(reopened.heap, fixture.heapPath(predecessor.ref));
+        t.deepEqual(reopened.readyState, { meta: interrupted, journal });
+        const committed = reopened.token === proposed.token;
+        if (interruptedSync) t.true(committed);
+        const selected = committed
+          ? { ref: proposed.ref, cut: proposed.cut, token: proposed.token }
+          : predecessor;
+        t.is(reopened.token, selected.token);
+        const recovered = {
+          snapshot: selected,
+          outboundBase: selected.cut,
+          hubDelivery: String(selected.cut),
+        };
+        t.deepEqual(reopened.beforeReplay, {
+          meta: recovered,
+          journal: fixture.journalBytes(),
+        });
+        t.deepEqual(fixture.backing.getMeta(), recovered);
+        t.is(await fixture.journalBase(), selected.cut);
+        const suffix = committed ? [third] : [journalEntry(2), third];
+        t.deepEqual(
+          reopened.deliveries,
+          suffix.map(({ b64 }) => b64),
+        );
+        t.deepEqual(fixture.backing.readJournal(), suffix);
+        t.deepEqual(resumed.priorCounts, committed ? [2] : [1, 2]);
+        t.deepEqual(
+          resumed.frames,
+          committed
+            ? [[3, 3]]
+            : [
+                [2, 2],
+                [3, 3],
+              ],
+        );
+
+        // Model the hub's sequence check across the failed attempt and both replays.
+        const effects = new Map(first.frames);
+        /** @param {Array<[number, number]>} frames */
+        const apply = frames => {
+          for (const [sequence, value] of frames) {
+            if (effects.has(sequence)) {
+              t.is(effects.get(sequence), value);
+            } else {
+              t.is(sequence, effects.size + 1);
+              effects.set(sequence, value);
+            }
+          }
+        };
+        apply(resumed.frames);
+        await resumed.worker.crash();
+
+        const repeated = await fixture.start();
+        await repeated.worker.wake();
+        const reopenedAgain = fixture.workers[3];
+        t.is(reopenedAgain.token, selected.token);
+        t.deepEqual(reopenedAgain.beforeReplay, reopened.beforeReplay);
+        t.deepEqual(reopenedAgain.deliveries, reopened.deliveries);
+        t.deepEqual(fixture.backing.getMeta(), recovered);
+        t.deepEqual(repeated.priorCounts, resumed.priorCounts);
+        t.deepEqual(repeated.frames, resumed.frames);
+        t.deepEqual(fixture.backing.readJournal(), suffix);
+        apply(repeated.frames);
+        t.deepEqual(
+          [...effects],
+          [
+            [1, 1],
+            [2, 2],
+            [3, 3],
+          ],
+        );
+        t.true(fs.existsSync(fixture.heapPath(predecessor.ref)));
+      },
+    );
+  }
+
+  test.serial(
+    'native SQLite first close fold sync error retains the unpublished journal',
+    async t => {
+      const fixture = await setup(t, 'SQLite', 'fold-sync', {
+        binary: sqliteWorker,
+        mode: 'fold-sync',
+        target: 0,
+      });
+      const first = await fixture.start();
+      t.true(first.worker.write(mutation(), '1'));
+      await first.worker.wake();
+      t.deepEqual(first.frames, [[1, 1]]);
+      const journal = fixture.journalBytes();
+      fixture.storage.arm();
+      await t.throwsAsync(() => first.worker.sleep(), {
+        message: /Ironhorse worker exited \(\d+\)/,
+        instanceOf: Error,
+      });
+      t.true(fixture.workers[0].exited);
+      t.is(fixture.checkpoints.length, 1);
+      t.true(fixture.checkpoints[0].close);
+      t.deepEqual(fixture.storage.events, ['worker:checkpoint', 'worker:exit']);
+      const trace = fixture.readTrace();
+      const failed = trace.filter(event => event.rc !== 0);
+      t.like(failed[0], { role: 'main', op: 'sync', rc: 1034, armed: true });
+      t.is(failed.length, 1);
+      const beforeFailure = trace.slice(0, trace.indexOf(failed[0]));
+      const commit = findCommitPage(beforeFailure);
+      const syncedWal = beforeFailure.findIndex(
+        (event, index) =>
+          index > commit &&
+          event.armed &&
+          event.role === 'wal' &&
+          event.op === 'sync' &&
+          event.rc === 0,
+      );
+      t.true(commit >= 0 && syncedWal > commit);
+      t.true(
+        beforeFailure.some(
+          (event, index) =>
+            index > syncedWal &&
+            event.role === 'main' &&
+            event.op === 'write' &&
+            event.offset >= 0 &&
+            event.length > 0 &&
+            event.rc === 0,
+        ),
+      );
+
+      const ref = powers.hashes.sha256Hex(
+        new TextEncoder().encode(fixture.checkpoints[0].token),
+      );
+      t.false(fs.existsSync(fixture.heapPath(ref)));
+      t.deepEqual(fixture.backing.getMeta(), {});
+      t.is(fixture.journalBytes(), journal);
+      t.is(await fixture.journalBase(), 0);
+
+      const resumed = await fixture.start();
+      await resumed.worker.wake();
+      t.deepEqual(fixture.workers[1].readyState, { meta: {}, journal });
+      t.deepEqual(fixture.workers[1].beforeReplay, { meta: {}, journal });
+      t.deepEqual(fixture.workers[1].deliveries, [journalEntry(1).b64]);
+      t.not(fixture.workers[0].heap, fixture.workers[1].heap);
+      t.deepEqual(resumed.priorCounts, [0]);
+      t.deepEqual(resumed.frames, first.frames);
+      await resumed.worker.sleep();
+
+      const published = fixture.backing.getMeta();
+      const { snapshot } = published;
+      if (typeof snapshot?.ref !== 'string')
+        throw Error('Expected published heap reference');
+      t.like(published, {
+        snapshot: { cut: 1, token: fixture.checkpoints[1].token },
+        outboundBase: 1,
+        hubDelivery: '1',
+      });
+      t.is(await fixture.journalBase(), 1);
+      t.deepEqual(fixture.backing.readJournal(), []);
+
+      const repeated = await fixture.start();
+      await repeated.worker.wake();
+      t.is(fixture.workers[2].heap, fixture.heapPath(snapshot.ref));
+      t.is(fixture.workers[2].token, snapshot.token);
+      t.deepEqual(repeated.frames, []);
+      t.deepEqual(fixture.backing.getMeta(), published);
+      t.true(repeated.worker.write(mutation(), '2'));
+      await repeated.worker.wake();
+      t.deepEqual(repeated.priorCounts, [1]);
+      t.deepEqual(repeated.frames, [[2, 2]]);
+    },
+  );
 }
