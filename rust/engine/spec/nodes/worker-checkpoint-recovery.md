@@ -29,6 +29,11 @@ This profile uses the ordinary native checkpoint API and the worker's own dispat
 - **IH-RECOVERY-INPUT-1** — Durably append accepted input before dispatch.
   Keep the absolute journal index and hub delivery watermark across truncation.
   Restart must rediscover an unconsumed journal suffix without a new message.
+- **IH-RECOVERY-FRAME-1** — Use the SES hardener installed by the worker boot bundle
+  to harden the decoded inbound frame record before enqueueing it on an open pipe.
+  For a dense byte view without additional own properties, avoid creating a descriptor
+  object per index or permanently recording its index names.
+  Preserve the frame, view and prototype invariants in the isolated frame checks.
 - **IH-RECOVERY-EFFECT-1** — Complete dispatch, runnable jobs and scheduled cleanup rounds
   before taking ordered frames from the trusted bootstrap.
   The consumer assigns stable sequence numbers and commits the hub watermark with frame
@@ -64,6 +69,23 @@ This profile uses the ordinary native checkpoint API and the worker's own dispat
   Reject an invalid intent before replay, promotion or journal pruning.
 
 ## Vectors
+
+### Inbound frame hardening
+
+Use the actual worker boot bundle with a preallocated 64 KiB, 256 KiB or 1 MiB
+`Uint8Array`, both alone and as the value of a frame record.
+Run each case with a fresh property-name table and again with the table exhausted.
+Check that the view is nonextensible, its prototype frozen and the frame record frozen.
+The [existing SES regression](../../ironhorse-vm/tests/harden_large_bytes.rs) supplies
+the work bounds for this fixture.
+Require zero new names, fewer than 1,024 additional live slots, less than one computron
+and fewer than 32 bytes of chunk growth per input byte within the default worker budget.
+These checks isolate hardening and the subsequent observations.
+They exclude frame allocation, dispatch compilation, base64 decoding, guest handling
+and collection, so they cannot establish a message size limit.
+The [native hardener](native-uint8array-harden.md) has its own work contract.
+
+### Choosing the journal position
 
 Use the [recovery decision table](../registries/worker-recovery-vectors.md) for
 selection and rejection cases.
