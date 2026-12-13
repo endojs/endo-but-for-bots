@@ -29,6 +29,10 @@ This profile uses the ordinary native checkpoint API and the worker's own dispat
 - **IH-RECOVERY-INPUT-1** — Durably append accepted input before dispatch.
   Keep the absolute journal index and hub delivery watermark across truncation.
   Restart must rediscover an unconsumed journal suffix without a new message.
+  An append error leaves the frame with the sender.
+  Under the current lease, restore the acknowledged prefix before using that journal.
+  On reopen, separate complete records from a torn tail and make the recovered journal
+  and its directory durable before using its entries for replay or duplicate suppression.
 - **IH-RECOVERY-FRAME-1** — Use the SES hardener installed by the worker boot bundle
   to harden the decoded inbound frame record before enqueueing it on an open pipe.
   For a dense byte view without additional own properties, avoid creating a descriptor
@@ -127,6 +131,11 @@ These checks isolate hardening and the subsequent observations.
 They exclude frame allocation, dispatch compilation, base64 decoding, guest handling
 and collection, so they cannot establish a message size limit.
 The [native hardener](native-uint8array-harden.md) has its own work contract.
+
+### Recovering an uncertain append
+
+Use the [worker journal vectors](../registries/worker-journal-append-vectors.md).
+Check retry in the original process separately from recovery by a new writer.
 
 ### Replaying a batch
 
