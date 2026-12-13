@@ -95,10 +95,15 @@ The interrupted guest needed two inputs from the predecessor.
 The released control resumed the successor without replay.
 Both returned one after a second interruption and again on ordinary restart.
 
+The [delayed repair trials](../../targets/native/virtual-power.md#survival-of-a-repaired-journal)
+kept the daemon stopped for at least 45 seconds after the repair rename and
+before directory sync.
+Both second remounts retained the exact replacement bytes before daemon startup.
+With the immediate trials this covers recovery from both allowed rename outcomes
+on this guest.
+
 ## Still open
 
-The VM saw the old short image on both second remounts.
-Only constructed observations cover survival of the unsynced repair rename.
 A fixture that shortens an append cannot identify device-level torn writes.
 Neither virtual fold test establishes that an interrupted write reached stable storage.
 Check the surviving records against the applicable recovery vectors on a fresh mount.

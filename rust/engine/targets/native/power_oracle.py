@@ -711,7 +711,6 @@ def check_recorder_image(record, base, header_digest, image, accepted, indices, 
 
 
 def verify_repair_rename(sync_cut, recorder_id):
-    require("writeback" not in sync_cut, "repair rename interruption had a writeback dwell")
     repair = sync_cut.get("repair")
     require(isinstance(repair, dict) and repair.get("recorderId") == recorder_id
             and repair.get("synced") is True, "missing synced recorder repair witness")
@@ -769,7 +768,7 @@ def verify_short_journal(phase, baseline, expected, cut, remount, sync_cut, post
 
 
 def verify_effects(seed, control, interrupted, recovered, repeated, *, sync,
-                   phase="failed-destination-append"):
+                   phase="failed-destination-append", delayed_repair=False):
     baseline = event(seed, "done")
     recorder = closed_effect_state(baseline)
     predecessor = checkpoint(baseline)
@@ -830,8 +829,12 @@ def verify_effects(seed, control, interrupted, recovered, repeated, *, sync,
     if short_append:
         same_effect_context(sync_cut, remount, "repair rename boundary")
         same_effect_context(post_sync, sync_cut, "repair remount")
+        if not delayed_repair:
+            require("writeback" not in sync_cut, "repair rename interruption had a writeback dwell")
         journal_result = verify_short_journal(
             phase, baseline, expected, cut, remount, sync_cut, post_sync, ready, accepted, indices)
+        if delayed_repair:
+            journal_result["repair_writeback"] = writeback_witness(sync_cut)
     else:
         survived = complete_append_survived(baseline, cut, remount, accepted, indices)
         same_effect_state(sync_cut, remount, "effect recovery sync cut")
@@ -929,7 +932,7 @@ def verify_writeback(observations):
 
 
 
-def verify_short_appends(observations):
+def _verify_short_appends(observations, *, delayed_repair):
     require(isinstance(observations, dict) and set(observations) == set(SHORT_APPEND_BYTES),
             "expected both short append trials")
     boots = {"seed", "control", "interrupted", "sync", "recovered", "repeated"}
@@ -948,4 +951,18 @@ def verify_short_appends(observations):
                     and record.get("recorderId") == recorder_id for record in boot.values()),
                     f"{phase}: recorder ID changed")
 
-    return {phase: verify_effects(**observations[phase], phase=phase) for phase in SHORT_APPEND_BYTES}
+    return {
+        phase: verify_effects(**observations[phase], phase=phase, delayed_repair=delayed_repair)
+        for phase in SHORT_APPEND_BYTES
+    }
+
+
+def verify_short_appends(observations):
+    return _verify_short_appends(observations, delayed_repair=False)
+
+
+def verify_repair_writeback(observations):
+    checks = _verify_short_appends(observations, delayed_repair=True)
+    for phase, check in checks.items():
+        require(check["repair_survived"], f"{phase}: repaired recorder journal did not survive writeback trial")
+    return checks

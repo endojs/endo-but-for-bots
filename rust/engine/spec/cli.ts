@@ -116,6 +116,10 @@ function formatTrace(root: string, trace: TraceReport, req: Requirement): string
     out.push('  interrupted journal repair: see rust/engine/targets/native/virtual-power.md#short-destination-appends');
   }
   if (trace.tests.some(hit => hit.file === 'rust/engine/targets/native/power_oracle.py'
+      && hit.name === 'def verify_repair_writeback(')) {
+    out.push('  surviving repair rename: see rust/engine/targets/native/virtual-power.md#survival-of-a-repaired-journal');
+  }
+  if (trace.tests.some(hit => hit.file === 'rust/engine/targets/native/power_oracle.py'
       && hit.name === 'def verify_flushes(')) {
     out.push(
       '  pending WAL flush trial: see rust/engine/targets/native/virtual-power.md#pending-wal-flush',

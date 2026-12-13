@@ -34,7 +34,9 @@
           "const reopenJournal =",
           "const repairAppend =",
           "appendJournal: entry =>",
-          "inspectJournal: () =>"
+          "inspectJournal: () =>",
+          "syncFiles.writeTextAtomic(journalPath, text);",
+          "writeJournalFile(journal);"
         ],
         "packages/thixotrope/src/platform/node/sync-files.js": [
           "writeTextAtomic: (path, text,",
@@ -74,34 +76,45 @@
         "rust/engine/targets/native/virtual_power.py": [
           "sync = start(\"effect-recovery-sync\")",
           "interrupted = start(variant)",
-          "sync = start(\"effect-repair-rename\")"
+          "sync = start(\"effect-repair-rename\")",
+          "\"repair-writeback\": (*SHORT_APPENDS, \"effect-repair-rename\")",
+          "report[\"checks\"] = verify_repair_writeback(observations)"
         ],
         "rust/engine/targets/native/virtual-power-init.sh": "mount -t ext4 ",
         "rust/engine/targets/native/power_oracle.py": [
           "def verify_effects(",
           "def verify_short_journal(",
-          "def verify_short_appends("
+          "def verify_short_appends(",
+          "def verify_repair_writeback(",
+          "def verify_repair_rename(",
+          "def writeback_witness("
         ],
         "rust/engine/targets/native/test_power_oracle.py": [
           "class EffectOracleTest(",
-          "class ShortAppendOracleTest("
+          "class ShortAppendOracleTest(",
+          "class RepairWritebackOracleTest("
         ],
         "packages/thixotrope/test/ironhorse/virtual-power.mjs": [
           "const waitForPowerCut =",
           "const observeWriteback =",
-          "const shortAppend ="
+          "const shortAppend =",
+          "action === 'effect-repair-rename' ||",
+          "const child = fork("
         ],
         "rust/engine/targets/native/test_writeback_evidence.py": [
           "def test_recorded_writeback_survivors(",
-          "def test_recorded_short_append_repair("
+          "def test_recorded_short_append_repair(",
+          "def test_recorded_repair_writeback("
         ],
         "rust/engine/targets/native/test_virtual_power.py": [
           "def test_writeback_flag_only_reaches_delayed_cuts_and_heap_reads(",
-          "def test_short_append_clones_one_seed_and_preserves_rejected_observations("
+          "def test_short_append_clones_one_seed_and_preserves_rejected_observations(",
+          "def test_delayed_repair_waits_at_both_and_only_both_cuts("
         ],
         "rust/engine/targets/native/recovery.py": "def verify_transport(",
         "rust/engine/targets/native/evidence/virtual-power-short-append.json": "\"suite\": \"short-append\"",
-        "rust/engine/targets/native/evidence/virtual-power-writeback.json": "\"suite\": \"writeback\""
+        "rust/engine/targets/native/evidence/virtual-power-writeback.json": "\"suite\": \"writeback\"",
+        "rust/engine/targets/native/evidence/virtual-power-repair-writeback.json": "\"suite\": \"repair-writeback\""
       }
     },
     "IH-RECOVERY-EFFECT-1": {
@@ -124,7 +137,9 @@
         "packages/thixotrope/src/core/daemon.js": "holder.sink.deliverBatch(frames)",
         "packages/thixotrope/src/store/store-fs.js": [
           "setHubState: state =>",
-          "const reopenJournal ="
+          "const reopenJournal =",
+          "syncFiles.writeTextAtomic(journalPath, text);",
+          "writeJournalFile(journal);"
         ],
         "packages/thixotrope/src/net/hub-state.js": "processedUpTo: String(session.processedUpTo)",
         "packages/thixotrope/src/platform/node/sync-files.js": [
@@ -152,33 +167,44 @@
         "rust/engine/targets/native/virtual_power.py": [
           "interrupted = start(APPEND)",
           "interrupted = start(variant)",
-          "sync = start(\"effect-repair-rename\")"
+          "sync = start(\"effect-repair-rename\")",
+          "\"repair-writeback\": (*SHORT_APPENDS, \"effect-repair-rename\")",
+          "report[\"checks\"] = verify_repair_writeback(observations)"
         ],
         "rust/engine/targets/native/virtual-power-init.sh": "mount -t ext4 ",
         "rust/engine/targets/native/power_oracle.py": [
           "def verify_effects(",
           "def verify_short_journal(",
-          "def verify_short_appends("
+          "def verify_short_appends(",
+          "def verify_repair_writeback(",
+          "def verify_repair_rename(",
+          "def writeback_witness("
         ],
         "rust/engine/targets/native/test_power_oracle.py": [
           "class EffectOracleTest(",
-          "class ShortAppendOracleTest("
+          "class ShortAppendOracleTest(",
+          "class RepairWritebackOracleTest("
         ],
         "packages/thixotrope/test/ironhorse/virtual-power.mjs": [
           "const waitForPowerCut =",
           "const observeWriteback =",
-          "const shortAppend ="
+          "const shortAppend =",
+          "action === 'effect-repair-rename' ||",
+          "const child = fork("
         ],
         "rust/engine/targets/native/test_writeback_evidence.py": [
           "def test_recorded_writeback_survivors(",
-          "def test_recorded_short_append_repair("
+          "def test_recorded_short_append_repair(",
+          "def test_recorded_repair_writeback("
         ],
         "rust/engine/targets/native/test_virtual_power.py": [
           "def test_writeback_flag_only_reaches_delayed_cuts_and_heap_reads(",
-          "def test_short_append_clones_one_seed_and_preserves_rejected_observations("
+          "def test_short_append_clones_one_seed_and_preserves_rejected_observations(",
+          "def test_delayed_repair_waits_at_both_and_only_both_cuts("
         ],
         "rust/engine/targets/native/evidence/virtual-power-short-append.json": "\"suite\": \"short-append\"",
-        "rust/engine/targets/native/evidence/virtual-power-writeback.json": "\"suite\": \"writeback\""
+        "rust/engine/targets/native/evidence/virtual-power-writeback.json": "\"suite\": \"writeback\"",
+        "rust/engine/targets/native/evidence/virtual-power-repair-writeback.json": "\"suite\": \"repair-writeback\""
       }
     },
     "IH-RECOVERY-ARRAYS-1": {

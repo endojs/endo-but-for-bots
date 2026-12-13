@@ -239,5 +239,31 @@ Keep both sets of observations for offline checks.
 These tests inject specific short writes and exercise interruption during repair.
 They cannot establish which bytes a physical device would tear.
 
+### Survival of a repaired journal
+
+For IH-RECOVERY-INPUT-1 and IH-RECOVERY-EFFECT-1, repeat both
+[short destination append trials](#short-destination-appends) on new disks.
+Keep the original immediate interruption suite independent.
+Require the same control, short image derivation, queue and replay checks
+within each suite.
+
+In the additional suite, apply the [background writeback procedure](#background-writeback-before-interruption)
+twice, first after the short append and again immediately after the successful
+repair rename.
+At the second stop the replacement file must already be synced.
+The daemon must stay stopped before it can sync the parent directory.
+Record and verify a separate wait of at least 45 seconds at each boundary,
+with unchanged observed state and a stopped daemon at both ends of each wait.
+Do not request a flush or change the guest writeback settings.
+
+On the second remount, before any daemon or store can repair the file again,
+require the exact replacement bytes in both cases.
+The missing newline must have been restored and the incomplete object removed.
+If the old image survives, keep the observations and report the survivor check
+as unmet even though that image is valid for ordinary recovery.
+A delay cannot guarantee that a rename will persist.
+Keep checking the original queue, checkpoint, replay and second restart through
+completion, including the exact final destination journal from the control.
+
 Report remaining boundaries in the [storage gap](../holes/worker-recovery-power-loss.md).
 These checks do not interrupt the host cache or a physical device.

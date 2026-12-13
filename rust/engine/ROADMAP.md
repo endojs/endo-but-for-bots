@@ -95,6 +95,11 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   A complete record missing its newline and an incomplete object both recovered
   to the same 342-byte journal as the uninterrupted control.
   Four refusal checks exercise scratch file and directory sync failures during repair.
+- [x] Exercise the [other repair outcome](targets/native/virtual-power.md#survival-of-a-repaired-journal)
+  with background writeback before directory sync.
+  Both replacement files survived the second guest interruption.
+  The recorder accepted sequences 3 through 5 exactly once in both cases.
+  Trace `IH-RECOVERY-INPUT-1` and `IH-RECOVERY-EFFECT-1` for both suites.
 - [x] Link the [saved VM observations](targets/native/evidence/virtual-power-short-append.json)
   to the production checks for destination acceptance and duplicate suppression.
   `check worker-checkpoint-recovery` reports the missing generated unit and points
