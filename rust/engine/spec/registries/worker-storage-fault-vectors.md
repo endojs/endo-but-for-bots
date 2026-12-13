@@ -1,11 +1,38 @@
 # Storage faults during worker checkpoint recovery
 
-These proposed vectors exercise [IH-RECOVERY-HEAP-1, IH-RECOVERY-CUT-1 and
-IH-RECOVERY-REPLAY-1](../nodes/worker-checkpoint-recovery.md).
+These vectors exercise [IH-RECOVERY-STORAGE-1, IH-RECOVERY-HEAP-1,
+IH-RECOVERY-CUT-1 and IH-RECOVERY-REPLAY-1](../nodes/worker-checkpoint-recovery.md).
 Use the [recovery decision table](worker-recovery-vectors.md) to select the record and
 the [storage failure hole](../holes/worker-recovery-power-loss.md) to track coverage.
 
-## Fixture and observations
+## Executable checks
+
+Run `rust/engine/spec/specgraph worker-check` from the repository root.
+
+- The [host faults](../../../../packages/thixotrope/test/ironhorse/storage-faults.js)
+  use a small counting bootstrap, real transport, native process and filesystem store.
+  They inject ten failures during initial publication, intent, promotion and trimming.
+  Input three is already in the journal when the cut at input two is attempted.
+  The test checks the worker token, the absolute journal positions and output sequences
+  across two starts, with a fresh transport and native worker on each start.
+  The [multi-frame vectors](worker-effect-replay-vectors.md) exercise the actual hub
+  and boot bundles separately.
+- The [WAL write test](../../targets/native/test_worker_io.py) limits file growth for
+  one Unix worker so SQLite stops midway through a page before the commit frame.
+  The worker exits with a SQLite error and gives no checkpoint reply.
+  A fresh worker with ordinary limits must recover P, while an unrestricted control
+  must commit and recover N.
+  This exercises partial writes independently of the first-frame ENOSPC case below.
+- The [SQLite images](../../../thixotrope-ironhorse-worker/tests/checkpoint.rs)
+  start from acknowledged commits.
+  Reopen the prior WAL, an incomplete final commit frame and the full WAL separately.
+  For the fold, compare the pre-fold database, a WAL of over 1,000 pages and the real
+  post-fold database, then replace half of a changed page in a copy of the predecessor.
+  Each case checks the reported token and guest state in a fresh process.
+  The reconstructed images cover the specified bytes but cannot establish the instant
+  at which hardware made those bytes durable.
+
+## Full fixture and observations
 
 Use the pinned production Rust executable, boot bundles, `makeIronhorseEngine`,
 `makeFsStore` and the durable transport.
@@ -62,13 +89,15 @@ Avoid changing a whole `setMeta` call into a throw.
 Such a throw already exists in the process fixture and cannot exercise the visible
 rename followed by a failed directory fsync.
 
-On Linux, add a test-only libc interposer loaded into the real worker child via its
-spawn environment.
-Keep it out of the Node host, runtime lock helper and production dependency graph.
-Start by tracing the bundled SQLite build's actual write, truncate and sync symbols.
-Instrument the resolved variants of `pwrite`, `ftruncate`, `fsync` and `fdatasync`
-as needed, identify the file behind the descriptor, and match the exact heap or WAL
-path and a request-scoped operation number.
+For a portable Unix control, restrict file growth only in a disposable worker child.
+Use a size limit above the SQLite shared-memory allocation and below the WAL growth of
+a known successful checkpoint.
+Require a normal ready response and guest mutation before the checkpoint fails.
+Reopen in an unrestricted fresh process and verify both the previous token and data.
+This exercises an actual file growth refusal and does not simulate a failed sync.
+
+Further tests of individual SQLite writes or syncs must identify the file behind the
+descriptor and match the exact heap or WAL path and request-scoped operation number.
 For the WAL sync case, require the trace to show transaction frame writes before the
 injected sync, since WAL creation can sync a header separately.
 Disarm before recovery and wait for the first writer's exit.

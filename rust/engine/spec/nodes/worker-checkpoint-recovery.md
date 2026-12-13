@@ -70,6 +70,13 @@ This profile uses the ordinary native checkpoint API and the worker's own dispat
 - **IH-RECOVERY-INTENT-1** — An intent requires a published predecessor, the same database
   reference and a distinct valid token, even when the heap carries the predecessor token.
   Reject an invalid intent before replay, promotion or journal pruning.
+- **IH-RECOVERY-STORAGE-1** — Stop publication on a failed write, rename or sync.
+  No failed preparation may request an in-place heap commit.
+  No failed promotion may trim the journal.
+  A failed trim must preserve the absolute positions of every unconsumed input.
+  On reopen, an incomplete final WAL transaction leaves its predecessor visible.
+  A complete durable transaction must survive a partial fold into the main file.
+  The token and guest contents must agree before replay starts.
 
 ## Vectors
 
