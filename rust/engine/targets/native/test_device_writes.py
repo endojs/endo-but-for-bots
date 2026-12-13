@@ -194,6 +194,31 @@ class DeviceWritesTest(unittest.TestCase):
                 self.assertEqual(len(write_regressions(totals)), 6)
 
 
+def add_worker_timings(samples):
+    # The first window starts after the two workers have checkpointed.
+    baseline = {name: {"count": 1, "milliseconds": 2.5} for name in
+                ("coldStart", "restore", "init", "replay", "live", "checkpoint", "sleepSnapshot", "sleep")}
+    for worker in range(2):
+        previous = deepcopy(baseline)
+        for sample in samples:
+            if worker == 0:
+                sample["workerTimings"] = []
+            after = deepcopy(previous)
+            restore = int(sample["wakes"] > worker)
+            deliveries = sample["deliveries"] // 2 + int(worker == 0 and sample["deliveries"] % 2)
+            if sample["workload"] == "asleep" and sample["wakes"] == 1:
+                deliveries = sample["deliveries"] if worker == 0 else 0
+            sleeping = int(sample["workload"] == "sleep")
+            for phase, count in (("restore", restore), ("replay", restore), ("live", deliveries - restore),
+                                 ("sleepSnapshot", sleeping), ("sleep", sleeping)):
+                after[phase]["count"] += count
+                after[phase]["milliseconds"] += count * 1.25
+            sample["workerTimings"].append({
+                "workerId": f"{worker:032x}", "before": deepcopy(previous), "after": after,
+            })
+            previous = after
+
+
 def daemon_observation():
     samples = []
     for index, workload in enumerate(
@@ -219,6 +244,7 @@ def daemon_observation():
             "snapshots": 2 if workload == "sleep" else 0,
             "store": store,
         })
+    add_worker_timings(samples)
     hub_trials = []
     for index, publications in enumerate((0, 128, 2048), start=len(samples)):
         extra_bytes = publications * 100
@@ -240,6 +266,52 @@ def daemon_observation():
 
 
 class DaemonWritesTest(unittest.TestCase):
+    def test_worker_timings_require_two_consistent_identities(self):
+        for invalid in (None, "00000000", "0" * 32, "f" * 32):
+            with self.subTest(invalid=invalid):
+                observation = daemon_observation()
+                observation["hubTrials"][0]["workerTimings"][1]["workerId"] = invalid
+                with self.assertRaisesRegex(ValueError, "full worker IDs"):
+                    verify_daemon_writes(observation)
+        observation = daemon_observation()
+        observation["samples"][2]["workerTimings"].pop()
+        with self.assertRaisesRegex(ValueError, "two worker timing rows"):
+            verify_daemon_writes(observation)
+
+    def test_worker_times_must_correspond_to_settled_attempts(self):
+        for field, invalid in (("count", True), ("count", 0), ("milliseconds", -1),
+                               ("milliseconds", 3), ("milliseconds", float("inf")),
+                               ("milliseconds", float("nan")), ("milliseconds", False)):
+            with self.subTest(field=field, invalid=invalid):
+                observation = daemon_observation()
+                row = observation["samples"][2]["workerTimings"][1]
+                row["after"]["live"][field] = invalid
+                with self.assertRaisesRegex(ValueError, "worker .*live"):
+                    verify_daemon_writes(observation)
+        observation = daemon_observation()
+        observation["samples"][5]["workerTimings"][0]["before"]["restore"]["count"] = 0
+        with self.assertRaisesRegex(ValueError, "restore counter regressed"):
+            verify_daemon_writes(observation)
+
+    def test_worker_counts_match_the_independent_engine(self):
+        for index, phase, message in (
+            (2, "live", "disagree"), (3, "restore", "wake by journal"),
+            (4, "init", "unexpected boot"), (5, "live", "disagree"),
+            (6, "sleep", "explicit sleep"), (6, "sleepSnapshot", "explicit sleep"),
+        ):
+            with self.subTest(index=index, phase=phase):
+                observation = daemon_observation()
+                row = observation["samples"][index]["workerTimings"][0]
+                row["after"][phase]["count"] += 1
+                with self.assertRaisesRegex(ValueError, message):
+                    verify_daemon_writes(observation)
+        observation = daemon_observation()
+        rows = observation["hubTrials"][2]["workerTimings"]
+        rows[0]["after"]["live"] = rows[0]["before"]["live"]
+        rows[1]["after"]["live"]["count"] += 5
+        with self.assertRaisesRegex(ValueError, "read missed one worker"):
+            verify_daemon_writes(observation)
+
     def test_reports_windows_and_keeps_quiet_writes(self):
         result = verify_daemon_writes(daemon_observation())
         self.assertEqual([row["workload"] for row in result[:7]],
@@ -311,6 +383,7 @@ class DaemonWritesTest(unittest.TestCase):
                 resident = observation["samples"][4]
                 resident["deliveries"] = 2
                 resident["store"]["journal"].update(writes=2, appends=2, gcAnswers=1)
+                add_worker_timings(observation["samples"])
                 self.assertEqual(len(verify_daemon_writes(observation)), 10)
 
     def test_rejects_asleep_wakes_without_workers_or_deliveries(self):

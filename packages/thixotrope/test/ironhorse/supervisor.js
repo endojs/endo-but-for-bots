@@ -22,6 +22,9 @@ import { makeNodePowers } from '../../src/platform/node/powers.js';
 const nodePowers = makeNodePowers();
 
 /** @import { ExecutionContext } from 'ava' */
+/** @import { makeThixotropeDaemon } from '../../src/core/daemon.js' */
+/** @typedef {Awaited<ReturnType<typeof makeThixotropeDaemon>>} Daemon */
+/** @typedef {{ workspace: string, workers: ReturnType<Daemon['inspectWorkers']> }} WorkerStatus */
 const cli = fileURLToPath(new URL('../../bin/thix.js', import.meta.url));
 
 /**
@@ -469,33 +472,58 @@ test.serial(
     });
     // Let the actual idle policy snapshot both kinds of subscription while
     // the UI remains connected. status is read-only and does not wake the vat.
-    // The 30-second idle timer only starts sleeping. Snapshot completion also
-    // closes SQLite, copies and syncs the heap, and relaunches the worker.
-    // Allow another engine-watchdog interval (60 seconds) for that work on CI;
-    // this is a test allowance, not an upper bound on filesystem latency.
+    // Allow an engine-watchdog interval after the 30-second idle timer for
+    // the checkpoint publication and worker termination.
     const sleepDeadline = performance.now() + 90_000;
-    let slept = false;
+    let sleepingWorkspace;
     let lastStatus;
     while (performance.now() < sleepDeadline) {
+      /** @type {WorkerStatus} */
       // eslint-disable-next-line no-await-in-loop
       const status = await admin.call('status');
       lastStatus = status;
-      if (
-        !status.workers.find(worker => worker.workerId === status.workspace)
-          .awake
-      ) {
-        slept = true;
+      const workspace = status.workers.find(
+        worker => worker.workerId === status.workspace,
+      );
+      if (workspace?.timings === undefined) {
+        t.fail('status must include workspace timings');
+        return;
+      }
+      if (!workspace.awake && workspace.timings.sleep.count > 0) {
+        sleepingWorkspace = workspace;
         break;
       }
       // eslint-disable-next-line no-await-in-loop
       await new Promise(resolve => setTimeout(resolve, 100));
     }
-    if (!slept) {
+    if (sleepingWorkspace === undefined) {
       t.log('Last supervisor status:', lastStatus);
       t.log('Supervisor stderr:', first.diagnostic());
+      t.fail('workspace sleep settled with an attached UI');
+      return;
     }
-    t.true(slept, 'workspace slept with an attached UI');
+    t.regex(sleepingWorkspace.workerId, /^[a-f0-9]{32}$/);
+    t.true(sleepingWorkspace.timings.sleepSnapshot.count > 0);
+    const inspected = await admin.call('status');
+    t.deepEqual(
+      inspected.workers.find(
+        worker => worker.workerId === sleepingWorkspace.workerId,
+      ),
+      sleepingWorkspace,
+      'status preserves the sleeping workspace and its timings',
+    );
+
     await admin.call('evaluate', "inventory.set('woke', true); undefined");
+    /** @type {WorkerStatus} */
+    const woken = await admin.call('status');
+    const awakeWorkspace = woken.workers.find(
+      worker => worker.workerId === sleepingWorkspace.workerId,
+    );
+    t.true(awakeWorkspace?.awake);
+    t.is(
+      awakeWorkspace?.timings.restore.count,
+      sleepingWorkspace.timings.restore.count + 1,
+    );
     t.deepEqual(await admin.call('inventoryStatus'), {
       durable: 1n,
       ephemeral: 1n,

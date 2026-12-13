@@ -211,9 +211,27 @@ normal heap GC and snapshot/journal cleanup rather than a special inventory GC r
 `inventory.subscriptionCounts()` reports the durable and ephemeral subscriptions for
 experiments; it is not a measure of physical heap reclamation.
 
-`status` reports worker state and cumulative process-local counts and milliseconds
-for delivery (including its commit cranks), snapshot creation, and engine startup/wake.
-These are coarse measurements, not a latency benchmark or isolated fsync timings.
+`status` reports cumulative daemon-wide engine timings and a separate
+`workers[].timings` record for each full worker ID.
+Reading status leaves sleeping workers asleep.
+For each phase, subtract the earlier `count` and `milliseconds` from a later sample
+of the same worker during the same daemon run.
+Each attempt contributes when it finishes, including a failed attempt.
+A retry contributes separately.
+Worker timings survive sleep and wake and reset when the transport is replaced.
+
+- `coldStart` and `restore` measure engine startup without and with a saved heap.
+- `init` measures initialization, `replay` measures journal deliveries during wake,
+  and `live` measures direct deliveries to a running worker.
+  A new message that wakes a worker can appear in `replay`.
+- `checkpoint` measures a worker snapshot while staying awake.
+  `sleep` includes any `sleepSnapshot`, publication and worker termination.
+  A clean incremental sleep can skip the snapshot entirely.
+
+These [timings](../../rust/engine/spec/registries/worker-device-write-vectors.md#per-worker-timings)
+exclude time waiting in the transport queue.
+They measure elapsed time, so concurrent workers' durations can overlap.
+
 The idle sleep delay is 30 seconds; `stop`, SIGINT, and SIGTERM put workers to sleep before exit.
 A worker that never idles snapshots anyway once 256 deliveries have accrued since its last
 snapshot (`snapshotEveryDeliveries`), so its journal, and the replay a restart needs, stay
