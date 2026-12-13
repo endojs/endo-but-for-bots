@@ -29,6 +29,9 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
 - [x] Give Thixotrope a [recovery decision table](spec/registries/worker-recovery-vectors.md)
   and independent rejection checks linked to the transport that applies it.
   Keep publication and journal ownership in the consumer.
+- [x] Check repeated wake and sleep without deliveries at 16 and 100 MiB.
+  Trace the [worker frame checks](spec/nodes/worker-checkpoint-recovery.md#inbound-frame-hardening)
+  through the SES bundle separately from the native VM hardening pilot.
 - [ ] Exercise [storage faults](spec/holes/worker-recovery-power-loss.md) and
   [multi-frame replay](spec/holes/worker-effect-replay.md) before claiming end-to-end
   recovery qualification.
@@ -105,7 +108,8 @@ Power-loss injection and the separate M4 goal of reading only demanded objects r
 
 ## Next change
 
-Compare multi-frame output before hub deduplication across interrupted recovery.
+Run the [multi-frame replay vectors](spec/registries/worker-effect-replay-vectors.md)
+to compare output before hub deduplication across interrupted recovery.
 Qualify the primitive execution and checkpoint vectors against the pinned native release.
 M4 separately tracks selective access to persisted Maps.
 The [language baseline](targets/native/evidence/README.md#review-of-lost-passes) tracks the

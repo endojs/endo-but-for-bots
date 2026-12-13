@@ -21,6 +21,8 @@ import { makeFsStore } from '../src/store/store-fs.js';
 //   node packages/thixotrope/scripts/measure-ironhorse-checkpoints.mjs
 // Both modes use the same worker. Each reports five scalar-mutation samples
 // after an untimed bootstrap, first checkpoint, and wake in a fresh directory.
+// A separate incremental case measures five wake/sleep cycles without delivery
+// on a published heap.
 const workerBinary = fileURLToPath(
   new URL(
     '../../../target/release/thixotrope-ironhorse-worker',
@@ -45,16 +47,26 @@ const timings = samples => ({
 /**
  * @param {number} payloadMiB
  * @param {'legacy' | 'incremental'} mode
+ * @param {'scalar' | 'idle'} [workload]
  */
-const measure = async (payloadMiB, mode) => {
+const measure = async (payloadMiB, mode, workload = 'scalar') => {
   const statePath = await mkdtemp(join(tmpdir(), 'thix-checkpoints-'));
   let heapCopies = 0;
   let heapHashes = 0;
   let workerStarts = 0;
+  let snapshotRequests = 0;
+  let metadataAndJournalWrites = 0;
   /** @type {(() => Promise<void>) | undefined} */
   let release;
 
   try {
+    /** @param {string} [text] */
+    const countSnapshotRequest = text => {
+      if (text === undefined) return;
+      const { op } = JSON.parse(text);
+      // The legacy snapshot path closes SQLite before copying the database.
+      if (op === 'checkpoint' || op === 'close') snapshotRequests += 1;
+    };
     /** @type {PlatformPowers['processes']} */
     const processes = harden({
       ...basePowers.processes,
@@ -62,7 +74,23 @@ const measure = async (payloadMiB, mode) => {
         const child = basePowers.processes.spawn(executable, args, options);
         if (!args.includes('--lock-state')) {
           workerStarts += 1;
-          return child;
+          return harden({
+            ...child,
+            input: fd => {
+              const input = child.input(fd);
+              if (fd !== 0 || input === undefined) return input;
+              return harden({
+                write: text => {
+                  countSnapshotRequest(text);
+                  input.write(text);
+                },
+                end: text => {
+                  countSnapshotRequest(text);
+                  input.end(text);
+                },
+              });
+            },
+          });
         }
         if (mode === 'incremental') return child;
         // Hide the helper capability so the host selects the pinned legacy
@@ -137,9 +165,33 @@ globalThis.thixotropeTakeOutbound = () => {
     const { acquireStore } = engine;
     if (!acquireStore) throw Error('IronHorse requires store ownership');
     release = await acquireStore(statePath);
-    const store = makeFsStore(basePowers, statePath).provideWorkerStore(
-      workerId,
-    );
+    const workerPath = join(statePath, 'workers', workerId);
+    const metaPath = join(workerPath, 'meta.json');
+    const journalPath = join(workerPath, 'journal.jsonl');
+    const { syncFiles } = basePowers;
+    /** @param {string} path */
+    const countStateWrite = path => {
+      if (path === metaPath || path === journalPath) {
+        metadataAndJournalWrites += 1;
+      }
+    };
+    const store = makeFsStore(
+      {
+        ...basePowers,
+        syncFiles: harden({
+          ...syncFiles,
+          writeTextAtomic: (path, text, options) => {
+            countStateWrite(path);
+            syncFiles.writeTextAtomic(path, text, options);
+          },
+          appendTextDurable: (path, text) => {
+            countStateWrite(path);
+            syncFiles.appendTextDurable(path, text);
+          },
+        }),
+      },
+      statePath,
+    ).provideWorkerStore(workerId);
     /** @type {number[]} */
     const replies = [];
     const transport = makeDurableWorkerTransport(basePowers, {
@@ -157,58 +209,119 @@ globalThis.thixotropeTakeOutbound = () => {
 
     await transport.wake();
     checkCounter(0);
+    if (workload === 'idle') {
+      // Publish a nonzero guest count and journal cut before any idle cycle.
+      transport.write(Uint8Array.of(1), '1') ||
+        Fail`Worker refused the initial idle-case mutation`;
+      await transport.wake();
+      checkCounter(1);
+    }
     await transport.sleep();
-    await transport.wake();
-    const ref = store.getMeta().snapshot?.ref;
+    if (workload === 'scalar') await transport.wake();
+    const { snapshot, pendingSnapshot } = store.getMeta();
+    const ref = snapshot?.ref;
     if (typeof ref !== 'string') throw Error('Missing warmup snapshot');
     const { size: imageBytes } = await stat(
       join(statePath, 'heaps', 'snapshots', `${ref}.sqlite`),
     );
+    if (workload === 'idle') {
+      (typeof snapshot?.token === 'string' &&
+        snapshot.cut === 1 &&
+        pendingSnapshot === undefined) ||
+        Fail`Idle case requires a published token at journal cut one`;
+      (snapshotRequests === 1 && workerStarts === 1) ||
+        Fail`Initial sleep recorded ${q(snapshotRequests)} snapshot requests and ${q(workerStarts)} worker starts; expected one of each`;
+      metadataAndJournalWrites > 0 ||
+        Fail`Idle warmup did not record any metadata or journal writes`;
+    }
+    /**
+     * @param {number} expected
+     * @param {number} hubSequence
+     */
+    const readCounter = async (expected, hubSequence) => {
+      // The input byte 0 requests a counter read without incrementing.
+      transport.write(Uint8Array.of(0), String(hubSequence)) ||
+        Fail`Worker refused the final counter read`;
+      await transport.wake();
+      checkCounter(expected);
+    };
     heapCopies = 0;
     heapHashes = 0;
     workerStarts = 0;
+    snapshotRequests = 0;
+    metadataAndJournalWrites = 0;
 
     const sleepMs = [];
     const wakeMs = [];
-    for (let sample = 1; sample <= sampleCount; sample += 1) {
-      transport.write(Uint8Array.of(sample), String(sample)) ||
-        Fail`Worker refused sample ${q(sample)}`;
-      // eslint-disable-next-line no-await-in-loop
-      await transport.wake();
-      checkCounter(sample);
-      const startSleep = performance.now();
-      // eslint-disable-next-line no-await-in-loop
-      await transport.sleep();
-      sleepMs.push(performance.now() - startSleep);
-      const startWake = performance.now();
-      // eslint-disable-next-line no-await-in-loop
-      await transport.wake();
-      wakeMs.push(performance.now() - startWake);
+    if (workload === 'idle') {
+      const metadata = syncFiles.readText(metaPath);
+      const journal = syncFiles.readText(journalPath);
+      for (let sample = 0; sample < sampleCount; sample += 1) {
+        const startWake = performance.now();
+        // eslint-disable-next-line no-await-in-loop
+        await transport.wake();
+        wakeMs.push(performance.now() - startWake);
+        (transport.isAwake() && replies.length === 0) ||
+          Fail`Idle wake did not start cleanly`;
+        const startSleep = performance.now();
+        // eslint-disable-next-line no-await-in-loop
+        await transport.sleep();
+        sleepMs.push(performance.now() - startSleep);
+        (!transport.isAwake() && replies.length === 0) ||
+          Fail`Idle sleep did not stop cleanly`;
+        (metadataAndJournalWrites === 0 &&
+          syncFiles.readText(metaPath) === metadata &&
+          syncFiles.readText(journalPath) === journal) ||
+          Fail`Idle wake/sleep changed the published metadata or journal`;
+      }
+    } else {
+      for (let sample = 1; sample <= sampleCount; sample += 1) {
+        transport.write(Uint8Array.of(sample), String(sample)) ||
+          Fail`Worker refused sample ${q(sample)}`;
+        // eslint-disable-next-line no-await-in-loop
+        await transport.wake();
+        checkCounter(sample);
+        const startSleep = performance.now();
+        // eslint-disable-next-line no-await-in-loop
+        await transport.sleep();
+        sleepMs.push(performance.now() - startSleep);
+        const startWake = performance.now();
+        // eslint-disable-next-line no-await-in-loop
+        await transport.wake();
+        wakeMs.push(performance.now() - startWake);
+      }
+      await readCounter(sampleCount, sampleCount + 1);
     }
-    // The input byte 0 requests a final read without incrementing. Check
-    // both retained endpoints and the final count after the last timed wake.
-    transport.write(Uint8Array.of(0), String(sampleCount + 1)) ||
-      Fail`Worker refused the final counter read`;
-    await transport.wake();
-    checkCounter(sampleCount);
 
     const expectedHeapOperations = mode === 'legacy' ? sampleCount * 2 : 0;
     const expectedStarts = mode === 'legacy' ? sampleCount * 2 : sampleCount;
+    const expectedSnapshots = workload === 'idle' ? 0 : sampleCount;
     (heapCopies === expectedHeapOperations &&
       heapHashes === expectedHeapOperations &&
-      workerStarts === expectedStarts) ||
-      Fail`${q(mode)} recorded ${q(heapCopies)} heap copies, ${q(heapHashes)} heap hashes, and ${q(workerStarts)} worker starts; expected ${q(expectedHeapOperations)} copies and hashes and ${q(expectedStarts)} starts`;
-    await transport.retire();
-    return {
+      workerStarts === expectedStarts &&
+      snapshotRequests === expectedSnapshots) ||
+      Fail`${q(mode)} ${q(workload)} recorded ${q(heapCopies)} heap copies, ${q(heapHashes)} heap hashes, ${q(workerStarts)} worker starts, and ${q(snapshotRequests)} snapshot requests; expected ${q(expectedHeapOperations)} copies and hashes, ${q(expectedStarts)} starts, and ${q(expectedSnapshots)} snapshot requests`;
+    const result = {
       payloadMiB,
       mode,
+      workload,
       imageBytes,
       heapCopies,
       heapHashes,
       workerStarts,
+      snapshotRequests,
+      ...(workload === 'idle' ? { metadataAndJournalWrites } : {}),
       sleepMs: timings(sleepMs),
       wakeMs: timings(wakeMs),
     };
+    // Restore once more after the last idle sleep and check both retained
+    // payload endpoints and the published guest counter outside the samples.
+    if (workload === 'idle') {
+      await transport.wake();
+      await readCounter(1, 2);
+    }
+    await transport.retire();
+    return result;
   } finally {
     try {
       await release?.();
@@ -226,6 +339,11 @@ const main = async () => {
       const result = await measure(payloadMiB, mode);
       basePowers.logging.log(JSON.stringify(result));
     }
+  }
+  for (const payloadMiB of [16, 100]) {
+    // eslint-disable-next-line no-await-in-loop
+    const result = await measure(payloadMiB, 'incremental', 'idle');
+    basePowers.logging.log(JSON.stringify(result));
   }
 };
 await main();

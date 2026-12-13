@@ -33,7 +33,7 @@ def audit(recipe, built=False):
     for req, groups in (recipe["requirements"] | recipe["callers"]).items():
         if not groups.get("sources") or not groups.get("checks"):
             raise ValueError(f"{req} needs source and witness mappings")
-        if req in ("IH-RECOVERY-BOOT-1", "IH-RECOVERY-EFFECT-1"):
+        if req in ("IH-RECOVERY-BOOT-1", "IH-RECOVERY-EFFECT-1", "IH-RECOVERY-FRAME-1"):
             if set(groups.get("bundles", {})) != BUNDLES:
                 raise ValueError(f"{req}: incorrect boot bundles")
         if req in ids:
@@ -63,6 +63,10 @@ def check():
     env = dict(os.environ, CARGO_TARGET_DIR=str(ROOT / "target"))
     env.pop("THIXOTROPE_IRONHORSE_WORKER", None)
     env.pop("THIXOTROPE_BOOT_DIR", None)
+    # The isolated SES test otherwise permits both a missing bundle and
+    # an exploratory mode that suppresses its performance assertions.
+    env["IRONHORSE_SES_SHIM_REQUIRED"] = "1"
+    env.pop("IRONHORSE_HARDEN_BYTES_REPORT", None)
     recipe = load()
     audit(recipe)
     graph = str(NATIVE.parents[1] / "spec/specgraph")
@@ -83,6 +87,7 @@ def check():
     lock = json.loads((ROOT / leaf / "lock.json").read_text())
     inputs.update(f"{leaf}/{path}" for path in [*lock["files"], "lock.json"])
     inputs.update(["rust/engine/spec/nodes/checkpoint-policy.md", "Cargo.toml", "Cargo.lock", "yarn.lock", "rust-toolchain.toml",
+                   "rust/engine/Cargo.toml", "rust/engine/Cargo.lock",
                    "rust/engine/targets/native/recipes/worker-recovery.json",
                    "rust/engine/spec/nodes/worker-checkpoint-recovery.md",
                    "rust/engine/spec/registries/worker-recovery-vectors.md",
@@ -101,6 +106,11 @@ def check():
         "-p", "ironhorse-vm", "--features", "consensus", "--lib", "buffer_checkpoint::",
     ], cwd=ROOT, env=env, text=True)
     print(vm, flush=True)
+    frames = subprocess.check_output([
+        "cargo", "test", "--locked", "--release", "--manifest-path", "rust/engine/Cargo.toml",
+        "-p", "ironhorse-vm", "--features", "consensus", "--test", "harden_large_bytes",
+    ], cwd=ROOT, env=env, text=True)
+    print(frames, flush=True)
     snapshot = subprocess.check_output([
         "cargo", "test", "--locked", "--release", "--manifest-path", "rust/engine/Cargo.toml",
         "-p", "ironhorse-snapshot", "--lib", "eager_restore_",
@@ -119,6 +129,8 @@ def check():
                 name = anchor.removeprefix("fn ").removesuffix("(")
                 if source.startswith(WORKER + "/"):
                     output = rust
+                elif source == "rust/engine/ironhorse-vm/tests/harden_large_bytes.rs":
+                    output = frames
                 elif source.startswith("rust/engine/ironhorse-snapshot/"):
                     output = snapshot
                 else:
@@ -150,11 +162,27 @@ def check():
     print(transport.stdout, flush=True)
     transport.check_returncode()
     verify_transport(transport.stdout)
+    benchmark = subprocess.check_output([
+        "node", "packages/thixotrope/scripts/measure-ironhorse-checkpoints.mjs",
+    ], cwd=ROOT, env=env, text=True)
+    print(benchmark, flush=True)
+    verify_measurements(benchmark)
     after = hashes()
     changed = [path for path in before if before[path] != after[path]]
     if changed:
         raise ValueError(f"worker inputs or artifacts changed during the run: {changed}")
     print(json.dumps({"worker": before, "passed": cases}, indent=2))
+
+
+def verify_measurements(output):
+    """Require both workloads and legacy controls without gating on wall time."""
+    rows = [json.loads(line) for line in output.splitlines() if line.startswith("{")]
+    expected = [(size, mode, "scalar") for size in (1, 16, 100)
+                for mode in ("legacy", "incremental")]
+    expected.extend((size, "incremental", "idle") for size in (16, 100))
+    observed = [(row["payloadMiB"], row["mode"], row["workload"]) for row in rows]
+    if sorted(observed) != sorted(expected):
+        raise ValueError("missing or duplicate sleep/wake measurements")
 
 
 def verify_rust(output, name):

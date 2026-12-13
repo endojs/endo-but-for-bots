@@ -118,6 +118,13 @@ class RecoveryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "incorrect boot bundles"):
             recovery.audit(recipe)
 
+    def test_frame_needs_the_ses_bundle(self):
+        recipe = recovery.load()
+        del recipe["requirements"]["IH-RECOVERY-FRAME-1"]["bundles"][
+            "packages/thixotrope/dist-ironhorse/boot.js"]
+        with self.assertRaisesRegex(ValueError, "incorrect boot bundles"):
+            recovery.audit(recipe)
+
     def test_stale_anchor(self):
         recipe = recovery.load()
         recipe["requirements"]["IH-RECOVERY-CUT-1"]["sources"][
@@ -130,6 +137,12 @@ class RecoveryTests(unittest.TestCase):
         del recipe["callers"]["IH-POLICY-STOP-1"]
         with self.assertRaisesRegex(ValueError, "policy caller inventory"):
             recovery.audit(recipe)
+
+    def test_scalar_results_cannot_substitute_for_idle_wakes(self):
+        output = "\n".join(json.dumps({"payloadMiB": size, "mode": mode, "workload": "scalar"})
+                           for size in (1, 16, 100) for mode in ("legacy", "incremental"))
+        with self.assertRaisesRegex(ValueError, "missing or duplicate"):
+            recovery.verify_measurements(output)
 
     def test_missing_transport_verdict(self):
         with self.assertRaisesRegex(ValueError, "expected a TAP report"):
