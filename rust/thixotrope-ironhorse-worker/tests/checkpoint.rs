@@ -257,3 +257,160 @@ fn incremental_heap_modes_refuse_missing_existing_or_damaged_files() {
     drop(file);
     assert!(!heap.start("resume").child.wait().unwrap().success());
 }
+
+// Capture stable file bytes while the native worker waits for its next request
+// after an acknowledged FULL-synchronous commit. The interrupted writes below
+// are constructed from these captures; the fixture does not trace I/O calls.
+const WAL_HEADER: usize = 32;
+const FRAME_HEADER: usize = 24;
+
+fn be_word(bytes: &[u8]) -> u32 {
+    u32::from_be_bytes(bytes[..4].try_into().unwrap())
+}
+
+// Read only the framing needed to choose the cuts. The ordinary SQLite
+// reopen below is the independent validator of the retained bytes.
+fn wal_frames<'a>(main: &[u8], wal: &'a [u8]) -> std::slice::ChunksExact<'a, u8> {
+    assert_eq!(&main[..16], b"SQLite format 3\0");
+    let page_size = match u16::from_be_bytes(main[16..18].try_into().unwrap()) {
+        1 => 65536,
+        size => usize::from(size),
+    };
+    assert!((512..=65536).contains(&page_size) && page_size.is_power_of_two());
+    assert!(matches!(be_word(wal), 0x377f_0682 | 0x377f_0683));
+    assert_eq!(be_word(&wal[4..]), 3_007_000);
+    assert_eq!(be_word(&wal[8..]) as usize, page_size);
+    let frames = wal[WAL_HEADER..].chunks_exact(FRAME_HEADER + page_size);
+    assert!(frames.remainder().is_empty());
+    for frame in frames.clone() {
+        assert_ne!(be_word(frame), 0, "WAL page numbers start at one");
+        assert_eq!(&frame[8..16], &wal[16..24], "frame salts");
+    }
+    assert_ne!(
+        be_word(&frames.clone().next_back().unwrap()[4..]),
+        0,
+        "commit frame"
+    );
+    frames
+}
+
+fn check_crash_image(label: &str, main: &[u8], wal: &[u8], expected_token: &str, probe: &str) {
+    let image = TempHeap::new(label);
+    fs::write(image.path(), main).unwrap();
+    if !wal.is_empty() {
+        fs::write(image.path().with_extension("sqlite-wal"), wal).unwrap();
+    }
+    // No shared-memory index or writer handles carry over into this process.
+    let mut reader = image.start("resume");
+    assert_eq!(reader.ready()["token"], expected_token, "{label}");
+    reader.eval(probe, "true");
+    reader.send(json!({"op": "close"}));
+    assert!(reader.child.wait().unwrap().success());
+}
+
+#[test]
+fn lost_torn_and_complete_successor_wal_select_the_matching_checkpoint() {
+    let heap = TempHeap::new("wal-capture");
+    let wal_path = heap.path().with_extension("sqlite-wal");
+    let mut seed = heap.start("create");
+    let ready = seed.ready();
+    seed.eval("globalThis.record = { count: 0, label: 'seed' }; 0", "0");
+    seed.checkpoint(token(&ready, "nextToken"), true);
+    assert!(seed.child.wait().unwrap().success());
+
+    let mut writer = heap.start("resume");
+    let ready = writer.ready();
+    let predecessor = token(&ready, "nextToken");
+    writer.eval("record.count = 1; record.label = 'before'; 0", "0");
+    let committed = writer.checkpoint(predecessor, false);
+    let main = fs::read(heap.path()).unwrap();
+    let prior_wal = fs::read(&wal_path).unwrap();
+    let prior_frames = wal_frames(&main, &prior_wal).len();
+
+    let successor = token(&committed, "nextToken");
+    writer.eval("record.count = 2; record.label = 'after'; 0", "0");
+    writer.checkpoint(successor, false);
+    let wal = fs::read(&wal_path).unwrap();
+    assert_eq!(main, fs::read(heap.path()).unwrap(), "unexpected WAL fold");
+    assert!(
+        wal.starts_with(&prior_wal),
+        "successor must extend the committed WAL"
+    );
+    let mut transaction = wal_frames(&main, &wal).skip(prior_frames);
+    let commit = transaction.next_back().unwrap();
+    assert!(transaction.all(|frame| be_word(&frame[4..]) == 0));
+    let torn_end = wal.len() - (commit.len() - FRAME_HEADER) / 2;
+    assert!(torn_end > prior_wal.len() + FRAME_HEADER);
+    drop(writer);
+
+    let before = "record.count === 1 && record.label === 'before'";
+    let after = "record.count === 2 && record.label === 'after'";
+    check_crash_image("lost-wal-suffix", &main, &prior_wal, predecessor, before);
+    check_crash_image(
+        "torn-commit-frame",
+        &main,
+        &wal[..torn_end],
+        predecessor,
+        before,
+    );
+    check_crash_image("complete-wal-suffix", &main, &wal, successor, after);
+}
+
+#[test]
+fn complete_wal_recovers_a_partially_folded_changed_heap_page() {
+    let heap = TempHeap::new("large-wal-capture");
+    let mut seed = heap.start("create");
+    let ready = seed.ready();
+    let predecessor = token(&ready, "nextToken");
+    seed.eval(
+        "globalThis.bytes = new Uint8Array(6 * 1024 * 1024); bytes.fill(49); 0",
+        "0",
+    );
+    seed.checkpoint(predecessor, true);
+    assert!(seed.child.wait().unwrap().success());
+    let mut main = fs::read(heap.path()).unwrap();
+    let mut writer = heap.start("resume");
+    let ready = writer.ready();
+    assert_eq!(ready["token"], predecessor);
+    let successor = token(&ready, "nextToken");
+    writer.eval("bytes.fill(66); 0", "0");
+    writer.checkpoint(successor, false);
+    let wal = fs::read(heap.path().with_extension("sqlite-wal")).unwrap();
+    let folded = fs::read(heap.path()).unwrap();
+    drop(writer);
+
+    check_crash_image(
+        "pre-fold-checkpoint",
+        &main,
+        &[],
+        predecessor,
+        "bytes.length === 6291456 && bytes[0] === 49 && bytes[bytes.length - 1] === 49 && bytes.indexOf(66) === -1",
+    );
+    let mut frames = wal_frames(&main, &wal);
+    assert!(
+        frames.len() > 1000,
+        "must exceed the production autocheckpoint threshold"
+    );
+    // Select a page that the real fold changed. Both halves must contain
+    // the old and new guest payload, so a half-page overlay is genuinely torn.
+    let (offset, new_page) = frames
+        .find_map(|frame| {
+            let data = &frame[FRAME_HEADER..];
+            let offset = (be_word(frame) as usize - 1) * data.len();
+            let range = offset..offset + data.len();
+            let old = main.get(range.clone())?;
+            let actual = folded.get(range)?;
+            let middle = data.len() / 2;
+            (actual == data
+                && old[middle - 1..=middle] == [49, 49]
+                && data[middle - 1..=middle] == [66, 66])
+            .then_some((offset, data))
+        })
+        .expect("a folded WAL page containing changed guest payload");
+    let probe = "bytes.length === 6291456 && bytes[0] === 66 && bytes[bytes.length - 1] === 66 && bytes.indexOf(49) === -1";
+    check_crash_image("complete-wal-before-fold", &main, &wal, successor, probe);
+    let half = new_page.len() / 2;
+    main[offset..offset + half].copy_from_slice(&new_page[..half]);
+    assert_eq!(&main[offset + half - 1..=offset + half], &[66, 49]);
+    check_crash_image("torn-main-page", &main, &wal, successor, probe);
+}
