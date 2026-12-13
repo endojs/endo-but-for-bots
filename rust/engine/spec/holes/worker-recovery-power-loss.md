@@ -70,13 +70,17 @@ count of one without replay.
 This establishes recovery at a whole page call boundary.
 The reconstructed images separately exercise an incomplete main page.
 
+The [background writeback trials](../../targets/native/virtual-power.md#background-writeback)
+kept the daemon stopped at the same pre-sync boundaries before killing the VM.
+The unpublished heap survived with the same file digest.
+Recovery selected no heap, replayed all six inputs and published a different heap.
+The complete destination line survived both remounts, including a second interruption
+between file and directory sync during recovery.
+The hub retained the same queued frame and the recorder accepted each marker once.
+
 ## Still open
 
-The second journal interruption occurred with only the header on disk.
-Check the case where a complete unsynced line survives on the VM.
-A torn final line also needs a separate vector and oracle before claiming coverage.
-The first renamed heap disappeared on remount.
-Check a surviving unreferenced heap separately.
+A torn final line needs a separate virtual machine vector and oracle.
 The two WAL cuts bracket the native sync.
 An interruption while the kernel services the flush remains open.
 Neither virtual fold test establishes that an interrupted write reached stable storage.

@@ -131,6 +131,20 @@ test('interruption evidence is separate from the ordinary worker check', () => {
   ok(reverse.stdout.includes(heap));
 });
 
+test('both sides of recovery lead to the surviving-file observations', () => {
+  const file = 'rust/engine/targets/native/test_writeback_evidence.py';
+  const reverse = run('trace', file);
+  equal(reverse.status, 0, reverse.stderr);
+  for (const id of [heap, 'IH-RECOVERY-INPUT-1', 'IH-RECOVERY-EFFECT-1']) {
+    ok(reverse.stdout.includes(id));
+    const result = run('trace', id);
+    equal(result.status, 0, result.stderr);
+    match(result.stdout, /pre-sync survivors: .*virtual-power\.md#background-writeback/);
+    ok(result.stdout.includes(file));
+    ok(result.stdout.includes('def test_recorded_writeback_survivors('));
+  }
+});
+
 test('recovery impact connects each failure mode to the code and its witnesses', () => {
   const fixture = 'packages/thixotrope/test/ironhorse/';
   const host = 'packages/thixotrope/src/';
