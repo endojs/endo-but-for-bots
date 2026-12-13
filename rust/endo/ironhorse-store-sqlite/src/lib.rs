@@ -126,6 +126,91 @@ fn edge_pairs_current(conn: &Connection, epoch: u64) -> Result<bool, StoreError>
     .map_err(sql_err)
 }
 
+// SQLite encodes a BLOB's length in its record header as 12 + 2 * length.
+// In these bands the payload uses four bytes and the reserve uses two.
+const ARRAY_PAYLOAD_BAND: std::ops::Range<usize> = 1024 * 1024..(1 << 28) / 2 - 6;
+const ARRAY_RESERVE_BAND: std::ops::RangeInclusive<usize> = 2048..=6144;
+const ARRAY_RESERVE_INITIAL: usize = 4096;
+
+/// Return the reserve for the next Arrays row, or `None` if the table
+/// still has only the original three columns. Keeping the record size
+/// fixed lets SQLite skip unchanged overflow pages on its overwrite path.
+/// The reserve is storage slack; the payload and digest stay canonical.
+fn array_section_reserve(
+    conn: &Connection,
+    payload_len: usize,
+) -> Result<Option<usize>, StoreError> {
+    // req: IH-RECOVERY-RESERVE-1
+    let has_reserve: bool = conn
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM pragma_table_info('small_sections') WHERE name = 'reserve')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(sql_err)?;
+    if !ARRAY_PAYLOAD_BAND.contains(&payload_len) {
+        return Ok(has_reserve.then_some(0));
+    }
+    if !has_reserve {
+        // The caller owns the authorized write transaction. Older writers
+        // name their columns and leave the added reserve alone on update.
+        conn.execute_batch(
+            "ALTER TABLE small_sections ADD COLUMN reserve BLOB NOT NULL DEFAULT X''",
+        )
+        .map_err(sql_err)?;
+        return Ok(Some(ARRAY_RESERVE_INITIAL));
+    }
+    let prior: Option<(usize, usize)> = conn
+        .query_row(
+            "SELECT length(bytes), length(reserve) FROM small_sections WHERE id = ?1",
+            [i64::from(SmallSection::Arrays.id())],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(sql_err)?;
+    let reserve = prior
+        .filter(|(bytes, reserve)| {
+            ARRAY_PAYLOAD_BAND.contains(bytes) && ARRAY_RESERVE_BAND.contains(reserve)
+        })
+        .and_then(|(bytes, reserve)| (bytes + reserve).checked_sub(payload_len))
+        .filter(|reserve| ARRAY_RESERVE_BAND.contains(reserve))
+        .unwrap_or(ARRAY_RESERVE_INITIAL);
+    Ok(Some(reserve))
+}
+
+fn write_sections<'a>(
+    conn: &Connection,
+    sections: impl Iterator<Item = (SmallSection, &'a [u8])>,
+) -> Result<(), StoreError> {
+    let mut upsert = conn
+        .prepare(
+            "INSERT INTO small_sections (id, bytes, hash) VALUES (?1, ?2, ?3)
+             ON CONFLICT(id) DO UPDATE SET bytes = excluded.bytes, hash = excluded.hash",
+        )
+        .map_err(sql_err)?;
+    for (section, bytes) in sections {
+        let id = i64::from(section.id());
+        let hash = section_hash(section, bytes);
+        if section == SmallSection::Arrays {
+            if let Some(reserve) = array_section_reserve(conn, bytes.len())? {
+                conn.execute(
+                    "INSERT INTO small_sections (id, bytes, hash, reserve)
+                     VALUES (?1, ?2, ?3, zeroblob(?4))
+                     ON CONFLICT(id) DO UPDATE SET bytes = excluded.bytes, hash = excluded.hash,
+                                                  reserve = excluded.reserve",
+                    params![id, bytes, &hash[..], reserve],
+                )
+                .map_err(sql_err)?;
+                continue;
+            }
+        }
+        upsert
+            .execute(params![id, bytes, &hash[..]])
+            .map_err(sql_err)?;
+    }
+    Ok(())
+}
+
 /// The caller owns a transaction so section rows and their manifest are
 /// atomic. A sectioned `schema` writes the sections it frames
 /// ([`section_count_at`]): a migration write to an older schema's layout
@@ -151,18 +236,10 @@ fn write_small_state(conn: &Connection, schema: u32, bytes: &[u8]) -> Result<(),
          );"
     ))
     .map_err(sql_err)?;
-    let mut upsert = conn
-        .prepare(
-            "INSERT INTO small_sections (id, bytes, hash) VALUES (?1, ?2, ?3)
-         ON CONFLICT(id) DO UPDATE SET bytes = excluded.bytes, hash = excluded.hash",
-        )
-        .map_err(sql_err)?;
-    for (id, payload) in sections.iter().enumerate() {
-        let hash = section_hash(SmallSection::from_id(id as u32)?, payload);
-        upsert
-            .execute(params![id as i64, payload, &hash[..]])
-            .map_err(sql_err)?;
-    }
+    write_sections(
+        conn,
+        SmallSection::ALL.into_iter().zip(sections.iter().copied()),
+    )?;
     // A write to an older schema's layout leaves no row that layout lacks.
     conn.execute(
         "DELETE FROM small_sections WHERE id >= ?1",
@@ -204,23 +281,12 @@ fn read_section_hashes(conn: &Connection) -> Result<[[u8; 32]; SMALL_SECTION_COU
 }
 
 fn write_section_updates(conn: &Connection, updates: &[SectionUpdate]) -> Result<(), StoreError> {
-    let mut upsert = conn
-        .prepare(
-            "INSERT INTO small_sections (id, bytes, hash) VALUES (?1, ?2, ?3)
-         ON CONFLICT(id) DO UPDATE SET bytes = excluded.bytes, hash = excluded.hash",
-        )
-        .map_err(sql_err)?;
-    for update in updates {
-        let hash = ironhorse_snapshot::store_sections::section_hash(update.section, &update.bytes);
-        upsert
-            .execute(params![
-                update.section.id() as i64,
-                &update.bytes,
-                &hash[..]
-            ])
-            .map_err(sql_err)?;
-    }
-    Ok(())
+    write_sections(
+        conn,
+        updates
+            .iter()
+            .map(|update| (update.section, update.bytes.as_slice())),
+    )
 }
 
 /// Read the small state back from its section rows, as many as the
@@ -1463,6 +1529,282 @@ mod tests {
                 .snapshot_image(&sig())
                 .unwrap()
                 .into_image()
+        );
+    }
+
+    const LARGE_ARRAY: &str = "var a = []; for (let i = 0; i < 50000; i++) a[i] = i; 0";
+
+    fn run_array_crank(machine: &mut Interp, source: &str) -> String {
+        let (code, names) = ironhorse_compile::compile_atoms(source).unwrap();
+        let names = ironhorse_vm::parse_symbols(&names);
+        let code = if machine.program_symbol_names().is_empty() {
+            machine.link_intrinsics(&names);
+            code
+        } else {
+            machine.relink_crank(&code, &names).unwrap()
+        };
+        let outcome = machine.run(&code);
+        assert!(outcome.completed, "{:?}", outcome.halt);
+        outcome.result
+    }
+
+    fn array_payload(small: &[u8]) -> &[u8] {
+        ironhorse_snapshot::store_sections::split_small_state(small).unwrap()
+            [SmallSection::Arrays.id() as usize]
+    }
+
+    fn legacy_array_write(conn: &Connection, bytes: &[u8]) {
+        let hash = section_hash(SmallSection::Arrays, bytes);
+        conn.execute(
+            "INSERT INTO small_sections (id, bytes, hash) VALUES (?1, ?2, ?3)
+             ON CONFLICT(id) DO UPDATE SET bytes = excluded.bytes, hash = excluded.hash",
+            params![SmallSection::Arrays.id(), bytes, &hash[..]],
+        )
+        .unwrap();
+    }
+
+    fn array_record_lengths(conn: &Connection) -> (usize, usize) {
+        let (bytes, reserve, zeroed): (usize, usize, bool) = conn
+            .query_row(
+                "SELECT length(bytes), length(reserve), reserve = zeroblob(length(reserve))
+                 FROM small_sections WHERE id = ?1",
+                [SmallSection::Arrays.id()],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert!(zeroed, "reserve must contain only zero bytes");
+        (bytes, reserve)
+    }
+
+    // req: IH-RECOVERY-RESERVE-1
+    #[test]
+    fn array_reserve_preserves_old_sql_and_rolls_back_schema_creation() {
+        let dir = tmp_dir("array-reserve-old-sql");
+        let path = dir.join("heap.sqlite");
+        let signature = sig();
+        let column_count = |store: &SqliteHeapStore| -> usize {
+            store
+                .conn
+                .query_row(
+                    "SELECT count(*) FROM pragma_table_info('small_sections')",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap()
+        };
+
+        let mut store = SqliteHeapStore::open(&path).unwrap();
+        let mut machine = Interp::new();
+        run_array_crank(&mut machine, "var a = [1, 2, 3]; 0");
+        drop(
+            begin_store_session(machine, &signature, &mut store)
+                .map_err(|(_, e)| e)
+                .unwrap(),
+        );
+        assert_eq!(column_count(&store), 3);
+        store.close().unwrap();
+
+        let mut store = SqliteHeapStore::open(&path).unwrap();
+        assert_eq!(column_count(&store), 3);
+        let mut session = resume_from_store(&store, &signature).unwrap();
+        assert_eq!(run_array_crank(session.machine_mut(), "a[0]"), "1");
+        run_array_crank(session.machine_mut(), "a[0] = 7");
+        checkpoint_to_store(&mut session, &signature, &mut store).unwrap();
+        assert_eq!(column_count(&store), 3);
+        let prior = store.manifest().unwrap();
+        let prior_image = store_to_image(&store).unwrap();
+
+        store
+            .conn
+            .execute_batch(
+                "CREATE TEMP TRIGGER abort_array_reserve BEFORE UPDATE ON meta
+             WHEN NEW.key = 'manifest'
+             BEGIN SELECT RAISE(ABORT, 'array reserve manifest failure'); END;",
+            )
+            .unwrap();
+        run_array_crank(
+            session.machine_mut(),
+            "for (let i = 3; i < 50000; i++) a[i] = i; 0",
+        );
+        assert!(matches!(
+            checkpoint_to_store(&mut session, &signature, &mut store),
+            Err(StoreError::Io(message)) if message.contains("array reserve manifest failure")
+        ));
+        assert_eq!(column_count(&store), 3, "adding the column rolled back");
+        assert_eq!(store.manifest().unwrap(), prior);
+        assert!(store_to_image(&store).unwrap() == prior_image);
+        ironhorse_snapshot::store::validate_store_content(&store, &signature).unwrap();
+
+        store
+            .conn
+            .execute_batch("DROP TRIGGER abort_array_reserve")
+            .unwrap();
+        checkpoint_to_store(&mut session, &signature, &mut store).unwrap();
+        assert_eq!(column_count(&store), 4);
+        let layout = array_record_lengths(&store.conn);
+        assert_eq!(layout.1, 4096);
+        drop(session);
+
+        // The previous writer can change the payload length without knowing
+        // about the reserve column. The next writer starts from the resulting row.
+        let mut image = store_to_image(&store).unwrap();
+        let array = image.arrays.iter_mut().find(|a| a.length == 50000).unwrap();
+        array.length += 1;
+        array.items.push((50000, ironhorse_vm::Slot::integer(29)));
+        let committed = store.manifest().unwrap();
+        let batch = image_to_batch_unchecked(&image, committed.epoch + 1, committed.token);
+        legacy_array_write(&store.conn, array_payload(&batch.small));
+        assert_eq!(array_record_lengths(&store.conn), (layout.0 + 24, layout.1));
+        store.close().unwrap();
+
+        let mut store = SqliteHeapStore::open(&path).unwrap();
+        ironhorse_snapshot::store::validate_store_content(&store, &signature).unwrap();
+        let mut session = resume_from_store(&store, &signature).unwrap();
+        assert_eq!(run_array_crank(session.machine_mut(), "a.length"), "50001");
+        assert_eq!(run_array_crank(session.machine_mut(), "a[50000]"), "29");
+        run_array_crank(session.machine_mut(), "a[50001] = 41");
+        checkpoint_to_store(&mut session, &signature, &mut store).unwrap();
+        assert_eq!(
+            array_record_lengths(&store.conn),
+            (layout.0 + 48, layout.1 - 24)
+        );
+    }
+
+    // req: IH-RECOVERY-RESERVE-1
+    #[test]
+    fn array_reserve_reuses_capacity_until_a_bound_is_crossed() {
+        let signature = sig();
+        let mut store = SqliteHeapStore::open_in_memory().unwrap();
+        let mut machine = Interp::new();
+        run_array_crank(&mut machine, LARGE_ARRAY);
+        let mut session = begin_store_session(machine, &signature, &mut store)
+            .map_err(|(_, e)| e)
+            .unwrap();
+        let (size, reserve) = array_record_lengths(&store.conn);
+        assert_eq!(reserve, 4096);
+        let index = SmallSection::Arrays.id() as usize;
+        let mut prior_hash = store.small_section_hashes().unwrap()[index];
+
+        // Each added dense item occupies 24 bytes. The 85-item change fits
+        // the reserve window in both directions; the 86th item crosses it.
+        for (source, expected) in [
+            ("a[0] = 31", (size, 4096)),
+            (
+                "for (let i = 50000; i < 50085; i++) a[i] = i; 0",
+                (size + 2040, 2056),
+            ),
+            ("a[50085] = 50085", (size + 2064, 4096)),
+            ("a.length = 50001", (size + 24, 6136)),
+            ("a.length = 50000", (size, 4096)),
+            ("a[50000] = 50000", (size + 24, 4072)),
+            ("a.length = 3", (88, 0)),
+        ] {
+            run_array_crank(session.machine_mut(), source);
+            checkpoint_to_store(&mut session, &signature, &mut store).unwrap();
+            assert_eq!(array_record_lengths(&store.conn), expected, "{source}");
+            let small = store.read_small_state().unwrap();
+            let digest = section_hash(SmallSection::Arrays, array_payload(&small));
+            assert_eq!(store.small_section_hashes().unwrap()[index], digest);
+            assert_ne!(digest, prior_hash, "{source}");
+            prior_hash = digest;
+        }
+        let other_reserved: usize = store
+            .conn
+            .query_row(
+                "SELECT count(*) FROM small_sections WHERE id != ?1 AND length(reserve) != 0",
+                [SmallSection::Arrays.id()],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(other_reserved, 0);
+        ironhorse_snapshot::store::validate_store_content(&store, &signature).unwrap();
+    }
+
+    // req: IH-RECOVERY-RESERVE-1
+    #[test]
+    fn array_reserve_keeps_size_changing_wal_sparse() {
+        let signature = sig();
+        let mut machine = Interp::new();
+        run_array_crank(&mut machine, LARGE_ARRAY);
+        let mut store = SqliteHeapStore::open_in_memory().unwrap();
+        let mut session = begin_store_session(machine, &signature, &mut store)
+            .map_err(|(_, e)| e)
+            .unwrap();
+        let old = store.read_small_state().unwrap();
+        run_array_crank(session.machine_mut(), "a[50000] = 50000");
+        checkpoint_to_store(&mut session, &signature, &mut store).unwrap();
+        let new = store.read_small_state().unwrap();
+        let old = array_payload(&old);
+        let new = array_payload(&new);
+        assert_eq!(new.len(), old.len() + 24);
+
+        // A/B the actual previous UPSERT and the new write on the same
+        // payload and SQLite build. Isolate the section's contribution.
+        let dir = tmp_dir("array-reserve-wal");
+        let wal_len = |reserved| {
+            let path = dir.join(if reserved {
+                "reserved.sqlite"
+            } else {
+                "legacy.sqlite"
+            });
+            let write = |conn: &Connection, bytes: &[u8]| {
+                if reserved {
+                    write_section_updates(
+                        conn,
+                        &[SectionUpdate {
+                            section: SmallSection::Arrays,
+                            bytes: bytes.to_vec(),
+                        }],
+                    )
+                    .unwrap();
+                } else {
+                    legacy_array_write(conn, bytes);
+                }
+            };
+            let mut conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "PRAGMA page_size = 4096;
+                 PRAGMA journal_mode = WAL;
+                 CREATE TABLE small_sections (
+                    id INTEGER PRIMARY KEY, bytes BLOB NOT NULL, hash BLOB NOT NULL
+                 );",
+            )
+            .unwrap();
+            let tx = conn.transaction().unwrap();
+            write(&tx, old);
+            tx.commit().unwrap();
+            conn.close().unwrap();
+            let wal = path.with_extension("sqlite-wal");
+            assert!(!wal.exists());
+
+            let mut conn = Connection::open(&path).unwrap();
+            conn.execute_batch("PRAGMA wal_autocheckpoint = 0").unwrap();
+            let tx = conn.transaction().unwrap();
+            write(&tx, new);
+            tx.commit().unwrap();
+            let wal_bytes = wal.metadata().unwrap().len();
+            let (bytes, hash): (Vec<u8>, Vec<u8>) = conn
+                .query_row(
+                    "SELECT bytes, hash FROM small_sections WHERE id = ?1",
+                    [SmallSection::Arrays.id()],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap();
+            assert!(bytes == new, "stored payload changed");
+            assert_eq!(hash, section_hash(SmallSection::Arrays, new));
+            conn.close().unwrap();
+            wal_bytes
+        };
+        let legacy = wal_len(false);
+        let reserved = wal_len(true);
+        eprintln!("SQLite array update WAL bytes: legacy {legacy}, reserved {reserved}");
+        assert!(
+            legacy >= new.len() as u64 / 2,
+            "legacy WAL had only {legacy} bytes"
+        );
+        assert!(
+            reserved < legacy / 4,
+            "reserved WAL {reserved} vs legacy {legacy}"
         );
     }
 
