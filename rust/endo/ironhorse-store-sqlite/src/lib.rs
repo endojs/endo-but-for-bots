@@ -20,10 +20,9 @@
 //! `designs/daemon-sqlite-shutdown-checkpoint.md`): `journal_mode=WAL`
 //! and `foreign_keys=ON` at open, one connection owned by the worker's
 //! thread, and an explicit [`SqliteHeapStore::close`] that performs the
-//! full last-connection close — after it returns, the `.sqlite` file is
-//! self-contained (the WAL is folded in and the `-wal`/`-shm` sidecars
-//! removed), so file-level snapshot/handoff of a suspended worker's
-//! heap is single-file-safe.
+//! full last-connection close. After a successful fold the WAL is removed
+//! and the `.sqlite` file is self-contained for file-level snapshot and
+//! handoff. The worker keeps its WAL index in memory.
 //!
 //! The crate lives daemon-side (under `rust/endo/`, in the root
 //! workspace) and NOT in the `rust/engine` workspace, which stays
@@ -301,7 +300,24 @@ impl SqliteHeapStore {
                 "open a read-only sqlite database (open locks it for writing)",
             ));
         }
-        // Foreign-database gate before anything else touches the file.
+
+        // req: IH-RECOVERY-OPEN-1
+        // Set the connection-local mode before the first read. When SQLite
+        // opens a WAL in EXCLUSIVE mode, it takes the database lock and
+        // keeps the WAL index in memory instead of creating a -shm file.
+        // Even an application_id read in normal mode opens the WAL index.
+        conn.busy_timeout(std::time::Duration::from_millis(5000))
+            .map_err(sql_err)?;
+        let lock_mode: String = conn
+            .query_row("PRAGMA locking_mode=EXCLUSIVE", [], |r| r.get(0))
+            .map_err(sql_err)?;
+        if !lock_mode.eq_ignore_ascii_case("exclusive") {
+            return Err(StoreError::Io(format!(
+                "sqlite: locking_mode=EXCLUSIVE refused (got {lock_mode})"
+            )));
+        }
+
+        // Check the file identity before changing its journal mode or schema.
         let app_id: i32 = conn
             .query_row("PRAGMA application_id", [], |r| r.get(0))
             .map_err(sql_err)?;
@@ -331,31 +347,8 @@ impl SqliteHeapStore {
             )));
         }
 
-        // WAL + foreign keys per the daemon defaults
-        // (daemon-endo-rust-sqlite), plus the busy wait and the pinned
-        // autocheckpoint threshold those designs specify. The
-        // journal-mode pragma reports the resulting mode; anything but
-        // `wal` (or `memory`, for the in-memory tests) means the
-        // documented WAL discipline is not actually in force, and the
-        // silent fallback the review flagged must fail closed instead.
-        conn.busy_timeout(std::time::Duration::from_millis(5000))
-            .map_err(sql_err)?;
-        // Enforce the documented single-writer-per-path model instead
-        // of assuming it (the collaborator review's finding): under
-        // EXCLUSIVE locking a connection never releases a lock it has
-        // taken, and open takes the database's exclusive lock below, so
-        // a stray second opener fails closed with SQLITE_BUSY at its
-        // first query (our application_id gate) rather than silently
-        // racing. In-memory databases report "exclusive" trivially
-        // (nothing shares them).
-        let lock_mode: String = conn
-            .query_row("PRAGMA locking_mode=EXCLUSIVE", [], |r| r.get(0))
-            .map_err(sql_err)?;
-        if !lock_mode.eq_ignore_ascii_case("exclusive") {
-            return Err(StoreError::Io(format!(
-                "sqlite: locking_mode=EXCLUSIVE refused (got {lock_mode})"
-            )));
-        }
+        // Require WAL per the daemon defaults (daemon-endo-rust-sqlite),
+        // checking SQLite's reported mode to catch silent fallback.
         let mode: String = conn
             .query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))
             .map_err(sql_err)?;
@@ -368,16 +361,9 @@ impl SqliteHeapStore {
                 "sqlite: journal_mode=WAL refused (got {mode})"
             )));
         }
-        // Take that lock now, explicitly. SQLite acquires it at the
-        // connection's first write transaction (the application_id read
-        // above ran before EXCLUSIVE was set), and opening a current
-        // store writes nothing: its edge index is trusted below, not
-        // rebuilt. An empty IMMEDIATE transaction takes the lock without
-        // writing a page, and EXCLUSIVE keeps it until close. The
-        // per-open edge rebuild used to take it as a side effect; with
-        // neither, a second connection could open, read, and write a
-        // store this one had just opened. (A read-only database, where
-        // this takes no lock, was refused at the top.)
+        // Ensure the writer lock is held even if no work above acquired it.
+        // An empty IMMEDIATE transaction takes it without writing a page,
+        // and EXCLUSIVE keeps it until close.
         conn.execute_batch("BEGIN IMMEDIATE; COMMIT;")
             .map_err(sql_err)?;
         conn.execute_batch("PRAGMA wal_autocheckpoint = 1000")
@@ -552,17 +538,13 @@ impl SqliteHeapStore {
     }
 
     /// The full last-connection close of the shutdown-checkpoint
-    /// contract: checkpoints the WAL into the main file and removes the
-    /// sidecars, leaving a self-contained single file safe to copy or
-    /// hand off. Consume-on-close mirrors the daemon's "no database
-    /// request after close" invariant.
+    /// contract. A successful fold checkpoints the WAL into the main file
+    /// and removes the WAL, leaving a self-contained file safe to copy or
+    /// hand off. A shared-memory index from a previous writer may remain.
     ///
-    /// The single-file invariant holds only once this returns `Ok`: a
-    /// dropped (not closed) store runs `Connection`'s `Drop`, which
-    /// swallows any checkpoint error, and may leave live `-wal`/`-shm`
-    /// sidecars beside the file. Committed epochs are still durable
-    /// either way (WAL + `synchronous=FULL`); only the
-    /// one-self-contained-file property needs the explicit close.
+    /// SQLite can leave a WAL after a failed fold even if close returns
+    /// `Ok`. Callers that copy the main file must check that the WAL is
+    /// gone. Committed epochs are durable in the WAL under `synchronous=FULL`.
     pub fn close(self) -> Result<(), StoreError> {
         self.conn.close().map_err(|(_conn, e)| sql_err(e))
     }
