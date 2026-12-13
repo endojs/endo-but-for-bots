@@ -65,3 +65,47 @@ Preserve the raw observations for diagnosis if the checker rejects a completed r
 Require the full quiet interval but do not impose a speed threshold.
 These counts cannot establish physical device traffic, production write rates or
 the cause of idle writes elsewhere in a service.
+
+## Daemon and hub activity
+
+For [IH-RECOVERY-IDLE-1](../nodes/worker-checkpoint-recovery.md), use a separate
+guest with the same state volume controls and measurement barriers.
+Run this checkout's real daemon, hub, filesystem store, both boot bundles and
+ordinary release worker in incremental mode.
+Publish a caller vat backed by a counter in a second vat.
+Set the counter to one and make both checkpoints durable before measuring.
+Disable automatic sleep and periodic snapshots to control the transitions.
+Keep setup, restart and final verification outside the measured windows.
+
+Measure each of the following separately in order.
+
+1. A no-operation control with both workers asleep.
+2. A 25-second interval with both workers asleep and no requests.
+3. Five calls to the daemon's worker inspection used for supervisor status.
+   Require the same two sleeping workers and unchanged journal positions and tokens.
+4. One call through the guest to read the counter.
+   Require both workers to start and the call to return one.
+5. A 25-second interval with both workers resident and no requests.
+6. Five sequential calls through the resident guest to read the counter.
+   Require five answers of one and zero new worker starts.
+7. Explicitly put both workers to sleep and observe the dirty checkpoints.
+   Require the same two heap references, advanced tokens and input cuts, no pending
+   intent and empty remaining journals.
+   Restart and verify that the published caller still returns one.
+
+Record raw guest disk counters, elapsed time and the number of workers awake before
+and after each window.
+Count starts, deliveries and snapshot requests using the supervisor's engine
+instrumentation.
+Also count completed store writes and UTF-8 bytes submitted for the hub, worker
+journals, worker metadata and all other store files.
+A quiet observation requires no starts, deliveries or snapshots.
+Record any storage traffic even in the absence of these operations.
+Use the guest reads as positive controls for deliveries, hub writes and journal appends.
+Keep the per-window observations even if a comparison fails.
+Never equate payload bytes with filesystem writes.
+
+These cases measure the local daemon and its inspection API.
+They exclude the supervisor socket, deployment watcher, application services and
+unrelated processes.
+A host inspection and an application-level idle probe need not follow the same path.
