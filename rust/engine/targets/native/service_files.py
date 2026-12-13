@@ -178,6 +178,12 @@ def measure_files(observations, files):
     require(set(state.values()) == {"freed"}, "missing WAL removal")
     ids = {row["workerId"] for row in first["status"]["workers"]}
     databases = verify_databases(files, ids, totals)
+    published = {row["workerId"]: row["bytes"] for row in files["databases"]}
+    for edge in ("before", "after"):
+        for worker in observations[-1][edge]["status"]["workers"]:
+            if "heapBytes" in worker:
+                require(worker["heapBytes"] == published[worker["workerId"]],
+                        "sampled heap size differs from closed file")
     device = files["device"]
     differences = []
     for row, counts in zip(windows, pages):

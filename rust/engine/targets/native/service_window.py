@@ -52,13 +52,17 @@ def workers_by_id(status):
             raise ValueError("invalid worker status")
         if "timings" in row:
             timing_delta(None, row["timings"], key)
+        if "heapBytes" in row:
+            size = row["heapBytes"]
+            if (not isinstance(size, str) or not re.fullmatch(r"[1-9][0-9]*", size)
+                    or row["awake"] or row.get("pending") is not False or "timings" not in row):
+                raise ValueError(f"{key}: invalid heapBytes")
         rows[key] = row
     return rows
 
 
-def classify_workers(start, end, engine):
+def classify_workers(before, after, engine):
     """Only stable, reconciled endpoints can support a settled classification."""
-    before, after = workers_by_id(start), workers_by_id(end)
     if before.keys() != after.keys():
         return "roster-changed", {}
     if not before or any("timings" not in row or "pending" not in row
@@ -115,6 +119,36 @@ def classify_workers(start, end, engine):
     return "mixed", changes
 
 
+def size_linked_timings(old, new, counts):
+    """Link timings to stable endpoint sizes when the lifecycle is unambiguous."""
+    restored, slept = counts["restore"], counts["sleep"]
+    if (counts["coldStart"] or counts["init"] or restored > 1 or slept > 1
+            or (restored and old["awake"]) or (counts["replay"] and not restored)):
+        return {}
+    running = old["awake"] or bool(restored)
+    if (not running or new["awake"] != (running and not slept)
+            or counts["sleepSnapshot"] > slept):
+        return {}
+
+    def milliseconds(phase):
+        return new["timings"][phase]["milliseconds"] - old["timings"][phase]["milliseconds"]
+
+    timings = {}
+    if restored and "heapBytes" in old:
+        timings["restore"] = {
+            "heapBytes": old["heapBytes"], "milliseconds": milliseconds("restore"),
+            "replay": {"count": counts["replay"], "milliseconds": milliseconds("replay")},
+        }
+    if slept and "heapBytes" in new and not counts["checkpoint"]:
+        sleep_ms = milliseconds("sleep")
+        snapshot_ms = milliseconds("sleepSnapshot")
+        if snapshot_ms <= sleep_ms:
+            timings["sleep"] = {"heapBytes": new["heapBytes"], "milliseconds": sleep_ms}
+            if counts["sleepSnapshot"]:
+                timings["sleep"]["sleepSnapshot"] = {"milliseconds": snapshot_ms}
+    return timings
+
+
 def compare_window(window):
     """Recompute counts from the two raw service observations, in device order."""
     duration = window["durationMs"]
@@ -140,13 +174,24 @@ def _compare_counters(first, last, duration):
     start, end = first["status"], last["status"]
     timing_delta(None, start["timings"], "engine", ENGINE)
     engine = timing_delta(start["timings"], end["timings"], "engine", ENGINE)
-    activity, changes = classify_workers(start, end, engine)
-    return {
+    before, after = workers_by_id(start), workers_by_id(end)
+    activity, changes = classify_workers(before, after, engine)
+    result = {
         "activity": activity, "elapsedNs": str(elapsed), "revision": identity["revision"],
         "attempts": engine, "workerChanges": changes,
         "serviceWriteBytes": writes,
         "volume": {"device": identity["device"], "writtenBytes": str(sectors * SECTOR_BYTES)},
     }
+
+    if activity not in ("unsettled", "aggregate-only", "roster-changed"):
+        heap_timings = {}
+        for key, change in changes.items():
+            timings = size_linked_timings(before[key], after[key], change["attempts"])
+            if timings:
+                heap_timings[key] = timings
+        if heap_timings:
+            result["workerHeapTimings"] = heap_timings
+    return result
 
 
 def compare_series(windows, *, tracing=False):

@@ -1,5 +1,8 @@
 // @ts-check
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 
 import parsers from './sample-ironhorse-service.mjs';
@@ -12,6 +15,7 @@ const {
   parseProcess,
   parseServiceBytes,
   projectStatus,
+  readStatusWithHeapBytes,
 } = parsers;
 
 test('keeps all cgroup devices and exact write counters', () => {
@@ -122,4 +126,228 @@ test('retains only selected status values and distinguishes absent pending from 
     () => projectStatus({ workers: [], timings: {} }),
     /engine counters/,
   );
+});
+
+const metric = { count: 1, milliseconds: 3.5 };
+const timings = { delivery: metric, snapshot: metric, wake: metric };
+const worker = {
+  workerId: 'worker',
+  awake: false,
+  journalLength: 5,
+  pending: false,
+  timings,
+  snapshot: { ref: 'a'.repeat(64), token: 'private token', cut: 4 },
+  debugLabel: 'private label',
+};
+const largeFile = { size: 9007199254740993n, isFile: () => true };
+
+/** @param {unknown} first @param {unknown} second */
+const statusReader = (first, second) => {
+  const states = [first, second];
+  return async () => {
+    assert.ok(states.length > 0, 'only two status requests');
+    return states.shift();
+  };
+};
+
+test('brackets all heap stats with two status queries and projects exact lengths', async () => {
+  const other = {
+    ...worker,
+    workerId: 'other',
+    snapshot: { ...worker.snapshot, ref: 'b'.repeat(64) },
+  };
+  const active = { ...worker, workerId: 'active', awake: true };
+  const before = { workers: [worker, other, active], timings };
+  const after = {
+    workers: [{ ...active, journalLength: 6 }, other, worker],
+    timings,
+  };
+  for (const endpoint of /** @type {const} */ (['before', 'after'])) {
+    /** @type {string[]} */
+    const events = [];
+    const read = statusReader(before, after);
+    const status = await readStatusWithHeapBytes(
+      '/state directory',
+      endpoint,
+      () => {
+        events.push('status');
+        return read();
+      },
+      async path => {
+        events.push('lstat');
+        const base = '/state directory/heaps/snapshots/';
+        assert.ok(
+          [worker, other].some(({ snapshot: { ref } }) =>
+            ['', '-wal', '-shm', '-journal'].some(
+              suffix => path === `${base}${ref}.sqlite${suffix}`,
+            ),
+          ),
+        );
+        return path.endsWith('.sqlite') ? largeFile : undefined;
+      },
+    );
+    assert.deepEqual(events, ['status', ...Array(8).fill('lstat'), 'status']);
+    assert.deepEqual(
+      status,
+      projectStatus(
+        endpoint === 'before' ? after : before,
+        new Map([
+          ['worker', '9007199254740993'],
+          ['other', '9007199254740993'],
+        ]),
+      ),
+    );
+    const json = JSON.stringify(status);
+    for (const secret of [
+      worker.snapshot.ref,
+      other.snapshot.ref,
+      worker.snapshot.token,
+      worker.debugLabel,
+    ]) {
+      assert.ok(!json.includes(secret));
+    }
+  }
+});
+
+test('heap size is absent when status lacks eligible snapshot evidence', async () => {
+  for (const uncertain of [
+    { awake: true },
+    { pending: undefined },
+    { pending: true },
+    { pendingSnapshot: {} },
+    { timings: undefined },
+    { snapshot: null },
+    { snapshot: { ref: '../unexpected' } },
+    { snapshot: { ref: 'A'.repeat(64) } },
+    {
+      snapshot: {
+        ref: `${'a'.repeat(64)}
+`,
+      },
+    },
+    { snapshot: { ref: worker.snapshot.ref, cut: -1 } },
+  ]) {
+    const value = { workers: [{ ...worker, ...uncertain }], timings };
+    let calls = 0;
+    assert.deepEqual(
+      await readStatusWithHeapBytes(
+        '/state',
+        'before',
+        statusReader(value, value),
+        async () => {
+          calls += 1;
+          return undefined;
+        },
+      ),
+      projectStatus(value),
+    );
+    assert.equal(calls, 0);
+  }
+});
+
+test('reads only the length of a regular snapshot without sidecars', async t => {
+  const state = await mkdtemp(join(tmpdir(), 'sample-ironhorse-service-'));
+  t.after(() => rm(state, { recursive: true, force: true }));
+  const snapshots = join(state, 'heaps', 'snapshots');
+  await mkdir(snapshots, { recursive: true });
+  const path = join(snapshots, `${worker.snapshot.ref}.sqlite`);
+  const value = { workers: [worker], timings };
+  const observe = () =>
+    readStatusWithHeapBytes(state, 'after', statusReader(value, value));
+  assert.deepEqual(await observe(), projectStatus(value));
+
+  const target = join(state, 'other-file');
+  await writeFile(target, 'payload');
+  await symlink(target, path);
+  assert.deepEqual(await observe(), projectStatus(value));
+
+  await rm(path);
+  await writeFile(path, 'payload');
+  assert.equal((await observe()).workers[0].heapBytes, '7');
+
+  await symlink(join(state, 'missing'), `${path}-wal`);
+  assert.deepEqual(await observe(), projectStatus(value));
+});
+
+test('heap size is omitted for missing, inaccessible or unclosed files', async () => {
+  const value = { workers: [worker], timings };
+  for (const inspect of [
+    async () => undefined,
+    async () => ({ ...largeFile, size: 0n }),
+    async () => ({ ...largeFile, isFile: () => false }),
+    async () => {
+      throw Error('private file path');
+    },
+    ...['-wal', '-shm', '-journal'].map(
+      suffix => async (/** @type {string} */ path) =>
+        path.endsWith('.sqlite') || path.endsWith(suffix)
+          ? largeFile
+          : undefined,
+    ),
+    async (/** @type {string} */ path) => {
+      if (path.endsWith('.sqlite-wal')) throw Error('private sidecar path');
+      return path.endsWith('.sqlite') ? largeFile : undefined;
+    },
+  ]) {
+    assert.deepEqual(
+      await readStatusWithHeapBytes(
+        '/state',
+        'after',
+        statusReader(value, value),
+        inspect,
+      ),
+      projectStatus(value),
+    );
+  }
+});
+
+test('worker activity and replacement across heap stats omit size', async () => {
+  const before = { workers: [worker], timings };
+  for (const workers of [
+    [],
+    [worker, worker],
+    [{ ...worker, workerId: 'replacement' }],
+    [{ ...worker, awake: true }],
+    [{ ...worker, pending: true }],
+    [{ ...worker, pendingSnapshot: {} }],
+    [{ ...worker, journalLength: 6 }],
+    [{ ...worker, timings: { ...timings, wake: { ...metric, count: 2 } } }],
+    [{ ...worker, snapshot: { ...worker.snapshot, ref: 'b'.repeat(64) } }],
+    [{ ...worker, snapshot: { ...worker.snapshot, token: 'next token' } }],
+    [{ ...worker, snapshot: { ...worker.snapshot, cut: 5 } }],
+  ]) {
+    const after = { workers, timings };
+    assert.deepEqual(
+      await readStatusWithHeapBytes(
+        '/state',
+        'before',
+        statusReader(before, after),
+        async path => (path.endsWith('.sqlite') ? largeFile : undefined),
+      ),
+      projectStatus(after),
+    );
+  }
+});
+
+test('a failed optional status query preserves the endpoint status', async () => {
+  const value = { workers: [worker], timings };
+  for (const endpoint of /** @type {const} */ (['before', 'after'])) {
+    let index = 0;
+    assert.deepEqual(
+      await readStatusWithHeapBytes(
+        '/state',
+        endpoint,
+        async () => {
+          index += 1;
+          if (index === (endpoint === 'before' ? 1 : 2)) {
+            throw Error('private status error');
+          }
+          return value;
+        },
+        async path => (path.endsWith('.sqlite') ? largeFile : undefined),
+      ),
+      projectStatus(value),
+    );
+    assert.equal(index, 2);
+  }
 });

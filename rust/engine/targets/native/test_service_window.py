@@ -80,6 +80,108 @@ class ServiceWindowTest(unittest.TestCase):
         self.workers[1]["timings"]["replay"]["count"] = 1
         self.assertEqual(self.activity(), "starts")
 
+    def test_heap_timings_for_restore_and_sleep_in_one_window(self):
+        old = self.before["status"]["workers"][1]
+        new = self.workers[1]
+        old["heapBytes"] = str(2**60 + 1)
+        new["heapBytes"] = str(2**60 + 2)
+        old["timings"]["restore"] = {"count": 3, "milliseconds": 13.5}
+        new["timings"].update(
+            restore={"count": 4, "milliseconds": 16.25},
+            replay={"count": 2, "milliseconds": 1.5},
+            sleep={"count": 1, "milliseconds": 12},
+            sleepSnapshot={"count": 1, "milliseconds": 9},
+        )
+        self.before["status"]["timings"]["wake"]["count"] = 3
+        self.engine["wake"]["count"] = 4
+        self.engine["delivery"]["count"] = 3
+        self.engine["snapshot"]["count"] = 1
+        self.first["timings"]["live"]["count"] = 1
+        result = compare_window(self.window)
+        self.assertEqual(result["activity"], "mixed")
+        self.assertEqual(result["workerHeapTimings"], {
+            new["workerId"]: {
+                "restore": {"heapBytes": old["heapBytes"], "milliseconds": 2.75,
+                            "replay": {"count": 2, "milliseconds": 1.5}},
+                "sleep": {"heapBytes": new["heapBytes"], "milliseconds": 12,
+                          "sleepSnapshot": {"milliseconds": 9}},
+            },
+        })
+        self.assertEqual(result["volume"], {"device": "8:2", "writtenBytes": "1536"})
+
+    def test_heap_timings_for_single_restore_or_clean_sleep(self):
+        old = self.before["status"]["workers"][1]
+        new = self.workers[1]
+        old["heapBytes"] = "100"
+        new["awake"] = True
+        new["timings"]["restore"] = {"count": 1, "milliseconds": 7}
+        self.engine["wake"]["count"] = 1
+        self.first.update(awake=False, heapBytes="200")
+        self.first["timings"]["sleep"] = {"count": 1, "milliseconds": 2}
+        self.assertEqual(compare_window(self.window)["workerHeapTimings"], {
+            new["workerId"]: {"restore": {"heapBytes": "100", "milliseconds": 7,
+                                          "replay": {"count": 0, "milliseconds": 0}}},
+            self.first["workerId"]: {"sleep": {"heapBytes": "200", "milliseconds": 2}},
+        })
+
+    def test_heap_bytes_requires_stable_sleeping_worker_with_timings(self):
+        for value in (0, 12, False, None, "", "0", "01", "-1", "+1", " 1", "1.0", "١"):
+            row = self.workers[1]
+            row["heapBytes"] = value
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "heapBytes"):
+                compare_window(self.window)
+        self.workers[1]["heapBytes"] = "1024"
+        for key, value in (("awake", True), ("pending", True), ("pending", None), ("timings", None)):
+            window = deepcopy(self.window)
+            row = window["after"]["status"]["workers"][1]
+            if value is None:
+                del row[key]
+            else:
+                row[key] = value
+            with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, "heapBytes"):
+                compare_window(window)
+        self.assertNotIn("workerHeapTimings", compare_window(self.window))
+
+    def test_ambiguous_or_unreconciled_restore_has_no_heap_timings(self):
+        old = self.before["status"]["workers"][1]
+        old["heapBytes"] = "100"
+        cases = [
+            (True, {"restore": 2}, {"wake": 2}),
+            (True, {"coldStart": 1, "restore": 1}, {"wake": 2}),
+            (True, {"restore": 1, "init": 1}, {"wake": 1, "delivery": 1}),
+            (True, {"restore": 1, "sleep": 1}, {"wake": 1}),
+            (False, {"restore": 1}, {"wake": 1}),
+            (False, {"restore": 1, "sleep": 2}, {"wake": 1}),
+            (True, {"restore": 1}, {"wake": 2}),
+        ]
+        for awake, attempts, engine in cases:
+            window = deepcopy(self.window)
+            status = window["after"]["status"]
+            worker = status["workers"][1]
+            worker["awake"] = awake
+            for phase, count in attempts.items():
+                worker["timings"][phase]["count"] = count
+            for phase, count in engine.items():
+                status["timings"][phase]["count"] = count
+            with self.subTest(awake=awake, attempts=attempts, engine=engine):
+                self.assertNotIn("workerHeapTimings", compare_window(window))
+
+    def test_sleep_heap_timing_skips_overlapping_snapshot_attribution(self):
+        self.first.update(awake=False, heapBytes="100")
+        self.first["timings"].update(
+            sleep={"count": 1, "milliseconds": 7},
+            sleepSnapshot={"count": 1, "milliseconds": 8},
+        )
+        self.engine["snapshot"]["count"] = 1
+        self.assertEqual(self.activity(), "sleep-snapshot")
+        self.assertNotIn("workerHeapTimings", compare_window(self.window))
+        self.first["timings"]["sleepSnapshot"]["milliseconds"] = 6
+        self.assertIn("workerHeapTimings", compare_window(self.window))
+        self.first["timings"]["checkpoint"]["count"] = 1
+        self.engine["snapshot"]["count"] = 2
+        self.assertEqual(self.activity(), "mixed")
+        self.assertNotIn("workerHeapTimings", compare_window(self.window))
+
     def test_reject_unexplained_changes_during_starts_and_sleep(self):
         self.first["timings"]["sleepSnapshot"]["count"] = 1
         self.first["timings"]["restore"]["count"] = 1
@@ -188,12 +290,21 @@ class ServiceWindowTest(unittest.TestCase):
         for sample in (windows[2]["after"], windows[3]["before"], windows[3]["after"]):
             sample["status"]["timings"]["snapshot"]["count"] = 1
             worker = sample["status"]["workers"][0]
-            worker["awake"] = False
+            worker.update(awake=False, heapBytes="1024")
             worker["timings"]["sleepSnapshot"]["count"] = 1
             worker["timings"]["sleep"]["count"] = 1
-        self.assertTrue(compare_series(windows)["comparisonAvailable"])
+        result = compare_series(windows)
+        self.assertTrue(result["comparisonAvailable"])
+        self.assertEqual(result["windows"][2]["workerHeapTimings"], {
+            worker["workerId"]: {"sleep": {"heapBytes": "1024", "milliseconds": 0,
+                                           "sleepSnapshot": {"milliseconds": 0}}},
+        })
+        for gap in result["gaps"]:
+            self.assertNotIn("workerHeapTimings", gap)
         for sample in (windows[1]["before"], windows[3]["after"]):
-            sample["status"]["workers"][0]["pending"] = True
+            worker = sample["status"]["workers"][0]
+            worker["pending"] = True
+            worker.pop("heapBytes", None)
         self.assertFalse(compare_series(windows)["comparisonAvailable"])
 
     def test_recorded_service_series(self):

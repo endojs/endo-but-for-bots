@@ -206,6 +206,13 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   One roughly 68 MiB session accounted for 163 of 234 observed wake attempts
   among session workers present throughout, excluding pairs across revision changes.
   The sampled daemon totals do not establish per-session latency.
+- [x] Pair [restore and sleep times with file lengths](targets/native/device-writes.md#heap-size-and-elapsed-time)
+  for a single worker in a Linux guest.
+  The new request arrived during replay after restore and was delivered once.
+  Four other workers stayed asleep through the measurement.
+- [ ] Measure restore and sleep by published heap size on the target service.
+  Separate journal replay from restore and distinguish clean sleep from sleep
+  with a final snapshot.
 - [ ] Compare target-service writes during confirmed quiet intervals and during
   sleep with a final snapshot, using the same devices and daemon generation.
   Identify which files account for the writes before changing storage policy.
