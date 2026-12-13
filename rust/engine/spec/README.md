@@ -1,5 +1,10 @@
 # IronHorse specification graph
 
+Start with the requirement that describes the behavior you want to change.
+Use `impact` to locate the production code, callers, checks and dependent contracts.
+Update the requirement and its examples first, then change the affected code and tests.
+Use `trace` on the affected files to check for other obligations before committing.
+
 From the repository root, install the pinned workflow with Node 22.18 or newer.
 
 ```sh
@@ -20,14 +25,16 @@ For offline setup, extract the pinned distribution and pass the directory contai
 The wrapper checks the revision and workflow tool file hashes again before running CLI commands.
 Use `fetch-upstream` to populate the separate source cache and verify the upstream excerpts.
 
-The Rust target traces retained files and maintained cases through the
+The Rust target combines unit citations with the
 [native ownership map](../targets/native/ownership.json),
-[hardening recipe](../targets/native/recipes/uint8array-harden.json) and
-[primitive recipe](../targets/native/recipes/native-primitives.json).
-The CLI's generated implementation and test counts are separate from the retained paths and
-inherited witnesses shown by text trace.
-The resume node depends on the hardening node, so a work requirement impact includes the
-resume node as a dependant.
+[hardening recipe](../targets/native/recipes/uint8array-harden.json),
+[primitive recipe](../targets/native/recipes/native-primitives.json) and
+[recovery recipe](../targets/native/recipes/worker-recovery.json).
+Text and JSON impact reports include both implementation and test locations.
+Paths under `gen/` are relative to `rust/engine`.
+Other production paths are relative to the repository root.
+An unresolved bundle location means the expected text could not be located uniquely.
+Build the bundles and check the mapping with `worker-check`.
 
 The native target uses the [retained-code decision](decisions/retained-code-qualification.md).
 Graph status reports missing generated units for the engine code retained in its existing crates.
@@ -44,11 +51,18 @@ the ordinary SQLite primitives.
 Its [recipe](../targets/native/recipes/worker-recovery.json) names the Rust worker,
 the JavaScript supervisor, the boot bundle inputs and outputs, and the test witnesses.
 Trace a requirement for file and line references or a file for the applicable requirements.
-Use the native impact command for machine-readable source, test and dependency mappings.
+For example, changing the rule for supervised boot affects the Rust policy, its worker
+caller, the policy vectors and the subprocess check of the durable heap.
+Changing the publication order also requires reviewing Thixotrope's intent write,
+SQLite commit and journal pruning.
+Start with the following queries.
 
 ```sh
 corepack yarn install --immutable
 rust/engine/spec/specgraph doctor
+rust/engine/spec/specgraph impact IH-POLICY-BOOT-1
+rust/engine/spec/specgraph impact IH-RECOVERY-CUT-1 IH-RECOVERY-HEAP-1 --json
+rust/engine/spec/specgraph check checkpoint-policy
 rust/engine/spec/specgraph trace IH-RECOVERY-CUT-1
 rust/engine/spec/specgraph trace rust/thixotrope-ironhorse-worker/src/main.rs
 python3 -B rust/engine/targets/native/workflow.py impact IH-NATIVE-CHECKPOINT-1
@@ -57,12 +71,14 @@ rust/engine/spec/specgraph trace packages/thixotrope/dist-ironhorse/boot.js
 rust/engine/spec/specgraph trace packages/thixotrope/dist-ironhorse/worker-peer.js
 ```
 
-The Rust target's `worker-check` command builds the release worker and both bundles,
-runs the worker tests, checks named native integration results and exercises the transport
-with simulated failures.
+The Rust target's `worker-check` command verifies the checkpoint policy lock and checks,
+builds the release worker and both bundles, runs the worker, buffer and restore tests,
+checks named native integration results and exercises the transport with simulated failures.
 It reports digests of the mapped inputs and artifacts and fails if they change during testing.
 The test requires a native Unix environment with the repository's Node, Yarn, Python and Rust.
-The ordinary `check` command applies to generated units.
+The ordinary `check` currently runs only the isolated checkpoint policy.
+Five nodes still have no generated directory.
+Use the integration checks above for the actual runtime path.
 The text status notes and the `retained` field in `status --json` describe retained coverage.
 They identify mappings and checks to run and make no claim that a test has passed.
 
@@ -80,6 +96,7 @@ Use these requirement IDs with `trace` in execution order.
 | IH-RECOVERY-EFFECT-1 | The worker drains jobs and the hub commits ordered effects. |
 | IH-RECOVERY-CUT-1 | The transport saves the proposed journal position and sequence numbers. |
 | IH-RECOVERY-HEAP-1 | SQLite commits the reserved token with the heap changes. |
+| IH-RECOVERY-INTENT-1 | Reject a mismatched reference or invalid successor before replay. |
 | IH-RECOVERY-REPLAY-1 | The token selects the record and the transport replays its suffix. |
 
 The hub may publish a batch before the next heap checkpoint.

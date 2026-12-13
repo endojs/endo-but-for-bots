@@ -105,6 +105,7 @@ The audit checks every Rust source in the worker's `src/`, both generated bundle
 and unique source and test anchors for every recovery requirement.
 The [worker check](../../spec/README.md#trace-the-crash-recovery-path) additionally builds
 and checks the bundle contents and exercises both sides of an interrupted publication.
-The main native inventory and its historical baseline are unchanged.
+The native inventory now also owns the buffer mutation paths and the worker dependency lock.
+Its historical baseline is unchanged.
 The recovery check records provisional observations under a single-writer crash model.
 Storage-level fault injection remains [open](../../spec/holes/worker-recovery-power-loss.md).

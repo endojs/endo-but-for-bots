@@ -409,14 +409,16 @@ def impact(query, inventory, recipe):
     holes = json.loads(command([str(ENGINE / "spec/specgraph"), "holes", "--all", "--json"]))
     owned = {path: dict(mapping) for path, mapping in inventory["owned_paths"].items()}
     requirements = dict(recipe["requirements"])
-    for req, groups in worker["requirements"].items():
+    links = worker["requirements"] | worker["callers"]
+    for req, groups in links.items():
         gaps = [hole["file"] for hole in holes["holes"]
                 if hole["status"] == "open" and req in hole["about"]]
-        requirements[req] = {"node": worker["node"], "pending": ", ".join(gaps)}
+        node = "checkpoint-policy" if req in worker["callers"] else worker["node"]
+        requirements[req] = {"node": node, "pending": ", ".join(gaps)}
         for path in groups["sources"] | groups.get("bundles", {}):
             entry = owned.setdefault(path, {"owner": "worker integration", "requirements": []})
             entry["requirements"] = [*entry["requirements"], req]
-    cited = {req for req, groups in worker["requirements"].items() if query in groups["checks"]} | {
+    cited = {req for req, groups in links.items() if query in groups["checks"]} | {
         req for req, obligation in requirements.items()
         for mode in MODES for name in obligation.get(mode, [])
         if query in witness_paths(recipe[mode][name])
@@ -470,9 +472,9 @@ def impact(query, inventory, recipe):
                            "paths": sorted(witness_paths(recipe["primitives"][name]))}
                     for name in requirements[req].get("primitives", [])
                 },
-                **({"worker_recovery": worker["requirements"][req],
+                **({"worker_recovery": links[req],
                     "command": "rust/engine/spec/specgraph worker-check"}
-                   if req in worker["requirements"] else {}),
+                   if req in links else {}),
                 "pending_witness": requirements[req]["pending"],
             }
             for req in sorted(affected)
