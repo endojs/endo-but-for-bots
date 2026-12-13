@@ -49,18 +49,20 @@
     "worker-measurements": {
       "links": {
         "IH-RECOVERY-FRAME-1": "45c0b58aa1e7b1f7d082826b7a93ed19afe2f7e144e48381f6d5b80c528e7d4e",
+        "IH-RECOVERY-HEAP-1": "3af43e81faa993a1d7dbfb93e162397d1441029d4c00b6e99ff0e69d97ac2335",
         "IH-RECOVERY-OBJECTS-1": "c0cc3afb56c2c996210f773c62afbfee5fcdde04d90aa113514552ec754c195e",
         "IH-RECOVERY-WAKE-1": "9b56dcfb0f2d480be5dd97df6cd348c9fae0c82a537cc22a122649313bd54071"
       },
       "review": {
         "by": "coordinator",
-        "reason": "Checked the bundled SES path, the retained-buffer bound through close, and the separate 100,000-object traces against reference validation and delivery collection.",
-        "at": "2026-12-13T05:07:38.253Z"
+        "reason": "Reviewed the boot hardener, lazy wake, object collection and complete wake-sleep workload boundaries. The paired device measurements include restore and filesystem writes, with two quiet controls and no subtraction.",
+        "at": "2026-12-13T06:31:32.556Z"
       }
     },
     "worker-publication": {
       "links": {
         "IH-RECOVERY-BOOT-1": "1b1b0fcac29b42880c083989f46fdac18f9e60e6f19e5a1583d3d6ad9a7d7483",
+        "IH-RECOVERY-COPY-1": "cdc0c5a9dfd7b5f693358c935d0b38eb9303435c478a593bd13d236bb71628d2",
         "IH-RECOVERY-CUT-1": "490dfe4353e2272937f2a951a00f8d7fc724fc3801b18e7efcb8d060dc8149dc",
         "IH-RECOVERY-EFFECT-1": "8f657535bbd022a4b100a5bdb336aea2bc823e1e4c20d3299b831efa6175154a",
         "IH-RECOVERY-FAULT-1": "d8fa8d1e4c42caa6bcf95552c760d3cf59e221e34d313d644a00eadf0bcc4c6f",
@@ -74,8 +76,8 @@
       },
       "review": {
         "by": "coordinator",
-        "reason": "Reviewed first publication, in-place cuts, numbered effects before hub filtering, failed destination appends, WAL resync and deferred reads with independent source review and recovery checks.",
-        "at": "2026-12-13T05:11:40.842Z"
+        "reason": "Compared the older standalone close and supervised token paths with the publication decision. A refused page write reproduced a stale copy despite successful exit. The new host check preserves replay. Independent review confirmed the cut, journal, and WAL handling.",
+        "at": "2026-12-13T06:31:32.285Z"
       }
     },
     "worker-recovery-power-loss": {

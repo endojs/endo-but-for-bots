@@ -79,6 +79,11 @@ Check that first publication for sleep exits once and that clean sleep skips che
 Count file copies and whole-file hash calls on the incremental path, including wake.
 Runtime pinning must prevent a rebuilt worker from silently adopting incompatible state.
 The legacy pinned worker keeps its original immutable snapshot protocol.
+The [host check](../../../rust/engine/spec/registries/worker-storage-fault-vectors.md#older-single-file-snapshots)
+after successful writer exit requires the private WAL to be absent before copying
+the main database.
+If the WAL survives or cannot be inspected, keep the previous snapshot and journal.
+An in-place checkpoint retains both files and can recover from its WAL.
 These checks cover checkpoint recovery, not a new distributed messaging protocol.
 
 ## Measuring the host checkpoint protocols
