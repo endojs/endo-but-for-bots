@@ -91,7 +91,16 @@
         "packages/thixotrope/test/ironhorse/delivery.js": "native first sleep publishes without relaunch and restores the published heap directly",
         "rust/engine/ironhorse-vm/src/interp/tests/buffer_checkpoint.rs": "fn restored_buffer_native_writes_dirty_only_destination_extents(",
         "packages/thixotrope/test/incremental-checkpoint-transport.test.js": "incremental sleep preserves a clean cut-zero snapshot and checkpoints deliveries",
-        "packages/thixotrope/scripts/measure-ironhorse-checkpoints.mjs": "metadataAndJournalWrites === 0 &&"
+        "packages/thixotrope/scripts/measure-ironhorse-checkpoints.mjs": "metadataAndJournalWrites === 0 &&",
+        "rust/engine/targets/native/virtual_power.py": "interrupted = start(initial)",
+        "rust/engine/targets/native/virtual-power-init.sh": "mount -t ext4 ",
+        "rust/engine/targets/native/power_oracle.py": "def verify_initial_checkpoint(",
+        "rust/engine/targets/native/test_virtual_power.py": "class ControllerTest(",
+        "packages/thixotrope/test/ironhorse/virtual-power.mjs": "const firstSeed = action === 'first-seed';",
+        "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c": "static int file_control_probe(",
+        "packages/thixotrope/test/ironhorse/process-daemon.mjs": "boundary('first-rename',",
+        "rust/engine/targets/native/test_power_oracle.py": "class InitialCheckpointOracleTest(",
+        "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/build.py": "artifacts /= args.target"
       }
     },
     "IH-RECOVERY-CUT-1": {
@@ -135,7 +144,8 @@
         "rust/engine/targets/native/virtual-power-init.sh": "mount -t ext4 ",
         "rust/engine/targets/native/power_oracle.py": "def verify_checkpoint(",
         "rust/engine/targets/native/test_power_oracle.py": "class CheckpointOracleTest(",
-        "packages/thixotrope/test/ironhorse/virtual-power.mjs": "const waitForPowerCut ="
+        "packages/thixotrope/test/ironhorse/virtual-power.mjs": "beforeRead.entries.slice(offset)",
+        "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c": "static int sync_for_power_cut("
       }
     },
     "IH-RECOVERY-INTENT-1": {
@@ -187,8 +197,9 @@
         "rust/engine/targets/native/virtual_power.py": "interrupted = start(phase)",
         "rust/engine/targets/native/virtual-power-init.sh": "mount -t ext4 ",
         "rust/engine/targets/native/power_oracle.py": "def verify_checkpoint(",
-        "rust/engine/targets/native/test_power_oracle.py": "class CheckpointOracleTest(",
-        "packages/thixotrope/test/ironhorse/virtual-power.mjs": "const waitForPowerCut ="
+        "rust/engine/targets/native/test_power_oracle.py": "class SqliteCutOracleTest(",
+        "packages/thixotrope/test/ironhorse/virtual-power.mjs": "const waitForPowerCut =",
+        "rust/engine/targets/native/test_virtual_power.py": "def test_missing_or_unrelated_cut("
       }
     },
     "IH-RECOVERY-RESYNC-1": {
