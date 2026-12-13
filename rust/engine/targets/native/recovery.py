@@ -267,7 +267,8 @@ def check():
     transport = subprocess.run(
         [*PACKAGE, "test", "--tap", "test/incremental-checkpoint-transport.test.js",
          "test/durable-worker-crash-loop.test.js", "test/start-notice.test.js", "test/worker-store-journal.test.js",
-         "test/worker-journal-append.test.js", "test/workspaces.test.js"],
+         "test/worker-journal-append.test.js", "test/daemon-journal-recovery.test.js",
+         "test/workspaces.test.js"],
         cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE)
     print(transport.stdout, flush=True)
     transport.check_returncode()
@@ -385,6 +386,7 @@ def verify_transport(output):
         "worker timing rows follow transport lifetime across retirement and restart",
         "incremental sleep preserves a clean cut-zero snapshot and checkpoints deliveries",
         "incremental sleep preserves the checkpoint promoted on wake",
+        "startup resumes healthy journal work despite a newly quarantined worker",
         "incremental cadence advances the cut with the same incarnation",
         "closing the transport leaves the journal for in-flight output it dropped",
         "the first snapshot publishes only after success",
