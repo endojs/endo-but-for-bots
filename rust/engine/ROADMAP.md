@@ -123,6 +123,12 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   The interrupted guest replayed two inputs and the released control replayed none.
   Both returned one on two subsequent boots.
   Trace `IH-RECOVERY-RESYNC-1` for the worker and the saved kernel traces.
+- [x] Verify a [partial page after journal trimming](targets/native/virtual-power.md#partial-main-page-after-trimming)
+  before SQLite opens the remounted database.
+  The test forced a 1,024-byte prefix of page 880 to storage and kept the committed WAL.
+  The fresh guest read the old suffix and new prefix, then recovered the promoted token.
+  Both restarts returned one with zero inputs replayed.
+  Trace `IH-RECOVERY-FOLD-1` for the consumer, worker and saved evidence.
 - [ ] Qualify the [remaining storage cuts](spec/holes/worker-recovery-power-loss.md),
   including physical power loss on the target storage stack.
 - [x] Compare [guest disk writes](targets/native/device-writes.md) in idle intervals,

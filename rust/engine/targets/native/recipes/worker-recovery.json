@@ -1031,12 +1031,37 @@
       },
       "checks": {
         "packages/thixotrope/test/ironhorse/process-daemon.mjs": "const journalBeforeTrim = publishedFold",
-        "packages/thixotrope/test/ironhorse/virtual-power.mjs": "beforeTrim = inspectJournal(",
-        "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c": "static int file_control_probe(",
-        "rust/engine/targets/native/virtual_power.py": "interrupted = start(PUBLISHED_FOLD)",
-        "rust/engine/targets/native/test_virtual_power.py": "def test_published_fold_requires_its_own_cut(",
-        "rust/engine/targets/native/power_oracle.py": "def verify_published_fold(",
-        "rust/engine/targets/native/test_power_oracle.py": "def test_published_fold_recovers_exact_token_after_trimming("
+        "packages/thixotrope/test/ironhorse/virtual-power.mjs": [
+          "beforeTrim = inspectJournal(",
+          "const partialPageWitness =",
+          "const rawPage ="
+        ],
+        "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c": [
+          "static int file_control_probe(",
+          "static void maybe_stop_on_partial_fold("
+        ],
+        "rust/engine/targets/native/virtual_power.py": [
+          "interrupted = start(PUBLISHED_FOLD)",
+          "observations[\"interrupted\"] = start(PARTIAL_FOLD)"
+        ],
+        "rust/engine/targets/native/test_virtual_power.py": [
+          "def test_published_fold_requires_its_own_cut(",
+          "def test_partial_fold_passes_only_page_geometry_to_remount("
+        ],
+        "rust/engine/targets/native/power_oracle.py": [
+          "def verify_published_fold(",
+          "def verify_partial_fold(",
+          "def verify_prefix_trace(",
+          "def verify_fold("
+        ],
+        "rust/engine/targets/native/test_power_oracle.py": [
+          "def test_published_fold_recovers_exact_token_after_trimming(",
+          "def test_verifies_mixed_page(",
+          "def test_rejects_inconsistent_evidence(",
+          "def test_partial_fold_requires_a_sector_boundary_beyond_the_header("
+        ],
+        "rust/engine/targets/native/test_writeback_evidence.py": "def test_recorded_partial_fold(",
+        "rust/engine/targets/native/evidence/virtual-power-partial-fold.json": "\"suite\": \"partial-fold\""
       }
     },
     "IH-RECOVERY-COPY-1": {

@@ -59,6 +59,7 @@ WAL_CUTS = ("wal-before-sync", "wal-after-sync")
 FIRST_CUTS = {"ordinary": "first-rename", "sqlite": "first-fold"}
 FLUSH_CUTS = ("wal-released", "wal-inflight")
 PUBLISHED_FOLD = "published-fold"
+PARTIAL_FOLD = "published-partial-fold"
 APPEND = "failed-destination-append"
 SHORT_APPENDS = ("effect-no-newline", "effect-partial")
 WRITEBACK_ACTIONS = {
@@ -226,8 +227,8 @@ def tell_guest(process, command, tag):
     process.stdin.flush()
 
 
-def boot(args, system, disk, action, report):
-    cut = action in (*CUTS, *WAL_CUTS, *FLUSH_CUTS, *FIRST_CUTS.values(), PUBLISHED_FOLD,
+def boot(args, system, disk, action, report, *, inspect_page=None):
+    cut = action in (*CUTS, *WAL_CUTS, *FLUSH_CUTS, *FIRST_CUTS.values(), PUBLISHED_FOLD, PARTIAL_FOLD,
                      *PUBLICATION_CUTS,
                      "checkpoint-recovery", APPEND, "effect-recovery-sync",
                      *SHORT_APPENDS, "effect-repair-rename")
@@ -236,6 +237,15 @@ def boot(args, system, disk, action, report):
     params = f"console=ttyAMA0 loglevel=2 root=/dev/vdb rootfstype=ext4 ro init=/init panic=1 -- {action}"
     if action in WRITEBACK_ACTIONS.get(args.suite, ()):
         params += " writeback"
+    if inspect_page is not None:
+        # Pass only geometry from the stopped VFS. The new guest must read
+        # the actual bytes from this disk before starting the daemon.
+        offset, size = inspect_page
+        if (args.suite != "partial-fold" or action != "read"
+                or type(size) is not int or not 512 <= size <= 65536 or size & (size - 1)
+                or type(offset) is not int or offset <= 0 or offset % size or offset + size > (512 << 20)):
+            raise ValueError("invalid remount page request")
+        params += f" partial-page {offset} {size}"
     gate = None
     state_device = "virtio-blk-pci,drive=state,addr=0x1"
     state_drive = ["-drive", f"file={disk},format=raw,if=none,id=state,cache=writeback"]
@@ -478,6 +488,8 @@ def run(args, scratch):
         fixtures.extend([("oracle", HERE / "power_oracle.py"),
                          ("daemon_fixture", app / TEST / "process-daemon.mjs"),
                          ("driver", app / TEST / "virtual-power.mjs")])
+    if args.suite == "partial-fold":
+        fixtures.append(("probe", ROOT / "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c"))
     if args.suite == "publication":
         experiments = HERE / "experiments"
         fixtures.extend([("probe", experiments / "publication-power.c"),
@@ -601,6 +613,29 @@ def run(args, scratch):
 
     def start(action):
         return boot(args, system, disk, action, report)
+
+    if args.suite == "partial-fold":
+        from power_oracle import verify_partial_fold
+
+        disk = scratch / "partial-fold.raw"
+        image(disk, 512)
+        observations = report["observations"] = {}
+        observations["seed"] = start("fold-seed")
+        interrupted = observations["interrupted"] = start(PARTIAL_FOLD)
+        trace = interrupted["cut"].get("sqliteTrace")
+        if not isinstance(trace, list) or not trace or not isinstance(trace[-1], dict):
+            raise ValueError("missing partial fold trace")
+        cut = trace[-1]
+        if cut.get("op") != "cut" or cut.get("boundary") != PARTIAL_FOLD:
+            raise ValueError("wrong partial fold trace")
+        observations["recovered"] = boot(
+            args, system, disk, "read", report, inspect_page=(cut.get("offset"), cut.get("pageSize")))
+        observations["repeated"] = start("read")
+        try:
+            report["checks"] = verify_partial_fold(**observations)
+        except ValueError as error:
+            report["invalid"] = str(error)
+        return report
 
     def seed_effects():
         seed_disk = scratch / "effects.raw"
@@ -744,10 +779,10 @@ def main():
     parser.add_argument("--baseline-workspaces", type=Path,
                         help="original workspaces.js for the service-files control")
     parser.add_argument("--suite",
-                        choices=(*FIRST_CUTS, "flush", "publication", *WRITEBACK_ACTIONS,
+                        choices=(*FIRST_CUTS, "partial-fold", "flush", "publication", *WRITEBACK_ACTIONS,
                                  *MEASUREMENT_DRIVERS, *SERVICE_RUNTIMES),
                         default="ordinary",
-                        help="sqlite, flush and publication require the corresponding VFS probe build")
+                        help="sqlite, partial-fold, flush and publication require the corresponding VFS probe build")
     parser.add_argument("--accel", choices=("hvf", "kvm", "tcg"), required=True)
     parser.add_argument("--timeout", type=int, default=180, help="seconds per guest")
     args = parser.parse_args()

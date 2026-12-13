@@ -4,7 +4,9 @@ import json
 from pathlib import Path
 import unittest
 
-from power_oracle import verify_repair_writeback, verify_short_appends, verify_writeback
+from power_oracle import (
+    verify_partial_fold, verify_repair_writeback, verify_short_appends, verify_writeback,
+)
 
 
 class WritebackEvidenceTest(unittest.TestCase):
@@ -24,6 +26,12 @@ class WritebackEvidenceTest(unittest.TestCase):
                     "oracle", "init", "driver", "daemon_fixture"):
             self.assertRegex(report["sha256"][key], r"^[0-9a-f]{64}$")
         return report
+
+    def test_recorded_partial_fold(self):
+        phase = "published-partial-fold"
+        report = self.check_report("partial-fold", ["fold-seed", phase, "read", "read"], {phase})
+        self.assertRegex(report["sha256"]["probe"], r"^[0-9a-f]{64}$")
+        self.assertEqual(verify_partial_fold(**report["observations"]), report["checks"])
 
     def test_recorded_writeback_survivors(self):
         actions = [

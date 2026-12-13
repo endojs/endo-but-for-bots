@@ -1,7 +1,7 @@
 // @ts-check
 import '@endo/init';
 import { decodeBase64, encodeBase64 } from '@endo/base64';
-import { decodeHex } from '@endo/hex';
+import { decodeHex, encodeHex } from '@endo/hex';
 import { deepStrictEqual, ok, strictEqual } from 'node:assert';
 import { fork } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -34,7 +34,9 @@ import { observeWalFlush } from './flush-witness.mjs';
  * @property {string[]} queueSequences
  */
 
-const [action, statePath, mode] = process.argv.slice(2);
+const [action, statePath, mode, offsetArg, sizeArg] = process.argv.slice(2);
+const partialFold = action === 'published-partial-fold';
+const inspectPage = action === 'read' && mode === 'partial-page';
 const writebackTrial = mode === 'writeback';
 const shortAppend =
   action === 'effect-no-newline' || action === 'effect-partial';
@@ -46,6 +48,7 @@ const sqliteCuts = harden([
   'first-wal-before-sync',
   'first-wal-after-sync',
   'published-fold',
+  'published-partial-fold',
   'wal-before-sync',
   'wal-after-sync',
   'wal-inflight',
@@ -63,11 +66,12 @@ ok(
   statePath &&
     (mode === undefined
       ? !shortAppend
-      : writebackTrial &&
-        (failedAppend ||
-          action === 'effect-repair-rename' ||
-          action === 'first-rename' ||
-          action === 'read')) &&
+      : inspectPage ||
+        (writebackTrial &&
+          (failedAppend ||
+            action === 'effect-repair-rename' ||
+            action === 'first-rename' ||
+            action === 'read'))) &&
     (failedAppend ||
       checkpointCuts.includes(action) ||
       [
@@ -82,7 +86,7 @@ ok(
         'effect-recovery-sync',
         'effect-repair-rename',
       ].includes(action)),
-  'Usage: node virtual-power.mjs <action> <statePath> [writeback]',
+  'Usage: node virtual-power.mjs <action> <statePath> [writeback | partial-page offset size]',
 );
 const effect = action.startsWith('effect-') || failedAppend;
 const firstSeed = action === 'first-seed';
@@ -262,12 +266,99 @@ const emit = (event, details, state = inspectState()) => {
   writeSync(1, `IH-POWER ${JSON.stringify(record)}\n`);
 };
 
+// Inspect the closed fixture without attaching SQLite. The recovery boot
+// receives only the offset and size, never the expected contents.
+const publishedHeap = () => {
+  const ref = readWorker(readFixtureConfig().ownerId).meta.snapshot?.ref;
+  ok(typeof ref === 'string' && /^[0-9a-f]{64}$/.test(ref));
+  return join(statePath, 'heaps', 'snapshots', `${ref}.sqlite`);
+};
+
+/** @param {Uint8Array} data */
+const digest = data => createHash('sha256').update(data).digest('hex');
+
+/**
+ * @param {number} offset
+ * @param {number} pageSize
+ */
+const rawPage = (offset, pageSize) => {
+  const heap = publishedHeap();
+  ok(Number.isInteger(pageSize) && pageSize >= 512 && pageSize <= 65_536);
+  ok(Number.isInteger(offset) && offset > 0 && offset % pageSize === 0);
+  const page = readFileSync(heap).subarray(offset, offset + pageSize);
+  strictEqual(page.length, pageSize);
+  const wal = readFileSync(`${heap}-wal`);
+  return {
+    page,
+    wal,
+    summary: {
+      heap,
+      offset,
+      pageSize,
+      mainSha256: digest(page),
+      walSha256: digest(wal),
+    },
+  };
+};
+
+const predecessor = partialFold ? readFileSync(publishedHeap()) : undefined;
+
+/**
+ * Identify the final version of the selected page through the synced commit.
+ * @param {{offset: number, pageSize: number, length: number, frameOffset: number, databasePages: number}} cut
+ */
+const partialPageWitness = cut => {
+  ok(predecessor);
+  const { offset, pageSize, length: split, frameOffset: commit } = cut;
+  const { page, wal, summary } = rawPage(offset, pageSize);
+  const old = predecessor.subarray(offset, offset + pageSize);
+  strictEqual(old.length, pageSize);
+  ok(
+    Number.isInteger(split) &&
+      split > 0 &&
+      split < pageSize &&
+      split % 512 === 0,
+  );
+  const header = 32;
+  const stride = 24 + pageSize;
+  strictEqual(wal.readUInt32BE(8), pageSize);
+  ok(
+    commit >= header &&
+      (commit - header) % stride === 0 &&
+      commit + stride <= wal.length,
+  );
+  strictEqual(wal.readUInt32BE(commit + 4), cut.databasePages);
+  const salts = wal.subarray(16, 24);
+  const frames = [];
+  let frameOffset = 0;
+  for (let at = header; at <= commit; at += stride) {
+    deepStrictEqual(wal.subarray(at + 8, at + 16), salts);
+    const number = wal.readUInt32BE(at);
+    frames.push(number);
+    if (number === offset / pageSize + 1) frameOffset = at;
+  }
+  ok(frameOffset >= header, 'Missing owner page in committed WAL');
+  const target = wal.subarray(frameOffset + 24, frameOffset + stride);
+  deepStrictEqual(page.subarray(0, split), target.subarray(0, split));
+  deepStrictEqual(page.subarray(split), old.subarray(split));
+  ok(!page.equals(target) && !page.equals(old), 'Expected a mixed page');
+  return {
+    ...summary,
+    oldHex: encodeHex(old),
+    targetHex: encodeHex(target),
+    frameOffset,
+    frames,
+  };
+};
+
 const beforeRead =
   action === 'read' ? readWorker(readFixtureConfig().ownerId) : undefined;
 if (!seed) {
   emit(
     'before',
-    undefined,
+    inspectPage
+      ? { partialPage: rawPage(Number(offsetArg), Number(sizeArg)).summary }
+      : undefined,
     inspectState({ digestHeaps: writebackTrial && action === 'read' }),
   );
 }
@@ -368,7 +459,7 @@ const waitForPowerCut = async phase => {
   } = await receive('boundary');
   strictEqual(observedPhase, phase);
   let beforeTrim;
-  if (phase === 'published-fold') {
+  if (phase === 'published-fold' || partialFold) {
     ok(journalBeforeTrim instanceof Uint8Array, 'Missing journal before trim');
     beforeTrim = inspectJournal(readJournal(journalBeforeTrim));
   }
@@ -425,6 +516,9 @@ const waitForPowerCut = async phase => {
       sqliteTrace,
       ownerStart,
       beforeTrim,
+      partialPage: partialFold
+        ? partialPageWitness(sqliteTrace.at(-1))
+        : undefined,
       repair,
       nativeSync,
       writeback: observed?.writeback,

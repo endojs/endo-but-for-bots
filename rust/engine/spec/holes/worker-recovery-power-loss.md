@@ -112,11 +112,17 @@ Both second remounts retained the exact replacement bytes before daemon startup.
 With the immediate trials this covers recovery from both allowed rename outcomes
 on this guest.
 
+The [partial fold](../../targets/native/virtual-power.md#partial-main-page-after-trimming)
+forced a prefix of a non-header page to storage while leaving the committed WAL intact.
+The recovery guest read the exact mixed page on remount before opening SQLite.
+The published successor resumed with no replay on two successive boots.
+
 ## Still open
 
 A fixture that shortens an append cannot identify device-level torn writes.
-Neither virtual fold test establishes that an interrupted write reached stable storage.
-Check the surviving records against the applicable recovery vectors on a fresh mount.
+The partial fold covers one injected split and requires an intact committed WAL.
+It cannot determine the survival of writes still in flight at a physical interruption.
+Compare the surviving records on a fresh mount with the applicable recovery vectors.
 The controller killed the guest while the host and its caches remained powered.
 Qualifying a physical storage stack requires a separate device test and its own record
 of the storage configuration, interruption point and recovery outcome.

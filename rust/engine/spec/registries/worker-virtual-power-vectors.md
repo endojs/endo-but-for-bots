@@ -195,8 +195,10 @@ reached the device or demonstrate a torn page.
 Exercise the same published fold with a separate test VFS mode.
 Start with a closed predecessor and retain the raw owner database in the test
 driver before launching the daemon.
-After the fold WAL sync and checkpoint start, select an existing page with
-changes on both sides of an interior split.
+After the fold WAL sync and checkpoint start, select an existing page beyond
+the database header page with changes on both sides of a 512-byte boundary.
+This models an incomplete page in units of one logical sector in the test.
+A change confined to the database header cannot establish this case.
 Allow earlier whole page writes, each to a distinct other page.
 Issue only the prefix of the selected page to the underlying file.
 Force that injected prefix to storage in the test shim, stop the worker before
