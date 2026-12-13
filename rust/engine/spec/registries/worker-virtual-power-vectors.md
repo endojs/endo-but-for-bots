@@ -61,6 +61,41 @@ Require that any such entry match the last accepted bytes and sequence exactly.
 Require one increment and exactly the ordered markers `sync`, `job`, `nested` after
 recovery and after ordinary restart.
 
+## Interrupt the private heap's journal changes
+
+For IH-RECOVERY-HEAP-1 and IH-RECOVERY-STORAGE-1, use the
+[private publication experiment](worker-storage-fault-vectors.md#interrupting-the-private-rollback-journal-experiment)
+with normal random reservations and a separate guest probe.
+Clone one closed, unpublished seed for the four interruptions.
+Use the same worker and bundles for the seed, every cut and every restart.
+
+| Change | Witness in the main database header | Cuts |
+| --- | --- | --- |
+| WAL to DELETE | Write and read versions both equal one | Before and after main file sync |
+| DELETE to WAL | Write and read versions both equal two | Before and after main file sync |
+
+Match the private heap named by the owner's first closing checkpoint request.
+Arm the probe while SQLite is executing the selected journal change.
+For each case require a successful write of page one at offset zero with the
+SQLite signature, the expected versions and a 4 KiB page size.
+The earlier fold of the seed WAL cannot serve as evidence of changing to DELETE.
+Stop at the next main file sync for that header.
+Observe the actual sync flags on entry and require a successful native return
+with those flags only for the post-sync case.
+Verify that the matching worker is stopped before freezing the daemon.
+Interrupt the entire guest without letting the worker return from the probe.
+Keep the original records even when the comparison fails.
+
+The consumer must still have no published checkpoint or intent.
+Compare its complete journal through remount and startup, including the single
+increment that triggered this checkpoint.
+Recovery must create a different heap, replay all retained inputs and publish
+a new token.
+A further boot must recover that token without replay.
+Require a count of one on both reads, regardless of the private file's fate.
+These observations do not determine whether the original header reached media
+or how a physical device behaves on loss of power.
+
 ## Inside the SQLite checkpoint
 
 Use an isolated release worker with the
