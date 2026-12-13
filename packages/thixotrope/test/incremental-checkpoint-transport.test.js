@@ -180,6 +180,7 @@ test('per-worker timings measure settled operations without queue wait', async t
   faults.beforeCommit = () => advanceTime(11);
   faults.beforeExit = async () => advanceTime(13);
 
+  t.false(worker.isPending());
   t.deepEqual(worker.timings(), zeroTimings);
   await worker.sleep();
   t.deepEqual(worker.timings(), zeroTimings);
@@ -198,15 +199,23 @@ test('per-worker timings measure settled operations without queue wait', async t
   /** @type {PromiseKit<void>} */
   const finish = makePromiseKit();
   /** @type {PromiseKit<void>} */
+  const deliveringSecond = makePromiseKit();
+  /** @type {PromiseKit<void>} */
+  const finishSecond = makePromiseKit();
+  /** @type {PromiseKit<void>} */
   const published = makePromiseKit();
-  t.teardown(() => finish.resolve());
+  t.teardown(() => {
+    finish.resolve();
+    finishSecond.resolve();
+  });
   faults.beforeDeliver = async count => {
     advanceTime(7);
     if (count === 1) {
       delivering.resolve();
       return finish.promise;
     }
-    return undefined;
+    deliveringSecond.resolve();
+    return finishSecond.promise;
   };
   faults.afterSetMeta = meta => {
     if (meta.pendingSnapshot === undefined) {
@@ -216,14 +225,19 @@ test('per-worker timings measure settled operations without queue wait', async t
   };
 
   t.true(worker.write(Uint8Array.of(0), '1'));
+  t.true(worker.isPending(), 'delivery submission marks work pending');
   await delivering.promise;
   t.true(worker.write(Uint8Array.of(0), '2'));
   advanceTime(23);
   const inFlight = worker.timings();
   t.deepEqual(inFlight, started);
   finish.resolve();
+  await deliveringSecond.promise;
+  t.true(worker.isPending(), 'settling one delivery leaves the next pending');
+  finishSecond.resolve();
   await published.promise;
   await worker.wake();
+  t.false(worker.isPending(), 'all work has settled');
   const checkpointed = {
     ...started,
     live: { count: 2, milliseconds: 37 },
@@ -276,6 +290,36 @@ test('per-worker timings measure settled operations without queue wait', async t
   });
 });
 
+test('a detached worker remains pending until termination succeeds', async t => {
+  t.timeout(5000);
+  const { faults, startTransport } = setup(t);
+  const worker = startTransport();
+  await worker.wake();
+
+  /** @type {PromiseKit<void>} */
+  const terminating = makePromiseKit();
+  /** @type {PromiseKit<void>} */
+  const finish = makePromiseKit();
+  t.teardown(() => finish.resolve());
+  faults.beforeExit = async () => {
+    faults.beforeExit = async () => {};
+    terminating.resolve();
+    await finish.promise;
+    throw Error('worker exit failed');
+  };
+  const failed = t.throwsAsync(() => worker.crash(), {
+    message: /worker exit failed/,
+  });
+  await terminating.promise;
+  t.false(worker.isAwake());
+  t.true(worker.isPending());
+  finish.resolve();
+  await failed;
+  t.true(worker.isPending(), 'the detached worker still needs to terminate');
+  await worker.crash();
+  t.false(worker.isPending());
+});
+
 test('per-worker timings count each failed attempt and retry', async t => {
   const { advanceTime, faults, store, startTransport } = setup(t);
   const worker = startTransport();
@@ -284,6 +328,7 @@ test('per-worker timings count each failed attempt and retry', async t => {
     throw Error('worker start failed');
   };
   await t.throwsAsync(() => worker.wake(), { message: /worker start failed/ });
+  t.false(worker.isPending(), 'a rejected operation clears pending status');
   t.deepEqual(worker.timings(), {
     ...zeroTimings,
     coldStart: { count: 1, milliseconds: 3 },

@@ -87,6 +87,9 @@
  * @property {(from?: number) => Array<any>} readJournal entries with
  *   absolute index >= from (entries before the truncation point are gone)
  * @property {() => number} journalLength total absolute entry count
+ * @property {() => { length: number, pending: boolean }} [inspectJournal]
+ *   last acknowledged absolute end and whether repair is owed, without I/O.
+ *   Call only after the journal has been initialized by normal use.
  * @property {(upTo: number) => void} truncateJournal drops entries with
  *   absolute index < upTo; call only after a snapshot covering them is
  *   durably recorded
