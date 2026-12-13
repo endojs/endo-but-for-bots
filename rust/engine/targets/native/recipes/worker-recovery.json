@@ -23,9 +23,23 @@
     },
     "IH-RECOVERY-INPUT-1": {
       "sources": {
-        "packages/thixotrope/src/core/durable-worker-transport.js": "store.appendJournal(",
-        "packages/thixotrope/src/store/store-fs.js": "appendJournal: entry =>",
-        "packages/thixotrope/src/platform/node/sync-files.js": "syncFileAndDirectory:",
+        "packages/thixotrope/src/core/durable-worker-transport.js": [
+          "for (const { hubSequence } of store.readJournal())",
+          "BigInt(hubSequence) <= receivedHubSequence",
+          "store.appendJournal("
+        ],
+        "packages/thixotrope/src/store/store-fs.js": [
+          "const readJournalFile =",
+          "const reopenJournal =",
+          "const repairAppend =",
+          "appendJournal: entry =>"
+        ],
+        "packages/thixotrope/src/platform/node/sync-files.js": [
+          "writeTextAtomic: (path, text,",
+          "fs.renameSync(scratch, path)",
+          "appendTextDurable:",
+          "syncFileAndDirectory:"
+        ],
         "packages/thixotrope/src/core/daemon.js": "workerStore.journalLength() >",
         "packages/thixotrope/src/net/hub.js": "function flushOutbox(sessionKey)",
         "packages/thixotrope/src/platform/sync-files.js": "syncFileAndDirectory"
@@ -211,7 +225,10 @@
         "packages/thixotrope/src/store/store-fs.js": "truncateJournal:"
       },
       "checks": {
-        "rust/thixotrope-ironhorse-worker/tests/checkpoint.rs": "reserved_token_selects_the_durable_heap_after_process_failure",
+        "rust/thixotrope-ironhorse-worker/tests/checkpoint.rs": [
+          "reserved_token_selects_the_durable_heap_after_process_failure",
+          "fn supervised_bootstrap_is_durable_only_after_an_explicit_checkpoint("
+        ],
         "packages/thixotrope/test/ironhorse/delivery.js": "native first sleep publishes without relaunch and restores the published heap directly",
         "rust/engine/ironhorse-vm/src/interp/tests/buffer_checkpoint.rs": "fn restored_buffer_native_writes_dirty_only_destination_extents(",
         "packages/thixotrope/test/incremental-checkpoint-transport.test.js": "incremental sleep preserves a clean cut-zero snapshot and checkpoints deliveries",

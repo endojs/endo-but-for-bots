@@ -103,6 +103,40 @@ test('retained recovery impact ties the requirement to production sources and ch
   deepEqual(trace.tests, unit.tests);
 });
 
+test('journal operations and worker checks trace to distinct lines in a shared file', () => {
+  for (const { id, file, group, names } of [
+    {
+      id: 'IH-RECOVERY-INPUT-1',
+      file: 'packages/thixotrope/src/store/store-fs.js',
+      group: 'code',
+      names: ['const readJournalFile =', 'const reopenJournal =',
+        'const repairAppend =', 'appendJournal: entry =>'],
+    },
+    {
+      id: heap,
+      file: workerTest,
+      group: 'tests',
+      names: ['reserved_token_selects_the_durable_heap_after_process_failure',
+        'fn supervised_bootstrap_is_durable_only_after_an_explicit_checkpoint('],
+    },
+  ]) {
+    const impact = run('impact', id, '--json');
+    equal(impact.status, 0, impact.stderr);
+    /** @type {TraceHit[]} */
+    const hits = JSON.parse(impact.stdout).units[0][group];
+    const locations = hits.filter(hit => hit.file === file);
+    deepEqual(locations.map(hit => hit.name).sort(), [...names].sort());
+    for (const hit of locations) anchored([hit], file);
+    const lines = locations.map(hit => hit.line).sort((a, b) => a - b);
+    equal(new Set(lines).size, names.length);
+    const reverse = run('--json', 'trace', file);
+    equal(reverse.status, 0, reverse.stderr);
+    /** @type {{ id: string; lines: number[] }[]} */
+    const ids = JSON.parse(reverse.stdout).ids;
+    deepEqual(ids.find(entry => entry.id === id)?.lines, lines);
+  }
+});
+
 test('daemon inspection has a separate measurement from VM interruptions', () => {
   const result = run('trace', 'IH-RECOVERY-IDLE-1');
   equal(result.status, 0, result.stderr);
