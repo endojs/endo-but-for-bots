@@ -360,6 +360,8 @@ def verify_transport(output):
         "reopening an intact journal syncs the file and directory once",
         "a failed journal file sync blocks a reopened journal until retry",
         "a failed journal directory sync blocks a reopened journal until retry",
+        *[f"reopening {tail} retries after failed {phase} sync"
+          for tail in ("partial object", "closing brace") for phase in ("scratch", "directory")],
         "a failed append blocks journal use until the acknowledged prefix is durable",
         "reconciles the journal base after failed truncate scratch sync",
         "reconciles the journal base after failed truncate directory sync",

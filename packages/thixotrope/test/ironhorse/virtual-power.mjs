@@ -35,6 +35,9 @@ import { readDelivery, readMarker } from './effect-replay.js';
 
 const [action, statePath, mode] = process.argv.slice(2);
 const writebackTrial = mode === 'writeback';
+const shortAppend =
+  action === 'effect-no-newline' || action === 'effect-partial';
+const failedAppend = action === 'failed-destination-append' || shortAppend;
 const sqliteCuts = harden([
   'first-fold',
   'published-fold',
@@ -51,12 +54,12 @@ const checkpointCuts = harden([
 ]);
 ok(
   statePath &&
-    (mode === undefined ||
-      (writebackTrial &&
-        ['first-rename', 'failed-destination-append', 'read'].includes(
-          action,
-        ))) &&
-    (checkpointCuts.includes(action) ||
+    (mode === undefined
+      ? !shortAppend
+      : writebackTrial &&
+        (failedAppend || action === 'first-rename' || action === 'read')) &&
+    (failedAppend ||
+      checkpointCuts.includes(action) ||
       [
         'seed',
         'fold-seed',
@@ -64,15 +67,14 @@ ok(
         'read',
         'checkpoint-recovery',
         'effect-seed',
-        'failed-destination-append',
         'effect-control',
         'effect-read',
         'effect-recovery-sync',
+        'effect-repair-rename',
       ].includes(action)),
   'Usage: node virtual-power.mjs <action> <statePath> [writeback]',
 );
-const effect =
-  action.startsWith('effect-') || action === 'failed-destination-append';
+const effect = action.startsWith('effect-') || failedAppend;
 const firstSeed = action === 'first-seed';
 const foldSeed = action === 'fold-seed';
 const seed =
@@ -224,6 +226,7 @@ const inspectState = ({
   });
   return {
     ...common,
+    recorderId,
     recorderDelivery: recorder.nextDelivery,
     recorderMeta: destination.meta,
     recorderJournal: destination.journal,
@@ -259,7 +262,9 @@ if (!seed) {
   );
 }
 const startupCut =
-  action === 'checkpoint-recovery' || action === 'effect-recovery-sync';
+  action === 'checkpoint-recovery' ||
+  action === 'effect-recovery-sync' ||
+  action === 'effect-repair-rename';
 const child = fork(
   fileURLToPath(new URL('./process-daemon.mjs', import.meta.url)),
   startupCut ? [statePath, action] : [statePath],
@@ -349,12 +354,29 @@ const waitForPowerCut = async phase => {
     sqliteTrace,
     ownerStart,
     journalBeforeTrim,
+    repair,
   } = await receive('boundary');
   strictEqual(observedPhase, phase);
   let beforeTrim;
   if (phase === 'published-fold') {
     ok(journalBeforeTrim instanceof Uint8Array, 'Missing journal before trim');
     beforeTrim = inspectJournal(readJournal(journalBeforeTrim));
+  }
+  if (phase === 'effect-repair-rename') {
+    const { recorderId } = readFixtureConfig();
+    ok(recorderId && /^[a-f0-9]{32}$/.test(recorderId), 'Invalid recorder ID');
+    const destination = join(statePath, 'workers', recorderId, 'journal.jsonl');
+    ok(
+      repair?.recorderId === recorderId &&
+        repair.destination === destination &&
+        repair.synced === true &&
+        typeof repair.scratch === 'string' &&
+        repair.scratch.startsWith(`${destination}.`) &&
+        /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.tmp$/.test(
+          repair.scratch.slice(destination.length + 1),
+        ),
+      'Unexpected recorder journal repair witness',
+    );
   }
   const observed = writebackTrial ? await observeWriteback(phase) : undefined;
   emit(
@@ -366,6 +388,7 @@ const waitForPowerCut = async phase => {
       sqliteTrace,
       ownerStart,
       beforeTrim,
+      repair,
       writeback: observed?.writeback,
     },
     observed?.state,
@@ -383,7 +406,7 @@ const run = async () => {
     child.send({ command: 'kill-at', phase: action });
     await waitForPowerCut(action);
   }
-  if (action === 'failed-destination-append') {
+  if (failedAppend) {
     child.send({ command: 'effect-trigger', phase: action });
     await waitForPowerCut(action);
   }
