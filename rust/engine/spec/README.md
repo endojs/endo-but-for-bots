@@ -102,9 +102,12 @@ Use these requirement IDs with `trace` in execution order.
 | IH-RECOVERY-EFFECT-1 | The worker drains jobs and the hub commits ordered effects. |
 | IH-RECOVERY-CUT-1 | The transport saves the proposed journal position and sequence numbers. |
 | IH-RECOVERY-HEAP-1 | SQLite commits the reserved token with the heap changes. |
+| IH-RECOVERY-STORAGE-1 | Check the surviving heap, token and journal when a storage operation fails. |
 | IH-RECOVERY-INTENT-1 | Reject a mismatched reference or invalid successor before replay. |
 | IH-RECOVERY-REPLAY-1 | The token selects the record and the transport replays its suffix. |
 
 The hub may publish a batch before the next heap checkpoint.
-The [effect replay gap](holes/worker-effect-replay.md) describes the additional evidence
-needed to connect these two local commits.
+The [effect replay check](holes/worker-effect-replay.md) compares the original and
+replayed frames before the hub suppresses duplicates.
+The [storage fault vectors](registries/worker-storage-fault-vectors.md) distinguish
+returned errors, reconstructed heap images and physical power interruption.

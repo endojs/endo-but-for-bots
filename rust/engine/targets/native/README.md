@@ -108,4 +108,9 @@ and checks the bundle contents and exercises both sides of an interrupted public
 The native inventory now also owns the buffer mutation paths and the worker dependency lock.
 Its historical baseline is unchanged.
 The recovery check records provisional observations under a single-writer crash model.
-Storage-level fault injection remains [open](../../spec/holes/worker-recovery-power-loss.md).
+It compares numbered batches across repeated daemon restarts, injects host file
+errors and reopens reconstructed SQLite images.
+The [partial WAL write test](test_worker_io.py) sets a Unix file-size limit only in
+the failing worker and reopens its heap in a fresh worker with ordinary limits.
+[SQLite sync failures and power interruption](../../spec/holes/worker-recovery-power-loss.md)
+remain open.

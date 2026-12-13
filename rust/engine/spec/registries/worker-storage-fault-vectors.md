@@ -105,6 +105,52 @@ Require exactly one matched injection and a trace with offset, length, file role
 operation ordering and returned errno.
 An untriggered fault fails the test.
 
+### Returning a sync error through SQLite
+
+Use a separate test executable built from the same Rust worker source and bundled
+SQLite with a test-only wrapper around the SQLite virtual filesystem (VFS).
+Keep the ordinary release worker unchanged.
+Delegate file operations to the native VFS except for one selected sync on the exact
+heap or its WAL.
+Arm the test when the transport sends the checkpoint, after opening the heap.
+Record the file role, operation order, write offsets and lengths, commit frame marker,
+whether the test is armed and SQLite result code.
+Reject a trace unless the target sync returns `SQLITE_IOERR_FSYNC` exactly once.
+This is a VFS return value and makes no claim about a kernel error or lost writes.
+
+- For an in-place checkpoint, require a completed write of the commit frame before
+  the failed WAL sync.
+  The journal must still contain inputs two and three and metadata must retain
+  both the published predecessor and proposed successor.
+  Recover according to the actual ready token, check the matching guest state and
+  output sequences, then repeat recovery with no new input.
+- For the first checkpoint, require a successful WAL sync after the commit frame
+  and a main file write before the failed main file sync.
+  The host must receive no successful checkpoint reply and perform no publication.
+  Start again from the retained input, checkpoint successfully and verify direct
+  resume on a third start.
+
+### Writer exit before WAL sync
+
+For [IH-RECOVERY-RESYNC-1](../nodes/worker-checkpoint-recovery.md), stop the worker
+after SQLite has written the complete commit frame for N, immediately before the
+corresponding WAL sync.
+Exit without SQLite cleanup and leave the files in place on the same host.
+Confirm that the WAL survives, the worker did not reply and the journal is intact.
+Keep the storage mounted and reopen the real heap.
+A complete cached transaction can expose N even though the first worker never
+finished its sync.
+Before reporting readiness, ensure the surviving WAL and its name are durable so a
+second interruption after promotion cannot lose the only copy of the consumed input.
+
+Independently refuse the WAL sync and its parent directory sync during recovery.
+Neither failure may reach the ready reply.
+Check that a successful recovery synchronizes the file before the directory and
+that an empty or absent WAL makes no extra sync calls.
+Repeat the transport recovery and compare the journal cut, frames and guest state.
+This models loss of a writer while the kernel stays up.
+It cannot demonstrate which writes a device retains across power loss.
+
 ## Losing writes in a deterministic crash image
 
 Use the same production worker and real filesystem for recovery.
