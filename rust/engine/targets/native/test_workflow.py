@@ -11,6 +11,27 @@ import recovery
 import workflow
 
 
+def checkpoint_measurements():
+    rows = []
+    cases = [(size, mode, "scalar") for size in (1, 16, 100)
+             for mode in ("legacy", "incremental")]
+    cases.extend((size, "incremental", "idle") for size in (16, 100))
+    for size, mode, workload in cases:
+        image_bytes = size * 1024**2 + 4096
+        samples = []
+        if mode == "legacy":
+            for delta in (4096, 8192, 4096, 0, 16384):
+                samples.extend([
+                    {"phase": "snapshot", "bytes": str(image_bytes + delta)},
+                    {"phase": "wake", "bytes": str(image_bytes + delta)},
+                ])
+        rows.append({
+            "payloadMiB": size, "mode": mode, "workload": workload, "imageBytes": image_bytes,
+            "heapCopies": len(samples), "heapHashes": len(samples), "heapCopySamples": samples,
+        })
+    return rows
+
+
 class InventoryTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -139,10 +160,40 @@ class RecoveryTests(unittest.TestCase):
             recovery.audit(recipe)
 
     def test_scalar_results_cannot_substitute_for_idle_wakes(self):
-        output = "\n".join(json.dumps({"payloadMiB": size, "mode": mode, "workload": "scalar"})
-                           for size in (1, 16, 100) for mode in ("legacy", "incremental"))
+        output = "\n".join(json.dumps(row) for row in checkpoint_measurements()
+                           if row["workload"] == "scalar")
         with self.assertRaisesRegex(ValueError, "missing or duplicate"):
             recovery.verify_measurements(output)
+
+    def test_host_snapshots_may_change_heap_length(self):
+        rows = checkpoint_measurements()
+        recovery.verify_measurements("\n".join(map(json.dumps, rows)))
+
+    def test_host_wakes_must_match_the_preceding_snapshot(self):
+        for index, update, message in (
+            (0, {"phase": "wake"}, "expected phase snapshot"),
+            (1, {"bytes": str(1024**2 + 4096)}, "wake must copy the published heap length"),
+            (9, {"bytes": str(1024**2 + 8192)}, "wake must copy the published heap length"),
+        ):
+            with self.subTest(index=index, update=update):
+                rows = checkpoint_measurements()
+                rows[0]["heapCopySamples"][index].update(update)
+                with self.assertRaisesRegex(ValueError, message):
+                    recovery.verify_measurements("\n".join(map(json.dumps, rows)))
+
+    def test_host_copy_controls_and_counts(self):
+        for index, field, invalid, message in (
+            (0, "heapHashes", 9, "expected heapHashes=10"),
+            (0, "heapCopySamples", [], "expected 10 heap copy samples"),
+            (1, "heapCopies", 1, "expected heapCopies=0"),
+            (-1, "heapCopySamples", [{"phase": "wake", "bytes": "104865792"}],
+             "expected 0 heap copy samples"),
+        ):
+            with self.subTest(index=index, field=field):
+                rows = checkpoint_measurements()
+                rows[index][field] = invalid
+                with self.assertRaisesRegex(ValueError, message):
+                    recovery.verify_measurements("\n".join(map(json.dumps, rows)))
 
     def test_read_gate_rejects_a_deferred_scan_or_a_missing_control(self):
         def cycle(*operations):

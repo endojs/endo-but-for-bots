@@ -3,15 +3,17 @@ import '@endo/init';
 import { encodeBase64 } from '@endo/base64';
 import { Fail, q } from '@endo/errors';
 import harden from '@endo/harden';
+import { createHash } from 'node:crypto';
 import { writeSync } from 'node:fs';
 import { access, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 
 import { makeDurableWorkerTransport } from '../src/core/durable-worker-transport.js';
 import { makeIronhorseEngine } from '../src/ironhorse/ironhorse-engine.js';
+import { makeHashPowers } from '../src/platform/node/hashes.js';
 import { makeNodePowers } from '../src/platform/node/powers.js';
 import { makeFsStore } from '../src/store/store-fs.js';
 import { measureDeviceSample, waitQuietInterval } from './device-sample.mjs';
@@ -19,6 +21,8 @@ import { measureDeviceSample, waitQuietInterval } from './device-sample.mjs';
 /** @import { PlatformPowers } from '../src/platform/powers.js' */
 
 /** @typedef {'control' | 'idle' | 'resident' | 'clean' | 'scalar' | 'sparse'} Workload */
+/** @typedef {'wake' | 'snapshot'} HeapCopyPhase */
+/** @typedef {{ phase: HeapCopyPhase, bytes: string }} HeapCopySample */
 
 // From the repository root:
 //   cargo build --locked --release -p thixotrope-ironhorse-worker
@@ -136,6 +140,9 @@ const measure = async (
   );
   let heapCopies = 0;
   let heapHashes = 0;
+  /** @type {HeapCopySample[]} */
+  const heapCopySamples = [];
+  let measuringHeapCopies = false;
   let workerStarts = 0;
   let snapshotRequests = 0;
   let metadataAndJournalWrites = 0;
@@ -199,20 +206,77 @@ const measure = async (
         });
       },
     });
+    const heapRoot = join(statePath, 'heaps');
+    const snapshots = join(heapRoot, 'snapshots');
+    /** @type {string | undefined} */
+    let incarnationHeap;
+    /** @type {{ source: string, phase: HeapCopyPhase, bytes: bigint } | undefined} */
+    let heapHash;
+
+    // The single transport serializes heap hashes and copies. The hash
+    // already reads the complete, closed copy source under store ownership.
+    const measuredHashes = makeHashPowers({
+      createHash,
+      readChunks: async function* readChunks(path) {
+        const observation = heapHash;
+        if (observation?.source !== path) {
+          throw Fail`No current heap hash for ${q(path)}`;
+        }
+        for await (const chunk of basePowers.files.readChunks(path)) {
+          observation.bytes += BigInt(chunk.byteLength);
+          yield chunk;
+        }
+      },
+    });
     /** @type {PlatformPowers['files']} */
     const files = harden({
       ...basePowers.files,
-      copyFile: (source, destination) => {
-        if (source.endsWith('.sqlite')) heapCopies += 1;
-        return basePowers.files.copyFile(source, destination);
+      makeTempDirectory: async prefix => {
+        const directory = await basePowers.files.makeTempDirectory(prefix);
+        incarnationHeap = join(directory, 'heap.sqlite');
+        return directory;
+      },
+      copyFile: async (source, destination) => {
+        const isHeap = source.endsWith('.sqlite');
+        if (isHeap) heapCopies += 1;
+        if (!isHeap || !measuringHeapCopies) {
+          return basePowers.files.copyFile(source, destination);
+        }
+        const observation = heapHash;
+        if (observation?.source !== source) {
+          throw Fail`No matching heap hash for copy of ${q(source)}`;
+        }
+        const expectedDestination =
+          observation.phase === 'wake'
+            ? incarnationHeap
+            : join(dirname(source), 'snapshot.sqlite');
+        destination === expectedDestination ||
+          Fail`Unexpected heap copy destination ${q(destination)} for ${q(source)}`;
+        heapHash = undefined;
+        await basePowers.files.copyFile(source, destination);
+        heapCopySamples.push({
+          phase: observation.phase,
+          bytes: String(observation.bytes),
+        });
       },
     });
     /** @type {PlatformPowers['hashes']} */
     const hashes = harden({
       ...basePowers.hashes,
-      sha256File: path => {
-        if (path.endsWith('.sqlite')) heapHashes += 1;
-        return basePowers.hashes.sha256File(path);
+      sha256File: async path => {
+        const isHeap = path.endsWith('.sqlite');
+        if (isHeap) heapHashes += 1;
+        if (!isHeap || !measuringHeapCopies) {
+          return basePowers.hashes.sha256File(path);
+        }
+        heapHash === undefined || Fail`Previous heap hash had no copy`;
+        const phase = path === incarnationHeap ? 'snapshot' : 'wake';
+        heapHash = { source: path, phase, bytes: 0n };
+        const digest = await measuredHashes.sha256File(path);
+        phase === 'snapshot' ||
+          path === join(snapshots, `${digest}.sqlite`) ||
+          Fail`Unexpected published heap source ${q(path)}`;
+        return digest;
       },
     });
 
@@ -244,7 +308,7 @@ globalThis.thixotropeTakeOutbound = () => {
       {
         workerBinary: device ? guestWorkerBinary : workerBinary,
         bootPaths: [bootPath],
-        storePath: join(statePath, 'heaps'),
+        storePath: heapRoot,
       },
     );
     const { acquireStore } = engine;
@@ -306,9 +370,7 @@ globalThis.thixotropeTakeOutbound = () => {
     const { snapshot, pendingSnapshot } = store.getMeta();
     const ref = snapshot?.ref;
     if (typeof ref !== 'string') throw Error('Missing warmup snapshot');
-    const { size: imageBytes } = await stat(
-      join(statePath, 'heaps', 'snapshots', `${ref}.sqlite`),
-    );
+    const { size: imageBytes } = await stat(join(snapshots, `${ref}.sqlite`));
     if (device) {
       /** @param {number} cut */
       const checkPublishedCut = cut => {
@@ -336,6 +398,7 @@ globalThis.thixotropeTakeOutbound = () => {
       workerStarts = 0;
       snapshotRequests = 0;
       metadataAndJournalWrites = 0;
+      measuringHeapCopies = true;
       let finalCut = 1;
       let verifiedCounter = 1;
       const samples = [];
@@ -381,6 +444,7 @@ globalThis.thixotropeTakeOutbound = () => {
           checkPublishedCut(finalCut);
         }
       }
+      measuringHeapCopies = false;
       const result = {
         payloadMiB,
         mode,
@@ -389,6 +453,7 @@ globalThis.thixotropeTakeOutbound = () => {
         samples,
         heapCopies,
         heapHashes,
+        heapCopySamples,
         workerStarts,
         snapshotRequests,
         metadataAndJournalWrites,
@@ -436,6 +501,7 @@ globalThis.thixotropeTakeOutbound = () => {
     workerStarts = 0;
     snapshotRequests = 0;
     metadataAndJournalWrites = 0;
+    measuringHeapCopies = true;
 
     const sleepMs = [];
     const wakeMs = [];
@@ -476,17 +542,18 @@ globalThis.thixotropeTakeOutbound = () => {
         await transport.wake();
         wakeMs.push(performance.now() - startWake);
       }
-      await readCounter(sampleCount, sampleCount + 1);
     }
+    measuringHeapCopies = false;
 
     const expectedHeapOperations = mode === 'legacy' ? sampleCount * 2 : 0;
     const expectedStarts = mode === 'legacy' ? sampleCount * 2 : sampleCount;
     const expectedSnapshots = workload === 'idle' ? 0 : sampleCount;
     (heapCopies === expectedHeapOperations &&
       heapHashes === expectedHeapOperations &&
+      heapCopySamples.length === expectedHeapOperations &&
       workerStarts === expectedStarts &&
       snapshotRequests === expectedSnapshots) ||
-      Fail`${q(mode)} ${q(workload)} recorded ${q(heapCopies)} heap copies, ${q(heapHashes)} heap hashes, ${q(workerStarts)} worker starts, and ${q(snapshotRequests)} snapshot requests; expected ${q(expectedHeapOperations)} copies and hashes, ${q(expectedStarts)} starts, and ${q(expectedSnapshots)} snapshot requests`;
+      Fail`${q(mode)} ${q(workload)} recorded ${q(heapCopies)} heap copies, ${q(heapHashes)} heap hashes, ${q(workerStarts)} worker starts, and ${q(snapshotRequests)} snapshot requests with ${q(heapCopySamples.length)} completed copy lengths; expected ${q(expectedHeapOperations)} copies and hashes, ${q(expectedStarts)} starts, and ${q(expectedSnapshots)} snapshot requests`;
     const result = {
       payloadMiB,
       mode,
@@ -494,6 +561,7 @@ globalThis.thixotropeTakeOutbound = () => {
       imageBytes,
       heapCopies,
       heapHashes,
+      heapCopySamples,
       workerStarts,
       snapshotRequests,
       ...(workload === 'idle' ? { metadataAndJournalWrites } : {}),
@@ -505,6 +573,8 @@ globalThis.thixotropeTakeOutbound = () => {
     if (workload === 'idle') {
       await transport.wake();
       await readCounter(1, 2);
+    } else {
+      await readCounter(sampleCount, sampleCount + 1);
     }
     await transport.retire();
     return result;

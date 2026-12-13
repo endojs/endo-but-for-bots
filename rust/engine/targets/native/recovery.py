@@ -10,6 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from array_results import verify_arrays
+from device_writes import verify_heap_copies
 
 NATIVE = Path(__file__).resolve().parent
 ROOT = NATIVE.parents[3]
@@ -332,6 +333,9 @@ def verify_measurements(output):
     observed = [(row["payloadMiB"], row["mode"], row["workload"]) for row in rows]
     if sorted(observed) != sorted(expected):
         raise ValueError("missing or duplicate sleep/wake measurements")
+    for row, (size, mode, workload) in zip(rows, observed):
+        label = f"{size} MiB {mode} {workload}"
+        verify_heap_copies(row, label, pairs=5 if mode == "legacy" else 0, device=False)
 
 
 def verify_rust(output, name):
