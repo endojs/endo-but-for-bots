@@ -2,28 +2,34 @@
 
 ## Current goal — SpecGraph and checkpoint performance across Thixotrope and IronHorse
 
-Make the specification the source of the crash recovery pipeline, one production module
-at a time, while removing work proportional to the unchanged heap on sleep and wake.
-Track progress by committed guest results after interruptions, actual heap copies, bytes
-submitted to SQLite, worker launches and elapsed time through the first restored delivery.
+Write down each behavior before changing it.
+A maintainer changing a requirement must be able to find the affected production code,
+callers and tests across both projects, then verify the change against that requirement.
+Start with the [recovery path](spec/README.md#trace-the-crash-recovery-path).
+Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
 
-- [ ] Migrate the Rust worker's checkpoint decisions using the upstream adoption workflow.
-  Pin the old behavior, give independent agents separate implementation and check views,
-  review and mutate the result, lock it, and switch the production caller.
-- [ ] Apply the same standard to Thixotrope's publication and recovery decisions.
-  Trace the real worker, both boot bundles, the journal, hub, heap store and recovery tests.
-  Exercise the actual caller in CI and report unconverted behavior separately.
-  A source inventory, a hand-maintained mapping or a passing integration suite alone
-  cannot qualify a module as graph-driven.
-- [ ] Remove avoidable boot writes, sleep restarts, idle checkpoints, whole-heap restore
-  copies and dirtying of untouched buffer extents.
-  Measure both steady-state scalar edits and late edits to large buffers.
-  Preserve the single-writer fence, durable journal, commit ordering, guest state,
-  collection timing and exact replay across restart.
-- [ ] Verify power-loss boundaries and multi-frame replay before claiming end-to-end
+- [x] Trace the Rust worker, both boot bundles, the Thixotrope journal, hub, SQLite heap
+  and recovery tests from the [recovery requirements](spec/nodes/worker-checkpoint-recovery.md).
+  Check the source and test anchors in CI and run the real worker and transport.
+- [x] Specify [when a worker may commit](spec/nodes/checkpoint-policy.md), test the
+  policy independently, challenge it with mutations and use it in the production worker.
+  `impact IH-POLICY-BOOT-1` shows both the policy and the worker that calls it.
+- [x] Avoid whole database copies and hashes on incremental wake and sleep.
+  Defer the supervised boot write, skip redundant restarts and clean checkpoints,
+  reuse decoded arenas and restrict buffer writes to the affected extents.
+  [Measurements](../../packages/thixotrope/designs/ironhorse-incremental-checkpoints.md)
+  cover repeated scalar edits and the last byte of a 100 MiB buffer.
+  Wake still reads the heap eagerly.
+- [x] Give Thixotrope a [recovery decision table](spec/registries/worker-recovery-vectors.md)
+  and independent rejection checks linked to the transport that applies it.
+  Keep publication and journal ownership in the consumer.
+- [ ] Exercise [storage faults](spec/holes/worker-recovery-power-loss.md) and
+  [multi-frame replay](spec/holes/worker-effect-replay.md) before claiming end-to-end
   recovery qualification.
 
-The December 13 performance report motivates the disk-write and wake work here.
+The December 13 tower report motivates whole-heap copy removal (item 1) and reducing
+boot and wake work (part of item 6).
+Local timings do not establish the production write rate, memory use or session latency.
 Deployment settings, multi-session fairness, session-program round trips, general collector
 redesign and host job scheduling have separate owners or milestones.
 
@@ -86,6 +92,7 @@ Power-loss injection and the separate M4 goal of reading only demanded objects r
 
 ## Next change
 
+Compare multi-frame output before hub deduplication across interrupted recovery.
 Qualify the primitive execution and checkpoint vectors against the pinned native release.
 M4 separately tracks selective access to persisted Maps.
 The [language baseline](targets/native/evidence/README.md#review-of-lost-passes) tracks the
@@ -101,6 +108,8 @@ The smoke cases also use the pinned XS submodule.
 git submodule update --init c/moddable
 rust/engine/spec/specgraph setup
 rust/engine/spec/specgraph status
+rust/engine/spec/specgraph impact IH-POLICY-BOOT-1 IH-RECOVERY-HEAP-1
+rust/engine/spec/specgraph worker-check
 gate=rust/engine/targets/native/workflow.py
 python3 "$gate" audit
 python3 "$gate" impact IH-U8H-WORK-1

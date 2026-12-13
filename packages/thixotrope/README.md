@@ -692,11 +692,17 @@ The engine owns snapshot-format and store-schema versions; see
 The current worker uses [incremental SQLite checkpoints](designs/ironhorse-incremental-checkpoints.md).
 A snapshot reference names a stable database.
 Its token identifies the committed state in that database.
-The first checkpoint moves a closed database into place and reopens it once.
+The first explicit checkpoint persists the supervised bootstrap and moves the closed
+database into place.
+Only a worker continuing after that checkpoint reopens it immediately.
+A worker going to sleep leaves it closed.
+After recovery, sleeping again without new work preserves the existing checkpoint.
 Later checkpoints write dirty rows in place while the worker stays alive.
 Wake opens the database directly and lets SQLite recover its WAL.
 Keep the directory and WAL together when recovering a crashed worker.
 
+The [recovery requirements](../../rust/engine/spec/nodes/worker-checkpoint-recovery.md)
+connect the transport, Rust worker and store to their [integration tests](../../rust/engine/spec/README.md#trace-the-crash-recovery-path).
 Before each in-place checkpoint the transport saves the proposed token, journal cut,
 outbound sequence base and hub delivery watermark alongside the last published record.
 If the worker dies before answering, its committed token selects the correct record.
