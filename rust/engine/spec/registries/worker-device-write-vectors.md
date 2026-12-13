@@ -122,3 +122,35 @@ These cases measure the local daemon and its inspection API.
 They exclude the supervisor socket, deployment watcher, application services and
 unrelated processes.
 A host inspection and an application-level idle probe need not follow the same path.
+
+## Reopening a closed heap
+
+Check [IH-RECOVERY-OPEN-1](../nodes/worker-checkpoint-recovery.md) on a file with
+committed data in WAL mode after a successful close.
+Inspect the directory before opening and while the store is live.
+The index must stay private, the token must match, another writer must be excluded
+and a later commit must still be readable after close.
+Repeat the paired device trials and the interrupted WAL and fold cases.
+Record any remaining block writes on a clean wake.
+
+## Hub state and resident reads
+
+Extend the [daemon comparison](#daemon-and-hub-activity) for IH-RECOVERY-IDLE-1.
+Use three disposable copies of one closed local fixture, outside measured intervals.
+Keep its published caller and counter and vary only the number of extra publication
+names for an existing live reference.
+Use 0, 128 and 2,048 extra names of one fixed length.
+The two nonzero cases differ by a factor of sixteen to separate a small table
+from one that spans many filesystem blocks.
+These are test sizes without any production limit or throughput target.
+
+For each case, restore and warm the same caller, then measure five resident reads.
+Check all five answers, drain both queues, and reject comparisons with starts,
+checkpoints or unequal delivery, journal append, answer release or hub write counts.
+Require the same extra names and reference values before and after the sample
+and after restarting the daemon.
+Verify a read through the original published name after restart.
+Record the additional serialized publication bytes, hub file sizes, store submissions
+and disk counters separately.
+Distinguish bytes repeated by the local whole-file store from guest block traffic.
+Keep all observations if the workloads fail to match.

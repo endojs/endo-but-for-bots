@@ -53,6 +53,12 @@ This profile uses the ordinary native checkpoint API and the worker's own dispat
   A guest query is a delivery even when it returns an unchanged value.
   Distinguish queries on an already resident worker from queries that start a worker.
   Keep journal repair and startup recovery outside the settled observation.
+- **IH-RECOVERY-OPEN-1** — An exclusive SQLite heap owner must keep the WAL index
+  private to its connection on a normal reopen of a closed heap.
+  Do not create a shared-memory index on that path.
+  Refuse a second writer, read-only connections and unrelated databases.
+  Keep the WAL and its recovery rules intact, including after another writer exits.
+  The next owner must see the published token and contents.
 - **IH-RECOVERY-HEAP-1** — On initial publication, close the SQLite database, sync the file,
   rename it into its stable directory and sync the directory before publishing the reference.
   Thereafter explicitly commit dirty heap rows and the reserved token in one transaction.
