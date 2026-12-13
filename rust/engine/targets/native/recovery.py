@@ -25,14 +25,22 @@ def audit(recipe, built=False):
     if (recipe["node"] != "worker-checkpoint-recovery" or not ids
             or ids != recipe["requirements"].keys()):
         raise ValueError("recovery requirement inventory disagrees with graph")
+    policy = (NATIVE.parents[1] / "spec/nodes/checkpoint-policy.md").read_text()
+    ids = set(re.findall(r"^- \*\*(IH-POLICY-[A-Z]+-1)\*\*", policy, re.MULTILINE))
+    if not ids or ids != recipe.get("callers", {}).keys():
+        raise ValueError("checkpoint policy caller inventory disagrees with graph")
     sources, bundles = set(), set()
-    for req, groups in recipe["requirements"].items():
+    for req, groups in (recipe["requirements"] | recipe["callers"]).items():
         if not groups.get("sources") or not groups.get("checks"):
             raise ValueError(f"{req} needs source and witness mappings")
         if req in ("IH-RECOVERY-BOOT-1", "IH-RECOVERY-EFFECT-1"):
             if set(groups.get("bundles", {})) != BUNDLES:
                 raise ValueError(f"{req}: incorrect boot bundles")
-        sources.update(groups["sources"])
+        if req in ids:
+            if WORKER + "/src/main.rs" not in groups["sources"]:
+                raise ValueError(f"{req}: missing worker caller")
+        else:
+            sources.update(groups["sources"])
         bundles.update(groups.get("bundles", {}))
         for kind, paths in groups.items():
             if kind == "bundles" and not built:
@@ -57,16 +65,27 @@ def check():
     env.pop("THIXOTROPE_BOOT_DIR", None)
     recipe = load()
     audit(recipe)
+    graph = str(NATIVE.parents[1] / "spec/specgraph")
+    status = json.loads(subprocess.check_output([graph, "status", "--json"], cwd=ROOT, env=env))
+    policy = [node for node in status["nodes"] if node["id"] == "checkpoint-policy"]
+    if len(policy) != 1 or policy[0]["status"] != "fresh":
+        raise ValueError("production checkpoint policy needs a current SpecGraph lock")
+    subprocess.run([graph, "check", "checkpoint-policy"], cwd=ROOT, env=env, check=True)
     crate = "thixotrope-ironhorse-worker"
     cargo = ["cargo", "build", "--locked", "--release", "-p", crate]
     subprocess.run(cargo, cwd=ROOT, env=env, check=True)
     subprocess.run([*PACKAGE, "build:ironhorse-bundles"], cwd=ROOT, env=env, check=True)
     audit(recipe, built=True)
-    inputs = {path for groups in recipe["requirements"].values()
+    links = recipe["requirements"] | recipe["callers"]
+    inputs = {path for groups in links.values()
               for paths in groups.values() for path in paths}
-    inputs.update(["Cargo.toml", "Cargo.lock", "yarn.lock", "rust-toolchain.toml",
+    leaf = "rust/engine/gen/checkpoint-policy"
+    lock = json.loads((ROOT / leaf / "lock.json").read_text())
+    inputs.update(f"{leaf}/{path}" for path in [*lock["files"], "lock.json"])
+    inputs.update(["rust/engine/spec/nodes/checkpoint-policy.md", "Cargo.toml", "Cargo.lock", "yarn.lock", "rust-toolchain.toml",
                    "rust/engine/targets/native/recipes/worker-recovery.json",
                    "rust/engine/spec/nodes/worker-checkpoint-recovery.md",
+                   "rust/engine/spec/registries/worker-recovery-vectors.md",
                    "packages/thixotrope/ava.ironhorse.config.mjs"])
     binary = ROOT / "target/release" / crate
 
@@ -77,17 +96,40 @@ def check():
     before = hashes()
     rust = subprocess.check_output(["cargo", "test", *cargo[2:]], cwd=ROOT, env=env, text=True)
     print(rust, flush=True)
-    for groups in recipe["requirements"].values():
+    vm = subprocess.check_output([
+        "cargo", "test", "--locked", "--release", "--manifest-path", "rust/engine/Cargo.toml",
+        "-p", "ironhorse-vm", "--features", "consensus", "--lib", "buffer_checkpoint::",
+    ], cwd=ROOT, env=env, text=True)
+    print(vm, flush=True)
+    snapshot = subprocess.check_output([
+        "cargo", "test", "--locked", "--release", "--manifest-path", "rust/engine/Cargo.toml",
+        "-p", "ironhorse-snapshot", "--lib", "eager_restore_",
+    ], cwd=ROOT, env=env, text=True)
+    print(snapshot, flush=True)
+    for output, names in [
+        (vm, ["lazy_buffer_checkpoint_preserves_bytes_beside_boundary_write",
+              "buffer_forward_copy_keeps_overlap_order_and_dirties_only_its_destination"]),
+        (snapshot, ["eager_restore_rejects_an_invalid_free_entry"]),
+    ]:
+        for name in names:
+            verify_rust(output, name)
+    for groups in links.values():
         for source, anchor in groups["checks"].items():
             if source.endswith(".rs"):
                 name = anchor.removeprefix("fn ").removesuffix("(")
-                if not re.search(rf"^test (?:tests::)?{re.escape(name)} \.\.\. ok$", rust, re.M):
-                    raise ValueError(f"missing Rust verdict: {name}")
+                if source.startswith(WORKER + "/"):
+                    output = rust
+                elif source.startswith("rust/engine/ironhorse-snapshot/"):
+                    output = snapshot
+                else:
+                    output = vm
+                verify_rust(output, name)
     # Match TAP verdicts, independent of the test order or AVA's file prefixes.
     cases = [
         "runtime is pinned during use and incompatible restart preserves stored state",
         "acknowledged mutations survive crash replay without duplication",
         "a failed intent write leaves the journal recoverable",
+        "native first sleep publishes without relaunch and restores the published heap directly",
         *[f"native delivery includes cleanup frames and restores ({kind})"
           for kind in ("combined", "legacy handshake")],
         *[f"SIGKILL recovery at {phase} preserves exactly one increment"
@@ -115,8 +157,15 @@ def check():
     print(json.dumps({"worker": before, "passed": cases}, indent=2))
 
 
+def verify_rust(output, name):
+    if not re.search(rf"^test (?:\w+::)*{re.escape(name)} \.\.\. ok$", output, re.M):
+        raise ValueError(f"missing Rust verdict: {name}")
+
+
 def verify_transport(output):
     cases = [
+        "incremental sleep preserves a clean cut-zero snapshot and checkpoints deliveries",
+        "incremental sleep preserves the checkpoint promoted on wake",
         "incremental cadence advances the cut with the same incarnation",
         "closing the transport leaves the journal for in-flight output it dropped",
         "the first snapshot publishes only after success",
@@ -125,6 +174,10 @@ def verify_transport(output):
         "uncertain metadata publication waits for exit before reopening",
         "a failed intent write never asks the worker to commit",
         "an unknown checkpoint token fails closed before replay",
+        *[f"restart rejects a checkpoint intent with a {invalid}" for invalid in (
+            "repeated predecessor token", "different heap reference",
+            "malformed successor token", "missing published predecessor",
+        )],
     ]
     reports = re.split(r"^TAP version 13$", output, flags=re.M)[1:]
     if len(reports) != 3:

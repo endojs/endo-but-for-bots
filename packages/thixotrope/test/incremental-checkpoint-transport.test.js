@@ -466,3 +466,80 @@ test('an unknown checkpoint token fails closed before replay', async t => {
   t.deepEqual(events.frames, [[1, 1]]);
   t.is(store.readJournal().length, 1);
 });
+
+for (const invalid of [
+  'repeated predecessor token',
+  'different heap reference',
+  'malformed successor token',
+  'missing published predecessor',
+]) {
+  test(`restart rejects a checkpoint intent with a ${invalid}`, async t => {
+    const { events, faults, store, startTransport } = setup(t);
+    const worker = startTransport();
+    t.true(worker.write(Uint8Array.of(0), '1'));
+    await worker.sleep();
+    t.true(worker.write(Uint8Array.of(0), '2'));
+    faults.beforeCommit = () => {
+      throw Error('interrupted checkpoint');
+    };
+    await t.throwsAsync(worker.sleep(), { message: /interrupted checkpoint/ });
+    store.appendJournal({ b64: 'AA==', hubSequence: '3' });
+
+    const validMeta = store.getMeta();
+    const { snapshot, pendingSnapshot } = validMeta;
+    if (snapshot?.token === undefined || pendingSnapshot === undefined) {
+      t.fail('fixture needs both checkpoint candidates');
+      return;
+    }
+    const intent = { ...pendingSnapshot };
+    if (invalid === 'repeated predecessor token') intent.token = snapshot.token;
+    if (invalid === 'different heap reference') intent.ref = 'different heap';
+    if (invalid === 'malformed successor token') intent.token = 'invalid';
+    store.setMeta({
+      ...validMeta,
+      snapshot:
+        invalid === 'missing published predecessor' ? undefined : snapshot,
+      pendingSnapshot: intent,
+    });
+    const invalidMeta = store.getMeta();
+    const journal = store.readJournal();
+    t.is(journal.length, 2);
+    const { commits, inits, metaWrites, releases, trims } = events;
+    faults.beforeDeliver = async () => {
+      t.fail('recovery dispatched input');
+    };
+
+    const rejected = startTransport();
+    await t.throwsAsync(rejected.wake(), {
+      message:
+        invalid === 'missing published predecessor'
+          ? /checkpoint intent has no prior snapshot/
+          : /invalid checkpoint intent/,
+    });
+    t.false(rejected.isAwake());
+    t.deepEqual(store.getMeta(), invalidMeta);
+    t.deepEqual(store.readJournal(), journal);
+    t.is(events.commits, commits);
+    t.is(events.inits, inits);
+    t.is(events.metaWrites, metaWrites);
+    t.is(events.releases, releases);
+    t.is(events.trims, trims);
+
+    // The committed heap still matches the published predecessor.
+    store.setMeta(validMeta);
+    faults.beforeDeliver = async () => {};
+    faults.beforeCommit = () => {};
+    const recovered = startTransport();
+    await recovered.wake();
+    t.is(store.getMeta().snapshot, snapshot);
+    t.is(store.getMeta().pendingSnapshot, undefined);
+    t.deepEqual(store.readJournal(), journal);
+    t.deepEqual(events.frames, [
+      [1, 1],
+      [2, 2],
+      [2, 2],
+      [3, 3],
+    ]);
+    await recovered.crash();
+  });
+}

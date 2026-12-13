@@ -1,0 +1,158 @@
+import { resolve } from 'node:path';
+
+import {
+  type Impact,
+  type Requirement,
+  type RunResult,
+  firstLine,
+  loadSpec,
+  runAsync,
+} from '../.specgraph/workflow/tools/specgraph.ts';
+import { retainedStatus, retainedTraceHits } from '../targets/rust/retained.ts';
+
+type RetainedHit = ReturnType<typeof retainedTraceHits>[number];
+type Hit = Impact['units'][number]['code'][number] | RetainedHit;
+type ImpactGroup = Omit<Impact['units'][number], 'code' | 'tests'> & {
+  code: Hit[];
+  tests: Hit[];
+};
+type ImpactReport = Omit<Impact, 'units'> & { units: ImpactGroup[] };
+
+function withRetainedImpact(root: string, impact: Impact): ImpactReport | undefined {
+  let mapped = false;
+  const units = impact.units.map(group => {
+    const hits = retainedTraceHits(root, group.requirements.map(req => req.id));
+    mapped ||= hits.length > 0;
+    return {
+      ...group,
+      code: [...group.code, ...hits.filter(hit => hit.kind === 'req')],
+      tests: [...group.tests, ...hits.filter(hit => hit.kind === 'test')],
+    };
+  });
+  if (!mapped) return undefined;
+  const count = (key: 'code' | 'tests') =>
+    new Set(units.flatMap(group => group[key].map(hit => `${hit.file}:${hit.line}`))).size;
+  return {
+    ...impact,
+    units,
+    totals: { ...impact.totals, code: count('code'), tests: count('tests') },
+  };
+}
+
+function formatHit(hit: Hit): string {
+  if ('origin' in hit) {
+    const suffix = hit.line ?? (hit.name ? 'unresolved' : '');
+    const location = suffix === '' ? hit.file : `${hit.file}:${suffix}`;
+    return `${location}${hit.name ? `  ${hit.name}` : ''}  (${hit.note}, ${hit.ids.join(', ')})`;
+  }
+  const location = `${hit.file}:${hit.line}`;
+  if (hit.kind === 'req') return location;
+  if (hit.kind === 'req-none') return `${location}  req-none — ${hit.note}`;
+  return `${location}  ${hit.name}${hit.kind === 'test' ? '' : `  (${hit.kind})`}`;
+}
+
+function formatImpact(root: string, impact: ImpactReport): string {
+  const out = impact.inputs.map(input =>
+    `${input.arg} (${input.kind}): ${input.requirements.length} requirement(s)`);
+  const constraints = impact.units.some(group => group.kind === 'constraint')
+    ? loadSpec(root).constraints
+    : undefined;
+  for (const group of impact.units) {
+    const fraction = `${group.requirements.length} of ${group.total} requirements (${Math.round(group.fraction * 100)}%)`;
+    const scope = constraints?.get(group.id)?.scope;
+    out.push('', group.kind === 'constraint'
+      ? `constraint ${group.id} — ${fraction}; in scope: ${scope === 'all' ? 'all units' : scope?.join(', ') ?? ''}`
+      : `unit ${group.id} — ${fraction}`);
+    out.push('  requirements:', ...group.requirements.map(req => `    ${req.id}  ${firstLine(req.text)}`));
+    const mapped = [...group.code, ...group.tests].some(hit => 'origin' in hit);
+    out.push(
+      `  ${mapped ? 'checks' : 'checks to regenerate'} (${group.tests.length}):`,
+      ...group.tests.map(hit => `    ${formatHit(hit)}`),
+      `  ${mapped ? 'implementation' : 'code that would be re-checked, regenerated if a check fails'} (${group.code.length}):`,
+      ...group.code.map(hit => `    ${formatHit(hit)}`),
+    );
+  }
+  if (impact.dependents.length) {
+    out.push('', 'dependents — only affected if the Contract section changes:');
+    for (const dependent of impact.dependents) {
+      out.push(`  ${dependent.id}  (depends on ${dependent.via.join(', ')})`);
+    }
+  }
+  const { units, requirements, tests, code, dependents } = impact.totals;
+  out.push('', `totals: ${units} unit(s), ${requirements} requirement(s), ${tests} test(s), ${code} code location(s); ${dependents} dependent unit(s)`);
+  const touched = impact.units.map(group =>
+    `${group.id} ${group.requirements.length}/${group.total} (${Math.round(group.fraction * 100)}%)`);
+  out.push(`touched: ${touched.join(', ')}`);
+  return out.join('\n') + '\n';
+}
+
+type TraceReport = {
+  requirement?: Requirement | null;
+  impl: Hit[];
+  tests: Hit[];
+};
+
+function formatTrace(root: string, trace: TraceReport, req: Requirement): string {
+  const out = [
+    `${req.id}  (${req.ownerKind} ${req.owner}, ${req.file}:${req.line})`,
+    `  ${req.text}`,
+  ];
+  const command = retainedStatus(root, [req.id])?.command;
+  if (command) {
+    const label = command.endsWith(' worker-check') ? 'integration check' : 'native impact';
+    out.push(`  ${label}: ${command}`);
+  }
+  out.push(
+    `implementation (${trace.impl.length}):`,
+    ...trace.impl.map(hit => `  ${formatHit(hit)}${hit.inCheck ? '  (in check/)' : ''}`),
+    `tests (${trace.tests.length}):`,
+    ...trace.tests.map(hit => `  ${formatHit(hit)}`),
+  );
+  return out.join('\n') + '\n';
+}
+
+// The pinned CLI owns argument validation, spec expansion and generated hits.
+async function run(argv: string[], cwd: string): Promise<RunResult> {
+  const options = { progress: (line: string) => process.stderr.write(line + '\n') };
+  let root = cwd;
+  let json = false;
+  let command;
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i] ?? '';
+    if (arg === '--root') root = resolve(cwd, argv[++i] ?? '');
+    else if (arg.startsWith('--root=')) root = resolve(cwd, arg.slice(7));
+    else if (arg === '--json') json = true;
+    else if (!arg.startsWith('--') && command === undefined) command = arg;
+  }
+  const textQuery = !json && (command === 'impact' || command === 'trace');
+  const result = await runAsync(textQuery ? ['--json', ...argv] : argv, cwd, options);
+  if (!result.stdout.startsWith('{')) return result;
+  if (command === 'impact') {
+    const impact = withRetainedImpact(root, JSON.parse(result.stdout) as Impact);
+    if (json) return impact ? { ...result, stdout: JSON.stringify(impact, null, 2) + '\n' } : result;
+    if (impact && result.code === 0) return { ...result, stdout: formatImpact(root, impact) };
+    const native = await runAsync(argv, cwd, options);
+    return impact ? { ...native, stdout: formatImpact(root, impact) } : native;
+  }
+  if (command === 'trace' && result.code === 0) {
+    const trace = JSON.parse(result.stdout) as TraceReport;
+    const req = trace.requirement;
+    if (req) {
+      const hits = retainedTraceHits(root, [req.id]);
+      if (hits.length) {
+        trace.impl.push(...hits.filter(hit => hit.kind === 'req'));
+        trace.tests.push(...hits.filter(hit => hit.kind === 'test'));
+        return {
+          ...result,
+          stdout: json ? JSON.stringify(trace, null, 2) + '\n' : formatTrace(root, trace, req),
+        };
+      }
+    }
+  }
+  return textQuery ? runAsync(argv, cwd, options) : result;
+}
+
+const result = await run(process.argv.slice(2), process.cwd());
+process.stdout.write(result.stdout);
+process.stderr.write(result.stderr);
+process.exitCode = result.code;

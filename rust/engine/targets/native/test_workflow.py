@@ -125,6 +125,12 @@ class RecoveryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "expected one sources anchor"):
             recovery.audit(recipe)
 
+    def test_policy_needs_production_callers(self):
+        recipe = recovery.load()
+        del recipe["callers"]["IH-POLICY-STOP-1"]
+        with self.assertRaisesRegex(ValueError, "policy caller inventory"):
+            recovery.audit(recipe)
+
     def test_missing_transport_verdict(self):
         with self.assertRaisesRegex(ValueError, "expected a TAP report"):
             recovery.verify_transport("TAP version 13\n" * 2)

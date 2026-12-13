@@ -1,0 +1,218 @@
+// @ts-check
+
+import { deepEqual, equal, match, ok } from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+
+const spec = import.meta.dirname;
+const engine = join(spec, '..');
+const repo = join(engine, '../..');
+const cli = join(spec, 'specgraph');
+const heap = 'IH-RECOVERY-HEAP-1';
+const nativeCheckpoint = 'IH-NATIVE-CHECKPOINT-1';
+const worker = 'rust/thixotrope-ironhorse-worker/src/main.rs';
+const vm = 'rust/engine/ironhorse-snapshot/src/machine.rs';
+const vmValue = 'rust/engine/ironhorse-vm/src/value.rs';
+const bufferTest = 'rust/engine/ironhorse-vm/src/interp/tests/buffer_checkpoint.rs';
+const sqlite = 'rust/endo/ironhorse-store-sqlite/src/lib.rs';
+const supervisor = 'packages/thixotrope/src/ironhorse/ironhorse-engine.js';
+const workerTest = 'rust/thixotrope-ironhorse-worker/tests/checkpoint.rs';
+const deliveryTest = 'packages/thixotrope/test/ironhorse/delivery.js';
+const boot = 'packages/thixotrope/dist-ironhorse/boot.js';
+
+/** @typedef {{ file: string; line: number; name: string; origin: string }} TraceHit */
+
+/** @param {string[]} args */
+function run(...args) {
+  const result = spawnSync(cli, args, { cwd: repo, encoding: 'utf8' });
+  if (result.error) throw result.error;
+  return result;
+}
+
+/**
+ * @param {TraceHit[]} hits
+ * @param {string} file
+ */
+function anchored(hits, file) {
+  const hit = hits.find(entry => entry.file === file);
+  ok(hit, file);
+  equal(hit.origin, 'retained');
+  ok(hit.line > 0, file);
+  const line = readFileSync(join(repo, file), 'utf8').split('\n')[hit.line - 1];
+  ok(line?.includes(hit.name), `${file}:${hit.line} should contain ${hit.name}`);
+}
+
+test('retained recovery impact ties the requirement to production sources and checks', () => {
+  const text = run('impact', heap);
+  equal(text.status, 0, text.stderr);
+  for (const file of [worker, vm, sqlite, supervisor, workerTest, deliveryTest]) {
+    ok(text.stdout.includes(file + ':'), file);
+  }
+  match(text.stdout, /worker sources/);
+  match(text.stdout, /worker checks/);
+
+  const json = run('impact', heap, '--json');
+  equal(json.status, 0, json.stderr);
+  const report = JSON.parse(json.stdout);
+  const [unit] = report.units;
+  equal(unit.id, 'worker-checkpoint-recovery');
+  for (const file of [worker, vm, sqlite, supervisor]) anchored(unit.code, file);
+  for (const file of [workerTest, deliveryTest]) anchored(unit.tests, file);
+  equal(report.totals.code, unit.code.length);
+  equal(report.totals.tests, unit.tests.length);
+
+  const traceText = run('trace', heap);
+  equal(traceText.status, 0, traceText.stderr);
+  match(traceText.stdout, new RegExp(`implementation \\(${unit.code.length}\\):`, 'm'));
+  match(traceText.stdout, new RegExp(`tests \\(${unit.tests.length}\\):`, 'm'));
+  match(traceText.stdout, /integration check: rust\/engine\/spec\/specgraph worker-check/);
+
+  const traced = run('--json', 'trace', heap);
+  equal(traced.status, 0, traced.stderr);
+  const trace = JSON.parse(traced.stdout);
+  deepEqual(trace.impl, unit.code);
+  deepEqual(trace.tests, unit.tests);
+});
+
+test('native checkpoint impact resolves owned implementation and test annotations', () => {
+  const result = run('impact', nativeCheckpoint, '--json');
+  equal(result.status, 0, result.stderr);
+  /** @type {{ units: { id: string; code: TraceHit[]; tests: TraceHit[] }[] }} */
+  const report = JSON.parse(result.stdout);
+  const [unit] = report.units;
+  equal(unit.id, 'native-checkpoint-primitives');
+  for (const file of [vm, vmValue, sqlite]) {
+    anchored(unit.code.filter(hit => hit.name === `req: ${nativeCheckpoint}`), file);
+  }
+  ok(unit.code.every(hit => hit.file !== bufferTest));
+
+  for (const [file, names] of [
+    [vm, [
+      'eager_restore_reuses_the_owned_chunk_allocation',
+      'eager_restore_rejects_an_invalid_free_entry',
+    ]],
+    [bufferTest, [
+      'restored_buffer_native_writes_dirty_only_destination_extents',
+      'buffer_forward_copy_keeps_overlap_order_and_dirties_only_its_destination',
+      'lazy_buffer_checkpoint_preserves_bytes_beside_boundary_write',
+    ]],
+  ]) {
+    const checks = unit.tests.filter(hit => hit.file === file);
+    deepEqual(checks.map(hit => hit.name), names);
+    for (const check of checks) anchored([check], check.file);
+  }
+});
+
+test('impact expands decisions, holes, nodes and multiple inputs with generated policy citations', () => {
+  const result = run(
+    '--json', 'impact', 'worker-publication', 'worker-recovery-power-loss',
+    'worker-checkpoint-recovery', 'checkpoint-policy', heap,
+  );
+  equal(result.status, 0, result.stderr);
+  const report = JSON.parse(result.stdout);
+  deepEqual(report.inputs.map(/** @param {{ kind: string }} input */ input => input.kind), [
+    'decision', 'hole', 'node', 'node', 'requirement',
+  ]);
+  const [policy, recovery] = report.units;
+  equal(policy.id, 'checkpoint-policy');
+  ok(policy.code.some(/** @param {{ file: string }} hit */ hit =>
+    hit.file === 'gen/checkpoint-policy/src/lib.rs'));
+  ok(policy.tests.some(/** @param {{ file: string }} hit */ hit =>
+    hit.file === 'gen/checkpoint-policy/check/checks.rs'));
+  const request = 'IH-POLICY-REQUEST-1';
+  const caller = policy.code.find(/** @param {{ name: string }} hit */ hit =>
+    hit.name === 'let event = Event::Checkpoint {');
+  ok(caller);
+  anchored([caller], worker);
+  deepEqual(caller.ids, [request]);
+  const check = policy.tests.find(/** @param {{ file: string; ids?: string[] }} hit */ hit =>
+    hit.file === workerTest && hit.ids?.includes(request));
+  ok(check);
+  anchored([check], workerTest);
+
+  const reverse = run('trace', worker, '--json');
+  equal(reverse.status, 0, reverse.stderr);
+  const citation = JSON.parse(reverse.stdout).ids.find(
+    /** @param {{ id: string }} entry */ entry => entry.id === request,
+  );
+  ok(citation);
+  deepEqual(citation.lines, [caller.line]);
+
+  equal(recovery.id, 'worker-checkpoint-recovery');
+  equal(recovery.code.filter(/** @param {{ file: string; name: string }} hit */ hit =>
+    hit.file === worker && hit.name === 'fn serve_heap(').length, 1);
+
+  const policyOnly = run('impact', 'checkpoint-policy');
+  equal(policyOnly.status, 0, policyOnly.stderr);
+  match(policyOnly.stdout, /worker-checkpoint-recovery  \(depends on checkpoint-policy\)/);
+});
+
+test('impact preserves usage errors and unknown IDs with or without a recognized input', () => {
+  for (const args of [[], ['--bogus'], [heap, '--root']]) {
+    const invalid = run('impact', ...args);
+    equal(invalid.status, 2);
+    equal(invalid.stdout, '');
+    ok(invalid.stderr);
+  }
+
+  const unknown = 'IH-UNKNOWN-999';
+  const text = run('impact', unknown, heap);
+  equal(text.status, 1);
+  match(text.stderr, /is not a decision, upstream record, hole, requirement ID or node id/);
+  ok(text.stdout.includes(worker + ':'));
+
+  const json = run('impact', unknown, '--json');
+  equal(json.status, 1);
+  equal(json.stderr, '');
+  const impact = JSON.parse(json.stdout);
+  deepEqual(impact.unknown, [unknown]);
+  deepEqual(impact.units, []);
+
+  const trace = run('trace', unknown, '--json');
+  equal(trace.status, 1);
+  equal(JSON.parse(trace.stdout).known, false);
+});
+
+test('impact keeps missing bundles visible and resolves them when present', t => {
+  const temp = mkdtempSync(join(tmpdir(), 'ironhorse-impact-'));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const root = join(temp, 'rust/engine');
+  const targets = join(root, 'targets');
+  mkdirSync(join(targets, 'native/recipes'), { recursive: true });
+  cpSync(spec, join(root, 'spec'), { recursive: true });
+  cpSync(
+    join(engine, 'targets/native/recipes/worker-recovery.json'),
+    join(targets, 'native/recipes/worker-recovery.json'),
+  );
+  symlinkSync(join(engine, 'targets/rust'), join(targets, 'rust'), 'dir');
+
+  const json = run('impact', 'IH-RECOVERY-BOOT-1', '--json', '--root', root);
+  equal(json.status, 0, json.stderr);
+  const hits = JSON.parse(json.stdout).units[0].code;
+  const hit = hits.find(/** @param {{ file: string }} entry */ entry => entry.file === boot);
+  ok(hit, boot);
+  equal(hit.line, null);
+  equal(hit.note, 'worker bundles');
+  const text = run('impact', 'IH-RECOVERY-BOOT-1', `--root=${root}`);
+  equal(text.status, 0, text.stderr);
+  ok(text.stdout.includes(boot + ':unresolved'));
+
+  const file = join(temp, boot);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, '\n' + hit.name + '\n');
+  const built = run('impact', 'IH-RECOVERY-BOOT-1', '--json', '--root', root);
+  equal(built.status, 0, built.stderr);
+  const resolved = JSON.parse(built.stdout).units[0].code;
+  equal(resolved.find(/** @param {{ file: string }} entry */ entry => entry.file === boot).line, 2);
+});
