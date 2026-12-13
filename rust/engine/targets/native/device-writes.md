@@ -377,6 +377,7 @@ This guest needs cgroup v2 with the I/O controller enabled.
 Run from the repository root with workspace dependencies and both boot bundles built.
 
 ```sh
+worker=target/aarch64-unknown-linux-musl/release/thixotrope-ironhorse-worker
 PATH="$(brew --prefix e2fsprogs)/sbin:$PATH" \
   python3 -B rust/engine/targets/native/virtual_power.py --suite service --accel hvf \
   --timeout 150 --kernel /Applications/Docker.app/Contents/Resources/linuxkit/kernel \
@@ -414,6 +415,140 @@ This comparison shows why a zero-wake interval can carry substantial storage
 traffic and why a quiet worker interval need not have zero writes.
 It cannot measure incremental re-checkpoint cost from an existing heap, attribute
 the volume bytes to specific files or establish a production idle rate.
+
+### File activity during first sleep
+
+The [file activity fixture](../../spec/registries/worker-device-write-vectors.md#file-activity-during-first-sleep)
+runs the same supervisor and regular worker on another disposable Linux state disk.
+Use the guest setup above with tracefs, the ext4 inode and writeback events,
+cgroup v2 freezing and a Node build with SQLite and DBSTAT.
+Run the control and candidate on separate fresh volumes.
+Use the original workspace module from the revision below.
+The override applies only to the copy inside the control guest.
+
+```sh
+worker=target/aarch64-unknown-linux-musl/release/thixotrope-ironhorse-worker
+control=$(mktemp)
+git show e23f7f57f:packages/thixotrope/src/control/workspaces.js > "$control"
+run_files() {
+  PATH="$(brew --prefix e2fsprogs)/sbin:$PATH" \
+    python3 -B rust/engine/targets/native/virtual_power.py --suite service-files \
+    --accel hvf --timeout 150 --worker "$worker" --rootfs "$HOME/ironhorse-guest/rootfs" \
+    --kernel /Applications/Docker.app/Contents/Resources/linuxkit/kernel "$@"
+}
+run_files --baseline-workspaces "$control" > service-files.json
+run_files > service-files-inventory.json
+python3 -B -m unittest discover -s rust/engine/targets/native -p 'test_service_files.py'
+```
+
+The last command verifies the checked-in reports under [evidence](evidence).
+It needs no VM.
+New captures print the raw observations and the recalculated checks.
+A failed comparison exits unsuccessfully and reports why.
+
+During calibration, startup deliveries sometimes overlapped the short control
+and the five sleeps sometimes fell on opposite sides of a window boundary.
+For this traced pair, allow 12 seconds for traffic to settle after readiness.
+Check a one-second quiet control and take a two-second sample while resident.
+In both runs all five workers were awake and quiet in these short windows.
+Use a full 30-second idle interval for each long window.
+Require five first sleeps without starts or deliveries, then a quiet window.
+Keep the separate untraced run above on its original schedule.
+
+The [observer](../../../../packages/thixotrope/test/ironhorse/service-files.mjs)
+records the ext4 device and private main and WAL inodes before sleep.
+The [checker](service_files.py) follows the main file through publication and
+stops charging a WAL inode once freed, even if another file reuses the number.
+It rejects missing trace events and checks that the trace encloses the samples.
+It assigns 4 KiB pages to windows by monotonic `ext4_writepages_result` time.
+One additional bucket combines events in gaps, outside the samples and within
+one microsecond of a window edge.
+Timing of writeback results can differ from that of writes or device accounting.
+The page equivalents, service bytes and volume bytes overlap.
+Their signed differences do not measure filesystem overhead.
+
+After sampling, freeze the service cgroup before reading the closed heaps.
+Stopping the supervisor first grew the control worker's heap in calibration.
+Join the published inodes to the five worker records and use read-only,
+immutable SQLite connections to count table and index pages.
+Walk the arena headers to distinguish explicitly reusable spans from ordinary
+blocks, which can include uncollected data.
+Neither a free marker nor the SQLite freelist measures live guest state.
+Check the file inventory again before thawing and shutting down the supervisor.
+
+### Workspace inventory
+
+The [control](evidence/service-files.json) sent the inventory factory as part of
+a single long expression.
+The [candidate](evidence/service-files-inventory.json) still makes one evaluation.
+It sends the same factory as an array of strings and joins them in the workspace
+only when initializing a missing inventory.
+A present inventory keeps its identity and contents.
+Both runs used the same worker, boot, peer, observer, factory and kernel hashes.
+
+The guest decoder appends one code point at a time to a flat string.
+The factory contains 8,505 UTF-16 code units.
+Summing the lengths of its decoded prefixes gives about 72 MB of temporary
+string data, excluding framing and allocation headers.
+Pieces of at most 256 code units keep that estimate near 2.2 MB, below the
+roughly 6.7 MB chunk arena already seen in the other workers.
+The piece size is a tuning choice for this fixture.
+A surrogate pair stays in the same piece.
+Use `rust/engine/spec/specgraph impact IH-RECOVERY-INVENTORY-1` to follow the
+source through the peer, Syrup decoder, Rust allocator and checkpoint writer.
+
+| Observation | Long expression | Bounded strings |
+| --- | ---: | ---: |
+| Workspace live deliveries through sleep | 18 | 18 |
+| Workspace delivery time including init and replay | 4,578.87 ms | 2,667.28 ms |
+| Workspace sleep snapshot time | 379.53 ms | 107.49 ms |
+| Logical chunk arena bytes | 74,186,763 | 6,688,504 |
+| Explicitly reusable bytes in that arena | 73,891,583 | 6,394,979 |
+| Ordinary block bytes including headers | 295,180 | 293,525 |
+| SQLite pages for workspace chunks, in bytes | 74,772,480 | 6,746,112 |
+| Workspace database bytes | 80,678,912 | 12,652,544 |
+| All five database files, in bytes | 135,630,848 | 67,665,920 |
+| Workspace main / WAL writeback pages | 19,697 / 19,808 | 3,089 / 3,103 |
+| All main / WAL / other pages during sleep | 33,113 / 33,286 / 10 | 16,520 / 16,596 / 10 |
+| Sleep writeback page equivalent in bytes | 272,011,264 | 135,684,096 |
+| Service write bytes during sleep | 272,093,184 | 135,761,920 |
+| Volume write bytes during sleep | 273,477,632 | 137,158,656 |
+| Service / volume bytes in the following quiet window | 73,728 / 73,728 | 77,824 / 77,824 |
+
+The workspace file shrank by 84.3% and the volume wrote 49.8% fewer bytes
+during the five first sleeps.
+Nearly all the workspace arena difference was explicitly reusable space.
+The collector leaves interior holes so that it can reuse them without moving
+objects between extents.
+The checkpoint still preserves their bytes.
+The other four workers' combined file sizes grew by 61,440 bytes.
+
+During sleep the service counters exceeded the page equivalents by 81,920
+and 77,824 bytes respectively.
+The volume counters exceeded them by 1,466,368 and 1,474,560 bytes.
+The two short samples together contained ten other pages in the control and
+twenty in the candidate.
+The trace recorded another 464 and 439 pages outside the four samples.
+Neither run recorded main or WAL pages outside the first sleep window.
+In both runs the final quiet window recorded zero writeback pages even though
+both byte counters advanced.
+
+A separate native release check used the regular local control client to store
+a number in the inventory and save an alias of the inventory in the workspace.
+After stopping and starting the supervisor on the same state directory, the
+workspace ID matched, the entry still read `9173` and the alias compared
+strictly equal to the inventory.
+The workspace recorded one restore and zero cold starts.
+The [restart tests](../../../../packages/thixotrope/test/workspaces.test.js)
+exercise the same identity and retention properties with journal replay.
+
+This is one qualifying pair on a disposable guest.
+In a separate run two workers woke and 19 deliveries overlapped the sleep window.
+The checker rejected that mixed activity.
+Do not infer typical service latency, an idle write rate or savings on already
+published heaps from this pair.
+The change avoids growing the arena during initialization.
+It leaves existing heaps, decoder behavior, checkpoint format and sync policy intact.
 
 ### Unused publication names
 

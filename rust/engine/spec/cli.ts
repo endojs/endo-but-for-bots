@@ -125,6 +125,13 @@ function formatTrace(root: string, trace: TraceReport, req: Requirement): string
   if (trace.tests.some(hit => hit.file === 'rust/engine/targets/native/service_window.py')) {
     out.push('  passive service windows: see rust/engine/targets/native/device-writes.md#passive-comparison-on-the-target-service');
   }
+  if (trace.tests.some(hit => hit.file === 'rust/engine/targets/native/service_files.py')) {
+    out.push('  file activity during first sleep: see rust/engine/targets/native/device-writes.md#file-activity-during-first-sleep');
+  }
+  if (trace.tests.some(hit => hit.file === 'rust/engine/targets/native/test_service_files.py'
+      && hit.name === 'def test_workspace_inventory_savings(')) {
+    out.push('  workspace inventory comparison: see rust/engine/targets/native/device-writes.md#workspace-inventory');
+  }
   if (trace.tests.some(hit => hit.file === 'rust/engine/targets/native/array_writes.py')) {
     out.push('  paired VM write measurement: see rust/engine/targets/native/device-writes.md#array-writes-on-the-guest-disk');
   } else if (trace.tests.some(hit => hit.file === 'rust/engine/targets/native/device_writes.py'

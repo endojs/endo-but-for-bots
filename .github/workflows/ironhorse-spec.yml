@@ -12,8 +12,11 @@ on:
       - 'rust-toolchain.toml'
       - 'rust/engine/**'
       - 'rust/endo/ironhorse-store-sqlite/**'
+      - 'rust/endo/xsnap/src/polyfills.js'
       - 'rust/thixotrope-ironhorse-worker/**'
       - 'packages/ironhorse-prelude/**'
+      - 'packages/ocapn/src/syrup/decode.js'
+      - 'packages/ocapn/src/syrup/encode.js'
       - 'packages/ses/src/make-hardener.js'
       - 'packages/thixotrope/**'
 

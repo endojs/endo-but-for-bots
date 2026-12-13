@@ -4,6 +4,7 @@ import { deepEqual, equal, match, ok } from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -20,6 +21,7 @@ const engine = join(spec, '..');
 const repo = join(engine, '../..');
 const cli = join(spec, 'specgraph');
 const heap = 'IH-RECOVERY-HEAP-1';
+const inventory = 'IH-RECOVERY-INVENTORY-1';
 const nativeCheckpoint = 'IH-NATIVE-CHECKPOINT-1';
 const worker = 'rust/thixotrope-ironhorse-worker/src/main.rs';
 const vm = 'rust/engine/ironhorse-snapshot/src/machine.rs';
@@ -30,6 +32,7 @@ const supervisor = 'packages/thixotrope/src/ironhorse/ironhorse-engine.js';
 const workerTest = 'rust/thixotrope-ironhorse-worker/tests/checkpoint.rs';
 const deliveryTest = 'packages/thixotrope/test/ironhorse/delivery.js';
 const boot = 'packages/thixotrope/dist-ironhorse/boot.js';
+const workerPeerBundle = 'packages/thixotrope/dist-ironhorse/worker-peer.js';
 
 /** @typedef {{ file: string; line: number; name: string; origin: string }} TraceHit */
 
@@ -255,6 +258,89 @@ test('passive service measurements trace to worker activity and back', () => {
     const reverse = run('trace', path);
     equal(reverse.status, 0, reverse.stderr);
     ok(reverse.stdout.includes(id));
+  }
+});
+
+test('first sleep file evidence traces to publication and back', () => {
+  const native = 'rust/engine/targets/native/';
+  const requirements = [heap, 'IH-RECOVERY-IDLE-1'];
+  const traces = requirements.map(id => {
+    const text = run('trace', id);
+    equal(text.status, 0, text.stderr);
+    match(text.stdout, /file activity during first sleep: .*device-writes\.md#file-activity-during-first-sleep/);
+    const json = run('trace', id, '--json');
+    equal(json.status, 0, json.stderr);
+    /** @type {{ impl: TraceHit[], tests: TraceHit[] }} */
+    const trace = JSON.parse(json.stdout);
+    return { id, ...trace };
+  });
+
+  for (const [group, file, name] of /** @type {['impl' | 'tests', string, string][]} */ ([
+    ['impl', supervisor, 'await rename(heap, destination);'],
+    ['impl', 'packages/thixotrope/src/core/durable-worker-transport.js', 'publishSnapshot(snapshot, base, hubDelivery);'],
+    ['impl', worker, 'close_store(store)?;'],
+    ['impl', sqlite, 'fn commit_verified('],
+    ['impl', vmValue, 'pub fn compact_local('],
+    ['tests', 'packages/thixotrope/test/ironhorse/service-files.mjs', 'const chunkSpace ='],
+    ['tests', native + 'service_files.py', 'def verify_files('],
+    ['tests', native + 'virtual-power-init.sh', 'echo 1 > "$service_cgroup/cgroup.freeze"'],
+    ['tests', native + 'virtual-power-init.sh', 'node packages/thixotrope/test/ironhorse/service-files.mjs finish'],
+    ['tests', native + 'virtual_power.py', 'report["checks"] = verify_files('],
+    ['tests', native + 'test_virtual_power.py', 'def test_file_trace_requires_the_four_service_windows_and_clean_unmount('],
+    ['tests', native + 'test_service_files.py', 'class ServiceFilesTest('],
+    ['tests', native + 'evidence/service-files.json', '"suite": "service-files"'],
+  ])) {
+    const reverse = run('trace', file, '--json');
+    equal(reverse.status, 0, reverse.stderr);
+    /** @type {{ id: string, lines: number[] }[]} */
+    const ids = JSON.parse(reverse.stdout).ids;
+    for (const trace of traces) {
+      const hits = trace[group].filter(hit => hit.file === file && hit.name === name);
+      equal(hits.length, 1, `${trace.id}: ${file} ${name}`);
+      anchored(hits, file);
+      ok(ids.find(entry => entry.id === trace.id)?.lines.includes(hits[0].line), `${trace.id}: ${file}`);
+    }
+  }
+});
+
+test('workspace inventory impact and reverse traces include the source and paired evidence', () => {
+  const native = 'rust/engine/targets/native/';
+  const trace = run('trace', inventory);
+  equal(trace.status, 0, trace.stderr);
+  match(trace.stdout, /workspace inventory comparison: .*device-writes\.md#workspace-inventory/);
+  const impact = run('impact', inventory, '--json');
+  equal(impact.status, 0, impact.stderr);
+  /** @type {{ code: TraceHit[], tests: TraceHit[] }} */
+  const unit = JSON.parse(impact.stdout).units[0];
+
+  for (const [group, file, name] of /** @type {['code' | 'tests', string, string][]} */ ([
+    ['code', 'packages/thixotrope/src/control/workspaces.js', 'export const splitInventorySource = source => {'],
+    ['code', 'packages/ocapn/src/syrup/encode.js', 'function writeString(bufferWriter, value)'],
+    ['code', 'rust/endo/xsnap/src/polyfills.js', 'out += String.fromCharCode(code);'],
+    ['code', 'rust/engine/ironhorse-vm/src/interp/strings.rs', 'fn concat_add('],
+    ['code', boot, 'globalThis.TextDecoder = class TextDecoder'],
+    ['code', workerPeerBundle, '.thixotropeDispatch = dispatch'],
+    ['tests', 'packages/thixotrope/test/workspaces.test.js', 'workspace inventory bootstrap preserves identity and entries across restart'],
+    ['tests', native + 'recovery.py', '"test/workspaces.test.js"'],
+    ['tests', native + 'test_service_files.py', 'def test_workspace_inventory_savings('],
+    ['tests', native + 'evidence/service-files.json', '"suite": "service-files"'],
+    ['tests', native + 'evidence/service-files-inventory.json', '"suite": "service-files"'],
+  ])) {
+    const hits = unit[group].filter(hit => hit.file === file && hit.name === name);
+    equal(hits.length, 1, `${file} ${name}`);
+    // The native CI job checks the graph before building the worker bundles.
+    if ((file === boot || file === workerPeerBundle) && !existsSync(join(repo, file))) {
+      equal(hits[0].origin, 'retained', file);
+      equal(hits[0].line, null, file);
+      ok(trace.stdout.includes(file + ':unresolved'), file);
+      continue;
+    }
+    anchored(hits, file);
+    const reverse = run('trace', file, '--json');
+    equal(reverse.status, 0, reverse.stderr);
+    /** @type {{ id: string, lines: number[] }[]} */
+    const ids = JSON.parse(reverse.stdout).ids;
+    ok(ids.find(entry => entry.id === inventory)?.lines.includes(hits[0].line), file);
   }
 });
 
