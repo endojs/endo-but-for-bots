@@ -39,8 +39,16 @@ const observationPath = process.env.THIXOTROPE_EFFECT_OBSERVATIONS;
 const powerAction = process.env.THIXOTROPE_POWER_ACTION;
 const sqliteTracePath = process.env.THIXOTROPE_POWER_SQLITE_TRACE;
 const firstSeed = powerAction === 'first-seed';
+/** @param {string | undefined} phase */
+const journalModeCut = phase =>
+  phase === 'first-delete-before-sync' ||
+  phase === 'first-delete-after-sync' ||
+  phase === 'first-wal-before-sync' ||
+  phase === 'first-wal-after-sync';
 const firstCheckpoint =
-  powerAction === 'first-rename' || powerAction === 'first-fold';
+  powerAction === 'first-rename' ||
+  powerAction === 'first-fold' ||
+  journalModeCut(powerAction);
 /** @typedef {{ heap: string, token: string, close: boolean }} CheckpointRequest */
 /** @typedef {{ ref: unknown, token: string | undefined }} OwnerStart */
 /**
@@ -403,20 +411,24 @@ const waitForSqliteCut = async (
       // eslint-disable-next-line no-await-in-loop
       const status = await readFile(`/proc/${pid}/status`, 'utf8');
       if (/^State:\s+T\b/m.test(status)) {
-        const commit = events.findLastIndex(
-          event =>
-            event.role === 'wal' &&
-            event.op === 'write' &&
-            event.commit &&
-            event.offset === end.frameOffset &&
-            event.rc === 0,
-        );
-        if (commit < 0) {
+        // Journal mode switches write the main database header without
+        // appending a WAL frame. Keep the full armed trace in those cases.
+        const start = journalModeCut(phase)
+          ? 0
+          : events.findLastIndex(
+              event =>
+                event.role === 'wal' &&
+                event.op === 'write' &&
+                event.commit &&
+                event.offset === end.frameOffset &&
+                event.rc === 0,
+            );
+        if (start < 0) {
           throw Error('invalid SQLite boundary trace');
         }
         boundary(phase, {
           checkpointRequest: request,
-          sqliteTrace: events.slice(commit),
+          sqliteTrace: events.slice(start),
           ownerStart: started,
           journalBeforeTrim,
         });

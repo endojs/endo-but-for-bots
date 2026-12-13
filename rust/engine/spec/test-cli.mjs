@@ -188,6 +188,33 @@ test('first publication traces connect both contracts to the experiment and its 
   }
 });
 
+test('the private journal interruption evidence traces to its worker and storage contracts', () => {
+  const native = 'rust/engine/targets/native/';
+  const requirements = [heap, 'IH-RECOVERY-STORAGE-1'];
+  const report = native + 'evidence/virtual-power-publication.json';
+  const reverse = run('trace', report, '--json');
+  equal(reverse.status, 0, reverse.stderr);
+  /** @type {{ id: string }[]} */
+  const ids = JSON.parse(reverse.stdout).ids;
+  deepEqual(ids.map(entry => entry.id).sort(), requirements);
+  for (const id of requirements) {
+    const text = run('trace', id);
+    equal(text.status, 0, text.stderr);
+    match(text.stdout, /journal transition interruptions: .*virtual-power\.md#private-journal-transitions/);
+    const result = run('impact', id, '--json');
+    equal(result.status, 0, result.stderr);
+    /** @type {TraceHit[]} */
+    const hits = JSON.parse(result.stdout).units[0].tests;
+    for (const file of [report, native + 'experiments/publication-power.c']) anchored(hits, file);
+    for (const name of ['const start = journalModeCut(phase)', 'def verify_publication_power(',
+      'def test_journal_transition_interruptions(']) {
+      const hit = hits.find(entry => entry.name === name);
+      ok(hit, name);
+      anchored([hit], hit.file);
+    }
+  }
+});
+
 test('journal operations and worker checks trace to distinct lines in a shared file', () => {
   for (const { id, file, group, names } of [
     {

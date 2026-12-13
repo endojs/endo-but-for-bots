@@ -524,7 +524,8 @@
         "packages/thixotrope/scripts/device-sample.mjs": "export const measureDeviceSample =",
         "rust/engine/targets/native/virtual_power.py": [
           "interrupted = start(initial)",
-          "report[\"checks\"] = verify_files("
+          "report[\"checks\"] = verify_files(",
+          "report[\"checks\"] = verify_publication_power(observations)"
         ],
         "rust/engine/targets/native/virtual-power-init.sh": [
           "mount -t ext4 ",
@@ -533,15 +534,31 @@
           "node packages/thixotrope/test/ironhorse/service-files.mjs finish",
           "node packages/thixotrope/test/ironhorse/service-files.mjs report"
         ],
-        "rust/engine/targets/native/power_oracle.py": "def verify_initial_checkpoint(",
+        "rust/engine/targets/native/power_oracle.py": [
+          "def verify_initial_checkpoint(",
+          "def publication_trace(",
+          "def verify_publication_power("
+        ],
         "rust/engine/targets/native/test_virtual_power.py": [
           "def test_writeback_uses_fresh_volumes_and_keeps_unverified_observations(",
-          "def test_file_trace_requires_the_four_service_windows_and_clean_unmount("
+          "def test_file_trace_requires_the_four_service_windows_and_clean_unmount(",
+          "def test_publication_restarts_use_each_interrupted_disk("
         ],
-        "packages/thixotrope/test/ironhorse/virtual-power.mjs": "const firstSeed = action === 'first-seed';",
+        "packages/thixotrope/test/ironhorse/virtual-power.mjs": [
+          "const firstSeed = action === 'first-seed';",
+          "'first-delete-before-sync',",
+          "'first-wal-after-sync',"
+        ],
         "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c": "static int file_control_probe(",
-        "packages/thixotrope/test/ironhorse/process-daemon.mjs": "boundary('first-rename',",
-        "rust/engine/targets/native/test_power_oracle.py": "class InitialCheckpointOracleTest(",
+        "packages/thixotrope/test/ironhorse/process-daemon.mjs": [
+          "boundary('first-rename',",
+          "const journalModeCut =",
+          "const start = journalModeCut(phase)"
+        ],
+        "rust/engine/targets/native/test_power_oracle.py": [
+          "class InitialCheckpointOracleTest(",
+          "class PublicationPowerTest("
+        ],
         "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/build.py": "artifacts /= args.target",
         "rust/engine/targets/native/device_writes.py": "def verify_heap_copies(",
         "rust/engine/targets/native/test_device_writes.py": "def test_device_wake_lengths_follow_the_published_heap(",
@@ -576,7 +593,8 @@
           "def test_recorded_comparison(",
           "def test_guest_first_publication(",
           "def test_publication_fault_report(",
-          "def test_publication_rename_survivors("
+          "def test_publication_rename_survivors(",
+          "def test_journal_transition_interruptions("
         ],
         "rust/engine/targets/native/evidence/first-publication.json": "\"worker_sha256\":",
         "rust/engine/targets/native/evidence/publication-wal.json": "\"suite\": \"service-files\"",
@@ -603,7 +621,12 @@
         ],
         "rust/engine/targets/native/evidence/publication-ordinary.json": "\"suite\": \"ordinary\"",
         "rust/engine/targets/native/evidence/publication-writeback.json": "\"suite\": \"writeback\"",
-        "rust/engine/targets/native/evidence/publication-recovery.json": "\"rust_revision\":"
+        "rust/engine/targets/native/evidence/publication-recovery.json": "\"rust_revision\":",
+        "rust/engine/targets/native/experiments/publication-power.c": [
+          "static int power_write(",
+          "static int power_sync("
+        ],
+        "rust/engine/targets/native/evidence/virtual-power-publication.json": "\"suite\": \"publication\""
       }
     },
     "IH-RECOVERY-CUT-1": {
@@ -754,13 +777,18 @@
           "if (commit && cut == PENDING_SYNC) {"
         ],
         "packages/thixotrope/test/ironhorse/reliability.js": "await verifyInterruption('failed-destination-append');",
-        "packages/thixotrope/test/ironhorse/process-daemon.mjs": "boundary('failed-destination-append')",
+        "packages/thixotrope/test/ironhorse/process-daemon.mjs": [
+          "boundary('failed-destination-append')",
+          "const journalModeCut =",
+          "const start = journalModeCut(phase)"
+        ],
         "rust/engine/targets/native/virtual_power.py": [
           "interrupted = start(phase)",
           "gate.arm()",
           "gate.wait_held()",
           "gate.release()",
-          "report[\"checks\"] = verify_flushes(observations)"
+          "report[\"checks\"] = verify_flushes(observations)",
+          "report[\"checks\"] = verify_publication_power(observations)"
         ],
         "rust/engine/targets/native/virtual-power-init.sh": [
           "mount -t ext4 ",
@@ -769,17 +797,25 @@
         "rust/engine/targets/native/power_oracle.py": [
           "def verify_checkpoint(",
           "def native_flush_result(",
-          "def verify_flushes("
+          "def verify_flushes(",
+          "def publication_trace(",
+          "def verify_publication_power("
         ],
         "rust/engine/targets/native/test_power_oracle.py": [
           "class SqliteCutOracleTest(",
-          "class FlushOracleTest("
+          "class FlushOracleTest(",
+          "class PublicationPowerTest("
         ],
         "packages/thixotrope/test/ironhorse/virtual-power.mjs": [
           "const waitForPowerCut =",
-          "nativeSync = await observeWalFlush({"
+          "nativeSync = await observeWalFlush({",
+          "'first-delete-before-sync',",
+          "'first-wal-after-sync',"
         ],
-        "rust/engine/targets/native/test_virtual_power.py": "def test_missing_or_unrelated_cut(",
+        "rust/engine/targets/native/test_virtual_power.py": [
+          "def test_missing_or_unrelated_cut(",
+          "def test_publication_restarts_use_each_interrupted_disk("
+        ],
         "packages/thixotrope/test/ironhorse/flush-witness.mjs": [
           "const readTrace =",
           "export const observeWalFlush =",
@@ -808,7 +844,8 @@
           "def test_recorded_comparison(",
           "def test_guest_first_publication(",
           "def test_publication_fault_report(",
-          "def test_publication_rename_survivors("
+          "def test_publication_rename_survivors(",
+          "def test_journal_transition_interruptions("
         ],
         "rust/engine/targets/native/evidence/first-publication.json": "\"worker_sha256\":",
         "rust/engine/targets/native/service_files.py": [
@@ -833,7 +870,12 @@
         ],
         "rust/engine/targets/native/evidence/publication-ordinary.json": "\"suite\": \"ordinary\"",
         "rust/engine/targets/native/evidence/publication-writeback.json": "\"suite\": \"writeback\"",
-        "rust/engine/targets/native/evidence/publication-recovery.json": "\"rust_revision\":"
+        "rust/engine/targets/native/evidence/publication-recovery.json": "\"rust_revision\":",
+        "rust/engine/targets/native/experiments/publication-power.c": [
+          "static int power_write(",
+          "static int power_sync("
+        ],
+        "rust/engine/targets/native/evidence/virtual-power-publication.json": "\"suite\": \"publication\""
       }
     },
     "IH-RECOVERY-FOLD-1": {

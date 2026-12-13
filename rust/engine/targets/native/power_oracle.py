@@ -25,6 +25,8 @@ class Journal(NamedTuple):
 
 WAL_CUTS = ("wal-before-sync", "wal-after-sync")
 FLUSH_CUTS = ("wal-released", "wal-inflight")
+PUBLICATION_CUTS = ("first-delete-before-sync", "first-delete-after-sync",
+                    "first-wal-before-sync", "first-wal-after-sync")
 INITIAL_CUTS = ("first-fold", "first-rename")
 SHORT_APPEND_BYTES = {"effect-no-newline": 1, "effect-partial": 2}
 
@@ -505,8 +507,44 @@ def first_rename(record, request):
     return rename, ref
 
 
+def publication_trace(record, phase):
+    _, mode, side, _ = phase.split("-")
+    rows = record.get("sqliteTrace")
+    require(isinstance(rows, list) and len(rows) == (3 if side == "after" else 2)
+            and all(isinstance(row, dict) for row in rows), "wrong publication trace length or rows")
+    cut = rows[-1]
+    pid, flags = cut.get("pid"), cut.get("syncFlags")
+    require(type(pid) is int and pid > 0 and type(flags) is int and flags > 0,
+            "invalid publication writer pid or sync flags")
+    common = {"role": "main", "armed": True, "rc": 0, "stage": f"before-{mode}"}
+    version = 1 if mode == "delete" else 2
+    expected = [{**common, "op": "write", "offset": 0, "length": 4096,
+                 "writeVersion": version, "readVersion": version}]
+    if side == "after":
+        expected.append({**common, "op": "sync", "syncFlags": flags})
+    expected.append({**common, "op": "cut", "boundary": phase, "pid": pid, "syncFlags": flags})
+    for row, witness in zip(rows, expected, strict=True):
+        require(row == witness and all(type(row[key]) is type(value) for key, value in witness.items()),
+                "wrong publication SQLite witness")
+    return rows
+
+
+def verify_publication_power(observations):
+    require(isinstance(observations, dict) and set(observations) == set(PUBLICATION_CUTS),
+            "expected all four first publication cuts")
+    results = {}
+    for phase in PUBLICATION_CUTS:
+        trial = observations[phase]
+        require(isinstance(trial, dict) and set(trial) == {"seed", "interrupted", "recovered", "repeated"},
+                "missing or unexpected first publication boots")
+        require(trial["seed"] == observations[PUBLICATION_CUTS[0]]["seed"],
+                "first publication cuts must share one unpublished seed")
+        results[phase] = verify_initial_checkpoint(phase, **trial)
+    return results
+
+
 def verify_initial_checkpoint(phase, seed, interrupted, recovered, repeated):
-    require(phase in INITIAL_CUTS, "unknown first checkpoint boundary")
+    require(phase in (*INITIAL_CUTS, *PUBLICATION_CUTS), "unknown first checkpoint boundary")
     baseline = event(seed, "done")
     unpublished(baseline)
     require(natural(baseline.get("count"), "seed count") == 0, "unpublished seed count is not zero")
@@ -549,6 +587,11 @@ def verify_initial_checkpoint(phase, seed, interrupted, recovered, repeated):
     }
     if phase == "first-fold":
         result["sqlite_trace"] = sqlite_trace(cut, phase)
+    elif phase in PUBLICATION_CUTS:
+        result["sqlite_trace"] = publication_trace(cut, phase)
+        refs = heap_refs(baseline)
+        require(all(heap_refs(record) == refs for record in (clone, cut, before, ready))
+                and snapshot.ref not in refs, "stable heaps changed before first publication")
     else:
         rename, orphan = first_rename(cut, request)
         require(orphan not in heap_refs(baseline) and snapshot.ref != orphan,
