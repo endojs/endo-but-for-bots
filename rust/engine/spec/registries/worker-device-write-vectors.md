@@ -237,3 +237,45 @@ on a fresh store and a store with only the original three section columns.
   Check the alternating case against the prior build and distinguish section
   submissions from WAL length.
   Keep the guest's array contents, output order, replay and meter checks intact.
+
+## Array writes on the state volume
+
+For [IH-RECOVERY-RESERVE-1](../nodes/worker-checkpoint-recovery.md), boot one
+Linux guest for each of two ordinary release workers built with the same toolchain.
+Use the writer just before the reserve change as the baseline.
+Use the same read-only system image, peer, boot bundles, limits and guest driver.
+Give each boot a fresh ext4 state disk with the [measurement barriers](#accounting).
+Check worker and bundle identities against the staged artifacts.
+Retain a no-operation sample and report its writes without subtracting them.
+
+Use the [outbound batch fixture](#outbound-batches-and-saved-arrays) with 100,000
+retained entries and four deliveries per case.
+Exclude setup, seed publication, verification calls and cleanup from samples.
+Use no seed copies, extra replay or observer triggers in the guest.
+Start each sample asleep before sending the input.
+Require exactly one worker start and one delivery attempt in each sample.
+Count attempts before awaiting completion so a retry cannot pass as one delivery.
+End asleep after the checkpoint is published, the journal trimmed and the database
+closed with no remaining WAL.
+Record the WAL length before close separately from the guest block counters.
+Require positive writes for every dirty cycle.
+
+- Measure empty, three-frame and alternating zero and three-frame batches with
+  the large row at its original offset.
+- Repeat the alternating workload while growing and shrinking a smaller array
+  ahead of the retained row.
+  Verify an actual offset change on each transition and unchanged retained row
+  contents throughout, including its owner.
+  Do not infer a shift from the total section length.
+- Require matching inputs, ordered frame bytes and sequence numbers, cuts,
+  outbound positions, saved meter bytes and canonical array payloads between
+  the two builds at corresponding points.
+  Each build must advance its own tokens and recover the counter and all entries.
+- Report the first delivery separately from later cycles.
+  Require fewer total guest bytes over the four aligned alternating deliveries.
+  Report all other cases, including any increased writes, without assuming a
+  reduction when the payload moves.
+  Preserve the measurements when the comparison fails.
+
+The disk counts include the worker and durable transport on an isolated volume.
+They cannot establish the total write rate of a deployed service.

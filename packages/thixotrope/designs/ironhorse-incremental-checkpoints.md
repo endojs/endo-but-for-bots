@@ -171,6 +171,11 @@ from 11,177,688 to 1,339,128 bytes.
 Both workers produced identical frame bytes and saved meters.
 The runtime pin still applies when changing executables.
 
+The [paired guest disk run](../../../rust/engine/targets/native/device-writes.md#array-writes-on-the-guest-disk)
+also counted journal and database writes through close.
+The reserve saved 82.6% over four alternating deliveries with a fixed row offset.
+Moving that unchanged row by 24 bytes per delivery reduced the saving to 1.8%.
+
 ## Measuring a final-byte edit
 
 The [sparse checkpoint benchmark](../../../rust/engine/targets/native/measure_sparse_checkpoint.py)
