@@ -59,6 +59,10 @@ This profile uses the ordinary native checkpoint API and the worker's own dispat
   array section must permit reuse of the unchanged, aligned part of the record.
   On the [SQLite workload](../registries/worker-device-write-vectors.md#array-record-capacity)
   use fewer WAL bytes than replacing the unreserved record at every size change.
+  The [paired guest test](../registries/worker-device-write-vectors.md#array-writes-on-the-state-volume)
+  must also reduce aggregate block writes across complete wake and sleep cycles
+  with alternating batch sizes and an aligned retained array.
+  Measure shifts of unchanged data separately without assuming the same saving.
   Preserve canonical section bytes, hashes, meter and heap version, including
   when an earlier writer reopens the store.
   Change storage layout only within an authorized write transaction.

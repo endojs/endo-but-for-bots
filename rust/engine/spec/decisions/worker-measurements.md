@@ -2,7 +2,7 @@
 id: worker-measurements
 kind: decision
 status: decided
-affects: [IH-RECOVERY-ARRAYS-1, IH-RECOVERY-IDLE-1, IH-RECOVERY-HEAP-1, IH-RECOVERY-FRAME-1, IH-RECOVERY-WAKE-1, IH-RECOVERY-OBJECTS-1]
+affects: [IH-RECOVERY-RESERVE-1, IH-RECOVERY-ARRAYS-1, IH-RECOVERY-IDLE-1, IH-RECOVERY-HEAP-1, IH-RECOVERY-FRAME-1, IH-RECOVERY-WAKE-1, IH-RECOVERY-OBJECTS-1]
 sources: [ironhorse-baseline]
 ---
 
@@ -48,6 +48,14 @@ The trusted drain swaps in a new queue after the worker's scheduled collection.
 Separate this temporary allocation from changes to guest data by keeping a large
 retained array unchanged across empty and populated drains.
 Check the complete persisted meter and raw output before comparing storage work.
+
+The [paired array measurement](../registries/worker-device-write-vectors.md#array-writes-on-the-state-volume)
+includes the main database fold, consumer journal and filesystem on the same volume.
+Measure a single accepted delivery between wake and sleep.
+Replaying speculative work is covered separately by the resident comparison.
+Keep a control that moves a large unchanged row within the serialized section.
+Reserving space can stabilize SQLite record length even when the bytes on many
+of its pages have changed.
 
 ## Alternatives
 
