@@ -15,11 +15,23 @@ if command -v ip >/dev/null; then
 elif command -v busybox >/dev/null; then
   busybox ip link set lo up
 fi
-mount -t ext4 -o data=ordered /dev/vda /state
+options=data=ordered
+case "$1" in
+  writes-*) options=data=ordered,noatime ;;
+esac
+mount -t ext4 -o "$options" /dev/vda /state
+test "$(findmnt -nr -o MAJ:MIN --mountpoint /state)" = "$(cat /sys/block/vda/dev)"
 echo "IH-STACK $(uname -r) $(node --version) $(grep ' /state ' /proc/mounts) $(cat /sys/block/vda/queue/write_cache)"
 cd /app
 export THIXOTROPE_IRONHORSE_WORKER=/app/worker
-node packages/thixotrope/test/ironhorse/virtual-power.mjs "$1" /state/daemon
+case "$1" in
+  writes-*)
+    mode_and_size=${1#writes-}
+    node packages/thixotrope/scripts/measure-ironhorse-checkpoints.mjs \
+      --device-writes "${mode_and_size%-*}" "${mode_and_size##*-}"
+    ;;
+  *) node packages/thixotrope/test/ironhorse/virtual-power.mjs "$1" /state/daemon ;;
+esac
 umount /state
 echo IH-CLOSED
 trap - EXIT

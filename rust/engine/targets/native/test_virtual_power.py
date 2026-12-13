@@ -15,7 +15,8 @@ WAL = 'IH-POWER {"event":"cut","phase":"wal-after-sync"}'
 
 
 class ControllerTest(unittest.TestCase):
-    def simulate(self, lines, *, exit_code=-signal.SIGKILL, previous=None):
+    def simulate(self, lines, *, exit_code=-signal.SIGKILL, previous=None,
+                 action="wal-after-sync"):
         args = Namespace(accel="tcg", kernel="kernel", timeout=1)
         report = {"boots": []}
         if previous:
@@ -25,7 +26,7 @@ class ControllerTest(unittest.TestCase):
             guest = popen.return_value.__enter__.return_value
             guest.wait.return_value = exit_code
             guest.poll.return_value = exit_code
-            boot(args, Path("system"), Path("state"), "wal-after-sync", report)
+            boot(args, Path("system"), Path("state"), action, report)
             guest.kill.assert_called_once()
         return report["boots"]
 
@@ -54,3 +55,19 @@ class ControllerTest(unittest.TestCase):
     def test_changed_guest_stack(self):
         with self.assertRaisesRegex(ValueError, "guest configuration"):
             self.simulate([STACK, BEFORE, WAL], previous="different kernel")
+
+    def test_write_sample_requires_matching_guest_and_volume(self):
+        mount = STACK.replace("relatime", "noatime")
+        row = 'IH-WRITES {"mode":"legacy","payloadMiB":16,"workload":"clean"}'
+        action = "writes-legacy-16"
+        boots = self.simulate([mount, row, "IH-CLOSED"], action=action)
+        self.assertEqual(boots, [{"action": action, "termination": "unmounted"}])
+        for lines in (
+            [STACK, row, "IH-CLOSED"],
+            [mount, row.replace("legacy", "incremental"), "IH-CLOSED"],
+            [mount, row.replace("16", "100"), "IH-CLOSED"],
+            [mount, "IH-CLOSED"],
+            [mount, WAL],
+        ):
+            with self.subTest(lines=lines), self.assertRaises(ValueError):
+                self.simulate(lines, action=action)
