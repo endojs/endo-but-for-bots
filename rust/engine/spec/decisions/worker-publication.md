@@ -2,7 +2,7 @@
 id: worker-publication
 kind: decision
 status: decided
-affects: [IH-RECOVERY-BOOT-1, IH-RECOVERY-OPEN-1, IH-RECOVERY-INPUT-1, IH-RECOVERY-EFFECT-1, IH-RECOVERY-HEAP-1, IH-RECOVERY-CUT-1, IH-RECOVERY-REPLAY-1, IH-RECOVERY-INTENT-1, IH-RECOVERY-STORAGE-1, IH-RECOVERY-FOLD-1, IH-RECOVERY-COPY-1, IH-RECOVERY-RESYNC-1, IH-RECOVERY-WAKE-1, IH-RECOVERY-FAULT-1]
+affects: [IH-RECOVERY-BOOT-1, IH-RECOVERY-OPEN-1, IH-RECOVERY-INPUT-1, IH-RECOVERY-EFFECT-1, IH-RECOVERY-HEAP-1, IH-RECOVERY-EDGES-1, IH-RECOVERY-CUT-1, IH-RECOVERY-REPLAY-1, IH-RECOVERY-INTENT-1, IH-RECOVERY-STORAGE-1, IH-RECOVERY-FOLD-1, IH-RECOVERY-COPY-1, IH-RECOVERY-RESYNC-1, IH-RECOVERY-WAKE-1, IH-RECOVERY-FAULT-1]
 sources: [ironhorse-baseline]
 ---
 
@@ -17,6 +17,11 @@ durably before publishing the initial reference.
 For an in-place checkpoint, a durable intent makes both possible recovery records
 available before SQLite selects one.
 The commit includes allocator and collection changes and the complete manifest.
+A page's scalar values can change without changing the set of pages it references.
+Compare the canonical target bytes within the transaction that checks the predecessor.
+Reuse the reverse rows only when the index is maintained or has been rebuilt on open.
+The [edge checks](../registries/worker-device-write-vectors.md#page-references)
+cover the index epoch, query answers and actual row changes.
 A reply, file timestamp or bare epoch cannot decide which record survived.
 After writer exit a new process can read a complete transaction from kernel caches
 before the transaction has reached storage.

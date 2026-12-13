@@ -154,3 +154,29 @@ Record the additional serialized publication bytes, hub file sizes, store submis
 and disk counters separately.
 Distinguish bytes repeated by the local whole-file store from guest block traffic.
 Keep all observations if the workloads fail to match.
+
+## Page references
+
+For [IH-RECOVERY-EDGES-1](../nodes/worker-checkpoint-recovery.md), distinguish a
+modified slot page from a change to its references to other pages.
+Derive sorted, distinct target pages from the records, excluding null and self links.
+Count actual mutations of the summary and reverse index tables independently from
+the slot page writes and guest block counters.
+
+- Checkpoint a guest scalar change on a previously published heap.
+  Witness a written page with unchanged, nonempty targets and require no changes to
+  that page's summary or reverse rows.
+  Reopen, read the new value and check the stored reference graph.
+- Change a target while keeping the same target count, then drop all targets.
+  Check exact reverse lookups and the absence of old pairs.
+  Include a newly inserted empty summary and remove any rows for a discarded source.
+- Exercise a missing or stale index epoch on open, then checkpoint and reopen.
+  Check query parity before allowing that epoch to stand for the new checkpoint.
+- Force an error after index maintenance and verify the prior token, epoch, summaries
+  and reverse lookups survive.
+  A successful retry must install the new state together.
+
+Compare scalar and byte edits with the same worker workload and device barriers
+used above.
+Report work in the database separately from device bytes.
+Do not assume that eliminating a row update saves a disk page.
