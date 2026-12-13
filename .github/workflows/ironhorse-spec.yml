@@ -14,6 +14,7 @@ on:
       - 'rust/endo/ironhorse-store-sqlite/**'
       - 'rust/thixotrope-ironhorse-worker/**'
       - 'packages/ironhorse-prelude/**'
+      - 'packages/ses/src/make-hardener.js'
       - 'packages/thixotrope/**'
 
 concurrency:

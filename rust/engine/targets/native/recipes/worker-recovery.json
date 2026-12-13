@@ -66,7 +66,8 @@
         "rust/thixotrope-ironhorse-worker/tests/checkpoint.rs": "reserved_token_selects_the_durable_heap_after_process_failure",
         "packages/thixotrope/test/ironhorse/delivery.js": "native first sleep publishes without relaunch and restores the published heap directly",
         "rust/engine/ironhorse-vm/src/interp/tests/buffer_checkpoint.rs": "fn restored_buffer_native_writes_dirty_only_destination_extents(",
-        "packages/thixotrope/test/incremental-checkpoint-transport.test.js": "incremental sleep preserves a clean cut-zero snapshot and checkpoints deliveries"
+        "packages/thixotrope/test/incremental-checkpoint-transport.test.js": "incremental sleep preserves a clean cut-zero snapshot and checkpoints deliveries",
+        "packages/thixotrope/scripts/measure-ironhorse-checkpoints.mjs": "metadataAndJournalWrites === 0 &&"
       }
     },
     "IH-RECOVERY-CUT-1": {
@@ -108,6 +109,25 @@
       },
       "checks": {
         "packages/thixotrope/test/incremental-checkpoint-transport.test.js": "restart rejects a checkpoint intent with a ${invalid}"
+      }
+    },
+    "IH-RECOVERY-FRAME-1": {
+      "sources": {
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "eval(&mut session, &source, limits.bootstrap_budget)",
+        "packages/thixotrope/scripts/bundle-ironhorse-worker.mjs": "const ses = await makeBundle(",
+        "packages/ironhorse-prelude/prelude.js": "delete (/** @type {any} */ (globalThis).harden);",
+        "packages/ses/src/make-hardener.js": "const descs = purelyIndexed",
+        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "const source = `thixotropeDispatch(",
+        "packages/thixotrope/src/core/worker-peer-xs.js": "const frame = decodeBase64(message.b64);",
+        "packages/thixotrope/src/core/worker-peer.js": "deliver: pipe.deliver,",
+        "packages/thixotrope/src/net/pipe-network.js": "inbound.put(harden({ done: false, value: bytes }));"
+      },
+      "checks": {
+        "rust/engine/ironhorse-vm/tests/harden_large_bytes.rs": "fn hardening_large_byte_frames_mints_no_names_and_fits_the_worker_heap("
+      },
+      "bundles": {
+        "packages/thixotrope/dist-ironhorse/boot.js": "const descs = purelyIndexed",
+        "packages/thixotrope/dist-ironhorse/worker-peer.js": "inbound.put(harden({ done: false, value: bytes }));"
       }
     }
   },
