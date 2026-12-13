@@ -1,4 +1,4 @@
-"""Interrupt an offline Linux guest and verify recovery on its original ext4 disk.
+"""Exercise worker recovery and measure writes on an isolated Linux guest disk.
 
 See virtual-power.md for the rootfs, kernel and ARM64 release worker prerequisites.
 The host creates every writable image in a private temporary directory.
@@ -24,6 +24,7 @@ from power_oracle import verify_checkpoint, verify_effects, verify_initial_check
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 TEST = Path("packages/thixotrope/test/ironhorse")
+BENCHMARK = Path("packages/thixotrope/scripts/measure-ironhorse-checkpoints.mjs")
 QEMU = "qemu-system-aarch64"
 CUTS = ("checkpoint-intent", "checkpoint-commit", "promotion-rename", "snapshot")
 WAL_CUTS = ("wal-before-sync", "wal-after-sync")
@@ -45,7 +46,7 @@ def image(path, mib, *, root=None):
                     *options, str(path)], check=True)
 
 
-def stage_runtime(app):
+def stage_runtime(app, suite):
     """Copy JS sources and package manifests, never a host node_modules tree."""
     packages = (
         "ascii base64 bytes cache-map cbor-frame common env-options errors eventual-send "
@@ -70,6 +71,10 @@ def stage_runtime(app):
             out = app / location / file.relative_to(source)
             out.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(file, out)
+    if suite == "writes":
+        (app / BENCHMARK).parent.mkdir()
+        shutil.copyfile(ROOT / BENCHMARK, app / BENCHMARK)
+        return
     (app / TEST).mkdir(parents=True)
     for name in ("process-daemon.mjs", "observed-daemon.mjs", "observed-hub.mjs",
                  "effect-replay.js", "virtual-power.mjs"):
@@ -93,7 +98,7 @@ def system_image(args, scratch):
     if app.exists():
         app.rmdir()  # insist on an empty mount point
     app.mkdir()
-    stage_runtime(app)
+    stage_runtime(app, args.suite)
     shutil.copyfile(args.worker, app / "worker")
     (app / "worker").chmod(0o755)
     out = scratch / "system.raw"
@@ -122,10 +127,12 @@ def serial_lines(process, timeout):
 def boot(args, system, disk, action, report):
     cut = action in (*CUTS, *WAL_CUTS, *FIRST_CUTS.values(),
                      "checkpoint-recovery", APPEND, "effect-recovery-sync")
+    measuring = action.startswith("writes-")
     params = f"console=ttyAMA0 loglevel=2 root=/dev/vdb rootfstype=ext4 ro init=/init panic=1 -- {action}"
     command = [
         QEMU, "-machine", f"virt,accel={args.accel},gic-version=3",
-        "-cpu", "max" if args.accel == "tcg" else "host", "-smp", "2", "-m", "1536",
+        "-cpu", "max" if args.accel == "tcg" else "host", "-smp", "2",
+        "-m", "2048" if measuring else "1536",
         "-nodefaults", "-display", "none", "-serial", "stdio", "-monitor", "none",
         "-nic", "none", "-no-reboot", "-kernel", str(args.kernel), "-append", params,
         "-drive", f"file={disk},format=raw,if=none,id=state,cache=writeback",
@@ -142,7 +149,15 @@ def boot(args, system, disk, action, report):
             for line in serial_lines(process, args.timeout):
                 if line.startswith("IH-STACK "):
                     stack = line.removeprefix("IH-STACK ")
+                elif line.startswith("IH-WRITES "):
+                    row = json.loads(line.removeprefix("IH-WRITES "))
+                    if not measuring or action != f"writes-{row['mode']}-{row['payloadMiB']}":
+                        raise ValueError(f"unexpected measurement for {action}")
+                    print(f"{action}: {row['workload']}", file=sys.stderr, flush=True)
+                    records.setdefault("samples", []).append(row)
                 elif line.startswith("IH-POWER "):
+                    if measuring:
+                        raise ValueError(f"unexpected interruption event during {action}")
                     row = json.loads(line.removeprefix("IH-POWER "))
                     event = row["event"]
                     if event in records:
@@ -175,6 +190,10 @@ def boot(args, system, disk, action, report):
     expected = ["before", "cut"] if cut else ["before", "ready", "done"]
     if action in ("seed", "effect-seed", "first-seed"):
         expected = ["done"]
+    if measuring:
+        if "noatime" not in stack or "data=ordered" not in stack:
+            raise ValueError(f"unexpected measurement mount: {stack}")
+        expected = ["samples"]
     if list(records) != expected:
         raise ValueError(f"{action}: expected {expected}, got {list(records)}")
     report["boots"].append({"action": action, "termination": "SIGKILL" if cut else "unmounted"})
@@ -189,6 +208,16 @@ def run(args, scratch):
     args = argparse.Namespace(**{**vars(args), "kernel": kernel})
     system = system_image(args, scratch)
     app = scratch / "root/app"
+    fixtures = (
+        ("driver", app / BENCHMARK),
+        ("oracle", HERE / "device_writes.py"),
+    ) if args.suite == "writes" else (
+        ("oracle", HERE / "power_oracle.py"),
+        ("daemon_fixture", app / TEST / "process-daemon.mjs"),
+        ("driver", app / TEST / "virtual-power.mjs"),
+        ("boot", app / "packages/thixotrope/dist-ironhorse/boot.js"),
+        ("peer", app / "packages/thixotrope/dist-ironhorse/worker-peer.js"),
+    )
     report = {
         "suite": args.suite,
         "machine": "virt / virtio-blk-pci / cache=writeback / guest flushes enabled",
@@ -198,15 +227,26 @@ def run(args, scratch):
         "sha256": {name: digest(file) for name, file in (
             ("kernel", args.kernel), ("system", system), ("worker", app / "worker"),
             ("controller", HERE / "virtual_power.py"),
-            ("oracle", HERE / "power_oracle.py"),
             ("init", scratch / "root/init"),
-            ("daemon_fixture", app / TEST / "process-daemon.mjs"),
-            ("driver", app / TEST / "virtual-power.mjs"),
-            ("boot", app / "packages/thixotrope/dist-ironhorse/boot.js"),
-            ("peer", app / "packages/thixotrope/dist-ironhorse/worker-peer.js"),
+            *fixtures,
         )},
         "boots": [], "checks": {},
     }
+
+    if args.suite == "writes":
+        from device_writes import verify_device_writes
+
+        rows = []
+        for size in (16, 100):
+            for mode in ("legacy", "incremental"):
+                action = f"writes-{mode}-{size}"
+                disk = scratch / f"{action}.raw"
+                image(disk, 2048)
+                rows.extend(boot(args, system, disk, action, report)["samples"])
+                disk.unlink()
+        report["checks"] = verify_device_writes(rows)
+        report["samples"] = rows
+        return report
 
     def start(action):
         return boot(args, system, disk, action, report)
@@ -264,7 +304,7 @@ def main():
     parser.add_argument("--kernel", type=Path, required=True)
     parser.add_argument("--rootfs", type=Path, required=True)
     parser.add_argument("--worker", type=Path, required=True)
-    parser.add_argument("--suite", choices=FIRST_CUTS, default="ordinary",
+    parser.add_argument("--suite", choices=(*FIRST_CUTS, "writes"), default="ordinary",
                         help="use sqlite only with the separate VFS probe executable")
     parser.add_argument("--accel", choices=("hvf", "kvm", "tcg"), required=True)
     parser.add_argument("--timeout", type=int, default=180, help="seconds per guest")
