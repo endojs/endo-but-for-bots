@@ -41,12 +41,25 @@ The reconstructed images use bytes captured from successful commits.
 They do not establish which writes had reached storage when a sync or close failed.
 The [journal append cases](../registries/worker-journal-append-vectors.md) inject
 returned errors and choose which tail bytes survive.
-A device-level test must also interrupt a destination append and recovery sync before
-the hub can remove its queued copy.
-Verify that either the hub retains the numbered frame or the destination has it
-durably, with exactly one guest delivery after replay.
-The [two-vat daemon](worker-effect-replay.md) now exercises process death after
-a complete destination write and an injected append error before sync.
-The kernel retains the unsynced line during that experiment.
-Device-level interruption and the remaining full-daemon storage faults are open.
-Record the tested storage configuration with any power-loss result.
+
+The [two-vat daemon](worker-effect-replay.md) retained a complete unsynced line
+after process death.
+In the [virtual machine run](../../targets/native/virtual-power.md#december-13-2026-observations)
+the same line disappeared on remount.
+The hub retained the numbered frame through a second interruption during journal recovery.
+Replay delivered the three markers once, in order.
+The [virtual power vectors](../registries/worker-virtual-power-vectors.md) also
+exercise checkpoint selection before and after the commit reply, an unsynced
+promotion rename and an interrupted restart after recording the selection.
+
+## Still open
+
+The second journal interruption occurred with only the header on disk.
+Check the case where a complete unsynced line survives on the VM.
+A torn final line also needs a separate vector and oracle before claiming coverage.
+Interrupt the guest during WAL sync and during the fold into the main file.
+Exercise initial heap publication before its directory sync.
+Check the surviving records against the applicable recovery vectors on a fresh mount.
+The controller killed the guest while the host and its caches remained powered.
+Qualifying a physical storage stack requires a separate device test and its own record
+of the storage configuration, interruption point and recovery outcome.
