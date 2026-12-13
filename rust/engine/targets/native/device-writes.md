@@ -59,12 +59,12 @@ A fresh worker verified the stored values after each case.
 
 | Retained payload | Work per wake | Legacy bytes | Incremental bytes |
 | --- | --- | ---: | ---: |
-| 16 MiB | None | 172,257,280 | 245,760 |
-| 16 MiB | Increment counter | 172,994,560 | 2,211,840 |
-| 16 MiB | Edit one byte | 172,920,832 | 2,138,112 |
+| 16 MiB | None | 172,273,664 | 245,760 |
+| 16 MiB | Increment counter | 173,015,040 | 2,211,840 |
+| 16 MiB | Edit one byte | 172,957,696 | 2,134,016 |
 | 100 MiB | None | 1,060,122,624 | 245,760 |
-| 100 MiB | Increment counter | 1,060,851,712 | 2,207,744 |
-| 100 MiB | Edit one byte | 1,060,802,560 | 2,134,016 |
+| 100 MiB | Increment counter | 1,060,839,424 | 2,211,840 |
+| 100 MiB | Edit one byte | 1,060,765,696 | 2,134,016 |
 
 For each active row the legacy protocol started ten workers, copied ten heaps and
 hashed ten heaps.

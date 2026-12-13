@@ -6,10 +6,10 @@
   "accel": "hvf",
   "sha256": {
     "kernel": "4789bdd6b4ef934b5ece2d828b3b682dca74da399aabdbffa0b726a68bec3c52",
-    "system": "758d694b2a3cf55d0709e3e3b6ad86e7930641d86b653ac30693195b293eaee5",
+    "system": "01f6116631d333298b05d2094b5974921fd4f3bd15b865cf890bce7a0f8f0913",
     "worker": "6e724dc4c6ad9e319f58d928a015a6016c2126a58fad2c97e272991044b2c3e0",
-    "controller": "fd440983200f1ea9567c4b91b71ee548380a9f885d1a770e54046032926c9fd1",
-    "init": "d542e185408c120dc6a22e3d3e52f26f4ca755222cde7e40924c24d97ffdc479",
+    "controller": "0a6c42a1c7ac1d9b1ce358cf9d17fe81c109ae7a740407dabb6dfea0bd2033bb",
+    "init": "50c2632b720be833ef5ef11022f12be4c235164065834c3670a71878a12f3b93",
     "oracle": "c93d2722ce8e4cdcd0401460288df50279cfeaffd2bb574ca7d83eda093e8db1",
     "daemon_fixture": "3617b4dea5baeb0ceb975c6f5b2d3c5178e82f18d8ded08eb1ebd5f4f5bc1e7d",
     "driver": "c501959ecd2655f2e6923bab50c2a2f55320007dcda477d3b2f1537e9932f4ed",
@@ -90,15 +90,15 @@
     "first-fold": {
       "phase": "first-fold",
       "checkpoint": {
-        "token": "46406aca69231e1f89c82df85127514f",
-        "ref": "1f807b91939bd57a20f3ea5321913678e7c6db237cafdc829c11e1260fffb7f5",
+        "token": "2f48478670523aa038dda7a99c4fefad",
+        "ref": "1dffb26bba580a734d5d3d9d01198a339ee03615e954ba641ca44710be1176fa",
         "cut": 8,
         "outbound_base": 10,
         "hub_delivery": 8
       },
       "checkpoint_request": {
-        "heap": "/state/daemon/heaps/incarnations/vat-owner-e4416efa-ajp0lL/heap.sqlite",
-        "token": "a8661610a635d439de27cbe7293f1641",
+        "heap": "/state/daemon/heaps/incarnations/vat-owner-8f766006-IihJVN/heap.sqlite",
+        "token": "2b6e043dacc7cddf45973008124b314c",
         "close": true
       },
       "hub_watermark": 8,
@@ -106,11 +106,11 @@
       "increment_index": 4,
       "recovery_start": {
         "ref": null,
-        "token": "5ff927a61ed06f170ac12d5021d7b6b9"
+        "token": "bfb8ed3ccaff8e5b3dd49339257419d9"
       },
       "restart_start": {
-        "ref": "1f807b91939bd57a20f3ea5321913678e7c6db237cafdc829c11e1260fffb7f5",
-        "token": "46406aca69231e1f89c82df85127514f"
+        "ref": "1dffb26bba580a734d5d3d9d01198a339ee03615e954ba641ca44710be1176fa",
+        "token": "2f48478670523aa038dda7a99c4fefad"
       },
       "recovered_counts": [
         1,
@@ -124,7 +124,7 @@
         {
           "role": "wal",
           "op": "write",
-          "offset": 12763792,
+          "offset": 12825592,
           "length": 24,
           "commit": true,
           "armed": true,
@@ -133,7 +133,7 @@
         {
           "role": "wal",
           "op": "write",
-          "offset": 12763816,
+          "offset": 12825616,
           "length": 4096,
           "commit": false,
           "armed": true,
@@ -187,9 +187,9 @@
           "armed": true,
           "rc": 0,
           "pid": 120,
-          "frameOffset": 12763792,
+          "frameOffset": 12825592,
           "pageSize": 4096,
-          "databasePages": 3067,
+          "databasePages": 3082,
           "syncFlags": 2
         }
       ]
@@ -198,8 +198,8 @@
       "phase": "wal-before-sync",
       "selected": "predecessor",
       "checkpoint": {
-        "token": "e5c15ea2e3e767683f7a2371f584f94f",
-        "ref": "1534f876f6c849f74573caf2e8fd9c8bb01f682ababa388f18a5a48f96ff60b4",
+        "token": "19d0bed4ca2bd734d212b662aa81a7fa",
+        "ref": "67fa049f997ce2fff0e537326432907bb7a9360f7934ddcc55a06f8b5b2b4570",
         "cut": 2,
         "outbound_base": 4,
         "hub_delivery": 2
@@ -215,8 +215,8 @@
         0
       ],
       "checkpoint_request": {
-        "heap": "/state/daemon/heaps/snapshots/1534f876f6c849f74573caf2e8fd9c8bb01f682ababa388f18a5a48f96ff60b4.sqlite",
-        "token": "d61f0a025f219edeb6a8446ffcda6345",
+        "heap": "/state/daemon/heaps/snapshots/67fa049f997ce2fff0e537326432907bb7a9360f7934ddcc55a06f8b5b2b4570.sqlite",
+        "token": "739400fe723f4f8a58e96ad6a3c501d1",
         "close": false
       },
       "sqlite_trace": [
@@ -250,13 +250,13 @@
           "pid": 122,
           "frameOffset": 486192,
           "pageSize": 4096,
-          "databasePages": 3093,
+          "databasePages": 3078,
           "syncFlags": 2
         }
       ],
       "owner_start": {
-        "ref": "1534f876f6c849f74573caf2e8fd9c8bb01f682ababa388f18a5a48f96ff60b4",
-        "token": "e5c15ea2e3e767683f7a2371f584f94f"
+        "ref": "67fa049f997ce2fff0e537326432907bb7a9360f7934ddcc55a06f8b5b2b4570",
+        "token": "19d0bed4ca2bd734d212b662aa81a7fa"
       },
       "increment_index": 2
     },
@@ -264,8 +264,8 @@
       "phase": "wal-after-sync",
       "selected": "successor",
       "checkpoint": {
-        "token": "94ecaa5d73155bd1df3e0d0c628050c8",
-        "ref": "1534f876f6c849f74573caf2e8fd9c8bb01f682ababa388f18a5a48f96ff60b4",
+        "token": "038847aaabc4f8118b3c512dd8b40e2b",
+        "ref": "67fa049f997ce2fff0e537326432907bb7a9360f7934ddcc55a06f8b5b2b4570",
         "cut": 4,
         "outbound_base": 6,
         "hub_delivery": 4
@@ -281,8 +281,8 @@
         0
       ],
       "checkpoint_request": {
-        "heap": "/state/daemon/heaps/snapshots/1534f876f6c849f74573caf2e8fd9c8bb01f682ababa388f18a5a48f96ff60b4.sqlite",
-        "token": "94ecaa5d73155bd1df3e0d0c628050c8",
+        "heap": "/state/daemon/heaps/snapshots/67fa049f997ce2fff0e537326432907bb7a9360f7934ddcc55a06f8b5b2b4570.sqlite",
+        "token": "038847aaabc4f8118b3c512dd8b40e2b",
         "close": false
       },
       "sqlite_trace": [
@@ -326,13 +326,13 @@
           "pid": 122,
           "frameOffset": 486192,
           "pageSize": 4096,
-          "databasePages": 3093,
+          "databasePages": 3078,
           "syncFlags": 2
         }
       ],
       "owner_start": {
-        "ref": "1534f876f6c849f74573caf2e8fd9c8bb01f682ababa388f18a5a48f96ff60b4",
-        "token": "94ecaa5d73155bd1df3e0d0c628050c8"
+        "ref": "67fa049f997ce2fff0e537326432907bb7a9360f7934ddcc55a06f8b5b2b4570",
+        "token": "038847aaabc4f8118b3c512dd8b40e2b"
       },
       "increment_index": 2
     },
@@ -340,15 +340,15 @@
       "phase": "published-fold",
       "selected": "successor",
       "checkpoint": {
-        "token": "50fc41c456547f1a1154be942f3cc4c7",
-        "ref": "e5b246db6706b98bd0c572ea997fa1d9ce10ae07a7e68836f30bafafe507c48f",
+        "token": "9c03110c27b2a7bd25c7b74476c1c91c",
+        "ref": "32f93b3d21f3b0862390afdfb3107734d1ce7d81f58f54d8aaca5fc343e000a1",
         "cut": 6,
         "outbound_base": 8,
         "hub_delivery": 6
       },
       "checkpoint_request": {
-        "heap": "/state/daemon/heaps/snapshots/e5b246db6706b98bd0c572ea997fa1d9ce10ae07a7e68836f30bafafe507c48f.sqlite",
-        "token": "50fc41c456547f1a1154be942f3cc4c7",
+        "heap": "/state/daemon/heaps/snapshots/32f93b3d21f3b0862390afdfb3107734d1ce7d81f58f54d8aaca5fc343e000a1.sqlite",
+        "token": "9c03110c27b2a7bd25c7b74476c1c91c",
         "close": false
       },
       "hub_watermark": 8,
@@ -432,21 +432,21 @@
           "pid": 122,
           "frameOffset": 432632,
           "pageSize": 4096,
-          "databasePages": 3069,
+          "databasePages": 3084,
           "syncFlags": 2
         }
       ],
       "predecessor_start": {
-        "ref": "e5b246db6706b98bd0c572ea997fa1d9ce10ae07a7e68836f30bafafe507c48f",
-        "token": "be33ac0e815419dd99637f4a4169c43c"
+        "ref": "32f93b3d21f3b0862390afdfb3107734d1ce7d81f58f54d8aaca5fc343e000a1",
+        "token": "91274b27b8831f36f9f50a1bf71fa777"
       },
       "recovery_start": {
-        "ref": "e5b246db6706b98bd0c572ea997fa1d9ce10ae07a7e68836f30bafafe507c48f",
-        "token": "50fc41c456547f1a1154be942f3cc4c7"
+        "ref": "32f93b3d21f3b0862390afdfb3107734d1ce7d81f58f54d8aaca5fc343e000a1",
+        "token": "9c03110c27b2a7bd25c7b74476c1c91c"
       },
       "restart_start": {
-        "ref": "e5b246db6706b98bd0c572ea997fa1d9ce10ae07a7e68836f30bafafe507c48f",
-        "token": "384fd33c7b64b3e27678e63d7f1df279"
+        "ref": "32f93b3d21f3b0862390afdfb3107734d1ce7d81f58f54d8aaca5fc343e000a1",
+        "token": "cd105a1fc698ac183a0b8f724c4ab174"
       },
       "recovered_counts": [
         1,
