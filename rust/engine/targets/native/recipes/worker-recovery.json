@@ -34,7 +34,12 @@
         "packages/thixotrope/test/ironhorse/process-daemon.mjs": "boundary('journal')",
         "packages/thixotrope/test/ironhorse/reliability.js": "SIGKILL recovery at ${phase} preserves exactly one increment",
         "packages/thixotrope/test/worker-journal-append.test.js": "numbered journal append retries under the same lease",
-        "packages/thixotrope/test/worker-store-journal.test.js": "reopening an intact journal syncs the file and directory once"
+        "packages/thixotrope/test/worker-store-journal.test.js": "reopening an intact journal syncs the file and directory once",
+        "rust/engine/targets/native/virtual_power.py": "sync = start(\"effect-recovery-sync\")",
+        "rust/engine/targets/native/virtual-power-init.sh": "mount -t ext4 ",
+        "rust/engine/targets/native/power_oracle.py": "def verify_effects(",
+        "rust/engine/targets/native/test_power_oracle.py": "class EffectOracleTest(",
+        "packages/thixotrope/test/ironhorse/virtual-power.mjs": "const waitForPowerCut ="
       }
     },
     "IH-RECOVERY-EFFECT-1": {
@@ -61,7 +66,12 @@
         "packages/thixotrope/test/ironhorse/effect-replay.js": "const readMarker =",
         "packages/thixotrope/test/ironhorse/process-daemon.mjs": "boundary('before-replay-sink')",
         "packages/thixotrope/test/ironhorse/reliability.js": "multi-frame worker effects replay across SIGKILL boundaries",
-        "packages/thixotrope/test/worker-journal-append.test.js": "numbered journal append recovers after restart"
+        "packages/thixotrope/test/worker-journal-append.test.js": "numbered journal append recovers after restart",
+        "rust/engine/targets/native/virtual_power.py": "interrupted = start(APPEND)",
+        "rust/engine/targets/native/virtual-power-init.sh": "mount -t ext4 ",
+        "rust/engine/targets/native/power_oracle.py": "def verify_effects(",
+        "rust/engine/targets/native/test_power_oracle.py": "class EffectOracleTest(",
+        "packages/thixotrope/test/ironhorse/virtual-power.mjs": "const waitForPowerCut ="
       }
     },
     "IH-RECOVERY-HEAP-1": {
@@ -96,13 +106,19 @@
       },
       "checks": {
         "packages/thixotrope/test/incremental-checkpoint-transport.test.js": "a failed intent write never asks the worker to commit",
-        "packages/thixotrope/test/ironhorse/reliability.js": "a failed intent write leaves the journal recoverable"
+        "packages/thixotrope/test/ironhorse/reliability.js": "a failed intent write leaves the journal recoverable",
+        "packages/thixotrope/test/ironhorse/process-daemon.mjs": "boundary('promotion-rename')",
+        "rust/engine/targets/native/virtual_power.py": "interrupted = start(phase)",
+        "rust/engine/targets/native/virtual-power-init.sh": "mount -t ext4 ",
+        "rust/engine/targets/native/power_oracle.py": "def verify_checkpoint(",
+        "rust/engine/targets/native/test_power_oracle.py": "class CheckpointOracleTest(",
+        "packages/thixotrope/test/ironhorse/virtual-power.mjs": "const waitForPowerCut ="
       }
     },
     "IH-RECOVERY-REPLAY-1": {
       "sources": {
         "rust/thixotrope-ironhorse-worker/src/main.rs": "fn open_heap(",
-        "rust/engine/ironhorse-snapshot/src/machine.rs": "pub fn resume_from_store(",
+        "rust/engine/ironhorse-snapshot/src/machine.rs": "pub fn resume_from_store_lazy<",
         "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "const acceptTokens =",
         "packages/thixotrope/src/core/durable-worker-transport.js": "const recoverSnapshot =",
         "packages/thixotrope/src/core/daemon.js": "const retireWorkerNow =",
@@ -114,7 +130,12 @@
         "packages/thixotrope/test/ironhorse/reliability.js": "repeated SIGKILL recovery at ${phase} selects the matching heap token",
         "packages/thixotrope/test/incremental-checkpoint-transport.test.js": "an unknown checkpoint token fails closed before replay",
         "rust/engine/ironhorse-snapshot/src/machine.rs": "fn eager_restore_reuses_the_owned_chunk_allocation(",
-        "rust/thixotrope-ironhorse-worker/tests/checkpoint.rs": "fn lost_torn_and_complete_successor_wal_select_the_matching_checkpoint("
+        "rust/thixotrope-ironhorse-worker/tests/checkpoint.rs": "fn lost_torn_and_complete_successor_wal_select_the_matching_checkpoint(",
+        "rust/engine/targets/native/virtual_power.py": "interrupted = start(phase)",
+        "rust/engine/targets/native/virtual-power-init.sh": "mount -t ext4 ",
+        "rust/engine/targets/native/power_oracle.py": "def verify_checkpoint(",
+        "rust/engine/targets/native/test_power_oracle.py": "class CheckpointOracleTest(",
+        "packages/thixotrope/test/ironhorse/virtual-power.mjs": "const waitForPowerCut ="
       }
     },
     "IH-RECOVERY-INTENT-1": {
@@ -162,7 +183,12 @@
         "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/build.py": "def main():",
         "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c": "static int sync_probe(",
         "packages/thixotrope/test/ironhorse/reliability.js": "await verifyInterruption('failed-destination-append');",
-        "packages/thixotrope/test/ironhorse/process-daemon.mjs": "boundary('failed-destination-append')"
+        "packages/thixotrope/test/ironhorse/process-daemon.mjs": "boundary('failed-destination-append')",
+        "rust/engine/targets/native/virtual_power.py": "interrupted = start(phase)",
+        "rust/engine/targets/native/virtual-power-init.sh": "mount -t ext4 ",
+        "rust/engine/targets/native/power_oracle.py": "def verify_checkpoint(",
+        "rust/engine/targets/native/test_power_oracle.py": "class CheckpointOracleTest(",
+        "packages/thixotrope/test/ironhorse/virtual-power.mjs": "const waitForPowerCut ="
       }
     },
     "IH-RECOVERY-RESYNC-1": {
@@ -175,7 +201,12 @@
       "checks": {
         "rust/thixotrope-ironhorse-worker/src/main.rs": "fn recovered_wal_sync_fences_ready_and_skips_clean_heaps(",
         "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c": "_exit(73);",
-        "packages/thixotrope/test/ironhorse/storage-faults.js": "native SQLite WAL stop before sync recovers the surviving commit"
+        "packages/thixotrope/test/ironhorse/storage-faults.js": "native SQLite WAL stop before sync recovers the surviving commit",
+        "rust/engine/targets/native/virtual_power.py": "interrupted = start(phase)",
+        "rust/engine/targets/native/virtual-power-init.sh": "mount -t ext4 ",
+        "rust/engine/targets/native/power_oracle.py": "def verify_checkpoint(",
+        "rust/engine/targets/native/test_power_oracle.py": "class CheckpointOracleTest(",
+        "packages/thixotrope/test/ironhorse/virtual-power.mjs": "const waitForPowerCut ="
       }
     },
     "IH-RECOVERY-WAKE-1": {
