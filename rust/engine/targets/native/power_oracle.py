@@ -3,6 +3,7 @@
 import base64
 import binascii
 import hashlib
+import json
 import re
 from pathlib import PurePosixPath
 from typing import NamedTuple
@@ -24,6 +25,7 @@ class Journal(NamedTuple):
 
 WAL_CUTS = ("wal-before-sync", "wal-after-sync")
 INITIAL_CUTS = ("first-fold", "first-rename")
+SHORT_APPEND_BYTES = {"effect-no-newline": 1, "effect-partial": 2}
 
 
 def require(condition, message):
@@ -554,17 +556,21 @@ def marker_indices(record):
     return parsed
 
 
-def same_effect_state(actual, expected, label):
+def same_effect_context(actual, expected, label):
     same_owner_state(actual, expected, label)
     require(actual["recorderMeta"] == expected["recorderMeta"],
             f"{label}: recorder metadata changed")
-    require(journal(actual, vat="recorder") == journal(expected, vat="recorder"),
-            f"{label}: recorder journal changed")
     require(recorder_header(actual) == recorder_header(expected), f"{label}: recorder header changed")
     require(actual.get("sourceInput") == expected.get("sourceInput"), f"{label}: source input changed")
     require(delivery(actual) == delivery(expected), f"{label}: recorder delivery changed")
-    for field in ("queue", "markers"):
-        require(frames(actual, field) == frames(expected, field), f"{label}: {field} changed")
+    require(frames(actual, "queue") == frames(expected, "queue"), f"{label}: queue changed")
+
+
+def same_effect_state(actual, expected, label):
+    same_effect_context(actual, expected, label)
+    require(journal(actual, vat="recorder") == journal(expected, vat="recorder"),
+            f"{label}: recorder journal changed")
+    require(frames(actual, "markers") == frames(expected, "markers"), f"{label}: markers changed")
     require(marker_indices(actual) == marker_indices(expected), f"{label}: marker indices changed")
 
 
@@ -600,7 +606,99 @@ def compare_marker_prefix(record, accepted, indices, count, label):
     require(marker_indices(record) == indices[:count], f"{label}: wrong marker positions")
 
 
-def verify_effects(seed, control, interrupted, recovered, repeated, *, sync):
+def complete_append_survived(baseline, cut, remount, accepted, indices):
+    seed_journal = journal(baseline, vat="recorder")
+    cut_journal = journal(cut, vat="recorder")
+    require(cut_journal.base == seed_journal.base and cut_journal.end == seed_journal.end + 1
+            and cut_journal.sha256 != seed_journal.sha256
+            and recorder_header(cut) == seed_journal.sha256,
+            "effect boundary needs exactly one line after the unchanged header")
+    compare_marker_prefix(cut, accepted, indices, 1, "effect boundary")
+
+    remounted_journal = journal(remount, vat="recorder")
+    require(remounted_journal in (seed_journal, cut_journal)
+            and recorder_header(remount) == seed_journal.sha256,
+            "only the first complete marker line may change across remount")
+    survived = remounted_journal == cut_journal
+    compare_marker_prefix(remount, accepted, indices, int(survived), "effect remount")
+    return survived
+
+
+def journal_line(entry):
+    return json.dumps(entry, separators=(",", ":")).encode() + b"\n"
+
+
+def check_recorder_image(record, base, header_digest, image, accepted, indices, count, label):
+    digest = hashlib.sha256(image).hexdigest()
+    require(journal(record, vat="recorder") == Journal(base, base + count, digest),
+            f"{label}: wrong recorder journal image or positions")
+    require(recorder_header(record) == header_digest, f"{label}: wrong recorder header")
+    require(record.get("recorderTerminated") is image.endswith(b"\n"),
+            f"{label}: wrong recorder terminal newline")
+    compare_marker_prefix(record, accepted, indices, count, label)
+    return digest
+
+
+def verify_repair_rename(sync_cut, recorder_id):
+    require("writeback" not in sync_cut, "repair rename interruption had a writeback dwell")
+    repair = sync_cut.get("repair")
+    require(isinstance(repair, dict) and repair.get("recorderId") == recorder_id
+            and repair.get("synced") is True, "missing synced recorder repair witness")
+    destination = f"/state/daemon/workers/{recorder_id}/journal.jsonl"
+    require(repair.get("destination") == destination, "wrong recorder repair destination")
+    scratch = repair.get("scratch")
+    uuid = r"[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}"
+    require(isinstance(scratch, str)
+            and re.fullmatch(re.escape(destination) + rf"\.{uuid}\.tmp", scratch),
+            "wrong recorder repair scratch path")
+    return repair
+
+
+def verify_short_journal(phase, baseline, expected, cut, remount, sync_cut, post_sync, ready,
+                         accepted, indices):
+    witness = writeback_witness(cut)
+    repair = verify_repair_rename(sync_cut, baseline["recorderId"])
+    base = journal(baseline, vat="recorder").base
+    header = journal_line({"base": base})
+    header_digest = hashlib.sha256(header).hexdigest()
+    lines = [journal_line({"b64": base64.b64encode(raw).decode("ascii"), "hubSequence": str(sequence)})
+             for raw, sequence in accepted]
+    omitted = SHORT_APPEND_BYTES[phase]
+    short = header + lines[0][:-omitted]
+    retained_count = int(omitted == 1)
+    repaired = header + b"".join(lines[:retained_count])
+    complete = header + b"".join(lines)
+
+    check_recorder_image(baseline, base, header_digest, header, accepted, indices, 0, "effect seed")
+    for record, label in ((cut, "short append boundary"), (remount, "short append remount")):
+        short_digest = check_recorder_image(
+            record, base, header_digest, short, accepted, indices, retained_count, label)
+    repaired_digest = check_recorder_image(
+        sync_cut, base, header_digest, repaired, accepted, indices, retained_count, "repair rename boundary")
+
+    remount_digest = journal(post_sync, vat="recorder").sha256
+    require(remount_digest in (short_digest, repaired_digest), "unexpected recorder image after repair remount")
+    repair_survived = remount_digest == repaired_digest
+    check_recorder_image(post_sync, base, header_digest, repaired if repair_survived else short,
+                         accepted, indices, retained_count, "repair remount")
+
+    for record, label in ((expected, "short append control"), (ready, "short append recovery")):
+        recovered_digest = check_recorder_image(
+            record, base, header_digest, complete, accepted, indices, len(accepted), label)
+
+    return {
+        "writeback": witness,
+        "repair": repair,
+        "repair_survived": repair_survived,
+        "short_journal_sha256": short_digest,
+        "repaired_journal_sha256": repaired_digest,
+        "second_remount_journal_sha256": remount_digest,
+        "recovered_journal_sha256": recovered_digest,
+    }
+
+
+def verify_effects(seed, control, interrupted, recovered, repeated, *, sync,
+                   phase="failed-destination-append"):
     baseline = event(seed, "done")
     recorder = closed_effect_state(baseline)
     predecessor = checkpoint(baseline)
@@ -622,10 +720,13 @@ def verify_effects(seed, control, interrupted, recovered, repeated, *, sync):
     require(len(expected_batch[2]) >= len(accepted), "control source batch lacks marker frames")
     guest_effects(event(control, "done"))
 
-    phase = "failed-destination-append"
+    short_append = phase in SHORT_APPEND_BYTES
+    require(short_append or phase == "failed-destination-append", "unknown destination append boundary")
     cut = event(interrupted, "cut", phase)
     remount = event(sync, "before")
-    sync_cut = event(sync, "cut", "effect-recovery-sync")
+    recovery_phase = "effect-repair-rename" if short_append else "effect-recovery-sync"
+    sync_cut = event(sync, "cut", recovery_phase)
+    post_sync = event(recovered, "before")
     ready = event(recovered, "ready")
     for label, state in (("control", expected), ("effect boundary", cut),
                          ("effect remount", remount), ("effect recovery", ready)):
@@ -650,27 +751,21 @@ def verify_effects(seed, control, interrupted, recovered, repeated, *, sync):
                 f"{label}: wrong assigned tail sequence")
         require(delivery(state) == first_sequence, f"{label}: wrong recorder delivery position")
 
-    seed_journal = journal(baseline, vat="recorder")
-    cut_journal = journal(cut, vat="recorder")
-    require(cut_journal.base == seed_journal.base and cut_journal.end == seed_journal.end + 1
-            and cut_journal.sha256 != seed_journal.sha256
-            and recorder_header(cut) == seed_journal.sha256,
-            "effect boundary needs exactly one line after the unchanged header")
-    compare_marker_prefix(cut, accepted, indices, 1, "effect boundary")
-
     same_owner_state(remount, cut, "effect remount")
     require(remount["recorderMeta"] == cut["recorderMeta"], "effect remount changed recorder metadata")
     require(frame_bytes(remount.get("sourceInput")) == expected_batch[1],
             "effect remount changed the source input")
     require(frames(remount, "queue") == frames(cut, "queue"), "effect remount changed the queued batch")
-    remounted_journal = journal(remount, vat="recorder")
-    require(remounted_journal in (seed_journal, cut_journal)
-            and recorder_header(remount) == seed_journal.sha256,
-            "only the first complete marker line may change across remount")
-    survived = remounted_journal == cut_journal
-    compare_marker_prefix(remount, accepted, indices, int(survived), "effect remount")
-    same_effect_state(sync_cut, remount, "effect recovery sync cut")
-    same_effect_state(event(recovered, "before"), sync_cut, "post-sync remount")
+    if short_append:
+        same_effect_context(sync_cut, remount, "repair rename boundary")
+        same_effect_context(post_sync, sync_cut, "repair remount")
+        journal_result = verify_short_journal(
+            phase, baseline, expected, cut, remount, sync_cut, post_sync, ready, accepted, indices)
+    else:
+        survived = complete_append_survived(baseline, cut, remount, accepted, indices)
+        same_effect_state(sync_cut, remount, "effect recovery sync cut")
+        same_effect_state(post_sync, sync_cut, "post-sync remount")
+        journal_result = {"first_line_survived": survived}
 
     check_accepted_queue(ready, accepted, "effect recovery")
     compare_marker_prefix(ready, accepted, indices, 3, "effect recovery")
@@ -689,7 +784,7 @@ def verify_effects(seed, control, interrupted, recovered, repeated, *, sync):
 
     return {
         "phase": phase,
-        "first_line_survived": survived,
+        **journal_result,
         "source_watermark": last_source_sequence,
         "destination_sequences": sequences,
         "marker_indices": indices,
@@ -760,3 +855,26 @@ def verify_writeback(observations):
             "recorder_journal_sha256": journal(append_cut, vat="recorder").sha256,
         },
     }
+
+
+
+def verify_short_appends(observations):
+    require(isinstance(observations, dict) and set(observations) == set(SHORT_APPEND_BYTES),
+            "expected both short append trials")
+    boots = {"seed", "control", "interrupted", "sync", "recovered", "repeated"}
+    for phase, trial in observations.items():
+        require(isinstance(trial, dict) and set(trial) == boots, f"{phase}: invalid short append boots")
+    no_newline, partial = (observations[phase] for phase in SHORT_APPEND_BYTES)
+    require(no_newline["seed"] == partial["seed"] and no_newline["control"] == partial["control"],
+            "short append trials must share one seed and control")
+
+    recorder_id = event(no_newline["seed"], "done").get("recorderId")
+    require(isinstance(recorder_id, str) and re.fullmatch(r"[a-f0-9]{32}", recorder_id),
+            "invalid short append recorder ID")
+    for phase, trial in observations.items():
+        for boot in trial.values():
+            require(isinstance(boot, dict) and all(isinstance(record, dict)
+                    and record.get("recorderId") == recorder_id for record in boot.values()),
+                    f"{phase}: recorder ID changed")
+
+    return {phase: verify_effects(**observations[phase], phase=phase) for phase in SHORT_APPEND_BYTES}

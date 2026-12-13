@@ -107,12 +107,31 @@ const appendFailure = Error('injected destination journal append failure');
 let promotionPath;
 /** @type {number | undefined} */
 let recorderJournalFd;
+/** @type {{ scratch: string, fd: number | undefined, synced: boolean } | undefined} */
+let recorderRepair;
 const syncFiles = makeSyncFilePowers({
   fs: {
     ...fs,
     renameSync: (source, destination) => {
       fs.renameSync(source, destination);
       if (destination === promotionPath) boundary('promotion-rename');
+      if (
+        armed === 'effect-repair-rename' &&
+        recorderId !== undefined &&
+        destination === join(statePath, 'workers', recorderId, 'journal.jsonl')
+      ) {
+        if (
+          recorderRepair === undefined ||
+          source !== recorderRepair.scratch ||
+          !recorderRepair.synced ||
+          recorderRepair.fd !== undefined
+        ) {
+          throw Error('Recorder journal repair did not sync its replacement');
+        }
+        boundary('effect-repair-rename', {
+          repair: { recorderId, scratch: source, destination, synced: true },
+        });
+      }
     },
     openSync: (path, flags, mode) => {
       const fd = fs.openSync(path, flags, mode);
@@ -124,15 +143,33 @@ const syncFiles = makeSyncFilePowers({
       ) {
         recorderJournalFd = fd;
       }
+      if (
+        armed === 'effect-repair-rename' &&
+        recorderId !== undefined &&
+        flags === 'wx' &&
+        typeof path === 'string'
+      ) {
+        const journal = join(statePath, 'workers', recorderId, 'journal.jsonl');
+        if (
+          path.startsWith(`${journal}.`) &&
+          /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.tmp$/.test(
+            path.slice(journal.length + 1),
+          )
+        ) {
+          recorderRepair = { scratch: path, fd, synced: false };
+        }
+      }
       return fd;
     },
     closeSync: fd => {
       if (fd === recorderJournalFd) recorderJournalFd = undefined;
       fs.closeSync(fd);
+      if (recorderRepair?.fd === fd) recorderRepair.fd = undefined;
     },
     fsyncSync: fd => {
       fs.fsyncSync(fd);
       if (fd === recorderJournalFd) boundary('effect-recovery-sync');
+      if (recorderRepair?.fd === fd) recorderRepair.synced = true;
     },
   },
   dirname,
@@ -146,15 +183,25 @@ const rawStore = makeFsStore(
       ...syncFiles,
       appendTextDurable: (path, text) => {
         if (
-          armed === 'failed-destination-append' &&
+          (armed === 'failed-destination-append' ||
+            armed === 'effect-no-newline' ||
+            armed === 'effect-partial') &&
           recorderId !== undefined &&
           path === join(statePath, 'workers', recorderId, 'journal.jsonl') &&
           readMarker(decodeBase64(JSON.parse(text).b64))?.name === 'sync'
         ) {
           if (daemon.getWorker(recorderId).isAwake())
             throw Error('recorder was awake at first live append');
-          // Leave the full line visible before the journal can sync it.
-          fs.appendFileSync(path, text);
+          if (!text.endsWith('}\n'))
+            throw Error('Unexpected journal line suffix');
+          const omitted =
+            armed === 'effect-partial'
+              ? 2
+              : armed === 'effect-no-newline'
+                ? 1
+                : 0;
+          // Leave the injected bytes visible before the journal can sync them.
+          fs.appendFileSync(path, text.slice(0, text.length - omitted));
           throw appendFailure;
         }
         syncFiles.appendTextDurable(path, text);
@@ -200,7 +247,13 @@ const store = harden({
         try {
           s.appendJournal(entry);
         } catch (error) {
-          if (error === appendFailure) boundary('failed-destination-append');
+          if (error === appendFailure) {
+            if (armed === 'effect-no-newline' || armed === 'effect-partial') {
+              boundary(armed);
+            } else {
+              boundary('failed-destination-append');
+            }
+          }
           throw error;
         }
         const { b64 } = /** @type {{ b64: string }} */ (entry);
@@ -670,7 +723,8 @@ try {
   }
   if (
     (startupPhase === 'before-replay-sink' ||
-      startupPhase === 'effect-recovery-sync') &&
+      startupPhase === 'effect-recovery-sync' ||
+      startupPhase === 'effect-repair-rename') &&
     armed !== undefined
   ) {
     throw Error(`boundary not reached: ${startupPhase}`);

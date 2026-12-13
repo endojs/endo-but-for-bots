@@ -63,6 +63,29 @@ class ControllerTest(unittest.TestCase):
                 self.simulate([STACK, *events], action=action, suite="writeback",
                               guest_args=guest_args)
 
+    def test_short_append_waits_only_at_the_short_write_cuts(self):
+        for action in ("effect-no-newline", "effect-partial", "effect-repair-rename"):
+            with self.subTest(action=action):
+                cut = WAL.replace("wal-after-sync", action)
+                expected = f"{action} writeback" if action != "effect-repair-rename" else action
+                boots = self.simulate([STACK, BEFORE, cut], action=action,
+                                      suite="short-append", guest_args=expected)
+                self.assertEqual(boots, [{"action": action, "termination": "SIGKILL"}])
+                self.simulate([STACK, BEFORE, cut], action=action, suite="ordinary")
+                with self.assertRaisesRegex(ValueError, "unexpected cut"):
+                    wrong = WAL.replace("wal-after-sync", "effect-recovery-sync")
+                    self.simulate([STACK, BEFORE, wrong], action=action, suite="short-append")
+                with self.assertRaisesRegex(RuntimeError, "unexpected shutdown"):
+                    self.simulate([STACK, BEFORE, "IH-CLOSED"], action=action,
+                                  suite="short-append")
+        for action, events in (
+            ("effect-seed", [DONE]),
+            ("effect-control", [BEFORE, READY, DONE]),
+            ("effect-read", [BEFORE, READY, DONE]),
+        ):
+            with self.subTest(action=action):
+                self.simulate([STACK, *events, "IH-CLOSED"], action=action, suite="short-append")
+
     def test_published_fold_requires_its_own_cut(self):
         action = "published-fold"
         cut = WAL.replace("wal-after-sync", action)
@@ -241,6 +264,71 @@ class ControllerTest(unittest.TestCase):
                     self.assertEqual(report["checks"], {})
                     self.assertEqual(report["invalid"], str(failure))
 
+    def test_short_append_clones_one_seed_and_preserves_rejected_observations(self):
+        for failure in (None, ValueError("unexpected repaired journal")):
+            with self.subTest(failure=failure), TemporaryDirectory() as directory:
+                scratch = Path(directory)
+                input_kernel = scratch / "input-kernel"
+                input_kernel.touch()
+                args = Namespace(suite="short-append", accel="tcg", kernel=input_kernel)
+                system = scratch / "system.raw"
+                seed_disk = scratch / "effects.raw"
+                control_disk = scratch / "control.raw"
+                variants = ("effect-no-newline", "effect-partial")
+                schedule = [(seed_disk, "effect-seed"), (control_disk, "effect-control")]
+                for variant in variants:
+                    volume = scratch / f"{variant}.raw"
+                    schedule.extend((volume, action) for action in (
+                        variant, "effect-repair-rename", "effect-read", "effect-read",
+                    ))
+                records = [{"record": index} for index in range(len(schedule))]
+                remaining = iter(records)
+
+                def observe(_args, _system, disk, action, _report):
+                    if action == "effect-seed":
+                        disk.write_text("closed seed")
+                    elif action in ("effect-control", *variants):
+                        self.assertEqual(disk.read_text(), "closed seed")
+                        disk.write_text(action)
+                    return next(remaining)
+
+                checks = {variant: {"expected": "verified"} for variant in variants}
+                with (
+                    patch("virtual_power.system_image", return_value=system),
+                    patch("virtual_power.platform.platform", return_value="host"),
+                    patch("virtual_power.subprocess.check_output", return_value="QEMU\n"),
+                    patch("virtual_power.digest", side_effect=lambda path: path.name),
+                    patch("virtual_power.image") as format_disk,
+                    patch("virtual_power.boot", side_effect=observe) as boot_guest,
+                    patch("power_oracle.verify_short_appends", return_value=checks,
+                          side_effect=failure) as verify,
+                ):
+                    report = run(args, scratch)
+                format_disk.assert_called_once_with(seed_disk, 512)
+                self.assertEqual(seed_disk.read_text(), "closed seed")
+                self.assertEqual(
+                    [request.args[1:4] for request in boot_guest.call_args_list],
+                    [(system, disk, action) for disk, action in schedule],
+                )
+                observations = report["observations"]
+                self.assertEqual(list(observations), list(variants))
+                for variant, start in zip(variants, (2, 6)):
+                    values = observations[variant]
+                    self.assertIs(values["seed"], records[0])
+                    self.assertIs(values["control"], records[1])
+                    self.assertEqual(values, {
+                        "seed": records[0], "control": records[1],
+                        "interrupted": records[start], "sync": records[start + 1],
+                        "recovered": records[start + 2], "repeated": records[start + 3],
+                    })
+                verify.assert_called_once_with(observations)
+                if failure is None:
+                    self.assertEqual(report["checks"], checks)
+                    self.assertNotIn("invalid", report)
+                else:
+                    self.assertEqual(report["checks"], {})
+                    self.assertEqual(report["invalid"], str(failure))
+
     def test_baseline_worker_is_an_arrays_only_argument(self):
         argv = ["virtual_power.py", "--kernel", "unused", "--rootfs", "unused",
                 "--worker", "unused", "--accel", "tcg"]
@@ -263,6 +351,8 @@ class ControllerTest(unittest.TestCase):
             ("writes", {"samples": [{"payloadMiB": 16}], "regressions": ["more writes"]}),
             ("writeback", {"observations": {"first-rename": {"seed": {}}},
                            "invalid": "survivor missing"}),
+            ("short-append", {"observations": {"effect-partial": {"seed": {}}},
+                              "invalid": "unexpected repaired journal"}),
         ):
             with self.subTest(report=report), patch("sys.argv", [*argv, suite]), \
                     patch("virtual_power.run", return_value=report), \
