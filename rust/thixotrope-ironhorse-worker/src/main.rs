@@ -1,6 +1,7 @@
 //! One process, one persistent Ironhorse heap. No XS or Endor dependency.
 #![forbid(unsafe_code)]
 
+use ironhorse_checkpoint_policy::{decide, Action, Event, Mode};
 use ironhorse_snapshot::{
     machine::{begin_store_session, checkpoint_to_store, resume_from_store, StoreSession},
     store::{migrate_store, mint_token, CommitToken, CommitTokenSource, RandomTokens, StoreError},
@@ -366,19 +367,12 @@ fn reply(stdout: &mut impl Write, message: Value) -> Result<(), String> {
     stdout.flush().map_err(|e| e.to_string())
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum HeapMode {
-    Standalone,
-    Create,
-    Resume,
-}
-
 struct WorkerLimits {
     crank_budget: u64,
     bootstrap_budget: u64,
     slot_ceiling: u32,
     chunk_ceiling: u32,
-    heap_mode: HeapMode,
+    heap_mode: Mode,
 }
 
 impl WorkerLimits {
@@ -392,9 +386,9 @@ impl WorkerLimits {
             chunk_ceiling: u32::try_from(positive_integer(&value["chunkCeiling"], "chunkCeiling")?)
                 .map_err(|_| "chunkCeiling exceeds the u32 address space")?,
             heap_mode: match value.get("heapMode") {
-                None => HeapMode::Standalone,
-                Some(Value::String(mode)) if mode == "create" => HeapMode::Create,
-                Some(Value::String(mode)) if mode == "resume" => HeapMode::Resume,
+                None => Mode::Standalone,
+                Some(Value::String(mode)) if mode == "create" => Mode::Create,
+                Some(Value::String(mode)) if mode == "resume" => Mode::Resume,
                 _ => return Err("heapMode must be create or resume".into()),
             },
         })
@@ -451,8 +445,8 @@ fn open_heap(
     limits: &WorkerLimits,
 ) -> Result<(SqliteHeapStore, StoreSession, bool), String> {
     let fresh = match limits.heap_mode {
-        HeapMode::Standalone => !Path::new(path).exists(),
-        HeapMode::Create => {
+        Mode::Standalone => !Path::new(path).exists(),
+        Mode::Create => {
             OpenOptions::new()
                 .write(true)
                 .create_new(true)
@@ -460,7 +454,7 @@ fn open_heap(
                 .map_err(|e| format!("create heap: {e}"))?;
             true
         }
-        HeapMode::Resume => {
+        Mode::Resume => {
             check_heap_file(path)?;
             false
         }
@@ -472,7 +466,7 @@ fn open_heap(
         begin_store_session(machine, signature, &mut store)
             .map_err(|(_, e)| format!("begin: {e:?}"))?
     } else {
-        if limits.heap_mode == HeapMode::Standalone {
+        if limits.heap_mode == Mode::Standalone {
             migrate_store(&mut store, signature).map_err(|e| format!("migrate: {e:?}"))?;
         }
         resume_from_store(&store, signature).map_err(|e| format!("restore: {e:?}"))?
@@ -529,8 +523,20 @@ fn run() -> Result<(), String> {
             eval(&mut session, &source, limits.bootstrap_budget)
                 .map_err(|e| format!("boot {boot}: {e}"))?;
         }
-        checkpoint_to_store(&mut session, &signature, &mut store)
-            .map_err(|e| format!("boot checkpoint: {e:?}"))?;
+    }
+    let mut next_token = reserve_token(session.token())?;
+    if fresh {
+        // req: IH-POLICY-BOOT-1
+        match decide(limits.heap_mode, Event::Boot, &next_token.to_hex()) {
+            Action::Continue => {}
+            Action::Commit => {
+                session.set_token_source(Box::new(ReservedToken(Some(next_token))));
+                checkpoint_to_store(&mut session, &signature, &mut store)
+                    .map_err(|e| format!("boot checkpoint: {e:?}"))?;
+                next_token = reserve_token(session.token())?;
+            }
+            action => unreachable!("unexpected boot action: {action:?}"),
+        }
     }
     let mut stdout = io::stdout().lock();
     let final_reply = serve_heap(
@@ -540,6 +546,7 @@ fn run() -> Result<(), String> {
         session,
         &signature,
         &limits,
+        next_token,
     )?;
     if let Some(response) = final_reply {
         // SQLite's connection close can leave a WAL after a failed fold.
@@ -562,8 +569,8 @@ fn serve_heap(
     mut session: StoreSession,
     signature: &Signature,
     limits: &WorkerLimits,
+    mut next_token: CommitToken,
 ) -> Result<Option<Value>, String> {
-    let mut next_token = reserve_token(session.token())?;
     reply(
         &mut stdout,
         json!({
@@ -574,7 +581,15 @@ fn serve_heap(
         }),
     )?;
     let mut final_reply = None;
-    for line in input.lines() {
+    let mut lines = input.lines();
+    loop {
+        let Some(line) = lines.next() else {
+            // req: IH-POLICY-STOP-1
+            match decide(limits.heap_mode, Event::Disconnect, &next_token.to_hex()) {
+                Action::Stop => break,
+                action => unreachable!("unexpected disconnect action: {action:?}"),
+            }
+        };
         let line = line.map_err(|e| e.to_string())?;
         let request: Value = match serde_json::from_str(&line) {
             Ok(request) => request,
@@ -587,27 +602,42 @@ fn serve_heap(
             }
         };
         if request["op"] == "close" {
-            if limits.heap_mode == HeapMode::Standalone {
-                session.set_token_source(Box::new(RandomTokens));
-                checkpoint(&mut session, signature, &mut store)?;
+            // req: IH-POLICY-STOP-1
+            match decide(limits.heap_mode, Event::Close, &next_token.to_hex()) {
+                Action::CommitAndStop => {
+                    session.set_token_source(Box::new(RandomTokens));
+                    checkpoint(&mut session, signature, &mut store)?;
+                }
+                Action::Stop => {}
+                action => unreachable!("unexpected close action: {action:?}"),
             }
             break;
         }
         if request["op"] == "checkpoint" {
-            let Some(close) = request["close"].as_bool() else {
-                reply(
-                    &mut stdout,
-                    json!({"op":"error", "message":"checkpoint close must be a boolean"}),
-                )?;
-                continue;
+            let event = Event::Checkpoint {
+                close: request["close"].as_bool(),
+                token: request["token"].as_str(),
             };
-            if request["token"].as_str() != Some(next_token.to_hex().as_str()) {
-                reply(
-                    &mut stdout,
-                    json!({"op":"error", "message":"checkpoint token does not match the reserved token"}),
-                )?;
-                continue;
-            }
+            // req: IH-POLICY-REQUEST-1
+            let close = match decide(limits.heap_mode, event, &next_token.to_hex()) {
+                Action::Commit => false,
+                Action::CommitAndStop => true,
+                Action::InvalidClose => {
+                    reply(
+                        &mut stdout,
+                        json!({"op":"error", "message":"checkpoint close must be a boolean"}),
+                    )?;
+                    continue;
+                }
+                Action::InvalidToken => {
+                    reply(
+                        &mut stdout,
+                        json!({"op":"error", "message":"checkpoint token does not match the reserved token"}),
+                    )?;
+                    continue;
+                }
+                action => unreachable!("unexpected checkpoint action: {action:?}"),
+            };
 
             session.set_token_source(Box::new(ReservedToken(Some(next_token))));
             checkpoint(&mut session, signature, &mut store)?;
@@ -981,6 +1011,7 @@ mod tests {
         }
         // A crank commits nothing by itself: the file still holds only the boot.
         assert_eq!(store.manifest().unwrap().epoch, booted);
+        let next_token = reserve_token(session.token()).unwrap();
         assert!(serve_heap(
             &b"{\"op\":\"close\"}\n"[..],
             io::sink(),
@@ -988,6 +1019,7 @@ mod tests {
             session,
             &signature,
             &limits,
+            next_token,
         )
         .unwrap()
         .is_none());

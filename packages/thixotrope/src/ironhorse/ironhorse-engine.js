@@ -165,14 +165,19 @@ export const makeIronhorseEngine = (
       const owned = runtime;
       owned.assertOwned();
       await makeDirectory(images);
-      await makeDirectory(work);
+      // IH-RECOVERY-HEAP-1: a published incremental heap is opened in place.
+      const restoring = owned.incremental && snapshot != null;
       // Name the incarnation after its worker, so `ls` and the heap path in
       // `ps` tell an operator which vat is whose. Diagnostic only: nothing
       // looks an incarnation up by name.
-      const directory = await makeTempDirectory(
-        join(work, `vat-${slugOf(debugName)}-`),
-      );
-      let heap = join(directory, 'heap.sqlite');
+      if (!restoring) await makeDirectory(work);
+      const directory = restoring
+        ? undefined
+        : await makeTempDirectory(join(work, `vat-${slugOf(debugName)}-`));
+      let heap =
+        directory === undefined
+          ? imagePath(snapshot)
+          : join(directory, 'heap.sqlite');
       let stableRef = snapshot;
       let token = '';
       let nextToken = '';
@@ -193,19 +198,17 @@ export const makeIronhorseEngine = (
         nextToken = response.nextToken;
       };
       try {
-        if (snapshot != null) {
+        if (!owned.incremental && snapshot != null) {
           const source = imagePath(snapshot);
-          if (owned.incremental) {
-            heap = source;
-          } else {
-            if ((await hashFile(hashes, source)) !== snapshot) {
-              throw Error('Ironhorse snapshot digest mismatch');
-            }
-            await copyFile(source, heap);
+          if ((await hashFile(hashes, source)) !== snapshot) {
+            throw Error('Ironhorse snapshot digest mismatch');
           }
+          await copyFile(source, heap);
         }
       } catch (error) {
-        await remove(directory, { recursive: true, force: true });
+        if (directory !== undefined) {
+          await remove(directory, { recursive: true, force: true });
+        }
         throw error;
       }
 
@@ -425,7 +428,9 @@ export const makeIronhorseEngine = (
           child?.kill('SIGKILL');
           await exited;
         }
-        await remove(directory, { recursive: true, force: true });
+        if (directory !== undefined) {
+          await remove(directory, { recursive: true, force: true });
+        }
         incarnations.delete(terminate);
       };
       incarnations.add(terminate);
@@ -469,7 +474,7 @@ export const makeIronhorseEngine = (
           else for (const frame of frames) onOutbound(frame);
         },
         ...(owned.incremental ? { checkpointToken: token } : {}),
-        snapshot: async prepare => {
+        snapshot: async (prepare, sleeping = false) => {
           owned.assertOwned();
           if (owned.incremental) {
             const first = stableRef == null;
@@ -498,7 +503,9 @@ export const makeIronhorseEngine = (
               await syncPath(images);
               heap = destination;
               stableRef = ref;
-              await launch();
+              // IH-RECOVERY-HEAP-1: reopen for cadence, or leave the newly
+              // published heap closed until the next wake.
+              if (!sleeping) await launch();
             } else {
               acceptTokens(response);
             }
@@ -506,7 +513,7 @@ export const makeIronhorseEngine = (
           }
           await close(); // SQLite folds the WAL before the file is copied.
           const ref = await hashFile(hashes, heap);
-          const temporary = join(directory, 'snapshot.sqlite');
+          const temporary = join(dirname(heap), 'snapshot.sqlite');
           await copyFile(heap, temporary);
           await syncPath(temporary);
           await rename(temporary, imagePath(ref));
