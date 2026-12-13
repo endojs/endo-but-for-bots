@@ -182,6 +182,42 @@ Repeat the transport recovery and compare the journal cut, frames and guest stat
 This models loss of a writer while the kernel stays up.
 It cannot demonstrate which writes a device retains across power loss.
 
+## Interrupting the private rollback journal experiment
+
+For IH-RECOVERY-HEAP-1 and IH-RECOVERY-STORAGE-1, qualify the
+[alternative first publication](worker-device-write-vectors.md#comparing-first-publication-strategies)
+independently of the production WAL tests.
+Use separate disposable workers with the same first reserved token in each
+fresh private store to compare the two histories.
+Keep random tokens in the unmodified worker and for the separate host rename tests.
+A fixed token must never select an existing orphan in the same directory.
+
+Exercise the actual SQLite file operations during the first closing checkpoint.
+Leave initial setup and the second worker's replay free of injection.
+Check that each selected fault fires exactly once at its named boundary.
+
+| Operation | Intervention |
+| --- | --- |
+| Switch from WAL to DELETE | Exit on either side of the switch |
+| Fold the seed WAL | Refuse the first main write or sync during the switch |
+| Enter DELETE mode | Refuse the rollback journal write or sync during the switch |
+| Commit the initial state | Refuse a main write or sync during the transaction |
+| Restore WAL mode | Exit on either side, or refuse the journal write or sync |
+| Close the database | Exit immediately before or after explicit close |
+| Inspect sidecars | Return an inspection error for each of the WAL and rollback journal |
+| Install the main file | Refuse file sync, rename or directory sync in the consumer |
+
+A worker-side refusal must produce no closing reply or installed file.
+For every prepublication failure require an unchanged input journal with no
+published snapshot and no journal trim.
+An orphan can remain if the consumer has completed rename before sync failed.
+Verify replay into a new private heap, compare ordered effects and published
+state with a clean control, then reopen again without replay.
+The next delivery must observe exactly the recovered state.
+Observe effects at the consumer's frame boundary before hub duplicate suppression.
+These tests exercise process loss and returned errors with live filesystem caches.
+They cannot establish which bytes survive device power loss.
+
 ## Losing writes in a deterministic crash image
 
 Use the same production worker and real filesystem for recovery.
