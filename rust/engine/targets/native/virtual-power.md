@@ -144,6 +144,49 @@ The second remount preserved the same journal and queue.
 The destination accepted sequences 3 through 5, and both reads returned one increment
 and exactly the three markers `sync`, `job`, `nested` in order.
 
+## Short destination appends
+
+Run the ordinary release command with `--suite short-append`.
+The [short append vectors](../../spec/registries/worker-virtual-power-vectors.md#short-destination-appends)
+use ten boots, including four abrupt stops, and two 45-second waits.
+The control and both trials start from independent copies of the same closed seed.
+The test fixture shortens the first destination append and reports an error before
+sync or acceptance.
+This models two specific short writes.
+It leaves the production journal and recovery implementation unchanged.
+
+The daemon stops again immediately after syncing the replacement file and renaming
+it over the recorder journal, before syncing the directory.
+The checker derives the possible file images from the original absolute base
+and the control's ordered marker bytes and sequence numbers.
+It checks the raw journal digest separately from the parsed entries.
+The [offline check](test_writeback_evidence.py) rechecks both trials using the
+[recorded observations](evidence/virtual-power-short-append.json).
+
+### December 13 repair observations
+
+The first remount retained the short write in both trials.
+Here are the lengths in bytes of the images whose SHA-256 digests matched the observations.
+They include the 11-byte header at absolute position 2.
+
+| Omitted ending | First remount | After repair rename | Second remount | After recovery |
+| --- | ---: | ---: | ---: | ---: |
+| Newline | 119 | 120 | 119 | 342 |
+| Closing brace and newline | 118 | 11 | 118 | 342 |
+
+Neither repair rename survived the second interruption.
+In the first trial the complete object retained its sequence and recovery restored
+the missing delimiter.
+In the other trial the incomplete object contributed no sequence and the hub
+retried its queued copy.
+In both trials the complete recovered journal matched the uninterrupted control.
+The destination accepted sequences 3 through 5 in order.
+Both the recovery read and the following restart returned one increment and exactly
+`sync`, `job`, `nested`.
+The checker also accepts a surviving repair rename and tests that outcome using
+constructed records.
+These runs do not establish how a physical disk tears a write.
+
 ## Run the SQLite probe separately
 
 The [probe builder](../../../thixotrope-ironhorse-worker/tests/sqlite-fault/build.py)
