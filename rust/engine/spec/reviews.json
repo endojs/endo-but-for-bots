@@ -71,6 +71,7 @@
         "IH-RECOVERY-HEAP-1": "3af43e81faa993a1d7dbfb93e162397d1441029d4c00b6e99ff0e69d97ac2335",
         "IH-RECOVERY-INPUT-1": "51ff06aba9ffc92d2211a797f47b497ed66addc3dd63d2bd1232b010131bc15d",
         "IH-RECOVERY-INTENT-1": "f46076595c0dd0a51503fe1e1138b65df0a3743705e2fac20c8b906e6f25654f",
+        "IH-RECOVERY-OPEN-1": "dac842f9f41940baa91c213dbfacd4f0b09281620f911267804d17e7a7e735ca",
         "IH-RECOVERY-REPLAY-1": "bfc5d90a595919c8d8d8ee074cec32e4ffd68d8936209734aa6b52e99398f8fa",
         "IH-RECOVERY-RESYNC-1": "8669bb2df0ee5101792326f235d9102375e4f5e5b4bfb11452c5048883e37c8d",
         "IH-RECOVERY-STORAGE-1": "399318d227541e2978795f3944d8dea28a27b0e4d57e39f88cf6b16f387e1d6b",
@@ -78,8 +79,8 @@
       },
       "review": {
         "by": "coordinator",
-        "reason": "Reviewed worker publication, journal trimming, hub state and the surviving heap against both VM suites. The fold interrupted after trimming resumed the exact published token without replay. This verifies the call boundary only. Kernel flush and physical storage tests remain open.",
-        "at": "2026-12-13T06:43:33.548Z"
+        "reason": "Checked exclusive mode before the first SQLite read, writer exclusion, a previous writer leaving both sidecars and the token after recovery. Rechecked the consumer cut, journal and hub handoff against both VM interruption suites. Device and physical power loss remain separate.",
+        "at": "2026-12-13T07:14:56.663Z"
       }
     },
     "worker-recovery-power-loss": {

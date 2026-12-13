@@ -121,10 +121,16 @@ test('recovery impact connects each failure mode to the code and its witnesses',
   /** @type {[string, string[], string[]][]} */
   const cases = [
     [
+      'IH-RECOVERY-OPEN-1',
+      [worker, sqlite],
+      ['rust/endo/ironhorse-store-sqlite/tests/writer_exclusion.rs',
+        fixture + 'virtual-power.mjs', 'rust/engine/targets/native/device_writes.py'],
+    ],
+    [
       'IH-RECOVERY-IDLE-1',
       [worker, supervisor, host + 'control/supervisor.js', host + 'control/measured-engine.js',
         host + 'core/daemon.js', host + 'core/durable-worker-transport.js',
-        host + 'store/store-fs.js', host + 'net/hub.js'],
+        host + 'store/store-fs.js', host + 'net/hub.js', host + 'net/hub-state.js'],
       ['packages/thixotrope/scripts/measure-ironhorse-daemon.mjs',
         'packages/thixotrope/scripts/device-sample.mjs',
         'rust/engine/targets/native/device_writes.py', 'rust/engine/targets/native/test_device_writes.py'],
