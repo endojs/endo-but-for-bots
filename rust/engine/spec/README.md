@@ -77,10 +77,11 @@ checks named native integration results and exercises the transport with simulat
 It reports digests of the mapped inputs and artifacts and fails if they change during testing.
 The test requires a native Unix environment with the repository's Node, Yarn, Python
 and Rust, plus a C11 compiler and SQLite headers for the disposable test worker.
-Three [sync cases](registries/worker-storage-fault-vectors.md#returning-a-sync-error-through-sqlite)
-use this separate executable, built with the same bundled SQLite and Rust sources.
-Its digest stays pinned across the fault and recovery, with injection armed only on
-the target worker's checkpoint.
+The [sync cases](registries/worker-storage-fault-vectors.md#returning-a-sync-error-through-sqlite)
+and [failed copy preparation](registries/worker-storage-fault-vectors.md#older-single-file-snapshots)
+use a separate executable built with the same bundled SQLite and Rust sources.
+Its digest stays pinned across the fault and recovery.
+Injection is armed only on the target worker's checkpoint or standalone close.
 The same test build measures SQLite read requests for 16 and 100 MiB retained buffers
 and [two shapes of a linked object graph](registries/worker-wake-vectors.md#cost-of-opening-a-linked-object-graph).
 The unmodified release executable runs the other integration cases and timing benchmarks.
@@ -113,6 +114,7 @@ Use these requirement IDs with `trace` in execution order.
 | IH-RECOVERY-CUT-1 | The transport saves the proposed journal position and sequence numbers. |
 | IH-RECOVERY-HEAP-1 | SQLite commits the reserved token with the heap changes. |
 | IH-RECOVERY-STORAGE-1 | Check the surviving heap, token and journal when a storage operation fails. |
+| IH-RECOVERY-COPY-1 | Check that a pinned older worker left a self-contained database before copying it. |
 | IH-RECOVERY-RESYNC-1 | Sync a surviving WAL and its directory before readiness can authorize journal trimming. |
 | IH-RECOVERY-WAKE-1 | Inspect lazy attachment, bounded buffer accesses and SQLite read volumes. |
 | IH-RECOVERY-OBJECTS-1 | Compare object reads during array validation and the first delivery with full collection. |

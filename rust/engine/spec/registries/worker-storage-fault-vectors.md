@@ -17,10 +17,10 @@ Run `rust/engine/spec/specgraph worker-check` from the repository root.
   across two starts, with a fresh transport and native worker on each start.
   The [multi-frame vectors](worker-effect-replay-vectors.md) exercise the actual hub
   and boot bundles separately.
-- Three more transport cases use a [separate worker build](../../../thixotrope-ironhorse-worker/tests/sqlite-fault/build.py)
+- Additional transport cases use a [separate worker build](../../../thixotrope-ironhorse-worker/tests/sqlite-fault/build.py)
   with a [test VFS](../../../thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c).
-  They return SQLite errors on WAL and main file sync or stop the writer immediately
-  before WAL sync.
+  They refuse a main file write, return errors on WAL and main file sync or stop
+  the writer immediately before WAL sync.
   The worker's [resume test](../../../thixotrope-ironhorse-worker/src/main.rs) injects
   failures into the subsequent file and directory syncs independently.
 - The [WAL write test](../../targets/native/test_worker_io.py) limits file growth for
@@ -68,6 +68,31 @@ reference until the heap has been closed, file-synced, renamed and directory-syn
 On a fresh start, bootstrap and replay from the journal if there is still no published
 reference, even if the previous rename left an unreferenced file in `heaps/snapshots`.
 Also run a control with successful first publication and direct resume.
+
+## Older single-file snapshots
+
+For [IH-RECOVERY-COPY-1](../nodes/worker-checkpoint-recovery.md), pin the copy protocol
+by hiding incremental support on the lock helper handshake.
+Use the real SQLite worker and a small counter.
+Arm the probe at the standalone close request after a journaled mutation.
+After the WAL commit frame sync succeeds, refuse the first main file page write.
+Require evidence that SQLite returned a write error on that page and retained a WAL,
+even if the worker exited successfully.
+The host must reject the snapshot before hashing or copying the database.
+The published metadata and untrimmed journal must survive unchanged.
+Restart with the same protocol, replay the journal, check the counter, then publish
+successfully and verify that a further restart resumes without duplicating the change.
+A failure inspecting the WAL path must also prevent publication.
+This check applies to a database being copied alone.
+An in-place checkpoint may retain a committed WAL alongside its main file.
+
+The December 13 control used the host from `1f2efd8d5` with the fault probe.
+The worker exited with status zero after SQLite refused the first main file write.
+The host published cut two and trimmed both inputs.
+The next delivery observed a guest counter of one instead of two.
+With the copy check, the host retained cut one and the second journal entry.
+Replay returned the second increment at its original sequence.
+After successful publication the next worker resumed with a count of two.
 
 ## Returned storage errors
 
