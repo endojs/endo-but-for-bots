@@ -2,7 +2,7 @@
 id: worker-measurements
 kind: decision
 status: decided
-affects: [IH-RECOVERY-RESERVE-1, IH-RECOVERY-ARRAYS-1, IH-RECOVERY-INVENTORY-1, IH-RECOVERY-IDLE-1, IH-RECOVERY-HEAP-1, IH-RECOVERY-FRAME-1, IH-RECOVERY-WAKE-1, IH-RECOVERY-OBJECTS-1]
+affects: [IH-RECOVERY-RESERVE-1, IH-RECOVERY-ARRAYS-1, IH-RECOVERY-INVENTORY-1, IH-RECOVERY-IDLE-1, IH-RECOVERY-HEAP-1, IH-RECOVERY-FRAME-1, IH-RECOVERY-TEXT-1, IH-RECOVERY-WAKE-1, IH-RECOVERY-OBJECTS-1]
 sources: [ironhorse-baseline]
 ---
 
@@ -10,16 +10,46 @@ sources: [ironhorse-baseline]
 
 ## Decision
 
-A change to the cost of processing inbound bytes must be checked against the
-hardener installed by the boot bundle.
-The peer decodes the bytes and the pipe hardens a frame containing the view.
+The peer decodes the base64 envelope and the pipe uses the boot bundle's SES hardener
+on the frame containing the byte view.
 The [frame checks](../nodes/worker-checkpoint-recovery.md#inbound-frame-hardening)
-isolate that operation, including an exhausted name table.
-A measurement of the VM's native hardener alone would miss a regression in SES.
-The fast path still enumerates keys.
-For a message benchmark, measure a small scalar reply to a checked inbound payload
-at several sizes, including 23,000 ASCII characters, with the actual boot and peer.
-Separate cold boot, first delivery and subsequent deliveries.
+measure the hardener's work on preallocated views, including an exhausted name table.
+They exercise the SES path that still enumerates keys.
+
+Syrup also decodes text inside the worker before the application sees an argument.
+The earlier boot extended a flat string for each decoded code point.
+On IronHorse, that copied a growing prefix into a new heap string on each append,
+so the sum of the prefix lengths grew quadratically.
+Collect decoded pieces and join them once.
+The pieces, the array and the final string still require allocation and metered work.
+Keep the fallback's byte interpretation and the wire encoding intact.
+
+A paired local probe kept the release worker, peer, durable transport and limits fixed
+and changed only the decoder in a temporary copy of the boot bundle.
+The earlier boot exhausted its heap at 16 KiB and 23,000 ASCII characters.
+The changed boot delivered both sizes and handled three 23,000-character calls to one
+vat with small calls interleaved.
+A separate comparison ran both fallback decoders in isolated Node contexts.
+It matched the exact returned string or error name and message in 4,632 cases,
+including mixed-width UTF-8, malformed byte sequences, ArrayBuffers and subviews.
+The changed boot still stopped on fuel at 64 KiB in the local probe with the default
+crank budget.
+These observations cover the tested payloads and artifact versions.
+
+| Local probe artifact | SHA-256 |
+| --- | --- |
+| Release worker | `0f71b864bf8253bb63e44e384b7e9647d7a7067ab052f2e45d5e508fddfc377c` |
+| Worker peer | `8b125af6c464254944a965311cae763c4f5d933513005b70c69f07b4d3f573dd` |
+| Earlier boot | `56a9be7ae9a6b119ff43e5960eee325c9a6c8cac4f7ade2ab495c1ed32c58a82` |
+| Changed boot | `2832dd3dc3f1cb731432725580298540c21a6f9c0c852b8ade61ea3f287bb3b4` |
+
+Use the actual boot and peer, a fresh vat, and the local durable hub for the
+[delivery regression](../../../../packages/thixotrope/test/ironhorse/scenarios.js).
+Require both of two sequential 23,000-byte ASCII arguments to return a checked scalar
+under the default worker limits.
+Also check the exact decoded value of mixed-width Unicode with a scalar reply.
+For timing, measure checked scalar replies at several sizes and separate cold boot,
+first delivery and subsequent deliveries.
 Record worker and bundle identities so an older pinned runtime cannot be mistaken
 for the build under test.
 
@@ -107,8 +137,12 @@ Verify the existing inventory's identity and entries across restart.
 Compare deliveries, temporary decoding data, persisted chunk arena size, and sleep writeback
 on the same fixture with the same worker and bundles.
 The [recorded comparison](../../targets/native/device-writes.md#workspace-inventory)
-kept workspace deliveries at 18 and reduced the resulting workspace heap from
+used the earlier prefix-copying decoder.
+It kept workspace deliveries at 18 and reduced the resulting workspace heap from
 80,678,912 to 12,652,544 bytes.
+Keep the split for compatibility with older boots.
+Measure first-sleep storage again on a boot with the updated decoder before
+attributing any saving to the split.
 Keep the existing journal, boot identity, and SQLite publication path.
 
 ## Alternatives
