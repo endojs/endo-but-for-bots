@@ -83,6 +83,19 @@ class ControllerTest(unittest.TestCase):
             with self.subTest(lines=lines), self.assertRaises(ValueError):
                 self.simulate(lines, action=action)
 
+    def test_daemon_measurement_is_one_report_on_the_quiet_volume(self):
+        mount = STACK.replace("relatime", "noatime")
+        observation = 'IH-DAEMON {"samples":[]}'
+        action = "daemon-writes"
+        self.assertEqual(self.simulate([mount, observation, "IH-CLOSED"], action=action),
+                         [{"action": action, "termination": "unmounted"}])
+        for lines in ([STACK, observation], [mount], [mount, observation, observation],
+                      [mount, BEFORE], [mount, WAL]):
+            with self.subTest(lines=lines), self.assertRaises(ValueError):
+                self.simulate([*lines, "IH-CLOSED"], action=action)
+        with self.assertRaisesRegex(ValueError, "unexpected daemon"):
+            self.simulate([mount, observation, "IH-CLOSED"], action="writes-legacy-16")
+
     def test_failed_write_comparison_preserves_observations(self):
         argv = ["virtual_power.py", "--kernel", "unused", "--rootfs", "unused",
                 "--worker", "unused", "--accel", "tcg", "--suite", "writes"]
