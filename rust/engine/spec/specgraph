@@ -43,7 +43,7 @@ case "${1:-}" in
     else
       # Keep the published archive hash in sync with the revision in sources.json.
       url=https://kumavis.github.io/ocapn-spec-graph/specgraph-workflow.tgz
-      expected=f567ed905f65f3df8f2e97c0575b7300c6b05ca70107bf52cbcdf531ccfb048d
+      expected=b721c9e62b3c5b598a70cac1e4756cca24186f9c72e22682e36c40bb2f55be12
       archive="$staging/specgraph-workflow.tgz"
       curl --fail --silent --show-error --location "$url" --output "$archive"
       actual=$(shasum -a 256 "$archive" | cut -d ' ' -f 1)
