@@ -25,12 +25,16 @@
       "sources": {
         "packages/thixotrope/src/core/durable-worker-transport.js": "store.appendJournal(",
         "packages/thixotrope/src/store/store-fs.js": "appendJournal: entry =>",
-        "packages/thixotrope/src/platform/node/sync-files.js": "appendTextDurable:",
-        "packages/thixotrope/src/core/daemon.js": "workerStore.journalLength() >"
+        "packages/thixotrope/src/platform/node/sync-files.js": "syncFileAndDirectory:",
+        "packages/thixotrope/src/core/daemon.js": "workerStore.journalLength() >",
+        "packages/thixotrope/src/net/hub.js": "function flushOutbox(sessionKey)",
+        "packages/thixotrope/src/platform/sync-files.js": "syncFileAndDirectory"
       },
       "checks": {
         "packages/thixotrope/test/ironhorse/process-daemon.mjs": "boundary('journal')",
-        "packages/thixotrope/test/ironhorse/reliability.js": "SIGKILL recovery at ${phase} preserves exactly one increment"
+        "packages/thixotrope/test/ironhorse/reliability.js": "SIGKILL recovery at ${phase} preserves exactly one increment",
+        "packages/thixotrope/test/worker-journal-append.test.js": "numbered journal append retries under the same lease",
+        "packages/thixotrope/test/worker-store-journal.test.js": "reopening an intact journal syncs the file and directory once"
       }
     },
     "IH-RECOVERY-EFFECT-1": {
@@ -42,7 +46,8 @@
         "packages/thixotrope/src/net/hub.js": "deliverBatch: frames =>",
         "packages/thixotrope/src/core/daemon.js": "holder.sink.deliverBatch(frames)",
         "packages/thixotrope/src/store/store-fs.js": "setHubState: state =>",
-        "packages/thixotrope/src/net/hub-state.js": "processedUpTo: String(session.processedUpTo)"
+        "packages/thixotrope/src/net/hub-state.js": "processedUpTo: String(session.processedUpTo)",
+        "packages/thixotrope/src/platform/node/sync-files.js": "appendTextDurable:"
       },
       "bundles": {
         "packages/thixotrope/dist-ironhorse/boot.js": "globalThis.thixotropeTakeOutbound =",
@@ -55,7 +60,8 @@
         "packages/thixotrope/test/ironhorse/observed-hub.mjs": "sink.deliverBatch(frames)",
         "packages/thixotrope/test/ironhorse/effect-replay.js": "const readMarker =",
         "packages/thixotrope/test/ironhorse/process-daemon.mjs": "boundary('before-replay-sink')",
-        "packages/thixotrope/test/ironhorse/reliability.js": "multi-frame worker effects replay across SIGKILL boundaries"
+        "packages/thixotrope/test/ironhorse/reliability.js": "multi-frame worker effects replay across SIGKILL boundaries",
+        "packages/thixotrope/test/worker-journal-append.test.js": "numbered journal append recovers after restart"
       }
     },
     "IH-RECOVERY-HEAP-1": {
