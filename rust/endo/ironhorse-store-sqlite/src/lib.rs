@@ -30,6 +30,7 @@
 //! layout); SQLite's C is the same bundled `rusqlite` the daemon
 //! already compiles.
 
+use std::cell::Cell;
 use std::path::Path;
 
 use ironhorse_snapshot::store::{
@@ -41,7 +42,7 @@ use ironhorse_snapshot::store_sections::{
     SmallSection, SECTIONED_SCHEMA, SMALL_SECTION_COUNT, WEAK_SECTIONS_SCHEMA,
 };
 use ironhorse_snapshot::SnapshotError;
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 
 /// Map a rusqlite failure into the store vocabulary. SQLite errors are
 /// I/O-class faults (a crashed crank at the machine surface), never
@@ -324,6 +325,7 @@ fn read_sectioned_state(conn: &Connection, schema: u32) -> Result<Vec<u8>, Store
 #[derive(Debug)]
 pub struct SqliteHeapStore {
     conn: Connection,
+    point_manifest_checked: Option<Cell<bool>>,
 }
 
 impl SqliteHeapStore {
@@ -331,15 +333,20 @@ impl SqliteHeapStore {
     /// daemon's connection discipline (WAL, foreign keys) and the
     /// schema. A file that is not a SQLite database fails closed here.
     pub fn open(path: impl AsRef<Path>) -> Result<SqliteHeapStore, StoreError> {
-        let conn = Connection::open(path).map_err(sql_err)?;
-        Self::init(conn, false)
+        let path = path.as_ref();
+        // SQLite URIs can override the private-cache flag with cache=shared.
+        // Connections sharing a page cache can write under the same file lock.
+        let private = !path.as_os_str().as_encoded_bytes().starts_with(b"file:");
+        let flags = OpenFlags::default() | OpenFlags::SQLITE_OPEN_PRIVATE_CACHE;
+        let conn = Connection::open_with_flags(path, flags).map_err(sql_err)?;
+        Self::init(conn, false, private)
     }
 
     /// An in-memory store for tests and ephemeral use. Same schema and
     /// semantics; nothing durable.
     pub fn open_in_memory() -> Result<SqliteHeapStore, StoreError> {
         let conn = Connection::open_in_memory().map_err(sql_err)?;
-        Self::init(conn, true)
+        Self::init(conn, true, true)
     }
 
     /// The `PRAGMA application_id` stamp: `IRON` as a big-endian u32 —
@@ -349,7 +356,11 @@ impl SqliteHeapStore {
     /// review's foreign-database finding).
     const APPLICATION_ID: i32 = i32::from_be_bytes(*b"IRON");
 
-    fn init(conn: Connection, in_memory: bool) -> Result<SqliteHeapStore, StoreError> {
+    fn init(
+        conn: Connection,
+        in_memory: bool,
+        private: bool,
+    ) -> Result<SqliteHeapStore, StoreError> {
         // A read-only database (a write-protected file, or a `mode=ro`
         // URI) cannot take the exclusive lock below: SQLite runs BEGIN
         // IMMEDIATE there as a plain read transaction, with no lock and no
@@ -544,7 +555,10 @@ impl SqliteHeapStore {
         // restamp on the callback-table signature this connection has no
         // way to know (review wave 4, F2). The EXCLUSIVE locking taken
         // above still makes that later in-place restamp safe.
-        Ok(SqliteHeapStore { conn })
+        Ok(SqliteHeapStore {
+            conn,
+            point_manifest_checked: private.then(|| Cell::new(false)),
+        })
     }
 
     /// Rebuild `edge_pairs` from the `page_edges` rows. Open runs this
@@ -626,6 +640,27 @@ impl SqliteHeapStore {
         match bytes {
             None => Ok(None),
             Some(b) => Ok(Some(StoreManifest::decode(&b)?)),
+        }
+    }
+
+    // req: IH-NATIVE-CHECKPOINT-1
+    // req: IH-RECOVERY-OBJECTS-1
+    // The exclusive private connection can reuse one successful check until
+    // its next write attempt. Absence and decode errors always stay live.
+    fn check_point_manifest(&self) -> Result<(), StoreError> {
+        if self.point_manifest_checked.as_ref().is_some_and(Cell::get) {
+            return Ok(());
+        }
+        self.manifest()?;
+        if let Some(checked) = &self.point_manifest_checked {
+            checked.set(true);
+        }
+        Ok(())
+    }
+
+    fn invalidate_point_manifest(&mut self) {
+        if let Some(checked) = &self.point_manifest_checked {
+            checked.set(false);
         }
     }
 
@@ -730,6 +765,7 @@ impl HeapStore for SqliteHeapStore {
         to: &StoreManifest,
         small: &[u8],
     ) -> Result<(), StoreError> {
+        self.invalidate_point_manifest();
         let tx = self
             .conn
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -1021,9 +1057,7 @@ impl HeapStore for SqliteHeapStore {
         // report `Empty` for a store with no committed epoch, and
         // `MissingRow` only for a committed store lacking the row
         // (the review's parity table).
-        if Self::stored_manifest(&self.conn)?.is_none() {
-            return Err(StoreError::Empty);
-        }
+        self.check_point_manifest()?;
         // req: IH-NATIVE-CHECKPOINT-1
         self.conn
             .prepare_cached("SELECT bytes FROM slot_pages WHERE page = ?1")
@@ -1035,9 +1069,7 @@ impl HeapStore for SqliteHeapStore {
     }
 
     fn read_chunk_extent(&self, ext: u32) -> Result<Vec<u8>, StoreError> {
-        if Self::stored_manifest(&self.conn)?.is_none() {
-            return Err(StoreError::Empty);
-        }
+        self.check_point_manifest()?;
         // req: IH-NATIVE-CHECKPOINT-1
         self.conn
             .prepare_cached("SELECT bytes FROM chunk_exts WHERE ext = ?1")
@@ -1134,9 +1166,7 @@ impl HeapStore for SqliteHeapStore {
     }
 
     fn read_free_seg(&self, seg: u32) -> Result<Vec<u8>, StoreError> {
-        if Self::stored_manifest(&self.conn)?.is_none() {
-            return Err(StoreError::Empty);
-        }
+        self.check_point_manifest()?;
         // req: IH-NATIVE-CHECKPOINT-1
         self.conn
             .prepare_cached("SELECT bytes FROM free_segs WHERE seg = ?1")
@@ -1151,6 +1181,7 @@ impl HeapStore for SqliteHeapStore {
         &mut self,
         verify: &mut ironhorse_snapshot::store::CommitVerifier<'_>,
     ) -> Result<(), StoreError> {
+        self.invalidate_point_manifest();
         // IMMEDIATE: take the writer lock up front so a concurrent
         // commit serializes under busy_timeout instead of surfacing
         // SQLITE_BUSY_SNAPSHOT on the mid-transaction read-to-write
@@ -2331,6 +2362,96 @@ mod tests {
             validate_store(&store, &sig()).unwrap_err(),
             StoreError::Empty
         );
+    }
+
+    // req: IH-NATIVE-CHECKPOINT-1
+    #[test]
+    fn point_reads_recheck_the_manifest_after_each_write_attempt() {
+        let mut store = SqliteHeapStore::open_in_memory().unwrap();
+        let expect_error = |store: &SqliteHeapStore, error: StoreError| {
+            assert_eq!(store.read_slot_page(0).unwrap_err(), error);
+            assert_eq!(store.read_chunk_extent(0).unwrap_err(), error);
+            assert_eq!(store.read_free_seg(0).unwrap_err(), error);
+        };
+        let warm = |store: &SqliteHeapStore| {
+            assert_eq!(
+                store.read_slot_page(u32::MAX).unwrap_err(),
+                StoreError::MissingRow("slot page", u32::MAX)
+            );
+            assert!(store.point_manifest_checked.as_ref().unwrap().get());
+        };
+        let cold = |store: &SqliteHeapStore| {
+            assert!(!store.point_manifest_checked.as_ref().unwrap().get())
+        };
+
+        expect_error(&store, StoreError::Empty);
+        cold(&store);
+        let mut machine = Interp::new();
+        assert!(machine.run(&PROG_A).completed);
+        let image = machine.snapshot_image(&sig()).unwrap();
+        let first = image_to_batch(&image, 1, CommitToken::ZERO);
+        store.commit(&first).unwrap();
+        let small = store.read_small_state().unwrap();
+        warm(&store);
+        assert!(store.commit(&first).is_err());
+        cold(&store);
+        warm(&store);
+        let second = image_to_batch(&image, 2, first.manifest.token);
+        store.commit(&second).unwrap();
+        cold(&store);
+        warm(&store);
+        assert!(store
+            .replace_for_migration(&first.manifest, &first.manifest, &small)
+            .is_err());
+        cold(&store);
+        warm(&store);
+        // Damage the new durable manifest inside a successful write. All point
+        // readers must surface the same decoder error as an explicit read.
+        store
+            .conn
+            .execute_batch(
+                "CREATE TEMP TRIGGER damage AFTER UPDATE ON meta WHEN NEW.key = 'manifest'
+             BEGIN UPDATE meta SET value = x'00' WHERE key = NEW.key; END;",
+            )
+            .unwrap();
+        store
+            .replace_for_migration(&second.manifest, &second.manifest, &small)
+            .unwrap();
+        expect_error(&store, store.manifest().unwrap_err());
+        cold(&store);
+    }
+
+    #[test]
+    fn shared_cache_uri_observes_another_connections_manifest_changes() {
+        let dir = tmp_dir("shared-cache-manifest");
+        let uri = format!("file:{}?cache=shared", dir.join("heap.sqlite").display());
+        let mut store = SqliteHeapStore::open(&uri).unwrap();
+        assert!(store.point_manifest_checked.is_none());
+        let sharing_omitted: bool = store
+            .conn
+            .query_row(
+                "SELECT sqlite_compileoption_used('OMIT_SHARED_CACHE')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        if sharing_omitted {
+            // The URI still uses the conservative point-read path, but this
+            // build does not permit two connections to share a page cache.
+            return;
+        }
+        let mut machine = Interp::new();
+        assert!(machine.run(&PROG_A).completed);
+        let image = machine.snapshot_image(&sig()).unwrap();
+        store
+            .commit(&image_to_batch(&image, 1, CommitToken::ZERO))
+            .unwrap();
+        assert!(store.read_slot_page(0).is_ok());
+        let other = Connection::open(&uri).unwrap();
+        other
+            .execute("DELETE FROM meta WHERE key = 'manifest'", [])
+            .unwrap();
+        assert_eq!(store.read_slot_page(0).unwrap_err(), StoreError::Empty);
     }
 
     /// The identity lock through SQLite: container → store → container

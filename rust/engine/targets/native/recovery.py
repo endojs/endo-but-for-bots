@@ -297,6 +297,26 @@ def check():
                                      "reads": reads, "object_reads": object_reads}}, indent=2))
 
 
+def verify_queries(phases, *, eager=False, reopened=False):
+    """Keep manifest checks independent of the number of rows faulted."""
+    tables = {"manifest", "slot_pages", "chunk_exts", "free_segs"}
+    for name, phase in phases.items():
+        queries = phase.get("queries")
+        if (not isinstance(queries, dict) or set(queries) != tables or
+                any(type(n) is not int or n < 0 for n in queries.values())):
+            raise ValueError(f"invalid SQLite query counts for {name}")
+        if name == "ready":
+            # Open, session manifest, small state and first point read.
+            # Standalone workers also look for migrations.
+            if not 0 < queries["manifest"] <= (5 if eager else 4):
+                raise ValueError("missing or repeated manifest queries at ready")
+            if not queries["slot_pages"] or not queries["chunk_exts"] or (
+                    not reopened and not queries["free_segs"]):
+                raise ValueError("missing point read control at ready")
+        elif name != "checkpoint" and queries["manifest"]:
+            raise ValueError(f"repeated manifest query during {name}")
+
+
 def verify_reads(rows):
     """Reject missing observations or an apparent gain from deferring a full scan."""
     if [row["payload_bytes"] for row in rows] != [16 * 1024**2, 100 * 1024**2]:
@@ -305,6 +325,7 @@ def verify_reads(rows):
         payload = row["payload_bytes"]
         if row["standalone"]["ready"]["requested_bytes"] < payload:
             raise ValueError("missing eager read control")
+        verify_queries(row["standalone"], eager=True)
         for cycle, phases in (
             ("idle", {"ready", "close"}),
             ("small_update", {"ready", "scalar_delivery", "sparse_edit", "checkpoint", "close"}),
@@ -316,6 +337,7 @@ def verify_reads(rows):
             counts = [phase["requested_bytes"] for phase in actual.values()]
             if min(counts) < 0 or sum(counts) >= payload // 8:
                 raise ValueError(f"excess or inconsistent reads for {cycle}")
+            verify_queries(actual, reopened=cycle == "reopen")
 
 
 def verify_objects(rows):
@@ -335,10 +357,12 @@ def verify_objects(rows):
             if not isinstance(actual, dict) or set(actual) != {"ready", "marker", "close"}:
                 raise ValueError(f"missing object read observations for {shape} {mode}")
             for name, phase in actual.items():
-                if (not isinstance(phase, dict) or set(phase) != {"calls", "requested_bytes"}
-                        or any(type(value) is not int or value < 0 for value in phase.values())):
+                if (not isinstance(phase, dict) or set(phase) != {"calls", "requested_bytes", "queries"}
+                        or any(type(phase[key]) is not int or phase[key] < 0
+                               for key in ("calls", "requested_bytes"))):
                     raise ValueError(f"invalid object read counts for {shape} {mode} {name}")
-            if not all(actual["ready"].values()):
+            verify_queries(actual, eager=mode == "standalone")
+            if not actual["ready"]["calls"] or not actual["ready"]["requested_bytes"]:
                 raise ValueError(f"missing object reads at ready for {shape} {mode}")
 
 
