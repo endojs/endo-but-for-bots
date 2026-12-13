@@ -335,13 +335,19 @@ class ControllerTest(unittest.TestCase):
             self.simulate([mount, *observations, "IH-ERROR"], action="service", suite="service")
 
     def test_service_suite_preserves_ordered_observations_on_comparison_failure(self):
+        self.check_service_failure("service", "service_window.compare_series")
+
+    def test_size_trial_preserves_observations_on_comparison_failure(self):
+        self.check_service_failure("service-size", "service_sizes.verify_sizes")
+
+    def check_service_failure(self, suite, checker):
         with TemporaryDirectory() as directory:
             scratch = Path(directory)
             input_kernel = scratch / "input-kernel"
             input_kernel.touch()
-            args = Namespace(suite="service", accel="tcg", kernel=input_kernel)
+            args = Namespace(suite=suite, accel="tcg", kernel=input_kernel)
             system = scratch / "system.raw"
-            disk = scratch / "service.raw"
+            disk = scratch / f"{suite}.raw"
             observations = [{"window": index} for index in range(4)]
             with (
                 patch("virtual_power.system_image", return_value=system),
@@ -350,17 +356,20 @@ class ControllerTest(unittest.TestCase):
                 patch("virtual_power.digest", side_effect=lambda path: path.name),
                 patch("virtual_power.image") as format_disk,
                 patch("virtual_power.boot", return_value={"observations": observations}) as start,
-                patch("service_window.compare_series",
+                patch(checker,
                       side_effect=ValueError("service window identity changed")) as compare,
             ):
                 report = run(args, scratch)
             format_disk.assert_called_once_with(disk, 512)
-            self.assertEqual(start.call_args.args[1:4], (system, disk, "service"))
+            self.assertEqual(start.call_args.args[1:4], (system, disk, suite))
             compare.assert_called_once_with(observations)
             self.assertIs(report["observations"], observations)
             self.assertEqual(report["invalid"], "service window identity changed")
             self.assertEqual(report["sha256"]["cli"], "thix.js")
             self.assertEqual(report["sha256"]["sampler"], "sample-ironhorse-service.mjs")
+            if suite == "service-size":
+                self.assertEqual(report["sha256"]["size_checker"], "service_sizes.py")
+                self.assertEqual(report["sha256"]["engine"], "ironhorse-engine.js")
 
     def test_file_trace_requires_the_four_service_windows_and_clean_unmount(self):
         mount = STACK.replace("relatime", "noatime")
