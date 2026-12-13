@@ -499,6 +499,7 @@ test.serial(
     await verifyInterruption('before-hub-commit');
     await verifyInterruption('after-hub-commit');
     await verifyInterruption('after-first-destination-append');
+    await verifyInterruption('failed-destination-append');
   },
 );
 
