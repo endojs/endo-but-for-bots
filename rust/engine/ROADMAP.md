@@ -112,6 +112,14 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   782 marker edits caused 28 reverse index mutations, down from 4,726.
   Five scalar checkpoints wrote 81,920 fewer guest disk bytes at both heap sizes.
   The one-marker native checkpoint took longer in both timing series.
+- [x] Trace `IH-RECOVERY-ARRAYS-1` and `IH-RECOVERY-RESERVE-1` across the real
+  peer, both boot bundles, worker and store.
+  The [outbound batch comparison](targets/native/device-writes.md#real-peer-deliveries-and-array-capacity)
+  matched frame bytes, sequence, saved meter and 100,000 retained entries across
+  replay and resident checkpoints.
+  For four alternating empty and three-frame batches the combined WAL length
+  fell from 11,177,688 to 1,339,128 bytes with a 4 KiB initial reserve.
+  The worker still encodes and submits the whole changed array section.
 - [ ] Measure production writes on a matched workload and locate the idle traffic
   absent from the isolated worker test.
 
@@ -188,11 +196,11 @@ Physical power loss and the M4 goal of reading only demanded objects remain open
 
 ## Next change
 
-On the checkpoint branch, measure the [array section](targets/native/device-writes.md#first-outbound-drain)
-with a real peer and the production boot bundle.
-Compare empty, populated and alternating outbound batches across repeated checkpoints.
-Separate a first allocation from recurring rewrites and verify ordered output, metering
-and recovery before changing the representation.
+On the checkpoint branch, measure full guest disk writes on the
+[real peer workload](targets/native/device-writes.md#real-peer-deliveries-and-array-capacity).
+Include the fold and filesystem journal, keep the control copies off the measured
+volume and compare alternating batches against matched workers without the reserve.
+Measure an array whose contents shift before expanding this optimization further.
 Keep the production rate and storage qualification open until measured on the target
 system.
 Keep primitive qualification and selective access to persisted Maps on the other

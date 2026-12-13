@@ -328,5 +328,81 @@ Adding twelve bytes changed the entire stored array section on the first drain.
 For all three variants the section was unchanged on subsequent cycles and WAL lengths
 were 16,512, 12,392 and 12,392 bytes.
 Returning the same mutable queue is a diagnostic control only.
-Whether changing message counts cause repeated large writes needs a populated
-queue and the actual boot bundle.
+The following comparison uses both production bundles to vary the message count.
+
+## Real peer deliveries and array capacity
+
+Trace `IH-RECOVERY-ARRAYS-1` from the trusted boot queue through array tracking,
+encoding and the SQLite section writer.
+Trace `IH-RECOVERY-RESERVE-1` for the [physical layout](../../spec/decisions/worker-publication.md#sqlite-space-for-changing-array-lengths)
+and the comparison with the previous SQL.
+Run the two workloads together from the repository root on a native build.
+
+```sh
+cargo build --locked --release -p thixotrope-ironhorse-worker
+corepack yarn workspace @endo/thixotrope build:ironhorse-bundles
+python3 -B rust/engine/targets/native/worker_arrays.py
+cargo test --locked --release -p ironhorse-store-sqlite --lib array_reserve -- --nocapture
+```
+
+The [host](../../../../packages/thixotrope/scripts/measure-ironhorse-arrays.mjs)
+uses the filesystem journal, incremental transport, real OCapN session and both
+production boot bundles.
+It retains a dense array of 100,000 distinct objects in the guest.
+The first measured delivery follows setup and publication, so earlier drains
+already occurred.
+Each delivery increments a counter and sends either no frames or three
+distinguishable markers, one synchronously and two in successive promise jobs.
+The host records the whole batch even when empty.
+It terminates the worker before committing, wakes it to replay the journal,
+checks the ordered bytes and sequence numbers and suppresses duplicate effects.
+The replayed worker checkpoints and sleeps.
+A final call after reopening checks every object and the counter.
+
+The [resident control](worker_arrays.py) starts with a disposable copy of the closed
+seed and reuses one worker for all four inputs and checkpoints.
+Triggers on this copy alone record array row updates and the saved array and
+meter bytes at each manifest change.
+The [comparison](array_results.py) requires identical output, complete meter and
+array section digest at every cut.
+It also checks the owner and digest of the large array row within the section.
+
+### Observations on December 13
+
+The [previous worker](evidence/worker-arrays-before.json) and the
+[worker with reserved space](evidence/worker-arrays.json) ran on arm64 macOS.
+Both used the same boot artifacts, limits and encoded inputs.
+All twelve pairs matched on live and replayed frame bytes, sequence numbers,
+persisted meters and array payload digests.
+Every run recovered four increments and all retained markers.
+The 2,400,012-byte retained row stayed at offset 47,020 throughout.
+
+Each entry below sums the lengths of newly created WALs sampled before closing
+the uninstrumented worker.
+The totals exclude seed publication, control copies and verification.
+
+| Frames per delivery | Array updates | First WAL before / after | Four WALs before / after |
+| --- | ---: | ---: | ---: |
+| 0, 0, 0, 0 | 1 | 2,731,592 / 271,952 | 3,324,968 / 865,328 |
+| 3, 3, 3, 3 | 4 | 2,945,832 / 486,192 | 4,120,128 / 1,660,488 |
+| 0, 3, 0, 3 | 4 | 2,731,592 / 271,952 | 11,177,688 / 1,339,128 |
+
+The seed section contained 2,447,224 bytes.
+Empty batches left 2,447,176 bytes, while three frames left 2,447,248.
+The repeated three-frame case changed the contents at the same length.
+SQLite already skipped unchanged overflow pages in those later updates.
+Alternating batches changed the length by 72 bytes on every transition.
+Absorbing the change in spare space reduced total WAL length by 88% in this case.
+In the isolated 50,000-item SQLite test, adding one dense item wrote a
+1,219,552-byte WAL with the original SQL and 12,392 bytes with the new writer.
+
+This optimization leaves the logical section submission unchanged.
+A large shift inside the section or a change beyond the spare capacity can still
+require rewriting the large array.
+Adding the column to an existing large record also costs a full resize on its
+first qualifying write.
+The [store tests](../../../endo/ironhorse-store-sqlite/src/lib.rs) exercise rollback
+of that addition, earlier SQL on the extended layout and reuse after another resize.
+The consumer continues to pin its runtime identity.
+WAL lengths do not include the final fold or filesystem journal traffic and cannot
+establish production disk throughput or latency.
