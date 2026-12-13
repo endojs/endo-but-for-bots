@@ -53,6 +53,15 @@ Use the native target's integration gate for the retained evidence.
 The graph records open independent witness gaps even when an inherited smoke passes.
 Generated-unit freshness and qualification for an executed native configuration are
 separate claims.
+For a mapped unit without a generated directory the text reports must identify
+which check applies to the existing source.
+Label generation advice as applying to generated units only.
+When a generated check fails for missing worker recovery code under `gen/`, show
+the integration command, the offline journal evidence check and the instructions
+for a fresh VM run.
+Preserve the failing exit code and the pinned JSON response.
+Neither a source mapping nor an earlier saved observation establishes that the
+current implementation has passed its integration checks.
 
 ## Trace the crash recovery path
 
@@ -154,6 +163,12 @@ Use the [writeback suite](../targets/native/virtual-power.md#background-writebac
 to require survival of the unpublished heap and the first destination journal line.
 Trace `IH-RECOVERY-HEAP-1`, `IH-RECOVERY-INPUT-1` and `IH-RECOVERY-EFFECT-1` to
 find the production paths and the offline check of the recorded guest observations.
+The [short append suite](../targets/native/virtual-power.md#short-destination-appends)
+interrupts repair of the destination journal.
+Both `IH-RECOVERY-INPUT-1` and `IH-RECOVERY-EFFECT-1` link to the repair boundary,
+the checker and its saved observations.
+The ordinary worker check also requires all four combinations of short tail and
+[refused sync](registries/worker-journal-append-vectors.md#refusal-during-journal-repair).
 To measure [guest disk writes](../targets/native/device-writes.md) with a counting
 program and the same release worker, use the separate `writes` suite.
 Both `worker-check` and `writes` verify the [logical copy lengths](registries/worker-device-write-vectors.md#active-cases)

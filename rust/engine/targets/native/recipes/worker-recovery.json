@@ -26,7 +26,8 @@
         "packages/thixotrope/src/core/durable-worker-transport.js": [
           "for (const { hubSequence } of store.readJournal())",
           "BigInt(hubSequence) <= receivedHubSequence",
-          "store.appendJournal("
+          "store.appendJournal(",
+          "if (n > receivedHubSequence) receivedHubSequence = n;"
         ],
         "packages/thixotrope/src/store/store-fs.js": [
           "const readJournalFile =",
@@ -41,7 +42,12 @@
           "syncFileAndDirectory:"
         ],
         "packages/thixotrope/src/core/daemon.js": "workerStore.journalLength() >",
-        "packages/thixotrope/src/net/hub.js": "function flushOutbox(sessionKey)",
+        "packages/thixotrope/src/net/hub.js": [
+          "function flushOutbox(sessionKey)",
+          "decodeHex(session.queue[0]),",
+          "(session.requireAcceptance && accepted !== true)",
+          "session.queueSequences.shift()"
+        ],
         "packages/thixotrope/src/platform/sync-files.js": "syncFileAndDirectory"
       },
       "checks": {
@@ -84,7 +90,9 @@
           "def test_writeback_flag_only_reaches_delayed_cuts_and_heap_reads(",
           "def test_short_append_clones_one_seed_and_preserves_rejected_observations("
         ],
-        "rust/engine/targets/native/recovery.py": "def verify_transport("
+        "rust/engine/targets/native/recovery.py": "def verify_transport(",
+        "rust/engine/targets/native/evidence/virtual-power-short-append.json": "\"suite\": \"short-append\"",
+        "rust/engine/targets/native/evidence/virtual-power-writeback.json": "\"suite\": \"writeback\""
       }
     },
     "IH-RECOVERY-EFFECT-1": {
@@ -92,8 +100,18 @@
         "rust/thixotrope-ironhorse-worker/src/main.rs": "fn deliver(",
         "packages/thixotrope/scripts/bundle-ironhorse-worker.mjs": "globalThis.thixotropeTakeOutbound =",
         "packages/thixotrope/src/core/worker-peer-xs.js": "send: frame =>",
-        "packages/thixotrope/src/core/durable-worker-transport.js": "sequenceNumber: outboundBase + seenOutbound,",
-        "packages/thixotrope/src/net/hub.js": "deliverBatch: frames =>",
+        "packages/thixotrope/src/core/durable-worker-transport.js": [
+          "sequenceNumber: outboundBase + seenOutbound,",
+          "if (n > receivedHubSequence) receivedHubSequence = n;",
+          "BigInt(hubSequence) <= receivedHubSequence",
+          "store.appendJournal("
+        ],
+        "packages/thixotrope/src/net/hub.js": [
+          "deliverBatch: frames =>",
+          "decodeHex(session.queue[0]),",
+          "(session.requireAcceptance && accepted !== true)",
+          "session.queueSequences.shift()"
+        ],
         "packages/thixotrope/src/core/daemon.js": "holder.sink.deliverBatch(frames)",
         "packages/thixotrope/src/store/store-fs.js": [
           "setHubState: state =>",
@@ -149,7 +167,9 @@
         "rust/engine/targets/native/test_virtual_power.py": [
           "def test_writeback_flag_only_reaches_delayed_cuts_and_heap_reads(",
           "def test_short_append_clones_one_seed_and_preserves_rejected_observations("
-        ]
+        ],
+        "rust/engine/targets/native/evidence/virtual-power-short-append.json": "\"suite\": \"short-append\"",
+        "rust/engine/targets/native/evidence/virtual-power-writeback.json": "\"suite\": \"writeback\""
       }
     },
     "IH-RECOVERY-ARRAYS-1": {
@@ -307,7 +327,8 @@
         "rust/engine/targets/native/test_device_writes.py": "def test_device_wake_lengths_follow_the_published_heap(",
         "rust/engine/targets/native/test_workflow.py": "def test_host_wakes_must_match_the_preceding_snapshot(",
         "rust/engine/targets/native/recovery.py": "def verify_measurements(",
-        "rust/engine/targets/native/test_writeback_evidence.py": "def test_recorded_writeback_survivors("
+        "rust/engine/targets/native/test_writeback_evidence.py": "def test_recorded_writeback_survivors(",
+        "rust/engine/targets/native/evidence/virtual-power-writeback.json": "\"suite\": \"writeback\""
       }
     },
     "IH-RECOVERY-CUT-1": {

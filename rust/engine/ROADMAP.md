@@ -86,6 +86,19 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   The next restart resumed directly without replay.
   The destination journal kept its first line across two interruptions and the
   recorder accepted sequences 3 through 5 in order without duplicates.
+- [x] Trace parsing, reopen, same-lease repair and append in one file with
+  `impact IH-RECOVERY-INPUT-1`.
+  The reverse trace of `packages/thixotrope/src/store/store-fs.js` lists all four
+  locations and the native audit checks each one.
+- [x] Exercise [short destination appends](targets/native/virtual-power.md#short-destination-appends)
+  and interrupt repair before directory sync.
+  A complete record missing its newline and an incomplete object both recovered
+  to the same 342-byte journal as the uninterrupted control.
+  Four refusal checks exercise scratch file and directory sync failures during repair.
+- [x] Link the [saved VM observations](targets/native/evidence/virtual-power-short-append.json)
+  to the production checks for destination acceptance and duplicate suppression.
+  `check worker-checkpoint-recovery` reports the missing generated unit and points
+  to the integration, offline evidence and VM checks for the existing code.
 - [ ] Qualify the [remaining storage cuts](spec/holes/worker-recovery-power-loss.md),
   including an in-flight kernel flush.
   Test physical power loss separately on the target storage stack.
