@@ -73,8 +73,13 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
 - [ ] Qualify the [remaining storage cuts](spec/holes/worker-recovery-power-loss.md),
   including an in-flight kernel flush and a fold of a published heap.
   Test physical power loss separately on the target storage stack.
-- [ ] Compare idle writes, unchanged wakes and dirty checkpoints on a dedicated
-  volume, then qualify the production write rate on a matched workload.
+- [x] Compare [guest disk writes](targets/native/device-writes.md) in idle intervals,
+  unchanged wakes and dirty checkpoints on a dedicated volume.
+  Five clean cycles with 100 MiB retained wrote 1,060,155,392 bytes under the legacy
+  protocol and 245,760 bytes under the incremental protocol.
+  Both protocols recorded zero bytes in the isolated 25-second quiet intervals.
+- [ ] Measure production writes on a matched workload and locate the idle traffic
+  absent from the isolated worker test.
 
 The December 13 tower report motivates whole-heap copy removal (item 1) and reducing
 boot and wake work (part of item 6).
@@ -149,12 +154,10 @@ Physical power loss and the M4 goal of reading only demanded objects remain open
 
 ## Next change
 
-On the checkpoint branch, measure writes to the isolated guest state disk.
-Separate an idle interval without wakes, repeated clean wakes and sleep after a
-scalar edit or a sparse buffer edit.
-Compare with the existing file and SQLite counters.
-Keep virtual block traffic separate from physical device writes.
-Verify production rates independently on a matched workload.
+On the checkpoint branch, check single-file publication when SQLite leaves a WAL
+after closing an older worker.
+Test interruption during a fold after the consumer has trimmed the journal.
+Trace the remaining clean wake writes before changing the storage policy.
 Keep primitive qualification and selective access to persisted Maps on the other
 roadmap branches.
 The [language baseline](targets/native/evidence/README.md#review-of-lost-passes) tracks the
