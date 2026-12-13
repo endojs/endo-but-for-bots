@@ -1,0 +1,97 @@
+{
+  "node": "worker-checkpoint-recovery",
+  "requirements": {
+    "IH-RECOVERY-BOOT-1": {
+      "sources": {
+        "rust/thixotrope-ironhorse-worker/Cargo.toml": "name = \"thixotrope-ironhorse-worker\"",
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "fn supervise_lock(",
+        "packages/thixotrope/src/ironhorse/ironhorse-runtime.js": "const checkSavedManifest =",
+        "packages/thixotrope/scripts/bundle-ironhorse-worker.mjs": "const prologue =",
+        "packages/ironhorse-prelude/prelude.js": "delete (/** @type {any} */ (globalThis).harden);",
+        "packages/ironhorse-prelude/codec-polyfill.js": "export const readCodecPolyfill =",
+        "packages/thixotrope/src/core/worker-peer-xs.js": "const dispatch =",
+        "packages/thixotrope/src/core/worker-peer.js": "export const makeWorkerPeer ="
+      },
+      "bundles": {
+        "packages/thixotrope/dist-ironhorse/boot.js": "thixotropeTakeOutbound",
+        "packages/thixotrope/dist-ironhorse/worker-peer.js": "thixotropeDispatch"
+      },
+      "checks": {
+        "rust/thixotrope-ironhorse-worker/tests/checkpoint.rs": "incremental_heap_modes_refuse_missing_existing_or_damaged_files",
+        "packages/thixotrope/test/ironhorse/reliability.js": "runtime is pinned during use and incompatible restart preserves stored state"
+      }
+    },
+    "IH-RECOVERY-INPUT-1": {
+      "sources": {
+        "packages/thixotrope/src/core/durable-worker-transport.js": "store.appendJournal(",
+        "packages/thixotrope/src/store/store-fs.js": "appendJournal: entry =>",
+        "packages/thixotrope/src/platform/node/sync-files.js": "appendTextDurable:",
+        "packages/thixotrope/src/core/daemon.js": "workerStore.journalLength() >"
+      },
+      "checks": {
+        "packages/thixotrope/test/ironhorse/process-daemon.mjs": "boundary('journal')",
+        "packages/thixotrope/test/ironhorse/reliability.js": "SIGKILL recovery at ${phase} preserves exactly one increment"
+      }
+    },
+    "IH-RECOVERY-EFFECT-1": {
+      "sources": {
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "fn deliver(",
+        "packages/thixotrope/scripts/bundle-ironhorse-worker.mjs": "globalThis.thixotropeTakeOutbound =",
+        "packages/thixotrope/src/core/worker-peer-xs.js": "send: frame =>",
+        "packages/thixotrope/src/core/durable-worker-transport.js": "const processOutboundEnvelope =",
+        "packages/thixotrope/src/net/hub.js": "deliverBatch: frames =>"
+      },
+      "bundles": {
+        "packages/thixotrope/dist-ironhorse/boot.js": "globalThis.thixotropeTakeOutbound =",
+        "packages/thixotrope/dist-ironhorse/worker-peer.js": ".thixotropeDispatch = dispatch"
+      },
+      "checks": {
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "fn combined_delivery_includes_jobs_and_finalizer_frames_before_extracting(",
+        "packages/thixotrope/test/ironhorse/scenarios.js": "acknowledged mutations survive crash replay without duplication"
+      }
+    },
+    "IH-RECOVERY-HEAP-1": {
+      "sources": {
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "fn serve_heap(",
+        "rust/engine/ironhorse-snapshot/src/machine.rs": "fn checkpoint_to_store_core(",
+        "rust/engine/ironhorse-snapshot/src/store.rs": "pub fn mint_token(",
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "fn commit_verified(",
+        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "snapshot: async prepare =>"
+      },
+      "checks": {
+        "rust/thixotrope-ironhorse-worker/tests/checkpoint.rs": "reserved_token_selects_the_durable_heap_after_process_failure",
+        "packages/thixotrope/test/ironhorse/delivery.js": "native delivery includes cleanup frames and restores"
+      }
+    },
+    "IH-RECOVERY-CUT-1": {
+      "sources": {
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "fn reserve_token(",
+        "packages/thixotrope/src/core/durable-worker-transport.js": "const checkpointInternal =",
+        "packages/thixotrope/src/core/worker-engine.js": "snapshot capture the guest heap",
+        "packages/thixotrope/src/control/measured-engine.js": "worker.snapshot(prepare)",
+        "packages/thixotrope/src/store/store.js": "@typedef {object} WorkerPendingSnapshot",
+        "packages/thixotrope/src/platform/node/sync-files.js": "writeTextAtomic:",
+        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "prepare?.(ref, nextToken)"
+      },
+      "checks": {
+        "packages/thixotrope/test/incremental-checkpoint-transport.test.js": "a failed intent write never asks the worker to commit",
+        "packages/thixotrope/test/ironhorse/reliability.js": "a failed intent write leaves the journal recoverable"
+      }
+    },
+    "IH-RECOVERY-REPLAY-1": {
+      "sources": {
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "fn open_heap(",
+        "rust/engine/ironhorse-snapshot/src/machine.rs": "pub fn resume_from_store(",
+        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "const acceptTokens =",
+        "packages/thixotrope/src/core/durable-worker-transport.js": "const recoverSnapshot =",
+        "packages/thixotrope/src/core/daemon.js": "const retireWorkerNow =",
+        "packages/thixotrope/src/store/store-fs.js": "truncateJournal: upTo =>"
+      },
+      "checks": {
+        "packages/thixotrope/test/ironhorse/process-daemon.mjs": "boundary('checkpoint-commit')",
+        "packages/thixotrope/test/ironhorse/reliability.js": "repeated SIGKILL recovery at ${phase} selects the matching heap token",
+        "packages/thixotrope/test/incremental-checkpoint-transport.test.js": "an unknown checkpoint token fails closed before replay"
+      }
+    }
+  }
+}

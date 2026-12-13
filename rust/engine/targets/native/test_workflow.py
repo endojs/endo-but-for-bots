@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import recovery
 import workflow
 
 
@@ -101,6 +102,41 @@ class InventoryTests(unittest.TestCase):
         recipe["primitives"]["sqlite-rollback"] = recipe["primitives"]["memory-rollback"]
         with self.assertRaisesRegex(workflow.GateError, "primitive witness configuration changed"):
             workflow.audit_recipe(recipe, self.inventory["owned_paths"])
+
+
+class RecoveryTests(unittest.TestCase):
+    def test_worker_source_is_required(self):
+        recipe = recovery.load()
+        for groups in recipe["requirements"].values():
+            groups["sources"].pop("rust/thixotrope-ironhorse-worker/src/main.rs", None)
+        with self.assertRaisesRegex(ValueError, "unmapped worker sources"):
+            recovery.audit(recipe)
+
+    def test_both_bundles_are_required(self):
+        recipe = recovery.load()
+        recipe["requirements"]["IH-RECOVERY-BOOT-1"]["bundles"].clear()
+        with self.assertRaisesRegex(ValueError, "incorrect boot bundles"):
+            recovery.audit(recipe)
+
+    def test_stale_anchor(self):
+        recipe = recovery.load()
+        recipe["requirements"]["IH-RECOVERY-CUT-1"]["sources"][
+            "rust/thixotrope-ironhorse-worker/src/main.rs"] = "fn missing_anchor("
+        with self.assertRaisesRegex(ValueError, "expected one sources anchor"):
+            recovery.audit(recipe)
+
+    def test_missing_transport_verdict(self):
+        with self.assertRaisesRegex(ValueError, "expected a TAP report"):
+            recovery.verify_transport("TAP version 13\n" * 2)
+        with self.assertRaisesRegex(ValueError, "expected one passing"):
+            recovery.verify_transport("TAP version 13\n" * 3)
+
+    def test_worker_verdict(self):
+        passing = "ok 1 - reliability › lost reply"
+        recovery.verify_tap(passing, ["lost reply"])
+        for output in ("", "not " + passing, passing + " # SKIP", passing + "\n" + passing):
+            with self.assertRaisesRegex(ValueError, "expected one passing"):
+                recovery.verify_tap(output, ["lost reply"])
 
 
 class ObservationTests(unittest.TestCase):

@@ -57,11 +57,49 @@ function witnesses(native: NativeRecipe) {
   );
 }
 
+// The worker's contract crosses the native crate, the supervisor and the
+// built boot scripts. Resolve reviewed anchors at trace time so line numbers
+// follow the source. The native audit rejects absent or ambiguous anchors.
+function recoveryLinks(root: string) {
+  const recipe = readJson<{
+    requirements: Record<string, Record<string, Record<string, string>>>;
+  }>(join(root, 'targets/native/recipes/worker-recovery.json'));
+  return Object.entries(recipe?.requirements ?? {}).flatMap(([id, groups]) =>
+    Object.entries(groups).flatMap(([group, entries]) =>
+      Object.entries(entries).map(([path, anchor]) => ({ id, group, path, anchor }))));
+}
+
+function location(file: string, anchor: string): number {
+  if (!existsSync(file)) return 0;
+  return readFileSync(file, 'utf8').split('\n').findIndex(line => line.includes(anchor)) + 1;
+}
+
+export function retainedStatus(root: string, ids: string[]) {
+  const worker = recoveryLinks(root).filter(link => ids.includes(link.id));
+  const paths = new Set(Object.entries(ownership(root))
+    .filter(([, entry]) => ids.some(id => entry.requirements.includes(id)))
+    .map(([file]) => file));
+  const checks = new Set(recipes(root).flatMap(({ native }) => witnesses(native))
+    .filter(witness => witness.ids.some(id => ids.includes(id)))
+    .map(({ check }) => check.source));
+  for (const link of worker) {
+    (link.group === 'checks' ? checks : paths).add(link.path);
+  }
+  if (!paths.size) return undefined;
+  const command = worker.length ? 'rust/engine/spec/specgraph worker-check'
+    : 'python3 rust/engine/targets/native/workflow.py impact ' + ids[0];
+  return { paths: [...paths].sort(), checks: [...checks].sort(), command };
+}
+
 export function retainedTraceNotes(root: string, id: string): string[] {
   const owned = Object.entries(ownership(root))
     .filter(([, entry]) => entry.requirements.includes(id));
   const relevant = recipes(root).filter(({ native }) => native.requirements[id]);
   return [
+    ...recoveryLinks(root).filter(link => link.id === id).map(({ group, path, anchor }) => {
+      const line = location(join(root, '../..', path), anchor);
+      return `worker ${group}: ${path}:${line || 'unresolved'} (${anchor})`;
+    }),
     ...owned.map(([file, { owner }]) => `retained path: ${file} (${owner})`),
     ...relevant.map(({ path }) => `native recipe: ${path}`),
     ...relevant.flatMap(({ native }) => witnesses(native))
@@ -82,16 +120,21 @@ export function retainedTraceFile(root: string, abs: string, rel: string): FileA
   const checks = recipes(root)
     .flatMap(({ native }) => witnesses(native))
     .filter(({ check }) => check.source === path || check.helpers?.includes(path));
-  if (!owner && !checks.length) return null;
+  const links = recoveryLinks(root).filter(link => link.path === path);
+  if (!owner && !checks.length && !links.length) return null;
   return {
     abs,
     rel,
-    isTest: checks.length > 0,
+    isTest: checks.length > 0 || (links.length > 0 && links.every(link => link.group === 'checks')),
     inCheck: false,
     imports: [],
     findings: [],
     warnings: [],
     citations: [
+      ...links.map(({ group, id, anchor }) => ({
+        kind: group === 'checks' ? 'test' as const : 'req' as const,
+        ids: [id], line: location(abs, anchor), name: anchor, note: 'worker ' + group,
+      })),
       ...(owner ? [{ kind: 'req' as const, ids: owner.requirements, line: 1, name: '', note: owner.owner }] : []),
       ...checks.map(({ check, ids, note }) => ({
         kind: 'test' as const,

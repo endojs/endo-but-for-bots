@@ -12,6 +12,9 @@ on:
       - 'rust-toolchain.toml'
       - 'rust/engine/**'
       - 'rust/endo/ironhorse-store-sqlite/**'
+      - 'rust/thixotrope-ironhorse-worker/**'
+      - 'packages/ironhorse-prelude/**'
+      - 'packages/thixotrope/**'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -43,7 +46,10 @@ jobs:
           "$GRAPH" setup
           npm --prefix rust/engine/.specgraph/workflow install --ignore-scripts --no-package-lock --no-audit --no-fund
           rust/engine/.specgraph/workflow/node_modules/.bin/tsc -p rust/engine/targets/rust/tsconfig.json
+          "$GRAPH" doctor
           "$GRAPH" status
+          "$GRAPH" trace rust/thixotrope-ironhorse-worker/src/main.rs
+          python3 "$GATE" impact IH-RECOVERY-CUT-1
           python3 "$GATE" audit
           python3 "$GATE" impact IH-U8H-WORK-1
           python3 "$GATE" impact rust/engine/ironhorse-vm/src/interp/property/integrity.rs
@@ -73,3 +79,21 @@ jobs:
             ${{ runner.temp }}/native-pilot
             ${{ runner.temp }}/native-primitives
           if-no-files-found: warn
+
+  worker-recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - run: corepack enable
+      - run: corepack yarn install --immutable
+      - name: Run the native checkpoint and recovery witnesses
+        run: |
+          rust/engine/spec/specgraph setup
+          rust/engine/spec/specgraph worker-check

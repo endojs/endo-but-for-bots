@@ -18,13 +18,13 @@ The native runtime contracts cover [hardening](spec/nodes/native-uint8array-hard
 | M0 | Upstream baseline recorded | [Native evidence](targets/native/evidence/README.md) covers the paired workloads, rollback, Map, strict Script and application results. Full-profile ratchets and idle-machine limits remain open. |
 | M1 | Operational for the pilot | [Trace](targets/native/evidence/impact-integrity.json) connects owned paths, requirements and tests. The gate rejects stale, empty and misidentified runs. Independent qualification is open. |
 | M2 | [Experimental U1 pilot passes](targets/native/evidence/native-hardening.md) | Both 100 MiB shapes publish and reopen. Independent adjudication and full scratch and resumed-work accounting remain open. |
-| M3 | Native primitives under review in [PR #1700](https://github.com/endojs/endo-but-for-bots/pull/1700) | Run one strict input and its runnable Promise jobs under one budget, return ordered private effects on completion, and let the caller explicitly checkpoint or restore the ordinary heap. |
+| M3 | Native primitives from [PR #1700](https://github.com/endojs/endo-but-for-bots/pull/1700) | Run one strict input and its runnable Promise jobs under one budget, return ordered private effects on completion, and let the caller explicitly checkpoint or restore the ordinary heap. |
 | M4 | Pending | Read one marker in a million-entry Map without decoding unrelated bodies. Verify edits, live iteration, pins and exact tracing across restart. |
 | M5 | Pending | Verify portable code admission and resume compartments, shared captures, pending promises and async frames with identical behavior and fuel. |
 | M6 | Pending | Complete logical GC before explicit consumer-requested cleanup. Keep fuel and reachability invariant under optional physical reclamation. |
 | M7 | Pending | Qualify one native memory and SQLite configuration, then verify browser restart independently. |
 
-The graph starts with a single behavior and its restart dependency.
+The graph includes the native primitives and their worker recovery consumer.
 Keep the existing compiler, interpreter, collector and store implementations wherever they
 meet reviewed requirements.
 Add a contract, vectors, an ownership mapping and failed or missing evidence before changing
@@ -46,6 +46,16 @@ preserves the Endo `DeliveryMachine`, its private input journal and replay, dura
 batches, and publication recovery tests for separate review.
 The existing Thixotrope worker and transport continue to use their own journal and recovery
 policy.
+
+## Incremental checkpoint integration
+
+The [worker recovery contract](spec/nodes/worker-checkpoint-recovery.md) traces a durable
+input through dispatch, the hub watermark and the journal position selected by SQLite.
+The [consumer protocol](../../packages/thixotrope/designs/ironhorse-incremental-checkpoints.md)
+reuses the existing heap format and keeps the worker alive for in-place cadence checkpoints.
+The [integration check](spec/README.md#trace-the-crash-recovery-path) covers the Rust process,
+both boot bundles, lost replies and repeated restart.
+Power-loss injection and the separate M4 goal of reading only demanded objects remain open.
 
 ## Next change
 
