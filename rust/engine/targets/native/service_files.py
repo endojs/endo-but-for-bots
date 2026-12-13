@@ -110,6 +110,15 @@ def verify_databases(files, ids, totals):
 
 
 def verify_files(observations, files):
+    """The production WAL path must write back both files for every worker."""
+    checked = measure_files(observations, files)
+    require(all(checked["firstSleepPagesByInode"].values()),
+            "missing first sleep writeback for a heap file")
+    return checked
+
+
+def measure_files(observations, files):
+    """Trace all file lifetimes before checking strategy-specific writeback."""
     service = compare_series(observations, tracing=True)
     windows = service["windows"]
     first = observations[0]["before"]
@@ -167,7 +176,6 @@ def verify_files(observations, files):
                 "ambiguous WAL lifetime")
         state[ino] = next_state
     require(set(state.values()) == {"freed"}, "missing WAL removal")
-    require(all(totals.values()), "missing first sleep writeback for a heap file")
     ids = {row["workerId"] for row in first["status"]["workers"]}
     databases = verify_databases(files, ids, totals)
     device = files["device"]

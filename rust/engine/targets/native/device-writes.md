@@ -613,6 +613,149 @@ Keep the current WAL path until a
 [worker comparison](../../spec/registries/worker-device-write-vectors.md#comparing-first-publication-strategies)
 measures the latency and volume tradeoff and verifies interrupted publication.
 
+### First publication with the release worker
+
+The [worker trial](measure_first_publication.py) compares ordinary WAL with a
+[disposable patch](experiments/first-publication.patch) on the Rust sources at
+`2612b7428`.
+Only the first accepted checkpoint in create mode can take this path, and only
+if it closes the worker.
+The patch asks SQLite to switch from WAL to DELETE before this transaction,
+then back to WAL after commit.
+It checks autocommit, exclusive locking mode and FULL synchronization across
+both transitions and refuses to acknowledge a remaining journal or WAL.
+The shipping worker retains its original WAL behavior.
+
+The [native capture](evidence/first-publication.json) uses Rust 1.91.1,
+bundled SQLite 3.45.0 and a retained 16 MiB byte array on macOS.
+One delivery edits its last byte and schedules a Promise job.
+Two [instrumented executables](experiments/publication-io.c) count successful
+SQLite calls from ready through final close.
+The delivery and a malformed checkpoint request made no writes in that interval.
+The figures include both journal changes and the seed WAL fold.
+
+| SQLite activity at first close | WAL throughout | Temporary rollback journal |
+| --- | ---: | ---: |
+| Main file bytes | 17,031,168 | 17,100,800 |
+| WAL bytes | 17,106,240 | 0 |
+| Rollback journal bytes | 0 | 71,920 |
+| Total bytes | 34,137,408 | 17,172,720 |
+| Write calls | 12,462 | 4,236 |
+| Sync calls | 3 | 15 |
+
+Before ready each worker separately wrote 165,844 bytes and made 18 sync calls.
+The VFS observed an exclusive main file lock before ready and no unlock until
+after the last write and sync.
+Both closed files measured 17,031,168 bytes and advertised WAL in their headers.
+The control worker reopened a copy of each main file alone before the original
+writer could reopen it.
+Both readers returned the reserved token and the expected ordered effects of
+the next delivery.
+Each trial used its own random token source.
+SQLite integrity checks passed.
+For a first checkpoint that kept running, followed by a closing checkpoint,
+both builds produced identical WAL counters.
+
+Ten fresh pairs alternated which **uninstrumented** executable ran first.
+The table gives medians in milliseconds with a warm operating system cache.
+
+| Stage | WAL throughout | Temporary rollback journal |
+| --- | ---: | ---: |
+| Create to ready | 17.36 | 17.09 |
+| Closing request through directory sync | 55.89 | 29.18 |
+| New process to resume ready | 16.16 | 13.56 |
+| First delivery after resume | 1.44 | 1.31 |
+
+Closing time includes worker exit, file sync, rename and directory sync.
+It excludes consumer metadata publication and input journal trimming.
+VFS sync counts exclude those host syncs and any sync inside another VFS
+operation, such as deleting a journal.
+These measurements do not establish a general restart speedup or a crash guarantee.
+
+To repeat on macOS, start at the repository root with a clean checkout.
+Keep both Cargo targets and the patched sources in a fresh temporary directory.
+Set `SQLITE_INCLUDE` to the bundled `sqlite3` directory for libsqlite3-sys 0.28.0.
+
+```sh
+set -eu
+d=$(mktemp -d)
+n="$PWD/rust/engine/targets/native"
+w=thixotrope-ironhorse-worker
+mkdir "$d/candidate"
+git archive HEAD Cargo.toml Cargo.lock rust-toolchain.toml rust | tar -xf - -C "$d/candidate"
+(cd "$d/candidate" && git apply "$n/experiments/first-publication.patch")
+cc -std=c11 -O2 -Wall -Wextra -Werror -I "$SQLITE_INCLUDE" \
+  -c "$n/experiments/publication-io.c" -o "$d/probe.o"
+build_publication_pair() (
+  cd "$1"
+  target="$d/target-$2"
+  cargo build --locked --release --target-dir "$target" -p "$w"
+  cp "$target/release/$w" "$d/$2"
+  cargo rustc --locked --release --target-dir "$target" -p "$w" --bin "$w" \
+    -- -C "link-arg=$d/probe.o"
+  cp "$target/release/$w" "$d/$2-io"
+)
+build_publication_pair "$PWD" control
+build_publication_pair "$d/candidate" alternative
+python3 -B "$n/measure_first_publication.py" "$d" > "$d/report.json"
+python3 -B -m unittest discover -s "$n" -p test_first_publication.py
+```
+
+The last command checks the saved observations and exercises failure cases in
+the measurement code without compiling a worker.
+Before considering a production change, exercise failed writes, syncs, journal
+transitions, close and sidecar checks, plus interruption around publication.
+Check the consumer's journal and replay outcomes against a control with a
+matched token source as specified by the
+[publication vectors](../../spec/registries/worker-device-write-vectors.md#comparing-first-publication-strategies).
+
+#### Guest disk during five first sleeps
+
+Build the two ordinary ARM64 Linux workers from the same sources as above.
+Use the [file activity fixture](#file-activity-during-first-sleep) twice with
+the same workspace module, changing only the worker.
+Preserve both reports even if the production WAL check refuses the second.
+The [paired test](test_first_publication.py) rechecks the counters and file
+lifetimes from the raw records under the
+[experimental conditions](../../spec/registries/worker-device-write-vectors.md#comparing-first-publication-strategies).
+
+Both the [WAL control](evidence/publication-wal.json) and the
+[rollback trial](evidence/publication-rollback.json) observed five first sleeps
+without starts or deliveries.
+The two preceding windows, three gaps and following window had no worker activity.
+Only the worker and system image digests differed among the recorded pins.
+The fresh supervisors had processed 191 and 198 deliveries respectively.
+Their guest inputs were therefore similar in size but not identical.
+
+| During the first sleep window | WAL throughout | Temporary rollback journal |
+| --- | ---: | ---: |
+| Five closed database files, bytes | 67,727,360 | 67,731,456 |
+| Main file pages written back | 16,535 | 16,626 |
+| Original WAL pages written back | 16,611 | 0 |
+| Other pages written back | 10 | 150 |
+| Service bytes on state device | 135,892,992 | 68,800,512 |
+| State volume bytes | 137,183,232 | 70,983,680 |
+| Sum of five snapshot times, ms | 407.33 | 420.73 |
+
+The production check requires positive writeback for every original WAL.
+It rejected the experimental trace for exactly that reason.
+The experimental check verifies all five seed lengths, main file identities,
+positive main file writeback and removal of every seed WAL.
+It permits at most the seed page count for each WAL.
+Any subsequent use of its inode counts as other activity.
+The guest trace cannot isolate rollback journals within that category.
+
+In earlier attempts both workers had deliveries during sleep, or during the
+preceding short window.
+Those runs are excluded.
+In this one qualifying pair, volume writes fell by 48.3% and aggregate
+snapshot time rose by 3.3%.
+The sum measures time in the engine's snapshot calls.
+It does not measure the duration of the 30-second observation window or
+the latency of a client request.
+The native and guest workloads differ, and only the guest includes a supervisor.
+Keep WAL in production pending interruption tests and a target-storage comparison.
+
 ### Unused publication names
 
 The same daemon run makes three fresh copies of one fully closed fixture for the

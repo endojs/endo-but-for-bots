@@ -185,6 +185,15 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   Across five first sleeps the guest volume wrote 137,158,656 bytes, down from
   273,477,632, with 18 workspace live deliveries in both runs.
   Existing heaps retain their layout.
+- [x] Compare a [private first checkpoint using a rollback journal](targets/native/device-writes.md#first-publication-with-the-release-worker)
+  against ordinary WAL in disposable release builds.
+  The 16 MiB worker trial halved SQLite write bytes but used 15 sync calls instead of 3.
+  In one [guest pair](targets/native/device-writes.md#guest-disk-during-five-first-sleeps)
+  volume writes fell from 137.18 MB to 70.98 MB across five first sleeps.
+  Aggregate snapshot time rose from 407 ms to 421 ms.
+  Trace `IH-RECOVERY-HEAP-1` and `IH-RECOVERY-STORAGE-1` for both observations.
+- [ ] Verify interruption, failed transitions and consumer recovery for this
+  experiment before considering a change to production WAL.
 - [ ] Compare target-service writes during confirmed quiet intervals and during
   sleep with a final snapshot, using the same devices and daemon generation.
   Identify which files account for the writes before changing storage policy.
@@ -271,10 +280,11 @@ The [first sleep array sections](targets/native/device-writes.md#array-sizes-at-
 were all below 55,000 bytes, well below the 1 MiB threshold for reserved space.
 Measure unchanged rows across successive application checkpoints before
 changing the layout.
-A [synthetic SQLite comparison](targets/native/device-writes.md#first-publication-and-sqlite-synchronization)
-cut first publication write bytes by half but increased sync calls from 3 to 15.
-Keep WAL in production while checking actual guest writes, end-to-end latency
-and the failure paths of any proposed alternative.
+Keep WAL in production.
+The [private checkpoint experiment](targets/native/device-writes.md#first-publication-with-the-release-worker)
+reduced writes in a guest but added syncs and did not improve aggregate snapshot time.
+Test failures around both journal changes, close and rename with the consumer's
+input journal intact, then compare replay and ordered effects with the control.
 Keep the production rate and storage qualification open until measured on the target
 system.
 Keep primitive qualification and selective access to persisted Maps on the other
