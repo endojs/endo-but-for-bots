@@ -36,6 +36,15 @@ class ControllerTest(unittest.TestCase):
         self.assertEqual(self.simulate([STACK, BEFORE, WAL]),
                          [{"action": "wal-after-sync", "termination": "SIGKILL"}])
 
+    def test_published_fold_requires_its_own_cut(self):
+        action = "published-fold"
+        cut = WAL.replace("wal-after-sync", action)
+        self.assertEqual(self.simulate([STACK, BEFORE, cut], action=action),
+                         [{"action": action, "termination": "SIGKILL"}])
+        for other in ("first-fold", "wal-after-sync", "snapshot"):
+            with self.subTest(other=other), self.assertRaisesRegex(ValueError, "unexpected cut"):
+                self.simulate([STACK, BEFORE, cut.replace(action, other)], action=action)
+
     def test_missing_or_unrelated_cut(self):
         for lines in (
             [STACK, BEFORE, "IH-CLOSED"],

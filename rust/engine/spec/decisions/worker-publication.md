@@ -23,8 +23,8 @@ before the transaction has reached storage.
 On supervised resume the worker syncs a nonempty WAL and its directory before
 reporting the token that permits the consumer to trim the journal.
 This preserves the existing token protocol and avoids forcing a fold at startup.
-After the consumer trims the journal the heap and its WAL have sole responsibility
-for the covered inputs.
+Once the consumer trims the journal, recovery must find the effects of the covered
+inputs on guest state in the heap and its WAL.
 The [interrupted fold](../registries/worker-virtual-power-vectors.md#fold-after-journal-trimming)
 must recover this checkpoint even when the database closes after publication.
 A consumer can defer checkpoints across deliveries because it retains durable inputs and

@@ -30,7 +30,7 @@ typedef struct {
 static int (*native_open)(sqlite3_vfs *, const char *, sqlite3_file *, int, int *);
 static size_t extra_offset;
 static const char *heap, *trace, *mode;
-static enum { NO_CUT, BEFORE_SYNC, AFTER_SYNC, FIRST_FOLD } cut;
+static enum { NO_CUT, BEFORE_SYNC, AFTER_SYNC, FOLD } cut;
 static char *wal_name, *arm_name;
 static int observe_reads, commit_pending, commit_synced, fired;
 static unsigned page_size;
@@ -176,7 +176,7 @@ static int sync_for_power_cut(sqlite3_file *file, int flags, int armed) {
     record(p->wal, "sync", 0, 0, commit, armed, rc, flags);
     if (commit && cut == AFTER_SYNC && rc == SQLITE_OK)
         stop_for_vm(1, frame.offset, (int)frame.page_size + FRAME_HEADER, frame, flags);
-    if (armed && p->wal && cut == FIRST_FOLD && rc == SQLITE_OK) {
+    if (armed && p->wal && cut == FOLD && rc == SQLITE_OK) {
         if (commit) synced_commit = frame;
         else if (synced_commit.database_pages) fold_sync_flags = flags;
     }
@@ -236,7 +236,7 @@ static int open_probe(sqlite3_vfs *vfs, const char *name, sqlite3_file *file,
     if (observe_reads || (cut && wal)) p->methods.xRead = read_probe;
     p->methods.xWrite = write_probe;
     p->methods.xSync = sync_probe;
-    if (cut == FIRST_FOLD && !wal) p->methods.xFileControl = file_control_probe;
+    if (cut == FOLD && !wal) p->methods.xFileControl = file_control_probe;
     file->pMethods = &p->methods;
     return rc;
 }
@@ -251,7 +251,7 @@ __attribute__((constructor)) static void sqlite_fault_install(void) {
     if (!mode) mode = "";
     if (!strcmp(mode, "wal-before-sync")) cut = BEFORE_SYNC;
     else if (!strcmp(mode, "wal-after-sync")) cut = AFTER_SYNC;
-    else if (!strcmp(mode, "first-fold")) cut = FIRST_FOLD;
+    else if (!strcmp(mode, "first-fold") || !strcmp(mode, "published-fold")) cut = FOLD;
     wal_name = sqlite3_mprintf("%s-wal", heap);
     arm_name = sqlite3_mprintf("%s.armed", trace);
     sqlite3_vfs *vfs = sqlite3_vfs_find(NULL);

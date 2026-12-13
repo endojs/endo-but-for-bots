@@ -74,8 +74,13 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   Trace `IH-RECOVERY-COPY-1` for the
   [failed fold and WAL inspection tests](spec/registries/worker-storage-fault-vectors.md#older-single-file-snapshots).
   Both preserve the published predecessor and the input needed for replay.
+- [x] Interrupt a [published fold](spec/registries/worker-virtual-power-vectors.md#fold-after-journal-trimming)
+  after the consumer has trimmed the journal.
+  The worker resumed the expected token at cut 6 and both restarts returned one
+  without replay.
+  Trace `IH-RECOVERY-FOLD-1` from publication and trimming through worker shutdown.
 - [ ] Qualify the [remaining storage cuts](spec/holes/worker-recovery-power-loss.md),
-  including an in-flight kernel flush and a fold of a published heap.
+  including an in-flight kernel flush.
   Test physical power loss separately on the target storage stack.
 - [x] Compare [guest disk writes](targets/native/device-writes.md) in idle intervals,
   unchanged wakes and dirty checkpoints on a dedicated volume.
@@ -158,9 +163,8 @@ Physical power loss and the M4 goal of reading only demanded objects remain open
 
 ## Next change
 
-On the checkpoint branch, interrupt a fold after the consumer has trimmed the journal.
-Verify that a fresh mount recovers the published token and counter without replay.
-Trace the remaining clean wake writes before changing the storage policy.
+On the checkpoint branch, [isolate the remaining clean wake writes](targets/native/device-writes.md#investigating-the-clean-cycle)
+before changing the storage policy.
 Keep primitive qualification and selective access to persisted Maps on the other
 roadmap branches.
 The [language baseline](targets/native/evidence/README.md#review-of-lost-passes) tracks the
