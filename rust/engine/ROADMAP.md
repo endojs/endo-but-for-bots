@@ -267,8 +267,14 @@ On the checkpoint branch, use the
 to distinguish clean sleeps, snapshot work and settled intervals with no activity.
 Count actual copy operations separately from changes to file lengths.
 Keep per-vat elapsed time separate from daemon-wide totals.
-For array writes, check how often retained rows move on representative workloads
-before changing the storage layout.
+The [first sleep array sections](targets/native/device-writes.md#array-sizes-at-first-sleep)
+were all below 55,000 bytes, well below the 1 MiB threshold for reserved space.
+Measure unchanged rows across successive application checkpoints before
+changing the layout.
+A [synthetic SQLite comparison](targets/native/device-writes.md#first-publication-and-sqlite-synchronization)
+cut first publication write bytes by half but increased sync calls from 3 to 15.
+Keep WAL in production while checking actual guest writes, end-to-end latency
+and the failure paths of any proposed alternative.
 Keep the production rate and storage qualification open until measured on the target
 system.
 Keep primitive qualification and selective access to persisted Maps on the other

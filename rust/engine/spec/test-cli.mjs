@@ -206,6 +206,12 @@ test('array capacity links to the paired disk measurement and its oracle', () =>
   equal(result.status, 0, result.stderr);
   match(result.stdout, /paired VM write measurement: .*device-writes\.md#array-writes-on-the-guest-disk/);
   match(result.stdout, /integration check: rust\/engine\/spec\/specgraph worker-check/);
+  match(result.stdout, /first sleep array sizes: .*device-writes\.md#array-sizes-at-first-sleep/);
+  const sections = run('trace', 'rust/engine/ironhorse-vm/src/side_tables.rs');
+  equal(sections.status, 0, sections.stderr);
+  for (const id of ['IH-RECOVERY-ARRAYS-1', 'IH-RECOVERY-RESERVE-1']) {
+    ok(sections.stdout.includes(id));
+  }
   const reverse = run('trace', 'rust/engine/targets/native/array_writes.py');
   equal(reverse.status, 0, reverse.stderr);
   match(reverse.stdout, /IH-RECOVERY-RESERVE-1/);
