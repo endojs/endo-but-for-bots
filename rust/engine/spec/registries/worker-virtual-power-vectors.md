@@ -1,8 +1,8 @@
 # Interrupt an entire virtual machine
 
 Extend [storage fault coverage](worker-storage-fault-vectors.md#device-power-interruption)
-for IH-RECOVERY-INPUT-1, IH-RECOVERY-EFFECT-1, IH-RECOVERY-CUT-1, IH-RECOVERY-REPLAY-1
-and IH-RECOVERY-RESYNC-1.
+for IH-RECOVERY-INPUT-1, IH-RECOVERY-EFFECT-1, IH-RECOVERY-CUT-1, IH-RECOVERY-REPLAY-1,
+IH-RECOVERY-STORAGE-1, IH-RECOVERY-FOLD-1 and IH-RECOVERY-RESYNC-1.
 A new machine cannot access the previous guest's page cache.
 
 Use the real daemon, runtime and boot bundles.
@@ -68,7 +68,8 @@ Use an isolated release worker with the
 Keep the probe dormant during seed preparation and recovery.
 Arm it only for the owner heap when the consumer requests the selected checkpoint.
 Record successful commit frame writes and the selected boundary outside the state disk.
-Stop the writer without returning an error, replying or closing the database.
+Stop the writer inside the selected operation before returning to SQLite.
+Only the published fold below permits the checkpoint reply before the interruption.
 Reject missing, early or unrelated observations.
 
 For an incremental update, use the published counter and journal checks above.
@@ -81,6 +82,32 @@ Interrupt at the commit frame's VFS sync call in two independent runs.
 Require the durable intent on remount and interrupt again at the recovery decision.
 Check the selected record, unpruned journal, hub watermark and counts as above.
 These cuts bracket the native sync and leave interruption inside the kernel open.
+
+## Fold after journal trimming
+
+Start with a closed published counter at zero and deliver one increment.
+Record the owner journal before trimming, including the absolute position of the
+increment between the old and proposed cuts.
+Observe a request for an in-place checkpoint on that owner's stable database.
+Allow SQLite to sync the WAL commit and the worker to reply.
+Let the consumer promote the reserved token and trim the journal before disconnecting.
+
+Interrupt during the last connection's fold of the WAL into the main file.
+Require a successful commit frame sync, the fold's WAL sync, SQLite's checkpoint
+start notification and the first successful aligned main page write in order.
+Stop before the main file sync.
+Reject a fold that precedes publication or trimming.
+
+At the interruption require the published successor with no pending intent and a
+journal whose base and end equal its absolute cut.
+Verify the reference, token, outbound base, hub delivery and watermark against the
+request, predecessor and published state.
+Require the same metadata and trimmed journal on remount.
+Resume that exact heap and token with no replay and observe a count of one.
+Check a second ordinary restart for direct resume at its then-current published token,
+no replay and the same count.
+A successful main file write before interruption does not establish which bytes
+reached the device or demonstrate a torn page.
 
 ## First publication
 

@@ -2,7 +2,7 @@
 id: worker-publication
 kind: decision
 status: decided
-affects: [IH-RECOVERY-BOOT-1, IH-RECOVERY-INPUT-1, IH-RECOVERY-EFFECT-1, IH-RECOVERY-HEAP-1, IH-RECOVERY-CUT-1, IH-RECOVERY-REPLAY-1, IH-RECOVERY-INTENT-1, IH-RECOVERY-STORAGE-1, IH-RECOVERY-COPY-1, IH-RECOVERY-RESYNC-1, IH-RECOVERY-WAKE-1, IH-RECOVERY-FAULT-1]
+affects: [IH-RECOVERY-BOOT-1, IH-RECOVERY-INPUT-1, IH-RECOVERY-EFFECT-1, IH-RECOVERY-HEAP-1, IH-RECOVERY-CUT-1, IH-RECOVERY-REPLAY-1, IH-RECOVERY-INTENT-1, IH-RECOVERY-STORAGE-1, IH-RECOVERY-FOLD-1, IH-RECOVERY-COPY-1, IH-RECOVERY-RESYNC-1, IH-RECOVERY-WAKE-1, IH-RECOVERY-FAULT-1]
 sources: [ironhorse-baseline]
 ---
 
@@ -23,6 +23,10 @@ before the transaction has reached storage.
 On supervised resume the worker syncs a nonempty WAL and its directory before
 reporting the token that permits the consumer to trim the journal.
 This preserves the existing token protocol and avoids forcing a fold at startup.
+After the consumer trims the journal the heap and its WAL have sole responsibility
+for the covered inputs.
+The [interrupted fold](../registries/worker-virtual-power-vectors.md#fold-after-journal-trimming)
+must recover this checkpoint even when the database closes after publication.
 A consumer can defer checkpoints across deliveries because it retains durable inputs and
 uses deterministic replay with the hub's durable duplicate suppression.
 Tests compare the entire replayed batch before the hub discards duplicates.
