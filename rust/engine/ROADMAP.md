@@ -36,8 +36,15 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   duplicate suppression and check the destination journal across repeated restarts.
 - [x] Exercise ten host file errors, a refused WAL write and reconstructed SQLite
   images in the [storage fault vectors](spec/registries/worker-storage-fault-vectors.md).
-- [ ] Check [storage recovery](spec/holes/worker-recovery-power-loss.md) across
-  SQLite sync and fold errors and qualify power interruption separately.
+- [x] Verify recovery when SQLite refuses a WAL sync, the first close fails to sync
+  the main file, or a worker exits just before WAL sync.
+  A surviving WAL and its directory must be synced before the consumer can trim.
+  Trace the [startup check](spec/registries/worker-storage-fault-vectors.md#writer-exit-before-wal-sync)
+  with `impact IH-RECOVERY-RESYNC-1`.
+- [ ] Reduce the amount of heap data read before readiness on supervised wake.
+  Compare idle wakes, sparse edits and first delivery with eager restore.
+- [ ] Qualify [power interruption](spec/holes/worker-recovery-power-loss.md) on a
+  named storage stack separately from process death and returned I/O errors.
 
 The December 13 tower report motivates whole-heap copy removal (item 1) and reducing
 boot and wake work (part of item 6).
@@ -111,11 +118,12 @@ Power-loss injection and the separate M4 goal of reading only demanded objects r
 
 ## Next change
 
-On the checkpoint branch, exercise a failed SQLite sync after the commit frame write.
-Check which heap survives, match it to the journal position and verify that the failed
-attempt never prunes the journal.
-Keep primitive qualification and M4 on the other roadmap branches.
-M4 separately tracks selective access to persisted Maps.
+On the checkpoint branch, evaluate the existing lazy store reader for supervised wake.
+Measure untouched buffer payload reads separately from first delivery, GC and checkpoint.
+Require the same guest results, output order, budget outcome and recovery record.
+A deferred storage error must discard the incarnation without recording a guest halt.
+Keep primitive qualification and selective access to persisted Maps on the other
+roadmap branches.
 The [language baseline](targets/native/evidence/README.md#review-of-lost-passes) tracks the
 upstream global Proxy setter failure.
 

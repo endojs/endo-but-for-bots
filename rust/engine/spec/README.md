@@ -75,7 +75,13 @@ The Rust target's `worker-check` command verifies the checkpoint policy lock and
 builds the release worker and both bundles, runs the worker, buffer and restore tests,
 checks named native integration results and exercises the transport with simulated failures.
 It reports digests of the mapped inputs and artifacts and fails if they change during testing.
-The test requires a native Unix environment with the repository's Node, Yarn, Python and Rust.
+The test requires a native Unix environment with the repository's Node, Yarn, Python
+and Rust, plus a C11 compiler and SQLite headers for the disposable test worker.
+Three [sync cases](registries/worker-storage-fault-vectors.md#returning-a-sync-error-through-sqlite)
+use this separate executable, built with the same bundled SQLite and Rust sources.
+Its digest stays pinned across the fault and recovery, with injection armed only on
+the target worker's checkpoint.
+The unmodified release executable runs the other integration cases and benchmarks.
 The sleep and wake benchmark checks operation counts for scalar edits and idle wakes.
 Elapsed times are observations and have no CI threshold.
 The frame checks require the freshly built SES bundle and run with assertions enabled.
@@ -103,6 +109,7 @@ Use these requirement IDs with `trace` in execution order.
 | IH-RECOVERY-CUT-1 | The transport saves the proposed journal position and sequence numbers. |
 | IH-RECOVERY-HEAP-1 | SQLite commits the reserved token with the heap changes. |
 | IH-RECOVERY-STORAGE-1 | Check the surviving heap, token and journal when a storage operation fails. |
+| IH-RECOVERY-RESYNC-1 | Sync a surviving WAL and its directory before readiness can authorize journal trimming. |
 | IH-RECOVERY-INTENT-1 | Reject a mismatched reference or invalid successor before replay. |
 | IH-RECOVERY-REPLAY-1 | The token selects the record and the transport replays its suffix. |
 
