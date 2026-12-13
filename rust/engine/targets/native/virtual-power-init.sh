@@ -10,9 +10,11 @@ mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs /tmp
 case "$1" in
-  wal-inflight|wal-released)
+  wal-inflight|wal-released|service-files)
     mount -t tracefs tracefs /sys/kernel/tracing
-    stty -echo
+    if [ "$1" != service-files ]; then
+      stty -echo
+    fi
     ;;
 esac
 export HOME=/tmp
@@ -23,7 +25,7 @@ elif command -v busybox >/dev/null; then
 fi
 options=data=ordered
 case "$1" in
-  writes-*|daemon-writes|arrays-baseline|arrays-reserved|service) options=data=ordered,noatime ;;
+  writes-*|daemon-writes|arrays-baseline|arrays-reserved|service|service-files) options=data=ordered,noatime ;;
 esac
 mount -t ext4 -o "$options" /dev/vda /state
 test "$(findmnt -nr -o MAJ:MIN --mountpoint /state)" = "$(cat /sys/block/vda/dev)"
@@ -37,7 +39,7 @@ case "$1" in
     fi
     node packages/thixotrope/scripts/measure-ironhorse-arrays.mjs --device-writes
     ;;
-  service)
+  service|service-files)
     mount -t cgroup2 cgroup2 /sys/fs/cgroup
     printf '+io\n' > /sys/fs/cgroup/cgroup.subtree_control
     service_cgroup=/sys/fs/cgroup/thixotrope
@@ -46,24 +48,49 @@ case "$1" in
     state=/state/daemon
     mkdir -m 0700 "$state"
     service_log=/tmp/thixotrope.log
+    : > "$service_log"
     sh -ec '
       printf "%s\n" "$$" > "$1/cgroup.procs"
       exec node packages/thixotrope/bin/thix.js serve "$2"
     ' sh "$service_cgroup" "$state" > "$service_log" 2>&1 &
     service_pid=$!
-    trap 'kill -TERM "$service_pid" 2>/dev/null || :; cat "$service_log"; echo IH-ERROR' EXIT
+    service_error() {
+      if [ -w "$service_cgroup/cgroup.freeze" ]; then
+        echo 0 > "$service_cgroup/cgroup.freeze"
+      fi
+      kill -TERM "$service_pid" 2>/dev/null || :
+      cat "$service_log"
+      echo IH-ERROR
+    }
+    trap service_error EXIT
     while ! grep -Fxq "Thixotrope listening at $state/control.sock" "$service_log"; do
       kill -0 "$service_pid"
       sleep 0.1
     done
     printf 'ironhorse-guest-service-smoke-v1\n' > /tmp/service-revision
     # Give startup's OCapN frames and writes time to settle before measuring.
-    sleep 1
-    for duration in 1000 20000 20000 20000; do
+    if [ "$1" = service-files ]; then
+      sleep 12
+      node packages/thixotrope/test/ironhorse/service-files.mjs start
+      durations="1000 2000 30000 30000"
+    else
+      sleep 1
+      durations="1000 20000 20000 20000"
+    fi
+    for duration in $durations; do
       observation=$(node packages/thixotrope/scripts/sample-ironhorse-service.mjs \
         "$state" "$service_pid" /tmp/service-revision "$duration")
       printf 'IH-SERVICE %s\n' "$observation"
     done
+    if [ "$1" = service-files ]; then
+      # Shutdown itself may deliver to the control worker. Inspect the
+      # closed files first while every service process is stopped.
+      echo 1 > "$service_cgroup/cgroup.freeze"
+      until grep -qx 'frozen 1' "$service_cgroup/cgroup.events"; do sleep 0.01; done
+      node packages/thixotrope/test/ironhorse/service-files.mjs finish
+      node packages/thixotrope/test/ironhorse/service-files.mjs report
+      echo 0 > "$service_cgroup/cgroup.freeze"
+    fi
     kill -TERM "$service_pid"
     wait "$service_pid"
     test ! -S "$state/control.sock"

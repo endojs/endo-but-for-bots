@@ -297,6 +297,68 @@ class ControllerTest(unittest.TestCase):
             self.assertEqual(report["sha256"]["cli"], "thix.js")
             self.assertEqual(report["sha256"]["sampler"], "sample-ironhorse-service.mjs")
 
+    def test_file_trace_requires_the_four_service_windows_and_clean_unmount(self):
+        mount = STACK.replace("relatime", "noatime")
+        action = "service-files"
+        observations = [f'IH-SERVICE {{"window":{index}}}' for index in range(4)]
+        trace = 'IH-FILES {"trace":[]}'
+        self.assertEqual(
+            self.simulate([mount, *observations, trace, "IH-CLOSED"], action=action, suite=action),
+            [{"action": action, "termination": "unmounted"}],
+        )
+        for lines, message in (
+            ([mount, *observations, "IH-CLOSED"], "expected.*files"),
+            ([mount, trace, *observations, "IH-CLOSED"], "unexpected file trace"),
+            ([mount, *observations, trace, trace, "IH-CLOSED"], "unexpected file trace"),
+            ([mount, *observations, "IH-FILES []", "IH-CLOSED"], "file trace must be an object"),
+        ):
+            with self.subTest(lines=lines), self.assertRaisesRegex(ValueError, message):
+                self.simulate(lines, action=action, suite=action)
+        with self.assertRaisesRegex(ValueError, "unexpected file trace"):
+            self.simulate([mount, *observations, trace, "IH-CLOSED"],
+                          action="service", suite="service")
+
+    def test_file_trace_suite_hashes_inputs_and_keeps_raw_records_on_rejection(self):
+        for failure in (None, ValueError("trace lost events")):
+            with self.subTest(failure=failure), TemporaryDirectory() as directory:
+                scratch = Path(directory)
+                input_kernel = scratch / "input-kernel"
+                input_kernel.touch()
+                args = Namespace(suite="service-files", accel="tcg", kernel=input_kernel)
+                system = scratch / "system.raw"
+                disk = scratch / "service-files.raw"
+                observations = [{"window": index} for index in range(4)]
+                files = {"trace": []}
+                records = {"observations": observations, "files": files}
+                checks = {"fileActivity": "verified"}
+                verify = Mock(return_value=checks, side_effect=failure)
+                with (
+                    patch("virtual_power.system_image", return_value=system),
+                    patch("virtual_power.platform.platform", return_value="host"),
+                    patch("virtual_power.subprocess.check_output", return_value="QEMU\n"),
+                    patch("virtual_power.digest", side_effect=lambda path: path.name),
+                    patch("virtual_power.image") as format_disk,
+                    patch("virtual_power.boot", return_value=records) as start,
+                    patch.dict("sys.modules", {"service_files": Mock(verify_files=verify)}),
+                ):
+                    report = run(args, scratch)
+                format_disk.assert_called_once_with(disk, 512)
+                self.assertEqual(start.call_args.args[1:4], (system, disk, "service-files"))
+                verify.assert_called_once_with(observations, files)
+                self.assertIs(report["observations"], observations)
+                self.assertIs(report["files"], files)
+                self.assertEqual(report["sha256"]["workspaces"], "workspaces.js")
+                self.assertEqual(report["sha256"]["inventory"], "observable-map.js")
+                self.assertEqual(report["sha256"]["file_trace"], "service-files.mjs")
+                self.assertEqual(report["sha256"]["file_checker"], "service_files.py")
+                self.assertEqual(report["sha256"]["oracle"], "service_window.py")
+                if failure is None:
+                    self.assertEqual(report["checks"], checks)
+                    self.assertNotIn("invalid", report)
+                else:
+                    self.assertEqual(report["checks"], {})
+                    self.assertEqual(report["invalid"], str(failure))
+
     def test_array_measurement_requires_one_report_and_clean_unmount(self):
         mount = STACK.replace("relatime", "noatime")
         observation = 'IH-ARRAYS {"workloads":[]}'
@@ -532,11 +594,13 @@ class ControllerTest(unittest.TestCase):
             self.assertEqual(report["checks"], {})
             self.assertEqual(report["invalid"], "wrong WAL")
 
-    def test_baseline_worker_is_an_arrays_only_argument(self):
+    def test_baseline_arguments_are_suite_specific(self):
         argv = ["virtual_power.py", "--kernel", "unused", "--rootfs", "unused",
                 "--worker", "unused", "--accel", "tcg"]
         for arguments, diagnostic in (
             (["--suite", "arrays"], "--suite arrays requires --baseline-worker"),
+            (["--suite", "service", "--baseline-workspaces", "unused"],
+             "--baseline-workspaces requires --suite service-files"),
             (["--baseline-worker", "unused"], "--baseline-worker requires --suite arrays"),
         ):
             with self.subTest(arguments=arguments), patch("sys.argv", argv + arguments), \
@@ -557,6 +621,7 @@ class ControllerTest(unittest.TestCase):
             ("short-append", {"observations": {"effect-partial": {"seed": {}}},
                               "invalid": "unexpected repaired journal"}),
             ("flush", {"observations": {"wal-inflight": {"seed": {}}}, "invalid": "wrong WAL"}),
+            ("service-files", {"observations": [], "files": {}, "invalid": "lost trace events"}),
         ):
             with self.subTest(report=report), patch("sys.argv", [*argv, suite]), \
                     patch("virtual_power.run", return_value=report), \

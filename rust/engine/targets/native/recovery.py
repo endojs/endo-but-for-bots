@@ -50,7 +50,8 @@ def audit(recipe, built=False):
         if not groups.get("sources") or not groups.get("checks"):
             raise ValueError(f"{req} needs source and witness mappings")
         if req in ("IH-RECOVERY-BOOT-1", "IH-RECOVERY-EFFECT-1",
-                   "IH-RECOVERY-FRAME-1", "IH-RECOVERY-IDLE-1", "IH-RECOVERY-ARRAYS-1"):
+                   "IH-RECOVERY-FRAME-1", "IH-RECOVERY-IDLE-1", "IH-RECOVERY-INVENTORY-1",
+                   "IH-RECOVERY-ARRAYS-1"):
             if set(groups.get("bundles", {})) != BUNDLES:
                 raise ValueError(f"{req}: incorrect boot bundles")
         if req in ids:
@@ -263,7 +264,7 @@ def check():
     transport = subprocess.run(
         [*PACKAGE, "test", "--tap", "test/incremental-checkpoint-transport.test.js",
          "test/durable-worker-crash-loop.test.js", "test/start-notice.test.js", "test/worker-store-journal.test.js",
-         "test/worker-journal-append.test.js"],
+         "test/worker-journal-append.test.js", "test/workspaces.test.js"],
         cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE)
     print(transport.stdout, flush=True)
     transport.check_returncode()
@@ -358,6 +359,9 @@ def verify_rust(output, name):
 
 def verify_transport(output):
     cases = [
+        "inventory source chunks preserve UTF-16 boundaries",
+        "workspace inventory bootstrap preserves identity and entries across restart",
+        "workspace mailbox placement and history survive an ordinary restart",
         "journalLength counts in memory rather than rereading the journal",
         "reopening an intact journal syncs the file and directory once",
         "a failed journal file sync blocks a reopened journal until retry",

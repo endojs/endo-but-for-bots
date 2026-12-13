@@ -149,10 +149,11 @@ def _compare_counters(first, last, duration):
     }
 
 
-def compare_series(windows):
+def compare_series(windows, *, tracing=False):
     """Verify one guest lifetime and keep gaps out of measured window totals."""
-    if not isinstance(windows, list) or [w["durationMs"] for w in windows] != [1000] + [20000] * 3:
-        raise ValueError("expected a short control and three 20-second observations")
+    durations = [1000, 2000, 30000, 30000] if tracing else [1000, 20000, 20000, 20000]
+    if not isinstance(windows, list) or [w["durationMs"] for w in windows] != durations:
+        raise ValueError(f"expected a short control and sample durations {durations} ms")
     results = [compare_window(window) for window in windows]
     if results[0]["activity"] != "quiet":
         raise ValueError(f"service fixture had {results[0]['activity']} activity during control")
