@@ -25,7 +25,6 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   reuse decoded arenas and restrict buffer writes to the affected extents.
   [Measurements](../../packages/thixotrope/designs/ironhorse-incremental-checkpoints.md)
   cover repeated scalar edits and the last byte of a 100 MiB buffer.
-  Wake still reads the heap eagerly.
 - [x] Give Thixotrope a [recovery decision table](spec/registries/worker-recovery-vectors.md)
   and independent rejection checks linked to the transport that applies it.
   Keep publication and journal ownership in the consumer.
@@ -41,8 +40,14 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   A surviving WAL and its directory must be synced before the consumer can trim.
   Trace the [startup check](spec/registries/worker-storage-fault-vectors.md#writer-exit-before-wal-sync)
   with `impact IH-RECOVERY-RESYNC-1`.
-- [ ] Reduce the amount of heap data read before readiness on supervised wake.
-  Compare idle wakes, sparse edits and first delivery with eager restore.
+- [x] Limit supervised reads of a large retained buffer across wake, idle sleep,
+  first delivery, sparse update, checkpoint and reopen.
+  [SQLite read requests](../../packages/thixotrope/designs/ironhorse-incremental-checkpoints.md#demand-reads-on-supervised-wake)
+  through readiness fell from 105,099,076 to 265,468 bytes for the 100 MiB fixture.
+  Trace `IH-RECOVERY-WAKE-1` and `IH-RECOVERY-FAULT-1` for budget and output parity
+  and replay after an unreadable extent.
+  The VM still allocates the logical chunk arena and restores free lists and side tables.
+  Object-heavy heaps and full collections can touch many more pages.
 - [ ] Qualify [power interruption](spec/holes/worker-recovery-power-loss.md) on a
   named storage stack separately from process death and returned I/O errors.
 
@@ -118,10 +123,11 @@ Power-loss injection and the separate M4 goal of reading only demanded objects r
 
 ## Next change
 
-On the checkpoint branch, evaluate the existing lazy store reader for supervised wake.
-Measure untouched buffer payload reads separately from first delivery, GC and checkpoint.
-Require the same guest results, output order, budget outcome and recovery record.
-A deferred storage error must discard the incarnation without recording a guest halt.
+On the checkpoint branch, measure a heap containing many linked objects separately from
+the retained-buffer fixture.
+Identify what the restore checks must read before readiness and what collection reads on
+the first delivery.
+Preserve the existing validation and recovery contract.
 Keep primitive qualification and selective access to persisted Maps on the other
 roadmap branches.
 The [language baseline](targets/native/evidence/README.md#review-of-lost-passes) tracks the

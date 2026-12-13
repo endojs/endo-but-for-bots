@@ -169,6 +169,37 @@
         "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c": "_exit(73);",
         "packages/thixotrope/test/ironhorse/storage-faults.js": "native SQLite WAL stop before sync recovers the surviving commit"
       }
+    },
+    "IH-RECOVERY-WAKE-1": {
+      "sources": {
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "resume_from_store_lazy(Rc::clone(&store), signature)",
+        "rust/engine/ironhorse-snapshot/src/machine.rs": "pub fn resume_from_store_lazy<",
+        "rust/engine/ironhorse-snapshot/src/store.rs": "pub(crate) fn open_store(",
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "fn read_slot_page(",
+        "rust/engine/ironhorse-vm/src/value.rs": "pub(crate) fn payload_range(",
+        "rust/engine/ironhorse-vm/src/interp/natives/buffer.rs": "fn buffer_bytes(",
+        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "heapMode: stableRef == null ? 'create' : 'resume'"
+      },
+      "checks": {
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "fn supervised_wake_faults_only_sparse_buffer_extents(",
+        "rust/engine/ironhorse-vm/src/interp/tests/buffer_checkpoint.rs": "fn lazy_view_reads_fault_only_intersecting_interior_extents(",
+        "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c": "static int read_probe(",
+        "rust/engine/targets/native/test_worker_reads.py": "def verify_worker_reads(",
+        "rust/engine/targets/native/test_worker_resume.py": "def verify_delivery_parity("
+      }
+    },
+    "IH-RECOVERY-FAULT-1": {
+      "sources": {
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "Err(payload) if payload.is::<StoreFault>()",
+        "rust/engine/ironhorse-snapshot/src/machine.rs": "fn raise_store_fault(",
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "fn read_chunk_extent(",
+        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "const ended = code =>",
+        "packages/thixotrope/src/core/durable-worker-transport.js": "const abandonIncarnation ="
+      },
+      "checks": {
+        "rust/engine/targets/native/test_worker_resume.py": "def verify_missing_extent(",
+        "packages/thixotrope/test/ironhorse/storage-faults.js": "native deferred heap read failure preserves the input for replay"
+      }
     }
   },
   "callers": {

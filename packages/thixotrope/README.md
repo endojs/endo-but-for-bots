@@ -703,6 +703,9 @@ A complete commit can survive in the kernel cache if the writer dies before sync
 The worker syncs any nonempty surviving WAL and its directory before reporting the token.
 A failed recovery sync leaves the intent and journal available for another attempt.
 Keep the directory and WAL together when recovering a crashed worker.
+Supervised restore reads heap pages and buffer extents on demand.
+A storage read error during delivery ends that incarnation and preserves the journal
+for retry once the store is readable again.
 
 The [recovery requirements](../../rust/engine/spec/nodes/worker-checkpoint-recovery.md)
 connect the transport, Rust worker and store to their [integration tests](../../rust/engine/spec/README.md#trace-the-crash-recovery-path).

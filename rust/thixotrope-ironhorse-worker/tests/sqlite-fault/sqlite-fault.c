@@ -1,5 +1,5 @@
 /* Test executable only. Delegate every operation to SQLite's native VFS,
- * replacing two methods on handles for the explicitly named heap. */
+ * replacing methods only on handles for the explicitly named heap. */
 #include "sqlite3.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,7 +17,7 @@ static int (*native_open)(sqlite3_vfs *, const char *, sqlite3_file *, int, int 
 static size_t extra_offset;
 static const char *heap, *trace, *mode;
 static char *wal_name, *arm_name;
-static int commit_pending, commit_synced, fired;
+static int observe_reads, commit_pending, commit_synced, fired;
 static unsigned page_size;
 
 static ProbeFile *probe(sqlite3_file *file) {
@@ -33,6 +33,13 @@ static void record(int wal, const char *op, sqlite3_int64 offset, int length,
         wal ? "wal" : "main", op, (long long)offset, length,
         commit ? "true" : "false", armed ? "true" : "false", rc) < 0 ||
         fclose(out)) abort();
+}
+
+static int read_probe(sqlite3_file *file, void *data, int len, sqlite3_int64 at) {
+    ProbeFile *p = probe(file);
+    int rc = p->native->xRead(file, data, len, at);
+    record(p->wal, "read", at, len, 0, 0, rc);
+    return rc;
 }
 
 static unsigned be32(const unsigned char *b) {
@@ -90,6 +97,7 @@ static int open_probe(sqlite3_vfs *vfs, const char *name, sqlite3_file *file,
     p->wal = wal;
     p->native = file->pMethods;
     p->methods = *p->native;
+    if (observe_reads) p->methods.xRead = read_probe;
     p->methods.xWrite = write_probe;
     p->methods.xSync = sync_probe;
     file->pMethods = &p->methods;
@@ -101,6 +109,8 @@ __attribute__((constructor)) static void sqlite_fault_install(void) {
     trace = getenv("IH_SQLITE_TRACE");
     mode = getenv("IH_SQLITE_FAULT");
     if (!heap || !trace) return;
+    const char *reads = getenv("IH_SQLITE_READS");
+    observe_reads = reads && !strcmp(reads, "1");
     if (!mode) mode = "";
     wal_name = sqlite3_mprintf("%s-wal", heap);
     arm_name = sqlite3_mprintf("%s.armed", trace);

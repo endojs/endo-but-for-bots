@@ -31,8 +31,11 @@ This protocol neither moves the outbox into IronHorse nor changes delivery caden
    On any uncertain result, discard the incarnation and wait for its exit before reopening.
    Retain SQLite sidecars across crashes.
    Wake opens the published database in place, without a host copy or whole-file hash.
-   Restore eagerly reads and validates the heap, then moves the decoded slot and chunk
-   vectors into the VM.
+   Supervised restore validates the manifest, identity, small state and arena geometry.
+   It reads the free list and the pages needed to attach the VM.
+   The VM fetches remaining slot pages and chunk extents from the same SQLite store on
+   first use.
+   The session keeps that store alive through checkpoint and releases it before close.
    A worker can die between writing the complete commit frame and syncing the WAL.
    The next worker can read that frame from the kernel cache.
    Before reporting a token on resume it must sync a nonempty WAL and its directory.
@@ -45,6 +48,11 @@ This protocol neither moves the outbox into IronHorse nor changes delivery caden
 5. Once recovery is resolved, a worker can sleep by terminating its incarnation if the
    published checkpoint still covers every completed delivery and there is no new outbound.
    This clean sleep preserves the committed token, worker metadata and journal.
+
+A deferred read can fail during execution.
+In that case the worker exits without completing the request or reporting a guest halt.
+The transport retains the failed input for replay.
+A successful wake cannot establish that every unread row is intact.
 
 ## Evidence required
 
@@ -75,7 +83,8 @@ The five timed cycles exclude bootstrap, first publication and message delivery.
 
 These medians in milliseconds are from a local arm64 macOS run with Node 22.23.4
 while other native tests were active.
-They compare the two host protocols with the updated worker.
+They compare the two host protocols before the introduction of lazy supervised wake.
+See [demand reads](#demand-reads-on-supervised-wake) below for the later change.
 
 | Retained payload | Legacy sleep | Incremental sleep | Legacy wake | Incremental wake |
 | --- | ---: | ---: | ---: | ---: |
@@ -88,11 +97,12 @@ The operation counts were stable for every payload.
 The legacy path made ten heap copies, ten whole-file hashes and ten worker starts.
 The incremental path made zero heap copies, zero whole-file hashes and five worker starts.
 These count host calls and exclude SQLite's own page traffic.
-Wake includes eager VM restore.
+Both protocols used eager VM restore in this run.
 
 ### Wake and sleep with no incoming work
 
 The same script also publishes one increment and closes the worker.
+The following observations use the earlier eager reader.
 It runs five incremental wake and sleep cycles without delivering a message.
 It checks the journal and metadata after each cycle and verifies the guest counter and
 both ends of the buffer on a final untimed wake.
@@ -106,7 +116,7 @@ the script resets its counters.
 
 Neither case copied or hashed a whole heap or wrote the worker metadata or journal.
 These are local host-operation counts.
-A wake still starts a process and reads the heap.
+Each wake starts a process.
 SQLite page traffic and unrelated background writes require separate measurements.
 A monitoring command that sends a guest message belongs in the delivery workload,
 even if the user considers the session idle.
@@ -116,7 +126,8 @@ even if the user considers the session idle.
 The [sparse checkpoint benchmark](../../../rust/engine/targets/native/measure_sparse_checkpoint.py)
 uses the worker protocol directly with a synthetic boot script.
 From the repository root, build both release workers and run the same Python 3 script
-against the current worker and the incremental baseline at `e532f851b`.
+against the chosen worker and the incremental baseline at `e532f851b`.
+The historical table uses eager restore for both builds.
 
 ```sh
 cargo build --locked --release -p thixotrope-ironhorse-worker
@@ -147,7 +158,7 @@ The script reports the binary and boot script hashes, the runtime boot fingerpri
 meter identity and the configured limits.
 
 Each timing is the median of five trials on arm64 macOS 26.6.2 with the U1 meter.
-Cells show baseline → current.
+Cells show the initial baseline → eager worker with bounded writes.
 Staged boot bytes include the database and its sidecars at the ready message.
 Wake times include starting the process and eager SQLite restore with the operating system
 page cache left intact.
@@ -173,3 +184,54 @@ The WAL size immediately after the final-byte checkpoint was 74,192 bytes for bo
 at every size.
 The script samples the WAL while the writer still holds the database open.
 WAL length therefore misses the reduction in rows and bytes submitted to SQLite here.
+
+## Demand reads on supervised wake
+
+The [wake vectors](../../../rust/engine/spec/registries/worker-wake-vectors.md)
+use the existing lazy snapshot reader on supervised resume.
+The standalone worker still restores eagerly.
+Both paths use the same heap format and meter.
+A TypedArray or DataView element access now reads the selected backing range.
+The first trial with lazy restore alone still fetched 16,731,556 bytes for a one-byte
+edit of a 16 MiB array because the getter requested the entire backing.
+
+Run `rust/engine/spec/specgraph worker-check` for the read counts.
+The [read test](../../../rust/engine/targets/native/test_worker_reads.py) uses separate
+processes with the same test build and a closed copy of the same seed for each eager
+control.
+The table reports bytes requested through SQLite's `xRead` on the database and WAL
+on arm64 macOS 26.6.2.
+It includes metadata reads.
+These counts do not measure physical disk traffic.
+
+| Phase | 16 MiB | 100 MiB |
+| --- | ---: | ---: |
+| Eager startup through ready | 16,895,044 | 105,099,076 |
+| Supervised startup through ready | 265,468 | 265,468 |
+| Idle close | 0 | 0 |
+| Scalar delivery and final-byte edit | 0 | 0 |
+| Explicit checkpoint | 49,152 | 49,152 |
+| Close after checkpoint | 73,728 | 73,728 |
+| Reopen successor through ready | 257,276 | 257,276 |
+| Verify markers including the middle byte | 69,212 | 69,212 |
+
+The final byte shares a tail extent already loaded during restore.
+Access to a cold interior byte can require another extent.
+The probe checks the committed markers and the successor token after reopen.
+
+The timings below use the uninstrumented release worker and the final-byte benchmark
+above, comparing `37d6b6dab` against `29533bc5f`.
+Each cell gives the two medians in milliseconds across five fresh processes per build
+with the operating system page cache left intact.
+
+| Phase | 16 MiB | 64 MiB | 100 MiB |
+| --- | ---: | ---: | ---: |
+| Wake through ready | 19.40 → 14.42 | 35.91 → 14.83 | 43.78 → 13.96 |
+| First delivery | 1.42 → 1.41 | 1.37 → 1.48 | 1.39 → 1.55 |
+| Checkpoint | 1.28 → 1.27 | 1.39 → 1.31 | 1.39 → 1.41 |
+
+A 100 MiB final-byte edit still submits one chunk row of 17,472 bytes.
+Neither these timings nor the read counts establish a bound on total resident memory.
+The VM still allocates the logical chunk arena and restores small state and free lists.
+Large object graphs, many independent buffers and collection can require additional
+page reads.
