@@ -565,6 +565,20 @@ and the first delivery after restart.
 Keep these observations separate from the five-worker service volume test,
 which includes the consumer's publication work.
 
+For a guest comparison, retain the regular file test's requirement for
+writeback from every WAL in the control.
+A rollback journal can leave the original WAL with only the seed and no new
+pages to write back during sleep.
+Keep the original verdict visible and assess that experiment separately.
+Verify the same five main files, seed lengths, removal of all original WALs,
+positive writeback for every main file and no more than the original seed
+page count written back for each WAL.
+Attribute journal traffic only via the VFS or count it within volume totals.
+Reject mixed activity in the sleep window, check the preceding windows and
+gaps for deliveries, and report different input counts across boots.
+Use separate guest boots with only worker and resulting system image hashes
+changed among the pinned inputs.
+
 ### Interpreting array shifts in application traffic
 
 For IH-RECOVERY-ARRAYS-1 and IH-RECOVERY-RESERVE-1, compare consecutive closed
