@@ -23,10 +23,10 @@ import { makeNodePowers } from '../src/platform/node/powers.js';
 import { makeFsStore } from '../src/store/store-fs.js';
 import { measureDeviceSample, waitQuietInterval } from './device-sample.mjs';
 
-/** @import { ThixotropeDaemon } from '../src/core/daemon.js' */
 /** @import { WorkerMeta } from '../src/store/store.js' */
 
-/** @typedef {ReturnType<ThixotropeDaemon['getWorker']>} Vat */
+/** @typedef {Awaited<ReturnType<typeof makeThixotropeDaemon>>} Daemon */
+/** @typedef {ReturnType<Daemon['getWorker']>} Vat */
 /** @typedef {ReturnType<typeof makeMeasuredEngine>['timings']} Timings */
 /** @typedef {{ answers: number[], inspections: number }} ReadResults */
 
@@ -117,11 +117,13 @@ const awakeCount = vats => vats.filter(vat => vat.isAwake()).length;
 
 /**
  * @param {Workload} workload
+ * @param {Daemon} daemon
  * @param {readonly Vat[]} vats
  * @param {Timings} timings
  * @param {(results: ReadResults) => Promise<void>} operation
  */
-const measure = async (workload, vats, timings, operation) => {
+const measure = async (workload, daemon, vats, timings, operation) => {
+  const beforeWorkers = daemon.inspectWorkers();
   const awakeBefore = awakeCount(vats);
   const before = timings();
   const counts = makeStoreCounts();
@@ -134,15 +136,30 @@ const measure = async (workload, vats, timings, operation) => {
     storeCounts = undefined;
   });
   const after = timings();
+  const awakeAfter = awakeCount(vats);
+  const afterWorkers = daemon.inspectWorkers();
+  const workerTimings = vats.map(({ workerId }) => {
+    const beforeRow = beforeWorkers.find(row => row.workerId === workerId);
+    const afterRow = afterWorkers.find(row => row.workerId === workerId);
+    if (beforeRow === undefined || afterRow === undefined) {
+      throw makeError(X`Missing worker inspection row for ${q(workerId)}`);
+    }
+    return {
+      workerId,
+      before: beforeRow.timings,
+      after: afterRow.timings,
+    };
+  });
   return {
     workload,
     ...deviceSample,
     awakeBefore,
-    awakeAfter: awakeCount(vats),
+    awakeAfter,
     ...results,
     wakes: after.wake.count - before.wake.count,
     deliveries: after.delivery.count - before.delivery.count,
     snapshots: after.snapshot.count - before.snapshot.count,
+    workerTimings,
     store: counts,
   };
 };
@@ -160,11 +177,12 @@ const readCounter = async (caller, vats) => {
 
 /**
  * @param {{read: () => Promise<bigint>}} caller
+ * @param {Daemon} daemon
  * @param {readonly Vat[]} vats
  * @param {Timings} timings
  */
-const measureReads = (caller, vats, timings) =>
-  measure('reads', vats, timings, async ({ answers }) => {
+const measureReads = (caller, daemon, vats, timings) =>
+  measure('reads', daemon, vats, timings, async ({ answers }) => {
     for (let i = 0; i < sampleCount; i += 1) {
       // eslint-disable-next-line no-await-in-loop
       answers.push(await readCounter(caller, vats));
@@ -239,7 +257,12 @@ const measureHubGrowth = async (extraPublications, publication, workerIds) => {
     await readCounter(caller, vats);
     const { size: hubBytesBefore } = statSync(hubPath);
     assertPublications(running.store);
-    const sample = await measureReads(caller, vats, running.timings);
+    const sample = await measureReads(
+      caller,
+      running.daemon,
+      vats,
+      running.timings,
+    );
     const { size: hubBytesAfter } = statSync(hubPath);
     trial = {
       ...sample,
@@ -331,7 +354,7 @@ try {
 
   /** @param {Workload} workload @param {(results: ReadResults) => Promise<void>} operation */
   const observe = async (workload, operation) => {
-    samples.push(await measure(workload, vats, timings, operation));
+    samples.push(await measure(workload, daemon, vats, timings, operation));
   };
 
   await observe('control', async () => {});
@@ -365,7 +388,7 @@ try {
     answers.push(await readCounter(caller, vats));
   });
   await observe('resident', waitQuietInterval);
-  samples.push(await measureReads(caller, vats, timings));
+  samples.push(await measureReads(caller, daemon, vats, timings));
   await observe('sleep', sleep);
 
   const final = checkpointStates();

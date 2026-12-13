@@ -1,6 +1,7 @@
 """Validate paired guest block-write observations for worker checkpoints."""
 
 import math
+import re
 
 
 PAYLOADS = (16, 100)
@@ -195,6 +196,75 @@ def verify_hub_growth(trials, last):
     return results
 
 
+PHASES = ("coldStart", "restore", "init", "replay", "live", "checkpoint", "sleepSnapshot", "sleep")
+
+
+def _timing_delta(previous, current, label):
+    if not isinstance(current, dict) or current.keys() != set(PHASES):
+        raise ValueError(f"{label}: incomplete timing phases")
+    counts = {}
+    for phase, metric in current.items():
+        if not isinstance(metric, dict):
+            raise ValueError(f"{label}: missing metric for {phase}")
+        count = _natural(metric, "count", f"{label} {phase}")
+        elapsed = metric.get("milliseconds")
+        if (type(elapsed) not in (int, float) or elapsed < 0
+                or (type(elapsed) is float and not math.isfinite(elapsed))):
+            raise ValueError(f"{label}: invalid milliseconds for {phase}")
+        prior = previous[phase] if previous else {"count": 0, "milliseconds": 0}
+        counts[phase] = count - prior["count"]
+        if counts[phase] < 0 or elapsed < prior["milliseconds"]:
+            raise ValueError(f"{label}: {phase} counter regressed")
+        if not counts[phase] and elapsed != prior["milliseconds"]:
+            raise ValueError(f"{label}: {phase} time changed without a settled attempt")
+    return counts
+
+
+def verify_worker_timings(samples, trials):
+    """Check transport counters against a separate engine wrapper in the two-vat fixture."""
+    ids = None
+    previous = {}
+    for index, sample in enumerate(samples + trials):
+        workload = sample["workload"]
+        label = f"{workload} sample {index}"
+        rows = sample.get("workerTimings")
+        if (not isinstance(rows, list) or len(rows) != 2
+                or any(not isinstance(row, dict) for row in rows)):
+            raise ValueError(f"{label}: expected two worker timing rows")
+        pair = [row.get("workerId") for row in rows]
+        if (any(not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{32}", key) for key in pair)
+                or pair[0] == pair[1] or (ids is not None and pair != ids)):
+            raise ValueError(f"{label}: expected distinct and stable full worker IDs")
+        ids = pair
+        # Each hub-growth trial starts its own daemon on the same closed fixture.
+        if index >= len(samples):
+            previous.clear()
+        wakes = deliveries = snapshots = 0
+        for worker_id, row in zip(pair, rows):
+            window = f"{label} worker {worker_id}"
+            before, after = row.get("before"), row.get("after")
+            _timing_delta(previous.get(worker_id), before, window)
+            counts = _timing_delta(before, after, window)
+            previous[worker_id] = after
+            if counts["coldStart"] or counts["init"] or counts["checkpoint"]:
+                raise ValueError(f"{window}: unexpected boot, init or cadence checkpoint")
+            if counts["sleep"] != int(workload == "sleep") or counts["sleepSnapshot"] != counts["sleep"]:
+                raise ValueError(f"{window}: expected one snapshot per explicit sleep")
+            if counts["restore"] > 1 or bool(counts["restore"]) != bool(counts["replay"]):
+                raise ValueError(f"{window}: expected wake by journal delivery")
+            delivered = counts["replay"] + counts["live"]
+            if workload in ("firstRead", "reads") and not delivered:
+                raise ValueError(f"{window}: read missed one worker")
+            if workload == "asleep" and delivered and not counts["restore"]:
+                raise ValueError(f"{window}: sleeping worker delivered without restore")
+            wakes += counts["restore"]
+            deliveries += delivered
+            snapshots += counts["sleepSnapshot"]
+        for field, actual in (("wakes", wakes), ("deliveries", deliveries), ("snapshots", snapshots)):
+            if actual != sample[field]:
+                raise ValueError(f"{label}: per-worker {field} disagree with engine totals")
+
+
 def verify_daemon_writes(observation):
     """Check one boot's daemon and hub windows and return their write totals."""
     if not isinstance(observation, dict):
@@ -208,7 +278,10 @@ def verify_daemon_writes(observation):
     last = dict.fromkeys(COUNTERS, 0)
     results = [_daemon_sample(sample, last, workload, workload)
                for workload, sample in zip(DAEMON_WORKLOADS, samples)]
-    return results + verify_hub_growth(observation.get("hubTrials"), last)
+    trials = observation.get("hubTrials")
+    results.extend(verify_hub_growth(trials, last))
+    verify_worker_timings(samples, trials)
+    return results
 
 
 def verify_device_writes(rows):

@@ -138,6 +138,33 @@ export const makeDurableWorkerTransport = (
     Fail`durable worker transport requires an onFrame callback`;
   const debugName = `${debugLabel ?? 'worker'}(${workerId.slice(0, 8)})`;
 
+  // These measurements belong to the transport, across incarnations.
+  const metrics = {
+    coldStart: { count: 0n, milliseconds: 0 },
+    restore: { count: 0n, milliseconds: 0 },
+    init: { count: 0n, milliseconds: 0 },
+    replay: { count: 0n, milliseconds: 0 },
+    live: { count: 0n, milliseconds: 0 },
+    checkpoint: { count: 0n, milliseconds: 0 },
+    sleepSnapshot: { count: 0n, milliseconds: 0 },
+    sleep: { count: 0n, milliseconds: 0 },
+  };
+
+  /**
+   * @param {keyof typeof metrics} phase
+   * @param {number} startedAt
+   */
+  const recordTiming = (phase, startedAt) => {
+    const elapsed = timers.monotonicNow() - startedAt;
+    const metric = metrics[phase];
+    metric.count += 1n;
+    metric.milliseconds += elapsed;
+  };
+
+  /** @param {{ count: bigint, milliseconds: number }} metric */
+  const reportTiming = ({ count, milliseconds }) =>
+    harden({ count: Number(count), milliseconds });
+
   let destroyed = false;
   let retired = false;
   /** @type {WorkerIncarnation | undefined} */
@@ -596,14 +623,21 @@ export const makeDurableWorkerTransport = (
                 if (frames.length > 0) onFrames(frames);
               },
       });
-    const started = await start().catch(error => {
-      // Only a crash has anything to count or clean up here: there is no
-      // incarnation yet, and any other failure to start is passed on as it
-      // always was.
-      if (error instanceof WorkerCrashError)
-        return abandonIncarnation(error, during);
-      throw error;
-    });
+    const startPhase = snapshotRef === null ? 'coldStart' : 'restore';
+    const startAt = timers.monotonicNow();
+    const started = await start().then(
+      worker => {
+        recordTiming(startPhase, startAt);
+        return worker;
+      },
+      error => {
+        recordTiming(startPhase, startAt);
+        // Only a crash can affect the retry count. There is no incarnation yet.
+        if (error instanceof WorkerCrashError)
+          return abandonIncarnation(error, during);
+        throw error;
+      },
+    );
     // Awake from the moment the process runs: replies to replayed
     // frames can reach userland before the replay loop returns, and an
     // observer reacting to one must see the worker awake.
@@ -620,7 +654,13 @@ export const makeDurableWorkerTransport = (
         // on every incarnation for replay engines without snapshots);
         // restored heaps already contain the booted peer.
         during = { index: cut, phase: 'initializing' };
-        await started.deliver(harden({ t: 'init', workerId, debugLabel }));
+        const message = harden({ t: 'init', workerId, debugLabel });
+        const initAt = timers.monotonicNow();
+        try {
+          await started.deliver(message);
+        } finally {
+          recordTiming('init', initAt);
+        }
       }
       const entries = store.readJournal(cut);
       for (const { b64, hubSequence } of entries) {
@@ -628,8 +668,14 @@ export const makeDurableWorkerTransport = (
           index: deliveredUpTo,
           phase: `replaying journal frame ${deliveredUpTo}`,
         };
-        // eslint-disable-next-line no-await-in-loop
-        await started.deliver(harden({ t: 'f', b64 }));
+        const message = harden({ t: 'f', b64 });
+        const replayAt = timers.monotonicNow();
+        try {
+          // eslint-disable-next-line no-await-in-loop
+          await started.deliver(message);
+        } finally {
+          recordTiming('replay', replayAt);
+        }
         if (hubSequence !== undefined) deliveredHubSequence = hubSequence;
         deliveredUpTo += 1;
       }
@@ -737,7 +783,13 @@ export const makeDurableWorkerTransport = (
         index === deliveredUpTo ||
           Fail`worker ${q(debugName)}: journal delivery out of order`;
         try {
-          await running.deliver(harden({ t: 'f', b64 }));
+          const message = harden({ t: 'f', b64 });
+          const liveAt = timers.monotonicNow();
+          try {
+            await running.deliver(message);
+          } finally {
+            recordTiming('live', liveAt);
+          }
         } catch (error) {
           // The frame stays in the journal; the wake this failure
           // provokes replays it against a fresh incarnation.
@@ -834,9 +886,15 @@ export const makeDurableWorkerTransport = (
         }
         checkpoint.intent = prepared;
       };
-      const ref = await (running.checkpointToken === undefined
-        ? running.snapshot()
-        : running.snapshot(prepare, sleeping));
+      const snapshotAt = timers.monotonicNow();
+      let ref;
+      try {
+        ref = await (running.checkpointToken === undefined
+          ? running.snapshot()
+          : running.snapshot(prepare, sleeping));
+      } finally {
+        recordTiming(sleeping ? 'sleepSnapshot' : 'checkpoint', snapshotAt);
+      }
       /** @type {WorkerSnapshot} */
       const snapshot = { ref, cut };
       if (running.checkpointToken !== undefined) {
@@ -879,8 +937,14 @@ export const makeDurableWorkerTransport = (
       if (incarnation === undefined) {
         return;
       }
-      await checkpointInternal(true);
-      await terminateIncarnation();
+      const sleepAt = timers.monotonicNow();
+      try {
+        // eslint-disable-next-line @jessie.js/safe-await-separator -- Record failed sleeps alongside successful ones without changing turn scheduling.
+        await checkpointInternal(true);
+        await terminateIncarnation();
+      } finally {
+        recordTiming('sleep', sleepAt);
+      }
     });
 
   return harden({
@@ -891,6 +955,18 @@ export const makeDurableWorkerTransport = (
     /** Stop accepting frames; deliveries in flight drain. */
     end: () => connection.end(),
     isAwake: () => incarnation !== undefined,
+    /** Completed attempts and elapsed milliseconds, since transport creation. */
+    timings: () =>
+      harden({
+        coldStart: reportTiming(metrics.coldStart),
+        restore: reportTiming(metrics.restore),
+        init: reportTiming(metrics.init),
+        replay: reportTiming(metrics.replay),
+        live: reportTiming(metrics.live),
+        checkpoint: reportTiming(metrics.checkpoint),
+        sleepSnapshot: reportTiming(metrics.sleepSnapshot),
+        sleep: reportTiming(metrics.sleep),
+      }),
     wake,
     standDown,
     /** See {@link sleepInternal}, which the idle timer shares. */

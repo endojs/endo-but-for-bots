@@ -125,8 +125,17 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   Four alternating deliveries fell from 23,822,336 to 4,136,960 bytes.
   Moving the retained row by 24 bytes per delivery still cost 23,396,352 bytes.
   Trace `IH-RECOVERY-RESERVE-1` for the workload, offset checks and storage code.
-- [ ] Measure production writes on a matched workload and locate the idle traffic
-  absent from the isolated worker test.
+- [x] Report [per-worker activity](targets/native/device-writes.md#per-worker-activity)
+  in passive supervisor status, including failed attempts and clean sleeps.
+  On both guest runs the 25 resident deliveries split 15 to the caller and 10
+  to the counter while five status inspections left both workers asleep.
+  Trace `IH-RECOVERY-IDLE-1` from the measurement contract through both projects.
+- [x] Cross-check the [reported no-wake interval](targets/native/device-writes.md#service-writes-without-a-wake).
+  Two workers went to sleep and the daemon recorded two snapshots during the
+  24.748 seconds in which the sampled counter rose by 41,041,920 bytes.
+- [ ] Compare target-service writes during confirmed quiet intervals and during
+  sleep with a final snapshot, using the same devices and daemon generation.
+  Identify which files account for the writes before changing storage policy.
 
 The December 13 tower report motivates whole-heap copy removal (item 1) and reducing
 boot and wake work (part of item 6).
@@ -203,7 +212,8 @@ Physical power loss and the M4 goal of reading only demanded objects remain open
 
 On the checkpoint branch, use the
 [passive comparison](targets/native/device-writes.md#passive-comparison-on-the-target-service)
-to distinguish idle wakes from deliveries without waking sleeping workers.
+to distinguish clean sleeps, snapshot work and settled intervals with no activity.
+Count actual copy operations separately from changes to file lengths.
 Keep per-vat elapsed time separate from daemon-wide totals.
 For array writes, check how often retained rows move on representative workloads
 before changing the storage layout.

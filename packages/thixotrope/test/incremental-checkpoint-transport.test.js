@@ -2,6 +2,7 @@
 import test from '@endo/ses-ava/test.js';
 
 import { encodeBase64 } from '@endo/base64';
+import harden from '@endo/harden';
 import { makePromiseKit } from '@endo/promise-kit';
 
 import { makeMeasuredEngine } from '../src/control/measured-engine.js';
@@ -14,12 +15,21 @@ import { makeMemoryStore } from '../src/store/store-memory.js';
 /** @import { WorkerEngine } from '../src/core/worker-engine.js' */
 /** @import { WorkerMeta, WorkerStore } from '../src/store/store.js' */
 
-const powers = makeNodePowers();
+const nodePowers = makeNodePowers();
 const workerId = 'd'.repeat(32);
 const ref = 'stable heap reference';
 
 /** @param {ExecutionContext} t */
 const setup = t => {
+  let clock = 0;
+  /** @param {number} milliseconds */
+  const advanceTime = milliseconds => {
+    clock += milliseconds;
+  };
+  const powers = {
+    ...nodePowers,
+    timers: { ...nodePowers.timers, monotonicNow: () => clock },
+  };
   const backing = makeMemoryStore().provideWorkerStore(workerId);
   backing.setMeta({ startNotify: 'preserve me' });
   const events = {
@@ -35,6 +45,9 @@ const setup = t => {
     frames: [],
   };
   const faults = {
+    /** @type {(restoring: boolean) => void} */
+    beforeStart: () => {},
+    beforeInit: () => {},
     /** @type {(count: number) => Promise<void>} */
     beforeDeliver: async () => {},
     emitFrames: true,
@@ -74,6 +87,7 @@ const setup = t => {
     canSnapshot: true,
     start: async ({ onOutbound, snapshot }) => {
       t.false(open, 'the previous writer has exited');
+      faults.beforeStart(snapshot !== null);
       let count = 0;
       let checkpointToken;
       if (snapshot === null) {
@@ -90,6 +104,7 @@ const setup = t => {
         deliver: async message => {
           if (message.t === 'init') {
             events.inits += 1;
+            faults.beforeInit();
           } else {
             count += 1;
             await faults.beforeDeliver(count);
@@ -134,8 +149,245 @@ const setup = t => {
     t.teardown(() => transport.crash());
     return transport;
   };
-  return { events, faults, store, startTransport, timings: measured.timings };
+  return {
+    advanceTime,
+    events,
+    faults,
+    store,
+    startTransport,
+    timings: measured.timings,
+  };
 };
+
+const zeroTiming = harden({ count: 0, milliseconds: 0 });
+const zeroTimings = harden({
+  coldStart: zeroTiming,
+  restore: zeroTiming,
+  init: zeroTiming,
+  replay: zeroTiming,
+  live: zeroTiming,
+  checkpoint: zeroTiming,
+  sleepSnapshot: zeroTiming,
+  sleep: zeroTiming,
+});
+
+test('per-worker timings measure settled operations without queue wait', async t => {
+  t.timeout(5000);
+  const { advanceTime, faults, store, startTransport, timings } = setup(t);
+  const worker = startTransport(1);
+  faults.beforeStart = restoring => advanceTime(restoring ? 3.5 : 2.5);
+  faults.beforeInit = () => advanceTime(5);
+  faults.beforeCommit = () => advanceTime(11);
+  faults.beforeExit = async () => advanceTime(13);
+
+  t.deepEqual(worker.timings(), zeroTimings);
+  await worker.sleep();
+  t.deepEqual(worker.timings(), zeroTimings);
+  await worker.wake();
+  const started = {
+    ...zeroTimings,
+    coldStart: { count: 1, milliseconds: 2.5 },
+    init: { count: 1, milliseconds: 5 },
+  };
+  t.deepEqual(worker.timings(), started);
+  await worker.wake();
+  t.deepEqual(worker.timings(), started);
+
+  /** @type {PromiseKit<void>} */
+  const delivering = makePromiseKit();
+  /** @type {PromiseKit<void>} */
+  const finish = makePromiseKit();
+  /** @type {PromiseKit<void>} */
+  const published = makePromiseKit();
+  t.teardown(() => finish.resolve());
+  faults.beforeDeliver = async count => {
+    advanceTime(7);
+    if (count === 1) {
+      delivering.resolve();
+      return finish.promise;
+    }
+    return undefined;
+  };
+  faults.afterSetMeta = meta => {
+    if (meta.pendingSnapshot === undefined) {
+      advanceTime(17);
+      published.resolve();
+    }
+  };
+
+  t.true(worker.write(Uint8Array.of(0), '1'));
+  await delivering.promise;
+  t.true(worker.write(Uint8Array.of(0), '2'));
+  advanceTime(23);
+  const inFlight = worker.timings();
+  t.deepEqual(inFlight, started);
+  finish.resolve();
+  await published.promise;
+  await worker.wake();
+  const checkpointed = {
+    ...started,
+    live: { count: 2, milliseconds: 37 },
+    checkpoint: { count: 1, milliseconds: 11 },
+  };
+  t.deepEqual(worker.timings(), checkpointed);
+  t.deepEqual(inFlight, started, 'a previous observation stays unchanged');
+
+  await worker.sleep();
+  const clean = {
+    ...checkpointed,
+    sleep: { count: 1, milliseconds: 13 },
+  };
+  t.deepEqual(worker.timings(), clean);
+  await worker.sleep();
+  t.deepEqual(worker.timings(), clean);
+
+  // The wake delivers both the old journal entry and its triggering write.
+  store.appendJournal({ b64: 'AA==', hubSequence: '3' });
+  t.true(worker.write(Uint8Array.of(0), '4'));
+  await worker.sleep();
+  const dirty = {
+    ...checkpointed,
+    restore: { count: 1, milliseconds: 3.5 },
+    replay: { count: 2, milliseconds: 14 },
+    sleepSnapshot: { count: 1, milliseconds: 11 },
+    sleep: { count: 2, milliseconds: 54 },
+  };
+  t.deepEqual(worker.timings(), dirty);
+  t.true(worker.write(Uint8Array.of(0), '4'));
+  await worker.sleep();
+  t.deepEqual(
+    worker.timings(),
+    dirty,
+    'the duplicate does not wake the worker',
+  );
+
+  const successor = startTransport();
+  t.deepEqual(successor.timings(), zeroTimings);
+  await successor.wake();
+  t.deepEqual(successor.timings(), {
+    ...zeroTimings,
+    restore: { count: 1, milliseconds: 3.5 },
+  });
+  t.deepEqual(worker.timings(), dirty);
+  t.deepEqual(timings(), {
+    wake: { count: 3, milliseconds: 9.5 },
+    delivery: { count: 5, milliseconds: 56 },
+    snapshot: { count: 2, milliseconds: 22 },
+  });
+});
+
+test('per-worker timings count each failed attempt and retry', async t => {
+  const { advanceTime, faults, store, startTransport } = setup(t);
+  const worker = startTransport();
+  faults.beforeStart = () => {
+    advanceTime(3);
+    throw Error('worker start failed');
+  };
+  await t.throwsAsync(() => worker.wake(), { message: /worker start failed/ });
+  t.deepEqual(worker.timings(), {
+    ...zeroTimings,
+    coldStart: { count: 1, milliseconds: 3 },
+  });
+
+  faults.beforeStart = () => advanceTime(3);
+  faults.beforeInit = () => {
+    advanceTime(5);
+    throw Error('worker init failed');
+  };
+  faults.beforeExit = async () => advanceTime(11);
+  await t.throwsAsync(() => worker.wake(), { message: /worker init failed/ });
+  t.deepEqual(worker.timings(), {
+    ...zeroTimings,
+    coldStart: { count: 2, milliseconds: 6 },
+    init: { count: 1, milliseconds: 5 },
+  });
+
+  faults.beforeInit = () => advanceTime(5);
+  faults.beforeCommit = () => {
+    advanceTime(7);
+    throw Error('worker snapshot failed');
+  };
+  await worker.wake();
+  await t.throwsAsync(() => worker.sleep(), {
+    message: /worker snapshot failed/,
+  });
+  const failedSleep = {
+    ...zeroTimings,
+    coldStart: { count: 3, milliseconds: 9 },
+    init: { count: 2, milliseconds: 10 },
+    sleepSnapshot: { count: 1, milliseconds: 7 },
+    sleep: { count: 1, milliseconds: 18 },
+  };
+  t.deepEqual(worker.timings(), failedSleep);
+
+  faults.beforeCommit = () => advanceTime(7);
+  await worker.wake();
+  await worker.sleep();
+  const checkpointed = {
+    ...failedSleep,
+    coldStart: { count: 4, milliseconds: 12 },
+    init: { count: 3, milliseconds: 15 },
+    sleepSnapshot: { count: 2, milliseconds: 14 },
+    sleep: { count: 2, milliseconds: 36 },
+  };
+  t.deepEqual(worker.timings(), checkpointed);
+
+  faults.beforeStart = () => {
+    advanceTime(13);
+    throw Error('worker restore failed');
+  };
+  store.appendJournal({ b64: 'AA==', hubSequence: '1' });
+  await t.throwsAsync(() => worker.wake(), {
+    message: /worker restore failed/,
+  });
+  t.deepEqual(worker.timings(), {
+    ...checkpointed,
+    restore: { count: 1, milliseconds: 13 },
+  });
+
+  faults.beforeStart = () => advanceTime(13);
+  faults.beforeDeliver = async () => {
+    advanceTime(17);
+    throw Error('worker replay failed');
+  };
+  await t.throwsAsync(() => worker.wake(), { message: /worker replay failed/ });
+  t.deepEqual(worker.timings(), {
+    ...checkpointed,
+    restore: { count: 2, milliseconds: 26 },
+    replay: { count: 1, milliseconds: 17 },
+  });
+
+  faults.beforeDeliver = async () => advanceTime(17);
+  await worker.wake();
+  t.deepEqual(worker.timings(), {
+    ...checkpointed,
+    restore: { count: 3, milliseconds: 39 },
+    replay: { count: 2, milliseconds: 34 },
+  });
+
+  faults.beforeDeliver = async () => {
+    advanceTime(19);
+    throw Error('worker live delivery failed');
+  };
+  t.true(worker.write(Uint8Array.of(0), '2'));
+  // The queue reaches sleep after the failure has closed the incarnation.
+  await worker.sleep();
+  t.false(worker.isAwake());
+  t.deepEqual(worker.timings(), {
+    ...checkpointed,
+    restore: { count: 3, milliseconds: 39 },
+    replay: { count: 2, milliseconds: 34 },
+    live: { count: 1, milliseconds: 19 },
+  });
+  faults.beforeDeliver = async () => advanceTime(17);
+  await worker.wake();
+  t.deepEqual(worker.timings(), {
+    ...checkpointed,
+    restore: { count: 4, milliseconds: 52 },
+    replay: { count: 4, milliseconds: 68 },
+    live: { count: 1, milliseconds: 19 },
+  });
+});
 
 test('incremental cadence advances the cut with the same incarnation', async t => {
   t.timeout(5000);

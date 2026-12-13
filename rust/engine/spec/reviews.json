@@ -51,15 +51,15 @@
         "IH-RECOVERY-ARRAYS-1": "2d25ac194d7bd20f39218bbbee7a43de037ee1516b74d07885f0c586f98d8d73",
         "IH-RECOVERY-FRAME-1": "45c0b58aa1e7b1f7d082826b7a93ed19afe2f7e144e48381f6d5b80c528e7d4e",
         "IH-RECOVERY-HEAP-1": "3af43e81faa993a1d7dbfb93e162397d1441029d4c00b6e99ff0e69d97ac2335",
-        "IH-RECOVERY-IDLE-1": "7b08ba7eee392c81f552cf784ac4e8f58f1d7a281f1c46b974f4a0c05318c422",
+        "IH-RECOVERY-IDLE-1": "3ae5a96f6d4b59629934339ce012aebba5bcda6d8508e6067282a4f188feb248",
         "IH-RECOVERY-OBJECTS-1": "c0cc3afb56c2c996210f773c62afbfee5fcdde04d90aa113514552ec754c195e",
         "IH-RECOVERY-RESERVE-1": "844d6b74591d83208361a1a0694935ae7e6b105353505bdffd497485faf7dffc",
         "IH-RECOVERY-WAKE-1": "9b56dcfb0f2d480be5dd97df6cd348c9fae0c82a537cc22a122649313bd54071"
       },
       "review": {
         "by": "coordinator",
-        "reason": "Checked paired block counters, replay parity, shifts of the retained array and the single attempt per delivery across two Linux guest comparisons. Verified the trace to the worker, transport, store and witnesses.",
-        "at": "2026-12-13T08:02:40.842Z"
+        "reason": "Compared transport timers with engine counts over two daemon boots. Verified clocks, retries, worker retirement, restart and passive status in worker-check. A snapshot interval cannot establish idle write rates.",
+        "at": "2026-12-13T08:24:58.884Z"
       }
     },
     "worker-publication": {
