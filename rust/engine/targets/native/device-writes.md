@@ -756,6 +756,58 @@ the latency of a client request.
 The native and guest workloads differ, and only the guest includes a supervisor.
 Keep WAL in production pending interruption tests and a target-storage comparison.
 
+#### Recovery of the experimental first checkpoint
+
+The [fault suite](publication_recovery.py) builds disposable release workers
+from the Rust sources at HEAD.
+Run it at the repository root with the same SQLite include directory as above.
+
+```sh
+python3 -B rust/engine/targets/native/publication_recovery.py   --sqlite-include "$SQLITE_INCLUDE" > publication-recovery.json
+```
+
+This separate command runs the
+[transport tests](../../../../packages/thixotrope/test/ironhorse/storage-faults.js)
+and checks every expected TAP verdict.
+It never applies a patch to the working tree or uses the normal target directory.
+The [saved run](evidence/publication-recovery.json) covers all 20 cases in the
+[storage fault vectors](../../spec/registries/worker-storage-fault-vectors.md#interrupting-the-private-rollback-journal-experiment).
+
+- The three host refusals used a candidate with ordinary random reservations.
+  A file could remain after rename if directory sync failed.
+  The transport ignored it and replayed the outstanding input.
+- The other 17 failures used an isolated control and an instrumented candidate.
+  Both reserved the [same test token](experiments/publication-token.patch)
+  only on first creation in a fresh private store.
+  The [worker hooks](experiments/publication-cuts.patch) interrupted six boundaries,
+  kept a store reference alive to refuse close and returned two stat errors.
+  The [SQLite probe](experiments/publication-fault.c) refused a write or sync
+  in each of four phases.
+  None of those failures yielded a closing reply or installed a heap.
+  Both input records survived byte for byte.
+  A new private heap replayed them in order, produced the control's exact
+  outbound bytes and sequence numbers, and published identical metadata at cut two.
+  The following restart replayed nothing and the third input observed count two.
+
+For the guest checks, pass the same ARM64 experimental binary used in the
+[first sleep measurement](#guest-disk-during-five-first-sleeps) to the
+[virtual power driver](virtual-power.md) for `--suite ordinary` and
+`--suite writeback`.
+This worker has neither the fixed test token nor fault hooks.
+The [immediate interruption](evidence/publication-ordinary.json) lost the
+unpublished rename on remount.
+In the [delayed interruption](evidence/publication-writeback.json) the orphan
+survived after a 45-second wait with the daemon stopped.
+Both histories replayed all six inputs into a different heap and returned one.
+The next boot returned one again without replay.
+The saved delayed observations support offline replay of the guest checks.
+The immediate report records the checks performed during the run.
+
+These results cover returned errors and process exits during mode changes,
+plus whole-guest interruption after rename.
+They leave device loss during the journal transitions and measurements on
+the target storage open.
+
 ### Unused publication names
 
 The same daemon run makes three fresh copies of one fully closed fixture for the

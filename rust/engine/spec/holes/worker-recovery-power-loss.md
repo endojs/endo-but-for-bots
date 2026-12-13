@@ -42,6 +42,12 @@ They do not establish which writes had reached storage when a sync or close fail
 The [journal append cases](../registries/worker-journal-append-vectors.md) inject
 returned errors and choose which tail bytes survive.
 
+The [private publication experiment](../../targets/native/device-writes.md#recovery-of-the-experimental-first-checkpoint)
+checks process exits, a refused close and I/O errors on the candidate's journal
+transitions and publication path.
+The guest suite exercised both survival and loss of an unpublished rename.
+It did not interrupt guest storage inside the mode transitions themselves.
+
 The [two-vat daemon](worker-effect-replay.md) retained a complete unsynced line
 after process death.
 In the [virtual machine run](../../targets/native/virtual-power.md#december-13-2026-observations)
