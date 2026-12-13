@@ -379,3 +379,24 @@ Keep the raw window on stdout and direct it off the measured volume.
   An interval without observed worker work can include delayed writeback and
   activity from other writers.
   Measure per-file traffic independently before attributing the bytes.
+
+### Supervisor sleep comparison
+
+On a disposable Linux volume start the regular supervisor and its workers in a
+dedicated service cgroup with I/O accounting enabled.
+Use the same control socket, daemon generation and devices for all observations.
+Start with a short control window to check the observer.
+Then take three consecutive windows of 20 seconds each.
+This spans the default 30-second idle delay and leaves a full window after it
+for workers that had no further activity.
+Keep supervisor startup and shutdown outside the samples.
+Do not drive a guest to force the desired transitions.
+
+Verify unchanged worker identities, monotonic counters and no overlapping windows.
+Report activity between windows separately from activity inside them.
+Do not count a gap between status queries as observed quiet time.
+Keep all raw windows, including those with late protocol activity.
+Only compare a window containing final snapshot attempts and no other work with
+an equal-duration window of no observed worker activity when both occur.
+A missing comparison is an observation about this run, never evidence for a
+zero-cost sleep.
