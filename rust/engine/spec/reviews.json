@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "records": {
+    "policy-token-comparison": {
+      "links": {
+        "IH-POLICY-REQUEST-1": "b1afff48bcde5211fd4fad737b80fef68af0fcea60b73d916f629a71b7c6bab2"
+      },
+      "review": {
+        "by": "coordinator",
+        "reason": "Reviewed exact reservation matching, deferred bootstrap, unchanged cuts and persistence boundaries against current requirements and test results.",
+        "at": "2026-12-13T03:50:54.442Z"
+      }
+    },
+    "worker-commands": {
+      "links": {
+        "IH-POLICY-BOOT-1": "525a8a7c4f80f656f761eabef7c7318aea13cca6a81019a9177c7919745582d1",
+        "IH-POLICY-REQUEST-1": "b1afff48bcde5211fd4fad737b80fef68af0fcea60b73d916f629a71b7c6bab2",
+        "IH-POLICY-STOP-1": "b965fbabe707daf4d5c990149c0120d5a955bc3acdabcf73279caa0d3ef49d0c"
+      },
+      "review": {
+        "by": "coordinator",
+        "reason": "Reviewed exact reservation matching, deferred bootstrap, unchanged cuts and persistence boundaries against current requirements and test results.",
+        "at": "2026-12-13T03:50:54.442Z"
+      }
+    },
+    "worker-crash-tests": {
+      "links": {
+        "IH-POLICY-REQUEST-1": "b1afff48bcde5211fd4fad737b80fef68af0fcea60b73d916f629a71b7c6bab2",
+        "IH-POLICY-STOP-1": "b965fbabe707daf4d5c990149c0120d5a955bc3acdabcf73279caa0d3ef49d0c"
+      },
+      "review": {
+        "by": "coordinator",
+        "reason": "Reviewed exact reservation matching, deferred bootstrap, unchanged cuts and persistence boundaries against current requirements and test results.",
+        "at": "2026-12-13T03:50:54.442Z"
+      }
+    },
+    "worker-effect-replay": {
+      "links": {
+        "IH-RECOVERY-EFFECT-1": "aadfc18c19ba9fada37f4069c41373a58e9126bce67b40d3126ce9720d59693e",
+        "IH-RECOVERY-INPUT-1": "39fcd943d7acef53ec57f122bee53b54fe5b38658a71071d6d326777adaac92f",
+        "IH-RECOVERY-REPLAY-1": "bfc5d90a595919c8d8d8ee074cec32e4ffd68d8936209734aa6b52e99398f8fa"
+      },
+      "review": {
+        "by": "coordinator",
+        "reason": "Reviewed exact reservation matching, deferred bootstrap, unchanged cuts and persistence boundaries against current requirements and test results.",
+        "at": "2026-12-13T03:50:54.442Z"
+      }
+    },
+    "worker-publication": {
+      "links": {
+        "IH-RECOVERY-BOOT-1": "1b1b0fcac29b42880c083989f46fdac18f9e60e6f19e5a1583d3d6ad9a7d7483",
+        "IH-RECOVERY-CUT-1": "490dfe4353e2272937f2a951a00f8d7fc724fc3801b18e7efcb8d060dc8149dc",
+        "IH-RECOVERY-EFFECT-1": "aadfc18c19ba9fada37f4069c41373a58e9126bce67b40d3126ce9720d59693e",
+        "IH-RECOVERY-HEAP-1": "3af43e81faa993a1d7dbfb93e162397d1441029d4c00b6e99ff0e69d97ac2335",
+        "IH-RECOVERY-INPUT-1": "39fcd943d7acef53ec57f122bee53b54fe5b38658a71071d6d326777adaac92f",
+        "IH-RECOVERY-REPLAY-1": "bfc5d90a595919c8d8d8ee074cec32e4ffd68d8936209734aa6b52e99398f8fa"
+      },
+      "review": {
+        "by": "coordinator",
+        "reason": "Reviewed exact reservation matching, deferred bootstrap, unchanged cuts and persistence boundaries against current requirements and test results.",
+        "at": "2026-12-13T03:50:54.442Z"
+      }
+    },
+    "worker-recovery-power-loss": {
+      "links": {
+        "IH-RECOVERY-CUT-1": "490dfe4353e2272937f2a951a00f8d7fc724fc3801b18e7efcb8d060dc8149dc",
+        "IH-RECOVERY-HEAP-1": "3af43e81faa993a1d7dbfb93e162397d1441029d4c00b6e99ff0e69d97ac2335",
+        "IH-RECOVERY-REPLAY-1": "bfc5d90a595919c8d8d8ee074cec32e4ffd68d8936209734aa6b52e99398f8fa"
+      },
+      "review": {
+        "by": "coordinator",
+        "reason": "Reviewed exact reservation matching, deferred bootstrap, unchanged cuts and persistence boundaries against current requirements and test results.",
+        "at": "2026-12-13T03:50:54.442Z"
+      }
+    }
+  }
+}
