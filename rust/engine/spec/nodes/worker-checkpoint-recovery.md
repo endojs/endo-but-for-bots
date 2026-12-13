@@ -70,6 +70,15 @@ This profile uses the ordinary native checkpoint API and the worker's own dispat
   A one-byte write to an existing large buffer must not dirty untouched prefix extents.
   Neither wake nor checkpoint copies or hashes the whole database on this path.
   Disconnect and ordinary shutdown discard speculative changes.
+- **IH-RECOVERY-EDGES-1** — A checkpoint must keep each source page's stored
+  outgoing targets and the reverse index equivalent to its committed references.
+  A dirty page with byte-identical targets in an existing indexed heap must not
+  rewrite its summary or its reverse index rows.
+  Persist the changed page itself and advance the index epoch with the manifest.
+  Install missing summaries even when empty, replace changed targets and remove
+  rows for discarded source pages.
+  Index repairs, rollback and reopen must preserve the same query answers as a
+  full derivation from the committed heap.
 - **IH-RECOVERY-CUT-1** — Before an in-place commit, durably retain both the last published
   record and the proposed token, reference, delivered input cut, outbound sequence base and
   hub delivery watermark.
