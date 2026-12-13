@@ -14,6 +14,8 @@ Recovery then depends on the durable input and the previous heap reconstructing 
 same guest state and exactly the same ordered frame bytes under the same sequence numbers.
 A hub watermark alone would hide different bytes emitted under a reused sequence number.
 
+The [multi-frame replay vectors](../registries/worker-effect-replay-vectors.md)
+specify the required observations and interruption points.
 Extend the counter and crash tests with a delivery that produces several distinct frames.
 Record frame identities and bytes before hub deduplication, interrupt publication and
 recovery repeatedly, and compare the recovered guest state and destination journals
