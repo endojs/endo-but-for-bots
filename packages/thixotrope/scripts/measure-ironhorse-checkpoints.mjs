@@ -3,11 +3,22 @@ import '@endo/init';
 import { encodeBase64 } from '@endo/base64';
 import { Fail, q } from '@endo/errors';
 import harden from '@endo/harden';
-import { access, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { writeSync } from 'node:fs';
+import {
+  access,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 
 import { makeDurableWorkerTransport } from '../src/core/durable-worker-transport.js';
 import { makeIronhorseEngine } from '../src/ironhorse/ironhorse-engine.js';
@@ -16,6 +27,8 @@ import { makeFsStore } from '../src/store/store-fs.js';
 
 /** @import { PlatformPowers } from '../src/platform/powers.js' */
 
+/** @typedef {'control' | 'idle' | 'resident' | 'clean' | 'scalar' | 'sparse'} Workload */
+
 // From the repository root:
 //   cargo build --locked --release -p thixotrope-ironhorse-worker
 //   node packages/thixotrope/scripts/measure-ironhorse-checkpoints.mjs
@@ -23,6 +36,7 @@ import { makeFsStore } from '../src/store/store-fs.js';
 // after an untimed bootstrap, first checkpoint, and wake in a fresh directory.
 // A separate incremental case measures five wake/sleep cycles without delivery
 // on a published heap.
+// In the write-measurement guest, pass --device-writes <legacy|incremental> <16|100>.
 const workerBinary = fileURLToPath(
   new URL(
     '../../../target/release/thixotrope-ironhorse-worker',
@@ -37,6 +51,143 @@ const counterReplies = harden(
     encodeBase64(Uint8Array.of(count)),
   ),
 );
+const guestWorkerBinary = '/app/worker';
+const guestStateRoot = '/state';
+const guestWorkloads = harden(
+  /** @type {const} */ ([
+    'control',
+    'idle',
+    'resident',
+    'clean',
+    'scalar',
+    'sparse',
+  ]),
+);
+const quietMs = 25_000;
+const runCommand = promisify(execFile);
+
+const readDeviceCounters = async () => {
+  await runCommand('sync', ['-f', guestStateRoot]);
+  const deadline = performance.now() + 5_000;
+  for (;;) {
+    const fields = (await readFile('/sys/block/vda/stat', 'utf8'))
+      .trim()
+      .split(/\s+/);
+    // Linux fields 5, 7, 9 and 16 are completed writes, written sectors,
+    // I/O in progress and completed flushes.
+    const values = [4, 6, 8, 15].map(index => fields[index]);
+    if (!values.every(value => /^\d+$/.test(value))) {
+      throw Error('Missing vda block counters');
+    }
+    const [writes, sectors, inFlight, flushes] = values.map(BigInt);
+    if (inFlight === 0n) return { writes, sectors, flushes };
+    if (performance.now() >= deadline) throw Error('vda did not drain');
+    await delay(10);
+  }
+};
+
+/** @param {bigint} value */
+const jsonCount = value => {
+  if (value > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw Error('vda counter cannot be represented exactly in the result');
+  }
+  return Number(value);
+};
+
+/** @param {() => Promise<void>} operation */
+const measureDeviceSample = async operation => {
+  const before = await readDeviceCounters();
+  const started = performance.now();
+  await operation();
+  const elapsedMs = performance.now() - started;
+  const after = await readDeviceCounters();
+  if (
+    after.sectors < before.sectors ||
+    after.writes < before.writes ||
+    after.flushes < before.flushes ||
+    (after.sectors > before.sectors && after.writes === before.writes)
+  ) {
+    throw Error('Inconsistent vda block counters');
+  }
+  return {
+    sectorsBefore: jsonCount(before.sectors),
+    sectorsAfter: jsonCount(after.sectors),
+    writesBefore: jsonCount(before.writes),
+    writesAfter: jsonCount(after.writes),
+    flushesBefore: jsonCount(before.flushes),
+    flushesAfter: jsonCount(after.flushes),
+    elapsedMs,
+  };
+};
+
+const waitQuietInterval = async () => {
+  const end = performance.now() + quietMs;
+  for (
+    let remaining = quietMs;
+    remaining > 0;
+    remaining = end - performance.now()
+  ) {
+    await delay(Math.ceil(remaining));
+  }
+};
+
+// The device workload uses a nonzero scalar seed, plus a different interior
+// byte for each sparse edit. The verification commands only read guest state.
+const verifyPristine = 0;
+const increment = 1;
+const verifyEdited = 2;
+const firstSparseEdit = 3;
+/** @param {number} payloadMiB */
+const deviceBoot = payloadMiB => {
+  const bytes = payloadMiB * 1024 ** 2;
+  const commands = Array.from(
+    { length: firstSparseEdit + sampleCount },
+    (_, i) => encodeBase64(Uint8Array.of(i)),
+  );
+  const offsets = Array.from({ length: sampleCount }, (_, i) =>
+    Math.floor((bytes * (i + 1)) / (sampleCount + 1)),
+  );
+  const replies = [
+    ...counterReplies,
+    encodeBase64(Uint8Array.of(sampleCount + 1)),
+  ];
+  return `
+const payload = new Uint8Array(${bytes});
+payload[0] = 7;
+payload[payload.length - 1] = 9;
+const commands = ${JSON.stringify(commands)};
+const offsets = ${JSON.stringify(offsets)};
+const replies = ${JSON.stringify(replies)};
+let counter = 0;
+globalThis.thixotropeDispatch = text => {
+  const { t, b64 } = JSON.parse(text);
+  if (t !== 'f') return;
+  const command = commands.indexOf(b64);
+  if (command === ${increment}) {
+    counter += 1;
+  } else if (command >= ${firstSparseEdit}) {
+    const i = command - ${firstSparseEdit};
+    const offset = offsets[i];
+    if (payload[offset] !== 0) throw Error('Sparse edit did not target an untouched byte');
+    payload[offset] = i + 1;
+  } else if (command === ${verifyPristine} || command === ${verifyEdited}) {
+    if (payload.length !== ${bytes} || payload[0] !== 7 || payload[payload.length - 1] !== 9) {
+      throw Error('Restored payload length or endpoints changed');
+    }
+    for (let i = 0; i < offsets.length; i += 1) {
+      const offset = offsets[i];
+      const expected = command === ${verifyEdited} ? i + 1 : 0;
+      if (payload[offset] !== expected || payload[offset - 1] !== 0 || payload[offset + 1] !== 0) {
+        throw Error('Restored sparse payload differs at offset ' + offset);
+      }
+    }
+  } else {
+    throw Error('Unknown benchmark command');
+  }
+};
+globalThis.thixotropeTakeOutbound = () => [{ t: 'f', b64: replies[counter] }];
+`;
+};
 
 /** @param {number[]} samples */
 const timings = samples => ({
@@ -47,10 +198,18 @@ const timings = samples => ({
 /**
  * @param {number} payloadMiB
  * @param {'legacy' | 'incremental'} mode
- * @param {'scalar' | 'idle'} [workload]
+ * @param {Workload} [workload]
+ * @param {boolean} [device]
  */
-const measure = async (payloadMiB, mode, workload = 'scalar') => {
-  const statePath = await mkdtemp(join(tmpdir(), 'thix-checkpoints-'));
+const measure = async (
+  payloadMiB,
+  mode,
+  workload = 'scalar',
+  device = false,
+) => {
+  const statePath = await mkdtemp(
+    join(device ? guestStateRoot : tmpdir(), 'thix-checkpoints-'),
+  );
   let heapCopies = 0;
   let heapHashes = 0;
   let workerStarts = 0;
@@ -136,7 +295,9 @@ const measure = async (payloadMiB, mode, workload = 'scalar') => {
     const bootPath = join(statePath, 'boot.js');
     await writeFile(
       bootPath,
-      `
+      device
+        ? deviceBoot(payloadMiB)
+        : `
 const payload = new Uint8Array(${payloadMiB * 1024 ** 2});
 payload[0] = 7;
 payload[payload.length - 1] = 9;
@@ -157,7 +318,7 @@ globalThis.thixotropeTakeOutbound = () => {
     const engine = makeIronhorseEngine(
       { ...basePowers, files, hashes, processes },
       {
-        workerBinary,
+        workerBinary: device ? guestWorkerBinary : workerBinary,
         bootPaths: [bootPath],
         storePath: join(statePath, 'heaps'),
       },
@@ -209,21 +370,122 @@ globalThis.thixotropeTakeOutbound = () => {
 
     await transport.wake();
     checkCounter(0);
-    if (workload === 'idle') {
-      // Publish a nonzero guest count and journal cut before any idle cycle.
+    if (device || workload === 'idle') {
+      // Seed the guest counter and journal cut outside the measurement.
       transport.write(Uint8Array.of(1), '1') ||
-        Fail`Worker refused the initial idle-case mutation`;
+        Fail`Worker refused the initial counter increment`;
       await transport.wake();
       checkCounter(1);
     }
     await transport.sleep();
-    if (workload === 'scalar') await transport.wake();
+    if (!device && workload === 'scalar') await transport.wake();
     const { snapshot, pendingSnapshot } = store.getMeta();
     const ref = snapshot?.ref;
     if (typeof ref !== 'string') throw Error('Missing warmup snapshot');
     const { size: imageBytes } = await stat(
       join(statePath, 'heaps', 'snapshots', `${ref}.sqlite`),
     );
+    if (device) {
+      /** @param {number} cut */
+      const checkPublishedCut = cut => {
+        const meta = store.getMeta();
+        (meta.snapshot?.cut === cut &&
+          (mode === 'incremental') ===
+            (typeof meta.snapshot.token === 'string') &&
+          meta.pendingSnapshot === undefined &&
+          meta.failure === undefined &&
+          syncFiles.readText(journalPath) ===
+            `${JSON.stringify({ base: cut })}\n`) ||
+          Fail`Expected a published checkpoint with an empty journal at cut ${q(cut)}`;
+      };
+      /** @param {number} byte @param {number} cut @param {number} expected */
+      const deliver = async (byte, cut, expected) => {
+        transport.write(Uint8Array.of(byte), String(cut)) ||
+          Fail`Worker refused input at cut ${q(cut)}`;
+        await transport.wake();
+        checkCounter(expected);
+      };
+      checkPublishedCut(1);
+      if (workload === 'resident') await transport.wake();
+      heapCopies = 0;
+      heapHashes = 0;
+      workerStarts = 0;
+      snapshotRequests = 0;
+      metadataAndJournalWrites = 0;
+      let finalCut = 1;
+      let verifiedCounter = 1;
+      const samples = [];
+      const quiet =
+        workload === 'control' ||
+        workload === 'idle' ||
+        workload === 'resident';
+      if (quiet) {
+        const resident = workload === 'resident';
+        transport.isAwake() === resident ||
+          Fail`Unexpected initial worker state`;
+        samples.push(
+          await measureDeviceSample(async () => {
+            if (workload !== 'control') await waitQuietInterval();
+          }),
+        );
+        (transport.isAwake() === resident && replies.length === 0) ||
+          Fail`The worker changed state during a quiet sample`;
+      } else {
+        for (let sample = 0; sample < sampleCount; sample += 1) {
+          (!transport.isAwake() && replies.length === 0) ||
+            Fail`The worker must start each cycle asleep`;
+          samples.push(
+            await measureDeviceSample(async () => {
+              await transport.wake();
+              replies.length === 0 || Fail`Wake replayed a checkpointed input`;
+              if (workload === 'scalar') {
+                finalCut += 1;
+                verifiedCounter += 1;
+                await deliver(increment, finalCut, verifiedCounter);
+              } else if (workload === 'sparse') {
+                finalCut += 1;
+                await deliver(
+                  firstSparseEdit + sample,
+                  finalCut,
+                  verifiedCounter,
+                );
+              }
+              await transport.sleep();
+            }),
+          );
+          !transport.isAwake() || Fail`The worker must end each cycle asleep`;
+          checkPublishedCut(finalCut);
+        }
+      }
+      const result = {
+        payloadMiB,
+        mode,
+        workload,
+        imageBytes,
+        samples,
+        heapCopies,
+        heapHashes,
+        workerStarts,
+        snapshotRequests,
+        metadataAndJournalWrites,
+        finalCut,
+        verifiedCounter,
+      };
+      // A resident quiet sample ends awake. Close it outside the measurement
+      // so the verification always runs in a new incarnation.
+      if (workload === 'resident') await transport.sleep();
+      checkPublishedCut(finalCut);
+      await transport.wake();
+      replies.length === 0 ||
+        Fail`Verification wake replayed checkpointed input`;
+      await deliver(
+        workload === 'sparse' ? verifyEdited : verifyPristine,
+        finalCut + 1,
+        verifiedCounter,
+      );
+      await transport.retire();
+      return result;
+    }
     if (workload === 'idle') {
       (typeof snapshot?.token === 'string' &&
         snapshot.cut === 1 &&
@@ -332,6 +594,23 @@ globalThis.thixotropeTakeOutbound = () => {
 };
 
 const main = async () => {
+  const args = process.argv.slice(2);
+  if (args[0] === '--device-writes') {
+    const [, mode, payload] = args;
+    if (
+      args.length !== 3 ||
+      (mode !== 'legacy' && mode !== 'incremental') ||
+      (payload !== '16' && payload !== '100')
+    ) {
+      throw Error('Usage: --device-writes <legacy|incremental> <16|100>');
+    }
+    await access(guestWorkerBinary);
+    for (const workload of guestWorkloads) {
+      const row = await measure(Number(payload), mode, workload, true);
+      writeSync(1, `IH-WRITES ${JSON.stringify(row)}\n`);
+    }
+    return;
+  }
   await access(workerBinary);
   for (const payloadMiB of [1, 16, 100]) {
     for (const mode of /** @type {const} */ (['legacy', 'incremental'])) {
