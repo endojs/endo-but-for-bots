@@ -42,11 +42,13 @@ DAEMON = "daemon-writes"
 SERVICE = "service"
 SERVICE_FILES = "service-files"
 SERVICE_SIZE = "service-size"
-SERVICE_SUITES = (SERVICE, SERVICE_FILES, SERVICE_SIZE)
+WORKSPACE_ARRAYS = "workspace-arrays"
+SERVICE_SUITES = (SERVICE, SERVICE_FILES, SERVICE_SIZE, WORKSPACE_ARRAYS)
 SERVICE_WINDOWS = 4
 SERVICE_CLI = Path("packages/thixotrope/bin/thix.js")
 SERVICE_SAMPLER = BENCHMARK.with_name("sample-ironhorse-service.mjs")
 SERVICE_FILE_TRACE = TEST / "service-files.mjs"
+WORKSPACE_READER = TEST / "workspace-arrays.mjs"
 ARRAY_TRIALS = {"arrays-baseline": "baseline", "arrays-reserved": "reserved"}
 QEMU = "qemu-system-aarch64"
 CUTS = ("checkpoint-intent", "checkpoint-commit", "promotion-rename", "snapshot")
@@ -153,6 +155,8 @@ def stage_runtime(app, suite):
         paths = [SERVICE_CLI, SERVICE_SAMPLER, *resource_files]
         if suite == SERVICE_FILES:
             paths.append(SERVICE_FILE_TRACE)
+        if suite == WORKSPACE_ARRAYS:
+            paths.append(WORKSPACE_READER)
         for path in paths:
             out = app / path
             out.parent.mkdir(parents=True, exist_ok=True)
@@ -303,6 +307,22 @@ def boot(args, system, disk, action, report):
                     if not isinstance(observation, dict):
                         raise ValueError("service observation must be an object")
                     observations.append(observation)
+                elif line.startswith("IH-WORKSPACE "):
+                    windows = len(records.get("observations", []))
+                    captures = records.setdefault("captures", [])
+                    if (action != WORKSPACE_ARRAYS or len(captures) >= 2
+                            or windows != (1, 3)[len(captures)]):
+                        raise ValueError("unexpected workspace observation")
+                    capture = json.loads(line.removeprefix("IH-WORKSPACE "))
+                    if not isinstance(capture, dict):
+                        raise ValueError("workspace observation must be an object")
+                    captures.append(capture)
+                elif line.startswith("IH-INVENTORY "):
+                    if (action != WORKSPACE_ARRAYS or "restored" in records
+                            or len(records.get("observations", [])) != SERVICE_WINDOWS
+                            or len(records.get("captures", [])) != 2 or line != "IH-INVENTORY 42"):
+                        raise ValueError("unexpected restored inventory value")
+                    records["restored"] = 42
                 elif line.startswith("IH-FILES "):
                     if (action != SERVICE_FILES or "files" in records
                             or len(records.get("observations", [])) != SERVICE_WINDOWS):
@@ -385,6 +405,8 @@ def boot(args, system, disk, action, report):
                 raise ValueError(f"expected {SERVICE_WINDOWS} service observations")
             if action == SERVICE_FILES:
                 expected.append("files")
+            if action == WORKSPACE_ARRAYS:
+                expected.extend(["captures", "restored"])
         else:
             expected = ["observation"] if array_measurement or action == DAEMON else ["samples"]
     if list(records) != expected:
@@ -417,15 +439,19 @@ def run(args, scratch):
                          ("transport", source / "core/durable-worker-transport.js"),
                          ("store", source / "store/store-fs.js"),
                          ("engine_timing", source / "control/measured-engine.js")])
-        if args.suite in (SERVICE_FILES, SERVICE_SIZE):
+        if args.suite in (SERVICE_FILES, SERVICE_SIZE, WORKSPACE_ARRAYS):
             fixtures.extend([("workspaces", source / "control/workspaces.js"),
                              ("evaluate_source", source / "core/evaluate-source.js")])
-        if args.suite == SERVICE_SIZE:
+        if args.suite in (SERVICE_SIZE, WORKSPACE_ARRAYS):
             fixtures.extend([("size_checker", HERE / "service_sizes.py"),
                              ("engine", source / "ironhorse/ironhorse-engine.js")])
+        if args.suite in (SERVICE_FILES, WORKSPACE_ARRAYS):
+            fixtures.append(("inventory", source / "observable-map.js"))
+        if args.suite == WORKSPACE_ARRAYS:
+            fixtures.extend([("workspace_reader", app / WORKSPACE_READER),
+                             ("workspace_checker", HERE / "workspace_arrays.py")])
         if args.suite == SERVICE_FILES:
-            fixtures.extend([("inventory", source / "observable-map.js"),
-                             ("file_trace", app / SERVICE_FILE_TRACE),
+            fixtures.extend([("file_trace", app / SERVICE_FILE_TRACE),
                              ("file_checker", HERE / "service_files.py")])
     else:
         fixtures.extend([("oracle", HERE / "power_oracle.py"),
@@ -490,6 +516,12 @@ def run(args, scratch):
 
                 report["files"] = records["files"]
                 report["checks"] = verify_files(report["observations"], report["files"])
+            elif args.suite == WORKSPACE_ARRAYS:
+                from workspace_arrays import verify_arrays
+
+                report["captures"] = records["captures"]
+                report["restored"] = records["restored"]
+                report["checks"] = verify_arrays(report["observations"], report["captures"])
             elif args.suite == SERVICE_SIZE:
                 from service_sizes import verify_sizes
 

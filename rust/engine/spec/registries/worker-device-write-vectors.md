@@ -640,3 +640,24 @@ Count sections in the reserve size band separately and keep actual writes
 separate from estimated movement.
 Compare representative traffic with the deliberately shifted synthetic fixture
 before choosing a layout change.
+
+Use the [single workspace trial](#published-heap-size-and-elapsed-time) with an
+inventory edit instead of arithmetic.
+Store one number and read it back in the same evaluation.
+Verify that the value survives a fresh wake after the last measured window.
+Take the first observation between the initial quiet control and the wake window,
+and the second between automatic sleep and the final quiet control.
+Freeze the disposable supervisor's cgroup only during each inspection and open
+the closed workspace database as immutable.
+The passive sampler must never open the database.
+Exclude these inspections and the final verification from the measured windows.
+
+Keep the worker ID, journal cut and file length for each observation.
+Retain fingerprints of the reference and verified token and the digest of
+the stored array section.
+For each complete row, retain its owner, offset, byte length and SHA-256 digest.
+Do not publish the row contents.
+Require the two observations to match the sleeping workspace on both sides of
+each gap and the new input to account for the entire change in journal position.
+A one-entry inventory edit supplies evidence about that application path alone.
+It cannot predict how often a long-running session moves large rows.

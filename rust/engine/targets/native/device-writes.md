@@ -678,6 +678,52 @@ one worker.
 Use the [application comparison](../../spec/registries/worker-device-write-vectors.md#interpreting-array-shifts-in-application-traffic)
 before generalizing from the forced 24-byte shift in the array benchmark.
 
+### Array rows across a workspace edit
+
+Use the [same Linux guest](#observing-automatic-sleep-on-linux) with
+`--suite workspace-arrays --timeout 210`.
+The workspace writes one number into its inventory and reads it back during
+a single evaluation.
+An additional wake after the last control verifies the saved value.
+The [reader](../../../../packages/thixotrope/test/ironhorse/workspace-arrays.mjs)
+opens only the closed workspace file, with the service frozen outside the measured
+windows.
+It verifies the manifest token and section digest and records every row's owner,
+offset, length and digest.
+The [comparison](workspace_arrays.py) checks consecutive journal cuts, stable
+identity, distinct checkpoint tokens and complete row coverage.
+A matching owner and digest show identical encoded bytes.
+The slot could have been reused.
+
+In the [recorded trial](evidence/workspace-arrays.json), the workspace retained
+245 array rows across journal positions 19 and 20.
+One 12-byte row grew to 60 bytes.
+Another 12-byte row kept its content and moved forward 48 bytes.
+The other 243 rows occupied 50,748 bytes at unchanged offsets.
+No owners were added or removed.
+Both section sizes, 50,776 and 50,824 bytes, fell below the 1 MiB reserve band.
+
+The [deliberate shift](#array-writes-on-the-guest-disk) moved a row containing
+100,000 entries by just 24 bytes.
+Here the larger offset change displaced only 12 bytes.
+The affected span matters when deciding whether to change the layout.
+This pair gives no estimate for larger or older sessions.
+
+The volume recorded 2,269,184 bytes in the wake window and 1,712,128 in the
+sleep window, including activity unrelated to the array section.
+Both one-second controls recorded zero writes.
+The three gaps each recorded over 6 MB with no worker activity.
+They include supervisor status requests outside the kernel samples.
+The middle gap contained no database inspection.
+These counters cannot identify which files incurred writes.
+
+Recompute the comparison from the repository root with
+
+```sh
+python3 -B -m unittest discover -s rust/engine/targets/native -p 'test_workspace_arrays.py'
+node --test packages/thixotrope/test/ironhorse/workspace-arrays.test.mjs
+```
+
 ### First publication and SQLite synchronization
 
 An exploratory macOS experiment used the release build's SQLite 3.45.0 library
