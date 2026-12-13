@@ -160,6 +160,12 @@ The [matched hub comparison](../../../rust/engine/targets/native/device-writes.m
 shows how this checkout resubmits even unused publication names on every hub save.
 The result depends on the local whole-file store.
 
+The [worker comparison](../../../rust/engine/targets/native/device-writes.md#reference-index-work-on-dirty-checkpoints)
+separates reference index writes from the first outbound drain.
+In a synthetic empty queue, replacing the queue changed the entire 2.4 MB array
+section on the first delivery only.
+The cost with varying numbers of real frames remains open.
+
 ## Measuring a final-byte edit
 
 The [sparse checkpoint benchmark](../../../rust/engine/targets/native/measure_sparse_checkpoint.py)

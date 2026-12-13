@@ -59,12 +59,12 @@ A fresh worker verified the stored values after each case.
 
 | Retained payload | Work per wake | Legacy bytes | Incremental bytes |
 | --- | --- | ---: | ---: |
-| 16 MiB | None | 172,224,512 | 245,760 |
-| 16 MiB | Increment counter | 172,982,272 | 2,154,496 |
-| 16 MiB | Edit one byte | 172,900,352 | 2,080,768 |
-| 100 MiB | None | 1,060,122,624 | 245,760 |
-| 100 MiB | Increment counter | 1,060,810,752 | 2,154,496 |
-| 100 MiB | Edit one byte | 1,060,769,792 | 2,080,768 |
+| 16 MiB | None | 172,191,744 | 245,760 |
+| 16 MiB | Increment counter | 172,867,584 | 2,072,576 |
+| 16 MiB | Edit one byte | 172,789,760 | 1,994,752 |
+| 100 MiB | None | 1,060,114,432 | 245,760 |
+| 100 MiB | Increment counter | 1,060,728,832 | 2,072,576 |
+| 100 MiB | Edit one byte | 1,060,683,776 | 1,998,848 |
 
 For each active row the legacy protocol started ten workers, copied ten heaps and
 hashed ten heaps.
@@ -161,7 +161,7 @@ Each guest read includes draining both active transport queues after the answer.
 | First guest read | 2 | 5 | 1 | 0 | 897,024 |
 | 25 s already awake | 0 | 0 | 0 | 0 | 0 |
 | Five more guest reads | 0 | 25 | 5 | 0 | 4,362,240 |
-| Explicit sleep | 0 | 0 | 0 | 2 | 2,654,208 |
+| Explicit sleep | 0 | 0 | 0 | 2 | 2,514,944 |
 
 With no new application requests, two releases woke the sleeping workers.
 The timing of host garbage collection can change this observation.
@@ -207,13 +207,13 @@ All names still mapped to the same live reference after restart.
 
 | Extra names | Added state | Hub bytes before reads | Bytes submitted to hub store | Guest disk bytes |
 | ---: | ---: | ---: | ---: | ---: |
-| 0 | 0 | 6,142 | 258,807 | 4,382,720 |
-| 128 | 12,032 | 18,174 | 679,927 | 4,808,704 |
-| 2,048 | 192,512 | 198,654 | 6,996,727 | 11,173,888 |
+| 0 | 0 | 6,142 | 258,807 | 4,292,608 |
+| 128 | 12,032 | 18,174 | 679,927 | 4,722,688 |
+| 2,048 | 192,512 | 198,654 | 6,996,727 | 11,190,272 |
 
 The extra names remained unchanged throughout the five calls.
 At 2,048 names the local store resubmitted 192,512 × 35 = 6,737,920 extra bytes.
-The guest disk total rose by 6,791,168 bytes.
+The guest disk total rose by 6,897,664 bytes.
 The independent counters measure different things.
 Logical counters include any activity during the opening and closing flush barriers.
 The device interval starts after the opening flush.
@@ -247,3 +247,86 @@ and the tests for exclusion, ownership and recovery.
 The [writer tests](../../../endo/ironhorse-store-sqlite/tests/writer_exclusion.rs)
 also cover a prior writer that left both sidecars after committing.
 Recovery validates the heap and checks the successor token both before and after a fold.
+
+## Reference index work on dirty checkpoints
+
+Follow `rust/engine/spec/specgraph trace IH-RECOVERY-EDGES-1` from the worker
+through the page summarizer to SQLite and its tests.
+The [page reference checks](../../spec/registries/worker-device-write-vectors.md#page-references)
+separate database row mutations from the guest disk measurements above.
+
+As a supplementary local comparison, repeat the array workload from
+[the linked object test](test_worker_objects.py) with 100,000 objects.
+Update the numeric marker on the first object alone, then in a separate case update
+every 128th object's marker without changing its links.
+The stride spreads scalar edits over many slot pages while keeping almost all
+objects untouched.
+Use the same closed seed for each pair of release workers, with fresh copies outside
+the timing window.
+Alternate the order over six pairs for each case.
+Time the explicit checkpoint separately from delivery and sample the WAL before close.
+Check the resulting markers after reopening the successor.
+Keep this comparison distinct from the block device suite and from the trigger test.
+
+Compare `e254d3047` with `91640253d` in the [native observations](evidence/page-edge-study.json).
+Each pair below gives the old and new counts, in that order.
+Triggers on separate copies count row mutations, including both deletes and inserts
+for reverse references.
+WAL lengths come from uninstrumented workers.
+
+| Markers changed | Slot updates | Summary updates | Reverse mutations | WAL bytes |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 5 / 5 | 5 / 3 | 40 / 28 | 2,500,872 / 2,500,872 |
+| 782 | 786 / 786 | 786 / 3 | 4,726 / 28 | 5,772,152 / 5,718,592 |
+
+The simpler scalar test in the [SQLite store](../../../endo/ironhorse-store-sqlite/src/lib.rs)
+updated three slot pages in both builds.
+It went from three summary updates and twenty reverse mutations to zero of either.
+Run the current check from the repository root with the following command.
+
+```sh
+cargo test --locked --release -p ironhorse-store-sqlite --lib \
+  scalar_checkpoint_reuses_unchanged_page_edges -- --nocapture
+```
+
+For the separate Linux guest comparison, five incremental counter cycles wrote
+2,154,496 bytes before and 2,072,576 after at both payload sizes, a 3.8% reduction.
+Five single-byte cycles went from 2,080,768 bytes to 1,994,752 at 16 MiB and
+1,998,848 at 100 MiB.
+Clean cycles stayed at 245,760 bytes per five.
+In the native final-byte test the WAL stayed at 74,192 bytes at 16, 64 and 100 MiB.
+A WAL length alone cannot predict guest disk writes.
+
+The native checkpoint timings on a shared host give no consistent speedup.
+For one marker the median rose from 23.44 to 26.01 ms and from 20.45 to 23.81 ms
+in a second series of six pairs.
+For 782 markers it rose from 34.69 to 39.44 ms, then fell from 34.73 to 33.16 ms
+in the repeat.
+
+### First outbound drain
+
+The marker fixture returns a new four-element array on each delivery.
+In both cases each build submitted 2,400,124 bytes for the
+[array section](../../ironhorse-snapshot/src/snapshot_roster.rs) in `small_sections`.
+The [worker](../../../thixotrope-ironhorse-worker/src/main.rs) drains outbound messages
+after collection.
+The [boot bundle](../../../../packages/thixotrope/scripts/bundle-ironhorse-worker.mjs)
+returns the old queue and replaces it with an empty array.
+
+To isolate the cost of that allocation, run four successive wake, increment,
+checkpoint and close cycles with a synthetic empty queue on the new worker.
+Compare the array section byte for byte after each close.
+Each variant returned an empty list every time and recovered the counter at four.
+
+| Empty drain | Initial array bytes | After first drain | First WAL bytes |
+| --- | ---: | ---: | ---: |
+| Return the existing queue | 2,400,028 | 2,400,028 | 86,552 |
+| Return a fresh array | 2,400,016 | 2,400,028 | 2,500,872 |
+| Swap queues as in the bundle | 2,400,028 | 2,400,040 | 2,500,872 |
+
+Adding twelve bytes changed the entire stored array section on the first drain.
+For all three variants the section was unchanged on subsequent cycles and WAL lengths
+were 16,512, 12,392 and 12,392 bytes.
+Returning the same mutable queue is a diagnostic control only.
+Whether changing message counts cause repeated large writes needs a populated
+queue and the actual boot bundle.

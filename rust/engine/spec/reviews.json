@@ -65,6 +65,7 @@
         "IH-RECOVERY-BOOT-1": "1b1b0fcac29b42880c083989f46fdac18f9e60e6f19e5a1583d3d6ad9a7d7483",
         "IH-RECOVERY-COPY-1": "cdc0c5a9dfd7b5f693358c935d0b38eb9303435c478a593bd13d236bb71628d2",
         "IH-RECOVERY-CUT-1": "490dfe4353e2272937f2a951a00f8d7fc724fc3801b18e7efcb8d060dc8149dc",
+        "IH-RECOVERY-EDGES-1": "547b44bf1808697d358606682947d6400906bf4ec79c0d2c2f8a95d1fd740288",
         "IH-RECOVERY-EFFECT-1": "8f657535bbd022a4b100a5bdb336aea2bc823e1e4c20d3299b831efa6175154a",
         "IH-RECOVERY-FAULT-1": "d8fa8d1e4c42caa6bcf95552c760d3cf59e221e34d313d644a00eadf0bcc4c6f",
         "IH-RECOVERY-FOLD-1": "ec7715e92368d95da3d4f908f04392e5edc6b4415bb1e47cf4433ba7c5580682",
@@ -79,8 +80,8 @@
       },
       "review": {
         "by": "coordinator",
-        "reason": "Checked exclusive mode before the first SQLite read, writer exclusion, a previous writer leaving both sidecars and the token after recovery. Rechecked the consumer cut, journal and hub handoff against both VM interruption suites. Device and physical power loss remain separate.",
-        "at": "2026-12-13T07:14:56.663Z"
+        "reason": "Reviewed selective page summary writes, reverse lookups, repair and late transaction failure against the commit and recovery requirements. Rechecked the worker cut, intent, WAL and journal boundaries with both VM suites. Physical storage qualification remains open.",
+        "at": "2026-12-13T07:27:48.583Z"
       }
     },
     "worker-recovery-power-loss": {
