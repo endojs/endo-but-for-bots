@@ -447,3 +447,17 @@ Tracing can change scheduling.
 The fixture can identify a source of writes on this guest.
 It cannot establish the breakdown on a deployment or justify changing durability
 or crash recovery guarantees.
+
+After the traced windows, stop the supervisor cleanly before reading SQLite.
+Require the published files to keep the same inodes and lengths across shutdown.
+Match each original worker ID to its own published file using the worker's
+snapshot record and the observed rename identity.
+Record no token, reference, path or application data.
+Use stable categories for known fixture roles only.
+Account separately for space occupied by each SQLite table and index, unallocated
+database pages, and any remaining space.
+This is a read-only space measurement on the disposable guest.
+A large table need not have generated the same number of writes.
+For each interval, report the signed differences between the page equivalent at
+writeback result time and the observed byte counts.
+Keep service and volume differences separate and do not assume they are overhead.
