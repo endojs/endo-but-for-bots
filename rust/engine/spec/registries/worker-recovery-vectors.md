@@ -1,6 +1,7 @@
 # Selecting the recovery record in Thixotrope
 
-[IH-RECOVERY-REPLAY-1](../nodes/worker-checkpoint-recovery.md) governs this choice.
+[IH-RECOVERY-REPLAY-1 and IH-RECOVERY-INTENT-1](../nodes/worker-checkpoint-recovery.md)
+govern this choice.
 The consumer reads the published snapshot P and optional pending intent N from metadata.
 The worker reports the committed heap token after SQLite recovery.
 Only the consumer knows the input position, outbound base and hub watermark for each token.
@@ -30,7 +31,7 @@ For each rejected choice, check that the worker cannot dispatch input, publish e
 candidate or trim any journal entry.
 Include a mismatched reference, a repeated predecessor token and an invalid token.
 
-Run `rust/engine/spec/specgraph impact IH-RECOVERY-REPLAY-1` to find the transport,
+Run `rust/engine/spec/specgraph impact IH-RECOVERY-REPLAY-1 IH-RECOVERY-INTENT-1` to find the transport,
 store and tests.
 The [worker check](../README.md#trace-the-crash-recovery-path) exercises the real
 transport under all three SES configurations and restarts the native worker.
