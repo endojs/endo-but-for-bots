@@ -91,6 +91,13 @@ test('recovery impact connects each failure mode to the code and its witnesses',
   /** @type {[string, string[], string[]][]} */
   const cases = [
     [
+      'IH-RECOVERY-INPUT-1',
+      [host + 'core/durable-worker-transport.js', host + 'store/store-fs.js',
+        host + 'net/hub.js', host + 'platform/node/sync-files.js'],
+      ['packages/thixotrope/test/worker-journal-append.test.js',
+        'packages/thixotrope/test/worker-store-journal.test.js'],
+    ],
+    [
       'IH-RECOVERY-EFFECT-1',
       [worker, host + 'core/daemon.js', host + 'net/hub.js', host + 'core/durable-worker-transport.js'],
       [fixture + 'observed-hub.mjs', fixture + 'reliability.js'],

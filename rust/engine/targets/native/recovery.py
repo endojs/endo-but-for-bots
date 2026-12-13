@@ -97,6 +97,7 @@ def check():
                    "rust/engine/spec/nodes/worker-checkpoint-recovery.md",
                    "rust/engine/spec/registries/worker-recovery-vectors.md",
                    "rust/engine/spec/registries/worker-wake-vectors.md",
+                   "rust/engine/spec/registries/worker-journal-append-vectors.md",
                    "rust/engine/targets/native/measure_sparse_checkpoint.py",
                    "rust/engine/spec/registries/worker-storage-fault-vectors.md",
                    "rust/engine/spec/registries/worker-effect-replay-vectors.md",
@@ -220,7 +221,8 @@ def check():
         if hashlib.sha256(probe.read_bytes()).hexdigest() != probe_hash:
             raise ValueError("SQLite VFS worker changed during testing")
     transport = subprocess.run(
-        [*PACKAGE, "test", "--tap", "test/incremental-checkpoint-transport.test.js"],
+        [*PACKAGE, "test", "--tap", "test/incremental-checkpoint-transport.test.js",
+         "test/worker-store-journal.test.js", "test/worker-journal-append.test.js"],
         cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE)
     print(transport.stdout, flush=True)
     transport.check_returncode()
@@ -303,6 +305,16 @@ def verify_rust(output, name):
 
 def verify_transport(output):
     cases = [
+        "journalLength counts in memory rather than rereading the journal",
+        "reopening an intact journal syncs the file and directory once",
+        "a failed journal file sync blocks a reopened journal until retry",
+        "a failed journal directory sync blocks a reopened journal until retry",
+        "a failed append blocks journal use until the acknowledged prefix is durable",
+        "reconciles the journal base after failed truncate scratch sync",
+        "reconciles the journal base after failed truncate directory sync",
+        *[f"numbered journal append {scenario} ({tail})"
+          for scenario in ("retries under the same lease", "recovers after restart")
+          for tail in ("no write", "partial object", "closing brace", "complete line")],
         "incremental sleep preserves a clean cut-zero snapshot and checkpoints deliveries",
         "incremental sleep preserves the checkpoint promoted on wake",
         "incremental cadence advances the cut with the same incarnation",

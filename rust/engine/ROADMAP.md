@@ -52,8 +52,14 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   at 100,000 objects through the first delivery.
   Array validation and full collection still read the chain at different phases.
   Trace `IH-RECOVERY-OBJECTS-1` for the checks and implementation.
-- [ ] Verify [destination journal recovery](spec/registries/worker-journal-append-vectors.md)
+- [x] Verify [destination journal recovery](spec/registries/worker-journal-append-vectors.md)
   across ambiguous append errors and writer exit before duplicate suppression.
+  The transport checks use the filesystem store and a counting worker.
+  Recovery syncs a surviving journal and its directory once per store owner.
+  A successful append advances the cached absolute count without rereading the file.
+- [ ] Combine a destination append or recovery sync failure with the real hub and
+  daemon in the [multi-frame replay workload](spec/registries/worker-effect-replay-vectors.md).
+  Check the queued frame, destination journal and guest state across a second interruption.
 - [ ] Qualify [power interruption](spec/holes/worker-recovery-power-loss.md) on a
   named storage stack separately from process death and returned I/O errors.
 
@@ -129,9 +135,10 @@ Power-loss injection and the separate M4 goal of reading only demanded objects r
 
 ## Next change
 
-On the checkpoint branch, check that a failed destination journal append can be retried
-under the same lease and across restart without duplicating or losing a numbered input.
-Keep the steady-state append and journal length checks independent of journal size.
+On the checkpoint branch, combine the storage fault and multi-frame tests.
+A failed journal sync must leave the hub responsible for the input until the
+destination can recover it durably.
+Keep returned errors, process death and device power interruption distinct in reports.
 Keep primitive qualification and selective access to persisted Maps on the other
 roadmap branches.
 The [language baseline](targets/native/evidence/README.md#review-of-lost-passes) tracks the
