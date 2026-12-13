@@ -68,7 +68,12 @@ test('retained recovery impact ties the requirement to production sources and ch
   const [unit] = report.units;
   equal(unit.id, 'worker-checkpoint-recovery');
   for (const file of [worker, vm, sqlite, supervisor]) anchored(unit.code, file);
-  for (const file of [workerTest, deliveryTest]) anchored(unit.tests, file);
+  for (const file of [
+    workerTest, deliveryTest,
+    'rust/engine/targets/native/virtual_power.py',
+    'rust/engine/targets/native/power_oracle.py',
+    'rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c',
+  ]) anchored(unit.tests, file);
   equal(report.totals.code, unit.code.length);
   equal(report.totals.tests, unit.tests.length);
 
@@ -93,6 +98,7 @@ test('interruption evidence is separate from the ordinary worker check', () => {
   const reverse = run('trace', 'rust/engine/targets/native/virtual_power.py');
   equal(reverse.status, 0, reverse.stderr);
   ok(reverse.stdout.includes(id));
+  ok(reverse.stdout.includes(heap));
 });
 
 test('recovery impact connects each failure mode to the code and its witnesses', () => {

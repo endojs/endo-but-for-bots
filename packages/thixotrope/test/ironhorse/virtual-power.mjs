@@ -6,7 +6,14 @@ import { deepStrictEqual, ok, strictEqual } from 'node:assert';
 import { fork } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { on, once } from 'node:events';
-import { readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs';
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+  writeSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,17 +33,21 @@ import { readDelivery, readMarker } from './effect-replay.js';
  */
 
 const [action, statePath] = process.argv.slice(2);
+const sqliteCuts = harden(['first-fold', 'wal-before-sync', 'wal-after-sync']);
 const checkpointCuts = harden([
   'checkpoint-intent',
   'checkpoint-commit',
   'snapshot',
   'promotion-rename',
+  'first-rename',
+  ...sqliteCuts,
 ]);
 ok(
   statePath &&
     (checkpointCuts.includes(action) ||
       [
         'seed',
+        'first-seed',
         'read',
         'checkpoint-recovery',
         'effect-seed',
@@ -49,7 +60,18 @@ ok(
 );
 const effect =
   action.startsWith('effect-') || action === 'failed-destination-append';
-const seed = action === 'seed' || action === 'effect-seed';
+const firstSeed = action === 'first-seed';
+const seed = firstSeed || action === 'seed' || action === 'effect-seed';
+const sqliteProbeDir = sqliteCuts.includes(action)
+  ? mkdtempSync(join(tmpdir(), 'ih-power-sqlite-'))
+  : undefined;
+const sqliteTracePath =
+  sqliteProbeDir === undefined
+    ? undefined
+    : join(sqliteProbeDir, 'trace.jsonl');
+if (sqliteTracePath !== undefined) {
+  writeFileSync(sqliteTracePath, '', { flag: 'wx', mode: 0o600 });
+}
 const observationPath = effect
   ? join(tmpdir(), `ih-power-observations-${randomUUID()}.jsonl`)
   : undefined;
@@ -93,10 +115,11 @@ const readWorker = id => {
   };
 };
 
+const readFixtureConfig = () =>
+  /** @type {FixtureConfig} */ (JSON.parse(readText('process.json')));
+
 const inspectState = () => {
-  const { ownerId, recorderId } = /** @type {FixtureConfig} */ (
-    JSON.parse(readText('process.json'))
-  );
+  const { ownerId, recorderId } = readFixtureConfig();
   const { sessions } = /** @type {{ sessions: Record<string, HubSession> }} */ (
     JSON.parse(readText('hub.json'))
   );
@@ -107,6 +130,15 @@ const inspectState = () => {
     journal: owner.journal,
     journalBase: owner.base,
     journalEnd: owner.base + owner.entries.length,
+    increments: owner.entries.flatMap(({ b64 }, index) =>
+      readDelivery(decodeBase64(b64))?.method === 'incr'
+        ? [owner.base + index]
+        : [],
+    ),
+    heapRefs: readdirSync(join(statePath, 'heaps', 'snapshots'))
+      .filter(name => /^[a-f0-9]{64}\.sqlite$/.test(name))
+      .map(name => name.slice(0, -'.sqlite'.length))
+      .sort(),
   };
   if (observationPath === undefined) return common;
 
@@ -158,13 +190,16 @@ const inspectState = () => {
 
 /**
  * @param {string} event
- * @param {{ phase?: string, count?: string, names?: string[] }} [details]
+ * @param {object} [details]
+ * @param {ReturnType<typeof inspectState>} [state]
  */
-const emit = (event, details) => {
-  const record = { event, ...inspectState(), ...details };
+const emit = (event, details, state = inspectState()) => {
+  const record = { event, ...state, ...details };
   writeSync(1, `IH-POWER ${JSON.stringify(record)}\n`);
 };
 
+const beforeRead =
+  action === 'read' ? readWorker(readFixtureConfig().ownerId) : undefined;
 if (!seed) emit('before');
 const startupCut =
   action === 'checkpoint-recovery' || action === 'effect-recovery-sync';
@@ -175,6 +210,8 @@ const child = fork(
     env: {
       ...process.env,
       THIXOTROPE_EFFECT_OBSERVATIONS: observationPath,
+      THIXOTROPE_POWER_ACTION: action,
+      THIXOTROPE_POWER_SQLITE_TRACE: sqliteTracePath,
     },
     execArgv: [],
     serialization: 'advanced',
@@ -196,9 +233,15 @@ const receive = async event => {
 
 /** @param {string} phase */
 const waitForPowerCut = async phase => {
-  const boundary = await receive('boundary');
-  strictEqual(boundary.phase, phase);
-  emit('cut', { phase });
+  const {
+    phase: observedPhase,
+    checkpointRequest,
+    rename,
+    sqliteTrace,
+    ownerStart,
+  } = await receive('boundary');
+  strictEqual(observedPhase, phase);
+  emit('cut', { phase, checkpointRequest, rename, sqliteTrace, ownerStart });
   // Leave the stopped daemon and its workers in the guest until the external
   // controller terminates the guest without shutdown.
   const [code, signal] = await exited;
@@ -207,7 +250,7 @@ const waitForPowerCut = async phase => {
 
 const run = async () => {
   const startup = startupCut ? waitForPowerCut(action) : receive('ready');
-  await startup;
+  const { ownerStart, startupInputs } = await startup;
   if (checkpointCuts.includes(action)) {
     child.send({ command: 'kill-at', phase: action });
     await waitForPowerCut(action);
@@ -221,14 +264,33 @@ const run = async () => {
     child.send({ command: 'effect-trigger' });
     await receive('effect-delivered');
   }
-  /** @type {{ count?: string, names?: string[] } | undefined} */
+  /** @type {{ count?: string, names?: string[], ownerStart?: unknown } | undefined} */
   let result;
-  if (action === 'read') {
-    emit('ready');
+  if (action === 'read' || firstSeed) {
+    if (beforeRead !== undefined) {
+      const ready = inspectState();
+      const offset = (ready.meta.snapshot?.cut ?? 0) - beforeRead.base;
+      ok(
+        Number.isInteger(offset) &&
+          offset >= 0 &&
+          offset <= beforeRead.entries.length,
+        'Selected checkpoint cut is outside the pre-start owner journal',
+      );
+      deepStrictEqual(
+        startupInputs,
+        beforeRead.entries.slice(offset).map(({ b64 }) => b64),
+        'Replay differs from the pre-start owner journal suffix',
+      );
+      emit(
+        'ready',
+        { ownerStart, replayedInputs: startupInputs.length },
+        ready,
+      );
+    }
     child.send({ command: 'read' });
-    const { count } = await receive('result');
-    strictEqual(count, '1');
-    result = { count };
+    const response = await receive('result');
+    strictEqual(response.count, firstSeed ? '0' : '1');
+    result = { count: response.count, ownerStart: response.ownerStart };
   }
   if (action === 'effect-read' || action === 'effect-control') {
     emit('ready');
@@ -258,4 +320,5 @@ await run().finally(async () => {
   }
   await exited.catch(() => {});
   if (observationPath !== undefined) rmSync(observationPath);
+  if (sqliteProbeDir !== undefined) rmSync(sqliteProbeDir, { recursive: true });
 });

@@ -4,15 +4,17 @@ from copy import deepcopy
 import hashlib
 import unittest
 
-from power_oracle import verify_checkpoint, verify_effects
+from power_oracle import verify_checkpoint, verify_effects, verify_initial_checkpoint
 
 
 NAMES = ["sync", "job", "nested"]
 PREDECESSOR, SUCCESSOR, CLOSED = "1" * 32, "2" * 32, "3" * 32
+STABLE_REF = hashlib.sha256(PREDECESSOR.encode()).hexdigest()
+HEAPS = "/state/daemon/heaps"
 
 
-def position(token=PREDECESSOR, cut=4, outbound=9, delivery=7):
-    return {"ref": "heap.sqlite", "token": token, "cut": cut,
+def position(token=PREDECESSOR, cut=4, outbound=9, delivery=7, ref=STABLE_REF):
+    return {"ref": ref, "token": token, "cut": cut,
             "outboundBase": outbound, "hubDelivery": str(delivery)}
 
 
@@ -55,13 +57,15 @@ def checkpoint_records(phase):
         selected = state(checkpoint, 4, 5, 10)
         resolved = action(before=cut, cut={**selected, "phase": "checkpoint-recovery"})
     done = state(position(CLOSED, 6, 12, 9), 6, 6)
+    replay = 5 - selected["meta"]["snapshot"]["cut"]
     return (
         phase,
         action(done=baseline),
         action(before=baseline, cut={**cut, "phase": phase}),
         resolved,
-        action(before=selected, ready=selected, done={**done, "count": "1"}),
-        action(before=done, ready=done, done={**done, "count": "1"}),
+        action(before=selected, ready={**selected, "replayedInputs": replay},
+               done={**done, "count": "1"}),
+        action(before=done, ready={**done, "replayedInputs": 0}, done={**done, "count": "1"}),
     )
 
 
@@ -72,6 +76,69 @@ def rename_undo_records():
     records[4]["before"] = {**before, "event": "before"}
     records[4]["ready"].update(journalBase=5, journal=digest("owner-5-5"))
     return records
+
+
+def sqlite_records(phase):
+    def op(role, name, offset=0, length=0, commit=False, **fields):
+        return {"role": role, "op": name, "offset": offset, "length": length,
+                "commit": commit, "armed": True, "rc": 0, **fields}
+
+    fold = phase == "first-fold"
+    rows = [op("wal", "write", 32, 24, True), op("wal", "write", 56, 4096)]
+    if phase != "wal-before-sync":
+        rows.append(op("wal", "sync", commit=True, flags=2))
+    if fold:
+        rows.extend([op("wal", "sync", flags=2), op("main", "fold-start"),
+                     op("main", "write", 0, 4096)])
+    rows.append(op("main" if fold else "wal", "cut", 0 if fold else 32,
+                   4096 if fold else 4120, not fold, boundary=phase,
+                   pid=42, frameOffset=32, pageSize=4096, databasePages=7, syncFlags=2))
+    return rows
+
+
+def wal_records(phase, selected="successor"):
+    records = checkpoint_records(phase)
+    records[2]["cut"].update(
+        checkpointRequest={"heap": f"{HEAPS}/snapshots/{STABLE_REF}.sqlite",
+                           "token": SUCCESSOR, "close": False},
+        sqliteTrace=sqlite_records(phase), increments=[4],
+    )
+    if selected == "predecessor":
+        for record in (records[3]["cut"], records[4]["before"], records[4]["ready"]):
+            record["meta"] = meta(position())
+        records[4]["ready"]["replayedInputs"] = 1
+    records[3]["cut"]["ownerStart"] = {
+        "token": PREDECESSOR if selected == "predecessor" else SUCCESSOR, "ref": STABLE_REF,
+    }
+    return records
+
+
+def initial_records(phase, survived=False):
+    owner_meta = {"debugLabel": "owner"}
+    baseline = state(position(), 0, 4, 9, meta=owner_meta, increments=[], heapRefs=[])
+    cut = state(position(), 0, 5, 10, meta=owner_meta, increments=[4], heapRefs=[])
+    heap = f"{HEAPS}/incarnations/vat-owner-fixture/heap.sqlite"
+    details = {"phase": phase,
+               "checkpointRequest": {"heap": heap, "token": SUCCESSOR, "close": True}}
+    if phase == "first-fold":
+        details["sqliteTrace"] = sqlite_records(phase)
+    else:
+        orphan = digest(SUCCESSOR)
+        details["rename"] = {"source": heap, "destination": f"{HEAPS}/snapshots/{orphan}.sqlite"}
+        details["heapRefs"] = [orphan]
+        if survived:
+            cut["heapRefs"] = [orphan]
+    ref = digest(CLOSED)
+    done = state(position(CLOSED, 6, 12, 9, ref), 6, 6, count="1",
+                 ownerStart={"ref": None, "token": PREDECESSOR}, heapRefs=[ref])
+    repeat_done = {**done, "ownerStart": {"ref": ref, "token": CLOSED}}
+    return (
+        phase,
+        action(done={**baseline, "count": "0"}),
+        action(before=baseline, cut={**cut, **details}),
+        action(before=cut, ready={**cut, "replayedInputs": cut["journalEnd"]}, done=done),
+        action(before=done, ready={**done, "replayedInputs": 0}, done=repeat_done),
+    )
 
 
 def effects_records(survives=True):
@@ -208,6 +275,180 @@ class CheckpointOracleTest(unittest.TestCase):
         records[5]["done"]["count"] = "2"
         with self.assertRaisesRegex(ValueError, "ordinary restart count"):
             verify_checkpoint(*records)
+
+    def test_recovery_replays_exactly_the_suffix_and_ordinary_startup_replays_nothing(self):
+        records = checkpoint_records("checkpoint-intent")
+        self.assertEqual(verify_checkpoint(*records)["replayed_inputs"], [1, 0])
+        for stage, replay in ((4, 0), (4, "1"), (5, 1), (5, False)):
+            with self.subTest(stage=stage, replay=replay):
+                records = checkpoint_records("checkpoint-intent")
+                records[stage]["ready"]["replayedInputs"] = replay
+                with self.assertRaisesRegex(ValueError, "expected .* replayed inputs"):
+                    verify_checkpoint(*records)
+
+
+class SqliteCutOracleTest(unittest.TestCase):
+    def test_native_wal_sync_choices(self):
+        for phase, selected in (("wal-before-sync", "predecessor"),
+                                ("wal-before-sync", "successor"),
+                                ("wal-after-sync", "successor")):
+            with self.subTest(phase=phase, selected=selected):
+                result = verify_checkpoint(*wal_records(phase, selected))
+                self.assertEqual(result["selected"], selected)
+                self.assertEqual(result["sqlite_trace"][-1]["boundary"], phase)
+
+    def test_after_native_sync_cannot_select_predecessor(self):
+        records = wal_records("wal-after-sync", "predecessor")
+        with self.assertRaisesRegex(ValueError, "wrong published checkpoint"):
+            verify_checkpoint(*records)
+
+    def test_wal_cut_must_target_the_pending_heap_and_token(self):
+        for field, value in (("token", PREDECESSOR), ("heap", "/unrelated.sqlite"), ("close", True)):
+            with self.subTest(field=field):
+                records = wal_records("wal-before-sync")
+                records[2]["cut"]["checkpointRequest"][field] = value
+                with self.assertRaisesRegex(ValueError, "checkpoint request"):
+                    verify_checkpoint(*records)
+
+    def test_wal_cut_requires_complete_commit_payload(self):
+        records = wal_records("wal-after-sync")
+        records[2]["cut"]["sqliteTrace"][1]["length"] = 4095
+        with self.assertRaisesRegex(ValueError, "missing complete commit frame payload"):
+            verify_checkpoint(*records)
+
+    def test_unrelated_sync_cannot_split_the_selected_payload(self):
+        records = wal_records("wal-after-sync")
+        trace = records[2]["cut"]["sqliteTrace"]
+        trace.insert(1, {**trace[2], "commit": False})
+        with self.assertRaisesRegex(ValueError, "missing complete commit frame payload"):
+            verify_checkpoint(*records)
+
+    def test_wal_payload_cannot_have_a_gap_overlap_or_oversized_write(self):
+        for offset, length in ((57, 4095), (55, 4097), (56, 4097)):
+            with self.subTest(offset=offset, length=length):
+                records = wal_records("wal-after-sync")
+                records[2]["cut"]["sqliteTrace"][1].update(offset=offset, length=length)
+                with self.assertRaisesRegex(ValueError, "noncontiguous or oversized commit frame"):
+                    verify_checkpoint(*records)
+
+    def test_sync_can_follow_the_partial_payload_of_a_padding_frame(self):
+        records = wal_records("wal-after-sync")
+        trace = records[2]["cut"]["sqliteTrace"]
+        trace[2:2] = [{**trace[0], "offset": 4152},
+                      {**trace[1], "offset": 4176, "length": 1024}]
+        self.assertEqual(verify_checkpoint(*records)["selected"], "successor")
+
+    def test_later_wal_write_cannot_overlap_the_selected_frame(self):
+        for phase in ("wal-before-sync", "wal-after-sync", "first-fold"):
+            for offset in (31, 32, 56, 4151):
+                with self.subTest(phase=phase, offset=offset):
+                    if phase == "first-fold":
+                        records = initial_records(phase)
+                        verify = verify_initial_checkpoint
+                    else:
+                        records = wal_records(phase)
+                        verify = verify_checkpoint
+                    trace = records[2]["cut"]["sqliteTrace"]
+                    trace.insert(2, {**trace[0], "offset": offset, "commit": False})
+                    with self.assertRaisesRegex(ValueError, "overlaps the selected commit frame"):
+                        verify(*records)
+
+    def test_sync_must_match_requested_side(self):
+        for phase, other in (("wal-before-sync", "wal-after-sync"),
+                             ("wal-after-sync", "wal-before-sync")):
+            with self.subTest(phase=phase):
+                records = wal_records(phase)
+                trace = sqlite_records(other)
+                trace[-1]["boundary"] = phase
+                records[2]["cut"]["sqliteTrace"] = trace
+                with self.assertRaisesRegex(ValueError, "pre-sync cut|missing native commit sync"):
+                    verify_checkpoint(*records)
+
+    def test_wal_resolution_must_match_observed_native_token(self):
+        records = wal_records("wal-before-sync")
+        records[3]["cut"]["ownerStart"]["token"] = PREDECESSOR
+        with self.assertRaisesRegex(ValueError, "wrong owner startup token"):
+            verify_checkpoint(*records)
+
+    def test_wal_successor_must_cover_the_increment(self):
+        records = wal_records("wal-before-sync")
+        records[2]["cut"]["increments"] = [5]
+        with self.assertRaisesRegex(ValueError, "increment outside the checkpoint input range"):
+            verify_checkpoint(*records)
+
+
+class InitialCheckpointOracleTest(unittest.TestCase):
+    def test_first_checkpoint_from_journal(self):
+        for phase, survived in (("first-fold", False), ("first-rename", False), ("first-rename", True)):
+            with self.subTest(phase=phase, survived=survived):
+                result = verify_initial_checkpoint(*initial_records(phase, survived))
+                self.assertEqual(result["checkpoint"]["token"], CLOSED)
+                self.assertIsNone(result["recovery_start"]["ref"])
+                self.assertEqual(result.get("orphan_survived", False), survived)
+                self.assertEqual(result["replayed_inputs"], [5, 0])
+
+    def test_first_recovery_must_replay_the_complete_journal(self):
+        records = initial_records("first-fold")
+        records[3]["ready"]["replayedInputs"] = 4
+        with self.assertRaisesRegex(ValueError, "recovery: expected 5 replayed inputs"):
+            verify_initial_checkpoint(*records)
+
+    def test_first_fold_requires_fold_sync_and_only_one_main_write(self):
+        for operation in ("sync", "extra write"):
+            with self.subTest(operation=operation):
+                records = initial_records("first-fold")
+                trace = records[2]["cut"]["sqliteTrace"]
+                if operation == "sync":
+                    del trace[3]
+                else:
+                    trace.insert(-1, deepcopy(trace[-2]))
+                with self.assertRaisesRegex(ValueError, "fold WAL sync|first main page write"):
+                    verify_initial_checkpoint(*records)
+
+    def test_first_checkpoint_requires_full_journal_and_no_intent_or_publication(self):
+        for field in ("snapshot", "pendingSnapshot", "journalBase"):
+            with self.subTest(field=field):
+                records = initial_records("first-fold")
+                if field == "journalBase":
+                    records[2]["cut"][field] = 1
+                else:
+                    records[2]["cut"]["meta"][field] = position()
+                with self.assertRaisesRegex(ValueError, "unexpected checkpoint|lacks the full journal"):
+                    verify_initial_checkpoint(*records)
+
+    def test_first_remount_must_preserve_journal_and_watermark(self):
+        for field, value in (("journal", digest("changed bytes")), ("watermark", "9")):
+            with self.subTest(field=field):
+                records = initial_records("first-fold")
+                records[3]["before"][field] = value
+                with self.assertRaisesRegex(ValueError, "first checkpoint remount: owner .* changed"):
+                    verify_initial_checkpoint(*records)
+
+    def test_first_recovery_requires_one_increment_and_new_heap(self):
+        records = initial_records("first-rename", True)
+        records[2]["cut"]["increments"].append(5)
+        with self.assertRaisesRegex(ValueError, "exactly one journal increment"):
+            verify_initial_checkpoint(*records)
+        records = initial_records("first-rename", True)
+        records[3]["done"]["ownerStart"]["ref"] = digest(SUCCESSOR)
+        with self.assertRaisesRegex(ValueError, "wrong owner startup reference"):
+            verify_initial_checkpoint(*records)
+
+    def test_first_recovery_cannot_publish_orphan_reference(self):
+        records = initial_records("first-rename", True)
+        orphan = digest(SUCCESSOR)
+        for record in (records[3]["done"], *records[4].values()):
+            record["meta"]["snapshot"]["ref"] = orphan
+            record["heapRefs"] = [orphan]
+        records[4]["done"]["ownerStart"]["ref"] = orphan
+        with self.assertRaisesRegex(ValueError, "reused an unpublished heap"):
+            verify_initial_checkpoint(*records)
+
+    def test_first_recovery_must_resume_published_heap_on_repeat(self):
+        records = initial_records("first-fold")
+        records[4]["done"]["ownerStart"]["ref"] = None
+        with self.assertRaisesRegex(ValueError, "ordinary restart: wrong owner startup reference"):
+            verify_initial_checkpoint(*records)
 
 
 class EffectOracleTest(unittest.TestCase):

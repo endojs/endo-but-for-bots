@@ -18,7 +18,7 @@ import sys
 from tempfile import TemporaryDirectory
 import time
 
-from power_oracle import verify_checkpoint, verify_effects
+from power_oracle import verify_checkpoint, verify_effects, verify_initial_checkpoint
 
 
 HERE = Path(__file__).resolve().parent
@@ -26,6 +26,8 @@ ROOT = HERE.parents[3]
 TEST = Path("packages/thixotrope/test/ironhorse")
 QEMU = "qemu-system-aarch64"
 CUTS = ("checkpoint-intent", "checkpoint-commit", "promotion-rename", "snapshot")
+WAL_CUTS = ("wal-before-sync", "wal-after-sync")
+FIRST_CUTS = {"ordinary": "first-rename", "sqlite": "first-fold"}
 APPEND = "failed-destination-append"
 
 
@@ -118,7 +120,8 @@ def serial_lines(process, timeout):
 
 
 def boot(args, system, disk, action, report):
-    cut = action in (*CUTS, "checkpoint-recovery", APPEND, "effect-recovery-sync")
+    cut = action in (*CUTS, *WAL_CUTS, *FIRST_CUTS.values(),
+                     "checkpoint-recovery", APPEND, "effect-recovery-sync")
     params = f"console=ttyAMA0 loglevel=2 root=/dev/vdb rootfstype=ext4 ro init=/init panic=1 -- {action}"
     command = [
         QEMU, "-machine", f"virt,accel={args.accel},gic-version=3",
@@ -170,7 +173,7 @@ def boot(args, system, disk, action, report):
     if not stack or "/dev/vda /state ext4 rw" not in stack or report.setdefault("stack", stack) != stack:
         raise ValueError(f"unexpected test device or guest configuration: {stack}")
     expected = ["before", "cut"] if cut else ["before", "ready", "done"]
-    if action in ("seed", "effect-seed"):
+    if action in ("seed", "effect-seed", "first-seed"):
         expected = ["done"]
     if list(records) != expected:
         raise ValueError(f"{action}: expected {expected}, got {list(records)}")
@@ -187,6 +190,7 @@ def run(args, scratch):
     system = system_image(args, scratch)
     app = scratch / "root/app"
     report = {
+        "suite": args.suite,
         "machine": "virt / virtio-blk-pci / cache=writeback / guest flushes enabled",
         "host": platform.platform(),
         "qemu": subprocess.check_output([QEMU, "--version"], text=True).splitlines()[0],
@@ -207,20 +211,36 @@ def run(args, scratch):
     def start(action):
         return boot(args, system, disk, action, report)
 
+    # The first checkpoint never has a published predecessor. Restart from
+    # the complete input journal even if a closed, renamed file survived.
+    initial = FIRST_CUTS[args.suite]
+    disk = scratch / f"{initial}.raw"
+    image(disk, 512)
+    seed = start("first-seed")
+    interrupted = start(initial)
+    recovered = start("read")
+    repeated = start("read")
+    report["checks"][initial] = verify_initial_checkpoint(
+        initial, seed, interrupted, recovered, repeated)
+
     disk = scratch / "counter.raw"
     image(disk, 512)
     seed = start("seed")
     original = disk
-    for phase in CUTS:
+    phases = WAL_CUTS if args.suite == "sqlite" else CUTS
+    for phase in phases:
         disk = scratch / f"{phase}.raw"
         shutil.copyfile(original, disk)
         interrupted = start(phase)
         resolved = (start("checkpoint-recovery")
-                    if phase in ("checkpoint-intent", "checkpoint-commit") else None)
+                    if phase in ("checkpoint-intent", "checkpoint-commit", *WAL_CUTS) else None)
         recovered = start("read")
         repeated = start("read")
         report["checks"][phase] = verify_checkpoint(
             phase, seed, interrupted, resolved, recovered, repeated)
+
+    if args.suite == "sqlite":
+        return report
 
     disk = scratch / "effects.raw"
     image(disk, 512)
@@ -244,6 +264,8 @@ def main():
     parser.add_argument("--kernel", type=Path, required=True)
     parser.add_argument("--rootfs", type=Path, required=True)
     parser.add_argument("--worker", type=Path, required=True)
+    parser.add_argument("--suite", choices=FIRST_CUTS, default="ordinary",
+                        help="use sqlite only with the separate VFS probe executable")
     parser.add_argument("--accel", choices=("hvf", "kvm", "tcg"), required=True)
     parser.add_argument("--timeout", type=int, default=180, help="seconds per guest")
     args = parser.parse_args()

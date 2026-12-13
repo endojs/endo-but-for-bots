@@ -121,5 +121,8 @@ delivery and budget outcomes across the two readers and to trigger a missing ext
 during execution.
 Run the [virtual interruption test](virtual-power.md) separately to discard the
 guest kernel's page cache and remount the same disk.
+The ordinary suite covers initial rename, promotion and destination journal recovery.
+The separate probe suite interrupts SQLite on both sides of WAL sync and after
+the first main page write in a fold.
 The [remaining checks](../../spec/holes/worker-recovery-power-loss.md) include
-interruptions inside SQLite and physical power loss.
+interruption inside the kernel flush and physical power loss.
