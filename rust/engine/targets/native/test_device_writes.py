@@ -2,7 +2,7 @@
 
 import unittest
 
-from device_writes import verify_device_writes
+from device_writes import verify_device_writes, write_regressions
 
 
 def observations(*, legacy_sectors=64, incremental_sectors=8):
@@ -66,6 +66,7 @@ class DeviceWritesTest(unittest.TestCase):
     def test_reports_raw_deltas_without_subtracting_controls(self):
         result = verify_device_writes(observations())
         self.assertEqual(len(result), 24)
+        self.assertEqual(write_regressions(result), [])
         self.assertEqual(case(result, "scalar"), {
             "payloadMiB": 100, "mode": "incremental", "workload": "scalar",
             "bytesWritten": 5 * 8 * 512, "writesCompleted": 5,
@@ -144,14 +145,25 @@ class DeviceWritesTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "100 MiB incremental idle .*regressed"):
             verify_device_writes(rows)
 
-    def test_rejects_inconsistent_write_sectors_and_requests(self):
-        for counter in ("writes", "sectors"):
-            with self.subTest(counter=counter):
-                rows = observations()
-                sample = case(rows, "sparse")["samples"][0]
-                sample[f"{counter}After"] = sample[f"{counter}Before"]
-                with self.assertRaisesRegex(ValueError, "inconsistent write sectors"):
-                    verify_device_writes(rows)
+    def test_write_sectors_need_completed_requests(self):
+        rows = observations()
+        sample = case(rows, "sparse")["samples"][0]
+        sample["writesAfter"] = sample["writesBefore"]
+        with self.assertRaisesRegex(ValueError, "inconsistent write sectors"):
+            verify_device_writes(rows)
+
+    def test_flush_only_write_is_possible_but_cannot_publish_dirty_data(self):
+        rows = observations()
+        sample = case(rows, "control")["samples"][0]
+        sample["writesAfter"] += 1
+        result = case(verify_device_writes(rows), "control")
+        self.assertEqual(result["bytesWritten"], 0)
+        self.assertEqual(result["writesCompleted"], 1)
+        self.assertEqual(result["flushesCompleted"], 1)
+        sample = case(rows, "scalar")["samples"][0]
+        sample["sectorsAfter"] = sample["sectorsBefore"]
+        with self.assertRaisesRegex(ValueError, "dirty checkpoint recorded no block writes"):
+            verify_device_writes(rows)
 
     def test_requires_25_seconds_of_quiet_observation(self):
         for workload in ("idle", "resident"):
@@ -176,8 +188,9 @@ class DeviceWritesTest(unittest.TestCase):
         for sectors in (64, 128):
             with self.subTest(sectors=sectors):
                 rows = observations(incremental_sectors=sectors)
-                with self.assertRaisesRegex(ValueError, "expected less than legacy"):
-                    verify_device_writes(rows)
+                totals = verify_device_writes(rows)
+                self.assertEqual(len(totals), 24)
+                self.assertEqual(len(write_regressions(totals)), 6)
 
 
 if __name__ == "__main__":
