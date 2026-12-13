@@ -43,3 +43,36 @@ Count file copies and whole-file hash calls on the new path including wake.
 Runtime pinning must prevent a rebuilt worker from silently adopting incompatible state.
 The legacy pinned worker keeps its original immutable snapshot protocol.
 These checks cover checkpoint recovery, not a new distributed messaging protocol.
+
+## Reproducing the checkpoint measurement
+
+From the repository root after installing the workspace dependencies, run
+
+```sh
+cargo build --locked --release -p thixotrope-ironhorse-worker
+node packages/thixotrope/scripts/measure-ironhorse-checkpoints.mjs
+```
+
+Each case keeps a Uint8Array alive while incrementing a counter.
+The script checks the counter and both ends of the array, including after the last wake.
+It uses the same release binary for both protocols, hiding incremental support from
+the supervisor for the legacy control.
+The five timed cycles exclude bootstrap, first publication and message delivery.
+
+These are medians in milliseconds from one local arm64 macOS run with Node 22.23.4
+while other native tests were active.
+
+| Retained payload | Legacy sleep | Incremental sleep | Legacy wake | Incremental wake |
+| --- | ---: | ---: | ---: | ---: |
+| 1 MiB | 95.40 | 86.87 | 29.24 | 14.22 |
+| 16 MiB | 215.99 | 64.20 | 81.08 | 22.74 |
+| 100 MiB | 735.68 | 64.21 | 437.62 | 60.48 |
+
+Timings varied with load.
+A second set of five cycles at 100 MiB gave medians of 370.61 and 58.35 ms for sleep
+and 301.85 and 47.16 ms for wake, in the same column order.
+The operation counts were stable for every payload.
+The legacy path made ten heap copies, ten whole-file hashes and ten worker starts.
+The incremental path made zero heap copies, zero whole-file hashes and five worker starts.
+These count host calls and exclude SQLite's own page traffic.
+Wake still restores the VM eagerly, so this experiment does not establish lazy object loading.
