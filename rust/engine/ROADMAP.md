@@ -15,6 +15,12 @@ callers and tests across both projects, then verify the change against that requ
 Start with the [recovery path](spec/README.md#trace-the-crash-recovery-path).
 Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
 
+- [x] Start [impact analysis from a changed document](spec/README.md#start-from-a-changed-document).
+  Follow all ten vector registries to their requirements and mapped code and tests.
+  Check their declarations and the links from requirements with `specgraph doctor`.
+  Trace the durable intent write and the adapter request with `IH-RECOVERY-CUT-1`.
+  The worker check now exercises startup rediscovery of a journal suffix under all
+  three SES configurations.
 - [x] Trace the Rust worker, both boot bundles, the Thixotrope journal, hub, SQLite heap
   and recovery tests from the [recovery requirements](spec/nodes/worker-checkpoint-recovery.md).
   Check the source and test anchors in CI and run the real worker and transport.

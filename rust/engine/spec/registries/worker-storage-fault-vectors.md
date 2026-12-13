@@ -1,3 +1,13 @@
+---
+affects:
+  - IH-RECOVERY-COPY-1
+  - IH-RECOVERY-CUT-1
+  - IH-RECOVERY-HEAP-1
+  - IH-RECOVERY-REPLAY-1
+  - IH-RECOVERY-RESYNC-1
+  - IH-RECOVERY-STORAGE-1
+---
+
 # Storage faults during worker checkpoint recovery
 
 These vectors exercise [IH-RECOVERY-STORAGE-1, IH-RECOVERY-RESYNC-1, IH-RECOVERY-HEAP-1,

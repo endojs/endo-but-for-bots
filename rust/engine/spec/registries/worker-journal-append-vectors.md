@@ -1,3 +1,9 @@
+---
+affects:
+  - IH-RECOVERY-EFFECT-1
+  - IH-RECOVERY-INPUT-1
+---
+
 # Recover a worker input after an uncertain journal append
 
 [IH-RECOVERY-INPUT-1 and IH-RECOVERY-EFFECT-1](../nodes/worker-checkpoint-recovery.md)
@@ -47,3 +53,13 @@ Never discard an acknowledged prefix or join a new line to an unterminated recor
 These cases concern the single writer and the hub's stable destination sequence.
 They confer no duplicate detection on unnumbered calls.
 Physical power interruption remains a [separate check](../holes/worker-recovery-power-loss.md).
+
+## Startup with outstanding input
+
+For IH-RECOVERY-INPUT-1, restart without delivering another message.
+Seed one healthy worker with a journal suffix and another whose checkpoint
+already covers its last input.
+The daemon must resume the former and leave the latter asleep, even when
+another worker fails during startup.
+Run the [daemon recovery test](../../../../packages/thixotrope/test/daemon-journal-recovery.test.js)
+in each of the three transport test configurations.

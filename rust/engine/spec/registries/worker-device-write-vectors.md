@@ -1,3 +1,15 @@
+---
+affects:
+  - IH-RECOVERY-ARRAYS-1
+  - IH-RECOVERY-EDGES-1
+  - IH-RECOVERY-HEAP-1
+  - IH-RECOVERY-IDLE-1
+  - IH-RECOVERY-INVENTORY-1
+  - IH-RECOVERY-OPEN-1
+  - IH-RECOVERY-RESERVE-1
+  - IH-RECOVERY-STORAGE-1
+---
+
 # Measuring writes on the worker state volume
 
 [IH-RECOVERY-HEAP-1](../nodes/worker-checkpoint-recovery.md) governs the

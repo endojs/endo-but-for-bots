@@ -1,3 +1,12 @@
+---
+affects:
+  - IH-NATIVE-CHECKPOINT-1
+  - IH-NATIVE-INPUT-1
+  - IH-NATIVE-OUTCOME-1
+  - IH-NATIVE-OUTPUT-1
+  - IH-NATIVE-ROLLBACK-1
+---
+
 # Native IronHorse primitive vectors
 
 Record the binary, platform, feature profile, boot and meter identity, and configured fuel,

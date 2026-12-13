@@ -1,3 +1,9 @@
+---
+affects:
+  - IH-RECOVERY-INTENT-1
+  - IH-RECOVERY-REPLAY-1
+---
+
 # Selecting the recovery record in Thixotrope
 
 [IH-RECOVERY-REPLAY-1 and IH-RECOVERY-INTENT-1](../nodes/worker-checkpoint-recovery.md)

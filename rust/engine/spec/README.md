@@ -46,6 +46,36 @@ Other production paths are relative to the repository root.
 An unresolved bundle location means the expected text could not be located uniquely.
 Build the bundles and check the mapping with `worker-check`.
 
+## Start from a changed document
+
+Pass a graph document path to `impact` to review its requirements, checks and callers.
+Use a path relative to the working directory or the engine root, or an absolute path.
+A node, constraint, decision, upstream record or hole has the same impact as its ID.
+A vector registry names the individual requirements it exercises in its `affects` list.
+Review the whole list when changing shared examples.
+A path and an ID may appear in the same query.
+Keep the original inputs visible and count each affected requirement once.
+Unrecognized paths must fail, even when other inputs are valid.
+
+```sh
+rust/engine/spec/specgraph trace rust/engine/spec/registries/worker-status-write-vectors.md
+rust/engine/spec/specgraph impact rust/engine/spec/registries/worker-status-write-vectors.md
+rust/engine/spec/specgraph impact spec/registries/worker-recovery-vectors.md --json
+```
+
+Each Markdown file directly under `spec/registries/` starts with an `affects:`
+block list, with one requirement ID per line.
+`trace` of that file shows the declaring lines and the linked requirements.
+Append `:LINE` to trace one declaration.
+The examples below the list share the whole file's requirements.
+`doctor` rejects missing, malformed, empty or duplicate entries, unknown IDs
+and explicit IronHorse requirement references omitted from the list.
+A node's relative link to a registry must resolve.
+If a requirement links to a registry, include that requirement in the registry's list.
+Update this list alongside the examples.
+Continue to use the graph's requirement definitions and production mappings
+for the actual impact calculation.
+
 The native target uses the [retained-code decision](decisions/retained-code-qualification.md).
 Graph status reports missing generated units for the engine code retained in its existing crates.
 An explicit `check` for such a unit reports its absent generation and exits unsuccessfully.
@@ -137,6 +167,7 @@ Use these requirement IDs with `trace` in execution order.
 | IH-RECOVERY-EFFECT-1 | The worker drains jobs and the hub commits ordered effects. |
 | IH-RECOVERY-ARRAYS-1 | Trace the outbound queue through array storage and resumed delivery. |
 | IH-RECOVERY-RESERVE-1 | Check the SQLite array record layout, rollback and old writer compatibility. |
+| IH-RECOVERY-INVENTORY-1 | Follow workspace initialization through compilation and first sleep. |
 | IH-RECOVERY-CUT-1 | The transport saves the proposed journal position and sequence numbers. |
 | IH-RECOVERY-OPEN-1 | Follow exclusive SQLite open, writer exclusion and WAL recovery. |
 | IH-RECOVERY-EDGES-1 | Check when the store may reuse a dirty page’s reverse references. |
@@ -151,6 +182,22 @@ Use these requirement IDs with `trace` in execution order.
 | IH-RECOVERY-FAULT-1 | Preserve replay after a deferred storage failure during delivery. |
 | IH-RECOVERY-INTENT-1 | Reject a mismatched reference or invalid successor before replay. |
 | IH-RECOVERY-REPLAY-1 | The token selects the record and the transport replays its suffix. |
+
+For a change to checkpoint ordering, inspect the complete path in one query.
+
+```sh
+rust/engine/spec/specgraph impact IH-RECOVERY-CUT-1 IH-POLICY-REQUEST-1 \
+  IH-RECOVERY-HEAP-1 IH-RECOVERY-FOLD-1 spec/registries/worker-recovery-vectors.md
+```
+
+In [the transport](../../../packages/thixotrope/src/core/durable-worker-transport.js),
+`checkpointInternal` writes the intent before the
+[adapter](../../../packages/thixotrope/src/ironhorse/ironhorse-engine.js)
+sends the reserved token to the [worker](../../../rust/thixotrope-ironhorse-worker/src/main.rs).
+After a matching reply, `publishSnapshot` saves the watermarks before journal pruning.
+After an interruption, `recoverSnapshot` chooses the record by the recovered token.
+Review the [restart cases](../../../packages/thixotrope/test/incremental-checkpoint-transport.test.js)
+with the [SQLite WAL cases](../../../rust/thixotrope-ironhorse-worker/tests/checkpoint.rs).
 
 The hub may publish a batch before the next heap checkpoint.
 The [effect replay check](holes/worker-effect-replay.md) compares the original and
