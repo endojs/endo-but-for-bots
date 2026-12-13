@@ -1,0 +1,256 @@
+"""Interrupt an offline Linux guest and verify recovery on its original ext4 disk.
+
+See virtual-power.md for the rootfs, kernel and ARM64 release worker prerequisites.
+The host creates every writable image in a private temporary directory.
+"""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import selectors
+import shutil
+import signal
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import time
+
+from power_oracle import verify_checkpoint, verify_effects
+
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[3]
+TEST = Path("packages/thixotrope/test/ironhorse")
+QEMU = "qemu-system-aarch64"
+CUTS = ("checkpoint-intent", "checkpoint-commit", "promotion-rename", "snapshot")
+APPEND = "failed-destination-append"
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def image(path, mib, *, root=None):
+    with path.open("xb") as out:
+        out.truncate(mib * 1024**2)
+    options = ["-d", str(root), "-O", "^has_journal"] if root else []
+    subprocess.run(["mke2fs", "-q", "-t", "ext4", "-E",
+                    "root_owner=0:0,lazy_itable_init=0,lazy_journal_init=0",
+                    *options, str(path)], check=True)
+
+
+def stage_runtime(app):
+    """Copy JS sources and package manifests, never a host node_modules tree."""
+    packages = (
+        "ascii base64 bytes cache-map cbor-frame common env-options errors eventual-send "
+        "far harden hex immutable-arraybuffer init is-well-formed-string lockdown marshal "
+        "memoize nat ocapn pass-style promise-kit ses stream syrup-frame thixotrope utf8"
+    ).split()
+    for name in packages:
+        source = ROOT / "packages" / name
+        target = app / "packages" / name
+        files = [source / "package.json", *source.glob("*.js"), *source.glob("src/**/*.js")]
+        for file in files:
+            out = target / file.relative_to(source)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(file, out)
+        link = app / "node_modules" / json.loads((source / "package.json").read_text())["name"]
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(os.path.relpath(target, link.parent))
+    for name in ("curves", "hashes"):
+        location = Path("node_modules/@noble") / name
+        source = ROOT / "packages/ocapn" / location
+        for file in [source / "package.json", *source.glob("**/*.js")]:
+            out = app / location / file.relative_to(source)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(file, out)
+    (app / TEST).mkdir(parents=True)
+    for name in ("process-daemon.mjs", "observed-daemon.mjs", "observed-hub.mjs",
+                 "effect-replay.js", "virtual-power.mjs"):
+        shutil.copyfile(ROOT / TEST / name, app / TEST / name)
+    bundles = Path("packages/thixotrope/dist-ironhorse")
+    (app / bundles).mkdir()
+    for name in ("boot.js", "worker-peer.js"):
+        shutil.copyfile(ROOT / bundles / name, app / bundles / name)
+
+
+def system_image(args, scratch):
+    root = scratch / "root"
+    shutil.copytree(args.rootfs, root, symlinks=True)
+    for entry in ("init", "app"):
+        if (root / entry).is_symlink():
+            raise ValueError(f"guest {entry} must not be a symlink")
+    (root / "init").unlink(missing_ok=True)
+    shutil.copyfile(HERE / "virtual-power-init.sh", root / "init")
+    (root / "init").chmod(0o755)
+    app = root / "app"
+    if app.exists():
+        app.rmdir()  # insist on an empty mount point
+    app.mkdir()
+    stage_runtime(app)
+    shutil.copyfile(args.worker, app / "worker")
+    (app / "worker").chmod(0o755)
+    out = scratch / "system.raw"
+    image(out, 512, root=root)
+    return out
+
+
+def serial_lines(process, timeout):
+    deadline = time.monotonic() + timeout
+    pending = b""
+    with selectors.DefaultSelector() as poll:
+        poll.register(process.stdout, selectors.EVENT_READ)
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or not poll.select(remaining):
+                raise TimeoutError("guest did not reach its requested boundary")
+            block = os.read(process.stdout.fileno(), 65536)
+            if not block:
+                raise RuntimeError("guest exited before its requested boundary")
+            pending += block
+            *lines, pending = pending.split(b"\n")
+            for line in lines:
+                yield line.rstrip(b"\r").decode("utf8", errors="replace")
+
+
+def boot(args, system, disk, action, report):
+    cut = action in (*CUTS, "checkpoint-recovery", APPEND, "effect-recovery-sync")
+    params = f"console=ttyAMA0 loglevel=2 root=/dev/vdb rootfstype=ext4 ro init=/init panic=1 -- {action}"
+    command = [
+        QEMU, "-machine", f"virt,accel={args.accel},gic-version=3",
+        "-cpu", "max" if args.accel == "tcg" else "host", "-smp", "2", "-m", "1536",
+        "-nodefaults", "-display", "none", "-serial", "stdio", "-monitor", "none",
+        "-nic", "none", "-no-reboot", "-kernel", str(args.kernel), "-append", params,
+        "-drive", f"file={disk},format=raw,if=none,id=state,cache=writeback",
+        "-device", "virtio-blk-pci,drive=state,addr=0x1",
+        "-drive", f"file={system},format=raw,if=none,id=system,readonly=on",
+        "-device", "virtio-blk-pci,drive=system,addr=0x2",
+    ]
+    print(f"boot {action} on {disk.name}", file=sys.stderr, flush=True)
+    records = {}
+    stack = None
+    with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT) as process:
+        try:
+            for line in serial_lines(process, args.timeout):
+                if line.startswith("IH-STACK "):
+                    stack = line.removeprefix("IH-STACK ")
+                elif line.startswith("IH-POWER "):
+                    row = json.loads(line.removeprefix("IH-POWER "))
+                    event = row["event"]
+                    if event in records:
+                        raise ValueError(f"duplicate guest event {event}")
+                    records[event] = row
+                    if event == "cut":
+                        if not cut or row.get("phase") != action:
+                            raise ValueError(f"unexpected cut for {action}")
+                        process.kill()
+                        if process.wait(timeout=10) != -signal.SIGKILL:
+                            raise RuntimeError("guest did not die at the requested cut")
+                        break
+                elif line == "IH-CLOSED":
+                    if cut:
+                        raise RuntimeError(f"unexpected shutdown during {action}")
+                    # PID 1 reports this only after Node exits and umount succeeds.
+                    process.kill()
+                    process.wait(timeout=10)
+                    break
+                else:
+                    print(line, file=sys.stderr)
+                    if line == "IH-ERROR":
+                        raise RuntimeError(f"guest error during {action}")
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=10)
+    if not stack or "/dev/vda /state ext4 rw" not in stack or report.setdefault("stack", stack) != stack:
+        raise ValueError(f"unexpected test device or guest configuration: {stack}")
+    expected = ["before", "cut"] if cut else ["before", "ready", "done"]
+    if action in ("seed", "effect-seed"):
+        expected = ["done"]
+    if list(records) != expected:
+        raise ValueError(f"{action}: expected {expected}, got {list(records)}")
+    report["boots"].append({"action": action, "termination": "SIGKILL" if cut else "unmounted"})
+    return records
+
+
+def run(args, scratch):
+    if "," in str(scratch):
+        raise ValueError("QEMU drive paths require a temporary directory without commas")
+    kernel = scratch / "kernel"
+    shutil.copyfile(args.kernel, kernel)
+    args = argparse.Namespace(**{**vars(args), "kernel": kernel})
+    system = system_image(args, scratch)
+    app = scratch / "root/app"
+    report = {
+        "machine": "virt / virtio-blk-pci / cache=writeback / guest flushes enabled",
+        "host": platform.platform(),
+        "qemu": subprocess.check_output([QEMU, "--version"], text=True).splitlines()[0],
+        "accel": args.accel,
+        "sha256": {name: digest(file) for name, file in (
+            ("kernel", args.kernel), ("system", system), ("worker", app / "worker"),
+            ("controller", HERE / "virtual_power.py"),
+            ("oracle", HERE / "power_oracle.py"),
+            ("init", scratch / "root/init"),
+            ("daemon_fixture", app / TEST / "process-daemon.mjs"),
+            ("driver", app / TEST / "virtual-power.mjs"),
+            ("boot", app / "packages/thixotrope/dist-ironhorse/boot.js"),
+            ("peer", app / "packages/thixotrope/dist-ironhorse/worker-peer.js"),
+        )},
+        "boots": [], "checks": {},
+    }
+
+    def start(action):
+        return boot(args, system, disk, action, report)
+
+    disk = scratch / "counter.raw"
+    image(disk, 512)
+    seed = start("seed")
+    original = disk
+    for phase in CUTS:
+        disk = scratch / f"{phase}.raw"
+        shutil.copyfile(original, disk)
+        interrupted = start(phase)
+        resolved = (start("checkpoint-recovery")
+                    if phase in ("checkpoint-intent", "checkpoint-commit") else None)
+        recovered = start("read")
+        repeated = start("read")
+        report["checks"][phase] = verify_checkpoint(
+            phase, seed, interrupted, resolved, recovered, repeated)
+
+    disk = scratch / "effects.raw"
+    image(disk, 512)
+    seed = start("effect-seed")
+    original = disk
+    disk = scratch / "control.raw"
+    shutil.copyfile(original, disk)
+    control = start("effect-control")
+    disk = original
+    interrupted = start(APPEND)
+    sync = start("effect-recovery-sync")
+    recovered = start("effect-read")
+    repeated = start("effect-read")
+    report["checks"][APPEND] = verify_effects(
+        seed, control, interrupted, recovered, repeated, sync=sync)
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--kernel", type=Path, required=True)
+    parser.add_argument("--rootfs", type=Path, required=True)
+    parser.add_argument("--worker", type=Path, required=True)
+    parser.add_argument("--accel", choices=("hvf", "kvm", "tcg"), required=True)
+    parser.add_argument("--timeout", type=int, default=180, help="seconds per guest")
+    args = parser.parse_args()
+    with TemporaryDirectory(prefix="ih-power-") as directory:
+        report = run(args, Path(directory))
+        print(json.dumps(report, indent=2))
+
+
+if __name__ == "__main__":
+    main()
