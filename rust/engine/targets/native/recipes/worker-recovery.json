@@ -488,7 +488,10 @@
         ],
         "rust/engine/ironhorse-snapshot/src/machine.rs": "fn checkpoint_to_store_core(",
         "rust/engine/ironhorse-snapshot/src/store.rs": "pub fn mint_token(",
-        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "fn commit_verified(",
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": [
+          "fn commit_verified(",
+          ".query_row(\"PRAGMA journal_mode=WAL\","
+        ],
         "packages/thixotrope/src/ironhorse/ironhorse-engine.js": [
           "snapshot: async (prepare, sleeping = false) =>",
           "await rename(heap, destination);"
@@ -553,10 +556,28 @@
         ],
         "rust/engine/targets/native/service_files.py": [
           "def verify_databases(",
-          "def verify_files("
+          "def verify_files(",
+          "def measure_files("
         ],
         "rust/engine/targets/native/test_service_files.py": "class ServiceFilesTest(",
-        "rust/engine/targets/native/evidence/service-files.json": "\"suite\": \"service-files\""
+        "rust/engine/targets/native/evidence/service-files.json": "\"suite\": \"service-files\"",
+        "rust/engine/targets/native/experiments/first-publication.patch": "+            let first_publication = first_checkpoint && close;",
+        "rust/engine/targets/native/experiments/publication-io.c": [
+          "static int publication_write(",
+          "static int publication_sync("
+        ],
+        "rust/engine/targets/native/measure_sparse_checkpoint.py": "def publish_closed(",
+        "rust/engine/targets/native/measure_first_publication.py": [
+          "def compare_probes(",
+          "def trial("
+        ],
+        "rust/engine/targets/native/test_first_publication.py": [
+          "def test_recorded_comparison(",
+          "def test_guest_first_publication("
+        ],
+        "rust/engine/targets/native/evidence/first-publication.json": "\"worker_sha256\":",
+        "rust/engine/targets/native/evidence/publication-wal.json": "\"suite\": \"service-files\"",
+        "rust/engine/targets/native/evidence/publication-rollback.json": "\"suite\": \"service-files\""
       }
     },
     "IH-RECOVERY-CUT-1": {
@@ -684,7 +705,10 @@
           "closing the heap left a WAL sidecar",
           "fn checkpoint("
         ],
-        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "conn.execute_batch(\"PRAGMA synchronous = FULL\")"
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": [
+          "conn.execute_batch(\"PRAGMA synchronous = FULL\")",
+          ".query_row(\"PRAGMA journal_mode=WAL\","
+        ]
       },
       "checks": {
         "rust/thixotrope-ironhorse-worker/tests/checkpoint.rs": "fn complete_wal_recovers_a_partially_folded_changed_heap_page(",
@@ -737,7 +761,27 @@
         "rust/engine/targets/native/flush_witness.py": "def verify_pending(",
         "rust/engine/targets/native/test_flush_gate.py": "class FlushGateTest(",
         "rust/engine/targets/native/test_flush_witness.py": "class FlushEvidenceTest(",
-        "rust/engine/targets/native/evidence/virtual-power-flush.json": "\"suite\": \"flush\""
+        "rust/engine/targets/native/evidence/virtual-power-flush.json": "\"suite\": \"flush\"",
+        "rust/engine/targets/native/experiments/first-publication.patch": "+            let first_publication = first_checkpoint && close;",
+        "rust/engine/targets/native/experiments/publication-io.c": [
+          "static int publication_write(",
+          "static int publication_sync("
+        ],
+        "rust/engine/targets/native/measure_sparse_checkpoint.py": "def publish_closed(",
+        "rust/engine/targets/native/measure_first_publication.py": [
+          "def compare_probes(",
+          "def trial("
+        ],
+        "rust/engine/targets/native/test_first_publication.py": [
+          "def test_recorded_comparison(",
+          "def test_guest_first_publication("
+        ],
+        "rust/engine/targets/native/evidence/first-publication.json": "\"worker_sha256\":",
+        "rust/engine/targets/native/service_files.py": [
+          "def measure_files("
+        ],
+        "rust/engine/targets/native/evidence/publication-wal.json": "\"suite\": \"service-files\"",
+        "rust/engine/targets/native/evidence/publication-rollback.json": "\"suite\": \"service-files\""
       }
     },
     "IH-RECOVERY-FOLD-1": {

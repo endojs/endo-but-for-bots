@@ -46,14 +46,14 @@ STATE = "JSON.stringify([count, bytes[bytes.length - 1], frames])"
 
 
 @contextmanager
-def worker(binary, heap, mode=None):
+def worker(binary, heap, mode=None, *, env=None):
     limits = dict(LIMITS)
     if mode is not None:
         limits["heapMode"] = mode
     command = [binary, heap, "resume-parity", heap.parent / "lease",
                json.dumps(limits), heap.parent / "boot.js"]
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE, text=True) as proc:
+                          stderr=subprocess.PIPE, text=True, env=env) as proc:
         try:
             yield proc
         finally:
