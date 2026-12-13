@@ -163,7 +163,7 @@ test('journal operations and worker checks trace to distinct lines in a shared f
       file: 'packages/thixotrope/src/store/store-fs.js',
       group: 'code',
       names: ['const readJournalFile =', 'const reopenJournal =',
-        'const repairAppend =', 'appendJournal: entry =>'],
+        'const repairAppend =', 'appendJournal: entry =>', 'inspectJournal: () =>'],
     },
     {
       id: heap,
@@ -237,6 +237,24 @@ test('both sides of recovery lead to the surviving-file observations', () => {
     } else {
       ok(!result.stdout.includes('interrupted journal repair:'));
     }
+  }
+});
+
+test('passive service measurements trace to worker activity and back', () => {
+  const id = 'IH-RECOVERY-IDLE-1';
+  const result = run('trace', id);
+  equal(result.status, 0, result.stderr);
+  match(result.stdout, /passive service windows: .*device-writes\.md#passive-comparison-on-the-target-service/);
+  for (const name of ['isPending: () =>', 'pending: entry.transport.isPending() || journal?.pending === true,',
+    'const readIdentity =', 'def classify_workers(', 'class ServiceWindowTest(',
+    'inspectJournal: () =>', 'def compare_series(', 'evidence/service-windows.json']) {
+    ok(result.stdout.includes(name), name);
+  }
+  for (const path of ['packages/thixotrope/scripts/sample-ironhorse-service.mjs',
+    'rust/engine/targets/native/service_window.py']) {
+    const reverse = run('trace', path);
+    equal(reverse.status, 0, reverse.stderr);
+    ok(reverse.stdout.includes(id));
   }
 });
 

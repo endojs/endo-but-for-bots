@@ -288,9 +288,12 @@ service's I/O accounting in sequence.
 It did not record a device identifier, a daemon generation or a writeback barrier.
 The counts cannot attribute the 41,041,920 bytes to snapshots or exclude earlier
 work reaching disk later.
-Among the first ten observations through 08:06 UTC, no adjacent pair on the
+Among the first thirteen observations through 09:36 UTC, no adjacent pair on the
 same revision had zero starts, deliveries and snapshots.
 One pair spans a revision change and counter resets.
+The final three intervals on revision `3e4e3c07a1` each span about 30 minutes.
+The sampled counter rose by 13,051,019,264, 11,417,235,456 and 22,997,835,776 bytes.
+Each interval included over 11,000 deliveries and at least 130 snapshots.
 There is no measured steady idle write rate in those samples.
 
 ### Passive comparison on the target service
@@ -323,6 +326,94 @@ Separate engine start from replay and measure sleep through close, including
 sleeps that make no checkpoint.
 Use existing file sizes outside the sample window without opening sleeping workers.
 This comparison remains open on the target service.
+
+From this checkout, use the [Linux sampler](../../../../packages/thixotrope/scripts/sample-ironhorse-service.mjs)
+on the machine running the supervisor.
+Supply its actual state directory, main PID, file containing the active deployment
+revision and the requested duration in milliseconds.
+Run outside the service cgroup as a user with access to its control socket and
+process information.
+Keep the sample and diagnostics off the measured volume.
+
+```sh
+node packages/thixotrope/scripts/sample-ironhorse-service.mjs \
+  "$state" "$supervisor_pid" "$revision_file" 20000 > "$sample"
+python3 -B rust/engine/targets/native/service_window.py < "$sample"
+```
+
+The sampler checks the socket listener against the service process tree and reads
+the whole cgroup v2 `io.stat` device list.
+It takes cached status before and after the accounting window.
+The [comparison](service_window.py) keeps per-device service bytes separate from
+the state volume's count of written sectors multiplied by 512.
+Device layers can overlap.
+Never sum these counters.
+Use the saved decimal strings to preserve kernel counter precision.
+
+A `quiet` classification means that no worker activity was observed.
+The checker requires stable worker IDs, no pending operations at either endpoint,
+consistent aggregate and worker counts, and unchanged journal lengths and awake state.
+An older daemon lacking the detailed counters or pending flag yields `aggregate-only`.
+A `sleep-snapshot` classification counts final snapshot attempts separately from
+`clean-sleep`, which counts sleeps without snapshot attempts.
+Neither result establishes publication success.
+The sampler cannot rule out delayed writeback, other processes or unrelated service
+activity and does not identify files by size changes.
+
+The filesystem store reports the acknowledged journal length without invoking
+its pending repair.
+An uncertain append or trim makes the worker pending until normal journal use
+finishes recovery.
+Status still reads worker metadata.
+Record filesystem access-time settings and control traffic when interpreting
+activity around the sample boundaries.
+
+### Observing automatic sleep on Linux
+
+The [supervisor sleep comparison](../../spec/registries/worker-device-write-vectors.md#supervisor-sleep-comparison)
+uses the [ARM64 guest setup](virtual-power.md#prepare-the-guest-files) and the
+ordinary release worker.
+This guest needs cgroup v2 with the I/O controller enabled.
+Run from the repository root with workspace dependencies and both boot bundles built.
+
+```sh
+PATH="$(brew --prefix e2fsprogs)/sbin:$PATH" \
+  python3 -B rust/engine/targets/native/virtual_power.py --suite service --accel hvf \
+  --timeout 150 --kernel /Applications/Docker.app/Contents/Resources/linuxkit/kernel \
+  --rootfs "$HOME/ironhorse-guest/rootfs" --worker "$worker"
+python3 -B -m unittest discover -s rust/engine/targets/native -p 'test_service_window.py'
+```
+
+The [recorded guest](evidence/service-windows.json) ran the actual `thix serve`
+command on a new state volume with `data=ordered,noatime`.
+The observer ran outside the daemon cgroup and used the same `thix status` command
+as a local operator.
+The guest recorded five workers and a control adapter in the supervisor process tree.
+The first window requested one second.
+Each subsequent window requested 20 seconds across the default 30-second idle delay.
+
+| Observation | Awake before → after | Starts | Deliveries | Snapshots | Service bytes on state device | Volume bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control | 5 → 5 | 0 | 0 | 0 | 0 | 0 |
+| Resident deliveries | 5 → 5 | 0 | 13 | 0 | 679,936 | 2,953,216 |
+| Automatic sleep | 5 → 0 | 0 | 0 | 5 | 272,019,456 | 273,432,576 |
+| Sleeping | 0 → 0 | 0 | 0 | 0 | 147,456 | 425,984 |
+
+The second service device recorded zero write bytes throughout.
+The gaps between samples are in the report separately.
+The first gap included two more deliveries.
+The other gaps included volume writes even without settled worker operations.
+No filesystem flush separates these windows.
+The two counters cover different writers, and delayed accounting or writeback
+can cross boundaries.
+
+All five workers reached their first sleep after startup.
+The snapshot attempts took a cumulative 574.82 ms at the engine wrapper.
+Each worker kept the same absolute journal end through sleep.
+This comparison shows why a zero-wake interval can carry substantial storage
+traffic and why a quiet worker interval need not have zero writes.
+It cannot measure incremental re-checkpoint cost from an existing heap, attribute
+the volume bytes to specific files or establish a production idle rate.
 
 ### Unused publication names
 

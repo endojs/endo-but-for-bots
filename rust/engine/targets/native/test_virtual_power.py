@@ -250,6 +250,53 @@ class ControllerTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unexpected daemon"):
             self.simulate([mount, observation, "IH-CLOSED"], action="writes-legacy-16")
 
+    def test_service_measurement_requires_four_json_objects_and_clean_unmount(self):
+        mount = STACK.replace("relatime", "noatime")
+        observations = [f'IH-SERVICE {{"window":{index}}}' for index in range(4)]
+        self.assertEqual(
+            self.simulate([mount, *observations, "IH-CLOSED"], action="service", suite="service"),
+            [{"action": "service", "termination": "unmounted"}],
+        )
+        for lines, message in (
+            ([mount, "IH-CLOSED"], "expected 4 service observations"),
+            ([mount, *observations[:-1], "IH-CLOSED"], "expected 4 service observations"),
+            ([mount, *observations, observations[-1], "IH-CLOSED"], "unexpected extra service"),
+            ([mount, "IH-SERVICE []", "IH-CLOSED"], "must be an object"),
+            ([mount, *observations, BEFORE, "IH-CLOSED"], "unexpected interruption event"),
+        ):
+            with self.subTest(lines=lines), self.assertRaisesRegex(ValueError, message):
+                self.simulate(lines, action="service", suite="service")
+        with self.assertRaisesRegex(RuntimeError, "guest error"):
+            self.simulate([mount, *observations, "IH-ERROR"], action="service", suite="service")
+
+    def test_service_suite_preserves_ordered_observations_on_comparison_failure(self):
+        with TemporaryDirectory() as directory:
+            scratch = Path(directory)
+            input_kernel = scratch / "input-kernel"
+            input_kernel.touch()
+            args = Namespace(suite="service", accel="tcg", kernel=input_kernel)
+            system = scratch / "system.raw"
+            disk = scratch / "service.raw"
+            observations = [{"window": index} for index in range(4)]
+            with (
+                patch("virtual_power.system_image", return_value=system),
+                patch("virtual_power.platform.platform", return_value="host"),
+                patch("virtual_power.subprocess.check_output", return_value="QEMU\n"),
+                patch("virtual_power.digest", side_effect=lambda path: path.name),
+                patch("virtual_power.image") as format_disk,
+                patch("virtual_power.boot", return_value={"observations": observations}) as start,
+                patch("service_window.compare_series",
+                      side_effect=ValueError("service window identity changed")) as compare,
+            ):
+                report = run(args, scratch)
+            format_disk.assert_called_once_with(disk, 512)
+            self.assertEqual(start.call_args.args[1:4], (system, disk, "service"))
+            compare.assert_called_once_with(observations)
+            self.assertIs(report["observations"], observations)
+            self.assertEqual(report["invalid"], "service window identity changed")
+            self.assertEqual(report["sha256"]["cli"], "thix.js")
+            self.assertEqual(report["sha256"]["sampler"], "sample-ironhorse-service.mjs")
+
     def test_array_measurement_requires_one_report_and_clean_unmount(self):
         mount = STACK.replace("relatime", "noatime")
         observation = 'IH-ARRAYS {"workloads":[]}'
