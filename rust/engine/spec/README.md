@@ -76,6 +76,11 @@ builds the release worker and both bundles, runs the worker, buffer and restore 
 checks named native integration results and exercises the transport with simulated failures.
 It reports digests of the mapped inputs and artifacts and fails if they change during testing.
 The test requires a native Unix environment with the repository's Node, Yarn, Python and Rust.
+The sleep and wake benchmark checks operation counts for scalar edits and idle wakes.
+Elapsed times are observations and have no CI threshold.
+The frame checks require the freshly built SES bundle and run with assertions enabled.
+Use `impact IH-RECOVERY-FRAME-1` for the pipe, the SES hardener and its 1 MiB fixture.
+The 100 MiB native VM hardening matrix exercises a different implementation.
 The ordinary `check` currently runs only the isolated checkpoint policy.
 Five nodes still have no generated directory.
 Use the integration checks above for the actual runtime path.
@@ -93,6 +98,7 @@ Use these requirement IDs with `trace` in execution order.
 | --- | --- |
 | IH-RECOVERY-BOOT-1 | The runtime pins the worker and boot scripts and fences prior writers. |
 | IH-RECOVERY-INPUT-1 | The transport journals the input and the daemon finds pending work. |
+| IH-RECOVERY-FRAME-1 | The pipe hardens the decoded bytes using the worker's SES bundle. |
 | IH-RECOVERY-EFFECT-1 | The worker drains jobs and the hub commits ordered effects. |
 | IH-RECOVERY-CUT-1 | The transport saves the proposed journal position and sequence numbers. |
 | IH-RECOVERY-HEAP-1 | SQLite commits the reserved token with the heap changes. |
