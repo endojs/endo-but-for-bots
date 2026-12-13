@@ -46,6 +46,32 @@ Other production paths are relative to the repository root.
 An unresolved bundle location means the expected text could not be located uniquely.
 Build the bundles and check the mapping with `worker-check`.
 
+## Start from a changed document
+
+Pass a graph document path to `impact` to review its requirements, checks and callers.
+Use a path relative to the working directory or the engine root, or an absolute path.
+A node, constraint, decision, upstream record or hole has the same impact as its ID.
+A vector registry names the individual requirements it exercises in its `affects` list.
+Review the whole list when changing shared examples.
+A path and an ID may appear in the same query.
+Keep the original inputs visible and count each affected requirement once.
+Unrecognized paths must fail, even when other inputs are valid.
+
+```sh
+rust/engine/spec/specgraph trace rust/engine/spec/registries/worker-status-write-vectors.md
+rust/engine/spec/specgraph impact rust/engine/spec/registries/worker-status-write-vectors.md
+rust/engine/spec/specgraph impact spec/registries/worker-recovery-vectors.md --json
+```
+
+Each Markdown file directly under `spec/registries/` starts with an `affects:`
+block list, with one requirement ID per line.
+`trace` of that file shows the declaring lines and the linked requirements.
+`doctor` rejects missing, malformed, empty or duplicate entries, unknown IDs
+and explicit IronHorse requirement references omitted from the list.
+Update this list alongside the examples.
+Continue to use the graph's requirement definitions and production mappings
+for the actual impact calculation.
+
 The native target uses the [retained-code decision](decisions/retained-code-qualification.md).
 Graph status reports missing generated units for the engine code retained in its existing crates.
 An explicit `check` for such a unit reports its absent generation and exits unsuccessfully.

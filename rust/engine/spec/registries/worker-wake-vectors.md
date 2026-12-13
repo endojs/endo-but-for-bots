@@ -1,3 +1,11 @@
+---
+affects:
+  - IH-NATIVE-CHECKPOINT-1
+  - IH-RECOVERY-FAULT-1
+  - IH-RECOVERY-OBJECTS-1
+  - IH-RECOVERY-WAKE-1
+---
+
 # Supervised wake and deferred heap reads
 
 [IH-RECOVERY-WAKE-1 and IH-RECOVERY-FAULT-1](../nodes/worker-checkpoint-recovery.md)
