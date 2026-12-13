@@ -512,3 +512,56 @@ can raise the persisted arena length even after collection.
   Different inputs can consume different fuel and produce different heap bytes.
   Each run must still support replay of its own journal without changing any
   previously committed input.
+
+### Comparing first publication strategies
+
+For IH-RECOVERY-HEAP-1 and IH-RECOVERY-STORAGE-1, distinguish work on a fresh
+private heap from work on a published heap.
+The [first sleep comparison](#file-activity-during-first-sleep) measures writes
+both to the main file and to the WAL on initial publication.
+A candidate that changes how SQLite journals this one transaction must meet
+the same [publication rule](../decisions/worker-publication.md) as the control.
+
+- Measure from the first accepted closing checkpoint request through last
+  close and publication, including any change of journal mode in either direction.
+  Count successful SQLite writes and sync calls separately for the main file,
+  WAL, rollback journal and other files.
+  Check final sidecar state after close, even if SQL reported success.
+  Count the full seed cost separately so work moved earlier remains visible.
+- Use separate fresh directories for each pinned executable.
+  Verify the actual journal mode and synchronization settings.
+  Keep ordinary resume, standalone use, a first checkpoint that stays open and
+  all subsequent commits on their existing paths.
+  Reject a transition that loses the exclusive writer or weakens synchronization.
+- A refused transition, write, sync, close or sidecar inspection must leave the
+  complete input journal available without publishing an unverified file.
+  Exercise recovery before and after each transition and the first stable rename.
+  Require the same token, state and ordered effects as a control for the same
+  inputs and token source.
+  Reopen a successful closed main file alone, without relying on sidecars.
+  Verify compatibility with the existing reader independently of runtime pinning.
+- Compare actual sleep and restart latencies, sync counts and state volume bytes
+  with the regular worker and the same programs and inputs.
+  A reduction in SQLite write calls or bytes alone is insufficient to select
+  a production strategy.
+
+### Interpreting array shifts in application traffic
+
+For IH-RECOVERY-ARRAYS-1 and IH-RECOVERY-RESERVE-1, compare consecutive closed
+checkpoints of one worker during normal application work.
+A single stored section length only bounds the size of its rows.
+Use the same stable heap reference and worker ID, different verified tokens
+and increasing input positions.
+Require no pending work or sidecars and unchanged worker status across each
+read-only observation.
+Check the stored section digest and parse complete rows before comparing offsets.
+
+Report identical row bytes at the same owner with and without an offset change,
+the distribution of shifts and total bytes moved.
+Keep changed, new and missing rows separate.
+An owner number can be reused, so equal observed rows do not prove continuous
+object identity.
+Count sections in the reserve size band separately and keep actual writes
+separate from estimated movement.
+Compare representative traffic with the deliberately shifted synthetic fixture
+before choosing a layout change.
