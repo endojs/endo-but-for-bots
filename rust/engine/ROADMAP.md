@@ -15,6 +15,13 @@ callers and tests across both projects, then verify the change against that requ
 Start with the [recovery path](spec/README.md#trace-the-crash-recovery-path).
 Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
 
+**Research goal — lightweight sleeping vats.**
+Aim for zero additional private heap payload for a pristine vat and a small private checkpoint
+for a vat that forwards one capability and can revoke it.
+Count shared runtime storage, host routing records and peak worker memory separately.
+The [lightweight vat study](targets/native/research/lightweight-vats.md) proposes an
+experiment independent of this branch's checkpoint work.
+
 - [x] Make [crash consistency](spec/decisions/worker-crash-consistency.md) traceable
   across the journal, hub, worker, SQLite store and checkpoint policy.
   Run `specgraph impact worker-crash-consistency` and review every affected handoff.
