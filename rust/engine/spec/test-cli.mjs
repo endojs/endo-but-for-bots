@@ -107,6 +107,12 @@ test('recovery impact connects each failure mode to the code and its witnesses',
       [worker, bufferTest, 'rust/engine/targets/native/test_worker_reads.py'],
     ],
     [
+      'IH-RECOVERY-OBJECTS-1',
+      [worker, vm, sqlite, supervisor, 'rust/engine/ironhorse-vm/src/interp/persist.rs',
+        'rust/engine/ironhorse-vm/src/interp/gc.rs', 'rust/engine/ironhorse-vm/src/gc.rs'],
+      ['rust/engine/targets/native/test_worker_objects.py'],
+    ],
+    [
       'IH-RECOVERY-FAULT-1',
       [worker, vm, sqlite, supervisor, host + 'core/durable-worker-transport.js'],
       [fixture + 'storage-faults.js', 'rust/engine/targets/native/test_worker_resume.py'],

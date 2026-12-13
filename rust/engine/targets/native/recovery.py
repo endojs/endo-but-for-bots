@@ -212,6 +212,11 @@ def check():
         ], cwd=ROOT, env=env, text=True)
         reads = [json.loads(line) for line in observations.splitlines()]
         verify_reads(reads)
+        observations = subprocess.check_output([
+            sys.executable, "-B", str(NATIVE / "test_worker_objects.py"), "--worker", str(probe),
+        ], cwd=ROOT, env=env, text=True)
+        object_reads = [json.loads(line) for line in observations.splitlines()]
+        verify_objects(object_reads)
         if hashlib.sha256(probe.read_bytes()).hexdigest() != probe_hash:
             raise ValueError("SQLite VFS worker changed during testing")
     transport = subprocess.run(
@@ -232,7 +237,7 @@ def check():
     print(json.dumps({"worker": before, "passed": cases,
                       "resume": resume,
                       "sqlite_vfs": {"sha256": probe_hash, "passed": sync_cases,
-                                     "reads": reads}}, indent=2))
+                                     "reads": reads, "object_reads": object_reads}}, indent=2))
 
 
 def verify_reads(rows):
@@ -254,6 +259,30 @@ def verify_reads(rows):
             counts = [phase["requested_bytes"] for phase in actual.values()]
             if min(counts) < 0 or sum(counts) >= payload // 8:
                 raise ValueError(f"excess or inconsistent reads for {cycle}")
+
+
+def verify_objects(rows):
+    """Require read measurements for both object shapes and restore modes."""
+    if [row.get("shape") if isinstance(row, dict) else None for row in rows] != ["head", "array"]:
+        raise ValueError("expected head and array SQLite object read controls")
+    for row in rows:
+        shape = row["shape"]
+        count = row.get("count")
+        database_bytes = row.get("database_bytes")
+        if type(count) is not int or count != 100_000:
+            raise ValueError(f"expected 100,000 objects for {shape}")
+        if type(database_bytes) is not int or database_bytes <= 0:
+            raise ValueError(f"missing database size for {shape}")
+        for mode in ("standalone", "supervised"):
+            actual = row.get(mode)
+            if not isinstance(actual, dict) or set(actual) != {"ready", "marker", "close"}:
+                raise ValueError(f"missing object read observations for {shape} {mode}")
+            for name, phase in actual.items():
+                if (not isinstance(phase, dict) or set(phase) != {"calls", "requested_bytes"}
+                        or any(type(value) is not int or value < 0 for value in phase.values())):
+                    raise ValueError(f"invalid object read counts for {shape} {mode} {name}")
+            if not all(actual["ready"].values()):
+                raise ValueError(f"missing object reads at ready for {shape} {mode}")
 
 
 def verify_measurements(output):

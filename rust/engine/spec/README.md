@@ -114,6 +114,7 @@ Use these requirement IDs with `trace` in execution order.
 | IH-RECOVERY-STORAGE-1 | Check the surviving heap, token and journal when a storage operation fails. |
 | IH-RECOVERY-RESYNC-1 | Sync a surviving WAL and its directory before readiness can authorize journal trimming. |
 | IH-RECOVERY-WAKE-1 | Inspect lazy attachment, bounded buffer accesses and SQLite read volumes. |
+| IH-RECOVERY-OBJECTS-1 | Compare object reads during array validation and the first delivery with full collection. |
 | IH-RECOVERY-FAULT-1 | Preserve replay after a deferred storage failure during delivery. |
 | IH-RECOVERY-INTENT-1 | Reject a mismatched reference or invalid successor before replay. |
 | IH-RECOVERY-REPLAY-1 | The token selects the record and the transport replays its suffix. |
