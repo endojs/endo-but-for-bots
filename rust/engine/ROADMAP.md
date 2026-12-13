@@ -2,6 +2,12 @@
 
 ## Current goal — SpecGraph and checkpoint performance across Thixotrope and IronHorse
 
+Prioritize this work on `codex/ironhorse-incremental-checkpoints`, based on `llm`.
+Keep the other roadmap milestones on `codex/ironhorse-persistent-vm` and their
+dedicated branches.
+This branch covers the specification, implementation and measurement of the worker's
+recovery path and the costs it incurs in both projects.
+
 Write down each behavior before changing it.
 A maintainer changing a requirement must be able to find the affected production code,
 callers and tests across both projects, then verify the change against that requirement.
@@ -29,6 +35,13 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
 
 The December 13 tower report motivates whole-heap copy removal (item 1) and reducing
 boot and wake work (part of item 6).
+The size supplement also identifies wakes with no intervening delivery and disk writes
+during a period with no wakes.
+Measure idle wake and sleep separately from a scalar mutation and a large buffer edit.
+Distinguish a host file copy, a SQLite row submission and device traffic.
+A clean sleep can skip the snapshot call entirely, so the
+[daemon's snapshot count](../../packages/thixotrope/src/control/measured-engine.js)
+cannot serve as a count of sleeps.
 Local timings do not establish the production write rate, memory use or session latency.
 Deployment settings, multi-session fairness, session-program round trips, general collector
 redesign and host job scheduling have separate owners or milestones.
