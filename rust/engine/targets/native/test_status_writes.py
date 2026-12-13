@@ -32,8 +32,30 @@ class StatusWritesTest(unittest.TestCase):
             self.assertEqual(totals["hubBytes"], sum(s["hub"]["bytes"] for s in selected))
             sectors = sum(s["sectorsAfter"] - s["sectorsBefore"] for s in selected)
             self.assertEqual(totals["bytesWritten"], 512 * sectors)
+        # The two orders in this recording both support connection reuse.
+        for fresh, shared in ((1, 2), (4, 3)):
+            for metric in ("hubWrites", "endpointWrites", "bytesWritten"):
+                self.assertGreater(checks["trials"][fresh][metric], checks["trials"][shared][metric])
         for key, delta in checks["freshMinusShared"].items():
             self.assertEqual(delta, checks["totals"]["fresh"][key] - checks["totals"]["shared"][key])
+
+    def test_repeat_on_final_sampler(self):
+        path = Path(__file__).with_name("evidence") / "status-writes-repeat.json"
+        repeat = json.loads(path.read_text())
+        self.assertNotIn("invalid", repeat)
+        for key in ("suite", "boots", "stack", "machine", "accel", "host", "qemu"):
+            self.assertEqual(repeat[key], self.report[key], key)
+        shared = json.loads(path.with_name("service-size-shared.json").read_text())
+        self.assertEqual(repeat["sha256"]["sampler"], shared["sha256"]["sampler"])
+        self.assertEqual(repeat["sha256"].keys(), self.report["sha256"].keys())
+        for key, value in repeat["sha256"].items():
+            if key not in ("system", "sampler", "status_driver"):
+                self.assertEqual(value, self.report["sha256"][key], key)
+        checks = verify_status_writes(repeat["observation"])
+        self.assertEqual(checks, repeat["checks"])
+        for fresh, shared_index in ((1, 2), (4, 3)):
+            for metric in ("hubWrites", "endpointWrites", "bytesWritten"):
+                self.assertGreater(checks["trials"][fresh][metric], checks["trials"][shared_index][metric])
 
     def test_host_fallback(self):
         self.data["nativeAdapter"] = False

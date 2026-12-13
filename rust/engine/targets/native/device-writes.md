@@ -409,7 +409,11 @@ python3 -B rust/engine/targets/native/service_window.py < "$sample"
 
 The sampler checks the socket listener against the service process tree and reads
 the whole cgroup v2 `io.stat` device list.
-It takes cached status before and after the accounting window.
+It opens a single connection through the [local client](../../../../packages/thixotrope/src/control/local-control.js)
+after identifying the supervisor.
+Two status requests bracket each file metadata lookup, for four requests per window.
+The sampler closes the connection on completion or failure.
+It does not reconnect mid-window.
 The [comparison](service_window.py) keeps per-device service bytes separate from
 the state volume's count of written sectors multiplied by 512.
 Device layers can overlap.
@@ -474,10 +478,29 @@ Across eight requests the guest wrote 5,996,544 fewer bytes, a 50.6% reduction.
 Hub submissions fell from 2,125,284 bytes to 1,093,904 bytes and endpoint table
 submissions fell from 212,982 bytes to 98,726 bytes.
 No other host store category recorded writes.
+A [repeat with the final sampler](evidence/status-writes-repeat.json) recorded
+the same save counts and reduced volume traffic from 11,776,000 to 5,816,320
+bytes across eight requests.
+Both runs used the local client for both connection patterns.
 The [checker](status_writes.py) keeps these submissions separate from device
 counters, which include filesystem metadata and journaling.
 This local comparison does not establish the effect on a different hub store
 or the source of all writes on the tower.
+
+The [original sampler](evidence/service-size.json) and the
+[shared connection sampler](evidence/service-size-shared.json) both observed
+the same sequence of worker transitions on the workspace trial below.
+The three gaps between windows recorded 18,653,184 and 8,949,760 volume bytes,
+respectively.
+Each gap includes requests at the end of one window and the start of the next.
+In the measured windows the respective totals were 4,018,176 and 3,796,992 bytes.
+Both one-second controls recorded zero written sectors in both guests.
+These are separate boots with the same worker, boot bundles, supervisor and
+comparison code.
+The controller and guest init also gained new trial options between recordings.
+Use the within-guest comparison above to isolate the connection change.
+The remaining writes make frequent status polling a cost to include in any
+measurement of the target service.
 
 ### Heap size and elapsed time
 

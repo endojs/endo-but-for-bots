@@ -500,13 +500,17 @@
           "const projectStatus =",
           "const sample =",
           "const readStatusWithHeapBytes =",
-          "const readHeapBytes ="
+          "const readHeapBytes =",
+          "const withStatusClient =",
+          "const withStatusTimeout ="
         ],
         "packages/thixotrope/scripts/sample-ironhorse-service.test.mjs": [
           "keeps all cgroup devices and exact write counters",
           "filters for the exact control listener and refuses ambiguity",
           "brackets all heap stats with two status queries",
-          "worker activity and replacement across heap stats omit size"
+          "worker activity and replacement across heap stats omit size",
+          "uses one connection for both status brackets and closes it",
+          "releases the single status client when identity verification fails"
         ],
         "rust/engine/targets/native/service_window.py": [
           "def compare_window(",
@@ -543,15 +547,23 @@
           "inspection does not sync the trim"
         ],
         "rust/engine/targets/native/service_sizes.py": "def verify_sizes(",
-        "rust/engine/targets/native/test_service_sizes.py": "class ServiceSizesTest(",
+        "rust/engine/targets/native/test_service_sizes.py": [
+          "class ServiceSizesTest(",
+          "def test_shared_connection_capture("
+        ],
         "rust/engine/targets/native/evidence/service-size.json": "\"suite\": \"service-size\"",
         "packages/thixotrope/test/ironhorse/status-writes.mjs": [
           "const recordWrite =",
           "const findNativeListener ="
         ],
         "rust/engine/targets/native/status_writes.py": "def verify_status_writes(",
-        "rust/engine/targets/native/test_status_writes.py": "def test_status_connections(",
-        "rust/engine/targets/native/evidence/status-writes.json": "\"suite\": \"status-writes\""
+        "rust/engine/targets/native/test_status_writes.py": [
+          "def test_status_connections(",
+          "def test_repeat_on_final_sampler("
+        ],
+        "rust/engine/targets/native/evidence/status-writes.json": "\"suite\": \"status-writes\"",
+        "rust/engine/targets/native/evidence/service-size-shared.json": "\"suite\": \"service-size\"",
+        "rust/engine/targets/native/evidence/status-writes-repeat.json": "\"suite\": \"status-writes\""
       }
     },
     "IH-RECOVERY-OPEN-1": {

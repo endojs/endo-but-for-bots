@@ -338,7 +338,8 @@ test('passive service measurements trace to worker activity and back', () => {
   match(result.stdout, /heap size and elapsed time: .*device-writes\.md#heap-size-and-elapsed-time/);
   match(result.stdout, /control socket writes: .*device-writes\.md#control-socket-writes/);
   for (const name of ['const facet = await E(spec.admin).connect();',
-    'def verify_status_writes(', 'evidence/status-writes.json', 'const readStatusWithHeapBytes =', 'def size_linked_timings(',
+    'def verify_status_writes(', 'evidence/status-writes.json', 'const withStatusClient =',
+    'evidence/service-size-shared.json', 'const readStatusWithHeapBytes =', 'def size_linked_timings(',
     'def verify_sizes(', 'evidence/service-size.json', 'const images = resolvePath(',
     'const startPhase = snapshotRef === null', 'isPending: () =>', 'pending: entry.transport.isPending() || journal?.pending === true,',
     'const readIdentity =', 'def classify_workers(', 'class ServiceWindowTest(',

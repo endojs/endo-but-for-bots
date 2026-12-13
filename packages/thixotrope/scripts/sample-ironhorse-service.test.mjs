@@ -16,6 +16,7 @@ const {
   parseServiceBytes,
   projectStatus,
   readStatusWithHeapBytes,
+  withStatusClient,
 } = parsers;
 
 test('keeps all cgroup devices and exact write counters', () => {
@@ -350,4 +351,142 @@ test('a failed optional status query preserves the endpoint status', async () =>
     );
     assert.equal(index, 2);
   }
+});
+
+/**
+ * @param {string[]} events
+ * @param {'connect' | 'request' | 'stall connect' | 'stall request' | 'stall close' | 'close'} [failure]
+ * @returns {NonNullable<Parameters<typeof withStatusClient>[2]>}
+ */
+const mockStatusControl = (events, failure) => async () => {
+  const end = async () =>
+    /** @type {const} */ ({ done: true, value: undefined });
+  /** @type {Promise<never>} */
+  const never = new Promise(() => {});
+  return {
+    random: { randomBytes: length => new Uint8Array(length) },
+    sockets: {
+      connectPath(path) {
+        events.push(path);
+        return {
+          reader: {
+            [Symbol.asyncIterator]() {
+              return this;
+            },
+            next: end,
+            throw: end,
+            return: () => {
+              events.push('drop');
+              return failure === 'stall close' ? never : end();
+            },
+          },
+          writer: {
+            [Symbol.asyncIterator]() {
+              return this;
+            },
+            next: end,
+            throw: end,
+            return: end,
+          },
+          closed: Promise.resolve(),
+        };
+      },
+      probePath: async () => false,
+      listenPath: async () => {
+        throw Error('Unexpected listen');
+      },
+    },
+    async connect({ sockets }, socketPath) {
+      sockets.connectPath(socketPath);
+      if (failure === 'connect') throw Error('private connect path');
+      if (failure === 'stall connect') return never;
+      return {
+        close() {
+          events.push('close');
+          if (failure === 'close') throw Error('private cleanup details');
+        },
+        async call(method) {
+          events.push(method);
+          if (failure === 'request') throw Error('private request details');
+          if (failure === 'stall request') return never;
+          return { workers: [], timings };
+        },
+      };
+    },
+  };
+};
+
+test('uses one connection for both status brackets and closes it', async () => {
+  const events = [];
+  const state = '/sample/state';
+  await withStatusClient(
+    state,
+    async read => {
+      await readStatusWithHeapBytes(state, 'before', read);
+      events.push('counters');
+      await readStatusWithHeapBytes(state, 'after', read);
+    },
+    mockStatusControl(events),
+  );
+  assert.deepEqual(events, [
+    join(state, 'control.sock'),
+    'status',
+    'status',
+    'counters',
+    'status',
+    'status',
+    'close',
+    'drop',
+  ]);
+});
+
+test('redacts connection and request failures and bounds stalled peers', async () => {
+  const state = '/sample/state';
+  for (const failure of /** @type {const} */ ([
+    'connect',
+    'stall connect',
+    'request',
+    'stall request',
+    'stall close',
+    'close',
+  ])) {
+    const events = [];
+    await assert.rejects(
+      withStatusClient(
+        state,
+        read => read(),
+        mockStatusControl(events, failure),
+        10,
+      ),
+      { message: 'Local thix status command failed' },
+    );
+    const connected = !failure.endsWith('connect');
+    assert.deepEqual(events, [
+      join(state, 'control.sock'),
+      ...(connected ? ['status', 'close'] : []),
+      'drop',
+    ]);
+  }
+});
+
+test('releases the single status client when identity verification fails', async () => {
+  /** @type {string[]} */
+  const events = [];
+  await assert.rejects(
+    withStatusClient(
+      '/sample/state',
+      async read => {
+        await read();
+        throw Error('Service identity changed during sampling');
+      },
+      mockStatusControl(events),
+    ),
+    { message: 'Service identity changed during sampling' },
+  );
+  assert.deepEqual(events, [
+    '/sample/state/control.sock',
+    'status',
+    'close',
+    'drop',
+  ]);
 });

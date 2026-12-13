@@ -85,6 +85,7 @@ const findNativeListener = async socketPath => {
   if (!children) throw Error('Supervisor has no child processes');
   const listeners = await Promise.all(
     children.split(/\s+/).map(async pid => {
+      await null;
       const proc = `/proc/${pid}`;
       try {
         const argv = (await readFile(`${proc}/cmdline`, 'utf8')).split('\0');
@@ -136,12 +137,15 @@ const status = client => client.call('status');
 let workerCount = 0;
 const samples = [];
 try {
+  // Keep even the first listener check inside the supervisor cleanup boundary.
+  // eslint-disable-next-line @jessie.js/safe-await-separator
   const listener = await findNativeListener(socketPath);
   /** @type {Status | undefined} */
   let baseline;
   // Avoid status traffic during the default idle delay.
   await delay(30_000);
   await withClient(async client => {
+    await null;
     const deadline = performance.now() + 90_000;
     for (;;) {
       const remaining = deadline - performance.now();
@@ -191,7 +195,8 @@ try {
   recording = undefined;
   /** @param {Client} client */
   const checkStatus = async client => {
-    if (!isDeepStrictEqual(await status(client), baseline))
+    const current = await status(client);
+    if (!isDeepStrictEqual(current, baseline))
       throw Error('Status changed from the sleeping worker baseline');
   };
 
@@ -220,6 +225,7 @@ try {
     try {
       // eslint-disable-next-line no-await-in-loop
       const deviceSample = await measureDeviceSample(async () => {
+        await null;
         recording = counts;
         if (workload === 'fresh') {
           for (let i = 0; i < 4; i += 1) {
@@ -228,6 +234,7 @@ try {
           }
         } else if (workload === 'shared') {
           await connect(async client => {
+            await null;
             for (let i = 0; i < 4; i += 1) {
               // eslint-disable-next-line no-await-in-loop
               await query(client);
