@@ -1159,18 +1159,22 @@ impl HeapStore for SqliteHeapStore {
                 .map_err(sql_err)?;
             }
 
+            // req: IH-RECOVERY-EDGES-1
             // Page-edge summaries (phase 6): upsert the dirty pages'
             // summaries, drop those beyond the new geometry. Grown
             // pages are necessarily dirty, so every page in range has
             // a row by induction. The normalized `edge_pairs` twin
             // (phase 10) is maintained in the SAME transaction from
-            // the same batch rows, so the derived index can never
-            // drift from its source across a commit.
+            // the same batch rows. Open rebuilds a stale index, so later
+            // checkpoints can reuse pairs for byte-identical summaries.
+            // The first checkpoint replaces both even if rows already exist.
             {
+                let initial = stored.is_none();
                 let mut upsert = tx
                     .prepare(
                         "INSERT INTO page_edges (page, targets) VALUES (?1, ?2)
-                         ON CONFLICT(page) DO UPDATE SET targets = excluded.targets",
+                         ON CONFLICT(page) DO UPDATE SET targets = excluded.targets
+                         WHERE ?3 OR page_edges.targets IS NOT excluded.targets",
                     )
                     .map_err(sql_err)?;
                 let mut clear_pairs = tx
@@ -1184,9 +1188,12 @@ impl HeapStore for SqliteHeapStore {
                     for t in targets {
                         blob.extend_from_slice(&t.to_be_bytes());
                     }
-                    upsert
-                        .execute(params![*page as i64, blob])
+                    let changed = upsert
+                        .execute(params![*page as i64, blob, initial])
                         .map_err(sql_err)?;
+                    if changed == 0 {
+                        continue;
+                    }
                     clear_pairs
                         .execute(params![*page as i64])
                         .map_err(sql_err)?;
@@ -1259,6 +1266,117 @@ mod tests {
 
     fn sig() -> Signature {
         Signature::new("ironhorse-worker-v1")
+    }
+
+    // req: IH-RECOVERY-EDGES-1
+    #[test]
+    fn scalar_checkpoint_reuses_unchanged_page_edges() {
+        let dir = tmp_dir("scalar-page-edges");
+        let path = dir.join("worker-heap.sqlite");
+        let signature = sig();
+        let mut machine = Interp::new();
+        let (init, names) = ironhorse_compile::compile_atoms("var score = 41; score").unwrap();
+        machine.link_intrinsics(&ironhorse_vm::parse_symbols(&names));
+        let outcome = machine.run(&init);
+        assert!(
+            outcome.completed,
+            "initial crank halted: {:?}",
+            outcome.halt
+        );
+        assert_eq!(outcome.result, "41");
+        let mut store = SqliteHeapStore::open(&path).unwrap();
+        drop(
+            begin_store_session(machine, &signature, &mut store)
+                .map_err(|(_, e)| e)
+                .unwrap(),
+        );
+        store.close().unwrap();
+
+        let mut store = SqliteHeapStore::open(&path).unwrap();
+        let mut session = resume_from_store(&store, &signature).unwrap();
+        let prior_edges = store.page_edges().unwrap();
+        // Connection-local counters observe mutations even when the submitted
+        // bytes match. Their own writes stay outside the heap database and WAL.
+        store
+            .conn
+            .execute_batch("CREATE TEMP TABLE row_writes (table_name TEXT, op TEXT, page INTEGER)")
+            .unwrap();
+        for table in ["slot_pages", "page_edges", "edge_pairs"] {
+            for (op, row) in [("INSERT", "NEW"), ("UPDATE", "NEW"), ("DELETE", "OLD")] {
+                store
+                    .conn
+                    .execute_batch(&format!(
+                        "CREATE TEMP TRIGGER count_{table}_{op} AFTER {op} ON main.{table}
+                         BEGIN INSERT INTO row_writes VALUES ('{table}', '{op}', {row}.page); END;"
+                    ))
+                    .unwrap();
+            }
+        }
+
+        let (edit, names) = ironhorse_compile::compile_atoms("score = score + 1").unwrap();
+        let edit = session
+            .machine_mut()
+            .relink_crank(&edit, &ironhorse_vm::parse_symbols(&names))
+            .unwrap();
+        let outcome = session.machine_mut().run(&edit);
+        assert!(outcome.completed, "edit crank halted: {:?}", outcome.halt);
+        assert_eq!(outcome.result, "42");
+        let epoch = checkpoint_to_store(&mut session, &signature, &mut store).unwrap();
+        assert_eq!(epoch, 2);
+        assert!(edge_pairs_current(&store.conn, epoch).unwrap());
+
+        let written_pages: Vec<usize> = store
+            .conn
+            .prepare(
+                "SELECT page FROM row_writes WHERE table_name = 'slot_pages' AND op = 'UPDATE'",
+            )
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert!(
+            written_pages
+                .iter()
+                .any(|&page| !prior_edges[page].is_empty()),
+            "the edit must update a slot page with existing outgoing edges"
+        );
+        let counts: Vec<(String, String, usize)> = store
+            .conn
+            .prepare(
+                "SELECT table_name, op, count(*) FROM row_writes
+                 GROUP BY table_name, op ORDER BY table_name, op",
+            )
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        drop(session);
+        store.close().unwrap();
+
+        let store = SqliteHeapStore::open(&path).unwrap();
+        assert_eq!(store.manifest().unwrap().epoch, epoch);
+        assert_eq!(store.page_edges().unwrap(), prior_edges);
+        ironhorse_snapshot::store::validate_store_content(&store, &signature).unwrap();
+        let mut session = resume_from_store(&store, &signature).unwrap();
+        let (read, names) = ironhorse_compile::compile_atoms("score").unwrap();
+        let read = session
+            .machine_mut()
+            .relink_crank(&read, &ironhorse_vm::parse_symbols(&names))
+            .unwrap();
+        let outcome = session.machine_mut().run(&read);
+        assert!(outcome.completed, "read crank halted: {:?}", outcome.halt);
+        assert_eq!(outcome.result, "42");
+        drop(session);
+        store.close().unwrap();
+
+        eprintln!("scalar checkpoint SQLite row writes: {counts:?}");
+        assert_eq!(
+            counts,
+            vec![("slot_pages".into(), "UPDATE".into(), written_pages.len())],
+            "unchanged page summaries and reverse edges must avoid SQLite row writes"
+        );
     }
 
     #[test]
@@ -2132,6 +2250,115 @@ mod tests {
             blob_edges, pairs,
             "pairs mirror the committed rows after the transition"
         );
+    }
+
+    #[test]
+    fn page_edge_changes_survive_retry_and_shrink() {
+        // req: IH-RECOVERY-EDGES-1
+        use ironhorse_snapshot::store::{validate_store_content, SLOTS_PER_PAGE};
+        use ironhorse_vm::{Slot, SlotIndex};
+
+        let original = Interp::new().snapshot_image_for_testing(&sig()).unwrap();
+        let slot_count = original.slots.len() as u32;
+        let source = slot_page_count(slot_count);
+        let source_slot = (source * SLOTS_PER_PAGE) as usize;
+        let empty_page = source + 1;
+        let [old_target, new_target] = [0, 1].map(|page| {
+            let start = page * SLOTS_PER_PAGE;
+            SlotIndex(
+                (start..(start + SLOTS_PER_PAGE).min(slot_count))
+                    .find(|slot| !original.slot_free.contains(slot))
+                    .expect("fixture has live slots in both target pages"),
+            )
+        });
+
+        // Add a single edge from a source page the shrink can later discard.
+        let mut image = original.clone();
+        image.slots.resize(source_slot + 1, Slot::undefined());
+        image.slot_live += image.slots.len() as u32 - slot_count;
+        image.slots[source_slot].next = old_target;
+        let mut store = SqliteHeapStore::open_in_memory().unwrap();
+        // A first commit cannot reuse an unattested summary from a database
+        // with no manifest. Seed the correct target bytes but no reverse row.
+        store
+            .conn
+            .execute(
+                "INSERT INTO page_edges (page, targets) VALUES (?1, ?2)",
+                params![source, 0u32.to_be_bytes()],
+            )
+            .unwrap();
+        store
+            .commit(&image_to_batch_unchecked(&image, 1, CommitToken::ZERO))
+            .unwrap();
+        let prior = store.manifest().unwrap();
+        let mut expected_edges = store.page_edges().unwrap();
+        assert_eq!(expected_edges[source as usize], [0]);
+        let mut old_referrers = store.pages_referencing(0).unwrap();
+        assert_eq!(old_referrers.pop(), Some(source));
+        let new_referrers = store.pages_referencing(1).unwrap();
+        store.check_derived_indexes().unwrap();
+
+        // Change the target without changing its count, and grow an edgeless
+        // page that still needs a summary row. Only the tail pages travel.
+        image.slots[source_slot].next = new_target;
+        image
+            .slots
+            .resize(source_slot + SLOTS_PER_PAGE as usize + 1, Slot::undefined());
+        image.slot_live += SLOTS_PER_PAGE;
+        let mut successor = image_to_batch_unchecked(&image, 2, prior.token);
+        successor.slot_pages.retain(|(page, _)| *page >= source);
+        successor.page_edges.retain(|(page, _)| *page >= source);
+        store
+            .conn
+            .execute_batch(
+                "CREATE TEMP TRIGGER abort_edge_checkpoint BEFORE UPDATE ON meta
+                 WHEN NEW.key = 'manifest'
+                 BEGIN SELECT RAISE(ABORT, 'late edge checkpoint failure'); END;",
+            )
+            .unwrap();
+        let err = store.commit(&successor).unwrap_err();
+        assert!(
+            matches!(&err, StoreError::Io(msg) if msg.contains("late edge checkpoint failure")),
+            "expected the late checkpoint failure, got {err:?}"
+        );
+        assert_eq!(store.manifest().unwrap(), prior);
+        assert!(edge_pairs_current(&store.conn, prior.epoch).unwrap());
+        assert_eq!(store.page_edges().unwrap(), expected_edges);
+        // Parity against the exact prior summaries checks the whole reverse
+        // index, including pairs whose replacement kept the same row count.
+        store.check_derived_indexes().unwrap();
+
+        store
+            .conn
+            .execute_batch("DROP TRIGGER abort_edge_checkpoint")
+            .unwrap();
+        store.commit(&successor).unwrap();
+        assert_eq!(store.manifest().unwrap(), successor.manifest);
+        assert!(edge_pairs_current(&store.conn, successor.manifest.epoch).unwrap());
+        expected_edges[source as usize] = vec![1];
+        expected_edges.push(vec![]);
+        assert_eq!(store.page_edges().unwrap(), expected_edges);
+        assert_eq!(store.summary_page_count().unwrap(), empty_page + 1);
+        assert_eq!(store.pages_referencing(0).unwrap(), old_referrers);
+        let mut expected_referrers = new_referrers.clone();
+        expected_referrers.push(source);
+        assert_eq!(store.pages_referencing(1).unwrap(), expected_referrers);
+        validate_store_content(&store, &sig()).unwrap();
+
+        // Both target pages remain, so dropping by target cannot erase a
+        // stale pair whose source page now lies outside the geometry.
+        store
+            .commit(&image_to_batch_unchecked(
+                &original,
+                3,
+                successor.manifest.token,
+            ))
+            .unwrap();
+        expected_edges.truncate(source as usize);
+        assert_eq!(store.page_edges().unwrap(), expected_edges);
+        assert_eq!(store.pages_referencing(1).unwrap(), new_referrers);
+        assert!(edge_pairs_current(&store.conn, 3).unwrap());
+        validate_store_content(&store, &sig()).unwrap();
     }
 
     /// A file that is not a SQLite database fails closed at open, as a

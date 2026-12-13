@@ -121,6 +121,13 @@ test('recovery impact connects each failure mode to the code and its witnesses',
   /** @type {[string, string[], string[]][]} */
   const cases = [
     [
+      'IH-RECOVERY-EDGES-1',
+      [worker, sqlite, 'rust/engine/ironhorse-snapshot/src/store.rs',
+        'rust/engine/ironhorse-snapshot/src/machine.rs'],
+      [sqlite, 'rust/endo/ironhorse-store-sqlite/tests/query_gc.rs',
+        'rust/engine/targets/native/recovery.py', 'rust/engine/targets/native/device_writes.py'],
+    ],
+    [
       'IH-RECOVERY-OPEN-1',
       [worker, sqlite],
       ['rust/endo/ironhorse-store-sqlite/tests/writer_exclusion.rs',
