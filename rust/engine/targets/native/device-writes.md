@@ -550,6 +550,69 @@ published heaps from this pair.
 The change avoids growing the arena during initialization.
 It leaves existing heaps, decoder behavior, checkpoint format and sync policy intact.
 
+### Array sizes at first sleep
+
+The two supervisor captures above each have one closed file per worker.
+The [section roster](../../ironhorse-vm/src/side_tables.rs) assigns identifier
+6 to Arrays.
+The SQLite writer starts [reserving space](../../spec/decisions/worker-publication.md#sqlite-space-for-changing-array-lengths)
+at 1 MiB per section.
+The [offline test](test_service_files.py) checks that these particular sections
+were all below that threshold.
+
+| Worker | Original factory delivery, bytes | Bounded strings, bytes |
+| --- | ---: | ---: |
+| Control | 47,800 | 47,800 |
+| Clock | 48,532 | 48,532 |
+| Registry | 48,700 | 48,724 |
+| Workspace | 50,776 | 50,776 |
+| Mailbox | 54,892 | 54,892 |
+
+This rules out a large array section as the cause of the workspace difference
+at first sleep.
+The two captures come from different daemons.
+They cannot establish how often an unchanged row moves between checkpoints of
+one worker.
+Use the [application comparison](../../spec/registries/worker-device-write-vectors.md#interpreting-array-shifts-in-application-traffic)
+before generalizing from the forced 24-byte shift in the array benchmark.
+
+### First publication and SQLite synchronization
+
+An exploratory macOS experiment used the release build's SQLite 3.45.0 library
+with a temporary database, the Unix VFS, exclusive locking, 4 KiB pages,
+`synchronous=FULL` and a 1,000-page WAL autocheckpoint.
+A single 135,168-byte seed BLOB left a 4,096-byte main file and 152,472-byte
+WAL, matching the starting lengths observed for all five private heaps above.
+The schema and content were synthetic.
+
+Both databases received 4,096 new rows of 4,096 bytes in one transaction.
+The control stayed in WAL mode.
+For the other database the test switched to `DELETE` before the transaction
+and back to `WAL` before closing.
+A wrapper counted successful SQLite file operations, including both mode
+transitions and last close, excluding seed creation and verification.
+
+| SQLite operation | WAL throughout | Temporary rollback journal |
+| --- | ---: | ---: |
+| Main file bytes written | 19,021,824 | 19,038,208 |
+| WAL bytes written | 18,997,320 | 0 |
+| Rollback journal bytes written | 0 | 18,568 |
+| Total bytes written | 38,019,144 | 19,056,776 |
+| Sync calls | 3 | 15 |
+
+The rollback journal still existed after the bulk commit and disappeared on
+the return to WAL.
+Each closed main file was 19,021,824 bytes with no remaining sidecars.
+Both reopened in WAL mode, passed SQLite integrity checks and returned
+the original seed and all 16 MiB of new data byte for byte.
+
+These are SQLite calls in a single exploratory comparison.
+They exclude the worker, filesystem writeback, host publication and recovery.
+The byte saving came with five times as many sync calls.
+Keep the current WAL path until a
+[worker comparison](../../spec/registries/worker-device-write-vectors.md#comparing-first-publication-strategies)
+measures the latency and volume tradeoff and verifies interrupted publication.
+
 ### Unused publication names
 
 The same daemon run makes three fresh copies of one fully closed fixture for the

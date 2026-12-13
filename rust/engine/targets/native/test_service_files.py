@@ -64,6 +64,20 @@ class ServiceFilesTest(unittest.TestCase):
     def test_recorded_first_sleep_file_attribution(self):
         self.check_capture(self.report)
 
+    def test_recorded_startup_sections_are_below_the_array_reserve_band(self):
+        # Verify the scope of these two captures, not a limit on guest arrays.
+        # Arrays = 6 in the shared snapshot roster. ARRY starts with a u32
+        # count, then 12-byte row headers and 24-byte item records.
+        for name in ("service-files.json", "service-files-inventory.json"):
+            report = json.loads((Path(__file__).with_name("evidence") / name).read_text())
+            for row in report["files"]["databases"]:
+                with self.subTest(report=name, role=row["role"]):
+                    sizes = [entry["bytes"] for entry in row["sections"] if entry["id"] == 6]
+                    self.assertEqual(len(sizes), 1)
+                    self.assertGreaterEqual(sizes[0], 4)
+                    self.assertEqual((sizes[0] - 4) % 12, 0)
+                    self.assertLess(sizes[0], 1024 * 1024)
+
     def test_workspace_inventory_savings(self):
         path = Path(__file__).with_name("evidence") / "service-files-inventory.json"
         baseline = self.report

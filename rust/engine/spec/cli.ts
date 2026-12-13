@@ -136,6 +136,9 @@ function formatTrace(root: string, trace: TraceReport, req: Requirement): string
       && hit.name === 'def test_workspace_inventory_savings(')) {
     out.push('  workspace inventory comparison: see rust/engine/targets/native/device-writes.md#workspace-inventory');
   }
+  if (trace.tests.some(hit => hit.name === 'def test_recorded_startup_sections_are_below_the_array_reserve_band(')) {
+    out.push('  first sleep array sizes: see rust/engine/targets/native/device-writes.md#array-sizes-at-first-sleep');
+  }
   if (trace.tests.some(hit => hit.file === 'rust/engine/targets/native/array_writes.py')) {
     out.push('  paired VM write measurement: see rust/engine/targets/native/device-writes.md#array-writes-on-the-guest-disk');
   } else if (trace.tests.some(hit => hit.file === 'rust/engine/targets/native/device_writes.py'
