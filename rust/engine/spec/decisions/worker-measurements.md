@@ -34,6 +34,12 @@ It matched the exact returned string or error name and message in 4,632 cases,
 including mixed-width UTF-8, malformed byte sequences, ArrayBuffers and subviews.
 The changed boot still stopped on fuel at 64 KiB in the local probe with the default
 crank budget.
+IronHorse's dense [array push](../../ironhorse-vm/src/interp/natives/dispatch.rs)
+charges for the resulting array length on each append.
+Its [item-chunk charge](../../ironhorse-vm/src/interp/natives/array.rs) grows linearly
+with that length, so the charges for one push per decoded code point sum quadratically.
+The end-to-end probe records fuel exhaustion for the whole delivery and does not
+attribute the fuel consumed by individual phases.
 These observations cover the tested payloads and artifact versions.
 
 | Local probe artifact | SHA-256 |

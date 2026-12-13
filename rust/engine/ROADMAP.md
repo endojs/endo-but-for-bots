@@ -259,10 +259,14 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
 - [ ] Repeat on representative session heaps and exercise interruption under load.
   Pin the executable and both boot bundles for each vat across restart.
   Changing the runtime for existing state needs a separate compatibility plan.
-- [ ] Measure inbound bytes through the installed SES hardener and peer at several sizes.
-  Separate cold boot, message transfer, application initialization and warm deliveries.
-  Check the [measurement protocol](spec/decisions/worker-measurements.md) before attributing
-  a different runtime's per-byte cost to this branch.
+- [x] Isolate [inbound text decoding](../../packages/thixotrope/designs/ironhorse-incremental-checkpoints.md#inbound-text-delivery)
+  from SES frame hardening and compare the decoder change in the real worker path.
+  Trace `IH-RECOVERY-TEXT-1` for repeated 23,000-byte text arguments at default limits.
+  The changed boot completes the workload on fresh state, with the 64 KiB call still
+  requiring more fuel in the same fixture.
+- [ ] Measure representative messages on the target service.
+  Separate cold boot, message transfer, application initialization and warm deliveries
+  using the [measurement protocol](spec/decisions/worker-measurements.md).
 - [ ] Measure restore and sleep by published heap size on the target service.
   Separate journal replay from restore and distinguish clean sleep from sleep
   with a final snapshot.
@@ -364,7 +368,10 @@ The [private checkpoint experiment](targets/native/device-writes.md#first-public
 reduced writes in a guest but added syncs and did not improve aggregate snapshot time.
 The process interruption and refusal tests passed, including the consumer's
 journal, replay and ordered effects.
-The guest interruption checks now cover both journal changes.
+The recorded guest interruption checks cover both journal changes with the earlier boot bundle.
+The [decoder boot rerun](targets/native/virtual-power.md#repeat-with-the-batched-text-decoder)
+matched the recovery outcomes of the ordinary, SQLite, partial-fold and flush controls
+across 55 guest boots and 20 abrupt stops.
 Measure the production write rate and first sleep cost on the target storage before
 considering adoption.
 Keep primitive qualification and selective access to persisted Maps on the other

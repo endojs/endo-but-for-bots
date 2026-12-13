@@ -144,12 +144,15 @@ class RecoveryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "incorrect boot bundles"):
             recovery.audit(recipe)
 
-    def test_frame_needs_the_ses_bundle(self):
-        recipe = recovery.load()
-        del recipe["requirements"]["IH-RECOVERY-FRAME-1"]["bundles"][
-            "packages/thixotrope/dist-ironhorse/boot.js"]
-        with self.assertRaisesRegex(ValueError, "incorrect boot bundles"):
-            recovery.audit(recipe)
+    def test_frame_and_text_require_both_bundles(self):
+        for req in ("IH-RECOVERY-FRAME-1", "IH-RECOVERY-TEXT-1"):
+            for bundle in ("boot.js", "worker-peer.js"):
+                with self.subTest(req=req, bundle=bundle):
+                    recipe = recovery.load()
+                    del recipe["requirements"][req]["bundles"][
+                        f"packages/thixotrope/dist-ironhorse/{bundle}"]
+                    with self.assertRaisesRegex(ValueError, "incorrect boot bundles"):
+                        recovery.audit(recipe)
 
     def test_every_location_in_a_recovery_file_is_checked(self):
         recipe = recovery.load()

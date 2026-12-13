@@ -31,6 +31,28 @@ test.serial(
 );
 
 test.serial(
+  'native worker decodes repeated 23000-byte text arguments at default limits',
+  async t => {
+    t.timeout(30_000);
+    const f = await makeFixture(t, {
+      guestSource: String.raw`Far('TextReceiver', {
+        checkedSize: text =>
+          text.charCodeAt(0) === 97 && text.charCodeAt(text.length - 1) === 122
+            ? text.length
+            : -1,
+        matchesUnicode: text => text === 'a\u00e9\u20ac\u{1f642}z',
+      })`,
+    });
+    const receiver = await f.guest();
+    const size = 23_000;
+    const text = `a${'b'.repeat(size - 2)}z`;
+    t.is(await E(receiver).checkedSize(text), size);
+    t.is(await E(receiver).checkedSize(text), size);
+    t.true(await E(receiver).matchesUnicode('a\u00e9\u20ac\u{1f642}z'));
+  },
+);
+
+test.serial(
   'demo 2: a persisted cross-vat promise listener settles after restart',
   async t => {
     t.timeout(120_000);
