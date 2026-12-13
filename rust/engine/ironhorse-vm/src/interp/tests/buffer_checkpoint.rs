@@ -1,4 +1,23 @@
-use crate::{parse_symbols, ChunkArena, ChunkOffset, Interp, CHUNK_EXTENT_BYTES};
+use crate::{parse_symbols, ChunkArena, ChunkOffset, Interp, PageSource, Slot, CHUNK_EXTENT_BYTES};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+struct Source {
+    bytes: Vec<u8>,
+    reads: RefCell<Vec<u32>>,
+}
+impl PageSource for Source {
+    fn slot_page(&self, _: u32) -> Vec<Slot> {
+        panic!("chunk-only fixture");
+    }
+
+    fn chunk_extent(&self, ext: u32) -> Vec<u8> {
+        self.reads.borrow_mut().push(ext);
+        let extent = CHUNK_EXTENT_BYTES as usize;
+        let start = ext as usize * extent;
+        self.bytes[start..(start + extent).min(self.bytes.len())].to_vec()
+    }
+}
 
 fn run_script(machine: &mut Interp, source: &str) {
     let (code, symbols) = ironhorse_compile::compile_atoms(source).unwrap();
@@ -148,27 +167,6 @@ fn buffer_forward_copy_keeps_overlap_order_and_dirties_only_its_destination() {
 // req: IH-RECOVERY-HEAP-1
 #[test]
 fn lazy_buffer_checkpoint_preserves_bytes_beside_boundary_write() {
-    use crate::{PageSource, Slot};
-    use std::cell::RefCell;
-    use std::rc::Rc;
-
-    struct Source {
-        bytes: Vec<u8>,
-        reads: RefCell<Vec<u32>>,
-    }
-    impl PageSource for Source {
-        fn slot_page(&self, _: u32) -> Vec<Slot> {
-            panic!("chunk-only fixture");
-        }
-
-        fn chunk_extent(&self, ext: u32) -> Vec<u8> {
-            self.reads.borrow_mut().push(ext);
-            let extent = CHUNK_EXTENT_BYTES as usize;
-            let start = ext as usize * extent;
-            self.bytes[start..(start + extent).min(self.bytes.len())].to_vec()
-        }
-    }
-
     let extent = CHUNK_EXTENT_BYTES as usize;
     let length = extent * 8;
     let mut machine = Interp::new();
@@ -252,4 +250,93 @@ fn lazy_buffer_checkpoint_preserves_bytes_beside_boundary_write() {
             .all(|&byte| byte == 0x5a),
         "checkpoint changed bytes outside the DataView write"
     );
+}
+
+// req: IH-NATIVE-CHECKPOINT-1
+// req: IH-RECOVERY-WAKE-1
+#[test]
+fn lazy_view_reads_fault_only_intersecting_interior_extents() {
+    let extent = CHUNK_EXTENT_BYTES as usize;
+    let length = 9 * extent;
+    for operation in [
+        "number", "bigint", "decimal", "dataview", "wide", "copy", "slice",
+    ] {
+        let mut machine = Interp::new();
+        run_script(
+            &mut machine,
+            &format!(
+                "var buf = new ArrayBuffer({length}); var view = new DataView(buf, 8);
+                 var bytes = new Uint8Array(buf, 8); var ints = new BigUint64Array(buf, 8); 0;"
+            ),
+        );
+        let backing = machine
+            .array_buffers_snapshot()
+            .into_iter()
+            .find(|&(_, _, bytes, _, _)| bytes as usize == length)
+            .map(|(_, offset, _, _, _)| ChunkOffset(offset))
+            .unwrap();
+        let base = backing.0 as usize;
+        let interior = base.div_ceil(extent) as u32..((base + length) / extent) as u32;
+        // Force both DataView loads across a boundary. Typed arrays instead need
+        // aligned offsets into their backing, regardless of its arena placement.
+        let crossing = (base.div_ceil(extent) + 3) * extent - base - 1;
+        let start = match operation {
+            "dataview" | "wide" | "copy" | "slice" => crossing,
+            _ => 5 * extent + 8,
+        };
+        let index = start - 8;
+        let word = index / 8;
+        let (expression, width) = match operation {
+            "number" => (format!("bytes[{index}] === 1"), 1),
+            "bigint" => (format!("ints[{word}] === 0x0807060504030201n"), 8),
+            "decimal" => (
+                format!(
+                    "ints.subarray({word}, {}).join() === '578437695752307201'",
+                    word + 1
+                ),
+                8,
+            ),
+            "dataview" => (format!("view.getUint16({index}) === 0x0102"), 2),
+            "wide" => (
+                format!("view.getBigUint64({index}, true) === 0x0807060504030201n"),
+                8,
+            ),
+            "copy" => (
+                format!(
+                    "bytes.copyWithin({}, {index}, {}); bytes[{}] === 4 && bytes[{}] === 1",
+                    index + 1,
+                    index + 4,
+                    index + 4,
+                    index + 1
+                ),
+                5,
+            ),
+            "slice" => (
+                format!("bytes.slice({index}, {}).join() === '1,2,3,4'", index + 4),
+                4,
+            ),
+            _ => unreachable!(),
+        };
+        machine
+            .chunks
+            .payload_range_mut(backing, start..start + 8)
+            .copy_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
+        let source = Rc::new(Source {
+            bytes: machine.chunks.raw_vec(),
+            reads: RefCell::new(Vec::new()),
+        });
+        machine.chunks = ChunkArena::lazy_from_parts(source.bytes.len(), source.clone());
+        run_script(&mut machine, &format!("{expression} ? 0 : 1;"));
+        let mut actual: Vec<_> = source
+            .reads
+            .borrow()
+            .iter()
+            .copied()
+            .filter(|ext| interior.contains(ext))
+            .collect();
+        actual.sort_unstable();
+        let expected =
+            ((base + start) / extent) as u32..=((base + start + width - 1) / extent) as u32;
+        assert_eq!(actual, expected.collect::<Vec<_>>(), "{operation}");
+    }
 }
