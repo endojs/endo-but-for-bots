@@ -201,6 +201,11 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   Every recovery replayed six inputs into a fresh heap and the next restart replayed none.
 - [ ] Compare first sleep latency and volume writes on the target storage
   before adopting an alternative journal mode.
+- [x] Compare [session size and start frequency](targets/native/device-writes.md#session-heap-sizes-and-starts-across-repeated-samples)
+  across the first 17 samples.
+  One roughly 68 MiB session accounted for 163 of 234 observed wake attempts
+  among session workers present throughout, excluding pairs across revision changes.
+  The sampled daemon totals do not establish per-session latency.
 - [ ] Compare target-service writes during confirmed quiet intervals and during
   sleep with a final snapshot, using the same devices and daemon generation.
   Identify which files account for the writes before changing storage policy.

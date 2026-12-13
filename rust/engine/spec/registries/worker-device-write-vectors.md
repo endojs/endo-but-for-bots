@@ -340,7 +340,7 @@ Do not apply a speed threshold or compare durations measured by different wrappe
 
 For IH-RECOVERY-IDLE-1, measure an already running Linux supervisor from outside
 its service cgroup using the local status command.
-Read only cached status and kernel accounting.
+Read cached status, kernel accounting and optional published file metadata.
 Do not send guest requests, initiate a checkpoint, flush the filesystem, or open
 individual heaps to take the sample.
 Keep the raw window on stdout and direct it off the measured volume.
@@ -389,6 +389,47 @@ Keep the raw window on stdout and direct it off the measured volume.
   An interval without observed worker work can include delayed writeback and
   activity from other writers.
   Measure per-file traffic independently before attributing the bytes.
+
+### Published heap size and elapsed time
+
+For IH-RECOVERY-IDLE-1, optionally capture the logical byte length of the published
+SQLite main file of a sleeping worker.
+Use file metadata only.
+Bracket the lookup with cached status queries and use the inner status endpoints
+for the kernel window.
+Require a unique worker, stable snapshot reference, journal end and timings,
+no outstanding operation or publication, and a regular nonempty file with no
+journal, WAL or shared-memory sidecar.
+Use only a canonical store reference to locate the file and omit that reference
+from the report.
+Omit the size if evidence is unavailable or changes during sampling.
+Encode the length as a positive decimal string in `heapBytes`.
+Older samples without sizes must still compare as before.
+
+Report `workerHeapTimings` only for settled, reconciled observations.
+For each worker, pair one restore with the preceding sleeping size and one sleep
+with the resulting sleeping size.
+Skip ambiguous transitions, repeated attempts and cold starts.
+Exclude a competing cadence checkpoint from the sleep comparison.
+Report replay separately and keep the optional sleep snapshot duration inside
+the total sleep duration.
+Neither measure is a per-worker device byte count or proof of publication.
+Never divide a total across several attempts or infer a missing size.
+
+Check the pairing on a fresh guest with the default idle policy.
+Wait for cached status to show that every worker has slept and published.
+Begin and end with quiet controls and require no activity between windows.
+In a separate trial from the passive sleep comparison, have the guest controller
+submit one arithmetic expression to the default workspace during the wake window.
+Check the answer, a single restore and exactly one new journal entry.
+The transport appends before waking, so replay delivers that request once.
+Require no second delivery through the live path.
+Check that worker's automatic sleep and final snapshot in the following window.
+Require unchanged sizes across quiet intervals, with no other worker activity.
+Measure before shutdown and retain raw observations for independent recomputation.
+In the separate first sleep file trial, cross-check any sleeping sizes from the
+final quiet window against the closed files by worker ID.
+Keep older observations without sizes usable.
 
 ### Supervisor sleep comparison
 
