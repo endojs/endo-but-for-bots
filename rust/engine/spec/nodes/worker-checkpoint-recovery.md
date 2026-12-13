@@ -78,6 +78,11 @@ This profile uses the ordinary native checkpoint API and the worker's own dispat
   Keep a transport's measurements across sleep and restart of its worker process.
   Drop them on retirement and start fresh with a new daemon.
   Keep timing out of the heap, journal, replay decisions, metering and guest messages.
+  Report whether transport work is pending so a long operation cannot appear idle
+  solely because none of the completed counts advanced.
+  For [service observations](../registries/worker-device-write-vectors.md#passive-service-windows),
+  keep worker activity separate from device accounting and reject comparisons
+  that cross process generations or lose device identity.
 - **IH-RECOVERY-OPEN-1** — An exclusive SQLite heap owner must keep the WAL index
   private to its connection on a normal reopen of a closed heap.
   Do not create a shared-memory index on that path.
