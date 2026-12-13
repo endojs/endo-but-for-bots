@@ -81,6 +81,7 @@
         "packages/thixotrope/src/core/daemon.js": "inspectWorkers: () =>",
         "packages/thixotrope/src/core/durable-worker-transport.js": "await running.deliver(harden({ t: 'f', b64 }));",
         "packages/thixotrope/src/net/hub.js": "const persist = () =>",
+        "packages/thixotrope/src/net/hub-state.js": "state.publications = Object.fromEntries(publications);",
         "packages/thixotrope/src/store/store-fs.js": "setHubState: state =>",
         "packages/thixotrope/src/platform/node/sync-files.js": "writeTextAtomic:",
         "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "const source = `thixotropeDispatch(",
@@ -92,13 +93,28 @@
       },
       "checks": {
         "packages/thixotrope/src/ironhorse/demo-counter-vats.js": "read: () => E(counter).read()",
-        "packages/thixotrope/scripts/measure-ironhorse-daemon.mjs": "const checkpointStates = () =>",
+        "packages/thixotrope/scripts/measure-ironhorse-daemon.mjs": "const measureHubGrowth =",
         "packages/thixotrope/scripts/device-sample.mjs": "export const measureDeviceSample =",
         "rust/engine/targets/native/virtual_power.py": "if args.suite == \"daemon\":",
         "rust/engine/targets/native/virtual-power-init.sh": "node packages/thixotrope/scripts/measure-ironhorse-daemon.mjs",
         "rust/engine/targets/native/test_virtual_power.py": "def test_daemon_measurement_is_one_report_on_the_quiet_volume(",
-        "rust/engine/targets/native/device_writes.py": "def verify_daemon_writes(",
+        "rust/engine/targets/native/device_writes.py": "def verify_hub_growth(",
         "rust/engine/targets/native/test_device_writes.py": "class DaemonWritesTest("
+      }
+    },
+    "IH-RECOVERY-OPEN-1": {
+      "sources": {
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "fn open_heap_with_sync(",
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": ".query_row(\"PRAGMA locking_mode=EXCLUSIVE\""
+      },
+      "checks": {
+        "rust/endo/ironhorse-store-sqlite/tests/engine_lifecycle.rs": "fn read_only_store_is_refused_at_open(",
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "fn foreign_sqlite_database_is_refused_as_foreign(",
+        "rust/endo/ironhorse-store-sqlite/tests/writer_exclusion.rs": "fn a_clean_reopen_keeps_the_wal_index_in_memory(",
+        "packages/thixotrope/scripts/measure-ironhorse-checkpoints.mjs": "const deviceBoot =",
+        "rust/engine/targets/native/device_writes.py": "def verify_device_writes(",
+        "packages/thixotrope/test/ironhorse/virtual-power.mjs": "const waitForPowerCut =",
+        "rust/engine/targets/native/power_oracle.py": "def verify_published_fold("
       }
     },
     "IH-RECOVERY-HEAP-1": {

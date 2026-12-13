@@ -112,6 +112,7 @@ Use these requirement IDs with `trace` in execution order.
 | IH-RECOVERY-FRAME-1 | The pipe hardens the decoded bytes using the worker's SES bundle. |
 | IH-RECOVERY-EFFECT-1 | The worker drains jobs and the hub commits ordered effects. |
 | IH-RECOVERY-CUT-1 | The transport saves the proposed journal position and sequence numbers. |
+| IH-RECOVERY-OPEN-1 | Follow exclusive SQLite open, writer exclusion and WAL recovery. |
 | IH-RECOVERY-HEAP-1 | SQLite commits the reserved token with the heap changes. |
 | IH-RECOVERY-STORAGE-1 | Check the surviving heap, token and journal when a storage operation fails. |
 | IH-RECOVERY-FOLD-1 | Follow an acknowledged checkpoint through journal trimming and SQLite close. |

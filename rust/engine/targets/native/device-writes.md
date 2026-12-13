@@ -59,12 +59,12 @@ A fresh worker verified the stored values after each case.
 
 | Retained payload | Work per wake | Legacy bytes | Incremental bytes |
 | --- | --- | ---: | ---: |
-| 16 MiB | None | 172,273,664 | 245,760 |
-| 16 MiB | Increment counter | 173,015,040 | 2,211,840 |
-| 16 MiB | Edit one byte | 172,957,696 | 2,134,016 |
+| 16 MiB | None | 172,224,512 | 245,760 |
+| 16 MiB | Increment counter | 172,982,272 | 2,154,496 |
+| 16 MiB | Edit one byte | 172,900,352 | 2,080,768 |
 | 100 MiB | None | 1,060,122,624 | 245,760 |
-| 100 MiB | Increment counter | 1,060,839,424 | 2,211,840 |
-| 100 MiB | Edit one byte | 1,060,765,696 | 2,134,016 |
+| 100 MiB | Increment counter | 1,060,810,752 | 2,154,496 |
+| 100 MiB | Edit one byte | 1,060,769,792 | 2,080,768 |
 
 For each active row the legacy protocol started ten workers, copied ten heaps and
 hashed ten heaps.
@@ -103,8 +103,8 @@ Observing transient files alone cannot identify which blocks reached the disk.
 
 ### Exploratory results on December 13
 
-A temporary variant of the counting benchmark made five transport cycles followed
-by five direct worker cycles at each size.
+Before the SQLite open change, a temporary counting benchmark made five transport
+cycles followed by five direct worker cycles at each size.
 The [observations](evidence/clean-wake-study.json) include the worker and diagnostic
 script digests, raw counters, guest configuration and file observations.
 The script was a local probe and is outside the regular `writes` suite.
@@ -156,12 +156,12 @@ Each guest read includes draining both active transport queues after the answer.
 | Window | Starts | Deliveries | Releases | Snapshots | Guest disk bytes |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | No operation | 0 | 0 | 0 | 0 | 0 |
-| 25 s starting asleep | 2 | 2 | 2 | 0 | 352,256 |
+| 25 s starting asleep | 2 | 2 | 2 | 0 | 253,952 |
 | Five status inspections | 0 | 0 | 0 | 0 | 0 |
-| First guest read | 2 | 5 | 1 | 0 | 995,328 |
+| First guest read | 2 | 5 | 1 | 0 | 897,024 |
 | 25 s already awake | 0 | 0 | 0 | 0 | 0 |
 | Five more guest reads | 0 | 25 | 5 | 0 | 4,362,240 |
-| Explicit sleep | 0 | 0 | 0 | 2 | 2,662,400 |
+| Explicit sleep | 0 | 0 | 0 | 2 | 2,654,208 |
 
 With no new application requests, two releases woke the sleeping workers.
 The timing of host garbage collection can change this observation.
@@ -192,3 +192,58 @@ This trial exercises the daemon's local inspection method without a supervisor
 socket, watcher or application services.
 The reported deployment writes changed hub rows and uses a different workload.
 Zero starts alone cannot establish inactivity or explain that deployment's rate.
+
+### Unused publication names
+
+The same daemon run makes three fresh copies of one fully closed fixture for the
+[matched workload](../../spec/registries/worker-device-write-vectors.md#hub-state-and-resident-reads).
+Copying the fixture and adding extra names happen only during test setup.
+Each name points to the existing caller and adds 94 serialized bytes in this run.
+The driver looks up the original name, warms the caller and measures five more reads.
+All three cases produced five answers of one, 25 deliveries, 25 journal appends
+(2,390 bytes), five answer releases and 35 hub saves.
+Neither worker started or requested a checkpoint during the measured reads.
+All names still mapped to the same live reference after restart.
+
+| Extra names | Added state | Hub bytes before reads | Bytes submitted to hub store | Guest disk bytes |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 0 | 6,142 | 258,807 | 4,382,720 |
+| 128 | 12,032 | 18,174 | 679,927 | 4,808,704 |
+| 2,048 | 192,512 | 198,654 | 6,996,727 | 11,173,888 |
+
+The extra names remained unchanged throughout the five calls.
+At 2,048 names the local store resubmitted 192,512 × 35 = 6,737,920 extra bytes.
+The guest disk total rose by 6,791,168 bytes.
+The independent counters measure different things.
+Logical counters include any activity during the opening and closing flush barriers.
+The device interval starts after the opening flush.
+The matched counts and exact hub deltas support the whole-file explanation for this
+fixture, without giving a per-call cost for stores that update individual rows.
+
+## Empty file control
+
+Repeat the direct worker study on the private WAL index build.
+After the five direct cycles, keep all workers closed.
+In the same snapshots directory, create an empty file at a distinct unused name,
+check that its size is zero and remove it within one measurement window.
+Use exclusive creation and the same device barriers for each of five repetitions.
+This control tests how much disk traffic a transient directory entry can produce
+without a database operation.
+It cannot assign a particular block to the WAL.
+
+The [new observations](evidence/empty-file-study.json) cover both heap sizes.
+The temporary diagnostic driver added the empty file control and kept the original
+worker launch, state verification and counter checks.
+The [exclusive open change](../../spec/decisions/worker-publication.md) removed the
+shared-memory file on every clean launch.
+A zero-length WAL still appeared at readiness and disappeared on close.
+At both sizes the no-operation control wrote zero bytes.
+Each transport cycle, direct launch and empty file control wrote exactly 49,152 bytes.
+Creating and deleting a file was sufficient to reproduce the cost in this ext4 guest.
+The result does not establish that all filesystems incur that cost.
+
+Run `rust/engine/spec/specgraph impact IH-RECOVERY-OPEN-1` to find the open order
+and the tests for exclusion, ownership and recovery.
+The [writer tests](../../../endo/ironhorse-store-sqlite/tests/writer_exclusion.rs)
+also cover a prior writer that left both sidecars after committing.
+Recovery validates the heap and checks the successor token both before and after a fold.

@@ -143,7 +143,11 @@ even if the user considers the session idle.
 
 The [guest disk measurements](../../../rust/engine/targets/native/device-writes.md)
 include SQLite and filesystem traffic for both protocols with the current reader.
+Selecting exclusive locking before reading the SQLite application ID now keeps the
+WAL index in memory on clean reopen.
 A clean incremental cycle still wrote 49,152 bytes on ext4 at both payload sizes.
+An [empty file control](../../../rust/engine/targets/native/device-writes.md#empty-file-control)
+matched that cost without starting the worker.
 
 The [daemon comparison](../../../rust/engine/targets/native/device-writes.md#daemon-and-hub)
 found that inspecting sleeping workers left them asleep.
@@ -152,6 +156,9 @@ new application requests.
 Conversely, five guest reads on resident workers caused 25 deliveries without a wake.
 Track starts, deliveries and checkpoints independently when investigating a service's
 write rate.
+The [matched hub comparison](../../../rust/engine/targets/native/device-writes.md#unused-publication-names)
+shows how this checkout resubmits even unused publication names on every hub save.
+The result depends on the local whole-file store.
 
 ## Measuring a final-byte edit
 

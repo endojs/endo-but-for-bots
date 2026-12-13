@@ -13,6 +13,7 @@ SECTOR_BYTES = 512
 COUNTERS = ("sectors", "writes", "flushes")
 DAEMON_WORKLOADS = ("control", "asleep", "inspect", "firstRead", "resident", "reads", "sleep")
 STORE_CATEGORIES = ("hub", "journal", "metadata", "other")
+HUB_PUBLICATIONS = (0, 128, 2048)
 
 
 def _natural(record, field, label):
@@ -56,8 +57,146 @@ def _block_totals(deltas, elapsed):
     }
 
 
+def _daemon_sample(sample, last, workload, label):
+    if not isinstance(sample, dict) or sample.get("workload") != workload:
+        raise ValueError(f"expected daemon-write sample for {label}")
+    asleep = workload == "asleep"
+    no_requests = asleep or workload == "resident"
+    first_read = workload == "firstRead"
+    sleeping = workload == "sleep"
+    expected_answers = {"firstRead": 1, "reads": 5}.get(workload, 0)
+    for field, expected in (
+        ("awakeBefore", 2 if workload in ("resident", "reads", "sleep") else 0),
+        ("inspections", 5 if workload == "inspect" else 0),
+        ("snapshots", 2 if sleeping else 0),
+    ):
+        if _natural(sample, field, label) != expected:
+            raise ValueError(f"{label}: expected {field}={expected}")
+
+    awake_after = _natural(sample, "awakeAfter", label)
+    wakes = _natural(sample, "wakes", label)
+    if asleep:
+        if awake_after > 2 or wakes != awake_after:
+            raise ValueError(f"{label}: wakes must match the number of awake workers (0–2)")
+    else:
+        expected_awake = 2 if workload in ("firstRead", "resident", "reads") else 0
+        if awake_after != expected_awake:
+            raise ValueError(f"{label}: expected awakeAfter={expected_awake}")
+        expected_wakes = 2 if first_read else 0
+        if wakes != expected_wakes:
+            raise ValueError(f"{label}: expected wakes={expected_wakes}")
+
+    answers = sample.get("answers")
+    if (not isinstance(answers, list) or len(answers) != expected_answers or
+            any(type(answer) is not int or answer != 1 for answer in answers)):
+        raise ValueError(f"{label}: expected {expected_answers} answers of one")
+    deliveries = _natural(sample, "deliveries", label)
+    if no_requests:
+        if deliveries < wakes:
+            raise ValueError(f"{label}: expected at least one delivery per wake")
+    elif (expected_answers and deliveries < expected_answers) or (
+            not expected_answers and deliveries != 0):
+        raise ValueError(f"{label}: unexpected delivery count {deliveries}")
+
+    store = sample.get("store")
+    if not isinstance(store, dict):
+        raise ValueError(f"{label}: expected a store observation object")
+    for category in STORE_CATEGORIES:
+        store_label = f"{label} store {category}"
+        amounts = store.get(category)
+        if not isinstance(amounts, dict):
+            raise ValueError(f"{store_label}: expected write totals")
+        writes = _natural(amounts, "writes", store_label)
+        byte_count = _natural(amounts, "bytes", store_label)
+        if byte_count and not writes:
+            raise ValueError(f"{store_label}: submitted bytes with no completed writes")
+        if expected_answers and category == "hub" and (not writes or not byte_count):
+            raise ValueError(f"{store_label}: expected positive writes and bytes")
+        if category == "journal":
+            appends = _natural(amounts, "appends", store_label)
+            if appends > writes:
+                raise ValueError(f"{store_label}: completed appends exceed writes")
+            gc_answers = _natural(amounts, "gcAnswers", store_label)
+            if gc_answers > appends:
+                raise ValueError(f"{store_label}: gcAnswers exceeds completed appends")
+            if no_requests and appends != deliveries:
+                raise ValueError(f"{store_label}: completed appends must match deliveries")
+            if expected_answers and (not appends or not byte_count):
+                raise ValueError(f"{store_label}: expected positive appends and bytes")
+
+    deltas, elapsed = _sample_deltas(
+        sample, last, label, quiet=no_requests, dirty=sleeping
+    )
+    if expected_answers and not deltas["sectors"]:
+        raise ValueError(f"{label}: guest reads recorded no block writes")
+    return {"workload": workload, **_block_totals(deltas, elapsed)}
+
+
+def verify_hub_growth(trials, last):
+    """Match three resident-read windows and compare hub submissions with baseline."""
+    if not isinstance(trials, list) or len(trials) != len(HUB_PUBLICATIONS):
+        raise ValueError("expected three daemon hub trials")
+
+    baseline = None
+    previous_extra_bytes = 0
+    results = []
+    for extra_publications, trial in zip(HUB_PUBLICATIONS, trials):
+        label = f"hub trial with {extra_publications} extra publications"
+        totals = _daemon_sample(trial, last, "reads", label)
+        for field, expected in (
+            ("extraPublications", extra_publications),
+            ("verifiedPublications", extra_publications),
+            ("verifiedCounter", 1),
+        ):
+            if _natural(trial, field, label) != expected:
+                raise ValueError(f"{label}: expected {field}={expected}")
+
+        extra_bytes = _natural(trial, "extraBytes", label)
+        if extra_publications == 0:
+            if extra_bytes != 0:
+                raise ValueError(f"{label}: expected extraBytes=0")
+        elif extra_bytes <= previous_extra_bytes:
+            raise ValueError(f"{label}: expected extraBytes to increase")
+        previous_extra_bytes = extra_bytes
+
+        hub_bytes_before = _natural(trial, "hubBytesBefore", label)
+        hub_bytes_after = _natural(trial, "hubBytesAfter", label)
+        for field, size in (("hubBytesBefore", hub_bytes_before),
+                            ("hubBytesAfter", hub_bytes_after)):
+            if size <= extra_bytes:
+                raise ValueError(f"{label}: {field} must exceed extraBytes")
+
+        hub = trial["store"]["hub"]
+        journal = trial["store"]["journal"]
+        counts = {
+            "deliveries": trial["deliveries"],
+            "journal appends": journal["appends"],
+            "journal gcAnswers": journal["gcAnswers"],
+            "hub writes": hub["writes"],
+        }
+        if baseline is None:
+            baseline = counts
+            baseline_hub_bytes = hub["bytes"]
+        for field, count in counts.items():
+            if count != baseline[field]:
+                raise ValueError(f"{label}: {field} must match the baseline")
+
+        results.append({
+            **totals,
+            "extraPublications": extra_publications,
+            "extraBytes": extra_bytes,
+            "hubBytesBefore": hub_bytes_before,
+            "hubBytesAfter": hub_bytes_after,
+            "hubWrites": hub["writes"],
+            "hubBytes": hub["bytes"],
+            "incrementalHubBytes": hub["bytes"] - baseline_hub_bytes,
+            "expectedIncrementalHubBytes": extra_bytes * hub["writes"],
+        })
+    return results
+
+
 def verify_daemon_writes(observation):
-    """Check one daemon boot's ordered workload windows and return block totals."""
+    """Check one boot's daemon and hub windows and return their write totals."""
     if not isinstance(observation, dict):
         raise ValueError("expected a daemon-write observation object")
     if _natural(observation, "verifiedCounter", "daemon-write observation") != 1:
@@ -67,81 +206,9 @@ def verify_daemon_writes(observation):
         raise ValueError("expected seven daemon-write samples")
 
     last = dict.fromkeys(COUNTERS, 0)
-    results = []
-    for workload, sample in zip(DAEMON_WORKLOADS, samples):
-        if not isinstance(sample, dict) or sample.get("workload") != workload:
-            raise ValueError(f"expected daemon-write sample for {workload}")
-        asleep = workload == "asleep"
-        no_requests = asleep or workload == "resident"
-        first_read = workload == "firstRead"
-        sleeping = workload == "sleep"
-        expected_answers = {"firstRead": 1, "reads": 5}.get(workload, 0)
-        for field, expected in (
-            ("awakeBefore", 2 if workload in ("resident", "reads", "sleep") else 0),
-            ("inspections", 5 if workload == "inspect" else 0),
-            ("snapshots", 2 if sleeping else 0),
-        ):
-            if _natural(sample, field, workload) != expected:
-                raise ValueError(f"{workload}: expected {field}={expected}")
-
-        awake_after = _natural(sample, "awakeAfter", workload)
-        wakes = _natural(sample, "wakes", workload)
-        if asleep:
-            if awake_after > 2 or wakes != awake_after:
-                raise ValueError(f"{workload}: wakes must match the number of awake workers (0–2)")
-        else:
-            expected_awake = 2 if workload in ("firstRead", "resident", "reads") else 0
-            if awake_after != expected_awake:
-                raise ValueError(f"{workload}: expected awakeAfter={expected_awake}")
-            expected_wakes = 2 if first_read else 0
-            if wakes != expected_wakes:
-                raise ValueError(f"{workload}: expected wakes={expected_wakes}")
-
-        answers = sample.get("answers")
-        if (not isinstance(answers, list) or len(answers) != expected_answers or
-                any(type(answer) is not int or answer != 1 for answer in answers)):
-            raise ValueError(f"{workload}: expected {expected_answers} answers of one")
-        deliveries = _natural(sample, "deliveries", workload)
-        if no_requests:
-            if deliveries < wakes:
-                raise ValueError(f"{workload}: expected at least one delivery per wake")
-        elif (expected_answers and deliveries < expected_answers) or (
-                not expected_answers and deliveries != 0):
-            raise ValueError(f"{workload}: unexpected delivery count {deliveries}")
-
-        store = sample.get("store")
-        if not isinstance(store, dict):
-            raise ValueError(f"{workload}: expected a store observation object")
-        for category in STORE_CATEGORIES:
-            label = f"{workload} store {category}"
-            amounts = store.get(category)
-            if not isinstance(amounts, dict):
-                raise ValueError(f"{label}: expected write totals")
-            writes = _natural(amounts, "writes", label)
-            byte_count = _natural(amounts, "bytes", label)
-            if byte_count and not writes:
-                raise ValueError(f"{label}: submitted bytes with no completed writes")
-            if expected_answers and category == "hub" and (not writes or not byte_count):
-                raise ValueError(f"{label}: expected positive writes and bytes")
-            if category == "journal":
-                appends = _natural(amounts, "appends", label)
-                if appends > writes:
-                    raise ValueError(f"{label}: completed appends exceed writes")
-                gc_answers = _natural(amounts, "gcAnswers", label)
-                if gc_answers > appends:
-                    raise ValueError(f"{label}: gcAnswers exceeds completed appends")
-                if no_requests and appends != deliveries:
-                    raise ValueError(f"{label}: completed appends must match deliveries")
-                if expected_answers and (not appends or not byte_count):
-                    raise ValueError(f"{label}: expected positive appends and bytes")
-
-        deltas, elapsed = _sample_deltas(
-            sample, last, workload, quiet=no_requests, dirty=sleeping
-        )
-        if expected_answers and not deltas["sectors"]:
-            raise ValueError(f"{workload}: guest reads recorded no block writes")
-        results.append({"workload": workload, **_block_totals(deltas, elapsed)})
-    return results
+    results = [_daemon_sample(sample, last, workload, workload)
+               for workload, sample in zip(DAEMON_WORKLOADS, samples)]
+    return results + verify_hub_growth(observation.get("hubTrials"), last)
 
 
 def verify_device_writes(rows):

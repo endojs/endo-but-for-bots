@@ -4,10 +4,11 @@ import { decodeBase64 } from '@endo/base64';
 import { Fail, makeError, q, X } from '@endo/errors';
 import { E } from '@endo/eventual-send';
 import harden from '@endo/harden';
+import { encodeHex } from '@endo/hex';
 import { makeTcpNetLayer } from '@endo/ocapn/netlayer/tcp-testing';
 import { syrupCodec } from '@endo/ocapn/syrup';
-import { writeSync } from 'node:fs';
-import { access, mkdtemp } from 'node:fs/promises';
+import { statSync, writeSync } from 'node:fs';
+import { access, cp, mkdtemp } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,7 +23,12 @@ import { makeNodePowers } from '../src/platform/node/powers.js';
 import { makeFsStore } from '../src/store/store-fs.js';
 import { measureDeviceSample, waitQuietInterval } from './device-sample.mjs';
 
+/** @import { ThixotropeDaemon } from '../src/core/daemon.js' */
 /** @import { WorkerMeta } from '../src/store/store.js' */
+
+/** @typedef {ReturnType<ThixotropeDaemon['getWorker']>} Vat */
+/** @typedef {ReturnType<typeof makeMeasuredEngine>['timings']} Timings */
+/** @typedef {{ answers: number[], inspections: number }} ReadResults */
 
 /** @typedef {'control' | 'asleep' | 'inspect' | 'firstRead' | 'resident' | 'reads' | 'sleep'} Workload */
 const statePath = await mkdtemp('/state/ironhorse-daemon-');
@@ -39,10 +45,9 @@ const makeStoreCounts = () => ({
 
 /** @type {ReturnType<typeof makeStoreCounts> | undefined} */
 let storeCounts;
-/** @param {string} path @param {string} text */
-const recordWrite = (path, text, append = false) => {
+/** @param {string} target @param {string} text */
+const recordWrite = (target, text, append = false) => {
   if (storeCounts === undefined) return;
-  const target = relative(statePath, path);
   let category = storeCounts.other;
   if (target === 'hub.json') {
     category = storeCounts.hub;
@@ -65,7 +70,8 @@ const recordWrite = (path, text, append = false) => {
   category.writes += 1;
   category.bytes += textEncoder.encode(text).byteLength;
 };
-const makeStore = () =>
+/** @param {string} trialPath */
+const makeStore = trialPath =>
   makeFsStore(
     {
       paths: powers.paths,
@@ -73,39 +79,199 @@ const makeStore = () =>
         ...syncFiles,
         writeTextAtomic: (path, text, options) => {
           syncFiles.writeTextAtomic(path, text, options);
-          recordWrite(path, text);
+          recordWrite(relative(trialPath, path), text);
         },
         appendTextDurable: (path, text) => {
           syncFiles.appendTextDurable(path, text);
-          recordWrite(path, text, true);
+          recordWrite(relative(trialPath, path), text, true);
         },
       }),
     },
-    statePath,
+    trialPath,
   );
 
-const rawEngine = makeIronhorseEngine(powers, {
-  workerBinary: '/app/worker',
-  bootPaths: ['boot.js', 'worker-peer.js'].map(name =>
-    fileURLToPath(new URL(`../dist-ironhorse/${name}`, import.meta.url)),
-  ),
-  storePath: join(statePath, 'heaps'),
-});
-const { engine, timings } = makeMeasuredEngine(rawEngine, powers.timers);
-const start = () => {
-  const store = makeStore();
-  return makeThixotropeDaemon(powers, {
+const bootPaths = ['boot.js', 'worker-peer.js'].map(name =>
+  fileURLToPath(new URL(`../dist-ironhorse/${name}`, import.meta.url)),
+);
+const start = async (trialPath = statePath) => {
+  const store = makeStore(trialPath);
+  const rawEngine = makeIronhorseEngine(powers, {
+    workerBinary: '/app/worker',
+    bootPaths,
+    storePath: join(trialPath, 'heaps'),
+  });
+  const { engine, timings } = makeMeasuredEngine(rawEngine, powers.timers);
+  const daemon = await makeThixotropeDaemon(powers, {
     store,
     engine,
     codec: syrupCodec,
     makeNetlayer: makeTcpNetLayer,
     idleSleepMs: undefined,
     snapshotEveryDeliveries: undefined,
-  }).then(daemon => ({ daemon, store }));
+  });
+  return { daemon, store, timings };
 };
 
-let { daemon, store } = await start();
-/** @type {unknown[]} */
+/** @param {readonly Vat[]} vats */
+const awakeCount = vats => vats.filter(vat => vat.isAwake()).length;
+
+/**
+ * @param {Workload} workload
+ * @param {readonly Vat[]} vats
+ * @param {Timings} timings
+ * @param {(results: ReadResults) => Promise<void>} operation
+ */
+const measure = async (workload, vats, timings, operation) => {
+  const awakeBefore = awakeCount(vats);
+  const before = timings();
+  const counts = makeStoreCounts();
+  /** @type {ReadResults} */
+  const results = { answers: [], inspections: 0 };
+  storeCounts = counts;
+  const deviceSample = await measureDeviceSample(() =>
+    operation(results),
+  ).finally(() => {
+    storeCounts = undefined;
+  });
+  const after = timings();
+  return {
+    workload,
+    ...deviceSample,
+    awakeBefore,
+    awakeAfter: awakeCount(vats),
+    ...results,
+    wakes: after.wake.count - before.wake.count,
+    deliveries: after.delivery.count - before.delivery.count,
+    snapshots: after.snapshot.count - before.snapshot.count,
+    store: counts,
+  };
+};
+
+/** @param {{read: () => Promise<bigint>}} caller @param {readonly Vat[]} vats */
+const readCounter = async (caller, vats) => {
+  (await E(caller).read()) === 1n || Fail`Counter read did not return one`;
+  // A reply can settle before its crank finishes processing outbound
+  // frames. Queue an already-awake wake on each transport to drain them.
+  awakeCount(vats) === vats.length ||
+    Fail`Counter read did not wake both workers`;
+  await Promise.all(vats.map(vat => vat.wake()));
+  return 1;
+};
+
+/**
+ * @param {{read: () => Promise<bigint>}} caller
+ * @param {readonly Vat[]} vats
+ * @param {Timings} timings
+ */
+const measureReads = (caller, vats, timings) =>
+  measure('reads', vats, timings, async ({ answers }) => {
+    for (let i = 0; i < sampleCount; i += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      answers.push(await readCounter(caller, vats));
+    }
+  });
+
+/** @typedef {Awaited<ReturnType<typeof measure>> & {
+ *   extraPublications: number,
+ *   extraBytes: number,
+ *   hubBytesBefore: number,
+ *   hubBytesAfter: number,
+ *   verifiedPublications: number,
+ *   verifiedCounter: number,
+ * }} HubTrial */
+
+/** @type {HubTrial[]} */
+const hubTrials = [];
+
+/** @param {string} name */
+const publicationKey = name => encodeHex(textEncoder.encode(name));
+
+/**
+ * @param {number} extraPublications
+ * @param {string} publication
+ * @param {readonly string[]} workerIds
+ */
+const measureHubGrowth = async (extraPublications, publication, workerIds) => {
+  const trialPath = await mkdtemp('/state/ironhorse-daemon-');
+  await cp(statePath, trialPath, { recursive: true });
+  const seedStore = makeStore(trialPath);
+  const seed = seedStore.getHubState();
+  const refId = seed.publications[publicationKey(publication)];
+  (refId !== undefined && seed.refs[refId]?.dead === false) ||
+    Fail`Fixture publication does not name a live reference`;
+  const publications = { ...seed.publications };
+  for (let i = 0; i < extraPublications; i += 1) {
+    const key = publicationKey(
+      `resident-read-fixture-${i.toString(16).padStart(4, '0')}`,
+    );
+    !Object.hasOwn(publications, key) ||
+      Fail`Fixture publication name collides`;
+    publications[key] = refId;
+  }
+  const extraBytes =
+    textEncoder.encode(JSON.stringify(publications)).byteLength -
+    textEncoder.encode(JSON.stringify(seed.publications)).byteLength;
+  if (extraPublications > 0) {
+    // The daemon restores these ordinary publication rows from the same
+    // state file it replaces during the sample.
+    seedStore.setHubState({ ...seed, publications });
+  }
+
+  const publicationNames = Object.keys(publications);
+  /** @param {ReturnType<typeof makeStore>} store */
+  const assertPublications = store => {
+    const state = store.getHubState();
+    (state.refs[refId]?.dead === false &&
+      Object.keys(state.publications).length === publicationNames.length &&
+      publicationNames.every(
+        key => state.publications[key] === publications[key],
+      )) ||
+      Fail`Fixture publication state changed`;
+  };
+  const hubPath = join(trialPath, 'hub.json');
+
+  const running = await start(trialPath);
+  /** @type {HubTrial} */
+  let trial;
+  try {
+    const vats = workerIds.map(id => running.daemon.getWorker(id));
+    const caller = await running.daemon.lookup(publication);
+    await readCounter(caller, vats);
+    const { size: hubBytesBefore } = statSync(hubPath);
+    assertPublications(running.store);
+    const sample = await measureReads(caller, vats, running.timings);
+    const { size: hubBytesAfter } = statSync(hubPath);
+    trial = {
+      ...sample,
+      extraPublications,
+      extraBytes,
+      hubBytesBefore,
+      hubBytesAfter,
+      verifiedPublications: 0,
+      verifiedCounter: 0,
+    };
+    hubTrials.push(trial);
+    assertPublications(running.store);
+  } finally {
+    await running.daemon.shutdown();
+  }
+
+  const restarted = await start(trialPath);
+  try {
+    assertPublications(restarted.store);
+    const caller = await restarted.daemon.lookup(publication);
+    const vats = workerIds.map(id => restarted.daemon.getWorker(id));
+    await readCounter(caller, vats);
+    assertPublications(restarted.store);
+    trial.verifiedPublications = extraPublications;
+    trial.verifiedCounter = 1;
+  } finally {
+    await restarted.daemon.shutdown();
+  }
+};
+
+let { daemon, store, timings } = await start();
+/** @type {Awaited<ReturnType<typeof measure>>[]} */
 const samples = [];
 let verified = false;
 try {
@@ -117,7 +283,6 @@ try {
   (await E(caller).incr()) === 1n || Fail`Counter did not reach one`;
 
   const vats = harden([callerVat, counterVat]);
-  const awakeCount = () => vats.filter(vat => vat.isAwake()).length;
   const sleep = async () => {
     for (const vat of vats) {
       // eslint-disable-next-line no-await-in-loop
@@ -161,46 +326,22 @@ try {
   };
 
   await sleep();
-  awakeCount() === 0 || Fail`Workers did not both sleep during setup`;
+  awakeCount(vats) === 0 || Fail`Workers did not both sleep during setup`;
   await Promise.all(checkpointStates().map(assertCheckpoint));
 
-  /** @type {number[]} */
-  let answers = [];
-  let inspections = 0;
-  /** @param {Workload} workload @param {() => Promise<void>} operation */
-  const measure = async (workload, operation) => {
-    const awakeBefore = awakeCount();
-    const before = timings();
-    const counts = makeStoreCounts();
-    answers = [];
-    inspections = 0;
-    storeCounts = counts;
-    const deviceSample = await measureDeviceSample(operation).finally(() => {
-      storeCounts = undefined;
-    });
-    const after = timings();
-    samples.push({
-      workload,
-      ...deviceSample,
-      awakeBefore,
-      awakeAfter: awakeCount(),
-      inspections,
-      answers,
-      wakes: after.wake.count - before.wake.count,
-      deliveries: after.delivery.count - before.delivery.count,
-      snapshots: after.snapshot.count - before.snapshot.count,
-      store: counts,
-    });
+  /** @param {Workload} workload @param {(results: ReadResults) => Promise<void>} operation */
+  const observe = async (workload, operation) => {
+    samples.push(await measure(workload, vats, timings, operation));
   };
 
-  await measure('control', async () => {});
-  await measure('asleep', waitQuietInterval);
+  await observe('control', async () => {});
+  await observe('asleep', waitQuietInterval);
   // The host can release answers after setup and wake a sleeping worker.
   // Keep those deliveries in the observation and reset before inspection.
-  if (awakeCount() > 0) await sleep();
+  if (awakeCount(vats) > 0) await sleep();
   const initial = checkpointStates();
   await Promise.all(initial.map(assertCheckpoint));
-  await measure('inspect', async () => {
+  await observe('inspect', async results => {
     for (let i = 0; i < sampleCount; i += 1) {
       const rows = daemon.inspectWorkers();
       (rows.length === initial.length &&
@@ -217,27 +358,15 @@ try {
           ),
         )) ||
         Fail`Inspection changed the sleeping workers or their checkpoints`;
-      inspections += 1;
+      results.inspections += 1;
     }
   });
-  const read = async () => {
-    (await E(caller).read()) === 1n || Fail`Counter read did not return one`;
-    answers.push(1);
-    // A reply can settle before its crank finishes processing outbound
-    // frames. Queue an already-awake wake on each transport to drain them.
-    awakeCount() === vats.length ||
-      Fail`Counter read did not wake both workers`;
-    await Promise.all(vats.map(vat => vat.wake()));
-  };
-  await measure('firstRead', read);
-  await measure('resident', waitQuietInterval);
-  await measure('reads', async () => {
-    for (let i = 0; i < sampleCount; i += 1) {
-      // eslint-disable-next-line no-await-in-loop
-      await read();
-    }
+  await observe('firstRead', async ({ answers }) => {
+    answers.push(await readCounter(caller, vats));
   });
-  await measure('sleep', sleep);
+  await observe('resident', waitQuietInterval);
+  samples.push(await measureReads(caller, vats, timings));
+  await observe('sleep', sleep);
 
   const final = checkpointStates();
   await Promise.all(final.map(assertCheckpoint));
@@ -253,10 +382,16 @@ try {
   }) || Fail`Sleep did not advance both checkpoints on their original heaps`;
 
   await daemon.shutdown();
-  ({ daemon, store } = await start());
+  ({ daemon, store, timings } = await start());
   const restored = await daemon.lookup(publication);
   (await E(restored).read()) === 1n ||
     Fail`Published caller did not return one after restart`;
+  await daemon.shutdown();
+  const workerIds = vats.map(vat => vat.workerId);
+  for (const extraPublications of [0, 128, 2048]) {
+    // eslint-disable-next-line no-await-in-loop
+    await measureHubGrowth(extraPublications, publication, workerIds);
+  }
   verified = true;
 } finally {
   try {
@@ -267,7 +402,13 @@ try {
   } finally {
     // Preserve completed windows in the guest log even on assertion failure.
     if (!verified)
-      writeSync(2, `Incomplete trial ${JSON.stringify(samples)}\n`);
+      writeSync(
+        2,
+        `Incomplete trial ${JSON.stringify({ samples, hubTrials })}\n`,
+      );
   }
 }
-writeSync(1, `IH-DAEMON ${JSON.stringify({ samples, verifiedCounter: 1 })}\n`);
+writeSync(
+  1,
+  `IH-DAEMON ${JSON.stringify({ samples, verifiedCounter: 1, hubTrials })}\n`,
+);

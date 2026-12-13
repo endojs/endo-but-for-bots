@@ -90,13 +90,23 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
 - [x] Compare [direct worker and transport wakes](targets/native/device-writes.md#exploratory-results-on-december-13).
   A direct resume followed by EOF reproduced all 49,152 bytes per cycle at both
   heap sizes in the exploratory run.
-  The contribution of individual SQLite sidecars and filesystem metadata is unknown.
+- [x] Keep the WAL index in memory on exclusive SQLite reopen.
+  Trace `IH-RECOVERY-OPEN-1` for writer exclusion and recovery from a previous
+  writer that left both sidecars.
+  The shared-memory file disappeared, but the clean cycle still wrote 49,152 bytes.
+  An [empty file control](targets/native/device-writes.md#empty-file-control)
+  reproduced that cost without SQLite in all ten samples.
 - [x] Separate [daemon inspection, answer releases and guest reads](targets/native/device-writes.md#daemon-and-hub).
   Five status inspections caused no worker starts, deliveries or disk writes.
   Two answer releases woke sleeping workers without new application requests.
   Five reads on already awake workers caused 25 deliveries and 4,362,240 guest disk
   bytes without a worker start or checkpoint.
   Use `trace IH-RECOVERY-IDLE-1` for both paths.
+- [x] Compare [matched resident reads](targets/native/device-writes.md#unused-publication-names)
+  at three sizes of the local hub publication table.
+  The largest case added 192,512 bytes of unrelated state.
+  The local store resubmitted those bytes on all 35 saves, adding 6,737,920 bytes.
+  The reported deployment uses a different store that writes changed rows.
 - [ ] Measure production writes on a matched workload and locate the idle traffic
   absent from the isolated worker test.
 
@@ -173,12 +183,12 @@ Physical power loss and the M4 goal of reading only demanded objects remain open
 
 ## Next change
 
-On the checkpoint branch, repeat the five resident guest reads with increasing
-amounts of unrelated hub state.
-Compare hub bytes, journal appends and guest disk writes at matched delivery counts.
-This checkout replaces the entire hub file, whereas the reported deployment writes
-changed rows.
-Keep results from the two stores distinct.
+On the checkpoint branch, measure which SQLite writes a small dirty checkpoint
+requires when the references from a modified page stay the same.
+The store currently replaces the reverse edge index for every submitted page.
+Check whether skipping identical summaries can reduce work without compromising
+index rebuilds, compaction or recovery.
+Treat the clean cycle's remaining transient file cost separately.
 Keep the production rate and storage qualification open until measured on the target
 system.
 Keep primitive qualification and selective access to persisted Maps on the other

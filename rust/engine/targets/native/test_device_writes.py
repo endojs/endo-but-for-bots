@@ -1,6 +1,7 @@
 """Exercise the block-write result checks without booting a guest."""
 
 import unittest
+from copy import deepcopy
 
 from device_writes import verify_daemon_writes, verify_device_writes, write_regressions
 
@@ -218,13 +219,30 @@ def daemon_observation():
             "snapshots": 2 if workload == "sleep" else 0,
             "store": store,
         })
-    return {"samples": samples, "verifiedCounter": 1}
+    hub_trials = []
+    for index, publications in enumerate((0, 128, 2048), start=len(samples)):
+        extra_bytes = publications * 100
+        trial = deepcopy(samples[5])
+        trial.update(
+            sectorsBefore=16 * index, sectorsAfter=16 * index + index,
+            writesBefore=2 * index, writesAfter=2 * index + 1,
+            flushesBefore=index, flushesAfter=index + 1,
+            extraPublications=publications, extraBytes=extra_bytes,
+            hubBytesBefore=1500 + extra_bytes, hubBytesAfter=1511 + extra_bytes,
+            verifiedPublications=publications, verifiedCounter=1,
+        )
+        # Match operations, while allowing journal bytes, hub serialization and
+        # filesystem effects to vary across the three windows.
+        trial["store"]["hub"].update(writes=7, bytes=(1506 + extra_bytes) * 7 + index)
+        trial["store"]["journal"].update(writes=10, appends=10, gcAnswers=1, bytes=512 + index)
+        hub_trials.append(trial)
+    return {"samples": samples, "verifiedCounter": 1, "hubTrials": hub_trials}
 
 
 class DaemonWritesTest(unittest.TestCase):
     def test_reports_windows_and_keeps_quiet_writes(self):
         result = verify_daemon_writes(daemon_observation())
-        self.assertEqual([row["workload"] for row in result],
+        self.assertEqual([row["workload"] for row in result[:7]],
                          ["control", "asleep", "inspect", "firstRead",
                           "resident", "reads", "sleep"])
         self.assertEqual(result[4], {
@@ -293,7 +311,7 @@ class DaemonWritesTest(unittest.TestCase):
                 resident = observation["samples"][4]
                 resident["deliveries"] = 2
                 resident["store"]["journal"].update(writes=2, appends=2, gcAnswers=1)
-                self.assertEqual(len(verify_daemon_writes(observation)), 7)
+                self.assertEqual(len(verify_daemon_writes(observation)), 10)
 
     def test_rejects_asleep_wakes_without_workers_or_deliveries(self):
         for awake_after, wakes, deliveries, message in (
@@ -381,6 +399,94 @@ class DaemonWritesTest(unittest.TestCase):
         del observation["samples"][0]["store"]["journal"]["gcAnswers"]
         with self.assertRaisesRegex(ValueError, "invalid gcAnswers"):
             verify_daemon_writes(observation)
+
+
+class HubGrowthTest(unittest.TestCase):
+    def test_reports_measured_and_expected_hub_bytes_and_raw_device_totals(self):
+        result = verify_daemon_writes(daemon_observation())
+        baseline, small, large = result[7:]
+        self.assertEqual(baseline["extraPublications"], 0)
+        self.assertEqual(baseline["incrementalHubBytes"], 0)
+        self.assertEqual(baseline["expectedIncrementalHubBytes"], 0)
+        self.assertEqual(small, {
+            "workload": "reads",
+            "extraPublications": 128,
+            "extraBytes": 12_800,
+            "hubBytesBefore": 14_300,
+            "hubBytesAfter": 14_311,
+            "hubWrites": 7,
+            "hubBytes": 14_306 * 7 + 8,
+            "incrementalHubBytes": 89_601,
+            "expectedIncrementalHubBytes": 89_600,
+            "bytesWritten": 8 * 512,
+            "writesCompleted": 1,
+            "flushesCompleted": 1,
+            "elapsedMs": 1.5,
+        })
+        self.assertEqual(large["extraPublications"], 2048)
+        self.assertEqual(large["incrementalHubBytes"], 1_433_602)
+        self.assertEqual(large["expectedIncrementalHubBytes"], 1_433_600)
+        self.assertEqual(large["bytesWritten"], 9 * 512)
+
+    def test_requires_three_ordered_hub_trials(self):
+        observation = daemon_observation()
+        del observation["hubTrials"]
+        with self.assertRaisesRegex(ValueError, "expected three daemon hub trials"):
+            verify_daemon_writes(observation)
+        observation = daemon_observation()
+        observation["hubTrials"].pop()
+        with self.assertRaisesRegex(ValueError, "expected three daemon hub trials"):
+            verify_daemon_writes(observation)
+        observation = daemon_observation()
+        trials = observation["hubTrials"]
+        trials[0]["extraPublications"] = 128
+        with self.assertRaisesRegex(ValueError, "expected extraPublications=0"):
+            verify_daemon_writes(observation)
+
+    def test_requires_resident_reads_with_verified_publications_and_sizes(self):
+        for index, field, invalid, message in (
+            (0, "workload", "resident", "expected daemon-write sample"),
+            (0, "verifiedCounter", 2, "expected verifiedCounter=1"),
+            (0, "extraBytes", 1, "expected extraBytes=0"),
+            (1, "extraBytes", True, "invalid extraBytes"),
+            (1, "extraBytes", 0, "expected extraBytes to increase"),
+            (1, "hubBytesBefore", 12_800, "hubBytesBefore must exceed extraBytes"),
+            (1, "hubBytesAfter", -1, "invalid hubBytesAfter"),
+            (1, "verifiedPublications", 0, "expected verifiedPublications=128"),
+            (1, "answers", [1, 1, 1, 1, 2], "expected 5 answers of one"),
+            (2, "extraBytes", 12_800, "expected extraBytes to increase"),
+            (2, "wakes", 1, "expected wakes=0"),
+            (2, "snapshots", 1, "expected snapshots=0"),
+            (2, "sectorsAfter", 144, "guest reads recorded no block writes"),
+        ):
+            with self.subTest(index=index, field=field, invalid=invalid):
+                observation = daemon_observation()
+                observation["hubTrials"][index][field] = invalid
+                with self.assertRaisesRegex(ValueError, message):
+                    verify_daemon_writes(observation)
+
+    def test_matches_durable_work_to_the_baseline(self):
+        for category, field, invalid, message in (
+            (None, "deliveries", 11, "deliveries"),
+            ("journal", "appends", 9, "journal appends"),
+            ("journal", "gcAnswers", 0, "journal gcAnswers"),
+            ("hub", "writes", 8, "hub writes"),
+        ):
+            with self.subTest(category=category, field=field):
+                observation = daemon_observation()
+                trial = observation["hubTrials"][2]
+                record = trial["store"][category] if category else trial
+                record[field] = invalid
+                with self.assertRaisesRegex(ValueError, f"{message} must match the baseline"):
+                    verify_daemon_writes(observation)
+
+    def test_requires_counters_to_advance_from_main_windows_and_between_trials(self):
+        for trial, field in ((0, "writes"), (1, "sectors"), (2, "flushes")):
+            with self.subTest(trial=trial, field=field):
+                observation = daemon_observation()
+                observation["hubTrials"][trial][f"{field}Before"] = 0
+                with self.assertRaisesRegex(ValueError, f"hub trial.*{field} counter regressed"):
+                    verify_daemon_writes(observation)
 
 
 if __name__ == "__main__":
