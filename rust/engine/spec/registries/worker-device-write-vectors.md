@@ -417,13 +417,19 @@ Neither measure is a per-worker device byte count or proof of publication.
 Never divide a total across several attempts or infer a missing size.
 
 Check the pairing on a fresh guest with the default idle policy.
+Wait for cached status to show that every worker has slept and published.
 Begin and end with quiet controls and require no activity between windows.
 In a separate trial from the passive sleep comparison, have the guest controller
 submit one arithmetic expression to the default workspace during the wake window.
-Check the answer, a single restore and live delivery, then that worker's automatic
-sleep and final snapshot in the following window.
+Check the answer, a single restore and exactly one new journal entry.
+The transport appends before waking, so replay delivers that request once.
+Require no second delivery through the live path.
+Check that worker's automatic sleep and final snapshot in the following window.
 Require unchanged sizes across quiet intervals, with no other worker activity.
 Measure before shutdown and retain raw observations for independent recomputation.
+In the separate first sleep file trial, cross-check any sleeping sizes from the
+final quiet window against the closed files by worker ID.
+Keep older observations without sizes usable.
 
 ### Supervisor sleep comparison
 
