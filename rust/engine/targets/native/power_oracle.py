@@ -2,7 +2,9 @@
 
 import base64
 import binascii
+import hashlib
 import re
+from pathlib import PurePosixPath
 from typing import NamedTuple
 
 
@@ -18,6 +20,10 @@ class Journal(NamedTuple):
     base: int
     end: int
     sha256: str
+
+
+WAL_CUTS = ("wal-before-sync", "wal-after-sync")
+INITIAL_CUTS = ("first-fold", "first-rename")
 
 
 def require(condition, message):
@@ -42,13 +48,17 @@ def natural(value, field):
     raise ValueError(f"invalid {field}")
 
 
+def checkpoint_token(value):
+    return (isinstance(value, str) and re.fullmatch(r"[a-f0-9]{32}", value)
+            and int(value, 16) != 0)
+
+
 def checkpoint(record, pending=False, vat="meta"):
     meta = record[vat]
     fields = meta.get("pendingSnapshot" if pending else "snapshot")
     require(isinstance(fields, dict), "missing checkpoint")
     token, ref = fields.get("token"), fields.get("ref")
-    require(isinstance(token, str) and re.fullmatch(r"[a-f0-9]{32}", token)
-            and int(token, 16) != 0, "invalid checkpoint token")
+    require(checkpoint_token(token), "invalid checkpoint token")
     require(isinstance(ref, str) and ref, "missing checkpoint reference")
     positions = fields if pending else meta
     return Checkpoint(token, ref, natural(fields.get("cut"), "cut"),
@@ -93,8 +103,135 @@ def closed_owner(record):
     return snapshot
 
 
+def increment_index(record, start, end):
+    increments = record.get("increments")
+    require(isinstance(increments, list) and len(increments) == 1,
+            "expected exactly one journal increment")
+    index = natural(increments[0], "increment index")
+    require(start <= index < end, "increment outside the checkpoint input range")
+    return index
+
+
+def owner_start(record, ref, label, token=None):
+    start = record.get("ownerStart")
+    require(isinstance(start, dict) and "ref" in start and start["ref"] == ref,
+            f"{label}: wrong owner startup reference")
+    require(checkpoint_token(start.get("token"))
+            and (token is None or start["token"] == token),
+            f"{label}: wrong owner startup token")
+    return start
+
+
+def checkpoint_request(record, close, expected=None):
+    request = record.get("checkpointRequest")
+    require(isinstance(request, dict) and request.get("close") is close
+            and checkpoint_token(request.get("token")), "invalid checkpoint request")
+    heap = request.get("heap")
+    require(isinstance(heap, str) and PurePosixPath(heap).is_absolute(),
+            "invalid checkpoint heap path")
+    path = PurePosixPath(heap)
+    if close:
+        require(path.parts[-4:-2] == ("heaps", "incarnations")
+                and path.parent.name.startswith("vat-owner-") and path.name == "heap.sqlite",
+                "first checkpoint did not target the private owner heap")
+    else:
+        require(request["token"] == expected.token
+                and path.parts[-3:] == ("heaps", "snapshots", f"{expected.ref}.sqlite"),
+                "checkpoint request did not target the pending successor")
+    return request
+
+
+def sqlite_trace(record, phase):
+    rows = record.get("sqliteTrace")
+    require(isinstance(rows, list) and len(rows) >= 3
+            and all(isinstance(row, dict) and row.get("armed") is True
+                    and type(row.get("rc")) is int and row["rc"] == 0 for row in rows),
+            "missing successful armed SQLite trace")
+    *operations, cut = rows
+    fold = phase == "first-fold"
+    require(cut.get("op") == "cut" and cut.get("boundary") == phase
+            and cut.get("role") == ("main" if fold else "wal")
+            and cut.get("commit") is (not fold)
+            and all(row.get("op") != "cut" for row in operations),
+            "wrong SQLite cut witness")
+    require(natural(cut.get("pid"), "SQLite writer pid") > 0, "invalid SQLite writer pid")
+    size = natural(cut.get("pageSize"), "SQLite page size")
+    frame = natural(cut.get("frameOffset"), "WAL frame offset")
+    offset = natural(cut.get("offset"), "SQLite cut offset")
+    length = natural(cut.get("length"), "SQLite cut length")
+    flags = natural(cut.get("syncFlags"), "SQLite cut sync flags")
+    database_pages = natural(cut.get("databasePages"), "SQLite database pages")
+    require(512 <= size <= 65536 and size & (size - 1) == 0
+            and frame >= 32 and (frame - 32) % (24 + size) == 0 and database_pages > 0,
+            "invalid commit frame geometry")
+    require(flags > 0, "invalid SQLite cut sync flags")
+    if fold:
+        require(length == size and offset % size == 0 and offset // size < database_pages,
+                "invalid main page write geometry")
+    else:
+        require(offset == frame and length == 24 + size, "WAL cut does not span its commit frame")
+
+    header = operations[0]
+    require(header.get("role") == "wal" and header.get("op") == "write"
+            and header.get("offset") == frame and header.get("length") == 24
+            and header.get("commit") is True, "missing commit frame header write")
+    payload_end = frame + 24
+    frame_end = payload_end + size
+    completion = None
+    for index, row in enumerate(operations[1:], start=1):
+        require(row.get("role") == "wal" and row.get("op") == "write"
+                and row.get("commit") is False, "missing complete commit frame payload")
+        start = natural(row.get("offset"), "WAL write offset")
+        length = natural(row.get("length"), "WAL write length")
+        require(start == payload_end and 0 < length <= frame_end - payload_end,
+                "noncontiguous or oversized commit frame payload")
+        payload_end += length
+        if payload_end == frame_end:
+            completion = index
+            break
+    require(completion is not None, "missing complete commit frame payload")
+    for row in operations[completion + 1:]:
+        if row.get("role") == "wal" and row.get("op") == "write":
+            start = natural(row.get("offset"), "WAL write offset")
+            length = natural(row.get("length"), "WAL write length")
+            require(length > 0 and (start + length <= frame or start >= frame_end),
+                    "later WAL write overlaps the selected commit frame")
+
+    wal_syncs = [(index, row) for index, row in enumerate(operations)
+                 if row.get("op") == "sync" and row.get("role") == "wal"]
+    for _, row in wal_syncs:
+        require(natural(row.get("flags"), "native WAL sync flags") > 0,
+                "invalid native WAL sync flags")
+    commit_syncs = [(index, row) for index, row in wal_syncs if row.get("commit") is True]
+    main = [(index, row) for index, row in enumerate(operations)
+            if row.get("role") == "main" and row.get("op") in ("write", "sync", "fold-start")]
+    if phase == "wal-before-sync":
+        require(not wal_syncs and not main,
+                "work advanced beyond the pre-sync cut")
+    else:
+        require(len(commit_syncs) == 1 and completion < commit_syncs[0][0],
+                "missing native commit sync after the complete frame")
+        if fold:
+            commit_sync = commit_syncs[0][0]
+            fold_syncs = [(index, row) for index, row in wal_syncs if index > commit_sync]
+            require(len(fold_syncs) == 1 and fold_syncs[0][1].get("commit") is False
+                    and fold_syncs[0][1]["flags"] == flags,
+                    "missing successful fold WAL sync")
+            require(len(main) == 2 and fold_syncs[0][0] < main[0][0]
+                    and [row["op"] for _, row in main] == ["fold-start", "write"]
+                    and main[-1][0] == len(operations) - 1
+                    and main[-1][1].get("offset") == offset and main[-1][1].get("length") == size,
+                    "cut did not follow the first main page write before sync")
+        else:
+            require(commit_syncs[0][0] == len(operations) - 1
+                    and commit_syncs[0][1]["flags"] == flags and not main,
+                    "cut did not immediately follow the native commit sync")
+    return rows
+
+
 def verify_checkpoint(phase, seed, interrupted, resolved, recovered, repeated):
-    require(phase in ("checkpoint-intent", "checkpoint-commit", "promotion-rename", "snapshot"),
+    require(phase in (*WAL_CUTS, "checkpoint-intent", "checkpoint-commit",
+                      "promotion-rename", "snapshot"),
             "unknown checkpoint boundary")
     baseline = event(seed, "done")
     predecessor = closed_owner(baseline)
@@ -113,7 +250,9 @@ def verify_checkpoint(phase, seed, interrupted, resolved, recovered, repeated):
         require(resolved is not None, "missing second interruption")
         same_owner_state(event(resolved, "before"), cut, "first remount")
         remount = event(resolved, "cut", "checkpoint-recovery")
-        selected = predecessor if phase == "checkpoint-intent" else successor
+        chose_predecessor = (phase == "checkpoint-intent"
+                             or (phase == "wal-before-sync" and checkpoint(remount) == predecessor))
+        selected = predecessor if chose_predecessor else successor
         published(remount, selected, "resolution boundary")
         require(journal(remount) == cut_journal, "resolution changed the unpruned journal")
         require(watermark(remount) == watermark(cut), "resolution changed the hub watermark")
@@ -126,6 +265,11 @@ def verify_checkpoint(phase, seed, interrupted, resolved, recovered, repeated):
     require(successor.outbound_base >= predecessor.outbound_base
             and successor.hub_delivery > predecessor.hub_delivery
             and watermark(cut) == successor.outbound_base, "successor replay position mismatch")
+    if phase in WAL_CUTS:
+        request = checkpoint_request(cut, close=False, expected=successor)
+        trace = sqlite_trace(cut, phase)
+        increment = increment_index(cut, predecessor.cut, successor.cut)
+        start = owner_start(remount, selected.ref, "checkpoint recovery", selected.token)
 
     before = event(recovered, "before")
     rename_recovered_intent = (
@@ -151,15 +295,7 @@ def verify_checkpoint(phase, seed, interrupted, resolved, recovered, repeated):
     else:
         require(ready_journal == cut_journal, "checkpoint startup changed the unpruned journal")
 
-    done = event(recovered, "done")
-    require(natural(done.get("count"), "recovered count") == 1, "recovered count is not one")
-    require(closed_owner(done).cut >= selected.cut, "graceful stop moved the checkpoint cut back")
-    repeat_before = event(repeated, "before")
-    repeat_ready = event(repeated, "ready")
-    same_owner_state(repeat_before, done, "ordinary restart remount")
-    same_owner_state(repeat_ready, repeat_before, "ordinary startup")
-    require(natural(event(repeated, "done").get("count"), "repeated count") == 1,
-            "ordinary restart count is not one")
+    _, replays = verify_reads(recovered, repeated, selected.cut, cut_journal.end - selected.cut)
 
     result = {
         "phase": phase,
@@ -168,9 +304,114 @@ def verify_checkpoint(phase, seed, interrupted, resolved, recovered, repeated):
         "hub_watermark": watermark(ready),
         "unpruned_journal_sha256": cut_journal.sha256,
         "recovered_counts": [1, 1],
+        "replayed_inputs": replays,
     }
     if phase == "promotion-rename":
         result["promotion_survived"] = not rename_recovered_intent
+    if phase in WAL_CUTS:
+        result.update(checkpoint_request=request, sqlite_trace=trace, owner_start=start,
+                      increment_index=increment)
+    return result
+
+
+def replayed_inputs(record, expected, label):
+    actual = record.get("replayedInputs")
+    require(type(actual) is int and actual == expected,
+            f"{label}: expected {expected} replayed inputs, got {actual!r}")
+    return actual
+
+
+def verify_reads(recovered, repeated, minimum_cut, expected_replay):
+    recovered_replay = replayed_inputs(event(recovered, "ready"), expected_replay, "recovery")
+    done = event(recovered, "done")
+    require(natural(done.get("count"), "recovered count") == 1, "recovered count is not one")
+    snapshot = closed_owner(done)
+    require(snapshot.cut >= minimum_cut, "graceful stop moved the checkpoint cut back")
+    repeat_before = event(repeated, "before")
+    repeat_ready = event(repeated, "ready")
+    same_owner_state(repeat_before, done, "ordinary restart remount")
+    same_owner_state(repeat_ready, repeat_before, "ordinary startup")
+    repeated_replay = replayed_inputs(repeat_ready, 0, "ordinary startup")
+    require(natural(event(repeated, "done").get("count"), "repeated count") == 1,
+            "ordinary restart count is not one")
+    return snapshot, [recovered_replay, repeated_replay]
+
+
+def unpublished(record):
+    meta = record.get("meta")
+    require(isinstance(meta, dict) and meta.get("snapshot") is None
+            and "pendingSnapshot" not in meta, "unexpected checkpoint before first publication")
+
+
+def heap_refs(record):
+    refs = record.get("heapRefs")
+    require(isinstance(refs, list)
+            and all(isinstance(ref, str) and re.fullmatch(r"[a-f0-9]{64}", ref) for ref in refs)
+            and refs == sorted(set(refs)), "invalid stable heap references")
+    return refs
+
+
+def first_rename(record, request):
+    rename = record.get("rename")
+    require(isinstance(rename, dict) and rename.get("source") == request["heap"]
+            and isinstance(rename.get("destination"), str), "missing first rename witness")
+    ref = hashlib.sha256(request["token"].encode()).hexdigest()
+    destination = PurePosixPath(rename["destination"])
+    heap_root = PurePosixPath(request["heap"]).parents[2]
+    require(destination == heap_root / "snapshots" / f"{ref}.sqlite"
+            and ref in heap_refs(record), "wrong first rename destination")
+    return rename, ref
+
+
+def verify_initial_checkpoint(phase, seed, interrupted, recovered, repeated):
+    require(phase in INITIAL_CUTS, "unknown first checkpoint boundary")
+    baseline = event(seed, "done")
+    unpublished(baseline)
+    require(natural(baseline.get("count"), "seed count") == 0, "unpublished seed count is not zero")
+    initial_journal = journal(baseline)
+    require(initial_journal.base == 0 < initial_journal.end and baseline.get("increments") == [],
+            "unpublished seed needs a full journal with no increments")
+    clone = event(interrupted, "before")
+    same_owner_state(clone, baseline, "unpublished clone")
+    require(clone.get("increments") == [], "unpublished clone already contains an increment")
+    cut = event(interrupted, "cut", phase)
+    unpublished(cut)
+    full = journal(cut)
+    require(full.base == 0 and full.end > initial_journal.end
+            and full.sha256 != initial_journal.sha256, "first checkpoint lacks the full journal")
+    index = increment_index(cut, initial_journal.end, full.end)
+    request = checkpoint_request(cut, close=True)
+    before = event(recovered, "before")
+    ready = event(recovered, "ready")
+    same_owner_state(before, cut, "first checkpoint remount")
+    same_owner_state(ready, before, "first checkpoint startup")
+    require(increment_index(before, 0, full.end) == index
+            and increment_index(ready, 0, full.end) == index, "first checkpoint increment changed")
+    snapshot, replays = verify_reads(recovered, repeated, full.end, full.end)
+    fresh = owner_start(event(recovered, "done"), None, "first checkpoint recovery")
+    require(fresh["token"] != request["token"], "first recovery reused the interrupted heap")
+    resumed = owner_start(event(repeated, "done"), snapshot.ref, "ordinary restart", snapshot.token)
+    require(snapshot.token != request["token"] and snapshot.ref in heap_refs(event(recovered, "done")),
+            "first recovery did not publish a fresh heap")
+    result = {
+        "phase": phase,
+        "checkpoint": snapshot._asdict(),
+        "checkpoint_request": request,
+        "hub_watermark": watermark(cut),
+        "unpruned_journal_sha256": full.sha256,
+        "increment_index": index,
+        "recovery_start": fresh,
+        "restart_start": resumed,
+        "recovered_counts": [1, 1],
+        "replayed_inputs": replays,
+    }
+    if phase == "first-fold":
+        result["sqlite_trace"] = sqlite_trace(cut, phase)
+    else:
+        rename, orphan = first_rename(cut, request)
+        require(orphan not in heap_refs(baseline) and snapshot.ref != orphan,
+                "first recovery reused an unpublished heap")
+        result.update(rename=rename, orphan_ref=orphan, orphan_survived=orphan in heap_refs(before))
     return result
 
 

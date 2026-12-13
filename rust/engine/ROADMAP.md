@@ -66,9 +66,15 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   boundaries, including a second stop during recovery.
   The unsynced promotion rename and destination line disappeared on remount.
   The committed increment and all three ordered markers survived without duplication.
-- [ ] Extend the [storage checks](spec/holes/worker-recovery-power-loss.md) to cuts
-  during SQLite WAL sync, checkpoint folding and initial heap publication.
-  Qualify physical power loss separately on the target storage stack.
+- [x] Check [both sides of SQLite WAL sync](targets/native/virtual-power.md#december-13-2026-observations),
+  the first fold and the initial heap rename.
+  The guest replayed two inputs before sync, zero after sync and all six before
+  first publication, matching the journal byte for byte in each case.
+- [ ] Qualify the [remaining storage cuts](spec/holes/worker-recovery-power-loss.md),
+  including an in-flight kernel flush and a fold of a published heap.
+  Test physical power loss separately on the target storage stack.
+- [ ] Compare idle writes, unchanged wakes and dirty checkpoints on a dedicated
+  volume, then qualify the production write rate on a matched workload.
 
 The December 13 tower report motivates whole-heap copy removal (item 1) and reducing
 boot and wake work (part of item 6).
@@ -138,16 +144,17 @@ The [consumer protocol](../../packages/thixotrope/designs/ironhorse-incremental-
 reuses the existing heap format and keeps the worker alive for in-place cadence checkpoints.
 The [integration check](spec/README.md#trace-the-crash-recovery-path) covers the Rust process,
 both boot bundles, lost replies and repeated restart.
-Power-loss injection and the separate M4 goal of reading only demanded objects remain open.
+Run the [Linux VM tests](targets/native/virtual-power.md) separately.
+Physical power loss and the M4 goal of reading only demanded objects remain open.
 
 ## Next change
 
-On the checkpoint branch, extend the
-[VM controller](targets/native/virtual-power.md) to interrupt the worker inside
-SQLite and the consumer during first publication.
-Keep returned errors, process death and device power interruption distinct in reports.
-For performance, compare production write rates before and after the checkpoint change
-on the same workload, separating idle writes from wake activity.
+On the checkpoint branch, measure writes to the isolated guest state disk.
+Separate an idle interval without wakes, repeated clean wakes and sleep after a
+scalar edit or a sparse buffer edit.
+Compare with the existing file and SQLite counters.
+Keep virtual block traffic separate from physical device writes.
+Verify production rates independently on a matched workload.
 Keep primitive qualification and selective access to persisted Maps on the other
 roadmap branches.
 The [language baseline](targets/native/evidence/README.md#review-of-lost-passes) tracks the

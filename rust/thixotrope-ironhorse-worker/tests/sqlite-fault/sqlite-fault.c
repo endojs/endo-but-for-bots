@@ -1,50 +1,133 @@
 /* Test executable only. Delegate every operation to SQLite's native VFS,
  * replacing methods only on handles for the explicitly named heap. */
 #include "sqlite3.h"
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
+enum { WAL_HEADER = 32, FRAME_HEADER = 24 };
+
+typedef struct {
+    sqlite3_int64 offset;
+    unsigned page_size;
+    unsigned database_pages;
+} CommitFrame;
+
 typedef struct {
     sqlite3_io_methods methods;
     const sqlite3_io_methods *native;
     int wal;
+    unsigned wal_page_size;
+    unsigned char salts[8];
+    CommitFrame writing, complete;
+    unsigned payload_written;
+    int folding;
 } ProbeFile;
 
 static int (*native_open)(sqlite3_vfs *, const char *, sqlite3_file *, int, int *);
 static size_t extra_offset;
 static const char *heap, *trace, *mode;
+static enum { NO_CUT, BEFORE_SYNC, AFTER_SYNC, FIRST_FOLD } cut;
 static char *wal_name, *arm_name;
 static int observe_reads, commit_pending, commit_synced, fired;
 static unsigned page_size;
+static CommitFrame synced_commit;
+static int fold_sync_flags = -1, fold_started;
 
 static ProbeFile *probe(sqlite3_file *file) {
     return (ProbeFile *)((char *)file + extra_offset);
 }
 
 static void record(int wal, const char *op, sqlite3_int64 offset, int length,
-                   int commit, int armed, int rc) {
+                   int commit, int armed, int rc, int flags) {
     FILE *out = fopen(trace, "a");
     if (!out || fprintf(out,
         "{\"role\":\"%s\",\"op\":\"%s\",\"offset\":%lld,\"length\":%d,"
-        "\"commit\":%s,\"armed\":%s,\"rc\":%d}\n",
+        "\"commit\":%s,\"armed\":%s,\"rc\":%d",
         wal ? "wal" : "main", op, (long long)offset, length,
         commit ? "true" : "false", armed ? "true" : "false", rc) < 0 ||
-        fclose(out)) abort();
+        (flags >= 0 && fprintf(out, ",\"flags\":%d", flags) < 0) ||
+        fputs("}\n", out) == EOF || fclose(out)) abort();
 }
 
-static int read_probe(sqlite3_file *file, void *data, int len, sqlite3_int64 at) {
-    ProbeFile *p = probe(file);
-    int rc = p->native->xRead(file, data, len, at);
-    record(p->wal, "read", at, len, 0, 0, rc);
-    return rc;
+static _Noreturn void stop_for_vm(int wal, sqlite3_int64 offset, int length,
+                                 CommitFrame frame, int flags) {
+    FILE *out = fopen(trace, "a");
+    if (!out || fprintf(out,
+        "{\"role\":\"%s\",\"op\":\"cut\",\"boundary\":\"%s\",\"offset\":%lld,"
+        "\"length\":%d,\"commit\":%s,\"armed\":true,\"rc\":0,\"pid\":%ld,"
+        "\"frameOffset\":%lld,\"pageSize\":%u,\"databasePages\":%u,\"syncFlags\":%d}\n",
+        wal ? "wal" : "main", mode, (long long)offset, length,
+        wal ? "true" : "false", (long)getpid(), (long long)frame.offset,
+        frame.page_size, frame.database_pages, flags) < 0 ||
+        fclose(out)) abort();
+    /* The driver keeps the trace on tmpfs and observes SIGSTOP before
+     * killing the VM. Even a resumed process must never return to SQLite. */
+    if (raise(SIGSTOP)) abort();
+    for (;;) pause();
 }
 
 static unsigned be32(const unsigned char *b) {
     return ((unsigned)b[0] << 24) | ((unsigned)b[1] << 16) |
            ((unsigned)b[2] << 8) | b[3];
+}
+
+static void seed_wal_header(ProbeFile *p, const unsigned char *bytes, int len) {
+    if (len < WAL_HEADER || (be32(bytes) & ~1U) != 0x377f0682 ||
+        be32(bytes + 4) != 3007000) return;
+    unsigned size = be32(bytes + 8);
+    if (size < 512 || size > 65536 || (size & (size - 1))) return;
+    p->wal_page_size = size;
+    memcpy(p->salts, bytes + 16, sizeof(p->salts));
+    p->writing = p->complete = (CommitFrame){0};
+}
+
+static int read_probe(sqlite3_file *file, void *data, int len, sqlite3_int64 at) {
+    ProbeFile *p = probe(file);
+    int rc = p->native->xRead(file, data, len, at);
+    /* SQLite reads the existing header on WAL recovery. Reuse that read. */
+    if (cut && p->wal && !p->wal_page_size && at == 0 && rc == SQLITE_OK)
+        seed_wal_header(p, data, len);
+    if (observe_reads) record(p->wal, "read", at, len, 0, 0, rc, -1);
+    return rc;
+}
+
+static int track_commit_write(ProbeFile *p, const unsigned char *bytes, int len,
+                              sqlite3_int64 at, int armed, int rc) {
+    if (at == 0 && rc == SQLITE_OK) seed_wal_header(p, bytes, len);
+    if (!armed) p->writing = p->complete = (CommitFrame){0};
+    /* A failed write can still have replaced part of the frame. */
+    if (p->complete.database_pages && len > 0 &&
+        at < p->complete.offset + FRAME_HEADER + p->complete.page_size &&
+        at + len > p->complete.offset)
+        p->complete = (CommitFrame){0};
+    if (!armed || rc != SQLITE_OK || !p->wal_page_size) return 0;
+
+    if (at >= WAL_HEADER && len == FRAME_HEADER &&
+        (at - WAL_HEADER) % (FRAME_HEADER + p->wal_page_size) == 0) {
+        unsigned database_pages = be32(bytes + 4);
+        int commit = be32(bytes) != 0 && database_pages != 0 &&
+            !memcmp(p->salts, bytes + 8, sizeof(p->salts));
+        p->writing = commit ? (CommitFrame){at, p->wal_page_size, database_pages}
+                            : (CommitFrame){0};
+        p->payload_written = 0;
+        return commit;
+    }
+    /* The page is written separately from its header. A padding frame
+     * may straddle a sync boundary, so keep the preceding complete frame. */
+    if (p->writing.database_pages && len > 0 &&
+        at == p->writing.offset + FRAME_HEADER + p->payload_written &&
+        (unsigned)len <= p->writing.page_size - p->payload_written) {
+        p->payload_written += (unsigned)len;
+        if (p->payload_written == p->writing.page_size) {
+            p->complete = p->writing;
+            p->writing = (CommitFrame){0};
+        }
+    }
+    return 0;
 }
 
 static int write_probe(sqlite3_file *file, const void *data, int len,
@@ -53,6 +136,17 @@ static int write_probe(sqlite3_file *file, const void *data, int len,
     int armed = access(arm_name, F_OK) == 0;
     int rc = p->native->xWrite(file, data, len, at);
     const unsigned char *bytes = data;
+    if (cut) {
+        int commit = p->wal && track_commit_write(p, bytes, len, at, armed, rc);
+        record(p->wal, "write", at, len, commit, armed, rc, -1);
+        if (p->folding) {
+            p->folding = 0;
+            if (armed && rc == SQLITE_OK && len == (int)synced_commit.page_size &&
+                at >= 0 && at % len == 0)
+                stop_for_vm(0, at, len, synced_commit, fold_sync_flags);
+        }
+        return rc;
+    }
     if (p->wal && at == 0 && len >= 12) page_size = be32(bytes + 8);
     /* A resumed WAL may have an existing header. Its first 24-byte write
      * is a frame header in the native Unix VFS. */
@@ -60,15 +154,35 @@ static int write_probe(sqlite3_file *file, const void *data, int len,
                 (!page_size || (at - 32) % (24 + page_size) == 0);
     int commit = frame && be32(bytes + 4) != 0;
     if (armed && commit && rc == SQLITE_OK) commit_pending = 1;
-    record(p->wal, "write", at, len, commit, armed, rc);
+    record(p->wal, "write", at, len, commit, armed, rc, -1);
+    return rc;
+}
+
+static int sync_for_power_cut(sqlite3_file *file, int flags, int armed) {
+    ProbeFile *p = probe(file);
+    CommitFrame frame = p->complete;
+    int commit = armed && p->wal && frame.database_pages && !synced_commit.database_pages;
+    if (!armed) p->complete = p->writing = (CommitFrame){0};
+    if (commit && cut == BEFORE_SYNC)
+        stop_for_vm(1, frame.offset, (int)frame.page_size + FRAME_HEADER, frame, flags);
+    int rc = p->native->xSync(file, flags);
+    record(p->wal, "sync", 0, 0, commit, armed, rc, flags);
+    if (commit && cut == AFTER_SYNC && rc == SQLITE_OK)
+        stop_for_vm(1, frame.offset, (int)frame.page_size + FRAME_HEADER, frame, flags);
+    if (armed && p->wal && cut == FIRST_FOLD && rc == SQLITE_OK) {
+        if (commit) synced_commit = frame;
+        else if (synced_commit.database_pages) fold_sync_flags = flags;
+    }
+    p->folding = 0;
     return rc;
 }
 
 static int sync_probe(sqlite3_file *file, int flags) {
     ProbeFile *p = probe(file);
     int armed = access(arm_name, F_OK) == 0;
+    if (cut) return sync_for_power_cut(file, flags, armed);
     if (armed && p->wal && commit_pending && !strcmp(mode, "wal-stop")) {
-        record(1, "stop", 0, 0, 0, 1, SQLITE_OK);
+        record(1, "stop", 0, 0, 0, 1, SQLITE_OK, -1);
         _exit(73);
     }
     int inject = armed && !fired &&
@@ -80,7 +194,21 @@ static int sync_probe(sqlite3_file *file, int flags) {
         commit_synced = 1;
         commit_pending = 0;
     }
-    record(p->wal, "sync", 0, 0, 0, armed, rc);
+    record(p->wal, "sync", 0, 0, 0, armed, rc, -1);
+    return rc;
+}
+
+static int file_control_probe(sqlite3_file *file, int op, void *arg) {
+    ProbeFile *p = probe(file);
+    int rc = p->native->xFileControl(file, op, arg);
+    /* SQLite sends START after its fold WAL sync and before copying pages.
+     * The native VFS need not implement this notification. */
+    if (op == SQLITE_FCNTL_CKPT_START && !fold_started && fold_sync_flags >= 0 &&
+        access(arm_name, F_OK) == 0) {
+        fold_started = p->folding = 1;
+        record(0, "fold-start", 0, 0, 0, 1, SQLITE_OK, -1);
+    }
+    if (op == SQLITE_FCNTL_CKPT_DONE) p->folding = 0;
     return rc;
 }
 
@@ -94,12 +222,14 @@ static int open_probe(sqlite3_vfs *vfs, const char *name, sqlite3_file *file,
     if (stat(name, &opened) || stat(wal ? wal_name : heap, &target) ||
         opened.st_dev != target.st_dev || opened.st_ino != target.st_ino) return rc;
     ProbeFile *p = probe(file);
+    *p = (ProbeFile){0};
     p->wal = wal;
     p->native = file->pMethods;
     p->methods = *p->native;
-    if (observe_reads) p->methods.xRead = read_probe;
+    if (observe_reads || (cut && wal)) p->methods.xRead = read_probe;
     p->methods.xWrite = write_probe;
     p->methods.xSync = sync_probe;
+    if (cut == FIRST_FOLD && !wal) p->methods.xFileControl = file_control_probe;
     file->pMethods = &p->methods;
     return rc;
 }
@@ -112,6 +242,9 @@ __attribute__((constructor)) static void sqlite_fault_install(void) {
     const char *reads = getenv("IH_SQLITE_READS");
     observe_reads = reads && !strcmp(reads, "1");
     if (!mode) mode = "";
+    if (!strcmp(mode, "wal-before-sync")) cut = BEFORE_SYNC;
+    else if (!strcmp(mode, "wal-after-sync")) cut = AFTER_SYNC;
+    else if (!strcmp(mode, "first-fold")) cut = FIRST_FOLD;
     wal_name = sqlite3_mprintf("%s-wal", heap);
     arm_name = sqlite3_mprintf("%s.armed", trace);
     sqlite3_vfs *vfs = sqlite3_vfs_find(NULL);

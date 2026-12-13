@@ -1,21 +1,38 @@
 {
+  "suite": "ordinary",
   "machine": "virt / virtio-blk-pci / cache=writeback / guest flushes enabled",
   "host": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
   "qemu": "QEMU emulator version 11.1.2",
   "accel": "hvf",
   "sha256": {
     "kernel": "4789bdd6b4ef934b5ece2d828b3b682dca74da399aabdbffa0b726a68bec3c52",
-    "system": "eed65bd1bff034069439ef41c6abed609ad432d13d128175d2658028bfdee7a2",
+    "system": "6bf7aeb407ae95b3f7c4fcf75b83fbef5bbeda2eac3105e667799c4530f9d579",
     "worker": "5be328b73b11e259c378c4a925459a6801e1b836a42b5470949fe989117591d3",
-    "controller": "c36c0678bbba2b1a9ff889e90fbd97421d982c58036b5319f51612a037eb0d8a",
-    "oracle": "290737bcbd36a7d565965aff8bb7879ac0d2dbdbb4dc21ea83a6947b9fdcc884",
+    "controller": "448d10b4038d0dfb9341fdcdc488f2c0ec1afcad1a30c85dd85486259038f839",
+    "oracle": "3ab94c899cc6a632060353cc75014ac0621f91d9b986cd931af507389484f21a",
     "init": "9e5223eebe87c95a129fb6bdeab060752299330896957f35c806cf0251641af5",
-    "daemon_fixture": "3e91c893e84eba01306c794e6f42d474ea9ad350ced3a8dcdff734467d6f8324",
-    "driver": "b6c53dccd5267b83d17c4d89d258fcbe844af53d5ccff617e1c53f37596fd9aa",
+    "daemon_fixture": "20df09760f3d81763acaeacec338b64e3722d01b077db6eca862f87e32027f58",
+    "driver": "a5ad089dfe19f63f39e4a5003b0a1e9c1fb8dd0da42e3169a1c99ce382ed191a",
     "boot": "56a9be7ae9a6b119ff43e5960eee325c9a6c8cac4f7ade2ab495c1ed32c58a82",
     "peer": "8b125af6c464254944a965311cae763c4f5d933513005b70c69f07b4d3f573dd"
   },
   "boots": [
+    {
+      "action": "first-seed",
+      "termination": "unmounted"
+    },
+    {
+      "action": "first-rename",
+      "termination": "SIGKILL"
+    },
+    {
+      "action": "read",
+      "termination": "unmounted"
+    },
+    {
+      "action": "read",
+      "termination": "unmounted"
+    },
     {
       "action": "seed",
       "termination": "unmounted"
@@ -102,12 +119,52 @@
     }
   ],
   "checks": {
+    "first-rename": {
+      "phase": "first-rename",
+      "checkpoint": {
+        "token": "255caa0c2ebf2c673578556af5901d9d",
+        "ref": "bd23c3709832cc148c0f0b8fe6efcd2ce6f4975901f5fd32a6b423087f4d38eb",
+        "cut": 8,
+        "outbound_base": 10,
+        "hub_delivery": 8
+      },
+      "checkpoint_request": {
+        "heap": "/state/daemon/heaps/incarnations/vat-owner-2f323aa0-Xt5fuA/heap.sqlite",
+        "token": "ccdd16fdad2af27016d34bc18ea549f7",
+        "close": true
+      },
+      "hub_watermark": 8,
+      "unpruned_journal_sha256": "7622691a23e6332a2a878e04aa993f37fe2b90b73e5260d23cb83c10b564d890",
+      "increment_index": 4,
+      "recovery_start": {
+        "ref": null,
+        "token": "9cd03aa6dad1507cd578923c68f50533"
+      },
+      "restart_start": {
+        "ref": "bd23c3709832cc148c0f0b8fe6efcd2ce6f4975901f5fd32a6b423087f4d38eb",
+        "token": "255caa0c2ebf2c673578556af5901d9d"
+      },
+      "recovered_counts": [
+        1,
+        1
+      ],
+      "replayed_inputs": [
+        6,
+        0
+      ],
+      "rename": {
+        "source": "/state/daemon/heaps/incarnations/vat-owner-2f323aa0-Xt5fuA/heap.sqlite",
+        "destination": "/state/daemon/heaps/snapshots/2d98e65f370db0000f23fb3457da90d0c1f0a0842ec943f641d495d4d3407e53.sqlite"
+      },
+      "orphan_ref": "2d98e65f370db0000f23fb3457da90d0c1f0a0842ec943f641d495d4d3407e53",
+      "orphan_survived": false
+    },
     "checkpoint-intent": {
       "phase": "checkpoint-intent",
       "selected": "predecessor",
       "checkpoint": {
-        "token": "f618798e0e26ebff91426db5e081d3fd",
-        "ref": "2b7457f5e1ed2b8b3cb2438957628bc6be87737b292c1c6a5d1777ce079465b2",
+        "token": "367263ad2de0e0806415b23bc8b7ccc5",
+        "ref": "91c6493cb1b762b56bc7e4722192618d0a9c7e9db397003af80128ba3ac323ae",
         "cut": 2,
         "outbound_base": 4,
         "hub_delivery": 2
@@ -117,31 +174,18 @@
       "recovered_counts": [
         1,
         1
+      ],
+      "replayed_inputs": [
+        2,
+        0
       ]
     },
     "checkpoint-commit": {
       "phase": "checkpoint-commit",
       "selected": "successor",
       "checkpoint": {
-        "token": "6006b591340238ead4b9b0abf23c7f59",
-        "ref": "2b7457f5e1ed2b8b3cb2438957628bc6be87737b292c1c6a5d1777ce079465b2",
-        "cut": 4,
-        "outbound_base": 6,
-        "hub_delivery": 4
-      },
-      "hub_watermark": 6,
-      "unpruned_journal_sha256": "7d142cc937f0d7e818659354e84af75b02c9c8714df9974d981432a95bf33838",
-      "recovered_counts": [
-        1,
-        1
-      ]
-    },
-    "promotion-rename": {
-      "phase": "promotion-rename",
-      "selected": "successor",
-      "checkpoint": {
-        "token": "18e19c67add349c451007413fd1d24c2",
-        "ref": "2b7457f5e1ed2b8b3cb2438957628bc6be87737b292c1c6a5d1777ce079465b2",
+        "token": "4eb31e3702b090e342aaf12180847eef",
+        "ref": "91c6493cb1b762b56bc7e4722192618d0a9c7e9db397003af80128ba3ac323ae",
         "cut": 4,
         "outbound_base": 6,
         "hub_delivery": 4
@@ -152,14 +196,17 @@
         1,
         1
       ],
-      "promotion_survived": false
+      "replayed_inputs": [
+        0,
+        0
+      ]
     },
-    "snapshot": {
-      "phase": "snapshot",
+    "promotion-rename": {
+      "phase": "promotion-rename",
       "selected": "successor",
       "checkpoint": {
-        "token": "b9b70f99148985de37617cc0fc577c06",
-        "ref": "2b7457f5e1ed2b8b3cb2438957628bc6be87737b292c1c6a5d1777ce079465b2",
+        "token": "cff842c8016e39a3e28cabc68a65c814",
+        "ref": "91c6493cb1b762b56bc7e4722192618d0a9c7e9db397003af80128ba3ac323ae",
         "cut": 4,
         "outbound_base": 6,
         "hub_delivery": 4
@@ -169,6 +216,32 @@
       "recovered_counts": [
         1,
         1
+      ],
+      "replayed_inputs": [
+        0,
+        0
+      ],
+      "promotion_survived": false
+    },
+    "snapshot": {
+      "phase": "snapshot",
+      "selected": "successor",
+      "checkpoint": {
+        "token": "6559697bdc3c806d4afff21d581f9f96",
+        "ref": "91c6493cb1b762b56bc7e4722192618d0a9c7e9db397003af80128ba3ac323ae",
+        "cut": 4,
+        "outbound_base": 6,
+        "hub_delivery": 4
+      },
+      "hub_watermark": 6,
+      "unpruned_journal_sha256": "7d142cc937f0d7e818659354e84af75b02c9c8714df9974d981432a95bf33838",
+      "recovered_counts": [
+        1,
+        1
+      ],
+      "replayed_inputs": [
+        0,
+        0
       ]
     },
     "failed-destination-append": {

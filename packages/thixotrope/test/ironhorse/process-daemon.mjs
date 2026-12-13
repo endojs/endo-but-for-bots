@@ -7,8 +7,9 @@ import { makeTcpNetLayer } from '@endo/ocapn/netlayer/tcp-testing';
 import { syrupCodec } from '@endo/ocapn/syrup';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -35,6 +36,32 @@ const workerBinary =
 /** @import { WorkerEngine } from '../../src/core/worker-engine.js' */
 
 const observationPath = process.env.THIXOTROPE_EFFECT_OBSERVATIONS;
+const powerAction = process.env.THIXOTROPE_POWER_ACTION;
+const sqliteTracePath = process.env.THIXOTROPE_POWER_SQLITE_TRACE;
+const firstSeed = powerAction === 'first-seed';
+const firstCheckpoint =
+  powerAction === 'first-rename' || powerAction === 'first-fold';
+/** @typedef {{ heap: string, token: string, close: boolean }} CheckpointRequest */
+/** @typedef {{ ref: unknown, token: string | undefined }} OwnerStart */
+/**
+ * @typedef {object} SqliteEvent
+ * @property {string} role
+ * @property {string} op
+ * @property {number} offset
+ * @property {number} length
+ * @property {boolean} commit
+ * @property {boolean} armed
+ * @property {number} rc
+ * @property {string} [boundary]
+ * @property {number} [pid]
+ * @property {number} [frameOffset]
+ */
+/** @type {CheckpointRequest | undefined} */
+let checkpointRequest;
+/** @type {OwnerStart | undefined} */
+let ownerStart;
+/** @type {string[] | undefined} */
+let replayInputs = powerAction === 'read' ? [] : undefined;
 /** @type {string} */
 let ownerId;
 /** @type {string | undefined} */
@@ -56,13 +83,24 @@ const increment = b64 => {
   const method = readDelivery(decodeBase64(b64))?.method;
   return method === (recorderId === undefined ? 'incr' : 'incrAndFanOut');
 };
-const boundary = phase => {
+/**
+ * @param {string} phase
+ * @param {object} [details]
+ */
+const boundary = (phase, details) => {
   if (armed !== phase) return;
   armed = undefined;
-  process.send?.({ event: 'boundary', phase });
+  process.send?.({ event: 'boundary', phase, ...details });
   // Stop synchronously at the boundary, without draining another task. The
   // parent then sends SIGKILL; there is no shutdown/crash helper on this path.
   process.kill(process.pid, 'SIGSTOP');
+};
+/** @param {unknown} error */
+const reportError = error => {
+  process.send?.({
+    event: 'error',
+    message: /** @type {Error} */ (error).message,
+  });
 };
 const appendFailure = Error('injected destination journal append failure');
 /** @type {string | undefined} */
@@ -215,7 +253,10 @@ const store = harden({
           boundary('checkpoint-intent');
         }
         if (previous.pendingSnapshot && !meta.pendingSnapshot) {
-          boundary('checkpoint-recovery');
+          boundary(
+            'checkpoint-recovery',
+            powerAction === undefined ? undefined : { ownerStart },
+          );
         }
         if (
           meta.snapshot &&
@@ -229,11 +270,128 @@ const store = harden({
     });
   },
 });
+const snapshotDir = resolve(statePath, 'heaps', 'snapshots');
+const incarnationDir = resolve(statePath, 'heaps', 'incarnations');
+
+/** @param {string} heap */
+const isOwnerHeap = heap => {
+  if (ownerId === undefined) return false;
+  if (firstCheckpoint) {
+    return (
+      basename(heap) === 'heap.sqlite' &&
+      dirname(dirname(heap)) === incarnationDir &&
+      basename(dirname(heap)).startsWith(`vat-owner-${ownerId.slice(0, 8)}-`)
+    );
+  }
+  const ref = rawStore.provideWorkerStore(ownerId).getMeta().snapshot?.ref;
+  return typeof ref === 'string' && heap === join(snapshotDir, `${ref}.sqlite`);
+};
+
+const files = harden({
+  ...nodePowers.files,
+  rename: async (source, destination) => {
+    await nodePowers.files.rename(source, destination);
+    const request = checkpointRequest;
+    if (
+      armed !== 'first-rename' ||
+      request === undefined ||
+      request.heap !== source
+    ) {
+      return;
+    }
+    const ref = nodePowers.hashes.sha256Hex(
+      new TextEncoder().encode(request.token),
+    );
+    if (destination !== join(snapshotDir, `${ref}.sqlite`)) {
+      throw Error('unexpected first checkpoint destination');
+    }
+    boundary('first-rename', {
+      checkpointRequest: request,
+      rename: { source, destination },
+    });
+  },
+});
+
+/**
+ * @param {string} path
+ * @param {number} pid
+ * @param {string} phase
+ * @param {CheckpointRequest} request
+ */
+const waitForSqliteCut = async (path, pid, phase, request) => {
+  await null;
+  while (armed === phase) {
+    // eslint-disable-next-line no-await-in-loop
+    const text = await readFile(path, 'utf8');
+    // The last record may be in flight. Wait for a complete cut record and
+    // for the exact worker to stop before freezing the daemon.
+    const events = /** @type {SqliteEvent[]} */ (
+      text
+        .slice(0, text.lastIndexOf('\n') + 1)
+        .split('\n')
+        .filter(Boolean)
+        .map(line => JSON.parse(line))
+        .filter(event => event.armed)
+    );
+    const end = events.at(-1);
+    if (end?.op === 'cut') {
+      if (end.boundary !== phase || end.pid !== pid) {
+        throw Error('unexpected SQLite cut witness');
+      }
+      // eslint-disable-next-line no-await-in-loop
+      const status = await readFile(`/proc/${pid}/status`, 'utf8');
+      if (/^State:\s+T\b/m.test(status)) {
+        const commit = events.findLastIndex(
+          event =>
+            event.role === 'wal' &&
+            event.op === 'write' &&
+            event.commit &&
+            event.offset === end.frameOffset &&
+            event.rc === 0,
+        );
+        if (commit < 0) {
+          throw Error('invalid SQLite boundary trace');
+        }
+        boundary(phase, {
+          checkpointRequest: request,
+          sqliteTrace: events.slice(commit),
+        });
+        return;
+      }
+    }
+    // eslint-disable-next-line no-await-in-loop
+    await delay(10, undefined, { ref: false });
+  }
+};
+
+/** @import { ProcessPowers } from '../../src/platform/processes.js' */
+/** @type {ProcessPowers} */
 const processes = harden({
   ...nodePowers.processes,
   spawn: (executable, args, options) => {
-    const child = nodePowers.processes.spawn(executable, args, options);
-    if (!args[0]?.endsWith('.sqlite')) return child;
+    const heap = args[0];
+    if (!heap?.endsWith('.sqlite')) {
+      return nodePowers.processes.spawn(executable, args, options);
+    }
+    const owner =
+      powerAction !== undefined &&
+      (sqliteTracePath !== undefined || firstCheckpoint) &&
+      isOwnerHeap(heap);
+    const trace = owner ? sqliteTracePath : undefined;
+    const env = { ...options.env };
+    if (trace !== undefined && powerAction !== undefined) {
+      for (const [key, value] of Object.entries(options.env ?? process.env)) {
+        if (value !== undefined) env[key] = value;
+      }
+      env.IH_SQLITE_HEAP = heap;
+      env.IH_SQLITE_TRACE = trace;
+      env.IH_SQLITE_FAULT = powerAction;
+    }
+    const child = nodePowers.processes.spawn(
+      executable,
+      args,
+      trace === undefined ? options : { ...options, env },
+    );
     let checkpointRequested = false;
     return harden({
       ...child,
@@ -247,6 +405,30 @@ const processes = harden({
               const request = JSON.parse(text);
               checkpointRequested =
                 request.op === 'checkpoint' && request.close === false;
+            }
+            if (owner && powerAction !== undefined && armed === powerAction) {
+              const { op, token, close } = JSON.parse(text);
+              if (op === 'checkpoint') {
+                if (close !== firstCheckpoint || typeof token !== 'string') {
+                  throw Error(
+                    'unexpected checkpoint request at power boundary',
+                  );
+                }
+                const request = { heap, token, close };
+                checkpointRequest = request;
+                if (trace !== undefined) {
+                  fs.writeFileSync(`${trace}.armed`, '', {
+                    flag: 'wx',
+                    mode: 0o600,
+                  });
+                  void waitForSqliteCut(
+                    trace,
+                    child.pid,
+                    powerAction,
+                    request,
+                  ).catch(reportError);
+                }
+              }
             }
             stream.write(text);
           },
@@ -272,7 +454,7 @@ const processes = harden({
   },
 });
 const rawEngine = makeIronhorseEngine(
-  { ...nodePowers, processes },
+  { ...nodePowers, files, processes },
   {
     workerBinary,
     bootPaths: ['boot.js', 'worker-peer.js'].map(name =>
@@ -306,6 +488,13 @@ const engine = harden({
         if (active) boundary('output');
       },
     });
+    const owner = options.debugName === `owner(${ownerId?.slice(0, 8)})`;
+    if (powerAction !== undefined && owner) {
+      ownerStart = {
+        ref: options.snapshot ?? null,
+        token: worker.checkpointToken,
+      };
+    }
     return harden({
       ...worker,
       deliver: async message => {
@@ -323,6 +512,7 @@ const engine = harden({
         }
         try {
           await worker.deliver(message);
+          if (owner && b64 !== undefined) replayInputs?.push(b64);
           if (
             dispatchingEffect &&
             active &&
@@ -444,8 +634,11 @@ try {
       const caller = await guest.evaluate(callerSource, { counter });
       config = { ownerId, publication: daemon.publish(caller) };
     }
-    await writeFile(join(statePath, 'process.json'), JSON.stringify(config));
-    if (recorderId === undefined) {
+    syncFiles.writeTextAtomic(
+      join(statePath, 'process.json'),
+      JSON.stringify(config),
+    );
+    if (recorderId === undefined && !firstSeed) {
       await daemon.shutdown();
       daemon = await start();
     }
@@ -457,12 +650,19 @@ try {
   ) {
     throw Error(`boundary not reached: ${startupPhase}`);
   }
-  process.send?.({ event: 'ready' });
+  const startupInputs = replayInputs;
+  replayInputs = undefined;
+  process.send?.(
+    powerAction === undefined
+      ? { event: 'ready' }
+      : {
+          event: 'ready',
+          ownerStart,
+          ...(startupInputs === undefined ? {} : { startupInputs }),
+        },
+  );
 } catch (error) {
-  process.send?.({
-    event: 'error',
-    message: /** @type {Error} */ (error).message,
-  });
+  reportError(error);
   process.exit(1);
 }
 process.on('message', async message => {
@@ -478,9 +678,17 @@ process.on('message', async message => {
         phase === 'promotion-rename' ||
         phase === 'checkpoint-intent' ||
         phase === 'checkpoint-commit' ||
-        phase === 'fail-intent-write'
+        phase === 'fail-intent-write' ||
+        (phase === powerAction &&
+          (firstCheckpoint || sqliteTracePath !== undefined))
       ) {
-        await E(caller).incr();
+        const count = await E(caller).incr();
+        if (
+          (firstCheckpoint || sqliteTracePath !== undefined) &&
+          count !== 1n
+        ) {
+          throw Error(`unexpected increment result: ${count}`);
+        }
         armed = phase;
         await daemon.getWorker(ownerId).sleep();
       } else {
@@ -533,16 +741,18 @@ process.on('message', async message => {
       process.send?.({
         event: 'result',
         count: String(await E(caller).read()),
+        ...(powerAction === undefined ? {} : { ownerStart }),
       });
     }
     if (command === 'stop') {
-      await daemon.shutdown();
+      if (firstSeed) {
+        await daemon.crash();
+      } else {
+        await daemon.shutdown();
+      }
       process.disconnect?.();
     }
   } catch (error) {
-    process.send?.({
-      event: 'error',
-      message: /** @type {Error} */ (error).message,
-    });
+    reportError(error);
   }
 });
