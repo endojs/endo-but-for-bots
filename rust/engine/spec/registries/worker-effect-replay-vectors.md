@@ -64,7 +64,7 @@ Let `W` be the seed's source watermark and `L` the last actual source sequence i
 uninterrupted batch.
 At every live interruption, require the same qualifying input in the counter journal
 at the seed's cut and require the published counter checkpoint to equal the seed's.
-Compare the initial live batch against the uninterrupted batch in all three cases.
+Compare the initial live batch against the uninterrupted batch in all four cases.
 
 | Run | Live boundary | Durable outcome |
 | --- | --- | --- |
@@ -72,8 +72,9 @@ Compare the initial live batch against the uninterrupted batch in all three case
 | Before hub commit | At the first batch-triggered hub write, before delegating to the filesystem store. | Source watermark `W`, no queued marker frames and no recorder marker inputs. |
 | After hub commit | Just after that hub write returns, before it can forward any frame. | Source watermark `L`, all three queued marker frames in order and no recorder marker inputs. |
 | After first destination append | Just after the first marker is durably appended to the recorder journal, before returning acceptance to the hub. | Source watermark `L`, exactly the first recorder marker input and its matching hub queue head still present ahead of the remaining marker frames. |
+| Failed destination append | Write the complete first recorder line, inject an error before sync and stop after the store reports failure, before acceptance. | Source watermark `L`, all three markers queued and exactly the first line visible in the recorder journal. |
 
-For the last row, compare the retained queue head's bytes and destination sequence to the
+For the last two rows, compare the retained queue head's bytes and destination sequence to the
 journaled first marker.
 In the committed outbox the tail may still be awaiting sequence assignment.
 The committed hub record must contain the full batch before the first destination append.
@@ -139,8 +140,10 @@ Run the new tests in the existing native `test:ironhorse` lane.
 
 ## Remaining coverage
 
-The first verification uses process kills at JavaScript boundaries around successful durable
-operations.
+The failed-append case checks a complete unsynced line still visible after process death.
+The [journal vectors](worker-journal-append-vectors.md) exercise other surviving tails
+and both kinds of retry separately.
+Process death preserves the operating system cache.
 Physical power loss, torn writes and interruption inside the filesystem replacement or
 SQLite commit remain in the [power-loss coverage gap](../holes/worker-recovery-power-loss.md).
 The counter run interrupts recovery of the predecessor before or after hub publication.

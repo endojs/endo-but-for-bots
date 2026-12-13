@@ -29,7 +29,6 @@ const packagePath = fileURLToPath(new URL('../../', import.meta.url));
 const workerBinary =
   process.env.THIXOTROPE_IRONHORSE_WORKER ??
   join(packagePath, '../../target/release/thixotrope-ironhorse-worker');
-const rawStore = makeFsStore(nodePowers, statePath);
 /** @import { ThixotropeStore } from '../../src/store/store.js' */
 /** @import { WorkerEngine } from '../../src/core/worker-engine.js' */
 
@@ -63,6 +62,31 @@ const boundary = phase => {
   // parent then sends SIGKILL; there is no shutdown/crash helper on this path.
   process.kill(process.pid, 'SIGSTOP');
 };
+const appendFailure = Error('injected destination journal append failure');
+const rawStore = makeFsStore(
+  {
+    ...nodePowers,
+    syncFiles: {
+      ...nodePowers.syncFiles,
+      appendTextDurable: (path, text) => {
+        if (
+          armed === 'failed-destination-append' &&
+          recorderId !== undefined &&
+          path === join(statePath, 'workers', recorderId, 'journal.jsonl') &&
+          readMarker(decodeBase64(JSON.parse(text).b64))?.name === 'sync'
+        ) {
+          if (daemon.getWorker(recorderId).isAwake())
+            throw Error('recorder was awake at first live append');
+          // Leave the full line visible before the journal can sync it.
+          appendFileSync(path, text);
+          throw appendFailure;
+        }
+        nodePowers.syncFiles.appendTextDurable(path, text);
+      },
+    },
+  },
+  statePath,
+);
 /** @type {ThixotropeStore} */
 const store = harden({
   ...rawStore,
@@ -97,7 +121,12 @@ const store = harden({
     return harden({
       ...s,
       appendJournal: entry => {
-        s.appendJournal(entry);
+        try {
+          s.appendJournal(entry);
+        } catch (error) {
+          if (error === appendFailure) boundary('failed-destination-append');
+          throw error;
+        }
         const { b64 } = /** @type {{ b64: string }} */ (entry);
         if (id === ownerId && armed === 'journal' && increment(b64))
           boundary('journal');
