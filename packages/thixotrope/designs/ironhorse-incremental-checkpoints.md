@@ -8,6 +8,21 @@ Only completed deliveries whose output callbacks returned can enter a checkpoint
 The journal regenerates earlier frames with the same sequence numbers after a crash.
 This protocol neither moves the outbox into IronHorse nor changes delivery cadence.
 
+## Input journal recovery
+
+The hub retains each numbered frame until the destination accepts it durably.
+An append can fail after any part of the record reaches the file.
+The current writer remembers the acknowledged prefix and restores it atomically
+before the journal can be used again.
+After writer exit, a new writer retains complete records, repairs a missing newline
+and removes a partial final record.
+It syncs the recovered journal and its directory before the transport can suppress
+a retry or use a recovered entry for delivery.
+This recovery happens once on first journal access under a new store owner.
+Ordinary appends still sync their own writes and advance the cached absolute count.
+The [journal vectors](../../../rust/engine/spec/registries/worker-journal-append-vectors.md)
+exercise both outcomes, including failure during repair.
+
 ## Publication
 
 1. Bootstrap in a disposable incarnation and keep the booted state in memory until the
