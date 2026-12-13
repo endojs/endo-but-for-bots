@@ -273,6 +273,27 @@ test('array capacity links to the paired disk measurement and its oracle', () =>
   match(reverse.stdout, /IH-RECOVERY-RESERVE-1/);
 });
 
+test('workspace movement traces from both requirements to the reader and back', () => {
+  const ids = ['IH-RECOVERY-ARRAYS-1', 'IH-RECOVERY-RESERVE-1'];
+  for (const id of ids) {
+    const result = run('trace', id);
+    equal(result.status, 0, result.stderr);
+    match(result.stdout, /workspace array movement: .*device-writes\.md#array-rows-across-a-workspace-edit/);
+    for (const name of ['fn encode_array_rows_into<', 'fn section_digest(',
+      'const readArrays =', 'def compare_rows(', 'def test_recorded_inventory_edit(',
+      'evidence/workspace-arrays.json']) {
+      ok(result.stdout.includes(name), name);
+    }
+  }
+  for (const path of ['packages/thixotrope/test/ironhorse/workspace-arrays.mjs',
+    'rust/engine/targets/native/workspace_arrays.py',
+    'rust/engine/targets/native/evidence/workspace-arrays.json']) {
+    const reverse = run('trace', path);
+    equal(reverse.status, 0, reverse.stderr);
+    for (const id of ids) ok(reverse.stdout.includes(id), id);
+  }
+});
+
 test('interruption evidence is separate from the ordinary worker check', () => {
   const id = 'IH-RECOVERY-REPLAY-1';
   const result = run('trace', id);

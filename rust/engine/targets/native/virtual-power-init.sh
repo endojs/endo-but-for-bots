@@ -25,7 +25,7 @@ elif command -v busybox >/dev/null; then
 fi
 options=data=ordered
 case "$1" in
-  writes-*|daemon-writes|arrays-baseline|arrays-reserved|service|service-files|service-size) options=data=ordered,noatime ;;
+  writes-*|daemon-writes|arrays-baseline|arrays-reserved|service|service-files|service-size|workspace-arrays) options=data=ordered,noatime ;;
 esac
 mount -t ext4 -o "$options" /dev/vda /state
 test "$(findmnt -nr -o MAJ:MIN --mountpoint /state)" = "$(cat /sys/block/vda/dev)"
@@ -39,7 +39,7 @@ case "$1" in
     fi
     node packages/thixotrope/scripts/measure-ironhorse-arrays.mjs --device-writes
     ;;
-  service|service-files|service-size)
+  service|service-files|service-size|workspace-arrays)
     mount -t cgroup2 cgroup2 /sys/fs/cgroup
     printf '+io\n' > /sys/fs/cgroup/cgroup.subtree_control
     service_cgroup=/sys/fs/cgroup/thixotrope
@@ -62,6 +62,13 @@ case "$1" in
       cat "$service_log"
       echo IH-ERROR
     }
+    evaluate_workspace() {
+      printf '%s\n' "$1" | node packages/thixotrope/bin/thix.js attach "$state"
+    }
+    freeze_service() {
+      echo 1 > "$service_cgroup/cgroup.freeze"
+      until grep -qx 'frozen 1' "$service_cgroup/cgroup.events"; do sleep 0.01; done
+    }
     trap service_error EXIT
     while ! grep -Fxq "Thixotrope listening at $state/control.sock" "$service_log"; do
       kill -0 "$service_pid"
@@ -73,7 +80,11 @@ case "$1" in
       sleep 12
       node packages/thixotrope/test/ironhorse/service-files.mjs start
       durations="1000 2000 30000 30000"
-    elif [ "$1" = service-size ]; then
+    elif [ "$1" = service-size ] || [ "$1" = workspace-arrays ]; then
+      expression='6 * 7'
+      if [ "$1" = workspace-arrays ]; then
+        expression="inventory.set('answer', 42), inventory.get('answer')"
+      fi
       # Let workers reach their first idle sleep before the quiet control.
       sleep 30
       tries=0
@@ -94,13 +105,15 @@ case "$1" in
       sleep 1
       durations="1000 20000 20000 20000"
     fi
+    window=0
     for duration in $durations; do
-      if [ "$1" = service-size ] && [ "$duration" = 8000 ]; then
+      window=$((window + 1))
+      if [ -n "${expression:-}" ] && [ "$window" = 2 ]; then
         # The independent client must fall within the measured wake window.
         # The checker rejects a transition in any gap between windows.
         (
           sleep 3
-          answer=$(printf '%s\n' '6 * 7' | node packages/thixotrope/bin/thix.js attach "$state")
+          answer=$(evaluate_workspace "$expression")
           test "$answer" = 42
         ) &
         client_pid=$!
@@ -112,12 +125,23 @@ case "$1" in
         unset client_pid
       fi
       printf 'IH-SERVICE %s\n' "$observation"
+      if [ "$1" = workspace-arrays ] && { [ "$window" = 1 ] || [ "$window" = 3 ]; }; then
+        freeze_service
+        capture=$(node packages/thixotrope/test/ironhorse/workspace-arrays.mjs)
+        echo 0 > "$service_cgroup/cgroup.freeze"
+        printf 'IH-WORKSPACE %s\n' "$capture"
+      fi
     done
+    if [ "$1" = workspace-arrays ]; then
+      # Verify persistence after all observations so this extra wake stays outside them.
+      restored=$(evaluate_workspace "inventory.get('answer')")
+      test "$restored" = 42
+      printf 'IH-INVENTORY %s\n' "$restored"
+    fi
     if [ "$1" = service-files ]; then
       # Shutdown itself may deliver to the control worker. Inspect the
       # closed files first while every service process is stopped.
-      echo 1 > "$service_cgroup/cgroup.freeze"
-      until grep -qx 'frozen 1' "$service_cgroup/cgroup.events"; do sleep 0.01; done
+      freeze_service
       node packages/thixotrope/test/ironhorse/service-files.mjs finish
       node packages/thixotrope/test/ironhorse/service-files.mjs report
       echo 0 > "$service_cgroup/cgroup.freeze"

@@ -371,6 +371,56 @@ class ControllerTest(unittest.TestCase):
                 self.assertEqual(report["sha256"]["size_checker"], "service_sizes.py")
                 self.assertEqual(report["sha256"]["engine"], "ironhorse-engine.js")
 
+    def test_workspace_captures_straddle_edit_and_verify_restore(self):
+        mount = STACK.replace("relatime", "noatime")
+        action = "workspace-arrays"
+        a, b, c, d = [f'IH-SERVICE {{"window":{i}}}' for i in range(4)]
+        capture = 'IH-WORKSPACE {"rows":[]}'
+        restored = 'IH-INVENTORY 42'
+        events = [a, capture, b, c, capture, d, restored]
+        self.assertEqual(
+            self.simulate([mount, *events, "IH-CLOSED"], action=action, suite=action),
+            [{"action": action, "termination": "unmounted"}],
+        )
+        for invalid in (
+            [a, b, c, d], [a, b, capture, c, capture, d, restored],
+            [a, capture, capture, b, c, d, restored], [a, capture, b, c, d, restored],
+            [a, "IH-WORKSPACE []", b, c, capture, d, restored],
+            [a, capture, b, c, capture, restored, d],
+            events[:-1], [*events[:-1], "IH-INVENTORY 43"], [*events, restored],
+        ):
+            with self.subTest(events=invalid), self.assertRaises(ValueError):
+                self.simulate([mount, *invalid, "IH-CLOSED"], action=action, suite=action)
+        with self.assertRaisesRegex(ValueError, "unexpected workspace"):
+            self.simulate([mount, *events, "IH-CLOSED"], action="service-size", suite="service-size")
+
+    def test_workspace_checks_retain_inputs_on_failure(self):
+        with TemporaryDirectory() as directory:
+            scratch = Path(directory)
+            kernel = scratch / "input-kernel"
+            kernel.touch()
+            args = Namespace(suite="workspace-arrays", accel="tcg", kernel=kernel)
+            observations = [{"window": i} for i in range(4)]
+            captures = [{"rows": []}, {"rows": []}]
+            raw = {"observations": observations, "captures": captures, "restored": 42}
+            compare = Mock(side_effect=ValueError("workspace changed"))
+            with (
+                patch("virtual_power.system_image", return_value=scratch / "system.raw"),
+                patch("virtual_power.platform.platform", return_value="host"),
+                patch("virtual_power.subprocess.check_output", return_value="QEMU\n"),
+                patch("virtual_power.digest", side_effect=lambda path: path.name),
+                patch("virtual_power.image"),
+                patch("virtual_power.boot", return_value=raw),
+                patch.dict("sys.modules", {"workspace_arrays": Mock(verify_arrays=compare)}),
+            ):
+                report = run(args, scratch)
+            compare.assert_called_once_with(observations, captures)
+            for key, value in raw.items():
+                self.assertEqual(report[key], value)
+            self.assertEqual(report["invalid"], "workspace changed")
+            self.assertEqual(report["sha256"]["workspace_reader"], "workspace-arrays.mjs")
+            self.assertEqual(report["sha256"]["workspace_checker"], "workspace_arrays.py")
+
     def test_file_trace_requires_the_four_service_windows_and_clean_unmount(self):
         mount = STACK.replace("relatime", "noatime")
         action = "service-files"

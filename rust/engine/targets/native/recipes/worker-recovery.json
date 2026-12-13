@@ -224,7 +224,12 @@
           "fn write_section_updates(",
           "const ARRAY_PAYLOAD_BAND:"
         ],
-        "rust/engine/ironhorse-vm/src/side_tables.rs": "Arrays = 6,"
+        "rust/engine/ironhorse-vm/src/side_tables.rs": "Arrays = 6,",
+        "rust/engine/ironhorse-snapshot/src/slot_codec.rs": "pub const SLOT_RECORD_BYTES: usize = 20;",
+        "rust/engine/ironhorse-snapshot/src/store_sections.rs": "fn section_digest(",
+        "rust/engine/ironhorse-snapshot/src/store.rs": "v.extend_from_slice(&self.token.0);",
+        "packages/thixotrope/src/observable-map.js": "values.set(key, value);",
+        "packages/thixotrope/src/control/workspaces.js": "globalThis.inventory ??="
       },
       "bundles": {
         "packages/thixotrope/dist-ironhorse/boot.js": "globalThis.thixotropeTakeOutbound =",
@@ -236,11 +241,35 @@
         "rust/engine/targets/native/worker_arrays.py": "def measure_worker_arrays(",
         "rust/engine/targets/native/array_results.py": "def verify_arrays(",
         "rust/engine/targets/native/test_array_results.py": "class ArrayResultsTest(",
-        "rust/engine/targets/native/recovery.py": "if arrays[\"checks\"] != verify_arrays(arrays):",
+        "rust/engine/targets/native/recovery.py": [
+          "if arrays[\"checks\"] != verify_arrays(arrays):",
+          "\"packages/thixotrope/test/ironhorse/workspace-arrays.test.mjs\""
+        ],
         "packages/thixotrope/test/ironhorse/service-files.mjs": "SELECT id, length(bytes) AS bytes FROM small_sections ORDER BY id",
         "rust/engine/targets/native/test_service_files.py": "def test_recorded_startup_sections_are_below_the_array_reserve_band(",
         "rust/engine/targets/native/evidence/service-files.json": "\"suite\": \"service-files\"",
-        "rust/engine/targets/native/evidence/service-files-inventory.json": "\"suite\": \"service-files\""
+        "rust/engine/targets/native/evidence/service-files-inventory.json": "\"suite\": \"service-files\"",
+        "rust/engine/targets/native/virtual_power.py": "report[\"checks\"] = verify_arrays(report[\"observations\"], report[\"captures\"])",
+        "rust/engine/targets/native/virtual-power-init.sh": [
+          "node packages/thixotrope/test/ironhorse/workspace-arrays.mjs",
+          "inventory.set('answer', 42)"
+        ],
+        "rust/engine/targets/native/test_virtual_power.py": "def test_workspace_captures_straddle_edit_and_verify_restore(",
+        "rust/engine/targets/native/service_sizes.py": "def verify_sizes(",
+        "rust/engine/targets/native/workspace_arrays.py": [
+          "def verify_arrays(",
+          "def compare_rows("
+        ],
+        "rust/engine/targets/native/test_workspace_arrays.py": [
+          "class WorkspaceArraysTest(",
+          "def test_recorded_inventory_edit("
+        ],
+        "packages/thixotrope/test/ironhorse/workspace-arrays.mjs": [
+          "const arrayRows =",
+          "const readArrays ="
+        ],
+        "packages/thixotrope/test/ironhorse/workspace-arrays.test.mjs": "rejects a mismatched token and stale stored digest",
+        "rust/engine/targets/native/evidence/workspace-arrays.json": "\"suite\": \"workspace-arrays\""
       }
     },
     "IH-RECOVERY-RESERVE-1": {
@@ -256,26 +285,59 @@
         "packages/thixotrope/src/core/durable-worker-transport.js": "await checkpointInternal(true);",
         "packages/thixotrope/src/store/store-fs.js": "truncateJournal: upTo =>",
         "rust/thixotrope-ironhorse-worker/src/main.rs": "fn close_store(",
-        "rust/engine/ironhorse-vm/src/side_tables.rs": "Arrays = 6,"
+        "rust/engine/ironhorse-vm/src/side_tables.rs": "Arrays = 6,",
+        "rust/engine/ironhorse-snapshot/src/slot_codec.rs": "pub const SLOT_RECORD_BYTES: usize = 20;",
+        "rust/engine/ironhorse-snapshot/src/store_sections.rs": "fn section_digest(",
+        "rust/engine/ironhorse-snapshot/src/store.rs": "v.extend_from_slice(&self.token.0);",
+        "packages/thixotrope/src/observable-map.js": "values.set(key, value);",
+        "packages/thixotrope/src/control/workspaces.js": "globalThis.inventory ??="
       },
       "checks": {
         "rust/endo/ironhorse-store-sqlite/src/lib.rs": "fn array_reserve_keeps_size_changing_wal_sparse(",
-        "rust/engine/targets/native/recovery.py": "verify_rust(sqlite, \"array_reserve_preserves_old_sql_and_rolls_back_schema_creation\")",
+        "rust/engine/targets/native/recovery.py": [
+          "verify_rust(sqlite, \"array_reserve_preserves_old_sql_and_rolls_back_schema_creation\")",
+          "\"packages/thixotrope/test/ironhorse/workspace-arrays.test.mjs\""
+        ],
         "rust/engine/targets/native/worker_arrays.py": "def observe_resident_checkpoints(",
         "packages/thixotrope/scripts/measure-ironhorse-arrays.mjs": "const readArrayReserveBytes =",
         "rust/engine/targets/native/test_array_results.py": "def test_reserved_worker_preserves_outputs_and_reduces_wal(",
         "packages/thixotrope/scripts/device-sample.mjs": "export const measureDeviceSample =",
-        "rust/engine/targets/native/virtual_power.py": "report[\"checks\"] = verify_array_writes(",
-        "rust/engine/targets/native/virtual-power-init.sh": "node packages/thixotrope/scripts/measure-ironhorse-arrays.mjs --device-writes",
+        "rust/engine/targets/native/virtual_power.py": [
+          "report[\"checks\"] = verify_array_writes(",
+          "report[\"checks\"] = verify_arrays(report[\"observations\"], report[\"captures\"])"
+        ],
+        "rust/engine/targets/native/virtual-power-init.sh": [
+          "node packages/thixotrope/scripts/measure-ironhorse-arrays.mjs --device-writes",
+          "node packages/thixotrope/test/ironhorse/workspace-arrays.mjs",
+          "inventory.set('answer', 42)"
+        ],
         "rust/engine/targets/native/array_writes.py": "def verify_array_writes(",
         "rust/engine/targets/native/test_array_writes.py": "class ArrayWritesTest(",
         "rust/engine/targets/native/device_writes.py": "def _sample_deltas(",
         "rust/engine/targets/native/array_results.py": "def meter(",
-        "rust/engine/targets/native/test_virtual_power.py": "def test_array_measurement_requires_one_report_and_clean_unmount(",
+        "rust/engine/targets/native/test_virtual_power.py": [
+          "def test_array_measurement_requires_one_report_and_clean_unmount(",
+          "def test_workspace_captures_straddle_edit_and_verify_restore("
+        ],
         "packages/thixotrope/test/ironhorse/service-files.mjs": "SELECT id, length(bytes) AS bytes FROM small_sections ORDER BY id",
         "rust/engine/targets/native/test_service_files.py": "def test_recorded_startup_sections_are_below_the_array_reserve_band(",
         "rust/engine/targets/native/evidence/service-files.json": "\"suite\": \"service-files\"",
-        "rust/engine/targets/native/evidence/service-files-inventory.json": "\"suite\": \"service-files\""
+        "rust/engine/targets/native/evidence/service-files-inventory.json": "\"suite\": \"service-files\"",
+        "rust/engine/targets/native/service_sizes.py": "def verify_sizes(",
+        "rust/engine/targets/native/workspace_arrays.py": [
+          "def verify_arrays(",
+          "def compare_rows("
+        ],
+        "rust/engine/targets/native/test_workspace_arrays.py": [
+          "class WorkspaceArraysTest(",
+          "def test_recorded_inventory_edit("
+        ],
+        "packages/thixotrope/test/ironhorse/workspace-arrays.mjs": [
+          "const arrayRows =",
+          "const readArrays ="
+        ],
+        "packages/thixotrope/test/ironhorse/workspace-arrays.test.mjs": "rejects a mismatched token and stale stored digest",
+        "rust/engine/targets/native/evidence/workspace-arrays.json": "\"suite\": \"workspace-arrays\""
       }
     },
     "IH-RECOVERY-INVENTORY-1": {

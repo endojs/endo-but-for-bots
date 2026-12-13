@@ -159,6 +159,10 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   Four alternating deliveries fell from 23,822,336 to 4,136,960 bytes.
   Moving the retained row by 24 bytes per delivery still cost 23,396,352 bytes.
   Trace `IH-RECOVERY-RESERVE-1` for the workload, offset checks and storage code.
+- [x] Measure [array row movement across a workspace edit](targets/native/device-writes.md#array-rows-across-a-workspace-edit).
+  Of 245 rows, one grew and only one unchanged 12-byte row moved.
+  The saved inventory value survived a fresh wake.
+  Neither checkpoint reached the reserve band.
 - [x] Report [per-worker activity](targets/native/device-writes.md#per-worker-activity)
   in passive supervisor status, including failed attempts and clean sleeps.
   On both guest runs the 25 resident deliveries split 15 to the caller and 10
@@ -297,8 +301,12 @@ Count actual copy operations separately from changes to file lengths.
 Keep per-vat elapsed time separate from daemon-wide totals.
 The [first sleep array sections](targets/native/device-writes.md#array-sizes-at-first-sleep)
 were all below 55,000 bytes, well below the 1 MiB threshold for reserved space.
-Measure unchanged rows across successive application checkpoints before
-changing the layout.
+The [inventory edit](targets/native/device-writes.md#array-rows-across-a-workspace-edit)
+also stayed below the reserve band.
+Require evidence of significant movement on a larger application before changing
+the layout.
+Check the cost of supervisor status requests separately from the direct daemon
+inspection, since the guest recorded substantial writes between quiet samples.
 Keep WAL in production.
 The [private checkpoint experiment](targets/native/device-writes.md#first-publication-with-the-release-worker)
 reduced writes in a guest but added syncs and did not improve aggregate snapshot time.
