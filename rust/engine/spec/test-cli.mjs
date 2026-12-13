@@ -121,6 +121,23 @@ test('recovery impact connects each failure mode to the code and its witnesses',
   /** @type {[string, string[], string[]][]} */
   const cases = [
     [
+      'IH-RECOVERY-ARRAYS-1',
+      [worker, supervisor, host + 'core/worker-peer-xs.js', host + 'core/durable-worker-transport.js',
+        'packages/thixotrope/scripts/bundle-ironhorse-worker.mjs',
+        'rust/engine/ironhorse-vm/src/interp/persist.rs',
+        'rust/engine/ironhorse-snapshot/src/snapshot_roster.rs',
+        'rust/engine/ironhorse-snapshot/src/image.rs', vm, sqlite],
+      ['packages/thixotrope/scripts/measure-ironhorse-arrays.mjs',
+        'rust/engine/targets/native/worker_arrays.py', 'rust/engine/targets/native/array_results.py',
+        'rust/engine/targets/native/recovery.py', sqlite],
+    ],
+    [
+      'IH-RECOVERY-RESERVE-1',
+      [vm, sqlite, 'rust/engine/ironhorse-snapshot/src/image.rs'],
+      [sqlite, 'rust/engine/targets/native/recovery.py', 'rust/engine/targets/native/worker_arrays.py',
+        'rust/engine/targets/native/test_array_results.py'],
+    ],
+    [
       'IH-RECOVERY-EDGES-1',
       [worker, sqlite, 'rust/engine/ironhorse-snapshot/src/store.rs',
         'rust/engine/ironhorse-snapshot/src/machine.rs'],

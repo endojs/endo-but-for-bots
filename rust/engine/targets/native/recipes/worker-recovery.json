@@ -74,6 +74,48 @@
         "packages/thixotrope/test/ironhorse/virtual-power.mjs": "const waitForPowerCut ="
       }
     },
+    "IH-RECOVERY-ARRAYS-1": {
+      "sources": {
+        "packages/thixotrope/src/core/worker-peer-xs.js": "send: frame =>",
+        "packages/thixotrope/scripts/bundle-ironhorse-worker.mjs": "globalThis.thixotropeTakeOutbound =",
+        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "drainBudget: limits.crankBudget,",
+        "packages/thixotrope/src/core/durable-worker-transport.js": "sequenceNumber: outboundBase + seenOutbound,",
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "\"JSON.stringify(thixotropeTakeOutbound())\",",
+        "rust/engine/ironhorse-vm/src/interp/natives/array.rs": "fn new_array(&mut self)",
+        "rust/engine/ironhorse-vm/src/interp/state.rs": "SnapshotSection::Arrays.mask()",
+        "rust/engine/ironhorse-vm/src/interp/persist.rs": "pub fn arrays_snapshot(",
+        "rust/engine/ironhorse-snapshot/src/snapshot_roster.rs": "if dirty.contains(ironhorse_vm::SnapshotSection::Arrays)",
+        "rust/engine/ironhorse-snapshot/src/image.rs": "fn encode_array_rows_into<",
+        "rust/engine/ironhorse-snapshot/src/machine.rs": "(digest != prior_sections[id]).then(||",
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "fn write_section_updates("
+      },
+      "bundles": {
+        "packages/thixotrope/dist-ironhorse/boot.js": "globalThis.thixotropeTakeOutbound =",
+        "packages/thixotrope/dist-ironhorse/worker-peer.js": ".thixotropeDispatch = dispatch"
+      },
+      "checks": {
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "fn sparse_checkpoints_write_only_changes_and_retry_from_persisted_sections(",
+        "packages/thixotrope/scripts/measure-ironhorse-arrays.mjs": "const measureArrays =",
+        "rust/engine/targets/native/worker_arrays.py": "def measure_worker_arrays(",
+        "rust/engine/targets/native/array_results.py": "def verify_arrays(",
+        "rust/engine/targets/native/test_array_results.py": "class ArrayResultsTest(",
+        "rust/engine/targets/native/recovery.py": "if arrays[\"checks\"] != verify_arrays(arrays):"
+      }
+    },
+    "IH-RECOVERY-RESERVE-1": {
+      "sources": {
+        "rust/engine/ironhorse-snapshot/src/image.rs": "fn encode_array_rows_into<",
+        "rust/engine/ironhorse-snapshot/src/machine.rs": "let bytes = small.encode_section(section);",
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "fn array_section_reserve("
+      },
+      "checks": {
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "fn array_reserve_keeps_size_changing_wal_sparse(",
+        "rust/engine/targets/native/recovery.py": "verify_rust(sqlite, \"array_reserve_preserves_old_sql_and_rolls_back_schema_creation\")",
+        "rust/engine/targets/native/worker_arrays.py": "def observe_resident_checkpoints(",
+        "packages/thixotrope/scripts/measure-ironhorse-arrays.mjs": "const measureArrays =",
+        "rust/engine/targets/native/test_array_results.py": "def test_reserved_worker_preserves_outputs_and_reduces_wal("
+      }
+    },
     "IH-RECOVERY-IDLE-1": {
       "sources": {
         "packages/thixotrope/src/control/supervisor.js": "workers: daemon.inspectWorkers(),",
