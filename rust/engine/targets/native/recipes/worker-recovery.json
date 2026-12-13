@@ -38,8 +38,11 @@
         "rust/thixotrope-ironhorse-worker/src/main.rs": "fn deliver(",
         "packages/thixotrope/scripts/bundle-ironhorse-worker.mjs": "globalThis.thixotropeTakeOutbound =",
         "packages/thixotrope/src/core/worker-peer-xs.js": "send: frame =>",
-        "packages/thixotrope/src/core/durable-worker-transport.js": "const processOutboundEnvelope =",
-        "packages/thixotrope/src/net/hub.js": "deliverBatch: frames =>"
+        "packages/thixotrope/src/core/durable-worker-transport.js": "sequenceNumber: outboundBase + seenOutbound,",
+        "packages/thixotrope/src/net/hub.js": "deliverBatch: frames =>",
+        "packages/thixotrope/src/core/daemon.js": "holder.sink.deliverBatch(frames)",
+        "packages/thixotrope/src/store/store-fs.js": "setHubState: state =>",
+        "packages/thixotrope/src/net/hub-state.js": "processedUpTo: String(session.processedUpTo)"
       },
       "bundles": {
         "packages/thixotrope/dist-ironhorse/boot.js": "globalThis.thixotropeTakeOutbound =",
@@ -47,7 +50,12 @@
       },
       "checks": {
         "rust/thixotrope-ironhorse-worker/src/main.rs": "fn combined_delivery_includes_jobs_and_finalizer_frames_before_extracting(",
-        "packages/thixotrope/test/ironhorse/scenarios.js": "acknowledged mutations survive crash replay without duplication"
+        "packages/thixotrope/test/ironhorse/scenarios.js": "acknowledged mutations survive crash replay without duplication",
+        "packages/thixotrope/test/ironhorse/observed-daemon.mjs": "const hook = registerHooks(",
+        "packages/thixotrope/test/ironhorse/observed-hub.mjs": "sink.deliverBatch(frames)",
+        "packages/thixotrope/test/ironhorse/effect-replay.js": "const readMarker =",
+        "packages/thixotrope/test/ironhorse/process-daemon.mjs": "boundary('before-replay-sink')",
+        "packages/thixotrope/test/ironhorse/reliability.js": "multi-frame worker effects replay across SIGKILL boundaries"
       }
     },
     "IH-RECOVERY-HEAP-1": {
@@ -99,7 +107,8 @@
         "packages/thixotrope/test/ironhorse/process-daemon.mjs": "boundary('checkpoint-commit')",
         "packages/thixotrope/test/ironhorse/reliability.js": "repeated SIGKILL recovery at ${phase} selects the matching heap token",
         "packages/thixotrope/test/incremental-checkpoint-transport.test.js": "an unknown checkpoint token fails closed before replay",
-        "rust/engine/ironhorse-snapshot/src/machine.rs": "fn eager_restore_reuses_the_owned_chunk_allocation("
+        "rust/engine/ironhorse-snapshot/src/machine.rs": "fn eager_restore_reuses_the_owned_chunk_allocation(",
+        "rust/thixotrope-ironhorse-worker/tests/checkpoint.rs": "fn lost_torn_and_complete_successor_wal_select_the_matching_checkpoint("
       }
     },
     "IH-RECOVERY-INTENT-1": {
@@ -128,6 +137,22 @@
       "bundles": {
         "packages/thixotrope/dist-ironhorse/boot.js": "const descs = purelyIndexed",
         "packages/thixotrope/dist-ironhorse/worker-peer.js": "inbound.put(harden({ done: false, value: bytes }));"
+      }
+    },
+    "IH-RECOVERY-STORAGE-1": {
+      "sources": {
+        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "await rename(heap, destination);",
+        "packages/thixotrope/src/core/durable-worker-transport.js": "publishSnapshot(snapshot, base, hubDelivery);",
+        "packages/thixotrope/src/store/store-fs.js": "syncFiles.writeTextAtomic(journalPath, text);",
+        "packages/thixotrope/src/platform/node/files.js": "const syncPath = async path =>",
+        "packages/thixotrope/src/platform/node/sync-files.js": "fs.renameSync(scratch, path);",
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "closing the heap left a WAL sidecar",
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "conn.execute_batch(\"PRAGMA synchronous = FULL\")"
+      },
+      "checks": {
+        "rust/thixotrope-ironhorse-worker/tests/checkpoint.rs": "fn complete_wal_recovers_a_partially_folded_changed_heap_page(",
+        "packages/thixotrope/test/ironhorse/storage-faults.js": "const observeStorage =",
+        "rust/engine/targets/native/test_worker_io.py": "def verify_wal_write_failure(binary, directory):"
       }
     }
   },

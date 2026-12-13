@@ -5,6 +5,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 NATIVE = Path(__file__).resolve().parent
@@ -91,6 +92,8 @@ def check():
                    "rust/engine/targets/native/recipes/worker-recovery.json",
                    "rust/engine/spec/nodes/worker-checkpoint-recovery.md",
                    "rust/engine/spec/registries/worker-recovery-vectors.md",
+                   "rust/engine/spec/registries/worker-storage-fault-vectors.md",
+                   "rust/engine/spec/registries/worker-effect-replay-vectors.md",
                    "packages/thixotrope/ava.ironhorse.config.mjs"])
     binary = ROOT / "target/release" / crate
 
@@ -101,6 +104,9 @@ def check():
     before = hashes()
     rust = subprocess.check_output(["cargo", "test", *cargo[2:]], cwd=ROOT, env=env, text=True)
     print(rust, flush=True)
+    subprocess.run([
+        sys.executable, "-B", str(NATIVE / "test_worker_io.py"), "--worker", str(binary),
+    ], cwd=ROOT, env=env, check=True)
     vm = subprocess.check_output([
         "cargo", "test", "--locked", "--release", "--manifest-path", "rust/engine/Cargo.toml",
         "-p", "ironhorse-vm", "--features", "consensus", "--lib", "buffer_checkpoint::",
@@ -140,8 +146,16 @@ def check():
     cases = [
         "runtime is pinned during use and incompatible restart preserves stored state",
         "acknowledged mutations survive crash replay without duplication",
+        "multi-frame worker effects replay across SIGKILL boundaries",
         "a failed intent write leaves the journal recoverable",
         "native first sleep publishes without relaunch and restores the published heap directly",
+        *[f"native host {phase} recovers after {step} fails"
+          for phase, steps in (
+              ("intent", ("scratch-write", "scratch-sync", "directory-sync")),
+              ("first publication", ("heap-sync", "rename", "directory-sync")),
+              ("promotion", ("scratch-sync", "directory-sync")),
+              ("journal replacement", ("scratch-sync", "directory-sync")),
+          ) for step in steps],
         *[f"native delivery includes cleanup frames and restores ({kind})"
           for kind in ("combined", "legacy handshake")],
         *[f"SIGKILL recovery at {phase} preserves exactly one increment"
@@ -151,7 +165,8 @@ def check():
     ]
     tap = subprocess.run([*PACKAGE, "test:ironhorse", "--tap",
                           "test/ironhorse/delivery.js", "test/ironhorse/reliability.js",
-                          "test/ironhorse/scenarios.js", *["--match=" + case for case in cases]],
+                          "test/ironhorse/scenarios.js", "test/ironhorse/storage-faults.js",
+                          *["--match=" + case for case in cases]],
                          cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE)
     print(tap.stdout, flush=True)
     tap.check_returncode()

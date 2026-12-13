@@ -1,14 +1,15 @@
 // @ts-check
 import '@endo/init';
-import { decodeBase64 } from '@endo/base64';
+import { decodeBase64, encodeBase64 } from '@endo/base64';
 import { E } from '@endo/eventual-send';
+import { decodeHex } from '@endo/hex';
 import { makeTcpNetLayer } from '@endo/ocapn/netlayer/tcp-testing';
 import { syrupCodec } from '@endo/ocapn/syrup';
+import { appendFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { makeThixotropeDaemon } from '../../src/core/daemon.js';
 import {
   callerSource,
   counterSource,
@@ -18,6 +19,8 @@ import { readIronhorseLimits } from '../../src/ironhorse/ironhorse-limits.js';
 import { makeFsStore } from '../../src/store/store-fs.js';
 
 import { makeNodePowers } from '../../src/platform/node/powers.js';
+import { readDelivery, readMarker } from './effect-replay.js';
+import { makeThixotropeDaemon } from './observed-daemon.mjs';
 
 const nodePowers = makeNodePowers();
 
@@ -27,19 +30,30 @@ const workerBinary =
   process.env.THIXOTROPE_IRONHORSE_WORKER ??
   join(packagePath, '../../target/release/thixotrope-ironhorse-worker');
 const rawStore = makeFsStore(nodePowers, statePath);
+/** @import { ThixotropeStore } from '../../src/store/store.js' */
+/** @import { WorkerEngine } from '../../src/core/worker-engine.js' */
+
+const observationPath = process.env.THIXOTROPE_EFFECT_OBSERVATIONS;
+/** @type {string} */
 let ownerId;
 /** @type {string | undefined} */
+let recorderId;
+/** @type {string | undefined} */
 let armed = startupPhase;
+let liveEffect = false;
+let dispatchingEffect = false;
+/** @type {number | undefined} */
+let batchLastSequence;
+/** @param {Record<string, unknown>} event */
+const observe = event => {
+  if (observationPath !== undefined) {
+    appendFileSync(observationPath, `${JSON.stringify(event)}\n`);
+  }
+};
+/** @param {string} b64 */
 const increment = b64 => {
-  const r = syrupCodec.makeReader(decodeBase64(b64));
-  r.enterRecord();
-  if (r.readSelectorAsString() !== 'op:deliver') return false;
-  r.enterRecord();
-  r.readSelectorAsString();
-  r.readInteger();
-  r.exitRecord();
-  r.enterList();
-  return r.readSelectorAsString() === 'incr';
+  const method = readDelivery(decodeBase64(b64))?.method;
+  return method === (recorderId === undefined ? 'incr' : 'incrAndFanOut');
 };
 const boundary = phase => {
   if (armed !== phase) return;
@@ -49,16 +63,55 @@ const boundary = phase => {
   // parent then sends SIGKILL; there is no shutdown/crash helper on this path.
   process.kill(process.pid, 'SIGSTOP');
 };
+/** @type {ThixotropeStore} */
 const store = harden({
   ...rawStore,
+  setHubState: state => {
+    if (
+      recorderId !== undefined &&
+      (armed === 'before-hub-commit' || armed === 'after-hub-commit') &&
+      batchLastSequence !== undefined &&
+      state.sessions[ownerId]?.processedUpTo === String(batchLastSequence)
+    ) {
+      const markers = state.sessions[recorderId].queue
+        .map(hex => readMarker(decodeHex(hex)))
+        .filter(Boolean);
+      if (
+        markers.length === 3 &&
+        markers.every(
+          (marker, index) =>
+            marker.name === ['sync', 'job', 'nested'][index] &&
+            marker.count === 1n,
+        )
+      ) {
+        boundary('before-hub-commit');
+        rawStore.setHubState(state);
+        boundary('after-hub-commit');
+        return;
+      }
+    }
+    rawStore.setHubState(state);
+  },
   provideWorkerStore: id => {
     const s = rawStore.provideWorkerStore(id);
     return harden({
       ...s,
       appendJournal: entry => {
         s.appendJournal(entry);
-        if (id === ownerId && armed === 'journal' && increment(entry.b64))
+        const { b64 } = /** @type {{ b64: string }} */ (entry);
+        if (id === ownerId && armed === 'journal' && increment(b64))
           boundary('journal');
+        if (id === recorderId) {
+          const marker = readMarker(decodeBase64(b64));
+          if (marker !== undefined) {
+            const awake = daemon?.getWorker(id).isAwake();
+            observe({ event: 'marker-append', name: marker.name, awake });
+            if (liveEffect && marker.name === 'sync' && awake !== false) {
+              throw Error('recorder was awake at first live append');
+            }
+            boundary('after-first-destination-append');
+          }
+        }
       },
       setMeta: meta => {
         if (id !== ownerId || armed === undefined) {
@@ -145,6 +198,7 @@ const rawEngine = makeIronhorseEngine(
     ...readIronhorseLimits(nodePowers.environment),
   },
 );
+/** @type {WorkerEngine} */
 const engine = harden({
   ...rawEngine,
   start: async options => {
@@ -168,13 +222,45 @@ const engine = harden({
     return harden({
       ...worker,
       deliver: async message => {
+        const b64 =
+          message.t === 'f' && typeof message.b64 === 'string'
+            ? message.b64
+            : undefined;
         active =
           options.debugName.startsWith('owner(') &&
-          message.t === 'f' &&
-          increment(message.b64);
+          b64 !== undefined &&
+          increment(b64);
+        if (active && recorderId !== undefined) {
+          dispatchingEffect = true;
+          observe({ event: 'dispatch', workerId: ownerId, b64 });
+        }
         try {
           await worker.deliver(message);
+          if (
+            dispatchingEffect &&
+            active &&
+            liveEffect &&
+            armed !== undefined
+          ) {
+            process.send?.({
+              event: 'error',
+              message: `boundary not reached: ${armed}`,
+            });
+          }
+          if (
+            liveEffect &&
+            options.debugName.startsWith('recorder(') &&
+            b64 !== undefined &&
+            readMarker(decodeBase64(b64))?.name === 'nested'
+          ) {
+            liveEffect = false;
+            process.send?.({ event: 'effect-delivered' });
+          }
         } finally {
+          if (active) {
+            dispatchingEffect = false;
+            batchLastSequence = undefined;
+          }
           active = false;
         }
       },
@@ -186,13 +272,33 @@ const start = () =>
     store,
     engine,
     codec: syrupCodec,
+    observeWorkerBatch: (workerId, frames) => {
+      if (!dispatchingEffect || workerId !== ownerId) return;
+      batchLastSequence = frames.at(-1)?.sequenceNumber;
+      observe({
+        event: 'batch',
+        workerId,
+        frames: frames.map(({ bytes, sequenceNumber }) => ({
+          b64: encodeBase64(bytes),
+          sequenceNumber,
+        })),
+      });
+      boundary('before-replay-sink');
+    },
     makeNetlayer: ({ handlers, logger }) =>
       makeTcpNetLayer({ handlers, logger }),
   });
+/**
+ * @typedef {object} FixtureConfig
+ * @property {string} ownerId
+ * @property {string} publication
+ * @property {string} [recorderId]
+ * @property {string} [recorderPublication]
+ */
 let daemon;
-let publication;
+/** @type {FixtureConfig | undefined} */
+let config;
 try {
-  let config;
   try {
     config = JSON.parse(
       await readFile(join(statePath, 'process.json'), 'utf8'),
@@ -201,20 +307,65 @@ try {
     if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT')
       throw error;
   }
-  ownerId = config?.ownerId;
+  if (config !== undefined) ownerId = config.ownerId;
+  recorderId = config?.recorderId;
   daemon = await start();
   if (!config) {
     const owner = await daemon.createWorker({ debugLabel: 'owner' });
     ownerId = owner.workerId;
-    const guest = await daemon.createWorker({ debugLabel: 'guest' });
-    const counter = await owner.evaluate(counterSource);
-    const caller = await guest.evaluate(callerSource, { counter });
-    config = { ownerId, publication: daemon.publish(caller) };
+    if (observationPath !== undefined) {
+      const recorderVat = await daemon.createWorker({ debugLabel: 'recorder' });
+      recorderId = recorderVat.workerId;
+      const recorder = await recorderVat.evaluate(`
+        (() => {
+          const markers = [];
+          return Far('Recorder', {
+            appendMarker: (name, count) => {
+              markers.push(harden([name, count]));
+            },
+            read: () => harden([...markers]),
+          });
+        })()
+      `);
+      const counter = await owner.evaluate(
+        `
+          (() => {
+            let count = 0n;
+            return Far('Counter', {
+              incrAndFanOut: () => {
+                count += 1n;
+                E.sendOnly(recorder).appendMarker('sync', count);
+                Promise.resolve()
+                  .then(() => E.sendOnly(recorder).appendMarker('job', count))
+                  .then(() => E.sendOnly(recorder).appendMarker('nested', count));
+              },
+              read: () => count,
+            });
+          })()
+        `,
+        { recorder },
+      );
+      config = {
+        ownerId,
+        publication: daemon.publish(counter),
+        recorderId,
+        recorderPublication: daemon.publish(recorder),
+      };
+    } else {
+      const guest = await daemon.createWorker({ debugLabel: 'guest' });
+      const counter = await owner.evaluate(counterSource);
+      const caller = await guest.evaluate(callerSource, { counter });
+      config = { ownerId, publication: daemon.publish(caller) };
+    }
     await writeFile(join(statePath, 'process.json'), JSON.stringify(config));
-    await daemon.shutdown();
-    daemon = await start();
+    if (recorderId === undefined) {
+      await daemon.shutdown();
+      daemon = await start();
+    }
   }
-  publication = config.publication;
+  if (startupPhase === 'before-replay-sink' && armed !== undefined) {
+    throw Error(`boundary not reached: ${startupPhase}`);
+  }
   process.send?.({ event: 'ready' });
 } catch (error) {
   process.send?.({
@@ -228,8 +379,9 @@ process.on('message', async message => {
     message
   );
   try {
+    if (config === undefined) throw Error('missing fixture configuration');
     if (command === 'kill-at') {
-      const caller = await daemon.lookup(publication);
+      const caller = await daemon.lookup(config.publication);
       if (
         phase === 'snapshot' ||
         phase === 'checkpoint-intent' ||
@@ -245,6 +397,38 @@ process.on('message', async message => {
       }
       throw Error(`boundary not reached: ${phase}`);
     }
+    if (command === 'effect-trigger') {
+      if (recorderId === undefined) throw Error('missing recorder');
+      const counter = await daemon.lookup(config.publication);
+      if (daemon.getWorker(recorderId).isAwake()) {
+        throw Error('recorder was awake before trigger');
+      }
+      armed = phase;
+      liveEffect = true;
+      E.sendOnly(counter).incrAndFanOut();
+    }
+    if (command === 'effect-read') {
+      const { recorderPublication } = config;
+      if (recorderPublication === undefined) throw Error('missing recorder');
+      const counter = await daemon.lookup(config.publication);
+      const recorder = await daemon.lookup(recorderPublication);
+      const count = await E(counter).read();
+      const markers = await E(recorder).read();
+      process.send?.({
+        event: 'result',
+        count,
+        markers,
+      });
+    }
+    if (command === 'effect-sleep') {
+      if (recorderId === undefined) throw Error('missing recorder');
+      await daemon.getWorker(ownerId).sleep();
+      await daemon.getWorker(recorderId).sleep();
+      process.send?.({
+        event: 'slept',
+        awake: daemon.inspectWorkers().map(row => row.awake),
+      });
+    }
     if (command === 'probe') {
       const worker = await daemon.createWorker();
       process.send?.({
@@ -253,7 +437,7 @@ process.on('message', async message => {
       });
     }
     if (command === 'read') {
-      const caller = await daemon.lookup(publication);
+      const caller = await daemon.lookup(config.publication);
       process.send?.({
         event: 'result',
         count: String(await E(caller).read()),
