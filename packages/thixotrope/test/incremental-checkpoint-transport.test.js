@@ -27,12 +27,17 @@ const setup = t => {
     inits: 0,
     commits: 0,
     releases: 0,
+    metaWrites: 0,
+    trims: 0,
+    /** @type {boolean[]} */
+    sleeping: [],
     /** @type {Array<[number, number]>} */
     frames: [],
   };
   const faults = {
     /** @type {(count: number) => Promise<void>} */
     beforeDeliver: async () => {},
+    emitFrames: true,
     beforeCommit: () => {},
     afterCommit: () => {},
     /** @type {(meta: WorkerMeta) => void} */
@@ -56,7 +61,12 @@ const setup = t => {
     setMeta: meta => {
       faults.beforeSetMeta(meta);
       backing.setMeta(meta);
+      events.metaWrites += 1;
       faults.afterSetMeta(meta);
+    },
+    truncateJournal: cut => {
+      backing.truncateJournal(cut);
+      events.trims += 1;
     },
   };
   /** @type {WorkerEngine} */
@@ -83,11 +93,14 @@ const setup = t => {
           } else {
             count += 1;
             await faults.beforeDeliver(count);
-            onOutbound({ t: 'f', b64: encodeBase64(Uint8Array.of(count)) });
+            if (faults.emitFrames) {
+              onOutbound({ t: 'f', b64: encodeBase64(Uint8Array.of(count)) });
+            }
           }
         },
-        snapshot: async prepare => {
+        snapshot: async (prepare, sleeping = false) => {
           if (prepare === undefined) throw Error('missing prepare callback');
+          events.sleeping.push(sleeping);
           const token = reserve();
           prepare(ref, token);
           faults.beforeCommit();
@@ -155,6 +168,80 @@ test('incremental cadence advances the cut with the same incarnation', async t =
     [1, 1],
     [2, 2],
   ]);
+  t.deepEqual(events.sleeping, [false, false]);
+  const checkpoint = store.getMeta();
+  const { metaWrites, trims } = events;
+  await worker.sleep();
+  t.false(worker.isAwake());
+  t.deepEqual(store.getMeta(), checkpoint);
+  t.is(events.commits, 2);
+  t.is(events.metaWrites, metaWrites);
+  t.is(events.trims, trims);
+});
+
+test('incremental sleep preserves a clean cut-zero snapshot and checkpoints deliveries', async t => {
+  const { events, faults, store, startTransport, timings } = setup(t);
+  const worker = startTransport();
+  await worker.wake();
+  await worker.sleep();
+  const initial = store.getMeta();
+  t.like(initial.snapshot, { ref, cut: 0 });
+  t.deepEqual(events.sleeping, [true]);
+  t.is(timings().snapshot.count, 1);
+  const { metaWrites, trims } = events;
+
+  await worker.wake();
+  await worker.sleep();
+  t.false(worker.isAwake());
+  t.deepEqual(store.getMeta(), initial);
+  t.is(events.metaWrites, metaWrites);
+  t.is(events.trims, trims);
+  t.is(events.commits, 1);
+  t.is(events.inits, 1);
+  t.is(timings().snapshot.count, 1);
+
+  // An input can change the heap even when it produces no outbound frame.
+  faults.emitFrames = false;
+  t.true(worker.write(Uint8Array.of(0), '1'));
+  await worker.sleep();
+  t.like(store.getMeta().snapshot, { ref, cut: 1 });
+  t.not(store.getMeta().snapshot?.token, initial.snapshot?.token);
+  t.is(events.metaWrites, metaWrites + 2);
+  t.is(events.trims, trims + 1);
+  t.is(events.commits, 2);
+  t.deepEqual(events.sleeping, [true, true]);
+  t.is(store.readJournal().length, 0);
+});
+
+test('incremental sleep preserves the checkpoint promoted on wake', async t => {
+  const { events, faults, store, startTransport } = setup(t);
+  const worker = startTransport();
+  await worker.wake();
+  await worker.sleep();
+  t.true(worker.write(Uint8Array.of(0), '1'));
+  faults.afterCommit = () => {
+    throw Error('lost checkpoint reply');
+  };
+  await t.throwsAsync(worker.sleep(), { message: /lost checkpoint reply/ });
+  const intent = store.getMeta().pendingSnapshot;
+  t.truthy(intent);
+  t.is(store.readJournal().length, 1);
+  faults.afterCommit = () => {};
+
+  const recovered = startTransport();
+  await recovered.wake();
+  const meta = store.getMeta();
+  t.like(meta.snapshot, { ref, cut: 1, token: intent?.token });
+  t.is(meta.pendingSnapshot, undefined);
+  t.is(store.readJournal().length, 0);
+  const { metaWrites, trims } = events;
+  await recovered.sleep();
+  t.false(recovered.isAwake());
+  t.deepEqual(store.getMeta(), meta);
+  t.is(events.metaWrites, metaWrites);
+  t.is(events.trims, trims);
+  t.is(events.commits, 2);
+  t.deepEqual(events.frames, [[1, 1]]);
 });
 
 test('closing the transport leaves the journal for in-flight output it dropped', async t => {
@@ -332,6 +419,13 @@ test('uncertain metadata publication waits for exit before reopening', async t =
     ],
     'the published cut prevents replay',
   );
+  const meta = store.getMeta();
+  const { metaWrites, trims } = events;
+  await worker.sleep();
+  t.deepEqual(store.getMeta(), meta);
+  t.is(events.metaWrites, metaWrites);
+  t.is(events.trims, trims);
+  t.is(store.readJournal().length, 1, 'clean sleep preserves the journal');
   await worker.retire();
   t.is(events.releases, 1);
 });

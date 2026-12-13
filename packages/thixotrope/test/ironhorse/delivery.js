@@ -5,8 +5,10 @@ import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { makeDurableWorkerTransport } from '../../src/core/durable-worker-transport.js';
 import { makeIronhorseEngine } from '../../src/ironhorse/ironhorse-engine.js';
 import { makeNodePowers } from '../../src/platform/node/powers.js';
+import { makeMemoryStore } from '../../src/store/store-memory.js';
 
 /** @import { WorkerIncarnation } from '../../src/core/worker-engine.js' */
 
@@ -203,3 +205,113 @@ for (const combined of [true, false]) {
     },
   );
 }
+
+test.serial(
+  'native first sleep publishes without relaunch and restores the published heap directly',
+  async t => {
+    t.timeout(30_000);
+    const root = await mkdtemp('/tmp/thix-sleep-');
+    /** @type {(() => Promise<void>) | undefined} */
+    let release;
+    t.teardown(async () => {
+      await null;
+      try {
+        await release?.();
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    });
+    const bootPath = join(root, 'boot.js');
+    await writeFile(
+      bootPath,
+      `let count = 0;
+let outbound = [];
+globalThis.thixotropeDispatch = text => {
+  if (JSON.parse(text).t === 'f') {
+    count += 1;
+    outbound.push({t:'f', b64: count === 1 ? 'AQ==' : 'Ag=='});
+  }
+};
+globalThis.thixotropeTakeOutbound = () => {
+  const result = outbound; outbound = []; return result;
+};`,
+    );
+    /** @type {string[]} */
+    const heapLaunches = [];
+    /** @type {string[]} */
+    const temporaryDirectories = [];
+    /** @type {string[]} */
+    const removedDirectories = [];
+    const processes = harden({
+      ...powers.processes,
+      spawn: (executable, args, options) => {
+        const [heap] = args;
+        if (heap?.endsWith('.sqlite')) heapLaunches.push(heap);
+        return powers.processes.spawn(executable, args, options);
+      },
+    });
+    const files = harden({
+      ...powers.files,
+      makeTempDirectory: async prefix => {
+        const directory = await powers.files.makeTempDirectory(prefix);
+        temporaryDirectories.push(directory);
+        return directory;
+      },
+      remove: (path, options) => {
+        if (temporaryDirectories.includes(path)) removedDirectories.push(path);
+        return powers.files.remove(path, options);
+      },
+    });
+    const engine = makeIronhorseEngine(
+      { ...powers, processes, files },
+      {
+        workerBinary: binary,
+        bootPaths: [bootPath],
+        storePath: join(root, 'heaps'),
+      },
+    );
+    if (!engine.acquireStore) throw Error('Ironhorse requires store ownership');
+    release = await engine.acquireStore(root);
+    const workerId = 'c'.repeat(32);
+    const store = makeMemoryStore().provideWorkerStore(workerId);
+    /** @type {number[]} */
+    const frames = [];
+    const worker = makeDurableWorkerTransport(powers, {
+      engine,
+      store,
+      workerId,
+      onFrame: bytes => frames.push(bytes[0]),
+    });
+
+    await worker.wake();
+    await worker.sleep();
+    const initial = store.getMeta();
+    t.is(initial.snapshot?.cut, 0);
+    t.regex(initial.snapshot?.token ?? '', /^[a-f0-9]{32}$/);
+    t.is(temporaryDirectories.length, 1);
+    t.deepEqual(removedDirectories, temporaryDirectories);
+    const bootstrap = join(temporaryDirectories[0], 'heap.sqlite');
+    const published = join(
+      root,
+      'heaps',
+      'snapshots',
+      `${initial.snapshot?.ref}.sqlite`,
+    );
+    t.deepEqual(heapLaunches, [bootstrap]);
+
+    await worker.wake();
+    await worker.sleep();
+    t.deepEqual(heapLaunches, [bootstrap, published]);
+    t.deepEqual(store.getMeta(), initial);
+
+    t.true(worker.write(Uint8Array.of(0), '1'));
+    await worker.sleep();
+    t.deepEqual(frames, [1]);
+    t.is(store.getMeta().snapshot?.ref, initial.snapshot?.ref);
+    t.is(store.getMeta().snapshot?.cut, 1);
+    t.not(store.getMeta().snapshot?.token, initial.snapshot?.token);
+    t.deepEqual(heapLaunches, [bootstrap, published, published]);
+    t.is(temporaryDirectories.length, 1);
+    t.deepEqual(removedDirectories, temporaryDirectories);
+  },
+);

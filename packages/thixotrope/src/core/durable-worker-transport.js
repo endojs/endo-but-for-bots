@@ -786,10 +786,11 @@ export const makeDurableWorkerTransport = (
   /**
    * Chain-context only: snapshot the running incarnation, record the
    * snapshot ref and journal cut, reset the outbound watermark, and
-   * truncate the subsumed journal prefix. The incarnation keeps running:
-   * a sleep terminates it afterwards, a cadence snapshot does not.
+   * truncate the subsumed journal prefix. A cadence checkpoint keeps the
+   * incarnation running. A sleep terminates it after checkpointing any work.
+   * @param {boolean} [sleeping]
    */
-  const checkpointInternal = async () => {
+  const checkpointInternal = async (sleeping = false) => {
     if (destroyed || incarnation === undefined || !engine.canSnapshot) {
       return;
     }
@@ -798,7 +799,20 @@ export const makeDurableWorkerTransport = (
     const base = outboundBase + seenOutbound;
     const hubDelivery = deliveredHubSequence;
     try {
-      const previous = store.getMeta().snapshot;
+      const { snapshot: previous, pendingSnapshot } = store.getMeta();
+      // IH-RECOVERY-HEAP-1: a published incremental heap can sleep without
+      // writing a checkpoint or rewriting its metadata and journal if the
+      // resolved cut still covers all completed deliveries and outbound.
+      if (
+        sleeping &&
+        running.checkpointToken !== undefined &&
+        previous?.token !== undefined &&
+        pendingSnapshot === undefined &&
+        cut === snapshotCut &&
+        seenOutbound === 0
+      ) {
+        return;
+      }
       const checkpoint = {
         /** @type {WorkerPendingSnapshot | undefined} */
         intent: undefined,
@@ -822,7 +836,7 @@ export const makeDurableWorkerTransport = (
       };
       const ref = await (running.checkpointToken === undefined
         ? running.snapshot()
-        : running.snapshot(prepare));
+        : running.snapshot(prepare, sleeping));
       /** @type {WorkerSnapshot} */
       const snapshot = { ref, cut };
       if (running.checkpointToken !== undefined) {
@@ -865,7 +879,7 @@ export const makeDurableWorkerTransport = (
       if (incarnation === undefined) {
         return;
       }
-      await checkpointInternal();
+      await checkpointInternal(true);
       await terminateIncarnation();
     });
 
