@@ -375,7 +375,22 @@ A wake without a crank can still cost time, and a clean sleep can skip the snaps
 For a comparison by heap size, sample the per-worker elapsed times on the target.
 Separate engine start from replay and measure sleep through close, including
 sleeps that make no checkpoint.
-Use existing file sizes outside the sample window without opening sleeping workers.
+The sampler takes two cached status readings around a metadata lookup at each end.
+It keeps the inner readings as the endpoints of the window.
+A sleeping worker with unchanged timings, journal end and publication metadata
+can supply `heapBytes`, the logical length of its published SQLite main file.
+The sampler never opens that file.
+Missing files, SQLite sidecars, pending work and uncertain observations omit the size.
+No snapshot reference or checkpoint token goes into the report.
+
+Use `workerHeapTimings` in the [window comparison](service_window.py) for
+individual attempts that can be paired with a size.
+Restore uses the preceding size and sleep uses the resulting size.
+Replay has its own count and duration.
+The total for sleep already includes any nested `sleepSnapshot`.
+A worker can lack a size or have several attempts in one window.
+Do not fill these gaps from daemon totals.
+Keep file length distinct from resident memory, bytes copied and writes to storage.
 This comparison remains open on the target service.
 
 From this checkout, use the [Linux sampler](../../../../packages/thixotrope/scripts/sample-ironhorse-service.mjs)
@@ -418,6 +433,42 @@ finishes recovery.
 Status still reads worker metadata.
 Record filesystem access-time settings and control traffic when interpreting
 activity around the sample boundaries.
+
+### Heap size and elapsed time
+
+Use the [same guest setup](#observing-automatic-sleep-on-linux) with
+`--suite service-size --timeout 180`.
+After the default 30-second idle delay the controller polls cached status until
+all workers have slept and published, then takes a one-second quiet control.
+Three seconds into the eight-second wake trial, a separate client submits
+`6 * 7` to the default workspace through `thix attach` and checks for `42`.
+The next 40 seconds cover the default idle delay, followed by a one-second control.
+The [checker](service_sizes.py) rejects activity in either control or between windows.
+The [saved observations](evidence/service-size.json) include the raw counters.
+Recompute the pairings and run the rejection tests from the repository root with
+
+```sh
+python3 -B -m unittest discover -s rust/engine/targets/native -p 'test_service_sizes.py'
+```
+
+In this guest the workspace restored from a 12,652,544-byte file in 35.33 ms.
+Replaying one request took 76.36 ms.
+Sleep took 32.19 ms including 24.16 ms for the snapshot.
+The published file then measured 12,779,520 bytes.
+Four other workers remained asleep at unchanged sizes throughout.
+In a separate [first sleep run](#file-activity-during-first-sleep), all five
+sampled lengths matched the independently inspected closed files by worker ID.
+The [file checker](service_files.py) verifies this match for each size reported
+during the final quiet window.
+These guest trials check the measurement method.
+They cannot establish how latency scales with size on the tower.
+
+The transport [appends the input](../../../../packages/thixotrope/src/core/durable-worker-transport.js)
+before waking the worker.
+The one replay in this trial delivered the new request.
+It does not indicate that a crash occurred.
+The absolute journal end advanced by one, and the live path skipped the request
+that replay had already delivered.
 
 ### Observing automatic sleep on Linux
 

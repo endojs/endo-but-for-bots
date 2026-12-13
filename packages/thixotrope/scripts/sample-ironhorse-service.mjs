@@ -261,8 +261,11 @@ const readTimings = value => {
   );
 };
 
-/** @param {unknown} value */
-const projectStatus = value => {
+/**
+ * @param {unknown} value
+ * @param {Map<string, string>} [heapSizes]
+ */
+const projectStatus = (value, heapSizes) => {
   if (!isRecord(value) || !Array.isArray(value.workers))
     throw Error('Missing supervisor worker status');
   const timings = readTimings(value.timings);
@@ -287,6 +290,7 @@ const projectStatus = value => {
     const { workerId, awake, journalLength, pending } = worker;
     if (pending !== undefined && typeof pending !== 'boolean')
       throw Error('Invalid worker pending state');
+    const heapBytes = heapSizes?.get(workerId);
     return {
       workerId,
       awake,
@@ -295,6 +299,7 @@ const projectStatus = value => {
       ...(worker.timings === undefined
         ? {}
         : { timings: readTimings(worker.timings) }),
+      ...(heapBytes === undefined ? {} : { heapBytes }),
     };
   });
   return { workers, timings };
@@ -308,7 +313,129 @@ const readStatus = async state => {
   }).catch(() => {
     throw Error('Local thix status command failed');
   });
-  return projectStatus(JSON.parse(stdout));
+  try {
+    return JSON.parse(stdout);
+  } catch {
+    throw Error('Invalid local thix status response');
+  }
+};
+
+/** @param {unknown} value */
+const heapCandidates = value => {
+  /** @type {Map<string, {ref: string, token: unknown, cut: unknown, journalLength: unknown, timings: unknown}>} */
+  const candidates = new Map();
+  const seen = new Set();
+  if (!isRecord(value) || !Array.isArray(value.workers)) return candidates;
+  for (const worker of value.workers) {
+    if (!isRecord(worker) || typeof worker.workerId !== 'string') continue;
+    const { workerId, awake, pending, pendingSnapshot, snapshot, timings } =
+      worker;
+    if (seen.has(workerId)) {
+      candidates.delete(workerId);
+      continue;
+    }
+    seen.add(workerId);
+    if (
+      awake !== false ||
+      pending !== false ||
+      pendingSnapshot !== undefined ||
+      !isRecord(timings) ||
+      !isRecord(snapshot)
+    ) {
+      continue;
+    }
+    const { ref, token, cut } = snapshot;
+    if (
+      typeof ref !== 'string' ||
+      ref.length !== 64 ||
+      !/^[0-9a-f]+$/.test(ref) ||
+      (token !== undefined && typeof token !== 'string') ||
+      (cut !== undefined &&
+        (typeof cut !== 'number' || !Number.isInteger(cut) || cut < 0))
+    ) {
+      continue;
+    }
+    candidates.set(workerId, {
+      ref,
+      token,
+      cut,
+      journalLength: worker.journalLength,
+      timings,
+    });
+  }
+  return candidates;
+};
+
+/** @param {string} path */
+const inspectHeapFile = async path => {
+  try {
+    return await lstat(path, { bigint: true });
+  } catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') {
+      throw error;
+    }
+    return undefined;
+  }
+};
+
+/**
+ * @param {string} path
+ * @param {(path: string) => Promise<{size: bigint, isFile: () => boolean} | undefined>} inspect
+ */
+const readHeapBytes = async (path, inspect) => {
+  try {
+    const file = await inspect(path);
+    if (!file?.isFile() || file.size <= 0n) return undefined;
+    const sidecars = await Promise.all(
+      ['-wal', '-shm', '-journal'].map(suffix => inspect(path + suffix)),
+    );
+    if (sidecars.every(sidecar => sidecar === undefined)) {
+      return file.size.toString();
+    }
+  } catch {
+    // An inaccessible file or sidecar leaves the heap size unknown.
+  }
+  return undefined;
+};
+
+/**
+ * @param {string} state
+ * @param {'before' | 'after'} endpoint
+ * @param {(state: string) => Promise<unknown>} [read]
+ * @param {Parameters<typeof readHeapBytes>[1]} [inspect]
+ */
+const readStatusWithHeapBytes = async (
+  state,
+  endpoint,
+  read = readStatus,
+  inspect = inspectHeapFile,
+) => {
+  // Keep the optional filesystem observations outside the status window.
+  const earlier = await (endpoint === 'before'
+    ? read(state).catch(() => undefined)
+    : read(state));
+  const candidates = heapCandidates(earlier);
+  const sizes = await Promise.all(
+    Array.from(candidates, async ([id, { ref }]) => {
+      const path = join(state, 'heaps', 'snapshots', `${ref}.sqlite`);
+      return /** @type {const} */ ([id, await readHeapBytes(path, inspect)]);
+    }),
+  );
+  const later = await (endpoint === 'after'
+    ? read(state).catch(() => undefined)
+    : read(state));
+  const current = heapCandidates(later);
+  /** @type {Map<string, string>} */
+  const stableSizes = new Map();
+  for (const [id, size] of sizes) {
+    if (
+      size !== undefined &&
+      isDeepStrictEqual(candidates.get(id), current.get(id))
+    ) {
+      stableSizes.set(id, size);
+    }
+  }
+  return projectStatus(endpoint === 'before' ? later : earlier, stableSizes);
 };
 
 /** @param {string} state @param {number} pid @param {string} revisionFile @param {number} durationMs */
@@ -333,7 +460,7 @@ const sample = async (state, pid, revisionFile, durationMs) => {
     return { serviceBytes, sectors, at: new Date().toISOString(), monotonicNs };
   };
   // Status brackets the sequential kernel samples so its counts cover the window.
-  const beforeStatus = await readStatus(state);
+  const beforeStatus = await readStatusWithHeapBytes(state, 'before');
   await verifyIdentity();
   const before = { identity, status: beforeStatus, ...(await readCounters()) };
   await verifyIdentity();
@@ -350,7 +477,11 @@ const sample = async (state, pid, revisionFile, durationMs) => {
   await verifyIdentity();
   const afterCounters = await readCounters();
   await verifyIdentity();
-  const after = { identity, status: await readStatus(state), ...afterCounters };
+  const after = {
+    identity,
+    status: await readStatusWithHeapBytes(state, 'after'),
+    ...afterCounters,
+  };
   await verifyIdentity();
   return { durationMs, before, after };
 };
@@ -406,4 +537,5 @@ export default Object.freeze({
   parseServiceBytes,
   parseProcess,
   projectStatus,
+  readStatusWithHeapBytes,
 });

@@ -25,7 +25,7 @@ elif command -v busybox >/dev/null; then
 fi
 options=data=ordered
 case "$1" in
-  writes-*|daemon-writes|arrays-baseline|arrays-reserved|service|service-files) options=data=ordered,noatime ;;
+  writes-*|daemon-writes|arrays-baseline|arrays-reserved|service|service-files|service-size) options=data=ordered,noatime ;;
 esac
 mount -t ext4 -o "$options" /dev/vda /state
 test "$(findmnt -nr -o MAJ:MIN --mountpoint /state)" = "$(cat /sys/block/vda/dev)"
@@ -39,7 +39,7 @@ case "$1" in
     fi
     node packages/thixotrope/scripts/measure-ironhorse-arrays.mjs --device-writes
     ;;
-  service|service-files)
+  service|service-files|service-size)
     mount -t cgroup2 cgroup2 /sys/fs/cgroup
     printf '+io\n' > /sys/fs/cgroup/cgroup.subtree_control
     service_cgroup=/sys/fs/cgroup/thixotrope
@@ -73,13 +73,44 @@ case "$1" in
       sleep 12
       node packages/thixotrope/test/ironhorse/service-files.mjs start
       durations="1000 2000 30000 30000"
+    elif [ "$1" = service-size ]; then
+      # Let workers reach their first idle sleep before the quiet control.
+      sleep 30
+      tries=0
+      until node packages/thixotrope/bin/thix.js status "$state" 2>/tmp/status.log |
+        node -e '
+          const { workers } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+          const ready = workers.length > 0 && workers.every(w =>
+            w.awake === false && w.pending === false && !w.pendingSnapshot && w.snapshot?.ref);
+          process.exitCode = ready ? 0 : 1;
+        '
+      do
+        tries=$((tries + 1))
+        test "$tries" -lt 20
+        sleep 2
+      done
+      durations="1000 8000 40000 1000"
     else
       sleep 1
       durations="1000 20000 20000 20000"
     fi
     for duration in $durations; do
+      if [ "$1" = service-size ] && [ "$duration" = 8000 ]; then
+        # The independent client must fall within the measured wake window.
+        # The checker rejects a transition in any gap between windows.
+        (
+          sleep 3
+          answer=$(printf '%s\n' '6 * 7' | node packages/thixotrope/bin/thix.js attach "$state")
+          test "$answer" = 42
+        ) &
+        client_pid=$!
+      fi
       observation=$(node packages/thixotrope/scripts/sample-ironhorse-service.mjs \
         "$state" "$service_pid" /tmp/service-revision "$duration")
+      if [ -n "${client_pid:-}" ]; then
+        wait "$client_pid"
+        unset client_pid
+      fi
       printf 'IH-SERVICE %s\n' "$observation"
     done
     if [ "$1" = service-files ]; then

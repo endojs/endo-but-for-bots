@@ -41,7 +41,8 @@ SAMPLER = BENCHMARK.with_name("device-sample.mjs")
 DAEMON = "daemon-writes"
 SERVICE = "service"
 SERVICE_FILES = "service-files"
-SERVICE_SUITES = (SERVICE, SERVICE_FILES)
+SERVICE_SIZE = "service-size"
+SERVICE_SUITES = (SERVICE, SERVICE_FILES, SERVICE_SIZE)
 SERVICE_WINDOWS = 4
 SERVICE_CLI = Path("packages/thixotrope/bin/thix.js")
 SERVICE_SAMPLER = BENCHMARK.with_name("sample-ironhorse-service.mjs")
@@ -416,10 +417,14 @@ def run(args, scratch):
                          ("transport", source / "core/durable-worker-transport.js"),
                          ("store", source / "store/store-fs.js"),
                          ("engine_timing", source / "control/measured-engine.js")])
-        if args.suite == SERVICE_FILES:
+        if args.suite in (SERVICE_FILES, SERVICE_SIZE):
             fixtures.extend([("workspaces", source / "control/workspaces.js"),
-                             ("evaluate_source", source / "core/evaluate-source.js"),
-                             ("inventory", source / "observable-map.js"),
+                             ("evaluate_source", source / "core/evaluate-source.js")])
+        if args.suite == SERVICE_SIZE:
+            fixtures.extend([("size_checker", HERE / "service_sizes.py"),
+                             ("engine", source / "ironhorse/ironhorse-engine.js")])
+        if args.suite == SERVICE_FILES:
+            fixtures.extend([("inventory", source / "observable-map.js"),
                              ("file_trace", app / SERVICE_FILE_TRACE),
                              ("file_checker", HERE / "service_files.py")])
     else:
@@ -485,6 +490,10 @@ def run(args, scratch):
 
                 report["files"] = records["files"]
                 report["checks"] = verify_files(report["observations"], report["files"])
+            elif args.suite == SERVICE_SIZE:
+                from service_sizes import verify_sizes
+
+                report["checks"] = verify_sizes(report["observations"])
             else:
                 from service_window import compare_series
 

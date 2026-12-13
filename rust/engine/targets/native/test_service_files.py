@@ -64,6 +64,16 @@ class ServiceFilesTest(unittest.TestCase):
     def test_recorded_first_sleep_file_attribution(self):
         self.check_capture(self.report)
 
+    def test_sleeping_size_matches_closed_file_by_worker(self):
+        published = {row["workerId"]: row["bytes"] for row in self.files["databases"]}
+        for edge in ("before", "after"):
+            for worker in self.observations[-1][edge]["status"]["workers"]:
+                worker["heapBytes"] = published[worker["workerId"]]
+        self.verify()
+        self.observations[-1]["before"]["status"]["workers"][0]["heapBytes"] = "1"
+        with self.assertRaisesRegex(ValueError, "differs from closed file"):
+            self.verify()
+
     def test_recorded_startup_sections_are_below_the_array_reserve_band(self):
         # Verify the scope of these two captures, not a limit on guest arrays.
         # Arrays = 6 in the shared snapshot roster. ARRY starts with a u32
