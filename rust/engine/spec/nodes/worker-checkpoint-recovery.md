@@ -62,7 +62,8 @@ This profile uses the ordinary native checkpoint API and the worker's own dispat
   The [paired guest test](../registries/worker-device-write-vectors.md#array-writes-on-the-state-volume)
   must also reduce aggregate block writes across complete wake and sleep cycles
   with alternating batch sizes and an aligned retained array.
-  Measure shifts of unchanged data separately without assuming the same saving.
+  Measure [shifts of unchanged rows](../registries/worker-device-write-vectors.md#interpreting-array-shifts-in-application-traffic)
+  across a real workspace edit separately without assuming the same saving.
   Preserve canonical section bytes, hashes, meter and heap version, including
   when an earlier writer reopens the store.
   Change storage layout only within an authorized write transaction.
