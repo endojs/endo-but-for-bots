@@ -153,6 +153,10 @@ Check host errors separately from recovery of controlled SQLite images.
 Run the [virtual interruption vectors](../registries/worker-virtual-power-vectors.md)
 to check the same records after losing the entire guest page cache.
 
+Use the [state disk workload](../registries/worker-device-write-vectors.md)
+to distinguish idle traffic, unchanged wakes and dirty sleeps.
+Count virtual block writes separately from host operations.
+
 ### Choosing the journal position
 
 Use the [recovery decision table](../registries/worker-recovery-vectors.md) for
