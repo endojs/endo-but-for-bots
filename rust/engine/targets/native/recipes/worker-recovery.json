@@ -151,8 +151,23 @@
       },
       "checks": {
         "rust/thixotrope-ironhorse-worker/tests/checkpoint.rs": "fn complete_wal_recovers_a_partially_folded_changed_heap_page(",
-        "packages/thixotrope/test/ironhorse/storage-faults.js": "const observeStorage =",
-        "rust/engine/targets/native/test_worker_io.py": "def verify_wal_write_failure(binary, directory):"
+        "packages/thixotrope/test/ironhorse/storage-faults.js": "native SQLite first close fold sync error retains the unpublished journal",
+        "rust/engine/targets/native/test_worker_io.py": "def verify_wal_write_failure(binary, directory):",
+        "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/build.py": "def main():",
+        "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c": "static int sync_probe("
+      }
+    },
+    "IH-RECOVERY-RESYNC-1": {
+      "sources": {
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "// req: IH-RECOVERY-RESYNC-1",
+        "rust/endo/ironhorse-store-sqlite/src/lib.rs": "PRAGMA locking_mode=EXCLUSIVE",
+        "packages/thixotrope/src/ironhorse/ironhorse-engine.js": "const ready = await request();",
+        "packages/thixotrope/src/core/durable-worker-transport.js": "const recovered = recoverSnapshot(started.checkpointToken);"
+      },
+      "checks": {
+        "rust/thixotrope-ironhorse-worker/src/main.rs": "fn recovered_wal_sync_fences_ready_and_skips_clean_heaps(",
+        "rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c": "_exit(73);",
+        "packages/thixotrope/test/ironhorse/storage-faults.js": "native SQLite WAL stop before sync recovers the surviving commit"
       }
     }
   },

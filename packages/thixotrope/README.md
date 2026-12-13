@@ -699,6 +699,9 @@ A worker going to sleep leaves it closed.
 After recovery, sleeping again without new work preserves the existing checkpoint.
 Later checkpoints write dirty rows in place while the worker stays alive.
 Wake opens the database directly and lets SQLite recover its WAL.
+A complete commit can survive in the kernel cache if the writer dies before syncing it.
+The worker syncs any nonempty surviving WAL and its directory before reporting the token.
+A failed recovery sync leaves the intent and journal available for another attempt.
 Keep the directory and WAL together when recovering a crashed worker.
 
 The [recovery requirements](../../rust/engine/spec/nodes/worker-checkpoint-recovery.md)

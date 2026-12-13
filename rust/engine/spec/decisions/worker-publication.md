@@ -2,7 +2,7 @@
 id: worker-publication
 kind: decision
 status: decided
-affects: [IH-RECOVERY-BOOT-1, IH-RECOVERY-INPUT-1, IH-RECOVERY-EFFECT-1, IH-RECOVERY-HEAP-1, IH-RECOVERY-CUT-1, IH-RECOVERY-REPLAY-1, IH-RECOVERY-INTENT-1, IH-RECOVERY-STORAGE-1]
+affects: [IH-RECOVERY-BOOT-1, IH-RECOVERY-INPUT-1, IH-RECOVERY-EFFECT-1, IH-RECOVERY-HEAP-1, IH-RECOVERY-CUT-1, IH-RECOVERY-REPLAY-1, IH-RECOVERY-INTENT-1, IH-RECOVERY-STORAGE-1, IH-RECOVERY-RESYNC-1]
 sources: [ironhorse-baseline]
 ---
 
@@ -15,6 +15,11 @@ The live worker reserves one random store token without exposing it to guest cod
 A durable intent makes both possible recovery records available before SQLite selects one.
 The commit includes allocator and collection changes and the complete manifest.
 A reply, file timestamp or bare epoch cannot decide which record survived.
+After writer exit a new process can read a complete transaction from kernel caches
+before the transaction has reached storage.
+On supervised resume the worker syncs a nonempty WAL and its directory before
+reporting the token that permits the consumer to trim the journal.
+This preserves the existing token protocol and avoids forcing a fold at startup.
 A consumer can defer checkpoints across deliveries because it retains durable inputs and
 uses deterministic replay with the hub's durable duplicate suppression.
 This is a checkpoint optimization for that consumer.

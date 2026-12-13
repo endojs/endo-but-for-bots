@@ -98,7 +98,13 @@ test('recovery impact connects each failure mode to the code and its witnesses',
     [
       'IH-RECOVERY-STORAGE-1',
       [worker, sqlite, host + 'platform/node/sync-files.js', host + 'store/store-fs.js'],
-      [workerTest, 'rust/engine/targets/native/test_worker_io.py', fixture + 'storage-faults.js'],
+      [workerTest, 'rust/engine/targets/native/test_worker_io.py', fixture + 'storage-faults.js',
+        'rust/thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c'],
+    ],
+    [
+      'IH-RECOVERY-RESYNC-1',
+      [worker, sqlite, host + 'ironhorse/ironhorse-engine.js', host + 'core/durable-worker-transport.js'],
+      [worker, fixture + 'storage-faults.js'],
     ],
   ];
   for (const [id, sources, checks] of cases) {

@@ -112,5 +112,7 @@ It compares numbered batches across repeated daemon restarts, injects host file
 errors and reopens reconstructed SQLite images.
 The [partial WAL write test](test_worker_io.py) sets a Unix file-size limit only in
 the failing worker and reopens its heap in a fresh worker with ordinary limits.
-[SQLite sync failures and power interruption](../../spec/holes/worker-recovery-power-loss.md)
-remain open.
+The [test VFS](../../../thixotrope-ironhorse-worker/tests/sqlite-fault/sqlite-fault.c)
+returns a sync error or exits the test worker after a complete WAL commit frame.
+The file and directory syncs on resume have separate Rust error controls.
+[Device power interruption](../../spec/holes/worker-recovery-power-loss.md) remains open.

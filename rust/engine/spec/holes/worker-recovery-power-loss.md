@@ -1,7 +1,7 @@
 ---
 id: worker-recovery-power-loss
 kind: hole
-about: [IH-RECOVERY-HEAP-1, IH-RECOVERY-CUT-1, IH-RECOVERY-REPLAY-1, IH-RECOVERY-STORAGE-1]
+about: [IH-RECOVERY-HEAP-1, IH-RECOVERY-CUT-1, IH-RECOVERY-REPLAY-1, IH-RECOVERY-STORAGE-1, IH-RECOVERY-RESYNC-1]
 found-by: spec-author
 class: check-gap
 status: open
@@ -26,8 +26,18 @@ write in a separate worker process.
 It also reopens reconstructed images with a missing WAL suffix, a partial commit
 frame and an interrupted copy of a changed page into the main database.
 
-The images use bytes captured from successful commits.
+The [SQLite sync cases](../registries/worker-storage-fault-vectors.md#returning-a-sync-error-through-sqlite)
+pin a separate executable for the entire test, including recovery.
+Only the targeted child activates the VFS wrapper.
+The cases check the transport's recovery after SQLite refuses a WAL sync or the first
+close's main file sync, and after the worker exits just before WAL sync.
+The Rust checks separately refuse each sync on resume before the ready reply.
+
+These checks use a counting bootstrap for the transport and model hub deduplication.
+The multi-frame checks exercise the actual hub independently.
+The VFS rejects the selected request before issuing the underlying sync.
+It cannot model a device that loses dirty data during asynchronous writeback.
+The reconstructed images use bytes captured from successful commits.
 They do not establish which writes had reached storage when a sync or close failed.
-Exercise failures during SQLite WAL sync and the final fold, then check recovery
-through the transport using the actual surviving heap, journal and metadata.
-Record any device power interruption separately, including its storage configuration.
+The full daemon and device-level interruption vectors remain open.
+Record the tested storage configuration with any power-loss result.

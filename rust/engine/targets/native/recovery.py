@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 NATIVE = Path(__file__).resolve().parent
 ROOT = NATIVE.parents[3]
@@ -64,6 +65,8 @@ def check():
     env = dict(os.environ, CARGO_TARGET_DIR=str(ROOT / "target"))
     env.pop("THIXOTROPE_IRONHORSE_WORKER", None)
     env.pop("THIXOTROPE_BOOT_DIR", None)
+    for name in ("IH_SQLITE_TEST_WORKER", "IH_SQLITE_FAULT", "IH_SQLITE_HEAP", "IH_SQLITE_TRACE"):
+        env.pop(name, None)
     # The isolated SES test otherwise permits both a missing bundle and
     # an exploratory mode that suppresses its performance assertions.
     env["IRONHORSE_SES_SHIM_REQUIRED"] = "1"
@@ -171,6 +174,31 @@ def check():
     print(tap.stdout, flush=True)
     tap.check_returncode()
     verify_tap(tap.stdout, cases)
+    # Only these witnesses use the disposable VFS build. All other checks and
+    # benchmarks exercise the ordinary release binary built above.
+    sync_cases = [
+        "native SQLite WAL sync error recovers the token SQLite actually exposes",
+        "native SQLite WAL stop before sync recovers the surviving commit",
+        "native SQLite first close fold sync error retains the unpublished journal",
+    ]
+    with TemporaryDirectory(prefix="worker-sync-check-") as scratch:
+        probe = Path(scratch) / crate
+        subprocess.run([
+            sys.executable, "-B", f"{WORKER}/tests/sqlite-fault/build.py", "--output", str(probe),
+        ], cwd=ROOT, env=env, check=True)
+        probe_hash = hashlib.sha256(probe.read_bytes()).hexdigest()
+        if probe_hash == before[str(binary.relative_to(ROOT))]:
+            raise ValueError("expected a distinct SQLite VFS worker")
+        faults = subprocess.run([
+            *PACKAGE, "test:ironhorse", "--tap", "test/ironhorse/storage-faults.js",
+            *["--match=" + case for case in sync_cases],
+        ], cwd=ROOT, env=dict(env, IH_SQLITE_TEST_WORKER=str(probe)),
+            text=True, stdout=subprocess.PIPE)
+        print(faults.stdout, flush=True)
+        faults.check_returncode()
+        verify_tap(faults.stdout, sync_cases)
+        if hashlib.sha256(probe.read_bytes()).hexdigest() != probe_hash:
+            raise ValueError("SQLite VFS worker changed during testing")
     transport = subprocess.run(
         [*PACKAGE, "test", "--tap", "test/incremental-checkpoint-transport.test.js"],
         cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE)
@@ -186,7 +214,8 @@ def check():
     changed = [path for path in before if before[path] != after[path]]
     if changed:
         raise ValueError(f"worker inputs or artifacts changed during the run: {changed}")
-    print(json.dumps({"worker": before, "passed": cases}, indent=2))
+    print(json.dumps({"worker": before, "passed": cases,
+                      "sqlite_vfs": {"sha256": probe_hash, "passed": sync_cases}}, indent=2))
 
 
 def verify_measurements(output):
