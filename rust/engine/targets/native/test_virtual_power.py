@@ -1,12 +1,14 @@
 """Exercise the external controller without requiring QEMU in normal CI."""
 
 from argparse import Namespace
+from io import StringIO
+import json
 from pathlib import Path
 import signal
 import unittest
 from unittest.mock import patch
 
-from virtual_power import boot
+from virtual_power import boot, main
 
 
 STACK = "IH-STACK linux node /dev/vda /state ext4 rw,relatime,data=ordered 0 0 write back"
@@ -71,3 +73,16 @@ class ControllerTest(unittest.TestCase):
         ):
             with self.subTest(lines=lines), self.assertRaises(ValueError):
                 self.simulate(lines, action=action)
+
+    def test_failed_write_comparison_preserves_observations(self):
+        argv = ["virtual_power.py", "--kernel", "unused", "--rootfs", "unused",
+                "--worker", "unused", "--accel", "tcg", "--suite", "writes"]
+        for failure in ({"invalid": "bad sample"}, {"regressions": ["more writes"]}):
+            report = {"samples": [{"payloadMiB": 16}], **failure}
+            with self.subTest(failure=failure), patch("sys.argv", argv), \
+                    patch("virtual_power.run", return_value=report), \
+                    patch("sys.stdout", new_callable=StringIO) as output:
+                with self.assertRaises(SystemExit) as error:
+                    main()
+                self.assertTrue(error.exception.code)
+                self.assertEqual(json.loads(output.getvalue()), report)

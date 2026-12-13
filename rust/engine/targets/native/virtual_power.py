@@ -234,7 +234,7 @@ def run(args, scratch):
     }
 
     if args.suite == "writes":
-        from device_writes import verify_device_writes
+        from device_writes import verify_device_writes, write_regressions
 
         rows = []
         for size in (16, 100):
@@ -244,8 +244,13 @@ def run(args, scratch):
                 image(disk, 2048)
                 rows.extend(boot(args, system, disk, action, report)["samples"])
                 disk.unlink()
-        report["checks"] = verify_device_writes(rows)
         report["samples"] = rows
+        try:
+            report["checks"] = verify_device_writes(rows)
+        except ValueError as error:
+            report["invalid"] = str(error)
+        else:
+            report["regressions"] = write_regressions(report["checks"])
         return report
 
     def start(action):
@@ -312,6 +317,10 @@ def main():
     with TemporaryDirectory(prefix="ih-power-") as directory:
         report = run(args, Path(directory))
         print(json.dumps(report, indent=2))
+        if "invalid" in report:
+            raise SystemExit(report["invalid"])
+        if report.get("regressions"):
+            raise SystemExit("\n".join(report["regressions"]))
 
 
 if __name__ == "__main__":

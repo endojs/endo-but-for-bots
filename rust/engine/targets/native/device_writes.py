@@ -89,9 +89,11 @@ def verify_device_writes(rows):
                 last[counter] = after
                 deltas[counter] = after - before
                 totals[counter] += deltas[counter]
-            if bool(deltas["sectors"]) != bool(deltas["writes"]):
+            # On virtio a flush can finish as both a write request and a
+            # flush request without transferring any sectors.
+            if deltas["sectors"] and not deltas["writes"]:
                 raise ValueError(f"{window}: inconsistent write sectors and requests")
-            if dirty and deltas["writes"] == 0:
+            if dirty and deltas["sectors"] == 0:
                 raise ValueError(f"{window}: dirty checkpoint recorded no block writes")
 
         results[key] = {
@@ -105,11 +107,19 @@ def verify_device_writes(rows):
     missing = [key for key in expected if key not in results]
     if missing:
         raise ValueError(f"missing device-write cases: {missing}")
+    return [results[key] for key in expected]
+
+
+def write_regressions(totals):
+    """Evaluate performance separately so a valid negative result is reportable."""
+    amounts = {(row["payloadMiB"], row["mode"], row["workload"]): row["bytesWritten"]
+               for row in totals}
+    failures = []
     for size in PAYLOADS:
         for workload in ACTIVE:
-            legacy = results[(size, "legacy", workload)]["bytesWritten"]
-            incremental = results[(size, "incremental", workload)]["bytesWritten"]
+            legacy = amounts[size, "legacy", workload]
+            incremental = amounts[size, "incremental", workload]
             if incremental >= legacy:
-                raise ValueError(f"{size} MiB {workload}: incremental wrote {incremental} bytes,"
-                                 f" expected less than legacy's {legacy}")
-    return [results[key] for key in expected]
+                failures.append(f"{size} MiB {workload}: incremental wrote {incremental} bytes,"
+                                f" expected less than legacy's {legacy}")
+    return failures
