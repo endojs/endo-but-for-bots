@@ -2,7 +2,7 @@ use serde_json::{json, Value};
 use std::{
     fs::{self, OpenOptions},
     io::{BufRead, BufReader, Lines, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Child, ChildStdout, Command, Stdio},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -28,6 +28,10 @@ impl TempHeap {
     }
 
     fn start(&self, mode: &str) -> Worker {
+        self.start_with_boot(mode, None)
+    }
+
+    fn start_with_boot(&self, mode: &str, boot: Option<&Path>) -> Worker {
         let limits = json!({
             "crankBudget": "100000000",
             "bootstrapBudget": "1000000000",
@@ -40,6 +44,7 @@ impl TempHeap {
             .arg("checkpoint-test")
             .arg(self.0.join("active.lock"))
             .arg(limits.to_string())
+            .args(boot)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -109,6 +114,41 @@ fn token<'a>(message: &'a Value, field: &str) -> &'a str {
         .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)));
     assert!(token.bytes().any(|byte| byte != b'0'));
     token
+}
+
+#[test]
+fn supervised_bootstrap_is_durable_only_after_an_explicit_checkpoint() {
+    let abandoned = TempHeap::new("abandoned-bootstrap");
+    let boot = abandoned.0.join("boot.js");
+    fs::write(
+        &boot,
+        "globalThis.bootCount = (globalThis.bootCount ?? 0) + 1;",
+    )
+    .unwrap();
+    let mut worker = abandoned.start_with_boot("create", Some(&boot));
+    let ready = worker.ready();
+    worker.eval("bootCount", "1");
+    drop(worker.child.stdin.take());
+    assert!(worker.child.wait().unwrap().success());
+
+    let mut uncheckpointed = abandoned.start("resume");
+    assert_eq!(uncheckpointed.ready()["token"], ready["token"]);
+    uncheckpointed.eval("typeof bootCount === 'undefined'", "true");
+    drop(uncheckpointed.child.stdin.take());
+    assert!(uncheckpointed.child.wait().unwrap().success());
+
+    let published = TempHeap::new("published-bootstrap");
+    let mut worker = published.start_with_boot("create", Some(&boot));
+    let ready = worker.ready();
+    let committed = token(&ready, "nextToken");
+    worker.checkpoint(committed, true);
+    assert!(worker.child.wait().unwrap().success());
+
+    let mut resumed = published.start_with_boot("resume", Some(&boot));
+    assert_eq!(resumed.ready()["token"], committed);
+    resumed.eval("bootCount", "1");
+    drop(resumed.child.stdin.take());
+    assert!(resumed.child.wait().unwrap().success());
 }
 
 #[test]
