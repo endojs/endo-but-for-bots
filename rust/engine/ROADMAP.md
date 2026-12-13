@@ -87,6 +87,10 @@ Run `rust/engine/spec/specgraph impact IH-RECOVERY-HEAP-1` for a worked example.
   Five clean cycles with 100 MiB retained wrote 1,060,122,624 bytes under the legacy
   protocol and 245,760 bytes under the incremental protocol.
   Both protocols recorded zero bytes in the isolated 25-second quiet intervals.
+- [x] Compare [direct worker and transport wakes](targets/native/device-writes.md#exploratory-results-on-december-13).
+  A direct resume followed by EOF reproduced all 49,152 bytes per cycle at both
+  heap sizes in the exploratory run.
+  The contribution of individual SQLite sidecars and filesystem metadata is unknown.
 - [ ] Measure production writes on a matched workload and locate the idle traffic
   absent from the isolated worker test.
 
@@ -163,8 +167,10 @@ Physical power loss and the M4 goal of reading only demanded objects remain open
 
 ## Next change
 
-On the checkpoint branch, [isolate the remaining clean wake writes](targets/native/device-writes.md#investigating-the-clean-cycle)
-before changing the storage policy.
+On the checkpoint branch, extend the quiet interval comparison to the daemon and hub.
+Separate a resident worker from incidental deliveries and monitoring that wakes a vat.
+Keep the production rate and storage qualification open until measured on the target
+system.
 Keep primitive qualification and selective access to persisted Maps on the other
 roadmap branches.
 The [language baseline](targets/native/evidence/README.md#review-of-lost-passes) tracks the
