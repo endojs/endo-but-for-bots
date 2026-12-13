@@ -38,7 +38,10 @@ This profile uses the ordinary native checkpoint API and the worker's own dispat
   before taking ordered frames from the trusted bootstrap.
   The consumer assigns stable sequence numbers and commits the hub watermark with frame
   effects before forwarding.
-  Replay may regenerate frames but cannot apply their effects twice.
+  Replay from the same checkpoint and journal must reproduce the same ordered frame
+  bytes with the same source session and sequence numbers before hub deduplication.
+  Each destination must accept each effect exactly once, including when recovery
+  repeats after a journal append and before the hub removes its queued copy.
   A failed dispatch must not checkpoint its writes.
 - **IH-RECOVERY-HEAP-1** — On initial publication, close the SQLite database, sync the file,
   rename it into its stable directory and sync the directory before publishing the reference.
@@ -67,6 +70,13 @@ This profile uses the ordinary native checkpoint API and the worker's own dispat
 - **IH-RECOVERY-INTENT-1** — An intent requires a published predecessor, the same database
   reference and a distinct valid token, even when the heap carries the predecessor token.
   Reject an invalid intent before replay, promotion or journal pruning.
+- **IH-RECOVERY-STORAGE-1** — Stop publication on a failed write, rename or sync.
+  No failed preparation may request an in-place heap commit.
+  No failed promotion may trim the journal.
+  A failed trim must preserve the absolute positions of every unconsumed input.
+  On reopen, an incomplete final WAL transaction leaves its predecessor visible.
+  A complete durable transaction must survive a partial fold into the main file.
+  The token and guest contents must agree before replay starts.
 
 ## Vectors
 
@@ -84,6 +94,20 @@ These checks isolate hardening and the subsequent observations.
 They exclude frame allocation, dispatch compilation, base64 decoding, guest handling
 and collection, so they cannot establish a message size limit.
 The [native hardener](native-uint8array-harden.md) has its own work contract.
+
+### Replaying a batch
+
+Use the [multi-frame replay vectors](../registries/worker-effect-replay-vectors.md).
+Observe the transport's actual numbering before the hub can ignore a duplicate.
+Compare the destination's journal separately, because forwarding can transform a frame.
+
+### Interrupted storage operations
+
+Use the [storage fault vectors](../registries/worker-storage-fault-vectors.md).
+A failed durability operation cannot authorize a subsequent publication step.
+If a rename or database commit could have happened, recover from the complete record
+visible on reopen and the heap token before allowing replay.
+Check host errors separately from recovery of controlled SQLite images.
 
 ### Choosing the journal position
 

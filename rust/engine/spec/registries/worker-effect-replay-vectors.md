@@ -1,7 +1,7 @@
 # Worker effect replay vectors
 
 These vectors verify [worker input, effects and replay](../nodes/worker-checkpoint-recovery.md)
-at the boundary described in the [effect replay gap](../holes/worker-effect-replay.md).
+at the boundary described in the [effect replay check](../holes/worker-effect-replay.md).
 Run them through the native worker, durable worker transport, production hub, filesystem
 store and ordinary daemon startup.
 
@@ -102,17 +102,17 @@ Then read both facets and require the same count and recorder list.
 
 ## Witness implementation
 
-Add the serial AVA vectors to
+Run the serial AVA vectors in
 [`test/ironhorse/reliability.js`](../../../../packages/thixotrope/test/ironhorse/reliability.js)
 beside the existing `SIGKILL recovery at` loop.
-Reuse its `launch` and `readCheckpointState` helpers and extend the durable reader to
-extract the recorder journal and its hub queue from the same state directory.
+The test uses `launch` and `readCheckpointState` and reads the recorder journal and its
+hub queue from the same state directory.
 Keep observations for each subprocess outside its cloned state directory so they survive
 a kill without influencing recovery.
 Use readiness and delivery observations to synchronize reads and fail explicitly if a
 requested stop is missed.
 
-The fixture goes in
+The fixture runs in
 [`test/ironhorse/process-daemon.mjs`](../../../../packages/thixotrope/test/ironhorse/process-daemon.mjs).
 Add setup and commands for the two facets alongside `kill-at` and `read`.
 Extend the `increment` selector and the `engine.start` delivery wrapper so the qualifying
@@ -125,7 +125,10 @@ marker list, and call the real methods in live order on both sides of each bound
 Observe the numbered batch at `onFrames`, where
 [`daemon.js`](../../../../packages/thixotrope/src/core/daemon.js) calls
 `holder.sink.deliverBatch(frames)`.
-Use a test observer at that call site to record the frames before deduplication.
+The [test daemon](../../../../packages/thixotrope/test/ironhorse/observed-daemon.mjs)
+redirects just its hub import to a [wrapper](../../../../packages/thixotrope/test/ironhorse/observed-hub.mjs).
+The wrapper copies the transport's frames before passing the originals to the real sink.
+The production daemon and delivery path require no observation hooks.
 The existing `onOutboundBatch` engine wrapper sees the bytes before the transport assigns
 identities.
 Use
