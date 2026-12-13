@@ -38,6 +38,13 @@ This profile uses the ordinary native checkpoint API and the worker's own dispat
   For a dense byte view without additional own properties, avoid creating a descriptor
   object per index or permanently recording its index names.
   Preserve the frame, view and prototype invariants in the isolated frame checks.
+- **IH-RECOVERY-TEXT-1** — Decode inbound text with the existing fallback's results
+  and errors, including mixed-width UTF-8, without copying the accumulated prefix
+  for each decoded code point.
+  Through the local durable hub and the installed boot and peer, a fresh vat must
+  handle two successive 23,000-byte ASCII string arguments with 1,000,000 slots,
+  256 MiB of chunk capacity and 10,000,000 computrons per crank.
+  Preserve the wire encoding and ordinary metering.
 - **IH-RECOVERY-EFFECT-1** — Complete dispatch, runnable jobs and scheduled cleanup rounds
   before taking ordered frames from the trusted bootstrap.
   The consumer assigns stable sequence numbers and commits the hub watermark with frame
@@ -76,8 +83,10 @@ This profile uses the ordinary native checkpoint API and the worker's own dispat
   worker evaluation and preserve an existing inventory on restart.
   Keep the factory source intact across transport, including non-BMP characters.
   Do not introduce intermediate journal entries or persisted staging variables.
-  Reduce [first sleep storage](../registries/worker-device-write-vectors.md#workspace-inventory)
+  On retained boots that copy decoded prefixes, bound the source pieces and reduce
+  [first sleep storage](../registries/worker-device-write-vectors.md#workspace-inventory)
   on the supervisor fixture without additional workspace deliveries.
+  Measure first sleep storage separately on boots that join decoded pieces.
   Leave journal replay, boot identity and SQLite durability unchanged.
 - **IH-RECOVERY-IDLE-1** — In a settled daemon, inspecting cached worker status must
   leave sleeping vats asleep and must not send guest messages or request checkpoints.
@@ -221,6 +230,21 @@ These checks isolate hardening and the subsequent observations.
 They exclude frame allocation, dispatch compilation, base64 decoding, guest handling
 and collection, so they cannot establish a message size limit.
 The [native hardener](native-uint8array-harden.md) has its own work contract.
+
+### Inbound text decoding
+
+Send two 23,000-byte ASCII arguments in order to one fresh vat through the local
+durable hub using the release worker, installed SES boot, peer and default limits.
+Use the observed application argument size as the regression fixture.
+Measure larger arguments separately under the configured limits.
+Check the argument length and endpoint characters in the vat and return a scalar
+for each call.
+Send mixed-width Unicode and check exact text equality in the vat.
+The [delivery regression](../../../../packages/thixotrope/test/ironhorse/scenarios.js)
+runs with the built artifacts in the integration check.
+Record their identities when comparing different boots.
+Use the [measurement decision](../decisions/worker-measurements.md) for the
+separate decoder parity and delivery observations.
 
 ### Recovering an uncertain append
 

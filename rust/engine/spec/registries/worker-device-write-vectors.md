@@ -547,8 +547,10 @@ Record hashes of the affected sources.
 The control sends the factory as part of one long expression.
 In the candidate, bound the individual strings the guest decoder processes
 while keeping one call and the same factory.
-The current decoder constructs each prefix of a string and temporary allocations
-can raise the persisted arena length even after collection.
+The boot in the recorded comparison constructed each prefix as it decoded the
+string, so temporary allocations could raise the persisted arena length even
+after collection.
+Keep the source split for retained boots with that decoder.
 
 - Require identical source after reassembly, including a surrogate pair spanning
   a proposed cut, and check empty, exact-boundary and partial final pieces.
@@ -557,9 +559,10 @@ can raise the persisted arena length even after collection.
   On later opens keep its identity and entries without evaluating the factory again.
   Preserve the existing behavior for a null or undefined inventory.
   Confirm retained entries across an ordinary supervisor restart.
-- Require fewer bytes in the workspace chunk arena and SQLite file, fewer main
-  and WAL writeback pages in aggregate and fewer volume bytes in the first sleep
-  window.
+- On a boot that copies decoded prefixes, require fewer bytes in the workspace
+  chunk arena and SQLite file, fewer main and WAL writeback pages in aggregate,
+  and fewer volume bytes in the first sleep window.
+  Measure these counters separately on a boot that joins decoded pieces.
   Compare absolute workspace live delivery counts through first sleep.
   Record any change in cumulative delivery time and snapshot time separately.
   Timing is diagnostic and includes scheduling noise.

@@ -656,7 +656,7 @@ only when initializing a missing inventory.
 A present inventory keeps its identity and contents.
 Both runs used the same worker, boot, peer, observer, factory and kernel hashes.
 
-The guest decoder appends one code point at a time to a flat string.
+The boot in both recorded runs appended one code point at a time to a flat string.
 The factory contains 8,505 UTF-16 code units.
 Summing the lengths of its decoded prefixes gives about 72 MB of temporary
 string data, excluding framing and allocation headers.
@@ -665,7 +665,10 @@ roughly 6.7 MB chunk arena already seen in the other workers.
 The piece size is a tuning choice for this fixture.
 A surrogate pair stays in the same piece.
 Use `rust/engine/spec/specgraph impact IH-RECOVERY-INVENTORY-1` to follow the
-source through the peer, Syrup decoder, Rust allocator and checkpoint writer.
+workspace source through the peer, Syrup decoder and checkpoint writer.
+Use `rust/engine/spec/specgraph impact IH-RECOVERY-TEXT-1` to follow the updated
+decoder through the worker boot and peer.
+Repeat the first-sleep comparison with that boot to measure its storage costs.
 
 | Observation | Long expression | Bounded strings |
 | --- | ---: | ---: |
