@@ -86,8 +86,27 @@ This profile uses the ordinary native checkpoint API and the worker's own dispat
   If either sync fails, exit without reporting readiness.
   The consumer must preserve the two candidate records and the journal.
   A missing or empty WAL requires neither extra sync.
+- **IH-RECOVERY-WAKE-1** — Supervised resume reads the state needed to attach the
+  heap and validate its identity before readiness.
+  Read slot pages and chunk extents as needed without decoding unrelated buffer payloads.
+  Keep the ordinary standalone restore path as an eager control.
+  Clean shutdown, a small scalar change and a bounded buffer edit must not require a full
+  payload read just to release or commit the heap.
+  A valid checkpoint must yield the same guest observations, budgets, output order,
+  collection and finalization behavior as eager restore.
+  Keep checkpoint writes and later reads paired with the same store and generation.
+- **IH-RECOVERY-FAULT-1** — Preserve profile, schema, manifest and small-state checks
+  at open and validate deferred records when read.
+  If a required row cannot be read, stop the incarnation without completing the affected
+  request, checkpointing its changes or reporting a deterministic guest halt.
+  Keep the failed input available for recovery from the last committed token.
 
 ## Vectors
+
+### Reading a working set
+
+Use the [supervised wake vectors](../registries/worker-wake-vectors.md).
+Measure reads before readiness separately from execution, collection and publication.
 
 ### Inbound frame hardening
 
