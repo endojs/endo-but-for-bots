@@ -461,3 +461,11 @@ A large table need not have generated the same number of writes.
 For each interval, report the signed differences between the page equivalent at
 writeback result time and the observed byte counts.
 Keep service and volume differences separate and do not assume they are overhead.
+
+Distinguish space allocated by SQLite from reusable space within the VM.
+Count ordinary chunk blocks and explicitly reusable spans, headers included,
+by walking the stored length words in order after shutdown.
+Account for every byte in the logical arena, including headers split across extents.
+Reject truncated chains, missing extents and impossible span lengths.
+An ordinary block can be unreachable and a reusable span can contain old bytes.
+Neither count by itself measures live JavaScript data or zero-filled pages.
