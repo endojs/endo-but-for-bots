@@ -38,7 +38,8 @@ export const makeMeasuredEngine = (rawEngine, timers) => {
       return harden({
         ...worker,
         deliver: bytes => timed('delivery', () => worker.deliver(bytes)),
-        snapshot: prepare => timed('snapshot', () => worker.snapshot(prepare)),
+        snapshot: (prepare, sleeping) =>
+          timed('snapshot', () => worker.snapshot(prepare, sleeping)),
       });
     },
   });
