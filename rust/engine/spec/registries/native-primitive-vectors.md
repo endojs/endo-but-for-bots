@@ -34,3 +34,12 @@ Keep limits other than fuel fixed in matched fuel trials.
   write and work are absent.
   Resubmit with sufficient budget and compare with a successful run from the same seed.
   Explicitly checkpoint when the caller chooses and verify the resumed state.
+- **CHECKPOINT / reserved successor** — A single writer reserves a fresh commit token for
+  the next explicit checkpoint with the ordinary session token source.
+  Interrupt execution before that request, then interrupt a separate run after SQLite
+  commits but before the caller sees success.
+  Reopen with the same profile and compare both the token and guest state against the
+  predecessor and the reserved successor respectively.
+  The caller can use this choice to select independently durable application metadata.
+  No application data or policy enters the heap schema.
+  See the [consumer recovery protocol](../../../../packages/thixotrope/designs/ironhorse-incremental-checkpoints.md).
