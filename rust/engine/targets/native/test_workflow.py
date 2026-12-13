@@ -169,6 +169,36 @@ class RecoveryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing read observations"):
             recovery.verify_reads(rows)
 
+    def test_object_read_gate_requires_both_shapes_and_complete_counts(self):
+        rows = [{
+            "shape": shape,
+            "count": 100_000,
+            "database_bytes": 4096,
+            **{mode: {
+                "ready": {"calls": 9, "requested_bytes": 36_864},
+                "marker": {"calls": 0, "requested_bytes": 0},
+                "close": {"calls": 0, "requested_bytes": 0},
+            } for mode in ("standalone", "supervised")},
+        } for shape in ("head", "array")]
+        recovery.verify_objects(rows)
+        with self.assertRaisesRegex(ValueError, "head and array"):
+            recovery.verify_objects(rows[:1])
+        bad = copy.deepcopy(rows)
+        del bad[0]["supervised"]["marker"]
+        with self.assertRaisesRegex(ValueError, "missing object read observations"):
+            recovery.verify_objects(bad)
+        bad = copy.deepcopy(rows)
+        del bad[1]["standalone"]["close"]["requested_bytes"]
+        with self.assertRaisesRegex(ValueError, "invalid object read counts"):
+            recovery.verify_objects(bad)
+        rows[1]["standalone"]["close"]["calls"] = -1
+        with self.assertRaisesRegex(ValueError, "invalid object read counts"):
+            recovery.verify_objects(rows)
+        rows[1]["standalone"]["close"]["calls"] = 0
+        rows[1]["supervised"]["ready"]["calls"] = 0
+        with self.assertRaisesRegex(ValueError, "missing object reads at ready"):
+            recovery.verify_objects(rows)
+
     def test_missing_transport_verdict(self):
         with self.assertRaisesRegex(ValueError, "expected a TAP report"):
             recovery.verify_transport("TAP version 13\n" * 2)

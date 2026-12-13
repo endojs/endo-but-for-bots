@@ -32,6 +32,27 @@ Account separately for small state, free segments, side tables and the logical s
 the arena allocation.
 A sparse buffer result makes no claim about arbitrary object graphs or general GC work.
 
+## Cost of opening a linked object graph
+
+For [IH-RECOVERY-OBJECTS-1](../nodes/worker-checkpoint-recovery.md), retain 100,000
+ordinary objects, each with its own integer marker and a link to the previous object.
+Use two shapes with the same chain length.
+One keeps only the head and the other retains every object in an array.
+This size yields thousands of SQLite pages while fitting the native fixture limits.
+
+For each shape, compare standalone and supervised startup on copies of one closed
+checkpoint and check the token.
+Request only the head marker and check the result.
+Measure SQLite reads separately through readiness, the first request and close.
+The supervised request must use the real delivery path including collection.
+Do not publish a successor.
+Report the database size alongside the request counts and bytes.
+The comparison should reveal when a full scan has simply moved from startup into
+delivery.
+Neither shape has a read ceiling yet.
+A reduction in read volume must preserve validation of stored references, reachability
+and the ordered cleanup effects of delivery.
+
 ## Bounded buffer access
 
 For [IH-NATIVE-CHECKPOINT-1](../nodes/native-checkpoint-primitives.md), read an
